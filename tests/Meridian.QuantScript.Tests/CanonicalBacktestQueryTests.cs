@@ -10,7 +10,8 @@ using Meridian.Storage.Store;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using Moq;
+using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 
 namespace Meridian.QuantScript.Tests;
 
@@ -40,14 +41,14 @@ public sealed class CanonicalBacktestQueryTests
                         MarketDataJsonContext.HighPerformanceOptions));
                 }
             }
-            var data = new Mock<IQuantDataContext>(MockBehavior.Strict);
-            data.Setup(source => source.CanonicalSecurityMasterAsync("XYZ", It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>())).ReturnsAsync(security);
-            data.Setup(source => source.CanonicalCorporateActionsAsync("XYZ", id, It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync([dividend]);
+            var data = Substitute.For<IQuantDataContext>();
+            data.CanonicalSecurityMasterAsync("XYZ", Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>()).Returns(security);
+            data.CanonicalCorporateActionsAsync("XYZ", id, Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
+                .Returns([dividend]);
             var options = Options.Create(new QuantScriptOptions { DefaultDataRoot = root, RunTimeoutSeconds = 30 });
             var logger = new RecordingLogger();
             var runner = new ScriptRunner(new RoslynScriptCompiler(options, NullLogger<RoslynScriptCompiler>.Instance),
-                data.Object, new PlotQueue(), options, logger, null,
+                data, new PlotQueue(), options, logger, null,
                 new QuantScriptWorkerClient(logger));
             var result = await runner.RunAsync("""
                 var bought = false;
@@ -63,7 +64,8 @@ public sealed class CanonicalBacktestQueryTests
             backtest.CanonicalCorporateActions!.Actions.Should().ContainSingle().Which.Action.CorpActId.Should().Be(dividend.CorpActId);
             backtest.Ledger.Journal.Count(journal => journal.Metadata.ActivityType?.StartsWith("canonical_dividend_", StringComparison.Ordinal) == true).Should().Be(2);
             backtest.Ledger.Journal.Should().OnlyContain(journal => journal.IsBalanced);
-            data.VerifyAll();
+            _ = data.Received().CanonicalSecurityMasterAsync("XYZ", Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>());
+            _ = data.Received().CanonicalCorporateActionsAsync("XYZ", id, Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>());
         }
         finally
         {
@@ -78,16 +80,17 @@ public sealed class CanonicalBacktestQueryTests
         var cutoff = DateTimeOffset.Parse("2024-01-05T23:59:59Z");
         var security = new SecurityDetailDto(id, "Equity", SecurityStatusDto.Active, "Synthetic", "USD",
             JsonSerializer.SerializeToElement(new { }), JsonSerializer.SerializeToElement(new { }), [], [], 1, DateTimeOffset.MinValue, null);
-        var data = new Mock<IQuantDataContext>(MockBehavior.Strict);
-        data.Setup(source => source.CanonicalSecurityMasterAsync("XYZ", cutoff, It.IsAny<CancellationToken>())).ReturnsAsync(security);
-        data.Setup(source => source.CanonicalCorporateActionsAsync("XYZ", id, cutoff, It.IsAny<CancellationToken>()))
+        var data = Substitute.For<IQuantDataContext>();
+        data.CanonicalSecurityMasterAsync("XYZ", cutoff, Arg.Any<CancellationToken>()).Returns(security);
+        data.CanonicalCorporateActionsAsync("XYZ", id, cutoff, Arg.Any<CancellationToken>())
             .ThrowsAsync(new InvalidOperationException("Action source unavailable"));
-        var adapter = new QuantDataBacktestSecurityMaster(data.Object);
+        var adapter = new QuantDataBacktestSecurityMaster(data);
         var resolved = await adapter.GetByIdentifierAsync(SecurityIdentifierKind.Ticker, "XYZ", null, asOfUtc: cutoff);
         resolved!.SecurityId.Should().Be(id);
         var read = () => adapter.GetCorporateActionsAsync(id);
         await read.Should().ThrowAsync<InvalidOperationException>().WithMessage("Action source unavailable");
-        data.VerifyAll();
+        _ = data.Received().CanonicalSecurityMasterAsync("XYZ", cutoff, Arg.Any<CancellationToken>());
+        _ = data.Received().CanonicalCorporateActionsAsync("XYZ", id, cutoff, Arg.Any<CancellationToken>());
     }
 
     [Fact]

@@ -5,7 +5,7 @@ using Meridian.Execution.Sdk;
 using Meridian.Ledger;
 using Meridian.Storage.Ledger;
 using Microsoft.Extensions.Logging.Abstractions;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Tests.Execution.Enhancements;
 
@@ -74,8 +74,8 @@ public sealed partial class EventDrivenDecouplingTests
         var retained = new List<LedgerJournalEntryRecord> { retainedTrade };
         var originalTradeBytes = JsonSerializer.Serialize(retainedTrade);
         var journalStore = ReplayJournalStore(retained, allowAppend: true);
-        using var governed = new DurableLedgerPostingTarget(journalStore.Object);
-        var target = new GovernedTradeFillLedgerPostingTarget(governed, journalStore.Object);
+        using var governed = new DurableLedgerPostingTarget(journalStore);
+        var target = new GovernedTradeFillLedgerPostingTarget(governed, journalStore);
         var pending = new InMemoryTradeFillPostingStore(TestPostingScope);
         await pending.AcceptAsync(evt);
         var ledger = new Meridian.Ledger.Ledger();
@@ -89,7 +89,7 @@ public sealed partial class EventDrivenDecouplingTests
         JsonSerializer.Serialize(retained[0]).Should().Be(originalTradeBytes, "replay must not rewrite the retained journal");
         retained.Should().HaveCount(2, "only the commission journal was still owed");
         retained[1].Entry.Metadata.ActivityType.Should().Be("trade-commission");
-        journalStore.Verify(store => store.AppendAsync(It.IsAny<LedgerJournalEntryWrite>(), It.IsAny<CancellationToken>()), Times.Once);
+        _ = journalStore.Received(1).AppendAsync(Arg.Any<LedgerJournalEntryWrite>(), Arg.Any<CancellationToken>());
         ledger.Journal.Should().HaveCount(2);
         ledger.Journal[0].Lines.Should().HaveCount(2, "the projection shows the journal as it was retained");
     }
@@ -123,8 +123,8 @@ public sealed partial class EventDrivenDecouplingTests
         var retained = new List<LedgerJournalEntryRecord> { ToRetainedFillRecord(earlier with { Entry = tampered }) };
         var originalBytes = JsonSerializer.Serialize(retained);
         var journalStore = ReplayJournalStore(retained);
-        using var governed = new DurableLedgerPostingTarget(journalStore.Object);
-        var target = new GovernedTradeFillLedgerPostingTarget(governed, journalStore.Object);
+        using var governed = new DurableLedgerPostingTarget(journalStore);
+        var target = new GovernedTradeFillLedgerPostingTarget(governed, journalStore);
         var pending = new InMemoryTradeFillPostingStore(TestPostingScope);
         await pending.AcceptAsync(evt);
         var ledger = new Meridian.Ledger.Ledger();
@@ -137,7 +137,7 @@ public sealed partial class EventDrivenDecouplingTests
         (await pending.LoadPendingAsync()).Should().ContainSingle().Which.FailureCount.Should().BeGreaterThan(0);
         ledger.Journal.Should().BeEmpty();
         JsonSerializer.Serialize(retained).Should().Be(originalBytes);
-        journalStore.Verify(store => store.AppendAsync(It.IsAny<LedgerJournalEntryWrite>(), It.IsAny<CancellationToken>()), Times.Never);
+        _ = journalStore.DidNotReceive().AppendAsync(Arg.Any<LedgerJournalEntryWrite>(), Arg.Any<CancellationToken>());
     }
 
     [Theory]
@@ -147,9 +147,9 @@ public sealed partial class EventDrivenDecouplingTests
     {
         var retained = new List<LedgerJournalEntryRecord>();
         var journalStore = ReplayJournalStore(retained, allowAppend: true);
-        using var governed = new DurableLedgerPostingTarget(journalStore.Object);
+        using var governed = new DurableLedgerPostingTarget(journalStore);
         var pending = new InMemoryTradeFillPostingStore(TestPostingScope);
-        var consumer = new LedgerPostingConsumer(new GovernedTradeFillLedgerPostingTarget(governed, journalStore.Object),
+        var consumer = new LedgerPostingConsumer(new GovernedTradeFillLedgerPostingTarget(governed, journalStore),
             NullLogger<LedgerPostingConsumer>.Instance, pending, TestPostingContext,
             securityValidationGate: new PassingSecurityValidationGate());
 

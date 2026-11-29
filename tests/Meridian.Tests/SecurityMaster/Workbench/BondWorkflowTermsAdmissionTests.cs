@@ -7,7 +7,7 @@ using Meridian.Contracts.Workstation;
 using Meridian.FSharp.SecurityMasterInterop;
 using Meridian.Storage.SecurityMaster;
 using Microsoft.Extensions.Logging.Abstractions;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Tests.SecurityMaster.Workbench;
 
@@ -111,16 +111,16 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
     public async Task BondWorkflowExplicitGovernedEditStagesPublishesAndPersistsVersionFive(string kind, string workflow)
     {
         var revisions = new InMemorySecurityMasterRevisionStore();
-        var store = new Mock<ISecurityMasterStore>(MockBehavior.Loose);
+        var store = Substitute.For<ISecurityMasterStore>();
         var canonical = new CanonicalAmendHarness(store, revisionStore: revisions);
         var amender = new RecordingAmender(canonical.Service);
         var merge = new ApprovedFieldEditCanonicalMergeHandler(revisions,
-            NullLogger<ApprovedFieldEditCanonicalMergeHandler>.Instance, store.Object, amender);
+            NullLogger<ApprovedFieldEditCanonicalMergeHandler>.Instance, store, amender);
         var harness = new Harness(currentVersion: 3, handlers: [merge], revisions: revisions);
         harness.SetPassportAssetClass("Bond");
         harness.SetProjectionAssetTerms("Bond", BondWorkflowAdmissionFixtures.Terms(kind));
-        var existing = await harness.ProjectionStore.Object.GetProjectionAsync(SecurityId);
-        store.Setup(s => s.GetProjectionAsync(SecurityId, It.IsAny<CancellationToken>())).ReturnsAsync(existing);
+        var existing = await harness.ProjectionStore.GetProjectionAsync(SecurityId);
+        store.GetProjectionAsync(SecurityId, Arg.Any<CancellationToken>()).Returns(existing);
         const string path = "assetSpecificTerms.bondWorkflow";
 
         var staged = await harness.Service.UpdateSecurityFieldAsync(ProfileFieldEdit(path, workflow));
@@ -161,7 +161,7 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
         await harness.Service.Invoking(service => service.UpdateSecurityFieldAsync(
             ProfileFieldEdit("assetSpecificTerms.bondWorkflow", workflow))).Should().ThrowAsync<ArgumentException>();
 
-        harness.Overrides.Verify(o => o.PatchAsync(It.IsAny<Guid>(), It.IsAny<OperatorOverridesPatchRequest>(),
-            It.IsAny<string>(), It.IsAny<CancellationToken>(), It.IsAny<long?>()), Times.Never);
+        _ = harness.Overrides.DidNotReceive().PatchAsync(Arg.Any<Guid>(), Arg.Any<OperatorOverridesPatchRequest>(),
+            Arg.Any<string>(), Arg.Any<CancellationToken>(), Arg.Any<long?>());
     }
 }

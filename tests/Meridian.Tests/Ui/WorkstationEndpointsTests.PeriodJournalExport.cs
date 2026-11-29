@@ -12,7 +12,7 @@ using Meridian.Tests.Storage;
 using Meridian.Ui.Shared.Serialization;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
-using Moq;
+using NSubstitute;
 using Parquet;
 
 namespace Meridian.Tests.Ui;
@@ -29,7 +29,7 @@ public sealed partial class WorkstationEndpointsTests
             currentUserTenantId: "tenant-alpha", currentUserCompanyId: "company-alpha", mapLedgerApi: true);
         var response = await app.GetTestClient().PostAsJsonAsync(fixture.Route, new RunLedgerExportRequest());
         response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
-        fixture.Store.VerifyNoOtherCalls();
+        fixture.Store.ReceivedCalls().Should().BeEmpty();
     }
 
     [Fact]
@@ -46,10 +46,10 @@ public sealed partial class WorkstationEndpointsTests
         Encoding.UTF8.GetString(content).Should().Contain(fixture.Snapshot.Journals[0].Entry.JournalEntryId.ToString("D"));
         response.Headers.GetValues("X-Content-Sha256").Single().Should().Be(Meridian.Contracts.Integrity.Sha256Digest.Compute(content));
         response.Headers.GetValues("X-Ledger-Snapshot-Sha256").Single().Should().HaveLength(64);
-        fixture.Source.Verify(source => source.CaptureReportingSnapshotAsync(It.Is<LedgerJournalEntryQuery>(query =>
+        _ = fixture.Source.Received(1).CaptureReportingSnapshotAsync(Arg.Is<LedgerJournalEntryQuery>(query =>
             query.LedgerBookId == fixture.Book.LedgerBookId && query.PeriodId == fixture.Snapshot.Period!.PeriodId &&
             query.EffectiveFrom == null && query.EffectiveTo == null),
-            fixture.Snapshot.Period!.PeriodId, It.IsAny<CancellationToken>()), Times.Once);
+            fixture.Snapshot.Period!.PeriodId, Arg.Any<CancellationToken>());
     }
 
     [Theory]
@@ -70,10 +70,10 @@ public sealed partial class WorkstationEndpointsTests
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         var rows = await ReadPeriodJournalExportRowsAsync(response, format);
         AssertPeriodJournalExportRows(rows, selected);
-        fixture.Source.Verify(source => source.CaptureReportingSnapshotAsync(It.Is<LedgerJournalEntryQuery>(query =>
+        _ = fixture.Source.Received(1).CaptureReportingSnapshotAsync(Arg.Is<LedgerJournalEntryQuery>(query =>
             query.LedgerBookId == fixture.Book.LedgerBookId && query.PeriodId == fixture.Snapshot.Period!.PeriodId &&
             query.EffectiveFrom == null && query.EffectiveTo == null),
-            fixture.Snapshot.Period!.PeriodId, It.IsAny<CancellationToken>()), Times.Once);
+            fixture.Snapshot.Period!.PeriodId, Arg.Any<CancellationToken>());
     }
 
     [Theory]
@@ -91,10 +91,10 @@ public sealed partial class WorkstationEndpointsTests
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         AssertPeriodJournalExportRows(await ReadPeriodJournalExportRowsAsync(response, format), [fixture.Snapshot.Journals[0]]);
-        fixture.Source.Verify(source => source.CaptureReportingSnapshotAsync(It.Is<LedgerJournalEntryQuery>(query =>
+        _ = fixture.Source.Received(1).CaptureReportingSnapshotAsync(Arg.Is<LedgerJournalEntryQuery>(query =>
             query.LedgerBookId == fixture.Book.LedgerBookId && query.PeriodId == period.PeriodId &&
             query.EffectiveFrom == period.StartDate && query.EffectiveTo == period.EndDate),
-            period.PeriodId, It.IsAny<CancellationToken>()), Times.Once);
+            period.PeriodId, Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -128,8 +128,8 @@ public sealed partial class WorkstationEndpointsTests
     public async Task PeriodJournalExport_ChangedPeriodRequiresRefresh()
     {
         var fixture = PeriodJournalFixture();
-        fixture.Source.Setup(source => source.CaptureReportingSnapshotAsync(It.IsAny<LedgerJournalEntryQuery>(),
-            It.IsAny<Guid?>(), It.IsAny<CancellationToken>())).ReturnsAsync(fixture.Snapshot with
+        fixture.Source.CaptureReportingSnapshotAsync(Arg.Any<LedgerJournalEntryQuery>(),
+            Arg.Any<Guid?>(), Arg.Any<CancellationToken>()).Returns(fixture.Snapshot with
             { Period = fixture.Snapshot.Period! with { Version = fixture.Snapshot.Period.Version + 1 } });
         await using var app = await CreateAppAsync(fixture.Register,
             currentUserPermissions: UserPermission.ViewLedgerReports | UserPermission.ExportData,
@@ -147,8 +147,8 @@ public sealed partial class WorkstationEndpointsTests
             currentUserTenantId: "another-tenant", currentUserCompanyId: "another-company", mapLedgerApi: true);
         var response = await app.GetTestClient().PostAsJsonAsync(fixture.Route, new RunLedgerExportRequest());
         response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
-        fixture.Source.Verify(source => source.CaptureReportingSnapshotAsync(It.IsAny<LedgerJournalEntryQuery>(),
-            It.IsAny<Guid?>(), It.IsAny<CancellationToken>()), Times.Never);
+        _ = fixture.Source.DidNotReceive().CaptureReportingSnapshotAsync(Arg.Any<LedgerJournalEntryQuery>(),
+            Arg.Any<Guid?>(), Arg.Any<CancellationToken>());
     }
 
     private static PeriodJournalTestFixture PeriodJournalFixture(bool includePriorEffectiveDateJournal = false)
@@ -166,23 +166,21 @@ public sealed partial class WorkstationEndpointsTests
                 original.Entry.Metadata with { EffectiveDate = snapshot.Period!.StartDate.AddDays(-1) });
             snapshot = snapshot with { Journals = [original, original with { Entry = journal, GlobalSequence = original.GlobalSequence + 1 }] };
         }
-        var store = new Mock<ILedgerJournalStore>(MockBehavior.Strict);
-        store.Setup(service => service.GetPeriodAsync(snapshot.Period!.PeriodId, It.IsAny<CancellationToken>())).ReturnsAsync(snapshot.Period);
-        var source = store.As<ILedgerReportingSnapshotSource>();
-        source.Setup(service => service.CaptureReportingSnapshotAsync(It.IsAny<LedgerJournalEntryQuery>(),
-            It.IsAny<Guid?>(), It.IsAny<CancellationToken>())).ReturnsAsync(snapshot);
-        var books = new Mock<ILedgerBookService>(MockBehavior.Strict);
-        books.Setup(service => service.GetBookAsync(book.LedgerBookId, It.IsAny<CancellationToken>())).ReturnsAsync(
-            new LedgerBookDto(book.LedgerBookId, book.FundProfileId, book.FundStructureNodeId, book.FundStructureNodeKind,
+        var store = Substitute.For<ILedgerJournalStore, ILedgerReportingSnapshotSource>();
+        store.GetPeriodAsync(snapshot.Period!.PeriodId, Arg.Any<CancellationToken>()).Returns(snapshot.Period);
+        var source = ((ILedgerReportingSnapshotSource)store);
+        source.CaptureReportingSnapshotAsync(Arg.Any<LedgerJournalEntryQuery>(),
+            Arg.Any<Guid?>(), Arg.Any<CancellationToken>()).Returns(snapshot);
+        var books = Substitute.For<ILedgerBookService>();
+        books.GetBookAsync(book.LedgerBookId, Arg.Any<CancellationToken>()).Returns(new LedgerBookDto(book.LedgerBookId, book.FundProfileId, book.FundStructureNodeId, book.FundStructureNodeKind,
                 book.DisplayName, book.BaseCurrency, book.CreatedAt, book.UpdatedAt));
-        var owners = new Mock<IFundProfileTenancyRegistry>(MockBehavior.Strict);
-        owners.Setup(service => service.ResolveAsync(book.FundProfileId, It.IsAny<CancellationToken>())).ReturnsAsync(
-            new FundProfileOwnership(book.FundProfileId, "tenant-alpha", "company-alpha"));
+        var owners = Substitute.For<IFundProfileTenancyRegistry>();
+        owners.ResolveAsync(book.FundProfileId, Arg.Any<CancellationToken>()).Returns(new FundProfileOwnership(book.FundProfileId, "tenant-alpha", "company-alpha"));
         return new(book, snapshot, store, source, services =>
         {
-            services.AddSingleton(store.Object);
-            services.AddSingleton(books.Object);
-            services.AddSingleton(owners.Object);
+            services.AddSingleton(store);
+            services.AddSingleton(books);
+            services.AddSingleton(owners);
         });
     }
 
@@ -231,7 +229,7 @@ public sealed partial class WorkstationEndpointsTests
     }
 
     private sealed record PeriodJournalTestFixture(LedgerBookRecord Book, LedgerReportingSnapshot Snapshot,
-        Mock<ILedgerJournalStore> Store, Mock<ILedgerReportingSnapshotSource> Source, Action<IServiceCollection> Register)
+        ILedgerJournalStore Store, ILedgerReportingSnapshotSource Source, Action<IServiceCollection> Register)
     {
         public string Route => $"/api/ledger/periods/{Snapshot.Period!.PeriodId:D}/journal-export";
     }

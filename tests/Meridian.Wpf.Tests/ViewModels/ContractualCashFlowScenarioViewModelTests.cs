@@ -9,7 +9,6 @@ using Meridian.Contracts.CashFlows;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Wpf.Services;
 using Meridian.Wpf.ViewModels.CashFlows;
-using Moq;
 
 namespace Meridian.Wpf.Tests.ViewModels;
 
@@ -31,11 +30,9 @@ public sealed class ContractualCashFlowScenarioViewModelTests
     [Fact]
     public async Task Preview_ShowsExactAmounts_BlocksRetentionWhileBlocked_AndInvalidatesOnEdit()
     {
-        var client = new Mock<IWorkstationContractualCashFlowApiClient>();
-        client.SetupSequence(c => c.PreviewAsync(ContractualCashFlowSubjectKinds.Security, Subject, It.IsAny<ContractualCashFlowRequest>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(ApiResponse<ContractualCashFlowResult>.Ok(Blocked()))
-            .ReturnsAsync(ApiResponse<ContractualCashFlowResult>.Ok(Calculated()));
-        var view = new ContractualCashFlowScenarioViewModel(client.Object, ContractualCashFlowSubjectKinds.Security, Subject, "ACME 5 2030")
+        var client = Substitute.For<IWorkstationContractualCashFlowApiClient>();
+        client.PreviewAsync(ContractualCashFlowSubjectKinds.Security, Subject, Arg.Any<ContractualCashFlowRequest>(), Arg.Any<CancellationToken>()).Returns(_ => ApiResponse<ContractualCashFlowResult>.Ok(Blocked()), _ => ApiResponse<ContractualCashFlowResult>.Ok(Calculated()));
+        var view = new ContractualCashFlowScenarioViewModel(client, ContractualCashFlowSubjectKinds.Security, Subject, "ACME 5 2030")
         {
             ValuationDate = new DateTime(2026, 10, 31), KnowledgeCutoff = "2026-10-31T09:30:00Z", RateScenario = "Up200"
         };
@@ -59,16 +56,15 @@ public sealed class ContractualCashFlowScenarioViewModelTests
     [Fact]
     public async Task RetainRun_SendsPendingIdentityAndPreviewedRequest_ThenReplayVerifiesByOutputHash()
     {
-        var client = new Mock<IWorkstationContractualCashFlowApiClient>();
-        client.Setup(c => c.PreviewAsync(ContractualCashFlowSubjectKinds.Loan, Subject, It.IsAny<ContractualCashFlowRequest>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(ApiResponse<ContractualCashFlowResult>.Ok(Calculated("out-2")));
+        var client = Substitute.For<IWorkstationContractualCashFlowApiClient>();
+        client.PreviewAsync(ContractualCashFlowSubjectKinds.Loan, Subject, Arg.Any<ContractualCashFlowRequest>(), Arg.Any<CancellationToken>())
+            .Returns(ApiResponse<ContractualCashFlowResult>.Ok(Calculated("out-2")));
         CreateContractualCashFlowRunRequest? sent = null;
-        client.Setup(c => c.RetainRunAsync(ContractualCashFlowSubjectKinds.Loan, Subject, It.IsAny<CreateContractualCashFlowRunRequest>(), It.IsAny<CancellationToken>()))
-            .Callback<string, Guid, CreateContractualCashFlowRunRequest, CancellationToken>((_, _, request, _) => sent = request)
-            .ReturnsAsync((string kind, Guid id, CreateContractualCashFlowRunRequest request, CancellationToken _) => ApiResponse<ContractualCashFlowRun>.Ok(
+        client.RetainRunAsync(ContractualCashFlowSubjectKinds.Loan, Subject, Arg.Any<CreateContractualCashFlowRunRequest>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo => { var kind = callInfo.ArgAt<string>(0); var id = callInfo.ArgAt<Guid>(1); var request = callInfo.ArgAt<CreateContractualCashFlowRunRequest>(2); return ApiResponse<ContractualCashFlowRun>.Ok(
                 new ContractualCashFlowRun(request.RunId, kind, id, new DateTimeOffset(2026, 10, 31, 10, 0, 0, TimeSpan.Zero),
-                    new ContractualCashFlowContract(new DateOnly(2026, 1, 1), new DateOnly(2030, 1, 1), "USD", []), request.Projection, Calculated("out-1"), "operator-a")));
-        var view = new ContractualCashFlowScenarioViewModel(client.Object, ContractualCashFlowSubjectKinds.Loan, Subject, "Facility A")
+                    new ContractualCashFlowContract(new DateOnly(2026, 1, 1), new DateOnly(2030, 1, 1), "USD", []), request.Projection, Calculated("out-1"), "operator-a")); }).AndDoes(callInfo => { var request = callInfo.ArgAt<CreateContractualCashFlowRunRequest>(2); sent = request; });
+        var view = new ContractualCashFlowScenarioViewModel(client, ContractualCashFlowSubjectKinds.Loan, Subject, "Facility A")
         {
             ValuationDate = new DateTime(2026, 10, 31), KnowledgeCutoff = "2026-10-31T00:00:00Z", PrepaymentEnabled = true,
             PrepaymentStreamId = "principal", PrepaymentStart = new DateTime(2027, 1, 1), PrepaymentEnd = new DateTime(2028, 1, 1), PrepaymentMethod = "Cpr", PrepaymentValue = "0.06"
@@ -86,8 +82,8 @@ public sealed class ContractualCashFlowScenarioViewModelTests
         view.RunText.Should().Contain("operator-a");
         view.CanRetain.Should().BeFalse("the run is already retained");
 
-        client.Setup(c => c.GetRunAsync(ContractualCashFlowSubjectKinds.Loan, Subject, pending, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(ApiResponse<ContractualCashFlowRun>.Ok(view.Run!));
+        client.GetRunAsync(ContractualCashFlowSubjectKinds.Loan, Subject, pending, Arg.Any<CancellationToken>())
+            .Returns(ApiResponse<ContractualCashFlowRun>.Ok(view.Run!));
         view.RunIdText = pending.ToString("D");
         await view.LoadRunCommand.ExecuteAsync(null);
         view.LoadedRunText.Should().Contain("1 events").And.Contain("out-1");
@@ -96,8 +92,8 @@ public sealed class ContractualCashFlowScenarioViewModelTests
         view.ReplayStatusText.Should().Be("Replay differs: retained output out-1, current out-2. Source terms unchanged.");
 
         var other = Guid.NewGuid();
-        client.Setup(c => c.CompareRunsAsync(ContractualCashFlowSubjectKinds.Loan, Subject, pending, other, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(ApiResponse<ContractualCashFlowRunComparison>.Ok(new(ContractualCashFlowSubjectKinds.Loan, Subject, pending, other, true, false, false, "out-1", "out-2",
+        client.CompareRunsAsync(ContractualCashFlowSubjectKinds.Loan, Subject, pending, other, Arg.Any<CancellationToken>())
+            .Returns(ApiResponse<ContractualCashFlowRunComparison>.Ok(new(ContractualCashFlowSubjectKinds.Loan, Subject, pending, other, true, false, false, "out-1", "out-2",
                 [new(new DateOnly(2027, 1, 31), "coupon", 25000m, 25125.5m)], [new("RightOnly", "CurvePinRequired", "Pin the SOFR curve.", "float")])));
         view.CompareRunsCommand.CanExecute(null).Should().BeFalse("no comparison run named yet");
         view.CompareRunIdText = pending.ToString("D");
@@ -118,10 +114,10 @@ public sealed class ContractualCashFlowScenarioViewModelTests
     [Fact]
     public async Task ExerciseSelection_CarriesItsOwnNoticeDate_DefaultingToTheExerciseDate_AndRefusesALateNotice()
     {
-        var client = new Mock<IWorkstationContractualCashFlowApiClient>();
-        client.Setup(c => c.PreviewAsync(ContractualCashFlowSubjectKinds.Security, Subject, It.IsAny<ContractualCashFlowRequest>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(ApiResponse<ContractualCashFlowResult>.Ok(Calculated()));
-        var view = new ContractualCashFlowScenarioViewModel(client.Object, ContractualCashFlowSubjectKinds.Security, Subject, "ACME 5 2030")
+        var client = Substitute.For<IWorkstationContractualCashFlowApiClient>();
+        client.PreviewAsync(ContractualCashFlowSubjectKinds.Security, Subject, Arg.Any<ContractualCashFlowRequest>(), Arg.Any<CancellationToken>())
+            .Returns(ApiResponse<ContractualCashFlowResult>.Ok(Calculated()));
+        var view = new ContractualCashFlowScenarioViewModel(client, ContractualCashFlowSubjectKinds.Security, Subject, "ACME 5 2030")
         {
             ValuationDate = new DateTime(2026, 10, 31), KnowledgeCutoff = "2026-10-31T09:30:00Z"
         };

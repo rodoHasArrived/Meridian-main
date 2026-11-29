@@ -4,7 +4,7 @@ using Meridian.Execution.Interfaces;
 using Meridian.Execution.Models;
 using Meridian.Execution.Sdk;
 using Meridian.Strategies.Live;
-using Moq;
+using NSubstitute;
 using Xunit;
 
 namespace Meridian.Tests.Strategies;
@@ -26,15 +26,15 @@ public sealed class LiveStrategyExecutionContextAccountTests
             // Short 20 sold at 100, now quoted 90: market value -1,800 (a liability).
             ["TSLA"] = new ExecutionPosition("TSLA", -20, 100m, UnrealisedPnl: 200m, RealisedPnl: 0m),
         };
-        var portfolio = new Mock<IPortfolioState>();
-        portfolio.SetupGet(state => state.Cash).Returns(-1_000m);
-        portfolio.SetupGet(state => state.BuyingPower).Returns(20_000m);
-        portfolio.SetupGet(state => state.PortfolioValue).Returns(2_700m);
-        portfolio.SetupGet(state => state.Positions).Returns(positions);
-        var gateway = new Mock<IOrderGateway>();
-        gateway.SetupGet(item => item.BrokerName).Returns("Paper");
-        var context = new LiveStrategyExecutionContext(gateway.Object, new LiveMarketDataCache(),
-            portfolio.Object, new HashSet<string> { "AAPL", "TSLA" });
+        var portfolio = Substitute.For<IPortfolioState>();
+        portfolio.Cash.Returns(-1_000m);
+        portfolio.BuyingPower.Returns(20_000m);
+        portfolio.PortfolioValue.Returns(2_700m);
+        portfolio.Positions.Returns(positions);
+        var gateway = Substitute.For<IOrderGateway>();
+        gateway.BrokerName.Returns("Paper");
+        var context = new LiveStrategyExecutionContext(gateway, new LiveMarketDataCache(),
+            portfolio, new HashSet<string> { "AAPL", "TSLA" });
 
         var account = context.Accounts.Values.Single();
 
@@ -48,15 +48,15 @@ public sealed class LiveStrategyExecutionContextAccountTests
     [Fact]
     public void Accounts_WithoutEvidence_StayConservative()
     {
-        var portfolio = new Mock<IPortfolioState>();
-        portfolio.SetupGet(state => state.Cash).Returns(10_000m);
-        portfolio.SetupGet(state => state.BuyingPower).Returns(10_000m);
-        portfolio.SetupGet(state => state.PortfolioValue).Returns(10_000m);
-        portfolio.SetupGet(state => state.Positions).Returns(new Dictionary<string, IPosition>());
-        var gateway = new Mock<IOrderGateway>();
-        gateway.SetupGet(item => item.BrokerName).Returns("Paper");
-        var context = new LiveStrategyExecutionContext(gateway.Object, new LiveMarketDataCache(),
-            portfolio.Object, new HashSet<string>());
+        var portfolio = Substitute.For<IPortfolioState>();
+        portfolio.Cash.Returns(10_000m);
+        portfolio.BuyingPower.Returns(10_000m);
+        portfolio.PortfolioValue.Returns(10_000m);
+        portfolio.Positions.Returns(new Dictionary<string, IPosition>());
+        var gateway = Substitute.For<IOrderGateway>();
+        gateway.BrokerName.Returns("Paper");
+        var context = new LiveStrategyExecutionContext(gateway, new LiveMarketDataCache(),
+            portfolio, new HashSet<string>());
 
         var account = context.Accounts.Values.Single();
 

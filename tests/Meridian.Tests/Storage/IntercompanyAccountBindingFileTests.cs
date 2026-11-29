@@ -2,7 +2,7 @@ using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Ledger;
 using Meridian.Contracts.Tenancy;
 using Meridian.Storage.Ledger;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Tests.Storage;
 
@@ -47,33 +47,33 @@ public sealed class IntercompanyAccountBindingFileTests
     private sealed class LocalFixture : IDisposable
     {
         private readonly string _directory = Path.Combine(Path.GetTempPath(), "meridian-binding-" + Guid.NewGuid().ToString("N"));
-        private readonly Mock<IFundScopeTenantAccessor> _tenants = new();
-        private readonly Mock<IAccountingConfigurationStore> _configuration = new(MockBehavior.Strict);
-        private readonly Mock<ILedgerJournalStore> _journals = new(MockBehavior.Strict);
-        private readonly Mock<IFundProfileTenancyRegistry> _ownership = new(MockBehavior.Strict);
+        private readonly IFundScopeTenantAccessor _tenants = Substitute.For<IFundScopeTenantAccessor>();
+        private readonly IAccountingConfigurationStore _configuration = Substitute.For<IAccountingConfigurationStore>();
+        private readonly ILedgerJournalStore _journals = Substitute.For<ILedgerJournalStore>();
+        private readonly IFundProfileTenancyRegistry _ownership = Substitute.For<IFundProfileTenancyRegistry>();
         public IntercompanyAccountBindingDto Binding { get; } = IntercompanyAccountBindingRulesTests.Binding();
         public string CallerTenant { get; set; }
         public FileIntercompanyAccountBindingStore Store { get; }
         public LocalFixture()
         {
             CallerTenant = Binding.TenantId;
-            _tenants.Setup(x => x.ResolveCallerTenant()).Returns(() => CallerTenant);
-            _journals.Setup(x => x.GetLedgerBookAsync(Binding.LedgerBookId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new LedgerBookRecord(Binding.LedgerBookId, "local-fund", Guid.NewGuid(),
+            _tenants.ResolveCallerTenant().Returns(_ => CallerTenant);
+            _journals.GetLedgerBookAsync(Binding.LedgerBookId, Arg.Any<CancellationToken>())
+                .Returns(new LedgerBookRecord(Binding.LedgerBookId, "local-fund", Guid.NewGuid(),
                     FundStructureNodeKindDto.Entity, "Local book", "USD", Binding.RecordedAt, Binding.RecordedAt));
-            _ownership.Setup(x => x.ResolveAsync("local-fund", It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new FundProfileOwnership("local-fund", Binding.TenantId, Binding.CompanyId));
+            _ownership.ResolveAsync("local-fund", Arg.Any<CancellationToken>())
+                .Returns(new FundProfileOwnership("local-fund", Binding.TenantId, Binding.CompanyId));
             var chart = new ChartOfAccountsNodeDto(Binding.ChartAccountNodeId, Binding.AccountPath,
                 Binding.AccountName, Binding.AccountType)
             { IntercompanyRole = Binding.Role };
-            _configuration.Setup(x => x.GetAsync("local-fund", Binding.LedgerBookId, It.IsAny<CancellationToken>(),
-                Binding.TenantId, Binding.CompanyId)).ReturnsAsync(new AccountingConfigurationWorkspaceDto(
+            _configuration.GetAsync("local-fund", Binding.LedgerBookId, Arg.Any<CancellationToken>(),
+                Binding.TenantId, Binding.CompanyId).Returns(new AccountingConfigurationWorkspaceDto(
                     "local-fund", Binding.LedgerBookId, AccountingConfigurationStatusDto.Draft, "v1", Binding.RecordedAt,
                     [], [chart], [], [], [], [], TenantId: Binding.TenantId, CompanyId: Binding.CompanyId));
             Store = Restart();
         }
         public FileIntercompanyAccountBindingStore Restart() => new(Path.Combine(_directory, "bindings.json"),
-            _tenants.Object, _configuration.Object, _journals.Object, _ownership.Object);
+            _tenants, _configuration, _journals, _ownership);
         public void Dispose() { if (Directory.Exists(_directory)) Directory.Delete(_directory, true); }
     }
 }

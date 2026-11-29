@@ -1,3 +1,4 @@
+using FluentAssertions;
 using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Ledger;
 using Meridian.Contracts.Services;
@@ -13,7 +14,7 @@ using Meridian.Ui.Shared.Endpoints;
 using Meridian.Ui.Shared.Services;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Tests.Ui;
 
@@ -38,11 +39,11 @@ public sealed class IntercompanyCloseAdvisoryMembershipTests
         Assert.Null(result.BalanceSchedule);
         Assert.Equal(30, result.ExpiryHorizonDays);
         Assert.Contains(result.SourceVersions, x => x.SourceKind == "ledger-book" && x.SourceId == fixture.Book.LedgerBookId.ToString("D"));
-        fixture.Agreements.Verify(x => x.ListAsync(new(Fixture.Tenant, Fixture.Actor),
-            It.Is<IntercompanyAgreementQueryDto>(q => q.EntityId == fixture.EntityId && q.AsOf == fixture.Period.EndDate),
-            It.IsAny<CancellationToken>()), Times.Exactly(2));
-        fixture.Accounts.Verify(x => x.GetAccountAsync(fixture.Account.AccountId, It.IsAny<CancellationToken>()),
-            kind == FundStructureNodeKindDto.Entity ? Times.Never() : Times.Once());
+        _ = fixture.Agreements.Received(2).ListAsync(new(Fixture.Tenant, Fixture.Actor),
+            Arg.Is<IntercompanyAgreementQueryDto>(q => q.EntityId == fixture.EntityId && q.AsOf == fixture.Period.EndDate),
+            Arg.Any<CancellationToken>());
+        _ = (kind == FundStructureNodeKindDto.Entity ? fixture.Accounts.DidNotReceive() : fixture.Accounts.Received(1))
+            .GetAccountAsync(fixture.Account.AccountId, Arg.Any<CancellationToken>());
         Assert.False(fixture.Http.Items.ContainsKey(HttpContextIntercompanyAgreementAccessAuthority.RequiredPermissionKey));
     }
 
@@ -62,8 +63,8 @@ public sealed class IntercompanyCloseAdvisoryMembershipTests
             VehicleId = Guid.NewGuid()
         };
         AssertUnavailable(await fixture.RunAsync());
-        fixture.Monitor.VerifyNoOtherCalls();
-        fixture.Schedules.VerifyNoOtherCalls();
+        fixture.Monitor.ReceivedCalls().Should().BeEmpty();
+        fixture.Schedules.ReceivedCalls().Should().BeEmpty();
     }
 
     [Theory]
@@ -102,8 +103,8 @@ public sealed class IntercompanyCloseAdvisoryMembershipTests
                 break;
         }
         AssertUnavailable(await fixture.RunAsync());
-        fixture.Monitor.VerifyNoOtherCalls();
-        fixture.Schedules.VerifyNoOtherCalls();
+        fixture.Monitor.ReceivedCalls().Should().BeEmpty();
+        fixture.Schedules.ReceivedCalls().Should().BeEmpty();
     }
 
     [Theory]
@@ -147,8 +148,8 @@ public sealed class IntercompanyCloseAdvisoryMembershipTests
                 break;
         }
         AssertUnavailable(await fixture.RunAsync());
-        fixture.Monitor.VerifyNoOtherCalls();
-        fixture.Schedules.VerifyNoOtherCalls();
+        fixture.Monitor.ReceivedCalls().Should().BeEmpty();
+        fixture.Schedules.ReceivedCalls().Should().BeEmpty();
     }
 
     [Theory]
@@ -176,7 +177,7 @@ public sealed class IntercompanyCloseAdvisoryMembershipTests
         }
         AssertUnavailable(await fixture.RunAsync());
         Assert.NotNull(fixture.CapturedRequest);
-        fixture.Agreements.VerifyNoOtherCalls();
+        fixture.Agreements.ReceivedCalls().Should().BeEmpty();
     }
 
     [Theory]
@@ -187,8 +188,8 @@ public sealed class IntercompanyCloseAdvisoryMembershipTests
         using var fixture = new Fixture(kind);
         fixture.Scope = fixture.Scope with { EntityId = Guid.NewGuid().ToString("D") };
         AssertUnavailable(await fixture.RunAsync());
-        fixture.Monitor.VerifyNoOtherCalls();
-        fixture.Accounts.VerifyNoOtherCalls();
+        fixture.Monitor.ReceivedCalls().Should().BeEmpty();
+        fixture.Accounts.ReceivedCalls().Should().BeEmpty();
     }
 
     private static void AssertUnavailable(IntercompanyObligationMonitorDto result)
@@ -220,10 +221,10 @@ public sealed class IntercompanyCloseAdvisoryMembershipTests
         public bool Partitioned { get; set; } = true;
         public Func<CloseReadinessSubjectDto, CloseReadinessSubjectDto> TransformSubject { get; set; } = x => x;
         public DefaultHttpContext Http { get; } = new();
-        public Mock<IAccountQueryService> Accounts { get; } = new(MockBehavior.Strict);
-        public Mock<IIntercompanyBalanceScheduleSource> Schedules { get; } = new(MockBehavior.Strict);
-        public Mock<IIntercompanyAgreementService> Agreements { get; } = new(MockBehavior.Strict);
-        public Mock<IIntercompanyObligationMonitorService> Monitor { get; } = new(MockBehavior.Strict);
+        public IAccountQueryService Accounts { get; } = Substitute.For<IAccountQueryService>();
+        public IIntercompanyBalanceScheduleSource Schedules { get; } = Substitute.For<IIntercompanyBalanceScheduleSource>();
+        public IIntercompanyAgreementService Agreements { get; } = Substitute.For<IIntercompanyAgreementService>();
+        public IIntercompanyObligationMonitorService Monitor { get; } = Substitute.For<IIntercompanyObligationMonitorService>();
         public IntercompanyObligationMonitorRequestDto? CapturedRequest { get; private set; }
         private readonly ServiceProvider _services;
         private readonly IntercompanyCloseAdvisorySource _adapter;
@@ -247,58 +248,69 @@ public sealed class IntercompanyCloseAdvisoryMembershipTests
             Period = new(Guid.NewGuid(), Book.LedgerBookId, 2026, 11, "November", new(2026, 11, 1), new(2026, 11, 30), "Open", now, null, 1);
             Owner = new(Book.FundProfileId, Tenant, Company);
             Scope = new(Book.FundProfileId, Book.LedgerBookId, accountId, EntityId.ToString("D"), Period.PeriodId.ToString("D"));
-            var journals = new Mock<ILedgerJournalStore>(MockBehavior.Strict);
-            journals.Setup(x => x.GetLedgerBookAsync(Book.LedgerBookId, It.IsAny<CancellationToken>())).ReturnsAsync(Book);
-            journals.Setup(x => x.GetPeriodAsync(Period.PeriodId, It.IsAny<CancellationToken>())).ReturnsAsync(() => Period);
+            var journals = Substitute.For<ILedgerJournalStore>();
+            journals.GetLedgerBookAsync(Book.LedgerBookId, Arg.Any<CancellationToken>()).Returns(Book);
+            journals.GetPeriodAsync(Period.PeriodId, Arg.Any<CancellationToken>()).Returns(_ => Period);
             var entityBook = Book with { LedgerBookId = Guid.NewGuid(), FundStructureNodeId = EntityId, FundStructureNodeKind = FundStructureNodeKindDto.Entity };
-            journals.Setup(x => x.ListLedgerBooksAsync(Book.FundProfileId, null, FundStructureNodeKindDto.Entity, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(() => EntityBookAvailable ? [entityBook] : []);
-            var ownership = new Mock<IFundProfileTenancyRegistry>(MockBehavior.Strict);
-            ownership.Setup(x => x.ResolveAsync(Book.FundProfileId, It.IsAny<CancellationToken>())).ReturnsAsync(() => Owner);
-            var books = new Mock<ILedgerBookService>(MockBehavior.Strict);
-            books.Setup(x => x.GetBookAsync(Book.LedgerBookId, It.IsAny<CancellationToken>())).ReturnsAsync(() => MissingSubjectBook ? null :
+            journals.ListLedgerBooksAsync(Book.FundProfileId, null, FundStructureNodeKindDto.Entity, Arg.Any<CancellationToken>())
+                .Returns(_ => EntityBookAvailable ? [entityBook] : []);
+            var ownership = Substitute.For<IFundProfileTenancyRegistry>();
+            ownership.ResolveAsync(Book.FundProfileId, Arg.Any<CancellationToken>()).Returns(_ => Owner);
+            var books = Substitute.For<ILedgerBookService>();
+            books.GetBookAsync(Book.LedgerBookId, Arg.Any<CancellationToken>()).Returns(_ => MissingSubjectBook ? null :
                 new LedgerBookDto(Book.LedgerBookId, Book.FundProfileId, nodeId, kind, Book.DisplayName, Book.BaseCurrency, now, now));
-            Accounts.Setup(x => x.GetAccountAsync(accountId, It.IsAny<CancellationToken>())).ReturnsAsync(() => MissingAccount ? null : Account);
-            var nativeSubjects = new CloseReadinessSubjectSource(books.Object, Accounts.Object);
-            var subjects = new Mock<ICloseReadinessSubjectSource>(MockBehavior.Strict);
-            subjects.Setup(x => x.GetSubjectAsync(It.IsAny<CloseReadinessScopeDto>(), It.IsAny<CancellationToken>()))
-                .Returns(async (CloseReadinessScopeDto scope, CancellationToken ct) =>
+            Accounts.GetAccountAsync(accountId, Arg.Any<CancellationToken>()).Returns(_ => MissingAccount ? null : Account);
+            var nativeSubjects = new CloseReadinessSubjectSource(books, Accounts);
+            var subjects = Substitute.For<ICloseReadinessSubjectSource>();
+            subjects.GetSubjectAsync(Arg.Any<CloseReadinessScopeDto>(), Arg.Any<CancellationToken>())
+                .Returns(async callInfo =>
                 {
+                    var scope = callInfo.ArgAt<CloseReadinessScopeDto>(0);
+                    var ct = callInfo.ArgAt<CancellationToken>(1);
                     var subject = await nativeSubjects.GetSubjectAsync(scope, ct);
                     return subject is null ? null : TransformSubject(subject);
                 });
-            var structure = new Mock<IFundStructureStore>(MockBehavior.Strict);
-            structure.Setup(x => x.GetNodeTenantsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(() =>
-                new FundStructureTenantMap(Partitioned, new Dictionary<Guid, string> { [EntityId] = EntityTenant }));
-            var authorization = new Mock<IScopedAuthorizationService>(MockBehavior.Strict);
-            authorization.Setup(x => x.AuthorizeManyAsync(Actor, UserPermission.ViewLedgerReports, AccessScopeKindDto.LegalEntity,
-                It.IsAny<IReadOnlyCollection<Guid>>(), UserPermission.ViewLedgerReports, It.IsAny<CancellationToken>()))
-                .ReturnsAsync((string actor, UserPermission permission, AccessScopeKindDto scope, IReadOnlyCollection<Guid> ids,
-                    UserPermission _, CancellationToken _) => (IReadOnlyDictionary<Guid, ScopedAuthorizationDecisionDto>)ids.ToDictionary(id => id,
-                        id => new ScopedAuthorizationDecisionDto(EntityReportAllowed && id == EntityId, actor, permission, scope, id, "Synthetic reporting decision")));
-            var accessor = new HttpContextAccessor { HttpContext = Http };
-            var access = new HttpContextIntercompanyAgreementAccessAuthority(accessor, structure.Object);
-            Schedules.Setup(x => x.GetAsync(Tenant, Company, Book.FundProfileId, Book.LedgerBookId, Period.EndDate, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new IntercompanyBalanceScheduleDto(Tenant, Company, Book.FundProfileId, Book.LedgerBookId, Period.EndDate, true, [], [], "synthetic-source"));
-            Agreements.Setup(x => x.ListAsync(new(Tenant, Actor), It.IsAny<IntercompanyAgreementQueryDto>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new IntercompanyAgreementListDto([], null));
-            var lifecycle = new Mock<IEntityLifecycleService>(MockBehavior.Strict);
-            lifecycle.Setup(x => x.GetAsync(EntityId, null, It.IsAny<CancellationToken>())).ReturnsAsync((EntityLifecycleRevisionDto?)null);
-            var nativeMonitor = new IntercompanyObligationMonitorService(Schedules.Object, Agreements.Object, lifecycle.Object, journals.Object, access);
-            Monitor.Setup(x => x.EvaluateAsync(new(Tenant, Actor), Company, It.IsAny<IntercompanyObligationMonitorRequestDto>(), It.IsAny<CancellationToken>()))
-                .Returns((IntercompanyAgreementCallContext context, string? company, IntercompanyObligationMonitorRequestDto request, CancellationToken ct) =>
+            var structure = Substitute.For<IFundStructureStore>();
+            structure.GetNodeTenantsAsync(Arg.Any<CancellationToken>()).Returns(_ => new FundStructureTenantMap(Partitioned, new Dictionary<Guid, string> { [EntityId] = EntityTenant }));
+            var authorization = Substitute.For<IScopedAuthorizationService>();
+            authorization.AuthorizeManyAsync(Actor, UserPermission.ViewLedgerReports, AccessScopeKindDto.LegalEntity,
+                Arg.Any<IReadOnlyCollection<Guid>>(), UserPermission.ViewLedgerReports, Arg.Any<CancellationToken>())
+                .Returns(callInfo =>
                 {
+                    var actor = callInfo.ArgAt<string>(0);
+                    var permission = callInfo.ArgAt<UserPermission>(1);
+                    var scope = callInfo.ArgAt<AccessScopeKindDto>(2);
+                    var ids = callInfo.ArgAt<IReadOnlyCollection<Guid>>(3);
+                    return (IReadOnlyDictionary<Guid, ScopedAuthorizationDecisionDto>)ids.ToDictionary(id => id,
+                        id => new ScopedAuthorizationDecisionDto(EntityReportAllowed && id == EntityId, actor, permission, scope, id, "Synthetic reporting decision"));
+                });
+            var accessor = new HttpContextAccessor { HttpContext = Http };
+            var access = new HttpContextIntercompanyAgreementAccessAuthority(accessor, structure);
+            Schedules.GetAsync(Tenant, Company, Book.FundProfileId, Book.LedgerBookId, Period.EndDate, Arg.Any<CancellationToken>())
+                .Returns(new IntercompanyBalanceScheduleDto(Tenant, Company, Book.FundProfileId, Book.LedgerBookId, Period.EndDate, true, [], [], "synthetic-source"));
+            Agreements.ListAsync(new(Tenant, Actor), Arg.Any<IntercompanyAgreementQueryDto>(), Arg.Any<CancellationToken>())
+                .Returns(new IntercompanyAgreementListDto([], null));
+            var lifecycle = Substitute.For<IEntityLifecycleService>();
+            lifecycle.GetAsync(EntityId, null, Arg.Any<CancellationToken>()).Returns((EntityLifecycleRevisionDto?)null);
+            var nativeMonitor = new IntercompanyObligationMonitorService(Schedules, Agreements, lifecycle, journals, access);
+            Monitor.EvaluateAsync(new(Tenant, Actor), Company, Arg.Any<IntercompanyObligationMonitorRequestDto>(), Arg.Any<CancellationToken>())
+                .Returns(callInfo =>
+                {
+                    var context = callInfo.ArgAt<IntercompanyAgreementCallContext>(0);
+                    var company = callInfo.ArgAt<string?>(1);
+                    var request = callInfo.ArgAt<IntercompanyObligationMonitorRequestDto>(2);
+                    var ct = callInfo.ArgAt<CancellationToken>(3);
                     CapturedRequest = request;
                     return nativeMonitor.EvaluateAsync(context, company, request, ct);
                 });
             var services = new ServiceCollection();
             services.AddSingleton<IHttpContextAccessor>(accessor);
-            services.AddSingleton(journals.Object);
-            services.AddSingleton(ownership.Object);
-            services.AddSingleton(Monitor.Object);
-            services.AddSingleton(authorization.Object);
+            services.AddSingleton(journals);
+            services.AddSingleton(ownership);
+            services.AddSingleton(Monitor);
+            services.AddSingleton(authorization);
             if (registerSubject)
-                services.AddSingleton(subjects.Object);
+                services.AddSingleton(subjects);
             _services = services.BuildServiceProvider();
             Http.RequestServices = _services;
             Http.Items[LoginSessionMiddleware.CurrentUserKey] = Actor;

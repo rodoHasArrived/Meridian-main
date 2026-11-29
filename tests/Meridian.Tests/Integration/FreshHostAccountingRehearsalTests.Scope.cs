@@ -19,7 +19,7 @@ using Meridian.Storage.Ledger;
 using Meridian.Storage.SecurityMaster;
 using Meridian.Tests.Storage;
 using Meridian.Ui.Shared.Services;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Tests.Integration;
 
@@ -147,17 +147,17 @@ public sealed partial class FreshHostAccountingRehearsalTests
         var history = new PostgresEntityLifecycleStore(scope.Structure);
         // No fund-account node participates in the entity-owned book. A strict read-only adapter
         // supplies the empty account inventory; it cannot approve a posting or manufacture a node.
-        var accounts = new Mock<IFundAccountService>(MockBehavior.Strict);
-        accounts.Setup(x => x.QueryAccountsAsync(It.IsAny<AccountStructureQuery>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(Array.Empty<AccountSummaryDto>());
-        var structure = new PostgresFundStructureService(graph, accounts.Object, new FundStructurePolicyService(),
+        var accounts = Substitute.For<IFundAccountService>();
+        accounts.QueryAccountsAsync(Arg.Any<AccountStructureQuery>(), Arg.Any<CancellationToken>())
+            .Returns(Array.Empty<AccountSummaryDto>());
+        var structure = new PostgresFundStructureService(graph, accounts, new FundStructurePolicyService(),
             tenantAccessor: tenant, entityLifecycleStore: history);
         var agreements = new PostgresIntercompanyAgreementStore(scope.Structure);
         var arrangements = new PostgresIntercompanyAccountingArrangementStore(scope.Structure);
         // Ordinary cash-equity accounts have no intercompany bindings. If an arrangement ever
         // needs approval/scope resolution, fail this test instead of silently approving it.
-        var arrangementScope = new Mock<IIntercompanyAccountingArrangementScopeAuthority>(MockBehavior.Strict);
-        var profiles = new IntercompanyAccountingArrangementService(arrangements, arrangementScope.Object,
+        var arrangementScope = Substitute.For<IIntercompanyAccountingArrangementScopeAuthority>();
+        var profiles = new IntercompanyAccountingArrangementService(arrangements, arrangementScope,
             new IntercompanyAccountingArrangementLegalAuthority(agreements));
         var plain = new PostgresLedgerJournalStore(scope.Ledger, tenant);
         var intercompany = new IntercompanyLedgerPostingAuthority(arrangements, profiles,

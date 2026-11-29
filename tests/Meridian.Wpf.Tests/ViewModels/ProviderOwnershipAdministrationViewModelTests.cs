@@ -10,7 +10,6 @@ using Meridian.Core.Config;
 using Meridian.DataIntegration.Credentials;
 using Meridian.Wpf.Services;
 using Meridian.Wpf.ViewModels.Settings;
-using Moq;
 
 namespace Meridian.Wpf.Tests.ViewModels;
 
@@ -31,12 +30,12 @@ public sealed class ProviderOwnershipAdministrationViewModelTests
     [Fact]
     public async Task LoadConnections_KeepsOnlyCompleteUniqueOwnedConnectionsForTheProvider()
     {
-        var client = new Mock<IWorkstationProviderOwnershipApiClient>();
-        client.Setup(c => c.GetConnectionsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(ApiResponse<ProviderConnectionDto[]>.Ok(
+        var client = Substitute.For<IWorkstationProviderOwnershipApiClient>();
+        client.GetConnectionsAsync(Arg.Any<CancellationToken>()).Returns(ApiResponse<ProviderConnectionDto[]>.Ok(
         [
             Connection("paper-a"), Connection("dup"), Connection("dup"), Connection("no-account", account: null), Connection("other", family: "polygon")
         ]));
-        var view = new ProviderOwnershipAdministrationViewModel(client.Object) { ProviderId = "Alpaca" };
+        var view = new ProviderOwnershipAdministrationViewModel(client) { ProviderId = "Alpaca" };
 
         await view.LoadConnectionsCommand.ExecuteAsync(null);
 
@@ -47,20 +46,16 @@ public sealed class ProviderOwnershipAdministrationViewModelTests
     [Fact]
     public async Task Migrate_EchoesPreviewedGeneration_ThenRollsBackTheSameReceipt()
     {
-        var client = new Mock<IWorkstationProviderOwnershipApiClient>();
-        client.Setup(c => c.PreviewMigrationAsync("paper-a", "alpaca", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(ApiResponse<ProviderCredentialStoreStatus>.Ok(Status("gen-1")));
+        var client = Substitute.For<IWorkstationProviderOwnershipApiClient>();
+        client.PreviewMigrationAsync("paper-a", "alpaca", Arg.Any<CancellationToken>())
+            .Returns(ApiResponse<ProviderCredentialStoreStatus>.Ok(Status("gen-1")));
         ProviderCredentialMigrationRequest? migrated = null;
-        client.Setup(c => c.MigrateAsync("paper-a", It.IsAny<ProviderCredentialMigrationRequest>(), It.IsAny<CancellationToken>()))
-            .Callback<string, ProviderCredentialMigrationRequest, CancellationToken>((_, request, _) => migrated = request)
-            .ReturnsAsync((string _, ProviderCredentialMigrationRequest request, CancellationToken _) =>
-                ApiResponse<ProviderCredentialMigrationReceipt>.Ok(Receipt(request.MigrationId, false)));
+        client.MigrateAsync("paper-a", Arg.Any<ProviderCredentialMigrationRequest>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo => { var request = callInfo.ArgAt<ProviderCredentialMigrationRequest>(1); return ApiResponse<ProviderCredentialMigrationReceipt>.Ok(Receipt(request.MigrationId, false)); }).AndDoes(callInfo => { var request = callInfo.ArgAt<ProviderCredentialMigrationRequest>(1); migrated = request; });
         ProviderCredentialMigrationRequest? rolledBack = null;
-        client.Setup(c => c.RollbackAsync("paper-a", It.IsAny<ProviderCredentialMigrationRequest>(), It.IsAny<CancellationToken>()))
-            .Callback<string, ProviderCredentialMigrationRequest, CancellationToken>((_, request, _) => rolledBack = request)
-            .ReturnsAsync((string _, ProviderCredentialMigrationRequest request, CancellationToken _) =>
-                ApiResponse<ProviderCredentialMigrationReceipt>.Ok(Receipt(request.MigrationId, true)));
-        var view = new ProviderOwnershipAdministrationViewModel(client.Object) { ProviderId = "alpaca" };
+        client.RollbackAsync("paper-a", Arg.Any<ProviderCredentialMigrationRequest>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo => { var request = callInfo.ArgAt<ProviderCredentialMigrationRequest>(1); return ApiResponse<ProviderCredentialMigrationReceipt>.Ok(Receipt(request.MigrationId, true)); }).AndDoes(callInfo => { var request = callInfo.ArgAt<ProviderCredentialMigrationRequest>(1); rolledBack = request; });
+        var view = new ProviderOwnershipAdministrationViewModel(client) { ProviderId = "alpaca" };
         view.OwnedConnections.Add(Connection("paper-a"));
         view.SelectedConnection = view.OwnedConnections[0];
 
@@ -88,12 +83,12 @@ public sealed class ProviderOwnershipAdministrationViewModelTests
     [Fact]
     public async Task PreviewWithoutGeneration_BlocksMigration_AndForbiddenBindExplainsPermissions()
     {
-        var client = new Mock<IWorkstationProviderOwnershipApiClient>();
-        client.Setup(c => c.PreviewMigrationAsync("paper-a", "alpaca", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(ApiResponse<ProviderCredentialStoreStatus>.Ok(Status(null)));
-        client.Setup(c => c.BindRuntimeCredentialAsync("paper-a", It.IsAny<BindProviderRuntimeCredentialRequest>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(ApiResponse<ProviderRuntimeCredentialBinding>.Fail("Forbidden", 403));
-        var view = new ProviderOwnershipAdministrationViewModel(client.Object) { ProviderId = "alpaca" };
+        var client = Substitute.For<IWorkstationProviderOwnershipApiClient>();
+        client.PreviewMigrationAsync("paper-a", "alpaca", Arg.Any<CancellationToken>())
+            .Returns(ApiResponse<ProviderCredentialStoreStatus>.Ok(Status(null)));
+        client.BindRuntimeCredentialAsync("paper-a", Arg.Any<BindProviderRuntimeCredentialRequest>(), Arg.Any<CancellationToken>())
+            .Returns(ApiResponse<ProviderRuntimeCredentialBinding>.Fail("Forbidden", 403));
+        var view = new ProviderOwnershipAdministrationViewModel(client) { ProviderId = "alpaca" };
         view.OwnedConnections.Add(Connection("paper-a"));
         view.SelectedConnection = view.OwnedConnections[0];
 
@@ -109,16 +104,14 @@ public sealed class ProviderOwnershipAdministrationViewModelTests
     [Fact]
     public async Task Bind_ShowsPendingRestart_AndApplyClearsItOnlyWhenTheHostRecycles()
     {
-        var client = new Mock<IWorkstationProviderOwnershipApiClient>();
-        client.Setup(c => c.BindRuntimeCredentialAsync("paper-a", It.IsAny<BindProviderRuntimeCredentialRequest>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(ApiResponse<ProviderRuntimeCredentialBinding>.Ok(new ProviderRuntimeCredentialBinding("alpaca", "tenant-a", "paper-a")));
+        var client = Substitute.For<IWorkstationProviderOwnershipApiClient>();
+        client.BindRuntimeCredentialAsync("paper-a", Arg.Any<BindProviderRuntimeCredentialRequest>(), Arg.Any<CancellationToken>())
+            .Returns(ApiResponse<ProviderRuntimeCredentialBinding>.Ok(new ProviderRuntimeCredentialBinding("alpaca", "tenant-a", "paper-a")));
         var bound = new DateTimeOffset(2026, 10, 31, 0, 0, 0, TimeSpan.Zero);
-        client.Setup(c => c.GetRuntimeCredentialStatusAsync("paper-a", "alpaca", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(ApiResponse<ProviderRuntimeCredentialApplicationStatus>.Ok(new("alpaca", "tenant-a", "paper-a", true, true, bound, null, "pending")));
-        client.SetupSequence(c => c.ApplyRuntimeCredentialAsync("paper-a", It.IsAny<ApplyProviderRuntimeCredentialRequest>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(ApiResponse<ProviderRuntimeCredentialApplicationStatus>.Ok(new("alpaca", "tenant-a", "paper-a", true, true, bound, null, "pending")))
-            .ReturnsAsync(ApiResponse<ProviderRuntimeCredentialApplicationStatus>.Ok(new("alpaca", "tenant-a", "paper-a", true, false, bound, bound.AddMinutes(5), "applied")));
-        var view = new ProviderOwnershipAdministrationViewModel(client.Object) { ProviderId = "alpaca" };
+        client.GetRuntimeCredentialStatusAsync("paper-a", "alpaca", Arg.Any<CancellationToken>())
+            .Returns(ApiResponse<ProviderRuntimeCredentialApplicationStatus>.Ok(new("alpaca", "tenant-a", "paper-a", true, true, bound, null, "pending")));
+        client.ApplyRuntimeCredentialAsync("paper-a", Arg.Any<ApplyProviderRuntimeCredentialRequest>(), Arg.Any<CancellationToken>()).Returns(_ => ApiResponse<ProviderRuntimeCredentialApplicationStatus>.Ok(new("alpaca", "tenant-a", "paper-a", true, true, bound, null, "pending")), _ => ApiResponse<ProviderRuntimeCredentialApplicationStatus>.Ok(new("alpaca", "tenant-a", "paper-a", true, false, bound, bound.AddMinutes(5), "applied")));
+        var view = new ProviderOwnershipAdministrationViewModel(client) { ProviderId = "alpaca" };
         view.OwnedConnections.Add(Connection("paper-a"));
         view.SelectedConnection = view.OwnedConnections[0];
 
@@ -139,18 +132,15 @@ public sealed class ProviderOwnershipAdministrationViewModelTests
     [Fact]
     public async Task Finalize_EndsRollback_AndMarksTheReceiptFinalized()
     {
-        var client = new Mock<IWorkstationProviderOwnershipApiClient>();
-        client.Setup(c => c.PreviewMigrationAsync("paper-a", "alpaca", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(ApiResponse<ProviderCredentialStoreStatus>.Ok(Status("gen-1")));
-        client.Setup(c => c.MigrateAsync("paper-a", It.IsAny<ProviderCredentialMigrationRequest>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((string _, ProviderCredentialMigrationRequest request, CancellationToken _) =>
-                ApiResponse<ProviderCredentialMigrationReceipt>.Ok(Receipt(request.MigrationId, false) with { OAuthTokenTransferred = true }));
+        var client = Substitute.For<IWorkstationProviderOwnershipApiClient>();
+        client.PreviewMigrationAsync("paper-a", "alpaca", Arg.Any<CancellationToken>())
+            .Returns(ApiResponse<ProviderCredentialStoreStatus>.Ok(Status("gen-1")));
+        client.MigrateAsync("paper-a", Arg.Any<ProviderCredentialMigrationRequest>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo => { var request = callInfo.ArgAt<ProviderCredentialMigrationRequest>(1); return ApiResponse<ProviderCredentialMigrationReceipt>.Ok(Receipt(request.MigrationId, false) with { OAuthTokenTransferred = true }); });
         ProviderCredentialMigrationRequest? finalized = null;
-        client.Setup(c => c.FinalizeAsync("paper-a", It.IsAny<ProviderCredentialMigrationRequest>(), It.IsAny<CancellationToken>()))
-            .Callback<string, ProviderCredentialMigrationRequest, CancellationToken>((_, request, _) => finalized = request)
-            .ReturnsAsync((string _, ProviderCredentialMigrationRequest request, CancellationToken _) =>
-                ApiResponse<ProviderCredentialMigrationReceipt>.Ok(Receipt(request.MigrationId, false) with { OAuthTokenTransferred = true, FinalizedBy = "controller", FinalizedAt = new DateTimeOffset(2026, 11, 1, 0, 0, 0, TimeSpan.Zero) }));
-        var view = new ProviderOwnershipAdministrationViewModel(client.Object) { ProviderId = "alpaca" };
+        client.FinalizeAsync("paper-a", Arg.Any<ProviderCredentialMigrationRequest>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo => { var request = callInfo.ArgAt<ProviderCredentialMigrationRequest>(1); return ApiResponse<ProviderCredentialMigrationReceipt>.Ok(Receipt(request.MigrationId, false) with { OAuthTokenTransferred = true, FinalizedBy = "controller", FinalizedAt = new DateTimeOffset(2026, 11, 1, 0, 0, 0, TimeSpan.Zero) }); }).AndDoes(callInfo => { var request = callInfo.ArgAt<ProviderCredentialMigrationRequest>(1); finalized = request; });
+        var view = new ProviderOwnershipAdministrationViewModel(client) { ProviderId = "alpaca" };
         view.OwnedConnections.Add(Connection("paper-a"));
         view.SelectedConnection = view.OwnedConnections[0];
 
@@ -172,12 +162,11 @@ public sealed class ProviderOwnershipAdministrationViewModelTests
     [Fact]
     public async Task CreateConnection_SendsNoTenantOrActor()
     {
-        var client = new Mock<IWorkstationProviderOwnershipApiClient>();
+        var client = Substitute.For<IWorkstationProviderOwnershipApiClient>();
         CreateOwnedProviderConnectionRequest? sent = null;
-        client.Setup(c => c.CreateOwnedConnectionAsync(It.IsAny<CreateOwnedProviderConnectionRequest>(), It.IsAny<CancellationToken>()))
-            .Callback<CreateOwnedProviderConnectionRequest, CancellationToken>((request, _) => sent = request)
-            .ReturnsAsync(ApiResponse<ProviderConnectionDto>.Ok(Connection("paper-c")));
-        var view = new ProviderOwnershipAdministrationViewModel(client.Object)
+        client.CreateOwnedConnectionAsync(Arg.Any<CreateOwnedProviderConnectionRequest>(), Arg.Any<CancellationToken>())
+            .Returns(ApiResponse<ProviderConnectionDto>.Ok(Connection("paper-c"))).AndDoes(callInfo => { var request = callInfo.ArgAt<CreateOwnedProviderConnectionRequest>(0); sent = request; });
+        var view = new ProviderOwnershipAdministrationViewModel(client)
         {
             ProviderId = "alpaca", NewConnectionId = "paper-c", NewDisplayName = "Paper C", NewExternalAccountId = "acct-c", NewEnvironment = "paper"
         };

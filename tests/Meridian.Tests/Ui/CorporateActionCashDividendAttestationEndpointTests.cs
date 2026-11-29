@@ -15,7 +15,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Tests.Ui;
 
@@ -168,7 +168,7 @@ public sealed class CorporateActionCashDividendAttestationEndpointTests
         fixture.DeclarationCommand.AccountRoleBinding.Should().Be(Binding());
         fixture.DeclarationCommand.Authority.Should().Be(new CashDividendDeclarationAuthorityDto(true,
             OperationsActionOriginDto.HumanOperator, true));
-        fixture.Service.Verify(service => service.PreviewCashDividendAsync(CaseId, "tenant-a", "company-a", It.IsAny<CancellationToken>()), Times.Once);
+        _ = fixture.Service.Received(1).PreviewCashDividendAsync(CaseId, "tenant-a", "company-a", Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -201,8 +201,8 @@ public sealed class CorporateActionCashDividendAttestationEndpointTests
         fixture.DeclarationCommand!.Enabled.Should().BeFalse();
         fixture.DeclarationCommand.AccountRoleBinding.Should().BeNull("native store preserves the original binding for an omitted withdrawal binding");
         fixture.DeclarationCommand.Authority!.CanBindAccountingRoles.Should().BeFalse();
-        fixture.Service.Verify(service => service.PreviewCashDividendAsync(It.IsAny<Guid>(), It.IsAny<string>(),
-            It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        _ = fixture.Service.DidNotReceive().PreviewCashDividendAsync(Arg.Any<Guid>(), Arg.Any<string>(),
+            Arg.Any<string>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -213,8 +213,8 @@ public sealed class CorporateActionCashDividendAttestationEndpointTests
         fixture.DeclarationReplay = new(Declaration(), true);
         (await fixture.Client.PostAsJsonAsync(Route + "/declaration", DeclarationBody(), Json)).EnsureSuccessStatusCode();
         fixture.DeclarationCommand.Should().BeNull();
-        fixture.Service.Verify(service => service.PreviewCashDividendAsync(It.IsAny<Guid>(), It.IsAny<string>(),
-            It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        _ = fixture.Service.DidNotReceive().PreviewCashDividendAsync(Arg.Any<Guid>(), Arg.Any<string>(),
+            Arg.Any<string>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -333,7 +333,7 @@ public sealed class CorporateActionCashDividendAttestationEndpointTests
         public CorporateActionProcessingCaseDto Case { get; set; } = new(CaseId, Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(),
             new("tenant-a", "company-a", FundProfileId: "fund-a", LedgerBookId: BookId.ToString("D"), PeriodId: "2026-11", FunctionalCurrency: "USD"),
             CorporateActionCaseStates.ReadyForApproval, 7, null, null, null, "principal-a", DateTimeOffset.UnixEpoch, "principal-a", DateTimeOffset.UnixEpoch);
-        public Mock<ICorporateActionCashDividendAccountingService> Service { get; } = new();
+        public ICorporateActionCashDividendAccountingService Service { get; } = Substitute.For<ICorporateActionCashDividendAccountingService>();
         public AttestCorporateActionCashDividendRequestDto? AttestCommand { get; set; }
         public PostAttestedCorporateActionCashDividendRequestDto? PostCommand { get; set; }
         public ChangeCashDividendAttestationDeclarationRequestDto? DeclarationCommand { get; set; }
@@ -343,38 +343,34 @@ public sealed class CorporateActionCashDividendAttestationEndpointTests
         public static async Task<Fixture> CreateAsync(bool registerService = true)
         {
             var fixture = new Fixture();
-            var cases = new Mock<ICorporateActionOperationsStore>();
-            cases.Setup(store => store.GetCaseAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync((Guid caseId, string tenantId, string companyId, CancellationToken _) =>
-                    caseId == CaseId && tenantId == "tenant-a" && companyId == "company-a" ? fixture.Case : null);
-            var native = new Mock<ICorporateActionCashDividendAccountingStore>();
-            native.Setup(store => store.GetCashDividendDeclarationStateAsync("tenant-a", "company-a", It.IsAny<CancellationToken>()))
-                .ReturnsAsync(() => new("tenant-a", "company-a", fixture.PolicyEnabled,
+            var cases = Substitute.For<ICorporateActionOperationsStore>();
+            cases.GetCaseAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+                .Returns(callInfo => { var caseId = callInfo.ArgAt<Guid>(0); var tenantId = callInfo.ArgAt<string>(1); var companyId = callInfo.ArgAt<string>(2); return caseId == CaseId && tenantId == "tenant-a" && companyId == "company-a" ? fixture.Case : null; });
+            var native = Substitute.For<ICorporateActionCashDividendAccountingStore>();
+            native.GetCashDividendDeclarationStateAsync("tenant-a", "company-a", Arg.Any<CancellationToken>())
+                .Returns(_ => new("tenant-a", "company-a", fixture.PolicyEnabled,
                     CorporateActionCashDividendAttestationPolicy.Version, CorporateActionCashDividendAttestationPolicy.PolicyHash, Declaration(), [Declaration()]));
-            native.Setup(store => store.GetCashDividendDeclarationAsync("tenant-a", "company-a", It.IsAny<CancellationToken>())).ReturnsAsync(Declaration());
-            native.Setup(store => store.GetCashDividendAttestationAsync(CaseId, "tenant-a", "company-a", It.IsAny<CancellationToken>()))
-                .ReturnsAsync(() => fixture.Attestation);
-            native.Setup(store => store.GetCashDividendDeclarationReceiptAsync(It.IsAny<ChangeCashDividendAttestationDeclarationRequestDto>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(() => fixture.DeclarationReplay);
-            native.Setup(store => store.ChangeCashDividendDeclarationAsync(It.IsAny<ChangeCashDividendAttestationDeclarationRequestDto>(), It.IsAny<CancellationToken>()))
-                .Callback<ChangeCashDividendAttestationDeclarationRequestDto, CancellationToken>((request, _) => fixture.DeclarationCommand = request)
-                .ReturnsAsync(new CashDividendAttestationDeclarationResultDto(Declaration(), false));
-            fixture.Service.Setup(service => service.PreviewCashDividendAsync(CaseId, "tenant-a", "company-a", It.IsAny<CancellationToken>()))
-                .Returns(() => fixture.PreviewError is not null
+            native.GetCashDividendDeclarationAsync("tenant-a", "company-a", Arg.Any<CancellationToken>()).Returns(Declaration());
+            native.GetCashDividendAttestationAsync(CaseId, "tenant-a", "company-a", Arg.Any<CancellationToken>())
+                .Returns(_ => fixture.Attestation);
+            native.GetCashDividendDeclarationReceiptAsync(Arg.Any<ChangeCashDividendAttestationDeclarationRequestDto>(), Arg.Any<CancellationToken>())
+                .Returns(_ => fixture.DeclarationReplay);
+            native.ChangeCashDividendDeclarationAsync(Arg.Any<ChangeCashDividendAttestationDeclarationRequestDto>(), Arg.Any<CancellationToken>())
+                .Returns(new CashDividendAttestationDeclarationResultDto(Declaration(), false)).AndDoes(callInfo => { var request = callInfo.ArgAt<ChangeCashDividendAttestationDeclarationRequestDto>(0); fixture.DeclarationCommand = request; });
+            fixture.Service.PreviewCashDividendAsync(CaseId, "tenant-a", "company-a", Arg.Any<CancellationToken>())
+                .Returns(_ => fixture.PreviewError is not null
                     ? Task.FromException<CorporateActionCashDividendPreviewDto>(fixture.PreviewError)
                     : Task.FromResult(fixture.Preview()));
-            fixture.Service.Setup(service => service.AttestCashDividendAsync(It.IsAny<AttestCorporateActionCashDividendRequestDto>(), It.IsAny<CancellationToken>()))
-                .Callback<AttestCorporateActionCashDividendRequestDto, CancellationToken>((request, _) => fixture.AttestCommand = request)
-                .ReturnsAsync((CorporateActionCashDividendAttestationResultDto)null!);
-            fixture.Service.Setup(service => service.PostAttestedCashDividendAsync(It.IsAny<PostAttestedCorporateActionCashDividendRequestDto>(), It.IsAny<CancellationToken>()))
-                .Callback<PostAttestedCorporateActionCashDividendRequestDto, CancellationToken>((request, _) => fixture.PostCommand = request)
-                .ReturnsAsync((CorporateActionCashDividendPostingResultDto)null!);
+            fixture.Service.AttestCashDividendAsync(Arg.Any<AttestCorporateActionCashDividendRequestDto>(), Arg.Any<CancellationToken>())
+                .Returns((CorporateActionCashDividendAttestationResultDto)null!).AndDoes(callInfo => { var request = callInfo.ArgAt<AttestCorporateActionCashDividendRequestDto>(0); fixture.AttestCommand = request; });
+            fixture.Service.PostAttestedCashDividendAsync(Arg.Any<PostAttestedCorporateActionCashDividendRequestDto>(), Arg.Any<CancellationToken>())
+                .Returns((CorporateActionCashDividendPostingResultDto)null!).AndDoes(callInfo => { var request = callInfo.ArgAt<PostAttestedCorporateActionCashDividendRequestDto>(0); fixture.PostCommand = request; });
             var builder = WebApplication.CreateBuilder();
             builder.WebHost.UseTestServer();
-            builder.Services.AddSingleton(cases.Object);
-            builder.Services.AddSingleton(native.Object);
+            builder.Services.AddSingleton(cases);
+            builder.Services.AddSingleton(native);
             if (registerService)
-                builder.Services.AddSingleton(fixture.Service.Object);
+                builder.Services.AddSingleton(fixture.Service);
             builder.Services.ConfigureHttpJsonOptions(options => options.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
             builder.Services.AddRateLimiter(options => options.AddPolicy(UiEndpoints.MutationRateLimitPolicy,
                 _ => RateLimitPartition.GetNoLimiter("cash-dividend-tests")));

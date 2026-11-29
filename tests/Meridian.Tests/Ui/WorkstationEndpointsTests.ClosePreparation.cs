@@ -10,7 +10,8 @@ using Meridian.Identity.Auth;
 using Meridian.Storage.Ledger;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
-using Moq;
+using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 
 namespace Meridian.Tests.Ui;
 
@@ -29,9 +30,9 @@ public sealed partial class WorkstationEndpointsTests
         using var response = await fixture.PostAsync(app.GetTestClient(), operation);
 
         response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
-        fixture.Preparation.VerifyNoOtherCalls();
-        fixture.Close.VerifyNoOtherCalls();
-        fixture.Books.VerifyNoOtherCalls();
+        fixture.Preparation.ReceivedCalls().Should().BeEmpty();
+        fixture.Close.ReceivedCalls().Should().BeEmpty();
+        fixture.Books.ReceivedCalls().Should().BeEmpty();
     }
 
     [Theory]
@@ -52,9 +53,9 @@ public sealed partial class WorkstationEndpointsTests
         using var response = await fixture.PostAsync(app.GetTestClient(), operation);
 
         response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
-        fixture.Preparation.VerifyNoOtherCalls();
-        fixture.Close.VerifyNoOtherCalls();
-        fixture.Books.VerifyNoOtherCalls();
+        fixture.Preparation.ReceivedCalls().Should().BeEmpty();
+        fixture.Close.ReceivedCalls().Should().BeEmpty();
+        fixture.Books.ReceivedCalls().Should().BeEmpty();
     }
 
     [Theory]
@@ -71,9 +72,9 @@ public sealed partial class WorkstationEndpointsTests
         using var response = await fixture.PostAsync(app.GetTestClient(), operation);
 
         response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
-        fixture.Preparation.VerifyNoOtherCalls();
-        fixture.Close.VerifyNoOtherCalls();
-        fixture.Books.VerifyNoOtherCalls();
+        fixture.Preparation.ReceivedCalls().Should().BeEmpty();
+        fixture.Close.ReceivedCalls().Should().BeEmpty();
+        fixture.Books.ReceivedCalls().Should().BeEmpty();
     }
 
     [Fact]
@@ -92,15 +93,15 @@ public sealed partial class WorkstationEndpointsTests
             response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
         }
 
-        fixture.Preparation.Verify(service => service.CaptureTemplateAsync(
-            It.Is<CaptureClosePlanTemplateRequestDto>(request => request.Actor == "authenticated-accountant"),
-            "authenticated-accountant", "tenant-test", "tenant-test", It.IsAny<CancellationToken>()), Times.Once);
-        fixture.Preparation.Verify(service => service.PreviewAsync(
-            It.Is<PreviewClosePreparationRequestDto>(request => request.Actor == "authenticated-accountant"),
-            "authenticated-accountant", "tenant-test", "tenant-test", It.IsAny<CancellationToken>()), Times.Once);
-        fixture.Preparation.Verify(service => service.CreateAsync(
-            It.Is<CreatePreparedClosePlanRequestDto>(request => request.Actor == "authenticated-accountant"),
-            "authenticated-accountant", "tenant-test", "tenant-test", It.IsAny<CancellationToken>()), Times.Once);
+        _ = fixture.Preparation.Received(1).CaptureTemplateAsync(
+            Arg.Is<CaptureClosePlanTemplateRequestDto>(request => request.Actor == "authenticated-accountant"),
+            "authenticated-accountant", "tenant-test", "tenant-test", Arg.Any<CancellationToken>());
+        _ = fixture.Preparation.Received(1).PreviewAsync(
+            Arg.Is<PreviewClosePreparationRequestDto>(request => request.Actor == "authenticated-accountant"),
+            "authenticated-accountant", "tenant-test", "tenant-test", Arg.Any<CancellationToken>());
+        _ = fixture.Preparation.Received(1).CreateAsync(
+            Arg.Is<CreatePreparedClosePlanRequestDto>(request => request.Actor == "authenticated-accountant"),
+            "authenticated-accountant", "tenant-test", "tenant-test", Arg.Any<CancellationToken>());
     }
 
     [Theory]
@@ -115,21 +116,21 @@ public sealed partial class WorkstationEndpointsTests
         using var response = await fixture.PostAsync(app.GetTestClient(), operation);
 
         response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
-        fixture.Preparation.Verify(service => service.PreviewAsync(
-            It.IsAny<PreviewClosePreparationRequestDto>(), It.IsAny<string>(), It.IsAny<string>(),
-            It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
-        fixture.Preparation.Verify(service => service.CreateAsync(
-            It.IsAny<CreatePreparedClosePlanRequestDto>(), It.IsAny<string>(), It.IsAny<string>(),
-            It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        _ = fixture.Preparation.DidNotReceive().PreviewAsync(
+            Arg.Any<PreviewClosePreparationRequestDto>(), Arg.Any<string>(), Arg.Any<string>(),
+            Arg.Any<string>(), Arg.Any<CancellationToken>());
+        _ = fixture.Preparation.DidNotReceive().CreateAsync(
+            Arg.Any<CreatePreparedClosePlanRequestDto>(), Arg.Any<string>(), Arg.Any<string>(),
+            Arg.Any<string>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
     public async Task ClosePreparation_StalePreviewIsReportedAsConflict()
     {
         var fixture = new ClosePreparationEndpointFixture();
-        fixture.Preparation.Setup(service => service.CreateAsync(
-                It.IsAny<CreatePreparedClosePlanRequestDto>(), "ops-user", "tenant-test", "tenant-test",
-                It.IsAny<CancellationToken>()))
+        fixture.Preparation.CreateAsync(
+                Arg.Any<CreatePreparedClosePlanRequestDto>(), "ops-user", "tenant-test", "tenant-test",
+                Arg.Any<CancellationToken>())
             .ThrowsAsync(new ClosePreparationPreviewStaleException("The preparation preview is stale. Preview again."));
         await using var app = await CreateAppAsync(fixture.Register,
             mapLedgerApi: true, currentUserPermissions: UserPermission.ManageLedgerReports);
@@ -146,11 +147,11 @@ public sealed partial class WorkstationEndpointsTests
         private readonly ClosePeriodPlanDto _sourcePlan;
         private readonly ClosePlanTemplateDto _template;
         private readonly ClosePreparationPreviewDto _preview;
-        private readonly Mock<IFundProfileTenancyRegistry> _registry = new(MockBehavior.Strict);
+        private readonly IFundProfileTenancyRegistry _registry = Substitute.For<IFundProfileTenancyRegistry>();
 
-        public Mock<IAccountingClosePreparationService> Preparation { get; } = new(MockBehavior.Strict);
-        public Mock<IAccountingCloseManagementService> Close { get; } = new(MockBehavior.Strict);
-        public Mock<ILedgerBookService> Books { get; } = new(MockBehavior.Strict);
+        public IAccountingClosePreparationService Preparation { get; } = Substitute.For<IAccountingClosePreparationService>();
+        public IAccountingCloseManagementService Close { get; } = Substitute.For<IAccountingCloseManagementService>();
+        public ILedgerBookService Books { get; } = Substitute.For<ILedgerBookService>();
 
         public ClosePreparationEndpointFixture(bool foreignTarget = false)
         {
@@ -185,42 +186,42 @@ public sealed partial class WorkstationEndpointsTests
             _preview = new(Guid.NewGuid(), _template.TemplateId, 1, sourceWorkflowId, targetBook, targetPeriod,
                 _template.Calendar, [], [], false, true, now, now.AddMinutes(30));
 
-            Close.Setup(service => service.GetPeriodPlanScopedAsync(sourceWorkflowId,
-                "tenant-test", "tenant-test", It.IsAny<CancellationToken>())).ReturnsAsync(_sourcePlan);
-            Books.Setup(service => service.GetBookAsync(sourceBookId, It.IsAny<CancellationToken>())).ReturnsAsync(sourceBook);
-            Books.Setup(service => service.GetBookAsync(targetBook.LedgerBookId, It.IsAny<CancellationToken>())).ReturnsAsync(targetBook);
-            Books.Setup(service => service.ListPeriodsAsync(It.Is<LedgerPeriodQuery>(query => query.LedgerBookId == sourceBookId),
-                It.IsAny<CancellationToken>())).ReturnsAsync([sourcePeriod]);
-            Books.Setup(service => service.ListPeriodsAsync(It.Is<LedgerPeriodQuery>(query => query.LedgerBookId == targetBook.LedgerBookId),
-                It.IsAny<CancellationToken>())).ReturnsAsync([targetPeriod]);
-            _registry.Setup(registry => registry.ResolveAsync("fund-source", It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new FundProfileOwnership("fund-source", "tenant-test", "tenant-test"));
-            _registry.Setup(registry => registry.ResolveAsync("fund-foreign", It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new FundProfileOwnership("fund-foreign", "tenant-foreign", "tenant-foreign"));
-            Preparation.Setup(service => service.GetTemplateAsync(_template.TemplateId, 1,
-                It.IsAny<CancellationToken>())).ReturnsAsync(_template);
-            Preparation.Setup(service => service.GetPreviewAsync(_preview.PreviewId,
-                It.IsAny<CancellationToken>())).ReturnsAsync(_preview);
+            Close.GetPeriodPlanScopedAsync(sourceWorkflowId,
+                "tenant-test", "tenant-test", Arg.Any<CancellationToken>()).Returns(_sourcePlan);
+            Books.GetBookAsync(sourceBookId, Arg.Any<CancellationToken>()).Returns(sourceBook);
+            Books.GetBookAsync(targetBook.LedgerBookId, Arg.Any<CancellationToken>()).Returns(targetBook);
+            Books.ListPeriodsAsync(Arg.Is<LedgerPeriodQuery>(query => query.LedgerBookId == sourceBookId),
+                Arg.Any<CancellationToken>()).Returns([sourcePeriod]);
+            Books.ListPeriodsAsync(Arg.Is<LedgerPeriodQuery>(query => query.LedgerBookId == targetBook.LedgerBookId),
+                Arg.Any<CancellationToken>()).Returns([targetPeriod]);
+            _registry.ResolveAsync("fund-source", Arg.Any<CancellationToken>())
+                .Returns(new FundProfileOwnership("fund-source", "tenant-test", "tenant-test"));
+            _registry.ResolveAsync("fund-foreign", Arg.Any<CancellationToken>())
+                .Returns(new FundProfileOwnership("fund-foreign", "tenant-foreign", "tenant-foreign"));
+            Preparation.GetTemplateAsync(_template.TemplateId, 1,
+                Arg.Any<CancellationToken>()).Returns(_template);
+            Preparation.GetPreviewAsync(_preview.PreviewId,
+                Arg.Any<CancellationToken>()).Returns(_preview);
         }
 
         public void Register(IServiceCollection services)
         {
-            services.AddSingleton(Preparation.Object);
-            services.AddSingleton(Close.Object);
-            services.AddSingleton(Books.Object);
-            services.AddSingleton(Mock.Of<ILedgerJournalStore>());
-            services.AddSingleton(_registry.Object);
+            services.AddSingleton(Preparation);
+            services.AddSingleton(Close);
+            services.AddSingleton(Books);
+            services.AddSingleton(Substitute.For<ILedgerJournalStore>());
+            services.AddSingleton(_registry);
         }
 
         public void AllowPreparation()
         {
-            Preparation.Setup(service => service.CaptureTemplateAsync(It.IsAny<CaptureClosePlanTemplateRequestDto>(),
-                It.IsAny<string>(), "tenant-test", "tenant-test", It.IsAny<CancellationToken>())).ReturnsAsync(_template);
-            Preparation.Setup(service => service.PreviewAsync(It.IsAny<PreviewClosePreparationRequestDto>(),
-                It.IsAny<string>(), "tenant-test", "tenant-test", It.IsAny<CancellationToken>())).ReturnsAsync(_preview);
-            Preparation.Setup(service => service.CreateAsync(It.IsAny<CreatePreparedClosePlanRequestDto>(),
-                    It.IsAny<string>(), "tenant-test", "tenant-test", It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new PreparedClosePlanResultDto(Guid.NewGuid(), _template.TemplateId, 1,
+            Preparation.CaptureTemplateAsync(Arg.Any<CaptureClosePlanTemplateRequestDto>(),
+                Arg.Any<string>(), "tenant-test", "tenant-test", Arg.Any<CancellationToken>()).Returns(_template);
+            Preparation.PreviewAsync(Arg.Any<PreviewClosePreparationRequestDto>(),
+                Arg.Any<string>(), "tenant-test", "tenant-test", Arg.Any<CancellationToken>()).Returns(_preview);
+            Preparation.CreateAsync(Arg.Any<CreatePreparedClosePlanRequestDto>(),
+                    Arg.Any<string>(), "tenant-test", "tenant-test", Arg.Any<CancellationToken>())
+                .Returns(new PreparedClosePlanResultDto(Guid.NewGuid(), _template.TemplateId, 1,
                     _sourcePlan.WorkflowId!.Value, _preview.TargetBook.LedgerBookId, _preview.TargetPeriod.PeriodId,
                     _preview.CreatedAtUtc, "authenticated-accountant", false, _sourcePlan with { IsPeriodLocked = false }, []));
         }

@@ -22,7 +22,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
-using Moq;
+using NSubstitute;
 using Xunit;
 using ExecutionSdk = Meridian.Execution.Sdk;
 
@@ -350,8 +350,8 @@ public sealed class StrategyLifecycleEndpointsTests
         var cache = new LiveMarketDataCache();
         return new LiveTradingEngine(
             catalog,
-            new LiveMarketEventHub(), cache, Mock.Of<IOrderGateway>(),
-            Mock.Of<ExecutionSdk.IOrderManager>(), new PaperTradingPortfolio(100_000m), repository,
+            new LiveMarketEventHub(), cache, Substitute.For<IOrderGateway>(),
+            Substitute.For<ExecutionSdk.IOrderManager>(), new PaperTradingPortfolio(100_000m), repository,
             lifecycleManager: new StrategyLifecycleManager(
                 repository, NullLogger<StrategyLifecycleManager>.Instance));
     }

@@ -35,7 +35,7 @@ public sealed partial class WorkstationEndpointsTests
             .Returns(call => Task.FromResult<BondWorkflowResult?>(BondWorkflowEndpointsTests.Echo(call.ArgAt<BondWorkflowRequest>(0))));
         await using var app = await CreateAppAsync(services =>
         {
-            services.AddSingleton(OversightBooks(book, OversightBook(book, account)).Object);
+            services.AddSingleton(OversightBooks(book, OversightBook(book, account)));
             services.AddSingleton(model);
         }, currentUserPermissions: UserPermission.ViewLedgerReports, mapLedgerApi: true);
         var request = new BondWorkflowRequest(Guid.NewGuid(), BondWorkflowEndpointsTests.Context(), 1234.56789m)
@@ -59,8 +59,8 @@ public sealed partial class WorkstationEndpointsTests
         var model = Substitute.For<IBondWorkflowService>();
         await using var app = await CreateAppAsync(services =>
         {
-            services.AddSingleton(OversightBooks(book, OversightBook(book, account)).Object);
-            services.AddSingleton(OversightOwnership(new("oversight-fund", defect == "tenant" ? "other-tenant" : "tenant-test", "tenant-test")).Object);
+            services.AddSingleton(OversightBooks(book, OversightBook(book, account)));
+            services.AddSingleton(OversightOwnership(new("oversight-fund", defect == "tenant" ? "other-tenant" : "tenant-test", "tenant-test")));
             services.AddSingleton(model);
         }, currentUserPermissions: defect == "permission" ? UserPermission.ViewMarketData : UserPermission.ViewLedgerReports,
             mapLedgerApi: true);
@@ -310,8 +310,8 @@ public sealed partial class WorkstationEndpointsTests
         {
             var book = Guid.Parse(Scope.BookId);
             var account = Guid.Parse(Scope.AccountId);
-            services.AddSingleton(OversightBooks(book, OversightBook(book, account)).Object);
-            services.AddSingleton(OversightOwnership(new("oversight-fund", Scope.TenantId, Scope.CompanyId)).Object);
+            services.AddSingleton(OversightBooks(book, OversightBook(book, account)));
+            services.AddSingleton(OversightOwnership(new("oversight-fund", Scope.TenantId, Scope.CompanyId)));
             services.AddSingleton<IEvidenceArtifactStore>(_source.Store());
             services.AddSingleton<IBondWorkflowService>(_model);
             services.AddSingleton(_holdings);

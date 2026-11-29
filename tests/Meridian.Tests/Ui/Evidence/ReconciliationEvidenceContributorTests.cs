@@ -3,7 +3,7 @@ using Meridian.Contracts.Workstation;
 using Meridian.Strategies.Services;
 using Meridian.Ui.Shared.Evidence;
 using Microsoft.Extensions.DependencyInjection;
-using Moq;
+using NSubstitute;
 using Xunit;
 
 namespace Meridian.Tests.Ui.Evidence;
@@ -31,11 +31,10 @@ public sealed class ReconciliationEvidenceContributorTests
     [Fact]
     public async Task ContributeAsync_StrategyRunSubject_UsesLatestRunLookupAndBuildsReadyNode()
     {
-        var service = new Mock<IReconciliationRunService>();
-        service
-            .Setup(s => s.GetLatestForRunAsync("run-1", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(MakeDetail(matchCount: 12, openBreakCount: 0, hasTimingDrift: false));
-        var contributor = CreateContributor(Register(service.Object));
+        var service = Substitute.For<IReconciliationRunService>();
+        service.GetLatestForRunAsync("run-1", Arg.Any<CancellationToken>())
+            .Returns(MakeDetail(matchCount: 12, openBreakCount: 0, hasTimingDrift: false));
+        var contributor = CreateContributor(Register(service));
 
         var contribution = await contributor.ContributeAsync(Context(StrategyRunSubject("run-1")));
 
@@ -44,22 +43,20 @@ public sealed class ReconciliationEvidenceContributorTests
         node.Status.Should().Be(EvidenceStatusDto.Ready);
         node.Summary.Should().Contain("12 match(es)").And.Contain("0 open break(s)");
         contribution.RequiredEvidenceIds.Should().ContainSingle().Which.Should().Be(node.EvidenceId);
-        service.Verify(s => s.GetByIdAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never,
-            "strategy-run subjects resolve via the latest run lookup");
+        _ = service.DidNotReceive().GetByIdAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
     public async Task ContributeAsync_ReconciliationReviewSubject_UsesGetByIdAndFlagsOpenBreaks()
     {
-        var service = new Mock<IReconciliationRunService>();
-        service
-            .Setup(s => s.GetByIdAsync("recon-9", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(MakeDetail(
+        var service = Substitute.For<IReconciliationRunService>();
+        service.GetByIdAsync("recon-9", Arg.Any<CancellationToken>())
+            .Returns(MakeDetail(
                 matchCount: 5,
                 openBreakCount: 2,
                 hasTimingDrift: false,
                 breakCheckIds: new[] { "check-cash", "check-position" }));
-        var contributor = CreateContributor(Register(service.Object));
+        var contributor = CreateContributor(Register(service));
         var subject = new EvidenceSubjectDto(
             "recon-9", "reconciliation-review", "Review", "portfolio", null, "evidence");
 
@@ -69,17 +66,16 @@ public sealed class ReconciliationEvidenceContributorTests
         node.Status.Should().Be(EvidenceStatusDto.ReviewRequired,
             "open breaks must force the evidence into review");
         node.RelatedWorkItemIds.Should().BeEquivalentTo("check-cash", "check-position");
-        service.Verify(s => s.GetLatestForRunAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        _ = service.DidNotReceive().GetLatestForRunAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
     public async Task ContributeAsync_TimingDriftWithoutOpenBreaks_YieldsReviewRequired()
     {
-        var service = new Mock<IReconciliationRunService>();
-        service
-            .Setup(s => s.GetLatestForRunAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(MakeDetail(matchCount: 8, openBreakCount: 0, hasTimingDrift: true));
-        var contributor = CreateContributor(Register(service.Object));
+        var service = Substitute.For<IReconciliationRunService>();
+        service.GetLatestForRunAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(MakeDetail(matchCount: 8, openBreakCount: 0, hasTimingDrift: true));
+        var contributor = CreateContributor(Register(service));
 
         var contribution = await contributor.ContributeAsync(Context(StrategyRunSubject("run-1")));
 
@@ -91,11 +87,10 @@ public sealed class ReconciliationEvidenceContributorTests
     [Fact]
     public async Task ContributeAsync_DetailNotFound_ReturnsWarning()
     {
-        var service = new Mock<IReconciliationRunService>();
-        service
-            .Setup(s => s.GetLatestForRunAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((ReconciliationRunDetail?)null);
-        var contributor = CreateContributor(Register(service.Object));
+        var service = Substitute.For<IReconciliationRunService>();
+        service.GetLatestForRunAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns((ReconciliationRunDetail?)null);
+        var contributor = CreateContributor(Register(service));
 
         var contribution = await contributor.ContributeAsync(Context(StrategyRunSubject("run-404")));
 

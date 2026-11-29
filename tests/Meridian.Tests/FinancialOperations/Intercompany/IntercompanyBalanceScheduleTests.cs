@@ -7,7 +7,7 @@ using Meridian.FinancialOperations.Consolidation;
 using Meridian.Ledger;
 using Meridian.Storage.FundStructure;
 using Meridian.Storage.Ledger;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Tests.FinancialOperations.Intercompany;
 
@@ -132,30 +132,39 @@ public sealed class IntercompanyBalanceScheduleTests
         }
         var sourceRecords = new List<LedgerJournalEntryRecord> { Record(sourceBook, sourceChart, sourceBinding, true) };
         var targetRecords = new List<LedgerJournalEntryRecord> { Record(targetBook, targetChart, targetBinding, false) };
-        var journals = new Mock<ILedgerJournalStore>();
-        journals.Setup(x => x.GetLedgerBookAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .Returns((Guid book, CancellationToken _) => Task.FromResult<LedgerBookRecord?>(book == sourceBook.LedgerBookId ? sourceBook : targetBook));
-        journals.Setup(x => x.QueryAsync(It.IsAny<LedgerJournalEntryQuery>(), It.IsAny<CancellationToken>()))
-            .Returns((LedgerJournalEntryQuery query, CancellationToken _) => Task.FromResult<IReadOnlyList<LedgerJournalEntryRecord>>(
-                (query.LedgerBookId == sourceBook.LedgerBookId ? sourceRecords : targetRecords).ToArray()));
-        var bindings = new Mock<IIntercompanyAccountBindingStore>();
-        bindings.Setup(x => x.AcquireAuthorityLeaseAsync(It.IsAny<CancellationToken>())).ReturnsAsync(EmptyLedgerAuthorityLease.Instance);
-        bindings.Setup(x => x.HistoryAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).Returns((Guid book, CancellationToken _) =>
-            Task.FromResult<IReadOnlyList<IntercompanyAccountBindingDto>>(canonicalWithoutMetadata ? [] : book == sourceBook.LedgerBookId ? [sourceBinding] : [targetBinding]));
-        var configuration = new Mock<IAccountingConfigurationStore>();
-        configuration.Setup(x => x.GetAsync(It.IsAny<string>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>(), tenant, company))
-            .Returns((string fund, Guid? book, CancellationToken _, string? scopeTenant, string? scopeCompany) => Task.FromResult<AccountingConfigurationWorkspaceDto?>(
+        var journals = Substitute.For<ILedgerJournalStore>();
+        journals.GetLedgerBookAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo => { var book = callInfo.ArgAt<Guid>(0); return Task.FromResult<LedgerBookRecord?>(book == sourceBook.LedgerBookId ? sourceBook : targetBook); });
+        journals.QueryAsync(Arg.Any<LedgerJournalEntryQuery>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo =>
+            {
+                var query = callInfo.ArgAt<LedgerJournalEntryQuery>(0);
+                return Task.FromResult<IReadOnlyList<LedgerJournalEntryRecord>>(
+                (query.LedgerBookId == sourceBook.LedgerBookId ? sourceRecords : targetRecords).ToArray());
+            });
+        var bindings = Substitute.For<IIntercompanyAccountBindingStore>();
+        bindings.AcquireAuthorityLeaseAsync(Arg.Any<CancellationToken>()).Returns(EmptyLedgerAuthorityLease.Instance);
+        bindings.HistoryAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(callInfo => { var book = callInfo.ArgAt<Guid>(0); return Task.FromResult<IReadOnlyList<IntercompanyAccountBindingDto>>(canonicalWithoutMetadata ? [] : book == sourceBook.LedgerBookId ? [sourceBinding] : [targetBinding]); });
+        var configuration = Substitute.For<IAccountingConfigurationStore>();
+        configuration.GetAsync(Arg.Any<string>(), Arg.Any<Guid?>(), Arg.Any<CancellationToken>(), tenant, company)
+            .Returns(callInfo =>
+            {
+                var fund = callInfo.ArgAt<string>(0);
+                var book = callInfo.ArgAt<Guid?>(1);
+                var scopeTenant = callInfo.ArgAt<string?>(3);
+                var scopeCompany = callInfo.ArgAt<string?>(4);
+                return Task.FromResult<AccountingConfigurationWorkspaceDto?>(
                 new(fund, book, AccountingConfigurationStatusDto.Active, "v1", IntercompanyProposalTestData.Now, [],
-                    canonicalWithoutMetadata ? [] : book == sourceBook.LedgerBookId ? [sourceChart] : [targetChart], [], [], [], [])));
-        var ownership = new Mock<IFundProfileTenancyRegistry>();
-        ownership.Setup(x => x.ResolveAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).Returns((string fund, CancellationToken _) =>
-            Task.FromResult<FundProfileOwnership?>(new(fund, tenant, company)));
-        var agreements = new Mock<IIntercompanyAccountingArrangementStore>();
-        agreements.Setup(x => x.AcquireAuthorityLeaseAsync(It.IsAny<CancellationToken>())).ReturnsAsync(EmptyLedgerAuthorityLease.Instance);
-        agreements.Setup(x => x.GetAsync(tenant, IntercompanyProposalTestData.AccountingArrangementId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new IntercompanyAccountingArrangementHistoryDto([new(Guid.NewGuid(), "synthetic", IntercompanyAccountingArrangementActionDto.Approve,
+                    canonicalWithoutMetadata ? [] : book == sourceBook.LedgerBookId ? [sourceChart] : [targetChart], [], [], [], []));
+            });
+        var ownership = Substitute.For<IFundProfileTenancyRegistry>();
+        ownership.ResolveAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(callInfo => { var fund = callInfo.ArgAt<string>(0); return Task.FromResult<FundProfileOwnership?>(new(fund, tenant, company)); });
+        var agreements = Substitute.For<IIntercompanyAccountingArrangementStore>();
+        agreements.AcquireAuthorityLeaseAsync(Arg.Any<CancellationToken>()).Returns(EmptyLedgerAuthorityLease.Instance);
+        agreements.GetAsync(tenant, IntercompanyProposalTestData.AccountingArrangementId, Arg.Any<CancellationToken>())
+            .Returns(new IntercompanyAccountingArrangementHistoryDto([new(Guid.NewGuid(), "synthetic", IntercompanyAccountingArrangementActionDto.Approve,
                 "reviewer", IntercompanyProposalTestData.Now, "Synthetic approval", IntercompanyProposalTestData.Agreement().Arrangement with { PartyMappings = [new(IntercompanyProposalTestData.EntityA, sourceBook.LedgerBookId, "a-receivable", "a-payable", "a-cash"), new(IntercompanyProposalTestData.EntityB, targetBook.LedgerBookId, "b-receivable", "b-payable", "b-cash")] })]));
-        var agreementService = IntercompanyArrangementTestData.Service(agreements.Object, IntercompanyProposalTestData.Agreement());
+        var agreementService = IntercompanyArrangementTestData.Service(agreements, IntercompanyProposalTestData.Agreement());
         if (differentApprovedRevisions)
         {
             var boundary = new DateTimeOffset(IntercompanyProposalTestData.Date.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
@@ -185,14 +194,14 @@ public sealed class IntercompanyBalanceScheduleTests
                     ApprovedAtUtc = boundary
                 }
             };
-            agreements.Setup(x => x.GetAsync(tenant, original.ArrangementId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new IntercompanyAccountingArrangementHistoryDto([
+            agreements.GetAsync(tenant, original.ArrangementId, Arg.Any<CancellationToken>())
+                .Returns(new IntercompanyAccountingArrangementHistoryDto([
                     new(Guid.NewGuid(), "first", IntercompanyAccountingArrangementActionDto.Approve, "reviewer", original.EffectiveFrom, "Approved", original.Arrangement),
                     new(Guid.NewGuid(), "second", IntercompanyAccountingArrangementActionDto.Approve, "reviewer", boundary, "Approved successor", successor.Arrangement)]));
             var legal = IntercompanyArrangementTestData.LegalAuthority(original);
-            legal.Setup(x => x.GetEffectiveRevisionAsync(tenant, successor.Arrangement.CanonicalReference,
-                It.IsAny<DateOnly>(), It.IsAny<CancellationToken>())).ReturnsAsync(successor.LegalRevision);
-            agreementService = new(agreements.Object, Mock.Of<IIntercompanyAccountingArrangementScopeAuthority>(), legal.Object);
+            legal.GetEffectiveRevisionAsync(tenant, successor.Arrangement.CanonicalReference,
+                Arg.Any<DateOnly>(), Arg.Any<CancellationToken>()).Returns(successor.LegalRevision);
+            agreementService = new(agreements, Substitute.For<IIntercompanyAccountingArrangementScopeAuthority>(), legal);
             var sourceEntry = sourceRecords[0].Entry;
             sourceRecords[0] = sourceRecords[0] with
             {
@@ -208,8 +217,8 @@ public sealed class IntercompanyBalanceScheduleTests
                     { AccountingArrangementRevisionId = successor.RevisionId.ToString("D"), IntercompanyAgreementVersion = 2 } : null, line.Currency)).ToArray(), targetEntry.Metadata)
             };
         }
-        var sidecars = new Mock<ILegacyIntercompanyAttributionStore>();
-        sidecars.Setup(x => x.AcquireAuthorityLeaseAsync(It.IsAny<CancellationToken>())).ReturnsAsync(EmptyLedgerAuthorityLease.Instance);
+        var sidecars = Substitute.For<ILegacyIntercompanyAttributionStore>();
+        sidecars.AcquireAuthorityLeaseAsync(Arg.Any<CancellationToken>()).Returns(EmptyLedgerAuthorityLease.Instance);
         LegacyIntercompanyAttributionDto Attribution(LedgerBookRecord book, LedgerJournalEntryRecord record, IntercompanyAccountBindingDto binding)
             => new(Guid.NewGuid(), 1, book.LedgerBookId, record.Entry.JournalEntryId, record.Entry.Lines[0].EntryId,
                 LegacyIntercompanyAttributionRules.SourceDigest(book, record, record.Entry.Lines[0]),
@@ -223,10 +232,9 @@ public sealed class IntercompanyBalanceScheduleTests
             };
         var sourceAttribution = Attribution(sourceBook, sourceRecords[0], sourceBinding);
         var targetAttribution = Attribution(targetBook, targetRecords[0], targetBinding);
-        sidecars.Setup(x => x.ListAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).Returns((Guid book, CancellationToken _) =>
-            Task.FromResult<IReadOnlyList<LegacyIntercompanyAttributionDto>>(book == sourceBook.LedgerBookId ? [sourceAttribution] : [targetAttribution]));
-        return new(new(journals.Object, agreementService, bindings.Object, configuration.Object, ownership.Object, agreements.Object,
-            attributedLegacy ? sidecars.Object : null), sourceRecords, targetRecords);
+        sidecars.ListAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(callInfo => { var book = callInfo.ArgAt<Guid>(0); return Task.FromResult<IReadOnlyList<LegacyIntercompanyAttributionDto>>(book == sourceBook.LedgerBookId ? [sourceAttribution] : [targetAttribution]); });
+        return new(new(journals, agreementService, bindings, configuration, ownership, agreements,
+            attributedLegacy ? sidecars : null), sourceRecords, targetRecords);
     }
     private sealed record ScheduleFixture(IntercompanyBalanceScheduleService Service, List<LedgerJournalEntryRecord> SourceRecords,
         List<LedgerJournalEntryRecord> TargetRecords);

@@ -5,7 +5,8 @@ using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Workstation;
 using Meridian.Storage.SecurityMaster;
 using Microsoft.Extensions.Logging.Abstractions;
-using Moq;
+using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 
 namespace Meridian.Tests.SecurityMaster.Workbench;
 
@@ -22,8 +23,8 @@ public sealed partial class ApprovedFieldEditCanonicalMergeHandlerTests
     private static readonly Guid SecurityId = Guid.Parse("22222222-2222-2222-2222-222222222222");
 
     private readonly InMemorySecurityMasterRevisionStore _revisions = new();
-    private readonly Mock<ISecurityMasterStore> _projectionStore = new(MockBehavior.Loose);
-    private readonly Mock<IGovernedPublicationAmender> _amender = new(MockBehavior.Loose);
+    private readonly ISecurityMasterStore _projectionStore = Substitute.For<ISecurityMasterStore>();
+    private readonly IGovernedPublicationAmender _amender = Substitute.For<IGovernedPublicationAmender>();
 
     [Fact]
     public void Order_RunsBeforeProjectionRebuild()
@@ -52,9 +53,7 @@ public sealed partial class ApprovedFieldEditCanonicalMergeHandlerTests
 
         await CreateHandler().HandleAsync(Event(revisionId, "marketData.rating"));
 
-        _amender.Verify(
-            a => a.AmendApprovedRevisionAsync(It.IsAny<AmendSecurityTermsRequest>(), It.IsAny<CancellationToken>()),
-            Times.Never);
+        _ = _amender.DidNotReceive().AmendApprovedRevisionAsync(Arg.Any<AmendSecurityTermsRequest>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -65,9 +64,7 @@ public sealed partial class ApprovedFieldEditCanonicalMergeHandlerTests
 
         await CreateHandler().HandleAsync(Event(revisionId, "assetSpecificTerms.par"));
 
-        _amender.Verify(
-            a => a.AmendApprovedRevisionAsync(It.IsAny<AmendSecurityTermsRequest>(), It.IsAny<CancellationToken>()),
-            Times.Never);
+        _ = _amender.DidNotReceive().AmendApprovedRevisionAsync(Arg.Any<AmendSecurityTermsRequest>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -80,9 +77,7 @@ public sealed partial class ApprovedFieldEditCanonicalMergeHandlerTests
 
         await CreateHandler().HandleAsync(Event(draft.RevisionId, "assetSpecificTerms.par"));
 
-        _amender.Verify(
-            a => a.AmendApprovedRevisionAsync(It.IsAny<AmendSecurityTermsRequest>(), It.IsAny<CancellationToken>()),
-            Times.Never);
+        _ = _amender.DidNotReceive().AmendApprovedRevisionAsync(Arg.Any<AmendSecurityTermsRequest>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -91,10 +86,8 @@ public sealed partial class ApprovedFieldEditCanonicalMergeHandlerTests
         var revisionId = await SeedApprovedFieldRevisionAsync("assetSpecificTerms.par", "1000");
         SetProjection("Bond", BondTerms());
         AmendSecurityTermsRequest? captured = null;
-        _amender
-            .Setup(a => a.AmendApprovedRevisionAsync(It.IsAny<AmendSecurityTermsRequest>(), It.IsAny<CancellationToken>()))
-            .Callback<AmendSecurityTermsRequest, CancellationToken>((request, _) => captured = request)
-            .ReturnsAsync(Detail());
+        _amender.AmendApprovedRevisionAsync(Arg.Any<AmendSecurityTermsRequest>(), Arg.Any<CancellationToken>())
+            .Returns(Detail()).AndDoes(callInfo => { var request = callInfo.ArgAt<AmendSecurityTermsRequest>(0); captured = request; });
 
         await CreateHandler().HandleAsync(Event(revisionId, "assetSpecificTerms.par"));
 
@@ -119,10 +112,8 @@ public sealed partial class ApprovedFieldEditCanonicalMergeHandlerTests
         var revisionId = await SeedApprovedFieldRevisionAsync("assetSpecificTerms.maturity", "2032-01-15");
         SetProjection("Bond", BondTerms());
         AmendSecurityTermsRequest? captured = null;
-        _amender
-            .Setup(a => a.AmendApprovedRevisionAsync(It.IsAny<AmendSecurityTermsRequest>(), It.IsAny<CancellationToken>()))
-            .Callback<AmendSecurityTermsRequest, CancellationToken>((request, _) => captured = request)
-            .ReturnsAsync(Detail());
+        _amender.AmendApprovedRevisionAsync(Arg.Any<AmendSecurityTermsRequest>(), Arg.Any<CancellationToken>())
+            .Returns(Detail()).AndDoes(callInfo => { var request = callInfo.ArgAt<AmendSecurityTermsRequest>(0); captured = request; });
 
         await CreateHandler().HandleAsync(Event(revisionId, "assetSpecificTerms.maturity"));
 
@@ -142,9 +133,7 @@ public sealed partial class ApprovedFieldEditCanonicalMergeHandlerTests
 
         await CreateHandler().HandleAsync(Event(revisionId, "assetSpecificTerms.par"));
 
-        _amender.Verify(
-            a => a.AmendApprovedRevisionAsync(It.IsAny<AmendSecurityTermsRequest>(), It.IsAny<CancellationToken>()),
-            Times.Never);
+        _ = _amender.DidNotReceive().AmendApprovedRevisionAsync(Arg.Any<AmendSecurityTermsRequest>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -159,10 +148,8 @@ public sealed partial class ApprovedFieldEditCanonicalMergeHandlerTests
             profileFields = new { currentFactor = 0.5m, trancheName = "A1" },
         });
         AmendSecurityTermsRequest? captured = null;
-        _amender
-            .Setup(a => a.AmendApprovedRevisionAsync(It.IsAny<AmendSecurityTermsRequest>(), It.IsAny<CancellationToken>()))
-            .Callback<AmendSecurityTermsRequest, CancellationToken>((request, _) => captured = request)
-            .ReturnsAsync(Detail());
+        _amender.AmendApprovedRevisionAsync(Arg.Any<AmendSecurityTermsRequest>(), Arg.Any<CancellationToken>())
+            .Returns(Detail()).AndDoes(callInfo => { var request = callInfo.ArgAt<AmendSecurityTermsRequest>(0); captured = request; });
 
         await CreateHandler().HandleAsync(Event(revisionId, "assetSpecificTerms.profileFields.currentFactor"));
 
@@ -182,9 +169,7 @@ public sealed partial class ApprovedFieldEditCanonicalMergeHandlerTests
 
         await CreateHandler().HandleAsync(Event(revisionId, "assetSpecificTerms.principalSchedule.0.amount"));
 
-        _amender.Verify(
-            a => a.AmendApprovedRevisionAsync(It.IsAny<AmendSecurityTermsRequest>(), It.IsAny<CancellationToken>()),
-            Times.Never);
+        _ = _amender.DidNotReceive().AmendApprovedRevisionAsync(Arg.Any<AmendSecurityTermsRequest>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -192,8 +177,7 @@ public sealed partial class ApprovedFieldEditCanonicalMergeHandlerTests
     {
         var revisionId = await SeedApprovedFieldRevisionAsync("assetSpecificTerms.par", "1000");
         SetProjection("Bond", BondTerms());
-        _amender
-            .Setup(a => a.AmendApprovedRevisionAsync(It.IsAny<AmendSecurityTermsRequest>(), It.IsAny<CancellationToken>()))
+        _amender.AmendApprovedRevisionAsync(Arg.Any<AmendSecurityTermsRequest>(), Arg.Any<CancellationToken>())
             .ThrowsAsync(new InvalidOperationException("event store unavailable"));
 
         await CreateHandler().Invoking(h => h.HandleAsync(Event(revisionId, "assetSpecificTerms.par")))
@@ -206,9 +190,8 @@ public sealed partial class ApprovedFieldEditCanonicalMergeHandlerTests
     {
         var revisionId = await SeedApprovedFieldRevisionAsync("assetSpecificTerms.couponRate", "4.5");
         SetProjection("Bond", BondTerms());
-        _amender
-            .Setup(a => a.AmendApprovedRevisionAsync(It.IsAny<AmendSecurityTermsRequest>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(Detail());
+        _amender.AmendApprovedRevisionAsync(Arg.Any<AmendSecurityTermsRequest>(), Arg.Any<CancellationToken>())
+            .Returns(Detail());
 
         var conflict = new SecurityMasterConflict(
             ConflictId: Guid.NewGuid(),
@@ -221,24 +204,19 @@ public sealed partial class ApprovedFieldEditCanonicalMergeHandlerTests
             ValueB: "4.5",
             DetectedAt: DateTimeOffset.UtcNow.AddMinutes(1),
             Status: "Open");
-        var conflictService = new Mock<ISecurityMasterConflictService>(MockBehavior.Loose);
-        conflictService
-            .Setup(c => c.GetOpenConflictsAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync([conflict]);
-        conflictService
-            .Setup(c => c.ResolveAsync(It.IsAny<ResolveConflictRequest>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(conflict with { Status = "Resolved" });
+        var conflictService = Substitute.For<ISecurityMasterConflictService>();
+        conflictService.GetOpenConflictsAsync(Arg.Any<CancellationToken>())
+            .Returns([conflict]);
+        conflictService.ResolveAsync(Arg.Any<ResolveConflictRequest>(), Arg.Any<CancellationToken>())
+            .Returns(conflict with { Status = "Resolved" });
 
-        await CreateHandler(conflictService.Object).HandleAsync(Event(revisionId, "assetSpecificTerms.couponRate"));
+        await CreateHandler(conflictService).HandleAsync(Event(revisionId, "assetSpecificTerms.couponRate"));
 
-        conflictService.Verify(
-            c => c.ResolveAsync(
-                It.Is<ResolveConflictRequest>(r =>
+        _ = conflictService.Received(1).ResolveAsync(
+                Arg.Is<ResolveConflictRequest>(r =>
                     r.ConflictId == conflict.ConflictId
                     && r.ChosenWinnerSource == "operator-workbench"),
-                It.IsAny<CancellationToken>()),
-            Times.Once,
-            "the maker-checker approval already adjudicated the operator value, so the merge-created conflict must not queue a second decision");
+                Arg.Any<CancellationToken>());
     }
 
     // ---- helpers ------------------------------------------------------------------------------
@@ -247,8 +225,8 @@ public sealed partial class ApprovedFieldEditCanonicalMergeHandlerTests
         => new(
             _revisions,
             NullLogger<ApprovedFieldEditCanonicalMergeHandler>.Instance,
-            _projectionStore.Object,
-            _amender.Object,
+            _projectionStore,
+            _amender,
             conflictService);
 
     private async Task<Guid> SeedApprovedFieldRevisionAsync(string fieldPath, string? value)
@@ -290,9 +268,8 @@ public sealed partial class ApprovedFieldEditCanonicalMergeHandlerTests
                 new SecurityIdentifierDto(SecurityIdentifierKind.InternalCode, "MRG-1", true, DateTimeOffset.UtcNow.AddDays(-30))
             ],
             Aliases: Array.Empty<SecurityAliasDto>());
-        _projectionStore
-            .Setup(s => s.GetProjectionAsync(SecurityId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(projection);
+        _projectionStore.GetProjectionAsync(SecurityId, Arg.Any<CancellationToken>())
+            .Returns(projection);
     }
 
     private static object BondTerms(decimal? par = null)

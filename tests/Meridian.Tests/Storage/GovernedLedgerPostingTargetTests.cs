@@ -3,7 +3,7 @@ using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Ledger;
 using Meridian.Ledger;
 using Meridian.Storage.Ledger;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Tests.Storage;
 
@@ -25,7 +25,7 @@ public sealed partial class GovernedLedgerPostingTargetTests
             retained.Add(ToRecord(write));
             throw new IOException("response lost after durable append");
         });
-        using var target = new DurableLedgerPostingTarget(store.Object);
+        using var target = new DurableLedgerPostingTarget(store);
         var write = BuildWrite();
 
         Func<Task> firstPost = async () => await target.PostAsync(write);
@@ -60,7 +60,7 @@ public sealed partial class GovernedLedgerPostingTargetTests
         var original = BuildWrite();
         var retained = new List<LedgerJournalEntryRecord> { ToRecord(original) };
         var store = BuildStore(retained, _ => throw new InvalidOperationException("append must not run"));
-        using var target = new DurableLedgerPostingTarget(store.Object);
+        using var target = new DurableLedgerPostingTarget(store);
         var mutations = new (string Name, LedgerJournalEntryWrite Write)[]
         {
             ("period", original with { PeriodId = Guid.NewGuid() }),
@@ -104,23 +104,21 @@ public sealed partial class GovernedLedgerPostingTargetTests
                 .WithMessage("*already retained with different accounting content*");
         }
 
-        store.Verify(
-            candidate => candidate.AppendAsync(It.IsAny<LedgerJournalEntryWrite>(), It.IsAny<CancellationToken>()),
-            Times.Never);
+        _ = store.DidNotReceive().AppendAsync(Arg.Any<LedgerJournalEntryWrite>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
     public async Task PostAsync_LedgerBookFieldConflictsWithMetadata_FailsBeforeStoreLookup()
     {
-        var store = new Mock<ILedgerJournalStore>(MockBehavior.Strict);
-        using var target = new DurableLedgerPostingTarget(store.Object);
+        var store = Substitute.For<ILedgerJournalStore>();
+        using var target = new DurableLedgerPostingTarget(store);
         var write = BuildWrite() with { LedgerBookId = Guid.NewGuid() };
 
         Func<Task> post = async () => await target.PostAsync(write);
 
         await post.Should().ThrowAsync<LedgerValidationException>()
             .WithMessage("*conflicts with journal metadata ledger book*");
-        store.VerifyNoOtherCalls();
+        store.ReceivedCalls().Should().BeEmpty();
     }
 
     [Fact]
@@ -145,7 +143,7 @@ public sealed partial class GovernedLedgerPostingTargetTests
         };
         var retained = new List<LedgerJournalEntryRecord> { ToRecord(original) };
         var store = BuildStore(retained, _ => throw new InvalidOperationException("append must not run"));
-        using var target = new DurableLedgerPostingTarget(store.Object);
+        using var target = new DurableLedgerPostingTarget(store);
         var reordered = CloneEntry(
             original.Entry,
             original.Entry.Metadata with
@@ -170,7 +168,7 @@ public sealed partial class GovernedLedgerPostingTargetTests
             .Should().StartWith("sha256:");
         var retained = new List<LedgerJournalEntryRecord> { ToRecord(normalized) };
         var store = BuildStore(retained, _ => throw new InvalidOperationException("append must not run"));
-        using var target = new DurableLedgerPostingTarget(store.Object);
+        using var target = new DurableLedgerPostingTarget(store);
         var regenerated = original with { Entry = RegenerateEntryIds(original.Entry) };
 
         var result = await target.PostAsync(regenerated);
@@ -178,9 +176,7 @@ public sealed partial class GovernedLedgerPostingTargetTests
         result.WasAppended.Should().BeFalse();
         result.JournalEntryId.Should().Be(normalized.Entry.JournalEntryId);
         result.JournalEntryId.Should().NotBe(regenerated.Entry.JournalEntryId);
-        store.Verify(
-            candidate => candidate.AppendAsync(It.IsAny<LedgerJournalEntryWrite>(), It.IsAny<CancellationToken>()),
-            Times.Never);
+        _ = store.DidNotReceive().AppendAsync(Arg.Any<LedgerJournalEntryWrite>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -190,7 +186,7 @@ public sealed partial class GovernedLedgerPostingTargetTests
         var normalized = AccountingPostingCommandValidator.NormalizeAndValidate(original);
         var retained = new List<LedgerJournalEntryRecord> { ToRecord(normalized) };
         var store = BuildStore(retained, _ => throw new InvalidOperationException("append must not run"));
-        using var target = new DurableLedgerPostingTarget(store.Object);
+        using var target = new DurableLedgerPostingTarget(store);
         var command = original.PostingCommand!;
         var mutations = new (string Name, AccountingPostingCommandDto Command)[]
         {
@@ -213,9 +209,7 @@ public sealed partial class GovernedLedgerPostingTargetTests
                 .WithMessage("*already retained with different accounting content*");
         }
 
-        store.Verify(
-            candidate => candidate.AppendAsync(It.IsAny<LedgerJournalEntryWrite>(), It.IsAny<CancellationToken>()),
-            Times.Never);
+        _ = store.DidNotReceive().AppendAsync(Arg.Any<LedgerJournalEntryWrite>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -224,8 +218,8 @@ public sealed partial class GovernedLedgerPostingTargetTests
         var original = BuildCommandWrite();
         var command = original.PostingCommand!;
         var context = command.BookContext!;
-        var store = new Mock<ILedgerJournalStore>(MockBehavior.Strict);
-        using var target = new DurableLedgerPostingTarget(store.Object);
+        var store = Substitute.For<ILedgerJournalStore>();
+        using var target = new DurableLedgerPostingTarget(store);
         var mutations = new (string Name, AccountingBookContextDto Context)[]
         {
             ("book", context with { LedgerBookId = Guid.NewGuid() }),
@@ -247,7 +241,7 @@ public sealed partial class GovernedLedgerPostingTargetTests
                 .WithMessage("*book context*");
         }
 
-        store.VerifyNoOtherCalls();
+        store.ReceivedCalls().Should().BeEmpty();
     }
 
     [Fact]
@@ -257,7 +251,7 @@ public sealed partial class GovernedLedgerPostingTargetTests
         var normalized = AccountingPostingCommandValidator.NormalizeAndValidate(original);
         var retained = new List<LedgerJournalEntryRecord> { ToRecord(normalized) };
         var store = BuildStore(retained, _ => throw new InvalidOperationException("append must not run"));
-        using var target = new DurableLedgerPostingTarget(store.Object);
+        using var target = new DurableLedgerPostingTarget(store);
         var changedAggregateId = Guid.Parse("eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee");
         var retry = original with
         {
@@ -270,9 +264,7 @@ public sealed partial class GovernedLedgerPostingTargetTests
 
         await post.Should().ThrowAsync<LedgerValidationException>()
             .WithMessage("*already retained with different accounting content*");
-        store.Verify(
-            candidate => candidate.AppendAsync(It.IsAny<LedgerJournalEntryWrite>(), It.IsAny<CancellationToken>()),
-            Times.Never);
+        _ = store.DidNotReceive().AppendAsync(Arg.Any<LedgerJournalEntryWrite>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -306,15 +298,13 @@ public sealed partial class GovernedLedgerPostingTargetTests
             ToRecord(conflicting, globalSequence: 2)
         };
         var store = BuildStore(retained, _ => throw new InvalidOperationException("append must not run"));
-        using var target = new DurableLedgerPostingTarget(store.Object);
+        using var target = new DurableLedgerPostingTarget(store);
 
         Func<Task> retry = async () => await target.PostAsync(original);
 
         await retry.Should().ThrowAsync<LedgerValidationException>()
             .WithMessage("*already retained with different accounting content*");
-        store.Verify(
-            candidate => candidate.AppendAsync(It.IsAny<LedgerJournalEntryWrite>(), It.IsAny<CancellationToken>()),
-            Times.Never);
+        _ = store.DidNotReceive().AppendAsync(Arg.Any<LedgerJournalEntryWrite>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -426,7 +416,7 @@ public sealed partial class GovernedLedgerPostingTargetTests
         var write = WithTiming(BuildWrite(), OccurredAt.AddTicks(7));
         var retained = new List<LedgerJournalEntryRecord> { ToStoredRecord(write) };
         var store = BuildStore(retained, _ => throw new InvalidOperationException("append must not run"));
-        using var target = new DurableLedgerPostingTarget(store.Object);
+        using var target = new DurableLedgerPostingTarget(store);
 
         var result = await target.PostAsync(write);
 
@@ -445,7 +435,7 @@ public sealed partial class GovernedLedgerPostingTargetTests
         var write = WithTiming(BuildWrite(), beforeEpoch);
         var retained = new List<LedgerJournalEntryRecord> { ToStoredRecord(write) };
         var store = BuildStore(retained, _ => throw new InvalidOperationException("append must not run"));
-        using var target = new DurableLedgerPostingTarget(store.Object);
+        using var target = new DurableLedgerPostingTarget(store);
 
         var result = await target.PostAsync(write);
 
@@ -458,7 +448,7 @@ public sealed partial class GovernedLedgerPostingTargetTests
         var write = WithLineAmount(BuildWrite(), 100.00000000004m);
         var retained = new List<LedgerJournalEntryRecord> { ToStoredRecord(write) };
         var store = BuildStore(retained, _ => throw new InvalidOperationException("append must not run"));
-        using var target = new DurableLedgerPostingTarget(store.Object);
+        using var target = new DurableLedgerPostingTarget(store);
 
         var result = await target.PostAsync(write);
 
@@ -474,16 +464,14 @@ public sealed partial class GovernedLedgerPostingTargetTests
         var original = WithLegCurrency(BuildWrite(), "EUR", 92m, 1.0869565217m);
         var retained = new List<LedgerJournalEntryRecord> { ToStoredRecord(original) };
         var store = BuildStore(retained, _ => throw new InvalidOperationException("append must not run"));
-        using var target = new DurableLedgerPostingTarget(store.Object);
+        using var target = new DurableLedgerPostingTarget(store);
         var divergent = WithLegCurrency(BuildWrite(), "GBP", 80m, 1.25m);
 
         Func<Task> retry = async () => await target.PostAsync(divergent);
 
         await retry.Should().ThrowAsync<LedgerValidationException>()
             .WithMessage("*already retained with different accounting content*");
-        store.Verify(
-            candidate => candidate.AppendAsync(It.IsAny<LedgerJournalEntryWrite>(), It.IsAny<CancellationToken>()),
-            Times.Never);
+        _ = store.DidNotReceive().AppendAsync(Arg.Any<LedgerJournalEntryWrite>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -500,7 +488,7 @@ public sealed partial class GovernedLedgerPostingTargetTests
             ToStoredRecord(WithLegCurrency(BuildWrite(), "USD", 100m, 1m))
         };
         var store = BuildStore(retained, _ => throw new InvalidOperationException("append must not run"));
-        using var target = new DurableLedgerPostingTarget(store.Object);
+        using var target = new DurableLedgerPostingTarget(store);
 
         var result = await target.PostAsync(BuildWrite());
 
@@ -516,7 +504,7 @@ public sealed partial class GovernedLedgerPostingTargetTests
         // book's base currency, so this cannot be corroborated here and must not be acknowledged.
         var retained = new List<LedgerJournalEntryRecord> { ToStoredRecord(BuildWrite()) };
         var store = BuildStore(retained, _ => throw new InvalidOperationException("append must not run"));
-        using var target = new DurableLedgerPostingTarget(store.Object);
+        using var target = new DurableLedgerPostingTarget(store);
         // EUR on both sides at rate 1: a well-formed identity translation, and a claim that this
         // leg is denominated in EUR.
         var claiming = WithLegCurrency(BuildWrite(), "EUR", 100m, 1m, functionalCurrency: "EUR");
@@ -536,7 +524,7 @@ public sealed partial class GovernedLedgerPostingTargetTests
         var infinite = WithTiming(BuildWrite(), DateTimeOffset.MaxValue);
         var retained = new List<LedgerJournalEntryRecord> { ToStoredRecord(infinite) };
         var store = BuildStore(retained, _ => throw new InvalidOperationException("append must not run"));
-        using var target = new DurableLedgerPostingTarget(store.Object);
+        using var target = new DurableLedgerPostingTarget(store);
         var finite = WithTiming(BuildWrite(), DateTimeOffset.MaxValue.AddTicks(-1));
 
         Func<Task> retry = async () => await target.PostAsync(finite);
@@ -552,7 +540,7 @@ public sealed partial class GovernedLedgerPostingTargetTests
         // books never recorded, which is a different posting rather than a missing label.
         var retained = new List<LedgerJournalEntryRecord> { ToStoredRecord(BuildWrite()) };
         var store = BuildStore(retained, _ => throw new InvalidOperationException("append must not run"));
-        using var target = new DurableLedgerPostingTarget(store.Object);
+        using var target = new DurableLedgerPostingTarget(store);
         var divergent = WithLegCurrency(BuildWrite(), "EUR", 92m, 1.0869565217m);
 
         Func<Task> retry = async () => await target.PostAsync(divergent);
@@ -572,7 +560,7 @@ public sealed partial class GovernedLedgerPostingTargetTests
         var original = WithSplitDebit(BuildWrite());
         var retained = new List<LedgerJournalEntryRecord> { ToStoredRecord(original) };
         var store = BuildStore(retained, _ => throw new InvalidOperationException("append must not run"));
-        using var target = new DurableLedgerPostingTarget(store.Object);
+        using var target = new DurableLedgerPostingTarget(store);
         var reordered = SwapFirstTwoLines(original);
 
         var result = await target.PostAsync(reordered);
@@ -593,32 +581,35 @@ public sealed partial class GovernedLedgerPostingTargetTests
         var original = WithManyEquivalentDebits(BuildWrite(), legCount: 1500);
         var retained = new List<LedgerJournalEntryRecord> { ToStoredRecord(original) };
         var store = BuildStore(retained, _ => throw new InvalidOperationException("append must not run"));
-        using var target = new DurableLedgerPostingTarget(store.Object);
+        using var target = new DurableLedgerPostingTarget(store);
 
         var result = await target.PostAsync(ReverseLines(original));
 
         result.WasAppended.Should().BeFalse();
     }
 
-    private static Mock<ILedgerJournalStore> BuildStore(
+    private static ILedgerJournalStore BuildStore(
         List<LedgerJournalEntryRecord> retained,
         Action<LedgerJournalEntryWrite> append)
     {
-        var store = new Mock<ILedgerJournalStore>();
-        store.Setup(candidate => candidate.GetByAggregateAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => retained.ToArray());
-        store.As<ILedgerPostingIdentityCollisionLookup>()
-            .Setup(candidate => candidate.FindPostingIdentityCollisionsAsync(
-                It.IsAny<LedgerPostingIdentity>(),
-                It.IsAny<CancellationToken>()))
-            .Returns((LedgerPostingIdentity identity, CancellationToken _) =>
-                Task.FromResult<IReadOnlyList<LedgerJournalEntryRecord>>(
+        var store = Substitute.For<ILedgerJournalStore, ILedgerPostingIdentityCollisionLookup>();
+        store.GetByAggregateAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(_ => retained.ToArray());
+        ((ILedgerPostingIdentityCollisionLookup)store).FindPostingIdentityCollisionsAsync(
+                Arg.Any<LedgerPostingIdentity>(),
+                Arg.Any<CancellationToken>())
+            .Returns(callInfo =>
+            {
+                var identity = callInfo.ArgAt<LedgerPostingIdentity>(0);
+                return Task.FromResult<IReadOnlyList<LedgerJournalEntryRecord>>(
                     retained
                         .Where(record => LedgerPostingIdentityCollisionLookupExtensions.IsCollision(record, identity))
-                        .ToArray()));
-        store.Setup(candidate => candidate.AppendAsync(It.IsAny<LedgerJournalEntryWrite>(), It.IsAny<CancellationToken>()))
-            .Returns<LedgerJournalEntryWrite, CancellationToken>((write, _) =>
+                        .ToArray());
+            });
+        store.AppendAsync(Arg.Any<LedgerJournalEntryWrite>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo =>
             {
+                var write = callInfo.ArgAt<LedgerJournalEntryWrite>(0);
                 append(write);
                 return Task.CompletedTask;
             });
