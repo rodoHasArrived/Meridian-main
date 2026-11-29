@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-26T06:10:14Z",
+  "generatedAt": "2026-11-29T04:38:05Z",
   "generatorVersion": "1.1",
   "repositoryRoot": "Meridian-main",
   "subsystems": [
@@ -1209,7 +1209,8 @@
         "Meridian.Risk",
         "Meridian.Storage",
         "Meridian.Storage.Accounting",
-        "Meridian.Strategies"
+        "Meridian.Strategies",
+        "Meridian.Workstation.Abstractions"
       ],
       "relatedDocs": []
     },
@@ -1955,7 +1956,8 @@
         "Meridian.Risk",
         "Meridian.Storage",
         "Meridian.Storage.Accounting",
-        "Meridian.Strategies"
+        "Meridian.Strategies",
+        "Meridian.Workstation.Abstractions"
       ]
     },
     {
@@ -1968,6 +1970,18 @@
         "Meridian.Contracts",
         "Meridian.Entities",
         "Meridian.Storage"
+      ]
+    },
+    {
+      "name": "Meridian.Workstation.Abstractions",
+      "path": "src/Meridian.Workstation.Abstractions",
+      "area": "source",
+      "catalogued": false,
+      "subsystem": null,
+      "projectReferences": [
+        "Meridian.Contracts",
+        "Meridian.Identity",
+        "Meridian.ProviderSdk"
       ]
     },
     {
@@ -3477,324 +3491,324 @@
   ],
   "recentChanges": [
     {
-      "path": "src/Meridian.Mcp/README.md",
-      "subsystem": "MCP Integration",
-      "lastModified": "2026-11-25T19:59:36+00:00",
-      "lastCommit": "0c47736d",
-      "lastSummary": "feat(ai): add Claude meridian-accounting skill and agent",
-      "touches": 3
-    },
-    {
-      "path": "src/Meridian.Mcp/Resources/AdrResources.cs",
-      "subsystem": "MCP Integration",
-      "lastModified": "2026-11-25T19:34:30+00:00",
-      "lastCommit": "1ca2a0eb",
-      "lastSummary": "fix(mcp,docs): read archived ADRs, unify Python launcher, fix stale AI paths",
+      "path": "src/Meridian.Ledger/LedgerSecurityKeyMigration.cs",
+      "subsystem": "Domain, Ledger, and F#",
+      "lastModified": "2026-11-29T02:54:39+00:00",
+      "lastCommit": "9cad07822",
+      "lastSummary": "Mark LedgerSecurityKeyMigration.ProposeReclass as not yet connected",
       "touches": 2
-    },
-    {
-      "path": "src/Meridian.Mcp/Services/RepoPathService.cs",
-      "subsystem": "MCP Integration",
-      "lastModified": "2026-11-25T19:34:30+00:00",
-      "lastCommit": "1ca2a0eb",
-      "lastSummary": "fix(mcp,docs): read archived ADRs, unify Python launcher, fix stale AI paths",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Mcp/Tools/AdrTools.cs",
-      "subsystem": "MCP Integration",
-      "lastModified": "2026-11-25T19:34:30+00:00",
-      "lastCommit": "1ca2a0eb",
-      "lastSummary": "fix(mcp,docs): read archived ADRs, unify Python launcher, fix stale AI paths",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Mcp/Tools/AuditTools.cs",
-      "subsystem": "MCP Integration",
-      "lastModified": "2026-11-25T19:34:30+00:00",
-      "lastCommit": "1ca2a0eb",
-      "lastSummary": "fix(mcp,docs): read archived ADRs, unify Python launcher, fix stale AI paths",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Mcp/Tools/ProviderTools.cs",
-      "subsystem": "MCP Integration",
-      "lastModified": "2026-11-25T19:34:30+00:00",
-      "lastCommit": "1ca2a0eb",
-      "lastSummary": "fix(mcp,docs): read archived ADRs, unify Python launcher, fix stale AI paths",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Mcp/Tools/RepoEditTools.cs",
-      "subsystem": "MCP Integration",
-      "lastModified": "2026-11-25T19:34:30+00:00",
-      "lastCommit": "1ca2a0eb",
-      "lastSummary": "fix(mcp,docs): read archived ADRs, unify Python launcher, fix stale AI paths",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Mcp/Tools/PythonLauncher.cs",
-      "subsystem": "MCP Integration",
-      "lastModified": "2026-11-25T19:34:30+00:00",
-      "lastCommit": "1ca2a0eb",
-      "lastSummary": "fix(mcp,docs): read archived ADRs, unify Python launcher, fix stale AI paths",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/package-lock.json",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-11-25T13:36:02-07:00",
-      "lastCommit": "cb8be679",
-      "lastSummary": "deps(dashboard): land jsdom 31.0.1 and test workbenches at the narrow layout (ci-health-017) (#3783)",
-      "touches": 8
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/package.json",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-11-25T13:36:02-07:00",
-      "lastCommit": "cb8be679",
-      "lastSummary": "deps(dashboard): land jsdom 31.0.1 and test workbenches at the narrow layout (ci-health-017) (#3783)",
-      "touches": 8
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/src/screens/accounting-screen.test.tsx",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-11-25T13:36:02-07:00",
-      "lastCommit": "cb8be679",
-      "lastSummary": "deps(dashboard): land jsdom 31.0.1 and test workbenches at the narrow layout (ci-health-017) (#3783)",
-      "touches": 6
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/src/screens/accounting-screen.reconciliation-workbench.test.tsx",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-11-25T13:36:02-07:00",
-      "lastCommit": "cb8be679",
-      "lastSummary": "deps(dashboard): land jsdom 31.0.1 and test workbenches at the narrow layout (ci-health-017) (#3783)",
-      "touches": 5
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/src/screens/portfolio-screen.positions-table.test.tsx",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-11-25T13:36:02-07:00",
-      "lastCommit": "cb8be679",
-      "lastSummary": "deps(dashboard): land jsdom 31.0.1 and test workbenches at the narrow layout (ci-health-017) (#3783)",
-      "touches": 5
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/src/screens/trading-screen.test.tsx",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-11-25T13:36:02-07:00",
-      "lastCommit": "cb8be679",
-      "lastSummary": "deps(dashboard): land jsdom 31.0.1 and test workbenches at the narrow layout (ci-health-017) (#3783)",
-      "touches": 5
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/src/screens/portfolio-screen.test.tsx",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-11-25T13:36:02-07:00",
-      "lastCommit": "cb8be679",
-      "lastSummary": "deps(dashboard): land jsdom 31.0.1 and test workbenches at the narrow layout (ci-health-017) (#3783)",
-      "touches": 4
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/src/components/meridian/reporting-hub.test.tsx",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-11-25T13:36:02-07:00",
-      "lastCommit": "cb8be679",
-      "lastSummary": "deps(dashboard): land jsdom 31.0.1 and test workbenches at the narrow layout (ci-health-017) (#3783)",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/src/components/meridian/use-more-below.test.tsx",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-11-25T13:36:02-07:00",
-      "lastCommit": "cb8be679",
-      "lastSummary": "deps(dashboard): land jsdom 31.0.1 and test workbenches at the narrow layout (ci-health-017) (#3783)",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/src/components/meridian/workspace-task-workbench.test.tsx",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-11-25T13:36:02-07:00",
-      "lastCommit": "cb8be679",
-      "lastSummary": "deps(dashboard): land jsdom 31.0.1 and test workbenches at the narrow layout (ci-health-017) (#3783)",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/src/test/narrow-workbench.ts",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-11-25T13:36:02-07:00",
-      "lastCommit": "cb8be679",
-      "lastSummary": "deps(dashboard): land jsdom 31.0.1 and test workbenches at the narrow layout (ci-health-017) (#3783)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/src/app.test.tsx",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-11-25T13:24:35-07:00",
-      "lastCommit": "be2baba0",
-      "lastSummary": "ci: clear runner saturation and fix nightly CI failures (ci-health-013 to -016) (#3781)",
-      "touches": 7
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/src/components/accounting/AmountCell.test.tsx",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-11-25T13:24:35-07:00",
-      "lastCommit": "be2baba0",
-      "lastSummary": "ci: clear runner saturation and fix nightly CI failures (ci-health-013 to -016) (#3781)",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/README.md",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-11-25T12:49:54-07:00",
-      "lastCommit": "9293ac60",
-      "lastSummary": "Store reviewed source hashes one file per module (#3778)",
-      "touches": 25
-    },
-    {
-      "path": "src/Meridian.Ui.Services/README.md",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-11-25T12:10:16-07:00",
-      "lastCommit": "464f53d7",
-      "lastSummary": "ci(windows-desktop): revert the #3759 speed-up attempts; keep the navigation sweep timing output (#3772)",
-      "touches": 4
-    },
-    {
-      "path": "src/Meridian.Ui.Services/Services/HttpClientConfiguration.cs",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-11-25T12:10:16-07:00",
-      "lastCommit": "464f53d7",
-      "lastSummary": "ci(windows-desktop): revert the #3759 speed-up attempts; keep the navigation sweep timing output (#3772)",
-      "touches": 3
-    },
-    {
-      "path": "src/Meridian.Ui.Shared/README.md",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-11-25T07:27:41-07:00",
-      "lastCommit": "57f8f306",
-      "lastSummary": "Isolate provider readiness failures and report measured health (#3687)",
-      "touches": 15
-    },
-    {
-      "path": "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-11-25T07:27:41-07:00",
-      "lastCommit": "57f8f306",
-      "lastSummary": "Isolate provider readiness failures and report measured health (#3687)",
-      "touches": 10
-    },
-    {
-      "path": "src/Meridian.Application/Backfill/BackfillCoordinator.cs",
-      "subsystem": "Host and Composition",
-      "lastModified": "2026-11-25T07:27:41-07:00",
-      "lastCommit": "57f8f306",
-      "lastSummary": "Isolate provider readiness failures and report measured health (#3687)",
-      "touches": 6
-    },
-    {
-      "path": "src/Meridian.Infrastructure/Adapters/Core/CompositeHistoricalDataProvider.cs",
-      "subsystem": "Providers and Storage",
-      "lastModified": "2026-11-25T07:27:41-07:00",
-      "lastCommit": "57f8f306",
-      "lastSummary": "Isolate provider readiness failures and report measured health (#3687)",
-      "touches": 6
-    },
-    {
-      "path": "src/Meridian.Infrastructure/README.md",
-      "subsystem": "Providers and Storage",
-      "lastModified": "2026-11-25T07:27:41-07:00",
-      "lastCommit": "57f8f306",
-      "lastSummary": "Isolate provider readiness failures and report measured health (#3687)",
-      "touches": 6
     },
     {
       "path": "src/Meridian.Storage/README.md",
       "subsystem": "Providers and Storage",
-      "lastModified": "2026-11-25T07:27:41-07:00",
-      "lastCommit": "57f8f306",
-      "lastSummary": "Isolate provider readiness failures and report measured health (#3687)",
+      "lastModified": "2026-11-28T18:31:22-07:00",
+      "lastCommit": "b45a4eccc",
+      "lastSummary": "Key ledger security accounts by SecurityId (Security Master review F2) (#3770)",
+      "touches": 37
+    },
+    {
+      "path": "src/Meridian.Ui.Shared/Services/WorkstationServiceCollectionExtensions.cs",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-11-28T18:31:22-07:00",
+      "lastCommit": "b45a4eccc",
+      "lastSummary": "Key ledger security accounts by SecurityId (Security Master review F2) (#3770)",
+      "touches": 28
+    },
+    {
+      "path": "src/Meridian.Ui/dashboard/src/screens/accounting-screen.test.tsx",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-11-28T18:31:22-07:00",
+      "lastCommit": "b45a4eccc",
+      "lastSummary": "Key ledger security accounts by SecurityId (Security Master review F2) (#3770)",
+      "touches": 15
+    },
+    {
+      "path": "src/Meridian.Execution.Sdk/Models.cs",
+      "subsystem": "Execution, Risk, and Strategies",
+      "lastModified": "2026-11-28T18:31:22-07:00",
+      "lastCommit": "b45a4eccc",
+      "lastSummary": "Key ledger security accounts by SecurityId (Security Master review F2) (#3770)",
+      "touches": 13
+    },
+    {
+      "path": "src/Meridian.Storage/Ledger/PostgresLedgerJournalStore.cs",
+      "subsystem": "Providers and Storage",
+      "lastModified": "2026-11-28T18:31:22-07:00",
+      "lastCommit": "b45a4eccc",
+      "lastSummary": "Key ledger security accounts by SecurityId (Security Master review F2) (#3770)",
+      "touches": 11
+    },
+    {
+      "path": "src/Meridian.Ui/dashboard/src/types/workstation-6.ts",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-11-28T18:31:22-07:00",
+      "lastCommit": "b45a4eccc",
+      "lastSummary": "Key ledger security accounts by SecurityId (Security Master review F2) (#3770)",
+      "touches": 11
+    },
+    {
+      "path": "src/Meridian.Execution/PaperTradingGateway.cs",
+      "subsystem": "Execution, Risk, and Strategies",
+      "lastModified": "2026-11-28T18:31:22-07:00",
+      "lastCommit": "b45a4eccc",
+      "lastSummary": "Key ledger security accounts by SecurityId (Security Master review F2) (#3770)",
+      "touches": 10
+    },
+    {
+      "path": "src/Meridian.Backtesting/Portfolio/SimulatedPortfolio.cs",
+      "subsystem": "Backtesting and Strategy Analytics",
+      "lastModified": "2026-11-28T18:31:22-07:00",
+      "lastCommit": "b45a4eccc",
+      "lastSummary": "Key ledger security accounts by SecurityId (Security Master review F2) (#3770)",
+      "touches": 9
+    },
+    {
+      "path": "src/Meridian.Execution/OrderManagementSystem.cs",
+      "subsystem": "Execution, Risk, and Strategies",
+      "lastModified": "2026-11-28T18:31:22-07:00",
+      "lastCommit": "b45a4eccc",
+      "lastSummary": "Key ledger security accounts by SecurityId (Security Master review F2) (#3770)",
+      "touches": 9
+    },
+    {
+      "path": "src/Meridian.Ui/dashboard/src/types/workstation-5.ts",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-11-28T18:31:22-07:00",
+      "lastCommit": "b45a4eccc",
+      "lastSummary": "Key ledger security accounts by SecurityId (Security Master review F2) (#3770)",
+      "touches": 9
+    },
+    {
+      "path": "src/Meridian.Execution/OrderManagement/OrderFillProcessor.cs",
+      "subsystem": "Execution, Risk, and Strategies",
+      "lastModified": "2026-11-28T18:31:22-07:00",
+      "lastCommit": "b45a4eccc",
+      "lastSummary": "Key ledger security accounts by SecurityId (Security Master review F2) (#3770)",
+      "touches": 8
+    },
+    {
+      "path": "src/Meridian.Execution/Services/PaperTradingPortfolio.cs",
+      "subsystem": "Execution, Risk, and Strategies",
+      "lastModified": "2026-11-28T18:31:22-07:00",
+      "lastCommit": "b45a4eccc",
+      "lastSummary": "Key ledger security accounts by SecurityId (Security Master review F2) (#3770)",
+      "touches": 8
+    },
+    {
+      "path": "src/Meridian.Contracts/Ledger/LedgerBookDtos.cs",
+      "subsystem": "Host and Composition",
+      "lastModified": "2026-11-28T18:31:22-07:00",
+      "lastCommit": "b45a4eccc",
+      "lastSummary": "Key ledger security accounts by SecurityId (Security Master review F2) (#3770)",
+      "touches": 7
+    },
+    {
+      "path": "src/Meridian.Execution/Events/AutomatedTradeFillAccountingService.cs",
+      "subsystem": "Execution, Risk, and Strategies",
+      "lastModified": "2026-11-28T18:31:22-07:00",
+      "lastCommit": "b45a4eccc",
+      "lastSummary": "Key ledger security accounts by SecurityId (Security Master review F2) (#3770)",
+      "touches": 7
+    },
+    {
+      "path": "src/Meridian.Execution/Events/LedgerPostingConsumer.cs",
+      "subsystem": "Execution, Risk, and Strategies",
+      "lastModified": "2026-11-28T18:31:22-07:00",
+      "lastCommit": "b45a4eccc",
+      "lastSummary": "Key ledger security accounts by SecurityId (Security Master review F2) (#3770)",
+      "touches": 7
+    },
+    {
+      "path": "src/Meridian.Execution/OrderManagement/OrderAdmissionPolicy.cs",
+      "subsystem": "Execution, Risk, and Strategies",
+      "lastModified": "2026-11-28T18:31:22-07:00",
+      "lastCommit": "b45a4eccc",
+      "lastSummary": "Key ledger security accounts by SecurityId (Security Master review F2) (#3770)",
+      "touches": 7
+    },
+    {
+      "path": "src/Meridian.Execution/Services/PaperPosition.cs",
+      "subsystem": "Execution, Risk, and Strategies",
+      "lastModified": "2026-11-28T18:31:22-07:00",
+      "lastCommit": "b45a4eccc",
+      "lastSummary": "Key ledger security accounts by SecurityId (Security Master review F2) (#3770)",
+      "touches": 7
+    },
+    {
+      "path": "src/Meridian.Execution/Services/PaperSessionPersistenceService.cs",
+      "subsystem": "Execution, Risk, and Strategies",
+      "lastModified": "2026-11-28T18:31:22-07:00",
+      "lastCommit": "b45a4eccc",
+      "lastSummary": "Key ledger security accounts by SecurityId (Security Master review F2) (#3770)",
+      "touches": 7
+    },
+    {
+      "path": "src/Meridian.Ui.Shared/Services/ManualJournalEntryWorkbenchService.cs",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-11-28T18:31:22-07:00",
+      "lastCommit": "b45a4eccc",
+      "lastSummary": "Key ledger security accounts by SecurityId (Security Master review F2) (#3770)",
+      "touches": 7
+    },
+    {
+      "path": "src/Meridian.Storage/Ledger/ILedgerJournalStore.cs",
+      "subsystem": "Providers and Storage",
+      "lastModified": "2026-11-28T18:31:22-07:00",
+      "lastCommit": "b45a4eccc",
+      "lastSummary": "Key ledger security accounts by SecurityId (Security Master review F2) (#3770)",
+      "touches": 6
+    },
+    {
+      "path": "src/Meridian.Storage/SecurityMaster/PostgresSecurityMasterStore.cs",
+      "subsystem": "Providers and Storage",
+      "lastModified": "2026-11-28T18:31:22-07:00",
+      "lastCommit": "b45a4eccc",
+      "lastSummary": "Key ledger security accounts by SecurityId (Security Master review F2) (#3770)",
+      "touches": 6
+    },
+    {
+      "path": "src/Meridian.Ui.Shared/Services/AutomatedJournalDraftIntakeService.cs",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-11-28T18:31:22-07:00",
+      "lastCommit": "b45a4eccc",
+      "lastSummary": "Key ledger security accounts by SecurityId (Security Master review F2) (#3770)",
+      "touches": 6
+    },
+    {
+      "path": "src/Meridian.Ui.Shared/Services/PostedStrategyRunLedgerSource.cs",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-11-28T18:31:22-07:00",
+      "lastCommit": "b45a4eccc",
+      "lastSummary": "Key ledger security accounts by SecurityId (Security Master review F2) (#3770)",
+      "touches": 6
+    },
+    {
+      "path": "src/Meridian.Contracts/Ledger/FiscalYearClosePlanDtos.cs",
+      "subsystem": "Host and Composition",
+      "lastModified": "2026-11-28T18:31:22-07:00",
+      "lastCommit": "b45a4eccc",
+      "lastSummary": "Key ledger security accounts by SecurityId (Security Master review F2) (#3770)",
       "touches": 5
     },
     {
-      "path": "src/Meridian.Infrastructure/Adapters/Core/ProviderRotationStrategy.cs",
-      "subsystem": "Providers and Storage",
-      "lastModified": "2026-11-25T07:27:41-07:00",
-      "lastCommit": "57f8f306",
-      "lastSummary": "Isolate provider readiness failures and report measured health (#3687)",
-      "touches": 4
+      "path": "src/Meridian.Execution/OrderManagement/OrderAuthority.cs",
+      "subsystem": "Execution, Risk, and Strategies",
+      "lastModified": "2026-11-28T18:31:22-07:00",
+      "lastCommit": "b45a4eccc",
+      "lastSummary": "Key ledger security accounts by SecurityId (Security Master review F2) (#3770)",
+      "touches": 5
     },
     {
-      "path": "src/Meridian.Storage/Backfill/BackfillStatusStore.cs",
-      "subsystem": "Providers and Storage",
-      "lastModified": "2026-11-25T07:27:41-07:00",
-      "lastCommit": "57f8f306",
-      "lastSummary": "Isolate provider readiness failures and report measured health (#3687)",
-      "touches": 4
+      "path": "src/Meridian.Execution/OrderManagementSystem.ChildOrders.cs",
+      "subsystem": "Execution, Risk, and Strategies",
+      "lastModified": "2026-11-28T18:31:22-07:00",
+      "lastCommit": "b45a4eccc",
+      "lastSummary": "Key ledger security accounts by SecurityId (Security Master review F2) (#3770)",
+      "touches": 5
     },
     {
-      "path": "src/Meridian.Infrastructure/Adapters/AlphaVantage/AlphaVantageHistoricalDataProvider.cs",
-      "subsystem": "Providers and Storage",
-      "lastModified": "2026-11-25T07:27:41-07:00",
-      "lastCommit": "57f8f306",
-      "lastSummary": "Isolate provider readiness failures and report measured health (#3687)",
-      "touches": 3
+      "path": "src/Meridian.Execution/SecurityMasterGate.cs",
+      "subsystem": "Execution, Risk, and Strategies",
+      "lastModified": "2026-11-28T18:31:22-07:00",
+      "lastCommit": "b45a4eccc",
+      "lastSummary": "Key ledger security accounts by SecurityId (Security Master review F2) (#3770)",
+      "touches": 5
     },
     {
-      "path": "src/Meridian.Infrastructure/Adapters/Core/BaseHistoricalDataProvider.cs",
-      "subsystem": "Providers and Storage",
-      "lastModified": "2026-11-25T07:27:41-07:00",
-      "lastCommit": "57f8f306",
-      "lastSummary": "Isolate provider readiness failures and report measured health (#3687)",
-      "touches": 3
+      "path": "src/Meridian.Execution/Services/IPaperSessionStore.cs",
+      "subsystem": "Execution, Risk, and Strategies",
+      "lastModified": "2026-11-28T18:31:22-07:00",
+      "lastCommit": "b45a4eccc",
+      "lastSummary": "Key ledger security accounts by SecurityId (Security Master review F2) (#3770)",
+      "touches": 5
     },
     {
-      "path": "src/Meridian.Infrastructure/Adapters/Core/ProviderRateLimitHistory.cs",
-      "subsystem": "Providers and Storage",
-      "lastModified": "2026-11-25T07:27:41-07:00",
-      "lastCommit": "57f8f306",
-      "lastSummary": "Isolate provider readiness failures and report measured health (#3687)",
-      "touches": 3
+      "path": "src/Meridian.Execution/Services/PaperTradingPortfolio.Accounting.cs",
+      "subsystem": "Execution, Risk, and Strategies",
+      "lastModified": "2026-11-28T18:31:22-07:00",
+      "lastCommit": "b45a4eccc",
+      "lastSummary": "Key ledger security accounts by SecurityId (Security Master review F2) (#3770)",
+      "touches": 5
     },
     {
-      "path": "src/Meridian.Infrastructure/Adapters/YahooFinance/YahooFinanceHistoricalDataProvider.cs",
-      "subsystem": "Providers and Storage",
-      "lastModified": "2026-11-25T07:27:41-07:00",
-      "lastCommit": "57f8f306",
-      "lastSummary": "Isolate provider readiness failures and report measured health (#3687)",
-      "touches": 3
+      "path": "src/Meridian.Ledger/IChartOfAccounts.cs",
+      "subsystem": "Domain, Ledger, and F#",
+      "lastModified": "2026-11-28T18:31:22-07:00",
+      "lastCommit": "b45a4eccc",
+      "lastSummary": "Key ledger security accounts by SecurityId (Security Master review F2) (#3770)",
+      "touches": 5
     },
     {
-      "path": "src/Meridian.Ui.Shared/Endpoints/ProviderExtendedEndpoints.cs",
+      "path": "src/Meridian.Ledger/StandardChartOfAccounts.cs",
+      "subsystem": "Domain, Ledger, and F#",
+      "lastModified": "2026-11-28T18:31:22-07:00",
+      "lastCommit": "b45a4eccc",
+      "lastSummary": "Key ledger security accounts by SecurityId (Security Master review F2) (#3770)",
+      "touches": 5
+    },
+    {
+      "path": "src/Meridian.Ui.Shared/Services/TrialBalanceAmountProvenanceService.cs",
       "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-11-25T07:27:41-07:00",
-      "lastCommit": "57f8f306",
-      "lastSummary": "Isolate provider readiness failures and report measured health (#3687)",
-      "touches": 3
+      "lastModified": "2026-11-28T18:31:22-07:00",
+      "lastCommit": "b45a4eccc",
+      "lastSummary": "Key ledger security accounts by SecurityId (Security Master review F2) (#3770)",
+      "touches": 5
     },
     {
-      "path": "src/Meridian.Infrastructure/Adapters/Core/Backfill/BackfillRoutingSnapshot.cs",
-      "subsystem": "Providers and Storage",
-      "lastModified": "2026-11-25T07:27:41-07:00",
-      "lastCommit": "57f8f306",
-      "lastSummary": "Isolate provider readiness failures and report measured health (#3687)",
-      "touches": 2
+      "path": "src/Meridian.Backtesting.Sdk/LedgerIntegrity.cs",
+      "subsystem": "Backtesting and Strategy Analytics",
+      "lastModified": "2026-11-28T18:31:22-07:00",
+      "lastCommit": "b45a4eccc",
+      "lastSummary": "Key ledger security accounts by SecurityId (Security Master review F2) (#3770)",
+      "touches": 4
     },
     {
-      "path": "src/Meridian.Infrastructure/Adapters/Fred/FredHistoricalDataProvider.EconomicObservations.cs",
-      "subsystem": "Providers and Storage",
-      "lastModified": "2026-11-25T07:27:41-07:00",
-      "lastCommit": "57f8f306",
-      "lastSummary": "Isolate provider readiness failures and report measured health (#3687)",
-      "touches": 2
+      "path": "src/Meridian.Backtesting/Portfolio/SimulatedPortfolio.CanonicalActions.cs",
+      "subsystem": "Backtesting and Strategy Analytics",
+      "lastModified": "2026-11-28T18:31:22-07:00",
+      "lastCommit": "b45a4eccc",
+      "lastSummary": "Key ledger security accounts by SecurityId (Security Master review F2) (#3770)",
+      "touches": 4
     },
     {
-      "path": "src/Meridian.Infrastructure/Adapters/Fred/FredHistoricalDataProvider.cs",
+      "path": "src/Meridian.Contracts/Ledger/AccountingConfigurationDtos.cs",
+      "subsystem": "Host and Composition",
+      "lastModified": "2026-11-28T18:31:22-07:00",
+      "lastCommit": "b45a4eccc",
+      "lastSummary": "Key ledger security accounts by SecurityId (Security Master review F2) (#3770)",
+      "touches": 4
+    },
+    {
+      "path": "src/Meridian.Execution/ISecurityMasterGate.cs",
+      "subsystem": "Execution, Risk, and Strategies",
+      "lastModified": "2026-11-28T18:31:22-07:00",
+      "lastCommit": "b45a4eccc",
+      "lastSummary": "Key ledger security accounts by SecurityId (Security Master review F2) (#3770)",
+      "touches": 4
+    },
+    {
+      "path": "src/Meridian.Execution/OrderManagementSystem.Recovery.cs",
+      "subsystem": "Execution, Risk, and Strategies",
+      "lastModified": "2026-11-28T18:31:22-07:00",
+      "lastCommit": "b45a4eccc",
+      "lastSummary": "Key ledger security accounts by SecurityId (Security Master review F2) (#3770)",
+      "touches": 4
+    },
+    {
+      "path": "src/Meridian.Storage/Ledger/GovernedLedgerPostingTarget.cs",
       "subsystem": "Providers and Storage",
-      "lastModified": "2026-11-25T07:27:41-07:00",
-      "lastCommit": "57f8f306",
-      "lastSummary": "Isolate provider readiness failures and report measured health (#3687)",
-      "touches": 2
+      "lastModified": "2026-11-28T18:31:22-07:00",
+      "lastCommit": "b45a4eccc",
+      "lastSummary": "Key ledger security accounts by SecurityId (Security Master review F2) (#3770)",
+      "touches": 4
+    },
+    {
+      "path": "src/Meridian.Storage/Ledger/PostgresLedgerBookService.cs",
+      "subsystem": "Providers and Storage",
+      "lastModified": "2026-11-28T18:31:22-07:00",
+      "lastCommit": "b45a4eccc",
+      "lastSummary": "Key ledger security accounts by SecurityId (Security Master review F2) (#3770)",
+      "touches": 4
     }
   ],
   "recentChangesWindowDays": 14,

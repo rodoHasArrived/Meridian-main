@@ -1,11 +1,11 @@
 {
-  "total_files": 1300,
+  "total_files": 1302,
   "orphaned_count": 383,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 298,
   "health_score": 86,
-  "signal_digest": "sha256:71b3d8757876ffaadfc95eaa13dedd3e4ab3fea91c86e7b977c54295a231d423",
+  "signal_digest": "sha256:a3fc9d1c5c1da3d36f93c1e28d4248a604dce5ef347b7a737bde74cacb11ab2b",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -5695,14 +5695,21 @@
       "stale": false
     },
     {
-      "path": "docs/reference/source-api/meridian.ui.shared/page-020.md",
+      "path": "docs/reference/source-api/meridian.workflow/page-001.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },
     {
-      "path": "docs/reference/source-api/meridian.workflow/page-001.md",
+      "path": "docs/reference/source-api/meridian.workstation.abstractions/page-001.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/reference/source-api/meridian.workstation.abstractions/page-002.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
@@ -9576,6 +9583,13 @@
       "path": "src/Meridian.Workflow/README.md",
       "has_heading": true,
       "todo_count": 1,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "src/Meridian.Workstation.Abstractions/README.md",
+      "has_heading": true,
+      "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },

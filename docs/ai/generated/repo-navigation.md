@@ -1,6 +1,6 @@
 # Meridian AI Repo Navigation
 
-> Auto-generated on 2026-11-26T06:10:14Z by `build/scripts/docs/generate-ai-navigation.py`. Do not edit manually.
+> Auto-generated on 2026-11-29T04:38:05Z by `build/scripts/docs/generate-ai-navigation.py`. Do not edit manually.
 
 ## Quick Start
 
@@ -90,9 +90,9 @@ MCP hosts, tools, prompts, and resources that expose Meridian capabilities to LL
 
 ## Project Index
 
-Every project under `src/` (45) and `tests/` (19). Subsystem routing above covers only catalogued projects.
+Every project under `src/` (46) and `tests/` (19). Subsystem routing above covers only catalogued projects.
 
-17 source project(s) are uncatalogued: they have no `PROJECT_SEEDS` entry in `build/scripts/docs/generate-ai-navigation.py`, so no subsystem or task route points at them yet.
+18 source project(s) are uncatalogued: they have no `PROJECT_SEEDS` entry in `build/scripts/docs/generate-ai-navigation.py`, so no subsystem or task route points at them yet.
 
 ### Source projects
 
@@ -141,6 +141,7 @@ Every project under `src/` (45) and `tests/` (19). Subsystem routing above cover
 | `Meridian.Ui.Services` | `src/Meridian.Ui.Services` | `workstation-ui` |
 | `Meridian.Ui.Shared` | `src/Meridian.Ui.Shared` | `workstation-ui` |
 | `Meridian.Workflow` | `src/Meridian.Workflow` | _uncatalogued_ |
+| `Meridian.Workstation.Abstractions` | `src/Meridian.Workstation.Abstractions` | _uncatalogued_ |
 | `Meridian.Wpf` | `src/Meridian.Wpf` | `workstation-ui` |
 | `Meridian.Ui.Dashboard` | `src/Meridian.Ui/dashboard` | `workstation-ui` |
 
@@ -216,19 +217,19 @@ Recent source-file activity from the last 14 days.
 
 | File | Subsystem | Last commit | Touches |
 |---|---|---|---|
-| `src/Meridian.Mcp/README.md` | MCP Integration | `0c47736d` (2026-11-25T19:59:36+00:00) | 3 |
-| `src/Meridian.Mcp/Resources/AdrResources.cs` | MCP Integration | `1ca2a0eb` (2026-11-25T19:34:30+00:00) | 2 |
-| `src/Meridian.Mcp/Services/RepoPathService.cs` | MCP Integration | `1ca2a0eb` (2026-11-25T19:34:30+00:00) | 2 |
-| `src/Meridian.Mcp/Tools/AdrTools.cs` | MCP Integration | `1ca2a0eb` (2026-11-25T19:34:30+00:00) | 2 |
-| `src/Meridian.Mcp/Tools/AuditTools.cs` | MCP Integration | `1ca2a0eb` (2026-11-25T19:34:30+00:00) | 2 |
-| `src/Meridian.Mcp/Tools/ProviderTools.cs` | MCP Integration | `1ca2a0eb` (2026-11-25T19:34:30+00:00) | 2 |
-| `src/Meridian.Mcp/Tools/RepoEditTools.cs` | MCP Integration | `1ca2a0eb` (2026-11-25T19:34:30+00:00) | 2 |
-| `src/Meridian.Mcp/Tools/PythonLauncher.cs` | MCP Integration | `1ca2a0eb` (2026-11-25T19:34:30+00:00) | 1 |
-| `src/Meridian.Ui/dashboard/package-lock.json` | Desktop and UI Workflows | `cb8be679` (2026-11-25T13:36:02-07:00) | 8 |
-| `src/Meridian.Ui/dashboard/package.json` | Desktop and UI Workflows | `cb8be679` (2026-11-25T13:36:02-07:00) | 8 |
-| `src/Meridian.Ui/dashboard/src/screens/accounting-screen.test.tsx` | Desktop and UI Workflows | `cb8be679` (2026-11-25T13:36:02-07:00) | 6 |
-| `src/Meridian.Ui/dashboard/src/screens/accounting-screen.reconciliation-workbench.test.tsx` | Desktop and UI Workflows | `cb8be679` (2026-11-25T13:36:02-07:00) | 5 |
-| `src/Meridian.Ui/dashboard/src/screens/portfolio-screen.positions-table.test.tsx` | Desktop and UI Workflows | `cb8be679` (2026-11-25T13:36:02-07:00) | 5 |
-| `src/Meridian.Ui/dashboard/src/screens/trading-screen.test.tsx` | Desktop and UI Workflows | `cb8be679` (2026-11-25T13:36:02-07:00) | 5 |
-| `src/Meridian.Ui/dashboard/src/screens/portfolio-screen.test.tsx` | Desktop and UI Workflows | `cb8be679` (2026-11-25T13:36:02-07:00) | 4 |
+| `src/Meridian.Ledger/LedgerSecurityKeyMigration.cs` | Domain, Ledger, and F# | `9cad07822` (2026-11-29T02:54:39+00:00) | 2 |
+| `src/Meridian.Storage/README.md` | Providers and Storage | `b45a4eccc` (2026-11-28T18:31:22-07:00) | 37 |
+| `src/Meridian.Ui.Shared/Services/WorkstationServiceCollectionExtensions.cs` | Desktop and UI Workflows | `b45a4eccc` (2026-11-28T18:31:22-07:00) | 28 |
+| `src/Meridian.Ui/dashboard/src/screens/accounting-screen.test.tsx` | Desktop and UI Workflows | `b45a4eccc` (2026-11-28T18:31:22-07:00) | 15 |
+| `src/Meridian.Execution.Sdk/Models.cs` | Execution, Risk, and Strategies | `b45a4eccc` (2026-11-28T18:31:22-07:00) | 13 |
+| `src/Meridian.Storage/Ledger/PostgresLedgerJournalStore.cs` | Providers and Storage | `b45a4eccc` (2026-11-28T18:31:22-07:00) | 11 |
+| `src/Meridian.Ui/dashboard/src/types/workstation-6.ts` | Desktop and UI Workflows | `b45a4eccc` (2026-11-28T18:31:22-07:00) | 11 |
+| `src/Meridian.Execution/PaperTradingGateway.cs` | Execution, Risk, and Strategies | `b45a4eccc` (2026-11-28T18:31:22-07:00) | 10 |
+| `src/Meridian.Backtesting/Portfolio/SimulatedPortfolio.cs` | Backtesting and Strategy Analytics | `b45a4eccc` (2026-11-28T18:31:22-07:00) | 9 |
+| `src/Meridian.Execution/OrderManagementSystem.cs` | Execution, Risk, and Strategies | `b45a4eccc` (2026-11-28T18:31:22-07:00) | 9 |
+| `src/Meridian.Ui/dashboard/src/types/workstation-5.ts` | Desktop and UI Workflows | `b45a4eccc` (2026-11-28T18:31:22-07:00) | 9 |
+| `src/Meridian.Execution/OrderManagement/OrderFillProcessor.cs` | Execution, Risk, and Strategies | `b45a4eccc` (2026-11-28T18:31:22-07:00) | 8 |
+| `src/Meridian.Execution/Services/PaperTradingPortfolio.cs` | Execution, Risk, and Strategies | `b45a4eccc` (2026-11-28T18:31:22-07:00) | 8 |
+| `src/Meridian.Contracts/Ledger/LedgerBookDtos.cs` | Host and Composition | `b45a4eccc` (2026-11-28T18:31:22-07:00) | 7 |
+| `src/Meridian.Execution/Events/AutomatedTradeFillAccountingService.cs` | Execution, Risk, and Strategies | `b45a4eccc` (2026-11-28T18:31:22-07:00) | 7 |
 
