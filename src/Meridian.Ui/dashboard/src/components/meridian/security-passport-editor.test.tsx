@@ -34,7 +34,7 @@ function editResult(overrides: Partial<SecurityMasterEditResult> = {}): Security
 
 function renderEditor(service: Partial<SecurityPassportWorkbenchService>) {
   return render(
-    <SecurityPassportEditor securityId={SECURITY_ID} symbol="ACME" assetClass="Equity" version={7} trustPosture="Review" service={service} />
+    <SecurityPassportEditor securityId={SECURITY_ID} symbol="ACME" assetClass="Equity" version={7} trustPosture="Review" fundProfileId="fund-reviewed" service={service} />
   );
 }
 
@@ -124,6 +124,7 @@ describe("SecurityPassportEditor", () => {
         securityId={SECURITY_ID}
         symbol="ACME"
         version={7}
+        fundProfileId="fund-reviewed"
         service={{ updateField }}
         onReloadRequested={onReloadRequested}
       />
@@ -231,7 +232,9 @@ describe("SecurityPassportEditor", () => {
         responseBody: JSON.stringify({ error: "unprocessable", message: "Historical identifier window refused: duplicate." })
       })
     );
-    render(<SecurityPassportEditor securityId={SECURITY_ID} symbol="META" version={7} service={{ proposeHistoricalWindow }} />);
+    render(
+      <SecurityPassportEditor securityId={SECURITY_ID} symbol="META" version={7} fundProfileId="fund-1" service={{ proposeHistoricalWindow }} />
+    );
 
     await user.click(screen.getByRole("button", { name: /propose historical identifier/i }));
     await user.type(screen.getByLabelText("Identifier value"), "FB");
@@ -242,6 +245,29 @@ describe("SecurityPassportEditor", () => {
 
     expect(await screen.findByText(/refused: duplicate/i)).toBeInTheDocument();
     expect(screen.getByLabelText("Identifier value")).toHaveValue("FB");
+  });
+
+  it("waits for a fund profile before staging a window and freezes the entered one with the draft", async () => {
+    const user = userEvent.setup();
+    const proposeHistoricalWindow = vi.fn().mockResolvedValue(
+      editResult({ revisionId: "rev-window", newVersion: 7, state: "Draft" })
+    );
+    render(<SecurityPassportEditor securityId={SECURITY_ID} symbol="META" version={7} service={{ proposeHistoricalWindow }} />);
+
+    await user.click(screen.getByRole("button", { name: /propose historical identifier/i }));
+    await user.type(screen.getByLabelText("Identifier value"), "FB");
+    await user.type(screen.getByLabelText("Valid from"), "2012-05-18");
+    await user.type(screen.getByLabelText("Evidence Vault reference"), "evidence-vault://sm/x");
+    await user.type(screen.getByLabelText("Window justification"), "Because.");
+    expect(screen.getByRole("button", { name: /stage window draft/i })).toBeDisabled();
+    expect(screen.getByText(/enter the fund profile/i)).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText("Fund profile id (required)"), "fund-entered");
+    await user.click(screen.getByRole("button", { name: /stage window draft/i }));
+
+    await waitFor(() => expect(proposeHistoricalWindow).toHaveBeenCalledTimes(1));
+    expect(proposeHistoricalWindow.mock.calls[0][1]).toMatchObject({ fundProfileId: "fund-entered" });
+    expect(screen.getByLabelText("Fund profile id (required)")).toBeDisabled();
   });
 
   it("requires acknowledgement before an override deviation can resolve", async () => {
