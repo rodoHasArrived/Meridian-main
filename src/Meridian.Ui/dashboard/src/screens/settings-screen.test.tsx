@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/lib/api-errors";
 import { SettingsScreen } from "@/screens/settings-screen";
 import * as authApi from "@/lib/api/auth.api";
-import { resetSignedInUsernameCache } from "@/hooks/use-signed-in-username";
 import { renderWithRouter } from "@/test/render";
 import { useState, type ReactNode } from "react";
 import { GlobalRefreshProvider } from "@/lib/global-refresh";
@@ -549,7 +548,6 @@ describe("SettingsScreen", () => {
 
   beforeEach(() => {
     // The signed-in operator, distinct from the session displayName (a desk label in these fixtures).
-    resetSignedInUsernameCache();
     vi.spyOn(authApi, "getSignedInUsername").mockResolvedValue("fm.operator");
     apiMocks.approveSecurityAssetProfile.mockReset();
     apiMocks.connectAlpacaConnection.mockReset();

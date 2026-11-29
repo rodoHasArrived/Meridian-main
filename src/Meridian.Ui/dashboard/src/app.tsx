@@ -139,7 +139,6 @@ import { apiGetJson } from "@/lib/api";
 import { closeWorkspaceRedirect } from "@/lib/workstation-close-routing";
 import { TechnicalDetails } from "@/components/ui/technical-details";
 import { WORKSTATION_API_ENDPOINTS } from "@/lib/workstation-endpoints";
-import { useSignedInUsername } from "@/hooks/use-signed-in-username";
 
 // Lazy route modules and data-backed panels often mount hash targets after the
 // shell route change. Wait briefly before falling back to the workbench landmark,

@@ -4,7 +4,6 @@ import { axe } from "jest-axe";
 import { vi } from "vitest";
 import * as api from "@/lib/api";
 import * as authApi from "@/lib/api/auth.api";
-import { resetSignedInUsernameCache } from "@/hooks/use-signed-in-username";
 import * as templateApi from "@/lib/api/provider-connection-templates.api";
 import * as dataOpsApi from "@/lib/api/data-operations-assurance.api";
 import * as plaidLink from "@/lib/plaid-link";
@@ -904,7 +903,6 @@ describe("DataScreen", () => {
     });
 
     // The session label is a desk name, not the person: requests carry the signed-in username.
-    resetSignedInUsernameCache();
     const signedIn = vi.spyOn(authApi, "getSignedInUsername").mockResolvedValue("avery.chen");
     const session: SessionInfo = {
       displayName: "Avery Chen",

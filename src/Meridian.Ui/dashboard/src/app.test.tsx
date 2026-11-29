@@ -1,6 +1,5 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import * as authApi from "@/lib/api/auth.api";
-import { resetSignedInUsernameCache } from "@/hooks/use-signed-in-username";
 import userEvent from "@testing-library/user-event";
 import { axe } from "jest-axe";
 import { StrictMode } from "react";
@@ -959,7 +958,6 @@ describe("App", () => {
   });
 
   it("groups current session context for assistive technology", async () => {
-    resetSignedInUsernameCache();
     vi.spyOn(authApi, "getSignedInUsername").mockResolvedValue("ops.lead");
     renderWithRouter(<App />, { initialEntries: ["/trading"] });
 

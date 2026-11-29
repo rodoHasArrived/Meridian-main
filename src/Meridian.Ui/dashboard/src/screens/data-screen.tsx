@@ -116,7 +116,6 @@ import { eyebrowClassName, usesTrackedCaps } from "@/design-system/label-case";
 import { applyCrossScreenCounts, countProviderHealth, formatProviderHealth, selectCrossScreenCounts } from "@/lib/cross-screen-counts";
 import { useSharedCrossScreenCounts } from "@/lib/cross-screen-counts-context";
 import { statusPanelClass, statusTextClass } from "@/design-system/status-styles";
-import { useSignedInUsername } from "@/hooks/use-signed-in-username";
 
 interface DataScreenProps {
   data: DataWorkspaceResponse | null;

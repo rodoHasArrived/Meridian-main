@@ -2,7 +2,6 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as authApi from "@/lib/api/auth.api";
-import { resetSignedInUsernameCache } from "@/hooks/use-signed-in-username";
 import { WorkspaceHeader } from "@/components/meridian/workspace-header";
 import { workspaceForKey } from "@/lib/workspace";
 import type { SessionInfo } from "@/types";
@@ -17,7 +16,6 @@ const session: SessionInfo = {
 
 describe("WorkspaceHeader", () => {
   beforeEach(() => {
-    resetSignedInUsernameCache();
     vi.spyOn(authApi, "getSignedInUsername").mockResolvedValue(null);
   });
 

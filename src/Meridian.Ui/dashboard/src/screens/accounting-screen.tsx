@@ -35,7 +35,6 @@ import { BondMigrationPreviewPanel } from "@/components/meridian/bond-migration-
 import { SecurityRatesIngestionPanel } from "@/components/meridian/security-rates-ingestion-panel";
 import { BondObservedFixingPanel } from "@/components/meridian/bond-observed-fixing-panel";
 import type { BondObservedFixingReceipt } from "@/lib/api/bond-observed-fixings.api";
-import { useSignedInUsername } from "@/hooks/use-signed-in-username";
 import { BondReferenceLadderPanel } from "@/components/meridian/bond-reference-ladder-panel";
 import { CoveragePassportDrillIn } from "@/components/meridian/coverage-passport-drill-in";
 import { ReconciliationComparisonPanel } from "@/components/accounting";
