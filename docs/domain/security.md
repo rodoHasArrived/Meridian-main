@@ -245,3 +245,31 @@ Calculation replay uses an explicit frozen retained-terms reader for historical 
 format declarations. It classifies only the verified retained view and preserves original receipt
 bytes and hashes. Current-state reads and new captures require the declared format; malformed or
 unsupported declarations remain refusals, retained as blocked receipts with no cash events.
+
+## Retained review impact
+
+Impact previews bind a draft's exact base and proposed terms to typed before/after calculation
+evidence, conservative candidate books and known periods. Unavailable evidence remains unavailable.
+`LotImpactUnverified` explicitly prevents exact live-lot or cross-fund impact claims, and released
+report dependencies are recorded as unavailable until a report-lineage query is supplied. Approval
+and publication recheck the retained dependency fingerprint; stale approved evidence requires a
+fresh draft and workflow. PostgreSQL participants share a short, broad dependency guard and
+canonical publication joins the ambient mutation. Dispatch occurs after commit. This bounded path
+does not make every historical downstream handler transactional.
+
+An individual passport draft freezes an explicitly selected fund profile; server authorization
+establishes tenant/company ownership. The browser requires the retained content-hash receipt for that
+security/revision/fund to be loaded and inspected before approve or publish. A displayed identifier
+alone does not establish inspection, and the server still rechecks canonical/dependency authority.
+
+## Governed rate-unit repairs
+
+Scalar rate-unit repair freezes exact security IDs/base versions, source field/schema, rate role,
+chosen unit and evidence applicability. Vendor/class/issuer filters help discovery but do not prove
+a common interpretation. The retained numeric scalar never changes. Every selected item receives
+its own governed revision and subject-addressed workflow; the authenticated maker, submitter and
+independent assigned reviewer remain distinct authority facts. Explicit publication and resumable
+per-item outcomes preserve conflicts instead of extending an approval to changed records. Bond's
+coupon structure still uses the full schedule migration path. Discovery is a bounded live scan;
+projection gaps and changed overlapping rows cannot become zero missing records or a complete catalog.
+See [operator repairs and evidence](../operators/security-master-repairs-and-evidence.md).

@@ -6,127 +6,6 @@
 
 Each entry retains source-declared members and XML summaries. See the index for lexical scope limitations.
 
-## SecurityClassificationTaxonomy
-
-Qualified name: <code>Meridian.Application.SecurityMaster.SecurityClassificationTaxonomy</code>. Kind: `class`.
-
-Source: [src/Meridian.Application/SecurityMaster/SecurityClassificationTaxonomy.cs:15](../../../../src/Meridian.Application/SecurityMaster/SecurityClassificationTaxonomy.cs#L15).
-
-Reads the structural classification the current F# AssetClassRegistry derives for an asset class, and compares retained labels with it. Only the asset class and family are compared. Sub-types are refined from instrument data for some classes (demand vs. time deposits, free-text OtherSecurity sub-types), so a sub-type difference is not evidence of a taxonomy change.
-
-```csharp
-public static class SecurityClassificationTaxonomy
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public static Labels? Current(string? typeName);</code> | [src/Meridian.Application/SecurityMaster/SecurityClassificationTaxonomy.cs:24](../../../../src/Meridian.Application/SecurityMaster/SecurityClassificationTaxonomy.cs#L24) | The labels the current taxonomy derives for typeName (a canonical name or catalog alias), or null when the name is not a modelled asset class. |
-| <code>public static bool MatchesCurrent(string? typeName, string? assetClass, string? assetFamily) =&gt; …;</code> | [src/Meridian.Application/SecurityMaster/SecurityClassificationTaxonomy.cs:43](../../../../src/Meridian.Application/SecurityMaster/SecurityClassificationTaxonomy.cs#L43) | Whether retained labels equal the labels the current taxonomy derives for the class. Labels are decoded first, so a retired F# rendering of the same label still matches. |
-| <code>public static bool IsTaxonomyRevision(SecurityEconomicDefinitionRecord previous, SecurityEconomicDefinitionRecord current);</code> | [src/Meridian.Application/SecurityMaster/SecurityClassificationTaxonomy.cs:54](../../../../src/Meridian.Application/SecurityMaster/SecurityClassificationTaxonomy.cs#L54) | Whether the classification change between two retained versions of the same security is a taxonomy revision: the asset class name is unchanged, the earlier version&#x27;s labels no longer match the taxonomy, and the later version&#x27;s labels do. Such a change comes from a revision of the asset-class table, not from an operator edit. |
-
-## Labels
-
-Qualified name: <code>Meridian.Application.SecurityMaster.SecurityClassificationTaxonomy.Labels</code>. Kind: `record`.
-
-Source: [src/Meridian.Application/SecurityMaster/SecurityClassificationTaxonomy.cs:18](../../../../src/Meridian.Application/SecurityMaster/SecurityClassificationTaxonomy.cs#L18).
-
-The asset-class and family labels the current taxonomy derives for a class.
-
-```csharp
-public sealed record Labels(string AssetClass, string? AssetFamily);
-```
-
-## SecurityFactorObservationResult
-
-Qualified name: <code>Meridian.Application.SecurityMaster.SecurityFactorObservationResult</code>. Kind: `record`.
-
-Source: [src/Meridian.Application/SecurityMaster/SecurityFactorObservationService.cs:6](../../../../src/Meridian.Application/SecurityMaster/SecurityFactorObservationService.cs#L6).
-
-Outcome of recording a factor observation.
-
-```csharp
-public sealed record SecurityFactorObservationResult(SecurityFactorObservationRecord Observation, bool IsRestatement, decimal? PriorFactor);
-```
-
-## SecurityFactorObservationService
-
-Qualified name: <code>Meridian.Application.SecurityMaster.SecurityFactorObservationService</code>. Kind: `class`.
-
-Source: [src/Meridian.Application/SecurityMaster/SecurityFactorObservationService.cs:16](../../../../src/Meridian.Application/SecurityMaster/SecurityFactorObservationService.cs#L16).
-
-Review C3 (owner decision 2026-11-25: observation stream). Records pool-factor observations without a terms revision. A restatement (a different factor for an already-observed effective date) opens a FactorRestatement case in the global exception queue, proposing a review of the paydown it changes.
-
-```csharp
-public sealed class SecurityFactorObservationService
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public const string FactorRestatementCategory = &quot;FactorRestatement&quot;;</code> | [src/Meridian.Application/SecurityMaster/SecurityFactorObservationService.cs:18](../../../../src/Meridian.Application/SecurityMaster/SecurityFactorObservationService.cs#L18) |  |
-| <code>public SecurityFactorObservationService(ISecurityFactorObservationStore observations, ISecurityMasterExceptionCaseStore? cases = null);</code> | [src/Meridian.Application/SecurityMaster/SecurityFactorObservationService.cs:24](../../../../src/Meridian.Application/SecurityMaster/SecurityFactorObservationService.cs#L24) |  |
-| <code>public async Task&lt;SecurityFactorObservationResult&gt; RecordAsync(Guid securityId, DateOnly effectiveDate, decimal factor, string source, string? evidenceRef, string actor, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/SecurityFactorObservationService.cs:30](../../../../src/Meridian.Application/SecurityMaster/SecurityFactorObservationService.cs#L30) |  |
-
-## SecurityMasterActiveImportStatus
-
-Qualified name: <code>Meridian.Application.SecurityMaster.SecurityMasterActiveImportStatus</code>. Kind: `record`.
-
-Source: [src/Meridian.Application/SecurityMaster/SecurityMasterIngestStatusService.cs:13](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterIngestStatusService.cs#L13).
-
-Active Security Master ingest progress.
-
-```csharp
-public sealed record SecurityMasterActiveImportStatus(string FileExtension, int Total, int Processed, int Imported, int Skipped, int Failed, DateTimeOffset StartedAtUtc, DateTimeOffset UpdatedAtUtc);
-```
-
-## SecurityMasterAmendmentHeldException
-
-Qualified name: <code>Meridian.Application.SecurityMaster.SecurityMasterAmendmentHeldException</code>. Kind: `class`.
-
-Source: [src/Meridian.Application/SecurityMaster/SecurityMasterSourceAdmission.cs:172](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterSourceAdmission.cs#L172).
-
-Raised when an ingest amendment is held rather than applied (review A2). Nothing from the amendment was persisted; a conflict is open for each dominated field and the request is retained as HeldAmendmentId for governed replay. Derives from InvalidOperationException so existing ingest failure classification still treats it as a refused write.
-
-```csharp
-public sealed class SecurityMasterAmendmentHeldException : InvalidOperationException
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public SecurityMasterAmendmentHeldException(Guid securityId, Guid heldAmendmentId, string sourceSystem, IReadOnlyList&lt;string&gt; dominatedFieldPaths) : base($&quot;Amendment of security &#x27;{securityId:D}&#x27; from &#x27;{sourceSystem}&#x27; was held for review: a higher-ranked source supplied &quot; + $&quot;{string.Join(&quot;, &quot;, dominatedFieldPaths)}. Nothing was applied; resolve the open conflicts or replay held amendment &#x27;{heldAmendmentId:D}&#x27; through a governed draft.&quot;);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterSourceAdmission.cs:174](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterSourceAdmission.cs#L174) |  |
-| <code>public Guid SecurityId { get; }</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterSourceAdmission.cs:184](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterSourceAdmission.cs#L184) |  |
-| <code>public Guid HeldAmendmentId { get; }</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterSourceAdmission.cs:186](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterSourceAdmission.cs#L186) |  |
-| <code>public string SourceSystem { get; }</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterSourceAdmission.cs:188](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterSourceAdmission.cs#L188) |  |
-| <code>public IReadOnlyList&lt;string&gt; DominatedFieldPaths { get; }</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterSourceAdmission.cs:190](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterSourceAdmission.cs#L190) |  |
-
-## SecurityMasterAmortizationLedgerBridge
-
-Qualified name: <code>Meridian.Application.SecurityMaster.SecurityMasterAmortizationLedgerBridge</code>. Kind: `class`.
-
-Source: [src/Meridian.Application/SecurityMaster/SecurityMasterAmortizationLedgerBridge.cs:103](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterAmortizationLedgerBridge.cs#L103).
-
-```csharp
-public sealed partial class SecurityMasterAmortizationLedgerBridge : ISecurityMasterAmortizationLedgerBridge
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public SecurityMasterAmortizationLedgerBridge(ISecurityMasterCashFlowService cashFlowService, ILogger&lt;SecurityMasterAmortizationLedgerBridge&gt; logger);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterAmortizationLedgerBridge.cs:108](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterAmortizationLedgerBridge.cs#L108) |  |
-| <code>public async Task&lt;int&gt; PostProjectedCashFlowsAsync(Guid securityId, string ticker, DomainLedger ledger, AmortizationLedgerPostingContext? context = null, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterAmortizationLedgerBridge.cs:117](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterAmortizationLedgerBridge.cs#L117) |  |
-
-Source: [src/Meridian.Application/SecurityMaster/SecurityMasterAmortizationLedgerBridge.RetainedAccrual.cs:8](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterAmortizationLedgerBridge.RetainedAccrual.cs#L8).
-
-```csharp
-public sealed partial class SecurityMasterAmortizationLedgerBridge
-```
-
 ## SecurityMasterCanonicalSymbolSeedService
 
 Qualified name: <code>Meridian.Application.SecurityMaster.SecurityMasterCanonicalSymbolSeedService</code>. Kind: `class`.
@@ -170,9 +49,10 @@ Declared public members:
 | <code>public async Task&lt;StructuredCashFlowProjectionDto?&gt; GetProjectionAsync(Guid securityId, StructuredCashFlowScenario scenario, BondCalculationContext context, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterCashFlowService.Context.cs:17](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterCashFlowService.Context.cs#L17) |  |
 | <code>public async Task&lt;StructuredCashFlowProjectionDto?&gt; GetProjectionAsync(SecurityDetailDto security, StructuredCashFlowScenario scenario, BondCalculationContext context, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterCashFlowService.Context.cs:27](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterCashFlowService.Context.cs#L27) |  |
 | <code>public async Task&lt;SecurityCashFlowBlockerDto?&gt; GetProjectionBlockerAsync(SecurityDetailDto security, BondCalculationContext context, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterCashFlowService.Context.cs:38](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterCashFlowService.Context.cs#L38) |  |
-| <code>public async Task&lt;SecurityCashFlowCalculationReceipt?&gt; CaptureProjectionAsync(Guid securityId, StructuredCashFlowScenario scenario, BondCalculationContext context, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterCashFlowService.Context.cs:60](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterCashFlowService.Context.cs#L60) |  |
-| <code>public async Task&lt;StructuredCashFlowProjectionDto?&gt; ReplayProjectionAsync(string contentSha256, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterCashFlowService.Context.cs:148](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterCashFlowService.Context.cs#L148) |  |
-| <code>public async Task&lt;StructuredCashFlowProjectionDto&gt; ReplayProjectionAsync(SecurityCashFlowCalculationReceipt receipt, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterCashFlowService.Context.cs:156](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterCashFlowService.Context.cs#L156) |  |
+| <code>public Task&lt;SecurityCashFlowCalculationReceipt&gt; EvaluateProjectionAsync(SecurityDetailDto security, SecurityCashFlowSourceDto source, StructuredCashFlowScenario scenario, BondCalculationContext context, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterCashFlowService.Context.cs:60](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterCashFlowService.Context.cs#L60) |  |
+| <code>public async Task&lt;SecurityCashFlowCalculationReceipt?&gt; CaptureProjectionAsync(Guid securityId, StructuredCashFlowScenario scenario, BondCalculationContext context, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterCashFlowService.Context.cs:65](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterCashFlowService.Context.cs#L65) |  |
+| <code>public async Task&lt;StructuredCashFlowProjectionDto?&gt; ReplayProjectionAsync(string contentSha256, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterCashFlowService.Context.cs:153](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterCashFlowService.Context.cs#L153) |  |
+| <code>public async Task&lt;StructuredCashFlowProjectionDto&gt; ReplayProjectionAsync(SecurityCashFlowCalculationReceipt receipt, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterCashFlowService.Context.cs:161](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterCashFlowService.Context.cs#L161) |  |
 
 Source: [src/Meridian.Application/SecurityMaster/SecurityMasterCashFlowService.cs:27](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterCashFlowService.cs#L27).
 
@@ -188,10 +68,10 @@ Declared public members:
 | --- | --- | --- |
 | <code>public SecurityMasterCashFlowService(ISecurityMasterCashFlowStore store, IEnumerable&lt;IStructuredCashFlowProvider&gt; providers, ISecurityMasterQueryService queryService, ILogger&lt;SecurityMasterCashFlowService&gt; logger, ISecurityForwardCurveProvider? forwardCurves = null, IBondCalculationPolicy? bondPolicy = null, ISecurityCashFlowReceiptStore? receiptStore = null) : this(null, store, providers, queryService, logger, forwardCurves, bondPolicy, receiptStore);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterCashFlowService.cs:41](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterCashFlowService.cs#L41) |  |
 | <code>public SecurityMasterCashFlowService(IBusinessDayCalendarSource? calendars, ISecurityMasterCashFlowStore store, IEnumerable&lt;IStructuredCashFlowProvider&gt; providers, ISecurityMasterQueryService queryService, ILogger&lt;SecurityMasterCashFlowService&gt; logger, ISecurityForwardCurveProvider? forwardCurves = null, IBondCalculationPolicy? bondPolicy = null, ISecurityCashFlowReceiptStore? receiptStore = null, TimeProvider? clock = null);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterCashFlowService.cs:54](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterCashFlowService.cs#L54) | Composes declared schedules with the host&#x27;s explicit calendar source. |
-| <code>public Task&lt;SecurityCashFlowSourceDto?&gt; GetCashFlowSourceAsync(Guid securityId, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterCashFlowService.cs:82](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterCashFlowService.cs#L82) |  |
-| <code>public async Task UpsertCashFlowSourceAsync(UpsertCashFlowSourceRequest request, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterCashFlowService.cs:85](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterCashFlowService.cs#L85) |  |
-| <code>public Task&lt;StructuredCashFlowProjectionDto?&gt; GetProjectionAsync(Guid securityId, StructuredCashFlowScenario scenario, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterCashFlowService.cs:111](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterCashFlowService.cs#L111) |  |
-| <code>public async Task&lt;StructuredCashFlowProjectionDto?&gt; GetProjectionAsOfAsync(Guid securityId, StructuredCashFlowScenario scenario, DateTimeOffset asOf, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterCashFlowService.cs:115](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterCashFlowService.cs#L115) |  |
+| <code>public Task&lt;SecurityCashFlowSourceDto?&gt; GetCashFlowSourceAsync(Guid securityId, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterCashFlowService.cs:83](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterCashFlowService.cs#L83) |  |
+| <code>public async Task UpsertCashFlowSourceAsync(UpsertCashFlowSourceRequest request, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterCashFlowService.cs:86](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterCashFlowService.cs#L86) |  |
+| <code>public Task&lt;StructuredCashFlowProjectionDto?&gt; GetProjectionAsync(Guid securityId, StructuredCashFlowScenario scenario, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterCashFlowService.cs:112](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterCashFlowService.cs#L112) |  |
+| <code>public async Task&lt;StructuredCashFlowProjectionDto?&gt; GetProjectionAsOfAsync(Guid securityId, StructuredCashFlowScenario scenario, DateTimeOffset asOf, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterCashFlowService.cs:116](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterCashFlowService.cs#L116) |  |
 
 Source: [src/Meridian.Application/SecurityMaster/SecurityMasterCashFlowService.DeclaredBondLeg.cs:8](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterCashFlowService.DeclaredBondLeg.cs#L8).
 
@@ -306,10 +186,10 @@ Declared public members:
 | <code>public async Task&lt;IReadOnlyList&lt;SecurityMasterConflict&gt;&gt; GetOpenConflictsAsync(CancellationToken ct);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterConflictService.cs:94](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterConflictService.cs#L94) |  |
 | <code>public Task&lt;SecurityMasterConflict?&gt; GetConflictAsync(Guid conflictId, CancellationToken ct);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterConflictService.cs:148](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterConflictService.cs#L148) |  |
 | <code>public Task&lt;SecurityMasterConflict?&gt; ResolveAsync(ResolveConflictRequest request, CancellationToken ct);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterConflictService.cs:154](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterConflictService.cs#L154) |  |
-| <code>public async Task RecordConflictsForProjectionAsync(SecurityProjectionRecord projection, CancellationToken ct) =&gt; …;</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterConflictService.cs:200](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterConflictService.cs#L200) |  |
-| <code>public async Task RecordConflictsForProjectionsAsync(IReadOnlyList&lt;SecurityProjectionRecord&gt; projections, CancellationToken ct);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterConflictService.cs:203](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterConflictService.cs#L203) |  |
-| <code>public Task RecordFieldConflictsAsync(SecurityProjectionRecord previous, SecurityProjectionRecord incoming, CancellationToken ct);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterConflictService.cs:294](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterConflictService.cs#L294) |  |
-| <code>public Task ReconcileOpenFieldConflictsAsync(SecurityProjectionRecord persisted, CancellationToken ct);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterConflictService.cs:322](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterConflictService.cs#L322) |  |
+| <code>public async Task RecordConflictsForProjectionAsync(SecurityProjectionRecord projection, CancellationToken ct) =&gt; …;</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterConflictService.cs:195](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterConflictService.cs#L195) |  |
+| <code>public async Task RecordConflictsForProjectionsAsync(IReadOnlyList&lt;SecurityProjectionRecord&gt; projections, CancellationToken ct);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterConflictService.cs:198](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterConflictService.cs#L198) |  |
+| <code>public Task RecordFieldConflictsAsync(SecurityProjectionRecord previous, SecurityProjectionRecord incoming, CancellationToken ct);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterConflictService.cs:289](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterConflictService.cs#L289) |  |
+| <code>public Task ReconcileOpenFieldConflictsAsync(SecurityProjectionRecord persisted, CancellationToken ct);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterConflictService.cs:317](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterConflictService.cs#L317) |  |
 
 ## SecurityMasterContractRegistrationExtensions
 
@@ -415,40 +295,6 @@ Declared public members:
 | --- | --- | --- |
 | <code>public SecurityMasterDraftProposalService(ILogger&lt;SecurityMasterDraftProposalService&gt; logger, ISymbolResolver? symbolResolver = null);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterDraftProposalService.cs:38](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterDraftProposalService.cs#L38) |  |
 | <code>public async Task&lt;SecurityMasterDraftProposalDto&gt; BuildDraftAsync(string symbol, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterDraftProposalService.cs:46](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterDraftProposalService.cs#L46) |  |
-
-## SecurityMasterExceptionCaseSync
-
-Qualified name: <code>Meridian.Application.SecurityMaster.SecurityMasterExceptionCaseSync</code>. Kind: `class`.
-
-Source: [src/Meridian.Application/SecurityMaster/SecurityMasterExceptionCaseSync.cs:19](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterExceptionCaseSync.cs#L19).
-
-Review D2 (owner decision 2026-11-25: dedicated global queue). Projects open conflicts and the latest data-quality violations into deployment-global exception cases with SLA due dates. One case per rule and subject; re-running is idempotent, and a resolved conflict or cleared violation closes its case.
-
-```csharp
-public sealed class SecurityMasterExceptionCaseSync
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public const string ConflictCategory = &quot;Conflict&quot;;</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterExceptionCaseSync.cs:21](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterExceptionCaseSync.cs#L21) |  |
-| <code>public const string IdentifierAmbiguityCategory = &quot;IdentifierAmbiguity&quot;;</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterExceptionCaseSync.cs:22](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterExceptionCaseSync.cs#L22) |  |
-| <code>public const string DataQualityCategory = &quot;DataQuality&quot;;</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterExceptionCaseSync.cs:23](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterExceptionCaseSync.cs#L23) |  |
-| <code>public SecurityMasterExceptionCaseSync(ISecurityMasterExceptionCaseStore cases, ISecurityMasterConflictService conflicts, ISecurityMasterDataQualityService? quality = null, SecurityMasterExceptionSla? sla = null);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterExceptionCaseSync.cs:30](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterExceptionCaseSync.cs#L30) |  |
-| <code>public async Task&lt;SecurityMasterExceptionSyncResult&gt; SyncAsync(CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterExceptionCaseSync.cs:42](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterExceptionCaseSync.cs#L42) |  |
-
-## SecurityMasterExceptionSla
-
-Qualified name: <code>Meridian.Application.SecurityMaster.SecurityMasterExceptionSla</code>. Kind: `record`.
-
-Source: [src/Meridian.Application/SecurityMaster/SecurityMasterExceptionCaseSync.cs:7](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterExceptionCaseSync.cs#L7).
-
-SLA days per Security Master exception (review D2), matching the existing quality SLA settings.
-
-```csharp
-public sealed record SecurityMasterExceptionSla(int IdentifierConflictDays = 5, int FieldConflictDays = 3, int QualityHardBlockDays = 1, int QualityErrorDays = 3, int QualityWarningDays = 5);
-```
 
 ## SecurityMasterGovernanceHostPosture
 
@@ -573,38 +419,6 @@ Declared public members:
 | <code>public bool RequireIndependentReviewer =&gt; …;</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterGovernanceRequirements.cs:76](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterGovernanceRequirements.cs#L76) | Effective SecurityMasterWorkbenchOptions.RequireIndependentReviewer. |
 | <code>public bool RequireIndependentProfileApprover =&gt; …;</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterGovernanceRequirements.cs:79](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterGovernanceRequirements.cs#L79) | Effective SecurityMasterWorkbenchOptions.RequireIndependentProfileApprover. |
 
-## SecurityMasterHeldAmendment
-
-Qualified name: <code>Meridian.Application.SecurityMaster.SecurityMasterHeldAmendment</code>. Kind: `record`.
-
-Source: [src/Meridian.Application/SecurityMaster/SecurityMasterSourceAdmission.cs:99](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterSourceAdmission.cs#L99).
-
-An ingest amendment that was not applied because a lower-ranked source tried to overwrite a value a higher-ranked source supplied. The full request is retained so an operator can replay it through a governed draft; DominatedFieldPaths names the fields that triggered the hold.
-
-```csharp
-public sealed record SecurityMasterHeldAmendment(Guid HeldAmendmentId, Guid SecurityId, string SourceSystem, string RequestJson, IReadOnlyList<string> DominatedFieldPaths, IReadOnlyList<Guid> ConflictIds, long HeldAtVersion, DateTimeOffset HeldAt, string Status, string? ClosedBy = null, DateTimeOffset? ClosedAt = null);
-```
-
-## SecurityMasterHeldAmendmentStatus
-
-Qualified name: <code>Meridian.Application.SecurityMaster.SecurityMasterHeldAmendmentStatus</code>. Kind: `class`.
-
-Source: [src/Meridian.Application/SecurityMaster/SecurityMasterSourceAdmission.cs:87](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterSourceAdmission.cs#L87).
-
-Lifecycle of a held amendment.
-
-```csharp
-public static class SecurityMasterHeldAmendmentStatus
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public const string Held = &quot;Held&quot;;</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterSourceAdmission.cs:89](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterSourceAdmission.cs#L89) |  |
-| <code>public const string Replayed = &quot;Replayed&quot;;</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterSourceAdmission.cs:90](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterSourceAdmission.cs#L90) |  |
-| <code>public const string Discarded = &quot;Discarded&quot;;</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterSourceAdmission.cs:91](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterSourceAdmission.cs#L91) |  |
-
 ## SecurityMasterHistoricalSymbolTimelineResolver
 
 Qualified name: <code>Meridian.Application.SecurityMaster.SecurityMasterHistoricalSymbolTimelineResolver</code>. Kind: `class`.
@@ -624,54 +438,40 @@ Declared public members:
 | <code>public SecurityMasterHistoricalSymbolTimelineResolver(Meridian.Contracts.SecurityMaster.ISecurityResolver securityResolver, ISecurityMasterStore store, ILogger&lt;SecurityMasterHistoricalSymbolTimelineResolver&gt; logger);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterHistoricalSymbolTimelineResolver.cs:19](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterHistoricalSymbolTimelineResolver.cs#L19) |  |
 | <code>public async Task&lt;string&gt; ResolveTickerForDateAsync(string symbol, DateOnly date, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterHistoricalSymbolTimelineResolver.cs:29](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterHistoricalSymbolTimelineResolver.cs#L29) |  |
 
-## SecurityMasterImportPlan
+## SecurityMasterImpactPreviewException
 
-Qualified name: <code>Meridian.Application.SecurityMaster.SecurityMasterImportPlan</code>. Kind: `record`.
+Qualified name: <code>Meridian.Application.SecurityMaster.SecurityMasterImpactPreviewException</code>. Kind: `class`.
 
-Source: [src/Meridian.Application/SecurityMaster/SecurityMasterImportPlanner.cs:38](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterImportPlanner.cs#L38).
-
-A dry-run of an import file: nothing is written.
+Source: [src/Meridian.Application/SecurityMaster/ISecurityMasterImpactPreviewService.cs:35](../../../../src/Meridian.Application/SecurityMaster/ISecurityMasterImpactPreviewService.cs#L35).
 
 ```csharp
-public sealed record SecurityMasterImportPlan(IReadOnlyList<SecurityMasterImportPlanRow> Rows, IReadOnlyList<string> ParseErrors)
+public sealed class SecurityMasterImpactPreviewException(string code, string message) : InvalidOperationException(message)
 ```
 
 Declared public members:
 
 | Declaration | Source | Summary |
 | --- | --- | --- |
-| <code>public int Count(SecurityMasterImportRowDisposition disposition) =&gt; …;</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterImportPlanner.cs:42](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterImportPlanner.cs#L42) |  |
+| <code>public string Code { get; } = code;</code> | [src/Meridian.Application/SecurityMaster/ISecurityMasterImpactPreviewService.cs:37](../../../../src/Meridian.Application/SecurityMaster/ISecurityMasterImpactPreviewService.cs#L37) |  |
 
-## SecurityMasterImportPlanner
+## SecurityMasterImpactPreviewService
 
-Qualified name: <code>Meridian.Application.SecurityMaster.SecurityMasterImportPlanner</code>. Kind: `class`.
+Qualified name: <code>Meridian.Application.SecurityMaster.SecurityMasterImpactPreviewService</code>. Kind: `class`.
 
-Source: [src/Meridian.Application/SecurityMaster/SecurityMasterImportPlanner.cs:52](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterImportPlanner.cs#L52).
-
-Review C4: match-first import planning. Each row resolves through the canonical identity claims (provider is identity only for provider-scoped kinds) and is classified without writing anything. A corrected file therefore shows its rows as amend proposals with the changed fields, instead of the create-only import silently counting them as &quot;skipped, already mastered&quot;.
+Source: [src/Meridian.Application/SecurityMaster/SecurityMasterImpactPreviewService.cs:12](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterImpactPreviewService.cs#L12).
 
 ```csharp
-public sealed class SecurityMasterImportPlanner
+public sealed class SecurityMasterImpactPreviewService(ISecurityMasterRevisionStore revisions, ISecurityMasterStore securities, ISecurityMasterWorkbenchQueryService workbench, IAffectedLedgerBookResolver books, ISecurityMasterCashFlowService cashFlows, ISecurityMasterImpactPreviewStore store, IFundProfileTenancyRegistry ownership, ILedgerJournalStore? ledger = null, Meridian.ReferenceData.SecurityMaster.ISecurityAssetProfileCatalog? profiles = null, ISecurityMasterReleasedReportImpactQuery? reports = null, TimeProvider? clock = null) : ISecurityMasterImpactPreviewService
 ```
 
 Declared public members:
 
 | Declaration | Source | Summary |
 | --- | --- | --- |
-| <code>public SecurityMasterImportPlanner(SecurityMasterCsvParser csvParser, ISecurityMasterStore store);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterImportPlanner.cs:57](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterImportPlanner.cs#L57) |  |
-| <code>public async Task&lt;SecurityMasterImportPlan&gt; PlanAsync(string fileContent, string fileExtension, string actor, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterImportPlanner.cs:63](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterImportPlanner.cs#L63) |  |
-
-## SecurityMasterImportPlanRow
-
-Qualified name: <code>Meridian.Application.SecurityMaster.SecurityMasterImportPlanRow</code>. Kind: `record`.
-
-Source: [src/Meridian.Application/SecurityMaster/SecurityMasterImportPlanner.cs:28](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterImportPlanner.cs#L28).
-
-One classified import row.
-
-```csharp
-public sealed record SecurityMasterImportPlanRow(int RowIndex, string? PrimaryIdentifier, SecurityMasterImportRowDisposition Disposition, Guid? MatchedSecurityId, IReadOnlyList<Guid> CandidateSecurityIds, IReadOnlyList<string> ChangedFields, string? Message);
-```
+| <code>public async Task&lt;SecurityMasterImpactPreviewReceipt&gt; CreateAsync(Guid securityId, Guid revisionId, SecurityMasterImpactScope scope, DateTimeOffset asOf, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterImpactPreviewService.cs:25](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterImpactPreviewService.cs#L25) |  |
+| <code>public async Task&lt;SecurityMasterImpactPreviewReceipt?&gt; GetAsync(SecurityMasterImpactScope scope, string receiptId, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterImpactPreviewService.cs:60](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterImpactPreviewService.cs#L60) |  |
+| <code>public async Task&lt;SecurityMasterImpactPreviewReceipt&gt; ValidateAsync(SecurityMasterRevisionRecord revision, SecurityMasterImpactScope scope, string receiptId, bool canonicalMergeApplied = false, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterImpactPreviewService.cs:76](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterImpactPreviewService.cs#L76) |  |
+| <code>public async Task&lt;IAsyncDisposable&gt; AcquireFinalizationLeaseAsync(SecurityMasterRevisionRecord revision, SecurityMasterImpactScope scope, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterImpactPreviewService.cs:109](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterImpactPreviewService.cs#L109) |  |
 
 ## SecurityMasterImportProgress
 
@@ -696,28 +496,6 @@ Defines the import result for bulk Security Master imports.
 ```csharp
 public sealed record SecurityMasterImportResult(int Imported, int Skipped, int Failed, int ConflictsDetected, IReadOnlyList<string> Errors);
 ```
-
-## SecurityMasterImportRowDisposition
-
-Qualified name: <code>Meridian.Application.SecurityMaster.SecurityMasterImportRowDisposition</code>. Kind: `enum`.
-
-Source: [src/Meridian.Application/SecurityMaster/SecurityMasterImportPlanner.cs:9](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterImportPlanner.cs#L9).
-
-How a dry-run classifies one import row (review C4).
-
-```csharp
-public enum SecurityMasterImportRowDisposition
-```
-
-Enum declarations:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>Create</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterImportPlanner.cs:12](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterImportPlanner.cs#L12) | No security claims any of the row&#x27;s identifiers; importing creates one. |
-| <code>Unchanged</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterImportPlanner.cs:15](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterImportPlanner.cs#L15) | One security claims the row and its terms already match. |
-| <code>AmendProposal</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterImportPlanner.cs:18](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterImportPlanner.cs#L18) | One security claims the row and its terms differ; the diff needs a governed amendment. |
-| <code>Ambiguous</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterImportPlanner.cs:21](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterImportPlanner.cs#L21) | The row&#x27;s identifiers are claimed by more than one security; nothing is picked. |
-| <code>Invalid</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterImportPlanner.cs:24](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterImportPlanner.cs#L24) | The row carries no usable identifier. |
 
 ## SecurityMasterImportService
 
@@ -762,26 +540,6 @@ One decode read the schema cannot bind: Path (a root key, or a dotted path into 
 ```csharp
 public sealed record UnboundCompatibilityRead(string AssetClass, string Path, SecurityAssetTermFieldType ReadAs, string Reason);
 ```
-
-## SecurityMasterMergeService
-
-Qualified name: <code>Meridian.Application.SecurityMaster.SecurityMasterMergeService</code>. Kind: `class`.
-
-Source: [src/Meridian.Application/SecurityMaster/SecurityMasterMergeService.cs:29](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterMergeService.cs#L29).
-
-Review C1 survivorship (owner decision 2026-11-25: redirect). Merging retires the duplicate&#x27;s stream through the governed deactivation path with a MergedInto reason and records a redirect that identifier resolution follows. Lots, positions and journals keep the retired SecurityId and their history; nothing is re-keyed. The operation is idempotent: retrying after a partial failure skips the deactivation and records the redirect.
-
-```csharp
-public sealed class SecurityMasterMergeService
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public const string MergeSourceSystem = &quot;SecurityMasterMerge&quot;;</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterMergeService.cs:32](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterMergeService.cs#L32) | Source system stamped on the merge&#x27;s deactivation event. |
-| <code>public SecurityMasterMergeService(ISecurityMasterService service, ISecurityMasterStore store, ISecurityMasterRedirectStore redirects, ILogger&lt;SecurityMasterMergeService&gt; logger);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterMergeService.cs:39](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterMergeService.cs#L39) |  |
-| <code>public async Task&lt;MergeSecuritiesResult&gt; MergeAsync(MergeSecuritiesRequest request, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterMergeService.cs:51](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterMergeService.cs#L51) |  |
 
 ## SecurityMasterOperationalEvidenceItem
 
@@ -952,3 +710,322 @@ Declared public members:
 | <code>public async Task&lt;IReadOnlyList&lt;SecurityProjectionRecord&gt;&gt; BuildWarmSetAsync(CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterProjectionService.cs:29](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterProjectionService.cs#L29) |  |
 | <code>public async Task&lt;SecurityProjectionRefreshResult&gt; RefreshSecurityAsync(Guid securityId, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterProjectionService.cs:56](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterProjectionService.cs#L56) | Re-reads one security from the durable store, rebuilds it exactly as a warm would, and applies it to the cache through the version-guarded SecurityMasterProjectionCache.Upsert (so an older read never downgrades a newer cached record). A security the durable store no longer holds is evicted; deactivated securities stay cached with their inactive status, as a full warm leaves them. |
 | <code>public async Task WarmAsync(CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterProjectionService.cs:75](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterProjectionService.cs#L75) |  |
+
+## SecurityMasterProjectionWarmupService
+
+Qualified name: <code>Meridian.Application.SecurityMaster.SecurityMasterProjectionWarmupService</code>. Kind: `class`.
+
+Source: [src/Meridian.Application/SecurityMaster/SecurityMasterProjectionWarmupService.cs:21](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterProjectionWarmupService.cs#L21).
+
+Hosted service that warms the in-memory projection cache on startup when SecurityMasterOptions.PreloadProjectionCache is enabled. This eliminates cold-start latency for the first queries after deployment. When SecurityMasterOptions.ProjectionCacheRefreshMinutes is positive, the service also re-warms the cache on that interval (the cache&#x27;s atomic ReplaceAll swap keeps concurrent readers on a complete set throughout). Cross-node coherence is primarily delivered by SecurityMasterProjectionChangeListener (PostgreSQL LISTEN/NOTIFY); the periodic re-warm is the backstop that bounds staleness if a notification is lost or the listener is disabled. Identifier validity boundaries always schedule a reseed, independently of periodic cache warming and notifications, so clock-only activation and expiry reach the live registry.
+
+```csharp
+public sealed class SecurityMasterProjectionWarmupService : IHostedService, IDisposable
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public SecurityMasterProjectionWarmupService(SecurityMasterProjectionService projectionService, SecurityMasterOptions options, ILogger&lt;SecurityMasterProjectionWarmupService&gt; logger, SecurityMasterCanonicalSymbolSeedService? seedService = null);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterProjectionWarmupService.cs:32](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterProjectionWarmupService.cs#L32) |  |
+| <code>public async Task StartAsync(CancellationToken cancellationToken);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterProjectionWarmupService.cs:52](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterProjectionWarmupService.cs#L52) |  |
+| <code>public async Task StopAsync(CancellationToken cancellationToken);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterProjectionWarmupService.cs:175](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterProjectionWarmupService.cs#L175) |  |
+| <code>public void Dispose();</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterProjectionWarmupService.cs:192](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterProjectionWarmupService.cs#L192) |  |
+
+## SecurityMasterProposedTermsBuilder
+
+Qualified name: <code>Meridian.Application.SecurityMaster.SecurityMasterProposedTermsBuilder</code>. Kind: `class`.
+
+Source: [src/Meridian.Application/SecurityMaster/SecurityMasterProposedTermsBuilder.cs:8](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterProposedTermsBuilder.cs#L8).
+
+Pure field-overlay construction shared by impact preview and governed publication.
+
+```csharp
+public sealed class SecurityMasterProposedTermsBuilder(Meridian.ReferenceData.SecurityMaster.ISecurityAssetProfileCatalog? assetProfileCatalog = null)
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public JsonElement Build(SecurityProjectionRecord projection, SecurityMasterRevisionRecord revision);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterProposedTermsBuilder.cs:14](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterProposedTermsBuilder.cs#L14) |  |
+
+## SecurityMasterPublishFailedException
+
+Qualified name: <code>Meridian.Application.SecurityMaster.SecurityMasterPublishFailedException</code>. Kind: `class`.
+
+Source: [src/Meridian.Application/SecurityMaster/SecurityMasterPublishFailedException.cs:9](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterPublishFailedException.cs#L9).
+
+Raised when one or more revision-published handlers fail during PublishRevisionAsync. The revision is left in its pre-publish (Approved) state so the caller can retry; handlers are idempotent, so a retry re-runs the full ordered fan-out. This gives callers a failure signal instead of a publish that silently dropped a required side effect.
+
+```csharp
+public sealed class SecurityMasterPublishFailedException : Exception
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public SecurityMasterPublishFailedException(Guid securityId, Guid revisionId, IReadOnlyList&lt;string&gt; failedHandlers) : base($&quot;Publishing Security Master revision &#x27;{revisionId:D}&#x27; for security &#x27;{securityId:D}&#x27; failed in {failedHandlers.Count} handler(s): {string.Join(&quot;, &quot;, failedHandlers)}.&quot;);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterPublishFailedException.cs:11](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterPublishFailedException.cs#L11) |  |
+| <code>public Guid SecurityId { get; }</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterPublishFailedException.cs:19](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterPublishFailedException.cs#L19) |  |
+| <code>public Guid RevisionId { get; }</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterPublishFailedException.cs:21](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterPublishFailedException.cs#L21) |  |
+| <code>public IReadOnlyList&lt;string&gt; FailedHandlers { get; }</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterPublishFailedException.cs:23](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterPublishFailedException.cs#L23) |  |
+
+## SecurityMasterQueryService
+
+Qualified name: <code>Meridian.Application.SecurityMaster.SecurityMasterQueryService</code>. Kind: `class`.
+
+Source: [src/Meridian.Application/SecurityMaster/SecurityMasterQueryService.cs:10](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterQueryService.cs#L10).
+
+Reads current and historical security details from Security Master projections and retained records.
+
+```csharp
+public sealed class SecurityMasterQueryService : ISecurityMasterQueryService, ISecurityMasterReportingQueryService
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public SecurityMasterQueryService(ISecurityMasterEventStore eventStore, ISecurityMasterStore store, SecurityMasterAggregateRebuilder rebuilder);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterQueryService.cs:18](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterQueryService.cs#L18) |  |
+| <code>public Task&lt;SecurityDetailDto?&gt; GetByIdAsync(Guid securityId, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterQueryService.cs:28](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterQueryService.cs#L28) |  |
+| <code>public async Task&lt;SecurityDetailDto?&gt; GetByIdAsOfAsync(Guid securityId, DateTimeOffset asOfUtc, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterQueryService.cs:31](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterQueryService.cs#L31) |  |
+| <code>public async Task&lt;SecurityDetailDto?&gt; GetRecordedByIdAsOfAsync(Guid securityId, DateTimeOffset asOfUtc, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterQueryService.cs:38](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterQueryService.cs#L38) |  |
+| <code>public async Task&lt;SecurityDetailDto?&gt; GetByIdentifierAsync(SecurityIdentifierKind identifierKind, string identifierValue, string? provider, CancellationToken ct = default, DateTimeOffset? asOfUtc = null);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterQueryService.cs:55](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterQueryService.cs#L55) |  |
+| <code>public async Task&lt;SecurityDetailDto?&gt; GetRecordedByIdentifierAsOfAsync(SecurityIdentifierKind identifierKind, string identifierValue, string? provider, DateTimeOffset recordedAsOfUtc, DateTimeOffset? effectiveAsOfUtc = null, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterQueryService.cs:85](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterQueryService.cs#L85) |  |
+| <code>public async Task&lt;IReadOnlyList&lt;SecuritySummaryDto&gt;&gt; SearchAsync(SecuritySearchRequest request, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterQueryService.cs:185](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterQueryService.cs#L185) |  |
+| <code>public async Task&lt;IReadOnlyList&lt;SecurityMasterEventEnvelope&gt;&gt; GetHistoryAsync(SecurityHistoryRequest request, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterQueryService.cs:206](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterQueryService.cs#L206) |  |
+| <code>public async Task&lt;SecurityEconomicDefinitionRecord?&gt; GetEconomicDefinitionByIdAsync(Guid securityId, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterQueryService.cs:212](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterQueryService.cs#L212) |  |
+| <code>public async Task&lt;SecurityMasterReportingReference?&gt; GetReportingReferenceByIdentifierAsOfAsync(SecurityIdentifierKind identifierKind, string identifierValue, string? provider, DateTimeOffset asOfUtc, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterQueryService.cs:218](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterQueryService.cs#L218) |  |
+| <code>public async Task&lt;TradingParametersDto?&gt; GetTradingParametersAsync(Guid securityId, DateTimeOffset asOf, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterQueryService.cs:274](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterQueryService.cs#L274) |  |
+| <code>public Task&lt;IReadOnlyList&lt;CorporateActionDto&gt;&gt; GetCorporateActionsAsync(Guid securityId, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterQueryService.cs:330](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterQueryService.cs#L330) |  |
+| <code>public async Task&lt;PreferredEquityTermsDto?&gt; GetPreferredEquityTermsAsync(Guid securityId, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterQueryService.cs:333](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterQueryService.cs#L333) |  |
+| <code>public async Task&lt;ConvertibleEquityTermsDto?&gt; GetConvertibleEquityTermsAsync(Guid securityId, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterQueryService.cs:365](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterQueryService.cs#L365) |  |
+
+## SecurityMasterRestatementDecision
+
+Qualified name: <code>Meridian.Application.SecurityMaster.SecurityMasterRestatementDecision</code>. Kind: `record`.
+
+Source: [src/Meridian.Application/SecurityMaster/IPeriodAwareRestatementResolver.cs:32](../../../../src/Meridian.Application/SecurityMaster/IPeriodAwareRestatementResolver.cs#L32).
+
+The restatement outcome a publish reports to the operator: whether a closed-period edit requires restatement, and the report packs proposed for it (the operator approves each via the existing governed report-pack restatement path; the workbench only proposes).
+
+```csharp
+public sealed record SecurityMasterRestatementDecision(bool RestatementRequired, IReadOnlyList<RestatementCandidateDto> Candidates);
+```
+
+## SecurityMasterRevisionDraftContext
+
+Qualified name: <code>Meridian.Application.SecurityMaster.SecurityMasterRevisionDraftContext</code>. Kind: `record`.
+
+Source: [src/Meridian.Application/SecurityMaster/ISecurityMasterRevisionStore.cs:106](../../../../src/Meridian.Application/SecurityMaster/ISecurityMasterRevisionStore.cs#L106).
+
+```csharp
+public sealed record SecurityMasterRevisionDraftContext(Guid RepairBatchId, string EvidenceId, string EvidenceSha256);
+```
+
+## SecurityMasterRevisionFieldBase
+
+Qualified name: <code>Meridian.Application.SecurityMaster.SecurityMasterRevisionFieldBase</code>. Kind: `record`.
+
+Source: [src/Meridian.Application/SecurityMaster/ISecurityMasterRevisionStore.cs:104](../../../../src/Meridian.Application/SecurityMaster/ISecurityMasterRevisionStore.cs#L104).
+
+The canonical state a field-edit proposal was drafted against: the security version the edit was staged at and a canonical snapshot of every stored key the approved merge would overwrite for that field (SecurityAssetTermsFieldSnapshot).
+
+```csharp
+public sealed record SecurityMasterRevisionFieldBase(long BaseVersion, string FieldSnapshot);
+```
+
+## SecurityMasterRevisionFieldValue
+
+Qualified name: <code>Meridian.Application.SecurityMaster.SecurityMasterRevisionFieldValue</code>. Kind: `record`.
+
+Source: [src/Meridian.Application/SecurityMaster/ISecurityMasterRevisionStore.cs:97](../../../../src/Meridian.Application/SecurityMaster/ISecurityMasterRevisionStore.cs#L97).
+
+The exact overlay VALUE a field-edit revision governs — null models a staged CLEAR. Wrapping the nullable value distinguishes &quot;the edit recorded a clear&quot; from &quot;no value was recorded at all&quot; (legacy revisions predating value persistence), which discard-time restoration must tell apart: a recorded clear restores by removing the key, while an unrecorded value is unrecoverable and falls back to the fail-closed sibling handling.
+
+```csharp
+public sealed record SecurityMasterRevisionFieldValue(string? Value);
+```
+
+## SecurityMasterRevisionRecord
+
+Qualified name: <code>Meridian.Application.SecurityMaster.SecurityMasterRevisionRecord</code>. Kind: `record`.
+
+Source: [src/Meridian.Application/SecurityMaster/ISecurityMasterRevisionStore.cs:109](../../../../src/Meridian.Application/SecurityMaster/ISecurityMasterRevisionStore.cs#L109).
+
+Durable record of a passport revision&#x27;s governed lifecycle state.
+
+```csharp
+public sealed record SecurityMasterRevisionRecord(Guid RevisionId, Guid SecurityId, SecurityMasterRevisionStateDto State, string Actor, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, Guid? WorkflowId = null, string? FieldPath = null, DateTimeOffset? FieldEffectiveFrom = null, string? FieldJustification = null, string? FundProfileId = null, string? FieldValue = null, bool FieldValueRecorded = false, long? BaseVersion = null, string? FieldBaseSnapshot = null)
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public string? DraftedBy { get; init; }</code> | [src/Meridian.Application/SecurityMaster/ISecurityMasterRevisionStore.cs:128](../../../../src/Meridian.Application/SecurityMaster/ISecurityMasterRevisionStore.cs#L128) |  |
+| <code>public string? SubmittedBy { get; init; }</code> | [src/Meridian.Application/SecurityMaster/ISecurityMasterRevisionStore.cs:129](../../../../src/Meridian.Application/SecurityMaster/ISecurityMasterRevisionStore.cs#L129) |  |
+| <code>public Guid? RepairBatchId { get; init; }</code> | [src/Meridian.Application/SecurityMaster/ISecurityMasterRevisionStore.cs:130](../../../../src/Meridian.Application/SecurityMaster/ISecurityMasterRevisionStore.cs#L130) |  |
+| <code>public string? RepairEvidenceId { get; init; }</code> | [src/Meridian.Application/SecurityMaster/ISecurityMasterRevisionStore.cs:131](../../../../src/Meridian.Application/SecurityMaster/ISecurityMasterRevisionStore.cs#L131) |  |
+| <code>public string? RepairEvidenceSha256 { get; init; }</code> | [src/Meridian.Application/SecurityMaster/ISecurityMasterRevisionStore.cs:132](../../../../src/Meridian.Application/SecurityMaster/ISecurityMasterRevisionStore.cs#L132) |  |
+| <code>public string? ReviewedImpactReceiptId { get; init; }</code> | [src/Meridian.Application/SecurityMaster/ISecurityMasterRevisionStore.cs:133](../../../../src/Meridian.Application/SecurityMaster/ISecurityMasterRevisionStore.cs#L133) |  |
+| <code>public long? ReviewedCanonicalVersion { get; init; }</code> | [src/Meridian.Application/SecurityMaster/ISecurityMasterRevisionStore.cs:134](../../../../src/Meridian.Application/SecurityMaster/ISecurityMasterRevisionStore.cs#L134) |  |
+| <code>public bool FieldBaseRecorded =&gt; …;</code> | [src/Meridian.Application/SecurityMaster/ISecurityMasterRevisionStore.cs:137](../../../../src/Meridian.Application/SecurityMaster/ISecurityMasterRevisionStore.cs#L137) | True when the revision recorded the canonical base its proposal was drafted against. |
+
+## SecurityMasterRevisionStateException
+
+Qualified name: <code>Meridian.Application.SecurityMaster.SecurityMasterRevisionStateException</code>. Kind: `class`.
+
+Source: [src/Meridian.Application/SecurityMaster/ISecurityMasterRevisionStore.cs:144](../../../../src/Meridian.Application/SecurityMaster/ISecurityMasterRevisionStore.cs#L144).
+
+Raised when a revision lifecycle transition is attempted out of order — e.g. publishing a revision that was never approved, or approving one that was never submitted. Endpoints map this to HTTP 409.
+
+```csharp
+public sealed class SecurityMasterRevisionStateException : Exception
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public SecurityMasterRevisionStateException(Guid revisionId, string detail) : base($&quot;Security Master revision &#x27;{revisionId:D}&#x27; cannot transition: {detail}&quot;);</code> | [src/Meridian.Application/SecurityMaster/ISecurityMasterRevisionStore.cs:146](../../../../src/Meridian.Application/SecurityMaster/ISecurityMasterRevisionStore.cs#L146) |  |
+| <code>public Guid RevisionId { get; }</code> | [src/Meridian.Application/SecurityMaster/ISecurityMasterRevisionStore.cs:152](../../../../src/Meridian.Application/SecurityMaster/ISecurityMasterRevisionStore.cs#L152) |  |
+
+## SecurityMasterService
+
+Qualified name: <code>Meridian.Application.SecurityMaster.SecurityMasterService</code>. Kind: `class`.
+
+Source: [src/Meridian.Application/SecurityMaster/SecurityMasterService.AheadOfWriteTerms.cs:12](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterService.AheadOfWriteTerms.cs#L12).
+
+The round-trip guard for rows stamped above their class&#x27;s S2 document floor (ADR-024): a deactivation or patch-less amend re-serializes such a row only when every versioned term survives.
+
+```csharp
+public sealed partial class SecurityMasterService
+```
+
+Source: [src/Meridian.Application/SecurityMaster/SecurityMasterService.Aliases.cs:5](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterService.Aliases.cs#L5).
+
+```csharp
+public sealed partial class SecurityMasterService
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public Task&lt;SecurityAliasDto&gt; UpsertAliasAsync(UpsertSecurityAliasRequest request, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterService.Aliases.cs:7](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterService.Aliases.cs#L7) |  |
+
+Source: [src/Meridian.Application/SecurityMaster/SecurityMasterService.ClassificationText.cs:18](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterService.ClassificationText.cs#L18).
+
+Keeps newly written classification text unambiguous for ClassificationLabelReader.
+
+```csharp
+public sealed partial class SecurityMasterService
+```
+
+Source: [src/Meridian.Application/SecurityMaster/SecurityMasterService.Creation.cs:8](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterService.Creation.cs#L8).
+
+```csharp
+public sealed partial class SecurityMasterService
+```
+
+Source: [src/Meridian.Application/SecurityMaster/SecurityMasterService.cs:10](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterService.cs#L10).
+
+```csharp
+public sealed partial class SecurityMasterService : ISecurityMasterService, ISecurityMasterAmender, IGovernedPublicationAmender, IDisposable
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public SecurityMasterService(ISecurityMasterEventStore eventStore, ISecurityMasterSnapshotStore snapshotStore, ISecurityMasterStore store, SecurityMasterAggregateRebuilder rebuilder, SecurityMasterOptions options, ILogger&lt;SecurityMasterService&gt; logger, ISecurityMasterConflictService? conflictService = null, IPolygonCorporateActionFetcher? corporateActionFetcher = null, SecurityMasterProjectionCache? projectionCache = null, SecurityMasterCanonicalSymbolSeedService? seedService = null, Meridian.ReferenceData.SecurityMaster.ISecurityAssetProfileCatalog? assetProfileCatalog = null, ISecurityFieldProvenanceStore? fieldProvenance = null, ISecurityMasterCanonicalWriteScope? canonicalWriteScope = null, ISecurityMasterTermsCapabilityVerifier? termsCapabilityVerifier = null, IGovernedTermAmendmentPolicy? governedTermAmendmentPolicy = null, ISecurityMasterRevisionStore? revisionStore = null);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterService.cs:46](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterService.cs#L46) |  |
+| <code>public Task&lt;SecurityDetailDto&gt; CreateAsync(CreateSecurityRequest request, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterService.cs:82](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterService.cs#L82) |  |
+| <code>public Task&lt;SecurityDetailDto&gt; AmendTermsAsync(AmendSecurityTermsRequest request, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterService.cs:90](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterService.cs#L90) | The operator-direct amendment. Refused with GovernedTermAmendmentRequiredException while SecurityMasterWorkbenchOptions.RequireGovernedTermAmendments is on; see IGovernedPublicationAmender for the other two typed write paths. |
+| <code>public async Task&lt;SecurityDetailDto&gt; AmendApprovedRevisionAsync(AmendSecurityTermsRequest request, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterService.cs:115](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterService.cs#L115) |  |
+| <code>public async Task&lt;SecurityDetailDto&gt; AmendPreferredEquityTermsAsync(Guid securityId, AmendPreferredEquityTermsRequest request, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterService.cs:359](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterService.cs#L359) |  |
+| <code>public async Task&lt;SecurityDetailDto&gt; AmendConvertibleEquityTermsAsync(Guid securityId, AmendConvertibleEquityTermsRequest request, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterService.cs:382](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterService.cs#L382) |  |
+| <code>public async Task&lt;SecurityDetailDto&gt; AmendTermBlockAsync(Guid securityId, string blockKey, AmendSecurityTermBlockRequest request, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterService.cs:405](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterService.cs#L405) |  |
+| <code>public void Dispose();</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterService.cs:921](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterService.cs#L921) |  |
+
+Source: [src/Meridian.Application/SecurityMaster/SecurityMasterService.Deactivation.cs:7](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterService.Deactivation.cs#L7).
+
+```csharp
+public sealed partial class SecurityMasterService
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public async Task DeactivateAsync(DeactivateSecurityRequest request, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterService.Deactivation.cs:9](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterService.Deactivation.cs#L9) |  |
+
+Source: [src/Meridian.Application/SecurityMaster/SecurityMasterService.RateUnitGovernance.cs:6](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterService.RateUnitGovernance.cs#L6).
+
+```csharp
+public sealed partial class SecurityMasterService
+```
+
+Source: [src/Meridian.Application/SecurityMaster/SecurityMasterService.WriteRefusals.cs:7](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterService.WriteRefusals.cs#L7).
+
+```csharp
+public sealed partial class SecurityMasterService
+```
+
+## SecurityMasterStructuredCreditReclassificationService
+
+Qualified name: <code>Meridian.Application.SecurityMaster.SecurityMasterStructuredCreditReclassificationService</code>. Kind: `class`.
+
+Source: [src/Meridian.Application/SecurityMaster/SecurityMasterStructuredCreditReclassificationService.cs:22](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterStructuredCreditReclassificationService.cs#L22).
+
+Builds the report-first StructuredCredit reclassification inventory (ADR-022): every active Bond in a securitised subclass and every CustomAsset whose category names a securitised product, with the StructuredCredit terms the domain can carry over and the blockers it cannot resolve without operator input. The proposal logic is SecurityMasterLegacyUpgrade.proposeStructuredCreditReclassification; this service only loads records, maps them through the read-tolerant mapper and shapes the DTO. Nothing is written.
+
+```csharp
+public sealed class SecurityMasterStructuredCreditReclassificationService : ISecurityMasterStructuredCreditReclassificationService
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public SecurityMasterStructuredCreditReclassificationService(ISecurityMasterStore securityStore, ILogger&lt;SecurityMasterStructuredCreditReclassificationService&gt; logger);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterStructuredCreditReclassificationService.cs:27](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterStructuredCreditReclassificationService.cs#L27) |  |
+| <code>public async Task&lt;StructuredCreditReclassificationReportDto&gt; BuildReportAsync(CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterStructuredCreditReclassificationService.cs:35](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterStructuredCreditReclassificationService.cs#L35) |  |
+
+## SecurityMasterTermsCapabilityRefusedException
+
+Qualified name: <code>Meridian.Application.SecurityMaster.SecurityMasterTermsCapabilityRefusedException</code>. Kind: `class`.
+
+Source: [src/Meridian.Application/SecurityMaster/SecurityMasterTermsCapabilityRefusedException.cs:12](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterTermsCapabilityRefusedException.cs#L12).
+
+The Security Master terms capability floor refused this node: the floor could not be read, is missing while this build writes declared terms, or names a capability this build does not hold (SecurityMasterTermsCapabilityVerifier). At host start it refuses startup like any StartupRefusedException; on a request it is a temporary refusal of this node, which the API answers with 503 and RefusalMessage rather than a 500.
+
+```csharp
+public sealed class SecurityMasterTermsCapabilityRefusedException : StartupRefusedException
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public const string RefusalMessage = &quot;Security Master terms writes are unavailable on this node: its minimum terms capability floor could not be verified &quot; + &quot;or does not match this build. An operator must verify the floor (migration 057 and the activated floor row) before retrying.&quot;;</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterTermsCapabilityRefusedException.cs:18](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterTermsCapabilityRefusedException.cs#L18) | The operator-facing reason a refused request is answered with. It names no connection, credential or floor token; the specific cause is in this node&#x27;s log and the exception message. |
+| <code>public SecurityMasterTermsCapabilityRefusedException(string message) : base(message);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterTermsCapabilityRefusedException.cs:22](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterTermsCapabilityRefusedException.cs#L22) |  |
+
+## SecurityMasterTermsCapabilityVerifier
+
+Qualified name: <code>Meridian.Application.SecurityMaster.SecurityMasterTermsCapabilityVerifier</code>. Kind: `class`.
+
+Source: [src/Meridian.Application/SecurityMaster/SecurityMasterTermsCapabilityVerifier.cs:22](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterTermsCapabilityVerifier.cs#L22).
+
+The shared startup and command-boundary verifier. Desktop windows can be visible before hosted services start, so startup verification alone is not authority for a later canonical write.
+
+```csharp
+public sealed class SecurityMasterTermsCapabilityVerifier : ISecurityMasterTermsCapabilityVerifier
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public SecurityMasterTermsCapabilityVerifier(IServiceProvider services, ILogger? logger = null);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterTermsCapabilityVerifier.cs:29](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterTermsCapabilityVerifier.cs#L29) | Uses the configured shared/server or desktop graph, resolving persistence lazily. |
+| <code>public async Task VerifyAsync(CancellationToken cancellationToken = default);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterTermsCapabilityVerifier.cs:47](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterTermsCapabilityVerifier.cs#L47) |  |

@@ -6,243 +6,14 @@
 
 Each entry retains source-declared members and XML summaries. See the index for lexical scope limitations.
 
-## SecurityMasterConflictResolutionDto
+## SecurityMasterImpactScope
 
-Qualified name: <code>Meridian.Contracts.Workstation.SecurityMasterConflictResolutionDto</code>. Kind: `record`.
+Qualified name: <code>Meridian.Contracts.Workstation.SecurityMasterImpactScope</code>. Kind: `record`.
 
-Source: [src/Meridian.Contracts/Workstation/SecurityMasterWorkbenchCommandDtos.cs:132](../../../../src/Meridian.Contracts/Workstation/SecurityMasterWorkbenchCommandDtos.cs#L132).
-
-Result of a governed source-conflict resolution, including any policy deviation.
+Source: [src/Meridian.Contracts/Workstation/SecurityMasterImpactPreviewDtos.cs:13](../../../../src/Meridian.Contracts/Workstation/SecurityMasterImpactPreviewDtos.cs#L13).
 
 ```csharp
-public sealed record SecurityMasterConflictResolutionDto(Guid ConflictId, string PolicyWinnerSource, string ChosenWinnerSource, bool IsPolicyDeviation, string Reason, long NewVersion)
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public Guid? PendingRevisionId { get; init; }</code> | [src/Meridian.Contracts/Workstation/SecurityMasterWorkbenchCommandDtos.cs:145](../../../../src/Meridian.Contracts/Workstation/SecurityMasterWorkbenchCommandDtos.cs#L145) | Set when the chosen source&#x27;s value is not the current canonical value: instead of refusing, the workbench staged this pending draft carrying that value (review D3). The conflict stays open and resolves to ChosenWinnerSource when the draft is approved and published. |
-
-## SecurityMasterDeclaredExerciseOutcomeDto
-
-Qualified name: <code>Meridian.Contracts.Workstation.SecurityMasterDeclaredExerciseOutcomeDto</code>. Kind: `record`.
-
-Source: [src/Meridian.Contracts/Workstation/SecurityMasterTrustWorkbenchDtos.cs:251](../../../../src/Meridian.Contracts/Workstation/SecurityMasterTrustWorkbenchDtos.cs#L251).
-
-The typed outcome of a record&#x27;s declared call and put schedule at the snapshot&#x27;s evaluation date. Present only for a record that declares a schedule its terms stamp decodes; a record that declares none carries no outcome and keeps the scalar call date. Blockers is empty for a resolved outcome. The same outcome the asset-operations obligation timeline carries in its extension payload (ADR-025).
-
-```csharp
-public sealed record SecurityMasterDeclaredExerciseOutcomeDto(SecurityMasterDeclaredExerciseStatus Status, DateOnly AsOf, long? SecurityVersion, int WindowCount, IReadOnlyList<SecurityMasterScheduleBlockerDto> Blockers, IReadOnlyList<string> Diagnostics);
-```
-
-## SecurityMasterDeclaredExerciseStatus
-
-Qualified name: <code>Meridian.Contracts.Workstation.SecurityMasterDeclaredExerciseStatus</code>. Kind: `enum`.
-
-Source: [src/Meridian.Contracts/Workstation/SecurityMasterTrustWorkbenchDtos.cs:226](../../../../src/Meridian.Contracts/Workstation/SecurityMasterTrustWorkbenchDtos.cs#L226).
-
-Whether a record&#x27;s declared call and put schedule resolved to dated rows or is blocked.
-
-```csharp
-public enum SecurityMasterDeclaredExerciseStatus
-```
-
-Enum declarations:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>Resolved = 0</code> | [src/Meridian.Contracts/Workstation/SecurityMasterTrustWorkbenchDtos.cs:229](../../../../src/Meridian.Contracts/Workstation/SecurityMasterTrustWorkbenchDtos.cs#L229) | The declared schedule resolved; its exercise and notice-deadline rows are in the schedule book. |
-| <code>Blocked = 1</code> | [src/Meridian.Contracts/Workstation/SecurityMasterTrustWorkbenchDtos.cs:232](../../../../src/Meridian.Contracts/Workstation/SecurityMasterTrustWorkbenchDtos.cs#L232) | The declared schedule could not be resolved; no call or put row is shown and the scalar call date is not used. |
-
-## SecurityMasterDownstreamImpactDto
-
-Qualified name: <code>Meridian.Contracts.Workstation.SecurityMasterDownstreamImpactDto</code>. Kind: `record`.
-
-Source: [src/Meridian.Contracts/Workstation/SecurityMasterTrustWorkbenchDtos.cs:403](../../../../src/Meridian.Contracts/Workstation/SecurityMasterTrustWorkbenchDtos.cs#L403).
-
-```csharp
-public sealed record SecurityMasterDownstreamImpactDto(string? FundProfileId, bool IsScoped, SecurityMasterImpactSeverity Severity, string Summary, string PortfolioExposureSummary, string LedgerExposureSummary, string ReconciliationExposureSummary, string ReportPackExposureSummary, int MatchedRunCount, int PortfolioExposureCount, int LedgerExposureCount, int ReconciliationExposureCount, int ReportPackExposureCount, IReadOnlyList<SecurityMasterImpactLinkDto> Links);
-```
-
-## SecurityMasterEconomicDefinitionDrillInDto
-
-Qualified name: <code>Meridian.Contracts.Workstation.SecurityMasterEconomicDefinitionDrillInDto</code>. Kind: `record`.
-
-Source: [src/Meridian.Contracts/Workstation/SecurityMasterTrustWorkbenchDtos.cs:117](../../../../src/Meridian.Contracts/Workstation/SecurityMasterTrustWorkbenchDtos.cs#L117).
-
-```csharp
-public sealed record SecurityMasterEconomicDefinitionDrillInDto(Guid SecurityId, string AssetClass, string Currency, long Version, DateTimeOffset EffectiveFrom, DateTimeOffset? EffectiveTo, string? AssetFamily, string? SubType, string? IssuerType, string? RiskCountry, string? WinningSourceSystem, string? WinningSourceRecordId, DateTimeOffset? WinningSourceAsOf, string? WinningSourceUpdatedBy, string? WinningSourceReason);
-```
-
-## SecurityMasterEditOrigin
-
-Qualified name: <code>Meridian.Contracts.Workstation.SecurityMasterEditOrigin</code>. Kind: `enum`.
-
-Source: [src/Meridian.Contracts/Workstation/SecurityMasterWorkbenchCommandDtos.cs:10](../../../../src/Meridian.Contracts/Workstation/SecurityMasterWorkbenchCommandDtos.cs#L10).
-
-Source attribution for a Security Master passport field value. Operator-authored values carry a retained justification; provider-sourced values originate from ingest/provider evidence.
-
-```csharp
-public enum SecurityMasterEditOrigin
-```
-
-Enum declarations:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>Provider = 0</code> | [src/Meridian.Contracts/Workstation/SecurityMasterWorkbenchCommandDtos.cs:12](../../../../src/Meridian.Contracts/Workstation/SecurityMasterWorkbenchCommandDtos.cs#L12) |  |
-| <code>Operator = 1</code> | [src/Meridian.Contracts/Workstation/SecurityMasterWorkbenchCommandDtos.cs:13](../../../../src/Meridian.Contracts/Workstation/SecurityMasterWorkbenchCommandDtos.cs#L13) |  |
-
-## SecurityMasterEditResultDto
-
-Qualified name: <code>Meridian.Contracts.Workstation.SecurityMasterEditResultDto</code>. Kind: `record`.
-
-Source: [src/Meridian.Contracts/Workstation/SecurityMasterWorkbenchCommandDtos.cs:124](../../../../src/Meridian.Contracts/Workstation/SecurityMasterWorkbenchCommandDtos.cs#L124).
-
-Result of a field edit / submit transition.
-
-```csharp
-public sealed record SecurityMasterEditResultDto(Guid SecurityId, Guid RevisionId, long NewVersion, SecurityMasterRevisionStateDto State, SecurityMasterChangeHistoryItemDto ChangeEntry);
-```
-
-## SecurityMasterEntitlementApplicabilityDto
-
-Qualified name: <code>Meridian.Contracts.Workstation.SecurityMasterEntitlementApplicabilityDto</code>. Kind: `record`.
-
-Source: [src/Meridian.Contracts/Workstation/SecurityMasterTrustWorkbenchDtos.cs:541](../../../../src/Meridian.Contracts/Workstation/SecurityMasterTrustWorkbenchDtos.cs#L541).
-
-```csharp
-public sealed record SecurityMasterEntitlementApplicabilityDto(Guid EntitlementId, string VendorName, DataVendorDataType DataType, string Scope, string? ClientId, string? AccountId, string? FundProfileId, Guid? SecurityId, bool IsApplicable, bool IsMostSpecific, DataVendorEntitlementStatus Status, bool RequiresDirectClientContract, string? ContractReference, string Summary);
-```
-
-## SecurityMasterExceptionCaseDto
-
-Qualified name: <code>Meridian.Contracts.Workstation.SecurityMasterExceptionCaseDto</code>. Kind: `record`.
-
-Source: [src/Meridian.Contracts/Workstation/SecurityMasterReviewQueueDtos.cs:35](../../../../src/Meridian.Contracts/Workstation/SecurityMasterReviewQueueDtos.cs#L35).
-
-One case in the deployment-global Security Master exception queue (review D2): a conflict, an identifier ambiguity or a data-quality violation, with an SLA due date and an optional assignee.
-
-```csharp
-public sealed record SecurityMasterExceptionCaseDto(Guid CaseId, string CaseKey, string Category, string RuleCode, Guid? SecurityId, string Severity, string Title, string Detail, string Status, string? Assignee, DateTimeOffset OpenedAt, DateTimeOffset LastSeenAt, DateTimeOffset SlaDueAt, DateTimeOffset? ClosedAt, string? ClosedReason);
-```
-
-## SecurityMasterExceptionCaseQueueItemDto
-
-Qualified name: <code>Meridian.Contracts.Workstation.SecurityMasterExceptionCaseQueueItemDto</code>. Kind: `record`.
-
-Source: [src/Meridian.Contracts/Workstation/SecurityMasterReviewQueueDtos.cs:56](../../../../src/Meridian.Contracts/Workstation/SecurityMasterReviewQueueDtos.cs#L56).
-
-A queue row from GET /api/security-master/exception-cases: the case plus the server&#x27;s SLA verdict and age, computed at read time so neither workstation re-derives them.
-
-```csharp
-public sealed record SecurityMasterExceptionCaseQueueItemDto(SecurityMasterExceptionCaseDto Row, bool SlaBreached, double AgeHours);
-```
-
-## SecurityMasterExceptionCaseStatusDto
-
-Qualified name: <code>Meridian.Contracts.Workstation.SecurityMasterExceptionCaseStatusDto</code>. Kind: `class`.
-
-Source: [src/Meridian.Contracts/Workstation/SecurityMasterReviewQueueDtos.cs:62](../../../../src/Meridian.Contracts/Workstation/SecurityMasterReviewQueueDtos.cs#L62).
-
-Exception-case statuses accepted by the status filter.
-
-```csharp
-public static class SecurityMasterExceptionCaseStatusDto
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public const string Open = &quot;Open&quot;;</code> | [src/Meridian.Contracts/Workstation/SecurityMasterReviewQueueDtos.cs:64](../../../../src/Meridian.Contracts/Workstation/SecurityMasterReviewQueueDtos.cs#L64) |  |
-| <code>public const string Closed = &quot;Closed&quot;;</code> | [src/Meridian.Contracts/Workstation/SecurityMasterReviewQueueDtos.cs:65](../../../../src/Meridian.Contracts/Workstation/SecurityMasterReviewQueueDtos.cs#L65) |  |
-
-## SecurityMasterExceptionSyncResultDto
-
-Qualified name: <code>Meridian.Contracts.Workstation.SecurityMasterExceptionSyncResultDto</code>. Kind: `record`.
-
-Source: [src/Meridian.Contracts/Workstation/SecurityMasterReviewQueueDtos.cs:69](../../../../src/Meridian.Contracts/Workstation/SecurityMasterReviewQueueDtos.cs#L69).
-
-Result of POST /api/security-master/exception-cases/sync.
-
-```csharp
-public sealed record SecurityMasterExceptionSyncResultDto(int Opened, int Refreshed, int Closed);
-```
-
-## SecurityMasterFactorPointDto
-
-Qualified name: <code>Meridian.Contracts.Workstation.SecurityMasterFactorPointDto</code>. Kind: `record`.
-
-Source: [src/Meridian.Contracts/Workstation/SecurityMasterTrustWorkbenchDtos.cs:309](../../../../src/Meridian.Contracts/Workstation/SecurityMasterTrustWorkbenchDtos.cs#L309).
-
-```csharp
-public sealed record SecurityMasterFactorPointDto(string PointId, DateOnly EffectiveDate, decimal Factor, decimal? PreviousFactor, string SourceSystem, string? SourceRecordId, DateTimeOffset? SourceAsOfUtc, string? SourceUpdatedBy, string? SourceReason, bool IsCurrentFactor);
-```
-
-## SecurityMasterGovernanceDto
-
-Qualified name: <code>Meridian.Contracts.Workstation.SecurityMasterGovernanceDto</code>. Kind: `record`.
-
-Source: [src/Meridian.Contracts/Workstation/SecurityMasterTrustWorkbenchDtos.cs:80](../../../../src/Meridian.Contracts/Workstation/SecurityMasterTrustWorkbenchDtos.cs#L80).
-
-Read-only governance evidence from the same requirements seam that enforces edits.
-
-```csharp
-public sealed record SecurityMasterGovernanceDto(string Profile, string ProfileSource, bool IsProfileLatched, bool RequireGovernedTermAmendments, bool RequireIndependentReviewer, bool RequireIndependentProfileApprover, IReadOnlyList<string> ContradictedKeys);
-```
-
-## SecurityMasterHeldAmendmentDto
-
-Qualified name: <code>Meridian.Contracts.Workstation.SecurityMasterHeldAmendmentDto</code>. Kind: `record`.
-
-Source: [src/Meridian.Contracts/Workstation/SecurityMasterReviewQueueDtos.cs:10](../../../../src/Meridian.Contracts/Workstation/SecurityMasterReviewQueueDtos.cs#L10).
-
-An ingest amendment held because a lower-ranked source tried to overwrite a value a higher-ranked source supplied (Security Master review A2). DominatedFieldPaths names the fields that triggered the hold and ConflictIds the conflicts opened for it; an operator adopts the held value through the conflict&#x27;s governed resolution or discards the row. Wire shape of GET /api/security-master/held-amendments, shared by both workstations.
-
-```csharp
-public sealed record SecurityMasterHeldAmendmentDto(Guid HeldAmendmentId, Guid SecurityId, string SourceSystem, string RequestJson, IReadOnlyList<string> DominatedFieldPaths, IReadOnlyList<Guid> ConflictIds, long HeldAtVersion, DateTimeOffset HeldAt, string Status, string? ClosedBy = null, DateTimeOffset? ClosedAt = null);
-```
-
-## SecurityMasterHeldAmendmentStatusDto
-
-Qualified name: <code>Meridian.Contracts.Workstation.SecurityMasterHeldAmendmentStatusDto</code>. Kind: `class`.
-
-Source: [src/Meridian.Contracts/Workstation/SecurityMasterReviewQueueDtos.cs:24](../../../../src/Meridian.Contracts/Workstation/SecurityMasterReviewQueueDtos.cs#L24).
-
-Held-amendment statuses accepted by the status filter.
-
-```csharp
-public static class SecurityMasterHeldAmendmentStatusDto
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public const string Held = &quot;Held&quot;;</code> | [src/Meridian.Contracts/Workstation/SecurityMasterReviewQueueDtos.cs:26](../../../../src/Meridian.Contracts/Workstation/SecurityMasterReviewQueueDtos.cs#L26) |  |
-| <code>public const string Replayed = &quot;Replayed&quot;;</code> | [src/Meridian.Contracts/Workstation/SecurityMasterReviewQueueDtos.cs:27](../../../../src/Meridian.Contracts/Workstation/SecurityMasterReviewQueueDtos.cs#L27) |  |
-| <code>public const string Discarded = &quot;Discarded&quot;;</code> | [src/Meridian.Contracts/Workstation/SecurityMasterReviewQueueDtos.cs:28](../../../../src/Meridian.Contracts/Workstation/SecurityMasterReviewQueueDtos.cs#L28) |  |
-
-## SecurityMasterIdentifierSummaryDto
-
-Qualified name: <code>Meridian.Contracts.Workstation.SecurityMasterIdentifierSummaryDto</code>. Kind: `record`.
-
-Source: [src/Meridian.Contracts/Workstation/SecurityMasterTrustWorkbenchDtos.cs:175](../../../../src/Meridian.Contracts/Workstation/SecurityMasterTrustWorkbenchDtos.cs#L175).
-
-```csharp
-public sealed record SecurityMasterIdentifierSummaryDto(string? PrimaryIdentifierKind, string? PrimaryIdentifierValue, int ActiveIdentifierCount, int ActiveAliasCount, int ProviderMappingCount, int DistinctProviderCount, bool HasPrimaryIdentifier, bool HasProviderMappings, string Summary, IReadOnlyList<SecurityMasterProviderSymbolMappingDto> ProviderMappings);
-```
-
-## SecurityMasterImpactLinkDto
-
-Qualified name: <code>Meridian.Contracts.Workstation.SecurityMasterImpactLinkDto</code>. Kind: `record`.
-
-Source: [src/Meridian.Contracts/Workstation/SecurityMasterTrustWorkbenchDtos.cs:419](../../../../src/Meridian.Contracts/Workstation/SecurityMasterTrustWorkbenchDtos.cs#L419).
-
-```csharp
-public sealed record SecurityMasterImpactLinkDto(string Target, string Label, string Summary, SecurityMasterImpactSeverity Severity, bool IsActive);
+public sealed record SecurityMasterImpactScope(string TenantId, string? CompanyId = null);
 ```
 
 ## SecurityMasterImpactSeverity
@@ -351,25 +122,6 @@ Source: [src/Meridian.Contracts/Workstation/SecurityMasterTrustWorkbenchDtos.cs:
 public sealed record SecurityMasterOperatorMetadataDto(string MetadataId, string VendorName, DataVendorDataType DataType, string SourceCategory, string ExpectedRefreshCadence, int? DefaultMaxDaysStale, bool RequiresDirectClientContract, string? OperatorMetadata, string Summary);
 ```
 
-## SecurityMasterPendingRevisionDto
-
-Qualified name: <code>Meridian.Contracts.Workstation.SecurityMasterPendingRevisionDto</code>. Kind: `record`.
-
-Source: [src/Meridian.Contracts/Workstation/SecurityMasterWorkbenchCommandDtos.cs:228](../../../../src/Meridian.Contracts/Workstation/SecurityMasterWorkbenchCommandDtos.cs#L228).
-
-One governed revision awaiting action, across securities (review P5/D1 review inbox). The drafter is Actor; under the Institutional profile a different principal must approve.
-
-```csharp
-public sealed record SecurityMasterPendingRevisionDto(Guid RevisionId, Guid SecurityId, SecurityMasterRevisionStateDto State, string Actor, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, string? FieldPath, string? FieldValue, string? Justification, string? FundProfileId, long? BaseVersion, double AgeHours)
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public Guid? ConflictId { get; init; }</code> | [src/Meridian.Contracts/Workstation/SecurityMasterWorkbenchCommandDtos.cs:246](../../../../src/Meridian.Contracts/Workstation/SecurityMasterWorkbenchCommandDtos.cs#L246) | Set when this revision is a review D3 &quot;Use B&quot; draft: the conflict it adopts a candidate for. The conflict stays open until this draft publishes. |
-| <code>public string? ConflictCandidateSource { get; init; }</code> | [src/Meridian.Contracts/Workstation/SecurityMasterWorkbenchCommandDtos.cs:249](../../../../src/Meridian.Contracts/Workstation/SecurityMasterWorkbenchCommandDtos.cs#L249) | The source whose value the &quot;Use B&quot; draft adopts; null for ordinary revisions. |
-
 ## SecurityMasterProviderSymbolMappingDto
 
 Qualified name: <code>Meridian.Contracts.Workstation.SecurityMasterProviderSymbolMappingDto</code>. Kind: `record`.
@@ -384,7 +136,7 @@ public sealed record SecurityMasterProviderSymbolMappingDto(string MappingSource
 
 Qualified name: <code>Meridian.Contracts.Workstation.SecurityMasterPublishResultDto</code>. Kind: `record`.
 
-Source: [src/Meridian.Contracts/Workstation/SecurityMasterWorkbenchCommandDtos.cs:153](../../../../src/Meridian.Contracts/Workstation/SecurityMasterWorkbenchCommandDtos.cs#L153).
+Source: [src/Meridian.Contracts/Workstation/SecurityMasterWorkbenchCommandDtos.cs:151](../../../../src/Meridian.Contracts/Workstation/SecurityMasterWorkbenchCommandDtos.cs#L151).
 
 Result of publishing a revision. When the edit affects a hard-closed period with report-pack exposure, RestatementRequired is set and RestatementCandidates carries the report packs an operator may restate via the governed report-pack lifecycle.
 
@@ -431,7 +183,7 @@ Enum declarations:
 
 Qualified name: <code>Meridian.Contracts.Workstation.SecurityMasterRevisionPublishedEvent</code>. Kind: `record`.
 
-Source: [src/Meridian.Contracts/Workstation/SecurityMasterWorkbenchCommandDtos.cs:213](../../../../src/Meridian.Contracts/Workstation/SecurityMasterWorkbenchCommandDtos.cs#L213).
+Source: [src/Meridian.Contracts/Workstation/SecurityMasterWorkbenchCommandDtos.cs:211](../../../../src/Meridian.Contracts/Workstation/SecurityMasterWorkbenchCommandDtos.cs#L211).
 
 Domain event raised after a revision is durably published. Carries the affected ledger books so period-aware propagation can resolve each book&#x27;s lock status from the authoritative ledger period.
 
@@ -602,6 +354,138 @@ Workstation-facing Security Master row used by Data, Accounting, and search surf
 public sealed record SecurityMasterWorkstationDto(Guid SecurityId, string DisplayName, SecurityStatusDto Status, SecurityClassificationSummaryDto Classification, SecurityEconomicDefinitionSummaryDto EconomicDefinition);
 ```
 
+## SecurityRateRepairActionDto
+
+Qualified name: <code>Meridian.Contracts.Workstation.SecurityRateRepairActionDto</code>. Kind: `record`.
+
+Source: [src/Meridian.Contracts/Workstation/SecurityRateRepairDtos.cs:18](../../../../src/Meridian.Contracts/Workstation/SecurityRateRepairDtos.cs#L18).
+
+```csharp
+public sealed record SecurityRateRepairActionDto(string Command, bool Enabled, string? DisabledReason);
+```
+
+## SecurityRateRepairBatchCommandRequest
+
+Qualified name: <code>Meridian.Contracts.Workstation.SecurityRateRepairBatchCommandRequest</code>. Kind: `record`.
+
+Source: [src/Meridian.Contracts/Workstation/SecurityRateRepairDtos.cs:42](../../../../src/Meridian.Contracts/Workstation/SecurityRateRepairDtos.cs#L42).
+
+```csharp
+public sealed record SecurityRateRepairBatchCommandRequest(long ExpectedVersion, string? Reviewer = null, string? Rationale = null);
+```
+
+## SecurityRateRepairBatchDto
+
+Qualified name: <code>Meridian.Contracts.Workstation.SecurityRateRepairBatchDto</code>. Kind: `record`.
+
+Source: [src/Meridian.Contracts/Workstation/SecurityRateRepairDtos.cs:50](../../../../src/Meridian.Contracts/Workstation/SecurityRateRepairDtos.cs#L50).
+
+```csharp
+public sealed record SecurityRateRepairBatchDto(Guid BatchId, long Version, DateTimeOffset CreatedAtUtc, string CreatedBy, SecurityRateRepairScopeDto Scope, SecurityRateRepairCohortDto Cohort, string Unit, DateTimeOffset EffectiveFrom, string EvidenceId, string EvidenceSha256, string Justification, IReadOnlyList<SecurityRateRepairItemDto> Items, IReadOnlyList<SecurityRateRepairActionDto> Actions);
+```
+
+## SecurityRateRepairCandidateDto
+
+Qualified name: <code>Meridian.Contracts.Workstation.SecurityRateRepairCandidateDto</code>. Kind: `record`.
+
+Source: [src/Meridian.Contracts/Workstation/SecurityRateRepairDtos.cs:9](../../../../src/Meridian.Contracts/Workstation/SecurityRateRepairDtos.cs#L9).
+
+```csharp
+public sealed record SecurityRateRepairCandidateDto(Guid SecurityId, string DisplayName, string AssetClass, long Version, string SourceSystem, string SourceField, string? SourceSchemaVersion, string? Issuer, string? RawValue, string? CurrentUnit, IReadOnlyList<string> AllowedUnits, bool Eligible, string? BlockerCode, string? BlockerReason, string FixPath)
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public string RateRole { get; init; } = &quot;AnnualRate&quot;;</code> | [src/Meridian.Contracts/Workstation/SecurityRateRepairDtos.cs:15](../../../../src/Meridian.Contracts/Workstation/SecurityRateRepairDtos.cs#L15) |  |
+
+## SecurityRateRepairCohortDto
+
+Qualified name: <code>Meridian.Contracts.Workstation.SecurityRateRepairCohortDto</code>. Kind: `record`.
+
+Source: [src/Meridian.Contracts/Workstation/SecurityRateRepairDtos.cs:7](../../../../src/Meridian.Contracts/Workstation/SecurityRateRepairDtos.cs#L7).
+
+Evidence applicability, rather than value magnitude, defines a repair cohort.
+
+```csharp
+public sealed record SecurityRateRepairCohortDto(string SourceSystem, string SourceField, string SourceSchemaVersion, string RateRole);
+```
+
+## SecurityRateRepairDiscoveryDto
+
+Qualified name: <code>Meridian.Contracts.Workstation.SecurityRateRepairDiscoveryDto</code>. Kind: `record`.
+
+Source: [src/Meridian.Contracts/Workstation/SecurityRateRepairDtos.cs:20](../../../../src/Meridian.Contracts/Workstation/SecurityRateRepairDtos.cs#L20).
+
+```csharp
+public sealed record SecurityRateRepairDiscoveryDto(DateTimeOffset AsOfUtc, IReadOnlyList<SecurityRateRepairCandidateDto> Candidates, IReadOnlyList<SecurityRateRepairActionDto> Actions)
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public int Skip { get; init; }</code> | [src/Meridian.Contracts/Workstation/SecurityRateRepairDtos.cs:24](../../../../src/Meridian.Contracts/Workstation/SecurityRateRepairDtos.cs#L24) |  |
+| <code>public int PageSize { get; init; }</code> | [src/Meridian.Contracts/Workstation/SecurityRateRepairDtos.cs:25](../../../../src/Meridian.Contracts/Workstation/SecurityRateRepairDtos.cs#L25) |  |
+| <code>public int ScannedCount { get; init; }</code> | [src/Meridian.Contracts/Workstation/SecurityRateRepairDtos.cs:26](../../../../src/Meridian.Contracts/Workstation/SecurityRateRepairDtos.cs#L26) |  |
+| <code>public int? NextSkip { get; init; }</code> | [src/Meridian.Contracts/Workstation/SecurityRateRepairDtos.cs:27](../../../../src/Meridian.Contracts/Workstation/SecurityRateRepairDtos.cs#L27) |  |
+| <code>public bool IsComplete { get; init; }</code> | [src/Meridian.Contracts/Workstation/SecurityRateRepairDtos.cs:28](../../../../src/Meridian.Contracts/Workstation/SecurityRateRepairDtos.cs#L28) |  |
+| <code>public string ScopeLabel { get; init; } = &quot;Authenticated deployment Security Master; ordered by display name and security identity.&quot;;</code> | [src/Meridian.Contracts/Workstation/SecurityRateRepairDtos.cs:29](../../../../src/Meridian.Contracts/Workstation/SecurityRateRepairDtos.cs#L29) |  |
+| <code>public IReadOnlyList&lt;SecurityRateRepairScanIssueDto&gt; Issues { get; init; } = [];</code> | [src/Meridian.Contracts/Workstation/SecurityRateRepairDtos.cs:30](../../../../src/Meridian.Contracts/Workstation/SecurityRateRepairDtos.cs#L30) |  |
+
+## SecurityRateRepairItemDto
+
+Qualified name: <code>Meridian.Contracts.Workstation.SecurityRateRepairItemDto</code>. Kind: `record`.
+
+Source: [src/Meridian.Contracts/Workstation/SecurityRateRepairDtos.cs:45](../../../../src/Meridian.Contracts/Workstation/SecurityRateRepairDtos.cs#L45).
+
+```csharp
+public sealed record SecurityRateRepairItemDto(Guid SecurityId, long BaseVersion, string DisplayName, string AssetClass, string? RawValue, string State, Guid? RevisionId, Guid? WorkflowId, string? ImpactReceiptId, string? ApprovalReceiptId, string? ErrorCode, string? Error);
+```
+
+## SecurityRateRepairScanIssueDto
+
+Qualified name: <code>Meridian.Contracts.Workstation.SecurityRateRepairScanIssueDto</code>. Kind: `record`.
+
+Source: [src/Meridian.Contracts/Workstation/SecurityRateRepairDtos.cs:33](../../../../src/Meridian.Contracts/Workstation/SecurityRateRepairDtos.cs#L33).
+
+```csharp
+public sealed record SecurityRateRepairScanIssueDto(Guid? SecurityId, string Code, string Message);
+```
+
+## SecurityRateRepairScopeDto
+
+Qualified name: <code>Meridian.Contracts.Workstation.SecurityRateRepairScopeDto</code>. Kind: `record`.
+
+Source: [src/Meridian.Contracts/Workstation/SecurityRateRepairDtos.cs:4](../../../../src/Meridian.Contracts/Workstation/SecurityRateRepairDtos.cs#L4).
+
+Real accounting scope retained by a governed rate repair; period IDs are never synthesized.
+
+```csharp
+public sealed record SecurityRateRepairScopeDto(Guid FundAccountId, Guid LedgerBookId, string FundProfileId, string PeriodId);
+```
+
+## SecurityRateRepairSelectionDto
+
+Qualified name: <code>Meridian.Contracts.Workstation.SecurityRateRepairSelectionDto</code>. Kind: `record`.
+
+Source: [src/Meridian.Contracts/Workstation/SecurityRateRepairDtos.cs:35](../../../../src/Meridian.Contracts/Workstation/SecurityRateRepairDtos.cs#L35).
+
+```csharp
+public sealed record SecurityRateRepairSelectionDto(Guid SecurityId, long ExpectedVersion);
+```
+
+## SecurityReleasedReportImpact
+
+Qualified name: <code>Meridian.Contracts.Workstation.SecurityReleasedReportImpact</code>. Kind: `record`.
+
+Source: [src/Meridian.Contracts/Workstation/SecurityMasterImpactPreviewDtos.cs:14](../../../../src/Meridian.Contracts/Workstation/SecurityMasterImpactPreviewDtos.cs#L14).
+
+```csharp
+public sealed record SecurityReleasedReportImpact(SecurityImpactCompleteness Completeness, IReadOnlyList<string> RunIds, string DependencyFingerprint, IReadOnlyList<SecurityImpactIssue> Issues);
+```
+
 ## SettlementInstruction
 
 Qualified name: <code>Meridian.Contracts.Workstation.SettlementInstruction</code>. Kind: `record`.
@@ -669,3 +553,75 @@ Declared public members:
 | <code>public const string DraftConfirmation = &quot;I inspected the exact retained non-postable calculation and listed checks. This preparer check grants no approval or posting authority.&quot;;</code> | [src/Meridian.Contracts/Workstation/SinglePrincipalAttestationDtos.cs:12](../../../../src/Meridian.Contracts/Workstation/SinglePrincipalAttestationDtos.cs#L12) |  |
 | <code>public const string DecisionKind = &quot;PreparerAttestation&quot;;</code> | [src/Meridian.Contracts/Workstation/SinglePrincipalAttestationDtos.cs:13](../../../../src/Meridian.Contracts/Workstation/SinglePrincipalAttestationDtos.cs#L13) |  |
 | <code>public const int SchemaVersion = 1;</code> | [src/Meridian.Contracts/Workstation/SinglePrincipalAttestationDtos.cs:14](../../../../src/Meridian.Contracts/Workstation/SinglePrincipalAttestationDtos.cs#L14) |  |
+
+## SinglePrincipalAttestationScopeDto
+
+Qualified name: <code>Meridian.Contracts.Workstation.SinglePrincipalAttestationScopeDto</code>. Kind: `record`.
+
+Source: [src/Meridian.Contracts/Workstation/SinglePrincipalAttestationDtos.cs:17](../../../../src/Meridian.Contracts/Workstation/SinglePrincipalAttestationDtos.cs#L17).
+
+```csharp
+public sealed record SinglePrincipalAttestationScopeDto(string TenantId, string CompanyId, Guid? LedgerBookId = null);
+```
+
+## SinglePrincipalAttestationStateDto
+
+Qualified name: <code>Meridian.Contracts.Workstation.SinglePrincipalAttestationStateDto</code>. Kind: `record`.
+
+Source: [src/Meridian.Contracts/Workstation/SinglePrincipalAttestationDtos.cs:112](../../../../src/Meridian.Contracts/Workstation/SinglePrincipalAttestationDtos.cs#L112).
+
+```csharp
+public sealed record SinglePrincipalAttestationStateDto(SinglePrincipalAttestationScopeDto Scope, bool PolicyEnabled, string PolicyVersion, string PolicyHash, string Disclosure, string Confirmation, IReadOnlyList<string> AllowedActions, SinglePrincipalDeclarationDto? Declaration, IReadOnlyList<SinglePrincipalDeclarationDto> DeclarationHistory, IReadOnlyList<PreparerAttestationReceiptDto> Receipts, IReadOnlyList<PreparerAttestationRevocationDto> Revocations, IReadOnlyList<SinglePrincipalAttestationAuditEventDto> AuditTrail);
+```
+
+## SinglePrincipalAttestationSubjectSnapshotDto
+
+Qualified name: <code>Meridian.Contracts.Workstation.SinglePrincipalAttestationSubjectSnapshotDto</code>. Kind: `record`.
+
+Source: [src/Meridian.Contracts/Workstation/SinglePrincipalAttestationDtos.cs:136](../../../../src/Meridian.Contracts/Workstation/SinglePrincipalAttestationDtos.cs#L136).
+
+Server-resolved target revision and source identity; it is not an authority grant.
+
+```csharp
+public sealed record SinglePrincipalAttestationSubjectSnapshotDto(string SubjectKind, string SubjectId, string Revision, string Hash, string SourceArtifactId, string SourceHash, string? SourceActor, string SourceProvenance, bool Eligible, IReadOnlyList<string> Checks, string? SourceSubjectKind = null, string? SourceSubjectId = null, string? SubjectSnapshotJson = null, [property : System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? PreparedBy = null, [property : System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Confirmation = null);
+```
+
+## SinglePrincipalAttestationWorkspaceDto
+
+Qualified name: <code>Meridian.Contracts.Workstation.SinglePrincipalAttestationWorkspaceDto</code>. Kind: `record`.
+
+Source: [src/Meridian.Contracts/Workstation/SinglePrincipalAttestationDtos.cs:126](../../../../src/Meridian.Contracts/Workstation/SinglePrincipalAttestationDtos.cs#L126).
+
+```csharp
+public sealed record SinglePrincipalAttestationWorkspaceDto(SinglePrincipalAttestationStateDto State, string Actor, bool CanAdministerDeclaration, bool CanAttest, bool CanRevoke, bool CanAttestDrafts = false, bool CanRevokeDrafts = false);
+```
+
+## SinglePrincipalDeclarationDto
+
+Qualified name: <code>Meridian.Contracts.Workstation.SinglePrincipalDeclarationDto</code>. Kind: `record`.
+
+Source: [src/Meridian.Contracts/Workstation/SinglePrincipalAttestationDtos.cs:50](../../../../src/Meridian.Contracts/Workstation/SinglePrincipalAttestationDtos.cs#L50).
+
+```csharp
+public sealed record SinglePrincipalDeclarationDto(Guid DeclarationId, long Revision, SinglePrincipalAttestationScopeDto Scope, bool Enabled, string PrincipalId, string PolicyVersion, string PolicyHash, string ChangedBy, DateTimeOffset RecordedAt, string Reason);
+```
+
+## StarterWorkspaceDto
+
+Qualified name: <code>Meridian.Contracts.Workstation.StarterWorkspaceDto</code>. Kind: `record`.
+
+Source: [src/Meridian.Contracts/Workstation/FirstRunDtos.cs:70](../../../../src/Meridian.Contracts/Workstation/FirstRunDtos.cs#L70).
+
+```csharp
+public sealed record StarterWorkspaceDto(string Id, string Name, string Goal, string Description, string DefaultRoute);
+```
+
+## StartWorkflow
+
+Qualified name: <code>Meridian.Contracts.Workstation.StartWorkflow</code>. Kind: `record`.
+
+Source: [src/Meridian.Contracts/Workstation/FundWorkflowCommands.cs:18](../../../../src/Meridian.Contracts/Workstation/FundWorkflowCommands.cs#L18).
+
+```csharp
+public sealed record StartWorkflow(Guid WorkflowId, FundWorkflowCommandMetadata Metadata);
+```
