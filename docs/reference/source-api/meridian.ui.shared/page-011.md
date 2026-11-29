@@ -6,6 +6,222 @@
 
 Each entry retains source-declared members and XML summaries. See the index for lexical scope limitations.
 
+## FixedIncomeAccrualCalculation
+
+Qualified name: <code>Meridian.Ui.Shared.Services.FixedIncomeAccrualCalculation</code>. Kind: `class`.
+
+Source: [src/Meridian.Ui.Shared/Services/FixedIncomeAccrualCalculation.cs:20](../../../../src/Meridian.Ui.Shared/Services/FixedIncomeAccrualCalculation.cs#L20).
+
+Coupon accrual and supported amortization for one descriptor-admitted fixed-income position, from the Security Master cash-flow projection and the position&#x27;s open lots. Each occurrence drafts the day-count share of every coupon period that falls inside its accrual window, and the premium or discount amortized over the same days. Projected principal paydowns are not drafted here: they are cash movements and arrive through cash activity. Inputs: securityId, ticker, optional financialAccountId.
+
+```csharp
+public sealed class FixedIncomeAccrualCalculation(IRecurringJournalCalculationInputs inputs, ISecurityMasterAmortizationLedgerBridge? bridge = null, ISecurityMasterCashFlowService? cashFlows = null, ISecurityMasterQueryService? securities = null) : IRecurringJournalCalculation
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public const string CalculationKind = &quot;fixed-income-accrual&quot;;</code> | [src/Meridian.Ui.Shared/Services/FixedIncomeAccrualCalculation.cs:26](../../../../src/Meridian.Ui.Shared/Services/FixedIncomeAccrualCalculation.cs#L26) |  |
+| <code>public string Kind =&gt; …;</code> | [src/Meridian.Ui.Shared/Services/FixedIncomeAccrualCalculation.cs:29](../../../../src/Meridian.Ui.Shared/Services/FixedIncomeAccrualCalculation.cs#L29) |  |
+| <code>public bool ReadsClosingState =&gt; …;</code> | [src/Meridian.Ui.Shared/Services/FixedIncomeAccrualCalculation.cs:31](../../../../src/Meridian.Ui.Shared/Services/FixedIncomeAccrualCalculation.cs#L31) |  |
+| <code>public IReadOnlyList&lt;string&gt; RequiredInputs =&gt; …;</code> | [src/Meridian.Ui.Shared/Services/FixedIncomeAccrualCalculation.cs:35](../../../../src/Meridian.Ui.Shared/Services/FixedIncomeAccrualCalculation.cs#L35) |  |
+| <code>public async Task&lt;RecurringJournalCalculationResult&gt; CalculateAsync(RecurringJournalCalculationContext context, CancellationToken ct);</code> | [src/Meridian.Ui.Shared/Services/FixedIncomeAccrualCalculation.cs:37](../../../../src/Meridian.Ui.Shared/Services/FixedIncomeAccrualCalculation.cs#L37) |  |
+
+## FundAccountCloseReadinessService
+
+Qualified name: <code>Meridian.Ui.Shared.Services.FundAccountCloseReadinessService</code>. Kind: `class`.
+
+Source: [src/Meridian.Ui.Shared/Services/FundAccountCloseReadinessService.cs:14](../../../../src/Meridian.Ui.Shared/Services/FundAccountCloseReadinessService.cs#L14).
+
+Builds an account-scoped controller readiness score from provider, ledger, Security Master, reconciliation, and approval/casework evidence.
+
+```csharp
+public sealed class FundAccountCloseReadinessService
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public FundAccountCloseReadinessService(IAccountQueryService accounts, ILogger&lt;FundAccountCloseReadinessService&gt; logger, ProviderLedgerReconciliationService? providerLedgerReconciliation = null, IReconciliationBreakQueueRepository? breakQueueRepository = null);</code> | [src/Meridian.Ui.Shared/Services/FundAccountCloseReadinessService.cs:28](../../../../src/Meridian.Ui.Shared/Services/FundAccountCloseReadinessService.cs#L28) |  |
+| <code>public async Task&lt;FundAccountCloseReadinessDto?&gt; GetAsync(Guid accountId, ReconciliationBreakQueueScope accessScope, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/FundAccountCloseReadinessService.cs:40](../../../../src/Meridian.Ui.Shared/Services/FundAccountCloseReadinessService.cs#L40) |  |
+
+## FundExpenseAccrualCalculation
+
+Qualified name: <code>Meridian.Ui.Shared.Services.FundExpenseAccrualCalculation</code>. Kind: `class`.
+
+Source: [src/Meridian.Ui.Shared/Services/RecurringJournalCalculations.cs:293](../../../../src/Meridian.Ui.Shared/Services/RecurringJournalCalculations.cs#L293).
+
+Straight-line accrual of an annual fund expense over the accrual window. Terms: annualAmount, yearBasisDays. Input: expenseId.
+
+```csharp
+public sealed class FundExpenseAccrualCalculation : IRecurringJournalCalculation
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public const string CalculationKind = &quot;fund-expense-accrual&quot;;</code> | [src/Meridian.Ui.Shared/Services/RecurringJournalCalculations.cs:295](../../../../src/Meridian.Ui.Shared/Services/RecurringJournalCalculations.cs#L295) |  |
+| <code>public string Kind =&gt; …;</code> | [src/Meridian.Ui.Shared/Services/RecurringJournalCalculations.cs:297](../../../../src/Meridian.Ui.Shared/Services/RecurringJournalCalculations.cs#L297) |  |
+| <code>public Task&lt;RecurringJournalCalculationResult&gt; CalculateAsync(RecurringJournalCalculationContext context, CancellationToken ct);</code> | [src/Meridian.Ui.Shared/Services/RecurringJournalCalculations.cs:299](../../../../src/Meridian.Ui.Shared/Services/RecurringJournalCalculations.cs#L299) |  |
+
+## FundOperationsWorkspaceReadService
+
+Qualified name: <code>Meridian.Ui.Shared.Services.FundOperationsWorkspaceReadService</code>. Kind: `class`.
+
+Source: [src/Meridian.Ui.Shared/Services/FundOperationsWorkspaceReadService.Accounts.cs:26](../../../../src/Meridian.Ui.Shared/Services/FundOperationsWorkspaceReadService.Accounts.cs#L26).
+
+```csharp
+public sealed partial class FundOperationsWorkspaceReadService
+```
+
+Source: [src/Meridian.Ui.Shared/Services/FundOperationsWorkspaceReadService.cs:30](../../../../src/Meridian.Ui.Shared/Services/FundOperationsWorkspaceReadService.cs#L30).
+
+Builds the shared Accounting and fund-operations workspace projection used by the local API and future cross-workspace surfaces.
+
+```csharp
+public sealed partial class FundOperationsWorkspaceReadService
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public FundOperationsWorkspaceReadService(IFundAccountService fundAccountService, IStrategyRepository strategyRepository, PortfolioReadService portfolioReadService, NavAttributionService navAttributionService, ReportGenerationService reportGenerationService, ISecurityReferenceLookup? securityReferenceLookup = null, IReconciliationRunService? strategyReconciliationService = null, IReconciliationBreakQueueRepository? breakQueueRepository = null, IGovernanceReportPackRepository? reportPackRepository = null, ReportPackValidationService? reportPackValidationService = null, ISecurityValidationGateService? securityValidationGate = null, IOperationsContinuityWorkflowService? operationsContinuityWorkflowService = null, ReportPackWorkflowService? reportPackWorkflowService = null, ReportPackDeliveryService? reportPackDeliveryService = null, ReportingScheduleService? reportingScheduleService = null, ReportPackRunReadService? reportPackRunReadService = null, DirectLendingOperationsReadService? directLendingOperationsReadService = null, ILedgerJournalStore? ledgerJournalStore = null);</code> | [src/Meridian.Ui.Shared/Services/FundOperationsWorkspaceReadService.cs:52](../../../../src/Meridian.Ui.Shared/Services/FundOperationsWorkspaceReadService.cs#L52) |  |
+| <code>public async Task&lt;FundOperationsWorkspaceDto&gt; GetWorkspaceAsync(FundOperationsWorkspaceQuery query, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Ui.Shared/Services/FundOperationsWorkspaceReadService.cs:92](../../../../src/Meridian.Ui.Shared/Services/FundOperationsWorkspaceReadService.cs#L92) |  |
+| <code>public async Task&lt;FundOperationsWorkspaceDto&gt; GetWorkspaceAsync(FundOperationsWorkspaceQuery query, ReportAccessQueryContext? accessContext, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/FundOperationsWorkspaceReadService.cs:97](../../../../src/Meridian.Ui.Shared/Services/FundOperationsWorkspaceReadService.cs#L97) |  |
+
+Source: [src/Meridian.Ui.Shared/Services/FundOperationsWorkspaceReadService.Ledger.cs:27](../../../../src/Meridian.Ui.Shared/Services/FundOperationsWorkspaceReadService.Ledger.cs#L27).
+
+```csharp
+public sealed partial class FundOperationsWorkspaceReadService
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public static FundLedgerReconciliationSnapshot ProjectReconciliationSnapshot(FundLedgerSnapshot snapshot);</code> | [src/Meridian.Ui.Shared/Services/FundOperationsWorkspaceReadService.Ledger.cs:109](../../../../src/Meridian.Ui.Shared/Services/FundOperationsWorkspaceReadService.Ledger.cs#L109) |  |
+
+Source: [src/Meridian.Ui.Shared/Services/FundOperationsWorkspaceReadService.LiveViews.cs:26](../../../../src/Meridian.Ui.Shared/Services/FundOperationsWorkspaceReadService.LiveViews.cs#L26).
+
+```csharp
+public sealed partial class FundOperationsWorkspaceReadService
+```
+
+Source: [src/Meridian.Ui.Shared/Services/FundOperationsWorkspaceReadService.Models.cs:6](../../../../src/Meridian.Ui.Shared/Services/FundOperationsWorkspaceReadService.Models.cs#L6).
+
+```csharp
+public sealed partial class FundOperationsWorkspaceReadService
+```
+
+Source: [src/Meridian.Ui.Shared/Services/FundOperationsWorkspaceReadService.NavComparison.cs:6](../../../../src/Meridian.Ui.Shared/Services/FundOperationsWorkspaceReadService.NavComparison.cs#L6).
+
+```csharp
+public sealed partial class FundOperationsWorkspaceReadService
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public async Task&lt;PeriodComparisonDto&gt; GetNavComparisonAsync(string fundProfileId, DateTimeOffset? asOf, DateTimeOffset? baselineAsOf, string? currency, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/FundOperationsWorkspaceReadService.NavComparison.cs:14](../../../../src/Meridian.Ui.Shared/Services/FundOperationsWorkspaceReadService.NavComparison.cs#L14) | Ledger NAV at asOf against NAV at baselineAsOf (default: the end of the calendar month before asOf), in total and by asset class. Both sides are rebuilt from the posted ledger as of their own date through the same NAV attribution the workspace uses, so the prior figure is what the ledger said then, not a stored snapshot. |
+
+Source: [src/Meridian.Ui.Shared/Services/FundOperationsWorkspaceReadService.NavTrend.cs:7](../../../../src/Meridian.Ui.Shared/Services/FundOperationsWorkspaceReadService.NavTrend.cs#L7).
+
+```csharp
+public sealed partial class FundOperationsWorkspaceReadService
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public const int MaxNavTrendMonths = 24;</code> | [src/Meridian.Ui.Shared/Services/FundOperationsWorkspaceReadService.NavTrend.cs:10](../../../../src/Meridian.Ui.Shared/Services/FundOperationsWorkspaceReadService.NavTrend.cs#L10) | Most month-ends a NAV trend may span. |
+| <code>public async Task&lt;FundNavTrendDto&gt; GetNavTrendAsync(string fundProfileId, int months = 12, DateTimeOffset? asOf = null, string? currency = null, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/FundOperationsWorkspaceReadService.NavTrend.cs:21](../../../../src/Meridian.Ui.Shared/Services/FundOperationsWorkspaceReadService.NavTrend.cs#L21) | Ledger NAV at the end of each of the last months months, ending with NAV at asOf (default now). The ledger is built once, as of the latest date; each point is its NAV attribution as of that point, which reads only entries timestamped on or before it. Months before the ledger&#x27;s first NAV component are left out. |
+
+Source: [src/Meridian.Ui.Shared/Services/FundOperationsWorkspaceReadService.PortfolioReporting.cs:26](../../../../src/Meridian.Ui.Shared/Services/FundOperationsWorkspaceReadService.PortfolioReporting.cs#L26).
+
+```csharp
+public sealed partial class FundOperationsWorkspaceReadService
+```
+
+Source: [src/Meridian.Ui.Shared/Services/FundOperationsWorkspaceReadService.Reconciliation.cs:26](../../../../src/Meridian.Ui.Shared/Services/FundOperationsWorkspaceReadService.Reconciliation.cs#L26).
+
+```csharp
+public sealed partial class FundOperationsWorkspaceReadService
+```
+
+Source: [src/Meridian.Ui.Shared/Services/FundOperationsWorkspaceReadService.ReconciliationReadCut.cs:5](../../../../src/Meridian.Ui.Shared/Services/FundOperationsWorkspaceReadService.ReconciliationReadCut.cs#L5).
+
+```csharp
+public sealed partial class FundOperationsWorkspaceReadService
+```
+
+Source: [src/Meridian.Ui.Shared/Services/FundOperationsWorkspaceReadService.ReportPacks.cs:26](../../../../src/Meridian.Ui.Shared/Services/FundOperationsWorkspaceReadService.ReportPacks.cs#L26).
+
+```csharp
+public sealed partial class FundOperationsWorkspaceReadService
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public async Task&lt;FundReportPackPreviewDto&gt; PreviewReportPackAsync(FundReportPackPreviewRequestDto request, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/FundOperationsWorkspaceReadService.ReportPacks.cs:29](../../../../src/Meridian.Ui.Shared/Services/FundOperationsWorkspaceReadService.ReportPacks.cs#L29) |  |
+| <code>public async Task&lt;FundReportPackSnapshotDto&gt; GenerateReportPackAsync(FundReportPackGenerateRequestDto request, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/FundOperationsWorkspaceReadService.ReportPacks.cs:74](../../../../src/Meridian.Ui.Shared/Services/FundOperationsWorkspaceReadService.ReportPacks.cs#L74) |  |
+| <code>public Task&lt;IReadOnlyList&lt;FundReportPackHistoryItemDto&gt;&gt; GetReportPackHistoryAsync(string fundProfileId, int limit = 20, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/FundOperationsWorkspaceReadService.ReportPacks.cs:225](../../../../src/Meridian.Ui.Shared/Services/FundOperationsWorkspaceReadService.ReportPacks.cs#L225) |  |
+| <code>public Task&lt;FundReportPackSnapshotDto?&gt; GetReportPackAsync(Guid reportId, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/FundOperationsWorkspaceReadService.ReportPacks.cs:236](../../../../src/Meridian.Ui.Shared/Services/FundOperationsWorkspaceReadService.ReportPacks.cs#L236) |  |
+| <code>public async Task&lt;FundReportPackEvidenceBundleDto?&gt; ExportReportPackEvidenceBundleAsync(Guid reportId, string? auditActor = null, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/FundOperationsWorkspaceReadService.ReportPacks.cs:245](../../../../src/Meridian.Ui.Shared/Services/FundOperationsWorkspaceReadService.ReportPacks.cs#L245) |  |
+
+Source: [src/Meridian.Ui.Shared/Services/FundOperationsWorkspaceReadService.StructuredExports.cs:26](../../../../src/Meridian.Ui.Shared/Services/FundOperationsWorkspaceReadService.StructuredExports.cs#L26).
+
+```csharp
+public sealed partial class FundOperationsWorkspaceReadService
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public async Task&lt;StructuredReportingExportPayloadDto&gt; GetStructuredReportingExportAsync(StructuredReportingExportRequestDto request, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Ui.Shared/Services/FundOperationsWorkspaceReadService.StructuredExports.cs:161](../../../../src/Meridian.Ui.Shared/Services/FundOperationsWorkspaceReadService.StructuredExports.cs#L161) |  |
+| <code>public async Task&lt;StructuredReportingExportPayloadDto&gt; GetStructuredReportingExportAsync(StructuredReportingExportRequestDto request, ReportAccessQueryContext? accessContext, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/FundOperationsWorkspaceReadService.StructuredExports.cs:166](../../../../src/Meridian.Ui.Shared/Services/FundOperationsWorkspaceReadService.StructuredExports.cs#L166) |  |
+
+## FundStructureSetupWorkflowService
+
+Qualified name: <code>Meridian.Ui.Shared.Services.FundStructureSetupWorkflowService</code>. Kind: `class`.
+
+Source: [src/Meridian.Ui.Shared/Services/FundStructureSetupWorkflowService.cs:12](../../../../src/Meridian.Ui.Shared/Services/FundStructureSetupWorkflowService.cs#L12).
+
+Shared orchestration for operator-driven entity setup. Browser endpoints and desktop view models call this service so setup validation, command composition, and graph preview stay server-owned.
+
+```csharp
+public sealed class FundStructureSetupWorkflowService
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public const string AccountHandoffAssignmentType = &quot;AccountHandoff&quot;;</code> | [src/Meridian.Ui.Shared/Services/FundStructureSetupWorkflowService.cs:14](../../../../src/Meridian.Ui.Shared/Services/FundStructureSetupWorkflowService.cs#L14) |  |
+| <code>public FundStructureSetupWorkflowService(IFundStructureService fundStructureService);</code> | [src/Meridian.Ui.Shared/Services/FundStructureSetupWorkflowService.cs:18](../../../../src/Meridian.Ui.Shared/Services/FundStructureSetupWorkflowService.cs#L18) |  |
+| <code>public FundStructureSetupValidationSummaryDto Validate(FundStructureSetupDraftDto? draft);</code> | [src/Meridian.Ui.Shared/Services/FundStructureSetupWorkflowService.cs:23](../../../../src/Meridian.Ui.Shared/Services/FundStructureSetupWorkflowService.cs#L23) |  |
+| <code>public FundStructureSetupPreviewDto Preview(FundStructureSetupDraftDto? draft);</code> | [src/Meridian.Ui.Shared/Services/FundStructureSetupWorkflowService.cs:85](../../../../src/Meridian.Ui.Shared/Services/FundStructureSetupWorkflowService.cs#L85) |  |
+| <code>public Task&lt;FundStructureSetupResultDto&gt; CreateAsync(FundStructureSetupDraftDto draft, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Ui.Shared/Services/FundStructureSetupWorkflowService.cs:109](../../../../src/Meridian.Ui.Shared/Services/FundStructureSetupWorkflowService.cs#L109) |  |
+| <code>public async Task&lt;FundStructureSetupResultDto&gt; CreateAsync(FundStructureSetupDraftDto draft, string? requestedBy, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/FundStructureSetupWorkflowService.cs:112](../../../../src/Meridian.Ui.Shared/Services/FundStructureSetupWorkflowService.cs#L112) |  |
+
+## FxConversionReference
+
+Qualified name: <code>Meridian.Ui.Shared.Services.FxConversionReference</code>. Kind: `record`.
+
+Source: [src/Meridian.Ui.Shared/Services/CashSyncOrchestrationService.cs:25](../../../../src/Meridian.Ui.Shared/Services/CashSyncOrchestrationService.cs#L25).
+
+```csharp
+public sealed record FxConversionReference(string BaseCurrency, string QuoteCurrency, decimal Rate, DateTimeOffset AsOf);
+```
+
 ## FxRevaluationCalculation
 
 Qualified name: <code>Meridian.Ui.Shared.Services.FxRevaluationCalculation</code>. Kind: `class`.
@@ -834,125 +1050,3 @@ Declared public members:
 | <code>public Task&lt;IReadOnlyList&lt;AccountingMigrationRunWorkerPlanDto&gt;&gt; ListAsync(string? fundProfileId = null, Guid? ledgerBookId = null, AccountingMigrationRunKindDto? kind = null, CancellationToken ct = default, string? tenantId = null, string? companyId = null);</code> | [src/Meridian.Ui.Shared/Services/AccountingMigrationRunWorkerPlanStore.cs:43](../../../../src/Meridian.Ui.Shared/Services/AccountingMigrationRunWorkerPlanStore.cs#L43) |  |
 | <code>public Task&lt;AccountingMigrationRunWorkerPlanDto?&gt; GetAsync(string planId, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/AccountingMigrationRunWorkerPlanStore.cs:62](../../../../src/Meridian.Ui.Shared/Services/AccountingMigrationRunWorkerPlanStore.cs#L62) |  |
 | <code>public Task&lt;AccountingMigrationRunWorkerPlanDto&gt; UpsertAsync(AccountingMigrationRunWorkerPlanDto plan, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/AccountingMigrationRunWorkerPlanStore.cs:74](../../../../src/Meridian.Ui.Shared/Services/AccountingMigrationRunWorkerPlanStore.cs#L74) |  |
-
-## InMemoryAccountingProductionCertificationProfileStore
-
-Qualified name: <code>Meridian.Ui.Shared.Services.InMemoryAccountingProductionCertificationProfileStore</code>. Kind: `class`.
-
-Source: [src/Meridian.Ui.Shared/Services/AccountingProductionCertificationProfileStore.cs:31](../../../../src/Meridian.Ui.Shared/Services/AccountingProductionCertificationProfileStore.cs#L31).
-
-Stores accounting production certification profiles in process memory.
-
-```csharp
-public sealed class InMemoryAccountingProductionCertificationProfileStore : IAccountingProductionCertificationProfileStore
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public Task&lt;AccountingProductionCertificationProfileDto?&gt; GetAsync(string? tenantId, string? companyId, string? fundProfileId, Guid? ledgerBookId, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/AccountingProductionCertificationProfileStore.cs:35](../../../../src/Meridian.Ui.Shared/Services/AccountingProductionCertificationProfileStore.cs#L35) |  |
-| <code>public Task&lt;AccountingProductionCertificationProfileDto&gt; UpsertAsync(AccountingProductionCertificationProfileUpsertRequestDto request, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/AccountingProductionCertificationProfileStore.cs:47](../../../../src/Meridian.Ui.Shared/Services/AccountingProductionCertificationProfileStore.cs#L47) |  |
-
-## InMemoryAccountingTenantAdministrationProfileStore
-
-Qualified name: <code>Meridian.Ui.Shared.Services.InMemoryAccountingTenantAdministrationProfileStore</code>. Kind: `class`.
-
-Source: [src/Meridian.Ui.Shared/Services/AccountingTenantAdministrationProfileStore.cs:29](../../../../src/Meridian.Ui.Shared/Services/AccountingTenantAdministrationProfileStore.cs#L29).
-
-Stores tenant accounting administration profiles in process memory.
-
-```csharp
-public sealed class InMemoryAccountingTenantAdministrationProfileStore : IAccountingTenantAdministrationProfileStore
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public Task&lt;AccountingTenantAdministrationProfileDto?&gt; GetAsync(string? tenantId, string? companyId, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/AccountingTenantAdministrationProfileStore.cs:33](../../../../src/Meridian.Ui.Shared/Services/AccountingTenantAdministrationProfileStore.cs#L33) |  |
-| <code>public Task&lt;AccountingTenantAdministrationProfileDto&gt; UpsertAsync(AccountingTenantAdministrationProfileUpsertRequestDto request, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/AccountingTenantAdministrationProfileStore.cs:43](../../../../src/Meridian.Ui.Shared/Services/AccountingTenantAdministrationProfileStore.cs#L43) |  |
-
-## InMemoryAutomatedJournalScheduleStore
-
-Qualified name: <code>Meridian.Ui.Shared.Services.InMemoryAutomatedJournalScheduleStore</code>. Kind: `class`.
-
-Source: [src/Meridian.Ui.Shared/Services/AutomatedJournalScheduleStore.cs:157](../../../../src/Meridian.Ui.Shared/Services/AutomatedJournalScheduleStore.cs#L157).
-
-In-memory source for deterministic tests and lightweight composition.
-
-```csharp
-public sealed class InMemoryAutomatedJournalScheduleStore : IAutomatedJournalScheduleStore, IAutomatedJournalScheduleStatusSource, Meridian.Application.Composition.INonProductionOnlyService
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public Task&lt;IReadOnlyList&lt;AutomatedJournalScheduleWorkItem&gt;&gt; ListAsync(CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/AutomatedJournalScheduleStore.cs:166](../../../../src/Meridian.Ui.Shared/Services/AutomatedJournalScheduleStore.cs#L166) |  |
-| <code>public Task&lt;AutomatedJournalScheduleWorkItem?&gt; GetAsync(string scheduleId, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/AutomatedJournalScheduleStore.cs:179](../../../../src/Meridian.Ui.Shared/Services/AutomatedJournalScheduleStore.cs#L179) |  |
-| <code>public Task&lt;AutomatedJournalScheduleWorkItem&gt; SaveAsync(AutomatedJournalScheduleWorkItem workItem, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/AutomatedJournalScheduleStore.cs:192](../../../../src/Meridian.Ui.Shared/Services/AutomatedJournalScheduleStore.cs#L192) |  |
-| <code>public async Task&lt;AutomatedJournalScheduleStatusDto&gt; GetStatusAsync(string? fundProfileId, Guid? ledgerBookId, string? periodId, CancellationToken ct = default, string? tenantId = null, string? companyId = null, string? entityId = null) =&gt; …;</code> | [src/Meridian.Ui.Shared/Services/AutomatedJournalScheduleStore.cs:232](../../../../src/Meridian.Ui.Shared/Services/AutomatedJournalScheduleStore.cs#L232) |  |
-
-## InMemoryDailyValuationPortfolioSource
-
-Qualified name: <code>Meridian.Ui.Shared.Services.InMemoryDailyValuationPortfolioSource</code>. Kind: `class`.
-
-Source: [src/Meridian.Ui.Shared/Services/DailyValuationScheduler.cs:85](../../../../src/Meridian.Ui.Shared/Services/DailyValuationScheduler.cs#L85).
-
-In-memory schedule source used for deterministic scheduling tests and composition.
-
-```csharp
-public sealed class InMemoryDailyValuationPortfolioSource : IDailyValuationPortfolioSource, IDailyValuationScheduleStatusSource
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public Task&lt;IReadOnlyList&lt;DailyValuationScheduleWorkItem&gt;&gt; ListAsync(CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/DailyValuationScheduler.cs:93](../../../../src/Meridian.Ui.Shared/Services/DailyValuationScheduler.cs#L93) |  |
-| <code>public Task&lt;DailyValuationScheduleWorkItem?&gt; GetAsync(string scheduleId, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/DailyValuationScheduler.cs:106](../../../../src/Meridian.Ui.Shared/Services/DailyValuationScheduler.cs#L106) |  |
-| <code>public Task&lt;DailyValuationScheduleWorkItem&gt; SaveAsync(DailyValuationScheduleWorkItem workItem, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/DailyValuationScheduler.cs:117](../../../../src/Meridian.Ui.Shared/Services/DailyValuationScheduler.cs#L117) |  |
-| <code>public async Task&lt;DailyValuationScheduleStatusDto&gt; GetStatusAsync(string? fundProfileId, Guid? ledgerBookId, string? periodId, CancellationToken ct = default, string? entityId = null, string? tenantId = null, string? companyId = null) =&gt; …;</code> | [src/Meridian.Ui.Shared/Services/DailyValuationScheduler.cs:136](../../../../src/Meridian.Ui.Shared/Services/DailyValuationScheduler.cs#L136) |  |
-
-## InMemoryFundStructureTenancyGuard
-
-Qualified name: <code>Meridian.Ui.Shared.Services.InMemoryFundStructureTenancyGuard</code>. Kind: `class`.
-
-Source: [src/Meridian.Ui.Shared/Services/InMemoryFundStructureTenancyGuard.cs:37](../../../../src/Meridian.Ui.Shared/Services/InMemoryFundStructureTenancyGuard.cs#L37).
-
-Refuses multi-company access to unpartitioned local fund structure unless a strict migration wrapper already refuses that capability (PRD-001 / W9-GOV-008 criterion 2).
-
-```csharp
-public sealed class InMemoryFundStructureTenancyGuard : IStartupRefusalGuard
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public InMemoryFundStructureTenancyGuard(IFundStructureService fundStructureService, UserProfileRegistry userProfiles, ILogger&lt;InMemoryFundStructureTenancyGuard&gt; logger);</code> | [src/Meridian.Ui.Shared/Services/InMemoryFundStructureTenancyGuard.cs:43](../../../../src/Meridian.Ui.Shared/Services/InMemoryFundStructureTenancyGuard.cs#L43) |  |
-| <code>public Task StartAsync(CancellationToken cancellationToken);</code> | [src/Meridian.Ui.Shared/Services/InMemoryFundStructureTenancyGuard.cs:53](../../../../src/Meridian.Ui.Shared/Services/InMemoryFundStructureTenancyGuard.cs#L53) |  |
-| <code>public Task StopAsync(CancellationToken cancellationToken) =&gt; …;</code> | [src/Meridian.Ui.Shared/Services/InMemoryFundStructureTenancyGuard.cs:94](../../../../src/Meridian.Ui.Shared/Services/InMemoryFundStructureTenancyGuard.cs#L94) |  |
-
-## InMemoryManualJournalEntryDraftStore
-
-Qualified name: <code>Meridian.Ui.Shared.Services.InMemoryManualJournalEntryDraftStore</code>. Kind: `class`.
-
-Source: [src/Meridian.Ui.Shared/Services/ManualJournalEntryDraftStores.cs:19](../../../../src/Meridian.Ui.Shared/Services/ManualJournalEntryDraftStores.cs#L19).
-
-Stores manual journal drafts and draft batches in process memory.
-
-```csharp
-public sealed class InMemoryManualJournalEntryDraftStore : IManualJournalEntryDraftStore, Meridian.Application.Composition.INonProductionOnlyService
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public Task&lt;IReadOnlyList&lt;string&gt;&gt; ListFundProfileIdsAsync(CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/ManualJournalEntryDraftStores.cs:26](../../../../src/Meridian.Ui.Shared/Services/ManualJournalEntryDraftStores.cs#L26) |  |
-| <code>public Task&lt;IReadOnlyList&lt;ManualJournalEntryDraftDto&gt;&gt; ListAsync(string fundProfileId, Guid? ledgerBookId = null, CancellationToken ct = default, string? tenantId = null, string? companyId = null);</code> | [src/Meridian.Ui.Shared/Services/ManualJournalEntryDraftStores.cs:42](../../../../src/Meridian.Ui.Shared/Services/ManualJournalEntryDraftStores.cs#L42) |  |
-| <code>public Task&lt;ManualJournalEntryDraftDto?&gt; GetAsync(string fundProfileId, Guid journalEntryId, CancellationToken ct = default, string? tenantId = null, string? companyId = null);</code> | [src/Meridian.Ui.Shared/Services/ManualJournalEntryDraftStores.cs:69](../../../../src/Meridian.Ui.Shared/Services/ManualJournalEntryDraftStores.cs#L69) |  |
-| <code>public Task SaveAsync(ManualJournalEntryDraftDto draft, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Ui.Shared/Services/ManualJournalEntryDraftStores.cs:92](../../../../src/Meridian.Ui.Shared/Services/ManualJournalEntryDraftStores.cs#L92) |  |
-| <code>public Task SaveBatchAsync(IReadOnlyList&lt;ManualJournalEntryDraftDto&gt; drafts, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/ManualJournalEntryDraftStores.cs:95](../../../../src/Meridian.Ui.Shared/Services/ManualJournalEntryDraftStores.cs#L95) |  |

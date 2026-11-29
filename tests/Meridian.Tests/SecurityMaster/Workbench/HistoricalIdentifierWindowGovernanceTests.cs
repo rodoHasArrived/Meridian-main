@@ -282,26 +282,27 @@ public sealed class HistoricalIdentifierWindowGovernanceTests
                 revisionStore: Revisions);
 
             _store.GetProjectionAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
-                .Returns(callInfo =>
-                {
-                    var id = callInfo.ArgAt<Guid>(0);
-                    return Task.FromResult(Canonical.Upserted.LastOrDefault(p => p.SecurityId == id));
-                });
+                .Returns(call => Canonical.Upserted.LastOrDefault(p => p.SecurityId == call.ArgAt<Guid>(0)));
             _store.GetByIdentifierAsync(
                     Arg.Any<SecurityIdentifierKind>(), Arg.Any<string>(), Arg.Any<string?>(),
                     Arg.Any<DateTimeOffset>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
-                .Returns(callInfo => Task.FromResult(FindByIdentifier(
-                    callInfo.ArgAt<SecurityIdentifierKind>(0),
-                    callInfo.ArgAt<string>(1),
-                    callInfo.ArgAt<string?>(2),
-                    callInfo.ArgAt<DateTimeOffset>(3))));
+                .Returns(call => FindByIdentifier(
+                    call.ArgAt<SecurityIdentifierKind>(0), call.ArgAt<string>(1), call.ArgAt<string?>(2), call.ArgAt<DateTimeOffset>(3)));
+            // The resolver's canonical path reads identity claims (review P1); answer it from the same lookup.
+            _store.FindIdentityClaimsAsync(
+                    Arg.Any<SecurityIdentifierKind>(), Arg.Any<string>(), Arg.Any<string?>(),
+                    Arg.Any<DateTimeOffset>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
+                .Returns(call => FindByIdentifier(
+                        call.ArgAt<SecurityIdentifierKind>(0), call.ArgAt<string>(1), call.ArgAt<string?>(2), call.ArgAt<DateTimeOffset>(3)) is { } record
+                    ? (IReadOnlyList<SecurityIdentityClaim>)[new SecurityIdentityClaim(record.SecurityId, record.Status == SecurityStatusDto.Active)]
+                    : Array.Empty<SecurityIdentityClaim>());
 
             var workbenchEvents = Substitute.For<ISecurityMasterEventStore>();
             workbenchEvents.LoadAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
-                .Returns(_ => Task.FromResult<IReadOnlyList<SecurityMasterEventEnvelope>>(Canonical.Upserted.Count == 0
+                .Returns(_ => Canonical.Upserted.Count == 0
                     ? Array.Empty<SecurityMasterEventEnvelope>()
-                    : [new SecurityMasterEventEnvelope(CurrentVersion, SecurityId, CurrentVersion, "seed",
-                        DateTimeOffset.UnixEpoch, "seed", null, null, default, default)]));
+                    : (IReadOnlyList<SecurityMasterEventEnvelope>)[new SecurityMasterEventEnvelope(CurrentVersion, SecurityId, CurrentVersion, "seed",
+                        DateTimeOffset.UnixEpoch, "seed", null, null, default, default)]);
 
             _workflow.SubmitForApprovalAsync(_workflowId, Arg.Any<OperationsSubmitApprovalRequestDto>(), Arg.Any<CancellationToken>())
                 .Returns(new OperationsTransitionResultDto(true, null, null, null, [], [], 1));
@@ -313,6 +314,8 @@ public sealed class HistoricalIdentifierWindowGovernanceTests
                 .Returns(new SecurityMasterRestatementDecision(RestatementRequired: false, Candidates: []));
             var affectedBooks = Substitute.For<IAffectedLedgerBookResolver>();
             affectedBooks.ResolveAsync(Arg.Any<SecurityMasterDownstreamImpactDto>(), Arg.Any<CancellationToken>())
+                .Returns((IReadOnlyList<Guid>)[]);
+            affectedBooks.ResolveForSecurityAsync(Arg.Any<Guid>(), Arg.Any<SecurityMasterDownstreamImpactDto>(), Arg.Any<CancellationToken>())
                 .Returns((IReadOnlyList<Guid>)[]);
 
             WindowHandler = new ApprovedHistoricalIdentifierWindowHandler(

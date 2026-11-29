@@ -2,11 +2,20 @@
 
 # `security-master-contracts` data objects - page 6 of 8
 
-Objects 401-480 of 620. References crossing pages remain available in the dependency manifest.
+Objects 401-480 of 631. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% security-master-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_SecurityMaster_SecurityCanonicalAssetHomes["SecurityCanonicalAssetHomes"] {
+        +IReadOnlyList~string~ SecuritizedLabels
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityCanonicalResolution["SecurityCanonicalResolution"] {
+        +IReadOnlyList~Guid~ CandidateSecurityIds
+        +SecurityCanonicalResolution NotFound
+        +Guid? SecurityId
+        +SecurityResolutionStatus Status
+    }
     class Meridian_Contracts_SecurityMaster_SecurityCashFlowBehavior["SecurityCashFlowBehavior"] {
     }
     class Meridian_Contracts_SecurityMaster_SecurityCashFlowBehaviorExtensions["SecurityCashFlowBehaviorExtensions"] {
@@ -217,6 +226,18 @@ classDiagram
         +string? IssuerType
         +string? LegacyAssetClass
     }
+    class Meridian_Contracts_SecurityMaster_SecurityEconomicDisposition["SecurityEconomicDisposition"] {
+        +string? Code
+        +SecurityEconomicDispositionKind Kind
+        +string? Reason
+        +SecurityEconomicDisposition Supported
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityEconomicDispositionKind["SecurityEconomicDispositionKind"] {
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityEconomicDispositions["SecurityEconomicDispositions"] {
+        +IReadOnlyList~string~ Consumers
+        +IReadOnlyList~string~ CouponStructures
+    }
     class Meridian_Contracts_SecurityMaster_SecurityEconomicScheduleKind["SecurityEconomicScheduleKind"] {
     }
     class Meridian_Contracts_SecurityMaster_SecurityEconomicScheduleParser["SecurityEconomicScheduleParser"] {
@@ -309,6 +330,10 @@ classDiagram
     class Meridian_Contracts_SecurityMaster_SecurityIdentifierKind["SecurityIdentifierKind"] {
     }
     class Meridian_Contracts_SecurityMaster_SecurityIdentifierNormalizer["SecurityIdentifierNormalizer"] {
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityIdentityClaim["SecurityIdentityClaim"] {
+        +bool IsActive
+        +Guid SecurityId
     }
     class Meridian_Contracts_SecurityMaster_SecurityIncomeCashFlow["SecurityIncomeCashFlow"] {
         +decimal AmountPerUnit
@@ -407,35 +432,6 @@ classDiagram
         +string FieldPath
         +string Message
     }
-    class Meridian_Contracts_SecurityMaster_SecurityLotModel["SecurityLotModel"] {
-    }
-    class Meridian_Contracts_SecurityMaster_SecurityLotUnitDescriptor["SecurityLotUnitDescriptor"] {
-        +bool AmortizesBySchedule
-        +Type? CanonicalLotType
-        +string QuantityMeaning
-        +bool TracksPaydownFactor
-        +SecurityLotUnitKind UnitKind
-    }
-    class Meridian_Contracts_SecurityMaster_SecurityLotUnitKind["SecurityLotUnitKind"] {
-    }
-    class Meridian_Contracts_SecurityMaster_SecurityMasterClosePricesJsonContext["SecurityMasterClosePricesJsonContext"] {
-    }
-    class Meridian_Contracts_SecurityMaster_SecurityMasterConflict["SecurityMasterConflict"] {
-        +Guid ConflictId
-        +string ConflictKind
-        +DateTimeOffset DetectedAt
-        +string FieldPath
-        +string ProviderA
-        +string ProviderB
-        +DateTimeOffset? ResolvedAt
-        +string? ResolvedBy
-        +string? ResolvedReason
-        +string? ResolvedWinnerSource
-        +Guid SecurityId
-        +string Status
-    }
-    class Meridian_Contracts_SecurityMaster_SecurityMasterConflictFieldCategories["SecurityMasterConflictFieldCategories"] {
-    }
     Meridian_Contracts_SecurityMaster_SecurityCashFlowCalculationReceipt --> Meridian_Contracts_SecurityMaster_SecurityCashFlowSourceDto
     Meridian_Contracts_SecurityMaster_SecurityCashFlowCalculationReceipt --> Meridian_Contracts_SecurityMaster_SecurityDetailDto
     Meridian_Contracts_SecurityMaster_SecurityCashFlowCalculationReceipt --> Meridian_Contracts_SecurityMaster_SecurityForwardCurve
@@ -456,6 +452,7 @@ classDiagram
     Meridian_Contracts_SecurityMaster_SecurityDeclaredConventionsRead --> Meridian_Contracts_SecurityMaster_SecurityDeclaredConventionsStatus
     Meridian_Contracts_SecurityMaster_SecurityDetailDto --> Meridian_Contracts_SecurityMaster_SecurityIdentifierDto
     Meridian_Contracts_SecurityMaster_SecurityEconomicDefinitionRecord --> Meridian_Contracts_SecurityMaster_SecurityIdentifierDto
+    Meridian_Contracts_SecurityMaster_SecurityEconomicDisposition --> Meridian_Contracts_SecurityMaster_SecurityEconomicDispositionKind
     Meridian_Contracts_SecurityMaster_SecurityFactorHistoryConflict --> Meridian_Contracts_SecurityMaster_SecurityFactorHistoryPoint
     Meridian_Contracts_SecurityMaster_SecurityFactorHistoryDto --> Meridian_Contracts_SecurityMaster_SecurityFactorHistoryConflict
     Meridian_Contracts_SecurityMaster_SecurityFactorHistoryDto --> Meridian_Contracts_SecurityMaster_SecurityFactorHistoryPoint
@@ -475,5 +472,4 @@ classDiagram
     Meridian_Contracts_SecurityMaster_SecurityInstrumentTermsDto --> Meridian_Contracts_SecurityMaster_SecurityInstrumentTermsStatus
     Meridian_Contracts_SecurityMaster_SecurityInstrumentTermsSourceDto --> Meridian_Contracts_SecurityMaster_SecurityInstrumentTermsSourceStatus
     Meridian_Contracts_SecurityMaster_SecurityInterestSupport --> Meridian_Contracts_SecurityMaster_SecurityCashFlowBlockerDto
-    Meridian_Contracts_SecurityMaster_SecurityLotUnitDescriptor --> Meridian_Contracts_SecurityMaster_SecurityLotUnitKind
 ```

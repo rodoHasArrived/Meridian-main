@@ -17,9 +17,6 @@ public sealed class SecurityRateFieldUnitsValidatorParityTests
 {
     private static readonly DateTimeOffset EvaluatedAt = new(2026, 11, 19, 0, 0, 0, TimeSpan.Zero);
 
-    private const string PendingNegativePolicyRuling =
-        "Pending the domain owner's negative-rate ruling (D3/D10); see remediation plan slice 4.";
-
     /// <summary>
     /// Disagreements that are known and deliberately left in place until the owner rules. Each entry
     /// must still be a disagreement (see <see cref="KnownDisagreements_AreStillDisagreements"/>).
@@ -27,9 +24,6 @@ public sealed class SecurityRateFieldUnitsValidatorParityTests
     private static readonly IReadOnlyDictionary<(string AssetClass, string FieldKey), string> KnownDisagreements =
         new Dictionary<(string AssetClass, string FieldKey), string>
         {
-            [("Deposit", "interestRate")] = PendingNegativePolicyRuling,
-            [("Repo", "repoRate")] = PendingNegativePolicyRuling,
-            [("CashSweep", "yieldRate")] = PendingNegativePolicyRuling,
             [("StructuredNote", "principalProtectionPct")] =
                 "The unit table leaves the protected share unbounded above; the validator caps it at 1. "
                 + "Pending the canonical-range ruling (remediation plan slice 4)."

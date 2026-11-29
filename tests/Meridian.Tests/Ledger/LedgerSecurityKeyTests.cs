@@ -156,9 +156,9 @@ public sealed class LedgerSecurityKeyTests
             .Returns(Task.FromResult<IReadOnlyList<Guid>>([]));
         ContractSecurityResolver resolver = new SecurityResolver(store);
 
-        var ambiguous = await resolver.ResolveCanonicalAsync(new(SecurityIdentifierKind.Ticker, "ABC", Renamed));
-        var resolved = await resolver.ResolveCanonicalAsync(new(SecurityIdentifierKind.Ticker, "META", Renamed));
-        var missing = await resolver.ResolveCanonicalAsync(new(SecurityIdentifierKind.Ticker, "NONE", Renamed));
+        var ambiguous = await resolver.ResolveCanonicalAsync(new ResolveCanonicalSecurityRequest(SecurityIdentifierKind.Ticker, "ABC", Renamed));
+        var resolved = await resolver.ResolveCanonicalAsync(new ResolveCanonicalSecurityRequest(SecurityIdentifierKind.Ticker, "META", Renamed));
+        var missing = await resolver.ResolveCanonicalAsync(new ResolveCanonicalSecurityRequest(SecurityIdentifierKind.Ticker, "NONE", Renamed));
 
         ambiguous.Status.Should().Be(CanonicalSecurityResolutionStatus.Ambiguous);
         ambiguous.SecurityId.Should().BeNull();

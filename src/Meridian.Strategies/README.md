@@ -138,6 +138,13 @@ sign policy) and no accrual or coupon receipt is generated; the retired `> 1 mea
 gone. Accounting-slice membership comes from the catalog's explicit disposition, so StructuredNote,
 which is outside the slice, cannot reach bond posting through its `FixedIncome` taxonomy.
 
+The declared coupon type dispatches through `SecurityEconomicDispositions` (Contracts) under its
+accounting-accrual consumer (review A3, 2026-11-25). A structure the table blocks, such as floating
+without reset terms, step, inflation-linked, or a type the table does not list, raises that row's
+typed High issue (`SM_COUPON_STRUCTURE_UNSUPPORTED` for step, inflation-linked and unlisted
+types), and no accrual or receipt is generated. Previously only floating coupons were refused, and other unsupported types could pass
+coverage and then accrue zero.
+
 ## Reconciliation source lineage
 
 The durable break queue retains successful complete statement comparisons separately from governed
@@ -544,3 +551,13 @@ mixed or missing run history stays unavailable. Clearly attributed sibling-run h
 relabeled as this run. Legacy snapshots keep their missing receipt, and no ticker lookup repairs
 missing accounting identity. A variation-margin future without a journal position footprint keeps
 its ledger-side native measurement unavailable; these reads never invent memo or money journals.
+
+## Period-correct accrual (PR #3757)
+
+`SecurityMasterAccountingEventSourceAdapter` takes an optional `ISecurityTermsValidTimeReader` and
+reads the terms valid on the period's last day (`PeriodEnd` is exclusive). When those economics equal
+the latest recorded economics, it reads the projection row as before and only attaches
+`SecurityAccountingTermsValidity`. If different economics took effect inside the period,
+`SecurityMasterAccountingEventService` raises `SM_TERMS_CHANGED_IN_PERIOD` (Medium); the period is not
+split. `CrossStrategyExposureReport.IssuerConcentration` carries ADR-033 issuer concentration when the
+host composes it.

@@ -1,4 +1,5 @@
 import { PageHeading } from "@/components/ui/page-heading";
+import { useSignedInUsername } from "@/hooks/use-signed-in-username";
 import {
   CheckCircle2,
   DatabaseZap,
@@ -115,7 +116,6 @@ import { eyebrowClassName, usesTrackedCaps } from "@/design-system/label-case";
 import { applyCrossScreenCounts, countProviderHealth, formatProviderHealth, selectCrossScreenCounts } from "@/lib/cross-screen-counts";
 import { useSharedCrossScreenCounts } from "@/lib/cross-screen-counts-context";
 import { statusPanelClass, statusTextClass } from "@/design-system/status-styles";
-import { useSignedInUsername } from "@/hooks/use-signed-in-username";
 
 import { VALUE_STATE_LABELS } from "@/lib/format";
 interface DataScreenProps {

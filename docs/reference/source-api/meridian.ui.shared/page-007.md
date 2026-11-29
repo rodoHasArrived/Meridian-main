@@ -6,6 +6,108 @@
 
 Each entry retains source-declared members and XML summaries. See the index for lexical scope limitations.
 
+## ScoreExplanationProjection
+
+Qualified name: <code>Meridian.Ui.Shared.ScoreExplanationProjection</code>. Kind: `record`.
+
+Source: [src/Meridian.Ui.Shared/ScoreExplanationProjection.cs:6](../../../../src/Meridian.Ui.Shared/ScoreExplanationProjection.cs#L6).
+
+Compact UI-facing projection for rendering &quot;why&quot; artifacts next to a score.
+
+```csharp
+public sealed record ScoreExplanationProjection(double Score, string Summary, IReadOnlyList<ScoreReasonProjection> Reasons)
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public static ScoreExplanationProjection Create(double score, IEnumerable&lt;ScoreReasonProjection&gt; reasons, int maxReasons = 3);</code> | [src/Meridian.Ui.Shared/ScoreExplanationProjection.cs:11](../../../../src/Meridian.Ui.Shared/ScoreExplanationProjection.cs#L11) |  |
+
+## ScoreReasonProjection
+
+Qualified name: <code>Meridian.Ui.Shared.ScoreReasonProjection</code>. Kind: `record`.
+
+Source: [src/Meridian.Ui.Shared/ScoreExplanationProjection.cs:33](../../../../src/Meridian.Ui.Shared/ScoreExplanationProjection.cs#L33).
+
+Single compact reason entry shown in workstation surfaces.
+
+```csharp
+public sealed record ScoreReasonProjection(string Code, double Contribution);
+```
+
+## RunLedgerExportRequest
+
+Qualified name: <code>Meridian.Ui.Shared.Serialization.RunLedgerExportRequest</code>. Kind: `record`.
+
+Source: [src/Meridian.Ui.Shared/Serialization/RunLedgerQueryJsonContext.cs:15](../../../../src/Meridian.Ui.Shared/Serialization/RunLedgerQueryJsonContext.cs#L15).
+
+```csharp
+public sealed record RunLedgerExportRequest(string Format = "csv", IReadOnlyDictionary<string, string>? AccountMapping = null)
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public DateOnly? From { get; init; }</code> | [src/Meridian.Ui.Shared/Serialization/RunLedgerQueryJsonContext.cs:19](../../../../src/Meridian.Ui.Shared/Serialization/RunLedgerQueryJsonContext.cs#L19) |  |
+| <code>public DateOnly? To { get; init; }</code> | [src/Meridian.Ui.Shared/Serialization/RunLedgerQueryJsonContext.cs:20](../../../../src/Meridian.Ui.Shared/Serialization/RunLedgerQueryJsonContext.cs#L20) |  |
+| <code>public IReadOnlyList&lt;Guid&gt;? JournalEntryIds { get; init; }</code> | [src/Meridian.Ui.Shared/Serialization/RunLedgerQueryJsonContext.cs:21](../../../../src/Meridian.Ui.Shared/Serialization/RunLedgerQueryJsonContext.cs#L21) |  |
+
+## W4AcceptanceFilter
+
+Qualified name: <code>Meridian.Ui.Shared.Services.Acceptance.W4AcceptanceFilter</code>. Kind: `class`.
+
+Source: [src/Meridian.Ui.Shared/Services/Acceptance/W4AcceptanceFilter.cs:8](../../../../src/Meridian.Ui.Shared/Services/Acceptance/W4AcceptanceFilter.cs#L8).
+
+Separates W4 acceptance evidence from supporting manifest/export evidence for pilot readiness artifacts.
+
+```csharp
+public sealed class W4AcceptanceFilter
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public static readonly IReadOnlyList&lt;PilotAcceptanceEvidenceCategoryDto&gt; RequiredAcceptanceCategories = [PilotAcceptanceEvidenceCategoryDto.ReconciliationCasework, PilotAcceptanceEvidenceCategoryDto.AccountingCloseChecklist, PilotAcceptanceEvidenceCategoryDto.ReportingReviewApproval, PilotAcceptanceEvidenceCategoryDto.GovernedReportPackPublication, PilotAcceptanceEvidenceCategoryDto.RestatementReadiness];</code> | [src/Meridian.Ui.Shared/Services/Acceptance/W4AcceptanceFilter.cs:10](../../../../src/Meridian.Ui.Shared/Services/Acceptance/W4AcceptanceFilter.cs#L10) |  |
+| <code>public static readonly IReadOnlyList&lt;PilotAcceptanceEvidenceCategoryDto&gt; RequiredSupportCategories = [PilotAcceptanceEvidenceCategoryDto.EvidenceVaultManifestExportSupport];</code> | [src/Meridian.Ui.Shared/Services/Acceptance/W4AcceptanceFilter.cs:19](../../../../src/Meridian.Ui.Shared/Services/Acceptance/W4AcceptanceFilter.cs#L19) |  |
+| <code>public PilotW4AcceptanceEvaluationDto Evaluate(PilotReadinessArtifactDto artifact);</code> | [src/Meridian.Ui.Shared/Services/Acceptance/W4AcceptanceFilter.cs:24](../../../../src/Meridian.Ui.Shared/Services/Acceptance/W4AcceptanceFilter.cs#L24) |  |
+| <code>public PilotW4AcceptanceEvaluationDto Evaluate(IReadOnlyList&lt;PilotAcceptanceEvidenceDto&gt;? evidence);</code> | [src/Meridian.Ui.Shared/Services/Acceptance/W4AcceptanceFilter.cs:30](../../../../src/Meridian.Ui.Shared/Services/Acceptance/W4AcceptanceFilter.cs#L30) |  |
+| <code>public PilotReadinessArtifactDto ApplyToArtifact(PilotReadinessArtifactDto artifact);</code> | [src/Meridian.Ui.Shared/Services/Acceptance/W4AcceptanceFilter.cs:59](../../../../src/Meridian.Ui.Shared/Services/Acceptance/W4AcceptanceFilter.cs#L59) |  |
+| <code>public PilotReadinessStageGateDto ApplyToGovernedReportPackGate(PilotReadinessStageGateDto gate, PilotW4AcceptanceEvaluationDto evaluation);</code> | [src/Meridian.Ui.Shared/Services/Acceptance/W4AcceptanceFilter.cs:71](../../../../src/Meridian.Ui.Shared/Services/Acceptance/W4AcceptanceFilter.cs#L71) |  |
+| <code>public IReadOnlyList&lt;PilotReadinessStageGateDto&gt; ApplyToGovernedReportPackGate(IReadOnlyList&lt;PilotReadinessStageGateDto&gt; gates, PilotW4AcceptanceEvaluationDto evaluation) =&gt; …;</code> | [src/Meridian.Ui.Shared/Services/Acceptance/W4AcceptanceFilter.cs:98](../../../../src/Meridian.Ui.Shared/Services/Acceptance/W4AcceptanceFilter.cs#L98) |  |
+
+## AccessContext
+
+Qualified name: <code>Meridian.Ui.Shared.Services.AccessContext</code>. Kind: `record`.
+
+Source: [src/Meridian.Ui.Shared/Services/SensitiveActionGovernance.cs:18](../../../../src/Meridian.Ui.Shared/Services/SensitiveActionGovernance.cs#L18).
+
+```csharp
+public sealed record AccessContext(string Actor, UserRole Role, string Team, string Entity, string SourceIp, string DeviceId, string CorrelationId, bool MfaSatisfied, IReadOnlyCollection<string>? SecondaryApprovers = null);
+```
+
+## AccountingAuditChainAnchorException
+
+Qualified name: <code>Meridian.Ui.Shared.Services.AccountingAuditChainAnchorException</code>. Kind: `class`.
+
+Source: [src/Meridian.Ui.Shared/Services/AccountingAuditChainAnchor.cs:12](../../../../src/Meridian.Ui.Shared/Services/AccountingAuditChainAnchor.cs#L12).
+
+Raised when the external head journal is unreadable or internally inconsistent.
+
+```csharp
+public sealed class AccountingAuditChainAnchorException : MeridianException
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public AccountingAuditChainAnchorException(string message, bool isIntegrityFailure = false, bool isUnsupportedSchemaVersion = false) : base(message);</code> | [src/Meridian.Ui.Shared/Services/AccountingAuditChainAnchor.cs:14](../../../../src/Meridian.Ui.Shared/Services/AccountingAuditChainAnchor.cs#L14) |  |
+| <code>public bool IsUnsupportedSchemaVersion { get; }</code> | [src/Meridian.Ui.Shared/Services/AccountingAuditChainAnchor.cs:28](../../../../src/Meridian.Ui.Shared/Services/AccountingAuditChainAnchor.cs#L28) | True when a journal line was written under a schema version this build does not implement, the expected state during a rolling upgrade or downgrade rather than evidence of tampering. |
+| <code>public bool IsIntegrityFailure { get; }</code> | [src/Meridian.Ui.Shared/Services/AccountingAuditChainAnchor.cs:34](../../../../src/Meridian.Ui.Shared/Services/AccountingAuditChainAnchor.cs#L34) | True when a readable journal line failed its own hash or predecessor binding: proven tampering with the head journal, as opposed to a line this build cannot read. |
+
 ## AccountingAuditIntegrityService
 
 Qualified name: <code>Meridian.Ui.Shared.Services.AccountingAuditIntegrityService</code>. Kind: `class`.
@@ -862,103 +964,3 @@ Declared public members:
 | <code>public Task&lt;BackfillPreviewResult&gt; PreviewAsync(BackfillRequest request, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Ui.Shared/Services/BackfillCoordinator.cs:111](../../../../src/Meridian.Ui.Shared/Services/BackfillCoordinator.cs#L111) | Previews a backfill operation without actually fetching data. Returns information about what would be backfilled. |
 | <code>public Task&lt;BackfillPreviewResult&gt; PreviewAsync(BackfillRequest request, string? tenantId, CancellationToken ct) =&gt; …;</code> | [src/Meridian.Ui.Shared/Services/BackfillCoordinator.cs:114](../../../../src/Meridian.Ui.Shared/Services/BackfillCoordinator.cs#L114) |  |
 | <code>public void Dispose();</code> | [src/Meridian.Ui.Shared/Services/BackfillCoordinator.cs:117](../../../../src/Meridian.Ui.Shared/Services/BackfillCoordinator.cs#L117) |  |
-
-## BackfillExecutionContractProjection
-
-Qualified name: <code>Meridian.Ui.Shared.Services.BackfillExecutionContractProjection</code>. Kind: `class`.
-
-Source: [src/Meridian.Ui.Shared/Services/BackfillExecutionContractProjection.cs:14](../../../../src/Meridian.Ui.Shared/Services/BackfillExecutionContractProjection.cs#L14).
-
-Projects application-owned execution history into a stable workstation contract. Legacy warning metadata remains readable, but all callers receive the same typed SLA shape.
-
-```csharp
-public static class BackfillExecutionContractProjection
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public static BackfillExecutionHistoryResponse Build(IReadOnlyList&lt;BackfillExecutionLog&gt; executions, string? defaultProvider, DateTimeOffset? nowUtc = null, TimeSpan? dueSoonWindow = null);</code> | [src/Meridian.Ui.Shared/Services/BackfillExecutionContractProjection.cs:18](../../../../src/Meridian.Ui.Shared/Services/BackfillExecutionContractProjection.cs#L18) |  |
-
-## BacktestLedgerExportMapper
-
-Qualified name: <code>Meridian.Ui.Shared.Services.BacktestLedgerExportMapper</code>. Kind: `class`.
-
-Source: [src/Meridian.Ui.Shared/Services/BacktestLedgerExportMapper.cs:13](../../../../src/Meridian.Ui.Shared/Services/BacktestLedgerExportMapper.cs#L13).
-
-Builds lot schedules from retained simulated portfolio evidence. No current market quote is substituted for a missing historical snapshot.
-
-```csharp
-public static class BacktestLedgerExportMapper
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public static LedgerExportRequest Build(BacktestResult result, DateTimeOffset periodStart, DateTimeOffset asOf, string outputDirectory, ExportFormat format, string? financialAccountId = null);</code> | [src/Meridian.Ui.Shared/Services/BacktestLedgerExportMapper.cs:15](../../../../src/Meridian.Ui.Shared/Services/BacktestLedgerExportMapper.cs#L15) |  |
-
-## BankFeedScheduleDefinition
-
-Qualified name: <code>Meridian.Ui.Shared.Services.BankFeedScheduleDefinition</code>. Kind: `record`.
-
-Source: [src/Meridian.Ui.Shared/Services/BankFeedTransportService.cs:20](../../../../src/Meridian.Ui.Shared/Services/BankFeedTransportService.cs#L20).
-
-```csharp
-public sealed record BankFeedScheduleDefinition(string ScheduleId, BankFeedTransportKind TransportKind, TimeSpan Interval, DateTimeOffset? LastRunAtUtc, Guid? AccountId = null, string? BankName = null, EtlSourceDefinition? Source = null, string? PlaidItemId = null, DateOnly? StatementDate = null, string? Notes = null, bool IsBackfill = false, string RequestedBy = "bank-feed-scheduler");
-```
-
-## BankFeedTransportKind
-
-Qualified name: <code>Meridian.Ui.Shared.Services.BankFeedTransportKind</code>. Kind: `enum`.
-
-Source: [src/Meridian.Ui.Shared/Services/BankFeedTransportService.cs:13](../../../../src/Meridian.Ui.Shared/Services/BankFeedTransportService.cs#L13).
-
-```csharp
-public enum BankFeedTransportKind
-```
-
-Enum declarations:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>LocalFile = 0</code> | [src/Meridian.Ui.Shared/Services/BankFeedTransportService.cs:15](../../../../src/Meridian.Ui.Shared/Services/BankFeedTransportService.cs#L15) |  |
-| <code>Sftp = 1</code> | [src/Meridian.Ui.Shared/Services/BankFeedTransportService.cs:16](../../../../src/Meridian.Ui.Shared/Services/BankFeedTransportService.cs#L16) |  |
-| <code>PlaidApi = 2</code> | [src/Meridian.Ui.Shared/Services/BankFeedTransportService.cs:17](../../../../src/Meridian.Ui.Shared/Services/BankFeedTransportService.cs#L17) |  |
-
-## BankFeedTransportRunResult
-
-Qualified name: <code>Meridian.Ui.Shared.Services.BankFeedTransportRunResult</code>. Kind: `record`.
-
-Source: [src/Meridian.Ui.Shared/Services/BankFeedTransportService.cs:34](../../../../src/Meridian.Ui.Shared/Services/BankFeedTransportService.cs#L34).
-
-```csharp
-public sealed record BankFeedTransportRunResult(string ScheduleId, BankFeedTransportKind TransportKind, bool Ran, bool Success, DateTimeOffset EvaluatedAtUtc, int FilesProcessed, int BankStatementLinesImported, int ApiItemsSynced, IReadOnlyList<Guid> ImportedBatchIds, IReadOnlyList<string> Errors)
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public static BankFeedTransportRunResult Skipped(BankFeedScheduleDefinition schedule, DateTimeOffset evaluatedAtUtc, string reason) =&gt; …;</code> | [src/Meridian.Ui.Shared/Services/BankFeedTransportService.cs:46](../../../../src/Meridian.Ui.Shared/Services/BankFeedTransportService.cs#L46) |  |
-
-## BankFeedTransportService
-
-Qualified name: <code>Meridian.Ui.Shared.Services.BankFeedTransportService</code>. Kind: `class`.
-
-Source: [src/Meridian.Ui.Shared/Services/BankFeedTransportService.cs:66](../../../../src/Meridian.Ui.Shared/Services/BankFeedTransportService.cs#L66).
-
-Runs scheduled bank-feed transport and parses received statements into import batches.
-
-```csharp
-public sealed class BankFeedTransportService
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public BankFeedTransportService(IFundAccountService fundAccountService, IEnumerable&lt;IEtlSourceReader&gt; sourceReaders, IPlaidIngestionService? plaidIngestionService = null);</code> | [src/Meridian.Ui.Shared/Services/BankFeedTransportService.cs:72](../../../../src/Meridian.Ui.Shared/Services/BankFeedTransportService.cs#L72) |  |
-| <code>public bool IsDue(BankFeedScheduleDefinition schedule, DateTimeOffset nowUtc);</code> | [src/Meridian.Ui.Shared/Services/BankFeedTransportService.cs:82](../../../../src/Meridian.Ui.Shared/Services/BankFeedTransportService.cs#L82) |  |
-| <code>public async Task&lt;BankFeedTransportRunResult&gt; RunIfDueAsync(BankFeedScheduleDefinition schedule, DateTimeOffset nowUtc, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/BankFeedTransportService.cs:93](../../../../src/Meridian.Ui.Shared/Services/BankFeedTransportService.cs#L93) |  |

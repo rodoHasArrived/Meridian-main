@@ -6,6 +6,58 @@
 
 Each entry retains source-declared members and XML summaries. See the index for lexical scope limitations.
 
+## ProviderConnectionEndpoints
+
+Qualified name: <code>Meridian.Ui.Shared.Endpoints.ProviderConnectionEndpoints</code>. Kind: `class`.
+
+Source: [src/Meridian.Ui.Shared/Endpoints/ProviderConnectionEndpoints.cs:16](../../../../src/Meridian.Ui.Shared/Endpoints/ProviderConnectionEndpoints.cs#L16).
+
+Maps provider connection discovery, credential changes, and verification operations.
+
+```csharp
+public static class ProviderConnectionEndpoints
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public static void MapProviderConnectionEndpoints(this WebApplication app, JsonSerializerOptions jsonOptions);</code> | [src/Meridian.Ui.Shared/Endpoints/ProviderConnectionEndpoints.cs:18](../../../../src/Meridian.Ui.Shared/Endpoints/ProviderConnectionEndpoints.cs#L18) |  |
+
+## ProviderConnectionTemplateEndpoints
+
+Qualified name: <code>Meridian.Ui.Shared.Endpoints.ProviderConnectionTemplateEndpoints</code>. Kind: `class`.
+
+Source: [src/Meridian.Ui.Shared/Endpoints/ProviderConnectionTemplateEndpoints.cs:12](../../../../src/Meridian.Ui.Shared/Endpoints/ProviderConnectionTemplateEndpoints.cs#L12).
+
+```csharp
+public static class ProviderConnectionTemplateEndpoints
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public static void MapProviderConnectionTemplateEndpoints(this WebApplication app, JsonSerializerOptions jsonOptions);</code> | [src/Meridian.Ui.Shared/Endpoints/ProviderConnectionTemplateEndpoints.cs:16](../../../../src/Meridian.Ui.Shared/Endpoints/ProviderConnectionTemplateEndpoints.cs#L16) |  |
+
+## ProviderCredentialEndpoints
+
+Qualified name: <code>Meridian.Ui.Shared.Endpoints.ProviderCredentialEndpoints</code>. Kind: `class`.
+
+Source: [src/Meridian.Ui.Shared/Endpoints/ProviderCredentialEndpoints.cs:19](../../../../src/Meridian.Ui.Shared/Endpoints/ProviderCredentialEndpoints.cs#L19).
+
+Compatibility provider-credential endpoints. Canonical mutation and verification routes live under /api/providers/{providerId}/credentials and /api/providers/{providerId}/verify.
+
+```csharp
+public static class ProviderCredentialEndpoints
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public static void MapProviderCredentialEndpoints(this WebApplication app, JsonSerializerOptions jsonOptions);</code> | [src/Meridian.Ui.Shared/Endpoints/ProviderCredentialEndpoints.cs:21](../../../../src/Meridian.Ui.Shared/Endpoints/ProviderCredentialEndpoints.cs#L21) |  |
+
 ## ProviderCredentialOwnershipEndpoints
 
 Qualified name: <code>Meridian.Ui.Shared.Endpoints.ProviderCredentialOwnershipEndpoints</code>. Kind: `class`.
@@ -339,6 +391,18 @@ JSON-friendly script-emitted trade row.
 public sealed record QuantTradeDto(string Timestamp, string Symbol, string Side, decimal Quantity, decimal Price, decimal Commission);
 ```
 
+## RecordFactorObservationRequest
+
+Qualified name: <code>Meridian.Ui.Shared.Endpoints.RecordFactorObservationRequest</code>. Kind: `record`.
+
+Source: [src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.ExceptionCases.cs:18](../../../../src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.ExceptionCases.cs#L18).
+
+An observed pool factor for an effective date.
+
+```csharp
+public sealed record RecordFactorObservationRequest(DateOnly EffectiveDate, decimal Factor, string Source, string? EvidenceRef);
+```
+
 ## RegisterFixedAssetRequest
 
 Qualified name: <code>Meridian.Ui.Shared.Endpoints.RegisterFixedAssetRequest</code>. Kind: `record`.
@@ -664,148 +728,3 @@ Declared public members:
 | Declaration | Source | Summary |
 | --- | --- | --- |
 | <code>public static void MapSecurityInstrumentTermsEndpoints(this WebApplication app, JsonSerializerOptions jsonOptions);</code> | [src/Meridian.Ui.Shared/Endpoints/SecurityInstrumentTermsEndpoints.cs:17](../../../../src/Meridian.Ui.Shared/Endpoints/SecurityInstrumentTermsEndpoints.cs#L17) |  |
-
-## SecurityMasterEndpoints
-
-Qualified name: <code>Meridian.Ui.Shared.Endpoints.SecurityMasterEndpoints</code>. Kind: `class`.
-
-Source: [src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.CashDividendAttestation.cs:13](../../../../src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.CashDividendAttestation.cs#L13).
-
-```csharp
-public static partial class SecurityMasterEndpoints
-```
-
-Source: [src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.CashFlowPreview.cs:14](../../../../src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.CashFlowPreview.cs#L14).
-
-```csharp
-public static partial class SecurityMasterEndpoints
-```
-
-Source: [src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.CorporateActionCalendar.cs:13](../../../../src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.CorporateActionCalendar.cs#L13).
-
-```csharp
-public static partial class SecurityMasterEndpoints
-```
-
-Source: [src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.CorporateActionOperations.cs:14](../../../../src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.CorporateActionOperations.cs#L14).
-
-```csharp
-public static partial class SecurityMasterEndpoints
-```
-
-Source: [src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.cs:22](../../../../src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.cs#L22).
-
-Endpoints for Security Master command/query workflows.
-
-```csharp
-public static partial class SecurityMasterEndpoints
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public static void MapSecurityMasterEndpoints(this WebApplication app, JsonSerializerOptions jsonOptions);</code> | [src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.cs:24](../../../../src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.cs#L24) |  |
-
-Source: [src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.Curves.cs:13](../../../../src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.Curves.cs#L13).
-
-```csharp
-public static partial class SecurityMasterEndpoints
-```
-
-Source: [src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.ObservedFixings.cs:17](../../../../src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.ObservedFixings.cs#L17).
-
-```csharp
-public static partial class SecurityMasterEndpoints
-```
-
-Source: [src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.OtcCollateral.cs:13](../../../../src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.OtcCollateral.cs#L13).
-
-```csharp
-public static partial class SecurityMasterEndpoints
-```
-
-Source: [src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.OtcContracts.cs:12](../../../../src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.OtcContracts.cs#L12).
-
-```csharp
-public static partial class SecurityMasterEndpoints
-```
-
-Source: [src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.Rates.cs:13](../../../../src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.Rates.cs#L13).
-
-```csharp
-public static partial class SecurityMasterEndpoints
-```
-
-Source: [src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.Reclassification.cs:14](../../../../src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.Reclassification.cs#L14).
-
-```csharp
-public static partial class SecurityMasterEndpoints
-```
-
-Source: [src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.RegistryProjections.cs:14](../../../../src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.RegistryProjections.cs#L14).
-
-```csharp
-public static partial class SecurityMasterEndpoints
-```
-
-Source: [src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.WriteRefusals.cs:7](../../../../src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.WriteRefusals.cs#L7).
-
-```csharp
-public static partial class SecurityMasterEndpoints
-```
-
-## StatusEndpoints
-
-Qualified name: <code>Meridian.Ui.Shared.Endpoints.StatusEndpoints</code>. Kind: `class`.
-
-Source: [src/Meridian.Ui.Shared/Endpoints/StatusEndpoints.cs:21](../../../../src/Meridian.Ui.Shared/Endpoints/StatusEndpoints.cs#L21).
-
-Extension methods for registering status and health API endpoints. Shared between web dashboard and desktop application hosts. Uses StatusEndpointHandlers for the actual response generation.
-
-```csharp
-public static class StatusEndpoints
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public static void MapStatusEndpoints(this WebApplication app, StatusEndpointHandlers handlers, JsonSerializerOptions jsonOptions);</code> | [src/Meridian.Ui.Shared/Endpoints/StatusEndpoints.cs:26](../../../../src/Meridian.Ui.Shared/Endpoints/StatusEndpoints.cs#L26) | Maps all status and health API endpoints. |
-
-## StorageEndpoints
-
-Qualified name: <code>Meridian.Ui.Shared.Endpoints.StorageEndpoints</code>. Kind: `class`.
-
-Source: [src/Meridian.Ui.Shared/Endpoints/StorageEndpoints.cs:18](../../../../src/Meridian.Ui.Shared/Endpoints/StorageEndpoints.cs#L18).
-
-Extension methods for registering storage operation API endpoints. Implements Phase 3B.2 — replaces 19 stub endpoints with working handlers.
-
-```csharp
-public static class StorageEndpoints
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public static void MapStorageEndpoints(this WebApplication app, JsonSerializerOptions jsonOptions);</code> | [src/Meridian.Ui.Shared/Endpoints/StorageEndpoints.cs:20](../../../../src/Meridian.Ui.Shared/Endpoints/StorageEndpoints.cs#L20) |  |
-
-## StorageQualityEndpoints
-
-Qualified name: <code>Meridian.Ui.Shared.Endpoints.StorageQualityEndpoints</code>. Kind: `class`.
-
-Source: [src/Meridian.Ui.Shared/Endpoints/StorageQualityEndpoints.cs:18](../../../../src/Meridian.Ui.Shared/Endpoints/StorageQualityEndpoints.cs#L18).
-
-Extension methods for registering storage quality API endpoints. Implements Phase 3B.3 — replaces 9 stub endpoints with working handlers.
-
-```csharp
-public static class StorageQualityEndpoints
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public static void MapStorageQualityEndpoints(this WebApplication app, JsonSerializerOptions jsonOptions);</code> | [src/Meridian.Ui.Shared/Endpoints/StorageQualityEndpoints.cs:20](../../../../src/Meridian.Ui.Shared/Endpoints/StorageQualityEndpoints.cs#L20) |  |
-| <code>public static void MapQualityDropsEndpoints(this WebApplication app, DroppedEventAuditTrail? auditTrail, JsonSerializerOptions jsonOptions);</code> | [src/Meridian.Ui.Shared/Endpoints/StorageQualityEndpoints.cs:285](../../../../src/Meridian.Ui.Shared/Endpoints/StorageQualityEndpoints.cs#L285) | Maps the /api/quality/drops endpoints exposing dropped event statistics from the pipeline&#x27;s audit trail. |

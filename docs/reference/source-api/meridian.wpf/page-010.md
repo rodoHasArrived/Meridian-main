@@ -6,6 +6,26 @@
 
 Each entry retains source-declared members and XML summaries. See the index for lexical scope limitations.
 
+## ThemeService
+
+Qualified name: <code>Meridian.Wpf.Services.ThemeService</code>. Kind: `class`.
+
+Source: [src/Meridian.Wpf/Services/ThemeService.cs:14](../../../../src/Meridian.Wpf/Services/ThemeService.cs#L14).
+
+WPF-specific theme service that extends ThemeServiceBase with ResourceDictionary management and window chrome updates. Implements singleton pattern for application-wide theme management. Phase 6C.2: Shared base class extracts state management and toggle logic.
+
+```csharp
+public sealed class ThemeService : ThemeServiceBase
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public static ThemeService Instance =&gt; …;</code> | [src/Meridian.Wpf/Services/ThemeService.cs:27](../../../../src/Meridian.Wpf/Services/ThemeService.cs#L27) | Gets the singleton instance of the ThemeService. |
+| <code>public event EventHandler&lt;ThemeChangedEventArgs&gt;? ThemeChanged;</code> | [src/Meridian.Wpf/Services/ThemeService.cs:32](../../../../src/Meridian.Wpf/Services/ThemeService.cs#L32) | Occurs when the theme is changed. Provides detailed event args with previous/new theme. |
+| <code>public void Initialize(Window window);</code> | [src/Meridian.Wpf/Services/ThemeService.cs:43](../../../../src/Meridian.Wpf/Services/ThemeService.cs#L43) | Initializes the theme service with the main application window. |
+
 ## TickerStripService
 
 Qualified name: <code>Meridian.Wpf.Services.TickerStripService</code>. Kind: `class`.
@@ -861,7 +881,7 @@ Declared public members:
 | <code>public Task&lt;ApiResponse&lt;CorporateActionCashDividendAttestationResultDto&gt;&gt; AttestCashDividendAsync(AttestCorporateActionCashDividendRequestDto request, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Wpf/Services/WorkstationSecurityMasterApiClient.CashDividends.cs:31](../../../../src/Meridian.Wpf/Services/WorkstationSecurityMasterApiClient.CashDividends.cs#L31) |  |
 | <code>public Task&lt;ApiResponse&lt;CorporateActionCashDividendPostingResultDto&gt;&gt; PostAttestedCashDividendAsync(PostAttestedCorporateActionCashDividendRequestDto request, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Wpf/Services/WorkstationSecurityMasterApiClient.CashDividends.cs:33](../../../../src/Meridian.Wpf/Services/WorkstationSecurityMasterApiClient.CashDividends.cs#L33) |  |
 
-Source: [src/Meridian.Wpf/Services/WorkstationSecurityMasterApiClient.cs:94](../../../../src/Meridian.Wpf/Services/WorkstationSecurityMasterApiClient.cs#L94).
+Source: [src/Meridian.Wpf/Services/WorkstationSecurityMasterApiClient.cs:102](../../../../src/Meridian.Wpf/Services/WorkstationSecurityMasterApiClient.cs#L102).
 
 Adapts shared security-master trust, passport, override, conflict, and field-edit APIs for desktop workflows.
 
@@ -873,24 +893,25 @@ Declared public members:
 
 | Declaration | Source | Summary |
 | --- | --- | --- |
-| <code>public WorkstationSecurityMasterApiClient(ApiClientService apiClient);</code> | [src/Meridian.Wpf/Services/WorkstationSecurityMasterApiClient.cs:98](../../../../src/Meridian.Wpf/Services/WorkstationSecurityMasterApiClient.cs#L98) |  |
-| <code>public async Task&lt;OperatorOverridesDto?&gt; GetOperatorOverridesAsync(Guid securityId, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Wpf/Services/WorkstationSecurityMasterApiClient.cs:103](../../../../src/Meridian.Wpf/Services/WorkstationSecurityMasterApiClient.cs#L103) |  |
-| <code>public Task&lt;ApiResponse&lt;OperatorOverridesDto&gt;&gt; RecordOperatorOverrideDecisionAsync(Guid securityId, OperatorOverrideDecisionRequest request, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Wpf/Services/WorkstationSecurityMasterApiClient.cs:108](../../../../src/Meridian.Wpf/Services/WorkstationSecurityMasterApiClient.cs#L108) |  |
-| <code>public async Task&lt;SecurityMasterTrustSnapshotDto?&gt; GetTrustSnapshotAsync(Guid securityId, string? fundProfileId, CancellationToken ct = default);</code> | [src/Meridian.Wpf/Services/WorkstationSecurityMasterApiClient.cs:113](../../../../src/Meridian.Wpf/Services/WorkstationSecurityMasterApiClient.cs#L113) |  |
-| <code>public async Task&lt;InstrumentPassportDto?&gt; GetInstrumentPassportAsync(Guid securityId, string? fundProfileId, CancellationToken ct = default);</code> | [src/Meridian.Wpf/Services/WorkstationSecurityMasterApiClient.cs:127](../../../../src/Meridian.Wpf/Services/WorkstationSecurityMasterApiClient.cs#L127) |  |
-| <code>public Task&lt;ApiResponse&lt;BulkResolveSecurityMasterConflictsResult&gt;&gt; BulkResolveConflictsAsync(BulkResolveSecurityMasterConflictsRequest request, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Wpf/Services/WorkstationSecurityMasterApiClient.cs:141](../../../../src/Meridian.Wpf/Services/WorkstationSecurityMasterApiClient.cs#L141) |  |
-| <code>public Task&lt;ApiResponse&lt;SecurityMasterEditResultDto&gt;&gt; UpdateFieldAsync(Guid securityId, UpdateSecurityFieldRequest request, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Wpf/Services/WorkstationSecurityMasterApiClient.cs:149](../../../../src/Meridian.Wpf/Services/WorkstationSecurityMasterApiClient.cs#L149) |  |
-| <code>public Task&lt;ApiResponse&lt;SecurityMasterEditResultDto&gt;&gt; ProposeHistoricalIdentifierWindowAsync(Guid securityId, ProposeHistoricalIdentifierWindowRequest request, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Wpf/Services/WorkstationSecurityMasterApiClient.cs:154](../../../../src/Meridian.Wpf/Services/WorkstationSecurityMasterApiClient.cs#L154) |  |
-| <code>public Task&lt;ApiResponse&lt;SecurityMasterConflictResolutionDto&gt;&gt; ResolveConflictAsync(Guid securityId, ResolveSourceConflictRequest request, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Wpf/Services/WorkstationSecurityMasterApiClient.cs:159](../../../../src/Meridian.Wpf/Services/WorkstationSecurityMasterApiClient.cs#L159) |  |
-| <code>public Task&lt;ApiResponse&lt;SecurityMasterEditResultDto&gt;&gt; SubmitRevisionAsync(Guid securityId, SubmitSecurityMasterRevisionRequest request, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Wpf/Services/WorkstationSecurityMasterApiClient.cs:164](../../../../src/Meridian.Wpf/Services/WorkstationSecurityMasterApiClient.cs#L164) |  |
-| <code>public Task&lt;ApiResponse&lt;SecurityMasterEditResultDto&gt;&gt; ApproveRevisionAsync(Guid securityId, ApproveSecurityMasterRevisionRequest request, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Wpf/Services/WorkstationSecurityMasterApiClient.cs:169](../../../../src/Meridian.Wpf/Services/WorkstationSecurityMasterApiClient.cs#L169) |  |
-| <code>public Task&lt;ApiResponse&lt;SecurityMasterPublishResultDto&gt;&gt; PublishRevisionAsync(Guid securityId, PublishSecurityMasterRevisionRequest request, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Wpf/Services/WorkstationSecurityMasterApiClient.cs:174](../../../../src/Meridian.Wpf/Services/WorkstationSecurityMasterApiClient.cs#L174) |  |
-| <code>public async Task&lt;SecurityAssetClassDefinitionDto?&gt; GetAssetClassDefinitionAsync(string assetClass, CancellationToken ct = default);</code> | [src/Meridian.Wpf/Services/WorkstationSecurityMasterApiClient.cs:179](../../../../src/Meridian.Wpf/Services/WorkstationSecurityMasterApiClient.cs#L179) |  |
-| <code>public Task&lt;ApiResponse&lt;BondAnalyticsResult&gt;&gt; GetBondAnalyticsAsync(BondAnalyticsRequest request, CancellationToken ct = default);</code> | [src/Meridian.Wpf/Services/WorkstationSecurityMasterApiClient.cs:192](../../../../src/Meridian.Wpf/Services/WorkstationSecurityMasterApiClient.cs#L192) |  |
-| <code>public Task&lt;ApiResponse&lt;BondMigrationPreviewDto&gt;&gt; PreviewBondMigrationAsync(BondMigrationPreviewRequest request, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Wpf/Services/WorkstationSecurityMasterApiClient.cs:212](../../../../src/Meridian.Wpf/Services/WorkstationSecurityMasterApiClient.cs#L212) |  |
-| <code>public Task&lt;ApiResponse&lt;SecurityMasterEditResultDto&gt;&gt; StageBondMigrationAsync(BondMigrationSubmitRequest request, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Wpf/Services/WorkstationSecurityMasterApiClient.cs:215](../../../../src/Meridian.Wpf/Services/WorkstationSecurityMasterApiClient.cs#L215) |  |
-| <code>public Task&lt;ApiResponse&lt;BondReferencePageDto&gt;&gt; GetBondIssuerLadderPageAsync(string issuerName, int pageSize, string? cursor, CancellationToken ct = default);</code> | [src/Meridian.Wpf/Services/WorkstationSecurityMasterApiClient.cs:218](../../../../src/Meridian.Wpf/Services/WorkstationSecurityMasterApiClient.cs#L218) |  |
-| <code>public Task&lt;ApiResponse&lt;BondReferencePageDto&gt;&gt; GetBondMaturityLadderPageAsync(DateOnly from, DateOnly to, int pageSize, string? cursor, CancellationToken ct = default);</code> | [src/Meridian.Wpf/Services/WorkstationSecurityMasterApiClient.cs:226](../../../../src/Meridian.Wpf/Services/WorkstationSecurityMasterApiClient.cs#L226) |  |
+| <code>public WorkstationSecurityMasterApiClient(ApiClientService apiClient);</code> | [src/Meridian.Wpf/Services/WorkstationSecurityMasterApiClient.cs:106](../../../../src/Meridian.Wpf/Services/WorkstationSecurityMasterApiClient.cs#L106) |  |
+| <code>public async Task&lt;OperatorOverridesDto?&gt; GetOperatorOverridesAsync(Guid securityId, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Wpf/Services/WorkstationSecurityMasterApiClient.cs:111](../../../../src/Meridian.Wpf/Services/WorkstationSecurityMasterApiClient.cs#L111) |  |
+| <code>public Task&lt;ApiResponse&lt;OperatorOverridesDto&gt;&gt; RecordOperatorOverrideDecisionAsync(Guid securityId, OperatorOverrideDecisionRequest request, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Wpf/Services/WorkstationSecurityMasterApiClient.cs:116](../../../../src/Meridian.Wpf/Services/WorkstationSecurityMasterApiClient.cs#L116) |  |
+| <code>public async Task&lt;SecurityMasterTrustSnapshotDto?&gt; GetTrustSnapshotAsync(Guid securityId, string? fundProfileId, CancellationToken ct = default);</code> | [src/Meridian.Wpf/Services/WorkstationSecurityMasterApiClient.cs:121](../../../../src/Meridian.Wpf/Services/WorkstationSecurityMasterApiClient.cs#L121) |  |
+| <code>public async Task&lt;InstrumentPassportDto?&gt; GetInstrumentPassportAsync(Guid securityId, string? fundProfileId, CancellationToken ct = default);</code> | [src/Meridian.Wpf/Services/WorkstationSecurityMasterApiClient.cs:135](../../../../src/Meridian.Wpf/Services/WorkstationSecurityMasterApiClient.cs#L135) |  |
+| <code>public Task&lt;ApiResponse&lt;BulkResolveSecurityMasterConflictsResult&gt;&gt; BulkResolveConflictsAsync(BulkResolveSecurityMasterConflictsRequest request, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Wpf/Services/WorkstationSecurityMasterApiClient.cs:149](../../../../src/Meridian.Wpf/Services/WorkstationSecurityMasterApiClient.cs#L149) |  |
+| <code>public Task&lt;ApiResponse&lt;SecurityMasterEditResultDto&gt;&gt; UpdateFieldAsync(Guid securityId, UpdateSecurityFieldRequest request, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Wpf/Services/WorkstationSecurityMasterApiClient.cs:157](../../../../src/Meridian.Wpf/Services/WorkstationSecurityMasterApiClient.cs#L157) |  |
+| <code>public Task&lt;ApiResponse&lt;SecurityMasterEditResultDto&gt;&gt; ProposeHistoricalIdentifierWindowAsync(Guid securityId, ProposeHistoricalIdentifierWindowRequest request, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Wpf/Services/WorkstationSecurityMasterApiClient.cs:162](../../../../src/Meridian.Wpf/Services/WorkstationSecurityMasterApiClient.cs#L162) |  |
+| <code>public Task&lt;ApiResponse&lt;SecurityMasterConflictResolutionDto&gt;&gt; ResolveConflictAsync(Guid securityId, ResolveSourceConflictRequest request, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Wpf/Services/WorkstationSecurityMasterApiClient.cs:167](../../../../src/Meridian.Wpf/Services/WorkstationSecurityMasterApiClient.cs#L167) |  |
+| <code>public Task&lt;ApiResponse&lt;SecurityMasterEditResultDto&gt;&gt; SubmitRevisionAsync(Guid securityId, SubmitSecurityMasterRevisionRequest request, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Wpf/Services/WorkstationSecurityMasterApiClient.cs:172](../../../../src/Meridian.Wpf/Services/WorkstationSecurityMasterApiClient.cs#L172) |  |
+| <code>public Task&lt;ApiResponse&lt;SecurityMasterEditResultDto&gt;&gt; ApproveRevisionAsync(Guid securityId, ApproveSecurityMasterRevisionRequest request, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Wpf/Services/WorkstationSecurityMasterApiClient.cs:177](../../../../src/Meridian.Wpf/Services/WorkstationSecurityMasterApiClient.cs#L177) |  |
+| <code>public Task&lt;ApiResponse&lt;SecurityMasterPublishResultDto&gt;&gt; PublishRevisionAsync(Guid securityId, PublishSecurityMasterRevisionRequest request, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Wpf/Services/WorkstationSecurityMasterApiClient.cs:182](../../../../src/Meridian.Wpf/Services/WorkstationSecurityMasterApiClient.cs#L182) |  |
+| <code>public Task&lt;ApiResponse&lt;SecurityMasterEditResultDto&gt;&gt; DiscardRevisionAsync(Guid securityId, DiscardSecurityMasterRevisionRequest request, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Wpf/Services/WorkstationSecurityMasterApiClient.cs:187](../../../../src/Meridian.Wpf/Services/WorkstationSecurityMasterApiClient.cs#L187) |  |
+| <code>public async Task&lt;SecurityAssetClassDefinitionDto?&gt; GetAssetClassDefinitionAsync(string assetClass, CancellationToken ct = default);</code> | [src/Meridian.Wpf/Services/WorkstationSecurityMasterApiClient.cs:192](../../../../src/Meridian.Wpf/Services/WorkstationSecurityMasterApiClient.cs#L192) |  |
+| <code>public Task&lt;ApiResponse&lt;BondAnalyticsResult&gt;&gt; GetBondAnalyticsAsync(BondAnalyticsRequest request, CancellationToken ct = default);</code> | [src/Meridian.Wpf/Services/WorkstationSecurityMasterApiClient.cs:205](../../../../src/Meridian.Wpf/Services/WorkstationSecurityMasterApiClient.cs#L205) |  |
+| <code>public Task&lt;ApiResponse&lt;BondMigrationPreviewDto&gt;&gt; PreviewBondMigrationAsync(BondMigrationPreviewRequest request, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Wpf/Services/WorkstationSecurityMasterApiClient.cs:225](../../../../src/Meridian.Wpf/Services/WorkstationSecurityMasterApiClient.cs#L225) |  |
+| <code>public Task&lt;ApiResponse&lt;SecurityMasterEditResultDto&gt;&gt; StageBondMigrationAsync(BondMigrationSubmitRequest request, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Wpf/Services/WorkstationSecurityMasterApiClient.cs:228](../../../../src/Meridian.Wpf/Services/WorkstationSecurityMasterApiClient.cs#L228) |  |
+| <code>public Task&lt;ApiResponse&lt;BondReferencePageDto&gt;&gt; GetBondIssuerLadderPageAsync(string issuerName, int pageSize, string? cursor, CancellationToken ct = default);</code> | [src/Meridian.Wpf/Services/WorkstationSecurityMasterApiClient.cs:231](../../../../src/Meridian.Wpf/Services/WorkstationSecurityMasterApiClient.cs#L231) |  |
+| <code>public Task&lt;ApiResponse&lt;BondReferencePageDto&gt;&gt; GetBondMaturityLadderPageAsync(DateOnly from, DateOnly to, int pageSize, string? cursor, CancellationToken ct = default);</code> | [src/Meridian.Wpf/Services/WorkstationSecurityMasterApiClient.cs:239](../../../../src/Meridian.Wpf/Services/WorkstationSecurityMasterApiClient.cs#L239) |  |
 
 ## WorkstationStrategyBriefingApiClient
 
@@ -1133,28 +1154,3 @@ Declared public members:
 | Declaration | Source | Summary |
 | --- | --- | --- |
 | <code>FrameworkElement CreateContent(string pageTag, object? parameter = null, WorkspaceChromePresentationMode presentationMode = WorkspaceChromePresentationMode.Docked);</code> | [src/Meridian.Wpf/Shell/Services/IPageContentFactory.cs:11](../../../../src/Meridian.Wpf/Shell/Services/IPageContentFactory.cs#L11) |  |
-
-## IShellNavigationCoordinator
-
-Qualified name: <code>Meridian.Wpf.Shell.Services.IShellNavigationCoordinator</code>. Kind: `interface`.
-
-Source: [src/Meridian.Wpf/Shell/Services/IShellNavigationCoordinator.cs:12](../../../../src/Meridian.Wpf/Shell/Services/IShellNavigationCoordinator.cs#L12).
-
-Coordinates canonical routes, navigation-frame initialization, and pane content and drop operations.
-
-```csharp
-public interface IShellNavigationCoordinator
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>IShellRouteRegistry RouteRegistry { get; }</code> | [src/Meridian.Wpf/Shell/Services/IShellNavigationCoordinator.cs:14](../../../../src/Meridian.Wpf/Shell/Services/IShellNavigationCoordinator.cs#L14) |  |
-| <code>ShellRoute? ResolveRoute(string? pageTag);</code> | [src/Meridian.Wpf/Shell/Services/IShellNavigationCoordinator.cs:16](../../../../src/Meridian.Wpf/Shell/Services/IShellNavigationCoordinator.cs#L16) |  |
-| <code>bool IsRouteRegistered(string? pageTag);</code> | [src/Meridian.Wpf/Shell/Services/IShellNavigationCoordinator.cs:18](../../../../src/Meridian.Wpf/Shell/Services/IShellNavigationCoordinator.cs#L18) |  |
-| <code>bool NavigateToRoute(string pageTag, object? parameter = null);</code> | [src/Meridian.Wpf/Shell/Services/IShellNavigationCoordinator.cs:20](../../../../src/Meridian.Wpf/Shell/Services/IShellNavigationCoordinator.cs#L20) |  |
-| <code>PaneDropResult ApplyPaneDrop(PaneHostViewModel paneHost, string? pageTag, int targetPaneIndex, PaneDropAction action = PaneDropAction.Replace);</code> | [src/Meridian.Wpf/Shell/Services/IShellNavigationCoordinator.cs:22](../../../../src/Meridian.Wpf/Shell/Services/IShellNavigationCoordinator.cs#L22) |  |
-| <code>IReadOnlyList&lt;PaneContentState&gt; GetVisiblePaneContentStates(PaneHostViewModel paneHost);</code> | [src/Meridian.Wpf/Shell/Services/IShellNavigationCoordinator.cs:28](../../../../src/Meridian.Wpf/Shell/Services/IShellNavigationCoordinator.cs#L28) |  |
-| <code>FrameworkElement CreatePaneContent(PaneContentState state);</code> | [src/Meridian.Wpf/Shell/Services/IShellNavigationCoordinator.cs:30](../../../../src/Meridian.Wpf/Shell/Services/IShellNavigationCoordinator.cs#L30) |  |
-| <code>void InitializeNavigationFrame(Frame frame);</code> | [src/Meridian.Wpf/Shell/Services/IShellNavigationCoordinator.cs:32](../../../../src/Meridian.Wpf/Shell/Services/IShellNavigationCoordinator.cs#L32) |  |

@@ -5,6 +5,7 @@ import {
   LoaderCircle
 } from "lucide-react";
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
+import { useSignedInUsername } from "@/hooks/use-signed-in-username";
 import "@/styles/app-shell.css";
 import { meridianBrandAssets } from "@/design-system/assets";
 import {
@@ -138,7 +139,6 @@ import { apiGetJson } from "@/lib/api";
 import { closeWorkspaceRedirect } from "@/lib/workstation-close-routing";
 import { TechnicalDetails } from "@/components/ui/technical-details";
 import { WORKSTATION_API_ENDPOINTS } from "@/lib/workstation-endpoints";
-import { useSignedInUsername } from "@/hooks/use-signed-in-username";
 
 // Lazy route modules and data-backed panels often mount hash targets after the
 // shell route change. Wait briefly before falling back to the workbench landmark,
@@ -820,7 +820,8 @@ function AppShell({
       workflowSummary
     },
     operatingContextScope: operatingScopeInput,
-    inboxItems
+    inboxItems,
+    signedInUsername
   }), [
     pathname,
     search,
@@ -844,7 +845,8 @@ function AppShell({
     reporting,
     workflowSummary,
     operatingScopeInput,
-    inboxItems
+    inboxItems,
+    signedInUsername
   ]);
   // Page status rows fold in the shell's source signals, so a page cannot read "All sources
   // current" while the masthead pill warns about the same sources.
@@ -1037,6 +1039,7 @@ function AppShell({
         decisionBrief={shell.workflowContinuity.decisionBrief}
         attention={shell.attention}
         session={session}
+        signedInUsername={signedInUsername}
         actions={(
           <>
             <ActivationHeaderProgress status={firstRunStatus} />

@@ -6,6 +6,96 @@
 
 Each entry retains source-declared members and XML summaries. See the index for lexical scope limitations.
 
+## FundStructureEndpoints
+
+Qualified name: <code>Meridian.Ui.Shared.Endpoints.FundStructureEndpoints</code>. Kind: `class`.
+
+Source: [src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.cs:20](../../../../src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.cs#L20).
+
+```csharp
+public static partial class FundStructureEndpoints
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public static void MapFundStructureEndpoints(this WebApplication app, JsonSerializerOptions jsonOptions);</code> | [src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.cs:22](../../../../src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.cs#L22) |  |
+
+Source: [src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.ReportingAmountProof.cs:11](../../../../src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.ReportingAmountProof.cs#L11).
+
+```csharp
+public static partial class FundStructureEndpoints
+```
+
+Source: [src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.ReportingCompatibility.cs:15](../../../../src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.ReportingCompatibility.cs#L15).
+
+```csharp
+public static partial class FundStructureEndpoints
+```
+
+Source: [src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.ReportingGovernance.cs:19](../../../../src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.ReportingGovernance.cs#L19).
+
+Canonical governed-reporting lifecycle API. This mapper is intentionally separate from the legacy report-pack routes so one integration call can activate the new surface without growing the already-large FundStructureEndpoints.cs file.
+
+```csharp
+public static partial class FundStructureEndpoints
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public static void MapReportingGovernanceEndpoints(this WebApplication app, JsonSerializerOptions jsonOptions);</code> | [src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.ReportingGovernance.cs:21](../../../../src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.ReportingGovernance.cs#L21) |  |
+
+Source: [src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.ReportingIncomeComparison.cs:12](../../../../src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.ReportingIncomeComparison.cs#L12).
+
+```csharp
+public static partial class FundStructureEndpoints
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public static void MapReportingIncomeComparisonEndpoints(this WebApplication app, JsonSerializerOptions jsonOptions);</code> | [src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.ReportingIncomeComparison.cs:14](../../../../src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.ReportingIncomeComparison.cs#L14) |  |
+
+Source: [src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.ReportingRunStream.cs:16](../../../../src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.ReportingRunStream.cs#L16).
+
+```csharp
+public static partial class FundStructureEndpoints
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public static void MapReportingRunStreamEndpoints(this WebApplication app, JsonSerializerOptions jsonOptions);</code> | [src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.ReportingRunStream.cs:23](../../../../src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.ReportingRunStream.cs#L23) | Register the report-run status Server-Sent Events endpoint. Authorization is enforced here, where the HttpContext is available; the background broadcaster then rebuilds each run&#x27;s payload by its immutable tenant, company, and run identity. |
+
+Source: [src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.ReportingScheduleAuthority.cs:10](../../../../src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.ReportingScheduleAuthority.cs#L10).
+
+```csharp
+public static partial class FundStructureEndpoints
+```
+
+Source: [src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.ReportingTombstones.cs:9](../../../../src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.ReportingTombstones.cs#L9).
+
+```csharp
+public static partial class FundStructureEndpoints
+```
+
+Source: [src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.ScopeAuthorization.cs:7](../../../../src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.ScopeAuthorization.cs#L7).
+
+```csharp
+public static partial class FundStructureEndpoints
+```
+
+Source: [src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.StructuredReportingExport.cs:8](../../../../src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.StructuredReportingExport.cs#L8).
+
+```csharp
+public static partial class FundStructureEndpoints
+```
+
 ## FutureReferenceEndpoints
 
 Qualified name: <code>Meridian.Ui.Shared.Endpoints.FutureReferenceEndpoints</code>. Kind: `class`.
@@ -618,6 +708,18 @@ Source: [src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.Tax.cs:13](../../../..
 public static partial class LedgerEndpoints
 ```
 
+## LinkSecurityIssuerRequest
+
+Qualified name: <code>Meridian.Ui.Shared.Endpoints.LinkSecurityIssuerRequest</code>. Kind: `record`.
+
+Source: [src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.EntityMaster.cs:16](../../../../src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.EntityMaster.cs#L16).
+
+Body linking a security to its issuer from a date.
+
+```csharp
+public sealed record LinkSecurityIssuerRequest(Guid IssuerEntityId, DateOnly ValidFrom);
+```
+
 ## LiveDataEndpoints
 
 Qualified name: <code>Meridian.Ui.Shared.Endpoints.LiveDataEndpoints</code>. Kind: `class`.
@@ -708,6 +810,18 @@ Declared public members:
 | Declaration | Source | Summary |
 | --- | --- | --- |
 | <code>public static void MapMaintenanceScheduleEndpoints(this WebApplication app, JsonSerializerOptions jsonOptions);</code> | [src/Meridian.Ui.Shared/Endpoints/MaintenanceScheduleEndpoints.cs:16](../../../../src/Meridian.Ui.Shared/Endpoints/MaintenanceScheduleEndpoints.cs#L16) |  |
+
+## MergeSecurityIntoRequest
+
+Qualified name: <code>Meridian.Ui.Shared.Endpoints.MergeSecurityIntoRequest</code>. Kind: `record`.
+
+Source: [src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.Merge.cs:12](../../../../src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.Merge.cs#L12).
+
+Body of a merge request; the retired security is the route&#x27;s securityId.
+
+```csharp
+public sealed record MergeSecurityIntoRequest(Guid SurvivorSecurityId, long ExpectedVersion, string Reason);
+```
 
 ## MeridianApiExceptionHandler
 
@@ -1085,55 +1199,3 @@ Declared public members:
 | Declaration | Source | Summary |
 | --- | --- | --- |
 | <code>public static void MapPromotionEndpoints(this WebApplication app, JsonSerializerOptions jsonOptions);</code> | [src/Meridian.Ui.Shared/Endpoints/PromotionEndpoints.cs:20](../../../../src/Meridian.Ui.Shared/Endpoints/PromotionEndpoints.cs#L20) |  |
-
-## ProviderConnectionEndpoints
-
-Qualified name: <code>Meridian.Ui.Shared.Endpoints.ProviderConnectionEndpoints</code>. Kind: `class`.
-
-Source: [src/Meridian.Ui.Shared/Endpoints/ProviderConnectionEndpoints.cs:16](../../../../src/Meridian.Ui.Shared/Endpoints/ProviderConnectionEndpoints.cs#L16).
-
-Maps provider connection discovery, credential changes, and verification operations.
-
-```csharp
-public static class ProviderConnectionEndpoints
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public static void MapProviderConnectionEndpoints(this WebApplication app, JsonSerializerOptions jsonOptions);</code> | [src/Meridian.Ui.Shared/Endpoints/ProviderConnectionEndpoints.cs:18](../../../../src/Meridian.Ui.Shared/Endpoints/ProviderConnectionEndpoints.cs#L18) |  |
-
-## ProviderConnectionTemplateEndpoints
-
-Qualified name: <code>Meridian.Ui.Shared.Endpoints.ProviderConnectionTemplateEndpoints</code>. Kind: `class`.
-
-Source: [src/Meridian.Ui.Shared/Endpoints/ProviderConnectionTemplateEndpoints.cs:12](../../../../src/Meridian.Ui.Shared/Endpoints/ProviderConnectionTemplateEndpoints.cs#L12).
-
-```csharp
-public static class ProviderConnectionTemplateEndpoints
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public static void MapProviderConnectionTemplateEndpoints(this WebApplication app, JsonSerializerOptions jsonOptions);</code> | [src/Meridian.Ui.Shared/Endpoints/ProviderConnectionTemplateEndpoints.cs:16](../../../../src/Meridian.Ui.Shared/Endpoints/ProviderConnectionTemplateEndpoints.cs#L16) |  |
-
-## ProviderCredentialEndpoints
-
-Qualified name: <code>Meridian.Ui.Shared.Endpoints.ProviderCredentialEndpoints</code>. Kind: `class`.
-
-Source: [src/Meridian.Ui.Shared/Endpoints/ProviderCredentialEndpoints.cs:19](../../../../src/Meridian.Ui.Shared/Endpoints/ProviderCredentialEndpoints.cs#L19).
-
-Compatibility provider-credential endpoints. Canonical mutation and verification routes live under /api/providers/{providerId}/credentials and /api/providers/{providerId}/verify.
-
-```csharp
-public static class ProviderCredentialEndpoints
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public static void MapProviderCredentialEndpoints(this WebApplication app, JsonSerializerOptions jsonOptions);</code> | [src/Meridian.Ui.Shared/Endpoints/ProviderCredentialEndpoints.cs:21](../../../../src/Meridian.Ui.Shared/Endpoints/ProviderCredentialEndpoints.cs#L21) |  |

@@ -1,4 +1,8 @@
 import { BookCheck, Landmark, Network, RefreshCcw, Search, ShieldCheck, WalletCards } from "lucide-react";
+import { useSignedInUsername } from "@/hooks/use-signed-in-username";
+import { SecurityMasterReviewInboxPanel } from "@/components/meridian/security-master-review-inbox";
+import { SecurityMasterHeldAmendmentsPanel } from "@/components/meridian/security-master-held-amendments";
+import { SecurityMasterExceptionQueuePanel } from "@/components/meridian/security-master-exception-queue";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import "@/styles/accounting-screen.css";
@@ -31,7 +35,6 @@ import { BondMigrationPreviewPanel } from "@/components/meridian/bond-migration-
 import { SecurityRatesIngestionPanel } from "@/components/meridian/security-rates-ingestion-panel";
 import { BondObservedFixingPanel } from "@/components/meridian/bond-observed-fixing-panel";
 import type { BondObservedFixingReceipt } from "@/lib/api/bond-observed-fixings.api";
-import { useSignedInUsername } from "@/hooks/use-signed-in-username";
 import { BondReferenceLadderPanel } from "@/components/meridian/bond-reference-ladder-panel";
 import { CoveragePassportDrillIn } from "@/components/meridian/coverage-passport-drill-in";
 import { ReconciliationComparisonPanel } from "@/components/accounting";
@@ -47,7 +50,7 @@ import { CorporateActionsPanel } from "@/screens/accounting-screen.corporate-act
 import { AccountingCloseReportPackagePanel, AccountingWorkflowLaunchPanel, CloseCommandCenterPanel } from "@/screens/accounting-screen.close-cockpit-panels";
 import { SecuritySchedulesPanel } from "@/screens/accounting-screen.security-master-panels";
 import { CalibrationSummaryPanel } from "@/screens/accounting-screen.calibration-panel";
-import { InstrumentPassportPanel, ReferenceDataWorkbenchPanel, SecurityOpenLotReadModelPanel } from "@/screens/accounting-screen.security-master-detail-panels";
+import { InstrumentPassportPanel, ReferenceDataWorkbenchPanel, SecurityChangeHistoryPanel, SecurityOpenLotReadModelPanel } from "@/screens/accounting-screen.security-master-detail-panels";
 import { AccountingChip, AccountingHighlight, AccountingWorkbenchContext } from "@/screens/accounting-screen.workbench-context";
 import { OperationalExceptionWorkbenchPanel, ReconciliationQueueSummaryCard, TradingParametersPanel, reconciliationQueueColumns } from "@/screens/accounting-screen.operations-panels";
 import { BankingPaymentApprovalsPanel } from "@/screens/accounting-screen.payment-approvals";
@@ -1859,6 +1862,15 @@ function AccountingScreenContent({ data, multiAssetCoverage, session = null }: A
                       view={securityMaster.referenceDataWorkbenchView}
                       onSelect={securityMaster.selectReferenceDataEndpoint}
                     />
+                    <SecurityMasterReviewInboxPanel
+                      onOpenSecurity={(securityId) => void securityMaster.selectSecurity(securityId)}
+                    />
+                    <SecurityMasterHeldAmendmentsPanel
+                      onOpenSecurity={(securityId) => void securityMaster.selectSecurity(securityId)}
+                    />
+                    <SecurityMasterExceptionQueuePanel
+                      onOpenSecurity={(securityId) => void securityMaster.selectSecurity(securityId)}
+                    />
                   </div>
                 </TabPanel>
                 <TabPanel>
@@ -1871,6 +1883,7 @@ function AccountingScreenContent({ data, multiAssetCoverage, session = null }: A
                       view={securityMaster.corporateActionsView}
                       onSelect={securityMaster.selectCorporateAction}
                     />
+                    <SecurityChangeHistoryPanel view={securityMaster.changeHistoryView} />
                   </div>
                 </TabPanel>
                 <TabPanel>
