@@ -735,7 +735,7 @@ Qualified name: <code>Meridian.Storage.SecurityMaster.ISecurityFactorObservation
 
 Source: [src/Meridian.Storage/SecurityMaster/SecurityFactorObservations.cs:19](../../../../src/Meridian.Storage/SecurityMaster/SecurityFactorObservations.cs#L19).
 
-Append-only pool-factor observations (migration 077).
+Append-only pool-factor observations (migration 078).
 
 ```csharp
 public interface ISecurityFactorObservationStore
@@ -862,7 +862,7 @@ Qualified name: <code>Meridian.Storage.SecurityMaster.ISecurityMasterChangeOutbo
 
 Source: [src/Meridian.Storage/SecurityMaster/SecurityMasterChangeOutbox.cs:24](../../../../src/Meridian.Storage/SecurityMaster/SecurityMasterChangeOutbox.cs#L24).
 
-Review A4 / P4: the Security Master change outbox (migration 074). Every economic event append writes a change record in the same transaction, so every write origin produces exactly one record per event. Consumers claim with FOR UPDATE SKIP LOCKED, which cannot skip a late-committing event the way a global_sequence &gt; cursor reader can.
+Review A4 / P4: the Security Master change outbox (migration 075). Every economic event append writes a change record in the same transaction, so every write origin produces exactly one record per event. Consumers claim with FOR UPDATE SKIP LOCKED, which cannot skip a late-committing event the way a global_sequence &gt; cursor reader can.
 
 ```csharp
 public interface ISecurityMasterChangeOutbox
@@ -907,7 +907,7 @@ Qualified name: <code>Meridian.Storage.SecurityMaster.ISecurityMasterExceptionCa
 
 Source: [src/Meridian.Storage/SecurityMaster/SecurityMasterExceptionCases.cs:50](../../../../src/Meridian.Storage/SecurityMaster/SecurityMasterExceptionCases.cs#L50).
 
-Deployment-global Security Master exception cases (migration 076).
+Deployment-global Security Master exception cases (migration 077).
 
 ```csharp
 public interface ISecurityMasterExceptionCaseStore

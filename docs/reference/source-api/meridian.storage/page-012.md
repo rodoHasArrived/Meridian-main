@@ -80,7 +80,7 @@ Qualified name: <code>Meridian.Storage.SecurityMaster.PostgresSecurityMasterExce
 
 Source: [src/Meridian.Storage/SecurityMaster/SecurityMasterExceptionCases.cs:127](../../../../src/Meridian.Storage/SecurityMaster/SecurityMasterExceptionCases.cs#L127).
 
-PostgreSQL exception cases (migration 076).
+PostgreSQL exception cases (migration 077).
 
 ```csharp
 public sealed class PostgresSecurityMasterExceptionCaseStore : ISecurityMasterExceptionCaseStore
@@ -179,7 +179,7 @@ Qualified name: <code>Meridian.Storage.SecurityMaster.PostgresSecurityMasterRedi
 
 Source: [src/Meridian.Storage/SecurityMaster/SecurityMasterRedirects.cs:66](../../../../src/Meridian.Storage/SecurityMaster/SecurityMasterRedirects.cs#L66).
 
-PostgreSQL redirects (migration 075).
+PostgreSQL redirects (migration 076).
 
 ```csharp
 public sealed class PostgresSecurityMasterRedirectStore : ISecurityMasterRedirectStore

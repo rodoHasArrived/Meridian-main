@@ -95,7 +95,7 @@ Qualified name: <code>Meridian.Storage.SecurityMaster.ISecurityMasterRedirectSto
 
 Source: [src/Meridian.Storage/SecurityMaster/SecurityMasterRedirects.cs:16](../../../../src/Meridian.Storage/SecurityMaster/SecurityMasterRedirects.cs#L16).
 
-Durable survivorship redirects (migration 075).
+Durable survivorship redirects (migration 076).
 
 ```csharp
 public interface ISecurityMasterRedirectStore
@@ -1025,7 +1025,7 @@ Qualified name: <code>Meridian.Storage.SecurityMaster.PostgresSecurityFactorObse
 
 Source: [src/Meridian.Storage/SecurityMaster/SecurityFactorObservations.cs:55](../../../../src/Meridian.Storage/SecurityMaster/SecurityFactorObservations.cs#L55).
 
-PostgreSQL factor observations (migration 077).
+PostgreSQL factor observations (migration 078).
 
 ```csharp
 public sealed class PostgresSecurityFactorObservationStore : ISecurityFactorObservationStore

@@ -2,7 +2,7 @@
 
 # `security-master-contracts` data objects - page 5 of 8
 
-Objects 321-400 of 620. References crossing pages remain available in the dependency manifest.
+Objects 321-400 of 626. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
@@ -10,6 +10,9 @@ classDiagram
     class Meridian_Contracts_SecurityMaster_ResolveConflictRequest["ResolveConflictRequest"] {
         +string? ChosenWinnerSource
         +Guid ConflictId
+        +bool? IsPolicyDeviation
+        +string? PolicyRule
+        +string? PolicyWinnerSource
         +string? Reason
         +string Resolution
         +string ResolvedBy

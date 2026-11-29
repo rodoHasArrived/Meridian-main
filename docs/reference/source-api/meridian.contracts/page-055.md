@@ -6,6 +6,190 @@
 
 Each entry retains source-declared members and XML summaries. See the index for lexical scope limitations.
 
+## SecurityClassificationDriftEntryDto
+
+Qualified name: <code>Meridian.Contracts.SecurityMaster.SecurityClassificationDriftEntryDto</code>. Kind: `record`.
+
+Source: [src/Meridian.Contracts/SecurityMaster/SecurityMasterClassificationDrift.cs:17](../../../../src/Meridian.Contracts/SecurityMaster/SecurityMasterClassificationDrift.cs#L17).
+
+One group of active securities whose latest retained event recorded a classification that the current asset-class taxonomy now derives differently (for example a Swap recorded under the ListedDerivative family before the taxonomy moved it to OtcDerivative).
+
+```csharp
+public sealed record SecurityClassificationDriftEntryDto(string TypeName, string StoredAssetClass, string? StoredAssetFamily, string CurrentAssetClass, string? CurrentAssetFamily, int SecurityCount, IReadOnlyList<Guid> SecurityIds);
+```
+
+## SecurityClassificationDriftReportDto
+
+Qualified name: <code>Meridian.Contracts.SecurityMaster.SecurityClassificationDriftReportDto</code>. Kind: `record`.
+
+Source: [src/Meridian.Contracts/SecurityMaster/SecurityMasterClassificationDrift.cs:32](../../../../src/Meridian.Contracts/SecurityMaster/SecurityMasterClassificationDrift.cs#L32).
+
+Report of active securities whose retained classification differs from the one the current taxonomy derives. Classification is derived on read, so every current projection, snapshot and export already shows the current labels; only retained events keep the old ones, and they are append-only. Building the report changes nothing.
+
+```csharp
+public sealed record SecurityClassificationDriftReportDto(DateTimeOffset GeneratedAt, int SecuritiesScanned, int UnreadableCount, int WithoutRetainedClassificationCount, int DriftedSecurityCount, IReadOnlyList<SecurityClassificationDriftEntryDto> Entries);
+```
+
+## SecurityClosePriceApprovalDto
+
+Qualified name: <code>Meridian.Contracts.SecurityMaster.SecurityClosePriceApprovalDto</code>. Kind: `record`.
+
+Source: [src/Meridian.Contracts/SecurityMaster/SecurityMasterClosePrices.cs:38](../../../../src/Meridian.Contracts/SecurityMaster/SecurityMasterClosePrices.cs#L38).
+
+Independent review bound to the exact immutable snapshot digest.
+
+```csharp
+public sealed record SecurityClosePriceApprovalDto(Guid SnapshotId, string SnapshotSha256, string Reviewer, string Rationale, DateTimeOffset ApprovedAt);
+```
+
+## SecurityClosePriceBlockerDto
+
+Qualified name: <code>Meridian.Contracts.SecurityMaster.SecurityClosePriceBlockerDto</code>. Kind: `record`.
+
+Source: [src/Meridian.Contracts/SecurityMaster/SecurityMasterClosePrices.cs:25](../../../../src/Meridian.Contracts/SecurityMaster/SecurityMasterClosePrices.cs#L25).
+
+```csharp
+public sealed record SecurityClosePriceBlockerDto(Guid SecurityId, string Code, string Reason);
+```
+
+## SecurityClosePriceEvidence
+
+Qualified name: <code>Meridian.Contracts.SecurityMaster.SecurityClosePriceEvidence</code>. Kind: `class`.
+
+Source: [src/Meridian.Contracts/SecurityMaster/SecurityMasterClosePrices.cs:43](../../../../src/Meridian.Contracts/SecurityMaster/SecurityMasterClosePrices.cs#L43).
+
+Shared fail-closed evidence rules used at both application and durable write boundaries.
+
+```csharp
+public static class SecurityClosePriceEvidence
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public static string Digest(SecurityClosePriceSnapshotDto snapshot) =&gt; …;</code> | [src/Meridian.Contracts/SecurityMaster/SecurityMasterClosePrices.cs:45](../../../../src/Meridian.Contracts/SecurityMaster/SecurityMasterClosePrices.cs#L45) |  |
+| <code>public static string CreationCommandDigest(CreateSecurityClosePriceSetRequest request);</code> | [src/Meridian.Contracts/SecurityMaster/SecurityMasterClosePrices.cs:49](../../../../src/Meridian.Contracts/SecurityMaster/SecurityMasterClosePrices.cs#L49) | Identifies the normalized command without generated timestamps, receipts or live observations. |
+| <code>public static IReadOnlyList&lt;SecurityClosePriceBlockerDto&gt; Assess(IReadOnlyList&lt;SecurityClosePriceLineDto&gt; lines, decimal maxDispersionPercent);</code> | [src/Meridian.Contracts/SecurityMaster/SecurityMasterClosePrices.cs:65](../../../../src/Meridian.Contracts/SecurityMaster/SecurityMasterClosePrices.cs#L65) |  |
+| <code>public static void Validate(SecurityClosePriceSnapshotDto snapshot);</code> | [src/Meridian.Contracts/SecurityMaster/SecurityMasterClosePrices.cs:109](../../../../src/Meridian.Contracts/SecurityMaster/SecurityMasterClosePrices.cs#L109) |  |
+| <code>public static void ValidateApproval(SecurityClosePriceSnapshotDto snapshot, SecurityClosePriceApprovalDto approval);</code> | [src/Meridian.Contracts/SecurityMaster/SecurityMasterClosePrices.cs:165](../../../../src/Meridian.Contracts/SecurityMaster/SecurityMasterClosePrices.cs#L165) |  |
+
+## SecurityClosePriceInputDto
+
+Qualified name: <code>Meridian.Contracts.SecurityMaster.SecurityClosePriceInputDto</code>. Kind: `record`.
+
+Source: [src/Meridian.Contracts/SecurityMaster/SecurityMasterClosePrices.cs:9](../../../../src/Meridian.Contracts/SecurityMaster/SecurityMasterClosePrices.cs#L9).
+
+```csharp
+public sealed record SecurityClosePriceInputDto(Guid SecurityId, SecurityClosePriceOverrideDto? Override = null);
+```
+
+## SecurityClosePriceLineDto
+
+Qualified name: <code>Meridian.Contracts.SecurityMaster.SecurityClosePriceLineDto</code>. Kind: `record`.
+
+Source: [src/Meridian.Contracts/SecurityMaster/SecurityMasterClosePrices.cs:22](../../../../src/Meridian.Contracts/SecurityMaster/SecurityMasterClosePrices.cs#L22).
+
+```csharp
+public sealed record SecurityClosePriceLineDto(Guid SecurityId, SecurityPriceGoldenCopyDto? Selection, IReadOnlyList<SecurityRawPriceDto> Observations, SecurityClosePriceOverrideDto? Override, decimal? ClosePrice, SecurityPriceUnit Unit);
+```
+
+## SecurityClosePriceOverrideDto
+
+Qualified name: <code>Meridian.Contracts.SecurityMaster.SecurityClosePriceOverrideDto</code>. Kind: `record`.
+
+Source: [src/Meridian.Contracts/SecurityMaster/SecurityMasterClosePrices.cs:8](../../../../src/Meridian.Contracts/SecurityMaster/SecurityMasterClosePrices.cs#L8).
+
+A supported manual adjustment; the original selected source evidence remains retained.
+
+```csharp
+public sealed record SecurityClosePriceOverrideDto(decimal Price, SecurityPriceUnit Unit, string Rationale, string EvidenceReference);
+```
+
+## SecurityClosePriceSetDto
+
+Qualified name: <code>Meridian.Contracts.SecurityMaster.SecurityClosePriceSetDto</code>. Kind: `record`.
+
+Source: [src/Meridian.Contracts/SecurityMaster/SecurityMasterClosePrices.cs:40](../../../../src/Meridian.Contracts/SecurityMaster/SecurityMasterClosePrices.cs#L40).
+
+```csharp
+public sealed record SecurityClosePriceSetDto(SecurityClosePriceSnapshotDto Snapshot, SecurityClosePriceApprovalDto? Approval);
+```
+
+## SecurityClosePriceSnapshotDto
+
+Qualified name: <code>Meridian.Contracts.SecurityMaster.SecurityClosePriceSnapshotDto</code>. Kind: `record`.
+
+Source: [src/Meridian.Contracts/SecurityMaster/SecurityMasterClosePrices.cs:28](../../../../src/Meridian.Contracts/SecurityMaster/SecurityMasterClosePrices.cs#L28).
+
+An immutable review input. Corrections append a contiguous linked version.
+
+```csharp
+public sealed record SecurityClosePriceSnapshotDto(Guid SnapshotId, string AccountId, string BookId, DateOnly ValuationDate, int Version, Guid? CorrectsSnapshotId, string? CorrectionRationale, DateTimeOffset EvaluatedAsOf, DateTimeOffset KnowledgeAsOf, decimal MaxSourceDispersionPercent, string CreatedBy, DateTimeOffset CreatedAt, IReadOnlyList<SecurityClosePriceLineDto> Lines, IReadOnlyList<SecurityClosePriceBlockerDto> Blockers, [property : JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? CreationCommandDigest = null, [property : JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? RequestedKnowledgeAsOf = null);
+```
+
+## SecurityCodecInputs
+
+Qualified name: <code>Meridian.Contracts.SecurityMaster.SecurityCodecInputs</code>. Kind: `enum`.
+
+Source: [src/Meridian.Contracts/SecurityMaster/SecurityAssetTermsCodecBindings.cs:74](../../../../src/Meridian.Contracts/SecurityMaster/SecurityAssetTermsCodecBindings.cs#L74).
+
+Inputs a class&#x27;s decode reads beyond the schema-bound terms.
+
+```csharp
+public enum SecurityCodecInputs
+```
+
+Enum declarations:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>None = 0</code> | [src/Meridian.Contracts/SecurityMaster/SecurityAssetTermsCodecBindings.cs:76](../../../../src/Meridian.Contracts/SecurityMaster/SecurityAssetTermsCodecBindings.cs#L76) |  |
+| <code>VersionedTerms = 1</code> | [src/Meridian.Contracts/SecurityMaster/SecurityAssetTermsCodecBindings.cs:78](../../../../src/Meridian.Contracts/SecurityMaster/SecurityAssetTermsCodecBindings.cs#L78) | The row&#x27;s versioned-term decoding, for versioned containers inside a list entry. |
+| <code>EconomicSchedules = 2</code> | [src/Meridian.Contracts/SecurityMaster/SecurityAssetTermsCodecBindings.cs:80](../../../../src/Meridian.Contracts/SecurityMaster/SecurityAssetTermsCodecBindings.cs#L80) | The parsed and validated economic schedules (principal, factor, step coupon). |
+| <code>ResolvedTermsDocument = 4</code> | [src/Meridian.Contracts/SecurityMaster/SecurityAssetTermsCodecBindings.cs:82](../../../../src/Meridian.Contracts/SecurityMaster/SecurityAssetTermsCodecBindings.cs#L82) | The profile-resolved terms document, for a list read from it. |
+
+## SecurityComparisonPriceDto
+
+Qualified name: <code>Meridian.Contracts.SecurityMaster.SecurityComparisonPriceDto</code>. Kind: `record`.
+
+Source: [src/Meridian.Contracts/SecurityMaster/SecurityMasterPricing.cs:77](../../../../src/Meridian.Contracts/SecurityMaster/SecurityMasterPricing.cs#L77).
+
+A price from one comparison source alongside its deviation from the golden copy.
+
+```csharp
+public sealed record SecurityComparisonPriceDto(string SourceId, decimal Price, DateTimeOffset PriceAsOf, decimal? PctDiffFromGoldenCopy, SecurityPriceUnit Unit = SecurityPriceUnit.Unspecified)
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public SecurityPriceQuotationEvidence? Quotation { get; init; }</code> | [src/Meridian.Contracts/SecurityMaster/SecurityMasterPricing.cs:85](../../../../src/Meridian.Contracts/SecurityMaster/SecurityMasterPricing.cs#L85) |  |
+
+## SecurityCouponKind
+
+Qualified name: <code>Meridian.Contracts.SecurityMaster.SecurityCouponKind</code>. Kind: `enum`.
+
+Source: [src/Meridian.Contracts/SecurityMaster/StructuredCashFlowTerms.cs:6](../../../../src/Meridian.Contracts/SecurityMaster/StructuredCashFlowTerms.cs#L6).
+
+The contractual coupon structure; absence never asserts a zero coupon.
+
+```csharp
+public enum SecurityCouponKind
+```
+
+Enum declarations:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>Unknown</code> | [src/Meridian.Contracts/SecurityMaster/StructuredCashFlowTerms.cs:6](../../../../src/Meridian.Contracts/SecurityMaster/StructuredCashFlowTerms.cs#L6) |  |
+| <code>Fixed</code> | [src/Meridian.Contracts/SecurityMaster/StructuredCashFlowTerms.cs:6](../../../../src/Meridian.Contracts/SecurityMaster/StructuredCashFlowTerms.cs#L6) |  |
+| <code>Floating</code> | [src/Meridian.Contracts/SecurityMaster/StructuredCashFlowTerms.cs:6](../../../../src/Meridian.Contracts/SecurityMaster/StructuredCashFlowTerms.cs#L6) |  |
+| <code>ZeroCoupon</code> | [src/Meridian.Contracts/SecurityMaster/StructuredCashFlowTerms.cs:6](../../../../src/Meridian.Contracts/SecurityMaster/StructuredCashFlowTerms.cs#L6) |  |
+| <code>Step</code> | [src/Meridian.Contracts/SecurityMaster/StructuredCashFlowTerms.cs:6](../../../../src/Meridian.Contracts/SecurityMaster/StructuredCashFlowTerms.cs#L6) |  |
+| <code>InflationLinked</code> | [src/Meridian.Contracts/SecurityMaster/StructuredCashFlowTerms.cs:6](../../../../src/Meridian.Contracts/SecurityMaster/StructuredCashFlowTerms.cs#L6) |  |
+
 ## SecurityCouponRateUnit
 
 Qualified name: <code>Meridian.Contracts.SecurityMaster.SecurityCouponRateUnit</code>. Kind: `enum`.
@@ -230,11 +414,75 @@ public sealed record SecurityDistributionCorporateActionTerms(string EventType, 
 
 Qualified name: <code>Meridian.Contracts.SecurityMaster.SecurityEconomicDefinitionRecord</code>. Kind: `record`.
 
-Source: [src/Meridian.Contracts/SecurityMaster/SecurityDtos.cs:99](../../../../src/Meridian.Contracts/SecurityMaster/SecurityDtos.cs#L99).
+Source: [src/Meridian.Contracts/SecurityMaster/SecurityDtos.cs:121](../../../../src/Meridian.Contracts/SecurityMaster/SecurityDtos.cs#L121).
 
 ```csharp
 public sealed record SecurityEconomicDefinitionRecord(Guid SecurityId, string AssetClass, string? AssetFamily, string SubType, string TypeName, string? IssuerType, string? RiskCountry, SecurityStatusDto Status, string DisplayName, string Currency, JsonElement Classification, JsonElement CommonTerms, JsonElement EconomicTerms, JsonElement Provenance, long Version, DateTimeOffset EffectiveFrom, DateTimeOffset? EffectiveTo, IReadOnlyList<SecurityIdentifierDto> Identifiers, string? LegacyAssetClass, JsonElement? LegacyAssetSpecificTerms);
 ```
+
+## SecurityEconomicDisposition
+
+Qualified name: <code>Meridian.Contracts.SecurityMaster.SecurityEconomicDisposition</code>. Kind: `record`.
+
+Source: [src/Meridian.Contracts/SecurityMaster/SecurityEconomicDisposition.cs:17](../../../../src/Meridian.Contracts/SecurityMaster/SecurityEconomicDisposition.cs#L17).
+
+A consumer&#x27;s declared treatment of one structure.
+
+```csharp
+public sealed record SecurityEconomicDisposition(SecurityEconomicDispositionKind Kind, string? Code = null, string? Reason = null)
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public static SecurityEconomicDisposition Supported { get; } = new (SecurityEconomicDispositionKind.Supported);</code> | [src/Meridian.Contracts/SecurityMaster/SecurityEconomicDisposition.cs:22](../../../../src/Meridian.Contracts/SecurityMaster/SecurityEconomicDisposition.cs#L22) |  |
+| <code>public static SecurityEconomicDisposition NotApplicable(string reason) =&gt; …;</code> | [src/Meridian.Contracts/SecurityMaster/SecurityEconomicDisposition.cs:24](../../../../src/Meridian.Contracts/SecurityMaster/SecurityEconomicDisposition.cs#L24) |  |
+| <code>public static SecurityEconomicDisposition Blocked(string code, string reason) =&gt; …;</code> | [src/Meridian.Contracts/SecurityMaster/SecurityEconomicDisposition.cs:26](../../../../src/Meridian.Contracts/SecurityMaster/SecurityEconomicDisposition.cs#L26) |  |
+
+## SecurityEconomicDispositionKind
+
+Qualified name: <code>Meridian.Contracts.SecurityMaster.SecurityEconomicDispositionKind</code>. Kind: `enum`.
+
+Source: [src/Meridian.Contracts/SecurityMaster/SecurityEconomicDisposition.cs:4](../../../../src/Meridian.Contracts/SecurityMaster/SecurityEconomicDisposition.cs#L4).
+
+How one consumer treats one declared economic structure.
+
+```csharp
+public enum SecurityEconomicDispositionKind
+```
+
+Enum declarations:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>Supported</code> | [src/Meridian.Contracts/SecurityMaster/SecurityEconomicDisposition.cs:7](../../../../src/Meridian.Contracts/SecurityMaster/SecurityEconomicDisposition.cs#L7) | The consumer computes economics for the structure. |
+| <code>Blocked</code> | [src/Meridian.Contracts/SecurityMaster/SecurityEconomicDisposition.cs:10](../../../../src/Meridian.Contracts/SecurityMaster/SecurityEconomicDisposition.cs#L10) | The consumer refuses the structure with SecurityEconomicDisposition.Code. |
+| <code>NotApplicable</code> | [src/Meridian.Contracts/SecurityMaster/SecurityEconomicDisposition.cs:13](../../../../src/Meridian.Contracts/SecurityMaster/SecurityEconomicDisposition.cs#L13) | The structure carries no economics for this consumer (for example a zero coupon&#x27;s accrual). |
+
+## SecurityEconomicDispositions
+
+Qualified name: <code>Meridian.Contracts.SecurityMaster.SecurityEconomicDispositions</code>. Kind: `class`.
+
+Source: [src/Meridian.Contracts/SecurityMaster/SecurityEconomicDisposition.cs:35](../../../../src/Meridian.Contracts/SecurityMaster/SecurityEconomicDisposition.cs#L35).
+
+Review A3: one declared answer per (consumer, coupon structure) instead of scattered CouponType == &quot;Fixed&quot; checks. A consumer dispatches through ForCouponStructure; a structure the table does not list is BLOCKED, never silently passed. A coverage test enumerates every case of the F# BondCouponStructure union, so adding a case without declaring it here fails.
+
+```csharp
+public static class SecurityEconomicDispositions
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public const string AccountingAccrual = &quot;SecurityMasterAccountingEventService&quot;;</code> | [src/Meridian.Contracts/SecurityMaster/SecurityEconomicDisposition.cs:38](../../../../src/Meridian.Contracts/SecurityMaster/SecurityEconomicDisposition.cs#L38) | Consumer id for expected coupon accrual and receipt generation. |
+| <code>public const string CouponStructureUnsupported = &quot;SM_COUPON_STRUCTURE_UNSUPPORTED&quot;;</code> | [src/Meridian.Contracts/SecurityMaster/SecurityEconomicDisposition.cs:41](../../../../src/Meridian.Contracts/SecurityMaster/SecurityEconomicDisposition.cs#L41) | Issue code for a declared coupon structure a consumer does not support. |
+| <code>public const string RateResetTermsMissing = &quot;SM_RATE_RESET_TERMS_MISSING&quot;;</code> | [src/Meridian.Contracts/SecurityMaster/SecurityEconomicDisposition.cs:44](../../../../src/Meridian.Contracts/SecurityMaster/SecurityEconomicDisposition.cs#L44) | Issue code for a floating coupon that needs reset terms before accrual. |
+| <code>public static IReadOnlyList&lt;string&gt; CouponStructures { get; } = [&quot;Fixed&quot;, &quot;Floating&quot;, &quot;ZeroCoupon&quot;, &quot;Step&quot;, &quot;InflationLinked&quot;];</code> | [src/Meridian.Contracts/SecurityMaster/SecurityEconomicDisposition.cs:47](../../../../src/Meridian.Contracts/SecurityMaster/SecurityEconomicDisposition.cs#L47) | The coupon structure names the Bond codec writes (couponType). |
+| <code>public static IReadOnlyList&lt;string&gt; Consumers { get; } = [AccountingAccrual];</code> | [src/Meridian.Contracts/SecurityMaster/SecurityEconomicDisposition.cs:63](../../../../src/Meridian.Contracts/SecurityMaster/SecurityEconomicDisposition.cs#L63) | The consumers this table declares. |
+| <code>public static bool IsDeclared(string consumer, string couponStructure) =&gt; …;</code> | [src/Meridian.Contracts/SecurityMaster/SecurityEconomicDisposition.cs:66](../../../../src/Meridian.Contracts/SecurityMaster/SecurityEconomicDisposition.cs#L66) | Whether the table declares the pair explicitly (coverage tests use this). |
+| <code>public static SecurityEconomicDisposition ForCouponStructure(string consumer, string couponStructure);</code> | [src/Meridian.Contracts/SecurityMaster/SecurityEconomicDisposition.cs:73](../../../../src/Meridian.Contracts/SecurityMaster/SecurityEconomicDisposition.cs#L73) | The declared disposition, matching the structure case-insensitively. An undeclared structure is SecurityEconomicDispositionKind.Blocked with CouponStructureUnsupported. |
 
 ## SecurityEconomicScheduleKind
 
@@ -367,7 +615,7 @@ public sealed record SecurityEvidenceLinkDto(string EvidenceKind, string Evidenc
 
 Qualified name: <code>Meridian.Contracts.SecurityMaster.SecurityFactorHistoryConflict</code>. Kind: `record`.
 
-Source: [src/Meridian.Contracts/SecurityMaster/SecurityFactorHistory.cs:27](../../../../src/Meridian.Contracts/SecurityMaster/SecurityFactorHistory.cs#L27).
+Source: [src/Meridian.Contracts/SecurityMaster/SecurityFactorHistory.cs:33](../../../../src/Meridian.Contracts/SecurityMaster/SecurityFactorHistory.cs#L33).
 
 Two sources that state different factors for the same date.
 
@@ -379,9 +627,9 @@ public sealed record SecurityFactorHistoryConflict(DateOnly AsOfDate, IReadOnlyL
 
 Qualified name: <code>Meridian.Contracts.SecurityMaster.SecurityFactorHistoryDto</code>. Kind: `record`.
 
-Source: [src/Meridian.Contracts/SecurityMaster/SecurityFactorHistory.cs:37](../../../../src/Meridian.Contracts/SecurityMaster/SecurityFactorHistory.cs#L37).
+Source: [src/Meridian.Contracts/SecurityMaster/SecurityFactorHistory.cs:44](../../../../src/Meridian.Contracts/SecurityMaster/SecurityFactorHistory.cs#L44).
 
-Dated factor history for a factor-amortizing security: the declared schedule, the factors observed from effective principal paydowns, and a dated scalar factor, in date order. One point is kept per date; when sources disagree on a date the paydown wins (it is the observed event), then the schedule, and the disagreement is listed in Conflicts.
+Dated factor history for a factor-amortizing security: recorded factor observations, the declared schedule, the factors observed from effective principal paydowns, and a dated scalar factor, in date order. One point is kept per date; when sources disagree on a date a recorded observation wins (it carries restatements, review C3), then the paydown, then the schedule, and the disagreement is listed in Conflicts.
 
 ```csharp
 public sealed record SecurityFactorHistoryDto(Guid SecurityId, IReadOnlyList<SecurityFactorHistoryPoint> Points, IReadOnlyList<SecurityFactorHistoryConflict> Conflicts)
@@ -391,13 +639,13 @@ Declared public members:
 
 | Declaration | Source | Summary |
 | --- | --- | --- |
-| <code>public decimal? FactorAsOf(DateOnly asOf) =&gt; …;</code> | [src/Meridian.Contracts/SecurityMaster/SecurityFactorHistory.cs:43](../../../../src/Meridian.Contracts/SecurityMaster/SecurityFactorHistory.cs#L43) | The factor in effect on asOf: the latest point dated on or before it. |
+| <code>public decimal? FactorAsOf(DateOnly asOf) =&gt; …;</code> | [src/Meridian.Contracts/SecurityMaster/SecurityFactorHistory.cs:50](../../../../src/Meridian.Contracts/SecurityMaster/SecurityFactorHistory.cs#L50) | The factor in effect on asOf: the latest point dated on or before it. |
 
 ## SecurityFactorHistoryPoint
 
 Qualified name: <code>Meridian.Contracts.SecurityMaster.SecurityFactorHistoryPoint</code>. Kind: `record`.
 
-Source: [src/Meridian.Contracts/SecurityMaster/SecurityFactorHistory.cs:20](../../../../src/Meridian.Contracts/SecurityMaster/SecurityFactorHistory.cs#L20).
+Source: [src/Meridian.Contracts/SecurityMaster/SecurityFactorHistory.cs:26](../../../../src/Meridian.Contracts/SecurityMaster/SecurityFactorHistory.cs#L26).
 
 One dated factor observation.
 
@@ -409,7 +657,7 @@ public sealed record SecurityFactorHistoryPoint(DateOnly AsOfDate, decimal Facto
 
 Qualified name: <code>Meridian.Contracts.SecurityMaster.SecurityFactorHistoryProjector</code>. Kind: `class`.
 
-Source: [src/Meridian.Contracts/SecurityMaster/SecurityFactorHistory.cs:48](../../../../src/Meridian.Contracts/SecurityMaster/SecurityFactorHistory.cs#L48).
+Source: [src/Meridian.Contracts/SecurityMaster/SecurityFactorHistory.cs:55](../../../../src/Meridian.Contracts/SecurityMaster/SecurityFactorHistory.cs#L55).
 
 Builds SecurityFactorHistoryDto from resolved terms and corporate actions.
 
@@ -421,7 +669,7 @@ Declared public members:
 
 | Declaration | Source | Summary |
 | --- | --- | --- |
-| <code>public static SecurityFactorHistoryDto Build(Guid securityId, StructuredCashFlowTerms terms, DateOnly? currentFactorDate, IReadOnlyList&lt;CorporateActionDto&gt; actions, DateTimeOffset asOf);</code> | [src/Meridian.Contracts/SecurityMaster/SecurityFactorHistory.cs:50](../../../../src/Meridian.Contracts/SecurityMaster/SecurityFactorHistory.cs#L50) |  |
+| <code>public static SecurityFactorHistoryDto Build(Guid securityId, StructuredCashFlowTerms terms, DateOnly? currentFactorDate, IReadOnlyList&lt;CorporateActionDto&gt; actions, DateTimeOffset asOf, IReadOnlyList&lt;(DateOnly EffectiveDate, decimal Factor)&gt;? observations = null);</code> | [src/Meridian.Contracts/SecurityMaster/SecurityFactorHistory.cs:57](../../../../src/Meridian.Contracts/SecurityMaster/SecurityFactorHistory.cs#L57) |  |
 
 ## SecurityFactorSource
 
@@ -442,12 +690,13 @@ Enum declarations:
 | <code>TermsSchedule</code> | [src/Meridian.Contracts/SecurityMaster/SecurityFactorHistory.cs:10](../../../../src/Meridian.Contracts/SecurityMaster/SecurityFactorHistory.cs#L10) | A point of the declared factor schedule in the security&#x27;s terms. |
 | <code>PrincipalPaydown</code> | [src/Meridian.Contracts/SecurityMaster/SecurityFactorHistory.cs:13](../../../../src/Meridian.Contracts/SecurityMaster/SecurityFactorHistory.cs#L13) | The post-paydown factor recorded on an effective principal-paydown corporate action. |
 | <code>CurrentFactor</code> | [src/Meridian.Contracts/SecurityMaster/SecurityFactorHistory.cs:16](../../../../src/Meridian.Contracts/SecurityMaster/SecurityFactorHistory.cs#L16) | The scalar current factor in the terms, dated by its retained factor date. |
+| <code>Observation</code> | [src/Meridian.Contracts/SecurityMaster/SecurityFactorHistory.cs:22](../../../../src/Meridian.Contracts/SecurityMaster/SecurityFactorHistory.cs#L22) | A recorded factor observation (review C3): the latest recorded observation for its effective date, so a restatement replaces the earlier value without a terms revision. |
 
 ## SecurityFieldProvenance
 
 Qualified name: <code>Meridian.Contracts.SecurityMaster.SecurityFieldProvenance</code>. Kind: `record`.
 
-Source: [src/Meridian.Contracts/SecurityMaster/SecurityMasterProvenance.cs:46](../../../../src/Meridian.Contracts/SecurityMaster/SecurityMasterProvenance.cs#L46).
+Source: [src/Meridian.Contracts/SecurityMaster/SecurityMasterProvenance.cs:38](../../../../src/Meridian.Contracts/SecurityMaster/SecurityMasterProvenance.cs#L38).
 
 Field-level provenance: which source system asserted the value at FieldPath, as of when, and with what confidence (null when the source carries no confidence score — never fabricated).
 
@@ -459,7 +708,7 @@ public sealed record SecurityFieldProvenance(string FieldPath, string SourceSyst
 
 Qualified name: <code>Meridian.Contracts.SecurityMaster.SecurityFieldProvenanceOrigins</code>. Kind: `class`.
 
-Source: [src/Meridian.Contracts/SecurityMaster/SecurityMasterProvenance.cs:58](../../../../src/Meridian.Contracts/SecurityMaster/SecurityMasterProvenance.cs#L58).
+Source: [src/Meridian.Contracts/SecurityMaster/SecurityMasterProvenance.cs:50](../../../../src/Meridian.Contracts/SecurityMaster/SecurityMasterProvenance.cs#L50).
 
 Canonical origins for persisted field-level provenance rows. The origin distinguishes canonical golden-record attribution from overlay annotations, so an operator edit can never masquerade as (or clobber) a conflict-resolution winner.
 
@@ -471,15 +720,15 @@ Declared public members:
 
 | Declaration | Source | Summary |
 | --- | --- | --- |
-| <code>public const string ConflictResolution = &quot;ConflictResolution&quot;;</code> | [src/Meridian.Contracts/SecurityMaster/SecurityMasterProvenance.cs:61](../../../../src/Meridian.Contracts/SecurityMaster/SecurityMasterProvenance.cs#L61) | The attribution written when a golden-record conflict resolves to a winning source. |
-| <code>public const string OperatorFieldEdit = &quot;OperatorFieldEdit&quot;;</code> | [src/Meridian.Contracts/SecurityMaster/SecurityMasterProvenance.cs:64](../../../../src/Meridian.Contracts/SecurityMaster/SecurityMasterProvenance.cs#L64) | The attribution written when an operator stages an overlay field edit. |
-| <code>public const string CanonicalWrite = &quot;CanonicalWrite&quot;;</code> | [src/Meridian.Contracts/SecurityMaster/SecurityMasterProvenance.cs:72](../../../../src/Meridian.Contracts/SecurityMaster/SecurityMasterProvenance.cs#L72) | The attribution written when an ordinary canonical create/amend changes a governed field — the per-field record of WHICH source supplied the current value, kept so conflict detection can name the true incumbent even when the field was never conflicted (record-level provenance flips on every amendment and cannot answer that question). |
+| <code>public const string ConflictResolution = &quot;ConflictResolution&quot;;</code> | [src/Meridian.Contracts/SecurityMaster/SecurityMasterProvenance.cs:53](../../../../src/Meridian.Contracts/SecurityMaster/SecurityMasterProvenance.cs#L53) | The attribution written when a golden-record conflict resolves to a winning source. |
+| <code>public const string OperatorFieldEdit = &quot;OperatorFieldEdit&quot;;</code> | [src/Meridian.Contracts/SecurityMaster/SecurityMasterProvenance.cs:56](../../../../src/Meridian.Contracts/SecurityMaster/SecurityMasterProvenance.cs#L56) | The attribution written when an operator stages an overlay field edit. |
+| <code>public const string CanonicalWrite = &quot;CanonicalWrite&quot;;</code> | [src/Meridian.Contracts/SecurityMaster/SecurityMasterProvenance.cs:64](../../../../src/Meridian.Contracts/SecurityMaster/SecurityMasterProvenance.cs#L64) | The attribution written when an ordinary canonical create/amend changes a governed field — the per-field record of WHICH source supplied the current value, kept so conflict detection can name the true incumbent even when the field was never conflicted (record-level provenance flips on every amendment and cannot answer that question). |
 
 ## SecurityFieldProvenanceRecord
 
 Qualified name: <code>Meridian.Contracts.SecurityMaster.SecurityFieldProvenanceRecord</code>. Kind: `record`.
 
-Source: [src/Meridian.Contracts/SecurityMaster/SecurityMasterProvenance.cs:81](../../../../src/Meridian.Contracts/SecurityMaster/SecurityMasterProvenance.cs#L81).
+Source: [src/Meridian.Contracts/SecurityMaster/SecurityMasterProvenance.cs:73](../../../../src/Meridian.Contracts/SecurityMaster/SecurityMasterProvenance.cs#L73).
 
 A persisted field-level provenance row: the durable form of SecurityFieldProvenance, keyed by (security, field path, origin). OriginReference points back at the artifact that asserted the attribution — the conflict id for conflict resolutions, the revision id for operator field edits — so lineage is traceable to its governing record.
 
@@ -491,7 +740,7 @@ Declared public members:
 
 | Declaration | Source | Summary |
 | --- | --- | --- |
-| <code>public SecurityFieldProvenance ToFieldProvenance() =&gt; …;</code> | [src/Meridian.Contracts/SecurityMaster/SecurityMasterProvenance.cs:99](../../../../src/Meridian.Contracts/SecurityMaster/SecurityMasterProvenance.cs#L99) | Projects the durable row onto the display-level field-provenance shape. |
+| <code>public SecurityFieldProvenance ToFieldProvenance() =&gt; …;</code> | [src/Meridian.Contracts/SecurityMaster/SecurityMasterProvenance.cs:91](../../../../src/Meridian.Contracts/SecurityMaster/SecurityMasterProvenance.cs#L91) | Projects the durable row onto the display-level field-provenance shape. |
 
 ## SecurityForwardCurve
 
@@ -625,260 +874,3 @@ Declared public members:
 | <code>public static string GetOrComputeNormalizedValue(SecurityIdentifierDto identifier);</code> | [src/Meridian.Contracts/SecurityMaster/SecurityIdentifierNormalizer.cs:107](../../../../src/Meridian.Contracts/SecurityMaster/SecurityIdentifierNormalizer.cs#L107) |  |
 | <code>public static string GetOrComputeNormalizedProvider(SecurityIdentifierDto identifier);</code> | [src/Meridian.Contracts/SecurityMaster/SecurityIdentifierNormalizer.cs:115](../../../../src/Meridian.Contracts/SecurityMaster/SecurityIdentifierNormalizer.cs#L115) |  |
 | <code>public static bool TryValidateFormat(SecurityIdentifierKind kind, string? value, out string? message);</code> | [src/Meridian.Contracts/SecurityMaster/SecurityIdentifierNormalizer.cs:123](../../../../src/Meridian.Contracts/SecurityMaster/SecurityIdentifierNormalizer.cs#L123) |  |
-
-## SecurityIncomeCashFlow
-
-Qualified name: <code>Meridian.Contracts.SecurityMaster.SecurityIncomeCashFlow</code>. Kind: `record`.
-
-Source: [src/Meridian.Contracts/SecurityMaster/SecurityIncomeCashFlows.cs:38](../../../../src/Meridian.Contracts/SecurityMaster/SecurityIncomeCashFlows.cs#L38).
-
-One declared income cash flow, per unit held, derived from an effective (amendment-folded, non-cancelled) corporate action. Amounts are per share or fund unit in Currency; holders multiply by their position at RecordDate (or ExDate).
-
-```csharp
-public sealed record SecurityIncomeCashFlow(Guid CorpActId, string EventType, SecurityIncomeCashFlowKind Kind, SecurityIncomeComponent Component, DateOnly ExDate, DateOnly? RecordDate, DateOnly PaymentDate, decimal AmountPerUnit, string Currency, bool IsIncome);
-```
-
-## SecurityIncomeCashFlowGap
-
-Qualified name: <code>Meridian.Contracts.SecurityMaster.SecurityIncomeCashFlowGap</code>. Kind: `record`.
-
-Source: [src/Meridian.Contracts/SecurityMaster/SecurityIncomeCashFlows.cs:51](../../../../src/Meridian.Contracts/SecurityMaster/SecurityIncomeCashFlows.cs#L51).
-
-A corporate action that is a cash distribution but could not be placed on the schedule.
-
-```csharp
-public sealed record SecurityIncomeCashFlowGap(Guid CorpActId, string EventType, DateOnly ExDate, string Reason);
-```
-
-## SecurityIncomeCashFlowKind
-
-Qualified name: <code>Meridian.Contracts.SecurityMaster.SecurityIncomeCashFlowKind</code>. Kind: `enum`.
-
-Source: [src/Meridian.Contracts/SecurityMaster/SecurityIncomeCashFlows.cs:7](../../../../src/Meridian.Contracts/SecurityMaster/SecurityIncomeCashFlows.cs#L7).
-
-What a declared income cash flow represents to the holder.
-
-```csharp
-public enum SecurityIncomeCashFlowKind
-```
-
-Enum declarations:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>Dividend</code> | [src/Meridian.Contracts/SecurityMaster/SecurityIncomeCashFlows.cs:10](../../../../src/Meridian.Contracts/SecurityMaster/SecurityIncomeCashFlows.cs#L10) | Regular cash dividend on an equity-like class. |
-| <code>SpecialDividend</code> | [src/Meridian.Contracts/SecurityMaster/SecurityIncomeCashFlows.cs:13](../../../../src/Meridian.Contracts/SecurityMaster/SecurityIncomeCashFlows.cs#L13) | Extraordinary cash dividend, tax-distinct from regular dividends. |
-| <code>FundDistribution</code> | [src/Meridian.Contracts/SecurityMaster/SecurityIncomeCashFlows.cs:16](../../../../src/Meridian.Contracts/SecurityMaster/SecurityIncomeCashFlows.cs#L16) | Cash distribution from a fund class (money market, investment fund, fund interest). |
-| <code>ReturnOfCapital</code> | [src/Meridian.Contracts/SecurityMaster/SecurityIncomeCashFlows.cs:19](../../../../src/Meridian.Contracts/SecurityMaster/SecurityIncomeCashFlows.cs#L19) | Capital returned to the holder; reduces cost basis and is not income. |
-
-## SecurityIncomeCashFlowProjector
-
-Qualified name: <code>Meridian.Contracts.SecurityMaster.SecurityIncomeCashFlowProjector</code>. Kind: `class`.
-
-Source: [src/Meridian.Contracts/SecurityMaster/SecurityIncomeCashFlows.cs:77](../../../../src/Meridian.Contracts/SecurityMaster/SecurityIncomeCashFlows.cs#L77).
-
-Builds the declared income schedule from a security&#x27;s corporate actions. Pure: the caller loads the actions; amendments and cancellations are folded by CorporateActionEffectiveStateProjector first, so only effective terms produce flows.
-
-```csharp
-public static class SecurityIncomeCashFlowProjector
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public static SecurityIncomeCashFlowScheduleDto Build(Guid securityId, string assetClass, IReadOnlyList&lt;CorporateActionDto&gt; actions, DateTimeOffset asOf, DateOnly? paymentFrom = null, DateOnly? paymentTo = null);</code> | [src/Meridian.Contracts/SecurityMaster/SecurityIncomeCashFlows.cs:79](../../../../src/Meridian.Contracts/SecurityMaster/SecurityIncomeCashFlows.cs#L79) |  |
-
-## SecurityIncomeCashFlowScheduleDto
-
-Qualified name: <code>Meridian.Contracts.SecurityMaster.SecurityIncomeCashFlowScheduleDto</code>. Kind: `record`.
-
-Source: [src/Meridian.Contracts/SecurityMaster/SecurityIncomeCashFlows.cs:64](../../../../src/Meridian.Contracts/SecurityMaster/SecurityIncomeCashFlows.cs#L64).
-
-Declared income schedule for a security: the cash flows for the asset classes whose SecurityCashFlowBehavior is recorded rather than calculated (SecurityCashFlowBehavior.Dividends, SecurityCashFlowBehavior.FundDistributions). Distributions that cannot be scheduled (no pay date, no amount, unknown component) are listed in Gaps instead of being silently dropped.
-
-```csharp
-public sealed record SecurityIncomeCashFlowScheduleDto(Guid SecurityId, string AssetClass, SecurityCashFlowBehavior CashFlowBehavior, DateTimeOffset AsOf, IReadOnlyList<SecurityIncomeCashFlow> Flows, IReadOnlyList<SecurityIncomeCashFlowGap> Gaps);
-```
-
-## SecurityIncomeComponent
-
-Qualified name: <code>Meridian.Contracts.SecurityMaster.SecurityIncomeComponent</code>. Kind: `enum`.
-
-Source: [src/Meridian.Contracts/SecurityMaster/SecurityIncomeCashFlows.cs:24](../../../../src/Meridian.Contracts/SecurityMaster/SecurityIncomeCashFlows.cs#L24).
-
-Tax component of a fund distribution, read from the distributionComponent payload key.
-
-```csharp
-public enum SecurityIncomeComponent
-```
-
-Enum declarations:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>Income</code> | [src/Meridian.Contracts/SecurityMaster/SecurityIncomeCashFlows.cs:26](../../../../src/Meridian.Contracts/SecurityMaster/SecurityIncomeCashFlows.cs#L26) |  |
-| <code>TaxExemptIncome</code> | [src/Meridian.Contracts/SecurityMaster/SecurityIncomeCashFlows.cs:27](../../../../src/Meridian.Contracts/SecurityMaster/SecurityIncomeCashFlows.cs#L27) |  |
-| <code>ShortTermCapitalGain</code> | [src/Meridian.Contracts/SecurityMaster/SecurityIncomeCashFlows.cs:28](../../../../src/Meridian.Contracts/SecurityMaster/SecurityIncomeCashFlows.cs#L28) |  |
-| <code>LongTermCapitalGain</code> | [src/Meridian.Contracts/SecurityMaster/SecurityIncomeCashFlows.cs:29](../../../../src/Meridian.Contracts/SecurityMaster/SecurityIncomeCashFlows.cs#L29) |  |
-| <code>ReturnOfCapital</code> | [src/Meridian.Contracts/SecurityMaster/SecurityIncomeCashFlows.cs:30](../../../../src/Meridian.Contracts/SecurityMaster/SecurityIncomeCashFlows.cs#L30) |  |
-
-## SecurityInstrumentTermDto
-
-Qualified name: <code>Meridian.Contracts.SecurityMaster.SecurityInstrumentTermDto</code>. Kind: `record`.
-
-Source: [src/Meridian.Contracts/SecurityMaster/SecurityInstrumentTerms.cs:62](../../../../src/Meridian.Contracts/SecurityMaster/SecurityInstrumentTerms.cs#L62).
-
-A source property or a missing declared field. Path is an RFC 6901 pointer into one of the two original term blocks. RawJson and numeric ValueText retain source lexemes without conversion. IsDeclared describes registry coverage; Present establishes shape only, never economic acceptance. A missing unit remains unspecified: currency, percent and quote conventions are never inferred.
-
-```csharp
-public sealed record SecurityInstrumentTermDto(string Path, string Key, string Label, string Group, string? DeclaredType, string JsonType, SecurityInstrumentTermState State, bool IsDeclared, bool Required, string? Role, string? ValueText, string? RawJson, string? Unit, SecurityInstrumentTermUnitStatus UnitStatus, string? UnitPath, string? ValidationMessage, IReadOnlyList<SecurityInstrumentTermDto> Children);
-```
-
-## SecurityInstrumentTermsDto
-
-Qualified name: <code>Meridian.Contracts.SecurityMaster.SecurityInstrumentTermsDto</code>. Kind: `record`.
-
-Source: [src/Meridian.Contracts/SecurityMaster/SecurityInstrumentTerms.cs:22](../../../../src/Meridian.Contracts/SecurityMaster/SecurityInstrumentTerms.cs#L22).
-
-A read-only view of the exact canonical terms at one stream version. JSON is transported as text so clients cannot round retained decimal tokens while deserializing this response. The fingerprint identifies the canonical term inputs, not a retained receipt, historical-visibility proof or edit authority.
-
-```csharp
-public sealed record SecurityInstrumentTermsDto(Guid SecurityId, string AssetClass, string Currency, long Version, DateTimeOffset EffectiveFrom, DateTimeOffset? EffectiveTo, DateTimeOffset RetrievedAtUtc, SecurityInstrumentTermsStatus Status, string Fingerprint, string TermsFormat, int AssetClassTermsVersion, SecurityInstrumentTermsSchemaDto Schema, SecurityInstrumentTermsSourceDto Source, string? CommonTermsJson, string? AssetSpecificTermsJson, IReadOnlyList<SecurityInstrumentTermDto> Fields, IReadOnlyList<string> Diagnostics);
-```
-
-## SecurityInstrumentTermsSchemaDto
-
-Qualified name: <code>Meridian.Contracts.SecurityMaster.SecurityInstrumentTermsSchemaDto</code>. Kind: `record`.
-
-Source: [src/Meridian.Contracts/SecurityMaster/SecurityInstrumentTerms.cs:41](../../../../src/Meridian.Contracts/SecurityMaster/SecurityInstrumentTerms.cs#L41).
-
-```csharp
-public sealed record SecurityInstrumentTermsSchemaDto(string AssetClass, int WriteVersion, int ReadVersion, string? LotUnit, string? CashFlowBehavior, string? ProfileId, int? ProfileVersion, string? ProfileStatus);
-```
-
-## SecurityInstrumentTermsSourceDto
-
-Qualified name: <code>Meridian.Contracts.SecurityMaster.SecurityInstrumentTermsSourceDto</code>. Kind: `record`.
-
-Source: [src/Meridian.Contracts/SecurityMaster/SecurityInstrumentTerms.cs:51](../../../../src/Meridian.Contracts/SecurityMaster/SecurityInstrumentTerms.cs#L51).
-
-```csharp
-public sealed record SecurityInstrumentTermsSourceDto(SecurityInstrumentTermsSourceStatus Status, string Summary, string? ProvenanceJson);
-```
-
-## SecurityInstrumentTermsSourceStatus
-
-Qualified name: <code>Meridian.Contracts.SecurityMaster.SecurityInstrumentTermsSourceStatus</code>. Kind: `enum`.
-
-Source: [src/Meridian.Contracts/SecurityMaster/SecurityInstrumentTerms.cs:15](../../../../src/Meridian.Contracts/SecurityMaster/SecurityInstrumentTerms.cs#L15).
-
-```csharp
-public enum SecurityInstrumentTermsSourceStatus
-```
-
-Enum declarations:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>Matched</code> | [src/Meridian.Contracts/SecurityMaster/SecurityInstrumentTerms.cs:15](../../../../src/Meridian.Contracts/SecurityMaster/SecurityInstrumentTerms.cs#L15) |  |
-| <code>Unavailable</code> | [src/Meridian.Contracts/SecurityMaster/SecurityInstrumentTerms.cs:15](../../../../src/Meridian.Contracts/SecurityMaster/SecurityInstrumentTerms.cs#L15) |  |
-| <code>VersionMismatch</code> | [src/Meridian.Contracts/SecurityMaster/SecurityInstrumentTerms.cs:15](../../../../src/Meridian.Contracts/SecurityMaster/SecurityInstrumentTerms.cs#L15) |  |
-
-## SecurityInstrumentTermsStatus
-
-Qualified name: <code>Meridian.Contracts.SecurityMaster.SecurityInstrumentTermsStatus</code>. Kind: `enum`.
-
-Source: [src/Meridian.Contracts/SecurityMaster/SecurityInstrumentTerms.cs:6](../../../../src/Meridian.Contracts/SecurityMaster/SecurityInstrumentTerms.cs#L6).
-
-```csharp
-public enum SecurityInstrumentTermsStatus
-```
-
-Enum declarations:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>Ready</code> | [src/Meridian.Contracts/SecurityMaster/SecurityInstrumentTerms.cs:6](../../../../src/Meridian.Contracts/SecurityMaster/SecurityInstrumentTerms.cs#L6) |  |
-| <code>ReviewRequired</code> | [src/Meridian.Contracts/SecurityMaster/SecurityInstrumentTerms.cs:6](../../../../src/Meridian.Contracts/SecurityMaster/SecurityInstrumentTerms.cs#L6) |  |
-| <code>Unsupported</code> | [src/Meridian.Contracts/SecurityMaster/SecurityInstrumentTerms.cs:6](../../../../src/Meridian.Contracts/SecurityMaster/SecurityInstrumentTerms.cs#L6) |  |
-
-## SecurityInstrumentTermState
-
-Qualified name: <code>Meridian.Contracts.SecurityMaster.SecurityInstrumentTermState</code>. Kind: `enum`.
-
-Source: [src/Meridian.Contracts/SecurityMaster/SecurityInstrumentTerms.cs:9](../../../../src/Meridian.Contracts/SecurityMaster/SecurityInstrumentTerms.cs#L9).
-
-```csharp
-public enum SecurityInstrumentTermState
-```
-
-Enum declarations:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>Present</code> | [src/Meridian.Contracts/SecurityMaster/SecurityInstrumentTerms.cs:9](../../../../src/Meridian.Contracts/SecurityMaster/SecurityInstrumentTerms.cs#L9) |  |
-| <code>Missing</code> | [src/Meridian.Contracts/SecurityMaster/SecurityInstrumentTerms.cs:9](../../../../src/Meridian.Contracts/SecurityMaster/SecurityInstrumentTerms.cs#L9) |  |
-| <code>Null</code> | [src/Meridian.Contracts/SecurityMaster/SecurityInstrumentTerms.cs:9](../../../../src/Meridian.Contracts/SecurityMaster/SecurityInstrumentTerms.cs#L9) |  |
-| <code>Invalid</code> | [src/Meridian.Contracts/SecurityMaster/SecurityInstrumentTerms.cs:9](../../../../src/Meridian.Contracts/SecurityMaster/SecurityInstrumentTerms.cs#L9) |  |
-| <code>Ambiguous</code> | [src/Meridian.Contracts/SecurityMaster/SecurityInstrumentTerms.cs:9](../../../../src/Meridian.Contracts/SecurityMaster/SecurityInstrumentTerms.cs#L9) |  |
-
-## SecurityInstrumentTermUnitStatus
-
-Qualified name: <code>Meridian.Contracts.SecurityMaster.SecurityInstrumentTermUnitStatus</code>. Kind: `enum`.
-
-Source: [src/Meridian.Contracts/SecurityMaster/SecurityInstrumentTerms.cs:12](../../../../src/Meridian.Contracts/SecurityMaster/SecurityInstrumentTerms.cs#L12).
-
-```csharp
-public enum SecurityInstrumentTermUnitStatus
-```
-
-Enum declarations:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>Explicit</code> | [src/Meridian.Contracts/SecurityMaster/SecurityInstrumentTerms.cs:12](../../../../src/Meridian.Contracts/SecurityMaster/SecurityInstrumentTerms.cs#L12) |  |
-| <code>Unspecified</code> | [src/Meridian.Contracts/SecurityMaster/SecurityInstrumentTerms.cs:12](../../../../src/Meridian.Contracts/SecurityMaster/SecurityInstrumentTerms.cs#L12) |  |
-| <code>NotApplicable</code> | [src/Meridian.Contracts/SecurityMaster/SecurityInstrumentTerms.cs:12](../../../../src/Meridian.Contracts/SecurityMaster/SecurityInstrumentTerms.cs#L12) |  |
-
-## SecurityInterestSupport
-
-Qualified name: <code>Meridian.Contracts.SecurityMaster.SecurityInterestSupport</code>. Kind: `class`.
-
-Source: [src/Meridian.Contracts/SecurityMaster/SecurityInterestSupport.cs:7](../../../../src/Meridian.Contracts/SecurityMaster/SecurityInterestSupport.cs#L7).
-
-Shared refusal for readers whose cash and posting models cannot represent signed interest.
-
-```csharp
-public static class SecurityInterestSupport
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public const string NegativeInterestUnsupported = &quot;NegativeInterestUnsupported&quot;;</code> | [src/Meridian.Contracts/SecurityMaster/SecurityInterestSupport.cs:9](../../../../src/Meridian.Contracts/SecurityMaster/SecurityInterestSupport.cs#L9) |  |
-| <code>public const string NegativeInterestReason = &quot;Negative interest requires a supported signed-interest model; no cash flows or accruals were generated.&quot;;</code> | [src/Meridian.Contracts/SecurityMaster/SecurityInterestSupport.cs:10](../../../../src/Meridian.Contracts/SecurityMaster/SecurityInterestSupport.cs#L10) |  |
-| <code>public static SecurityCashFlowBlockerDto NegativeInterestBlocker { get; } = new (NegativeInterestUnsupported, NegativeInterestReason);</code> | [src/Meridian.Contracts/SecurityMaster/SecurityInterestSupport.cs:12](../../../../src/Meridian.Contracts/SecurityMaster/SecurityInterestSupport.cs#L12) |  |
-
-## SecurityListingIdentity
-
-Qualified name: <code>Meridian.Contracts.SecurityMaster.SecurityListingIdentity</code>. Kind: `class`.
-
-Source: [src/Meridian.Contracts/SecurityMaster/SecurityListingIdentity.cs:30](../../../../src/Meridian.Contracts/SecurityMaster/SecurityListingIdentity.cs#L30).
-
-The listing identity of a security and its consistency rules (extensibility review D8). Three concepts are kept apart, and none is derived from or flattened into another: Primary listing market: commonTerms.primaryListingMic, an ISO 10383 MIC, or failing that the commonTerms.exchange label where the bundled registry resolves it. A property of the security. Listing identifier: a SecurityIdentifierKind.ListingId identifier, TICKER:MIC. It identifies one listing; a security listed on several markets holds several, and at most one is the primary identifier at a time. Venue MICs: where something was executed or where an underlying trades (the economic venue.executionVenueMic and depositaryReceipt.underlyingExchangeMic). Attributes of an execution or of the underlying. They are never compared with the listing market, and never identify the security. The rules are checks, not write refusals: reads stay tolerant of an exchange label where the MIC is absent, as the stored listing_mic column and migration 048 already are.
-
-```csharp
-public static class SecurityListingIdentity
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public const string MalformedPrimaryListingMicCode = &quot;LI001&quot;;</code> | [src/Meridian.Contracts/SecurityMaster/SecurityListingIdentity.cs:33](../../../../src/Meridian.Contracts/SecurityMaster/SecurityListingIdentity.cs#L33) | primaryListingMic is stated but is not a well-formed ISO 10383 MIC. |
-| <code>public const string ExchangeLabelDisagreesCode = &quot;LI002&quot;;</code> | [src/Meridian.Contracts/SecurityMaster/SecurityListingIdentity.cs:36](../../../../src/Meridian.Contracts/SecurityMaster/SecurityListingIdentity.cs#L36) | The exchange label resolves to a market other than a well-formed primaryListingMic. |
-| <code>public const string PrimaryListingIdentifierDisagreesCode = &quot;LI003&quot;;</code> | [src/Meridian.Contracts/SecurityMaster/SecurityListingIdentity.cs:39](../../../../src/Meridian.Contracts/SecurityMaster/SecurityListingIdentity.cs#L39) | The active primary listing identifier names a market other than the primary listing market. |
-| <code>public static string? ResolvePrimaryListingMic(JsonElement commonTerms);</code> | [src/Meridian.Contracts/SecurityMaster/SecurityListingIdentity.cs:49](../../../../src/Meridian.Contracts/SecurityMaster/SecurityListingIdentity.cs#L49) | The primary listing market of a record: a well-formed primaryListingMic wins, otherwise the exchange label where MicReference resolves it, otherwise null. This is the rule the stored listing_mic column is written with. |
-| <code>public static IReadOnlyList&lt;SecurityListingIdentityFinding&gt; Evaluate(JsonElement commonTerms, IReadOnlyList&lt;SecurityIdentifierDto&gt; identifiers, DateTimeOffset asOf);</code> | [src/Meridian.Contracts/SecurityMaster/SecurityListingIdentity.cs:64](../../../../src/Meridian.Contracts/SecurityMaster/SecurityListingIdentity.cs#L64) | The listing-identity findings of one stored record at asOf. An identifier is checked only while it is in force and marked primary: a secondary listing on another market is not an inconsistency. |
