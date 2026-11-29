@@ -1,11 +1,11 @@
 {
-  "total_files": 1292,
+  "total_files": 1293,
   "orphaned_count": 379,
   "no_heading_count": 231,
   "stale_count": 0,
-  "todo_count": 304,
+  "todo_count": 298,
   "health_score": 86,
-  "signal_digest": "sha256:8b0fa3b9a3244fdc1dff15f5e456ad54b18aeed2a31d7b23e6d5059044ade2eb",
+  "signal_digest": "sha256:a868c8d046c95aeeeecfc947acfafb52ba3e266216b85799e1f71665076123d8",
   "orphaned_files": [
     ".agents/skills/meridian-blueprint/SKILL.md",
     ".agents/skills/meridian-brainstorm/SKILL.md",
@@ -2702,6 +2702,13 @@
       "stale": false
     },
     {
+      "path": "docs/engineering/plans/security-master-class-plumbing-codegen.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/engineering/plans/security-master-integrity-implementation-plan.md",
       "has_heading": true,
       "todo_count": 0,
@@ -3209,13 +3216,6 @@
       "path": "docs/generated/README.md",
       "has_heading": true,
       "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
-      "path": "docs/generated/repository-structure.md",
-      "has_heading": true,
-      "todo_count": 6,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },
@@ -4719,6 +4719,13 @@
     },
     {
       "path": "docs/reference/source-api/meridian.contracts/page-082.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/reference/source-api/meridian.contracts/page-083.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
