@@ -25,6 +25,24 @@ Declared public members:
 | <code>public WorkstationFundScopeTenantAccessor(IHttpContextAccessor httpContextAccessor);</code> | [src/Meridian.Ui.Shared/Endpoints/WorkstationTenantContext.cs:110](../../../../src/Meridian.Ui.Shared/Endpoints/WorkstationTenantContext.cs#L110) |  |
 | <code>public string? ResolveCallerTenant();</code> | [src/Meridian.Ui.Shared/Endpoints/WorkstationTenantContext.cs:116](../../../../src/Meridian.Ui.Shared/Endpoints/WorkstationTenantContext.cs#L116) |  |
 
+## WorkstationRateRepairEvidenceResolver
+
+Qualified name: <code>Meridian.Ui.Shared.Endpoints.WorkstationRateRepairEvidenceResolver</code>. Kind: `class`.
+
+Source: [src/Meridian.Ui.Shared/Endpoints/WorkstationRateRepairEvidenceResolver.cs:10](../../../../src/Meridian.Ui.Shared/Endpoints/WorkstationRateRepairEvidenceResolver.cs#L10).
+
+HTTP tenant-scoped adapter: resolves owned retained document bytes and derives their repair evidence identity on the server.
+
+```csharp
+public sealed class WorkstationRateRepairEvidenceResolver(IEvidenceArtifactStore artifacts, IWorkstationTenantContextAccessor contextAccessor) : ISecurityRateRepairEvidenceResolver
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public async Task&lt;SecurityRateRepairEvidence&gt; ResolveAsync(string evidenceId, string tenantId, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Endpoints/WorkstationRateRepairEvidenceResolver.cs:13](../../../../src/Meridian.Ui.Shared/Endpoints/WorkstationRateRepairEvidenceResolver.cs#L13) |  |
+
 ## WorkstationTenantCompanyScopeEndpointFilters
 
 Qualified name: <code>Meridian.Ui.Shared.Endpoints.WorkstationTenantCompanyScopeEndpointFilters</code>. Kind: `class`.
@@ -942,15 +960,3 @@ Declared public members:
 | <code>public string ContributorId =&gt; …;</code> | [src/Meridian.Ui.Shared/Evidence/EvidenceContributors.cs:1068](../../../../src/Meridian.Ui.Shared/Evidence/EvidenceContributors.cs#L1068) |  |
 | <code>public bool Supports(EvidenceSubjectDto subject) =&gt; …;</code> | [src/Meridian.Ui.Shared/Evidence/EvidenceContributors.cs:1070](../../../../src/Meridian.Ui.Shared/Evidence/EvidenceContributors.cs#L1070) |  |
 | <code>public async Task&lt;EvidenceContribution&gt; ContributeAsync(EvidenceContributionContext context);</code> | [src/Meridian.Ui.Shared/Evidence/EvidenceContributors.cs:1073](../../../../src/Meridian.Ui.Shared/Evidence/EvidenceContributors.cs#L1073) |  |
-
-## SinglePrincipalAttestationAuthority
-
-Qualified name: <code>Meridian.Ui.Shared.Evidence.SinglePrincipalAttestationAuthority</code>. Kind: `record`.
-
-Source: [src/Meridian.Ui.Shared/Evidence/SinglePrincipalAttestationStore.cs:9](../../../../src/Meridian.Ui.Shared/Evidence/SinglePrincipalAttestationStore.cs#L9).
-
-Server-derived authority; this type is never bound from an HTTP request body.
-
-```csharp
-public sealed record SinglePrincipalAttestationAuthority(string Actor, OperationsActionOriginDto Origin, bool CanRead, bool CanAdministerDeclaration = false, bool CanAttest = false, bool CanRevoke = false, bool CanModifyTarget = false, bool CanModifyDraftTarget = false);
-```

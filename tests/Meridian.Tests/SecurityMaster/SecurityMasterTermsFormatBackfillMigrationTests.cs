@@ -553,7 +553,7 @@ public sealed class SecurityMasterTermsFormatBackfillMigrationTests
 
         /// <summary>
         /// Adds every migration after 068 and migrates: the current event store writes the change
-        /// outbox (migration 072) with each append, as it does on any fully migrated deployment.
+        /// outbox (migration 074) with each append, as it does on any fully migrated deployment.
         /// </summary>
         public async Task MigrateToLatestAsync()
         {

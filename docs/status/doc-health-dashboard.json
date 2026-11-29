@@ -5,7 +5,7 @@
   "stale_count": 0,
   "todo_count": 297,
   "health_score": 86,
-  "signal_digest": "sha256:3ef51ce1d4ae2c356c87ea0de75c5af2e23f3d480f2a58cd2e9eefcb4229d2de",
+  "signal_digest": "sha256:e248b5f04810048b89ef822d8d0ff20ee18d0138a69cc5003345adfc1f808789",
   "orphaned_files": [
     ".agents/skills/meridian-blueprint/SKILL.md",
     ".agents/skills/meridian-brainstorm/SKILL.md",
@@ -2681,13 +2681,6 @@
       "stale": false
     },
     {
-      "path": "docs/engineering/plans/entity-master-adoption-plan.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
       "path": "docs/engineering/plans/god-file-burn-down-plan.md",
       "has_heading": true,
       "todo_count": 0,
@@ -3122,13 +3115,6 @@
       "stale": false
     },
     {
-      "path": "docs/generated/database/modules/entity_master.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
       "path": "docs/generated/database/modules/fund_accounts.md",
       "has_heading": true,
       "todo_count": 0,
@@ -3522,6 +3508,13 @@
     },
     {
       "path": "docs/operators/security-master-normalized-identifier-migration.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/operators/security-master-repairs-and-evidence.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
@@ -4138,6 +4131,13 @@
     },
     {
       "path": "docs/reference/source-api/meridian.application/page-013.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/reference/source-api/meridian.application/page-014.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",

@@ -7,7 +7,7 @@ using Npgsql;
 namespace Meridian.Tests.SecurityMaster;
 
 /// <summary>
-/// Review A6 / migration 071: a declared corporate action cannot be rewritten or removed; the only
+/// Review A6 / migration 073: a declared corporate action cannot be rewritten or removed; the only
 /// permitted updates are a one-time fingerprint backfill from null and the explicit maintenance
 /// normalization of event_type with its fingerprint.
 /// </summary>

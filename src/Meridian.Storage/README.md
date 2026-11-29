@@ -24,6 +24,21 @@ both filename generations. Structured research exports retain basis companions w
 legacy data is explicitly Unknown. See the [migration notes](../../docs/development/provider-implementation.md#historical-price-bases).
 
 Ledger migration `V_ledger_084__security_revision_workflow_scope.sql` replaces the open-workflow
+
+Security Master migration `070_rate_repair_governance.sql` stores immutable rate-repair batch
+manifests and versioned per-item progress. Triggers reject manifest UPDATE/DELETE/TRUNCATE and
+progress DELETE/TRUNCATE. The scoped schema-control waiver covers only the lexical TRUNCATE in those
+rejection triggers.
+
+Security Master migration `069_security_revision_review_context.sql` adds the governed revision's
+maker, first submitter, optional repair batch/evidence binding and reviewed impact-receipt binding,
+with checks and a trigger that keep them write-once. Legacy rows keep unknown maker/submitter.
+`IImpactDependencyGuard` on `PostgresLedgerJournalStore` takes a short, tenant-checked share lock
+over ledger dependency tables while a reviewed revision finalizes. `PostgresSecurityMasterMutation`
+lets canonical event/projection reads and writes join an active mutation transaction, records the
+canonical fence held by a reviewed publication and defers derived work until the outer commit.
+
+Ledger migration `V_ledger_084__security_revision_workflow_scope.sql` replaces the open-workflow
 unique index in one transaction: a workflow whose `purpose` is absent or `Close` keeps account/period
 uniqueness, and each `SecurityMasterRevision` subject is unique by its revision UUID. A check refuses
 unknown or explicit-null purposes and incomplete subject authority, and a trigger keeps purpose,
@@ -1077,6 +1092,21 @@ packages, decisions and receipt observations. Approval atomically reserves a jou
 external destination and enqueues it. Worker leases fence receipt writes. Hard close checks
 required external-GL coverage under the existing period lock.
 
+Migration `V_ledger_085__security_id_account_keys.sql` adds a nullable `account_security_id` to
+`journal_legs`, `tax_lots`, `tax_lot_policies` and `ledger_balance_checkpoint_rows`, and
+`disposal_account_security_id` to `wash_sale_deferrals` (Security Master review F2). It is the
+account key of a per-security account (`LedgerAccount.SecurityId`); `symbol` is then display-only.
+It is named apart from the lot instrument column `tax_lots.security_id`, which legacy accounts also
+carry. Lot and policy uniqueness now key on `coalesce(account_security_id::text, symbol, '')`.
+Account predicates match SecurityId-keyed accounts on SecurityId and legacy accounts on ticker, and
+never match the two forms with each other. Balance reads aggregate a SecurityId-keyed account across
+ticker renames into one row, with `max(symbol)` as its display ticker. Existing rows are not
+rewritten, so existing journals keep their keys. Account-key columns are appended at the end of
+select lists and read by name, so existing ordinals keep their meaning. Null keys are omitted from
+checkpoint, fiscal-year-plan and atomic tax-lot fingerprint JSON, so retained digests still verify.
+`GovernedLedgerPostingTarget` compares a replay against a journal retained before F2 in its legacy
+(ticker) key form.
+
 `PostgresLedgerJournalStore.GetPeriodLockOwnerAsync` reads the retained close actor under the same
 tenant guard as the period. Recurring journal generation consumes the existing PostgreSQL period
 authority and this actor for blocked-occurrence evidence; its file-backed schedule store never
@@ -2057,19 +2087,19 @@ digest-verified.
 
 ## Security Master and entity master persistence (2026-11-25)
 
-Security Master migrations 069–075 (PR #3736). Each has an in-memory store alongside its PostgreSQL
+Security Master migrations 071–077 (PR #3736; renumbered after main took 069 and 070). Each has an in-memory store alongside its PostgreSQL
 store.
 
-- **069:** persisted conflict policy decisions.
-- **070:** held amendments (`PostgresSecurityMasterHeldAmendmentStore`).
-- **071:** an append-only guard on corporate actions. It allows the null-fingerprint backfill, and
+- **071:** persisted conflict policy decisions.
+- **072:** held amendments (`PostgresSecurityMasterHeldAmendmentStore`).
+- **073:** an append-only guard on corporate actions. It allows the null-fingerprint backfill, and
   rewrites of `event_type` and `fingerprint` only while `meridian.corporate_action_normalization` is
   `on`.
-- **072:** the change outbox. Rows are written in the same transaction as the event append and
+- **074:** the change outbox. Rows are written in the same transaction as the event append and
   claimed with `SKIP LOCKED`.
-- **073:** merge redirects. Survivors resolve with a bounded depth of 8.
-- **074:** exception cases.
-- **075:** factor observations, append-only.
+- **075:** merge redirects. Survivors resolve with a bounded depth of 8.
+- **076:** exception cases.
+- **077:** factor observations, append-only.
 
 `EntityMaster/EntityMasterStores.cs` holds the entity-master stores. Its migration set
 (`EntityMaster/Migrations/001_entity_master.sql`, schema `entity_master`) is applied on first use and

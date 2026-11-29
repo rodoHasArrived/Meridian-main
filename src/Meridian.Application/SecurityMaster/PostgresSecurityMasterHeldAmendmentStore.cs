@@ -5,7 +5,7 @@ using NpgsqlTypes;
 
 namespace Meridian.Application.SecurityMaster;
 
-/// <summary>PostgreSQL store for held ingest amendments (migration 070).</summary>
+/// <summary>PostgreSQL store for held ingest amendments (migration 072).</summary>
 public sealed class PostgresSecurityMasterHeldAmendmentStore : ISecurityMasterHeldAmendmentStore
 {
     private const string Columns =
