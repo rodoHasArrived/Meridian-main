@@ -6,24 +6,6 @@
 
 Each entry retains source-declared members and XML summaries. See the index for lexical scope limitations.
 
-## ReportingSecureDistributionServiceCollectionExtensions
-
-Qualified name: <code>Meridian.Ui.Shared.Services.ReportingSecureDistributionServiceCollectionExtensions</code>. Kind: `class`.
-
-Source: [src/Meridian.Ui.Shared/Services/ReportingSecureDistributionServiceCollectionExtensions.cs:13](../../../../src/Meridian.Ui.Shared/Services/ReportingSecureDistributionServiceCollectionExtensions.cs#L13).
-
-Registers the application-level secure distribution graph. Durable governance, artifact, catalog, audit, grant, and delivery stores remain deployment-owned prerequisites.
-
-```csharp
-public static class ReportingSecureDistributionServiceCollectionExtensions
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public static IServiceCollection AddSecureReportingDistribution(this IServiceCollection services);</code> | [src/Meridian.Ui.Shared/Services/ReportingSecureDistributionServiceCollectionExtensions.cs:15](../../../../src/Meridian.Ui.Shared/Services/ReportingSecureDistributionServiceCollectionExtensions.cs#L15) |  |
-
 ## ReportingStarterKitService
 
 Qualified name: <code>Meridian.Ui.Shared.Services.ReportingStarterKitService</code>. Kind: `class`.
@@ -679,6 +661,18 @@ Request to accrue period fees from fund fee terms and land the drafts in the man
 public sealed record RunFeeAccrualDraftIntakeRequest(string FundProfileId, string Currency, string Actor, string PeriodId, decimal BeginningNav, decimal EndingNavBeforeFees, decimal HighWaterMark, decimal ManagementFeeRate, decimal PerformanceFeeRate, Guid? LedgerBookId = null, string? EntityId = null, string? TenantId = null, string? CompanyId = null, DateTimeOffset? AsOf = null, IReadOnlyList<string>? EvidenceLinks = null, DateTimeOffset? EvidenceRetainedAtUtc = null, AutomatedJournalCapitalAccountReconciliationDto? CapitalAccountReconciliation = null, decimal MinimumCapitalAccountConfidence = 0.90m);
 ```
 
+## RunPartnershipWaterfallDraftIntakeRequest
+
+Qualified name: <code>Meridian.Ui.Shared.Services.RunPartnershipWaterfallDraftIntakeRequest</code>. Kind: `record`.
+
+Source: [src/Meridian.Ui.Shared/Services/AutomatedJournalIntakeRunner.PartnershipWaterfall.cs:24](../../../../src/Meridian.Ui.Shared/Services/AutomatedJournalIntakeRunner.PartnershipWaterfall.cs#L24).
+
+Request to allocate a soft-closed period&#x27;s distributable profit from retained earnings to partners&#x27; capital through ordered waterfall tiers. The allocation is projected server-side and may not exceed the retained earnings the period&#x27;s close left in the named account.
+
+```csharp
+public sealed record RunPartnershipWaterfallDraftIntakeRequest(string FundProfileId, Guid PeriodId, string Actor, decimal DistributableProfit, IReadOnlyList<PartnershipWaterfallInvestorRequest> Investors, IReadOnlyList<PartnershipWaterfallTierRequest> Tiers, string? RetainedEarningsFinancialAccountId = null, Guid? LedgerBookId = null, string? Description = null, string? EntityId = null, string? TenantId = null, string? CompanyId = null);
+```
+
 ## RunPeriodCloseDraftIntakeRequest
 
 Qualified name: <code>Meridian.Ui.Shared.Services.RunPeriodCloseDraftIntakeRequest</code>. Kind: `record`.
@@ -689,6 +683,18 @@ Request to project period-close closing entries from a closed ledger period&#x27
 
 ```csharp
 public sealed record RunPeriodCloseDraftIntakeRequest(string FundProfileId, string Currency, string Actor, Guid PeriodId, Guid? LedgerBookId = null, string? EntityId = null, string? TenantId = null, string? CompanyId = null);
+```
+
+## RunShortCarryDraftIntakeRequest
+
+Qualified name: <code>Meridian.Ui.Shared.Services.RunShortCarryDraftIntakeRequest</code>. Kind: `record`.
+
+Source: [src/Meridian.Ui.Shared/Services/AutomatedJournalIntakeRunner.ShortCarry.cs:13](../../../../src/Meridian.Ui.Shared/Services/AutomatedJournalIntakeRunner.ShortCarry.cs#L13).
+
+Request to queue one reviewed short carrying charge (stock borrow fee or payment in lieu) as a governed workbench draft. The charge is calculated server-side from the retained instruction; callers never supply the journal amount or lines.
+
+```csharp
+public sealed record RunShortCarryDraftIntakeRequest(string FundProfileId, Guid LedgerBookId, string Actor, ShortCarryInstruction Instruction, string? PeriodId = null, string? EntityId = null, string? TenantId = null, string? CompanyId = null);
 ```
 
 ## SecurePortalReportingDeliveryTransport
@@ -833,22 +839,3 @@ Credential-free transport readiness exposed to authenticated reporting operators
 ```csharp
 public sealed record SecureReportingTransportCapability(string TransportId, string DisplayName, string DeliveryMode, bool IsExternal, bool RequiresDestination, bool UsesGovernedRecipientScope, bool IssuesAccessGrant, bool SupportsProviderReceipts, bool IsConfigured, bool IsInfrastructureReady, string? InfrastructureDisabledReasonCode, bool IsReady, string? DisabledReasonCode);
 ```
-
-## SecurityInstrumentTermsReadService
-
-Qualified name: <code>Meridian.Ui.Shared.Services.SecurityInstrumentTermsReadService</code>. Kind: `class`.
-
-Source: [src/Meridian.Ui.Shared/Services/SecurityInstrumentTermsReadService.cs:14](../../../../src/Meridian.Ui.Shared/Services/SecurityInstrumentTermsReadService.cs#L14).
-
-Projects retained Security Master terms for inspection without running a codec, upgrading a payload, choosing between aliases or calculating economics. All such decisions stay with their canonical owners. Even unsupported payloads remain available as exact JSON text.
-
-```csharp
-public sealed class SecurityInstrumentTermsReadService(ISecurityMasterQueryService query, ISecurityAssetProfileCatalog? profiles = null)
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public async Task&lt;SecurityInstrumentTermsDto?&gt; ReadAsync(Guid securityId, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/SecurityInstrumentTermsReadService.cs:18](../../../../src/Meridian.Ui.Shared/Services/SecurityInstrumentTermsReadService.cs#L18) |  |
-| <code>public static SecurityInstrumentTermsDto Project(SecurityDetailDto detail, SecurityEconomicDefinitionRecord? economic, ISecurityAssetProfileCatalog? profiles, DateTimeOffset retrievedAtUtc);</code> | [src/Meridian.Ui.Shared/Services/SecurityInstrumentTermsReadService.cs:32](../../../../src/Meridian.Ui.Shared/Services/SecurityInstrumentTermsReadService.cs#L32) |  |

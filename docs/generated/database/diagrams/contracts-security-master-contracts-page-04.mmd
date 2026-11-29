@@ -1,5 +1,9 @@
 classDiagram
     %% security-master-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_SecurityMaster_OperatorOverrideDecisionRequest["OperatorOverrideDecisionRequest"] {
+        +string? Comment
+        +SecurityOverrideApprovalStatusDto Decision
+    }
     class Meridian_Contracts_SecurityMaster_OperatorOverridesDto["OperatorOverridesDto"] {
         +SecurityOverrideApprovalStatusDto ApprovalStatus
         +IReadOnlyList~SecurityOverrideAuditEntryDto~ AuditTrail
@@ -480,16 +484,6 @@ classDiagram
         +DateTimeOffset? AsOfUtc
         +SecurityIdentifierKind IdentifierKind
         +string IdentifierValue
-    }
-    class Meridian_Contracts_SecurityMaster_ResolveConflictRequest["ResolveConflictRequest"] {
-        +string? ChosenWinnerSource
-        +Guid ConflictId
-        +bool? IsPolicyDeviation
-        +string? PolicyRule
-        +string? PolicyWinnerSource
-        +string? Reason
-        +string Resolution
-        +string ResolvedBy
     }
     Meridian_Contracts_SecurityMaster_OtcAuctionSettlementData --> Meridian_Contracts_SecurityMaster_OtcContractLifecycleData
     Meridian_Contracts_SecurityMaster_OtcCollateralAgreementDto --> Meridian_Contracts_SecurityMaster_OtcEligibleCollateralDto

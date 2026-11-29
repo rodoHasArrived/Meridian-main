@@ -6,6 +6,38 @@
 
 Each entry retains source-declared members and XML summaries. See the index for lexical scope limitations.
 
+## RecurringJournalSchedule
+
+Qualified name: <code>Meridian.Ledger.RecurringJournalSchedule</code>. Kind: `record`.
+
+Source: [src/Meridian.Ledger/RecurringJournalSchedule.cs:22](../../../../src/Meridian.Ledger/RecurringJournalSchedule.cs#L22).
+
+A schedule that materializes a JournalTemplate on a fixed cadence into a target ledger book. Unlike the fixed fee/dividend recurrence lanes elsewhere in the platform, this is a generic template-on-a-cadence primitive: any registered template can recur, carrying fixed per-run parameters and dimensional scope.
+
+```csharp
+public sealed record RecurringJournalSchedule
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public RecurringJournalSchedule(string scheduleId, string templateId, LedgerBookKey ledgerKey, RecurringJournalCadence cadence, DateOnly anchorDate, string createdBy, DateTimeOffset createdAtUtc, IReadOnlyDictionary&lt;string, decimal&gt;? parameters = null, TimeOnly? postingTime = null, DateOnly? endsOn = null, LedgerLineDimensionSet? dimensions = null, string? description = null);</code> | [src/Meridian.Ledger/RecurringJournalSchedule.cs:24](../../../../src/Meridian.Ledger/RecurringJournalSchedule.cs#L24) |  |
+| <code>public string ScheduleId { get; }</code> | [src/Meridian.Ledger/RecurringJournalSchedule.cs:64](../../../../src/Meridian.Ledger/RecurringJournalSchedule.cs#L64) |  |
+| <code>public string TemplateId { get; }</code> | [src/Meridian.Ledger/RecurringJournalSchedule.cs:66](../../../../src/Meridian.Ledger/RecurringJournalSchedule.cs#L66) |  |
+| <code>public LedgerBookKey LedgerKey { get; }</code> | [src/Meridian.Ledger/RecurringJournalSchedule.cs:68](../../../../src/Meridian.Ledger/RecurringJournalSchedule.cs#L68) |  |
+| <code>public RecurringJournalCadence Cadence { get; }</code> | [src/Meridian.Ledger/RecurringJournalSchedule.cs:70](../../../../src/Meridian.Ledger/RecurringJournalSchedule.cs#L70) |  |
+| <code>public DateOnly AnchorDate { get; }</code> | [src/Meridian.Ledger/RecurringJournalSchedule.cs:72](../../../../src/Meridian.Ledger/RecurringJournalSchedule.cs#L72) |  |
+| <code>public string CreatedBy { get; }</code> | [src/Meridian.Ledger/RecurringJournalSchedule.cs:74](../../../../src/Meridian.Ledger/RecurringJournalSchedule.cs#L74) |  |
+| <code>public DateTimeOffset CreatedAtUtc { get; }</code> | [src/Meridian.Ledger/RecurringJournalSchedule.cs:76](../../../../src/Meridian.Ledger/RecurringJournalSchedule.cs#L76) |  |
+| <code>public IReadOnlyDictionary&lt;string, decimal&gt; Parameters { get; }</code> | [src/Meridian.Ledger/RecurringJournalSchedule.cs:78](../../../../src/Meridian.Ledger/RecurringJournalSchedule.cs#L78) |  |
+| <code>public TimeOnly PostingTime { get; }</code> | [src/Meridian.Ledger/RecurringJournalSchedule.cs:80](../../../../src/Meridian.Ledger/RecurringJournalSchedule.cs#L80) |  |
+| <code>public DateOnly? EndsOn { get; }</code> | [src/Meridian.Ledger/RecurringJournalSchedule.cs:82](../../../../src/Meridian.Ledger/RecurringJournalSchedule.cs#L82) |  |
+| <code>public LedgerLineDimensionSet? Dimensions { get; }</code> | [src/Meridian.Ledger/RecurringJournalSchedule.cs:84](../../../../src/Meridian.Ledger/RecurringJournalSchedule.cs#L84) |  |
+| <code>public string? Description { get; }</code> | [src/Meridian.Ledger/RecurringJournalSchedule.cs:86](../../../../src/Meridian.Ledger/RecurringJournalSchedule.cs#L86) |  |
+| <code>public DateOnly EffectiveDateFor(int occurrenceIndex);</code> | [src/Meridian.Ledger/RecurringJournalSchedule.cs:89](../../../../src/Meridian.Ledger/RecurringJournalSchedule.cs#L89) | The effective date of the zero-based occurrence occurrenceIndex. |
+| <code>public DateTimeOffset EffectiveAtUtcFor(int occurrenceIndex) =&gt; …;</code> | [src/Meridian.Ledger/RecurringJournalSchedule.cs:107](../../../../src/Meridian.Ledger/RecurringJournalSchedule.cs#L107) | The UTC posting instant for the zero-based occurrence occurrenceIndex. |
+
 ## ReopenedAccountingPeriod
 
 Qualified name: <code>Meridian.Ledger.ReopenedAccountingPeriod</code>. Kind: `record`.
@@ -292,6 +324,27 @@ Declared public members:
 | --- | --- | --- |
 | <code>public const string RedemptionExceedsHoldingIssueCode = &quot;fund.share-class.redemption-exceeds-holding&quot;;</code> | [src/Meridian.Ledger/ShareClassUnitRegisterProjector.cs:57](../../../../src/Meridian.Ledger/ShareClassUnitRegisterProjector.cs#L57) |  |
 | <code>public static ShareClassUnitRegister Project(ShareClass shareClass, IReadOnlyList&lt;UnitTransaction&gt; transactions, DateOnly asOf, decimal? classNav = null);</code> | [src/Meridian.Ledger/ShareClassUnitRegisterProjector.cs:59](../../../../src/Meridian.Ledger/ShareClassUnitRegisterProjector.cs#L59) |  |
+
+## ShortCarryDraftBuilder
+
+Qualified name: <code>Meridian.Ledger.ShortCarryDraftBuilder</code>. Kind: `class`.
+
+Source: [src/Meridian.Ledger/ShortCarryDraftBuilder.cs:15](../../../../src/Meridian.Ledger/ShortCarryDraftBuilder.cs#L15).
+
+Converts a reviewed ShortCarryInstruction into a governed AutomatedJournalDraft (kind AutomatedJournalEventKind.ShortCarryCharged), so a borrow fee or payment in lieu reaches the ledger only through workbench review, approval and posting. The lines are ShortCarryProjector.Lines against the lot&#x27;s liability carrying account; the caller proves the instruction against the authoritative open short lot first.
+
+```csharp
+public static class ShortCarryDraftBuilder
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public const string ActivityType = &quot;short-carry&quot;;</code> | [src/Meridian.Ledger/ShortCarryDraftBuilder.cs:17](../../../../src/Meridian.Ledger/ShortCarryDraftBuilder.cs#L17) |  |
+| <code>public const string IdempotencyPrefix = &quot;short-carry&#124;&quot;;</code> | [src/Meridian.Ledger/ShortCarryDraftBuilder.cs:18](../../../../src/Meridian.Ledger/ShortCarryDraftBuilder.cs#L18) |  |
+| <code>public static AutomatedJournalDraft BuildDraft(ShortCarryInstruction instruction, LedgerAccount carryingAccount, Guid securityId, DateTimeOffset preparedAtUtc, string preparedBy);</code> | [src/Meridian.Ledger/ShortCarryDraftBuilder.cs:20](../../../../src/Meridian.Ledger/ShortCarryDraftBuilder.cs#L20) |  |
+| <code>public static string Fingerprint(ShortCarryInstruction instruction);</code> | [src/Meridian.Ledger/ShortCarryDraftBuilder.cs:82](../../../../src/Meridian.Ledger/ShortCarryDraftBuilder.cs#L82) | Digest of the retained instruction inputs, so a changed input is a different charge identity. |
 
 ## ShortCarryProjector
 

@@ -2,31 +2,11 @@
 
 # `security-master-contracts` data objects - page 7 of 8
 
-Objects 481-560 of 625. References crossing pages remain available in the dependency manifest.
+Objects 481-560 of 620. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% security-master-contracts: module mapping, not DTO/table equivalence
-    class Meridian_Contracts_SecurityMaster_SecurityLotUnitKind["SecurityLotUnitKind"] {
-    }
-    class Meridian_Contracts_SecurityMaster_SecurityMasterClosePricesJsonContext["SecurityMasterClosePricesJsonContext"] {
-    }
-    class Meridian_Contracts_SecurityMaster_SecurityMasterConflict["SecurityMasterConflict"] {
-        +Guid ConflictId
-        +string ConflictKind
-        +DateTimeOffset DetectedAt
-        +string FieldPath
-        +bool? IsPolicyDeviation
-        +string? PolicyRule
-        +string? PolicyWinnerSource
-        +string ProviderA
-        +string ProviderB
-        +DateTimeOffset? ResolvedAt
-        +string? ResolvedBy
-        +string? ResolvedReason
-    }
-    class Meridian_Contracts_SecurityMaster_SecurityMasterConflictFieldCategories["SecurityMasterConflictFieldCategories"] {
-    }
     class Meridian_Contracts_SecurityMaster_SecurityMasterConflictFieldCategory["SecurityMasterConflictFieldCategory"] {
     }
     class Meridian_Contracts_SecurityMaster_SecurityMasterConflictKinds["SecurityMasterConflictKinds"] {
@@ -311,8 +291,6 @@ classDiagram
     }
     class Meridian_Contracts_SecurityMaster_SecurityRecurringAccrualProfile["SecurityRecurringAccrualProfile"] {
     }
-    class Meridian_Contracts_SecurityMaster_SecurityResolutionStatus["SecurityResolutionStatus"] {
-    }
     class Meridian_Contracts_SecurityMaster_SecurityScheduleDecimal["SecurityScheduleDecimal"] {
     }
     class Meridian_Contracts_SecurityMaster_SecurityScheduleDiagnostic["SecurityScheduleDiagnostic"] {
@@ -399,6 +377,24 @@ classDiagram
         +IReadOnlyList~IReadOnlyDictionary~string__JsonElement~~ Rows
         +string TableName
     }
+    class Meridian_Contracts_SecurityMaster_SecurityTermsProjectionKind["SecurityTermsProjectionKind"] {
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityTermsProjectionReadDto["SecurityTermsProjectionReadDto"] {
+        +string AssetClass
+        +IReadOnlyList~SecurityTermsProjectionChildRowsDto~ ChildTables
+        +IReadOnlyDictionary~string__JsonElement~ Columns
+        +IReadOnlyList~SecurityTermsProjectionSatelliteRowDto~ SatelliteTables
+        +Guid SecurityId
+        +string TableName
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityTermsProjectionReadJsonContext["SecurityTermsProjectionReadJsonContext"] {
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityTermsProjectionSatelliteRowDto["SecurityTermsProjectionSatelliteRowDto"] {
+        +IReadOnlyDictionary~string__JsonElement~? Row
+        +string TableName
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityTermsUpgradeKind["SecurityTermsUpgradeKind"] {
+    }
     Meridian_Contracts_SecurityMaster_SecurityMasterCorporateActionAppendResultDto --> Meridian_Contracts_SecurityMaster_SecurityMasterCorporateActionAuditDto
     Meridian_Contracts_SecurityMaster_SecurityMasterCorporateActionAppendResultDto --> Meridian_Contracts_SecurityMaster_SecurityMasterCorporateActionRestatementDto
     Meridian_Contracts_SecurityMaster_SecurityMasterProfilePromotionCandidateDto --> Meridian_Contracts_SecurityMaster_SecurityMasterProfilePromotionBlockerDto
@@ -429,4 +425,6 @@ classDiagram
     Meridian_Contracts_SecurityMaster_SecurityScheduleValidationException --> Meridian_Contracts_SecurityMaster_SecurityScheduleDiagnostic
     Meridian_Contracts_SecurityMaster_SecuritySummaryDto --> Meridian_Contracts_SecurityMaster_SecurityStatusDto
     Meridian_Contracts_SecurityMaster_SecurityTermBinding --> Meridian_Contracts_SecurityMaster_SecurityTermRead
+    Meridian_Contracts_SecurityMaster_SecurityTermsProjectionReadDto --> Meridian_Contracts_SecurityMaster_SecurityTermsProjectionChildRowsDto
+    Meridian_Contracts_SecurityMaster_SecurityTermsProjectionReadDto --> Meridian_Contracts_SecurityMaster_SecurityTermsProjectionSatelliteRowDto
 ```

@@ -194,8 +194,8 @@ Declared public members:
 | <code>public static IReadOnlyList&lt;LedgerAccount&gt; FindLegacyAccounts(IEnumerable&lt;LedgerAccount&gt; accounts);</code> | [src/Meridian.Ledger/LedgerSecurityKeyMigration.cs:55](../../../../src/Meridian.Ledger/LedgerSecurityKeyMigration.cs#L55) | Returns the distinct legacy ticker-keyed per-security accounts in accounts. |
 | <code>public static Task&lt;LedgerSecurityKeyMappingReport&gt; BuildReportAsync(Ledger ledger, ISecurityResolver resolver, DateTimeOffset asOfUtc, CancellationToken ct = default);</code> | [src/Meridian.Ledger/LedgerSecurityKeyMigration.cs:72](../../../../src/Meridian.Ledger/LedgerSecurityKeyMigration.cs#L72) | Builds the old-ticker-key to SecurityId mapping report for ledger, resolving each ticker once through the canonical (provider-less) resolver. |
 | <code>public static async Task&lt;LedgerSecurityKeyMappingReport&gt; BuildReportAsync(IReadOnlyDictionary&lt;LedgerAccount, decimal&gt; balances, ISecurityResolver resolver, DateTimeOffset asOfUtc, CancellationToken ct = default);</code> | [src/Meridian.Ledger/LedgerSecurityKeyMigration.cs:84](../../../../src/Meridian.Ledger/LedgerSecurityKeyMigration.cs#L84) |  |
-| <code>public static LedgerSecurityKeyReclassProposal? ProposeReclass(LedgerSecurityKeyMappingReport report);</code> | [src/Meridian.Ledger/LedgerSecurityKeyMigration.cs:120](../../../../src/Meridian.Ledger/LedgerSecurityKeyMigration.cs#L120) | Proposes a balanced reclass that zeroes each resolved legacy account and books its balance on the SecurityId-keyed account. Returns null when no balance must move. Ambiguous and unregistered tickers are excluded and stay listed in LedgerSecurityKeyMappingReport.Unmapped. |
-| <code>public static bool IsRetainedEquivalent(LedgerAccount expected, LedgerAccount retained);</code> | [src/Meridian.Ledger/LedgerSecurityKeyMigration.cs:156](../../../../src/Meridian.Ledger/LedgerSecurityKeyMigration.cs#L156) | Returns true when a deterministically rebuilt line account matches a retained one. Retained journals keep their keys: a journal retained before SecurityId keying carries the ticker-keyed form of the same account, which is accepted as equivalent so replays verify instead of failing. Any other difference is a mismatch. |
+| <code>[PostingCalculationNotYetConnected(&quot;Not yet connected: LedgerSecurityKeyRekeyService lists balance-only rows (no tax lots) for this governed reclass, but no production workflow submits the proposal for review and posting yet; it is exercised only by LedgerSecurityKeyTests.&quot;)] public static LedgerSecurityKeyReclassProposal? ProposeReclass(LedgerSecurityKeyMappingReport report);</code> | [src/Meridian.Ledger/LedgerSecurityKeyMigration.cs:121](../../../../src/Meridian.Ledger/LedgerSecurityKeyMigration.cs#L121) | Proposes a balanced reclass that zeroes each resolved legacy account and books its balance on the SecurityId-keyed account. Returns null when no balance must move. Ambiguous and unregistered tickers are excluded and stay listed in LedgerSecurityKeyMappingReport.Unmapped. |
+| <code>public static bool IsRetainedEquivalent(LedgerAccount expected, LedgerAccount retained);</code> | [src/Meridian.Ledger/LedgerSecurityKeyMigration.cs:157](../../../../src/Meridian.Ledger/LedgerSecurityKeyMigration.cs#L157) | Returns true when a deterministically rebuilt line account matches a retained one. Retained journals keep their keys: a journal retained before SecurityId keying carries the ticker-keyed form of the same account, which is accepted as equivalent so replays verify instead of failing. Any other difference is a mismatch. |
 
 ## LedgerSecurityKeyReclassProposal
 
@@ -810,7 +810,7 @@ public sealed record MultiCurrencyJournalLineProjection(LedgerAccount Account, s
 
 Qualified name: <code>Meridian.Ledger.MultiCurrencyJournalProjection</code>. Kind: `record`.
 
-Source: [src/Meridian.Ledger/MultiCurrencyJournalProjection.cs:6](../../../../src/Meridian.Ledger/MultiCurrencyJournalProjection.cs#L6).
+Source: [src/Meridian.Ledger/MultiCurrencyJournalProjection.cs:7](../../../../src/Meridian.Ledger/MultiCurrencyJournalProjection.cs#L7).
 
 Multi-currency journal projection ready for base-currency ledger posting.
 
@@ -822,17 +822,17 @@ Declared public members:
 
 | Declaration | Source | Summary |
 | --- | --- | --- |
-| <code>public decimal TotalBaseDebits =&gt; …;</code> | [src/Meridian.Ledger/MultiCurrencyJournalProjection.cs:10](../../../../src/Meridian.Ledger/MultiCurrencyJournalProjection.cs#L10) |  |
-| <code>public decimal TotalBaseCredits =&gt; …;</code> | [src/Meridian.Ledger/MultiCurrencyJournalProjection.cs:12](../../../../src/Meridian.Ledger/MultiCurrencyJournalProjection.cs#L12) |  |
-| <code>public bool IsBaseBalanced =&gt; …;</code> | [src/Meridian.Ledger/MultiCurrencyJournalProjection.cs:14](../../../../src/Meridian.Ledger/MultiCurrencyJournalProjection.cs#L14) |  |
-| <code>public IReadOnlyList&lt;(LedgerAccount account, decimal debit, decimal credit)&gt; ToLedgerLines() =&gt; …;</code> | [src/Meridian.Ledger/MultiCurrencyJournalProjection.cs:16](../../../../src/Meridian.Ledger/MultiCurrencyJournalProjection.cs#L16) |  |
-| <code>public IReadOnlyList&lt;(LedgerAccount account, decimal debit, decimal credit, LedgerLineDimensionSet? dimensions, LedgerEntryCurrency? currency)&gt; ToCurrencyAwareLedgerLines() =&gt; …;</code> | [src/Meridian.Ledger/MultiCurrencyJournalProjection.cs:25](../../../../src/Meridian.Ledger/MultiCurrencyJournalProjection.cs#L25) | Projects to base-currency posting lines that preserve each leg&#x27;s original transaction currency, transaction amounts, and FX rate for currency-aware posting. |
+| <code>public decimal TotalBaseDebits =&gt; …;</code> | [src/Meridian.Ledger/MultiCurrencyJournalProjection.cs:11](../../../../src/Meridian.Ledger/MultiCurrencyJournalProjection.cs#L11) |  |
+| <code>public decimal TotalBaseCredits =&gt; …;</code> | [src/Meridian.Ledger/MultiCurrencyJournalProjection.cs:13](../../../../src/Meridian.Ledger/MultiCurrencyJournalProjection.cs#L13) |  |
+| <code>public bool IsBaseBalanced =&gt; …;</code> | [src/Meridian.Ledger/MultiCurrencyJournalProjection.cs:15](../../../../src/Meridian.Ledger/MultiCurrencyJournalProjection.cs#L15) |  |
+| <code>public IReadOnlyList&lt;(LedgerAccount account, decimal debit, decimal credit)&gt; ToLedgerLines() =&gt; …;</code> | [src/Meridian.Ledger/MultiCurrencyJournalProjection.cs:17](../../../../src/Meridian.Ledger/MultiCurrencyJournalProjection.cs#L17) |  |
+| <code>public IReadOnlyList&lt;(LedgerAccount account, decimal debit, decimal credit, LedgerLineDimensionSet? dimensions, LedgerEntryCurrency? currency)&gt; ToCurrencyAwareLedgerLines() =&gt; …;</code> | [src/Meridian.Ledger/MultiCurrencyJournalProjection.cs:26](../../../../src/Meridian.Ledger/MultiCurrencyJournalProjection.cs#L26) | Projects to base-currency posting lines that preserve each leg&#x27;s original transaction currency, transaction amounts, and FX rate for currency-aware posting. |
 
 ## MultiCurrencyJournalProjector
 
 Qualified name: <code>Meridian.Ledger.MultiCurrencyJournalProjector</code>. Kind: `class`.
 
-Source: [src/Meridian.Ledger/MultiCurrencyJournalProjector.cs:8](../../../../src/Meridian.Ledger/MultiCurrencyJournalProjector.cs#L8).
+Source: [src/Meridian.Ledger/MultiCurrencyJournalProjector.cs:16](../../../../src/Meridian.Ledger/MultiCurrencyJournalProjector.cs#L16).
 
 Converts local-currency journal lines into balanced base-currency ledger posting lines.
 
@@ -844,7 +844,7 @@ Declared public members:
 
 | Declaration | Source | Summary |
 | --- | --- | --- |
-| <code>public static MultiCurrencyJournalProjection Project(MultiCurrencyJournalInput input);</code> | [src/Meridian.Ledger/MultiCurrencyJournalProjector.cs:10](../../../../src/Meridian.Ledger/MultiCurrencyJournalProjector.cs#L10) |  |
+| <code>public static MultiCurrencyJournalProjection Project(MultiCurrencyJournalInput input);</code> | [src/Meridian.Ledger/MultiCurrencyJournalProjector.cs:18](../../../../src/Meridian.Ledger/MultiCurrencyJournalProjector.cs#L18) |  |
 
 ## MultiCurrencyLedgerTranslator
 

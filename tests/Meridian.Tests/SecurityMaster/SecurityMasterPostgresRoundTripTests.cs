@@ -716,7 +716,7 @@ public sealed class SecurityMasterPostgresRoundTripTests : IClassFixture<Securit
     {
         await using var connection = new NpgsqlConnection(_fixture.Options.ConnectionString);
         await connection.OpenAsync();
-        // Migration 073: corporate_actions is append-only; the maintenance switch is the one path that
+        // Migration 074: corporate_actions is append-only; the maintenance switch is the one path that
         // may rewrite a fingerprint, which is how this test simulates a legacy row.
         await using (var enable = connection.CreateCommand())
         {

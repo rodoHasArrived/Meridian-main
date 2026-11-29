@@ -6,54 +6,6 @@
 
 Each entry retains source-declared members and XML summaries. See the index for lexical scope limitations.
 
-## QuantTemplateDto
-
-Qualified name: <code>Meridian.Ui.Shared.Endpoints.QuantTemplateDto</code>. Kind: `record`.
-
-Source: [src/Meridian.Ui.Shared/Endpoints/QuantLabEndpoints.cs:412](../../../../src/Meridian.Ui.Shared/Endpoints/QuantLabEndpoints.cs#L412).
-
-A pre-built starter snippet for the lab.
-
-```csharp
-public sealed record QuantTemplateDto(string Id, string Title, string Description, string Source);
-```
-
-## QuantTemplatesResponse
-
-Qualified name: <code>Meridian.Ui.Shared.Endpoints.QuantTemplatesResponse</code>. Kind: `record`.
-
-Source: [src/Meridian.Ui.Shared/Endpoints/QuantLabEndpoints.cs:415](../../../../src/Meridian.Ui.Shared/Endpoints/QuantLabEndpoints.cs#L415).
-
-Response returned by /api/quant/templates.
-
-```csharp
-public sealed record QuantTemplatesResponse(IReadOnlyList<QuantTemplateDto> Templates);
-```
-
-## QuantTradeDto
-
-Qualified name: <code>Meridian.Ui.Shared.Endpoints.QuantTradeDto</code>. Kind: `record`.
-
-Source: [src/Meridian.Ui.Shared/Endpoints/QuantLabEndpoints.cs:390](../../../../src/Meridian.Ui.Shared/Endpoints/QuantLabEndpoints.cs#L390).
-
-JSON-friendly script-emitted trade row.
-
-```csharp
-public sealed record QuantTradeDto(string Timestamp, string Symbol, string Side, decimal Quantity, decimal Price, decimal Commission);
-```
-
-## RecordFactorObservationRequest
-
-Qualified name: <code>Meridian.Ui.Shared.Endpoints.RecordFactorObservationRequest</code>. Kind: `record`.
-
-Source: [src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.ExceptionCases.cs:18](../../../../src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.ExceptionCases.cs#L18).
-
-An observed pool factor for an effective date.
-
-```csharp
-public sealed record RecordFactorObservationRequest(DateOnly EffectiveDate, decimal Factor, string Source, string? EvidenceRef);
-```
-
 ## RegisterFixedAssetRequest
 
 Qualified name: <code>Meridian.Ui.Shared.Endpoints.RegisterFixedAssetRequest</code>. Kind: `record`.
@@ -95,6 +47,45 @@ Request DTO for report export.
 ```csharp
 public record ReportExportRequest(string? Date, string? Format);
 ```
+
+## RequestTimingMiddleware
+
+Qualified name: <code>Meridian.Ui.Shared.Endpoints.RequestTimingMiddleware</code>. Kind: `class`.
+
+Source: [src/Meridian.Ui.Shared/Endpoints/RequestTimingMiddleware.cs:24](../../../../src/Meridian.Ui.Shared/Endpoints/RequestTimingMiddleware.cs#L24).
+
+Times every HTTP request into mdc_http_request_duration_seconds and logs requests that exceed a threshold, so slow workstation reports and API calls are measurable without enabling OpenTelemetry tracing.
+
+```csharp
+public sealed class RequestTimingMiddleware
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public const string UnmatchedRoute = &quot;unmatched&quot;;</code> | [src/Meridian.Ui.Shared/Endpoints/RequestTimingMiddleware.cs:27](../../../../src/Meridian.Ui.Shared/Endpoints/RequestTimingMiddleware.cs#L27) | The route label for requests that matched no endpoint. |
+| <code>public RequestTimingMiddleware(RequestDelegate next, TimeSpan slowRequestThreshold, ILogger&lt;RequestTimingMiddleware&gt;? logger = null);</code> | [src/Meridian.Ui.Shared/Endpoints/RequestTimingMiddleware.cs:46](../../../../src/Meridian.Ui.Shared/Endpoints/RequestTimingMiddleware.cs#L46) | Creates the middleware. |
+| <code>public async Task InvokeAsync(HttpContext context);</code> | [src/Meridian.Ui.Shared/Endpoints/RequestTimingMiddleware.cs:54](../../../../src/Meridian.Ui.Shared/Endpoints/RequestTimingMiddleware.cs#L54) | Times the request. |
+| <code>public const string OtherMethod = &quot;OTHER&quot;;</code> | [src/Meridian.Ui.Shared/Endpoints/RequestTimingMiddleware.cs:92](../../../../src/Meridian.Ui.Shared/Endpoints/RequestTimingMiddleware.cs#L92) | The method label for methods outside the standard set. |
+
+## RequestTimingMiddlewareExtensions
+
+Qualified name: <code>Meridian.Ui.Shared.Endpoints.RequestTimingMiddlewareExtensions</code>. Kind: `class`.
+
+Source: [src/Meridian.Ui.Shared/Endpoints/RequestTimingMiddleware.cs:116](../../../../src/Meridian.Ui.Shared/Endpoints/RequestTimingMiddleware.cs#L116).
+
+Registration for RequestTimingMiddleware.
+
+```csharp
+public static class RequestTimingMiddlewareExtensions
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public static IApplicationBuilder UseRequestTiming(this IApplicationBuilder app, TimeSpan slowRequestThreshold);</code> | [src/Meridian.Ui.Shared/Endpoints/RequestTimingMiddleware.cs:122](../../../../src/Meridian.Ui.Shared/Endpoints/RequestTimingMiddleware.cs#L122) | Adds request timing. Place it early, after the exception handler, so the measured duration covers authentication, rate limiting and the endpoint itself. |
 
 ## ResilienceEndpoints
 
@@ -389,30 +380,6 @@ Source: [src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.Curves.cs:13](
 public static partial class SecurityMasterEndpoints
 ```
 
-Source: [src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.EntityMaster.cs:18](../../../../src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.EntityMaster.cs#L18).
-
-```csharp
-public static partial class SecurityMasterEndpoints
-```
-
-Source: [src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.ExceptionCases.cs:20](../../../../src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.ExceptionCases.cs#L20).
-
-```csharp
-public static partial class SecurityMasterEndpoints
-```
-
-Source: [src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.HeldAmendments.cs:13](../../../../src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.HeldAmendments.cs#L13).
-
-```csharp
-public static partial class SecurityMasterEndpoints
-```
-
-Source: [src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.Merge.cs:14](../../../../src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.Merge.cs#L14).
-
-```csharp
-public static partial class SecurityMasterEndpoints
-```
-
 Source: [src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.ObservedFixings.cs:17](../../../../src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.ObservedFixings.cs#L17).
 
 ```csharp
@@ -426,12 +393,6 @@ public static partial class SecurityMasterEndpoints
 ```
 
 Source: [src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.OtcContracts.cs:12](../../../../src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.OtcContracts.cs#L12).
-
-```csharp
-public static partial class SecurityMasterEndpoints
-```
-
-Source: [src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.PricingEntitlements.cs:19](../../../../src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.PricingEntitlements.cs#L19).
 
 ```csharp
 public static partial class SecurityMasterEndpoints
@@ -459,37 +420,6 @@ Source: [src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.WriteRefusals.
 
 ```csharp
 public static partial class SecurityMasterEndpoints
-```
-
-## SecurityMasterReviewQueueProjection
-
-Qualified name: <code>Meridian.Ui.Shared.Endpoints.SecurityMasterReviewQueueProjection</code>. Kind: `class`.
-
-Source: [src/Meridian.Ui.Shared/Endpoints/SecurityMasterReviewQueueProjection.cs:11](../../../../src/Meridian.Ui.Shared/Endpoints/SecurityMasterReviewQueueProjection.cs#L11).
-
-Maps Security Master review-queue rows (held amendments, exception cases) to the shared contract DTOs both workstations read, so neither client deserializes an Application or Storage type.
-
-```csharp
-public static class SecurityMasterReviewQueueProjection
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public static SecurityMasterHeldAmendmentDto ToDto(AppSecurityMaster.SecurityMasterHeldAmendment row);</code> | [src/Meridian.Ui.Shared/Endpoints/SecurityMasterReviewQueueProjection.cs:13](../../../../src/Meridian.Ui.Shared/Endpoints/SecurityMasterReviewQueueProjection.cs#L13) |  |
-| <code>public static SecurityMasterExceptionCaseQueueItemDto ToQueueItem(SecurityMasterExceptionCase row, DateTimeOffset asOf);</code> | [src/Meridian.Ui.Shared/Endpoints/SecurityMasterReviewQueueProjection.cs:31](../../../../src/Meridian.Ui.Shared/Endpoints/SecurityMasterReviewQueueProjection.cs#L31) | The queue row with the SLA verdict and age (hours, one decimal) computed at asOf. |
-
-## SetEntityParentRequest
-
-Qualified name: <code>Meridian.Ui.Shared.Endpoints.SetEntityParentRequest</code>. Kind: `record`.
-
-Source: [src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.EntityMaster.cs:13](../../../../src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.EntityMaster.cs#L13).
-
-Body linking an entity to its direct parent from a date.
-
-```csharp
-public sealed record SetEntityParentRequest(Guid ParentEntityId, DateOnly ValidFrom);
 ```
 
 ## StatusEndpoints
@@ -1051,7 +981,7 @@ Source: [src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.QueryExecutions.c
 public static partial class WorkstationEndpoints
 ```
 
-Source: [src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.Reconciliation.cs:20](../../../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.Reconciliation.cs#L20).
+Source: [src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.Reconciliation.cs:21](../../../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.Reconciliation.cs#L21).
 
 ```csharp
 public static partial class WorkstationEndpoints
@@ -1258,3 +1188,76 @@ Source: [src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.BookReceipts.cs:1
 ```csharp
 public sealed record BookReceiptRunRequest(Guid LedgerBookId, DateOnly AsOfDate);
 ```
+
+## WorkstationFundScopeTenantAccessor
+
+Qualified name: <code>Meridian.Ui.Shared.Endpoints.WorkstationFundScopeTenantAccessor</code>. Kind: `class`.
+
+Source: [src/Meridian.Ui.Shared/Endpoints/WorkstationTenantContext.cs:106](../../../../src/Meridian.Ui.Shared/Endpoints/WorkstationTenantContext.cs#L106).
+
+SEC-005 slice 4c-ii: supplies the storage layer (which must not depend on ASP.NET Core) with the caller&#x27;s server-resolved tenant for the current request, so the Postgres ledger store can apply tenant read predicates without threading a caller-tenant argument through every read method. Depends only on the singleton-safe IHttpContextAccessor (AsyncLocal-backed), so it is safe to inject into the singleton ledger store without a captive scoped dependency. Returns null when the request has no concrete tenant; strict stores reject that unresolved authority.
+
+```csharp
+public sealed class WorkstationFundScopeTenantAccessor : IFundScopeTenantAccessor
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public WorkstationFundScopeTenantAccessor(IHttpContextAccessor httpContextAccessor);</code> | [src/Meridian.Ui.Shared/Endpoints/WorkstationTenantContext.cs:110](../../../../src/Meridian.Ui.Shared/Endpoints/WorkstationTenantContext.cs#L110) |  |
+| <code>public string? ResolveCallerTenant();</code> | [src/Meridian.Ui.Shared/Endpoints/WorkstationTenantContext.cs:116](../../../../src/Meridian.Ui.Shared/Endpoints/WorkstationTenantContext.cs#L116) |  |
+
+## WorkstationRateRepairEvidenceResolver
+
+Qualified name: <code>Meridian.Ui.Shared.Endpoints.WorkstationRateRepairEvidenceResolver</code>. Kind: `class`.
+
+Source: [src/Meridian.Ui.Shared/Endpoints/WorkstationRateRepairEvidenceResolver.cs:10](../../../../src/Meridian.Ui.Shared/Endpoints/WorkstationRateRepairEvidenceResolver.cs#L10).
+
+HTTP tenant-scoped adapter: resolves owned retained document bytes and derives their repair evidence identity on the server.
+
+```csharp
+public sealed class WorkstationRateRepairEvidenceResolver(IEvidenceArtifactStore artifacts, IWorkstationTenantContextAccessor contextAccessor) : ISecurityRateRepairEvidenceResolver
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public async Task&lt;SecurityRateRepairEvidence&gt; ResolveAsync(string evidenceId, string tenantId, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Endpoints/WorkstationRateRepairEvidenceResolver.cs:13](../../../../src/Meridian.Ui.Shared/Endpoints/WorkstationRateRepairEvidenceResolver.cs#L13) |  |
+
+## WorkstationTenantCompanyScopeEndpointFilters
+
+Qualified name: <code>Meridian.Ui.Shared.Endpoints.WorkstationTenantCompanyScopeEndpointFilters</code>. Kind: `class`.
+
+Source: [src/Meridian.Ui.Shared/Endpoints/WorkstationTenantContext.cs:178](../../../../src/Meridian.Ui.Shared/Endpoints/WorkstationTenantContext.cs#L178).
+
+Unconditional isolation gate for workstation routes whose durable identity is tenant plus company. Unlike the broader rollout-controlled fund-write gate, this filter never permits or merely logs an incomplete scope.
+
+```csharp
+public static class WorkstationTenantCompanyScopeEndpointFilters
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public static RouteHandlerBuilder RequireWorkstationTenantCompanyScope(this RouteHandlerBuilder builder);</code> | [src/Meridian.Ui.Shared/Endpoints/WorkstationTenantContext.cs:183](../../../../src/Meridian.Ui.Shared/Endpoints/WorkstationTenantContext.cs#L183) |  |
+
+## WorkstationTenantContext
+
+Qualified name: <code>Meridian.Ui.Shared.Endpoints.WorkstationTenantContext</code>. Kind: `record`.
+
+Source: [src/Meridian.Ui.Shared/Endpoints/WorkstationTenantContext.cs:14](../../../../src/Meridian.Ui.Shared/Endpoints/WorkstationTenantContext.cs#L14).
+
+Request-scoped operator and tenant context resolved from authenticated workstation middleware.
+
+```csharp
+public sealed record WorkstationTenantContext(string? TenantId, string? CompanyId, string? Actor, string? RoleProfileName, UserPermission Permissions)
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public bool HasTenantScope =&gt; …;</code> | [src/Meridian.Ui.Shared/Endpoints/WorkstationTenantContext.cs:21](../../../../src/Meridian.Ui.Shared/Endpoints/WorkstationTenantContext.cs#L21) |  |

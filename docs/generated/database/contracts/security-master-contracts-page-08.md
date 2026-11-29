@@ -2,29 +2,11 @@
 
 # `security-master-contracts` data objects - page 8 of 8
 
-Objects 561-625 of 625. References crossing pages remain available in the dependency manifest.
+Objects 561-620 of 620. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% security-master-contracts: module mapping, not DTO/table equivalence
-    class Meridian_Contracts_SecurityMaster_SecurityTermsProjectionKind["SecurityTermsProjectionKind"] {
-    }
-    class Meridian_Contracts_SecurityMaster_SecurityTermsProjectionReadDto["SecurityTermsProjectionReadDto"] {
-        +string AssetClass
-        +IReadOnlyList~SecurityTermsProjectionChildRowsDto~ ChildTables
-        +IReadOnlyDictionary~string__JsonElement~ Columns
-        +IReadOnlyList~SecurityTermsProjectionSatelliteRowDto~ SatelliteTables
-        +Guid SecurityId
-        +string TableName
-    }
-    class Meridian_Contracts_SecurityMaster_SecurityTermsProjectionReadJsonContext["SecurityTermsProjectionReadJsonContext"] {
-    }
-    class Meridian_Contracts_SecurityMaster_SecurityTermsProjectionSatelliteRowDto["SecurityTermsProjectionSatelliteRowDto"] {
-        +IReadOnlyDictionary~string__JsonElement~? Row
-        +string TableName
-    }
-    class Meridian_Contracts_SecurityMaster_SecurityTermsUpgradeKind["SecurityTermsUpgradeKind"] {
-    }
     class Meridian_Contracts_SecurityMaster_SecurityUnderlyingGraphDto["SecurityUnderlyingGraphDto"] {
         +DateTimeOffset AsOfUtc
         +IReadOnlyList~SecurityUnderlyingLinkDto~ Dependents
@@ -465,7 +447,6 @@ classDiagram
         +DateTimeOffset ValidFrom
         +DateTimeOffset? ValidTo
     }
-    Meridian_Contracts_SecurityMaster_SecurityTermsProjectionReadDto --> Meridian_Contracts_SecurityMaster_SecurityTermsProjectionSatelliteRowDto
     Meridian_Contracts_SecurityMaster_SecurityUnderlyingGraphDto --> Meridian_Contracts_SecurityMaster_SecurityUnderlyingLinkDto
     Meridian_Contracts_SecurityMaster_SecurityUnderlyingLinkDto --> Meridian_Contracts_SecurityMaster_SecurityUnderlyingLinkSource
     Meridian_Contracts_SecurityMaster_SecurityUnderlyingLinkDto --> Meridian_Contracts_SecurityMaster_SecurityUnderlyingRole

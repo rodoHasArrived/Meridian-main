@@ -6,183 +6,6 @@
 
 Each entry retains source-declared members and XML summaries. See the index for lexical scope limitations.
 
-## TickerStripViewModel
-
-Qualified name: <code>Meridian.Wpf.ViewModels.TickerStripViewModel</code>. Kind: `class`.
-
-Source: [src/Meridian.Wpf/ViewModels/TickerStripViewModel.cs:85](../../../../src/Meridian.Wpf/ViewModels/TickerStripViewModel.cs#L85).
-
-ViewModel for the always-on-top ticker strip window. Polls the remote workstation API for live bid/ask/last data for each watchlist symbol.
-
-```csharp
-public sealed class TickerStripViewModel : BindableBase, IDisposable
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public ObservableCollection&lt;TickerItemViewModel&gt; Items { get; } = new ();</code> | [src/Meridian.Wpf/ViewModels/TickerStripViewModel.cs:99](../../../../src/Meridian.Wpf/ViewModels/TickerStripViewModel.cs#L99) |  |
-| <code>public bool IsVisible { get; set; }</code> | [src/Meridian.Wpf/ViewModels/TickerStripViewModel.cs:101](../../../../src/Meridian.Wpf/ViewModels/TickerStripViewModel.cs#L101) |  |
-| <code>public TickerStripViewModel(WpfServices.MessagingService messagingService, SymbolManagementService symbolManagementService, WpfServices.ConfigService configService, IRemoteWorkstationClient remoteClient);</code> | [src/Meridian.Wpf/ViewModels/TickerStripViewModel.cs:107](../../../../src/Meridian.Wpf/ViewModels/TickerStripViewModel.cs#L107) |  |
-| <code>public void Start();</code> | [src/Meridian.Wpf/ViewModels/TickerStripViewModel.cs:128](../../../../src/Meridian.Wpf/ViewModels/TickerStripViewModel.cs#L128) | Starts polling. Call once after the strip window is shown. |
-| <code>public void Stop();</code> | [src/Meridian.Wpf/ViewModels/TickerStripViewModel.cs:137](../../../../src/Meridian.Wpf/ViewModels/TickerStripViewModel.cs#L137) | Stops polling. Call when the strip window is hidden or closed. |
-| <code>public void UpdateSymbol(string symbol, decimal bid, decimal ask, decimal last, bool uptick);</code> | [src/Meridian.Wpf/ViewModels/TickerStripViewModel.cs:147](../../../../src/Meridian.Wpf/ViewModels/TickerStripViewModel.cs#L147) | Applies a price update to the matching ticker item (or creates one if new). Must be called on the UI thread. |
-| <code>public void Dispose();</code> | [src/Meridian.Wpf/ViewModels/TickerStripViewModel.cs:281](../../../../src/Meridian.Wpf/ViewModels/TickerStripViewModel.cs#L281) |  |
-
-## TierDisplayItem
-
-Qualified name: <code>Meridian.Wpf.ViewModels.TierDisplayItem</code>. Kind: `class`.
-
-Source: [src/Meridian.Wpf/ViewModels/AdminMaintenanceViewModel.cs:1173](../../../../src/Meridian.Wpf/ViewModels/AdminMaintenanceViewModel.cs#L1173).
-
-Presents a storage tier&#x27;s path, size, file count, and retention policy.
-
-```csharp
-public sealed class TierDisplayItem
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public string Name { get; set; } = string.Empty;</code> | [src/Meridian.Wpf/ViewModels/AdminMaintenanceViewModel.cs:1175](../../../../src/Meridian.Wpf/ViewModels/AdminMaintenanceViewModel.cs#L1175) |  |
-| <code>public string Path { get; set; } = string.Empty;</code> | [src/Meridian.Wpf/ViewModels/AdminMaintenanceViewModel.cs:1176](../../../../src/Meridian.Wpf/ViewModels/AdminMaintenanceViewModel.cs#L1176) |  |
-| <code>public string SizeText { get; set; } = string.Empty;</code> | [src/Meridian.Wpf/ViewModels/AdminMaintenanceViewModel.cs:1177](../../../../src/Meridian.Wpf/ViewModels/AdminMaintenanceViewModel.cs#L1177) |  |
-| <code>public string FileCountText { get; set; } = string.Empty;</code> | [src/Meridian.Wpf/ViewModels/AdminMaintenanceViewModel.cs:1178](../../../../src/Meridian.Wpf/ViewModels/AdminMaintenanceViewModel.cs#L1178) |  |
-| <code>public string RetentionText { get; set; } = string.Empty;</code> | [src/Meridian.Wpf/ViewModels/AdminMaintenanceViewModel.cs:1179](../../../../src/Meridian.Wpf/ViewModels/AdminMaintenanceViewModel.cs#L1179) |  |
-
-## TimeSeriesAlignmentViewModel
-
-Qualified name: <code>Meridian.Wpf.ViewModels.TimeSeriesAlignmentViewModel</code>. Kind: `class`.
-
-Source: [src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs:17](../../../../src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs#L17).
-
-Coordinates symbol, frequency, timezone, and gap-strategy selection for alignment and export.
-
-```csharp
-public sealed class TimeSeriesAlignmentViewModel : BindableBase
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public TimeSeriesAlignmentViewModel() : this(TimeSeriesAlignmentService.Instance.AlignDataAsync, TimeSeriesAlignmentService.Instance.ValidateOptions, TimeSeriesAlignmentService.Instance.PreviewAlignmentAsync);</code> | [src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs:58](../../../../src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs#L58) |  |
-| <code>public ObservableCollection&lt;AlignmentOptionChoice&gt; FrequencyOptions { get; }</code> | [src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs:142](../../../../src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs#L142) |  |
-| <code>public ObservableCollection&lt;AlignmentOptionChoice&gt; PresetOptions { get; }</code> | [src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs:143](../../../../src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs#L143) |  |
-| <code>public ObservableCollection&lt;AlignmentOptionChoice&gt; GapStrategyOptions { get; }</code> | [src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs:144](../../../../src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs#L144) |  |
-| <code>public ObservableCollection&lt;AlignmentOptionChoice&gt; TimezoneOptions { get; }</code> | [src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs:145](../../../../src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs#L145) |  |
-| <code>public ObservableCollection&lt;AlignmentOptionChoice&gt; ExportFormatOptions { get; }</code> | [src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs:146](../../../../src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs#L146) |  |
-| <code>public IReadOnlyList&lt;AlignmentOptionChoice&gt; InputKindOptions { get; }</code> | [src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs:147](../../../../src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs#L147) |  |
-| <code>public IReadOnlyList&lt;AlignmentOptionChoice&gt; AdjustmentOptions { get; }</code> | [src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs:148](../../../../src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs#L148) |  |
-| <code>public ObservableCollection&lt;string&gt; SelectedSymbols { get; } = new ();</code> | [src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs:149](../../../../src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs#L149) |  |
-| <code>public ObservableCollection&lt;AlignmentHistoryEntry&gt; RecentAlignments { get; } = new ();</code> | [src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs:150](../../../../src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs#L150) |  |
-| <code>public IRelayCommand AddSymbolsCommand { get; }</code> | [src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs:151](../../../../src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs#L151) |  |
-| <code>public IRelayCommand&lt;string&gt; RemoveSymbolCommand { get; }</code> | [src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs:152](../../../../src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs#L152) |  |
-| <code>public IAsyncRelayCommand RunAlignmentCommand { get; }</code> | [src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs:153](../../../../src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs#L153) |  |
-| <code>public IAsyncRelayCommand PreviewAlignmentCommand { get; }</code> | [src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs:154](../../../../src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs#L154) |  |
-| <code>public IRelayCommand CancelAlignmentCommand { get; }</code> | [src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs:155](../../../../src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs#L155) |  |
-| <code>public IRelayCommand SavePresetCommand { get; }</code> | [src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs:156](../../../../src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs#L156) |  |
-| <code>public string AlignmentName { get; set; }</code> | [src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs:158](../../../../src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs#L158) |  |
-| <code>public string SelectedFrequencyKey { get; set; }</code> | [src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs:170](../../../../src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs#L170) |  |
-| <code>public string SelectedPresetKey { get; set; }</code> | [src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs:182](../../../../src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs#L182) |  |
-| <code>public DateTime? FromDate { get; set; }</code> | [src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs:195](../../../../src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs#L195) |  |
-| <code>public DateTime? ToDate { get; set; }</code> | [src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs:207](../../../../src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs#L207) |  |
-| <code>public string SymbolInput { get; set; }</code> | [src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs:219](../../../../src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs#L219) |  |
-| <code>public string SelectedGapStrategyKey { get; set; }</code> | [src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs:231](../../../../src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs#L231) |  |
-| <code>public string SelectedTimezoneKey { get; set; }</code> | [src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs:243](../../../../src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs#L243) |  |
-| <code>public string ProviderInput { get; set; }</code> | [src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs:255](../../../../src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs#L255) |  |
-| <code>public string SelectedInputKindKey { get; set; }</code> | [src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs:265](../../../../src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs#L265) |  |
-| <code>public string SelectedAdjustmentKey { get; set; }</code> | [src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs:275](../../../../src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs#L275) |  |
-| <code>public bool MarketHoursOnly { get; set; }</code> | [src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs:285](../../../../src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs#L285) |  |
-| <code>public bool HasPreview { get; private set; }</code> | [src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs:295](../../../../src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs#L295) |  |
-| <code>public string PreviewDetail { get; private set; }</code> | [src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs:301](../../../../src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs#L301) |  |
-| <code>public bool CanEditAlignment =&gt; …;</code> | [src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs:307](../../../../src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs#L307) |  |
-| <code>public bool IncludeClose { get; set; }</code> | [src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs:309](../../../../src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs#L309) |  |
-| <code>public bool IncludeOpen { get; set; }</code> | [src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs:321](../../../../src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs#L321) |  |
-| <code>public bool IncludeHigh { get; set; }</code> | [src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs:333](../../../../src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs#L333) |  |
-| <code>public bool IncludeLow { get; set; }</code> | [src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs:345](../../../../src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs#L345) |  |
-| <code>public bool IncludeVolume { get; set; }</code> | [src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs:357](../../../../src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs#L357) |  |
-| <code>public string SelectedExportFormatKey { get; set; }</code> | [src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs:369](../../../../src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs#L369) |  |
-| <code>public bool IsRunning { get; private set; }</code> | [src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs:381](../../../../src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs#L381) |  |
-| <code>public string StatusText { get; private set; }</code> | [src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs:393](../../../../src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs#L393) |  |
-| <code>public bool HasResults { get; private set; }</code> | [src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs:399](../../../../src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs#L399) |  |
-| <code>public string ResultRowsText { get; private set; }</code> | [src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs:405](../../../../src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs#L405) |  |
-| <code>public string ResultSymbolsText { get; private set; }</code> | [src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs:411](../../../../src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs#L411) |  |
-| <code>public string ResultGapsText { get; private set; }</code> | [src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs:417](../../../../src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs#L417) |  |
-| <code>public string ResultFormatText { get; private set; }</code> | [src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs:423](../../../../src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs#L423) |  |
-| <code>public string ResultOutputPathText { get; private set; }</code> | [src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs:429](../../../../src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs#L429) |  |
-| <code>public bool IsAlignmentServiceUnavailable { get; private set; }</code> | [src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs:439](../../../../src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs#L439) | Set once the host reports that it has no alignment execution service (HTTP 501). Further runs cannot succeed, so the run action is disabled and the readiness card says so. |
-| <code>public bool CanRunAlignment =&gt; …;</code> | [src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs:445](../../../../src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs#L445) |  |
-| <code>public bool IsRecentAlignmentsEmpty =&gt; …;</code> | [src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs:446](../../../../src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs#L446) |  |
-| <code>public string SelectedSymbolsCountText =&gt; …;</code> | [src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs:447](../../../../src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs#L447) |  |
-| <code>public string SelectedFieldsText =&gt; …;</code> | [src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs:448](../../../../src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs#L448) |  |
-| <code>public string DateScopeText =&gt; …;</code> | [src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs:449](../../../../src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs#L449) |  |
-| <code>public string AlignmentReadinessTitle =&gt; …;</code> | [src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs:450](../../../../src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs#L450) |  |
-| <code>public string AlignmentReadinessDetail =&gt; …;</code> | [src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs:453](../../../../src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs#L453) |  |
-
-## TradingHoursViewModel
-
-Qualified name: <code>Meridian.Wpf.ViewModels.TradingHoursViewModel</code>. Kind: `class`.
-
-Source: [src/Meridian.Wpf/ViewModels/TradingHoursViewModel.cs:20](../../../../src/Meridian.Wpf/ViewModels/TradingHoursViewModel.cs#L20).
-
-ViewModel for the Trading Hours page. Fetches live market state from the calendar API; falls back to a local Eastern-Time calculation when the backend is offline. All status-banner logic, timezone handling, and holiday data loading live here.
-
-```csharp
-public sealed class TradingHoursViewModel : BindableBase
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public Brush MarketStatusDotFill { get; private set; }</code> | [src/Meridian.Wpf/ViewModels/TradingHoursViewModel.cs:26](../../../../src/Meridian.Wpf/ViewModels/TradingHoursViewModel.cs#L26) |  |
-| <code>public string MarketStatusText { get; private set; }</code> | [src/Meridian.Wpf/ViewModels/TradingHoursViewModel.cs:29](../../../../src/Meridian.Wpf/ViewModels/TradingHoursViewModel.cs#L29) |  |
-| <code>public Brush MarketStatusTextForeground { get; private set; }</code> | [src/Meridian.Wpf/ViewModels/TradingHoursViewModel.cs:32](../../../../src/Meridian.Wpf/ViewModels/TradingHoursViewModel.cs#L32) |  |
-| <code>public string MarketStatusReasonText { get; private set; }</code> | [src/Meridian.Wpf/ViewModels/TradingHoursViewModel.cs:35](../../../../src/Meridian.Wpf/ViewModels/TradingHoursViewModel.cs#L35) |  |
-| <code>public string NextSessionText { get; private set; }</code> | [src/Meridian.Wpf/ViewModels/TradingHoursViewModel.cs:38](../../../../src/Meridian.Wpf/ViewModels/TradingHoursViewModel.cs#L38) |  |
-| <code>public string MarketStatusTimeText { get; private set; }</code> | [src/Meridian.Wpf/ViewModels/TradingHoursViewModel.cs:41](../../../../src/Meridian.Wpf/ViewModels/TradingHoursViewModel.cs#L41) |  |
-| <code>public string SessionBriefingToneLabel { get; private set; }</code> | [src/Meridian.Wpf/ViewModels/TradingHoursViewModel.cs:44](../../../../src/Meridian.Wpf/ViewModels/TradingHoursViewModel.cs#L44) |  |
-| <code>public string SessionBriefingTitle { get; private set; }</code> | [src/Meridian.Wpf/ViewModels/TradingHoursViewModel.cs:47](../../../../src/Meridian.Wpf/ViewModels/TradingHoursViewModel.cs#L47) |  |
-| <code>public string SessionBriefingDetail { get; private set; }</code> | [src/Meridian.Wpf/ViewModels/TradingHoursViewModel.cs:50](../../../../src/Meridian.Wpf/ViewModels/TradingHoursViewModel.cs#L50) |  |
-| <code>public string SessionBriefingTargetText { get; private set; }</code> | [src/Meridian.Wpf/ViewModels/TradingHoursViewModel.cs:53](../../../../src/Meridian.Wpf/ViewModels/TradingHoursViewModel.cs#L53) |  |
-| <code>public Brush NyseRegularStatusDotFill { get; private set; }</code> | [src/Meridian.Wpf/ViewModels/TradingHoursViewModel.cs:57](../../../../src/Meridian.Wpf/ViewModels/TradingHoursViewModel.cs#L57) |  |
-| <code>public string NyseRegularStatusText { get; private set; }</code> | [src/Meridian.Wpf/ViewModels/TradingHoursViewModel.cs:60](../../../../src/Meridian.Wpf/ViewModels/TradingHoursViewModel.cs#L60) |  |
-| <code>public Brush NyseRegularStatusForeground { get; private set; }</code> | [src/Meridian.Wpf/ViewModels/TradingHoursViewModel.cs:63](../../../../src/Meridian.Wpf/ViewModels/TradingHoursViewModel.cs#L63) |  |
-| <code>public Brush NasdaqRegularStatusDotFill { get; private set; }</code> | [src/Meridian.Wpf/ViewModels/TradingHoursViewModel.cs:66](../../../../src/Meridian.Wpf/ViewModels/TradingHoursViewModel.cs#L66) |  |
-| <code>public string NasdaqRegularStatusText { get; private set; }</code> | [src/Meridian.Wpf/ViewModels/TradingHoursViewModel.cs:69](../../../../src/Meridian.Wpf/ViewModels/TradingHoursViewModel.cs#L69) |  |
-| <code>public Brush NasdaqRegularStatusForeground { get; private set; }</code> | [src/Meridian.Wpf/ViewModels/TradingHoursViewModel.cs:72](../../../../src/Meridian.Wpf/ViewModels/TradingHoursViewModel.cs#L72) |  |
-| <code>public string HolidaysHeaderText { get; private set; }</code> | [src/Meridian.Wpf/ViewModels/TradingHoursViewModel.cs:76](../../../../src/Meridian.Wpf/ViewModels/TradingHoursViewModel.cs#L76) |  |
-| <code>public bool HasHolidays { get; private set; }</code> | [src/Meridian.Wpf/ViewModels/TradingHoursViewModel.cs:79](../../../../src/Meridian.Wpf/ViewModels/TradingHoursViewModel.cs#L79) |  |
-| <code>public bool IsHolidayEmptyStateVisible { get; private set; }</code> | [src/Meridian.Wpf/ViewModels/TradingHoursViewModel.cs:82](../../../../src/Meridian.Wpf/ViewModels/TradingHoursViewModel.cs#L82) |  |
-| <code>public string HolidayEmptyStateTitle { get; private set; }</code> | [src/Meridian.Wpf/ViewModels/TradingHoursViewModel.cs:85](../../../../src/Meridian.Wpf/ViewModels/TradingHoursViewModel.cs#L85) |  |
-| <code>public string HolidayEmptyStateDetail { get; private set; }</code> | [src/Meridian.Wpf/ViewModels/TradingHoursViewModel.cs:88](../../../../src/Meridian.Wpf/ViewModels/TradingHoursViewModel.cs#L88) |  |
-| <code>public ObservableCollection&lt;HolidayDisplayItem&gt; Holidays { get; } = new ();</code> | [src/Meridian.Wpf/ViewModels/TradingHoursViewModel.cs:90](../../../../src/Meridian.Wpf/ViewModels/TradingHoursViewModel.cs#L90) |  |
-| <code>public TradingHoursViewModel(ApiClientService apiClient);</code> | [src/Meridian.Wpf/ViewModels/TradingHoursViewModel.cs:92](../../../../src/Meridian.Wpf/ViewModels/TradingHoursViewModel.cs#L92) |  |
-| <code>public async Task LoadAsync(CancellationToken ct = default);</code> | [src/Meridian.Wpf/ViewModels/TradingHoursViewModel.cs:99](../../../../src/Meridian.Wpf/ViewModels/TradingHoursViewModel.cs#L99) |  |
-| <code>public void ApplyMarketStatusForTests(string state, string reason, DateTimeOffset? nextSession = null);</code> | [src/Meridian.Wpf/ViewModels/TradingHoursViewModel.cs:105](../../../../src/Meridian.Wpf/ViewModels/TradingHoursViewModel.cs#L105) |  |
-
-## HolidayDisplayItem
-
-Qualified name: <code>Meridian.Wpf.ViewModels.TradingHoursViewModel.HolidayDisplayItem</code>. Kind: `class`.
-
-Source: [src/Meridian.Wpf/ViewModels/TradingHoursViewModel.cs:361](../../../../src/Meridian.Wpf/ViewModels/TradingHoursViewModel.cs#L361).
-
-Presents a market holiday&#x27;s date, name, trading state, reason, and next session.
-
-```csharp
-public sealed class HolidayDisplayItem
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public string DateText { get; set; } = string.Empty;</code> | [src/Meridian.Wpf/ViewModels/TradingHoursViewModel.cs:363](../../../../src/Meridian.Wpf/ViewModels/TradingHoursViewModel.cs#L363) |  |
-| <code>public string Name { get; set; } = string.Empty;</code> | [src/Meridian.Wpf/ViewModels/TradingHoursViewModel.cs:364](../../../../src/Meridian.Wpf/ViewModels/TradingHoursViewModel.cs#L364) |  |
-
 ## TradingWorkspaceShellViewModel
 
 Qualified name: <code>Meridian.Wpf.ViewModels.TradingWorkspaceShellViewModel</code>. Kind: `class`.
@@ -879,9 +702,9 @@ public partial class AccountPortfolioPage : Page
 
 Qualified name: <code>Meridian.Wpf.Views.ActivityLogPage</code>. Kind: `class`.
 
-Source: [src/Meridian.Wpf/Views/ActivityLogPage.xaml.cs:16](../../../../src/Meridian.Wpf/Views/ActivityLogPage.xaml.cs#L16).
+Source: [src/Meridian.Wpf/Views/ActivityLogPage.xaml.cs:17](../../../../src/Meridian.Wpf/Views/ActivityLogPage.xaml.cs#L17).
 
-Activity log page — thin code-behind. All state, HTTP loading, filtering, and timer management live in ActivityLogViewModel. The only UI-level action kept here is LogList.ScrollIntoView which requires a direct reference to the list control.
+Activity log page — thin code-behind. All state and filtering live in ActivityLogViewModel, which shows the desktop&#x27;s own log entries live (the server exposes no log feed). The only UI-level action kept here is LogList.ScrollIntoView which requires a direct reference to the list control.
 
 ```csharp
 public partial class ActivityLogPage : Page
@@ -891,7 +714,7 @@ Declared public members:
 
 | Declaration | Source | Summary |
 | --- | --- | --- |
-| <code>public ActivityLogPage(WpfServices.StatusService statusService, WpfServices.LoggingService loggingService, WpfServices.NotificationService notificationService);</code> | [src/Meridian.Wpf/Views/ActivityLogPage.xaml.cs:20](../../../../src/Meridian.Wpf/Views/ActivityLogPage.xaml.cs#L20) |  |
+| <code>public ActivityLogPage(WpfServices.LoggingService loggingService, WpfServices.NotificationService notificationService);</code> | [src/Meridian.Wpf/Views/ActivityLogPage.xaml.cs:21](../../../../src/Meridian.Wpf/Views/ActivityLogPage.xaml.cs#L21) |  |
 
 Source: [src/Meridian.Wpf/Views/Pages.cs:108](../../../../src/Meridian.Wpf/Views/Pages.cs#L108).
 
@@ -1320,4 +1143,124 @@ Source: [src/Meridian.Wpf/Views/Pages.cs:102](../../../../src/Meridian.Wpf/Views
 
 ```csharp
 public partial class CredentialManagementPage : Page
+```
+
+## DashboardPage
+
+Qualified name: <code>Meridian.Wpf.Views.DashboardPage</code>. Kind: `class`.
+
+Source: [src/Meridian.Wpf/Views/DashboardPage.xaml.cs:13](../../../../src/Meridian.Wpf/Views/DashboardPage.xaml.cs#L13).
+
+Dashboard page — thin code-behind. All state, business logic, and timer management live in DashboardViewModel.
+
+```csharp
+public partial class DashboardPage : Page
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public DashboardPage(WpfServices.NavigationService navigationService, WpfServices.ConnectionService connectionService, WpfServices.StatusService statusService, WpfServices.MessagingService messagingService, WpfServices.NotificationService notificationService);</code> | [src/Meridian.Wpf/Views/DashboardPage.xaml.cs:17](../../../../src/Meridian.Wpf/Views/DashboardPage.xaml.cs#L17) |  |
+
+Source: [src/Meridian.Wpf/Views/Pages.cs:6](../../../../src/Meridian.Wpf/Views/Pages.cs#L6).
+
+```csharp
+public partial class DashboardPage : Page
+```
+
+## DataBrowserPage
+
+Qualified name: <code>Meridian.Wpf.Views.DataBrowserPage</code>. Kind: `class`.
+
+Source: [src/Meridian.Wpf/Views/DataBrowserPage.xaml.cs:12](../../../../src/Meridian.Wpf/Views/DataBrowserPage.xaml.cs#L12).
+
+Hosts paged market-record browsing and filtering.
+
+```csharp
+public partial class DataBrowserPage : Page
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public DataBrowserPage();</code> | [src/Meridian.Wpf/Views/DataBrowserPage.xaml.cs:17](../../../../src/Meridian.Wpf/Views/DataBrowserPage.xaml.cs#L17) |  |
+
+Source: [src/Meridian.Wpf/Views/Pages.cs:92](../../../../src/Meridian.Wpf/Views/Pages.cs#L92).
+
+```csharp
+public partial class DataBrowserPage : Page
+```
+
+## DataCalendarPage
+
+Qualified name: <code>Meridian.Wpf.Views.DataCalendarPage</code>. Kind: `class`.
+
+Source: [src/Meridian.Wpf/Views/DataCalendarPage.xaml.cs:13](../../../../src/Meridian.Wpf/Views/DataCalendarPage.xaml.cs#L13).
+
+Data Calendar page — thin code-behind. All state, data loading, and year navigation live in DataCalendarViewModel.
+
+```csharp
+public partial class DataCalendarPage : Page
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public DataCalendarPage(DataCalendarService calendarService);</code> | [src/Meridian.Wpf/Views/DataCalendarPage.xaml.cs:17](../../../../src/Meridian.Wpf/Views/DataCalendarPage.xaml.cs#L17) |  |
+
+Source: [src/Meridian.Wpf/Views/Pages.cs:51](../../../../src/Meridian.Wpf/Views/Pages.cs#L51).
+
+```csharp
+public partial class DataCalendarPage : Page
+```
+
+## DataExportPage
+
+Qualified name: <code>Meridian.Wpf.Views.DataExportPage</code>. Kind: `class`.
+
+Source: [src/Meridian.Wpf/Views/DataExportPage.xaml.cs:14](../../../../src/Meridian.Wpf/Views/DataExportPage.xaml.cs#L14).
+
+Page for exporting collected market data and configuring integrations. Code-behind is limited to: – constructor DI and DataContext wiring – secret input read for the database password All business logic lives in DataExportViewModel.
+
+```csharp
+public partial class DataExportPage : Page
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public DataExportPage();</code> | [src/Meridian.Wpf/Views/DataExportPage.xaml.cs:18](../../../../src/Meridian.Wpf/Views/DataExportPage.xaml.cs#L18) |  |
+
+Source: [src/Meridian.Wpf/Views/Pages.cs:37](../../../../src/Meridian.Wpf/Views/Pages.cs#L37).
+
+```csharp
+public partial class DataExportPage : Page
+```
+
+## DataQualityPage
+
+Qualified name: <code>Meridian.Wpf.Views.DataQualityPage</code>. Kind: `class`.
+
+Source: [src/Meridian.Wpf/Views/DataQualityPage.xaml.cs:18](../../../../src/Meridian.Wpf/Views/DataQualityPage.xaml.cs#L18).
+
+Hosts symbol-quality monitoring and issue drilldowns.
+
+```csharp
+public partial class DataQualityPage : Page
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public DataQualityPage(DataQualityViewModel viewModel, NavigationService navigationService);</code> | [src/Meridian.Wpf/Views/DataQualityPage.xaml.cs:25](../../../../src/Meridian.Wpf/Views/DataQualityPage.xaml.cs#L25) |  |
+
+Source: [src/Meridian.Wpf/Views/Pages.cs:27](../../../../src/Meridian.Wpf/Views/Pages.cs#L27).
+
+```csharp
+public partial class DataQualityPage : Page
 ```

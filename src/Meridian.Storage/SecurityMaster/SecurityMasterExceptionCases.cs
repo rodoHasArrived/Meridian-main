@@ -46,7 +46,7 @@ public sealed record SecurityMasterExceptionObservation(
 /// <summary>Result of reconciling observed conditions with open cases.</summary>
 public sealed record SecurityMasterExceptionSyncResult(int Opened, int Refreshed, int Closed);
 
-/// <summary>Deployment-global Security Master exception cases (migration 076).</summary>
+/// <summary>Deployment-global Security Master exception cases (migration 077).</summary>
 public interface ISecurityMasterExceptionCaseStore
 {
     /// <summary>
@@ -123,7 +123,7 @@ public sealed class InMemorySecurityMasterExceptionCaseStore : ISecurityMasterEx
     }
 }
 
-/// <summary>PostgreSQL exception cases (migration 076).</summary>
+/// <summary>PostgreSQL exception cases (migration 077).</summary>
 public sealed class PostgresSecurityMasterExceptionCaseStore : ISecurityMasterExceptionCaseStore
 {
     private const string Columns =

@@ -16,7 +16,7 @@ public sealed record SecurityMasterChangeRecord(
     DateTimeOffset? ProcessedAt);
 
 /// <summary>
-/// Review A4 / P4: the Security Master change outbox (migration 074). Every economic event append
+/// Review A4 / P4: the Security Master change outbox (migration 075). Every economic event append
 /// writes a change record in the same transaction, so every write origin produces exactly one record
 /// per event. Consumers claim with <c>FOR UPDATE SKIP LOCKED</c>, which cannot skip a late-committing
 /// event the way a <c>global_sequence &gt; cursor</c> reader can.

@@ -15,7 +15,7 @@ public sealed record SecurityFactorObservationRecord(
     DateTimeOffset RecordedAt,
     string RecordedBy);
 
-/// <summary>Append-only pool-factor observations (migration 077).</summary>
+/// <summary>Append-only pool-factor observations (migration 078).</summary>
 public interface ISecurityFactorObservationStore
 {
     Task<SecurityFactorObservationRecord> RecordAsync(
@@ -51,7 +51,7 @@ public sealed class InMemorySecurityFactorObservationStore : ISecurityFactorObse
         => Task.FromResult<IReadOnlyList<SecurityFactorObservationRecord>>(_rows.Where(row => row.SecurityId == securityId).ToArray());
 }
 
-/// <summary>PostgreSQL factor observations (migration 077).</summary>
+/// <summary>PostgreSQL factor observations (migration 078).</summary>
 public sealed class PostgresSecurityFactorObservationStore : ISecurityFactorObservationStore
 {
     private readonly SecurityMasterOptions _options;

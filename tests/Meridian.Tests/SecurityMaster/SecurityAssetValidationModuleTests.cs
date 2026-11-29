@@ -93,6 +93,7 @@ public sealed class SecurityAssetValidationModuleTests
         }));
 
         issues.Select(static issue => issue.Code).Should().Equal(
+            // A negative spreadBps is legal: SecurityRateFieldUnits declares it signed.
             "SM_BOND_COUPON_RATE_INVALID",
             "SM_BOND_ISSUE_DATE_INVALID",
             "SM_BOND_CALL_DATE_INVALID",
