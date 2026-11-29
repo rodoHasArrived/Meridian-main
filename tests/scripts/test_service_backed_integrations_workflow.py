@@ -312,6 +312,17 @@ class ServiceBackedIntegrationsWorkflowTests(unittest.TestCase):
         self.assertEqual(self.ci["jobs"]["quality-gate"]["needs"],
                          ["verify-dotnet", "verify-browser", "verify-docs-workflows"])
 
+    def test_release_and_reuse_callers_keep_evidence_gate_outputs(self):
+        # Meridian CI's integration-gate runs the suites itself, so no caller skips
+        # evidence-gate: certification and release callers read its verified outputs.
+        self.assertNotIn("service-backed-integrations", self.ci["jobs"])
+        self.assertNotIn("caller-verifies-evidence", self.shared["on"]["workflow_call"]["inputs"])
+        outputs = self.shared["on"]["workflow_call"]["outputs"]
+        self.assertFalse([name for name in outputs if name.startswith("fresh-")])
+        for field in ("artifact-id", "artifact-name", "receipt-sha256"):
+            self.assertEqual(outputs[field]["value"], "${{ jobs.evidence-gate.outputs." + field + " }}")
+        self.assertEqual(self.shared["jobs"]["evidence-gate"]["if"], "always()")
+
     def test_evidence_gate_accepts_docs_only_only_when_the_caller_opted_in(self):
         step = self.shared["jobs"]["evidence-gate"]["steps"][0]
         self.assertEqual(step["env"]["SKIP_WHEN_DOCS_ONLY"], "${{ inputs.skip-when-docs-only }}")

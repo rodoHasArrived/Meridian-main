@@ -309,6 +309,27 @@ jobs:
         id: docs
         run: bash scripts/ci.sh --lane verify-docs
 
+      # Generated Repair runs for a pull request only when it carries the generated-repair
+      # label or when this step fails. It fails only when the lane failed because reviewed
+      # generated files are stale; the trusted repair workflow reads this step's conclusion
+      # through the API (generated_repair.CI_DOCS_JOB / STALE_STEP), so keep this job's name
+      # and this step's name in step with them. It runs before the workflow lane, so
+      # failure() here can only mean the docs lane (or setup) failed.
+      - name: Flag stale generated files for Generated Repair
+        if: failure()
+        env:
+          STEPS_TSV: artifacts/ci-summary/verify-docs/steps.tsv
+          FRESHNESS_STEP: Check reviewed generated documentation freshness
+        run: |
+          set -euo pipefail
+          if [[ -f "$STEPS_TSV" ]] && awk -F '\t' -v step="$FRESHNESS_STEP" \
+              '$1 == step && $2 != 0 { stale = 1 } END { exit !stale }' "$STEPS_TSV"; then
+            echo "Reviewed generated files are stale; Generated Repair will prepare a repair for this head." \
+              | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          echo "verify-docs failed for a reason other than stale generated files."
+
       # Upload before the workflow lane: scripts/ci.sh clears artifacts/build-logs/*.log at the
       # start of each lane, and this artifact keeps only the docs lane's summary.
       - name: Upload docs lane artifacts
