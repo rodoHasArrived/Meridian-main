@@ -2,7 +2,7 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-06-04
+**Reviewed:** 2026-11-29
 
 This document provides guidance for AI assistants working with tests in Meridian.
 
@@ -10,28 +10,48 @@ This document provides guidance for AI assistants working with tests in Meridian
 
 ## Test Framework Stack
 
+Versions are pinned centrally in `Directory.Packages.props`; check there rather than copying a
+number into a project file.
+
 | Package | Version | Purpose |
 |---------|---------|---------|
-| xUnit | 2.6.6 | Test framework |
-| FluentAssertions | 6.12.0 | Fluent assertion library |
+| xunit | 2.9.3 | Test framework used by every test project |
+| xunit.runner.visualstudio | 3.1.5 | `dotnet test` adapter |
+| Microsoft.NET.Test.Sdk | 18.12.0 | Test host |
+| FluentAssertions | 8.11.0 | Fluent assertion library |
 | NSubstitute | 5.3.0 | Mocking framework (the only one; Moq was removed, see ci-health-021) |
-| MassTransit.TestFramework | 8.2.5 | Message bus testing |
-| coverlet | 6.0.0 | Code coverage |
-| BenchmarkDotNet | (benchmarks) | Performance testing |
+| Bogus | 35.6.5 | Synthetic test data |
+| Testcontainers.PostgreSql | 4.17.0 | Service-backed PostgreSQL integration tests |
+| coverlet.collector | 10.1.1 | Code coverage |
+| BenchmarkDotNet | 0.15.8 | Performance benchmarks (`benchmarks/Meridian.Benchmarks/`) |
 
 ---
 
 ## Test Project Locations
 
-| Project | Location | Files | Purpose |
-|---------|----------|-------|---------|
-| C# Unit Tests | `tests/Meridian.Tests/` | 134 | Main test suite |
-| F# Tests | `tests/Meridian.FSharp.Tests/` | 4 | F# domain tests |
-| UI Service Tests | `tests/Meridian.Ui.Tests/` | 15 | Desktop UI service tests |
-| WPF Tests | `tests/Meridian.Wpf.Tests/` | 5 | WPF desktop service tests (Windows only; CI stub on Linux/macOS) |
-| Benchmarks | `benchmarks/Meridian.Benchmarks/` | - | Performance benchmarks |
+| Project | Location | Purpose |
+|---------|----------|---------|
+| Main suite | `tests/Meridian.Tests/` | Largest suite: application, infrastructure, ledger, endpoints, architecture boundary tests |
+| Backtesting | `tests/Meridian.Backtesting.Tests/` | Backtest engine and strategy-run coverage |
+| Contracts | `tests/Meridian.Contracts.UnitTests/` | Contract and DTO unit tests |
+| Core | `tests/Meridian.Core.UnitTests/` | Core domain unit tests |
+| Demo | `tests/Meridian.Demo.Tests/` | Demo workspace seeding, guards, and smoke tests |
+| Design modules | `tests/Meridian.DesignModules.Tests/` | Design-module conformance |
+| Direct lending | `tests/Meridian.DirectLending.Tests/` | Direct-lending domain |
+| Execution | `tests/Meridian.Execution.Tests/` | Order routing and execution (links sources from `tests/Meridian.Tests/`) |
+| F# | `tests/Meridian.FSharp.Tests/` | F# domain tests |
+| Fund structure | `tests/Meridian.FundStructure.Tests/` | Fund structure and governance |
+| Lifecycle | `tests/Meridian.Lifecycle.Tests/`, `tests/Meridian.LifecycleSupervisor.Tests/` | Application lifecycle, readiness, and shutdown sequencing; lifecycle supervisor |
+| QuantScript | `tests/Meridian.QuantScript.Tests/` | QuantScript language and runtime |
+| Setup | `tests/Meridian.Setup.Tests/` | Setup and configuration flows |
+| Storage | `tests/Meridian.Storage.Tests/` | WAL, archival, and storage (links sources from `tests/Meridian.Tests/`) |
+| UI services | `tests/Meridian.Ui.Tests/` | Shared UI service and workstation API client tests |
+| WPF | `tests/Meridian.Wpf.Tests/` | WPF desktop tests (Windows only; CI stub on Linux/macOS) |
+| Support | `tests/Meridian.TestSupport/`, `tests/Meridian.ProcessTestHelper/` | Shared helpers, not test suites |
+| Benchmarks | `benchmarks/Meridian.Benchmarks/` | Performance benchmarks |
 
-**Total: 158 test files (154 C# + 4 F#)**
+The CI .NET test roster lives in `build/scripts/ci/run-dotnet-ci-tests.py`; use it (or
+`make test`) rather than a bare `dotnet test` when you need CI parity.
 
 ---
 
