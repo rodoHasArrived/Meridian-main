@@ -6,6 +6,47 @@
 
 Each entry retains source-declared members and XML summaries. See the index for lexical scope limitations.
 
+## ProviderRoutingPreviewConfig
+
+Qualified name: <code>Meridian.Application.ProviderRouting.ProviderRoutingPreviewConfig</code>. Kind: `class`.
+
+Source: [src/Meridian.Application/ProviderRouting/ProviderRoutingPreviewConfig.cs:7](../../../../src/Meridian.Application/ProviderRouting/ProviderRoutingPreviewConfig.cs#L7).
+
+Copies only bounded operational settings; never merges arbitrary JSON into host configuration.
+
+```csharp
+public static class ProviderRoutingPreviewConfig
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public static AppConfig ApplyBindings(AppConfig config, string tenantId, ProviderRoutingProposedConfig proposed);</code> | [src/Meridian.Application/ProviderRouting/ProviderRoutingPreviewConfig.cs:9](../../../../src/Meridian.Application/ProviderRouting/ProviderRoutingPreviewConfig.cs#L9) |  |
+| <code>public static AppConfig ApplyBackfill(AppConfig config, ProviderRoutingProposedConfig? proposed);</code> | [src/Meridian.Application/ProviderRouting/ProviderRoutingPreviewConfig.cs:38](../../../../src/Meridian.Application/ProviderRouting/ProviderRoutingPreviewConfig.cs#L38) |  |
+
+## ProviderRoutingService
+
+Qualified name: <code>Meridian.Application.ProviderRouting.ProviderRoutingService</code>. Kind: `class`.
+
+Source: [src/Meridian.Application/ProviderRouting/ProviderRoutingEngine.cs:15](../../../../src/Meridian.Application/ProviderRouting/ProviderRoutingEngine.cs#L15).
+
+Relationship-aware capability router.
+
+```csharp
+public sealed class ProviderRoutingService : ICapabilityRouter
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public ProviderRoutingService(UI.ConfigStore store, IProviderConnectionHealthSource healthSource, IProviderFamilyCatalogService catalog, KernelObservabilityService? kernelObservability = null);</code> | [src/Meridian.Application/ProviderRouting/ProviderRoutingEngine.cs:25](../../../../src/Meridian.Application/ProviderRouting/ProviderRoutingEngine.cs#L25) |  |
+| <code>public ValueTask&lt;ProviderRouteResult&gt; RouteAsync(ProviderRouteContext context, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Application/ProviderRouting/ProviderRoutingEngine.cs:37](../../../../src/Meridian.Application/ProviderRouting/ProviderRoutingEngine.cs#L37) |  |
+| <code>public ValueTask&lt;ProviderRouteResult&gt; RouteForTenantAsync(ProviderRouteContext context, string tenantId, CancellationToken ct = default);</code> | [src/Meridian.Application/ProviderRouting/ProviderRoutingEngine.cs:41](../../../../src/Meridian.Application/ProviderRouting/ProviderRoutingEngine.cs#L41) | Routes using only connections retained for the authorized tenant. |
+| <code>public ValueTask&lt;ProviderRouteResult&gt; PreviewForTenantAsync(ProviderRouteContext context, string tenantId, ProviderRoutingProposedConfig proposed, CancellationToken ct = default);</code> | [src/Meridian.Application/ProviderRouting/ProviderRoutingEngine.cs:48](../../../../src/Meridian.Application/ProviderRouting/ProviderRoutingEngine.cs#L48) | Evaluates a cloned, restricted config without publishing a runtime snapshot or route history. |
+| <code>public IReadOnlyList&lt;ProviderRouteResult&gt; GetRouteHistory() =&gt; …;</code> | [src/Meridian.Application/ProviderRouting/ProviderRoutingEngine.cs:308](../../../../src/Meridian.Application/ProviderRouting/ProviderRoutingEngine.cs#L308) |  |
+
 ## ProviderRuntimeCredentialApplicationTracker
 
 Qualified name: <code>Meridian.Application.ProviderRouting.ProviderRuntimeCredentialApplicationTracker</code>. Kind: `class`.
@@ -804,6 +845,27 @@ Declared public members:
 | <code>public SecurityMasterCanonicalMergeOutcomeDto? TakeOutcome(Guid revisionId) =&gt; …;</code> | [src/Meridian.Application/SecurityMaster/ApprovedFieldEditCanonicalMergeHandler.cs:72](../../../../src/Meridian.Application/SecurityMaster/ApprovedFieldEditCanonicalMergeHandler.cs#L72) |  |
 | <code>public async Task HandleAsync(SecurityMasterRevisionPublishedEvent evt, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/ApprovedFieldEditCanonicalMergeHandler.cs:75](../../../../src/Meridian.Application/SecurityMaster/ApprovedFieldEditCanonicalMergeHandler.cs#L75) |  |
 
+## ApprovedHistoricalIdentifierWindowHandler
+
+Qualified name: <code>Meridian.Application.SecurityMaster.ApprovedHistoricalIdentifierWindowHandler</code>. Kind: `class`.
+
+Source: [src/Meridian.Application/SecurityMaster/ApprovedHistoricalIdentifierWindowHandler.cs:25](../../../../src/Meridian.Application/SecurityMaster/ApprovedHistoricalIdentifierWindowHandler.cs#L25).
+
+Published-revision side effect (Order = 6, after the field-edit merge and before the projection rebuild): applies an approved historical identifier window proposal (SecurityMasterHistoricalIdentifierWindow) to the canonical record through IGovernedPublicationAmender, adding the identifier with the PROPOSED ValidFrom/ValidTo. The amendment itself is effective at publish time (an amendment cannot predate the security), while the identifier&#x27;s validity window carries the history, so as-of resolution before the ingest date finds it. Bulk imports keep restamping identifier validity with the ingest time; this handler is the only write path that backdates an identifier, and the publication amender accepts it only for a revision the durable store holds as Approved. The added identifier is never primary. Idempotent: a retried publish whose window already landed finds the identical identifier on the projection and skips the amendment. A failure leaves the revision Approved and the publish retryable, per the handler seam&#x27;s contract. No-op without a Security Master backend.
+
+```csharp
+public sealed class ApprovedHistoricalIdentifierWindowHandler : ISecurityMasterRevisionPublishedHandler, ISecurityMasterCanonicalMergeOutcomeReporter
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public ApprovedHistoricalIdentifierWindowHandler(ISecurityMasterRevisionStore revisions, ILogger&lt;ApprovedHistoricalIdentifierWindowHandler&gt; logger, ISecurityMasterStore? projectionStore = null, IGovernedPublicationAmender? amender = null, TimeProvider? timeProvider = null);</code> | [src/Meridian.Application/SecurityMaster/ApprovedHistoricalIdentifierWindowHandler.cs:34](../../../../src/Meridian.Application/SecurityMaster/ApprovedHistoricalIdentifierWindowHandler.cs#L34) |  |
+| <code>public int Order =&gt; …;</code> | [src/Meridian.Application/SecurityMaster/ApprovedHistoricalIdentifierWindowHandler.cs:49](../../../../src/Meridian.Application/SecurityMaster/ApprovedHistoricalIdentifierWindowHandler.cs#L49) | After the field-edit merge (5), before the projection rebuild (10). |
+| <code>public SecurityMasterCanonicalMergeOutcomeDto? TakeOutcome(Guid revisionId) =&gt; …;</code> | [src/Meridian.Application/SecurityMaster/ApprovedHistoricalIdentifierWindowHandler.cs:52](../../../../src/Meridian.Application/SecurityMaster/ApprovedHistoricalIdentifierWindowHandler.cs#L52) |  |
+| <code>public async Task HandleAsync(SecurityMasterRevisionPublishedEvent evt, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/ApprovedHistoricalIdentifierWindowHandler.cs:55](../../../../src/Meridian.Application/SecurityMaster/ApprovedHistoricalIdentifierWindowHandler.cs#L55) |  |
+
 ## CanonicalRegistryCoverageSource
 
 Qualified name: <code>Meridian.Application.SecurityMaster.CanonicalRegistryCoverageSource</code>. Kind: `class`.
@@ -1049,82 +1111,3 @@ Declared public members:
 | <code>public ConfiguredSymbolCoverageSource(ConfigStore? configStore = null);</code> | [src/Meridian.Application/SecurityMaster/ConfiguredSymbolCoverageSource.cs:15](../../../../src/Meridian.Application/SecurityMaster/ConfiguredSymbolCoverageSource.cs#L15) |  |
 | <code>public string SourceName =&gt; …;</code> | [src/Meridian.Application/SecurityMaster/ConfiguredSymbolCoverageSource.cs:20](../../../../src/Meridian.Application/SecurityMaster/ConfiguredSymbolCoverageSource.cs#L20) |  |
 | <code>public Task&lt;IReadOnlyCollection&lt;string&gt;&gt; GetActiveSymbolsAsync(CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/ConfiguredSymbolCoverageSource.cs:22](../../../../src/Meridian.Application/SecurityMaster/ConfiguredSymbolCoverageSource.cs#L22) |  |
-
-## CorporateActionAppendResult
-
-Qualified name: <code>Meridian.Application.SecurityMaster.CorporateActions.CorporateActionAppendResult</code>. Kind: `record`.
-
-Source: [src/Meridian.Application/SecurityMaster/CorporateActions/CorporateActionCommandService.cs:20](../../../../src/Meridian.Application/SecurityMaster/CorporateActions/CorporateActionCommandService.cs#L20).
-
-RestatementDecision is set when the append superseded a prior event whose economics land in a closed ledger period; the caller surfaces the proposal to the operator (the append itself still succeeds — restatement is proposed, never posted).
-
-```csharp
-public sealed record CorporateActionAppendResult(bool Succeeded, string? ValidationError = null, SecurityMasterRestatementDecision? RestatementDecision = null)
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public static CorporateActionAppendResult Success { get; } = new (true);</code> | [src/Meridian.Application/SecurityMaster/CorporateActions/CorporateActionCommandService.cs:25](../../../../src/Meridian.Application/SecurityMaster/CorporateActions/CorporateActionCommandService.cs#L25) |  |
-| <code>public static CorporateActionAppendResult Invalid(string validationError) =&gt; …;</code> | [src/Meridian.Application/SecurityMaster/CorporateActions/CorporateActionCommandService.cs:27](../../../../src/Meridian.Application/SecurityMaster/CorporateActions/CorporateActionCommandService.cs#L27) |  |
-
-## CorporateActionCalendarService
-
-Qualified name: <code>Meridian.Application.SecurityMaster.CorporateActions.CorporateActionCalendarService</code>. Kind: `class`.
-
-Source: [src/Meridian.Application/SecurityMaster/CorporateActions/CorporateActionCalendarService.cs:11](../../../../src/Meridian.Application/SecurityMaster/CorporateActions/CorporateActionCalendarService.cs#L11).
-
-Evidence-backed operational dates; never submits elections or changes financial terms.
-
-```csharp
-public sealed class CorporateActionCalendarService(ICorporateActionOperationsService operations, ICorporateActionOperationsStore? store = null)
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public async Task&lt;CorporateActionCaseDeadlinesDto&gt; GetDeadlinesAsync(Guid caseId, string tenant, string company, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/CorporateActions/CorporateActionCalendarService.cs:16](../../../../src/Meridian.Application/SecurityMaster/CorporateActions/CorporateActionCalendarService.cs#L16) |  |
-| <code>public Task&lt;CorporateActionEvidenceMutationResultDto&gt; RecordAsync(RecordCorporateActionDeadlineRequestDto request, string actor, string? correlationId, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/CorporateActions/CorporateActionCalendarService.cs:25](../../../../src/Meridian.Application/SecurityMaster/CorporateActions/CorporateActionCalendarService.cs#L25) |  |
-| <code>public async Task&lt;CorporateActionDeadlineImportPreviewDto&gt; PreviewImportAsync(CorporateActionDeadlineImportRequestDto request, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/CorporateActions/CorporateActionCalendarService.cs:36](../../../../src/Meridian.Application/SecurityMaster/CorporateActions/CorporateActionCalendarService.cs#L36) |  |
-| <code>public async Task&lt;CorporateActionDeadlineImportResultDto&gt; ImportAsync(CorporateActionDeadlineImportRequestDto request, string actor, string? correlationId, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/CorporateActions/CorporateActionCalendarService.cs:61](../../../../src/Meridian.Application/SecurityMaster/CorporateActions/CorporateActionCalendarService.cs#L61) |  |
-| <code>public async Task&lt;CorporateActionCalendarPageDto&gt; GetCalendarAsync(string tenant, string company, DateOnly from, DateOnly to, string? account = null, string? custody = null, string? cursor = null, int take = 250, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/CorporateActions/CorporateActionCalendarService.cs:89](../../../../src/Meridian.Application/SecurityMaster/CorporateActions/CorporateActionCalendarService.cs#L89) |  |
-| <code>public static IReadOnlyList&lt;CorporateActionDeadlineHistoryDto&gt; ProjectHistory(IReadOnlyList&lt;CorporateActionEvidenceDto&gt; evidence);</code> | [src/Meridian.Application/SecurityMaster/CorporateActions/CorporateActionCalendarService.cs:123](../../../../src/Meridian.Application/SecurityMaster/CorporateActions/CorporateActionCalendarService.cs#L123) |  |
-| <code>public static IReadOnlyList&lt;CorporateActionCalendarEventDto&gt; ProjectCalendar(CorporateActionCalendarReadSet snapshot, DateOnly from, DateOnly to, string? account, string? custody);</code> | [src/Meridian.Application/SecurityMaster/CorporateActions/CorporateActionCalendarService.cs:133](../../../../src/Meridian.Application/SecurityMaster/CorporateActions/CorporateActionCalendarService.cs#L133) |  |
-| <code>public static CorporateActionDeadlineImportPreviewDto ParseImport(CorporateActionDeadlineImportRequestDto request);</code> | [src/Meridian.Application/SecurityMaster/CorporateActions/CorporateActionCalendarService.cs:179](../../../../src/Meridian.Application/SecurityMaster/CorporateActions/CorporateActionCalendarService.cs#L179) |  |
-
-## CorporateActionCaseAccountingService
-
-Qualified name: <code>Meridian.Application.SecurityMaster.CorporateActions.CorporateActionCaseAccountingService</code>. Kind: `class`.
-
-Source: [src/Meridian.Application/SecurityMaster/CorporateActions/CorporateActionCaseAccountingService.CashDividend.cs:13](../../../../src/Meridian.Application/SecurityMaster/CorporateActions/CorporateActionCaseAccountingService.CashDividend.cs#L13).
-
-```csharp
-public sealed partial class CorporateActionCaseAccountingService
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public async Task&lt;CorporateActionCashDividendPreviewDto&gt; PreviewCashDividendAsync(Guid caseId, string tenantId, string companyId, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/CorporateActions/CorporateActionCaseAccountingService.CashDividend.cs:15](../../../../src/Meridian.Application/SecurityMaster/CorporateActions/CorporateActionCaseAccountingService.CashDividend.cs#L15) |  |
-| <code>public async Task&lt;CorporateActionCashDividendAttestationResultDto&gt; AttestCashDividendAsync(AttestCorporateActionCashDividendRequestDto request, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/CorporateActions/CorporateActionCaseAccountingService.CashDividend.cs:30](../../../../src/Meridian.Application/SecurityMaster/CorporateActions/CorporateActionCaseAccountingService.CashDividend.cs#L30) |  |
-| <code>public async Task&lt;CorporateActionCashDividendPostingResultDto&gt; PostAttestedCashDividendAsync(PostAttestedCorporateActionCashDividendRequestDto request, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/CorporateActions/CorporateActionCaseAccountingService.CashDividend.cs:96](../../../../src/Meridian.Application/SecurityMaster/CorporateActions/CorporateActionCaseAccountingService.CashDividend.cs#L96) |  |
-
-Source: [src/Meridian.Application/SecurityMaster/CorporateActions/CorporateActionCaseAccountingService.cs:23](../../../../src/Meridian.Application/SecurityMaster/CorporateActions/CorporateActionCaseAccountingService.cs#L23).
-
-Governed corporate-action accounting lane. Attaches the durable exact-version projection binding from the retained Asset Accounting Event Spine Drafted candidate, records maker-checker approval, and executes posting through the spine&#x27;s posting authority — the only route to immutable journals and posted lot effects. Every command fails closed with a typed problem code when scope, policy coverage, period posture, balanced journals, lot resolution, retained evidence, or the required maker-checker approval is missing, and a failed attempt leaves the case recoverable in its prior state.
-
-```csharp
-public sealed partial class CorporateActionCaseAccountingService : ICorporateActionCaseAccountingService, ICorporateActionCashDividendAccountingService
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public CorporateActionCaseAccountingService(ICorporateActionOperationsStore store, IAssetAccountingEventProjectionStore? spineStore = null, IAccountingPostingCandidatePostService? postingService = null, ILedgerBookService? ledgerBookService = null, ICorporateActionCashDividendAccountingStore? cashDividendStore = null, ICorporateActionCashDividendEligibilityResolver? cashDividendEligibility = null);</code> | [src/Meridian.Application/SecurityMaster/CorporateActions/CorporateActionCaseAccountingService.cs:36](../../../../src/Meridian.Application/SecurityMaster/CorporateActions/CorporateActionCaseAccountingService.cs#L36) |  |
-| <code>public async Task&lt;CorporateActionAccountingProjectionMutationResultDto&gt; AttachProjectionAsync(AttachCorporateActionAccountingProjectionRequestDto request, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/CorporateActions/CorporateActionCaseAccountingService.cs:52](../../../../src/Meridian.Application/SecurityMaster/CorporateActions/CorporateActionCaseAccountingService.cs#L52) |  |
-| <code>public async Task&lt;CorporateActionAccountingApprovalResultDto&gt; ApproveAsync(ApproveCorporateActionCaseAccountingRequestDto request, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/CorporateActions/CorporateActionCaseAccountingService.cs:110](../../../../src/Meridian.Application/SecurityMaster/CorporateActions/CorporateActionCaseAccountingService.cs#L110) |  |
-| <code>public async Task&lt;CorporateActionAccountingPostingResultDto&gt; PostAsync(PostCorporateActionCaseAccountingRequestDto request, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/CorporateActions/CorporateActionCaseAccountingService.cs:167](../../../../src/Meridian.Application/SecurityMaster/CorporateActions/CorporateActionCaseAccountingService.cs#L167) |  |

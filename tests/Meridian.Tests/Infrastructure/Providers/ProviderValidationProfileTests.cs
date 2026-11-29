@@ -3,10 +3,11 @@ using Meridian.Core.Config;
 using Meridian.Contracts.Domain.Enums;
 using Meridian.Contracts.Domain.Models;
 using Meridian.Domain.Models;
-using Moq;
 using System.Net;
 using Meridian.Core.Exceptions;
 using Meridian.Infrastructure.Adapters.Core;
+using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 using Xunit;
 
 namespace Meridian.Tests.Infrastructure.Providers;
@@ -115,12 +116,12 @@ public sealed class ProviderValidationProfileTests
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
         var thin = MockProvider("thin", 1, today.AddDays(-20));
         var fresh = MockProvider("fresh", 2, today);
-        using var composite = new CompositeHistoricalDataProvider([thin.Object, fresh.Object],
+        using var composite = new CompositeHistoricalDataProvider([thin, fresh],
             validationProfiles: new Dictionary<string, ProviderValidationProfile> { ["thin"] = new(StaleToleranceDays: 30) });
         var bars = await composite.GetDailyBarsAsync("AAPL", null, today);
         bars.Should().ContainSingle(bar => bar.Source == "thin");
-        fresh.Verify(provider => provider.GetDailyBarsAsync(It.IsAny<string>(), It.IsAny<DateOnly?>(),
-            It.IsAny<DateOnly?>(), It.IsAny<CancellationToken>()), Times.Never);
+        _ = fresh.DidNotReceive().GetDailyBarsAsync(Arg.Any<string>(), Arg.Any<DateOnly?>(),
+            Arg.Any<DateOnly?>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -128,12 +129,12 @@ public sealed class ProviderValidationProfileTests
     {
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
         var throttled = MockProvider("polygon", 1, today);
-        throttled.Setup(provider => provider.GetDailyBarsAsync(It.IsAny<string>(), It.IsAny<DateOnly?>(),
-            It.IsAny<DateOnly?>(), It.IsAny<CancellationToken>()))
+        throttled.GetDailyBarsAsync(Arg.Any<string>(), Arg.Any<DateOnly?>(),
+            Arg.Any<DateOnly?>(), Arg.Any<CancellationToken>())
             .ThrowsAsync(new HttpRequestException("throttled", null, HttpStatusCode.TooManyRequests));
         var fallback = MockProvider("stooq", 2, today);
         var history = new ProviderRateLimitHistory();
-        using var composite = new CompositeHistoricalDataProvider([throttled.Object, fallback.Object], rateLimitHistory: history);
+        using var composite = new CompositeHistoricalDataProvider([throttled, fallback], rateLimitHistory: history);
         await composite.GetDailyBarsAsync("AAPL", null, today);
         var observations = history.Read("polygon", 24);
         observations.Should().HaveCount(2);
@@ -148,18 +149,18 @@ public sealed class ProviderValidationProfileTests
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
         var raw = MockProvider("real-raw", 1, today);
         var synthetic = MockProvider("synthetic", 2, today);
-        synthetic.Setup(provider => provider.IsSimulated).Returns(true);
-        synthetic.Setup(provider => provider.Capabilities).Returns(new HistoricalDataCapabilities { AdjustedPrices = true });
-        synthetic.Setup(provider => provider.GetAdjustedDailyBarsAsync(It.IsAny<string>(), It.IsAny<DateOnly?>(),
-            It.IsAny<DateOnly?>(), It.IsAny<CancellationToken>())).ReturnsAsync([
+        synthetic.IsSimulated.Returns(true);
+        synthetic.Capabilities.Returns(new HistoricalDataCapabilities { AdjustedPrices = true });
+        synthetic.GetAdjustedDailyBarsAsync(Arg.Any<string>(), Arg.Any<DateOnly?>(),
+            Arg.Any<DateOnly?>(), Arg.Any<CancellationToken>()).Returns([
                 new AdjustedHistoricalBar("AAPL", today, 100m, 101m, 99m, 100m, 100, "synthetic")]);
-        using var composite = new CompositeHistoricalDataProvider([raw.Object, synthetic.Object]);
+        using var composite = new CompositeHistoricalDataProvider([raw, synthetic]);
         var fetch = () => composite.GetAdjustedDailyBarsAsync("AAPL", null, today);
         await fetch.Should().ThrowAsync<DataProviderException>().WithMessage("*Raw bars were not substituted*");
-        raw.Verify(provider => provider.GetDailyBarsAsync(It.IsAny<string>(), It.IsAny<DateOnly?>(),
-            It.IsAny<DateOnly?>(), It.IsAny<CancellationToken>()), Times.Never);
-        synthetic.Verify(provider => provider.GetAdjustedDailyBarsAsync(It.IsAny<string>(), It.IsAny<DateOnly?>(),
-            It.IsAny<DateOnly?>(), It.IsAny<CancellationToken>()), Times.Never);
+        _ = raw.DidNotReceive().GetDailyBarsAsync(Arg.Any<string>(), Arg.Any<DateOnly?>(),
+            Arg.Any<DateOnly?>(), Arg.Any<CancellationToken>());
+        _ = synthetic.DidNotReceive().GetAdjustedDailyBarsAsync(Arg.Any<string>(), Arg.Any<DateOnly?>(),
+            Arg.Any<DateOnly?>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -170,34 +171,34 @@ public sealed class ProviderValidationProfileTests
         var fresh = MockProvider("fresh", 2, today);
         foreach (var provider in new[] { thin, fresh })
         {
-            provider.Setup(item => item.Capabilities).Returns(new HistoricalDataCapabilities { AdjustedPrices = true });
+            provider.Capabilities.Returns(new HistoricalDataCapabilities { AdjustedPrices = true });
         }
-        thin.Setup(provider => provider.GetAdjustedDailyBarsAsync(It.IsAny<string>(), It.IsAny<DateOnly?>(),
-            It.IsAny<DateOnly?>(), It.IsAny<CancellationToken>())).ReturnsAsync([
+        thin.GetAdjustedDailyBarsAsync(Arg.Any<string>(), Arg.Any<DateOnly?>(),
+            Arg.Any<DateOnly?>(), Arg.Any<CancellationToken>()).Returns([
                 new AdjustedHistoricalBar("AAPL", today.AddDays(-20), 100m, 101m, 99m, 100m, 100, "thin", AdjustedClose: 50m)]);
-        fresh.Setup(provider => provider.GetAdjustedDailyBarsAsync(It.IsAny<string>(), It.IsAny<DateOnly?>(),
-            It.IsAny<DateOnly?>(), It.IsAny<CancellationToken>())).ReturnsAsync([
+        fresh.GetAdjustedDailyBarsAsync(Arg.Any<string>(), Arg.Any<DateOnly?>(),
+            Arg.Any<DateOnly?>(), Arg.Any<CancellationToken>()).Returns([
                 new AdjustedHistoricalBar("AAPL", today, 100m, 101m, 99m, 100m, 100, "fresh", AdjustedClose: 50m)]);
-        using var ordinary = new CompositeHistoricalDataProvider([thin.Object, fresh.Object]);
+        using var ordinary = new CompositeHistoricalDataProvider([thin, fresh]);
         (await ordinary.GetAdjustedDailyBarsAsync("AAPL", null, today)).Should().ContainSingle(bar => bar.Source == "fresh");
-        using var customized = new CompositeHistoricalDataProvider([thin.Object, fresh.Object],
+        using var customized = new CompositeHistoricalDataProvider([thin, fresh],
             validationProfiles: new Dictionary<string, ProviderValidationProfile> { ["thin"] = new(StaleToleranceDays: 30) });
         var accepted = await customized.GetAdjustedDailyBarsAsync("AAPL", null, today);
         accepted.Should().ContainSingle(bar => bar.Source == "thin" && bar.AdjustedClose == 50m && bar.Close == 100m);
     }
 
-    private static Mock<IHistoricalDataProvider> MockProvider(string name, int priority, DateOnly latest)
+    private static IHistoricalDataProvider MockProvider(string name, int priority, DateOnly latest)
     {
-        var mock = new Mock<IHistoricalDataProvider>();
-        mock.Setup(provider => provider.Name).Returns(name);
-        mock.Setup(provider => provider.DisplayName).Returns(name);
-        mock.Setup(provider => provider.Priority).Returns(priority);
-        mock.Setup(provider => provider.MaxRequestsPerWindow).Returns(100);
-        mock.Setup(provider => provider.RateLimitWindow).Returns(TimeSpan.FromMinutes(1));
-        mock.Setup(provider => provider.Capabilities).Returns(HistoricalDataCapabilities.None);
-        mock.Setup(provider => provider.GetDailyBarsAsync(It.IsAny<string>(), It.IsAny<DateOnly?>(),
-            It.IsAny<DateOnly?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([new HistoricalBar("AAPL", latest, 100m, 101m, 99m, 100m, 100, Source: name)]);
+        var mock = Substitute.For<IHistoricalDataProvider>();
+        mock.Name.Returns(name);
+        mock.DisplayName.Returns(name);
+        mock.Priority.Returns(priority);
+        mock.MaxRequestsPerWindow.Returns(100);
+        mock.RateLimitWindow.Returns(TimeSpan.FromMinutes(1));
+        mock.Capabilities.Returns(HistoricalDataCapabilities.None);
+        mock.GetDailyBarsAsync(Arg.Any<string>(), Arg.Any<DateOnly?>(),
+            Arg.Any<DateOnly?>(), Arg.Any<CancellationToken>())
+            .Returns([new HistoricalBar("AAPL", latest, 100m, 101m, 99m, 100m, 100, Source: name)]);
         return mock;
     }
 

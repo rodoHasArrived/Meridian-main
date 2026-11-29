@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
+using FluentAssertions;
 using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Ledger;
 using Meridian.Contracts.Tenancy;
@@ -18,7 +19,8 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
-using Moq;
+using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 
 namespace Meridian.Tests.Ui;
 
@@ -38,22 +40,25 @@ public sealed class IntercompanyAgreementWorkQueueEndpointTests
     [InlineData(UserPermission.AdminMaintenance, true)]
     public async Task ReadDerivesAuthenticatedScopeAndProjectsManagementCapability(UserPermission permissions, bool canManage)
     {
-        var service = new Mock<IIntercompanyAgreementWorkQueueService>();
+        var service = Substitute.For<IIntercompanyAgreementWorkQueueService>();
         IntercompanyAgreementCallContext? actualContext = null;
         string? actualCompany = null;
         IntercompanyObligationMonitorRequestDto? actualScope = null;
         IHttpContextAccessor? accessor = null;
-        service.Setup(x => x.GetAsync(It.IsAny<IntercompanyAgreementCallContext>(), It.IsAny<string>(),
-                It.IsAny<IntercompanyObligationMonitorRequestDto>(), It.IsAny<CancellationToken>()))
-            .Returns((IntercompanyAgreementCallContext context, string? company, IntercompanyObligationMonitorRequestDto scope, CancellationToken _) =>
+        service.GetAsync(Arg.Any<IntercompanyAgreementCallContext>(), Arg.Any<string>(),
+                Arg.Any<IntercompanyObligationMonitorRequestDto>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo =>
             {
+                var context = callInfo.ArgAt<IntercompanyAgreementCallContext>(0);
+                var company = callInfo.ArgAt<string?>(1);
+                var scope = callInfo.ArgAt<IntercompanyObligationMonitorRequestDto>(2);
                 (actualContext, actualCompany, actualScope) = (context, company, scope);
                 var required = Assert.IsAssignableFrom<IReadOnlyCollection<UserPermission>>(
                     accessor!.HttpContext!.Items[HttpContextIntercompanyAgreementAccessAuthority.RequiredPermissionKey]);
                 Assert.Equal(new[] { UserPermission.ViewLedgerReports, UserPermission.ManageLedgerReports }, required);
                 return Task.FromResult(Queue() with { CanManage = !canManage });
             });
-        await using var app = await AppAsync(service.Object, permissions);
+        await using var app = await AppAsync(service, permissions);
         accessor = app.Services.GetRequiredService<IHttpContextAccessor>();
 
         var response = await app.GetTestClient().GetAsync(Route + Query + "&tenantId=forged&actor=forged");
@@ -64,9 +69,9 @@ public sealed class IntercompanyAgreementWorkQueueEndpointTests
         Assert.Equal(new("fund-a", BookId, AsOf, 30), actualScope);
         var result = await response.Content.ReadFromJsonAsync<IntercompanyAgreementWorkQueueDto>(Json);
         Assert.Equal(canManage, result!.CanManage);
-        service.Verify(x => x.ObserveAsync(It.IsAny<IntercompanyAgreementCallContext>(), It.IsAny<string>(),
-            It.IsAny<IntercompanyObligationMonitorRequestDto>(), It.IsAny<IntercompanyAgreementWorkQueueObserveRequestDto>(),
-            It.IsAny<CancellationToken>()), Times.Never);
+        _ = service.DidNotReceive().ObserveAsync(Arg.Any<IntercompanyAgreementCallContext>(), Arg.Any<string>(),
+            Arg.Any<IntercompanyObligationMonitorRequestDto>(), Arg.Any<IntercompanyAgreementWorkQueueObserveRequestDto>(),
+            Arg.Any<CancellationToken>());
     }
 
     [Theory]
@@ -74,12 +79,12 @@ public sealed class IntercompanyAgreementWorkQueueEndpointTests
     [InlineData("update")]
     public async Task ReadOnlyUserCannotMutateHistory(string operation)
     {
-        var service = new Mock<IIntercompanyAgreementWorkQueueService>(MockBehavior.Strict);
-        await using var app = await AppAsync(service.Object, UserPermission.ViewLedgerReports);
+        var service = Substitute.For<IIntercompanyAgreementWorkQueueService>();
+        await using var app = await AppAsync(service, UserPermission.ViewLedgerReports);
         var response = await app.GetTestClient().PostAsync(Route + "/" + operation + Query,
             new StringContent("{}", Encoding.UTF8, "application/json"));
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
-        service.VerifyNoOtherCalls();
+        service.ReceivedCalls().Should().BeEmpty();
     }
 
     [Fact]
@@ -87,43 +92,43 @@ public sealed class IntercompanyAgreementWorkQueueEndpointTests
     {
         var otherParty = Guid.NewGuid();
         var permissions = UserPermission.ViewLedgerReports | UserPermission.ManageLedgerReports;
-        var scoped = new Mock<IScopedAuthorizationService>();
-        scoped.Setup(x => x.AuthorizeManyAsync("operator-a", It.IsAny<UserPermission>(), AccessScopeKindDto.LegalEntity,
-                It.IsAny<IReadOnlyCollection<Guid>>(), permissions, It.IsAny<CancellationToken>()))
-            .ReturnsAsync((string actor, UserPermission required, AccessScopeKindDto kind,
-                IReadOnlyCollection<Guid> ids, UserPermission _, CancellationToken _) =>
-                (IReadOnlyDictionary<Guid, ScopedAuthorizationDecisionDto>)ids.ToDictionary(id => id,
+        var scoped = Substitute.For<IScopedAuthorizationService>();
+        scoped.AuthorizeManyAsync("operator-a", Arg.Any<UserPermission>(), AccessScopeKindDto.LegalEntity,
+                Arg.Any<IReadOnlyCollection<Guid>>(), permissions, Arg.Any<CancellationToken>())
+            .Returns(callInfo =>
+            {
+                var actor = callInfo.ArgAt<string>(0);
+                var required = callInfo.ArgAt<UserPermission>(1);
+                var kind = callInfo.ArgAt<AccessScopeKindDto>(2);
+                var ids = callInfo.ArgAt<IReadOnlyCollection<Guid>>(3);
+                return (IReadOnlyDictionary<Guid, ScopedAuthorizationDecisionDto>)ids.ToDictionary(id => id,
                     id => new ScopedAuthorizationDecisionDto(required == UserPermission.ViewLedgerReports || id == EntityId,
-                        actor, required, kind, id, "Synthetic scoped grant")));
-        var structure = new Mock<IFundStructureStore>();
-        structure.Setup(x => x.GetNodeTenantsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new FundStructureTenantMap(
+                        actor, required, kind, id, "Synthetic scoped grant"));
+            });
+        var structure = Substitute.For<IFundStructureStore>();
+        structure.GetNodeTenantsAsync(Arg.Any<CancellationToken>()).Returns(new FundStructureTenantMap(
             true, new Dictionary<Guid, string> { [EntityId] = "tenant-a", [otherParty] = "tenant-a" }));
         IHttpContextAccessor? accessor = null;
         async Task CheckAsync(IntercompanyAgreementCallContext context)
         {
-            var access = new HttpContextIntercompanyAgreementAccessAuthority(accessor!, structure.Object);
+            var access = new HttpContextIntercompanyAgreementAccessAuthority(accessor!, structure);
             if (!await access.CanAccessEntitiesAsync(context, [EntityId, otherParty]))
                 throw new IntercompanyAgreementForbiddenException("The parties require current operation-specific grants.");
         }
-        var service = new Mock<IIntercompanyAgreementWorkQueueService>();
-        service.Setup(x => x.GetAsync(It.IsAny<IntercompanyAgreementCallContext>(), It.IsAny<string>(),
-                It.IsAny<IntercompanyObligationMonitorRequestDto>(), It.IsAny<CancellationToken>()))
-            .Returns(async (IntercompanyAgreementCallContext context, string? _, IntercompanyObligationMonitorRequestDto _, CancellationToken _) =>
-            { await CheckAsync(context); return Queue(); });
-        service.Setup(x => x.ObserveAsync(It.IsAny<IntercompanyAgreementCallContext>(), It.IsAny<string>(),
-                It.IsAny<IntercompanyObligationMonitorRequestDto>(), It.IsAny<IntercompanyAgreementWorkQueueObserveRequestDto>(),
-                It.IsAny<CancellationToken>()))
-            .Returns(async (IntercompanyAgreementCallContext context, string? _, IntercompanyObligationMonitorRequestDto _,
-                IntercompanyAgreementWorkQueueObserveRequestDto _, CancellationToken _) =>
-            { await CheckAsync(context); return Item(); });
-        service.Setup(x => x.UpdateAsync(It.IsAny<IntercompanyAgreementCallContext>(), It.IsAny<string>(),
-                It.IsAny<IntercompanyObligationMonitorRequestDto>(), It.IsAny<IntercompanyAgreementWorkQueueUpdateRequestDto>(),
-                It.IsAny<CancellationToken>()))
-            .Returns(async (IntercompanyAgreementCallContext context, string? _, IntercompanyObligationMonitorRequestDto _,
-                IntercompanyAgreementWorkQueueUpdateRequestDto _, CancellationToken _) =>
-            { await CheckAsync(context); return Item(); });
-        await using var app = await AppAsync(service.Object, permissions,
-            configure: services => services.AddSingleton(scoped.Object));
+        var service = Substitute.For<IIntercompanyAgreementWorkQueueService>();
+        service.GetAsync(Arg.Any<IntercompanyAgreementCallContext>(), Arg.Any<string>(),
+                Arg.Any<IntercompanyObligationMonitorRequestDto>(), Arg.Any<CancellationToken>())
+            .Returns(async callInfo => { var context = callInfo.ArgAt<IntercompanyAgreementCallContext>(0); await CheckAsync(context); return Queue(); });
+        service.ObserveAsync(Arg.Any<IntercompanyAgreementCallContext>(), Arg.Any<string>(),
+                Arg.Any<IntercompanyObligationMonitorRequestDto>(), Arg.Any<IntercompanyAgreementWorkQueueObserveRequestDto>(),
+                Arg.Any<CancellationToken>())
+            .Returns(async callInfo => { var context = callInfo.ArgAt<IntercompanyAgreementCallContext>(0); await CheckAsync(context); return Item(); });
+        service.UpdateAsync(Arg.Any<IntercompanyAgreementCallContext>(), Arg.Any<string>(),
+                Arg.Any<IntercompanyObligationMonitorRequestDto>(), Arg.Any<IntercompanyAgreementWorkQueueUpdateRequestDto>(),
+                Arg.Any<CancellationToken>())
+            .Returns(async callInfo => { var context = callInfo.ArgAt<IntercompanyAgreementCallContext>(0); await CheckAsync(context); return Item(); });
+        await using var app = await AppAsync(service, permissions,
+            configure: services => services.AddSingleton(scoped));
         accessor = app.Services.GetRequiredService<IHttpContextAccessor>();
         var client = app.GetTestClient();
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync(Route + Query)).StatusCode);
@@ -136,15 +141,15 @@ public sealed class IntercompanyAgreementWorkQueueEndpointTests
     [InlineData("company-a", "tenant-b")]
     public async Task ForeignBookIsDeniedBeforeHistoryReadOrMutation(string ownerCompany, string ownerTenant)
     {
-        var service = new Mock<IIntercompanyAgreementWorkQueueService>(MockBehavior.Strict);
-        await using var app = await AppAsync(service.Object, ownerCompany: ownerCompany, ownerTenant: ownerTenant);
+        var service = Substitute.For<IIntercompanyAgreementWorkQueueService>();
+        await using var app = await AppAsync(service, ownerCompany: ownerCompany, ownerTenant: ownerTenant);
         var client = app.GetTestClient();
         Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync(Route + Query)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsync(Route + "/observe" + Query,
             JsonContent.Create(Observe()))).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsync(Route + "/update" + Query,
             JsonContent.Create(Update()))).StatusCode);
-        service.VerifyNoOtherCalls();
+        service.ReceivedCalls().Should().BeEmpty();
     }
 
     [Theory]
@@ -156,10 +161,10 @@ public sealed class IntercompanyAgreementWorkQueueEndpointTests
     [InlineData("?ledgerBookId=cc7b22a5-42a0-4d80-a00a-f2ace1e84152&asOf=2026-11-23&expiryHorizonDays=3661")]
     public async Task InvalidObservationScopeIsRejectedBeforeService(string query)
     {
-        var service = new Mock<IIntercompanyAgreementWorkQueueService>(MockBehavior.Strict);
-        await using var app = await AppAsync(service.Object);
+        var service = Substitute.For<IIntercompanyAgreementWorkQueueService>();
+        await using var app = await AppAsync(service);
         Assert.Equal(HttpStatusCode.BadRequest, (await app.GetTestClient().GetAsync(Route + query)).StatusCode);
-        service.VerifyNoOtherCalls();
+        service.ReceivedCalls().Should().BeEmpty();
     }
 
     [Theory]
@@ -167,47 +172,54 @@ public sealed class IntercompanyAgreementWorkQueueEndpointTests
     [InlineData("&entityId=11111111-2222-3333-4444-555555555555")]
     public async Task MismatchedFundOrEntityAssertionIsDenied(string assertion)
     {
-        var service = new Mock<IIntercompanyAgreementWorkQueueService>(MockBehavior.Strict);
-        await using var app = await AppAsync(service.Object);
+        var service = Substitute.For<IIntercompanyAgreementWorkQueueService>();
+        await using var app = await AppAsync(service);
         Assert.Equal(HttpStatusCode.Forbidden, (await app.GetTestClient().GetAsync(Route + Query + assertion)).StatusCode);
-        service.VerifyNoOtherCalls();
+        service.ReceivedCalls().Should().BeEmpty();
     }
 
     [Fact]
     public async Task ObserveAndUpdateUseAuthenticatedActorAndPreserveExpectedVersions()
     {
-        var service = new Mock<IIntercompanyAgreementWorkQueueService>();
+        var service = Substitute.For<IIntercompanyAgreementWorkQueueService>();
         var observe = Observe();
         var update = Update();
-        service.Setup(x => x.ObserveAsync(new("tenant-a", "operator-a"), "company-a",
-                new("fund-a", BookId, AsOf, 30), observe, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(Item());
-        service.Setup(x => x.UpdateAsync(new("tenant-a", "operator-a"), "company-a",
-                new("fund-a", BookId, AsOf, 30), It.Is<IntercompanyAgreementWorkQueueUpdateRequestDto>(r =>
+        service.ObserveAsync(new("tenant-a", "operator-a"), "company-a",
+                new("fund-a", BookId, AsOf, 30), observe, Arg.Any<CancellationToken>())
+            .Returns(Item());
+        service.UpdateAsync(new("tenant-a", "operator-a"), "company-a",
+                new("fund-a", BookId, AsOf, 30), Arg.Is<IntercompanyAgreementWorkQueueUpdateRequestDto>(r =>
                     r.CommandId == update.CommandId && r.CaseId == update.CaseId && r.ExpectedVersion == 7
                     && r.ExpectedRecordHash == "expected-record" && r.ExpectedSourceFingerprint == "expected-source"
                     && r.Action == IntercompanyAgreementWorkItemActionDto.Resolve && r.Reason == "Reviewed amendment"
-                    && r.EvidenceReferences!.Single() == "agreement:approved-revision-2"), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(Item() with { State = IntercompanyAgreementWorkItemStateDto.Resolved });
-        await using var app = await AppAsync(service.Object);
+                    && r.EvidenceReferences!.Single() == "agreement:approved-revision-2"), Arg.Any<CancellationToken>())
+            .Returns(Item() with { State = IntercompanyAgreementWorkItemStateDto.Resolved });
+        await using var app = await AppAsync(service);
         var client = app.GetTestClient();
         Assert.Equal(HttpStatusCode.OK, (await client.PostAsJsonAsync(Route + "/observe" + Query, observe, Json)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await client.PostAsJsonAsync(Route + "/update" + Query, update, Json)).StatusCode);
-        service.VerifyAll();
+        _ = service.Received().ObserveAsync(new("tenant-a", "operator-a"), "company-a",
+            new("fund-a", BookId, AsOf, 30), observe, Arg.Any<CancellationToken>());
+        _ = service.Received().UpdateAsync(new("tenant-a", "operator-a"), "company-a",
+            new("fund-a", BookId, AsOf, 30), Arg.Is<IntercompanyAgreementWorkQueueUpdateRequestDto>(r =>
+            r.CommandId == update.CommandId && r.CaseId == update.CaseId && r.ExpectedVersion == 7
+            && r.ExpectedRecordHash == "expected-record" && r.ExpectedSourceFingerprint == "expected-source"
+            && r.Action == IntercompanyAgreementWorkItemActionDto.Resolve && r.Reason == "Reviewed amendment"
+            && r.EvidenceReferences!.Single() == "agreement:approved-revision-2"), Arg.Any<CancellationToken>());
     }
 
     [Fact]
     public async Task StaleCaseIsAConflictAndUnavailableHistoryDoesNotLeakProviderDetails()
     {
-        var service = new Mock<IIntercompanyAgreementWorkQueueService>();
-        service.Setup(x => x.UpdateAsync(It.IsAny<IntercompanyAgreementCallContext>(), It.IsAny<string>(),
-                It.IsAny<IntercompanyObligationMonitorRequestDto>(), It.IsAny<IntercompanyAgreementWorkQueueUpdateRequestDto>(),
-                It.IsAny<CancellationToken>()))
+        var service = Substitute.For<IIntercompanyAgreementWorkQueueService>();
+        service.UpdateAsync(Arg.Any<IntercompanyAgreementCallContext>(), Arg.Any<string>(),
+                Arg.Any<IntercompanyObligationMonitorRequestDto>(), Arg.Any<IntercompanyAgreementWorkQueueUpdateRequestDto>(),
+                Arg.Any<CancellationToken>())
             .ThrowsAsync(new IntercompanyAgreementWorkQueueConflictException("Refresh the case before updating it."));
-        service.Setup(x => x.GetAsync(It.IsAny<IntercompanyAgreementCallContext>(), It.IsAny<string>(),
-                It.IsAny<IntercompanyObligationMonitorRequestDto>(), It.IsAny<CancellationToken>()))
+        service.GetAsync(Arg.Any<IntercompanyAgreementCallContext>(), Arg.Any<string>(),
+                Arg.Any<IntercompanyObligationMonitorRequestDto>(), Arg.Any<CancellationToken>())
             .ThrowsAsync(new IntercompanyAgreementWorkQueueUnavailableException("private-path-and-provider-detail"));
-        await using var app = await AppAsync(service.Object);
+        await using var app = await AppAsync(service);
         var client = app.GetTestClient();
         Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync(Route + "/update" + Query, Update(), Json)).StatusCode);
         var unavailable = await client.GetAsync(Route + Query);
@@ -218,15 +230,15 @@ public sealed class IntercompanyAgreementWorkQueueEndpointTests
     [Fact]
     public async Task GuaranteeCapRemainsExactAndUnknownExposureRemainsNull()
     {
-        var service = new Mock<IIntercompanyAgreementWorkQueueService>();
+        var service = Substitute.For<IIntercompanyAgreementWorkQueueService>();
         var guarantee = new IntercompanyGuaranteeDisclosureDto(Guid.NewGuid(), "G-1", "Synthetic guarantee", 2,
             new string('a', 64), EntityId, "Guarantor", Guid.NewGuid(), "Obligor", "USD", "Synthetic beneficiary",
             12345678901234567890.123456789m, new(2026, 1, 1), new(2027, 1, 1), null,
             IntercompanyAgreementStatusDto.Active, null, "Unavailable", "No reviewed exposure source.");
-        service.Setup(x => x.GetAsync(It.IsAny<IntercompanyAgreementCallContext>(), It.IsAny<string>(),
-                It.IsAny<IntercompanyObligationMonitorRequestDto>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(Queue() with { Guarantees = [guarantee] });
-        await using var app = await AppAsync(service.Object);
+        service.GetAsync(Arg.Any<IntercompanyAgreementCallContext>(), Arg.Any<string>(),
+                Arg.Any<IntercompanyObligationMonitorRequestDto>(), Arg.Any<CancellationToken>())
+            .Returns(Queue() with { Guarantees = [guarantee] });
+        await using var app = await AppAsync(service);
         using var document = JsonDocument.Parse(await app.GetTestClient().GetStringAsync(Route + Query));
         var row = document.RootElement.GetProperty("guarantees")[0];
         Assert.Equal("12345678901234567890.123456789", row.GetProperty("limitAmount").GetString());
@@ -239,13 +251,13 @@ public sealed class IntercompanyAgreementWorkQueueEndpointTests
     {
         await using (var missing = await AppAsync(null))
             Assert.Equal(HttpStatusCode.ServiceUnavailable, (await missing.GetTestClient().GetAsync(Route + Query)).StatusCode);
-        var service = new Mock<IIntercompanyAgreementWorkQueueService>(MockBehavior.Strict);
-        await using (var unscoped = await AppAsync(service.Object, includeScope: false))
+        var service = Substitute.For<IIntercompanyAgreementWorkQueueService>();
+        await using (var unscoped = await AppAsync(service, includeScope: false))
             Assert.Equal(HttpStatusCode.Forbidden, (await unscoped.GetTestClient().GetAsync(Route + Query)).StatusCode);
-        await using var app = await AppAsync(service.Object);
+        await using var app = await AppAsync(service);
         Assert.Equal(HttpStatusCode.BadRequest, (await app.GetTestClient().PostAsync(Route + "/update" + Query,
             new StringContent("{\"action\":\"ApproveAndPost\"}", Encoding.UTF8, "application/json"))).StatusCode);
-        service.VerifyNoOtherCalls();
+        service.ReceivedCalls().Should().BeEmpty();
     }
 
     private static IntercompanyAgreementWorkQueueObserveRequestDto Observe() =>
@@ -272,14 +284,14 @@ public sealed class IntercompanyAgreementWorkQueueEndpointTests
         builder.Services.AddHttpContextAccessor();
         if (service is not null)
             builder.Services.AddSingleton(service);
-        var journals = new Mock<ILedgerJournalStore>();
-        journals.Setup(x => x.GetLedgerBookAsync(BookId, It.IsAny<CancellationToken>())).ReturnsAsync(new LedgerBookRecord(
+        var journals = Substitute.For<ILedgerJournalStore>();
+        journals.GetLedgerBookAsync(BookId, Arg.Any<CancellationToken>()).Returns(new LedgerBookRecord(
             BookId, "fund-a", EntityId, FundStructureNodeKindDto.Entity, "Synthetic book", "USD", Now, Now));
-        var owners = new Mock<IFundProfileTenancyRegistry>();
-        owners.Setup(x => x.ResolveAsync("fund-a", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new FundProfileOwnership("fund-a", ownerTenant, ownerCompany));
-        builder.Services.AddSingleton(journals.Object);
-        builder.Services.AddSingleton(owners.Object);
+        var owners = Substitute.For<IFundProfileTenancyRegistry>();
+        owners.ResolveAsync("fund-a", Arg.Any<CancellationToken>())
+            .Returns(new FundProfileOwnership("fund-a", ownerTenant, ownerCompany));
+        builder.Services.AddSingleton(journals);
+        builder.Services.AddSingleton(owners);
         configure?.Invoke(builder.Services);
         var app = builder.Build();
         app.Use(async (http, next) =>

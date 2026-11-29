@@ -8,7 +8,7 @@ using Meridian.Storage.Ledger;
 using Meridian.Tests.FinancialOperations.Intercompany;
 using Meridian.Tests.TestSupport;
 using Meridian.Ui.Shared.Services;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Tests.Ui;
 
@@ -165,33 +165,31 @@ public sealed class IntercompanyProposalBreakAgingTests
         {
             _agreement = agreement ?? IntercompanyProposalTestData.Agreement();
             Proposal = IntercompanyProposalTestData.Proposal();
-            var proposals = new Mock<IIntercompanyProposalStore>();
-            proposals.Setup(store => store.ListAsync("tenant-a", IntercompanyProposalTestData.BookA, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(() => [Proposal]);
+            var proposals = Substitute.For<IIntercompanyProposalStore>();
+            proposals.ListAsync("tenant-a", IntercompanyProposalTestData.BookA, Arg.Any<CancellationToken>())
+                .Returns(_ => [Proposal]);
             var sourceBook = new LedgerBookRecord(IntercompanyProposalTestData.BookA, "source-fund", IntercompanyProposalTestData.EntityA,
                 FundStructureNodeKindDto.Entity, "Source", "USD", IntercompanyProposalTestData.Now, IntercompanyProposalTestData.Now);
-            var journals = new Mock<ILedgerJournalStore>();
-            journals.Setup(store => store.GetLedgerBookAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync((Guid book, CancellationToken _) =>
-                book == IntercompanyProposalTestData.BookA ? sourceBook : IntercompanyProposalTestData.TargetBook());
-            journals.Setup(store => store.QueryAsync(It.IsAny<LedgerJournalEntryQuery>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync((LedgerJournalEntryQuery query, CancellationToken _) =>
-                    (query.LedgerBookId == IntercompanyProposalTestData.BookA ? _source : _target).ToArray());
-            var arrangementStore = new Mock<IIntercompanyAccountingArrangementStore>();
+            var journals = Substitute.For<ILedgerJournalStore>();
+            journals.GetLedgerBookAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(callInfo => { var book = callInfo.ArgAt<Guid>(0); return book == IntercompanyProposalTestData.BookA ? sourceBook : IntercompanyProposalTestData.TargetBook(); });
+            journals.QueryAsync(Arg.Any<LedgerJournalEntryQuery>(), Arg.Any<CancellationToken>())
+                .Returns(callInfo => { var query = callInfo.ArgAt<LedgerJournalEntryQuery>(0); return (query.LedgerBookId == IntercompanyProposalTestData.BookA ? _source : _target).ToArray(); });
+            var arrangementStore = Substitute.For<IIntercompanyAccountingArrangementStore>();
             if (agreementAvailable)
-                arrangementStore.Setup(store => store.GetAsync("tenant-a", IntercompanyProposalTestData.AccountingArrangementId, It.IsAny<CancellationToken>()))
-                    .ReturnsAsync(new IntercompanyAccountingArrangementHistoryDto([new(Guid.NewGuid(), "synthetic", IntercompanyAccountingArrangementActionDto.Approve,
+                arrangementStore.GetAsync("tenant-a", IntercompanyProposalTestData.AccountingArrangementId, Arg.Any<CancellationToken>())
+                    .Returns(new IntercompanyAccountingArrangementHistoryDto([new(Guid.NewGuid(), "synthetic", IntercompanyAccountingArrangementActionDto.Approve,
                         "reviewer", IntercompanyProposalTestData.Now, "Approved synthetic source", _agreement.Arrangement)]));
-            var owners = new Mock<IFundProfileTenancyRegistry>();
-            owners.Setup(registry => registry.ResolveAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync((string fund, CancellationToken _) => new FundProfileOwnership(fund, "tenant-a", "company-a"));
+            var owners = Substitute.For<IFundProfileTenancyRegistry>();
+            owners.ResolveAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+                .Returns(callInfo => { var fund = callInfo.ArgAt<string>(0); return new FundProfileOwnership(fund, "tenant-a", "company-a"); });
             var drafts = new InMemoryManualJournalEntryDraftStore();
-            var configuration = Mock.Of<IAccountingConfigurationService>();
+            var configuration = Substitute.For<IAccountingConfigurationService>();
             var workbench = new ManualJournalEntryWorkbenchService(drafts, configuration, new InMemoryAccountingActionAuditStore(),
-                journalStore: journals.Object);
-            _service = new IntercompanyProposalDeliveryService(proposals.Object,
-                IntercompanyArrangementTestData.Service(arrangementStore.Object, _agreement), journals.Object,
-                Mock.Of<IIntercompanyAccountBindingStore>(), configuration, drafts, workbench, owners.Object,
-                Mock.Of<IConsolidationFxAuthority>());
+                journalStore: journals);
+            _service = new IntercompanyProposalDeliveryService(proposals,
+                IntercompanyArrangementTestData.Service(arrangementStore, _agreement), journals,
+                Substitute.For<IIntercompanyAccountBindingStore>(), configuration, drafts, workbench, owners,
+                Substitute.For<IConsolidationFxAuthority>());
         }
 
         internal IntercompanyProposalDto Proposal { get; set; }

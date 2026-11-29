@@ -6,6 +6,35 @@
 
 Each entry retains source-declared members and XML summaries. See the index for lexical scope limitations.
 
+## IArchiveMaintenanceScheduleManager
+
+Qualified name: <code>Meridian.Storage.Maintenance.IArchiveMaintenanceScheduleManager</code>. Kind: `interface`.
+
+Source: [src/Meridian.Storage/Maintenance/IArchiveMaintenanceScheduleManager.cs:6](../../../../src/Meridian.Storage/Maintenance/IArchiveMaintenanceScheduleManager.cs#L6).
+
+Interface for managing archive maintenance schedules.
+
+```csharp
+public interface IArchiveMaintenanceScheduleManager
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>IReadOnlyList&lt;ArchiveMaintenanceSchedule&gt; GetAllSchedules();</code> | [src/Meridian.Storage/Maintenance/IArchiveMaintenanceScheduleManager.cs:11](../../../../src/Meridian.Storage/Maintenance/IArchiveMaintenanceScheduleManager.cs#L11) | Get all maintenance schedules. |
+| <code>ArchiveMaintenanceSchedule? GetSchedule(string scheduleId);</code> | [src/Meridian.Storage/Maintenance/IArchiveMaintenanceScheduleManager.cs:16](../../../../src/Meridian.Storage/Maintenance/IArchiveMaintenanceScheduleManager.cs#L16) | Get a specific schedule by ID. |
+| <code>Task&lt;ArchiveMaintenanceSchedule&gt; CreateScheduleAsync(ArchiveMaintenanceSchedule schedule, CancellationToken ct = default);</code> | [src/Meridian.Storage/Maintenance/IArchiveMaintenanceScheduleManager.cs:21](../../../../src/Meridian.Storage/Maintenance/IArchiveMaintenanceScheduleManager.cs#L21) | Create a new maintenance schedule. |
+| <code>Task&lt;ArchiveMaintenanceSchedule&gt; CreateFromPresetAsync(string presetName, string name, CancellationToken ct = default);</code> | [src/Meridian.Storage/Maintenance/IArchiveMaintenanceScheduleManager.cs:26](../../../../src/Meridian.Storage/Maintenance/IArchiveMaintenanceScheduleManager.cs#L26) | Create a schedule from a preset. |
+| <code>Task&lt;ArchiveMaintenanceSchedule&gt; UpdateScheduleAsync(ArchiveMaintenanceSchedule schedule, CancellationToken ct = default);</code> | [src/Meridian.Storage/Maintenance/IArchiveMaintenanceScheduleManager.cs:31](../../../../src/Meridian.Storage/Maintenance/IArchiveMaintenanceScheduleManager.cs#L31) | Update an existing schedule. |
+| <code>Task&lt;bool&gt; DeleteScheduleAsync(string scheduleId, CancellationToken ct = default);</code> | [src/Meridian.Storage/Maintenance/IArchiveMaintenanceScheduleManager.cs:36](../../../../src/Meridian.Storage/Maintenance/IArchiveMaintenanceScheduleManager.cs#L36) | Delete a schedule. |
+| <code>Task&lt;bool&gt; SetScheduleEnabledAsync(string scheduleId, bool enabled, CancellationToken ct = default);</code> | [src/Meridian.Storage/Maintenance/IArchiveMaintenanceScheduleManager.cs:41](../../../../src/Meridian.Storage/Maintenance/IArchiveMaintenanceScheduleManager.cs#L41) | Enable or disable a schedule. |
+| <code>IReadOnlyList&lt;ArchiveMaintenanceSchedule&gt; GetDueSchedules(DateTimeOffset asOf);</code> | [src/Meridian.Storage/Maintenance/IArchiveMaintenanceScheduleManager.cs:46](../../../../src/Meridian.Storage/Maintenance/IArchiveMaintenanceScheduleManager.cs#L46) | Get schedules that are due for execution. |
+| <code>MaintenanceScheduleSummary GetStatusSummary();</code> | [src/Meridian.Storage/Maintenance/IArchiveMaintenanceScheduleManager.cs:51](../../../../src/Meridian.Storage/Maintenance/IArchiveMaintenanceScheduleManager.cs#L51) | Get an overview of all schedules. |
+| <code>event EventHandler&lt;ArchiveMaintenanceSchedule&gt;? ScheduleCreated;</code> | [src/Meridian.Storage/Maintenance/IArchiveMaintenanceScheduleManager.cs:56](../../../../src/Meridian.Storage/Maintenance/IArchiveMaintenanceScheduleManager.cs#L56) | Event raised when a schedule is created. |
+| <code>event EventHandler&lt;ArchiveMaintenanceSchedule&gt;? ScheduleUpdated;</code> | [src/Meridian.Storage/Maintenance/IArchiveMaintenanceScheduleManager.cs:61](../../../../src/Meridian.Storage/Maintenance/IArchiveMaintenanceScheduleManager.cs#L61) | Event raised when a schedule is updated. |
+| <code>event EventHandler&lt;string&gt;? ScheduleDeleted;</code> | [src/Meridian.Storage/Maintenance/IArchiveMaintenanceScheduleManager.cs:66](../../../../src/Meridian.Storage/Maintenance/IArchiveMaintenanceScheduleManager.cs#L66) | Event raised when a schedule is deleted. |
+
 ## IArchiveMaintenanceService
 
 Qualified name: <code>Meridian.Storage.Maintenance.IArchiveMaintenanceService</code>. Kind: `interface`.
@@ -363,10 +392,10 @@ Declared public members:
 | <code>public int QueuedExecutions =&gt; …;</code> | [src/Meridian.Storage/Maintenance/ScheduledArchiveMaintenanceService.cs:39](../../../../src/Meridian.Storage/Maintenance/ScheduledArchiveMaintenanceService.cs#L39) |  |
 | <code>public MaintenanceExecution? CurrentExecution =&gt; …;</code> | [src/Meridian.Storage/Maintenance/ScheduledArchiveMaintenanceService.cs:40](../../../../src/Meridian.Storage/Maintenance/ScheduledArchiveMaintenanceService.cs#L40) |  |
 | <code>public ScheduledArchiveMaintenanceService(ILogger&lt;ScheduledArchiveMaintenanceService&gt; logger, ArchiveMaintenanceScheduleManager scheduleManager, IFileMaintenanceService fileMaintenanceService, ITierMigrationService tierMigrationService, StorageOptions storageOptions);</code> | [src/Meridian.Storage/Maintenance/ScheduledArchiveMaintenanceService.cs:44](../../../../src/Meridian.Storage/Maintenance/ScheduledArchiveMaintenanceService.cs#L44) |  |
-| <code>public async Task&lt;MaintenanceExecution&gt; ExecuteMaintenanceAsync(MaintenanceTaskType taskType, MaintenanceTaskOptions? options = null, string[]? targetPaths = null, CancellationToken ct = default);</code> | [src/Meridian.Storage/Maintenance/ScheduledArchiveMaintenanceService.cs:1203](../../../../src/Meridian.Storage/Maintenance/ScheduledArchiveMaintenanceService.cs#L1203) |  |
-| <code>public async Task&lt;MaintenanceExecution&gt; TriggerScheduleAsync(string scheduleId, CancellationToken ct = default);</code> | [src/Meridian.Storage/Maintenance/ScheduledArchiveMaintenanceService.cs:1293](../../../../src/Meridian.Storage/Maintenance/ScheduledArchiveMaintenanceService.cs#L1293) |  |
-| <code>public Task&lt;bool&gt; CancelExecutionAsync(string executionId);</code> | [src/Meridian.Storage/Maintenance/ScheduledArchiveMaintenanceService.cs:1333](../../../../src/Meridian.Storage/Maintenance/ScheduledArchiveMaintenanceService.cs#L1333) |  |
-| <code>public MaintenanceServiceStatus GetStatus();</code> | [src/Meridian.Storage/Maintenance/ScheduledArchiveMaintenanceService.cs:1356](../../../../src/Meridian.Storage/Maintenance/ScheduledArchiveMaintenanceService.cs#L1356) |  |
+| <code>public async Task&lt;MaintenanceExecution&gt; ExecuteMaintenanceAsync(MaintenanceTaskType taskType, MaintenanceTaskOptions? options = null, string[]? targetPaths = null, CancellationToken ct = default);</code> | [src/Meridian.Storage/Maintenance/ScheduledArchiveMaintenanceService.cs:1205](../../../../src/Meridian.Storage/Maintenance/ScheduledArchiveMaintenanceService.cs#L1205) |  |
+| <code>public async Task&lt;MaintenanceExecution&gt; TriggerScheduleAsync(string scheduleId, CancellationToken ct = default);</code> | [src/Meridian.Storage/Maintenance/ScheduledArchiveMaintenanceService.cs:1295](../../../../src/Meridian.Storage/Maintenance/ScheduledArchiveMaintenanceService.cs#L1295) |  |
+| <code>public Task&lt;bool&gt; CancelExecutionAsync(string executionId);</code> | [src/Meridian.Storage/Maintenance/ScheduledArchiveMaintenanceService.cs:1335](../../../../src/Meridian.Storage/Maintenance/ScheduledArchiveMaintenanceService.cs#L1335) |  |
+| <code>public MaintenanceServiceStatus GetStatus();</code> | [src/Meridian.Storage/Maintenance/ScheduledArchiveMaintenanceService.cs:1358](../../../../src/Meridian.Storage/Maintenance/ScheduledArchiveMaintenanceService.cs#L1358) |  |
 
 ## ScheduleExecutionSummary
 
@@ -1258,15 +1287,3 @@ Enum declarations:
 | <code>Source</code> | [src/Meridian.Storage/StorageOptions.cs:319](../../../../src/Meridian.Storage/StorageOptions.cs#L319) | Partition by data source. |
 | <code>AssetClass</code> | [src/Meridian.Storage/StorageOptions.cs:321](../../../../src/Meridian.Storage/StorageOptions.cs#L321) | Partition by asset class. |
 | <code>Exchange</code> | [src/Meridian.Storage/StorageOptions.cs:323](../../../../src/Meridian.Storage/StorageOptions.cs#L323) | Partition by exchange. |
-
-## PartitionStrategy
-
-Qualified name: <code>Meridian.Storage.PartitionStrategy</code>. Kind: `record`.
-
-Source: [src/Meridian.Storage/StorageOptions.cs:329](../../../../src/Meridian.Storage/StorageOptions.cs#L329).
-
-Multi-dimensional partition strategy.
-
-```csharp
-public sealed record PartitionStrategy(PartitionDimension Primary, PartitionDimension? Secondary = null, PartitionDimension? Tertiary = null, DatePartition DateGranularity = DatePartition.Daily);
-```

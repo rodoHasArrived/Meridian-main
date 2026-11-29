@@ -6,6 +6,26 @@
 
 Each entry retains source-declared members and XML summaries. See the index for lexical scope limitations.
 
+## ISecurityMasterExceptionCaseStore
+
+Qualified name: <code>Meridian.Storage.SecurityMaster.ISecurityMasterExceptionCaseStore</code>. Kind: `interface`.
+
+Source: [src/Meridian.Storage/SecurityMaster/SecurityMasterExceptionCases.cs:50](../../../../src/Meridian.Storage/SecurityMaster/SecurityMasterExceptionCases.cs#L50).
+
+Deployment-global Security Master exception cases (migration 077).
+
+```csharp
+public interface ISecurityMasterExceptionCaseStore
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>Task&lt;SecurityMasterExceptionSyncResult&gt; SyncAsync(IReadOnlyCollection&lt;string&gt; categories, IReadOnlyList&lt;SecurityMasterExceptionObservation&gt; observations, DateTimeOffset now, CancellationToken ct = default);</code> | [src/Meridian.Storage/SecurityMaster/SecurityMasterExceptionCases.cs:57](../../../../src/Meridian.Storage/SecurityMaster/SecurityMasterExceptionCases.cs#L57) | Makes the open cases of categories match observations: opens a case for each new key, refreshes existing ones, and closes open cases whose key was not observed. Idempotent for the same input. |
+| <code>Task&lt;IReadOnlyList&lt;SecurityMasterExceptionCase&gt;&gt; ListAsync(string? status, CancellationToken ct = default);</code> | [src/Meridian.Storage/SecurityMaster/SecurityMasterExceptionCases.cs:63](../../../../src/Meridian.Storage/SecurityMaster/SecurityMasterExceptionCases.cs#L63) |  |
+| <code>Task&lt;bool&gt; AssignAsync(Guid caseId, string assignee, CancellationToken ct = default);</code> | [src/Meridian.Storage/SecurityMaster/SecurityMasterExceptionCases.cs:65](../../../../src/Meridian.Storage/SecurityMaster/SecurityMasterExceptionCases.cs#L65) |  |
+
 ## ISecurityMasterImpactGuardParticipant
 
 Qualified name: <code>Meridian.Storage.SecurityMaster.ISecurityMasterImpactGuardParticipant</code>. Kind: `interface`.
@@ -95,7 +115,7 @@ Qualified name: <code>Meridian.Storage.SecurityMaster.ISecurityMasterRedirectSto
 
 Source: [src/Meridian.Storage/SecurityMaster/SecurityMasterRedirects.cs:16](../../../../src/Meridian.Storage/SecurityMaster/SecurityMasterRedirects.cs#L16).
 
-Durable survivorship redirects (migration 075).
+Durable survivorship redirects (migration 076).
 
 ```csharp
 public interface ISecurityMasterRedirectStore
@@ -1025,7 +1045,7 @@ Qualified name: <code>Meridian.Storage.SecurityMaster.PostgresSecurityFactorObse
 
 Source: [src/Meridian.Storage/SecurityMaster/SecurityFactorObservations.cs:55](../../../../src/Meridian.Storage/SecurityMaster/SecurityFactorObservations.cs#L55).
 
-PostgreSQL factor observations (migration 077).
+PostgreSQL factor observations (migration 078).
 
 ```csharp
 public sealed class PostgresSecurityFactorObservationStore : ISecurityFactorObservationStore
@@ -1102,23 +1122,3 @@ Declared public members:
 | <code>public static async Task AppendAsync&lt;TPayload&gt;(NpgsqlConnection connection, NpgsqlTransaction? transaction, string schema, Guid? securityId, string stream, string eventType, string actor, DateTimeOffset occurredAt, TPayload payload, CancellationToken ct) where TPayload : class, ISecurityGovernancePayload;</code> | [src/Meridian.Storage/SecurityMaster/SecurityGovernanceEventLog.cs:108](../../../../src/Meridian.Storage/SecurityMaster/SecurityGovernanceEventLog.cs#L108) | Appends one governance event inside the caller&#x27;s transaction. The payload must be the type declared for stream/eventType in SecurityGovernancePayloadContracts; it is serialized through SecurityGovernanceJsonContext, and its contract&#x27;s current version is written to payload_version explicitly rather than left to the column default. |
 | <code>public async Task&lt;IReadOnlyList&lt;SecurityGovernanceEvent&gt;&gt; GetForSecurityAsync(Guid securityId, CancellationToken ct = default);</code> | [src/Meridian.Storage/SecurityMaster/SecurityGovernanceEventLog.cs:146](../../../../src/Meridian.Storage/SecurityMaster/SecurityGovernanceEventLog.cs#L146) |  |
 | <code>public async Task&lt;IReadOnlyList&lt;SecurityGovernanceEvent&gt;&gt; GetForStreamAsync(string stream, long afterSequence = 0, int limit = 500, CancellationToken ct = default);</code> | [src/Meridian.Storage/SecurityMaster/SecurityGovernanceEventLog.cs:162](../../../../src/Meridian.Storage/SecurityMaster/SecurityGovernanceEventLog.cs#L162) |  |
-
-## PostgresSecurityMasterCanonicalWriteScope
-
-Qualified name: <code>Meridian.Storage.SecurityMaster.PostgresSecurityMasterCanonicalWriteScope</code>. Kind: `class`.
-
-Source: [src/Meridian.Storage/SecurityMaster/SecurityMasterCanonicalWriteScope.cs:36](../../../../src/Meridian.Storage/SecurityMaster/SecurityMasterCanonicalWriteScope.cs#L36).
-
-PostgreSQL canonical write scope over PostgresSecurityMasterMutation.ExecuteCanonicalAsync{T}.
-
-```csharp
-public sealed class PostgresSecurityMasterCanonicalWriteScope : ISecurityMasterCanonicalWriteScope
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public PostgresSecurityMasterCanonicalWriteScope(SecurityMasterOptions options);</code> | [src/Meridian.Storage/SecurityMaster/SecurityMasterCanonicalWriteScope.cs:40](../../../../src/Meridian.Storage/SecurityMaster/SecurityMasterCanonicalWriteScope.cs#L40) |  |
-| <code>public bool IsAtomic =&gt; …;</code> | [src/Meridian.Storage/SecurityMaster/SecurityMasterCanonicalWriteScope.cs:45](../../../../src/Meridian.Storage/SecurityMaster/SecurityMasterCanonicalWriteScope.cs#L45) |  |
-| <code>public Task&lt;T&gt; ExecuteAsync&lt;T&gt;(Guid securityId, Func&lt;Task&lt;T&gt;&gt; operation, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Storage/SecurityMaster/SecurityMasterCanonicalWriteScope.cs:47](../../../../src/Meridian.Storage/SecurityMaster/SecurityMasterCanonicalWriteScope.cs#L47) |  |

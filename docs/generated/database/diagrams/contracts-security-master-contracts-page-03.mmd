@@ -344,6 +344,10 @@ classDiagram
     }
     class Meridian_Contracts_SecurityMaster_InstrumentTypeDescriptorLabelField["InstrumentTypeDescriptorLabelField"] {
     }
+    class Meridian_Contracts_SecurityMaster_Iso4217Currencies["Iso4217Currencies"] {
+        +FrozenSet~string~ Codes
+        +FrozenSet~string~ MarketExtensions
+    }
     class Meridian_Contracts_SecurityMaster_IssueOtcMarginCallRequest["IssueOtcMarginCallRequest"] {
         +DateOnly? DueOn
         +DateOnly IssuedOn

@@ -40,7 +40,7 @@ public sealed partial class SecurityMasterWorkbenchCommandService : ISecurityMas
     private const string OperatorSourceSystem = "operator-workbench";
     private static readonly Regex LogUnsafeControlChars = new(@"[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\r\n]+", RegexOptions.Compiled);
 
-    private static string SanitizeForLog(string? value) =>
+    internal static string SanitizeForLog(string? value) =>
         string.IsNullOrEmpty(value) ? string.Empty : LogUnsafeControlChars.Replace(value, " ").Trim();
 
     // Fallback serialization for in-memory stores; PostgreSQL uses a durable generation fence
@@ -126,6 +126,8 @@ public sealed partial class SecurityMasterWorkbenchCommandService : ISecurityMas
             throw new ArgumentException(
                 "Operator field edits require a justification.", nameof(request));
         }
+
+        EnsureFieldEditDoesNotTargetWindowPath(request);
 
         // The passport-displayed security version is an optimistic-concurrency staleness guard: a
         // stale view of the canonical security (it was amended/deactivated since the operator
@@ -495,7 +497,7 @@ public sealed partial class SecurityMasterWorkbenchCommandService : ISecurityMas
             var pendingRevisionId = await StageConflictCandidateDraftAsync(request, assessment.Conflict, currentVersion, ct).ConfigureAwait(false);
             _logger.LogInformation(
                 "Staged revision {RevisionId} adopting {Chosen}'s value for conflict {ConflictId} on {SecurityId}",
-                pendingRevisionId, request.ChosenWinnerSource, request.ConflictId, request.SecurityId);
+                pendingRevisionId, SanitizeForLog(request.ChosenWinnerSource), request.ConflictId, request.SecurityId);
             return new SecurityMasterConflictResolutionDto(
                 request.ConflictId,
                 decision.PolicyWinnerSource,

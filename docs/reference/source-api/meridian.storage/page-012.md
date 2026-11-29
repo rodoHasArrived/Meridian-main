@@ -6,6 +6,26 @@
 
 Each entry retains source-declared members and XML summaries. See the index for lexical scope limitations.
 
+## PostgresSecurityMasterCanonicalWriteScope
+
+Qualified name: <code>Meridian.Storage.SecurityMaster.PostgresSecurityMasterCanonicalWriteScope</code>. Kind: `class`.
+
+Source: [src/Meridian.Storage/SecurityMaster/SecurityMasterCanonicalWriteScope.cs:36](../../../../src/Meridian.Storage/SecurityMaster/SecurityMasterCanonicalWriteScope.cs#L36).
+
+PostgreSQL canonical write scope over PostgresSecurityMasterMutation.ExecuteCanonicalAsync{T}.
+
+```csharp
+public sealed class PostgresSecurityMasterCanonicalWriteScope : ISecurityMasterCanonicalWriteScope
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public PostgresSecurityMasterCanonicalWriteScope(SecurityMasterOptions options);</code> | [src/Meridian.Storage/SecurityMaster/SecurityMasterCanonicalWriteScope.cs:40](../../../../src/Meridian.Storage/SecurityMaster/SecurityMasterCanonicalWriteScope.cs#L40) |  |
+| <code>public bool IsAtomic =&gt; …;</code> | [src/Meridian.Storage/SecurityMaster/SecurityMasterCanonicalWriteScope.cs:45](../../../../src/Meridian.Storage/SecurityMaster/SecurityMasterCanonicalWriteScope.cs#L45) |  |
+| <code>public Task&lt;T&gt; ExecuteAsync&lt;T&gt;(Guid securityId, Func&lt;Task&lt;T&gt;&gt; operation, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Storage/SecurityMaster/SecurityMasterCanonicalWriteScope.cs:47](../../../../src/Meridian.Storage/SecurityMaster/SecurityMasterCanonicalWriteScope.cs#L47) |  |
+
 ## PostgresSecurityMasterCashFlowStore
 
 Qualified name: <code>Meridian.Storage.SecurityMaster.PostgresSecurityMasterCashFlowStore</code>. Kind: `class`.
@@ -80,7 +100,7 @@ Qualified name: <code>Meridian.Storage.SecurityMaster.PostgresSecurityMasterExce
 
 Source: [src/Meridian.Storage/SecurityMaster/SecurityMasterExceptionCases.cs:127](../../../../src/Meridian.Storage/SecurityMaster/SecurityMasterExceptionCases.cs#L127).
 
-PostgreSQL exception cases (migration 076).
+PostgreSQL exception cases (migration 077).
 
 ```csharp
 public sealed class PostgresSecurityMasterExceptionCaseStore : ISecurityMasterExceptionCaseStore
@@ -179,7 +199,7 @@ Qualified name: <code>Meridian.Storage.SecurityMaster.PostgresSecurityMasterRedi
 
 Source: [src/Meridian.Storage/SecurityMaster/SecurityMasterRedirects.cs:66](../../../../src/Meridian.Storage/SecurityMaster/SecurityMasterRedirects.cs#L66).
 
-PostgreSQL redirects (migration 075).
+PostgreSQL redirects (migration 076).
 
 ```csharp
 public sealed class PostgresSecurityMasterRedirectStore : ISecurityMasterRedirectStore
@@ -982,16 +1002,4 @@ UnderlyingGraph / UnderlyingLinkDeclared or UnderlyingLinkAmended.
 
 ```csharp
 public sealed record UnderlyingLinkDeclaredPayload(UnderlyingLinkPayload Link, UnderlyingLinkPayload? Previous, IReadOnlyList<string> Changes) : ISecurityGovernancePayload;
-```
-
-## UnderlyingLinkPayload
-
-Qualified name: <code>Meridian.Storage.SecurityMaster.UnderlyingLinkPayload</code>. Kind: `record`.
-
-Source: [src/Meridian.Storage/SecurityMaster/SecurityGovernancePayloads.cs:71](../../../../src/Meridian.Storage/SecurityMaster/SecurityGovernancePayloads.cs#L71).
-
-A declared underlying link as the UnderlyingGraph stream records it.
-
-```csharp
-public sealed record UnderlyingLinkPayload(Guid LinkId, Guid SecurityId, string Role, Guid? UnderlyingSecurityId, string? Reference, decimal? Weight, DateTimeOffset ValidFrom, DateTimeOffset? ValidTo, string? Notes, string DeclaredBy, DateTimeOffset DeclaredAt);
 ```

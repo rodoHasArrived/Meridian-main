@@ -613,65 +613,74 @@
       "sha256": "84e2f3bd803420c98dbf6d2ef1317121e4841e01b5e49ae213535d6adb357872"
     },
     {
-      "filename": "071_security_master_conflict_policy_decision.sql",
+      "filename": "071_otc_decimal_precision.sql",
       "immutable": true,
       "migration_set_id": "security-master",
       "ordinal": 71,
-      "path": "src/Meridian.Storage/SecurityMaster/Migrations/071_security_master_conflict_policy_decision.sql",
+      "path": "src/Meridian.Storage/SecurityMaster/Migrations/071_otc_decimal_precision.sql",
+      "schema": "security_master",
+      "sha256": "22f2709179404dddeba75da4c29eeae65202b91ebb6054bd99eac9b7e2721c4c"
+    },
+    {
+      "filename": "072_security_master_conflict_policy_decision.sql",
+      "immutable": true,
+      "migration_set_id": "security-master",
+      "ordinal": 72,
+      "path": "src/Meridian.Storage/SecurityMaster/Migrations/072_security_master_conflict_policy_decision.sql",
       "schema": "security_master",
       "sha256": "a8365e7029b0fc78ed685ad79266491bc1deb654dd6988c930c71d28cffebc0e"
     },
     {
-      "filename": "072_security_master_held_amendments.sql",
+      "filename": "073_security_master_held_amendments.sql",
       "immutable": true,
       "migration_set_id": "security-master",
-      "ordinal": 72,
-      "path": "src/Meridian.Storage/SecurityMaster/Migrations/072_security_master_held_amendments.sql",
+      "ordinal": 73,
+      "path": "src/Meridian.Storage/SecurityMaster/Migrations/073_security_master_held_amendments.sql",
       "schema": "security_master",
       "sha256": "921193f375200ac26fb07aaff5ec9907ced1ea24428f4d82eb2dcca4a1655401"
     },
     {
-      "filename": "073_corporate_actions_append_only_guard.sql",
+      "filename": "074_corporate_actions_append_only_guard.sql",
       "immutable": true,
       "migration_set_id": "security-master",
-      "ordinal": 73,
-      "path": "src/Meridian.Storage/SecurityMaster/Migrations/073_corporate_actions_append_only_guard.sql",
+      "ordinal": 74,
+      "path": "src/Meridian.Storage/SecurityMaster/Migrations/074_corporate_actions_append_only_guard.sql",
       "schema": "security_master",
       "sha256": "61cb7940b7c893c84d968ba3923151b2e5c8296211fde8a15eb0c8cbb5fb2ab2"
     },
     {
-      "filename": "074_security_master_change_outbox.sql",
+      "filename": "075_security_master_change_outbox.sql",
       "immutable": true,
       "migration_set_id": "security-master",
-      "ordinal": 74,
-      "path": "src/Meridian.Storage/SecurityMaster/Migrations/074_security_master_change_outbox.sql",
+      "ordinal": 75,
+      "path": "src/Meridian.Storage/SecurityMaster/Migrations/075_security_master_change_outbox.sql",
       "schema": "security_master",
       "sha256": "77980a29a604dbed15ef10f41a6616f8070a386a9fe823806a58d6b3e5ebf44b"
     },
     {
-      "filename": "075_security_master_redirects.sql",
+      "filename": "076_security_master_redirects.sql",
       "immutable": true,
       "migration_set_id": "security-master",
-      "ordinal": 75,
-      "path": "src/Meridian.Storage/SecurityMaster/Migrations/075_security_master_redirects.sql",
+      "ordinal": 76,
+      "path": "src/Meridian.Storage/SecurityMaster/Migrations/076_security_master_redirects.sql",
       "schema": "security_master",
       "sha256": "1e7d6a2181a0d69961b46d93ac3ac4fe9818b301bfad297cb3a409806a87dc50"
     },
     {
-      "filename": "076_security_master_exception_cases.sql",
+      "filename": "077_security_master_exception_cases.sql",
       "immutable": true,
       "migration_set_id": "security-master",
-      "ordinal": 76,
-      "path": "src/Meridian.Storage/SecurityMaster/Migrations/076_security_master_exception_cases.sql",
+      "ordinal": 77,
+      "path": "src/Meridian.Storage/SecurityMaster/Migrations/077_security_master_exception_cases.sql",
       "schema": "security_master",
       "sha256": "fcfbf1b74dd1ff35dde66cef8061e9841403702cc2f98ee8ae68c9d1c8b3f873"
     },
     {
-      "filename": "077_security_factor_observations.sql",
+      "filename": "078_security_factor_observations.sql",
       "immutable": true,
       "migration_set_id": "security-master",
-      "ordinal": 77,
-      "path": "src/Meridian.Storage/SecurityMaster/Migrations/077_security_factor_observations.sql",
+      "ordinal": 78,
+      "path": "src/Meridian.Storage/SecurityMaster/Migrations/078_security_factor_observations.sql",
       "schema": "security_master",
       "sha256": "eb831d19c76512f1100b6de26fb8947bf56bcf4247b82ee34b2bfb9d70b0f3b5"
     },
@@ -1756,6 +1765,15 @@
       "sha256": "b6be816522f0070d1b7da2ddb59f573d4bfa6c3ab431f33eb709d1c61ef964f0"
     },
     {
+      "filename": "004_payment_book_binding.sql",
+      "immutable": true,
+      "migration_set_id": "banking",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Banking/Migrations/004_payment_book_binding.sql",
+      "schema": "banking",
+      "sha256": "216a9cb9f6d9aa02b363bb6f47e4d51d711a28ab9c96b96003b9c40a328a3751"
+    },
+    {
       "filename": "001_money_market.sql",
       "immutable": true,
       "migration_set_id": "money-market",
@@ -1910,7 +1928,7 @@
     }
   ],
   "findings": [],
-  "fingerprint": "d3137cab479996332f61940083d20be5c66757a0f706e1ea4ba12bd6635f4bd5",
+  "fingerprint": "9ddbf7401e14d89e5ac262560b27f98a512c474df9e84791e28711b4f0821a79",
   "format": "meridian.migration-manifest.v1",
   "migration_sets": [
     {
@@ -2194,9 +2212,9 @@
   ],
   "summary": {
     "errors": 0,
-    "files": 212,
+    "files": 214,
     "migration_sets": 12,
-    "waivers": 63,
+    "waivers": 64,
     "warnings": 0
   },
   "waivers": [
@@ -2629,9 +2647,16 @@
     },
     {
       "category": "destructive_changes",
-      "path": "src/Meridian.Storage/SecurityMaster/Migrations/073_corporate_actions_append_only_guard.sql",
-      "reason": "The lexical TRUNCATE match is the migration's own BEFORE TRUNCATE guard trigger, which rejects truncation of declared corporate actions (Security Master review A6). The migration truncates nothing; CorporateActionsAppendOnlyGuardPostgresTests attempts truncation and verifies refusal.",
-      "review_after": "2027-05-25",
+      "path": "src/Meridian.Storage/SecurityMaster/Migrations/071_otc_decimal_precision.sql",
+      "reason": "Proposed exception submitted for owner Security Master and schema/storage review; approval remains pending. Widens only the numeric(28,10) amount, quantity and exposure columns of otc_collateral_agreements, otc_contracts, otc_exposure_snapshots, otc_collateral_balances and otc_margin_calls to unconstrained numeric, the same change migration 058 made to the schedule projections. Every existing value is preserved and no row, column or retained document is removed; numeric(p,s) to numeric needs no table rewrite, so the append-only snapshot triggers do not fire. Apply through the transactional migration runner and advisory migration lock; failed-upgrade rollback remains transactional. Do not downgrade after higher-precision values have been accepted. Values already rounded on write are not reconstructed by this DDL.",
+      "review_after": "2027-05-31",
+      "rule_id": "migration-alter-column-type"
+    },
+    {
+      "category": "destructive_changes",
+      "path": "src/Meridian.Storage/SecurityMaster/Migrations/074_corporate_actions_append_only_guard.sql",
+      "reason": "Requires human schema/storage review. The lexical TRUNCATE match declares a BEFORE TRUNCATE trigger that rejects truncation of the append-only Security Master economic event log (security_events); no data is truncated. PostgreSQL regression coverage attempts update, delete and truncate and verifies refusal.",
+      "review_after": "2027-05-01",
       "rule_id": "migration-truncate"
     },
     {

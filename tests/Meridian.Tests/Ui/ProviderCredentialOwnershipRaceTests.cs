@@ -15,7 +15,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
-using Moq;
+using NSubstitute;
 using ApplicationConfigStore = Meridian.Application.UI.ConfigStore;
 
 namespace Meridian.Tests.Ui;
@@ -150,14 +150,14 @@ public sealed class ProviderCredentialOwnershipRaceTests : IDisposable
         var vaultBefore = await File.ReadAllBytesAsync(store.VaultPath, timeout.Token);
         var auditPath = Path.Combine(Path.GetDirectoryName(store.VaultPath)!, "provider-credentials.audit.jsonl");
         var auditBefore = await File.ReadAllBytesAsync(auditPath, timeout.Token);
-        var observedStore = new Mock<IProviderCredentialStore>(MockBehavior.Strict);
-        observedStore.Setup(value => value.ReadForProviderAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .Returns((string providerId, CancellationToken ct) => store.ReadForProviderAsync(providerId, ct));
-        observedStore.Setup(value => value.GetStatusAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .Returns((string providerId, CancellationToken ct) => store.GetStatusAsync(providerId, ct));
-        observedStore.Setup(value => value.RecordVerificationAsync(It.IsAny<ProviderCredentialVerificationUpdate>(), It.IsAny<CancellationToken>()))
-            .Returns((ProviderCredentialVerificationUpdate update, CancellationToken ct) => store.RecordVerificationAsync(update, ct));
-        var lifecycle = new ProviderConnectionLifecycleService(observedStore.Object, new ConfigStore(Config.ConfigPath),
+        var observedStore = Substitute.For<IProviderCredentialStore>();
+        observedStore.ReadForProviderAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo => { var providerId = callInfo.ArgAt<string>(0); var ct = callInfo.ArgAt<CancellationToken>(1); return store.ReadForProviderAsync(providerId, ct); });
+        observedStore.GetStatusAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo => { var providerId = callInfo.ArgAt<string>(0); var ct = callInfo.ArgAt<CancellationToken>(1); return store.GetStatusAsync(providerId, ct); });
+        observedStore.RecordVerificationAsync(Arg.Any<ProviderCredentialVerificationUpdate>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo => { var update = callInfo.ArgAt<ProviderCredentialVerificationUpdate>(0); var ct = callInfo.ArgAt<CancellationToken>(1); return store.RecordVerificationAsync(update, ct); });
+        var lifecycle = new ProviderConnectionLifecycleService(observedStore, new ConfigStore(Config.ConfigPath),
             NullLogger<ProviderConnectionLifecycleService>.Instance, new HeldHttpClientFactory(handler));
 
         // A lost configuration file cannot prove that this provider is an entirely legacy family.
@@ -165,8 +165,8 @@ public sealed class ProviderCredentialOwnershipRaceTests : IDisposable
         Func<Task> verify = () => lifecycle.VerifyAsync("alpaca", timeout.Token, "operator-a");
 
         await verify.Should().ThrowAsync<IOException>();
-        observedStore.Verify(value => value.ReadForProviderAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
-        observedStore.Verify(value => value.RecordVerificationAsync(It.IsAny<ProviderCredentialVerificationUpdate>(), It.IsAny<CancellationToken>()), Times.Never);
+        _ = observedStore.DidNotReceive().ReadForProviderAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
+        _ = observedStore.DidNotReceive().RecordVerificationAsync(Arg.Any<ProviderCredentialVerificationUpdate>(), Arg.Any<CancellationToken>());
         handler.PresentedKeys.Should().BeEmpty();
         (await File.ReadAllBytesAsync(store.VaultPath, timeout.Token)).Should().Equal(vaultBefore);
         (await File.ReadAllBytesAsync(auditPath, timeout.Token)).Should().Equal(auditBefore);

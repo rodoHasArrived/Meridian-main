@@ -6,6 +6,18 @@
 
 Each entry retains source-declared members and XML summaries. See the index for lexical scope limitations.
 
+## PartitionStrategy
+
+Qualified name: <code>Meridian.Storage.PartitionStrategy</code>. Kind: `record`.
+
+Source: [src/Meridian.Storage/StorageOptions.cs:329](../../../../src/Meridian.Storage/StorageOptions.cs#L329).
+
+Multi-dimensional partition strategy.
+
+```csharp
+public sealed record PartitionStrategy(PartitionDimension Primary, PartitionDimension? Secondary = null, PartitionDimension? Tertiary = null, DatePartition DateGranularity = DatePartition.Daily);
+```
+
 ## JsonlStoragePolicy
 
 Qualified name: <code>Meridian.Storage.Policies.JsonlStoragePolicy</code>. Kind: `class`.
@@ -935,14 +947,4 @@ Source: [src/Meridian.Storage/SecurityMaster/IBondReferenceProjectionStore.cs:27
 
 ```csharp
 public sealed record BondProjectionRow(Guid SecurityId, string DisplayName, string Currency, string PrimaryIdentifierValue, string? IssuerName, string? Seniority, DateOnly? MaturityDate, string? LifecycleStat, DateOnly? IssueDate, DateOnly? CallDate, bool? IsCallable, string? DayCountConvention, int? SettlementCycleDays, string? HolidayCalendarId, string? CouponKind, decimal? FixedCouponRate, string? FloatingRateIndex, decimal? FloatingSpreadBps, long Version, string? Subclass = null, decimal? Par = null, string? PaymentFrequency = null, DateOnly? LegalFinalMaturity = null, DateOnly? PreRefundDate = null, DateOnly? MandatoryPutDate = null, JsonElement? CanonicalTerms = null, DateOnly? EffectiveTo = null);
-```
-
-## CertificateOfDepositProjectionRow
-
-Qualified name: <code>Meridian.Storage.SecurityMaster.CertificateOfDepositProjectionRow</code>. Kind: `record`.
-
-Source: [src/Meridian.Storage/SecurityMaster/ICertificateOfDepositReferenceProjectionStore.cs:13](../../../../src/Meridian.Storage/SecurityMaster/ICertificateOfDepositReferenceProjectionStore.cs#L13).
-
-```csharp
-public sealed record CertificateOfDepositProjectionRow(Guid SecurityId, string DisplayName, string Currency, string IssuerName, DateOnly Maturity, decimal? CouponRate, DateOnly? CallableDate, string? DayCount, string PrimaryIdentifierValue, long Version);
 ```

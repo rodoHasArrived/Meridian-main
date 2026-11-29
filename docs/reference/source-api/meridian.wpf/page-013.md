@@ -1602,6 +1602,18 @@ Declared public members:
 | <code>public string RepairableText { get; set; } = string.Empty;</code> | [src/Meridian.Wpf/ViewModels/AdvancedAnalyticsViewModel.cs:794](../../../../src/Meridian.Wpf/ViewModels/AdvancedAnalyticsViewModel.cs#L794) |  |
 | <code>public SolidColorBrush? RepairableBackground { get; set; }</code> | [src/Meridian.Wpf/ViewModels/AdvancedAnalyticsViewModel.cs:795](../../../../src/Meridian.Wpf/ViewModels/AdvancedAnalyticsViewModel.cs#L795) |  |
 
+## HistoricalWindowKindOption
+
+Qualified name: <code>Meridian.Wpf.ViewModels.HistoricalWindowKindOption</code>. Kind: `record`.
+
+Source: [src/Meridian.Wpf/ViewModels/SecurityPassportEditorViewModel.HistoricalWindow.cs:15](../../../../src/Meridian.Wpf/ViewModels/SecurityPassportEditorViewModel.HistoricalWindow.cs#L15).
+
+An identifier kind offered by the historical window form, with its operator-facing label.
+
+```csharp
+public sealed record HistoricalWindowKindOption(SecurityIdentifierKind Kind, string Label);
+```
+
 ## HomeWorkspaceActivityItem
 
 Qualified name: <code>Meridian.Wpf.ViewModels.HomeWorkspaceActivityItem</code>. Kind: `record`.

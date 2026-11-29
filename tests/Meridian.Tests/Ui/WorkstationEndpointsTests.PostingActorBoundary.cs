@@ -13,7 +13,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Tests.Ui;
 
@@ -220,9 +220,9 @@ public sealed partial class WorkstationEndpointsTests
     [InlineData(JournalEntryLifecycleActionDto.Post)]
     public async Task ManualJournalLifecycle_PermissionWithoutResolvedActorCannotUseClientActor(JournalEntryLifecycleActionDto action)
     {
-        var service = new Mock<IManualJournalEntryLifecycleService>(MockBehavior.Strict);
+        var service = Substitute.For<IManualJournalEntryLifecycleService>();
         await using var app = await CreateAppAsync(
-            services => services.AddSingleton(service.Object),
+            services => services.AddSingleton(service),
             currentUserPermissions: UserPermission.AdminMaintenance,
             currentUserName: "", mapLedgerApi: true);
         var request = new JournalEntryLifecycleActionRequestDto(Guid.NewGuid(), "fund-alpha", action,
@@ -232,7 +232,7 @@ public sealed partial class WorkstationEndpointsTests
             UiApiRoutes.LedgerManualJournalEntryLifecycleAction, request, ServerJsonOptions);
 
         response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
-        service.VerifyNoOtherCalls();
+        service.ReceivedCalls().Should().BeEmpty();
     }
 
     private sealed class LifecycleBoundaryCaptureService : IManualJournalEntryLifecycleService

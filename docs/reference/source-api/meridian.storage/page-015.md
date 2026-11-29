@@ -6,6 +6,16 @@
 
 Each entry retains source-declared members and XML summaries. See the index for lexical scope limitations.
 
+## OrphanReport
+
+Qualified name: <code>Meridian.Storage.Services.OrphanReport</code>. Kind: `record`.
+
+Source: [src/Meridian.Storage/Services/FileMaintenanceService.cs:973](../../../../src/Meridian.Storage/Services/FileMaintenanceService.cs#L973).
+
+```csharp
+public sealed record OrphanReport(DateTime GeneratedAt, IReadOnlyList<OrphanedFile> OrphanedFiles, long TotalOrphanedBytes);
+```
+
 ## ParquetConversionService
 
 Qualified name: <code>Meridian.Storage.Services.ParquetConversionService</code>. Kind: `class`.
@@ -29,10 +39,10 @@ Declared public members:
 
 Qualified name: <code>Meridian.Storage.Services.PlannedMigrationAction</code>. Kind: `record`.
 
-Source: [src/Meridian.Storage/Services/TierMigrationService.cs:625](../../../../src/Meridian.Storage/Services/TierMigrationService.cs#L625).
+Source: [src/Meridian.Storage/Services/TierMigrationService.cs:680](../../../../src/Meridian.Storage/Services/TierMigrationService.cs#L680).
 
 ```csharp
-public sealed record PlannedMigrationAction(string SourcePath, StorageTier TargetTier, string Reason, long SizeBytes, TimeSpan FileAge, long EstimatedSavings);
+public sealed record PlannedMigrationAction(string SourcePath, StorageTier TargetTier, string Reason, long SizeBytes, TimeSpan FileAge, long EstimatedSavings, DateTimeOffset? DueAt = null);
 ```
 
 ## QualityAlert
@@ -386,7 +396,7 @@ Enum declarations:
 
 Qualified name: <code>Meridian.Storage.Services.ResourceLimits</code>. Kind: `record`.
 
-Source: [src/Meridian.Storage/Services/MaintenanceScheduler.cs:1583](../../../../src/Meridian.Storage/Services/MaintenanceScheduler.cs#L1583).
+Source: [src/Meridian.Storage/Services/MaintenanceScheduler.cs:1589](../../../../src/Meridian.Storage/Services/MaintenanceScheduler.cs#L1589).
 
 ```csharp
 public sealed record ResourceLimits(int MaxCpuPct = 80, int MaxMemoryPct = 70, int MaxDiskIoMbps = 500);
@@ -396,7 +406,7 @@ public sealed record ResourceLimits(int MaxCpuPct = 80, int MaxMemoryPct = 70, i
 
 Qualified name: <code>Meridian.Storage.Services.ResourceRequirements</code>. Kind: `record`.
 
-Source: [src/Meridian.Storage/Services/MaintenanceScheduler.cs:1618](../../../../src/Meridian.Storage/Services/MaintenanceScheduler.cs#L1618).
+Source: [src/Meridian.Storage/Services/MaintenanceScheduler.cs:1624](../../../../src/Meridian.Storage/Services/MaintenanceScheduler.cs#L1624).
 
 ```csharp
 public sealed record ResourceRequirements(int CpuCores = 1, long MemoryBytes = 1_073_741_824, long DiskIoMbps = 100, long NetworkIoMbps = 0, bool RequiresExclusiveLock = false, string[]? ExclusivePaths = null);
@@ -482,7 +492,7 @@ public sealed record RetentionViolation(string FilePath, string Symbol, int AgeD
 
 Qualified name: <code>Meridian.Storage.Services.ScheduleDecision</code>. Kind: `record`.
 
-Source: [src/Meridian.Storage/Services/MaintenanceScheduler.cs:1637](../../../../src/Meridian.Storage/Services/MaintenanceScheduler.cs#L1637).
+Source: [src/Meridian.Storage/Services/MaintenanceScheduler.cs:1643](../../../../src/Meridian.Storage/Services/MaintenanceScheduler.cs#L1643).
 
 ```csharp
 public sealed record ScheduleDecision(bool Allowed, string Reason, MaintenanceWindow? CurrentWindow, TimeSpan? WaitTime, ResourceLimits? ApplicableLimits);
@@ -492,7 +502,7 @@ public sealed record ScheduleDecision(bool Allowed, string Reason, MaintenanceWi
 
 Qualified name: <code>Meridian.Storage.Services.ScheduledJob</code>. Kind: `record`.
 
-Source: [src/Meridian.Storage/Services/MaintenanceScheduler.cs:1653](../../../../src/Meridian.Storage/Services/MaintenanceScheduler.cs#L1653).
+Source: [src/Meridian.Storage/Services/MaintenanceScheduler.cs:1659](../../../../src/Meridian.Storage/Services/MaintenanceScheduler.cs#L1659).
 
 ```csharp
 public sealed record ScheduledJob(string Id, MaintenanceJob Job, DateTimeOffset ScheduledStart, JobStatus Status, DateTimeOffset CreatedAt);
@@ -502,7 +512,7 @@ public sealed record ScheduledJob(string Id, MaintenanceJob Job, DateTimeOffset 
 
 Qualified name: <code>Meridian.Storage.Services.ScheduleOptions</code>. Kind: `record`.
 
-Source: [src/Meridian.Storage/Services/MaintenanceScheduler.cs:1661](../../../../src/Meridian.Storage/Services/MaintenanceScheduler.cs#L1661).
+Source: [src/Meridian.Storage/Services/MaintenanceScheduler.cs:1667](../../../../src/Meridian.Storage/Services/MaintenanceScheduler.cs#L1667).
 
 ```csharp
 public sealed record ScheduleOptions(bool AllowImmediate = true, TimeSpan MaxWaitTime = default);
@@ -512,7 +522,7 @@ public sealed record ScheduleOptions(bool AllowImmediate = true, TimeSpan MaxWai
 
 Qualified name: <code>Meridian.Storage.Services.ScheduleSlot</code>. Kind: `record`.
 
-Source: [src/Meridian.Storage/Services/MaintenanceScheduler.cs:1645](../../../../src/Meridian.Storage/Services/MaintenanceScheduler.cs#L1645).
+Source: [src/Meridian.Storage/Services/MaintenanceScheduler.cs:1651](../../../../src/Meridian.Storage/Services/MaintenanceScheduler.cs#L1651).
 
 ```csharp
 public sealed record ScheduleSlot(DateTimeOffset Start, DateTimeOffset End, MaintenanceWindow Window, ResourceLimits Limits, int AvailableConcurrencySlots);
@@ -765,56 +775,3 @@ Source: [src/Meridian.Storage/Services/StorageSearchService.cs:840](../../../../
 ```csharp
 public sealed record SymbolIndex(string Symbol, List<string> Files);
 ```
-
-## SymbolRegistryService
-
-Qualified name: <code>Meridian.Storage.Services.SymbolRegistryService</code>. Kind: `class`.
-
-Source: [src/Meridian.Storage/Services/SymbolRegistryService.cs:16](../../../../src/Meridian.Storage/Services/SymbolRegistryService.cs#L16).
-
-Service for managing the symbol registry with comprehensive alias resolution. Stored at _catalog/symbols.json.
-
-```csharp
-public sealed partial class SymbolRegistryService : ISymbolRegistryService, ISymbolRegistrySecurityMasterWriter, ISymbolRegistryMigrationWriter
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public SymbolRegistryService(string storagePath) : this(storagePath, static (path, contents, ct) =&gt; AtomicFileWriter.WriteAsync(path, contents, ct));</code> | [src/Meridian.Storage/Services/SymbolRegistryService.cs:34](../../../../src/Meridian.Storage/Services/SymbolRegistryService.cs#L34) |  |
-| <code>public SymbolRegistry GetRegistry() =&gt; …;</code> | [src/Meridian.Storage/Services/SymbolRegistryService.cs:56](../../../../src/Meridian.Storage/Services/SymbolRegistryService.cs#L56) |  |
-| <code>public async Task InitializeAsync(CancellationToken ct = default);</code> | [src/Meridian.Storage/Services/SymbolRegistryService.cs:58](../../../../src/Meridian.Storage/Services/SymbolRegistryService.cs#L58) |  |
-| <code>public async Task RegisterSymbolAsync(SymbolRegistryEntry entry, CancellationToken ct = default);</code> | [src/Meridian.Storage/Services/SymbolRegistryService.cs:96](../../../../src/Meridian.Storage/Services/SymbolRegistryService.cs#L96) |  |
-| <code>public SymbolLookupResult LookupSymbol(string query);</code> | [src/Meridian.Storage/Services/SymbolRegistryService.cs:124](../../../../src/Meridian.Storage/Services/SymbolRegistryService.cs#L124) |  |
-| <code>public string ResolveAlias(string alias);</code> | [src/Meridian.Storage/Services/SymbolRegistryService.cs:223](../../../../src/Meridian.Storage/Services/SymbolRegistryService.cs#L223) |  |
-| <code>public string? GetProviderSymbol(string canonical, string provider);</code> | [src/Meridian.Storage/Services/SymbolRegistryService.cs:231](../../../../src/Meridian.Storage/Services/SymbolRegistryService.cs#L231) |  |
-| <code>public async Task AddAliasAsync(string canonical, SymbolAlias alias, CancellationToken ct = default);</code> | [src/Meridian.Storage/Services/SymbolRegistryService.cs:260](../../../../src/Meridian.Storage/Services/SymbolRegistryService.cs#L260) |  |
-| <code>public Task AddProviderMappingAsync(string canonical, string provider, string providerSymbol, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Storage/Services/SymbolRegistryService.cs:289](../../../../src/Meridian.Storage/Services/SymbolRegistryService.cs#L289) |  |
-| <code>public async Task AddProviderMappingAsync(string canonical, string provider, string providerSymbol, string source, bool isOverride, CancellationToken ct = default);</code> | [src/Meridian.Storage/Services/SymbolRegistryService.cs:298](../../../../src/Meridian.Storage/Services/SymbolRegistryService.cs#L298) |  |
-| <code>public async Task&lt;bool&gt; RemoveProviderMappingAsync(string canonical, string provider, CancellationToken ct = default);</code> | [src/Meridian.Storage/Services/SymbolRegistryService.cs:349](../../../../src/Meridian.Storage/Services/SymbolRegistryService.cs#L349) |  |
-| <code>public IEnumerable&lt;SymbolRegistryEntry&gt; GetAllSymbols();</code> | [src/Meridian.Storage/Services/SymbolRegistryService.cs:383](../../../../src/Meridian.Storage/Services/SymbolRegistryService.cs#L383) |  |
-| <code>public IEnumerable&lt;SymbolRegistryEntry&gt; GetSymbolsByAssetClass(string assetClass);</code> | [src/Meridian.Storage/Services/SymbolRegistryService.cs:388](../../../../src/Meridian.Storage/Services/SymbolRegistryService.cs#L388) |  |
-| <code>public async Task&lt;string?&gt; GetMigrationMarkerAsync(string migrationId, CancellationToken ct = default);</code> | [src/Meridian.Storage/Services/SymbolRegistryService.cs:395](../../../../src/Meridian.Storage/Services/SymbolRegistryService.cs#L395) |  |
-| <code>public async Task SetMigrationMarkerAsync(string migrationId, string fingerprint, CancellationToken ct = default);</code> | [src/Meridian.Storage/Services/SymbolRegistryService.cs:412](../../../../src/Meridian.Storage/Services/SymbolRegistryService.cs#L412) |  |
-| <code>public async Task SaveRegistryAsync(CancellationToken ct = default);</code> | [src/Meridian.Storage/Services/SymbolRegistryService.cs:433](../../../../src/Meridian.Storage/Services/SymbolRegistryService.cs#L433) |  |
-| <code>public async Task&lt;int&gt; ImportSymbolsAsync(IEnumerable&lt;SymbolRegistryEntry&gt; symbols, bool merge = true, CancellationToken ct = default);</code> | [src/Meridian.Storage/Services/SymbolRegistryService.cs:440](../../../../src/Meridian.Storage/Services/SymbolRegistryService.cs#L440) |  |
-| <code>public async Task&lt;int&gt; ApplyMigrationAsync(string migrationId, string fingerprint, IEnumerable&lt;SymbolRegistryEntry&gt; symbols, CancellationToken ct = default);</code> | [src/Meridian.Storage/Services/SymbolRegistryService.cs:472](../../../../src/Meridian.Storage/Services/SymbolRegistryService.cs#L472) |  |
-
-Source: [src/Meridian.Storage/Services/SymbolRegistryService.OperatorMappings.cs:7](../../../../src/Meridian.Storage/Services/SymbolRegistryService.OperatorMappings.cs#L7).
-
-```csharp
-public sealed partial class SymbolRegistryService
-```
-
-Source: [src/Meridian.Storage/Services/SymbolRegistryService.SecurityMaster.cs:7](../../../../src/Meridian.Storage/Services/SymbolRegistryService.SecurityMaster.cs#L7).
-
-```csharp
-public sealed partial class SymbolRegistryService
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public async Task&lt;int&gt; ReconcileSecurityMasterAsync(IReadOnlyCollection&lt;Guid&gt; securityIds, IEnumerable&lt;SymbolRegistryEntry&gt; symbols, CancellationToken ct = default);</code> | [src/Meridian.Storage/Services/SymbolRegistryService.SecurityMaster.cs:13](../../../../src/Meridian.Storage/Services/SymbolRegistryService.SecurityMaster.cs#L13) | Reconciles a bounded Security Master snapshot without replacing operator/provider authority. Builds and persists a private candidate before publishing any changed resolver state. |

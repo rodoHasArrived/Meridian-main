@@ -17,7 +17,8 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
-using Moq;
+using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 using Xunit;
 
 namespace Meridian.Tests.Ui;
@@ -29,11 +30,11 @@ public sealed class OptionScreeningServiceTests
     public async Task BothRights_PreserveSignedDeltaAndAllScreenReasonsWithoutClaimingPermission()
     {
         var expiry = new DateOnly(2026, 12, 18);
-        var provider = new Mock<IOptionsChainProvider>();
-        provider.Setup(value => value.GetExpirationsAsync("XYZ", It.IsAny<CancellationToken>())).ReturnsAsync([expiry]);
-        provider.Setup(value => value.GetChainSnapshotAsync("XYZ", expiry, 20, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(Snapshot(expiry));
-        var result = await Service(provider.Object).ScreenAsync(new(" xyz ", MaxSpreadFraction: 0.05m, MinOpenInterest: 100));
+        var provider = Substitute.For<IOptionsChainProvider>();
+        provider.GetExpirationsAsync("XYZ", Arg.Any<CancellationToken>()).Returns([expiry]);
+        provider.GetChainSnapshotAsync("XYZ", expiry, 20, Arg.Any<CancellationToken>())
+            .Returns(Snapshot(expiry));
+        var result = await Service(provider).ScreenAsync(new(" xyz ", MaxSpreadFraction: 0.05m, MinOpenInterest: 100));
         Assert.Equal(2, result.Candidates.Count);
         var put = result.Candidates.Single(candidate => candidate.Right == "Put");
         Assert.Equal("-0.3", put.Delta);
@@ -48,14 +49,14 @@ public sealed class OptionScreeningServiceTests
     public async Task MissingGreeks_RemainInTableWithExplicitReason()
     {
         var expiry = new DateOnly(2026, 12, 18);
-        var provider = new Mock<IOptionsChainProvider>();
-        provider.Setup(value => value.GetExpirationsAsync("XYZ", It.IsAny<CancellationToken>())).ReturnsAsync([expiry]);
+        var provider = Substitute.For<IOptionsChainProvider>();
+        provider.GetExpirationsAsync("XYZ", Arg.Any<CancellationToken>()).Returns([expiry]);
         var snapshot = Snapshot(expiry);
         var call = snapshot.Calls.Single();
         var noGreek = new OptionQuote(Now, call.Symbol, call.Contract, 1m, 10, 1.1m, 10, 100m, Delta: null, Source: "synthetic-source");
-        provider.Setup(value => value.GetChainSnapshotAsync("XYZ", expiry, 20, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new OptionChainSnapshot(Now, "XYZ", 100m, expiry, [100m], [noGreek], []));
-        var row = Assert.Single((await Service(provider.Object).ScreenAsync(new("XYZ"))).Candidates);
+        provider.GetChainSnapshotAsync("XYZ", expiry, 20, Arg.Any<CancellationToken>())
+            .Returns(new OptionChainSnapshot(Now, "XYZ", 100m, expiry, [100m], [noGreek], []));
+        var row = Assert.Single((await Service(provider).ScreenAsync(new("XYZ"))).Candidates);
         Assert.Null(row.Delta);
         Assert.Contains("Delta unavailable", row.RejectionReasons);
     }
@@ -64,13 +65,13 @@ public sealed class OptionScreeningServiceTests
     public async Task ChildContractScopeMismatch_CannotPassAndTinyDecimalsStayFixedPoint()
     {
         var expiry = new DateOnly(2026, 12, 18);
-        var provider = new Mock<IOptionsChainProvider>();
-        provider.Setup(value => value.GetExpirationsAsync("XYZ", It.IsAny<CancellationToken>())).ReturnsAsync([expiry]);
+        var provider = Substitute.For<IOptionsChainProvider>();
+        provider.GetExpirationsAsync("XYZ", Arg.Any<CancellationToken>()).Returns([expiry]);
         var bad = new OptionQuote(Now, "OTHER-C", new("OTHER", 0.00000001m, expiry, OptionRight.Call),
             0.00000001m, 10, 0.00000002m, 10, 100m, Delta: 0.00000001m, Source: "synthetic-source");
-        provider.Setup(value => value.GetChainSnapshotAsync("XYZ", expiry, 20, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new OptionChainSnapshot(Now, "XYZ", 100m, expiry, [100m], [bad], []));
-        var row = Assert.Single((await Service(provider.Object).ScreenAsync(new("XYZ"))).Candidates);
+        provider.GetChainSnapshotAsync("XYZ", expiry, 20, Arg.Any<CancellationToken>())
+            .Returns(new OptionChainSnapshot(Now, "XYZ", 100m, expiry, [100m], [bad], []));
+        var row = Assert.Single((await Service(provider).ScreenAsync(new("XYZ"))).Candidates);
         Assert.False(row.PassesScreen);
         Assert.Contains(row.RejectionReasons, value => value.Contains("does not match"));
         Assert.Equal("0.00000001", row.Strike);
@@ -81,15 +82,15 @@ public sealed class OptionScreeningServiceTests
     public async Task PartialCoverage_ExposesFailedAndOmittedExpirations()
     {
         var expirations = Enumerable.Range(1, 13).Select(day => new DateOnly(2026, 11, 12).AddDays(day)).ToArray();
-        var provider = new Mock<IOptionsChainProvider>();
-        provider.Setup(value => value.GetExpirationsAsync("XYZ", It.IsAny<CancellationToken>())).ReturnsAsync(expirations);
-        provider.Setup(value => value.GetChainSnapshotAsync("XYZ", It.IsAny<DateOnly>(), 20, It.IsAny<CancellationToken>()))
-            .ReturnsAsync((string _, DateOnly expiry, int? _, CancellationToken _) => expiry == expirations[1] ? null : Snapshot(expiry));
-        var result = await Service(provider.Object).ScreenAsync(new("XYZ"));
+        var provider = Substitute.For<IOptionsChainProvider>();
+        provider.GetExpirationsAsync("XYZ", Arg.Any<CancellationToken>()).Returns(expirations);
+        provider.GetChainSnapshotAsync("XYZ", Arg.Any<DateOnly>(), 20, Arg.Any<CancellationToken>())
+            .Returns(callInfo => { var expiry = callInfo.ArgAt<DateOnly>(1); return expiry == expirations[1] ? null : Snapshot(expiry); });
+        var result = await Service(provider).ScreenAsync(new("XYZ"));
         Assert.Equal(11, result.LoadedExpirations.Count);
         Assert.Single(result.FailedExpirations);
         Assert.Single(result.OmittedExpirations);
-        provider.Verify(value => value.GetChainSnapshotAsync("XYZ", expirations[12], It.IsAny<int?>(), It.IsAny<CancellationToken>()), Times.Never);
+        _ = provider.DidNotReceive().GetChainSnapshotAsync("XYZ", expirations[12], Arg.Any<int?>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -102,47 +103,47 @@ public sealed class OptionScreeningServiceTests
     [Fact]
     public async Task ExpirationProviderTimeout_IsUnavailableRatherThanAValidEmptyScreen()
     {
-        var provider = new Mock<IOptionsChainProvider>();
-        provider.Setup(value => value.GetExpirationsAsync("XYZ", It.IsAny<CancellationToken>()))
+        var provider = Substitute.For<IOptionsChainProvider>();
+        provider.GetExpirationsAsync("XYZ", Arg.Any<CancellationToken>())
             .ThrowsAsync(new TimeoutException("Synthetic expiration discovery timeout"));
-        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() => Service(provider.Object).ScreenAsync(new("XYZ")));
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() => Service(provider).ScreenAsync(new("XYZ")));
         Assert.Contains("expiration discovery is unavailable", failure.Message);
-        provider.Verify(value => value.GetChainSnapshotAsync(It.IsAny<string>(), It.IsAny<DateOnly>(), It.IsAny<int?>(), It.IsAny<CancellationToken>()), Times.Never);
+        _ = provider.DidNotReceive().GetChainSnapshotAsync(Arg.Any<string>(), Arg.Any<DateOnly>(), Arg.Any<int?>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
     public async Task UnhealthyExpirationProvider_IsUnavailableWithoutQueryingItsCoverage()
     {
-        var provider = new Mock<IOptionsChainProvider>();
-        var health = new Mock<IProviderConnectionHealthSource>();
-        health.Setup(value => value.GetHealthAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new ProviderConnectionHealthSnapshot("synthetic", "synthetic", IsHealthy: false, Status: "unhealthy"));
+        var provider = Substitute.For<IOptionsChainProvider>();
+        var health = Substitute.For<IProviderConnectionHealthSource>();
+        health.GetHealthAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(new ProviderConnectionHealthSnapshot("synthetic", "synthetic", IsHealthy: false, Status: "unhealthy"));
         var chains = new OptionsChainService(new OptionDataCollector(new TestMarketEventPublisher()),
-            NullLogger<OptionsChainService>.Instance, health.Object, [provider.Object]);
+            NullLogger<OptionsChainService>.Instance, health, [provider]);
         var failure = await Assert.ThrowsAsync<InvalidOperationException>(() => new OptionScreeningService(chains, new Clock()).ScreenAsync(new("XYZ")));
         Assert.Contains("expiration discovery is unavailable", failure.Message);
-        provider.Verify(value => value.GetExpirationsAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        _ = provider.DidNotReceive().GetExpirationsAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
     public async Task SuccessfulExpirationDiscovery_OutsideRequestedDte_IsAValidEmptyScreen()
     {
-        var provider = new Mock<IOptionsChainProvider>();
-        provider.Setup(value => value.GetExpirationsAsync("XYZ", It.IsAny<CancellationToken>()))
-            .ReturnsAsync([new DateOnly(2027, 1, 15)]);
-        var result = await Service(provider.Object).ScreenAsync(new("XYZ", MaxDte: 7));
+        var provider = Substitute.For<IOptionsChainProvider>();
+        provider.GetExpirationsAsync("XYZ", Arg.Any<CancellationToken>())
+            .Returns([new DateOnly(2027, 1, 15)]);
+        var result = await Service(provider).ScreenAsync(new("XYZ", MaxDte: 7));
         Assert.Empty(result.Candidates);
         Assert.Empty(result.LoadedExpirations);
         Assert.Empty(result.FailedExpirations);
-        provider.Verify(value => value.GetChainSnapshotAsync(It.IsAny<string>(), It.IsAny<DateOnly>(), It.IsAny<int?>(), It.IsAny<CancellationToken>()), Times.Never);
+        _ = provider.DidNotReceive().GetChainSnapshotAsync(Arg.Any<string>(), Arg.Any<DateOnly>(), Arg.Any<int?>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
     public async Task EmptyExpirationPayload_DoesNotProveCoverageBecauseAdaptersAlsoReturnItOnFailure()
     {
-        var provider = new Mock<IOptionsChainProvider>();
-        provider.Setup(value => value.GetExpirationsAsync("XYZ", It.IsAny<CancellationToken>())).ReturnsAsync(Array.Empty<DateOnly>());
-        await Assert.ThrowsAsync<InvalidOperationException>(() => Service(provider.Object).ScreenAsync(new("XYZ")));
+        var provider = Substitute.For<IOptionsChainProvider>();
+        provider.GetExpirationsAsync("XYZ", Arg.Any<CancellationToken>()).Returns(Array.Empty<DateOnly>());
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Service(provider).ScreenAsync(new("XYZ")));
     }
 
     [Theory]
@@ -150,16 +151,16 @@ public sealed class OptionScreeningServiceTests
     [InlineData(false)]
     public async Task ScreenEndpoint_FailedDiscoveryIsUnavailable_WhileNoEligibleDatesIsSuccessful(bool discoveryFails)
     {
-        var provider = new Mock<IOptionsChainProvider>();
-        var discovery = provider.Setup(value => value.GetExpirationsAsync("XYZ", It.IsAny<CancellationToken>()));
+        var provider = Substitute.For<IOptionsChainProvider>();
         if (discoveryFails)
-            discovery.ThrowsAsync(new TimeoutException("Synthetic expiration discovery timeout"));
+            provider.GetExpirationsAsync("XYZ", Arg.Any<CancellationToken>())
+                .ThrowsAsync(new TimeoutException("Synthetic expiration discovery timeout"));
         else
-            discovery.ReturnsAsync([new DateOnly(2027, 1, 15)]);
+            provider.GetExpirationsAsync("XYZ", Arg.Any<CancellationToken>()).Returns([new DateOnly(2027, 1, 15)]);
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseTestServer();
         builder.Services.AddMutationRateLimiter();
-        builder.Services.AddSingleton(Service(provider.Object));
+        builder.Services.AddSingleton(Service(provider));
         await using var app = builder.Build();
         app.UseRateLimiter();
         app.Use(async (context, next) =>

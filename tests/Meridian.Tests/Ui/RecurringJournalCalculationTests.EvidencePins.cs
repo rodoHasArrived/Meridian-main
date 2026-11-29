@@ -5,6 +5,7 @@ using Meridian.Contracts.Workstation;
 using Meridian.FinancialOperations.FundAdministration;
 using Meridian.Ledger;
 using Meridian.Ui.Shared.Services;
+using NSubstitute;
 
 namespace Meridian.Tests.Ui;
 
@@ -85,7 +86,7 @@ public sealed partial class RecurringJournalCalculationTests
         var fixture = await CreateFixtureAsync(cashFlows: flows, assetClass: "StructuredCredit", accrualHoldings: FactoredHoldings());
         await fixture.Runner.RunDueAsync(Due(JanuaryEnd));
         var original = (await fixture.Drafts.ListAsync(Fund, Book)).Should().ContainSingle().Subject;
-        var calculationsBeforeRetry = Moq.Mock.Get(flows).Invocations.Count;
+        var calculationsBeforeRetry = flows.ReceivedCalls().Count();
 
         // Restore the genuine earlier committed claim, retaining the independently saved draft.
         // This represents interruption after intake and before the separate pin/outcome commits.
@@ -100,7 +101,7 @@ public sealed partial class RecurringJournalCalculationTests
         var retried = (await fixture.Runner.RunDueAsync(Due(JanuaryEnd).AddHours(1))).Should().ContainSingle().Subject;
         retried.State.Should().Be(AutomatedJournalScheduleStateDto.Blocked);
         retried.Blockers.Should().Contain(reason => reason.Contains(pinCommitted ? "retained occurrence draft is missing" : "independent claim pin", StringComparison.Ordinal));
-        Moq.Mock.Get(flows).Invocations.Count.Should().Be(calculationsBeforeRetry, "recovery cannot select or recalculate different source evidence");
+        flows.ReceivedCalls().Count().Should().Be(calculationsBeforeRetry, "recovery cannot select or recalculate different source evidence");
         fixture.Posted.Should().BeEmpty();
         await using (var session = await registry.OpenSessionAsync())
             session.Occurrences.Single().DraftEvidenceDigest.Should().Be(pinCommitted ? original.RecurringJournalEvidenceDigest : null);

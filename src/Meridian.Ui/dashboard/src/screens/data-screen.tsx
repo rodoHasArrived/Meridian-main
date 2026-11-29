@@ -117,6 +117,7 @@ import { applyCrossScreenCounts, countProviderHealth, formatProviderHealth, sele
 import { useSharedCrossScreenCounts } from "@/lib/cross-screen-counts-context";
 import { statusPanelClass, statusTextClass } from "@/design-system/status-styles";
 
+import { VALUE_STATE_LABELS } from "@/lib/format";
 interface DataScreenProps {
   data: DataWorkspaceResponse | null;
   session?: SessionInfo | null;
@@ -269,12 +270,10 @@ function DataScreenContent({
     providerRoutingRefreshing,
     providerRoutingTrustSnapshots
   ]);
-  // Who is acting: the signed-in username, not the session displayName (a desk label that changes with
-  // the latest strategy run and would drop identity-keyed recovery drafts). The server still derives the
-  // recorded actor itself; this only keys browser-side state and fills request hints.
-  const operatorIdentity = useSignedInUsername();
   // Provider status belongs to the header Refresh; routing evidence is re-read with it on the provider route.
-  const vm = useDataViewModel(data, pathname, undefined, providerSetupLifecycle, providerEvidence, operatorIdentity);
+  const vm = useDataViewModel(data, pathname, undefined, providerSetupLifecycle, providerEvidence);
+  // Remounts per-operator panels when the signed-in operator changes; never the desk-label displayName.
+  const operatorUsername = useSignedInUsername();
   useOnGlobalRefresh(() => { if (vm.workstream === "providers") void onProviderRoutingRefresh?.(); });
   // "Providers healthy" counts the providers in use with the status this page shows for each, so
   // the figure is a count of the health cards beneath it.
@@ -532,6 +531,7 @@ function DataScreenContent({
                   emptyState={vm.providerSection.detailEmptyState}
                   activeTab={vm.selectedProviderTab}
                   session={session}
+                  operatorUsername={operatorUsername}
                   onTabSelect={vm.selectProviderTab}
                   onVerify={vm.verifySelectedProvider}
                 />
@@ -864,7 +864,7 @@ function DataUploadIntakePanel({
               <TableWorkbench<{ id: string; values: { value: string }[] }> workbenchId="data-upload-preview" exportLabel="Export preview CSV" completePopulation sourceKey={`${state.selectedTemplateId}:${state.retainedPath ?? "preview"}`}
                 sourceDescription="All filtered preview records in this response only; this is not the full uploaded file."
                 columns={state.previewHeaders.map((header, index) => ({ id: `${index}:${header}`, label: header,
-                  render: (row) => row.values[index]?.value || "—", exportValue: (row) => row.values[index]?.value ?? "" }))}
+                  render: (row) => row.values[index]?.value || VALUE_STATE_LABELS.unavailable, exportValue: (row) => row.values[index]?.value ?? "" }))}
                 rows={state.previewRows} getRowId={(row) => row.id} getSearchText={(row) => row.values.map((cell) => cell.value).join(" ")}
                 ariaLabel="Upload preview rows" emptyText="No preview rows." maxVisibleRows={null} />
             </div>
@@ -973,7 +973,7 @@ function DataUploadIntakePanel({
                         <TableWorkbench<{ id: string; values: { value: string }[] }> workbenchId="data-workbook-preview" exportLabel="Export preview CSV" completePopulation sourceKey={sheet.id}
                           sourceDescription="All filtered records in this sheet preview response only; this is not the full uploaded workbook."
                           columns={sheet.previewHeaders.map((header, index) => ({ id: `${index}:${header}`, label: header,
-                            render: (row) => row.values[index]?.value || "—", exportValue: (row) => row.values[index]?.value ?? "" }))}
+                            render: (row) => row.values[index]?.value || VALUE_STATE_LABELS.unavailable, exportValue: (row) => row.values[index]?.value ?? "" }))}
                           rows={sheet.previewRows} getRowId={(row) => row.id} getSearchText={(row) => row.values.map((cell) => cell.value).join(" ")}
                           ariaLabel={`${sheet.sheetName} preview rows`} emptyText="No sheet preview rows." maxVisibleRows={null} />
                       </div>
@@ -1016,6 +1016,7 @@ function ProviderDetailPanel({
   emptyState,
   activeTab,
   session,
+  operatorUsername,
   onTabSelect,
   onVerify
 }: {
@@ -1023,6 +1024,7 @@ function ProviderDetailPanel({
   emptyState: DataOperationsEmptyState | null;
   activeTab: DataOperationsProviderDetailState["activeTab"];
   session: SessionInfo | null;
+  operatorUsername: string | null;
   onTabSelect: (tab: DataOperationsProviderDetailState["activeTab"]) => void;
   onVerify: () => void;
 }) {
@@ -1074,7 +1076,7 @@ function ProviderDetailPanel({
           <TabPanel key={tab.id}>
             {tab.id === "quality-rules" ? (
               activeTab === tab.id ? <ProviderValidationPanel
-                key={JSON.stringify([detail.qualityProfileProviderId, detail.providerId, session?.displayName, session?.role])}
+                key={JSON.stringify([detail.qualityProfileProviderId, detail.providerId, operatorUsername, session?.role])}
                 providerId={detail.qualityProfileProviderId}
                 providerName={detail.title}
               /> : null

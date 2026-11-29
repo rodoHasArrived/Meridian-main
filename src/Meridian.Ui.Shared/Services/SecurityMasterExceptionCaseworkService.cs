@@ -37,7 +37,7 @@ public sealed record SecurityMasterExceptionSlaConfig
 /// those global records into a caller-owned reconciliation case. A scoped producer that genuinely
 /// owns a case may retain it in the shared queue; this service only reads those already-owned rows.
 /// The deployment-global records themselves are worked in the dedicated Security Master exception
-/// queue (<c>SecurityMasterExceptionCaseSync</c>, migration 076; review D2), not here.
+/// queue (<c>SecurityMasterExceptionCaseSync</c>, migration 077; review D2), not here.
 /// </remarks>
 public sealed class SecurityMasterExceptionCaseworkService
 {

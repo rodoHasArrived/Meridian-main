@@ -6,6 +6,16 @@
 
 Each entry retains source-declared members and XML summaries. See the index for lexical scope limitations.
 
+## CertificateOfDepositProjectionRow
+
+Qualified name: <code>Meridian.Storage.SecurityMaster.CertificateOfDepositProjectionRow</code>. Kind: `record`.
+
+Source: [src/Meridian.Storage/SecurityMaster/ICertificateOfDepositReferenceProjectionStore.cs:13](../../../../src/Meridian.Storage/SecurityMaster/ICertificateOfDepositReferenceProjectionStore.cs#L13).
+
+```csharp
+public sealed record CertificateOfDepositProjectionRow(Guid SecurityId, string DisplayName, string Currency, string IssuerName, DateOnly Maturity, decimal? CouponRate, DateOnly? CallableDate, string? DayCount, string PrimaryIdentifierValue, long Version);
+```
+
 ## CommodityProjectionRow
 
 Qualified name: <code>Meridian.Storage.SecurityMaster.CommodityProjectionRow</code>. Kind: `record`.
@@ -735,7 +745,7 @@ Qualified name: <code>Meridian.Storage.SecurityMaster.ISecurityFactorObservation
 
 Source: [src/Meridian.Storage/SecurityMaster/SecurityFactorObservations.cs:19](../../../../src/Meridian.Storage/SecurityMaster/SecurityFactorObservations.cs#L19).
 
-Append-only pool-factor observations (migration 077).
+Append-only pool-factor observations (migration 078).
 
 ```csharp
 public interface ISecurityFactorObservationStore
@@ -862,7 +872,7 @@ Qualified name: <code>Meridian.Storage.SecurityMaster.ISecurityMasterChangeOutbo
 
 Source: [src/Meridian.Storage/SecurityMaster/SecurityMasterChangeOutbox.cs:24](../../../../src/Meridian.Storage/SecurityMaster/SecurityMasterChangeOutbox.cs#L24).
 
-Review A4 / P4: the Security Master change outbox (migration 074). Every economic event append writes a change record in the same transaction, so every write origin produces exactly one record per event. Consumers claim with FOR UPDATE SKIP LOCKED, which cannot skip a late-committing event the way a global_sequence &gt; cursor reader can.
+Review A4 / P4: the Security Master change outbox (migration 075). Every economic event append writes a change record in the same transaction, so every write origin produces exactly one record per event. Consumers claim with FOR UPDATE SKIP LOCKED, which cannot skip a late-committing event the way a global_sequence &gt; cursor reader can.
 
 ```csharp
 public interface ISecurityMasterChangeOutbox
@@ -900,23 +910,3 @@ Declared public members:
 | <code>Task AppendCorporateActionAsync(CorporateActionDto action, CancellationToken ct = default);</code> | [src/Meridian.Storage/SecurityMaster/ISecurityMasterEventStore.cs:51](../../../../src/Meridian.Storage/SecurityMaster/ISecurityMasterEventStore.cs#L51) | Appends one or more corporate action events for a security. |
 | <code>Task&lt;IReadOnlyList&lt;CorporateActionDto&gt;&gt; LoadCorporateActionsAsync(Guid securityId, CancellationToken ct = default);</code> | [src/Meridian.Storage/SecurityMaster/ISecurityMasterEventStore.cs:56](../../../../src/Meridian.Storage/SecurityMaster/ISecurityMasterEventStore.cs#L56) | Returns all corporate action events for a security in ascending ex-date order. |
 | <code>Task&lt;CorporateActionEventTypeNormalizationResult&gt; NormalizeCorporateActionEventTypesAsync(bool apply, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Storage/SecurityMaster/ISecurityMasterEventStore.cs:65](../../../../src/Meridian.Storage/SecurityMaster/ISecurityMasterEventStore.cs#L65) | Reports — and when apply is true, rewrites in one transaction — stored corporate-action EventType values that are non-canonical aliases of the catalog vocabulary (e.g. legacy &quot;Split&quot; rows becoming &quot;StockSplit&quot;). Values that do not normalize are reported and left untouched. Stores without rewrite support (the default) report an empty result. |
-
-## ISecurityMasterExceptionCaseStore
-
-Qualified name: <code>Meridian.Storage.SecurityMaster.ISecurityMasterExceptionCaseStore</code>. Kind: `interface`.
-
-Source: [src/Meridian.Storage/SecurityMaster/SecurityMasterExceptionCases.cs:50](../../../../src/Meridian.Storage/SecurityMaster/SecurityMasterExceptionCases.cs#L50).
-
-Deployment-global Security Master exception cases (migration 076).
-
-```csharp
-public interface ISecurityMasterExceptionCaseStore
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>Task&lt;SecurityMasterExceptionSyncResult&gt; SyncAsync(IReadOnlyCollection&lt;string&gt; categories, IReadOnlyList&lt;SecurityMasterExceptionObservation&gt; observations, DateTimeOffset now, CancellationToken ct = default);</code> | [src/Meridian.Storage/SecurityMaster/SecurityMasterExceptionCases.cs:57](../../../../src/Meridian.Storage/SecurityMaster/SecurityMasterExceptionCases.cs#L57) | Makes the open cases of categories match observations: opens a case for each new key, refreshes existing ones, and closes open cases whose key was not observed. Idempotent for the same input. |
-| <code>Task&lt;IReadOnlyList&lt;SecurityMasterExceptionCase&gt;&gt; ListAsync(string? status, CancellationToken ct = default);</code> | [src/Meridian.Storage/SecurityMaster/SecurityMasterExceptionCases.cs:63](../../../../src/Meridian.Storage/SecurityMaster/SecurityMasterExceptionCases.cs#L63) |  |
-| <code>Task&lt;bool&gt; AssignAsync(Guid caseId, string assignee, CancellationToken ct = default);</code> | [src/Meridian.Storage/SecurityMaster/SecurityMasterExceptionCases.cs:65](../../../../src/Meridian.Storage/SecurityMaster/SecurityMasterExceptionCases.cs#L65) |  |

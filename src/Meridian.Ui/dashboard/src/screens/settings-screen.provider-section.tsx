@@ -1,6 +1,5 @@
 // Provider connection center section of the Settings screen: its private state/handlers hook and
 import { ProviderIntegrationActorFlagsPanel } from "@/screens/settings-provider-integration-actor-flags";
-import { useSignedInUsername } from "@/hooks/use-signed-in-username";
 // presentational component.
 import { SeverityBadge } from "@/components/operations";
 import { Badge } from "@/components/ui/badge";
@@ -88,14 +87,11 @@ interface UseSettingsProviderSectionStateParams {
   featureCapabilities: FeatureCapabilitySettingsResponse | null;
   legacyEmbeddedSettingsView: boolean;
   providerOpenApiImportState: Record<string, ProviderOpenApiImportState>;
-  session: SessionInfo | null;
   setProviderOpenApiImportState: React.Dispatch<React.SetStateAction<Record<string, ProviderOpenApiImportState>>>;
   vm: SettingsScreenViewModel;
 }
 
 export function useSettingsProviderSectionState({ activeProviderId, activeTaskView, allProviderRows, featureCapabilities, legacyEmbeddedSettingsView, providerOpenApiImportState, setProviderOpenApiImportState, vm }: UseSettingsProviderSectionStateParams) {
-  // Request hints only: the server records the authenticated operator as the actor.
-  const signedInUsername = useSignedInUsername();
   const [providerSearch, setProviderSearch] = useState("");
   const [providerCapabilityFilter, setProviderCapabilityFilter] = useState<"all" | "brokerage" | "data" | "accounting">("all");
   const [providerHealthFilter, setProviderHealthFilter] = useState<"all" | "healthy" | "warning" | "blocked">("all");
@@ -269,7 +265,6 @@ export function useSettingsProviderSectionState({ activeProviderId, activeTaskVi
         scopes: formState.scopes.split(",").map((scope) => scope.trim()).filter(Boolean),
         capabilities,
         openApiDocumentJson: formState.openApiDocumentJson,
-        importedBy: signedInUsername ?? "settings-operator",
         importedAt: importedAt.toISOString(),
         expectedManifestReference: formState.result?.manifestReference?.manifestId === formState.manifestId.trim()
           ? formState.result.manifestReference
@@ -318,7 +313,6 @@ export function useSettingsProviderSectionState({ activeProviderId, activeTaskVi
       const result = await runDueProviderIntegrationSync(row.integrationConnectionId, {
         connectionId: row.integrationConnectionId,
         requestedAt: requestedAt.toISOString(),
-        requestedBy: signedInUsername ?? "settings-operator",
         maxPages: 2,
         pathParametersByCapability: {},
         queryParametersByCapability: {}
@@ -384,7 +378,6 @@ export function useSettingsProviderSectionState({ activeProviderId, activeTaskVi
       const result = await createProviderIntegrationReconciliationHandoff({
         connectionId: row.integrationConnectionId,
         stagingRecordIds,
-        requestedBy: signedInUsername ?? "settings-operator",
         requestedAt: requestedAt.toISOString(),
         approvalEvidenceId: providerRuntimeHandoffEvidenceId(row.integrationConnectionId, requestedAt),
         note: "Approved from the Settings Provider Connection Center promotion readiness panel.",
@@ -458,7 +451,6 @@ export function useSettingsProviderSectionState({ activeProviderId, activeTaskVi
         connectionId: row.integrationConnectionId,
         capability: replaySeed.capability,
         quarantineRecordIds,
-        requestedBy: signedInUsername ?? "settings-operator",
         requestedAt: requestedAt.toISOString(),
         mode: "Original"
       });
@@ -511,7 +503,6 @@ export function useSettingsProviderSectionState({ activeProviderId, activeTaskVi
         syncRunId: record.syncRunId,
         quarantineRecordId: record.quarantineRecordId,
         action,
-        reviewedBy: signedInUsername ?? "settings-operator",
         reviewedAt: reviewedAt.toISOString(),
         note: providerRuntimeQuarantineActionNote(action)
       });
@@ -579,8 +570,6 @@ interface SettingsProviderSectionProps {
 }
 
 export function SettingsProviderSection({ vm, showProviderSetupControls, inlineProviderManagementEnabled, showProviderAdvancedControls, onProviderRoutingRefresh, showProviderFilters, providerSearch, setProviderSearch, providerCapabilityFilter, setProviderCapabilityFilter, providerHealthFilter, setProviderHealthFilter, providerVerificationFilter, setProviderVerificationFilter, providerSort, setProviderSort, activeProviderDisplayName, visibleProviderGroups, session, onRefresh, activeTaskView, providerRuntimeState, providerOpenApiImportState, updateProviderOpenApiImportState, submitProviderOpenApiImport, loadProviderRuntimeEvidence, setMutationConfirmation, runProviderRuntimeDueSync, createProviderRuntimeHandoff, replayProviderRuntimeQuarantine, resolveProviderRuntimeQuarantineRecord }: SettingsProviderSectionProps) {
-  // Request hints only: the server records the authenticated operator as the actor.
-  const signedInUsername = useSignedInUsername();
   const retryRouting = vm.providerConnectionCenter.refreshAction;
   return (
     <Card id="provider-connection-center" className="panel-surface scroll-mt-6 border border-border/70">
@@ -768,7 +757,6 @@ export function SettingsProviderSection({ vm, showProviderSetupControls, inlineP
                     <ProviderIntegrationRuntimePanel
                       row={row}
                       state={providerRuntimeState[providerRuntimeStateKey(row)] ?? emptyProviderRuntimeEvidenceState}
-                      operatorName={signedInUsername ?? "settings-operator"}
                       openApiImportState={providerOpenApiImportState[providerRuntimeStateKey(row)] ?? createProviderOpenApiImportState(row)}
                       onOpenApiImportStateChange={(updater) => updateProviderOpenApiImportState(row, updater)}
                       onImportOpenApi={() => void submitProviderOpenApiImport(row)}

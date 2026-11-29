@@ -6,6 +6,43 @@
 
 Each entry retains source-declared members and XML summaries. See the index for lexical scope limitations.
 
+## PrometheusMetricsUpdater
+
+Qualified name: <code>Meridian.Application.Monitoring.PrometheusMetricsUpdater</code>. Kind: `class`.
+
+Source: [src/Meridian.Application/Monitoring/PrometheusMetrics.cs:1015](../../../../src/Meridian.Application/Monitoring/PrometheusMetrics.cs#L1015).
+
+Background service that periodically updates Prometheus metrics.
+
+```csharp
+public sealed class PrometheusMetricsUpdater : IAsyncDisposable
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public PrometheusMetricsUpdater(TimeSpan updateInterval);</code> | [src/Meridian.Application/Monitoring/PrometheusMetrics.cs:1021](../../../../src/Meridian.Application/Monitoring/PrometheusMetrics.cs#L1021) |  |
+| <code>public async ValueTask DisposeAsync();</code> | [src/Meridian.Application/Monitoring/PrometheusMetrics.cs:1042](../../../../src/Meridian.Application/Monitoring/PrometheusMetrics.cs#L1042) |  |
+
+## PrometheusReconnectionMetrics
+
+Qualified name: <code>Meridian.Application.Monitoring.PrometheusReconnectionMetrics</code>. Kind: `class`.
+
+Source: [src/Meridian.Application/Monitoring/PrometheusMetrics.cs:1006](../../../../src/Meridian.Application/Monitoring/PrometheusMetrics.cs#L1006).
+
+IReconnectionMetrics implementation that delegates to PrometheusMetrics.RecordReconnectionAttempt. Registered as a singleton in DI by the composition root.
+
+```csharp
+public sealed class PrometheusReconnectionMetrics : IReconnectionMetrics
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public void RecordAttempt(string provider, bool success) =&gt; …;</code> | [src/Meridian.Application/Monitoring/PrometheusMetrics.cs:1008](../../../../src/Meridian.Application/Monitoring/PrometheusMetrics.cs#L1008) |  |
+
 ## StatusSnapshot
 
 Qualified name: <code>Meridian.Application.Monitoring.StatusSnapshot</code>. Kind: `record`.
@@ -1001,44 +1038,3 @@ Declared public members:
 | <code>public async Task&lt;RoutePreviewResponse&gt; PreviewAsync(RoutePreviewRequest request, CancellationToken ct = default);</code> | [src/Meridian.Application/ProviderRouting/ProviderOperationsSupportServices.cs:306](../../../../src/Meridian.Application/ProviderRouting/ProviderOperationsSupportServices.cs#L306) |  |
 | <code>public async Task&lt;RoutePreviewResponse&gt; PreviewForTenantAsync(RoutePreviewRequest request, string tenantId, CancellationToken ct = default);</code> | [src/Meridian.Application/ProviderRouting/ProviderOperationsSupportServices.cs:312](../../../../src/Meridian.Application/ProviderRouting/ProviderOperationsSupportServices.cs#L312) |  |
 | <code>public Task&lt;IReadOnlyList&lt;RoutePreviewResponse&gt;&gt; GetHistoryAsync(CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Application/ProviderRouting/ProviderOperationsSupportServices.cs:328](../../../../src/Meridian.Application/ProviderRouting/ProviderOperationsSupportServices.cs#L328) |  |
-
-## ProviderRoutingPreviewConfig
-
-Qualified name: <code>Meridian.Application.ProviderRouting.ProviderRoutingPreviewConfig</code>. Kind: `class`.
-
-Source: [src/Meridian.Application/ProviderRouting/ProviderRoutingPreviewConfig.cs:7](../../../../src/Meridian.Application/ProviderRouting/ProviderRoutingPreviewConfig.cs#L7).
-
-Copies only bounded operational settings; never merges arbitrary JSON into host configuration.
-
-```csharp
-public static class ProviderRoutingPreviewConfig
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public static AppConfig ApplyBindings(AppConfig config, string tenantId, ProviderRoutingProposedConfig proposed);</code> | [src/Meridian.Application/ProviderRouting/ProviderRoutingPreviewConfig.cs:9](../../../../src/Meridian.Application/ProviderRouting/ProviderRoutingPreviewConfig.cs#L9) |  |
-| <code>public static AppConfig ApplyBackfill(AppConfig config, ProviderRoutingProposedConfig? proposed);</code> | [src/Meridian.Application/ProviderRouting/ProviderRoutingPreviewConfig.cs:38](../../../../src/Meridian.Application/ProviderRouting/ProviderRoutingPreviewConfig.cs#L38) |  |
-
-## ProviderRoutingService
-
-Qualified name: <code>Meridian.Application.ProviderRouting.ProviderRoutingService</code>. Kind: `class`.
-
-Source: [src/Meridian.Application/ProviderRouting/ProviderRoutingEngine.cs:15](../../../../src/Meridian.Application/ProviderRouting/ProviderRoutingEngine.cs#L15).
-
-Relationship-aware capability router.
-
-```csharp
-public sealed class ProviderRoutingService : ICapabilityRouter
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public ProviderRoutingService(UI.ConfigStore store, IProviderConnectionHealthSource healthSource, IProviderFamilyCatalogService catalog, KernelObservabilityService? kernelObservability = null);</code> | [src/Meridian.Application/ProviderRouting/ProviderRoutingEngine.cs:25](../../../../src/Meridian.Application/ProviderRouting/ProviderRoutingEngine.cs#L25) |  |
-| <code>public ValueTask&lt;ProviderRouteResult&gt; RouteAsync(ProviderRouteContext context, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Application/ProviderRouting/ProviderRoutingEngine.cs:37](../../../../src/Meridian.Application/ProviderRouting/ProviderRoutingEngine.cs#L37) |  |
-| <code>public ValueTask&lt;ProviderRouteResult&gt; RouteForTenantAsync(ProviderRouteContext context, string tenantId, CancellationToken ct = default);</code> | [src/Meridian.Application/ProviderRouting/ProviderRoutingEngine.cs:41](../../../../src/Meridian.Application/ProviderRouting/ProviderRoutingEngine.cs#L41) | Routes using only connections retained for the authorized tenant. |
-| <code>public ValueTask&lt;ProviderRouteResult&gt; PreviewForTenantAsync(ProviderRouteContext context, string tenantId, ProviderRoutingProposedConfig proposed, CancellationToken ct = default);</code> | [src/Meridian.Application/ProviderRouting/ProviderRoutingEngine.cs:48](../../../../src/Meridian.Application/ProviderRouting/ProviderRoutingEngine.cs#L48) | Evaluates a cloned, restricted config without publishing a runtime snapshot or route history. |
-| <code>public IReadOnlyList&lt;ProviderRouteResult&gt; GetRouteHistory() =&gt; …;</code> | [src/Meridian.Application/ProviderRouting/ProviderRoutingEngine.cs:308](../../../../src/Meridian.Application/ProviderRouting/ProviderRoutingEngine.cs#L308) |  |

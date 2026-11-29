@@ -12,7 +12,7 @@ import {
   type ReferenceDataWorkbenchCoverage
 } from "@/lib/api";
 import { describeApiError, type ApiErrorDisplay } from "@/lib/api-errors";
-import { formatCount as formatCountValue } from "@/lib/format";
+import { formatCount as formatCountValue, VALUE_STATE_LABELS } from "@/lib/format";
 import { useOnGlobalRefresh } from "@/lib/global-refresh";
 import { type ReferenceDataWorkbenchEndpointSeed } from "@/lib/workstation-endpoints";
 import type {
@@ -1422,7 +1422,7 @@ export function buildSecurityIdentityDrillInState(
     summaryFields: [
       { label: "Security ID", value: identity.securityId },
       { label: "Version", value: `v${identity.version}` },
-      { label: "Asset class", value: identity.assetClass || "—" },
+      { label: "Asset class", value: identity.assetClass || VALUE_STATE_LABELS.unavailable },
       { label: "Effective", value: effectiveRange }
     ],
     identifiersTitle: "Identifiers",
@@ -1535,7 +1535,8 @@ export function buildReferenceDataWorkbenchSeed(
   const symbol = normalizeReferenceWorkbenchSymbol(
     entry?.classification.primaryIdentifierValue ?? entry?.displayName ?? securityId
   );
-  const currency = entry?.economicDefinition.currency || "USD";
+  // The probe uses the security's own currency; with none, currency and FX pair probes are omitted.
+  const currency = entry?.economicDefinition.currency || null;
   const primaryKind = entry?.classification.primaryIdentifierKind ?? null;
   const primaryValue = entry?.classification.primaryIdentifierValue ?? null;
   const issuerName = entry?.displayName ?? symbol;
@@ -1553,7 +1554,7 @@ export function buildReferenceDataWorkbenchSeed(
     underlyingSymbol: symbol,
     exchangeCode: "XNYS",
     rootSymbol: symbol.slice(0, 3) || "ES",
-    fxPairCode: currency === "USD" ? "EURUSD" : `${currency}USD`,
+    fxPairCode: !currency ? null : currency === "USD" ? "EURUSD" : `${currency}USD`,
     swapType: entry?.economicDefinition.subType ?? "InterestRate",
     commodityType: entry?.economicDefinition.assetFamily ?? "Energy",
     network: "Ethereum",

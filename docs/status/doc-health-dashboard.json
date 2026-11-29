@@ -1,11 +1,11 @@
 {
-  "total_files": 1299,
+  "total_files": 1302,
   "orphaned_count": 379,
   "no_heading_count": 231,
   "stale_count": 0,
-  "todo_count": 297,
+  "todo_count": 298,
   "health_score": 86,
-  "signal_digest": "sha256:4de6e69e02b830e1b8b165cff3d0ab761ccfe8c2651577e5ca2bbd138116eedc",
+  "signal_digest": "sha256:57df0c1a80ec6eaabbfc03a6f128d4d323788b2e60fa914eb9e579d0d9b6b186",
   "orphaned_files": [
     ".agents/skills/meridian-blueprint/SKILL.md",
     ".agents/skills/meridian-brainstorm/SKILL.md",
@@ -2359,6 +2359,13 @@
       "stale": false
     },
     {
+      "path": "docs/domain/partnership-waterfall-allocation.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/domain/README.md",
       "has_heading": true,
       "todo_count": 1,
@@ -2381,6 +2388,13 @@
     },
     {
       "path": "docs/domain/security.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/domain/short-carry-charges.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
@@ -2675,13 +2689,6 @@
     },
     {
       "path": "docs/engineering/plans/desktop-workstation-screen-blueprint.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
-      "path": "docs/engineering/plans/entity-master-adoption-plan.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
@@ -4545,7 +4552,7 @@
     {
       "path": "docs/reference/source-api/meridian.contracts/page-051.md",
       "has_heading": true,
-      "todo_count": 0,
+      "todo_count": 1,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },
@@ -5684,14 +5691,21 @@
       "stale": false
     },
     {
-      "path": "docs/reference/source-api/meridian.ui.shared/page-020.md",
+      "path": "docs/reference/source-api/meridian.workflow/page-001.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },
     {
-      "path": "docs/reference/source-api/meridian.workflow/page-001.md",
+      "path": "docs/reference/source-api/meridian.workstation.abstractions/page-001.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/reference/source-api/meridian.workstation.abstractions/page-002.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
@@ -9565,6 +9579,13 @@
       "path": "src/Meridian.Workflow/README.md",
       "has_heading": true,
       "todo_count": 1,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "src/Meridian.Workstation.Abstractions/README.md",
+      "has_heading": true,
+      "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },

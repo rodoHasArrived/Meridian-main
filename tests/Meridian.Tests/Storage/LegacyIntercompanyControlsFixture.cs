@@ -10,8 +10,8 @@ using Meridian.Ledger;
 using Meridian.Storage.FundStructure;
 using Meridian.Storage.Ledger;
 using Meridian.Tests.TestSupport;
-using Moq;
 using Npgsql;
+using NSubstitute;
 
 namespace Meridian.Tests.Storage;
 
@@ -111,19 +111,19 @@ internal sealed class LegacyIntercompanyControlsFixture : IAsyncDisposable
         await arrangements.AppendAsync(Tenant, 2, new(Guid.NewGuid(), new string('c', 64),
             IntercompanyAccountingArrangementActionDto.Approve, "mapping-reviewer", ArrangementStart, null, approved), ct);
         var legal = IntercompanyArrangementTestData.LegalAuthority(Agreement);
-        var legalLease = new Mock<IIntercompanyAccountingArrangementLegalLease>();
-        legalLease.Setup(lease => lease.ResolveExact(Agreement.Arrangement.CanonicalReference)).Returns(Agreement.LegalRevision);
-        legalLease.Setup(lease => lease.ResolveEffective(Agreement.Arrangement.CanonicalReference, It.IsAny<DateOnly>()))
+        var legalLease = Substitute.For<IIntercompanyAccountingArrangementLegalLease>();
+        legalLease.ResolveExact(Agreement.Arrangement.CanonicalReference).Returns(Agreement.LegalRevision);
+        legalLease.ResolveEffective(Agreement.Arrangement.CanonicalReference, Arg.Any<DateOnly>())
             .Returns(Agreement.LegalRevision);
-        legal.Setup(authority => authority.AcquireLeaseAsync(It.IsAny<string>(),
-                It.Is<IReadOnlyList<IntercompanyCanonicalAgreementReferenceDto>>(references =>
+        legal.AcquireLeaseAsync(Arg.Any<string>(),
+                Arg.Is<IReadOnlyList<IntercompanyCanonicalAgreementReferenceDto>>(references =>
                     references.Count == 1 && references[0] == Agreement.Arrangement.CanonicalReference),
-                It.IsAny<LegalEntityReadAuthorityProof?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(legalLease.Object);
+                Arg.Any<LegalEntityReadAuthorityProof?>(), Arg.Any<CancellationToken>())
+            .Returns(legalLease);
         var service = new IntercompanyAccountingArrangementService(arrangements,
-            Mock.Of<IIntercompanyAccountingArrangementScopeAuthority>(), legal.Object);
+            Substitute.For<IIntercompanyAccountingArrangementScopeAuthority>(), legal);
 
-        Validator = new LegacyIntercompanyAttributionValidator(_plainJournals, bindings, arrangements, legal.Object);
+        Validator = new LegacyIntercompanyAttributionValidator(_plainJournals, bindings, arrangements, legal);
         Attributions = new PostgresLegacyIntercompanyAttributionStore(Database.Options, _tenants, Validator);
 
         Baseline = await Lifecycle.AppendAsync(EntityLifecyclePolicy.Seal(new EntityLifecycleRevisionDto(Tenant, EntityId, 1,
@@ -131,10 +131,10 @@ internal sealed class LegacyIntercompanyControlsFixture : IAsyncDisposable
             [new(Guid.NewGuid(), Formed, null, LegalEntityLifecycleStatusDto.Active, LegalEntityLifecycleEventKindDto.Formation)])), 0, ct);
         var entity = new LegalEntitySummaryDto(EntityId, LegalEntityTypeDto.Vehicle, "LEGACY", "Legacy controls entity",
             "US", "USD", true, Formed, null);
-        var structure = new Mock<IFundStructureService>();
-        structure.Setup(service => service.GetOrganizationStructureAsync(It.IsAny<OrganizationStructureQuery>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new OrganizationStructureGraphDto([], [], [], [], [], [], [entity], [], [], [], [], []));
-        var lifecycleAuthority = new LifecycleLedgerPostingAuthority(structure.Object, Lifecycle, () => null);
+        var structure = Substitute.For<IFundStructureService>();
+        structure.GetOrganizationStructureAsync(Arg.Any<OrganizationStructureQuery>(), Arg.Any<CancellationToken>())
+            .Returns(new OrganizationStructureGraphDto([], [], [], [], [], [], [entity], [], [], [], [], []));
+        var lifecycleAuthority = new LifecycleLedgerPostingAuthority(structure, Lifecycle, () => null);
         var intercompanyAuthority = new IntercompanyLedgerPostingAuthority(arrangements, service, bindings,
             Database.AccountingConfigurationStore, _plainJournals, owners, Attributions);
         Journals = new PostgresLedgerJournalStore(Database.Options, _tenants,

@@ -9,7 +9,7 @@ using Meridian.Contracts.Api;
 using Meridian.Contracts.Workstation;
 using Meridian.Ui.Services.Services.SecurityMaster;
 using Meridian.Wpf.ViewModels.SecurityMaster;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Wpf.Tests.ViewModels;
 
@@ -25,11 +25,11 @@ public sealed class SecurityMasterReviewQueueViewModelTests
     public async Task Inbox_LoadsDraftSubmittedAndApproved_AndShowsRowsAsServed()
     {
         IReadOnlyCollection<SecurityMasterRevisionStateDto>? requested = null;
-        var client = new Mock<ISecurityMasterReviewQueueApiClient>();
-        client.Setup(c => c.ListPendingRevisionsAsync(It.IsAny<IReadOnlyCollection<SecurityMasterRevisionStateDto>>(), It.IsAny<CancellationToken>()))
-            .Callback<IReadOnlyCollection<SecurityMasterRevisionStateDto>, CancellationToken>((states, _) => requested = states)
-            .ReturnsAsync(Pending(Revision(DraftRevision, SecurityMasterRevisionStateDto.Draft, 0.4), Revision(ApprovedRevision, SecurityMasterRevisionStateDto.Approved, 72)));
-        var inbox = new SecurityMasterReviewInboxViewModel(client.Object);
+        var client = Substitute.For<ISecurityMasterReviewQueueApiClient>();
+        client.ListPendingRevisionsAsync(Arg.Any<IReadOnlyCollection<SecurityMasterRevisionStateDto>>(), Arg.Any<CancellationToken>())
+            .Returns(Pending(Revision(DraftRevision, SecurityMasterRevisionStateDto.Draft, 0.4), Revision(ApprovedRevision, SecurityMasterRevisionStateDto.Approved, 72)))
+            .AndDoes(call => requested = call.ArgAt<IReadOnlyCollection<SecurityMasterRevisionStateDto>>(0));
+        var inbox = new SecurityMasterReviewInboxViewModel(client);
 
         await inbox.RefreshCommand.ExecuteAsync(null);
 
@@ -50,18 +50,15 @@ public sealed class SecurityMasterReviewQueueViewModelTests
     [Fact]
     public async Task Inbox_Discard_PostsTheRowsRevisionWithTheBrowserReason_AndReloads()
     {
-        var client = new Mock<ISecurityMasterReviewQueueApiClient>();
-        client.SetupSequence(c => c.ListPendingRevisionsAsync(It.IsAny<IReadOnlyCollection<SecurityMasterRevisionStateDto>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(Pending(Revision(DraftRevision, SecurityMasterRevisionStateDto.Draft, 5)))
-            .ReturnsAsync(Pending());
-        client.Setup(c => c.DiscardRevisionAsync(SecurityA, DraftRevision, SecurityMasterReviewInboxViewModel.DiscardReason, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(ApiResponse<SecurityMasterEditResultDto>.Ok(null!));
-        var inbox = new SecurityMasterReviewInboxViewModel(client.Object);
+        var client = Substitute.For<ISecurityMasterReviewQueueApiClient>();
+        client.ListPendingRevisionsAsync(Arg.Any<IReadOnlyCollection<SecurityMasterRevisionStateDto>>(), Arg.Any<CancellationToken>()).Returns(Pending(Revision(DraftRevision, SecurityMasterRevisionStateDto.Draft, 5)), Pending());
+        client.DiscardRevisionAsync(SecurityA, DraftRevision, SecurityMasterReviewInboxViewModel.DiscardReason, Arg.Any<CancellationToken>()).Returns(ApiResponse<SecurityMasterEditResultDto>.Ok(null!));
+        var inbox = new SecurityMasterReviewInboxViewModel(client);
         await inbox.RefreshCommand.ExecuteAsync(null);
 
         await inbox.DiscardCommand.ExecuteAsync(inbox.Rows[0]);
 
-        client.Verify(c => c.DiscardRevisionAsync(SecurityA, DraftRevision, "Discarded from the review inbox.", It.IsAny<CancellationToken>()), Times.Once);
+        await client.Received(1).DiscardRevisionAsync(SecurityA, DraftRevision, "Discarded from the review inbox.", Arg.Any<CancellationToken>());
         inbox.Rows.Should().BeEmpty();
         inbox.IsEmpty.Should().BeTrue();
         inbox.StatusText.Should().Be("Discarded revision on EconomicDefinition.Coupon. No revisions are awaiting action.");
@@ -71,13 +68,11 @@ public sealed class SecurityMasterReviewQueueViewModelTests
     [Fact]
     public async Task Inbox_RefusedDiscard_ShowsTheServerReason_AfterReloading()
     {
-        var client = new Mock<ISecurityMasterReviewQueueApiClient>();
-        client.Setup(c => c.ListPendingRevisionsAsync(It.IsAny<IReadOnlyCollection<SecurityMasterRevisionStateDto>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(Pending(Revision(DraftRevision, SecurityMasterRevisionStateDto.Submitted, 5)));
-        client.Setup(c => c.DiscardRevisionAsync(SecurityA, DraftRevision, It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(ApiResponse<SecurityMasterEditResultDto>.Fail(
+        var client = Substitute.For<ISecurityMasterReviewQueueApiClient>();
+        client.ListPendingRevisionsAsync(Arg.Any<IReadOnlyCollection<SecurityMasterRevisionStateDto>>(), Arg.Any<CancellationToken>()).Returns(Pending(Revision(DraftRevision, SecurityMasterRevisionStateDto.Submitted, 5)));
+        client.DiscardRevisionAsync(SecurityA, DraftRevision, Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns(ApiResponse<SecurityMasterEditResultDto>.Fail(
                 "{\"error\":\"revision-state-conflict\",\"message\":\"The bound approval workflow is already approved.\"}", 409));
-        var inbox = new SecurityMasterReviewInboxViewModel(client.Object);
+        var inbox = new SecurityMasterReviewInboxViewModel(client);
         await inbox.RefreshCommand.ExecuteAsync(null);
 
         await inbox.DiscardCommand.ExecuteAsync(inbox.Rows[0]);
@@ -90,10 +85,9 @@ public sealed class SecurityMasterReviewQueueViewModelTests
     public async Task Inbox_ForbiddenLoad_SaysSo_AndOpenHandsTheRowToTheEditor()
     {
         SecurityMasterPendingRevisionRow? opened = null;
-        var client = new Mock<ISecurityMasterReviewQueueApiClient>();
-        client.Setup(c => c.ListPendingRevisionsAsync(It.IsAny<IReadOnlyCollection<SecurityMasterRevisionStateDto>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(ApiResponse<IReadOnlyList<SecurityMasterPendingRevisionDto>>.Fail(string.Empty, 403));
-        var inbox = new SecurityMasterReviewInboxViewModel(client.Object, row => { opened = row; return Task.CompletedTask; });
+        var client = Substitute.For<ISecurityMasterReviewQueueApiClient>();
+        client.ListPendingRevisionsAsync(Arg.Any<IReadOnlyCollection<SecurityMasterRevisionStateDto>>(), Arg.Any<CancellationToken>()).Returns(ApiResponse<IReadOnlyList<SecurityMasterPendingRevisionDto>>.Fail(string.Empty, 403));
+        var inbox = new SecurityMasterReviewInboxViewModel(client, row => { opened = row; return Task.CompletedTask; });
 
         await inbox.RefreshCommand.ExecuteAsync(null);
         inbox.ErrorText.Should().Be("You don't have permission to view the Security Master review inbox.");
@@ -110,14 +104,11 @@ public sealed class SecurityMasterReviewQueueViewModelTests
     public async Task HeldAmendments_LoadHeldRows_AndDiscardOnlyHeldOnes()
     {
         var heldId = Guid.Parse("b1111111-1111-1111-1111-111111111111");
-        var client = new Mock<ISecurityMasterReviewQueueApiClient>();
-        client.SetupSequence(c => c.ListHeldAmendmentsAsync(null, SecurityMasterHeldAmendmentStatusDto.Held, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(ApiResponse<IReadOnlyList<SecurityMasterHeldAmendmentDto>>.Ok([Held(heldId, SecurityMasterHeldAmendmentStatusDto.Held)]))
-            .ReturnsAsync(ApiResponse<IReadOnlyList<SecurityMasterHeldAmendmentDto>>.Ok([]));
-        client.Setup(c => c.DiscardHeldAmendmentAsync(heldId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(ApiResponse<SecurityMasterQueueAck>.Ok(new SecurityMasterQueueAck(204), 204));
+        var client = Substitute.For<ISecurityMasterReviewQueueApiClient>();
+        client.ListHeldAmendmentsAsync(null, SecurityMasterHeldAmendmentStatusDto.Held, Arg.Any<CancellationToken>()).Returns(ApiResponse<IReadOnlyList<SecurityMasterHeldAmendmentDto>>.Ok([Held(heldId, SecurityMasterHeldAmendmentStatusDto.Held)]), ApiResponse<IReadOnlyList<SecurityMasterHeldAmendmentDto>>.Ok([]));
+        client.DiscardHeldAmendmentAsync(heldId, Arg.Any<CancellationToken>()).Returns(ApiResponse<SecurityMasterQueueAck>.Ok(new SecurityMasterQueueAck(204), 204));
         Guid? openedSecurity = null;
-        var held = new SecurityMasterHeldAmendmentsViewModel(client.Object, id => { openedSecurity = id; return Task.CompletedTask; });
+        var held = new SecurityMasterHeldAmendmentsViewModel(client, id => { openedSecurity = id; return Task.CompletedTask; });
 
         await held.RefreshCommand.ExecuteAsync(null);
         held.Rows.Should().ContainSingle();
@@ -142,12 +133,10 @@ public sealed class SecurityMasterReviewQueueViewModelTests
     public async Task HeldAmendments_FilterChangeClearsRows_AndConflictNamesTheServerReason()
     {
         var heldId = Guid.Parse("b2222222-2222-2222-2222-222222222222");
-        var client = new Mock<ISecurityMasterReviewQueueApiClient>();
-        client.Setup(c => c.ListHeldAmendmentsAsync(null, It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(ApiResponse<IReadOnlyList<SecurityMasterHeldAmendmentDto>>.Ok([Held(heldId, SecurityMasterHeldAmendmentStatusDto.Held)]));
-        client.Setup(c => c.DiscardHeldAmendmentAsync(heldId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(ApiResponse<SecurityMasterQueueAck>.Fail($"{{\"error\":\"Held amendment '{heldId:D}' is no longer held.\"}}", 409));
-        var held = new SecurityMasterHeldAmendmentsViewModel(client.Object);
+        var client = Substitute.For<ISecurityMasterReviewQueueApiClient>();
+        client.ListHeldAmendmentsAsync(null, Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns(ApiResponse<IReadOnlyList<SecurityMasterHeldAmendmentDto>>.Ok([Held(heldId, SecurityMasterHeldAmendmentStatusDto.Held)]));
+        client.DiscardHeldAmendmentAsync(heldId, Arg.Any<CancellationToken>()).Returns(ApiResponse<SecurityMasterQueueAck>.Fail($"{{\"error\":\"Held amendment '{heldId:D}' is no longer held.\"}}", 409));
+        var held = new SecurityMasterHeldAmendmentsViewModel(client);
         await held.RefreshCommand.ExecuteAsync(null);
 
         await held.DiscardCommand.ExecuteAsync(held.Rows[0]);
@@ -157,7 +146,7 @@ public sealed class SecurityMasterReviewQueueViewModelTests
         held.Rows.Should().BeEmpty("a changed filter never shows the previous population");
         held.IsLoaded.Should().BeFalse();
         await held.RefreshCommand.ExecuteAsync(null);
-        client.Verify(c => c.ListHeldAmendmentsAsync(null, "Discarded", It.IsAny<CancellationToken>()), Times.Once);
+        await client.Received(1).ListHeldAmendmentsAsync(null, "Discarded", Arg.Any<CancellationToken>());
     }
 
     // ── Exception queue ───────────────────────────────────────────────────────
@@ -165,10 +154,9 @@ public sealed class SecurityMasterReviewQueueViewModelTests
     [Fact]
     public async Task ExceptionQueue_ShowsTheServersSlaVerdict_AndCountsBreaches()
     {
-        var client = new Mock<ISecurityMasterReviewQueueApiClient>();
-        client.Setup(c => c.ListExceptionCasesAsync(SecurityMasterExceptionCaseStatusDto.Open, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(Cases(Case(Guid.NewGuid(), breached: true, assignee: null), Case(Guid.NewGuid(), breached: false, assignee: "bob.ops", hasSecurity: false)));
-        var queue = new SecurityMasterExceptionQueueViewModel(client.Object);
+        var client = Substitute.For<ISecurityMasterReviewQueueApiClient>();
+        client.ListExceptionCasesAsync(SecurityMasterExceptionCaseStatusDto.Open, Arg.Any<CancellationToken>()).Returns(Cases(Case(Guid.NewGuid(), breached: true, assignee: null), Case(Guid.NewGuid(), breached: false, assignee: "bob.ops", hasSecurity: false)));
+        var queue = new SecurityMasterExceptionQueueViewModel(client);
 
         await queue.RefreshCommand.ExecuteAsync(null);
 
@@ -185,29 +173,25 @@ public sealed class SecurityMasterReviewQueueViewModelTests
     [Fact]
     public async Task ExceptionQueue_Sync_ReportsCounts_ThenReloads()
     {
-        var client = new Mock<ISecurityMasterReviewQueueApiClient>();
-        client.Setup(c => c.SyncExceptionCasesAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(ApiResponse<SecurityMasterExceptionSyncResultDto>.Ok(new(3, 4, 1)));
-        client.Setup(c => c.ListExceptionCasesAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(Cases());
-        var queue = new SecurityMasterExceptionQueueViewModel(client.Object);
+        var client = Substitute.For<ISecurityMasterReviewQueueApiClient>();
+        client.SyncExceptionCasesAsync(Arg.Any<CancellationToken>()).Returns(ApiResponse<SecurityMasterExceptionSyncResultDto>.Ok(new(3, 4, 1)));
+        client.ListExceptionCasesAsync(Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns(Cases());
+        var queue = new SecurityMasterExceptionQueueViewModel(client);
 
         await queue.SyncCommand.ExecuteAsync(null);
 
         queue.StatusText.Should().Be("Sync opened 3, refreshed 4 and closed 1 case(s). No open cases.");
-        client.Verify(c => c.ListExceptionCasesAsync("Open", It.IsAny<CancellationToken>()), Times.Once);
+        await client.Received(1).ListExceptionCasesAsync("Open", Arg.Any<CancellationToken>());
     }
 
     [Fact]
     public async Task ExceptionQueue_Assign_RequiresAnOpenSelectedCaseAndAnAssignee()
     {
         var caseId = Guid.Parse("c1111111-1111-1111-1111-111111111111");
-        var client = new Mock<ISecurityMasterReviewQueueApiClient>();
-        client.Setup(c => c.ListExceptionCasesAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(Cases(Case(caseId, breached: false, assignee: null)));
-        client.Setup(c => c.AssignExceptionCaseAsync(caseId, "carol.ops", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(ApiResponse<SecurityMasterQueueAck>.Ok(new SecurityMasterQueueAck(204), 204));
-        var queue = new SecurityMasterExceptionQueueViewModel(client.Object, defaultAssignee: " carol.ops ");
+        var client = Substitute.For<ISecurityMasterReviewQueueApiClient>();
+        client.ListExceptionCasesAsync(Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns(Cases(Case(caseId, breached: false, assignee: null)));
+        client.AssignExceptionCaseAsync(caseId, "carol.ops", Arg.Any<CancellationToken>()).Returns(ApiResponse<SecurityMasterQueueAck>.Ok(new SecurityMasterQueueAck(204), 204));
+        var queue = new SecurityMasterExceptionQueueViewModel(client, defaultAssignee: " carol.ops ");
         await queue.RefreshCommand.ExecuteAsync(null);
 
         queue.Assignee.Should().Be("carol.ops", "the session actor pre-fills the assignee");
@@ -220,7 +204,7 @@ public sealed class SecurityMasterReviewQueueViewModelTests
 
         await queue.AssignCommand.ExecuteAsync(null);
 
-        client.Verify(c => c.AssignExceptionCaseAsync(caseId, "carol.ops", It.IsAny<CancellationToken>()), Times.Once);
+        await client.Received(1).AssignExceptionCaseAsync(caseId, "carol.ops", Arg.Any<CancellationToken>());
         queue.StatusText.Should().StartWith("Assigned \"Conflicting coupon\" to carol.ops.");
         queue.SelectedCase!.CaseId.Should().Be(caseId, "the selection survives the reload");
     }
@@ -229,12 +213,10 @@ public sealed class SecurityMasterReviewQueueViewModelTests
     public async Task ExceptionQueue_AssignRefusedBecauseCaseClosed_ShowsTheServerReason()
     {
         var caseId = Guid.Parse("c2222222-2222-2222-2222-222222222222");
-        var client = new Mock<ISecurityMasterReviewQueueApiClient>();
-        client.Setup(c => c.ListExceptionCasesAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(Cases(Case(caseId, breached: false, assignee: null)));
-        client.Setup(c => c.AssignExceptionCaseAsync(caseId, It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(ApiResponse<SecurityMasterQueueAck>.Fail($"{{\"error\":\"Case '{caseId:D}' is not open.\"}}", 409));
-        var queue = new SecurityMasterExceptionQueueViewModel(client.Object, defaultAssignee: "carol.ops");
+        var client = Substitute.For<ISecurityMasterReviewQueueApiClient>();
+        client.ListExceptionCasesAsync(Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns(Cases(Case(caseId, breached: false, assignee: null)));
+        client.AssignExceptionCaseAsync(caseId, Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(ApiResponse<SecurityMasterQueueAck>.Fail($"{{\"error\":\"Case '{caseId:D}' is not open.\"}}", 409));
+        var queue = new SecurityMasterExceptionQueueViewModel(client, defaultAssignee: "carol.ops");
         await queue.RefreshCommand.ExecuteAsync(null);
         queue.SelectedCase = queue.Rows.Single();
 

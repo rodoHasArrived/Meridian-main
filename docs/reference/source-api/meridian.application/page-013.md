@@ -6,6 +6,112 @@
 
 Each entry retains source-declared members and XML summaries. See the index for lexical scope limitations.
 
+## PreflightCheckStatus
+
+Qualified name: <code>Meridian.Application.Services.PreflightCheckStatus</code>. Kind: `enum`.
+
+Source: [src/Meridian.Application/Services/PreflightChecker.cs:818](../../../../src/Meridian.Application/Services/PreflightChecker.cs#L818).
+
+Status of a pre-flight check.
+
+```csharp
+public enum PreflightCheckStatus : byte
+```
+
+Enum declarations:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>Passed</code> | [src/Meridian.Application/Services/PreflightChecker.cs:820](../../../../src/Meridian.Application/Services/PreflightChecker.cs#L820) |  |
+| <code>Warning</code> | [src/Meridian.Application/Services/PreflightChecker.cs:821](../../../../src/Meridian.Application/Services/PreflightChecker.cs#L821) |  |
+| <code>Failed</code> | [src/Meridian.Application/Services/PreflightChecker.cs:822](../../../../src/Meridian.Application/Services/PreflightChecker.cs#L822) |  |
+
+## PreflightConfig
+
+Qualified name: <code>Meridian.Application.Services.PreflightConfig</code>. Kind: `record`.
+
+Source: [src/Meridian.Application/Services/PreflightChecker.cs:744](../../../../src/Meridian.Application/Services/PreflightChecker.cs#L744).
+
+Configuration for pre-flight checks.
+
+```csharp
+public sealed record PreflightConfig
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public double MinDiskSpaceGb { get; init; } = 1.0;</code> | [src/Meridian.Application/Services/PreflightChecker.cs:747](../../../../src/Meridian.Application/Services/PreflightChecker.cs#L747) | Minimum required disk space in GB. |
+| <code>public double WarnDiskSpaceGb { get; init; } = 5.0;</code> | [src/Meridian.Application/Services/PreflightChecker.cs:750](../../../../src/Meridian.Application/Services/PreflightChecker.cs#L750) | Disk space warning threshold in GB. |
+| <code>public double MinMemoryMb { get; init; } = 256;</code> | [src/Meridian.Application/Services/PreflightChecker.cs:753](../../../../src/Meridian.Application/Services/PreflightChecker.cs#L753) | Minimum required memory in MB. |
+| <code>public double WarnMemoryMb { get; init; } = 512;</code> | [src/Meridian.Application/Services/PreflightChecker.cs:756](../../../../src/Meridian.Application/Services/PreflightChecker.cs#L756) | Memory warning threshold in MB. |
+| <code>public int NetworkTimeoutMs { get; init; } = 5000;</code> | [src/Meridian.Application/Services/PreflightChecker.cs:759](../../../../src/Meridian.Application/Services/PreflightChecker.cs#L759) | Network connectivity check timeout in milliseconds. |
+| <code>public bool CheckNetworkConnectivity { get; init; } = true;</code> | [src/Meridian.Application/Services/PreflightChecker.cs:762](../../../../src/Meridian.Application/Services/PreflightChecker.cs#L762) | Whether to check basic network connectivity (DNS, HTTP endpoints). |
+| <code>public bool CheckProviderConnectivity { get; init; } = true;</code> | [src/Meridian.Application/Services/PreflightChecker.cs:765](../../../../src/Meridian.Application/Services/PreflightChecker.cs#L765) | Whether to check provider endpoint connectivity. |
+| <code>public static PreflightConfig Default =&gt; …;</code> | [src/Meridian.Application/Services/PreflightChecker.cs:767](../../../../src/Meridian.Application/Services/PreflightChecker.cs#L767) |  |
+
+## PreflightException
+
+Qualified name: <code>Meridian.Application.Services.PreflightException</code>. Kind: `class`.
+
+Source: [src/Meridian.Application/Services/PreflightChecker.cs:828](../../../../src/Meridian.Application/Services/PreflightChecker.cs#L828).
+
+Exception thrown when pre-flight checks fail.
+
+```csharp
+public sealed class PreflightException : Exception
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public PreflightResult Result { get; }</code> | [src/Meridian.Application/Services/PreflightChecker.cs:830](../../../../src/Meridian.Application/Services/PreflightChecker.cs#L830) |  |
+| <code>public PreflightException(string message, PreflightResult result) : base(message);</code> | [src/Meridian.Application/Services/PreflightChecker.cs:832](../../../../src/Meridian.Application/Services/PreflightChecker.cs#L832) |  |
+
+## PreflightResult
+
+Qualified name: <code>Meridian.Application.Services.PreflightResult</code>. Kind: `record struct`.
+
+Source: [src/Meridian.Application/Services/PreflightChecker.cs:773](../../../../src/Meridian.Application/Services/PreflightChecker.cs#L773).
+
+Result of all pre-flight checks.
+
+```csharp
+public readonly record struct PreflightResult(bool AllChecksPassed, bool HasWarnings, IReadOnlyList<PreflightCheckResult> Checks, double TotalDurationMs, DateTimeOffset CheckedAt)
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public string GetSummary();</code> | [src/Meridian.Application/Services/PreflightChecker.cs:784](../../../../src/Meridian.Application/Services/PreflightChecker.cs#L784) | Gets a summary string of the pre-flight results. |
+
+## ServiceCategory
+
+Qualified name: <code>Meridian.Application.Services.ServiceCategory</code>. Kind: `enum`.
+
+Source: [src/Meridian.Application/Services/ServiceRegistry.cs:17](../../../../src/Meridian.Application/Services/ServiceRegistry.cs#L17).
+
+Service categories for organization and discovery.
+
+```csharp
+public enum ServiceCategory : byte
+```
+
+Enum declarations:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>Setup</code> | [src/Meridian.Application/Services/ServiceRegistry.cs:20](../../../../src/Meridian.Application/Services/ServiceRegistry.cs#L20) | Configuration and setup services. |
+| <code>Validation</code> | [src/Meridian.Application/Services/ServiceRegistry.cs:23](../../../../src/Meridian.Application/Services/ServiceRegistry.cs#L23) | Validation and preflight check services. |
+| <code>Diagnostics</code> | [src/Meridian.Application/Services/ServiceRegistry.cs:26](../../../../src/Meridian.Application/Services/ServiceRegistry.cs#L26) | Diagnostic and error handling services. |
+| <code>Lifecycle</code> | [src/Meridian.Application/Services/ServiceRegistry.cs:29](../../../../src/Meridian.Application/Services/ServiceRegistry.cs#L29) | Application lifecycle services. |
+| <code>Data</code> | [src/Meridian.Application/Services/ServiceRegistry.cs:32](../../../../src/Meridian.Application/Services/ServiceRegistry.cs#L32) | Data query and manipulation services. |
+| <code>Calendar</code> | [src/Meridian.Application/Services/ServiceRegistry.cs:35](../../../../src/Meridian.Application/Services/ServiceRegistry.cs#L35) | Trading calendar services. |
+| <code>Reporting</code> | [src/Meridian.Application/Services/ServiceRegistry.cs:38](../../../../src/Meridian.Application/Services/ServiceRegistry.cs#L38) | Reporting and progress display services. |
+
 ## ServiceInfo
 
 Qualified name: <code>Meridian.Application.Services.ServiceInfo</code>. Kind: `record`.
@@ -295,7 +401,7 @@ public sealed record ArchivedSymbolsResult(ArchivedSymbolInfo[] Symbols, int Tot
 
 Qualified name: <code>Meridian.Application.Subscriptions.Services.AutoResubscribeOptions</code>. Kind: `record`.
 
-Source: [src/Meridian.Application/Subscriptions/Services/AutoResubscribePolicy.cs:444](../../../../src/Meridian.Application/Subscriptions/Services/AutoResubscribePolicy.cs#L444).
+Source: [src/Meridian.Application/Subscriptions/Services/AutoResubscribePolicy.cs:476](../../../../src/Meridian.Application/Subscriptions/Services/AutoResubscribePolicy.cs#L476).
 
 Configuration options for the auto-resubscribe policy.
 
@@ -307,13 +413,13 @@ Declared public members:
 
 | Declaration | Source | Summary |
 | --- | --- | --- |
-| <code>public IntegritySeverity MinSeverityForResubscribe { get; init; } = IntegritySeverity.Error;</code> | [src/Meridian.Application/Subscriptions/Services/AutoResubscribePolicy.cs:450](../../../../src/Meridian.Application/Subscriptions/Services/AutoResubscribePolicy.cs#L450) | Minimum severity level required to trigger auto-resubscribe. Default: Error (only Error-level integrity events trigger resubscription). |
-| <code>public TimeSpan SymbolCooldown { get; init; } = TimeSpan.FromSeconds(30);</code> | [src/Meridian.Application/Subscriptions/Services/AutoResubscribePolicy.cs:457](../../../../src/Meridian.Application/Subscriptions/Services/AutoResubscribePolicy.cs#L457) | Cooldown period after a successful resubscription. Prevents rapid repeated resubscriptions for the same symbol. Default: 30 seconds. |
-| <code>public TimeSpan MinResubscribeInterval { get; init; } = TimeSpan.FromSeconds(5);</code> | [src/Meridian.Application/Subscriptions/Services/AutoResubscribePolicy.cs:464](../../../../src/Meridian.Application/Subscriptions/Services/AutoResubscribePolicy.cs#L464) | Minimum interval between resubscription attempts for the same symbol. Applies even if previous attempt failed. Default: 5 seconds. |
-| <code>public int CircuitBreakerThreshold { get; init; } = 5;</code> | [src/Meridian.Application/Subscriptions/Services/AutoResubscribePolicy.cs:470](../../../../src/Meridian.Application/Subscriptions/Services/AutoResubscribePolicy.cs#L470) | Number of consecutive failures before the global circuit breaker opens. Default: 5 failures. |
-| <code>public TimeSpan CircuitBreakerDuration { get; init; } = TimeSpan.FromSeconds(60);</code> | [src/Meridian.Application/Subscriptions/Services/AutoResubscribePolicy.cs:476](../../../../src/Meridian.Application/Subscriptions/Services/AutoResubscribePolicy.cs#L476) | Duration the global circuit breaker remains open before transitioning to half-open. Default: 60 seconds. |
-| <code>public int SymbolCircuitBreakerThreshold { get; init; } = 3;</code> | [src/Meridian.Application/Subscriptions/Services/AutoResubscribePolicy.cs:482](../../../../src/Meridian.Application/Subscriptions/Services/AutoResubscribePolicy.cs#L482) | Number of consecutive failures before a per-symbol circuit breaker opens. Default: 3 failures. |
-| <code>public TimeSpan SymbolCircuitBreakerDuration { get; init; } = TimeSpan.FromSeconds(120);</code> | [src/Meridian.Application/Subscriptions/Services/AutoResubscribePolicy.cs:488](../../../../src/Meridian.Application/Subscriptions/Services/AutoResubscribePolicy.cs#L488) | Duration a per-symbol circuit breaker remains open. Default: 120 seconds (longer than global to allow global recovery first). |
+| <code>public IntegritySeverity MinSeverityForResubscribe { get; init; } = IntegritySeverity.Error;</code> | [src/Meridian.Application/Subscriptions/Services/AutoResubscribePolicy.cs:482](../../../../src/Meridian.Application/Subscriptions/Services/AutoResubscribePolicy.cs#L482) | Minimum severity level required to trigger auto-resubscribe. Default: Error (only Error-level integrity events trigger resubscription). |
+| <code>public TimeSpan SymbolCooldown { get; init; } = TimeSpan.FromSeconds(30);</code> | [src/Meridian.Application/Subscriptions/Services/AutoResubscribePolicy.cs:489](../../../../src/Meridian.Application/Subscriptions/Services/AutoResubscribePolicy.cs#L489) | Cooldown period after a successful resubscription. Prevents rapid repeated resubscriptions for the same symbol. Default: 30 seconds. |
+| <code>public TimeSpan MinResubscribeInterval { get; init; } = TimeSpan.FromSeconds(5);</code> | [src/Meridian.Application/Subscriptions/Services/AutoResubscribePolicy.cs:496](../../../../src/Meridian.Application/Subscriptions/Services/AutoResubscribePolicy.cs#L496) | Minimum interval between resubscription attempts for the same symbol. Applies even if previous attempt failed. Default: 5 seconds. |
+| <code>public int CircuitBreakerThreshold { get; init; } = 5;</code> | [src/Meridian.Application/Subscriptions/Services/AutoResubscribePolicy.cs:502](../../../../src/Meridian.Application/Subscriptions/Services/AutoResubscribePolicy.cs#L502) | Number of consecutive failures before the global circuit breaker opens. Default: 5 failures. |
+| <code>public TimeSpan CircuitBreakerDuration { get; init; } = TimeSpan.FromSeconds(60);</code> | [src/Meridian.Application/Subscriptions/Services/AutoResubscribePolicy.cs:508](../../../../src/Meridian.Application/Subscriptions/Services/AutoResubscribePolicy.cs#L508) | Duration the global circuit breaker remains open before transitioning to half-open. Default: 60 seconds. |
+| <code>public int SymbolCircuitBreakerThreshold { get; init; } = 3;</code> | [src/Meridian.Application/Subscriptions/Services/AutoResubscribePolicy.cs:514](../../../../src/Meridian.Application/Subscriptions/Services/AutoResubscribePolicy.cs#L514) | Number of consecutive failures before a per-symbol circuit breaker opens. Default: 3 failures. |
+| <code>public TimeSpan SymbolCircuitBreakerDuration { get; init; } = TimeSpan.FromSeconds(120);</code> | [src/Meridian.Application/Subscriptions/Services/AutoResubscribePolicy.cs:520](../../../../src/Meridian.Application/Subscriptions/Services/AutoResubscribePolicy.cs#L520) | Duration a per-symbol circuit breaker remains open. Default: 120 seconds (longer than global to allow global recovery first). |
 
 ## AutoResubscribePolicy
 
@@ -335,12 +441,12 @@ Declared public members:
 | <code>public CircuitState CurrentCircuitState =&gt; …;</code> | [src/Meridian.Application/Subscriptions/Services/AutoResubscribePolicy.cs:86](../../../../src/Meridian.Application/Subscriptions/Services/AutoResubscribePolicy.cs#L86) | Current state of the global circuit breaker. |
 | <code>public int SymbolsInCooldown =&gt; …;</code> | [src/Meridian.Application/Subscriptions/Services/AutoResubscribePolicy.cs:91](../../../../src/Meridian.Application/Subscriptions/Services/AutoResubscribePolicy.cs#L91) | Number of symbols currently in cooldown. |
 | <code>public int SymbolsWithOpenCircuit =&gt; …;</code> | [src/Meridian.Application/Subscriptions/Services/AutoResubscribePolicy.cs:96](../../../../src/Meridian.Application/Subscriptions/Services/AutoResubscribePolicy.cs#L96) | Number of symbols with open circuit breakers. |
-| <code>public async Task&lt;bool&gt; OnIntegrityEventAsync(string symbol, IntegritySeverity severity, AppConfig config, CancellationToken ct = default);</code> | [src/Meridian.Application/Subscriptions/Services/AutoResubscribePolicy.cs:107](../../../../src/Meridian.Application/Subscriptions/Services/AutoResubscribePolicy.cs#L107) | Handles an integrity event and potentially triggers resubscription. This is the main entry point for the policy. |
-| <code>public Task&lt;bool&gt; OnDepthIntegrityEventAsync(DepthIntegrityEvent evt, AppConfig config, CancellationToken ct = default);</code> | [src/Meridian.Application/Subscriptions/Services/AutoResubscribePolicy.cs:207](../../../../src/Meridian.Application/Subscriptions/Services/AutoResubscribePolicy.cs#L207) | Handles a depth integrity event. |
-| <code>public Task&lt;bool&gt; OnTradeIntegrityEventAsync(IntegrityEvent evt, AppConfig config, CancellationToken ct = default);</code> | [src/Meridian.Application/Subscriptions/Services/AutoResubscribePolicy.cs:231](../../../../src/Meridian.Application/Subscriptions/Services/AutoResubscribePolicy.cs#L231) | Handles a trade integrity event. |
-| <code>public void ResetCircuitBreaker();</code> | [src/Meridian.Application/Subscriptions/Services/AutoResubscribePolicy.cs:243](../../../../src/Meridian.Application/Subscriptions/Services/AutoResubscribePolicy.cs#L243) | Manually resets the circuit breaker to closed state. Use with caution. |
-| <code>public void ResetSymbolCircuit(string symbol);</code> | [src/Meridian.Application/Subscriptions/Services/AutoResubscribePolicy.cs:260](../../../../src/Meridian.Application/Subscriptions/Services/AutoResubscribePolicy.cs#L260) | Resets the circuit breaker for a specific symbol. |
-| <code>public async ValueTask DisposeAsync();</code> | [src/Meridian.Application/Subscriptions/Services/AutoResubscribePolicy.cs:345](../../../../src/Meridian.Application/Subscriptions/Services/AutoResubscribePolicy.cs#L345) |  |
+| <code>public Task&lt;bool&gt; OnIntegrityEventAsync(string symbol, IntegritySeverity severity, AppConfig config, CancellationToken ct = default);</code> | [src/Meridian.Application/Subscriptions/Services/AutoResubscribePolicy.cs:107](../../../../src/Meridian.Application/Subscriptions/Services/AutoResubscribePolicy.cs#L107) | Handles an integrity event and potentially triggers resubscription. This is the main entry point for the policy. |
+| <code>public Task&lt;bool&gt; OnDepthIntegrityEventAsync(DepthIntegrityEvent evt, CancellationToken ct = default);</code> | [src/Meridian.Application/Subscriptions/Services/AutoResubscribePolicy.cs:233](../../../../src/Meridian.Application/Subscriptions/Services/AutoResubscribePolicy.cs#L233) | Handles a depth integrity event by re-requesting that symbol&#x27;s market depth and resetting its book (SubscriptionOrchestrator.ResubscribeDepthAsync). Every kind the order-book buffer marks stale is recoverable this way; an unchanged-config SubscriptionOrchestrator.ApplyAsync would keep the stale book. |
+| <code>public Task&lt;bool&gt; OnTradeIntegrityEventAsync(IntegrityEvent evt, AppConfig config, CancellationToken ct = default);</code> | [src/Meridian.Application/Subscriptions/Services/AutoResubscribePolicy.cs:263](../../../../src/Meridian.Application/Subscriptions/Services/AutoResubscribePolicy.cs#L263) | Handles a trade integrity event. |
+| <code>public void ResetCircuitBreaker();</code> | [src/Meridian.Application/Subscriptions/Services/AutoResubscribePolicy.cs:275](../../../../src/Meridian.Application/Subscriptions/Services/AutoResubscribePolicy.cs#L275) | Manually resets the circuit breaker to closed state. Use with caution. |
+| <code>public void ResetSymbolCircuit(string symbol);</code> | [src/Meridian.Application/Subscriptions/Services/AutoResubscribePolicy.cs:292](../../../../src/Meridian.Application/Subscriptions/Services/AutoResubscribePolicy.cs#L292) | Resets the circuit breaker for a specific symbol. |
+| <code>public async ValueTask DisposeAsync();</code> | [src/Meridian.Application/Subscriptions/Services/AutoResubscribePolicy.cs:377](../../../../src/Meridian.Application/Subscriptions/Services/AutoResubscribePolicy.cs#L377) |  |
 
 ## BatchOperationsService
 
@@ -773,6 +879,7 @@ Declared public members:
 | <code>public int ActiveSubscriptionCount =&gt; …;</code> | [src/Meridian.Application/Subscriptions/SubscriptionOrchestrator.cs:75](../../../../src/Meridian.Application/Subscriptions/SubscriptionOrchestrator.cs#L75) | Gets the total number of active subscriptions (trades + depth + options). |
 | <code>public static bool IsOptionSymbol(SymbolConfig sc) =&gt; …;</code> | [src/Meridian.Application/Subscriptions/SubscriptionOrchestrator.cs:80](../../../../src/Meridian.Application/Subscriptions/SubscriptionOrchestrator.cs#L80) | Returns true if the given symbol config represents an option contract. |
 | <code>public async Task ApplyAsync(AppConfig cfg, CancellationToken ct = default);</code> | [src/Meridian.Application/Subscriptions/SubscriptionOrchestrator.cs:84](../../../../src/Meridian.Application/Subscriptions/SubscriptionOrchestrator.cs#L84) |  |
+| <code>public async Task&lt;bool&gt; ResubscribeDepthAsync(string symbol, CancellationToken ct = default);</code> | [src/Meridian.Application/Subscriptions/SubscriptionOrchestrator.cs:331](../../../../src/Meridian.Application/Subscriptions/SubscriptionOrchestrator.cs#L331) | Re-requests market depth for one symbol whose book went stale: cancels the current provider depth request, clears the collector&#x27;s book and stale flag, and subscribes again with the symbol&#x27;s last applied configuration, so the provider replays a full book from empty. ApplyAsync cannot do this: with an unchanged configuration it keeps the existing request and never resets the book. |
 
 ## AuthoritativeScopeFanOutService
 
@@ -936,112 +1043,3 @@ Declared public members:
 | <code>public Task&lt;FundOperatingViewDto?&gt; GetFundOperatingViewAsync(FundOperatingStructureQuery query, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Application/Tenancy/TenantGuardedLocalFundStructureService.cs:76](../../../../src/Meridian.Application/Tenancy/TenantGuardedLocalFundStructureService.cs#L76) |  |
 | <code>public Task&lt;AccountingStructureViewDto&gt; GetAccountingViewAsync(AccountingStructureQuery query, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Application/Tenancy/TenantGuardedLocalFundStructureService.cs:79](../../../../src/Meridian.Application/Tenancy/TenantGuardedLocalFundStructureService.cs#L79) |  |
 | <code>public Task&lt;GovernanceCashFlowViewDto?&gt; GetCashFlowViewAsync(GovernanceCashFlowQuery query, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Application/Tenancy/TenantGuardedLocalFundStructureService.cs:82](../../../../src/Meridian.Application/Tenancy/TenantGuardedLocalFundStructureService.cs#L82) |  |
-
-## ConfigStore
-
-Qualified name: <code>Meridian.Application.UI.ConfigStore</code>. Kind: `class`.
-
-Source: [src/Meridian.Application/Http/ConfigStore.cs:32](../../../../src/Meridian.Application/Http/ConfigStore.cs#L32).
-
-Service for loading and persisting application configuration. Provides access to config files, status files, and provider metrics. This is the single implementation shared by console, web, and desktop hosts.
-
-```csharp
-public sealed class ConfigStore
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public static Func&lt;string&gt; DefaultPathResolver { get; set; } = ResolveDefaultPath;</code> | [src/Meridian.Application/Http/ConfigStore.cs:37](../../../../src/Meridian.Application/Http/ConfigStore.cs#L37) | Default path resolver that returns the nearest standard Meridian configuration path. |
-| <code>public string ConfigPath { get; }</code> | [src/Meridian.Application/Http/ConfigStore.cs:48](../../../../src/Meridian.Application/Http/ConfigStore.cs#L48) | Gets the path to the configuration file. |
-| <code>public ConfigStore() : this(null);</code> | [src/Meridian.Application/Http/ConfigStore.cs:53](../../../../src/Meridian.Application/Http/ConfigStore.cs#L53) | Creates a new ConfigStore with the default configuration path resolution. |
-| <code>public ConfigStore(string? configPath, ProviderCredentialOwnershipPolicy? ownershipPolicy = null);</code> | [src/Meridian.Application/Http/ConfigStore.cs:60](../../../../src/Meridian.Application/Http/ConfigStore.cs#L60) | Creates a new ConfigStore with a custom configuration path. |
-| <code>public static AppConfig LoadConfig(string path);</code> | [src/Meridian.Application/Http/ConfigStore.cs:86](../../../../src/Meridian.Application/Http/ConfigStore.cs#L86) | Static method to load configuration from a path. Used by ConfigurationService.LoadAndPrepareConfig() for consolidated config loading. |
-| <code>public AppConfig Load() =&gt; …;</code> | [src/Meridian.Application/Http/ConfigStore.cs:114](../../../../src/Meridian.Application/Http/ConfigStore.cs#L114) | Instance method to load configuration from the configured path. Delegates to the static LoadConfig method. |
-| <code>public ConfigurationChangeStatus GetChangeStatus() =&gt; …;</code> | [src/Meridian.Application/Http/ConfigStore.cs:117](../../../../src/Meridian.Application/Http/ConfigStore.cs#L117) | Saved setting impacts and exact-revision collector evidence; contains no setting values. |
-| <code>public static ConfigurationChangeImpact GetSettingImpact(string path) =&gt; …;</code> | [src/Meridian.Application/Http/ConfigStore.cs:180](../../../../src/Meridian.Application/Http/ConfigStore.cs#L180) | Conservative activation requirement for a configuration field, also exposed by effective settings. |
-| <code>public AppConfig LoadRequired() =&gt; …;</code> | [src/Meridian.Application/Http/ConfigStore.cs:183](../../../../src/Meridian.Application/Http/ConfigStore.cs#L183) | Loads existing configuration without substituting defaults when authoritative state cannot be read. |
-| <code>public async Task&lt;T&gt; UpdateRequiredCheckedAsync&lt;T&gt;(Func&lt;AppConfig, CancellationToken, Task&lt;(AppConfig Config, T Result)&gt;&gt; update, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Application/Http/ConfigStore.cs:205](../../../../src/Meridian.Application/Http/ConfigStore.cs#L205) | Applies a checked update to persisted configuration. The callback may read local evidence under the same lock as the commit. It must not perform network I/O or reenter configuration writes. |
-| <code>public async Task&lt;T&gt; UpdateAsync&lt;T&gt;(Func&lt;AppConfig, (AppConfig Config, T Result)&gt; update, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Application/Http/ConfigStore.cs:228](../../../../src/Meridian.Application/Http/ConfigStore.cs#L228) | Read-modify-write of the configuration document under the cross-process configuration lock (PRD-002: concurrent configuration writes). The current document is loaded inside the lock, handed to update, and the returned document is written atomically before the lock is released, so two writers editing different sections can never lose each other&#x27;s change the way a Load() + SaveAsync pair can. |
-| <code>public Task UpdateAsync(Func&lt;AppConfig, AppConfig&gt; update, CancellationToken ct = default);</code> | [src/Meridian.Application/Http/ConfigStore.cs:237](../../../../src/Meridian.Application/Http/ConfigStore.cs#L237) | Result-less form of UpdateAsync{T}. |
-| <code>public async Task&lt;IDisposable&gt; AcquireWriteLeaseAsync(CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Application/Http/ConfigStore.cs:278](../../../../src/Meridian.Application/Http/ConfigStore.cs#L278) | Holds the cross-process configuration write lock (the .lock sidecar beside the file) until the returned lease is disposed. For writers that persist the document through their own serializer, such as the WPF shell&#x27;s configuration service, so the installed two-process workstation shares one lock with every UpdateAsync{T} caller. Not reentrant. |
-| <code>public async Task SaveAsync(AppConfig cfg, CancellationToken ct = default);</code> | [src/Meridian.Application/Http/ConfigStore.cs:300](../../../../src/Meridian.Application/Http/ConfigStore.cs#L300) | Whole-document replacement: the caller&#x27;s snapshot becomes the configuration, last writer wins. Reserved for callers that own the entire document (the CLI &quot;save this configuration&quot; path and the setup wizard&#x27;s generated output). Section-level edits use UpdateAsync{T}, which reads the current document under the same lock and cannot drop a concurrent change. |
-| <code>public async Task SaveFeatureCapabilityOverridesAsync(IReadOnlyDictionary&lt;string, bool&gt; overrides, CancellationToken ct = default);</code> | [src/Meridian.Application/Http/ConfigStore.cs:397](../../../../src/Meridian.Application/Http/ConfigStore.cs#L397) |  |
-| <code>public string? TryLoadStatusJson();</code> | [src/Meridian.Application/Http/ConfigStore.cs:478](../../../../src/Meridian.Application/Http/ConfigStore.cs#L478) |  |
-| <code>public string GetStatusPath(AppConfig? cfg = null);</code> | [src/Meridian.Application/Http/ConfigStore.cs:495](../../../../src/Meridian.Application/Http/ConfigStore.cs#L495) |  |
-| <code>public string GetBackfillStatusPath(AppConfig? cfg = null);</code> | [src/Meridian.Application/Http/ConfigStore.cs:502](../../../../src/Meridian.Application/Http/ConfigStore.cs#L502) |  |
-| <code>public BackfillResult? TryLoadBackfillStatus();</code> | [src/Meridian.Application/Http/ConfigStore.cs:509](../../../../src/Meridian.Application/Http/ConfigStore.cs#L509) |  |
-| <code>public string GetDataRoot(AppConfig? cfg = null);</code> | [src/Meridian.Application/Http/ConfigStore.cs:516](../../../../src/Meridian.Application/Http/ConfigStore.cs#L516) |  |
-| <code>public string GetProviderMetricsPath(AppConfig? cfg = null);</code> | [src/Meridian.Application/Http/ConfigStore.cs:522](../../../../src/Meridian.Application/Http/ConfigStore.cs#L522) |  |
-| <code>public ProviderMetricsStatus? TryLoadProviderMetrics();</code> | [src/Meridian.Application/Http/ConfigStore.cs:529](../../../../src/Meridian.Application/Http/ConfigStore.cs#L529) |  |
-
-## ConfigurationRuntimeAppliers
-
-Qualified name: <code>Meridian.Application.UI.ConfigurationRuntimeAppliers</code>. Kind: `class`.
-
-Source: [src/Meridian.Application/Http/ConfigurationRuntimeAppliers.cs:38](../../../../src/Meridian.Application/Http/ConfigurationRuntimeAppliers.cs#L38).
-
-Process-wide registry of runtime appliers keyed by configuration file path.
-
-```csharp
-public static class ConfigurationRuntimeAppliers
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public static IDisposable Attach(string configPath, IConfigurationRuntimeApplier applier);</code> | [src/Meridian.Application/Http/ConfigurationRuntimeAppliers.cs:44](../../../../src/Meridian.Application/Http/ConfigurationRuntimeAppliers.cs#L44) | Attaches an applier for a configuration file until the returned handle is disposed. |
-| <code>public static IReadOnlyList&lt;IConfigurationRuntimeApplier&gt; For(string configPath) =&gt; …;</code> | [src/Meridian.Application/Http/ConfigurationRuntimeAppliers.cs:54](../../../../src/Meridian.Application/Http/ConfigurationRuntimeAppliers.cs#L54) | Appliers currently attached to a configuration file. |
-
-## EffectiveConfigurationEntry
-
-Qualified name: <code>Meridian.Application.UI.EffectiveConfigurationEntry</code>. Kind: `record`.
-
-Source: [src/Meridian.Application/Http/EffectiveConfigurationProjection.cs:10](../../../../src/Meridian.Application/Http/EffectiveConfigurationProjection.cs#L10).
-
-A setting&#x27;s displayed value, provenance and activation impact.
-
-```csharp
-public sealed record EffectiveConfigurationEntry(string Key, string Value, string Source, ConfigurationChangeImpact Impact);
-```
-
-## EffectiveConfigurationProjection
-
-Qualified name: <code>Meridian.Application.UI.EffectiveConfigurationProjection</code>. Kind: `class`.
-
-Source: [src/Meridian.Application/Http/EffectiveConfigurationProjection.cs:13](../../../../src/Meridian.Application/Http/EffectiveConfigurationProjection.cs#L13).
-
-Projects declared configuration settings without traversing operator-defined keys or values.
-
-```csharp
-public static class EffectiveConfigurationProjection
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public static IReadOnlyList&lt;EffectiveConfigurationEntry&gt; Build(AppConfig config, IReadOnlyList&lt;EnvironmentOverrideInfo&gt; environmentVariables);</code> | [src/Meridian.Application/Http/EffectiveConfigurationProjection.cs:18](../../../../src/Meridian.Application/Http/EffectiveConfigurationProjection.cs#L18) |  |
-
-## IConfigurationRuntimeApplier
-
-Qualified name: <code>Meridian.Application.UI.IConfigurationRuntimeApplier</code>. Kind: `interface`.
-
-Source: [src/Meridian.Application/Http/ConfigurationRuntimeAppliers.cs:15](../../../../src/Meridian.Application/Http/ConfigurationRuntimeAppliers.cs#L15).
-
-A running host component that can apply part of a saved configuration without a restart.
-
-```csharp
-public interface IConfigurationRuntimeApplier
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>string Name { get; }</code> | [src/Meridian.Application/Http/ConfigurationRuntimeAppliers.cs:18](../../../../src/Meridian.Application/Http/ConfigurationRuntimeAppliers.cs#L18) | Short name used in logs. |
-| <code>bool ReconcilePendingPaths =&gt; …;</code> | [src/Meridian.Application/Http/ConfigurationRuntimeAppliers.cs:21](../../../../src/Meridian.Application/Http/ConfigurationRuntimeAppliers.cs#L21) | Reconciles previously deferred paths when the next save touches this runtime. |
-| <code>bool Handles(string path);</code> | [src/Meridian.Application/Http/ConfigurationRuntimeAppliers.cs:24](../../../../src/Meridian.Application/Http/ConfigurationRuntimeAppliers.cs#L24) | Whether this applier owns the flattened setting path (for example DataSources.FailoverRules.0.FailoverThreshold). |
-| <code>Task&lt;IReadOnlyList&lt;ConfigurationApplyEntry&gt;&gt; ApplyAsync(AppConfig previous, AppConfig next, IReadOnlyList&lt;string&gt; changedPaths, CancellationToken ct);</code> | [src/Meridian.Application/Http/ConfigurationRuntimeAppliers.cs:30](../../../../src/Meridian.Application/Http/ConfigurationRuntimeAppliers.cs#L30) | Applies a saved configuration. Returns one entry per handled path in changedPaths. Implementations must be idempotent: the same change can arrive from a UI save and a file watcher. |

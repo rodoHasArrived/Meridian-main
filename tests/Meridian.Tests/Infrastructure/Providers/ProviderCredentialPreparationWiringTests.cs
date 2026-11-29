@@ -4,7 +4,7 @@ using Meridian.Infrastructure;
 using Meridian.Infrastructure.Adapters.Core;
 using Meridian.Infrastructure.Contracts;
 using Microsoft.Extensions.DependencyInjection;
-using Moq;
+using NSubstitute;
 using Xunit;
 
 namespace Meridian.Tests.Infrastructure.Providers;
@@ -61,7 +61,7 @@ public sealed class ProviderCredentialPreparationWiringTests
     {
         var preparation = new RecordingPreparation();
         using var registry = new ProviderRegistry { CredentialPreparer = preparation.PrepareAsync };
-        var client = Mock.Of<IMarketDataClient>();
+        var client = Substitute.For<IMarketDataClient>();
         bool? activeAtConstruction = null;
         registry.RegisterStreamingFactory("synthetic", () =>
         {
@@ -81,7 +81,7 @@ public sealed class ProviderCredentialPreparationWiringTests
     public async Task CreateStreamingClientAsync_WithoutAPreparer_StillCreatesTheClient()
     {
         using var registry = new ProviderRegistry();
-        var client = Mock.Of<IMarketDataClient>();
+        var client = Substitute.For<IMarketDataClient>();
         registry.RegisterStreamingFactory("synthetic", () => client);
 
         (await registry.CreateStreamingClientAsync("synthetic")).Should().BeSameAs(client);
@@ -145,12 +145,12 @@ public sealed class ProviderCredentialPreparationWiringTests
         registry.RegisterStreamingFactory("synthetic", () =>
         {
             built.Add("streaming");
-            return Mock.Of<IMarketDataClient>();
+            return Substitute.For<IMarketDataClient>();
         });
         registry.RegisterCapabilityFactory("alpaca", typeof(IDisposable), () =>
         {
             built.Add("held");
-            return Mock.Of<IDisposable>();
+            return Substitute.For<IDisposable>();
         });
         registry.RegisterCapabilityFactory("polygon", typeof(IDisposable),
             () => throw new InvalidOperationException("not configured"));
@@ -177,7 +177,7 @@ public sealed class ProviderCredentialPreparationWiringTests
             registry.RegisterCapabilityFactory("alpaca", typeof(IDisposable), () =>
             {
                 capabilityBuiltInScope = preparation.IsActive;
-                return Mock.Of<IDisposable>();
+                return Substitute.For<IDisposable>();
             });
             registry.RegisterCapabilityFactory("polygon", typeof(IDisposable),
                 () => throw new InvalidOperationException("not configured"));

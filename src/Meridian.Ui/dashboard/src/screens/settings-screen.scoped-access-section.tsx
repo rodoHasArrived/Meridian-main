@@ -1,5 +1,4 @@
 // Scoped access section of the Settings screen: its private state/handlers hook and presentational component.
-import { useSignedInUsername } from "@/hooks/use-signed-in-username";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -12,7 +11,7 @@ import { formatNumber as formatNumberAmount, formatUtcDate } from "@/lib/format"
 import { cn } from "@/lib/utils";
 import { type SettingsMutationConfirmation } from "@/screens/settings-mutation-confirm-dialog";
 import { humanizeSettingsIdentifier } from "@/screens/settings-screen.operations-form-options";
-import type { AccessPrincipalKind, AccessScopeKind, RolePermissionCatalog, SessionInfo, UserAccessAssignment } from "@/types";
+import type { AccessPrincipalKind, AccessScopeKind, RolePermissionCatalog, UserAccessAssignment } from "@/types";
 import { Save, ShieldCheck, Trash2 } from "lucide-react";
 import { type FormEvent } from "react";
 import { diagnosticToneClass, FilterSelect, SettingsFieldRow } from "./settings-provider-integration";
@@ -100,15 +99,12 @@ interface UseSettingsScopedAccessSectionStateParams {
   rolePermissionCatalog: RolePermissionCatalog | null;
   scopedAccess: ScopedAccessAssignmentState;
   scopedAccessAssignments: UserAccessAssignment[];
-  session: SessionInfo | null;
   setMutationConfirmation: React.Dispatch<React.SetStateAction<SettingsMutationConfirmation | null>>;
   setScopedAccess: React.Dispatch<React.SetStateAction<ScopedAccessAssignmentState>>;
   setScopedAccessAssignments: React.Dispatch<React.SetStateAction<UserAccessAssignment[]>>;
 }
 
 export function useSettingsScopedAccessSectionState({ onRefresh, rolePermissionCatalog, scopedAccess, scopedAccessAssignments, setMutationConfirmation, setScopedAccess, setScopedAccessAssignments }: UseSettingsScopedAccessSectionStateParams) {
-  // A request hint only: the server takes the actor from the signed-in profile.
-  const signedInUsername = useSignedInUsername();
   const scopedAccessActiveCount = scopedAccessAssignments.filter((assignment) => !assignment.revokedAtUtc).length;
   const scopedAccessRevokedCount = scopedAccessAssignments.length - scopedAccessActiveCount;
   const selectScopedAccessRole = (role: string) => {
@@ -201,7 +197,6 @@ export function useSettingsScopedAccessSectionState({ onRefresh, rolePermissionC
         permissionNames: scopedAccess.permissionNames,
         effectiveFrom: toScopedAccessDateTime(scopedAccess.effectiveFrom),
         effectiveTo: toScopedAccessDateTime(scopedAccess.effectiveTo),
-        requestedBy: signedInUsername ?? "settings-screen",
         rationale,
         approvalLimitAmount,
         approvalLimitCurrency: approvalLimitAmount === null ? null : approvalLimitCurrency,
@@ -215,7 +210,7 @@ export function useSettingsScopedAccessSectionState({ onRefresh, rolePermissionC
             principalId: "",
             scopeId: current.scopeKind === "Global" ? "" : current.scopeId,
             approvalLimitAmount: "",
-            approvalLimitCurrency: current.approvalLimitCurrency || "USD",
+            approvalLimitCurrency: current.approvalLimitCurrency,
             segregationOfDutiesRule: "",
             busy: false,
             message: `Scoped access granted for ${result.assignment.principalId}.`,
@@ -256,7 +251,6 @@ export function useSettingsScopedAccessSectionState({ onRefresh, rolePermissionC
       const result = await revokeScopedAccessAssignment({
         assignmentId: assignment.assignmentId,
         expectedVersion: assignment.version,
-        requestedBy: signedInUsername ?? "settings-screen",
         rationale: `Revoke scoped authority for ${assignment.principalId}.`,
         correlationId: `settings-scoped-access-revoke-${Date.now()}`
       });

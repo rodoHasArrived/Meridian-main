@@ -2,7 +2,7 @@
 
 # `security-master-contracts` data objects - page 3 of 8
 
-Objects 161-240 of 630. References crossing pages remain available in the dependency manifest.
+Objects 161-240 of 626. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
@@ -159,7 +159,6 @@ classDiagram
         +IReadOnlyList~string~ Errors
         +int FactsStored
         +int FilersProcessed
-        +int IssuersLinked
         +int SecuritiesAmended
         +int SecuritiesCreated
         +int SecuritiesSkipped
@@ -304,8 +303,6 @@ classDiagram
     }
     class Meridian_Contracts_SecurityMaster_ISecurityResolver["ISecurityResolver"] {
     }
-    class Meridian_Contracts_SecurityMaster_ISecurityTermsValidTimeReader["ISecurityTermsValidTimeReader"] {
-    }
     class Meridian_Contracts_SecurityMaster_ISecurityTradingParametersQueryService["ISecurityTradingParametersQueryService"] {
     }
     class Meridian_Contracts_SecurityMaster_ISecurityUnderlyingGraphStore["ISecurityUnderlyingGraphStore"] {
@@ -350,6 +347,10 @@ classDiagram
         +string Reason
     }
     class Meridian_Contracts_SecurityMaster_InstrumentTypeDescriptorLabelField["InstrumentTypeDescriptorLabelField"] {
+    }
+    class Meridian_Contracts_SecurityMaster_Iso4217Currencies["Iso4217Currencies"] {
+        +FrozenSet~string~ Codes
+        +FrozenSet~string~ MarketExtensions
     }
     class Meridian_Contracts_SecurityMaster_IssueOtcMarginCallRequest["IssueOtcMarginCallRequest"] {
         +DateOnly? DueOn

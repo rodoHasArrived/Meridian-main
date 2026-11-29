@@ -9,7 +9,7 @@ using Meridian.Storage.Services;
 using Meridian.Storage.Sinks;
 using Meridian.Storage.Interfaces;
 using Meridian.Contracts.Catalog;
-using Moq;
+using NSubstitute;
 using Xunit;
 
 namespace Meridian.Tests.Storage;
@@ -23,15 +23,15 @@ public sealed class CatalogSyncSinkTests : IDisposable
     {
         var options = new StorageOptions { RootPath = _root };
         var policy = new JsonlStoragePolicy(options);
-        var catalog = new Mock<IStorageCatalogService>();
-        catalog.Setup(c => c.GetFilesForSymbol(It.IsAny<string>())).Returns(Array.Empty<IndexedFileEntry>());
-        catalog.Setup(c => c.UpdateFileEntryAsync(It.IsAny<IndexedFileEntry>(), It.IsAny<CancellationToken>()))
+        var catalog = Substitute.For<IStorageCatalogService>();
+        catalog.GetFilesForSymbol(Arg.Any<string>()).Returns(Array.Empty<IndexedFileEntry>());
+        catalog.UpdateFileEntryAsync(Arg.Any<IndexedFileEntry>(), Arg.Any<CancellationToken>())
             .Returns(Task.CompletedTask);
         var attempts = 0;
-        catalog.Setup(c => c.SaveCatalogAsync(It.IsAny<CancellationToken>()))
-            .Returns(() => ++attempts == 1 ? Task.FromException(new IOException("synthetic save failure")) : Task.CompletedTask);
+        catalog.SaveCatalogAsync(Arg.Any<CancellationToken>())
+            .Returns(_ => ++attempts == 1 ? Task.FromException(new IOException("synthetic save failure")) : Task.CompletedTask);
         await using var sink = new CatalogSyncSink(
-            new JsonlStorageSink(options, policy, JsonlBatchOptions.NoBatching), catalog.Object, policy, _root);
+            new JsonlStorageSink(options, policy, JsonlBatchOptions.NoBatching), catalog, policy, _root);
         await sink.AppendAsync(CreateEvent(new DateTimeOffset(2024, 1, 2, 15, 0, 0, TimeSpan.Zero), 1));
 
         await sink.FlushAsync();
@@ -39,7 +39,7 @@ public sealed class CatalogSyncSinkTests : IDisposable
         await sink.FlushAsync();
 
         attempts.Should().Be(2);
-        catalog.Verify(c => c.UpdateFileEntryAsync(It.IsAny<IndexedFileEntry>(), It.IsAny<CancellationToken>()), Times.Once);
+        _ = catalog.Received(1).UpdateFileEntryAsync(Arg.Any<IndexedFileEntry>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]

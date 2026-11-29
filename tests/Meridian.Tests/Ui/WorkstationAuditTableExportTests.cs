@@ -16,7 +16,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
-using Moq;
+using NSubstitute;
 using Xunit;
 
 namespace Meridian.Tests.Ui;
@@ -70,7 +70,7 @@ public sealed class WorkstationAuditTableExportTests
         using var services = fixture.Services();
         var result = Assert.IsType<JsonHttpResult<WorkstationTableExportDto>>(await Export(new(["column-2"]), Context(services))).Value!;
         Assert.Equal(0, result.RowCount);
-        fixture.Operations.Verify(value => value.GetTimelineAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+        _ = fixture.Operations.DidNotReceive().GetTimelineAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>());
     }
 
     [Theory]
@@ -79,12 +79,12 @@ public sealed class WorkstationAuditTableExportTests
     public async Task Export_RejectsMismatchedBookOrAccountBeforeTimelineRead(bool bookMismatch)
     {
         var fixture = new OperationsFixture();
-        fixture.Books.Setup(value => value.GetBookAsync(fixture.BookId, It.IsAny<CancellationToken>())).ReturnsAsync(fixture.Book with
+        fixture.Books.GetBookAsync(fixture.BookId, Arg.Any<CancellationToken>()).Returns(fixture.Book with
         { LedgerBookId = bookMismatch ? Guid.NewGuid() : fixture.BookId, FundStructureNodeId = bookMismatch ? fixture.AccountId : Guid.NewGuid() });
         using var services = fixture.Services();
         var csv = Assert.IsType<JsonHttpResult<WorkstationTableExportDto>>(await Export(new(["column-2"]), Context(services))).Value!;
         Assert.Equal(0, csv.RowCount);
-        fixture.Operations.Verify(value => value.GetTimelineAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+        _ = fixture.Operations.DidNotReceive().GetTimelineAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>());
     }
 
     [Theory]
@@ -93,8 +93,7 @@ public sealed class WorkstationAuditTableExportTests
     public async Task Export_RefusesWholeResultWhenReturnedTimelineIdentityIsInconsistent(bool workflowMismatch)
     {
         var fixture = new OperationsFixture();
-        fixture.Operations.Setup(value => value.GetTimelineAsync(fixture.WorkflowId, It.IsAny<CancellationToken>())).ReturnsAsync(
-            [fixture.Timeline with { WorkflowId = workflowMismatch ? Guid.NewGuid() : fixture.WorkflowId, FundAccountId = workflowMismatch ? fixture.AccountId : Guid.NewGuid() }]);
+        fixture.Operations.GetTimelineAsync(fixture.WorkflowId, Arg.Any<CancellationToken>()).Returns([fixture.Timeline with { WorkflowId = workflowMismatch ? Guid.NewGuid() : fixture.WorkflowId, FundAccountId = workflowMismatch ? fixture.AccountId : Guid.NewGuid() }]);
         using var services = fixture.Services();
         var result = await Export(new(["column-2"]), Context(services));
         Assert.Equal(503, Assert.IsAssignableFrom<IStatusCodeHttpResult>(result).StatusCode);
@@ -115,7 +114,7 @@ public sealed class WorkstationAuditTableExportTests
         var viewTradesOnly = Context(services, UserPermission.ViewTrades);
         var denied = await fixture.Explorer.SearchAuthorizedAsync(new(), (workflow, token) => AuditTrailHttpAuthority.CanReadWorkflowAsync(viewTradesOnly, workflow, token));
         Assert.Empty(denied.Entries);
-        fixture.Operations.Verify(value => value.GetTimelineAsync(fixture.WorkflowId, It.IsAny<CancellationToken>()), Times.Exactly(2));
+        _ = fixture.Operations.Received(2).GetTimelineAsync(fixture.WorkflowId, Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -131,8 +130,7 @@ public sealed class WorkstationAuditTableExportTests
     public async Task Export_OverQuotaRefusesInsteadOfReturningAPartialCsv()
     {
         var fixture = new OperationsFixture();
-        fixture.Operations.Setup(value => value.GetTimelineAsync(fixture.WorkflowId, It.IsAny<CancellationToken>())).ReturnsAsync(
-            Enumerable.Repeat(fixture.Timeline, AuditTrailExplorerService.MaximumExportEntries + 1).ToArray());
+        fixture.Operations.GetTimelineAsync(fixture.WorkflowId, Arg.Any<CancellationToken>()).Returns(Enumerable.Repeat(fixture.Timeline, AuditTrailExplorerService.MaximumExportEntries + 1).ToArray());
         using var services = fixture.Services();
         var result = await Export(new(["column-2"]), Context(services));
         Assert.Equal(413, Assert.IsAssignableFrom<IStatusCodeHttpResult>(result).StatusCode);
@@ -146,15 +144,17 @@ public sealed class WorkstationAuditTableExportTests
     {
         var fixture = new OperationsFixture();
         var permissions = UserPermission.ViewTrades | UserPermission.ViewDirectLending;
-        var scoped = new Mock<IScopedAuthorizationService>(MockBehavior.Strict);
-        scoped.Setup(value => value.AuthorizeAsync("operator-a", UserPermission.ViewTrades, AccessScopeKindDto.Account,
-            fixture.AccountId, permissions, It.IsAny<CancellationToken>())).ReturnsAsync(new ScopedAuthorizationDecisionDto(
+        var scoped = Substitute.For<IScopedAuthorizationService>();
+        scoped.AuthorizeAsync("operator-a", UserPermission.ViewTrades, AccessScopeKindDto.Account,
+            fixture.AccountId, permissions, Arg.Any<CancellationToken>()).Returns(new ScopedAuthorizationDecisionDto(
                 allowed, "operator-a", UserPermission.ViewTrades, AccessScopeKindDto.Account, fixture.AccountId, "retained test grant"));
-        using var services = fixture.Services(scoped.Object);
+        using var services = fixture.Services(scoped);
         var result = Assert.IsType<JsonHttpResult<WorkstationTableExportDto>>(await Export(new(["column-2"]), Context(services, permissions))).Value!;
         Assert.Equal(allowed ? 1 : 0, result.RowCount);
-        scoped.VerifyAll();
-        fixture.Operations.Verify(value => value.GetTimelineAsync(fixture.WorkflowId, It.IsAny<CancellationToken>()), allowed ? Times.Once() : Times.Never());
+        _ = scoped.Received().AuthorizeAsync("operator-a", UserPermission.ViewTrades, AccessScopeKindDto.Account,
+            fixture.AccountId, permissions, Arg.Any<CancellationToken>());
+        _ = (allowed ? fixture.Operations.Received(1) : fixture.Operations.DidNotReceive())
+            .GetTimelineAsync(fixture.WorkflowId, Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -167,7 +167,7 @@ public sealed class WorkstationAuditTableExportTests
             .AddSingleton<IPortfolioState>(new BrokeragePortfolioState(synchronization)).BuildServiceProvider();
         var result = await Export(new(["column-1"]), Context(services));
         Assert.Equal(403, Assert.IsAssignableFrom<IStatusCodeHttpResult>(result).StatusCode);
-        fixture.Operations.Verify(value => value.ListAsync(null, null, null, It.IsAny<CancellationToken>(), null), Times.Never);
+        _ = fixture.Operations.DidNotReceive().ListAsync(null, null, null, Arg.Any<CancellationToken>(), null);
     }
 
     private static Task<IResult?> Export(WorkstationTableExportRequest request, HttpContext context)
@@ -186,9 +186,9 @@ public sealed class WorkstationAuditTableExportTests
         public Guid BookId { get; } = Guid.NewGuid();
         public Guid AccountId { get; } = Guid.NewGuid();
         public Guid WorkflowId { get; } = Guid.NewGuid();
-        public Mock<IOperationsContinuityWorkflowService> Operations { get; } = new();
-        public Mock<ILedgerBookService> Books { get; } = new();
-        public Mock<IFundProfileTenancyRegistry> Tenancy { get; } = new();
+        public IOperationsContinuityWorkflowService Operations { get; } = Substitute.For<IOperationsContinuityWorkflowService>();
+        public ILedgerBookService Books { get; } = Substitute.For<ILedgerBookService>();
+        public IFundProfileTenancyRegistry Tenancy { get; } = Substitute.For<IFundProfileTenancyRegistry>();
         public LedgerBookDto Book { get; }
         public OperationsTimelineEntryDto Timeline { get; }
         public AuditTrailExplorerService Explorer { get; }
@@ -196,18 +196,18 @@ public sealed class WorkstationAuditTableExportTests
         {
             var now = DateTimeOffset.UtcNow;
             Book = new(BookId, "fund-a", AccountId, FundStructureNodeKindDto.Account, "Owned book", "USD", now, now);
-            Books.Setup(value => value.GetBookAsync(BookId, It.IsAny<CancellationToken>())).ReturnsAsync(Book);
-            Tenancy.Setup(value => value.ResolveAsync("fund-a", It.IsAny<CancellationToken>())).ReturnsAsync(new FundProfileOwnership("fund-a", tenant, company));
+            Books.GetBookAsync(BookId, Arg.Any<CancellationToken>()).Returns(Book);
+            Tenancy.ResolveAsync("fund-a", Arg.Any<CancellationToken>()).Returns(new FundProfileOwnership("fund-a", tenant, company));
             var summary = new OperationsContinuityWorkflowSummaryDto(WorkflowId, AccountId, "period", null, "source", OperationsWorkflowStatusDto.ApprovalPending, 1, now, now, [], [], BookId);
-            Operations.Setup(value => value.ListAsync(null, null, null, It.IsAny<CancellationToken>(), null)).ReturnsAsync([summary]);
+            Operations.ListAsync(null, null, null, Arg.Any<CancellationToken>(), null).Returns([summary]);
             Timeline = new(Guid.NewGuid(), now, WorkflowId, AccountId, "period", "Reviewed", OperationsWorkflowStatusDto.ApprovalPending,
                 OperationsWorkflowStatusDto.ApprovalPending, OperationsGateKeyDto.Approval, null, null, "operator-a", "retained rationale", null, null, [], null, "retained-hash");
-            Operations.Setup(value => value.GetTimelineAsync(WorkflowId, It.IsAny<CancellationToken>())).ReturnsAsync([Timeline]);
-            Explorer = new(operationsContinuity: Operations.Object);
+            Operations.GetTimelineAsync(WorkflowId, Arg.Any<CancellationToken>()).Returns([Timeline]);
+            Explorer = new(operationsContinuity: Operations);
         }
         public ServiceProvider Services(IScopedAuthorizationService? scoped = null)
         {
-            var services = new ServiceCollection().AddSingleton(Explorer).AddSingleton(Books.Object).AddSingleton(Tenancy.Object);
+            var services = new ServiceCollection().AddSingleton(Explorer).AddSingleton(Books).AddSingleton(Tenancy);
             if (scoped is not null)
                 services.AddSingleton(scoped);
             return services.BuildServiceProvider();

@@ -383,7 +383,7 @@ Declared public members:
 
 Qualified name: <code>Meridian.Wpf.ViewModels.SecurityPassportEditorParameter</code>. Kind: `record`.
 
-Source: [src/Meridian.Wpf/ViewModels/SecurityPassportEditorViewModel.cs:609](../../../../src/Meridian.Wpf/ViewModels/SecurityPassportEditorViewModel.cs#L609).
+Source: [src/Meridian.Wpf/ViewModels/SecurityPassportEditorViewModel.cs:611](../../../../src/Meridian.Wpf/ViewModels/SecurityPassportEditorViewModel.cs#L611).
 
 Navigation context for opening the passport editor against a selected security. Supplied by the shell when launching the editor contextually (e.g. from the Security Master page); the editor hydrates its identity and optimistic-concurrency token from it.
 
@@ -415,14 +415,30 @@ Declared public members:
 | <code>public CashFlows.ContractualCashFlowScenarioViewModel? CashFlowScenarios { get; private set; }</code> | [src/Meridian.Wpf/ViewModels/SecurityPassportEditorViewModel.cs:115](../../../../src/Meridian.Wpf/ViewModels/SecurityPassportEditorViewModel.cs#L115) | Cash-flow scenario workbench (web-UI parity); null when the host registers no cash-flow client. |
 | <code>public bool HasCashFlowScenarios =&gt; …;</code> | [src/Meridian.Wpf/ViewModels/SecurityPassportEditorViewModel.cs:121](../../../../src/Meridian.Wpf/ViewModels/SecurityPassportEditorViewModel.cs#L121) |  |
 | <code>public async Task LoadSchemaAsync(string? assetClass);</code> | [src/Meridian.Wpf/ViewModels/SecurityPassportEditorViewModel.cs:129](../../../../src/Meridian.Wpf/ViewModels/SecurityPassportEditorViewModel.cs#L129) | Loads the asset-class registry definition that the term picker is built from. A failed or missing schema leaves the free-text field path in place. |
-| <code>public bool HasBanner =&gt; …;</code> | [src/Meridian.Wpf/ViewModels/SecurityPassportEditorViewModel.cs:230](../../../../src/Meridian.Wpf/ViewModels/SecurityPassportEditorViewModel.cs#L230) |  |
-| <code>public ObservableCollection&lt;SecurityAssetTermFieldDefinitionDto&gt; SchemaFields { get; } = new ();</code> | [src/Meridian.Wpf/ViewModels/SecurityPassportEditorViewModel.cs:244](../../../../src/Meridian.Wpf/ViewModels/SecurityPassportEditorViewModel.cs#L244) | The scalar-editable terms of the passport&#x27;s asset class, from the registry. |
-| <code>public bool HasSchemaFields =&gt; …;</code> | [src/Meridian.Wpf/ViewModels/SecurityPassportEditorViewModel.cs:246](../../../../src/Meridian.Wpf/ViewModels/SecurityPassportEditorViewModel.cs#L246) |  |
-| <code>public IReadOnlyList&lt;string&gt; SchemaValueChoices =&gt; …;</code> | [src/Meridian.Wpf/ViewModels/SecurityPassportEditorViewModel.cs:275](../../../../src/Meridian.Wpf/ViewModels/SecurityPassportEditorViewModel.cs#L275) |  |
-| <code>public bool HasSchemaValueChoices =&gt; …;</code> | [src/Meridian.Wpf/ViewModels/SecurityPassportEditorViewModel.cs:277](../../../../src/Meridian.Wpf/ViewModels/SecurityPassportEditorViewModel.cs#L277) |  |
-| <code>public string? SchemaValueError =&gt; …;</code> | [src/Meridian.Wpf/ViewModels/SecurityPassportEditorViewModel.cs:280](../../../../src/Meridian.Wpf/ViewModels/SecurityPassportEditorViewModel.cs#L280) | Client-side pre-check of the value against the selected term; the server stays authoritative. |
-| <code>public bool HasLoadedPassport =&gt; …;</code> | [src/Meridian.Wpf/ViewModels/SecurityPassportEditorViewModel.cs:315](../../../../src/Meridian.Wpf/ViewModels/SecurityPassportEditorViewModel.cs#L315) |  |
-| <code>public bool HasUnsavedWork =&gt; …;</code> | [src/Meridian.Wpf/ViewModels/SecurityPassportEditorViewModel.cs:329](../../../../src/Meridian.Wpf/ViewModels/SecurityPassportEditorViewModel.cs#L329) | True when the editor holds a still-editable revision or any unsaved operator input. A host reusing this editor across contextual launches must not silently discard such work by re-hydrating; a terminal published/rejected session is not preserve-worthy. |
+| <code>public bool HasBanner =&gt; …;</code> | [src/Meridian.Wpf/ViewModels/SecurityPassportEditorViewModel.cs:231](../../../../src/Meridian.Wpf/ViewModels/SecurityPassportEditorViewModel.cs#L231) |  |
+| <code>public ObservableCollection&lt;SecurityAssetTermFieldDefinitionDto&gt; SchemaFields { get; } = new ();</code> | [src/Meridian.Wpf/ViewModels/SecurityPassportEditorViewModel.cs:245](../../../../src/Meridian.Wpf/ViewModels/SecurityPassportEditorViewModel.cs#L245) | The scalar-editable terms of the passport&#x27;s asset class, from the registry. |
+| <code>public bool HasSchemaFields =&gt; …;</code> | [src/Meridian.Wpf/ViewModels/SecurityPassportEditorViewModel.cs:247](../../../../src/Meridian.Wpf/ViewModels/SecurityPassportEditorViewModel.cs#L247) |  |
+| <code>public IReadOnlyList&lt;string&gt; SchemaValueChoices =&gt; …;</code> | [src/Meridian.Wpf/ViewModels/SecurityPassportEditorViewModel.cs:276](../../../../src/Meridian.Wpf/ViewModels/SecurityPassportEditorViewModel.cs#L276) |  |
+| <code>public bool HasSchemaValueChoices =&gt; …;</code> | [src/Meridian.Wpf/ViewModels/SecurityPassportEditorViewModel.cs:278](../../../../src/Meridian.Wpf/ViewModels/SecurityPassportEditorViewModel.cs#L278) |  |
+| <code>public string? SchemaValueError =&gt; …;</code> | [src/Meridian.Wpf/ViewModels/SecurityPassportEditorViewModel.cs:281](../../../../src/Meridian.Wpf/ViewModels/SecurityPassportEditorViewModel.cs#L281) | Client-side pre-check of the value against the selected term; the server stays authoritative. |
+| <code>public bool HasLoadedPassport =&gt; …;</code> | [src/Meridian.Wpf/ViewModels/SecurityPassportEditorViewModel.cs:316](../../../../src/Meridian.Wpf/ViewModels/SecurityPassportEditorViewModel.cs#L316) |  |
+| <code>public bool HasUnsavedWork =&gt; …;</code> | [src/Meridian.Wpf/ViewModels/SecurityPassportEditorViewModel.cs:330](../../../../src/Meridian.Wpf/ViewModels/SecurityPassportEditorViewModel.cs#L330) | True when the editor holds a still-editable revision or any unsaved operator input. A host reusing this editor across contextual launches must not silently discard such work by re-hydrating; a terminal published/rejected session is not preserve-worthy. |
+
+Source: [src/Meridian.Wpf/ViewModels/SecurityPassportEditorViewModel.HistoricalWindow.cs:25](../../../../src/Meridian.Wpf/ViewModels/SecurityPassportEditorViewModel.HistoricalWindow.cs#L25).
+
+Desktop parity for proposing a governed historical identifier window (browser passport editor&#x27;s &quot;Propose historical identifier&quot; section). Imports stamp identifier validity with the ingest time, so an identifier the security carried earlier is staged here as a Draft revision; the editor&#x27;s existing Submit, Approve and Publish commands then carry it through the maker-checker gate. The form pre-checks with the server&#x27;s own proposal rules (SecurityMasterHistoricalIdentifierWindow.Validate); the server re-validates.
+
+```csharp
+public sealed partial class SecurityPassportEditorViewModel
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public IReadOnlyList&lt;HistoricalWindowKindOption&gt; WindowKinds { get; } = Enum.GetValues&lt;SecurityIdentifierKind&gt;().Where(static kind =&gt; kind != SecurityIdentifierKind.Unknown).Select(static kind =&gt; new HistoricalWindowKindOption(kind, KindLabels.TryGetValue(kind, out var label)? label : kind.ToString())).ToArray();</code> | [src/Meridian.Wpf/ViewModels/SecurityPassportEditorViewModel.HistoricalWindow.cs:54](../../../../src/Meridian.Wpf/ViewModels/SecurityPassportEditorViewModel.HistoricalWindow.cs#L54) | Every proposable identifier kind (all but SecurityIdentifierKind.Unknown). |
+| <code>public string WindowProviderLabel =&gt; …;</code> | [src/Meridian.Wpf/ViewModels/SecurityPassportEditorViewModel.HistoricalWindow.cs:75](../../../../src/Meridian.Wpf/ViewModels/SecurityPassportEditorViewModel.HistoricalWindow.cs#L75) |  |
+| <code>public string? WindowBlockedReason { get; }</code> | [src/Meridian.Wpf/ViewModels/SecurityPassportEditorViewModel.HistoricalWindow.cs:83](../../../../src/Meridian.Wpf/ViewModels/SecurityPassportEditorViewModel.HistoricalWindow.cs#L83) | Why the window cannot be staged right now, or null when it can. The editor tracks one working revision, so a new proposal waits until the current one is published or discarded. |
 
 ## ServiceManagerViewModel
 
