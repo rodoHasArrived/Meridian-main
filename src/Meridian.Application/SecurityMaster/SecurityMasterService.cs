@@ -652,7 +652,10 @@ public sealed partial class SecurityMasterService : ISecurityMasterService, ISec
 
         _logger.LogWarning(
             "Held amendment {HeldAmendmentId} of {SecurityId} from {SourceSystem}: outranked on {FieldPaths}",
-            held.HeldAmendmentId, request.SecurityId, request.SourceSystem, string.Join(", ", fieldPaths));
+            held.HeldAmendmentId,
+            request.SecurityId,
+            SecurityMasterWorkbenchCommandService.SanitizeForLog(request.SourceSystem),
+            SecurityMasterWorkbenchCommandService.SanitizeForLog(string.Join(", ", fieldPaths)));
         throw new SecurityMasterAmendmentHeldException(request.SecurityId, held.HeldAmendmentId, request.SourceSystem, fieldPaths);
     }
 
