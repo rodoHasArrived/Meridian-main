@@ -79,15 +79,15 @@ public sealed class LiveStrategyExecutionContextAccountTests
                 ExactQuantity = -0.5m
             },
         };
-        var portfolio = new Mock<IPortfolioState>();
-        portfolio.SetupGet(state => state.Cash).Returns(400_000m);
-        portfolio.SetupGet(state => state.BuyingPower).Returns(400_000m);
-        portfolio.SetupGet(state => state.PortfolioValue).Returns(100_000m);
-        portfolio.SetupGet(state => state.Positions).Returns(positions);
-        var gateway = new Mock<IOrderGateway>();
-        gateway.SetupGet(item => item.BrokerName).Returns("Paper");
-        var context = new LiveStrategyExecutionContext(gateway.Object, new LiveMarketDataCache(),
-            portfolio.Object, new HashSet<string> { "BRK.A" });
+        var portfolio = Substitute.For<IPortfolioState>();
+        portfolio.Cash.Returns(400_000m);
+        portfolio.BuyingPower.Returns(400_000m);
+        portfolio.PortfolioValue.Returns(100_000m);
+        portfolio.Positions.Returns(positions);
+        var gateway = Substitute.For<IOrderGateway>();
+        gateway.BrokerName.Returns("Paper");
+        var context = new LiveStrategyExecutionContext(gateway, new LiveMarketDataCache(),
+            portfolio, new HashSet<string> { "BRK.A" });
 
         var account = context.Accounts.Values.Single();
 

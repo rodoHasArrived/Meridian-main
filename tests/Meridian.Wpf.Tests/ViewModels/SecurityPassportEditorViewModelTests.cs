@@ -372,13 +372,11 @@ public sealed class SecurityPassportEditorViewModelTests
     [Fact]
     public async Task HistoricalWindow_StagesADraftWithUtcDates_AndHandsItToSubmit()
     {
-        var client = new Mock<IWorkstationSecurityMasterApiClient>();
+        var client = Substitute.For<IWorkstationSecurityMasterApiClient>();
         ProposeHistoricalIdentifierWindowRequest? captured = null;
-        client
-            .Setup(c => c.ProposeHistoricalIdentifierWindowAsync(SecurityId, It.IsAny<ProposeHistoricalIdentifierWindowRequest>(), It.IsAny<CancellationToken>()))
-            .Callback<Guid, ProposeHistoricalIdentifierWindowRequest, CancellationToken>((_, request, _) => captured = request)
-            .ReturnsAsync(ApiResponse<SecurityMasterEditResultDto>.Ok(EditResult(SecurityMasterRevisionStateDto.Draft, 7)));
-        var viewModel = new SecurityPassportEditorViewModel(client.Object)
+        client.ProposeHistoricalIdentifierWindowAsync(SecurityId, Arg.Any<ProposeHistoricalIdentifierWindowRequest>(), Arg.Any<CancellationToken>())
+            .Returns(ApiResponse<SecurityMasterEditResultDto>.Ok(EditResult(SecurityMasterRevisionStateDto.Draft, 7))).AndDoes(callInfo => { var request = callInfo.ArgAt<ProposeHistoricalIdentifierWindowRequest>(1); captured = request; });
+        var viewModel = new SecurityPassportEditorViewModel(client)
         {
             SecurityId = SecurityId,
             Version = 7,
@@ -417,7 +415,7 @@ public sealed class SecurityPassportEditorViewModelTests
     [Fact]
     public void HistoricalWindow_UsesTheServerRules_ForProviderSymbolsAndFutureStarts()
     {
-        var viewModel = new SecurityPassportEditorViewModel(new Mock<IWorkstationSecurityMasterApiClient>().Object)
+        var viewModel = new SecurityPassportEditorViewModel(Substitute.For<IWorkstationSecurityMasterApiClient>())
         {
             SecurityId = SecurityId,
             Version = 7,
@@ -443,12 +441,11 @@ public sealed class SecurityPassportEditorViewModelTests
     [Fact]
     public async Task HistoricalWindow_RefusedProposal_ShowsTheServerReasonAndKeepsTheInput()
     {
-        var client = new Mock<IWorkstationSecurityMasterApiClient>();
-        client
-            .Setup(c => c.ProposeHistoricalIdentifierWindowAsync(SecurityId, It.IsAny<ProposeHistoricalIdentifierWindowRequest>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(ApiResponse<SecurityMasterEditResultDto>.Fail(
+        var client = Substitute.For<IWorkstationSecurityMasterApiClient>();
+        client.ProposeHistoricalIdentifierWindowAsync(SecurityId, Arg.Any<ProposeHistoricalIdentifierWindowRequest>(), Arg.Any<CancellationToken>())
+            .Returns(ApiResponse<SecurityMasterEditResultDto>.Fail(
                 "{\"error\":\"unprocessable\",\"message\":\"Historical identifier window refused: duplicate.\"}", 422));
-        var viewModel = new SecurityPassportEditorViewModel(client.Object)
+        var viewModel = new SecurityPassportEditorViewModel(client)
         {
             SecurityId = SecurityId,
             Version = 7,
