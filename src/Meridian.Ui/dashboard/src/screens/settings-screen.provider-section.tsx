@@ -1,6 +1,5 @@
 // Provider connection center section of the Settings screen: its private state/handlers hook and
 import { ProviderIntegrationActorFlagsPanel } from "@/screens/settings-provider-integration-actor-flags";
-import { useSignedInUsername } from "@/hooks/use-signed-in-username";
 // presentational component.
 import { SeverityBadge } from "@/components/operations";
 import { Badge } from "@/components/ui/badge";
@@ -571,8 +570,6 @@ interface SettingsProviderSectionProps {
 }
 
 export function SettingsProviderSection({ vm, showProviderSetupControls, inlineProviderManagementEnabled, showProviderAdvancedControls, onProviderRoutingRefresh, showProviderFilters, providerSearch, setProviderSearch, providerCapabilityFilter, setProviderCapabilityFilter, providerHealthFilter, setProviderHealthFilter, providerVerificationFilter, setProviderVerificationFilter, providerSort, setProviderSort, activeProviderDisplayName, visibleProviderGroups, session, onRefresh, activeTaskView, providerRuntimeState, providerOpenApiImportState, updateProviderOpenApiImportState, submitProviderOpenApiImport, loadProviderRuntimeEvidence, setMutationConfirmation, runProviderRuntimeDueSync, createProviderRuntimeHandoff, replayProviderRuntimeQuarantine, resolveProviderRuntimeQuarantineRecord }: SettingsProviderSectionProps) {
-  // Request hints only: the server records the authenticated operator as the actor.
-  const signedInUsername = useSignedInUsername();
   const retryRouting = vm.providerConnectionCenter.refreshAction;
   return (
     <Card id="provider-connection-center" className="panel-surface scroll-mt-6 border border-border/70">

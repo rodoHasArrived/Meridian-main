@@ -1,5 +1,4 @@
 // Scoped access section of the Settings screen: its private state/handlers hook and presentational component.
-import { useSignedInUsername } from "@/hooks/use-signed-in-username";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";

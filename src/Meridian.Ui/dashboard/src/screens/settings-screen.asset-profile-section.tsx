@@ -1,5 +1,4 @@
 // Asset profile governance section of the Settings screen: its private state/handlers hook and
-import { useSignedInUsername } from "@/hooks/use-signed-in-username";
 // presentational component.
 import { SeverityBadge } from "@/components/operations";
 import { Badge } from "@/components/ui/badge";
