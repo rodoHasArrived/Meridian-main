@@ -5,11 +5,12 @@ namespace Meridian.Contracts.SecurityMaster;
 
 /// <summary>
 /// Canonical Security Master asset-class names, one constant per class, in the F#
-/// <c>AssetClassRegistry</c> declaration order. A test holds this set equal to the F# registry,
-/// so a class added to the domain without a constant here fails the build's test lane.
+/// <c>AssetClassRegistry</c> declaration order. The constants are generated from
+/// <c>SecurityAssetClassDeclarations</c>, and a test holds this set equal to the F# registry.
 /// </summary>
 public static class SecurityAssetClassNames
 {
+    // <generated:asset-class-names> Do not edit: edit SecurityAssetClassDeclarations, then regenerate with MERIDIAN_ACCEPT_GENERATED_CODEC=1 and SecurityClassPlumbingGenerationTests.
     public const string Equity = "Equity";
     public const string Option = "Option";
     public const string Future = "Future";
@@ -42,6 +43,7 @@ public static class SecurityAssetClassNames
     public const string StructuredNote = "StructuredNote";
     public const string InvestmentFund = "InvestmentFund";
     public const string CustomAsset = "CustomAsset";
+    // </generated:asset-class-names>
 }
 
 /// <summary>
@@ -663,7 +665,14 @@ public sealed record SecurityAssetClassDescriptor(
     /// Admission is explicit and independent of coupon structure, valuation treatment, or lot unit;
     /// source freshness, supported accrual intervals and held-lot evidence must still pass their gates.
     /// </summary>
-    public bool SupportsRecurringFixedIncomeAccrual { get; init; }
+    public bool SupportsRecurringFixedIncomeAccrual
+    {
+        get => RecurringAccrualPolicy is not null;
+        init => RecurringAccrualPolicy = value ? SecurityRecurringAccrualPolicies.ExistingFixedIncome : null;
+    }
+
+    /// <summary>The registered, tested calculation profile admitted by this class's module.</summary>
+    public SecurityRecurringAccrualPolicy? RecurringAccrualPolicy { get; init; }
 
     /// <summary>
     /// Whether the class admits holder-side private-capital commitment records and reported

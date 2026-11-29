@@ -1234,6 +1234,7 @@ erDiagram
         text[] notes
         timestamp_with_time_zone created_at
         uuid projected_cash_flow_id
+        jsonb evidence_json
     }
     security_master_reconciliation_run {
         uuid reconciliation_run_id PK
@@ -1242,6 +1243,7 @@ erDiagram
         timestamp_with_time_zone requested_at
         timestamp_with_time_zone completed_at
         text status
+        jsonb evidence_json
     }
     security_master_repo_projection {
         uuid security_id PK
@@ -1492,6 +1494,13 @@ erDiagram
         bigint base_version
         text field_base_value
         boolean field_base_recorded
+        text drafted_by
+        text submitted_by
+        uuid repair_batch_id
+        text repair_evidence_id
+        text repair_evidence_sha256
+        text reviewed_impact_receipt_id
+        bigint reviewed_canonical_version
     }
     security_master_security_master_terms_capability_floor {
         boolean singleton PK

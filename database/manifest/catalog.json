@@ -1,5 +1,5 @@
 {
-  "database_fingerprint": "60f710a130aa836dcad94729ef71a4213580217960b40e729c5937a4511058f6",
+  "database_fingerprint": "1da27b754b62f74b7c50aa0014d1ce9530e62f4083b7ba8a3f64d4193027b6da",
   "dependencies": [
     {
       "fingerprint": "e279d558691afb7877ace3a75b68e4c7ff3a0f0cf4d2f09daa2c58690a98e75d",
@@ -6083,6 +6083,18 @@
       "target": "ledger.operations_continuity_workflows_pkey",
       "target_kind": "index",
       "target_name": "operations_continuity_workflows_pkey",
+      "target_schema": "ledger"
+    },
+    {
+      "fingerprint": "f37f516d5bd45da831e75d189622cdc01e79b8a2ae431b37034e51b2620d4ca5",
+      "kind": "normal",
+      "source": "ledger.operations_workflow_purpose_check on ledger.operations_continuity_workflows",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "ledger",
+      "target": "ledger.operations_continuity_workflows.workflow_json",
+      "target_kind": "table column",
+      "target_name": "operations_continuity_workflows",
       "target_schema": "ledger"
     },
     {
@@ -14027,6 +14039,126 @@
       "target": "security_master.security_raw_prices.price_unit",
       "target_kind": "table column",
       "target_name": "security_raw_prices",
+      "target_schema": "security_master"
+    },
+    {
+      "fingerprint": "048b6549fb470eba64fce3074c115da93a03e786c5f517c64d364bf741e4276b",
+      "kind": "normal",
+      "source": "security_master.security_revision_impact_binding_check on security_master.security_master_revisions",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "security_master",
+      "target": "security_master.security_master_revisions.reviewed_canonical_version",
+      "target_kind": "table column",
+      "target_name": "security_master_revisions",
+      "target_schema": "security_master"
+    },
+    {
+      "fingerprint": "6a48d92184cc161dd3497165fa4c0760fa7f5bf4ac0ce6ead0687d9d52885593",
+      "kind": "normal",
+      "source": "security_master.security_revision_impact_binding_check on security_master.security_master_revisions",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "security_master",
+      "target": "security_master.security_master_revisions.reviewed_impact_receipt_id",
+      "target_kind": "table column",
+      "target_name": "security_master_revisions",
+      "target_schema": "security_master"
+    },
+    {
+      "fingerprint": "690682e3c0e3fa28abb9bc2b22bab27ed3e414a8668017ea1ea7688d3863adf1",
+      "kind": "normal",
+      "source": "security_master.security_revision_repair_context_check on security_master.security_master_revisions",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "security_master",
+      "target": "security_master.security_master_revisions.base_version",
+      "target_kind": "table column",
+      "target_name": "security_master_revisions",
+      "target_schema": "security_master"
+    },
+    {
+      "fingerprint": "227d7609768235ef9987aa5b66f86f4dfcdc6a06ed769af95aca3ed0feff1c65",
+      "kind": "normal",
+      "source": "security_master.security_revision_repair_context_check on security_master.security_master_revisions",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "security_master",
+      "target": "security_master.security_master_revisions.drafted_by",
+      "target_kind": "table column",
+      "target_name": "security_master_revisions",
+      "target_schema": "security_master"
+    },
+    {
+      "fingerprint": "43b3127e070f63dcad1dc41f22aa2357ba11a28c480d6a9560b71b1001325432",
+      "kind": "normal",
+      "source": "security_master.security_revision_repair_context_check on security_master.security_master_revisions",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "security_master",
+      "target": "security_master.security_master_revisions.field_base_recorded",
+      "target_kind": "table column",
+      "target_name": "security_master_revisions",
+      "target_schema": "security_master"
+    },
+    {
+      "fingerprint": "ffa28a7b895c8f4eb46aeadaebe2855f01737363d426a4bb621a8928b3acce83",
+      "kind": "normal",
+      "source": "security_master.security_revision_repair_context_check on security_master.security_master_revisions",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "security_master",
+      "target": "security_master.security_master_revisions.field_base_value",
+      "target_kind": "table column",
+      "target_name": "security_master_revisions",
+      "target_schema": "security_master"
+    },
+    {
+      "fingerprint": "c0190f11f02dc4e5600f89402c89040f749bbd3124f98c84517a4ec902a9ab47",
+      "kind": "normal",
+      "source": "security_master.security_revision_repair_context_check on security_master.security_master_revisions",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "security_master",
+      "target": "security_master.security_master_revisions.field_value_recorded",
+      "target_kind": "table column",
+      "target_name": "security_master_revisions",
+      "target_schema": "security_master"
+    },
+    {
+      "fingerprint": "fbc5ed02a7fb6db60823b36d804d7f7761495847978fdb60c68f30f808634312",
+      "kind": "normal",
+      "source": "security_master.security_revision_repair_context_check on security_master.security_master_revisions",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "security_master",
+      "target": "security_master.security_master_revisions.repair_batch_id",
+      "target_kind": "table column",
+      "target_name": "security_master_revisions",
+      "target_schema": "security_master"
+    },
+    {
+      "fingerprint": "559a9f1572265798bd34fbd0befd9c8e5d30bf2d2ca4dc49aa257ef7eb72cfa7",
+      "kind": "normal",
+      "source": "security_master.security_revision_repair_context_check on security_master.security_master_revisions",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "security_master",
+      "target": "security_master.security_master_revisions.repair_evidence_id",
+      "target_kind": "table column",
+      "target_name": "security_master_revisions",
+      "target_schema": "security_master"
+    },
+    {
+      "fingerprint": "3fb84cf0d9327f6a28447993343a638e33146aff00d7c070683b26ec2211a7dd",
+      "kind": "normal",
+      "source": "security_master.security_revision_repair_context_check on security_master.security_master_revisions",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "security_master",
+      "target": "security_master.security_master_revisions.repair_evidence_sha256",
+      "target_kind": "table column",
+      "target_name": "security_master_revisions",
       "target_schema": "security_master"
     },
     {
@@ -24959,6 +25091,10 @@
       "object": "column:security_master.reconciliation_result.created_at"
     },
     {
+      "fingerprint": "7a0a91bf66e0e9940a5516ad9e9728d83d5d6ff90ac3978f60039eacec2df07d",
+      "object": "column:security_master.reconciliation_result.evidence_json"
+    },
+    {
       "fingerprint": "7b889fbc5348e0ba6ed6cb5d8e9b64c6e3efb2d7ee47fbfd33ee1f63b634e4f5",
       "object": "column:security_master.reconciliation_result.expected_amount"
     },
@@ -25009,6 +25145,10 @@
     {
       "fingerprint": "80f387deb77485588e3742efae2cd24bba211d059d934e9f68b33a5e39188029",
       "object": "column:security_master.reconciliation_run.completed_at"
+    },
+    {
+      "fingerprint": "531e1fd7257c27984b51a10d40c6006dd931707f7a5160e28e1cf307153151f8",
+      "object": "column:security_master.reconciliation_run.evidence_json"
     },
     {
       "fingerprint": "7b3945594546ae08dfea3e52d9299cbf09acab26020bda7d54e7aca3b1ccff80",
@@ -25799,6 +25939,10 @@
       "object": "column:security_master.security_master_revisions.created_at"
     },
     {
+      "fingerprint": "91e9904e09615bedec2ee18b9bef99823c75c542bac6d007161d4622516d7d98",
+      "object": "column:security_master.security_master_revisions.drafted_by"
+    },
+    {
       "fingerprint": "8a76668a96ebe0be7e4d97b62872d23774c0542880d4c2fd9058ea004a88f5ee",
       "object": "column:security_master.security_master_revisions.field_base_recorded"
     },
@@ -25831,6 +25975,26 @@
       "object": "column:security_master.security_master_revisions.fund_profile_id"
     },
     {
+      "fingerprint": "8f05ab124c8e21d965ca75bae6db5a3c0fb9c172b2a5dfb502a7d5d7513ccaf8",
+      "object": "column:security_master.security_master_revisions.repair_batch_id"
+    },
+    {
+      "fingerprint": "478c56fb58ccb2a4dd6045ed312ec5520c74f6bd71a4d66a8883bda9ea3147cc",
+      "object": "column:security_master.security_master_revisions.repair_evidence_id"
+    },
+    {
+      "fingerprint": "5b03b1896c2955d8cf35a685f3ff365e1d366e2c64398deb0efae19f1954fff7",
+      "object": "column:security_master.security_master_revisions.repair_evidence_sha256"
+    },
+    {
+      "fingerprint": "1cc423c684997139e1e11233bd981019a11da9675d65ec061342912654716f3a",
+      "object": "column:security_master.security_master_revisions.reviewed_canonical_version"
+    },
+    {
+      "fingerprint": "65e1261f976516ac97869e8dae4d212957a75d0e021ca101830bba5013d1989b",
+      "object": "column:security_master.security_master_revisions.reviewed_impact_receipt_id"
+    },
+    {
       "fingerprint": "c9a52e1b1c0e9187f02f3725d0ef3b6dcac4a883743c55ef7d1cbb32bbebe125",
       "object": "column:security_master.security_master_revisions.revision_id"
     },
@@ -25841,6 +26005,10 @@
     {
       "fingerprint": "2c28e4ba6deb7a4953dbe110adf914ac3ccb7f5b4ede50df5c6abacbaf254b14",
       "object": "column:security_master.security_master_revisions.state"
+    },
+    {
+      "fingerprint": "7790767d6a015a0c6493a0a9022947c6bf391180e69d5904328da60ea03ce0b0",
+      "object": "column:security_master.security_master_revisions.submitted_by"
     },
     {
       "fingerprint": "e5ac0a2be735e34813994de4464847b9845a4e23d74d60e1ee93be4d2a03b2a1",
@@ -28867,6 +29035,10 @@
       "object": "constraint:ledger.operations_continuity_workflows.operations_continuity_workflows_pkey"
     },
     {
+      "fingerprint": "bb6d5ff970d1ec2fdde2f38a8d7c7f11453ceb082862382dc54523aef19afa31",
+      "object": "constraint:ledger.operations_continuity_workflows.operations_workflow_purpose_check"
+    },
+    {
       "fingerprint": "119ad2fdb0605b0e4d10427a933641df92083c652cd280597215a5dbc2a758ba",
       "object": "constraint:ledger.period_close_events.ck_period_close_events_balance_checkpoint_hash"
     },
@@ -31203,6 +31375,14 @@
       "object": "constraint:security_master.security_master_revisions.security_master_revisions_pkey"
     },
     {
+      "fingerprint": "9237f4f9e9f37c474fcf125c4780ec7e42629bec5df5a5299de06da78552cee5",
+      "object": "constraint:security_master.security_master_revisions.security_revision_impact_binding_check"
+    },
+    {
+      "fingerprint": "ce17ead7d0107ee898f44f3563fcdfe3e547872e846f3ee11642a12161487c48",
+      "object": "constraint:security_master.security_master_revisions.security_revision_repair_context_check"
+    },
+    {
       "fingerprint": "5acbd046229482cdf96bd12520b843b07e1a84204ba2e701c59c4e9b955cd23f",
       "object": "constraint:security_master.security_master_terms_capability_floor.security_master_terms_capabi_minimum_declared_mapping_ver_check"
     },
@@ -33441,6 +33621,10 @@
     {
       "fingerprint": "75192e323d67ed435ffae22b3f89e786888e4931ec05e846c2ae8bcda2b12cd1",
       "object": "dependency:ledger.operations_continuity_audit_workflow_id_fkey on ledger.operations_continuity_audit->ledger.operations_continuity_workflows_pkey:normal"
+    },
+    {
+      "fingerprint": "f37f516d5bd45da831e75d189622cdc01e79b8a2ae431b37034e51b2620d4ca5",
+      "object": "dependency:ledger.operations_workflow_purpose_check on ledger.operations_continuity_workflows->ledger.operations_continuity_workflows.workflow_json:normal"
     },
     {
       "fingerprint": "3d86d46c218bdda04fbc7318c2d4970f595643fb12c3068561472361a69e5e1d",
@@ -36091,6 +36275,46 @@
       "object": "dependency:security_master.security_raw_prices_unit_check on security_master.security_raw_prices->security_master.security_raw_prices.price_unit:normal"
     },
     {
+      "fingerprint": "048b6549fb470eba64fce3074c115da93a03e786c5f517c64d364bf741e4276b",
+      "object": "dependency:security_master.security_revision_impact_binding_check on security_master.security_master_revisions->security_master.security_master_revisions.reviewed_canonical_version:normal"
+    },
+    {
+      "fingerprint": "6a48d92184cc161dd3497165fa4c0760fa7f5bf4ac0ce6ead0687d9d52885593",
+      "object": "dependency:security_master.security_revision_impact_binding_check on security_master.security_master_revisions->security_master.security_master_revisions.reviewed_impact_receipt_id:normal"
+    },
+    {
+      "fingerprint": "690682e3c0e3fa28abb9bc2b22bab27ed3e414a8668017ea1ea7688d3863adf1",
+      "object": "dependency:security_master.security_revision_repair_context_check on security_master.security_master_revisions->security_master.security_master_revisions.base_version:normal"
+    },
+    {
+      "fingerprint": "227d7609768235ef9987aa5b66f86f4dfcdc6a06ed769af95aca3ed0feff1c65",
+      "object": "dependency:security_master.security_revision_repair_context_check on security_master.security_master_revisions->security_master.security_master_revisions.drafted_by:normal"
+    },
+    {
+      "fingerprint": "43b3127e070f63dcad1dc41f22aa2357ba11a28c480d6a9560b71b1001325432",
+      "object": "dependency:security_master.security_revision_repair_context_check on security_master.security_master_revisions->security_master.security_master_revisions.field_base_recorded:normal"
+    },
+    {
+      "fingerprint": "ffa28a7b895c8f4eb46aeadaebe2855f01737363d426a4bb621a8928b3acce83",
+      "object": "dependency:security_master.security_revision_repair_context_check on security_master.security_master_revisions->security_master.security_master_revisions.field_base_value:normal"
+    },
+    {
+      "fingerprint": "c0190f11f02dc4e5600f89402c89040f749bbd3124f98c84517a4ec902a9ab47",
+      "object": "dependency:security_master.security_revision_repair_context_check on security_master.security_master_revisions->security_master.security_master_revisions.field_value_recorded:normal"
+    },
+    {
+      "fingerprint": "fbc5ed02a7fb6db60823b36d804d7f7761495847978fdb60c68f30f808634312",
+      "object": "dependency:security_master.security_revision_repair_context_check on security_master.security_master_revisions->security_master.security_master_revisions.repair_batch_id:normal"
+    },
+    {
+      "fingerprint": "559a9f1572265798bd34fbd0befd9c8e5d30bf2d2ca4dc49aa257ef7eb72cfa7",
+      "object": "dependency:security_master.security_revision_repair_context_check on security_master.security_master_revisions->security_master.security_master_revisions.repair_evidence_id:normal"
+    },
+    {
+      "fingerprint": "3fb84cf0d9327f6a28447993343a638e33146aff00d7c070683b26ec2211a7dd",
+      "object": "dependency:security_master.security_revision_repair_context_check on security_master.security_master_revisions->security_master.security_master_revisions.repair_evidence_sha256:normal"
+    },
+    {
       "fingerprint": "a7fda3f752daddca237d109b4af28c582b1b22ea2f18be1d49c9d491a84d216f",
       "object": "dependency:security_master.security_underlying_links_security_id_fkey on security_master.security_underlying_links->security_master.securities.security_id:normal"
     },
@@ -36299,6 +36523,10 @@
       "object": "function:ledger.protect_open_lot_current_factor()"
     },
     {
+      "fingerprint": "4417893c9932c986c3d47408f81bfe8b0b5b2a6324628550b40be02601302d88",
+      "object": "function:ledger.protect_operations_workflow_subject()"
+    },
+    {
       "fingerprint": "6bc9cd1a91d16c35f8ea033855df575429c5db2829ab49dc337ea7480d68b34b",
       "object": "function:ledger.protect_private_capital_authority()"
     },
@@ -36473,6 +36701,10 @@
     {
       "fingerprint": "de4703e5e0d23d433e867b384f85fbc83c5d846d1bf97a55f09ae9a2be911fbe",
       "object": "function:security_master.guard_close_price_snapshot_append()"
+    },
+    {
+      "fingerprint": "48c0248dd82f3ca5d0a9f2c6210f6a30d9f645b584e346f893473b908cba1767",
+      "object": "function:security_master.protect_security_revision_review_context()"
     },
     {
       "fingerprint": "8c3a738ba4673a8ab767d318ef962674213704c16942ff0b5ee2ea0fb402420d",
@@ -37859,8 +38091,12 @@
       "object": "index:ledger.ux_operations_continuity_audit_previous_hash"
     },
     {
-      "fingerprint": "af6e075f52eb3fde4b7605917f3c3d5e3a27982a21123b38207397f7ca4151a5",
+      "fingerprint": "4d83c31ac66ad65b8f19310adb2c34a61edd5e8cdf7bffbbaf5ec124447a38f2",
       "object": "index:ledger.ux_operations_continuity_open_workflow"
+    },
+    {
+      "fingerprint": "8e48061f0612b2fec7adbe8cdc03d18b2166450bc83ec1224fe89dc86656b07d",
+      "object": "index:ledger.ux_operations_continuity_revision_subject"
     },
     {
       "fingerprint": "11edd1ec6fb218a05914cd9438d2788b4c70931638f937fb2475bae5cf008c55",
@@ -40619,7 +40855,7 @@
       "object": "schema:identity_access"
     },
     {
-      "fingerprint": "8d39a0241d05b29a6f8988a8aa92014729f9bc65352f7a74ba59c284235851d0",
+      "fingerprint": "c28a2c135ad88f1fef218522d68104969783aa83e843ebb3f37ce720a7ec473a",
       "object": "schema:ledger"
     },
     {
@@ -40639,7 +40875,7 @@
       "object": "schema:reporting"
     },
     {
-      "fingerprint": "ae4bd3ea661bce14a2396243cc80ebcebf9c6f6f4d15e296a05b978060382bf2",
+      "fingerprint": "89a45b169b8ce11676012834f4be987b1f63517ca5f9eeb9d4b6e1ef3dfdc296",
       "object": "schema:security_master"
     },
     {
@@ -41003,11 +41239,11 @@
       "object": "table:ledger.external_gl_book_policy"
     },
     {
-      "fingerprint": "f1a6df11fa11fb92cb841abc5dbe6dbc1eb191630b11d7dcb1f0ca6c6914bb68",
+      "fingerprint": "5cfc5f675526b00a474e6836658c0a65f02111dea10daa4fe2c333a25ef9fe44",
       "object": "table:ledger.external_gl_mapping_profiles"
     },
     {
-      "fingerprint": "b012c77c59afa722f3a5ce1e188bafc26764b8585c874af356e410141934a39b",
+      "fingerprint": "041964df0d2acfc16868e26f965b2f8fe204e8cd5e5855dd893bfdb36d06083f",
       "object": "table:ledger.external_gl_posting_decisions"
     },
     {
@@ -41015,11 +41251,11 @@
       "object": "table:ledger.external_gl_posting_outbox"
     },
     {
-      "fingerprint": "545da76a89a54bfc1922df6ccc915cff91db5b2da9824892dc819143afe7f04d",
+      "fingerprint": "7a0a982a51991b859687dac629de0c4321e5fbeeea3ef302ea20c3112f6ad14b",
       "object": "table:ledger.external_gl_posting_packages"
     },
     {
-      "fingerprint": "9dbb50b1548416eb3a0a8fea353bf15e1e538e525bfe9cde69e2eecba99fc650",
+      "fingerprint": "9a6324937efa0ef9f794f553986d4733707a502fde927aaa75907b8497ef87d1",
       "object": "table:ledger.external_gl_posting_receipts"
     },
     {
@@ -41155,7 +41391,7 @@
       "object": "table:ledger.operations_continuity_audit"
     },
     {
-      "fingerprint": "a58c2e170e7d6a88108e8369e1fb7437a1ea527a0c3806387c9e4062b5219c6c",
+      "fingerprint": "5eb57ed1f520d98512677b114ab60ba11878fa84669a296799896949704901b3",
       "object": "table:ledger.operations_continuity_workflows"
     },
     {
@@ -41647,11 +41883,11 @@
       "object": "table:security_master.reconciliation_exception"
     },
     {
-      "fingerprint": "53ff7040b61aa83c6e47e7577bcfd943c9532ab53730e491c5ac9045ad41358c",
+      "fingerprint": "9192a81abbe0f3bf088f4215b8e30828b0038cacd7940b6563ce1e112bd2c589",
       "object": "table:security_master.reconciliation_result"
     },
     {
-      "fingerprint": "0fb5fefb5ec56cbdad1886ce6cbc92fa9fc90ebf2a626cf8a600599ce43d73dc",
+      "fingerprint": "a00c895faeb6acdf3215a2476bc57eeb869a0329d2bd4174d3b34fea97f1e06f",
       "object": "table:security_master.reconciliation_run"
     },
     {
@@ -41723,7 +41959,7 @@
       "object": "table:security_master.security_master_quality_reports"
     },
     {
-      "fingerprint": "d9277a8c4c44f67c59e559db4daee5c32bb7bfafb77cc5f75933d5f34ee593f4",
+      "fingerprint": "8038a31b4f240b1d01ea8687593fd1e0a3740b8a2ee0e3e278dd4a6e8bd6ad60",
       "object": "table:security_master.security_master_revisions"
     },
     {
@@ -42007,6 +42243,14 @@
       "object": "trigger:ledger.external_gl_mapping_profiles.external_gl_immutable_mapping"
     },
     {
+      "fingerprint": "451f51f35ae753a30c642f845dea4de89ea9b97005dafa98f3824928deb1450c",
+      "object": "trigger:ledger.external_gl_mapping_profiles.external_gl_mapping_no_truncate"
+    },
+    {
+      "fingerprint": "33d6a1d6d32408249db34dd4d4d6eac0bd3e57e7a5bda8fcd0dba4baeffb0b96",
+      "object": "trigger:ledger.external_gl_posting_decisions.external_gl_decision_no_truncate"
+    },
+    {
       "fingerprint": "4fef6196f1027700ef2911adc1c3171e43c9d195de02d9e33e78abbc8671af6e",
       "object": "trigger:ledger.external_gl_posting_decisions.external_gl_immutable_decision"
     },
@@ -42015,8 +42259,16 @@
       "object": "trigger:ledger.external_gl_posting_packages.external_gl_immutable_package"
     },
     {
+      "fingerprint": "4d1c47771fdd2c829ea63887b19198bac0dc40b61508d8d2aa833ea56fc0fbf8",
+      "object": "trigger:ledger.external_gl_posting_packages.external_gl_package_no_truncate"
+    },
+    {
       "fingerprint": "23a2d21d16b08bd06c027e5edbbcc5a0d5bfc7df4b8ec7965529d91ddc868b2c",
       "object": "trigger:ledger.external_gl_posting_receipts.external_gl_immutable_receipt"
+    },
+    {
+      "fingerprint": "081b58d15e80424c178412f227a70220f3d1b3dde01e8a571261f0891a03dfe1",
+      "object": "trigger:ledger.external_gl_posting_receipts.external_gl_receipt_no_truncate"
     },
     {
       "fingerprint": "5e80e91f217377b69ff20500297a0e6412f2e4040552b0a236e8e6cde920272f",
@@ -42201,6 +42453,10 @@
     {
       "fingerprint": "a4d70ce81f9ae40021746acd809fee5555586cefcf3ecf2787fdac2374eb79b9",
       "object": "trigger:ledger.open_lot_backfill_reviews.protect_open_lot_backfill_evidence"
+    },
+    {
+      "fingerprint": "d73d8e8f7d6eb348c2aa7a9b0be6cd7356845f62dd64d84599403d5ee2ea5816",
+      "object": "trigger:ledger.operations_continuity_workflows.operations_workflow_subject_immutable"
     },
     {
       "fingerprint": "155dacffb9b52dc3901f76e7b4f3b71f3b6f2ce640579c431b81fd4d659a9acc",
@@ -42465,6 +42721,10 @@
     {
       "fingerprint": "483544fd5f1a7f59077deafe3a250de7fc659bce376058346718b22a76eccbd3",
       "object": "trigger:security_master.security_identifier_revisions.security_identifier_revisions_no_truncate"
+    },
+    {
+      "fingerprint": "9c68073ca1eaa56cff81e63eac9541cb51e48e8737ab354cc4499606a1142eb8",
+      "object": "trigger:security_master.security_master_revisions.security_revision_review_context_immutable"
     },
     {
       "fingerprint": "b34b65eb6dc61b5f3c65b55225b1c6f08a2f1af97d6113c0362a3d267aa249e7",
@@ -89796,6 +90056,18 @@
           "target_schema": "ledger"
         },
         {
+          "fingerprint": "f37f516d5bd45da831e75d189622cdc01e79b8a2ae431b37034e51b2620d4ca5",
+          "kind": "normal",
+          "source": "ledger.operations_workflow_purpose_check on ledger.operations_continuity_workflows",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "ledger",
+          "target": "ledger.operations_continuity_workflows.workflow_json",
+          "target_kind": "table column",
+          "target_name": "operations_continuity_workflows",
+          "target_schema": "ledger"
+        },
+        {
           "fingerprint": "3d86d46c218bdda04fbc7318c2d4970f595643fb12c3068561472361a69e5e1d",
           "kind": "normal",
           "source": "ledger.period_close_events_period_id_fkey on ledger.period_close_events",
@@ -90616,7 +90888,7 @@
       "enums": [],
       "exists": true,
       "extensions": [],
-      "fingerprint": "8d39a0241d05b29a6f8988a8aa92014729f9bc65352f7a74ba59c284235851d0",
+      "fingerprint": "c28a2c135ad88f1fef218522d68104969783aa83e843ebb3f37ce720a7ec473a",
       "foreign_tables": [],
       "functions": [
         {
@@ -91112,6 +91384,37 @@
           "security_definer": false,
           "security_labels": [],
           "signature": "protect_open_lot_current_factor()",
+          "strict": false,
+          "volatility": "volatile"
+        },
+        {
+          "acl": [
+            {
+              "grantable": false,
+              "grantee": "PUBLIC",
+              "grantor": "meridian",
+              "privilege": "execute"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "execute"
+            }
+          ],
+          "comment": null,
+          "definition_hash": "4d0e52cefd09a4facea7ad3a902e6374bbcd093a2fc8228100004f6728568182",
+          "fingerprint": "4417893c9932c986c3d47408f81bfe8b0b5b2a6324628550b40be02601302d88",
+          "kind": "function",
+          "language": "plpgsql",
+          "name": "protect_operations_workflow_subject",
+          "owner": "meridian",
+          "parallel_safety": "unsafe",
+          "result_type": "trigger",
+          "schema": "ledger",
+          "security_definer": false,
+          "security_labels": [],
+          "signature": "protect_operations_workflow_subject()",
           "strict": false,
           "volatility": "volatile"
         },
@@ -101382,7 +101685,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "f1a6df11fa11fb92cb841abc5dbe6dbc1eb191630b11d7dcb1f0ca6c6914bb68",
+          "fingerprint": "5cfc5f675526b00a474e6836658c0a65f02111dea10daa4fe2c333a25ef9fe44",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -101462,6 +101765,23 @@
               "function_signature": "refuse_external_gl_evidence_mutation()",
               "level": "row",
               "name": "external_gl_immutable_mapping",
+              "relation": "external_gl_mapping_profiles",
+              "schema": "ledger",
+              "timing": "before"
+            },
+            {
+              "comment": null,
+              "definition": "CREATE TRIGGER external_gl_mapping_no_truncate BEFORE TRUNCATE ON ledger.external_gl_mapping_profiles FOR EACH STATEMENT EXECUTE FUNCTION ledger.refuse_external_gl_evidence_mutation()",
+              "definition_hash": "6cc3d89d62bf8bb8680c91896aa2c5746b3b93f59ee644647befd82a59c120ec",
+              "enabled": "origin",
+              "events": [
+                "truncate"
+              ],
+              "fingerprint": "451f51f35ae753a30c642f845dea4de89ea9b97005dafa98f3824928deb1450c",
+              "function_schema": "ledger",
+              "function_signature": "refuse_external_gl_evidence_mutation()",
+              "level": "statement",
+              "name": "external_gl_mapping_no_truncate",
               "relation": "external_gl_mapping_profiles",
               "schema": "ledger",
               "timing": "before"
@@ -101684,7 +102004,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "b012c77c59afa722f3a5ce1e188bafc26764b8585c874af356e410141934a39b",
+          "fingerprint": "041964df0d2acfc16868e26f965b2f8fe204e8cd5e5855dd893bfdb36d06083f",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -101726,6 +102046,23 @@
           "security_labels": [],
           "sequence": null,
           "triggers": [
+            {
+              "comment": null,
+              "definition": "CREATE TRIGGER external_gl_decision_no_truncate BEFORE TRUNCATE ON ledger.external_gl_posting_decisions FOR EACH STATEMENT EXECUTE FUNCTION ledger.refuse_external_gl_evidence_mutation()",
+              "definition_hash": "27bf1bb522acd6371ea3f2df7415ee821c7a89dfa81ddd9072041bfef674a2b0",
+              "enabled": "origin",
+              "events": [
+                "truncate"
+              ],
+              "fingerprint": "33d6a1d6d32408249db34dd4d4d6eac0bd3e57e7a5bda8fcd0dba4baeffb0b96",
+              "function_schema": "ledger",
+              "function_signature": "refuse_external_gl_evidence_mutation()",
+              "level": "statement",
+              "name": "external_gl_decision_no_truncate",
+              "relation": "external_gl_posting_decisions",
+              "schema": "ledger",
+              "timing": "before"
+            },
             {
               "comment": null,
               "definition": "CREATE TRIGGER external_gl_immutable_decision BEFORE DELETE OR UPDATE ON ledger.external_gl_posting_decisions FOR EACH ROW EXECUTE FUNCTION ledger.refuse_external_gl_evidence_mutation()",
@@ -102520,7 +102857,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "545da76a89a54bfc1922df6ccc915cff91db5b2da9824892dc819143afe7f04d",
+          "fingerprint": "7a0a982a51991b859687dac629de0c4321e5fbeeea3ef302ea20c3112f6ad14b",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -102599,6 +102936,23 @@
               "function_signature": "refuse_external_gl_evidence_mutation()",
               "level": "row",
               "name": "external_gl_immutable_package",
+              "relation": "external_gl_posting_packages",
+              "schema": "ledger",
+              "timing": "before"
+            },
+            {
+              "comment": null,
+              "definition": "CREATE TRIGGER external_gl_package_no_truncate BEFORE TRUNCATE ON ledger.external_gl_posting_packages FOR EACH STATEMENT EXECUTE FUNCTION ledger.refuse_external_gl_evidence_mutation()",
+              "definition_hash": "e5d7b95142733e0c9c222fcaa1d19fa5aa8d14b81dbcafa5b8d8c4552bf708f0",
+              "enabled": "origin",
+              "events": [
+                "truncate"
+              ],
+              "fingerprint": "4d1c47771fdd2c829ea63887b19198bac0dc40b61508d8d2aa833ea56fc0fbf8",
+              "function_schema": "ledger",
+              "function_signature": "refuse_external_gl_evidence_mutation()",
+              "level": "statement",
+              "name": "external_gl_package_no_truncate",
               "relation": "external_gl_posting_packages",
               "schema": "ledger",
               "timing": "before"
@@ -102747,7 +103101,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "9dbb50b1548416eb3a0a8fea353bf15e1e538e525bfe9cde69e2eecba99fc650",
+          "fingerprint": "9a6324937efa0ef9f794f553986d4733707a502fde927aaa75907b8497ef87d1",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -102825,6 +103179,23 @@
               "function_signature": "refuse_external_gl_evidence_mutation()",
               "level": "row",
               "name": "external_gl_immutable_receipt",
+              "relation": "external_gl_posting_receipts",
+              "schema": "ledger",
+              "timing": "before"
+            },
+            {
+              "comment": null,
+              "definition": "CREATE TRIGGER external_gl_receipt_no_truncate BEFORE TRUNCATE ON ledger.external_gl_posting_receipts FOR EACH STATEMENT EXECUTE FUNCTION ledger.refuse_external_gl_evidence_mutation()",
+              "definition_hash": "4c199d7be768ce37c2ad29edfa37db6b36f8ee9d606854271adf8a165f663e00",
+              "enabled": "origin",
+              "events": [
+                "truncate"
+              ],
+              "fingerprint": "081b58d15e80424c178412f227a70220f3d1b3dde01e8a571261f0891a03dfe1",
+              "function_schema": "ledger",
+              "function_signature": "refuse_external_gl_evidence_mutation()",
+              "level": "statement",
+              "name": "external_gl_receipt_no_truncate",
               "relation": "external_gl_posting_receipts",
               "schema": "ledger",
               "timing": "before"
@@ -117073,6 +117444,26 @@
           "constraints": [
             {
               "columns": [
+                "workflow_json"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK ((NOT workflow_json ? 'purpose'::text OR jsonb_typeof(workflow_json -> 'purpose'::text) = 'string'::text) AND (COALESCE(workflow_json ->> 'purpose'::text, 'Close'::text) = ANY (ARRAY['Close'::text, 'SecurityMasterRevision'::text])) AND (COALESCE(workflow_json ->> 'purpose'::text, 'Close'::text) = 'Close'::text AND (workflow_json ->> 'subjectRevisionId'::text) IS NULL AND (workflow_json ->> 'subjectMaker'::text) IS NULL AND (workflow_json ->> 'subjectEvidenceId'::text) IS NULL AND (workflow_json ->> 'subjectEvidenceSha256'::text) IS NULL OR COALESCE(workflow_json ->> 'purpose'::text, 'Close'::text) = 'SecurityMasterRevision'::text AND (workflow_json ->> 'subjectRevisionId'::text) IS NOT NULL AND (workflow_json ->> 'subjectMaker'::text) IS NOT NULL AND length(TRIM(BOTH FROM workflow_json ->> 'subjectMaker'::text)) > 0 AND (workflow_json ->> 'subjectEvidenceId'::text) IS NOT NULL AND length(TRIM(BOTH FROM workflow_json ->> 'subjectEvidenceId'::text)) > 0 AND (workflow_json ->> 'subjectEvidenceSha256'::text) IS NOT NULL AND (workflow_json ->> 'subjectEvidenceSha256'::text) ~ '^[a-f0-9]{64}$'::text))",
+              "delete_action": null,
+              "fingerprint": "bb6d5ff970d1ec2fdde2f38a8d7c7f11453ceb082862382dc54523aef19afa31",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "operations_workflow_purpose_check",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
                 "workflow_id"
               ],
               "comment": null,
@@ -117094,7 +117485,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "a58c2e170e7d6a88108e8369e1fb7437a1ea527a0c3806387c9e4062b5219c6c",
+          "fingerprint": "5eb57ed1f520d98512677b114ab60ba11878fa84669a296799896949704901b3",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -117213,9 +117604,9 @@
             },
             {
               "comment": null,
-              "definition": "CREATE UNIQUE INDEX ux_operations_continuity_open_workflow ON ledger.operations_continuity_workflows USING btree (fund_account_id, period_id) WHERE (derived_status <> 'Closed'::text)",
+              "definition": "CREATE UNIQUE INDEX ux_operations_continuity_open_workflow ON ledger.operations_continuity_workflows USING btree (fund_account_id, period_id) WHERE ((derived_status <> 'Closed'::text) AND (COALESCE((workflow_json ->> 'purpose'::text), 'Close'::text) = 'Close'::text))",
               "expression": null,
-              "fingerprint": "af6e075f52eb3fde4b7605917f3c3d5e3a27982a21123b38207397f7ca4151a5",
+              "fingerprint": "4d83c31ac66ad65b8f19310adb2c34a61edd5e8cdf7bffbbaf5ec124447a38f2",
               "included_columns": [],
               "is_replica_identity": false,
               "key_columns": [
@@ -117227,7 +117618,29 @@
               "name": "ux_operations_continuity_open_workflow",
               "options": [],
               "owner": "meridian",
-              "predicate": "derived_status <> 'Closed'::text",
+              "predicate": "derived_status <> 'Closed'::text AND COALESCE(workflow_json ->> 'purpose'::text, 'Close'::text) = 'Close'::text",
+              "primary": false,
+              "ready": true,
+              "security_labels": [],
+              "unique": true,
+              "valid": true
+            },
+            {
+              "comment": null,
+              "definition": "CREATE UNIQUE INDEX ux_operations_continuity_revision_subject ON ledger.operations_continuity_workflows USING btree ((((workflow_json ->> 'subjectRevisionId'::text))::uuid)) WHERE ((workflow_json ->> 'purpose'::text) = 'SecurityMasterRevision'::text)",
+              "expression": "(workflow_json ->> 'subjectRevisionId'::text)::uuid",
+              "fingerprint": "8e48061f0612b2fec7adbe8cdc03d18b2166450bc83ec1224fe89dc86656b07d",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "((workflow_json ->> 'subjectRevisionId'::text)::uuid)"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "ux_operations_continuity_revision_subject",
+              "options": [],
+              "owner": "meridian",
+              "predicate": "(workflow_json ->> 'purpose'::text) = 'SecurityMasterRevision'::text",
               "primary": false,
               "ready": true,
               "security_labels": [],
@@ -117248,7 +117661,25 @@
           "schema": "ledger",
           "security_labels": [],
           "sequence": null,
-          "triggers": []
+          "triggers": [
+            {
+              "comment": null,
+              "definition": "CREATE TRIGGER operations_workflow_subject_immutable BEFORE UPDATE ON ledger.operations_continuity_workflows FOR EACH ROW EXECUTE FUNCTION ledger.protect_operations_workflow_subject()",
+              "definition_hash": "08edfce8fe454a57baa448d0bb7076b3db155495e701ad1910efbad81833e447",
+              "enabled": "origin",
+              "events": [
+                "update"
+              ],
+              "fingerprint": "d73d8e8f7d6eb348c2aa7a9b0be6cd7356845f62dd64d84599403d5ee2ea5816",
+              "function_schema": "ledger",
+              "function_signature": "protect_operations_workflow_subject()",
+              "level": "row",
+              "name": "operations_workflow_subject_immutable",
+              "relation": "operations_continuity_workflows",
+              "schema": "ledger",
+              "timing": "before"
+            }
+          ]
         },
         {
           "acl": [
@@ -133203,7 +133634,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "f1a6df11fa11fb92cb841abc5dbe6dbc1eb191630b11d7dcb1f0ca6c6914bb68",
+          "fingerprint": "5cfc5f675526b00a474e6836658c0a65f02111dea10daa4fe2c333a25ef9fe44",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -133283,6 +133714,23 @@
               "function_signature": "refuse_external_gl_evidence_mutation()",
               "level": "row",
               "name": "external_gl_immutable_mapping",
+              "relation": "external_gl_mapping_profiles",
+              "schema": "ledger",
+              "timing": "before"
+            },
+            {
+              "comment": null,
+              "definition": "CREATE TRIGGER external_gl_mapping_no_truncate BEFORE TRUNCATE ON ledger.external_gl_mapping_profiles FOR EACH STATEMENT EXECUTE FUNCTION ledger.refuse_external_gl_evidence_mutation()",
+              "definition_hash": "6cc3d89d62bf8bb8680c91896aa2c5746b3b93f59ee644647befd82a59c120ec",
+              "enabled": "origin",
+              "events": [
+                "truncate"
+              ],
+              "fingerprint": "451f51f35ae753a30c642f845dea4de89ea9b97005dafa98f3824928deb1450c",
+              "function_schema": "ledger",
+              "function_signature": "refuse_external_gl_evidence_mutation()",
+              "level": "statement",
+              "name": "external_gl_mapping_no_truncate",
               "relation": "external_gl_mapping_profiles",
               "schema": "ledger",
               "timing": "before"
@@ -133452,7 +133900,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "b012c77c59afa722f3a5ce1e188bafc26764b8585c874af356e410141934a39b",
+          "fingerprint": "041964df0d2acfc16868e26f965b2f8fe204e8cd5e5855dd893bfdb36d06083f",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -133494,6 +133942,23 @@
           "security_labels": [],
           "sequence": null,
           "triggers": [
+            {
+              "comment": null,
+              "definition": "CREATE TRIGGER external_gl_decision_no_truncate BEFORE TRUNCATE ON ledger.external_gl_posting_decisions FOR EACH STATEMENT EXECUTE FUNCTION ledger.refuse_external_gl_evidence_mutation()",
+              "definition_hash": "27bf1bb522acd6371ea3f2df7415ee821c7a89dfa81ddd9072041bfef674a2b0",
+              "enabled": "origin",
+              "events": [
+                "truncate"
+              ],
+              "fingerprint": "33d6a1d6d32408249db34dd4d4d6eac0bd3e57e7a5bda8fcd0dba4baeffb0b96",
+              "function_schema": "ledger",
+              "function_signature": "refuse_external_gl_evidence_mutation()",
+              "level": "statement",
+              "name": "external_gl_decision_no_truncate",
+              "relation": "external_gl_posting_decisions",
+              "schema": "ledger",
+              "timing": "before"
+            },
             {
               "comment": null,
               "definition": "CREATE TRIGGER external_gl_immutable_decision BEFORE DELETE OR UPDATE ON ledger.external_gl_posting_decisions FOR EACH ROW EXECUTE FUNCTION ledger.refuse_external_gl_evidence_mutation()",
@@ -134288,7 +134753,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "545da76a89a54bfc1922df6ccc915cff91db5b2da9824892dc819143afe7f04d",
+          "fingerprint": "7a0a982a51991b859687dac629de0c4321e5fbeeea3ef302ea20c3112f6ad14b",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -134367,6 +134832,23 @@
               "function_signature": "refuse_external_gl_evidence_mutation()",
               "level": "row",
               "name": "external_gl_immutable_package",
+              "relation": "external_gl_posting_packages",
+              "schema": "ledger",
+              "timing": "before"
+            },
+            {
+              "comment": null,
+              "definition": "CREATE TRIGGER external_gl_package_no_truncate BEFORE TRUNCATE ON ledger.external_gl_posting_packages FOR EACH STATEMENT EXECUTE FUNCTION ledger.refuse_external_gl_evidence_mutation()",
+              "definition_hash": "e5d7b95142733e0c9c222fcaa1d19fa5aa8d14b81dbcafa5b8d8c4552bf708f0",
+              "enabled": "origin",
+              "events": [
+                "truncate"
+              ],
+              "fingerprint": "4d1c47771fdd2c829ea63887b19198bac0dc40b61508d8d2aa833ea56fc0fbf8",
+              "function_schema": "ledger",
+              "function_signature": "refuse_external_gl_evidence_mutation()",
+              "level": "statement",
+              "name": "external_gl_package_no_truncate",
               "relation": "external_gl_posting_packages",
               "schema": "ledger",
               "timing": "before"
@@ -134515,7 +134997,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "9dbb50b1548416eb3a0a8fea353bf15e1e538e525bfe9cde69e2eecba99fc650",
+          "fingerprint": "9a6324937efa0ef9f794f553986d4733707a502fde927aaa75907b8497ef87d1",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -134593,6 +135075,23 @@
               "function_signature": "refuse_external_gl_evidence_mutation()",
               "level": "row",
               "name": "external_gl_immutable_receipt",
+              "relation": "external_gl_posting_receipts",
+              "schema": "ledger",
+              "timing": "before"
+            },
+            {
+              "comment": null,
+              "definition": "CREATE TRIGGER external_gl_receipt_no_truncate BEFORE TRUNCATE ON ledger.external_gl_posting_receipts FOR EACH STATEMENT EXECUTE FUNCTION ledger.refuse_external_gl_evidence_mutation()",
+              "definition_hash": "4c199d7be768ce37c2ad29edfa37db6b36f8ee9d606854271adf8a165f663e00",
+              "enabled": "origin",
+              "events": [
+                "truncate"
+              ],
+              "fingerprint": "081b58d15e80424c178412f227a70220f3d1b3dde01e8a571261f0891a03dfe1",
+              "function_schema": "ledger",
+              "function_signature": "refuse_external_gl_evidence_mutation()",
+              "level": "statement",
+              "name": "external_gl_receipt_no_truncate",
               "relation": "external_gl_posting_receipts",
               "schema": "ledger",
               "timing": "before"
@@ -148537,6 +149036,26 @@
           "constraints": [
             {
               "columns": [
+                "workflow_json"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK ((NOT workflow_json ? 'purpose'::text OR jsonb_typeof(workflow_json -> 'purpose'::text) = 'string'::text) AND (COALESCE(workflow_json ->> 'purpose'::text, 'Close'::text) = ANY (ARRAY['Close'::text, 'SecurityMasterRevision'::text])) AND (COALESCE(workflow_json ->> 'purpose'::text, 'Close'::text) = 'Close'::text AND (workflow_json ->> 'subjectRevisionId'::text) IS NULL AND (workflow_json ->> 'subjectMaker'::text) IS NULL AND (workflow_json ->> 'subjectEvidenceId'::text) IS NULL AND (workflow_json ->> 'subjectEvidenceSha256'::text) IS NULL OR COALESCE(workflow_json ->> 'purpose'::text, 'Close'::text) = 'SecurityMasterRevision'::text AND (workflow_json ->> 'subjectRevisionId'::text) IS NOT NULL AND (workflow_json ->> 'subjectMaker'::text) IS NOT NULL AND length(TRIM(BOTH FROM workflow_json ->> 'subjectMaker'::text)) > 0 AND (workflow_json ->> 'subjectEvidenceId'::text) IS NOT NULL AND length(TRIM(BOTH FROM workflow_json ->> 'subjectEvidenceId'::text)) > 0 AND (workflow_json ->> 'subjectEvidenceSha256'::text) IS NOT NULL AND (workflow_json ->> 'subjectEvidenceSha256'::text) ~ '^[a-f0-9]{64}$'::text))",
+              "delete_action": null,
+              "fingerprint": "bb6d5ff970d1ec2fdde2f38a8d7c7f11453ceb082862382dc54523aef19afa31",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "operations_workflow_purpose_check",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
                 "workflow_id"
               ],
               "comment": null,
@@ -148558,7 +149077,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "a58c2e170e7d6a88108e8369e1fb7437a1ea527a0c3806387c9e4062b5219c6c",
+          "fingerprint": "5eb57ed1f520d98512677b114ab60ba11878fa84669a296799896949704901b3",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -148677,9 +149196,9 @@
             },
             {
               "comment": null,
-              "definition": "CREATE UNIQUE INDEX ux_operations_continuity_open_workflow ON ledger.operations_continuity_workflows USING btree (fund_account_id, period_id) WHERE (derived_status <> 'Closed'::text)",
+              "definition": "CREATE UNIQUE INDEX ux_operations_continuity_open_workflow ON ledger.operations_continuity_workflows USING btree (fund_account_id, period_id) WHERE ((derived_status <> 'Closed'::text) AND (COALESCE((workflow_json ->> 'purpose'::text), 'Close'::text) = 'Close'::text))",
               "expression": null,
-              "fingerprint": "af6e075f52eb3fde4b7605917f3c3d5e3a27982a21123b38207397f7ca4151a5",
+              "fingerprint": "4d83c31ac66ad65b8f19310adb2c34a61edd5e8cdf7bffbbaf5ec124447a38f2",
               "included_columns": [],
               "is_replica_identity": false,
               "key_columns": [
@@ -148691,7 +149210,29 @@
               "name": "ux_operations_continuity_open_workflow",
               "options": [],
               "owner": "meridian",
-              "predicate": "derived_status <> 'Closed'::text",
+              "predicate": "derived_status <> 'Closed'::text AND COALESCE(workflow_json ->> 'purpose'::text, 'Close'::text) = 'Close'::text",
+              "primary": false,
+              "ready": true,
+              "security_labels": [],
+              "unique": true,
+              "valid": true
+            },
+            {
+              "comment": null,
+              "definition": "CREATE UNIQUE INDEX ux_operations_continuity_revision_subject ON ledger.operations_continuity_workflows USING btree ((((workflow_json ->> 'subjectRevisionId'::text))::uuid)) WHERE ((workflow_json ->> 'purpose'::text) = 'SecurityMasterRevision'::text)",
+              "expression": "(workflow_json ->> 'subjectRevisionId'::text)::uuid",
+              "fingerprint": "8e48061f0612b2fec7adbe8cdc03d18b2166450bc83ec1224fe89dc86656b07d",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "((workflow_json ->> 'subjectRevisionId'::text)::uuid)"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "ux_operations_continuity_revision_subject",
+              "options": [],
+              "owner": "meridian",
+              "predicate": "(workflow_json ->> 'purpose'::text) = 'SecurityMasterRevision'::text",
               "primary": false,
               "ready": true,
               "security_labels": [],
@@ -148712,7 +149253,25 @@
           "schema": "ledger",
           "security_labels": [],
           "sequence": null,
-          "triggers": []
+          "triggers": [
+            {
+              "comment": null,
+              "definition": "CREATE TRIGGER operations_workflow_subject_immutable BEFORE UPDATE ON ledger.operations_continuity_workflows FOR EACH ROW EXECUTE FUNCTION ledger.protect_operations_workflow_subject()",
+              "definition_hash": "08edfce8fe454a57baa448d0bb7076b3db155495e701ad1910efbad81833e447",
+              "enabled": "origin",
+              "events": [
+                "update"
+              ],
+              "fingerprint": "d73d8e8f7d6eb348c2aa7a9b0be6cd7356845f62dd64d84599403d5ee2ea5816",
+              "function_schema": "ledger",
+              "function_signature": "protect_operations_workflow_subject()",
+              "level": "row",
+              "name": "operations_workflow_subject_immutable",
+              "relation": "operations_continuity_workflows",
+              "schema": "ledger",
+              "timing": "before"
+            }
+          ]
         },
         {
           "acl": [
@@ -154705,6 +155264,40 @@
         },
         {
           "comment": null,
+          "definition": "CREATE TRIGGER external_gl_mapping_no_truncate BEFORE TRUNCATE ON ledger.external_gl_mapping_profiles FOR EACH STATEMENT EXECUTE FUNCTION ledger.refuse_external_gl_evidence_mutation()",
+          "definition_hash": "6cc3d89d62bf8bb8680c91896aa2c5746b3b93f59ee644647befd82a59c120ec",
+          "enabled": "origin",
+          "events": [
+            "truncate"
+          ],
+          "fingerprint": "451f51f35ae753a30c642f845dea4de89ea9b97005dafa98f3824928deb1450c",
+          "function_schema": "ledger",
+          "function_signature": "refuse_external_gl_evidence_mutation()",
+          "level": "statement",
+          "name": "external_gl_mapping_no_truncate",
+          "relation": "external_gl_mapping_profiles",
+          "schema": "ledger",
+          "timing": "before"
+        },
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER external_gl_decision_no_truncate BEFORE TRUNCATE ON ledger.external_gl_posting_decisions FOR EACH STATEMENT EXECUTE FUNCTION ledger.refuse_external_gl_evidence_mutation()",
+          "definition_hash": "27bf1bb522acd6371ea3f2df7415ee821c7a89dfa81ddd9072041bfef674a2b0",
+          "enabled": "origin",
+          "events": [
+            "truncate"
+          ],
+          "fingerprint": "33d6a1d6d32408249db34dd4d4d6eac0bd3e57e7a5bda8fcd0dba4baeffb0b96",
+          "function_schema": "ledger",
+          "function_signature": "refuse_external_gl_evidence_mutation()",
+          "level": "statement",
+          "name": "external_gl_decision_no_truncate",
+          "relation": "external_gl_posting_decisions",
+          "schema": "ledger",
+          "timing": "before"
+        },
+        {
+          "comment": null,
           "definition": "CREATE TRIGGER external_gl_immutable_decision BEFORE DELETE OR UPDATE ON ledger.external_gl_posting_decisions FOR EACH ROW EXECUTE FUNCTION ledger.refuse_external_gl_evidence_mutation()",
           "definition_hash": "d679156e7bfde5e20631a1eaa18c6ca5a5c2fa4c30f0c504184a20a5c5518e41",
           "enabled": "origin",
@@ -154741,6 +155334,23 @@
         },
         {
           "comment": null,
+          "definition": "CREATE TRIGGER external_gl_package_no_truncate BEFORE TRUNCATE ON ledger.external_gl_posting_packages FOR EACH STATEMENT EXECUTE FUNCTION ledger.refuse_external_gl_evidence_mutation()",
+          "definition_hash": "e5d7b95142733e0c9c222fcaa1d19fa5aa8d14b81dbcafa5b8d8c4552bf708f0",
+          "enabled": "origin",
+          "events": [
+            "truncate"
+          ],
+          "fingerprint": "4d1c47771fdd2c829ea63887b19198bac0dc40b61508d8d2aa833ea56fc0fbf8",
+          "function_schema": "ledger",
+          "function_signature": "refuse_external_gl_evidence_mutation()",
+          "level": "statement",
+          "name": "external_gl_package_no_truncate",
+          "relation": "external_gl_posting_packages",
+          "schema": "ledger",
+          "timing": "before"
+        },
+        {
+          "comment": null,
           "definition": "CREATE TRIGGER external_gl_immutable_receipt BEFORE DELETE OR UPDATE ON ledger.external_gl_posting_receipts FOR EACH ROW EXECUTE FUNCTION ledger.refuse_external_gl_evidence_mutation()",
           "definition_hash": "f54413b3d6d1a3ffbf2f2e7beb9f238b1f86631841c59d172f804587fb470ad2",
           "enabled": "origin",
@@ -154753,6 +155363,23 @@
           "function_signature": "refuse_external_gl_evidence_mutation()",
           "level": "row",
           "name": "external_gl_immutable_receipt",
+          "relation": "external_gl_posting_receipts",
+          "schema": "ledger",
+          "timing": "before"
+        },
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER external_gl_receipt_no_truncate BEFORE TRUNCATE ON ledger.external_gl_posting_receipts FOR EACH STATEMENT EXECUTE FUNCTION ledger.refuse_external_gl_evidence_mutation()",
+          "definition_hash": "4c199d7be768ce37c2ad29edfa37db6b36f8ee9d606854271adf8a165f663e00",
+          "enabled": "origin",
+          "events": [
+            "truncate"
+          ],
+          "fingerprint": "081b58d15e80424c178412f227a70220f3d1b3dde01e8a571261f0891a03dfe1",
+          "function_schema": "ledger",
+          "function_signature": "refuse_external_gl_evidence_mutation()",
+          "level": "statement",
+          "name": "external_gl_receipt_no_truncate",
           "relation": "external_gl_posting_receipts",
           "schema": "ledger",
           "timing": "before"
@@ -155559,6 +156186,23 @@
           "level": "row",
           "name": "protect_open_lot_backfill_evidence",
           "relation": "open_lot_backfill_reviews",
+          "schema": "ledger",
+          "timing": "before"
+        },
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER operations_workflow_subject_immutable BEFORE UPDATE ON ledger.operations_continuity_workflows FOR EACH ROW EXECUTE FUNCTION ledger.protect_operations_workflow_subject()",
+          "definition_hash": "08edfce8fe454a57baa448d0bb7076b3db155495e701ad1910efbad81833e447",
+          "enabled": "origin",
+          "events": [
+            "update"
+          ],
+          "fingerprint": "d73d8e8f7d6eb348c2aa7a9b0be6cd7356845f62dd64d84599403d5ee2ea5816",
+          "function_schema": "ledger",
+          "function_signature": "protect_operations_workflow_subject()",
+          "level": "row",
+          "name": "operations_workflow_subject_immutable",
+          "relation": "operations_continuity_workflows",
           "schema": "ledger",
           "timing": "before"
         },
@@ -187122,6 +187766,126 @@
           "target_schema": "security_master"
         },
         {
+          "fingerprint": "048b6549fb470eba64fce3074c115da93a03e786c5f517c64d364bf741e4276b",
+          "kind": "normal",
+          "source": "security_master.security_revision_impact_binding_check on security_master.security_master_revisions",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "security_master",
+          "target": "security_master.security_master_revisions.reviewed_canonical_version",
+          "target_kind": "table column",
+          "target_name": "security_master_revisions",
+          "target_schema": "security_master"
+        },
+        {
+          "fingerprint": "6a48d92184cc161dd3497165fa4c0760fa7f5bf4ac0ce6ead0687d9d52885593",
+          "kind": "normal",
+          "source": "security_master.security_revision_impact_binding_check on security_master.security_master_revisions",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "security_master",
+          "target": "security_master.security_master_revisions.reviewed_impact_receipt_id",
+          "target_kind": "table column",
+          "target_name": "security_master_revisions",
+          "target_schema": "security_master"
+        },
+        {
+          "fingerprint": "690682e3c0e3fa28abb9bc2b22bab27ed3e414a8668017ea1ea7688d3863adf1",
+          "kind": "normal",
+          "source": "security_master.security_revision_repair_context_check on security_master.security_master_revisions",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "security_master",
+          "target": "security_master.security_master_revisions.base_version",
+          "target_kind": "table column",
+          "target_name": "security_master_revisions",
+          "target_schema": "security_master"
+        },
+        {
+          "fingerprint": "227d7609768235ef9987aa5b66f86f4dfcdc6a06ed769af95aca3ed0feff1c65",
+          "kind": "normal",
+          "source": "security_master.security_revision_repair_context_check on security_master.security_master_revisions",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "security_master",
+          "target": "security_master.security_master_revisions.drafted_by",
+          "target_kind": "table column",
+          "target_name": "security_master_revisions",
+          "target_schema": "security_master"
+        },
+        {
+          "fingerprint": "43b3127e070f63dcad1dc41f22aa2357ba11a28c480d6a9560b71b1001325432",
+          "kind": "normal",
+          "source": "security_master.security_revision_repair_context_check on security_master.security_master_revisions",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "security_master",
+          "target": "security_master.security_master_revisions.field_base_recorded",
+          "target_kind": "table column",
+          "target_name": "security_master_revisions",
+          "target_schema": "security_master"
+        },
+        {
+          "fingerprint": "ffa28a7b895c8f4eb46aeadaebe2855f01737363d426a4bb621a8928b3acce83",
+          "kind": "normal",
+          "source": "security_master.security_revision_repair_context_check on security_master.security_master_revisions",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "security_master",
+          "target": "security_master.security_master_revisions.field_base_value",
+          "target_kind": "table column",
+          "target_name": "security_master_revisions",
+          "target_schema": "security_master"
+        },
+        {
+          "fingerprint": "c0190f11f02dc4e5600f89402c89040f749bbd3124f98c84517a4ec902a9ab47",
+          "kind": "normal",
+          "source": "security_master.security_revision_repair_context_check on security_master.security_master_revisions",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "security_master",
+          "target": "security_master.security_master_revisions.field_value_recorded",
+          "target_kind": "table column",
+          "target_name": "security_master_revisions",
+          "target_schema": "security_master"
+        },
+        {
+          "fingerprint": "fbc5ed02a7fb6db60823b36d804d7f7761495847978fdb60c68f30f808634312",
+          "kind": "normal",
+          "source": "security_master.security_revision_repair_context_check on security_master.security_master_revisions",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "security_master",
+          "target": "security_master.security_master_revisions.repair_batch_id",
+          "target_kind": "table column",
+          "target_name": "security_master_revisions",
+          "target_schema": "security_master"
+        },
+        {
+          "fingerprint": "559a9f1572265798bd34fbd0befd9c8e5d30bf2d2ca4dc49aa257ef7eb72cfa7",
+          "kind": "normal",
+          "source": "security_master.security_revision_repair_context_check on security_master.security_master_revisions",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "security_master",
+          "target": "security_master.security_master_revisions.repair_evidence_id",
+          "target_kind": "table column",
+          "target_name": "security_master_revisions",
+          "target_schema": "security_master"
+        },
+        {
+          "fingerprint": "3fb84cf0d9327f6a28447993343a638e33146aff00d7c070683b26ec2211a7dd",
+          "kind": "normal",
+          "source": "security_master.security_revision_repair_context_check on security_master.security_master_revisions",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "security_master",
+          "target": "security_master.security_master_revisions.repair_evidence_sha256",
+          "target_kind": "table column",
+          "target_name": "security_master_revisions",
+          "target_schema": "security_master"
+        },
+        {
           "fingerprint": "a7fda3f752daddca237d109b4af28c582b1b22ea2f18be1d49c9d491a84d216f",
           "kind": "normal",
           "source": "security_master.security_underlying_links_security_id_fkey on security_master.security_underlying_links",
@@ -187462,7 +188226,7 @@
       "enums": [],
       "exists": true,
       "extensions": [],
-      "fingerprint": "ae4bd3ea661bce14a2396243cc80ebcebf9c6f6f4d15e296a05b978060382bf2",
+      "fingerprint": "89a45b169b8ce11676012834f4be987b1f63517ca5f9eeb9d4b6e1ef3dfdc296",
       "foreign_tables": [],
       "functions": [
         {
@@ -187586,6 +188350,37 @@
           "security_definer": false,
           "security_labels": [],
           "signature": "guard_close_price_snapshot_append()",
+          "strict": false,
+          "volatility": "volatile"
+        },
+        {
+          "acl": [
+            {
+              "grantable": false,
+              "grantee": "PUBLIC",
+              "grantor": "meridian",
+              "privilege": "execute"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "execute"
+            }
+          ],
+          "comment": null,
+          "definition_hash": "13e68c22205a0b754596f6b50530fe2b49851f7b5750908021c7dc6d4608d24d",
+          "fingerprint": "48c0248dd82f3ca5d0a9f2c6210f6a30d9f645b584e346f893473b908cba1767",
+          "kind": "function",
+          "language": "plpgsql",
+          "name": "protect_security_revision_review_context",
+          "owner": "meridian",
+          "parallel_safety": "unsafe",
+          "result_type": "trigger",
+          "schema": "security_master",
+          "security_definer": false,
+          "security_labels": [],
+          "signature": "protect_security_revision_review_context()",
           "strict": false,
           "volatility": "volatile"
         },
@@ -222112,6 +222907,22 @@
               "security_labels": [],
               "type_name": "uuid",
               "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "jsonb",
+              "default": null,
+              "fingerprint": "7a0a91bf66e0e9940a5516ad9e9728d83d5d6ff90ac3978f60039eacec2df07d",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "evidence_json",
+              "nullable": true,
+              "ordinal_position": 17,
+              "security_labels": [],
+              "type_name": "jsonb",
+              "type_schema": "pg_catalog"
             }
           ],
           "comment": null,
@@ -222227,7 +223038,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "53ff7040b61aa83c6e47e7577bcfd943c9532ab53730e491c5ac9045ad41358c",
+          "fingerprint": "9192a81abbe0f3bf088f4215b8e30828b0038cacd7940b6563ce1e112bd2c589",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -222451,6 +223262,22 @@
               "security_labels": [],
               "type_name": "text",
               "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "jsonb",
+              "default": null,
+              "fingerprint": "531e1fd7257c27984b51a10d40c6006dd931707f7a5160e28e1cf307153151f8",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "evidence_json",
+              "nullable": true,
+              "ordinal_position": 7,
+              "security_labels": [],
+              "type_name": "jsonb",
+              "type_schema": "pg_catalog"
             }
           ],
           "comment": null,
@@ -222522,7 +223349,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "0fb5fefb5ec56cbdad1886ce6cbc92fa9fc90ebf2a626cf8a600599ce43d73dc",
+          "fingerprint": "a00c895faeb6acdf3215a2476bc57eeb869a0329d2bd4174d3b34fea97f1e06f",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -229785,10 +230612,170 @@
               "security_labels": [],
               "type_name": "bool",
               "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "91e9904e09615bedec2ee18b9bef99823c75c542bac6d007161d4622516d7d98",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "drafted_by",
+              "nullable": true,
+              "ordinal_position": 17,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "7790767d6a015a0c6493a0a9022947c6bf391180e69d5904328da60ea03ce0b0",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "submitted_by",
+              "nullable": true,
+              "ordinal_position": 18,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "uuid",
+              "default": null,
+              "fingerprint": "8f05ab124c8e21d965ca75bae6db5a3c0fb9c172b2a5dfb502a7d5d7513ccaf8",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "repair_batch_id",
+              "nullable": true,
+              "ordinal_position": 19,
+              "security_labels": [],
+              "type_name": "uuid",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "478c56fb58ccb2a4dd6045ed312ec5520c74f6bd71a4d66a8883bda9ea3147cc",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "repair_evidence_id",
+              "nullable": true,
+              "ordinal_position": 20,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "5b03b1896c2955d8cf35a685f3ff365e1d366e2c64398deb0efae19f1954fff7",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "repair_evidence_sha256",
+              "nullable": true,
+              "ordinal_position": 21,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "65e1261f976516ac97869e8dae4d212957a75d0e021ca101830bba5013d1989b",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "reviewed_impact_receipt_id",
+              "nullable": true,
+              "ordinal_position": 22,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "bigint",
+              "default": null,
+              "fingerprint": "1cc423c684997139e1e11233bd981019a11da9675d65ec061342912654716f3a",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "reviewed_canonical_version",
+              "nullable": true,
+              "ordinal_position": 23,
+              "security_labels": [],
+              "type_name": "int8",
+              "type_schema": "pg_catalog"
             }
           ],
           "comment": null,
           "constraints": [
+            {
+              "columns": [
+                "reviewed_impact_receipt_id",
+                "reviewed_canonical_version"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK ((reviewed_impact_receipt_id IS NULL) = (reviewed_canonical_version IS NULL) AND (reviewed_impact_receipt_id IS NULL OR reviewed_impact_receipt_id ~ '^[a-f0-9]{64}$'::text AND reviewed_canonical_version >= 1))",
+              "delete_action": null,
+              "fingerprint": "9237f4f9e9f37c474fcf125c4780ec7e42629bec5df5a5299de06da78552cee5",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "security_revision_impact_binding_check",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
+                "repair_batch_id",
+                "drafted_by",
+                "repair_evidence_id",
+                "repair_evidence_sha256",
+                "base_version",
+                "field_base_value",
+                "field_base_recorded",
+                "field_value_recorded"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (repair_batch_id IS NULL OR drafted_by IS NOT NULL AND length(TRIM(BOTH FROM drafted_by)) > 0 AND repair_evidence_id IS NOT NULL AND length(TRIM(BOTH FROM repair_evidence_id)) > 0 AND repair_evidence_sha256 IS NOT NULL AND repair_evidence_sha256 ~ '^[a-f0-9]{64}$'::text AND base_version IS NOT NULL AND base_version >= 1 AND field_base_value IS NOT NULL AND field_base_recorded AND field_value_recorded)",
+              "delete_action": null,
+              "fingerprint": "ce17ead7d0107ee898f44f3563fcdfe3e547872e846f3ee11642a12161487c48",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "security_revision_repair_context_check",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
             {
               "columns": [
                 "revision_id"
@@ -229812,7 +230799,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "d9277a8c4c44f67c59e559db4daee5c32bb7bfafb77cc5f75933d5f34ee593f4",
+          "fingerprint": "8038a31b4f240b1d01ea8687593fd1e0a3740b8a2ee0e3e278dd4a6e8bd6ad60",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -229875,7 +230862,25 @@
           "schema": "security_master",
           "security_labels": [],
           "sequence": null,
-          "triggers": []
+          "triggers": [
+            {
+              "comment": null,
+              "definition": "CREATE TRIGGER security_revision_review_context_immutable BEFORE UPDATE ON security_master.security_master_revisions FOR EACH ROW EXECUTE FUNCTION security_master.protect_security_revision_review_context()",
+              "definition_hash": "12e4f9714b95b1c191199027da9b03b67b260fca3ace6c960350f786a8b31578",
+              "enabled": "origin",
+              "events": [
+                "update"
+              ],
+              "fingerprint": "9c68073ca1eaa56cff81e63eac9541cb51e48e8737ab354cc4499606a1142eb8",
+              "function_schema": "security_master",
+              "function_signature": "protect_security_revision_review_context()",
+              "level": "row",
+              "name": "security_revision_review_context_immutable",
+              "relation": "security_master_revisions",
+              "schema": "security_master",
+              "timing": "before"
+            }
+          ]
         },
         {
           "acl": [
@@ -274002,6 +275007,22 @@
               "security_labels": [],
               "type_name": "uuid",
               "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "jsonb",
+              "default": null,
+              "fingerprint": "7a0a91bf66e0e9940a5516ad9e9728d83d5d6ff90ac3978f60039eacec2df07d",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "evidence_json",
+              "nullable": true,
+              "ordinal_position": 17,
+              "security_labels": [],
+              "type_name": "jsonb",
+              "type_schema": "pg_catalog"
             }
           ],
           "comment": null,
@@ -274117,7 +275138,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "53ff7040b61aa83c6e47e7577bcfd943c9532ab53730e491c5ac9045ad41358c",
+          "fingerprint": "9192a81abbe0f3bf088f4215b8e30828b0038cacd7940b6563ce1e112bd2c589",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -274341,6 +275362,22 @@
               "security_labels": [],
               "type_name": "text",
               "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "jsonb",
+              "default": null,
+              "fingerprint": "531e1fd7257c27984b51a10d40c6006dd931707f7a5160e28e1cf307153151f8",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "evidence_json",
+              "nullable": true,
+              "ordinal_position": 7,
+              "security_labels": [],
+              "type_name": "jsonb",
+              "type_schema": "pg_catalog"
             }
           ],
           "comment": null,
@@ -274412,7 +275449,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "0fb5fefb5ec56cbdad1886ce6cbc92fa9fc90ebf2a626cf8a600599ce43d73dc",
+          "fingerprint": "a00c895faeb6acdf3215a2476bc57eeb869a0329d2bd4174d3b34fea97f1e06f",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -281516,10 +282553,170 @@
               "security_labels": [],
               "type_name": "bool",
               "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "91e9904e09615bedec2ee18b9bef99823c75c542bac6d007161d4622516d7d98",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "drafted_by",
+              "nullable": true,
+              "ordinal_position": 17,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "7790767d6a015a0c6493a0a9022947c6bf391180e69d5904328da60ea03ce0b0",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "submitted_by",
+              "nullable": true,
+              "ordinal_position": 18,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "uuid",
+              "default": null,
+              "fingerprint": "8f05ab124c8e21d965ca75bae6db5a3c0fb9c172b2a5dfb502a7d5d7513ccaf8",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "repair_batch_id",
+              "nullable": true,
+              "ordinal_position": 19,
+              "security_labels": [],
+              "type_name": "uuid",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "478c56fb58ccb2a4dd6045ed312ec5520c74f6bd71a4d66a8883bda9ea3147cc",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "repair_evidence_id",
+              "nullable": true,
+              "ordinal_position": 20,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "5b03b1896c2955d8cf35a685f3ff365e1d366e2c64398deb0efae19f1954fff7",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "repair_evidence_sha256",
+              "nullable": true,
+              "ordinal_position": 21,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "65e1261f976516ac97869e8dae4d212957a75d0e021ca101830bba5013d1989b",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "reviewed_impact_receipt_id",
+              "nullable": true,
+              "ordinal_position": 22,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "bigint",
+              "default": null,
+              "fingerprint": "1cc423c684997139e1e11233bd981019a11da9675d65ec061342912654716f3a",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "reviewed_canonical_version",
+              "nullable": true,
+              "ordinal_position": 23,
+              "security_labels": [],
+              "type_name": "int8",
+              "type_schema": "pg_catalog"
             }
           ],
           "comment": null,
           "constraints": [
+            {
+              "columns": [
+                "reviewed_impact_receipt_id",
+                "reviewed_canonical_version"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK ((reviewed_impact_receipt_id IS NULL) = (reviewed_canonical_version IS NULL) AND (reviewed_impact_receipt_id IS NULL OR reviewed_impact_receipt_id ~ '^[a-f0-9]{64}$'::text AND reviewed_canonical_version >= 1))",
+              "delete_action": null,
+              "fingerprint": "9237f4f9e9f37c474fcf125c4780ec7e42629bec5df5a5299de06da78552cee5",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "security_revision_impact_binding_check",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
+                "repair_batch_id",
+                "drafted_by",
+                "repair_evidence_id",
+                "repair_evidence_sha256",
+                "base_version",
+                "field_base_value",
+                "field_base_recorded",
+                "field_value_recorded"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (repair_batch_id IS NULL OR drafted_by IS NOT NULL AND length(TRIM(BOTH FROM drafted_by)) > 0 AND repair_evidence_id IS NOT NULL AND length(TRIM(BOTH FROM repair_evidence_id)) > 0 AND repair_evidence_sha256 IS NOT NULL AND repair_evidence_sha256 ~ '^[a-f0-9]{64}$'::text AND base_version IS NOT NULL AND base_version >= 1 AND field_base_value IS NOT NULL AND field_base_recorded AND field_value_recorded)",
+              "delete_action": null,
+              "fingerprint": "ce17ead7d0107ee898f44f3563fcdfe3e547872e846f3ee11642a12161487c48",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "security_revision_repair_context_check",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
             {
               "columns": [
                 "revision_id"
@@ -281543,7 +282740,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "d9277a8c4c44f67c59e559db4daee5c32bb7bfafb77cc5f75933d5f34ee593f4",
+          "fingerprint": "8038a31b4f240b1d01ea8687593fd1e0a3740b8a2ee0e3e278dd4a6e8bd6ad60",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -281606,7 +282803,25 @@
           "schema": "security_master",
           "security_labels": [],
           "sequence": null,
-          "triggers": []
+          "triggers": [
+            {
+              "comment": null,
+              "definition": "CREATE TRIGGER security_revision_review_context_immutable BEFORE UPDATE ON security_master.security_master_revisions FOR EACH ROW EXECUTE FUNCTION security_master.protect_security_revision_review_context()",
+              "definition_hash": "12e4f9714b95b1c191199027da9b03b67b260fca3ace6c960350f786a8b31578",
+              "enabled": "origin",
+              "events": [
+                "update"
+              ],
+              "fingerprint": "9c68073ca1eaa56cff81e63eac9541cb51e48e8737ab354cc4499606a1142eb8",
+              "function_schema": "security_master",
+              "function_signature": "protect_security_revision_review_context()",
+              "level": "row",
+              "name": "security_revision_review_context_immutable",
+              "relation": "security_master_revisions",
+              "schema": "security_master",
+              "timing": "before"
+            }
+          ]
         },
         {
           "acl": [
@@ -290945,6 +292160,23 @@
           "level": "statement",
           "name": "security_identifier_revisions_no_truncate",
           "relation": "security_identifier_revisions",
+          "schema": "security_master",
+          "timing": "before"
+        },
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER security_revision_review_context_immutable BEFORE UPDATE ON security_master.security_master_revisions FOR EACH ROW EXECUTE FUNCTION security_master.protect_security_revision_review_context()",
+          "definition_hash": "12e4f9714b95b1c191199027da9b03b67b260fca3ace6c960350f786a8b31578",
+          "enabled": "origin",
+          "events": [
+            "update"
+          ],
+          "fingerprint": "9c68073ca1eaa56cff81e63eac9541cb51e48e8737ab354cc4499606a1142eb8",
+          "function_schema": "security_master",
+          "function_signature": "protect_security_revision_review_context()",
+          "level": "row",
+          "name": "security_revision_review_context_immutable",
+          "relation": "security_master_revisions",
           "schema": "security_master",
           "timing": "before"
         },
