@@ -6,6 +6,24 @@
 
 Each entry retains source-declared members and XML summaries. See the index for lexical scope limitations.
 
+## ISecurityMasterGovernanceRequirements
+
+Qualified name: <code>Meridian.Application.SecurityMaster.ISecurityMasterGovernanceRequirements</code>. Kind: `interface`.
+
+Source: [src/Meridian.Application/SecurityMaster/SecurityMasterGovernanceRequirements.cs:89](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterGovernanceRequirements.cs#L89).
+
+The one place the three Security Master governance requirements are decided. Every enforcement point (GovernedTermAmendmentPolicy, SecurityMasterWorkbenchCommandService, SecurityAssetProfileGovernanceService, the HTTP routes and the WPF editor) reads the effective values here instead of the raw SecurityMasterWorkbenchOptions booleans, so no reader can disagree about whether a requirement is in force.
+
+```csharp
+public interface ISecurityMasterGovernanceRequirements
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>SecurityMasterGovernanceSnapshot Current { get; }</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterGovernanceRequirements.cs:92](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterGovernanceRequirements.cs#L92) | The effective requirements now. Read at each decision so the Standard profile hot-reloads. |
+
 ## ISecurityMasterHeldAmendmentStore
 
 Qualified name: <code>Meridian.Application.SecurityMaster.ISecurityMasterHeldAmendmentStore</code>. Kind: `interface`.
@@ -528,7 +546,7 @@ Declared public members:
 
 Qualified name: <code>Meridian.Application.SecurityMaster.NullRestatementCandidateResolver</code>. Kind: `class`.
 
-Source: [src/Meridian.Application/SecurityMaster/IPeriodAwareRestatementResolver.cs:80](../../../../src/Meridian.Application/SecurityMaster/IPeriodAwareRestatementResolver.cs#L80).
+Source: [src/Meridian.Application/SecurityMaster/IPeriodAwareRestatementResolver.cs:108](../../../../src/Meridian.Application/SecurityMaster/IPeriodAwareRestatementResolver.cs#L108).
 
 No-op candidate resolver retained as the fallback for hosts without a report-pack backend. The report-pack-backed resolver (ReportPackRestatementCandidateResolver in the workstation layer) is the registered default; this surfaces no packs, leaving the caller&#x27;s default-deny safety net to flag a hard-closed book for manual locate.
 
@@ -540,7 +558,7 @@ Declared public members:
 
 | Declaration | Source | Summary |
 | --- | --- | --- |
-| <code>public Task&lt;RestatementCandidateResult&gt; ResolveAsync(Guid securityId, Guid ledgerBookId, DateOnly effectiveDate, IReadOnlyList&lt;string&gt; changedFields, string? fundProfileId, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Application/SecurityMaster/IPeriodAwareRestatementResolver.cs:82](../../../../src/Meridian.Application/SecurityMaster/IPeriodAwareRestatementResolver.cs#L82) |  |
+| <code>public Task&lt;RestatementCandidateResult&gt; ResolveAsync(Guid securityId, Guid ledgerBookId, DateOnly effectiveDate, IReadOnlyList&lt;string&gt; changedFields, string? fundProfileId, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Application/SecurityMaster/IPeriodAwareRestatementResolver.cs:110](../../../../src/Meridian.Application/SecurityMaster/IPeriodAwareRestatementResolver.cs#L110) |  |
 
 ## NullSecurityMasterCashFlowService
 
@@ -819,7 +837,7 @@ Declared public members:
 
 Qualified name: <code>Meridian.Application.SecurityMaster.PeriodAwareRestatementResolver</code>. Kind: `class`.
 
-Source: [src/Meridian.Application/SecurityMaster/IPeriodAwareRestatementResolver.cs:120](../../../../src/Meridian.Application/SecurityMaster/IPeriodAwareRestatementResolver.cs#L120).
+Source: [src/Meridian.Application/SecurityMaster/IPeriodAwareRestatementResolver.cs:148](../../../../src/Meridian.Application/SecurityMaster/IPeriodAwareRestatementResolver.cs#L148).
 
 Default IPeriodAwareRestatementResolver over the authoritative ILedgerPeriodLockReader. Pure routing — it never posts; it only proposes.
 
@@ -831,8 +849,8 @@ Declared public members:
 
 | Declaration | Source | Summary |
 | --- | --- | --- |
-| <code>public PeriodAwareRestatementResolver(ILedgerPeriodLockReader lockReader, IRestatementCandidateResolver candidateResolver, ILogger&lt;PeriodAwareRestatementResolver&gt; logger);</code> | [src/Meridian.Application/SecurityMaster/IPeriodAwareRestatementResolver.cs:126](../../../../src/Meridian.Application/SecurityMaster/IPeriodAwareRestatementResolver.cs#L126) |  |
-| <code>public async Task&lt;SecurityMasterRestatementDecision&gt; ResolveAsync(SecurityMasterRevisionPublishedEvent publishedEvent, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/IPeriodAwareRestatementResolver.cs:136](../../../../src/Meridian.Application/SecurityMaster/IPeriodAwareRestatementResolver.cs#L136) |  |
+| <code>public PeriodAwareRestatementResolver(ILedgerPeriodLockReader lockReader, IRestatementCandidateResolver candidateResolver, ILogger&lt;PeriodAwareRestatementResolver&gt; logger, ISecurityTermsValidTimeReader? validTime = null);</code> | [src/Meridian.Application/SecurityMaster/IPeriodAwareRestatementResolver.cs:155](../../../../src/Meridian.Application/SecurityMaster/IPeriodAwareRestatementResolver.cs#L155) |  |
+| <code>public async Task&lt;SecurityMasterRestatementDecision&gt; ResolveAsync(SecurityMasterRevisionPublishedEvent publishedEvent, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/IPeriodAwareRestatementResolver.cs:169](../../../../src/Meridian.Application/SecurityMaster/IPeriodAwareRestatementResolver.cs#L169) |  |
 
 ## PostgresSecurityMasterConflictService
 
@@ -994,22 +1012,3 @@ Declared public members:
 | --- | --- | --- |
 | <code>public NullSecurityMasterSnapshotRegenerationService(ILogger&lt;NullSecurityMasterSnapshotRegenerationService&gt; logger);</code> | [src/Meridian.Application/SecurityMaster/Rebuild/SecurityMasterSnapshotRegenerationService.cs:102](../../../../src/Meridian.Application/SecurityMaster/Rebuild/SecurityMasterSnapshotRegenerationService.cs#L102) |  |
 | <code>public Task&lt;SecurityMasterSnapshotRegenerationResult&gt; RegenerateAsync(CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/Rebuild/SecurityMasterSnapshotRegenerationService.cs:107](../../../../src/Meridian.Application/SecurityMaster/Rebuild/SecurityMasterSnapshotRegenerationService.cs#L107) |  |
-
-## NullUflProjectionRebuilder
-
-Qualified name: <code>Meridian.Application.SecurityMaster.Rebuild.NullUflProjectionRebuilder</code>. Kind: `class`.
-
-Source: [src/Meridian.Application/SecurityMaster/Rebuild/UflProjectionRebuilder.cs:44](../../../../src/Meridian.Application/SecurityMaster/Rebuild/UflProjectionRebuilder.cs#L44).
-
-No-op projection rebuilder used when Security Master backing storage is not configured.
-
-```csharp
-public sealed class NullUflProjectionRebuilder : IUflProjectionRebuilder
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public NullUflProjectionRebuilder(ILogger&lt;NullUflProjectionRebuilder&gt; logger);</code> | [src/Meridian.Application/SecurityMaster/Rebuild/UflProjectionRebuilder.cs:48](../../../../src/Meridian.Application/SecurityMaster/Rebuild/UflProjectionRebuilder.cs#L48) |  |
-| <code>public Task RebuildAsync(string assetClass, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/Rebuild/UflProjectionRebuilder.cs:53](../../../../src/Meridian.Application/SecurityMaster/Rebuild/UflProjectionRebuilder.cs#L53) |  |
