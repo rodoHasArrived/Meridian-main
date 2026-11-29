@@ -23,19 +23,38 @@ class CentralPackageVersionTests(unittest.TestCase):
             for item in root.findall(".//PackageVersion")
         }
 
+    def test_nsubstitute_is_the_only_mocking_library(self) -> None:
+        # ci-health-021: Moq 4.21 pulls Castle.Core 5.2.1, whose proxies cannot call interface
+        # default members, and every NSubstitute substitute shares that proxy graph. Keep Moq
+        # out entirely and never pin Castle.Core onto the affected line.
+        # SubstituteProxyCompatibilityTests checks the resolved Castle.Core at test time.
+        self.assertNotIn("Moq", self.versions)
+        self.assertIn("NSubstitute", self.versions)
+        castle = self.versions.get("Castle.Core")
+        if castle is not None:
+            major, minor = (int(part) for part in castle.split(".")[:2])
+            self.assertLess((major, minor), (5, 2), "Castle.Core 5.2.x breaks interface default members")
+        offenders = []
+        for directory in ("src", "tests", "benchmarks", "build"):
+            for path in (REPO_ROOT / directory).rglob("*"):
+                if "bin" in path.parts or "obj" in path.parts or "node_modules" in path.parts:
+                    continue
+                if path.suffix in {".csproj", ".fsproj", ".props", ".targets"}:
+                    root = ET.parse(path).getroot()
+                    if any(item.attrib.get("Include") == "Moq" for item in root.iter("PackageReference")):
+                        offenders.append(str(path.relative_to(REPO_ROOT)))
+                elif path.suffix in {".cs", ".fs"}:
+                    text = path.read_text(encoding="utf-8", errors="replace")
+                    if any(line.strip() in {"using Moq;", "global using Moq;", "using Moq.Protected;"}
+                           for line in text.splitlines()):
+                        offenders.append(str(path.relative_to(REPO_ROOT)))
+        self.assertEqual(offenders, [], "Use NSubstitute; Moq must not be referenced")
+
     def test_microsoft_extensions_pins_keep_reviewed_compatible_patch_overrides(self) -> None:
-        # Hosting remains on 10.0.7. These exact, reviewed overrides meet its
-        # minimum dependency versions without permitting unreviewed major/minor drift.
-        # Configuration/DI abstractions/logging abstractions/options move together:
-        # the 10.0.14 packages depend on the matching abstraction patch floor.
-        approved_patch_overrides = {
-            "Microsoft.Extensions.Configuration": "10.0.14",
-            "Microsoft.Extensions.DependencyInjection.Abstractions": "10.0.14",
-            "Microsoft.Extensions.Hosting.Abstractions": "10.0.14",
-            "Microsoft.Extensions.Caching.Memory": "10.0.14",
-            "Microsoft.Extensions.Logging.Abstractions": "10.0.14",
-            "Microsoft.Extensions.Options": "10.0.14",
-        }
+        # The Microsoft.Extensions family moves together on one reviewed patch line.
+        # Mixing patch levels makes Hosting's dependency floors restore as NU1109
+        # package downgrades, so every pinned member must share the same version.
+        approved_patch_overrides: dict[str, str] = {}
         packages = [
             "Microsoft.Extensions.Configuration",
             "Microsoft.Extensions.Configuration.Json",
@@ -56,10 +75,10 @@ class CentralPackageVersionTests(unittest.TestCase):
 
         for package in packages:
             with self.subTest(package=package):
-                expected = approved_patch_overrides.get(package, "10.0.7")
+                expected = approved_patch_overrides.get(package, "10.0.15")
                 self.assertEqual(self.versions[package], expected)
 
-        self.assertEqual(self.versions["Microsoft.Extensions.ObjectPool"], "10.0.14")
+        self.assertEqual(self.versions["Microsoft.Extensions.ObjectPool"], "10.0.15")
 
     def test_json_stack_pins_match_system_text_json_transitives(self) -> None:
         self.assertEqual(self.versions["System.Text.Json"], "10.0.7")
@@ -81,8 +100,8 @@ class CentralPackageVersionTests(unittest.TestCase):
                 self.assertNotEqual(self.versions[package], "2.5.17677")
 
     def test_aspnet_test_host_has_central_pin(self) -> None:
-        self.assertEqual(self.versions["Microsoft.AspNetCore.Mvc.Testing"], "10.0.14")
-        self.assertEqual(self.versions["Microsoft.AspNetCore.TestHost"], "10.0.14")
+        self.assertEqual(self.versions["Microsoft.AspNetCore.Mvc.Testing"], "10.0.15")
+        self.assertEqual(self.versions["Microsoft.AspNetCore.TestHost"], "10.0.15")
 
     def test_security_transitive_pins_cover_current_audit_fixes(self) -> None:
         self.assertEqual(self.properties["CentralPackageTransitivePinningEnabled"], "true")

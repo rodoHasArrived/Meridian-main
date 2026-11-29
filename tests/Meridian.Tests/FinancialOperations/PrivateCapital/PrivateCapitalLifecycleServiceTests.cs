@@ -2,7 +2,7 @@ using FluentAssertions;
 using Meridian.Contracts.Ledger;
 using Meridian.FinancialOperations.PrivateCapital;
 using Meridian.Ledger;
-using Moq;
+using NSubstitute;
 using Xunit;
 
 namespace Meridian.Tests.FinancialOperations.PrivateCapital;
@@ -22,7 +22,7 @@ public sealed class PrivateCapitalLifecycleServiceTests
         var unapproved = first with { Revision = 2, TotalCommitment = 9_000_000m, ApprovalStatus = PrivateCapitalCommitmentApprovalStatus.Draft };
         var future = first with { Revision = 3, EffectiveFrom = Notice.AddDays(1), TotalCommitment = 10_000_000m };
         var store = Store([first, second, unapproved, future]);
-        var service = new PrivateCapitalLifecycleService(store.Object);
+        var service = new PrivateCapitalLifecycleService(store);
 
         var preview = await service.PreviewCallAsync(Scope, Request());
 
@@ -44,7 +44,7 @@ public sealed class PrivateCapitalLifecycleServiceTests
             Receipt("cash-2", "c-1", "Funding", 35_000m),
             Receipt("cash-3", "c-2", "Funding", 40_000m)
         ]);
-        var service = new PrivateCapitalLifecycleService(store.Object);
+        var service = new PrivateCapitalLifecycleService(store);
 
         var preview = await service.PreviewCallAsync(Scope, Request() with { AmountToCall = 900_000m });
 
@@ -61,23 +61,23 @@ public sealed class PrivateCapitalLifecycleServiceTests
     {
         var receipts = new List<PrivateCapitalPostingReceiptDto>();
         var store = Store([Commitment("c-1", 600_000m), Commitment("c-2", 400_000m)], receipts);
-        var service = new PrivateCapitalLifecycleService(store.Object);
+        var service = new PrivateCapitalLifecycleService(store);
         var preview = await service.PreviewCallAsync(Scope, Request());
         receipts.Add(Receipt("concurrent", "c-1", "Issuance", 50_000m));
 
         var act = () => service.CreateCallAsync(Scope, new(Request(), preview.Call!.PlanHash), "reviewer");
 
         await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*preview changed*");
-        store.Verify(x => x.SaveCallAsync(It.IsAny<PrivateCapitalCallDto>(), It.IsAny<CancellationToken>()), Times.Never);
+        _ = store.DidNotReceive().SaveCallAsync(Arg.Any<PrivateCapitalCallDto>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
     public async Task Preview_LegacyActivityRequiresOpeningReconciliation()
     {
         var store = Store([Commitment("c-1", 600_000m), Commitment("c-2", 400_000m)]);
-        store.Setup(x => x.HasUnreconciledLegacyCapitalAsync(Scope, "lp-c-1", It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        store.HasUnreconciledLegacyCapitalAsync(Scope, "lp-c-1", Arg.Any<CancellationToken>()).Returns(true);
 
-        var result = await new PrivateCapitalLifecycleService(store.Object).PreviewCallAsync(Scope, Request());
+        var result = await new PrivateCapitalLifecycleService(store).PreviewCallAsync(Scope, Request());
 
         result.IsReady.Should().BeFalse();
         result.Blockers.Should().ContainSingle(x => x.Contains("opening reconciliation", StringComparison.Ordinal));
@@ -88,18 +88,18 @@ public sealed class PrivateCapitalLifecycleServiceTests
     public async Task Retain_ExactRetryReturnsFrozenPlanAfterPostingWithoutReplanning()
     {
         var store = Store([Commitment("c-1", 600_000m), Commitment("c-2", 400_000m)]);
-        var service = new PrivateCapitalLifecycleService(store.Object);
+        var service = new PrivateCapitalLifecycleService(store);
         var call = (await service.PreviewCallAsync(Scope, Request())).Call!;
         var posted = call with
         {
             Lines = call.Lines.Select(x => x with { IssuedAmount = x.Amount, IssuanceJournalEntryId = Guid.NewGuid() }).ToArray()
         };
-        store.Setup(x => x.GetCallAsync(Scope, "call-1", It.IsAny<CancellationToken>())).ReturnsAsync(posted);
+        store.GetCallAsync(Scope, "call-1", Arg.Any<CancellationToken>()).Returns(posted);
 
         var result = await service.CreateCallAsync(Scope, new(Request(), call.PlanHash), "operator");
 
         result.Should().BeSameAs(posted);
-        store.Verify(x => x.SaveCallAsync(It.IsAny<PrivateCapitalCallDto>(), It.IsAny<CancellationToken>()), Times.Never);
+        _ = store.DidNotReceive().SaveCallAsync(Arg.Any<PrivateCapitalCallDto>(), Arg.Any<CancellationToken>());
         var conflictingRetry = () => service.CreateCallAsync(Scope,
             new(Request() with { AmountToCall = 101_000m }, call.PlanHash), "operator");
         await conflictingRetry.Should().ThrowAsync<InvalidOperationException>().WithMessage("*different reviewed request*");
@@ -108,7 +108,7 @@ public sealed class PrivateCapitalLifecycleServiceTests
     [Fact]
     public async Task Create_RejectsMissingEvidenceAndAmbiguousEffectiveDates()
     {
-        var service = new PrivateCapitalLifecycleService(new Mock<IPrivateCapitalStore>(MockBehavior.Strict).Object);
+        var service = new PrivateCapitalLifecycleService(Substitute.For<IPrivateCapitalStore>());
         var request = new CreatePrivateCapitalCommitmentRequest("c-1", "lp-1", "capital-1", 10_000m,
             Notice, Notice, null, []);
 
@@ -137,7 +137,7 @@ public sealed class PrivateCapitalLifecycleServiceTests
     public async Task PlanHash_BindsTermsAndAllocationsButExcludesClockAndPostedObservations()
     {
         var store = Store([Commitment("c-1", 600_000m), Commitment("c-2", 400_000m)]);
-        var call = (await new PrivateCapitalLifecycleService(store.Object).PreviewCallAsync(Scope, Request())).Call!;
+        var call = (await new PrivateCapitalLifecycleService(store).PreviewCallAsync(Scope, Request())).Call!;
         var observed = call with
         {
             CreatedAtUtc = DateTimeOffset.UtcNow,
@@ -151,14 +151,14 @@ public sealed class PrivateCapitalLifecycleServiceTests
             .Should().NotBe(call.PlanHash);
     }
 
-    private static Mock<IPrivateCapitalStore> Store(
+    private static IPrivateCapitalStore Store(
         IReadOnlyList<PrivateCapitalCommitmentDto> commitments, IReadOnlyList<PrivateCapitalPostingReceiptDto>? receipts = null)
     {
-        var store = new Mock<IPrivateCapitalStore>(MockBehavior.Strict);
-        store.Setup(x => x.ListCommitmentsAsync(Scope, It.IsAny<CancellationToken>())).ReturnsAsync(commitments);
-        store.Setup(x => x.ListPostingReceiptsAsync(Scope, It.IsAny<CancellationToken>())).ReturnsAsync(receipts ?? []);
-        store.Setup(x => x.HasUnreconciledLegacyCapitalAsync(Scope, It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(false);
-        store.Setup(x => x.GetCallAsync(Scope, It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync((PrivateCapitalCallDto?)null);
+        var store = Substitute.For<IPrivateCapitalStore>();
+        store.ListCommitmentsAsync(Scope, Arg.Any<CancellationToken>()).Returns(commitments);
+        store.ListPostingReceiptsAsync(Scope, Arg.Any<CancellationToken>()).Returns(receipts ?? []);
+        store.HasUnreconciledLegacyCapitalAsync(Scope, Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(false);
+        store.GetCallAsync(Scope, Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns((PrivateCapitalCallDto?)null);
         return store;
     }
 

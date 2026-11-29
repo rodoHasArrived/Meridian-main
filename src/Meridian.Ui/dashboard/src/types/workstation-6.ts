@@ -1064,6 +1064,8 @@ export interface LedgerPeriodTrialBalanceLine {
   accountType: string;
   symbol: string | null;
   financialAccountId: string | null;
+  /** Security Master key of a per-security account row (F2); `symbol` is then the display ticker. */
+  securityId?: string | null;
   debitTotal: number;
   creditTotal: number;
   balance: number;
@@ -1521,6 +1523,7 @@ export interface StrategyRunDetail {
 }
 
 export interface StrategyRunReplayProvenance {
+  dataQualityWarnings?: import("./market-data-input-evidence").MarketDataQualityWarning[] | null;
   sourceMix: StrategyRunReplaySourceCount[];
   revisions: StrategyRunReplayRevision[];
   sourceMixHash?: string | null;
@@ -1785,7 +1788,6 @@ export interface SecurityAssetProfileDraftRequest {
   lifecycleStates: string[];
   accountingImpactHints: SecurityAssetProfileAccountingImpactHint[];
   dateOrderRules: SecurityAssetProfileDateOrderRule[];
-  requestedBy: string | null;
   rationale: string;
   correlationId?: string | null;
 }
@@ -1795,7 +1797,6 @@ export interface SecurityAssetProfileApprovalRequest {
   version: number;
   effectiveFrom: string;
   approvalReference: string;
-  requestedBy: string | null;
   rationale: string;
   correlationId?: string | null;
 }
@@ -1805,7 +1806,6 @@ export interface SecurityAssetProfileRollbackRequest {
   targetVersion: number;
   effectiveFrom: string;
   approvalReference: string;
-  requestedBy: string | null;
   rationale: string;
   correlationId?: string | null;
 }

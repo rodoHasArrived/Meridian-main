@@ -8,8 +8,6 @@ using Meridian.Infrastructure.Adapters.Core;
 using Meridian.Infrastructure.Adapters.Finnhub;
 using Meridian.Infrastructure.Adapters.Fred;
 using Meridian.Infrastructure.Adapters.Tiingo;
-using Moq;
-using Moq.Protected;
 using Xunit;
 
 namespace Meridian.Tests.Backfill;
@@ -460,20 +458,14 @@ public sealed class AdditionalProviderContractTests
 
     private static HttpClient CreateMockHttpClient(string responseContent, HttpStatusCode statusCode = HttpStatusCode.OK)
     {
-        var mockHandler = new Mock<HttpMessageHandler>();
-        mockHandler.Protected()
-            .Setup<Task<HttpResponseMessage>>(
-                "SendAsync",
-                ItExpr.IsAny<HttpRequestMessage>(),
-                ItExpr.IsAny<CancellationToken>())
-            .ReturnsAsync(() =>
-            {
-                var response = new HttpResponseMessage(statusCode);
-                response.Content = new StringContent(responseContent, Encoding.UTF8, "application/json");
-                return response;
-            });
+        var handler = new StubHttpMessageHandler(_ =>
+        {
+            var response = new HttpResponseMessage(statusCode);
+            response.Content = new StringContent(responseContent, Encoding.UTF8, "application/json");
+            return response;
+        });
 
-        return new HttpClient(mockHandler.Object);
+        return new HttpClient(handler);
     }
 
     #endregion

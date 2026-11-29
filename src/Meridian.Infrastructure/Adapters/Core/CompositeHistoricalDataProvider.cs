@@ -287,7 +287,7 @@ public sealed class CompositeHistoricalDataProvider : IHistoricalDataProvider, I
         return bars.Select(bar => new HistoricalBar(
             NeedsSymbol(bar.Symbol, symbol, resolved) ? symbol : bar.Symbol,
             bar.SessionDate, bar.Open, bar.High, bar.Low, bar.Close, bar.Volume,
-            NeedsSource(bar.Source) ? provider : bar.Source, bar.SequenceNumber, bar.IsAdjusted)).ToArray();
+            NeedsSource(bar.Source) ? provider : bar.Source, bar.SequenceNumber, bar.IsAdjusted, bar.PriceBasis)).ToArray();
     }
 
     private static IReadOnlyList<AggregateBar> BindAggregateBars(
@@ -339,6 +339,7 @@ public sealed class CompositeHistoricalDataProvider : IHistoricalDataProvider, I
         CancellationToken ct,
         Action<BackfillRoutingAttempt>? captureAttempt = null)
     {
+        using var historyScope = _rotation.ObserveRequests();
         var requestStartedAt = DateTimeOffset.UtcNow;
         var retryDeadline = requestStartedAt + _maxRateLimitRetryBudget;
         var providerAttempt = 0;
@@ -531,7 +532,7 @@ public sealed class CompositeHistoricalDataProvider : IHistoricalDataProvider, I
                     {
                         var retryAfter = ExtractRetryAfter(ex);
                         HistoricalBackfillRequestScope.Current?.Throttled(provider.Name, "provider-rate-limit", null);
-                        _rotation.RecordRateLimitHit(provider.Name, retryAfter,
+                        _rotation.RecordRateLimitHit(provider.Name, retryAfter, ex,
                             HasHttpTooManyRequestsStatus(ex) ? 429 : null);
                         throttledProvider = provider.Name;
                         rateLimitedCandidates.Add(provider);

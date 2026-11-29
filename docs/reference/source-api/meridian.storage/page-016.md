@@ -6,6 +6,28 @@
 
 Each entry retains source-declared members and XML summaries. See the index for lexical scope limitations.
 
+## StorageProfilePresets
+
+Qualified name: <code>Meridian.Storage.StorageProfilePresets</code>. Kind: `class`.
+
+Source: [src/Meridian.Storage/StorageProfiles.cs:24](../../../../src/Meridian.Storage/StorageProfiles.cs#L24).
+
+Defines the default storage profile and the available preset storage configurations.
+
+```csharp
+public static class StorageProfilePresets
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public const string DefaultProfile = &quot;Research&quot;;</code> | [src/Meridian.Storage/StorageProfiles.cs:30](../../../../src/Meridian.Storage/StorageProfiles.cs#L30) | Default storage profile when none is specified. The retained Research profile ID provides balanced defaults for strategy use cases. |
+| <code>public static StorageOptions ApplyProfile(string? profile, StorageOptions options, bool useDefaultIfEmpty = true);</code> | [src/Meridian.Storage/StorageProfiles.cs:123](../../../../src/Meridian.Storage/StorageProfiles.cs#L123) | Applies a storage profile to the given options. If no profile is specified, applies the default strategy profile. |
+| <code>public static StorageProfilePreset? GetProfile(string id);</code> | [src/Meridian.Storage/StorageProfiles.cs:141](../../../../src/Meridian.Storage/StorageProfiles.cs#L141) | Gets a profile preset by ID. |
+| <code>public static StorageOptions CreateFromProfile(string? profile, string rootPath, bool? compress = null);</code> | [src/Meridian.Storage/StorageProfiles.cs:150](../../../../src/Meridian.Storage/StorageProfiles.cs#L150) | Creates storage options from a profile without requiring a base options object. Uses default profile if none specified. |
+| <code>public static IReadOnlyList&lt;StorageProfilePreset&gt; GetPresets() =&gt; …;</code> | [src/Meridian.Storage/StorageProfiles.cs:161](../../../../src/Meridian.Storage/StorageProfiles.cs#L161) |  |
+
 ## StorageQuota
 
 Qualified name: <code>Meridian.Storage.StorageQuota</code>. Kind: `class`.
@@ -202,12 +224,24 @@ public abstract class JsonFileSnapshotStore<TSnapshot> where TSnapshot : class
 
 Qualified name: <code>Meridian.Storage.Store.JsonlMarketDataStore</code>. Kind: `class`.
 
+Source: [src/Meridian.Storage/Store/JsonlMarketDataStore.Alignment.cs:17](../../../../src/Meridian.Storage/Store/JsonlMarketDataStore.Alignment.cs#L17).
+
+```csharp
+public sealed partial class JsonlMarketDataStore
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public async IAsyncEnumerable&lt;RetainedMarketEvent&gt; ReadAlignmentEventsAsync(IReadOnlySet&lt;string&gt; symbols, IReadOnlySet&lt;MarketEventType&gt; eventTypes, StorageOptions storageOptions, DateTimeOffset from, DateTimeOffset toExclusive, [EnumeratorCancellation] CancellationToken ct = default);</code> | [src/Meridian.Storage/Store/JsonlMarketDataStore.Alignment.cs:29](../../../../src/Meridian.Storage/Store/JsonlMarketDataStore.Alignment.cs#L29) | Strict, bounded archive read for deterministic transforms. An incomplete read fails the transformation rather than substituting gaps for unreadable records. |
+
 Source: [src/Meridian.Storage/Store/JsonlMarketDataStore.cs:27](../../../../src/Meridian.Storage/Store/JsonlMarketDataStore.cs#L27).
 
 IMarketDataStore implementation backed by JSONL (optionally compressed) files. Enumerates all *.jsonl files under the configured root — including any compression suffix the storage policy can emit (.gz/.gzip/.zst/.lz4/.br) — deserialises each line, and applies the MarketDataQuery predicate in-process. Concurrency posture: read-only. This type never writes, appends, or deletes — it opens each file with FileAccess.Read and shares write and delete so a concurrent writer or an archival replace does not fault the read. Writes to this JSONL tree are owned by the storage sink, so there is no mutation posture to declare here (#2697).
 
 ```csharp
-public sealed class JsonlMarketDataStore : IMarketDataStore
+public sealed partial class JsonlMarketDataStore : IMarketDataStore
 ```
 
 Declared public members:
@@ -218,6 +252,18 @@ Declared public members:
 | <code>public long MalformedLinesSkipped =&gt; …;</code> | [src/Meridian.Storage/Store/JsonlMarketDataStore.cs:58](../../../../src/Meridian.Storage/Store/JsonlMarketDataStore.cs#L58) | Number of malformed JSONL lines this store instance has skipped while reading. A non-zero value means query results are incomplete relative to the bytes on disk. |
 | <code>public long TruncatedTailsDetected =&gt; …;</code> | [src/Meridian.Storage/Store/JsonlMarketDataStore.cs:65](../../../../src/Meridian.Storage/Store/JsonlMarketDataStore.cs#L65) | Number of truncated compressed file tails this store instance has stopped at while reading. Each one means a file&#x27;s final block was torn (e.g. by a crash mid-append) and events past the tear were unrecoverable. |
 | <code>public async IAsyncEnumerable&lt;MarketEvent&gt; QueryAsync(MarketDataQuery query, [EnumeratorCancellation] CancellationToken ct = default);</code> | [src/Meridian.Storage/Store/JsonlMarketDataStore.cs:68](../../../../src/Meridian.Storage/Store/JsonlMarketDataStore.cs#L68) |  |
+
+## RetainedMarketEvent
+
+Qualified name: <code>Meridian.Storage.Store.RetainedMarketEvent</code>. Kind: `record`.
+
+Source: [src/Meridian.Storage/Store/JsonlMarketDataStore.Alignment.cs:15](../../../../src/Meridian.Storage/Store/JsonlMarketDataStore.Alignment.cs#L15).
+
+A market event with the logical archive path, line and line digest encoded in its ID.
+
+```csharp
+public sealed record RetainedMarketEvent(MarketEvent Event, string SourceId);
+```
 
 ## PostgresTenantCutoverInspector
 

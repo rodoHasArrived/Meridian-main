@@ -466,6 +466,7 @@ public static class UiApiRoutes
 
     // Passport Workbench governed-write surface (see docs/engineering/blueprints/security-master-passport-workbench.md).
     public const string SecurityMasterWorkbenchField = "/api/security-master/{securityId:guid}/workbench/field";
+    public const string SecurityMasterWorkbenchHistoricalIdentifierWindow = "/api/security-master/{securityId:guid}/workbench/historical-identifier-window";
     public const string SecurityMasterWorkbenchResolveConflict = "/api/security-master/{securityId:guid}/workbench/resolve-conflict";
     public const string SecurityMasterWorkbenchSubmit = "/api/security-master/{securityId:guid}/workbench/submit";
     public const string SecurityMasterWorkbenchApprove = "/api/security-master/{securityId:guid}/workbench/approve";
@@ -949,12 +950,6 @@ public static class UiApiRoutes
     public const string ReconciliationStatementReconciliationReportById = "/api/workstation/reconciliation/statement-reconciliation-report/{workflowId}";
     public const string ReconciliationStatementReconciliationReportResume = "/api/workstation/reconciliation/statement-reconciliation-report/{workflowId}/resume";
     public const string ReconciliationStatementReconciliationReportArtifact = "/api/workstation/reconciliation/statement-reconciliation-report/{workflowId}/artifacts/{artifactId}";
-    // Compatibility aliases keep retained pre-rename status/resume/download links recoverable.
-    // New clients and all newly persisted workflow projections use the truthful reconciliation-report name.
-    public const string ReconciliationStatementToReport = "/api/workstation/reconciliation/statement-to-report";
-    public const string ReconciliationStatementToReportById = "/api/workstation/reconciliation/statement-to-report/{workflowId}";
-    public const string ReconciliationStatementToReportResume = "/api/workstation/reconciliation/statement-to-report/{workflowId}/resume";
-    public const string ReconciliationStatementToReportArtifact = "/api/workstation/reconciliation/statement-to-report/{workflowId}/artifacts/{artifactId}";
     public const string ReconciliationStatementFetchPreview = "/api/workstation/reconciliation/statement-imports/fetch-preview";
     public const string ReconciliationStatementFetchSchedules = "/api/workstation/reconciliation/statement-fetch-schedules";
     public const string ReconciliationStatementFetchScheduleById = "/api/workstation/reconciliation/statement-fetch-schedules/{scheduleId}";
@@ -1098,6 +1093,8 @@ public static class UiApiRoutes
     public const string LedgerJournalAutomationDistributionIntake = "/api/ledger/journal-automation/distribution-intake";
     public const string LedgerFixedAssetRegister = "/api/ledger/fixed-assets";
     public const string LedgerJournalAutomationPeriodCloseIntake = "/api/ledger/journal-automation/period-close-intake";
+    public const string LedgerJournalAutomationShortCarryIntake = "/api/ledger/journal-automation/short-carry-intake";
+    public const string LedgerJournalAutomationPartnershipWaterfallIntake = "/api/ledger/journal-automation/partnership-waterfall-intake";
     public const string LedgerJournalAutomationDailyMarkToMarketPreview = "/api/ledger/journal-automation/daily-mark-to-market-preview";
     public const string LedgerJournalAutomationDailyMarkToMarketIntake = "/api/ledger/journal-automation/daily-mark-to-market-intake";
     public const string LedgerJournalAutomationDailyMarkToMarketSchedules = "/api/ledger/journal-automation/daily-mark-to-market-schedules";

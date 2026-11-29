@@ -139,124 +139,6 @@ public sealed partial class WorkstationEndpointsTests
         }
     }
 
-    [Fact]
-    public async Task MapWorkstationEndpoints_PreRenameStatementReportRoutes_ShouldProjectLegacyContractDirectly()
-    {
-        var root = Path.Combine(
-            Path.GetTempPath(),
-            "meridian-statement-to-report-compat-endpoint",
-            Guid.NewGuid().ToString("N"));
-        try
-        {
-            var intake = new RecordingStatementReconciliationIntakeAuthority();
-            var workflow = new StatementReconciliationReportWorkflowService(
-                new EndpointStatementImportService(),
-                new EndpointStatementEvidenceRetainer(),
-                new EndpointStatementRunWorkflowService(),
-                root,
-                logger: null,
-                breakQueue: null,
-                intakeAuthority: intake);
-            await using var app = await CreateAppAsync(services =>
-            {
-                services.AddSingleton(workflow);
-                services.AddSingleton<IStatementReconciliationIntakeAuthority>(intake);
-                RegisterStatementReportAuthority(services);
-            });
-            var client = app.GetTestClient();
-            using var content = BuildStatementReconciliationReportContent();
-
-            var startedResponse = await client.PostAsync(
-                UiApiRoutes.ReconciliationStatementToReport,
-                content);
-
-            startedResponse.StatusCode.Should().Be(HttpStatusCode.Created);
-#pragma warning disable CS0618 // Verifies the retained pre-rename HTTP contract.
-            var started = await startedResponse.Content.ReadFromJsonAsync<StatementToReportWorkflowDto>(
-                ServerJsonOptions);
-            started.Should().NotBeNull();
-            started!.Status.Should().Be(StatementToReportWorkflowStatusDto.Completed);
-            started.StatusRoute.Should().StartWith(
-                "/api/workstation/reconciliation/statement-to-report/");
-            started.ResumeRoute.Should().StartWith(
-                "/api/workstation/reconciliation/statement-to-report/");
-
-            var statusResponse = await client.GetAsync(started.StatusRoute);
-            statusResponse.StatusCode.Should().Be(HttpStatusCode.OK);
-            var status = await statusResponse.Content.ReadFromJsonAsync<StatementToReportWorkflowDto>(
-                ServerJsonOptions);
-            status!.Status.Should().Be(StatementToReportWorkflowStatusDto.Completed);
-
-            var resumeResponse = await client.PostAsync(started.ResumeRoute, content: null);
-            resumeResponse.StatusCode.Should().Be(HttpStatusCode.OK);
-            var resumed = await resumeResponse.Content.ReadFromJsonAsync<StatementToReportWorkflowDto>(
-                ServerJsonOptions);
-            resumed!.Status.Should().Be(StatementToReportWorkflowStatusDto.Completed);
-
-            var artifactResponse = await client.GetAsync(started.RetainedArtifacts[0].DownloadRoute);
-            artifactResponse.StatusCode.Should().Be(HttpStatusCode.OK);
-#pragma warning restore CS0618
-        }
-        finally
-        {
-            if (Directory.Exists(root))
-                Directory.Delete(root, recursive: true);
-        }
-    }
-
-    [Fact]
-    public void StatementReconciliationReport_LegacyProjection_ShouldRetainOldWireStatusAndLinks()
-    {
-        var retainedAt = DateTimeOffset.Parse("2026-07-26T12:00:00Z");
-        var canonical = new StatementReconciliationReportWorkflowDto(
-            "statement-reconciliation-report-retained",
-            StatementReconciliationReportWorkflowStatusDto.RenderingReconciliationReport,
-            3,
-            "tenant-test",
-            "company-test",
-            "Broker",
-            "fund-1",
-            "external-1",
-            new DateOnly(2026, 6, 1),
-            new DateOnly(2026, 6, 30),
-            "run-1",
-            null,
-            [
-                new StatementReconciliationReportArtifactDto(
-                    "artifact-1",
-                    "reconciliation-report-json",
-                    "report.json",
-                    "application/json",
-                    10,
-                    new string('a', 64),
-                    "/canonical-artifact",
-                    retainedAt)
-            ],
-            ["evidence-1"],
-            1,
-            1,
-            retainedAt,
-            retainedAt,
-            null,
-            null,
-            null,
-            "/canonical-status",
-            "/canonical-resume");
-
-#pragma warning disable CS0618 // Verifies the retained pre-rename wire contract.
-        var legacy = Meridian.Ui.Shared.Endpoints.WorkstationEndpoints
-            .ToLegacyStatementToReportWorkflow(canonical);
-
-        legacy.Status.Should().Be(StatementToReportWorkflowStatusDto.RenderingReport);
-        legacy.StatusRoute.Should().StartWith(
-            UiApiRoutes.ReconciliationStatementToReportById.Split('{')[0]);
-        legacy.ResumeRoute.Should().StartWith(
-            UiApiRoutes.ReconciliationStatementToReportResume.Split('{')[0]);
-        legacy.RetainedArtifacts[0].DownloadRoute.Should().Contain(
-            UiApiRoutes.ReconciliationStatementToReportArtifact.Split('{')[0]);
-#pragma warning restore CS0618
-    }
-
     [Theory]
     [InlineData("statement.bai")]
     [InlineData("statement.bai2")]
@@ -536,10 +418,12 @@ public sealed partial class WorkstationEndpointsTests
         var service = new StubReconciliationApiService();
         var accountId = Guid.NewGuid();
         var accounts = CreateStatementAccount(accountId);
+        var intake = new FixedStatementIntakeAuthority();
         await using var app = await CreateAppAsync(services =>
         {
             services.AddSingleton<IReconciliationApiService>(service);
             services.AddSingleton<IAccountQueryService>(accounts);
+            services.AddSingleton<IStatementReconciliationIntakeAuthority>(intake);
         }, currentUserPermissions: Meridian.Identity.Auth.UserPermission.AdminMaintenance);
         var client = app.GetTestClient();
 
@@ -567,6 +451,11 @@ public sealed partial class WorkstationEndpointsTests
         reconcile.StatusCode.Should().Be(HttpStatusCode.OK);
         service.CreatedRequests.Should().ContainSingle();
         service.CreatedRequests[0].ImportedBy.Should().Be("ops-user");
+        service.CreatedRequests[0].ResolvedAccountingScope.Should().Be(
+            FixedStatementIntakeAuthority.ToDto(FixedStatementIntakeAuthority.DefaultScope));
+        intake.Requests.Should().ContainSingle(item =>
+            item.TenantId == "tenant-test" && item.CompanyId == "tenant-test" &&
+            item.FundAccountId == accountId.ToString("D") && item.RequestedScope == null);
         service.ReconciledRequests.Should().ContainSingle();
         service.ReconciledRequests[0].RunId.Should().Be("statement-run-1");
         service.ReconciledRequests[0].Request.Actor.Should().Be("ops-user");
@@ -574,6 +463,67 @@ public sealed partial class WorkstationEndpointsTests
             scope.TenantId == "tenant-test" &&
             scope.CompanyId == "tenant-test");
     }
+
+    [Fact]
+    public async Task MapWorkstationEndpoints_StatementRunCreate_WhenTheIntakeAuthorityRefusesTheScope_CreatesNothing()
+    {
+        var service = new StubReconciliationApiService();
+        var accountId = Guid.NewGuid();
+        await using var app = await CreateAppAsync(services =>
+        {
+            services.AddSingleton<IReconciliationApiService>(service);
+            services.AddSingleton<IAccountQueryService>(CreateStatementAccount(accountId));
+            services.AddSingleton<IStatementReconciliationIntakeAuthority>(
+                new FixedStatementIntakeAuthority(refusalCode: "STATEMENT_ACCOUNTING_PERIOD_REQUIRED"));
+        }, currentUserPermissions: Meridian.Identity.Auth.UserPermission.AdminMaintenance);
+
+        var response = await app.GetTestClient().PostAsJsonAsync(
+            UiApiRoutes.ReconciliationStatementRuns,
+            StatementRunCreateRequest(accountId),
+            ServerJsonOptions);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await response.Content.ReadAsStringAsync()).Should().Contain("STATEMENT_ACCOUNTING_PERIOD_REQUIRED");
+        service.CreatedRequests.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task MapWorkstationEndpoints_StatementRunCreate_IgnoresAClientSuppliedAccountingScope()
+    {
+        var service = new StubReconciliationApiService();
+        var accountId = Guid.NewGuid();
+        await using var app = await CreateAppAsync(services =>
+        {
+            services.AddSingleton<IReconciliationApiService>(service);
+            services.AddSingleton<IAccountQueryService>(CreateStatementAccount(accountId));
+            services.AddSingleton<IStatementReconciliationIntakeAuthority>(new FixedStatementIntakeAuthority());
+        }, currentUserPermissions: Meridian.Identity.Auth.UserPermission.AdminMaintenance);
+        var body = System.Text.Json.JsonSerializer.SerializeToNode(StatementRunCreateRequest(accountId), ServerJsonOptions)!.AsObject();
+        body["resolvedAccountingScope"] = System.Text.Json.Nodes.JsonNode.Parse(
+            """{"fundProfileId":"other-fund","ledgerBookId":"44444444-4444-4444-4444-444444444444","accountingPeriodId":"55555555-5555-5555-5555-555555555555","asOfDate":"2026-05-31"}""");
+
+        var response = await app.GetTestClient().PostAsync(
+            UiApiRoutes.ReconciliationStatementRuns,
+            new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json"));
+
+        response.StatusCode.Should().Be(HttpStatusCode.Created);
+        service.CreatedRequests.Should().ContainSingle().Which.ResolvedAccountingScope.Should().Be(
+            FixedStatementIntakeAuthority.ToDto(FixedStatementIntakeAuthority.DefaultScope));
+    }
+
+    private static StatementRunCreateDto StatementRunCreateRequest(Guid accountId)
+        => new(
+            Broker: "custodian",
+            SourceInstitution: "Sample Custodian",
+            FundAccountId: accountId.ToString("D"),
+            ExternalAccountId: "external-allowed",
+            StatementPeriodStart: new DateOnly(2026, 5, 1),
+            StatementPeriodEnd: new DateOnly(2026, 5, 31),
+            SourcePath: "/retained/statement.csv",
+            OriginalFileName: "statement.csv",
+            MappingProfileId: "mapping-v1",
+            ToleranceProfileId: "tolerance-v1",
+            ImportedBy: "browser-spoof");
 
     [Fact]
     public async Task MapWorkstationEndpoints_StatementRunRoutes_WithoutCompanyScope_ShouldFailClosed()

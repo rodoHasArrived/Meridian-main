@@ -6,6 +6,16 @@
 
 Each entry retains source-declared members and XML summaries. See the index for lexical scope limitations.
 
+## DataQueryOwner
+
+Qualified name: <code>Meridian.Storage.Query.DataQueryOwner</code>. Kind: `record`.
+
+Source: [src/Meridian.Storage/Query/RetainedDataQueryStore.cs:11](../../../../src/Meridian.Storage/Query/RetainedDataQueryStore.cs#L11).
+
+```csharp
+public sealed record DataQueryOwner(string TenantId, string CompanyId, string OperatorId);
+```
+
 ## DataQueryRequest
 
 Qualified name: <code>Meridian.Storage.Query.DataQueryRequest</code>. Kind: `record`.
@@ -466,7 +476,7 @@ Declared public members:
 
 Qualified name: <code>Meridian.Storage.Reporting.PostgresReportingGovernanceRepository</code>. Kind: `class`.
 
-Source: [src/Meridian.Storage/Reporting/PostgresReportingGovernanceRepository.cs:19](../../../../src/Meridian.Storage/Reporting/PostgresReportingGovernanceRepository.cs#L19).
+Source: [src/Meridian.Storage/Reporting/PostgresReportingGovernanceRepository.cs:17](../../../../src/Meridian.Storage/Reporting/PostgresReportingGovernanceRepository.cs#L17).
 
 PostgreSQL implementation of the governed-reporting transaction boundary. Current aggregate state is versioned optimistically while audit events are appended to a separately protected hash chain in the same database transaction.
 
@@ -478,8 +488,8 @@ Declared public members:
 
 | Declaration | Source | Summary |
 | --- | --- | --- |
-| <code>public PostgresReportingGovernanceRepository(ReportingArtifactStoreOptions options);</code> | [src/Meridian.Storage/Reporting/PostgresReportingGovernanceRepository.cs:26](../../../../src/Meridian.Storage/Reporting/PostgresReportingGovernanceRepository.cs#L26) |  |
-| <code>public async ValueTask&lt;TResult&gt; ExecuteTransactionAsync&lt;TResult&gt;(Func&lt;IReportingGovernanceTransaction, CancellationToken, ValueTask&lt;TResult&gt;&gt; operation, CancellationToken cancellationToken = default);</code> | [src/Meridian.Storage/Reporting/PostgresReportingGovernanceRepository.cs:38](../../../../src/Meridian.Storage/Reporting/PostgresReportingGovernanceRepository.cs#L38) |  |
+| <code>public PostgresReportingGovernanceRepository(ReportingArtifactStoreOptions options);</code> | [src/Meridian.Storage/Reporting/PostgresReportingGovernanceRepository.cs:24](../../../../src/Meridian.Storage/Reporting/PostgresReportingGovernanceRepository.cs#L24) |  |
+| <code>public async ValueTask&lt;TResult&gt; ExecuteTransactionAsync&lt;TResult&gt;(Func&lt;IReportingGovernanceTransaction, CancellationToken, ValueTask&lt;TResult&gt;&gt; operation, CancellationToken cancellationToken = default);</code> | [src/Meridian.Storage/Reporting/PostgresReportingGovernanceRepository.cs:36](../../../../src/Meridian.Storage/Reporting/PostgresReportingGovernanceRepository.cs#L36) |  |
 
 Source: [src/Meridian.Storage/Reporting/PostgresReportingGovernanceRepository.RunBatches.cs:7](../../../../src/Meridian.Storage/Reporting/PostgresReportingGovernanceRepository.RunBatches.cs#L7).
 
@@ -684,30 +694,11 @@ Declared public members:
 | <code>public string EntityType { get; }</code> | [src/Meridian.Storage/Reporting/ReportingDistributionStateCorruptionException.cs:27](../../../../src/Meridian.Storage/Reporting/ReportingDistributionStateCorruptionException.cs#L27) |  |
 | <code>public string EntityId { get; }</code> | [src/Meridian.Storage/Reporting/ReportingDistributionStateCorruptionException.cs:29](../../../../src/Meridian.Storage/Reporting/ReportingDistributionStateCorruptionException.cs#L29) |  |
 
-## ReportingGovernanceLegacyAggregateException
-
-Qualified name: <code>Meridian.Storage.Reporting.ReportingGovernanceLegacyAggregateException</code>. Kind: `class`.
-
-Source: [src/Meridian.Storage/Reporting/PostgresReportingGovernanceRepository.cs:2025](../../../../src/Meridian.Storage/Reporting/PostgresReportingGovernanceRepository.cs#L2025).
-
-Raised after a v1 aggregate and its original audit chain have been verified successfully. The aggregate remains read-only because current typed access and certification facts cannot be reconstructed from the committed v1 payload without inference.
-
-```csharp
-public sealed class ReportingGovernanceLegacyAggregateException : ReportingGovernanceException
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public ReportingGovernanceLegacyAggregateException(ReportingGovernancePersistenceStatus status) : base($&quot;Retained {status.AggregateKind} &#x27;{status.AggregateId}&#x27; is verified legacy governance format v1 and is read-only; export its immutable history and create a freshly certified v2 run.&quot;);</code> | [src/Meridian.Storage/Reporting/PostgresReportingGovernanceRepository.cs:2027](../../../../src/Meridian.Storage/Reporting/PostgresReportingGovernanceRepository.cs#L2027) |  |
-| <code>public ReportingGovernancePersistenceStatus Status { get; }</code> | [src/Meridian.Storage/Reporting/PostgresReportingGovernanceRepository.cs:2034](../../../../src/Meridian.Storage/Reporting/PostgresReportingGovernanceRepository.cs#L2034) |  |
-
 ## ReportingGovernancePersistenceException
 
 Qualified name: <code>Meridian.Storage.Reporting.ReportingGovernancePersistenceException</code>. Kind: `class`.
 
-Source: [src/Meridian.Storage/Reporting/PostgresReportingGovernanceRepository.cs:2008](../../../../src/Meridian.Storage/Reporting/PostgresReportingGovernanceRepository.cs#L2008).
+Source: [src/Meridian.Storage/Reporting/PostgresReportingGovernanceRepository.cs:1579](../../../../src/Meridian.Storage/Reporting/PostgresReportingGovernanceRepository.cs#L1579).
 
 Raised when retained reporting governance state or audit evidence cannot be trusted.
 
@@ -719,7 +710,7 @@ Declared public members:
 
 | Declaration | Source | Summary |
 | --- | --- | --- |
-| <code>public ReportingGovernancePersistenceException(string message, Exception? innerException = null) : base(message);</code> | [src/Meridian.Storage/Reporting/PostgresReportingGovernanceRepository.cs:2010](../../../../src/Meridian.Storage/Reporting/PostgresReportingGovernanceRepository.cs#L2010) |  |
+| <code>public ReportingGovernancePersistenceException(string message, Exception? innerException = null) : base(message);</code> | [src/Meridian.Storage/Reporting/PostgresReportingGovernanceRepository.cs:1581](../../../../src/Meridian.Storage/Reporting/PostgresReportingGovernanceRepository.cs#L1581) |  |
 
 ## ReportingMigrationRunner
 
@@ -908,7 +899,7 @@ public sealed record CommodityProjectionRow(Guid SecurityId, string DisplayName,
 
 Qualified name: <code>Meridian.Storage.SecurityMaster.ConnectionLease</code>. Kind: `class`.
 
-Source: [src/Meridian.Storage/SecurityMaster/PostgresSecurityMasterMutation.cs:213](../../../../src/Meridian.Storage/SecurityMaster/PostgresSecurityMasterMutation.cs#L213).
+Source: [src/Meridian.Storage/SecurityMaster/PostgresSecurityMasterMutation.cs:251](../../../../src/Meridian.Storage/SecurityMaster/PostgresSecurityMasterMutation.cs#L251).
 
 Holds a mutation connection and optional transaction, releasing its gate and any owned connection on disposal.
 
@@ -920,9 +911,9 @@ Declared public members:
 
 | Declaration | Source | Summary |
 | --- | --- | --- |
-| <code>public NpgsqlConnection Connection { get; } = connection;</code> | [src/Meridian.Storage/SecurityMaster/PostgresSecurityMasterMutation.cs:216](../../../../src/Meridian.Storage/SecurityMaster/PostgresSecurityMasterMutation.cs#L216) |  |
-| <code>public NpgsqlTransaction? Transaction { get; } = transaction;</code> | [src/Meridian.Storage/SecurityMaster/PostgresSecurityMasterMutation.cs:217](../../../../src/Meridian.Storage/SecurityMaster/PostgresSecurityMasterMutation.cs#L217) |  |
-| <code>public ValueTask DisposeAsync();</code> | [src/Meridian.Storage/SecurityMaster/PostgresSecurityMasterMutation.cs:218](../../../../src/Meridian.Storage/SecurityMaster/PostgresSecurityMasterMutation.cs#L218) |  |
+| <code>public NpgsqlConnection Connection { get; } = connection;</code> | [src/Meridian.Storage/SecurityMaster/PostgresSecurityMasterMutation.cs:254](../../../../src/Meridian.Storage/SecurityMaster/PostgresSecurityMasterMutation.cs#L254) |  |
+| <code>public NpgsqlTransaction? Transaction { get; } = transaction;</code> | [src/Meridian.Storage/SecurityMaster/PostgresSecurityMasterMutation.cs:255](../../../../src/Meridian.Storage/SecurityMaster/PostgresSecurityMasterMutation.cs#L255) |  |
+| <code>public ValueTask DisposeAsync();</code> | [src/Meridian.Storage/SecurityMaster/PostgresSecurityMasterMutation.cs:256](../../../../src/Meridian.Storage/SecurityMaster/PostgresSecurityMasterMutation.cs#L256) |  |
 
 ## CorporateActionCalendarReadSet
 

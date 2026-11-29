@@ -5,7 +5,7 @@ using Meridian.Contracts.Services;
 using Meridian.Ledger;
 using Meridian.Storage.FundStructure;
 using Meridian.Storage.Ledger;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Tests.Storage;
 
@@ -42,10 +42,10 @@ public sealed class EntityPostingAuthorityTests
         var receipt = new ControlledCloseAuthorizationDto(Guid.NewGuid(), JournalId, BookId, "fund-a", 4, "tenant-a",
             EntityLifecycleOperationDto.Tax, ControlledCloseFingerprint.Compute(write), "approval", "obligation", "close", "reviewer", Start,
             EntityLifecycleRevisions: new Dictionary<string, string> { [EntityId.ToString("D")] = "hash" });
-        var store = new Mock<IControlledCloseAuthorizationStore>();
-        store.Setup(item => item.GetCloseAuthorizationAsync(receipt.AuthorizationId, It.IsAny<CancellationToken>())).ReturnsAsync(receipt);
+        var store = Substitute.For<IControlledCloseAuthorizationStore>();
+        store.GetCloseAuthorizationAsync(receipt.AuthorizationId, Arg.Any<CancellationToken>()).Returns(receipt);
         var lease = new TrackingLease();
-        var service = Service(Revision(LegalEntityLifecycleStatusDto.WindingDown), lease, store.Object);
+        var service = Service(Revision(LegalEntityLifecycleStatusDto.WindingDown), lease, store);
         var changed = Write(200m) with { PostingCommand = write.PostingCommand! with { ControlledCloseAuthorizationId = receipt.AuthorizationId } };
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => service.AcquireAsync([Context(changed)]));
@@ -59,11 +59,11 @@ public sealed class EntityPostingAuthorityTests
         var receipt = new ControlledCloseAuthorizationDto(Guid.NewGuid(), JournalId, BookId, "fund-a", 4, "tenant-a",
             EntityLifecycleOperationDto.Tax, ControlledCloseFingerprint.Compute(write), "approval", "obligation", "close", "reviewer", Start,
             EntityLifecycleRevisions: new Dictionary<string, string> { [EntityId.ToString("D")] = "hash" });
-        var store = new Mock<IControlledCloseAuthorizationStore>();
-        store.Setup(item => item.GetCloseAuthorizationAsync(receipt.AuthorizationId, It.IsAny<CancellationToken>())).ReturnsAsync(receipt);
+        var store = Substitute.For<IControlledCloseAuthorizationStore>();
+        store.GetCloseAuthorizationAsync(receipt.AuthorizationId, Arg.Any<CancellationToken>()).Returns(receipt);
         var context = Context(write with { PostingCommand = write.PostingCommand! with { ControlledCloseAuthorizationId = receipt.AuthorizationId } });
 
-        await using var lease = await Service(Revision(LegalEntityLifecycleStatusDto.WindingDown), new TrackingLease(), store.Object).AcquireAsync([context]);
+        await using var lease = await Service(Revision(LegalEntityLifecycleStatusDto.WindingDown), new TrackingLease(), store).AcquireAsync([context]);
 
         Assert.All(context.Decisions, item => Assert.True(item.Allowed, item.Message));
     }
@@ -84,25 +84,25 @@ public sealed class EntityPostingAuthorityTests
         var receipt = new ControlledCloseAuthorizationDto(Guid.NewGuid(), JournalId, BookId, "fund-a", 4, "tenant-a",
             EntityLifecycleOperationDto.Tax, ControlledCloseFingerprint.Compute(write), "approval", "obligation", "close", "reviewer", Start,
             EntityLifecycleRevisions: new Dictionary<string, string> { [EntityId.ToString("D")] = "prior-hash" });
-        var store = new Mock<IControlledCloseAuthorizationStore>();
-        store.Setup(item => item.GetCloseAuthorizationAsync(receipt.AuthorizationId, It.IsAny<CancellationToken>())).ReturnsAsync(receipt);
+        var store = Substitute.For<IControlledCloseAuthorizationStore>();
+        store.GetCloseAuthorizationAsync(receipt.AuthorizationId, Arg.Any<CancellationToken>()).Returns(receipt);
         var context = Context(write with { PostingCommand = write.PostingCommand! with { ControlledCloseAuthorizationId = receipt.AuthorizationId } });
         await Assert.ThrowsAsync<InvalidOperationException>(() => Service(Revision(LegalEntityLifecycleStatusDto.WindingDown),
-            new TrackingLease(), store.Object).AcquireAsync([context]));
+            new TrackingLease(), store).AcquireAsync([context]));
     }
 
     private static LifecycleLedgerPostingAuthority Service(EntityLifecycleRevisionDto revision, TrackingLease lease,
         IControlledCloseAuthorizationStore? close = null)
     {
-        var structure = new Mock<IFundStructureService>();
+        var structure = Substitute.For<IFundStructureService>();
         var graph = new OrganizationStructureGraphDto([], [], [], [], [], [],
             [new(EntityId, LegalEntityTypeDto.Fund, "E", "Entity", "US", "USD", true, Start, null)], [], [],
             [new(EntityId, FundStructureNodeKindDto.Entity, "E", "Entity", null, true, Start, null)], [], []);
-        structure.Setup(item => item.GetOrganizationStructureAsync(It.IsAny<OrganizationStructureQuery>(), It.IsAny<CancellationToken>())).ReturnsAsync(graph);
-        var history = new Mock<IEntityLifecycleStore>();
-        history.Setup(item => item.GetLatestAsync("tenant-a", EntityId, It.IsAny<CancellationToken>())).ReturnsAsync(revision);
-        history.Setup(item => item.AcquireReadLeaseAsync("tenant-a", It.IsAny<IReadOnlyList<Guid>>(), It.IsAny<CancellationToken>())).ReturnsAsync(lease);
-        return new(structure.Object, history.Object, () => close);
+        structure.GetOrganizationStructureAsync(Arg.Any<OrganizationStructureQuery>(), Arg.Any<CancellationToken>()).Returns(graph);
+        var history = Substitute.For<IEntityLifecycleStore>();
+        history.GetLatestAsync("tenant-a", EntityId, Arg.Any<CancellationToken>()).Returns(revision);
+        history.AcquireReadLeaseAsync("tenant-a", Arg.Any<IReadOnlyList<Guid>>(), Arg.Any<CancellationToken>()).Returns(lease);
+        return new(structure, history, () => close);
     }
 
     private static EntityLifecycleRevisionDto Revision(LegalEntityLifecycleStatusDto status)

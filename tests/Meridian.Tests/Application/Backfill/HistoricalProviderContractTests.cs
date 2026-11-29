@@ -7,8 +7,7 @@ using Meridian.Contracts.Domain.Models;
 using Meridian.Infrastructure.Adapters.Core;
 using Meridian.Infrastructure.Adapters.Stooq;
 using Meridian.Infrastructure.Adapters.YahooFinance;
-using Moq;
-using Moq.Protected;
+using Meridian.Tests.TestHelpers;
 using Xunit;
 
 namespace Meridian.Tests.Backfill;
@@ -425,21 +424,19 @@ public class HistoricalProviderContractTests
     public async Task Stooq_NormalizesSymbol_ConvertsDotToHyphen()
     {
         // Arrange - The URL should have the normalized symbol
-        var mockHandler = new Mock<HttpMessageHandler>();
         string? capturedUrl = null;
+        // One response instance for every call, as ReturnsAsync(instance) gave.
+        var response = new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(StooqResponses.ValidSpyResponse, Encoding.UTF8, "text/csv")
+        };
+        var handler = new StubHttpMessageHandler(req =>
+        {
+            capturedUrl = req.RequestUri?.ToString();
+            return response;
+        });
 
-        mockHandler.Protected()
-            .Setup<Task<HttpResponseMessage>>(
-                "SendAsync",
-                ItExpr.IsAny<HttpRequestMessage>(),
-                ItExpr.IsAny<CancellationToken>())
-            .Callback<HttpRequestMessage, CancellationToken>((req, _) => capturedUrl = req.RequestUri?.ToString())
-            .ReturnsAsync(new HttpResponseMessage(HttpStatusCode.OK)
-            {
-                Content = new StringContent(StooqResponses.ValidSpyResponse, Encoding.UTF8, "text/csv")
-            });
-
-        var httpClient = new HttpClient(mockHandler.Object);
+        var httpClient = new HttpClient(handler);
         var provider = new StooqHistoricalDataProvider(httpClient);
 
         // Act
@@ -501,20 +498,14 @@ public class HistoricalProviderContractTests
 
     private static HttpClient CreateMockHttpClient(string responseContent, HttpStatusCode statusCode = HttpStatusCode.OK)
     {
-        var mockHandler = new Mock<HttpMessageHandler>();
-        mockHandler.Protected()
-            .Setup<Task<HttpResponseMessage>>(
-                "SendAsync",
-                ItExpr.IsAny<HttpRequestMessage>(),
-                ItExpr.IsAny<CancellationToken>())
-            .ReturnsAsync(() =>
-            {
-                var response = new HttpResponseMessage(statusCode);
-                response.Content = new StringContent(responseContent, Encoding.UTF8, "application/json");
-                return response;
-            });
+        var handler = new StubHttpMessageHandler(_ =>
+        {
+            var response = new HttpResponseMessage(statusCode);
+            response.Content = new StringContent(responseContent, Encoding.UTF8, "application/json");
+            return response;
+        });
 
-        return new HttpClient(mockHandler.Object);
+        return new HttpClient(handler);
     }
 
     #endregion

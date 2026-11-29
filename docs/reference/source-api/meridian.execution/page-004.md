@@ -6,6 +6,86 @@
 
 Each entry retains source-declared members and XML summaries. See the index for lexical scope limitations.
 
+## ILiveOrderReadinessPreview
+
+Qualified name: <code>Meridian.Execution.Services.ILiveOrderReadinessPreview</code>. Kind: `interface`.
+
+Source: [src/Meridian.Execution/Services/ILiveOrderReadinessGate.cs:6](../../../../src/Meridian.Execution/Services/ILiveOrderReadinessGate.cs#L6).
+
+Reads already-produced readiness evidence; never initializes or reconciles runtime state.
+
+```csharp
+public interface ILiveOrderReadinessPreview
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>LiveOrderReadinessDecision? Observe(LiveOrderReadinessRequest request);</code> | [src/Meridian.Execution/Services/ILiveOrderReadinessGate.cs:8](../../../../src/Meridian.Execution/Services/ILiveOrderReadinessGate.cs#L8) |  |
+
+## IPaperSessionStore
+
+Qualified name: <code>Meridian.Execution.Services.IPaperSessionStore</code>. Kind: `interface`.
+
+Source: [src/Meridian.Execution/Services/IPaperSessionStore.cs:369](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L369).
+
+Storage abstraction for paper trading session persistence. Implementations may store session data in-memory, on the local file system, or in any other durable backend.
+
+```csharp
+public interface IPaperSessionStore
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>bool SupportsJournalBatches =&gt; …;</code> | [src/Meridian.Execution/Services/IPaperSessionStore.cs:372](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L372) | Whether newly created sessions can use append-only effect journals. |
+| <code>Task&lt;PaperSessionJournalReceipt&gt; AppendJournalBatchAsync(PaperSessionJournalBatch batch, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Execution/Services/IPaperSessionStore.cs:375](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L375) | Appends one immutable batch or recovers an identical receipt. |
+| <code>Task&lt;IReadOnlyList&lt;PaperSessionJournalReceipt&gt;&gt; LoadJournalBatchesAsync(string sessionId, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Execution/Services/IPaperSessionStore.cs:380](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L380) | Loads all verified journal receipts for a session. |
+| <code>Task AppendFillAsync(string sessionId, ExecutionReport fill, CancellationToken ct = default);</code> | [src/Meridian.Execution/Services/IPaperSessionStore.cs:388](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L388) | Appends a single fill event to the session&#x27;s immutable fill log. |
+| <code>Task&lt;PaperSessionFillAppendResult&gt; TryAppendFillAsync(string sessionId, PaperSessionFillRecord record, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Execution/Services/IPaperSessionStore.cs:396](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L396) | Durably and atomically claims record before the caller applies it to portfolio state. Implementations must serialize concurrent claims for one FillId and must not complete until the claim is crash-durable. The default fails closed so a legacy store cannot silently substitute a read-then-append sequence. |
+| <code>Task MarkFillAppliedAsync(string sessionId, Guid fillId, string canonicalHash, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Execution/Services/IPaperSessionStore.cs:408](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L408) | Durably and idempotently marks a claimed fill as applied. Implementations must reject an unknown FillId or a canonical-hash mismatch and must not complete until the acknowledgement is crash-durable. The default fails closed instead of silently acknowledging nothing. |
+| <code>Task AppendOrderUpdateAsync(string sessionId, OrderState order, CancellationToken ct = default);</code> | [src/Meridian.Execution/Services/IPaperSessionStore.cs:417](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L417) | Appends an order-state snapshot to the session&#x27;s order history log. |
+| <code>Task SaveLedgerJournalAsync(string sessionId, IReadOnlyList&lt;PersistedJournalEntryDto&gt; entries, CancellationToken ct = default);</code> | [src/Meridian.Execution/Services/IPaperSessionStore.cs:423](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L423) | Writes the complete ledger journal for sessionId to a JSONL sidecar file (ledger.jsonl). Replaces any previously-written ledger for the same session. |
+| <code>Task&lt;IReadOnlyList&lt;PersistedSessionRecord&gt;&gt; LoadAllSessionsAsync(CancellationToken ct = default);</code> | [src/Meridian.Execution/Services/IPaperSessionStore.cs:429](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L429) | Returns metadata records for every persisted session. |
+| <code>Task&lt;IReadOnlyList&lt;ExecutionReport&gt;&gt; LoadFillsAsync(string sessionId, CancellationToken ct = default);</code> | [src/Meridian.Execution/Services/IPaperSessionStore.cs:432](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L432) | Returns all recorded fill events for sessionId, in order. |
+| <code>async Task&lt;IReadOnlyList&lt;PaperSessionFillRecord&gt;&gt; LoadFillRecordsAsync(string sessionId, CancellationToken ct = default);</code> | [src/Meridian.Execution/Services/IPaperSessionStore.cs:440](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L440) | Returns versioned fill records including durable apply state. The default adapter treats legacy raw fills as already acknowledged while deriving their account-independent canonical identity from the retained report content. New writes still require explicit atomic claim and acknowledgement implementations above. |
+| <code>Task&lt;IReadOnlyList&lt;OrderState&gt;&gt; LoadOrderHistoryAsync(string sessionId, CancellationToken ct = default);</code> | [src/Meridian.Execution/Services/IPaperSessionStore.cs:454](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L454) | Returns the order-state history for sessionId, in order. |
+| <code>Task&lt;PaperSessionSettlementAppendStatus&gt; TryAppendSettlementAsync(string sessionId, PaperSessionSettlementRecord record, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Execution/Services/IPaperSessionStore.cs:462](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L462) | Durably appends a daily variation-margin settlement unless its key (account, symbol, trading date) is already recorded. Implementations must serialize concurrent appends and must not complete until the record is crash-durable. The default fails closed, so a store that cannot persist settlements never lets one reach the portfolio. |
+| <code>Task&lt;IReadOnlyList&lt;PaperSessionSettlementRecord&gt;&gt; LoadSettlementsAsync(string sessionId, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Execution/Services/IPaperSessionStore.cs:473](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L473) | Returns the recorded variation-margin settlements for sessionId, in append order. The default returns none, which is exact for stores that cannot append them. |
+| <code>Task&lt;IReadOnlyList&lt;PersistedJournalEntryDto&gt;&gt; LoadLedgerJournalAsync(string sessionId, CancellationToken ct = default);</code> | [src/Meridian.Execution/Services/IPaperSessionStore.cs:482](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L482) | Returns the persisted ledger journal entries for sessionId. Returns an empty list when no ledger has been saved for this session. |
+
+## JournalAttribution
+
+Qualified name: <code>Meridian.Execution.Services.JournalAttribution</code>. Kind: `record`.
+
+Source: [src/Meridian.Execution/Services/ExecutionJournal.cs:24](../../../../src/Meridian.Execution/Services/ExecutionJournal.cs#L24).
+
+```csharp
+public sealed record JournalAttribution(string? StrategyId, string? RunId, string? Tag, decimal GrossRealizedPnl, decimal? NetRealizedPnl);
+```
+
+## JournalOpeningEvidence
+
+Qualified name: <code>Meridian.Execution.Services.JournalOpeningEvidence</code>. Kind: `record`.
+
+Source: [src/Meridian.Execution/Services/ExecutionJournal.cs:23](../../../../src/Meridian.Execution/Services/ExecutionJournal.cs#L23).
+
+```csharp
+public sealed record JournalOpeningEvidence(bool IsComplete, bool IsFlat, DateTimeOffset ObservedAt, string Source);
+```
+
+## JournalOrder
+
+Qualified name: <code>Meridian.Execution.Services.JournalOrder</code>. Kind: `record`.
+
+Source: [src/Meridian.Execution/Services/ExecutionJournal.cs:26](../../../../src/Meridian.Execution/Services/ExecutionJournal.cs#L26).
+
+```csharp
+public sealed record JournalOrder(string OrderId, string Scope, Guid AccountId, string Symbol, string Side, string Status, decimal Quantity, decimal FilledQuantity, decimal? AverageFillPrice, string? StrategyId, string? RunId, string? Tag, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, IReadOnlyList<ExecutionJournalEntry> Events, string? AttemptId = null);
+```
+
 ## JournalSummary
 
 Qualified name: <code>Meridian.Execution.Services.JournalSummary</code>. Kind: `record`.
@@ -211,7 +291,7 @@ Declared public members:
 
 Qualified name: <code>Meridian.Execution.Services.PaperSessionCutoffEvidence</code>. Kind: `record`.
 
-Source: [src/Meridian.Execution/Services/PaperSessionPersistenceService.DurableJournal.cs:298](../../../../src/Meridian.Execution/Services/PaperSessionPersistenceService.DurableJournal.cs#L298).
+Source: [src/Meridian.Execution/Services/PaperSessionPersistenceService.DurableJournal.cs:300](../../../../src/Meridian.Execution/Services/PaperSessionPersistenceService.DurableJournal.cs#L300).
 
 Read-only paper accounting proof for one session and cutoff.
 
@@ -223,7 +303,7 @@ Declared public members:
 
 | Declaration | Source | Summary |
 | --- | --- | --- |
-| <code>[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? SourceHashSha256 { get; init; }</code> | [src/Meridian.Execution/Services/PaperSessionPersistenceService.DurableJournal.cs:303](../../../../src/Meridian.Execution/Services/PaperSessionPersistenceService.DurableJournal.cs#L303) |  |
+| <code>[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? SourceHashSha256 { get; init; }</code> | [src/Meridian.Execution/Services/PaperSessionPersistenceService.DurableJournal.cs:305](../../../../src/Meridian.Execution/Services/PaperSessionPersistenceService.DurableJournal.cs#L305) |  |
 
 ## PaperSessionDetailDto
 
@@ -241,7 +321,7 @@ public sealed record PaperSessionDetailDto(PaperSessionSummaryDto Summary, IRead
 
 Qualified name: <code>Meridian.Execution.Services.PaperSessionFillAppendResult</code>. Kind: `record`.
 
-Source: [src/Meridian.Execution/Services/IPaperSessionStore.cs:272](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L272).
+Source: [src/Meridian.Execution/Services/IPaperSessionStore.cs:292](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L292).
 
 Idempotent durable-fill append result.
 
@@ -253,7 +333,7 @@ public sealed record PaperSessionFillAppendResult(PaperSessionFillAppendStatus S
 
 Qualified name: <code>Meridian.Execution.Services.PaperSessionFillAppendStatus</code>. Kind: `enum`.
 
-Source: [src/Meridian.Execution/Services/IPaperSessionStore.cs:264](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L264).
+Source: [src/Meridian.Execution/Services/IPaperSessionStore.cs:284](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L284).
 
 Outcome of attempting to durably claim a paper-session FillId.
 
@@ -265,15 +345,15 @@ Enum declarations:
 
 | Declaration | Source | Summary |
 | --- | --- | --- |
-| <code>Added = 0</code> | [src/Meridian.Execution/Services/IPaperSessionStore.cs:266](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L266) |  |
-| <code>ExistingSame = 1</code> | [src/Meridian.Execution/Services/IPaperSessionStore.cs:267](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L267) |  |
-| <code>Conflict = 2</code> | [src/Meridian.Execution/Services/IPaperSessionStore.cs:268](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L268) |  |
+| <code>Added = 0</code> | [src/Meridian.Execution/Services/IPaperSessionStore.cs:286](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L286) |  |
+| <code>ExistingSame = 1</code> | [src/Meridian.Execution/Services/IPaperSessionStore.cs:287](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L287) |  |
+| <code>Conflict = 2</code> | [src/Meridian.Execution/Services/IPaperSessionStore.cs:288](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L288) |  |
 
 ## PaperSessionFillRecord
 
 Qualified name: <code>Meridian.Execution.Services.PaperSessionFillRecord</code>. Kind: `record`.
 
-Source: [src/Meridian.Execution/Services/IPaperSessionStore.cs:109](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L109).
+Source: [src/Meridian.Execution/Services/IPaperSessionStore.cs:113](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L113).
 
 Versioned durable envelope for one paper-session fill. FillId is the idempotency key and CanonicalHash detects a conflicting reuse of that key. IsApplied is reconstructed from the store&#x27;s durable apply acknowledgements; it is not part of the immutable fill claim itself.
 
@@ -285,16 +365,16 @@ Declared public members:
 
 | Declaration | Source | Summary |
 | --- | --- | --- |
-| <code>public const int CurrentSchemaVersion = 1;</code> | [src/Meridian.Execution/Services/IPaperSessionStore.cs:118](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L118) | Current on-disk envelope schema. |
-| <code>[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public int AccountingEvidenceVersion { get; init; }</code> | [src/Meridian.Execution/Services/IPaperSessionStore.cs:126](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L126) | Version of exact accounting evidence retained when this fill was captured. Zero means opening authority is unknown, including historical records and unverified current fills. This is independent of the live event schema and does not change its canonical report hash. |
-| <code>[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? FinancialAccountId { get; init; }</code> | [src/Meridian.Execution/Services/IPaperSessionStore.cs:130](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L130) | Accounting owner retained with captured evidence; absent in historical records. |
-| <code>[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? StrategyId { get; init; }</code> | [src/Meridian.Execution/Services/IPaperSessionStore.cs:133](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L133) |  |
-| <code>[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? RunId { get; init; }</code> | [src/Meridian.Execution/Services/IPaperSessionStore.cs:136](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L136) |  |
-| <code>public static PaperSessionFillRecord Create(Guid fillId, ExecutionReport fill, DateTimeOffset? recordedAt = null, bool isApplied = false);</code> | [src/Meridian.Execution/Services/IPaperSessionStore.cs:145](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L145) | Creates a validated current-version envelope for fill. |
-| <code>public static PaperSessionFillRecord CreateCanonical(ExecutionReport fill, DateTimeOffset? recordedAt = null, bool isApplied = false);</code> | [src/Meridian.Execution/Services/IPaperSessionStore.cs:177](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L177) | Creates an envelope whose FillId is derived only from stable execution-report content. Account scope and cumulative portfolio state are deliberately excluded so every producer uses the same paper-session idempotency key for the same fill. |
-| <code>public static Guid ComputeCanonicalFillId(ExecutionReport fill);</code> | [src/Meridian.Execution/Services/IPaperSessionStore.cs:191](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L191) | Computes the canonical, account-independent identity of an execution fill. The full payload hash remains a separate conflict detector so changed non-identity content cannot silently reuse this id. |
-| <code>public static string ComputeCanonicalHash(ExecutionReport fill);</code> | [src/Meridian.Execution/Services/IPaperSessionStore.cs:211](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L211) | Computes the stable content hash used to distinguish retry from conflict. |
-| <code>public PaperSessionFillRecord Validate();</code> | [src/Meridian.Execution/Services/IPaperSessionStore.cs:219](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L219) | Validates the envelope version, identity, and canonical content hash. |
+| <code>public const int CurrentSchemaVersion = 1;</code> | [src/Meridian.Execution/Services/IPaperSessionStore.cs:122](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L122) | Current on-disk envelope schema. |
+| <code>[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public int AccountingEvidenceVersion { get; init; }</code> | [src/Meridian.Execution/Services/IPaperSessionStore.cs:130](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L130) | Version of exact accounting evidence retained when this fill was captured. Zero means opening authority is unknown, including historical records and unverified current fills. This is independent of the live event schema and does not change its canonical report hash. |
+| <code>[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? FinancialAccountId { get; init; }</code> | [src/Meridian.Execution/Services/IPaperSessionStore.cs:134](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L134) | Accounting owner retained with captured evidence; absent in historical records. |
+| <code>[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? StrategyId { get; init; }</code> | [src/Meridian.Execution/Services/IPaperSessionStore.cs:137](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L137) |  |
+| <code>[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? RunId { get; init; }</code> | [src/Meridian.Execution/Services/IPaperSessionStore.cs:140](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L140) |  |
+| <code>public static PaperSessionFillRecord Create(Guid fillId, ExecutionReport fill, DateTimeOffset? recordedAt = null, bool isApplied = false);</code> | [src/Meridian.Execution/Services/IPaperSessionStore.cs:149](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L149) | Creates a validated current-version envelope for fill. |
+| <code>public static PaperSessionFillRecord CreateCanonical(ExecutionReport fill, DateTimeOffset? recordedAt = null, bool isApplied = false);</code> | [src/Meridian.Execution/Services/IPaperSessionStore.cs:181](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L181) | Creates an envelope whose FillId is derived only from stable execution-report content. Account scope and cumulative portfolio state are deliberately excluded so every producer uses the same paper-session idempotency key for the same fill. |
+| <code>public static Guid ComputeCanonicalFillId(ExecutionReport fill);</code> | [src/Meridian.Execution/Services/IPaperSessionStore.cs:203](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L203) | Computes the canonical, account-independent identity of an execution fill. The full payload hash remains a separate conflict detector so changed non-identity content cannot silently reuse this id. |
+| <code>public static string ComputeCanonicalHash(ExecutionReport fill);</code> | [src/Meridian.Execution/Services/IPaperSessionStore.cs:229](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L229) | Computes the stable content hash used to distinguish retry from conflict. |
+| <code>public PaperSessionFillRecord Validate();</code> | [src/Meridian.Execution/Services/IPaperSessionStore.cs:237](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L237) | Validates the envelope version, identity, and canonical content hash. |
 
 ## PaperSessionJournalBatch
 
@@ -380,9 +460,10 @@ Declared public members:
 | Declaration | Source | Summary |
 | --- | --- | --- |
 | <code>public bool CanRecordFinancing(string sessionId) =&gt; …;</code> | [src/Meridian.Execution/Services/PaperSessionPersistenceService.AccountingMutations.cs:7](../../../../src/Meridian.Execution/Services/PaperSessionPersistenceService.AccountingMutations.cs#L7) |  |
-| <code>public async Task&lt;bool&gt; RecordFinancingAsync(PaperFinancingCharge charge, CancellationToken ct = default);</code> | [src/Meridian.Execution/Services/PaperSessionPersistenceService.AccountingMutations.cs:13](../../../../src/Meridian.Execution/Services/PaperSessionPersistenceService.AccountingMutations.cs#L13) | Retains and posts an assessed financing charge before changing session cash. A failed posting remains pending in the durable outbox and is retried on recovery. |
-| <code>public DateOnly? GetLastSettlementDate(string sessionId, string accountId, string symbol);</code> | [src/Meridian.Execution/Services/PaperSessionPersistenceService.AccountingMutations.cs:84](../../../../src/Meridian.Execution/Services/PaperSessionPersistenceService.AccountingMutations.cs#L84) | The latest trading date a session has settled for symbol in accountId, or null when it has never been settled. |
-| <code>public async Task&lt;bool&gt; RecordSettlementAsync(string sessionId, PaperSessionSettlementRecord settlement, CancellationToken ct = default);</code> | [src/Meridian.Execution/Services/PaperSessionPersistenceService.AccountingMutations.cs:116](../../../../src/Meridian.Execution/Services/PaperSessionPersistenceService.AccountingMutations.cs#L116) | Durably records one daily variation-margin settlement for an active session, then applies it to the session&#x27;s book. The record is appended before the book changes (the same persist-then-apply order fills use), and its key (account, symbol, trading date) makes the call idempotent: settling the same day again at the same price changes nothing and returns false; at a different price it fails closed. |
+| <code>public IReadOnlyList&lt;PaperFinancingCharge&gt;? GetSessionFinancingCharges(string sessionId);</code> | [src/Meridian.Execution/Services/PaperSessionPersistenceService.AccountingMutations.cs:16](../../../../src/Meridian.Execution/Services/PaperSessionPersistenceService.AccountingMutations.cs#L16) | The financing charges retained for a session, in the order they were accepted, or null when the session is not loaded. An empty list is a measured absence of charges, which a strategy run that owns its session can report as zero. |
+| <code>public async Task&lt;bool&gt; RecordFinancingAsync(PaperFinancingCharge charge, CancellationToken ct = default);</code> | [src/Meridian.Execution/Services/PaperSessionPersistenceService.AccountingMutations.cs:29](../../../../src/Meridian.Execution/Services/PaperSessionPersistenceService.AccountingMutations.cs#L29) | Retains and posts an assessed financing charge before changing session cash. A failed posting remains pending in the durable outbox and is retried on recovery. |
+| <code>public DateOnly? GetLastSettlementDate(string sessionId, string accountId, string symbol);</code> | [src/Meridian.Execution/Services/PaperSessionPersistenceService.AccountingMutations.cs:100](../../../../src/Meridian.Execution/Services/PaperSessionPersistenceService.AccountingMutations.cs#L100) | The latest trading date a session has settled for symbol in accountId, or null when it has never been settled. |
+| <code>public async Task&lt;bool&gt; RecordSettlementAsync(string sessionId, PaperSessionSettlementRecord settlement, CancellationToken ct = default);</code> | [src/Meridian.Execution/Services/PaperSessionPersistenceService.AccountingMutations.cs:132](../../../../src/Meridian.Execution/Services/PaperSessionPersistenceService.AccountingMutations.cs#L132) | Durably records one daily variation-margin settlement for an active session, then applies it to the session&#x27;s book. The record is appended before the book changes (the same persist-then-apply order fills use), and its key (account, symbol, trading date) makes the call idempotent: settling the same day again at the same price changes nothing and returns false; at a different price it fails closed. |
 
 Source: [src/Meridian.Execution/Services/PaperSessionPersistenceService.cs:26](../../../../src/Meridian.Execution/Services/PaperSessionPersistenceService.cs#L26).
 
@@ -396,27 +477,27 @@ Declared public members:
 
 | Declaration | Source | Summary |
 | --- | --- | --- |
-| <code>public PaperSessionPersistenceService(ILogger&lt;PaperSessionPersistenceService&gt; logger, IPaperSessionStore? store = null, ExecutionAuditTrailService? auditTrail = null, PaperFinancingPostingService? financing = null, ResolvePaperAccountCurrency? resolveAccountCurrency = null);</code> | [src/Meridian.Execution/Services/PaperSessionPersistenceService.cs:51](../../../../src/Meridian.Execution/Services/PaperSessionPersistenceService.cs#L51) |  |
-| <code>public async Task InitialiseAsync(CancellationToken ct = default);</code> | [src/Meridian.Execution/Services/PaperSessionPersistenceService.cs:74](../../../../src/Meridian.Execution/Services/PaperSessionPersistenceService.cs#L74) | Loads all sessions from the durable store and reconstructs portfolio state by replaying the persisted fill log. Concurrent callers share one attempt. A failed or cancelled attempt publishes no partial state and the next call starts a fresh attempt. |
-| <code>public Task&lt;PaperSessionSummaryDto&gt; CreateSessionAsync(CreatePaperSessionDto request, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Execution/Services/PaperSessionPersistenceService.cs:297](../../../../src/Meridian.Execution/Services/PaperSessionPersistenceService.cs#L297) | Creates a new paper trading session and returns its summary. |
-| <code>public static string GetStrategyRunSessionId(string runId) =&gt; …;</code> | [src/Meridian.Execution/Services/PaperSessionPersistenceService.cs:301](../../../../src/Meridian.Execution/Services/PaperSessionPersistenceService.cs#L301) | Resolves the stable paper session used by a retained strategy run. |
-| <code>public static bool IsStrategyRunSessionId(string? sessionId) =&gt; …;</code> | [src/Meridian.Execution/Services/PaperSessionPersistenceService.cs:304](../../../../src/Meridian.Execution/Services/PaperSessionPersistenceService.cs#L304) |  |
-| <code>public Task&lt;PaperSessionSummaryDto&gt; EnsureStrategyRunSessionAsync(string runId, DateTimeOffset runStartedAt, CreatePaperSessionDto request, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Execution/Services/PaperSessionPersistenceService.cs:307](../../../../src/Meridian.Execution/Services/PaperSessionPersistenceService.cs#L307) |  |
-| <code>public async Task&lt;bool&gt; CloseSessionAsync(string sessionId, CancellationToken ct = default);</code> | [src/Meridian.Execution/Services/PaperSessionPersistenceService.cs:486](../../../../src/Meridian.Execution/Services/PaperSessionPersistenceService.cs#L486) | Closes a paper trading session and snapshots its final state. |
-| <code>public IReadOnlyList&lt;PaperSessionSummaryDto&gt; GetSessions();</code> | [src/Meridian.Execution/Services/PaperSessionPersistenceService.cs:578](../../../../src/Meridian.Execution/Services/PaperSessionPersistenceService.cs#L578) | Returns sessions owned by the legacy paper-session workbench. |
-| <code>public PaperSessionDetailDto? GetSession(string sessionId);</code> | [src/Meridian.Execution/Services/PaperSessionPersistenceService.cs:589](../../../../src/Meridian.Execution/Services/PaperSessionPersistenceService.cs#L589) | Returns detailed session state or null if not found. |
-| <code>public string? GetSessionAccountId(string sessionId);</code> | [src/Meridian.Execution/Services/PaperSessionPersistenceService.cs:600](../../../../src/Meridian.Execution/Services/PaperSessionPersistenceService.cs#L600) | Scope for callers to authorize a session lookup before reading its evidence. |
-| <code>public IReadOnlyList&lt;ExecutionReport&gt; GetSessionFillHistory(string sessionId);</code> | [src/Meridian.Execution/Services/PaperSessionPersistenceService.cs:609](../../../../src/Meridian.Execution/Services/PaperSessionPersistenceService.cs#L609) | Detached execution-report evidence without rebuilding the session portfolio or ledger. |
-| <code>public PaperTradingPortfolio? GetActivePortfolio(string sessionId);</code> | [src/Meridian.Execution/Services/PaperSessionPersistenceService.cs:621](../../../../src/Meridian.Execution/Services/PaperSessionPersistenceService.cs#L621) | Returns a defensive portfolio snapshot for an active session, or null. |
-| <code>public IReadOnlyLedger? GetLedger(string sessionId);</code> | [src/Meridian.Execution/Services/PaperSessionPersistenceService.cs:643](../../../../src/Meridian.Execution/Services/PaperSessionPersistenceService.cs#L643) | Returns a detached snapshot of the double-entry ledger for a session — either the live ledger (active sessions) or the ledger reconstructed from the persisted journal (closed sessions). The snapshot can be queried or even downcast and mutated without changing the authoritative session ledger. Returns null when no ledger data is available for the session. |
-| <code>public async Task RecordPaperFillAsync(string sessionId, ExecutionFill fill, CancellationToken ct = default);</code> | [src/Meridian.Execution/Services/PaperSessionPersistenceService.cs:670](../../../../src/Meridian.Execution/Services/PaperSessionPersistenceService.cs#L670) | Converts a lightweight ExecutionFill into an ExecutionReport and records it against the session via RecordFillAsync. |
-| <code>public async Task&lt;PaperSessionReplayVerificationDto?&gt; VerifyReplayAsync(string sessionId, int? expectedFillCount, int? expectedOrderCount, CancellationToken ct = default);</code> | [src/Meridian.Execution/Services/PaperSessionPersistenceService.cs:707](../../../../src/Meridian.Execution/Services/PaperSessionPersistenceService.cs#L707) | Verifies that the current session portfolio matches the replayed fill-log state, optionally asserting that at least expectedFillCount fills and expectedOrderCount orders were persisted. When the counts do not match a mismatch reason is added to the result. |
-| <code>public async Task RecordOrderUpdateAsync(string sessionId, OrderState orderState, CancellationToken ct = default);</code> | [src/Meridian.Execution/Services/PaperSessionPersistenceService.cs:757](../../../../src/Meridian.Execution/Services/PaperSessionPersistenceService.cs#L757) | Records an order status update for a session and does not complete until the durable order-history append finishes. |
-| <code>public Task RecordFillAsync(string sessionId, ExecutionReport fill, CancellationToken ct = default);</code> | [src/Meridian.Execution/Services/PaperSessionPersistenceService.cs:816](../../../../src/Meridian.Execution/Services/PaperSessionPersistenceService.cs#L816) | Applies a fill execution report to the session portfolio and persists the fill event to the durable store for future replay. No-op for non-fill reports (accepted, cancelled, rejected). |
-| <code>public Task RecordFillAsync(string sessionId, Guid fillId, ExecutionReport fill, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Execution/Services/PaperSessionPersistenceService.cs:831](../../../../src/Meridian.Execution/Services/PaperSessionPersistenceService.cs#L831) | Durably claims and applies a fill using the caller-provided canonical OMS FillId. Reusing the FillId with identical content is idempotent; reusing it with different content fails closed. |
-| <code>public async Task&lt;ExecutionPortfolioSnapshotDto?&gt; ReplaySessionAsync(string sessionId, CancellationToken ct = default);</code> | [src/Meridian.Execution/Services/PaperSessionPersistenceService.cs:987](../../../../src/Meridian.Execution/Services/PaperSessionPersistenceService.cs#L987) | Replays the persisted fill log for sessionId through a fresh PaperTradingPortfolio and returns the reconstructed portfolio snapshot. |
-| <code>public async Task&lt;PaperSessionReplayVerificationDto?&gt; VerifyReplayAsync(string sessionId, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Execution/Services/PaperSessionPersistenceService.cs:1052](../../../../src/Meridian.Execution/Services/PaperSessionPersistenceService.cs#L1052) | Verifies that the current session portfolio matches the replayed fill-log state. This gives operators an explicit continuity check for paper sessions that are expected to survive restarts and replay cleanly from durable fills. |
-| <code>public async ValueTask DisposeAsync();</code> | [src/Meridian.Execution/Services/PaperSessionPersistenceService.cs:1642](../../../../src/Meridian.Execution/Services/PaperSessionPersistenceService.cs#L1642) | Cancels an in-flight initialisation attempt and closes this service to new work. |
+| <code>public PaperSessionPersistenceService(ILogger&lt;PaperSessionPersistenceService&gt; logger, IPaperSessionStore? store = null, ExecutionAuditTrailService? auditTrail = null, PaperFinancingPostingService? financing = null, ResolvePaperAccountCurrency? resolveAccountCurrency = null, TradeFillLedgerPostingContext? accountingContext = null);</code> | [src/Meridian.Execution/Services/PaperSessionPersistenceService.cs:55](../../../../src/Meridian.Execution/Services/PaperSessionPersistenceService.cs#L55) |  |
+| <code>public async Task InitialiseAsync(CancellationToken ct = default);</code> | [src/Meridian.Execution/Services/PaperSessionPersistenceService.cs:86](../../../../src/Meridian.Execution/Services/PaperSessionPersistenceService.cs#L86) | Loads all sessions from the durable store and reconstructs portfolio state by replaying the persisted fill log. Concurrent callers share one attempt. A failed or cancelled attempt publishes no partial state and the next call starts a fresh attempt. |
+| <code>public Task&lt;PaperSessionSummaryDto&gt; CreateSessionAsync(CreatePaperSessionDto request, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Execution/Services/PaperSessionPersistenceService.cs:309](../../../../src/Meridian.Execution/Services/PaperSessionPersistenceService.cs#L309) | Creates a new paper trading session and returns its summary. |
+| <code>public static string GetStrategyRunSessionId(string runId) =&gt; …;</code> | [src/Meridian.Execution/Services/PaperSessionPersistenceService.cs:313](../../../../src/Meridian.Execution/Services/PaperSessionPersistenceService.cs#L313) | Resolves the stable paper session used by a retained strategy run. |
+| <code>public static bool IsStrategyRunSessionId(string? sessionId) =&gt; …;</code> | [src/Meridian.Execution/Services/PaperSessionPersistenceService.cs:316](../../../../src/Meridian.Execution/Services/PaperSessionPersistenceService.cs#L316) |  |
+| <code>public Task&lt;PaperSessionSummaryDto&gt; EnsureStrategyRunSessionAsync(string runId, DateTimeOffset runStartedAt, CreatePaperSessionDto request, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Execution/Services/PaperSessionPersistenceService.cs:319](../../../../src/Meridian.Execution/Services/PaperSessionPersistenceService.cs#L319) |  |
+| <code>public async Task&lt;bool&gt; CloseSessionAsync(string sessionId, CancellationToken ct = default);</code> | [src/Meridian.Execution/Services/PaperSessionPersistenceService.cs:498](../../../../src/Meridian.Execution/Services/PaperSessionPersistenceService.cs#L498) | Closes a paper trading session and snapshots its final state. |
+| <code>public IReadOnlyList&lt;PaperSessionSummaryDto&gt; GetSessions();</code> | [src/Meridian.Execution/Services/PaperSessionPersistenceService.cs:590](../../../../src/Meridian.Execution/Services/PaperSessionPersistenceService.cs#L590) | Returns sessions owned by the legacy paper-session workbench. |
+| <code>public PaperSessionDetailDto? GetSession(string sessionId);</code> | [src/Meridian.Execution/Services/PaperSessionPersistenceService.cs:601](../../../../src/Meridian.Execution/Services/PaperSessionPersistenceService.cs#L601) | Returns detailed session state or null if not found. |
+| <code>public string? GetSessionAccountId(string sessionId);</code> | [src/Meridian.Execution/Services/PaperSessionPersistenceService.cs:612](../../../../src/Meridian.Execution/Services/PaperSessionPersistenceService.cs#L612) | Scope for callers to authorize a session lookup before reading its evidence. |
+| <code>public IReadOnlyList&lt;ExecutionReport&gt; GetSessionFillHistory(string sessionId);</code> | [src/Meridian.Execution/Services/PaperSessionPersistenceService.cs:621](../../../../src/Meridian.Execution/Services/PaperSessionPersistenceService.cs#L621) | Detached execution-report evidence without rebuilding the session portfolio or ledger. |
+| <code>public PaperTradingPortfolio? GetActivePortfolio(string sessionId);</code> | [src/Meridian.Execution/Services/PaperSessionPersistenceService.cs:633](../../../../src/Meridian.Execution/Services/PaperSessionPersistenceService.cs#L633) | Returns a defensive portfolio snapshot for an active session, or null. |
+| <code>public IReadOnlyLedger? GetLedger(string sessionId);</code> | [src/Meridian.Execution/Services/PaperSessionPersistenceService.cs:655](../../../../src/Meridian.Execution/Services/PaperSessionPersistenceService.cs#L655) | Returns a detached snapshot of the double-entry ledger for a session — either the live ledger (active sessions) or the ledger reconstructed from the persisted journal (closed sessions). The snapshot can be queried or even downcast and mutated without changing the authoritative session ledger. Returns null when no ledger data is available for the session. |
+| <code>public async Task RecordPaperFillAsync(string sessionId, ExecutionFill fill, CancellationToken ct = default);</code> | [src/Meridian.Execution/Services/PaperSessionPersistenceService.cs:682](../../../../src/Meridian.Execution/Services/PaperSessionPersistenceService.cs#L682) | Converts a lightweight ExecutionFill into an ExecutionReport and records it against the session via RecordFillAsync. |
+| <code>public async Task&lt;PaperSessionReplayVerificationDto?&gt; VerifyReplayAsync(string sessionId, int? expectedFillCount, int? expectedOrderCount, CancellationToken ct = default);</code> | [src/Meridian.Execution/Services/PaperSessionPersistenceService.cs:719](../../../../src/Meridian.Execution/Services/PaperSessionPersistenceService.cs#L719) | Verifies that the current session portfolio matches the replayed fill-log state, optionally asserting that at least expectedFillCount fills and expectedOrderCount orders were persisted. When the counts do not match a mismatch reason is added to the result. |
+| <code>public async Task RecordOrderUpdateAsync(string sessionId, OrderState orderState, CancellationToken ct = default);</code> | [src/Meridian.Execution/Services/PaperSessionPersistenceService.cs:769](../../../../src/Meridian.Execution/Services/PaperSessionPersistenceService.cs#L769) | Records an order status update for a session and does not complete until the durable order-history append finishes. |
+| <code>public Task RecordFillAsync(string sessionId, ExecutionReport fill, CancellationToken ct = default);</code> | [src/Meridian.Execution/Services/PaperSessionPersistenceService.cs:828](../../../../src/Meridian.Execution/Services/PaperSessionPersistenceService.cs#L828) | Applies a fill execution report to the session portfolio and persists the fill event to the durable store for future replay. No-op for non-fill reports (accepted, cancelled, rejected). |
+| <code>public Task RecordFillAsync(string sessionId, Guid fillId, ExecutionReport fill, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Execution/Services/PaperSessionPersistenceService.cs:843](../../../../src/Meridian.Execution/Services/PaperSessionPersistenceService.cs#L843) | Durably claims and applies a fill using the caller-provided canonical OMS FillId. Reusing the FillId with identical content is idempotent; reusing it with different content fails closed. |
+| <code>public async Task&lt;ExecutionPortfolioSnapshotDto?&gt; ReplaySessionAsync(string sessionId, CancellationToken ct = default);</code> | [src/Meridian.Execution/Services/PaperSessionPersistenceService.cs:999](../../../../src/Meridian.Execution/Services/PaperSessionPersistenceService.cs#L999) | Replays the persisted fill log for sessionId through a fresh PaperTradingPortfolio and returns the reconstructed portfolio snapshot. |
+| <code>public async Task&lt;PaperSessionReplayVerificationDto?&gt; VerifyReplayAsync(string sessionId, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Execution/Services/PaperSessionPersistenceService.cs:1064](../../../../src/Meridian.Execution/Services/PaperSessionPersistenceService.cs#L1064) | Verifies that the current session portfolio matches the replayed fill-log state. This gives operators an explicit continuity check for paper sessions that are expected to survive restarts and replay cleanly from durable fills. |
+| <code>public async ValueTask DisposeAsync();</code> | [src/Meridian.Execution/Services/PaperSessionPersistenceService.cs:1659](../../../../src/Meridian.Execution/Services/PaperSessionPersistenceService.cs#L1659) | Cancels an in-flight initialisation attempt and closes this service to new work. |
 
 Source: [src/Meridian.Execution/Services/PaperSessionPersistenceService.DurableJournal.cs:9](../../../../src/Meridian.Execution/Services/PaperSessionPersistenceService.DurableJournal.cs#L9).
 
@@ -428,7 +509,7 @@ Declared public members:
 
 | Declaration | Source | Summary |
 | --- | --- | --- |
-| <code>public async Task&lt;PaperSessionCutoffEvidence?&gt; GetCutoffEvidenceAsync(string sessionId, DateTimeOffset cutoff, CancellationToken ct = default);</code> | [src/Meridian.Execution/Services/PaperSessionPersistenceService.DurableJournal.cs:260](../../../../src/Meridian.Execution/Services/PaperSessionPersistenceService.DurableJournal.cs#L260) | Compares the independently replayed portfolio to the verified journal at a single cutoff. |
+| <code>public async Task&lt;PaperSessionCutoffEvidence?&gt; GetCutoffEvidenceAsync(string sessionId, DateTimeOffset cutoff, CancellationToken ct = default);</code> | [src/Meridian.Execution/Services/PaperSessionPersistenceService.DurableJournal.cs:262](../../../../src/Meridian.Execution/Services/PaperSessionPersistenceService.DurableJournal.cs#L262) | Compares the independently replayed portfolio to the verified journal at a single cutoff. |
 
 Source: [src/Meridian.Execution/Services/PaperSessionPersistenceService.HistoricalAccounting.cs:8](../../../../src/Meridian.Execution/Services/PaperSessionPersistenceService.HistoricalAccounting.cs#L8).
 
@@ -437,6 +518,12 @@ public sealed partial class PaperSessionPersistenceService
 ```
 
 Source: [src/Meridian.Execution/Services/PaperSessionPersistenceService.OrderRouting.cs:8](../../../../src/Meridian.Execution/Services/PaperSessionPersistenceService.OrderRouting.cs#L8).
+
+```csharp
+public sealed partial class PaperSessionPersistenceService
+```
+
+Source: [src/Meridian.Execution/Services/PaperSessionPersistenceService.Session.cs:13](../../../../src/Meridian.Execution/Services/PaperSessionPersistenceService.Session.cs#L13).
 
 ```csharp
 public sealed partial class PaperSessionPersistenceService
@@ -467,7 +554,7 @@ Declared public members:
 
 Qualified name: <code>Meridian.Execution.Services.PaperSessionSettlementAppendStatus</code>. Kind: `enum`.
 
-Source: [src/Meridian.Execution/Services/IPaperSessionStore.cs:332](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L332).
+Source: [src/Meridian.Execution/Services/IPaperSessionStore.cs:352](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L352).
 
 Outcome of an idempotent durable settlement append.
 
@@ -479,15 +566,15 @@ Enum declarations:
 
 | Declaration | Source | Summary |
 | --- | --- | --- |
-| <code>Added = 0</code> | [src/Meridian.Execution/Services/IPaperSessionStore.cs:335](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L335) | The settlement was appended. |
-| <code>ExistingSame = 1</code> | [src/Meridian.Execution/Services/IPaperSessionStore.cs:338](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L338) | The same settlement (key and price) was already recorded. |
-| <code>Conflict = 2</code> | [src/Meridian.Execution/Services/IPaperSessionStore.cs:341](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L341) | The key was already settled at a different price. |
+| <code>Added = 0</code> | [src/Meridian.Execution/Services/IPaperSessionStore.cs:355](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L355) | The settlement was appended. |
+| <code>ExistingSame = 1</code> | [src/Meridian.Execution/Services/IPaperSessionStore.cs:358](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L358) | The same settlement (key and price) was already recorded. |
+| <code>Conflict = 2</code> | [src/Meridian.Execution/Services/IPaperSessionStore.cs:361](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L361) | The key was already settled at a different price. |
 
 ## PaperSessionSettlementRecord
 
 Qualified name: <code>Meridian.Execution.Services.PaperSessionSettlementRecord</code>. Kind: `record`.
 
-Source: [src/Meridian.Execution/Services/IPaperSessionStore.cs:287](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L287).
+Source: [src/Meridian.Execution/Services/IPaperSessionStore.cs:307](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L307).
 
 One durable daily variation-margin settlement of a paper futures position. Its identity is the account, symbol and trading date, so a position settles at most once per trading day; replay applies it at SettledAt among the session&#x27;s fills.
 
@@ -499,10 +586,10 @@ Declared public members:
 
 | Declaration | Source | Summary |
 | --- | --- | --- |
-| <code>public const int CurrentSchemaVersion = 1;</code> | [src/Meridian.Execution/Services/IPaperSessionStore.cs:296](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L296) | The schema version written by this build. |
-| <code>public static PaperSessionSettlementRecord Create(string accountId, string symbol, DateOnly tradingDate, decimal settlementPrice, DateTimeOffset settledAt);</code> | [src/Meridian.Execution/Services/IPaperSessionStore.cs:299](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L299) | Creates a current-schema settlement record. |
-| <code>public string Key =&gt; …;</code> | [src/Meridian.Execution/Services/IPaperSessionStore.cs:313](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L313) | The once-per-trading-day identity: account, normalized symbol and date. |
-| <code>public void Validate();</code> | [src/Meridian.Execution/Services/IPaperSessionStore.cs:318](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L318) | Throws InvalidDataException when the record cannot be applied. |
+| <code>public const int CurrentSchemaVersion = 1;</code> | [src/Meridian.Execution/Services/IPaperSessionStore.cs:316](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L316) | The schema version written by this build. |
+| <code>public static PaperSessionSettlementRecord Create(string accountId, string symbol, DateOnly tradingDate, decimal settlementPrice, DateTimeOffset settledAt);</code> | [src/Meridian.Execution/Services/IPaperSessionStore.cs:319](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L319) | Creates a current-schema settlement record. |
+| <code>public string Key =&gt; …;</code> | [src/Meridian.Execution/Services/IPaperSessionStore.cs:333](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L333) | The once-per-trading-day identity: account, normalized symbol and date. |
+| <code>public void Validate();</code> | [src/Meridian.Execution/Services/IPaperSessionStore.cs:338](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L338) | Throws InvalidDataException when the record cannot be applied. |
 
 ## PaperSessionSummaryDto
 
@@ -537,9 +624,9 @@ Declared public members:
 
 | Declaration | Source | Summary |
 | --- | --- | --- |
-| <code>public IReadOnlyList&lt;PaperLedgerIntegrityBreak&gt; CheckLedgerIntegrity(decimal tolerance = LedgerToleranceConstants.Balance);</code> | [src/Meridian.Execution/Services/PaperTradingPortfolio.Accounting.cs:13](../../../../src/Meridian.Execution/Services/PaperTradingPortfolio.Accounting.cs#L13) | Compares the current journal against cash, exact lot basis and financing balances. |
+| <code>public IReadOnlyList&lt;PaperLedgerIntegrityBreak&gt; CheckLedgerIntegrity(decimal tolerance = LedgerToleranceConstants.Balance);</code> | [src/Meridian.Execution/Services/PaperTradingPortfolio.Accounting.cs:21](../../../../src/Meridian.Execution/Services/PaperTradingPortfolio.Accounting.cs#L21) | Compares the current journal against cash, exact lot basis and financing balances. |
 
-Source: [src/Meridian.Execution/Services/PaperTradingPortfolio.CanonicalRecovery.cs:12](../../../../src/Meridian.Execution/Services/PaperTradingPortfolio.CanonicalRecovery.cs#L12).
+Source: [src/Meridian.Execution/Services/PaperTradingPortfolio.CanonicalRecovery.cs:20](../../../../src/Meridian.Execution/Services/PaperTradingPortfolio.CanonicalRecovery.cs#L20).
 
 ```csharp
 public sealed partial class PaperTradingPortfolio
@@ -550,7 +637,7 @@ Source: [src/Meridian.Execution/Services/PaperTradingPortfolio.cs:20](../../../.
 Tracks cash, positions, and realised P&amp;L for a paper trading session. Supports both single-account (backward-compatible) and multi-account modes. Optionally posts double-entry journal entries to a Ledger after each fill.
 
 ```csharp
-public sealed partial class PaperTradingPortfolio : IMultiAccountPortfolioState
+public sealed partial class PaperTradingPortfolio : IMultiAccountPortfolioState, IPositionAccountingEvidenceSource
 ```
 
 Declared public members:
@@ -561,37 +648,35 @@ Declared public members:
 | <code>public Guid BookId { get; } = Guid.NewGuid();</code> | [src/Meridian.Execution/Services/PaperTradingPortfolio.cs:26](../../../../src/Meridian.Execution/Services/PaperTradingPortfolio.cs#L26) | Identity of this in-memory book; a new portfolio starts a new economic history. |
 | <code>public string PrimaryAccountId =&gt; …;</code> | [src/Meridian.Execution/Services/PaperTradingPortfolio.cs:29](../../../../src/Meridian.Execution/Services/PaperTradingPortfolio.cs#L29) |  |
 | <code>public PositionLotSelectionMethod LotSelectionMethod =&gt; …;</code> | [src/Meridian.Execution/Services/PaperTradingPortfolio.cs:41](../../../../src/Meridian.Execution/Services/PaperTradingPortfolio.cs#L41) | The relief method every closing fill in this portfolio applies. It is fixed at construction; an order carries no lot instruction that could override it. |
-| <code>public PaperTradingPortfolio(decimal initialCash, Meridian.Ledger.Ledger? ledger = null, Meridian.Application.SecurityMaster.CorporateActions.ILivePositionCorporateActionAdjuster? corporateActionAdjuster = null, PositionLotSelectionMethod lotSelectionMethod = PositionLotSelectionMethod.Fifo) : this(initialCash, ledger, (ILivePositionCorporateActionAdjuster?) corporateActionAdjuster, lotSelectionMethod);</code> | [src/Meridian.Execution/Services/PaperTradingPortfolio.cs:55](../../../../src/Meridian.Execution/Services/PaperTradingPortfolio.cs#L55) |  |
-| <code>public PaperTradingPortfolio(decimal initialCash, Meridian.Ledger.Ledger? ledger, ILivePositionCorporateActionAdjuster? corporateActionAdjuster, PositionLotSelectionMethod lotSelectionMethod = PositionLotSelectionMethod.Fifo) : this(initialCash, ledger, corporateActionAdjuster, lotSelectionMethod, DateTimeOffset.UtcNow);</code> | [src/Meridian.Execution/Services/PaperTradingPortfolio.cs:66](../../../../src/Meridian.Execution/Services/PaperTradingPortfolio.cs#L66) | Composes the portfolio through the Contracts-owned adjuster. |
-| <code>public PaperTradingPortfolio(IReadOnlyList&lt;AccountDefinition&gt; accounts, Meridian.Ledger.Ledger? ledger = null, Meridian.Application.SecurityMaster.CorporateActions.ILivePositionCorporateActionAdjuster? corporateActionAdjuster = null, PositionLotSelectionMethod lotSelectionMethod = PositionLotSelectionMethod.Fifo) : this(accounts, ledger, (ILivePositionCorporateActionAdjuster?) corporateActionAdjuster, lotSelectionMethod);</code> | [src/Meridian.Execution/Services/PaperTradingPortfolio.cs:121](../../../../src/Meridian.Execution/Services/PaperTradingPortfolio.cs#L121) |  |
-| <code>public PaperTradingPortfolio(IReadOnlyList&lt;AccountDefinition&gt; accounts, Meridian.Ledger.Ledger? ledger, ILivePositionCorporateActionAdjuster? corporateActionAdjuster, PositionLotSelectionMethod lotSelectionMethod = PositionLotSelectionMethod.Fifo);</code> | [src/Meridian.Execution/Services/PaperTradingPortfolio.cs:132](../../../../src/Meridian.Execution/Services/PaperTradingPortfolio.cs#L132) | Composes the portfolio through the Contracts-owned adjuster. |
-| <code>public decimal Cash { get; }</code> | [src/Meridian.Execution/Services/PaperTradingPortfolio.cs:182](../../../../src/Meridian.Execution/Services/PaperTradingPortfolio.cs#L182) |  |
-| <code>public decimal MarginBalance { get; }</code> | [src/Meridian.Execution/Services/PaperTradingPortfolio.cs:188](../../../../src/Meridian.Execution/Services/PaperTradingPortfolio.cs#L188) | Total margin borrowed (long positions) across all accounts (0 for all-cash portfolios). |
-| <code>public decimal ShortMarginCollateral { get; }</code> | [src/Meridian.Execution/Services/PaperTradingPortfolio.cs:194](../../../../src/Meridian.Execution/Services/PaperTradingPortfolio.cs#L194) | Total short margin collateral held across all accounts. |
-| <code>public decimal PortfolioValue { get; }</code> | [src/Meridian.Execution/Services/PaperTradingPortfolio.cs:205](../../../../src/Meridian.Execution/Services/PaperTradingPortfolio.cs#L205) |  |
-| <code>public decimal UnrealisedPnl { get; }</code> | [src/Meridian.Execution/Services/PaperTradingPortfolio.cs:221](../../../../src/Meridian.Execution/Services/PaperTradingPortfolio.cs#L221) |  |
-| <code>public decimal RealisedPnl { get; }</code> | [src/Meridian.Execution/Services/PaperTradingPortfolio.cs:227](../../../../src/Meridian.Execution/Services/PaperTradingPortfolio.cs#L227) |  |
-| <code>public IReadOnlyDictionary&lt;string, IPosition&gt; Positions { get; }</code> | [src/Meridian.Execution/Services/PaperTradingPortfolio.cs:234](../../../../src/Meridian.Execution/Services/PaperTradingPortfolio.cs#L234) |  |
-| <code>public IReadOnlyList&lt;IAccountPortfolio&gt; Accounts { get; }</code> | [src/Meridian.Execution/Services/PaperTradingPortfolio.cs:295](../../../../src/Meridian.Execution/Services/PaperTradingPortfolio.cs#L295) |  |
-| <code>public IAccountPortfolio? GetAccount(string accountId);</code> | [src/Meridian.Execution/Services/PaperTradingPortfolio.cs:301](../../../../src/Meridian.Execution/Services/PaperTradingPortfolio.cs#L301) |  |
-| <code>public IReadOnlyList&lt;IPosition&gt; GetPositions() =&gt; …;</code> | [src/Meridian.Execution/Services/PaperTradingPortfolio.cs:312](../../../../src/Meridian.Execution/Services/PaperTradingPortfolio.cs#L312) | Returns aggregate open positions across all accounts for legacy single-account callers. |
-| <code>public MultiAccountPortfolioSnapshot GetAggregateSnapshot();</code> | [src/Meridian.Execution/Services/PaperTradingPortfolio.cs:315](../../../../src/Meridian.Execution/Services/PaperTradingPortfolio.cs#L315) |  |
-| <code>public IReadOnlyList&lt;PositionLotEntry&gt; GetPositionLots(string symbol);</code> | [src/Meridian.Execution/Services/PaperTradingPortfolio.cs:330](../../../../src/Meridian.Execution/Services/PaperTradingPortfolio.cs#L330) | Returns the current open lots for a symbol in the default account. |
-| <code>public ExecutionAccountDetailSnapshot? GetAccountSnapshot(string accountId);</code> | [src/Meridian.Execution/Services/PaperTradingPortfolio.cs:350](../../../../src/Meridian.Execution/Services/PaperTradingPortfolio.cs#L350) | Returns a detailed snapshot for a single account. Returns null when the account does not exist. |
-| <code>public IReadOnlyList&lt;ExecutionAccountDetailSnapshot&gt; GetAllAccountSnapshots();</code> | [src/Meridian.Execution/Services/PaperTradingPortfolio.cs:361](../../../../src/Meridian.Execution/Services/PaperTradingPortfolio.cs#L361) | Returns detailed snapshots for all tracked accounts. |
-| <code>public MarginCallStatus CheckMarginStatus(string accountId, IReadOnlyDictionary&lt;string, decimal&gt; prices);</code> | [src/Meridian.Execution/Services/PaperTradingPortfolio.cs:390](../../../../src/Meridian.Execution/Services/PaperTradingPortfolio.cs#L390) | Evaluates the current maintenance-margin health of one account given a set of current market prices, and returns a MarginCallStatus indicating whether a margin call is in effect. |
-| <code>public MarginRequirement GetMarginRequirement(string accountId, IReadOnlyDictionary&lt;string, decimal&gt; prices) =&gt; …;</code> | [src/Meridian.Execution/Services/PaperTradingPortfolio.cs:454](../../../../src/Meridian.Execution/Services/PaperTradingPortfolio.cs#L454) | Returns the portfolio-level MarginRequirement for the specified account. Returns a zeroed requirement for cash accounts or accounts with no margin model. |
-| <code>public void ApplyFill(ExecutionReport report) =&gt; …;</code> | [src/Meridian.Execution/Services/PaperTradingPortfolio.cs:464](../../../../src/Meridian.Execution/Services/PaperTradingPortfolio.cs#L464) | Applies a fill to the DefaultAccountId account (single-account path). |
-| <code>public void ApplyFill(ExecutionReport report, string? ownerAccountId, decimal contractMultiplier = 1m, bool usesFaceValuePercentageOfPar = false) =&gt; …;</code> | [src/Meridian.Execution/Services/PaperTradingPortfolio.cs:476](../../../../src/Meridian.Execution/Services/PaperTradingPortfolio.cs#L476) | Applies a fill to the default account while recording the fund account that owns it and the contract multiplier it carries. The attribution lets a shared execution book be read per fund and keeps a derivative position&#x27;s exposure from being measured as if each contract were one share. For options the multiplier also scales the money: cash, ledger, lot basis, market value and P&amp;L move at quote × quantity × multiplier, while the stored cost basis stays a per-unit quote. Futures settle daily variation margin instead: no notional moves, only price changes scaled by the multiplier (see ApplyVariationMarginFill and ApplyVariationMarginSettlement). |
-| <code>public void ApplyFill(string accountId, ExecutionReport report) =&gt; …;</code> | [src/Meridian.Execution/Services/PaperTradingPortfolio.cs:487](../../../../src/Meridian.Execution/Services/PaperTradingPortfolio.cs#L487) | Applies a fill to a specific accountId. When the account does not exist it is ignored (no-op). |
-| <code>public void ApplyFill(string accountId, ExecutionReport report, string? ownerAccountId, decimal contractMultiplier = 1m, bool usesFaceValuePercentageOfPar = false) =&gt; …;</code> | [src/Meridian.Execution/Services/PaperTradingPortfolio.cs:498](../../../../src/Meridian.Execution/Services/PaperTradingPortfolio.cs#L498) |  |
-| <code>public void UpdateMarketPrice(string symbol, decimal price);</code> | [src/Meridian.Execution/Services/PaperTradingPortfolio.cs:805](../../../../src/Meridian.Execution/Services/PaperTradingPortfolio.cs#L805) | Updates the last-known market price for symbol across all accounts. A position opened by face-value fills stores its cost basis and market price in dollars per unit of face, so a quote still arriving as a percentage of par is normalized the same way the fill price was — otherwise a 100,000-face position marked at 102.25 would report ~$10.2M of market value instead of ~$102K. |
-| <code>public void UpdateMarketPrice(string accountId, string symbol, decimal price);</code> | [src/Meridian.Execution/Services/PaperTradingPortfolio.cs:820](../../../../src/Meridian.Execution/Services/PaperTradingPortfolio.cs#L820) | Updates the last-known market price for symbol in a specific account. |
-| <code>public IReadOnlyLedger? Ledger =&gt; …;</code> | [src/Meridian.Execution/Services/PaperTradingPortfolio.cs:838](../../../../src/Meridian.Execution/Services/PaperTradingPortfolio.cs#L838) | Read-only view of the double-entry ledger for this session. Returns null when no ledger was supplied at construction time. |
-| <code>public Task ApplyCorporateActionsAsync(string symbol, DateTimeOffset positionOpenedAt, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Execution/Services/PaperTradingPortfolio.cs:846](../../../../src/Meridian.Execution/Services/PaperTradingPortfolio.cs#L846) | Applies any corporate-action adjustments (splits, dividends) to an existing open position in the default account. No-op when no adjuster was supplied. |
-| <code>public async Task ApplyCorporateActionsAsync(string accountId, string symbol, DateTimeOffset positionOpenedAt, CancellationToken ct = default);</code> | [src/Meridian.Execution/Services/PaperTradingPortfolio.cs:855](../../../../src/Meridian.Execution/Services/PaperTradingPortfolio.cs#L855) | Applies corporate-action adjustments to a position in a specific accountId. |
-| <code>public decimal ApplyVariationMarginSettlement(string accountId, string symbol, decimal settlementPrice, DateTimeOffset asOf);</code> | [src/Meridian.Execution/Services/PaperTradingPortfolio.cs:1141](../../../../src/Meridian.Execution/Services/PaperTradingPortfolio.cs#L1141) | Settles the daily variation margin of an open futures position in accountId at settlementPrice: cash and realized P&amp;L move by (settlement − last settlement) × quantity × multiplier, and the settlement becomes the new reference price, so the position&#x27;s unrealized P&amp;L returns to zero at that price. Mirrors FuturePosition.SettleDaily. Returns the cash moved; zero, and nothing changes, for a flat position, a notional-model position, or an account or symbol that is not held. |
-| <code>public IReadOnlyList&lt;VariationMarginPositionSnapshot&gt; GetOpenVariationMarginPositions();</code> | [src/Meridian.Execution/Services/PaperTradingPortfolio.cs:1178](../../../../src/Meridian.Execution/Services/PaperTradingPortfolio.cs#L1178) | The open positions, in every account, that settle daily variation margin, with the price they were last settled at. An end-of-day job settles each of these once per trading day. |
+| <code>public PaperTradingPortfolio(decimal initialCash, Meridian.Ledger.Ledger? ledger = null, ILivePositionCorporateActionAdjuster? corporateActionAdjuster = null, PositionLotSelectionMethod lotSelectionMethod = PositionLotSelectionMethod.Fifo) : this(initialCash, ledger, corporateActionAdjuster, lotSelectionMethod, DateTimeOffset.UtcNow);</code> | [src/Meridian.Execution/Services/PaperTradingPortfolio.cs:54](../../../../src/Meridian.Execution/Services/PaperTradingPortfolio.cs#L54) | Single-account initialiser. Creates one brokerage account with id DefaultAccountId. |
+| <code>public PaperTradingPortfolio(IReadOnlyList&lt;AccountDefinition&gt; accounts, Meridian.Ledger.Ledger? ledger = null, ILivePositionCorporateActionAdjuster? corporateActionAdjuster = null, PositionLotSelectionMethod lotSelectionMethod = PositionLotSelectionMethod.Fifo);</code> | [src/Meridian.Execution/Services/PaperTradingPortfolio.cs:109](../../../../src/Meridian.Execution/Services/PaperTradingPortfolio.cs#L109) | Multi-account initialiser. Each entry in accounts is registered with its own cash balance, kind, and display name. The first entry becomes the primary account (equivalent of DefaultAccountId for single-account callers). |
+| <code>public decimal Cash { get; }</code> | [src/Meridian.Execution/Services/PaperTradingPortfolio.cs:159](../../../../src/Meridian.Execution/Services/PaperTradingPortfolio.cs#L159) |  |
+| <code>public decimal MarginBalance { get; }</code> | [src/Meridian.Execution/Services/PaperTradingPortfolio.cs:165](../../../../src/Meridian.Execution/Services/PaperTradingPortfolio.cs#L165) | Total margin borrowed (long positions) across all accounts (0 for all-cash portfolios). |
+| <code>public decimal ShortMarginCollateral { get; }</code> | [src/Meridian.Execution/Services/PaperTradingPortfolio.cs:171](../../../../src/Meridian.Execution/Services/PaperTradingPortfolio.cs#L171) | Total short margin collateral held across all accounts. |
+| <code>public decimal PortfolioValue { get; }</code> | [src/Meridian.Execution/Services/PaperTradingPortfolio.cs:182](../../../../src/Meridian.Execution/Services/PaperTradingPortfolio.cs#L182) |  |
+| <code>public decimal UnrealisedPnl { get; }</code> | [src/Meridian.Execution/Services/PaperTradingPortfolio.cs:198](../../../../src/Meridian.Execution/Services/PaperTradingPortfolio.cs#L198) |  |
+| <code>public decimal RealisedPnl { get; }</code> | [src/Meridian.Execution/Services/PaperTradingPortfolio.cs:204](../../../../src/Meridian.Execution/Services/PaperTradingPortfolio.cs#L204) |  |
+| <code>public IReadOnlyDictionary&lt;string, IPosition&gt; Positions { get; }</code> | [src/Meridian.Execution/Services/PaperTradingPortfolio.cs:211](../../../../src/Meridian.Execution/Services/PaperTradingPortfolio.cs#L211) |  |
+| <code>public IReadOnlyList&lt;IAccountPortfolio&gt; Accounts { get; }</code> | [src/Meridian.Execution/Services/PaperTradingPortfolio.cs:284](../../../../src/Meridian.Execution/Services/PaperTradingPortfolio.cs#L284) |  |
+| <code>public IAccountPortfolio? GetAccount(string accountId);</code> | [src/Meridian.Execution/Services/PaperTradingPortfolio.cs:290](../../../../src/Meridian.Execution/Services/PaperTradingPortfolio.cs#L290) |  |
+| <code>public IReadOnlyList&lt;IPosition&gt; GetPositions() =&gt; …;</code> | [src/Meridian.Execution/Services/PaperTradingPortfolio.cs:301](../../../../src/Meridian.Execution/Services/PaperTradingPortfolio.cs#L301) | Returns aggregate open positions across all accounts for legacy single-account callers. |
+| <code>public MultiAccountPortfolioSnapshot GetAggregateSnapshot();</code> | [src/Meridian.Execution/Services/PaperTradingPortfolio.cs:304](../../../../src/Meridian.Execution/Services/PaperTradingPortfolio.cs#L304) |  |
+| <code>public IReadOnlyList&lt;PositionLotEntry&gt; GetPositionLots(string symbol);</code> | [src/Meridian.Execution/Services/PaperTradingPortfolio.cs:319](../../../../src/Meridian.Execution/Services/PaperTradingPortfolio.cs#L319) | Returns the current open lots for a symbol in the default account. |
+| <code>public ExecutionAccountDetailSnapshot? GetAccountSnapshot(string accountId);</code> | [src/Meridian.Execution/Services/PaperTradingPortfolio.cs:339](../../../../src/Meridian.Execution/Services/PaperTradingPortfolio.cs#L339) | Returns a detailed snapshot for a single account. Returns null when the account does not exist. |
+| <code>public IReadOnlyList&lt;ExecutionAccountDetailSnapshot&gt; GetAllAccountSnapshots();</code> | [src/Meridian.Execution/Services/PaperTradingPortfolio.cs:350](../../../../src/Meridian.Execution/Services/PaperTradingPortfolio.cs#L350) | Returns detailed snapshots for all tracked accounts. |
+| <code>public MarginCallStatus CheckMarginStatus(string accountId, IReadOnlyDictionary&lt;string, decimal&gt; prices);</code> | [src/Meridian.Execution/Services/PaperTradingPortfolio.cs:379](../../../../src/Meridian.Execution/Services/PaperTradingPortfolio.cs#L379) | Evaluates the current maintenance-margin health of one account given a set of current market prices, and returns a MarginCallStatus indicating whether a margin call is in effect. |
+| <code>public MarginRequirement GetMarginRequirement(string accountId, IReadOnlyDictionary&lt;string, decimal&gt; prices) =&gt; …;</code> | [src/Meridian.Execution/Services/PaperTradingPortfolio.cs:443](../../../../src/Meridian.Execution/Services/PaperTradingPortfolio.cs#L443) | Returns the portfolio-level MarginRequirement for the specified account. Returns a zeroed requirement for cash accounts or accounts with no margin model. |
+| <code>public void ApplyFill(ExecutionReport report) =&gt; …;</code> | [src/Meridian.Execution/Services/PaperTradingPortfolio.cs:453](../../../../src/Meridian.Execution/Services/PaperTradingPortfolio.cs#L453) | Applies a fill to the DefaultAccountId account (single-account path). |
+| <code>public void ApplyFill(ExecutionReport report, string? ownerAccountId, decimal contractMultiplier = 1m, bool usesFaceValuePercentageOfPar = false) =&gt; …;</code> | [src/Meridian.Execution/Services/PaperTradingPortfolio.cs:465](../../../../src/Meridian.Execution/Services/PaperTradingPortfolio.cs#L465) | Applies a fill to the default account while recording the fund account that owns it and the contract multiplier it carries. The attribution lets a shared execution book be read per fund and keeps a derivative position&#x27;s exposure from being measured as if each contract were one share. For options the multiplier also scales the money: cash, ledger, lot basis, market value and P&amp;L move at quote × quantity × multiplier, while the stored cost basis stays a per-unit quote. Futures settle daily variation margin instead: no notional moves, only price changes scaled by the multiplier (see ApplyVariationMarginFill and ApplyVariationMarginSettlement). |
+| <code>public void ApplyFill(string accountId, ExecutionReport report) =&gt; …;</code> | [src/Meridian.Execution/Services/PaperTradingPortfolio.cs:476](../../../../src/Meridian.Execution/Services/PaperTradingPortfolio.cs#L476) | Applies a fill to a specific accountId. When the account does not exist it is ignored (no-op). |
+| <code>public void ApplyFill(string accountId, ExecutionReport report, string? ownerAccountId, decimal contractMultiplier = 1m, bool usesFaceValuePercentageOfPar = false) =&gt; …;</code> | [src/Meridian.Execution/Services/PaperTradingPortfolio.cs:487](../../../../src/Meridian.Execution/Services/PaperTradingPortfolio.cs#L487) |  |
+| <code>public void UpdateMarketPrice(string symbol, decimal price);</code> | [src/Meridian.Execution/Services/PaperTradingPortfolio.cs:826](../../../../src/Meridian.Execution/Services/PaperTradingPortfolio.cs#L826) | Updates the last-known market price for symbol across all accounts. A position opened by face-value fills stores its cost basis and market price in dollars per unit of face, so a quote still arriving as a percentage of par is normalized the same way the fill price was — otherwise a 100,000-face position marked at 102.25 would report ~$10.2M of market value instead of ~$102K. |
+| <code>public void UpdateMarketPrice(string accountId, string symbol, decimal price);</code> | [src/Meridian.Execution/Services/PaperTradingPortfolio.cs:841](../../../../src/Meridian.Execution/Services/PaperTradingPortfolio.cs#L841) | Updates the last-known market price for symbol in a specific account. |
+| <code>public IReadOnlyLedger? Ledger =&gt; …;</code> | [src/Meridian.Execution/Services/PaperTradingPortfolio.cs:859](../../../../src/Meridian.Execution/Services/PaperTradingPortfolio.cs#L859) | Read-only view of the double-entry ledger for this session. Returns null when no ledger was supplied at construction time. |
+| <code>public Task ApplyCorporateActionsAsync(string symbol, DateTimeOffset positionOpenedAt, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Execution/Services/PaperTradingPortfolio.cs:867](../../../../src/Meridian.Execution/Services/PaperTradingPortfolio.cs#L867) | Applies any corporate-action adjustments (splits, dividends) to an existing open position in the default account. No-op when no adjuster was supplied. |
+| <code>public async Task ApplyCorporateActionsAsync(string accountId, string symbol, DateTimeOffset positionOpenedAt, CancellationToken ct = default);</code> | [src/Meridian.Execution/Services/PaperTradingPortfolio.cs:876](../../../../src/Meridian.Execution/Services/PaperTradingPortfolio.cs#L876) | Applies corporate-action adjustments to a position in a specific accountId. |
+| <code>public decimal ApplyVariationMarginSettlement(string accountId, string symbol, decimal settlementPrice, DateTimeOffset asOf);</code> | [src/Meridian.Execution/Services/PaperTradingPortfolio.cs:1171](../../../../src/Meridian.Execution/Services/PaperTradingPortfolio.cs#L1171) | Settles the daily variation margin of an open futures position in accountId at settlementPrice: cash and realized P&amp;L move by (settlement − last settlement) × quantity × multiplier, and the settlement becomes the new reference price, so the position&#x27;s unrealized P&amp;L returns to zero at that price. Mirrors FuturePosition.SettleDaily. Returns the cash moved; zero, and nothing changes, for a flat position, a notional-model position, or an account or symbol that is not held. |
+| <code>public IReadOnlyList&lt;VariationMarginPositionSnapshot&gt; GetOpenVariationMarginPositions();</code> | [src/Meridian.Execution/Services/PaperTradingPortfolio.cs:1210](../../../../src/Meridian.Execution/Services/PaperTradingPortfolio.cs#L1210) | The open positions, in every account, that settle daily variation margin, with the price they were last settled at. An end-of-day job settles each of these once per trading day. |
 
 Source: [src/Meridian.Execution/Services/PaperTradingPortfolio.Financing.cs:7](../../../../src/Meridian.Execution/Services/PaperTradingPortfolio.Financing.cs#L7).
 
@@ -604,7 +689,19 @@ Declared public members:
 | Declaration | Source | Summary |
 | --- | --- | --- |
 | <code>public void AccrueMarginInterest(decimal annualRate, int days = 1, DateTimeOffset? asOf = null);</code> | [src/Meridian.Execution/Services/PaperTradingPortfolio.Financing.cs:26](../../../../src/Meridian.Execution/Services/PaperTradingPortfolio.Financing.cs#L26) | Accrues interest on any outstanding margin loans in all margin accounts. |
-| <code>public bool ApplyFinancingCharge(PaperFinancingCharge charge);</code> | [src/Meridian.Execution/Services/PaperTradingPortfolio.Financing.cs:76](../../../../src/Meridian.Execution/Services/PaperTradingPortfolio.Financing.cs#L76) | Applies a retained cash-paid assessment once. The durable session owner persists and posts the source before calling this rebuildable projection. |
+| <code>public bool ApplyFinancingCharge(PaperFinancingCharge charge);</code> | [src/Meridian.Execution/Services/PaperTradingPortfolio.Financing.cs:77](../../../../src/Meridian.Execution/Services/PaperTradingPortfolio.Financing.cs#L77) | Applies a retained cash-paid assessment once. The durable session owner persists and posts the source before calling this rebuildable projection. |
+
+Source: [src/Meridian.Execution/Services/PaperTradingPortfolio.PositionEvidence.cs:8](../../../../src/Meridian.Execution/Services/PaperTradingPortfolio.PositionEvidence.cs#L8).
+
+```csharp
+public sealed partial class PaperTradingPortfolio
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public PositionAccountingEvidenceSnapshot CapturePositionAccountingEvidence();</code> | [src/Meridian.Execution/Services/PaperTradingPortfolio.PositionEvidence.cs:41](../../../../src/Meridian.Execution/Services/PaperTradingPortfolio.PositionEvidence.cs#L41) | Copies exact book facts under the fill lock; displayed average prices are never a basis source. |
 
 ## PendingExecutionWebhook
 
@@ -620,7 +717,7 @@ public sealed record PendingExecutionWebhook(ExecutionNotification Notification,
 
 Qualified name: <code>Meridian.Execution.Services.PersistedJournalEntryDto</code>. Kind: `record`.
 
-Source: [src/Meridian.Execution/Services/IPaperSessionStore.cs:84](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L84).
+Source: [src/Meridian.Execution/Services/IPaperSessionStore.cs:88](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L88).
 
 Lightweight serialisation DTO for a complete journal entry plus its optional audit metadata. Written one per line to ledger.jsonl.
 
@@ -632,7 +729,7 @@ Declared public members:
 
 | Declaration | Source | Summary |
 | --- | --- | --- |
-| <code>public Meridian.Ledger.JournalEntryMetadata? Metadata { get; init; }</code> | [src/Meridian.Execution/Services/IPaperSessionStore.cs:100](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L100) | Complete posting provenance, including cash-flow groups bound to the original persisted line identities. Legacy records omit this property and retain their scalar metadata. |
+| <code>public Meridian.Ledger.JournalEntryMetadata? Metadata { get; init; }</code> | [src/Meridian.Execution/Services/IPaperSessionStore.cs:104](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L104) | Complete posting provenance, including cash-flow groups bound to the original persisted line identities. Legacy records omit this property and retain their scalar metadata. |
 
 ## PersistedLedgerAccountDto
 
@@ -643,14 +740,14 @@ Source: [src/Meridian.Execution/Services/IPaperSessionStore.cs:49](../../../../s
 Lightweight serialisation DTO for a Meridian.Ledger.LedgerAccount.
 
 ```csharp
-public sealed record PersistedLedgerAccountDto(string Name, string AccountType, string? Symbol, string? FinancialAccountId);
+public sealed record PersistedLedgerAccountDto(string Name, string AccountType, string? Symbol, string? FinancialAccountId, [property : System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] Guid? SecurityId = null);
 ```
 
 ## PersistedLedgerLineDto
 
 Qualified name: <code>Meridian.Execution.Services.PersistedLedgerLineDto</code>. Kind: `record`.
 
-Source: [src/Meridian.Execution/Services/IPaperSessionStore.cs:58](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L58).
+Source: [src/Meridian.Execution/Services/IPaperSessionStore.cs:62](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L62).
 
 Lightweight serialisation DTO for a single debit/credit line in a journal entry.
 
@@ -662,10 +759,10 @@ Declared public members:
 
 | Declaration | Source | Summary |
 | --- | --- | --- |
-| <code>[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public LedgerEntryCurrency? Currency { get; init; }</code> | [src/Meridian.Execution/Services/IPaperSessionStore.cs:68](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L68) |  |
-| <code>[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public LedgerLineDimensionSet? Dimensions { get; init; }</code> | [src/Meridian.Execution/Services/IPaperSessionStore.cs:71](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L71) |  |
-| <code>[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? Memo { get; init; }</code> | [src/Meridian.Execution/Services/IPaperSessionStore.cs:74](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L74) |  |
-| <code>[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public LedgerAccountChartReference? ChartAccount { get; init; }</code> | [src/Meridian.Execution/Services/IPaperSessionStore.cs:77](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L77) |  |
+| <code>[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public LedgerEntryCurrency? Currency { get; init; }</code> | [src/Meridian.Execution/Services/IPaperSessionStore.cs:72](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L72) |  |
+| <code>[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public LedgerLineDimensionSet? Dimensions { get; init; }</code> | [src/Meridian.Execution/Services/IPaperSessionStore.cs:75](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L75) |  |
+| <code>[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? Memo { get; init; }</code> | [src/Meridian.Execution/Services/IPaperSessionStore.cs:78](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L78) |  |
+| <code>[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public LedgerAccountChartReference? ChartAccount { get; init; }</code> | [src/Meridian.Execution/Services/IPaperSessionStore.cs:81](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L81) |  |
 
 ## PersistedSessionRecord
 
@@ -968,75 +1065,3 @@ Per-symbol cost breakdown, sorted by total commission descending.
 ```csharp
 public sealed record SessionSymbolTcaSummary(string Symbol, decimal TotalBuyNotional, decimal TotalSellNotional, decimal AvgBuyPrice, decimal AvgSellPrice, decimal TotalCommission, double CommissionRateBps, int TotalFills);
 ```
-
-## SessionTcaCostSummary
-
-Qualified name: <code>Meridian.Execution.Services.SessionTcaCostSummary</code>. Kind: `record`.
-
-Source: [src/Meridian.Execution/Services/SessionTcaReporter.cs:398](../../../../src/Meridian.Execution/Services/SessionTcaReporter.cs#L398).
-
-Aggregate session-level cost summary.
-
-```csharp
-public sealed record SessionTcaCostSummary(decimal TotalCommissions, decimal TotalBuyNotional, decimal TotalSellNotional, decimal TotalNotional, double CommissionRateBps, int TotalFills, int BuyFills, int SellFills);
-```
-
-## SessionTcaExecutionQuality
-
-Qualified name: <code>Meridian.Execution.Services.SessionTcaExecutionQuality</code>. Kind: `record`.
-
-Source: [src/Meridian.Execution/Services/SessionTcaReporter.cs:433](../../../../src/Meridian.Execution/Services/SessionTcaReporter.cs#L433).
-
-Execution-quality statistics derived by joining fills to their originating orders. AvgLimitPriceImprovementBps is notional-weighted; positive values mean fills executed better than their limit price.
-
-```csharp
-public sealed record SessionTcaExecutionQuality(int OrdersWithLimitPrice, double AvgLimitPriceImprovementBps, double MedianTimeToFillSeconds, int TimedFillCount)
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public static SessionTcaExecutionQuality Empty { get; } = new (0, 0.0, 0.0, 0);</code> | [src/Meridian.Execution/Services/SessionTcaReporter.cs:439](../../../../src/Meridian.Execution/Services/SessionTcaReporter.cs#L439) |  |
-
-## SessionTcaFillOutlier
-
-Qualified name: <code>Meridian.Execution.Services.SessionTcaFillOutlier</code>. Kind: `record`.
-
-Source: [src/Meridian.Execution/Services/SessionTcaReporter.cs:420](../../../../src/Meridian.Execution/Services/SessionTcaReporter.cs#L420).
-
-A fill whose commission rate significantly exceeds the session median.
-
-```csharp
-public sealed record SessionTcaFillOutlier(string OrderId, string Symbol, decimal Notional, decimal Commission, double CommissionRateBps, DateTimeOffset FilledAt);
-```
-
-## SessionTcaReport
-
-Qualified name: <code>Meridian.Execution.Services.SessionTcaReport</code>. Kind: `record`.
-
-Source: [src/Meridian.Execution/Services/SessionTcaReporter.cs:388](../../../../src/Meridian.Execution/Services/SessionTcaReporter.cs#L388).
-
-TCA report over a paper/live session fill tape.
-
-```csharp
-public sealed record SessionTcaReport(string SessionId, string StrategyId, DateTimeOffset GeneratedAtUtc, SessionTcaCostSummary CostSummary, IReadOnlyList<SessionSymbolTcaSummary> SymbolSummaries, IReadOnlyList<SessionTcaFillOutlier> Outliers, SessionTcaExecutionQuality ExecutionQuality);
-```
-
-## SessionTcaReporter
-
-Qualified name: <code>Meridian.Execution.Services.SessionTcaReporter</code>. Kind: `class`.
-
-Source: [src/Meridian.Execution/Services/SessionTcaReporter.cs:12](../../../../src/Meridian.Execution/Services/SessionTcaReporter.cs#L12).
-
-Generates a Transaction Cost Analysis (TCA) report from a paper/live session fill tape. Computes commission attribution, per-symbol cost breakdowns, outlier detection, and execution-quality statistics (time-to-fill, limit-price improvement). This is a post-processing pass over the session&#x27;s persisted ExecutionReport history; it requires no market data beyond the fills and orders already recorded by the session.
-
-```csharp
-public static class SessionTcaReporter
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public static SessionTcaReport Generate(string sessionId, string strategyId, IReadOnlyList&lt;ExecutionReport&gt; fills, IReadOnlyList&lt;OrderState&gt;? orders = null);</code> | [src/Meridian.Execution/Services/SessionTcaReporter.cs:33](../../../../src/Meridian.Execution/Services/SessionTcaReporter.cs#L33) | Generates a SessionTcaReport for sessionId from the session&#x27;s fill history. Only reports of type ExecutionReportType.Fill or ExecutionReportType.PartialFill with a fill price and positive filled quantity contribute. Report sequences whose per-order quantities are cumulative (as emitted by brokers that report running totals, e.g. the IB gateway) are converted to incremental quantities before aggregation. orders is optional and enriches the report with time-to-fill and limit-price-improvement statistics. Returns a zero-valued report when no usable fills exist. |

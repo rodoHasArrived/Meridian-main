@@ -43,7 +43,7 @@ Declared public members:
 
 Qualified name: <code>Meridian.Execution.Adapters.LiveMarketDataCache</code>. Kind: `class`.
 
-Source: [src/Meridian.Execution/Adapters/LiveMarketDataCache.cs:13](../../../../src/Meridian.Execution/Adapters/LiveMarketDataCache.cs#L13).
+Source: [src/Meridian.Execution/Adapters/LiveMarketDataCache.cs:14](../../../../src/Meridian.Execution/Adapters/LiveMarketDataCache.cs#L14).
 
 Thread-safe last-known market data cache that implements ILiveFeedAdapter. A host-side pump records live pipeline events here so execution-time consumers (strategy contexts, paper fill pricing) can read real-time prices without any provider-specific type crossing the execution boundary.
 
@@ -55,18 +55,21 @@ Declared public members:
 
 | Declaration | Source | Summary |
 | --- | --- | --- |
-| <code>public IReadOnlySet&lt;string&gt; SubscribedSymbols =&gt; …;</code> | [src/Meridian.Execution/Adapters/LiveMarketDataCache.cs:35](../../../../src/Meridian.Execution/Adapters/LiveMarketDataCache.cs#L35) |  |
-| <code>public void Subscribe(string symbol);</code> | [src/Meridian.Execution/Adapters/LiveMarketDataCache.cs:39](../../../../src/Meridian.Execution/Adapters/LiveMarketDataCache.cs#L39) | Marks a symbol as part of the live session universe. |
-| <code>public void RecordTrade(string symbol, Trade trade);</code> | [src/Meridian.Execution/Adapters/LiveMarketDataCache.cs:46](../../../../src/Meridian.Execution/Adapters/LiveMarketDataCache.cs#L46) | Records the most recent trade tick for a symbol. |
-| <code>public void RecordQuote(string symbol, BboQuotePayload quote);</code> | [src/Meridian.Execution/Adapters/LiveMarketDataCache.cs:55](../../../../src/Meridian.Execution/Adapters/LiveMarketDataCache.cs#L55) | Records the most recent best-bid/offer quote for a symbol. |
-| <code>public void RecordOrderBook(string symbol, LOBSnapshot snapshot);</code> | [src/Meridian.Execution/Adapters/LiveMarketDataCache.cs:64](../../../../src/Meridian.Execution/Adapters/LiveMarketDataCache.cs#L64) | Records the most recent Level-2 order book snapshot for a symbol. |
-| <code>public void RecordBar(string symbol, HistoricalBar bar);</code> | [src/Meridian.Execution/Adapters/LiveMarketDataCache.cs:73](../../../../src/Meridian.Execution/Adapters/LiveMarketDataCache.cs#L73) | Records the most recent completed bar for a symbol. |
-| <code>public Trade? GetLastTrade(string symbol) =&gt; …;</code> | [src/Meridian.Execution/Adapters/LiveMarketDataCache.cs:82](../../../../src/Meridian.Execution/Adapters/LiveMarketDataCache.cs#L82) |  |
-| <code>public BboQuotePayload? GetLastQuote(string symbol) =&gt; …;</code> | [src/Meridian.Execution/Adapters/LiveMarketDataCache.cs:85](../../../../src/Meridian.Execution/Adapters/LiveMarketDataCache.cs#L85) |  |
-| <code>public LOBSnapshot? GetLastOrderBook(string symbol) =&gt; …;</code> | [src/Meridian.Execution/Adapters/LiveMarketDataCache.cs:88](../../../../src/Meridian.Execution/Adapters/LiveMarketDataCache.cs#L88) |  |
-| <code>public HistoricalBar? GetLastBar(string symbol) =&gt; …;</code> | [src/Meridian.Execution/Adapters/LiveMarketDataCache.cs:91](../../../../src/Meridian.Execution/Adapters/LiveMarketDataCache.cs#L91) |  |
-| <code>public MarketDataSnapshot GetSnapshot(string symbol);</code> | [src/Meridian.Execution/Adapters/LiveMarketDataCache.cs:97](../../../../src/Meridian.Execution/Adapters/LiveMarketDataCache.cs#L97) | Atomic override of the interface default: all three fields come from one state reference, so the snapshot can never pair a pre-update quote with a post-update trade. |
-| <code>public decimal? GetReferencePrice(string symbol);</code> | [src/Meridian.Execution/Adapters/LiveMarketDataCache.cs:120](../../../../src/Meridian.Execution/Adapters/LiveMarketDataCache.cs#L120) | Returns the best available reference price for a symbol: last trade price first, then best-bid/offer midpoint, or null when no live tick has been observed. |
+| <code>public IReadOnlySet&lt;string&gt; SubscribedSymbols =&gt; …;</code> | [src/Meridian.Execution/Adapters/LiveMarketDataCache.cs:39](../../../../src/Meridian.Execution/Adapters/LiveMarketDataCache.cs#L39) |  |
+| <code>public void Subscribe(string symbol);</code> | [src/Meridian.Execution/Adapters/LiveMarketDataCache.cs:43](../../../../src/Meridian.Execution/Adapters/LiveMarketDataCache.cs#L43) | Marks a symbol as part of the live session universe. |
+| <code>public void RecordTrade(string symbol, Trade trade) =&gt; …;</code> | [src/Meridian.Execution/Adapters/LiveMarketDataCache.cs:50](../../../../src/Meridian.Execution/Adapters/LiveMarketDataCache.cs#L50) | Records the most recent trade tick for a symbol. |
+| <code>public void RecordTrade(string symbol, Trade trade, IReadOnlyList&lt;MarketDataInputEvidence&gt;? evidence);</code> | [src/Meridian.Execution/Adapters/LiveMarketDataCache.cs:53](../../../../src/Meridian.Execution/Adapters/LiveMarketDataCache.cs#L53) |  |
+| <code>public void RecordQuote(string symbol, BboQuotePayload quote) =&gt; …;</code> | [src/Meridian.Execution/Adapters/LiveMarketDataCache.cs:63](../../../../src/Meridian.Execution/Adapters/LiveMarketDataCache.cs#L63) | Records the most recent best-bid/offer quote for a symbol. |
+| <code>public void RecordQuote(string symbol, BboQuotePayload quote, IReadOnlyList&lt;MarketDataInputEvidence&gt;? evidence);</code> | [src/Meridian.Execution/Adapters/LiveMarketDataCache.cs:66](../../../../src/Meridian.Execution/Adapters/LiveMarketDataCache.cs#L66) |  |
+| <code>public void RecordOrderBook(string symbol, LOBSnapshot snapshot);</code> | [src/Meridian.Execution/Adapters/LiveMarketDataCache.cs:76](../../../../src/Meridian.Execution/Adapters/LiveMarketDataCache.cs#L76) | Records the most recent Level-2 order book snapshot for a symbol. |
+| <code>public void RecordBar(string symbol, HistoricalBar bar) =&gt; …;</code> | [src/Meridian.Execution/Adapters/LiveMarketDataCache.cs:85](../../../../src/Meridian.Execution/Adapters/LiveMarketDataCache.cs#L85) | Records the most recent completed bar for a symbol. |
+| <code>public void RecordBar(string symbol, HistoricalBar bar, IReadOnlyList&lt;MarketDataInputEvidence&gt;? evidence);</code> | [src/Meridian.Execution/Adapters/LiveMarketDataCache.cs:88](../../../../src/Meridian.Execution/Adapters/LiveMarketDataCache.cs#L88) |  |
+| <code>public Trade? GetLastTrade(string symbol) =&gt; …;</code> | [src/Meridian.Execution/Adapters/LiveMarketDataCache.cs:98](../../../../src/Meridian.Execution/Adapters/LiveMarketDataCache.cs#L98) |  |
+| <code>public BboQuotePayload? GetLastQuote(string symbol) =&gt; …;</code> | [src/Meridian.Execution/Adapters/LiveMarketDataCache.cs:101](../../../../src/Meridian.Execution/Adapters/LiveMarketDataCache.cs#L101) |  |
+| <code>public LOBSnapshot? GetLastOrderBook(string symbol) =&gt; …;</code> | [src/Meridian.Execution/Adapters/LiveMarketDataCache.cs:104](../../../../src/Meridian.Execution/Adapters/LiveMarketDataCache.cs#L104) |  |
+| <code>public HistoricalBar? GetLastBar(string symbol) =&gt; …;</code> | [src/Meridian.Execution/Adapters/LiveMarketDataCache.cs:107](../../../../src/Meridian.Execution/Adapters/LiveMarketDataCache.cs#L107) |  |
+| <code>public MarketDataSnapshot GetSnapshot(string symbol);</code> | [src/Meridian.Execution/Adapters/LiveMarketDataCache.cs:113](../../../../src/Meridian.Execution/Adapters/LiveMarketDataCache.cs#L113) | Atomic override of the interface default: all three fields come from one state reference, so the snapshot can never pair a pre-update quote with a post-update trade. |
+| <code>public decimal? GetReferencePrice(string symbol);</code> | [src/Meridian.Execution/Adapters/LiveMarketDataCache.cs:137](../../../../src/Meridian.Execution/Adapters/LiveMarketDataCache.cs#L137) | Returns the best available reference price for a symbol: last trade price first, then best-bid/offer midpoint, or null when no live tick has been observed. |
 
 ## OmsGovernedExecutionOrderGateway
 
@@ -161,8 +164,9 @@ Declared public members:
 
 | Declaration | Source | Summary |
 | --- | --- | --- |
-| <code>public bool IsBalanced =&gt; …;</code> | [src/Meridian.Execution/Allocation/AllocationResult.cs:43](../../../../src/Meridian.Execution/Allocation/AllocationResult.cs#L43) | Validates that all slice quantities sum to the block total. Rounding residuals of up to ±1 share are acceptable. |
-| <code>public decimal TotalGrossValue =&gt; …;</code> | [src/Meridian.Execution/Allocation/AllocationResult.cs:47](../../../../src/Meridian.Execution/Allocation/AllocationResult.cs#L47) | Total gross value of the block trade. |
+| <code>public Guid? SecurityId { get; init; }</code> | [src/Meridian.Execution/Allocation/AllocationResult.cs:44](../../../../src/Meridian.Execution/Allocation/AllocationResult.cs#L44) | Security Master identity of the block instrument, carried from order admission. Required to post the allocation: per-security ledger accounts are keyed by SecurityId (Security Master review F2), with Symbol kept for display. |
+| <code>public bool IsBalanced =&gt; …;</code> | [src/Meridian.Execution/Allocation/AllocationResult.cs:50](../../../../src/Meridian.Execution/Allocation/AllocationResult.cs#L50) | Validates that all slice quantities sum to the block total. Rounding residuals of up to ±1 share are acceptable. |
+| <code>public decimal TotalGrossValue =&gt; …;</code> | [src/Meridian.Execution/Allocation/AllocationResult.cs:54](../../../../src/Meridian.Execution/Allocation/AllocationResult.cs#L54) | Total gross value of the block trade. |
 
 ## AllocationRule
 
@@ -464,6 +468,25 @@ Declared public members:
 | <code>public static PaperTradingPortfolio CreatePortfolio(AutomatedTradeFillAccountingOptions options, LiveMarketDataCache? cache = null);</code> | [src/Meridian.Execution/Events/CanonicalPaperPortfolioBootstrapper.cs:26](../../../../src/Meridian.Execution/Events/CanonicalPaperPortfolioBootstrapper.cs#L26) |  |
 | <code>public async Task InitializeAsync(CancellationToken ct = default);</code> | [src/Meridian.Execution/Events/CanonicalPaperPortfolioBootstrapper.cs:38](../../../../src/Meridian.Execution/Events/CanonicalPaperPortfolioBootstrapper.cs#L38) |  |
 
+## FileTradeFillLedger
+
+Qualified name: <code>Meridian.Execution.Events.FileTradeFillLedger</code>. Kind: `class`.
+
+Source: [src/Meridian.Execution/Events/FileTradeFillLedger.cs:10](../../../../src/Meridian.Execution/Events/FileTradeFillLedger.cs#L10).
+
+Composes trade-fill posting over the file-backed journal used when no Postgres ledger is configured. Posting reuses the same governed target chain as Postgres, so posting-identity collisions, equivalent-retry handling and replay comparison behave identically.
+
+```csharp
+public static class FileTradeFillLedger
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public static ITradeFillLedgerPostingTarget CreatePostingTarget(FileTradeFillLedgerJournalStore store);</code> | [src/Meridian.Execution/Events/FileTradeFillLedger.cs:13](../../../../src/Meridian.Execution/Events/FileTradeFillLedger.cs#L13) | Creates the trade-fill posting target over store. |
+| <code>public static async Task&lt;LedgerJournalChainVerification&gt; VerifyBeforeHostStartupAsync(FileTradeFillLedgerJournalStore store, CancellationToken ct = default);</code> | [src/Meridian.Execution/Events/FileTradeFillLedger.cs:24](../../../../src/Meridian.Execution/Events/FileTradeFillLedger.cs#L24) | Rebuilds and verifies the on-disk journal before the host starts, so a damaged or tampered ledger stops startup instead of failing the first fill after trading has begun. |
+
 ## GovernedTradeFillLedgerPostingTarget
 
 Qualified name: <code>Meridian.Execution.Events.GovernedTradeFillLedgerPostingTarget</code>. Kind: `class`.
@@ -729,19 +752,21 @@ Declared public members:
 
 | Declaration | Source | Summary |
 | --- | --- | --- |
-| <code>[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? SettlementCurrency { get; init; }</code> | [src/Meridian.Execution/Events/TradeExecutedEvent.cs:67](../../../../src/Meridian.Execution/Events/TradeExecutedEvent.cs#L67) |  |
-| <code>[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? SourceMode { get; init; }</code> | [src/Meridian.Execution/Events/TradeExecutedEvent.cs:70](../../../../src/Meridian.Execution/Events/TradeExecutedEvent.cs#L70) |  |
-| <code>[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public IReadOnlyList&lt;TradeExecutionFee&gt;? Fees { get; init; }</code> | [src/Meridian.Execution/Events/TradeExecutedEvent.cs:73](../../../../src/Meridian.Execution/Events/TradeExecutedEvent.cs#L73) |  |
-| <code>[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? BrokerActivityId { get; init; }</code> | [src/Meridian.Execution/Events/TradeExecutedEvent.cs:77](../../../../src/Meridian.Execution/Events/TradeExecutedEvent.cs#L77) | Exact broker statement activity identity when the source supplied one. |
-| <code>[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public int AccountingEvidenceVersion { get; init; }</code> | [src/Meridian.Execution/Events/TradeExecutedEvent.cs:98](../../../../src/Meridian.Execution/Events/TradeExecutedEvent.cs#L98) | Accounting-evidence contract used by the producer. Zero identifies historical events; current OMS fills use version one even when their accounting context is unavailable. An absent version-one payload must block posting rather than imply a position direction. |
-| <code>[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public TradeFillAccountingEvidence? AccountingEvidence { get; init; }</code> | [src/Meridian.Execution/Events/TradeExecutedEvent.cs:106](../../../../src/Meridian.Execution/Events/TradeExecutedEvent.cs#L106) | Exact opening and closing economics captured while the portfolio applies this fill. A null value does not authorize reconstructing basis or short direction from realized P&amp;L. Historical event JSON and the positional constructor remain unchanged when absent. |
-| <code>public decimal GrossValue =&gt; …;</code> | [src/Meridian.Execution/Events/TradeExecutedEvent.cs:116](../../../../src/Meridian.Execution/Events/TradeExecutedEvent.cs#L116) | Gross trade value, always positive. For a face-value fill the clean price is a percentage of par, so the price is scaled to a fraction of par before multiplying — the same convention pre-trade risk uses to measure the order — keeping the booked cash movement equal to the notional the risk gate approved. Otherwise the quoted price is scaled by ContractMultiplier, matching the paper portfolio&#x27;s cash and realized P&amp;L. |
+| <code>[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? AccountingRunId { get; init; }</code> | [src/Meridian.Execution/Events/TradeExecutedEvent.cs:68](../../../../src/Meridian.Execution/Events/TradeExecutedEvent.cs#L68) | Typed, admitted strategy-run ownership. Historical and untyped labels provide no ownership proof. |
+| <code>[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public IReadOnlyList&lt;Meridian.Contracts.Operations.MarketDataInputEvidence&gt;? MarketDataEvidence { get; init; }</code> | [src/Meridian.Execution/Events/TradeExecutedEvent.cs:71](../../../../src/Meridian.Execution/Events/TradeExecutedEvent.cs#L71) |  |
+| <code>[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? SettlementCurrency { get; init; }</code> | [src/Meridian.Execution/Events/TradeExecutedEvent.cs:74](../../../../src/Meridian.Execution/Events/TradeExecutedEvent.cs#L74) |  |
+| <code>[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? SourceMode { get; init; }</code> | [src/Meridian.Execution/Events/TradeExecutedEvent.cs:77](../../../../src/Meridian.Execution/Events/TradeExecutedEvent.cs#L77) |  |
+| <code>[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public IReadOnlyList&lt;TradeExecutionFee&gt;? Fees { get; init; }</code> | [src/Meridian.Execution/Events/TradeExecutedEvent.cs:80](../../../../src/Meridian.Execution/Events/TradeExecutedEvent.cs#L80) |  |
+| <code>[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? BrokerActivityId { get; init; }</code> | [src/Meridian.Execution/Events/TradeExecutedEvent.cs:84](../../../../src/Meridian.Execution/Events/TradeExecutedEvent.cs#L84) | Exact broker statement activity identity when the source supplied one. |
+| <code>[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public int AccountingEvidenceVersion { get; init; }</code> | [src/Meridian.Execution/Events/TradeExecutedEvent.cs:119](../../../../src/Meridian.Execution/Events/TradeExecutedEvent.cs#L119) | Accounting-evidence contract used by the producer. Zero identifies historical events; current OMS fills use version one even when their accounting context is unavailable. An absent version-one payload must block posting rather than imply a position direction. |
+| <code>[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public TradeFillAccountingEvidence? AccountingEvidence { get; init; }</code> | [src/Meridian.Execution/Events/TradeExecutedEvent.cs:127](../../../../src/Meridian.Execution/Events/TradeExecutedEvent.cs#L127) | Exact opening and closing economics captured while the portfolio applies this fill. A null value does not authorize reconstructing basis or short direction from realized P&amp;L. Historical event JSON and the positional constructor remain unchanged when absent. |
+| <code>public decimal GrossValue =&gt; …;</code> | [src/Meridian.Execution/Events/TradeExecutedEvent.cs:137](../../../../src/Meridian.Execution/Events/TradeExecutedEvent.cs#L137) | Gross trade value, always positive. For a face-value fill the clean price is a percentage of par, so the price is scaled to a fraction of par before multiplying — the same convention pre-trade risk uses to measure the order — keeping the booked cash movement equal to the notional the risk gate approved. Otherwise the quoted price is scaled by ContractMultiplier, matching the paper portfolio&#x27;s cash and realized P&amp;L. |
 
 ## TradeExecutionFee
 
 Qualified name: <code>Meridian.Execution.Events.TradeExecutionFee</code>. Kind: `record`.
 
-Source: [src/Meridian.Execution/Events/TradeExecutedEvent.cs:123](../../../../src/Meridian.Execution/Events/TradeExecutedEvent.cs#L123).
+Source: [src/Meridian.Execution/Events/TradeExecutedEvent.cs:144](../../../../src/Meridian.Execution/Events/TradeExecutedEvent.cs#L144).
 
 A separately identified source fee; commission is not repeated here.
 
@@ -770,6 +795,24 @@ Declared public members:
 | <code>public string ScopeDirectory { get; }</code> | [src/Meridian.Execution/Events/TradeFillHandoffFailureStore.cs:96](../../../../src/Meridian.Execution/Events/TradeFillHandoffFailureStore.cs#L96) |  |
 | <code>public string SnapshotPath =&gt; …;</code> | [src/Meridian.Execution/Events/TradeFillHandoffFailureStore.cs:105](../../../../src/Meridian.Execution/Events/TradeFillHandoffFailureStore.cs#L105) |  |
 | <code>public string LockPath =&gt; …;</code> | [src/Meridian.Execution/Events/TradeFillHandoffFailureStore.cs:111](../../../../src/Meridian.Execution/Events/TradeFillHandoffFailureStore.cs#L111) | Persistent lock-file path used to coordinate independent store instances and processes. The file remains on disk; ownership is the lifetime of an exclusive file handle. |
+
+## TradeFillLedgerBackendBinding
+
+Qualified name: <code>Meridian.Execution.Events.TradeFillLedgerBackendBinding</code>. Kind: `class`.
+
+Source: [src/Meridian.Execution/Events/TradeFillLedgerBackendBinding.cs:18](../../../../src/Meridian.Execution/Events/TradeFillLedgerBackendBinding.cs#L18).
+
+Binds one exact trade-fill posting scope to the authoritative journal backend it posts to.
+
+```csharp
+public static class TradeFillLedgerBackendBinding
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public static void Ensure(TradeFillPostingStoreOptions options, TradeFillLedgerStoreKind store);</code> | [src/Meridian.Execution/Events/TradeFillLedgerBackendBinding.cs:30](../../../../src/Meridian.Execution/Events/TradeFillLedgerBackendBinding.cs#L30) | Records store for the scope on first use, or verifies that the scope was bound to the same backend. Must run before the scope&#x27;s handoff store is opened, so existing handoff data reliably means the scope predates the binding. |
 
 ## TradeFillLedgerPostingConfirmation
 
@@ -908,8 +951,17 @@ Source: [src/Meridian.Execution/Interfaces/IAccountPortfolio.cs:106](../../../..
 Detailed, per-account snapshot including full position list. Returned by IAccountPortfolio.TakeSnapshot and the per-account REST endpoint.
 
 ```csharp
-public sealed record ExecutionAccountDetailSnapshot(string AccountId, string DisplayName, AccountKind Kind, decimal Cash, decimal MarginBalance, decimal LongMarketValue, decimal ShortMarketValue, decimal GrossExposure, decimal NetExposure, decimal UnrealisedPnl, decimal RealisedPnl, IReadOnlyList<ExecutionPosition> Positions, DateTimeOffset AsOf, MarginAccountType MarginType = MarginAccountType.Cash, decimal BuyingPower = 0m, decimal ShortMarginCollateral = 0m);
+public sealed record ExecutionAccountDetailSnapshot(string AccountId, string DisplayName, AccountKind Kind, decimal Cash, decimal MarginBalance, decimal LongMarketValue, decimal ShortMarketValue, decimal GrossExposure, decimal NetExposure, decimal UnrealisedPnl, decimal RealisedPnl, IReadOnlyList<ExecutionPosition> Positions, DateTimeOffset AsOf, MarginAccountType MarginType = MarginAccountType.Cash, decimal BuyingPower = 0m, decimal ShortMarginCollateral = 0m)
 ```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public string? FunctionalCurrency { get; init; }</code> | [src/Meridian.Execution/Interfaces/IAccountPortfolio.cs:126](../../../../src/Meridian.Execution/Interfaces/IAccountPortfolio.cs#L126) | Explicit native-book functional currency; absent on older snapshots. |
+| <code>[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public decimal? AccountingEquity { get; init; }</code> | [src/Meridian.Execution/Interfaces/IAccountPortfolio.cs:129](../../../../src/Meridian.Execution/Interfaces/IAccountPortfolio.cs#L129) | Exact native NAV including loans, collateral and unsettled variation margin. |
+| <code>[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public decimal? AccountingLongMarketValue { get; init; }</code> | [src/Meridian.Execution/Interfaces/IAccountPortfolio.cs:132](../../../../src/Meridian.Execution/Interfaces/IAccountPortfolio.cs#L132) | Positive position-value contributions to native NAV, rather than gross exposure. |
+| <code>[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public decimal? AccountingShortMarketValue { get; init; }</code> | [src/Meridian.Execution/Interfaces/IAccountPortfolio.cs:135](../../../../src/Meridian.Execution/Interfaces/IAccountPortfolio.cs#L135) | Signed negative position-value contributions to native NAV, rather than gross exposure. |
 
 ## IAccountPortfolio
 
@@ -1011,33 +1063,3 @@ Declared public members:
 | <code>Task&lt;OrderAcknowledgement&gt; SubmitAsync(OrderRequest request, CancellationToken ct = default);</code> | [src/Meridian.Execution/Interfaces/IOrderGateway.cs:36](../../../../src/Meridian.Execution/Interfaces/IOrderGateway.cs#L36) | Submits an order to the gateway. Returns an acknowledgement immediately; fills arrive asynchronously via StreamOrderUpdatesAsync. |
 | <code>Task&lt;bool&gt; CancelAsync(string orderId, CancellationToken ct = default);</code> | [src/Meridian.Execution/Interfaces/IOrderGateway.cs:42](../../../../src/Meridian.Execution/Interfaces/IOrderGateway.cs#L42) | Requests cancellation of a working order. Returns true if the cancellation was accepted, false if the order was already terminal. |
 | <code>IAsyncEnumerable&lt;OrderStatusUpdate&gt; StreamOrderUpdatesAsync(CancellationToken ct = default);</code> | [src/Meridian.Execution/Interfaces/IOrderGateway.cs:48](../../../../src/Meridian.Execution/Interfaces/IOrderGateway.cs#L48) | Streams all order lifecycle events (fills, partial fills, cancellations, rejections) for this session. Callers should consume this stream on a dedicated background task. |
-
-## IPaperFillEvaluationTrigger
-
-Qualified name: <code>Meridian.Execution.Interfaces.IPaperFillEvaluationTrigger</code>. Kind: `interface`.
-
-Source: [src/Meridian.Execution/Interfaces/IPaperFillEvaluationTrigger.cs:9](../../../../src/Meridian.Execution/Interfaces/IPaperFillEvaluationTrigger.cs#L9).
-
-Implemented by paper gateways that hold resting limit/stop orders. The host&#x27;s market event tap pokes this after recording new market data for a symbol so resting orders are re-evaluated against the fresh observation without polling. Implementations must be non-blocking: evaluation work is scheduled, never run inline on the market data path.
-
-```csharp
-public interface IPaperFillEvaluationTrigger
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>void EvaluateSymbol(string symbol);</code> | [src/Meridian.Execution/Interfaces/IPaperFillEvaluationTrigger.cs:12](../../../../src/Meridian.Execution/Interfaces/IPaperFillEvaluationTrigger.cs#L12) | Schedules re-evaluation of resting paper orders for symbol. |
-
-## MarketDataSnapshot
-
-Qualified name: <code>Meridian.Execution.Interfaces.MarketDataSnapshot</code>. Kind: `record struct`.
-
-Source: [src/Meridian.Execution/Interfaces/ILiveFeedAdapter.cs:62](../../../../src/Meridian.Execution/Interfaces/ILiveFeedAdapter.cs#L62).
-
-A single coherent observation of the last-known market data for one symbol: the fields were read together, so a consumer never sees a quote from before an update paired with a trade from after it.
-
-```csharp
-public readonly record struct MarketDataSnapshot(BboQuotePayload? Quote, Trade? Trade, HistoricalBar? Bar);
-```

@@ -138,7 +138,11 @@ public sealed record StrategyRunExecutionSummary(
     int WinningTrades,
     int LosingTrades,
     decimal TotalCommissions,
-    decimal TotalMarginInterest,
+    /// <summary>
+    /// Margin interest charged to the run, or <see langword="null"/> when financing coverage is
+    /// unavailable (see <c>FinancingCoverageStatus</c>): a zero here would read as a measured zero.
+    /// </summary>
+    decimal? TotalMarginInterest,
     decimal TotalShortRebates,
     bool HasPortfolio,
     bool HasLedger,
@@ -506,7 +510,11 @@ public sealed record StrategyRunReplayProvenanceDto(
     IReadOnlyList<StrategyRunReplaySourceCountDto> SourceMix,
     IReadOnlyList<StrategyRunReplayRevisionDto> Revisions,
     string? SourceMixHash,
-    string? CompletedInputHashSha256);
+    string? CompletedInputHashSha256)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<Meridian.Contracts.Operations.MarketDataQualityWarningDto>? DataQualityWarnings { get; init; }
+}
 
 public sealed record StrategyRunReplaySourceCountDto(string Symbol, string Source, long Bars);
 
@@ -571,7 +579,11 @@ public sealed record PortfolioSummary(
     decimal RealizedPnl,
     decimal UnrealizedPnl,
     decimal Commissions,
-    decimal Financing,
+    /// <summary>
+    /// Margin interest less short rebates, or <see langword="null"/> when financing coverage is
+    /// unavailable (see <see cref="FinancingCoverageStatus"/>), so no consumer reads it as a measured zero.
+    /// </summary>
+    decimal? Financing,
     IReadOnlyList<PortfolioPositionSummary> Positions,
     int SecurityResolvedCount = 0,
     int SecurityMissingCount = 0,
@@ -591,6 +603,11 @@ public sealed record PortfolioSummary(
     string? SourceEventId = null,
     Guid? SourceJournalEntryId = null)
 {
+    public IReadOnlyList<StrategyPositionAccountingEvidence> AccountingPositions { get; init; } = [];
+
+    /// <summary>An explicitly retained empty population is authoritative; legacy absence is not.</summary>
+    public bool HasRetainedAccountingPositionPopulation { get; init; }
+
     public string? FinancingCoverageStatus { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public decimal? RunAttributedMarginInterest { get; init; }
@@ -643,7 +660,15 @@ public sealed record LedgerSummary(
     [property: JsonPropertyName("sleeveScopeDisplayName")] string? SleeveScopeDisplayName = null,
     [property: JsonPropertyName("vehicleScopeId")] string? VehicleScopeId = null,
     [property: JsonPropertyName("vehicleScopeDisplayName")] string? VehicleScopeDisplayName = null,
-    LedgerDimensionSetDto? Dimensions = null);
+    LedgerDimensionSetDto? Dimensions = null)
+{
+    public IReadOnlyList<StrategyPositionAccountingEvidence> AccountingPositions { get; init; } = [];
+    public bool HasUnresolvedValuation { get; init; }
+    public decimal? HistoricalCostNetAssets { get; init; }
+    /// <summary>Why a run activity population cannot prove complete financial-account cash or NAV.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? BalanceComparisonUnavailableReason { get; init; }
+}
 
 /// <summary>
 /// Shared trial-balance row for workstation ledger views.
@@ -830,7 +855,11 @@ public sealed record RunComparisonDto(
     int LosingTrades,
     int FillCount,
     decimal TotalCommissions,
-    decimal TotalMarginInterest,
+    /// <summary>
+    /// Margin interest charged to the run, or <see langword="null"/> when financing coverage is
+    /// unavailable (see <c>FinancingCoverageStatus</c>): a zero here would read as a measured zero.
+    /// </summary>
+    decimal? TotalMarginInterest,
     decimal TotalShortRebates,
     [property: JsonNumberHandling(JsonNumberHandling.AllowNamedFloatingPointLiterals)] double? Xirr,
     EquityCurveSummary? EquityCurve,

@@ -26,7 +26,7 @@ using Meridian.Contracts.Reconciliation;
 using Meridian.Ui.Shared.Evidence;
 using Meridian.Ui.Shared.Services;
 using Microsoft.Extensions.Logging.Abstractions;
-using Moq;
+using NSubstitute;
 namespace Meridian.Tests.Ui;
 /// <summary>
 /// Guards the authoritative month-end statement-to-delivery scenario where retained statement
@@ -644,12 +644,11 @@ public sealed class StatementToDeliveryAuthorityTests
             Path.GetTempPath(),
             "meridian-statement-to-delivery-authority",
             Guid.NewGuid().ToString("N"));
-        var accounts = new Mock<IAccountQueryService>(MockBehavior.Strict);
-        accounts
-            .Setup(service => service.GetAccountAsync(
+        var accounts = Substitute.For<IAccountQueryService>();
+        accounts.GetAccountAsync(
                 fundAccountId,
-                It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new AccountSummaryDto(
+                Arg.Any<CancellationToken>())
+            .Returns(new AccountSummaryDto(
                 fundAccountId,
                 AccountTypeDto.Custody,
                 EntityId: null,
@@ -667,22 +666,19 @@ public sealed class StatementToDeliveryAuthorityTests
                 LedgerReference: null,
                 StrategyId: null,
                 RunId: null));
-        var tenancy = new Mock<IFundProfileTenancyRegistry>(MockBehavior.Strict);
-        tenancy
-            .Setup(registry => registry.ResolveAsync(
+        var tenancy = Substitute.For<IFundProfileTenancyRegistry>();
+        tenancy.ResolveAsync(
                 FundProfileId.ToString("D"),
-                It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new FundProfileOwnership(
+                Arg.Any<CancellationToken>())
+            .Returns(new FundProfileOwnership(
                 FundProfileId.ToString("D"),
                 "tenant-alpha",
                 "company-alpha"));
-        var ledgerBooks = new Mock<ILedgerBookService>(MockBehavior.Strict);
-        ledgerBooks
-            .Setup(service => service.ListBooksAsync(
-                It.IsAny<LedgerBookQuery>(),
-                It.IsAny<CancellationToken>()))
-            .ReturnsAsync(
-            [
+        var ledgerBooks = Substitute.For<ILedgerBookService>();
+        ledgerBooks.ListBooksAsync(
+                Arg.Any<LedgerBookQuery>(),
+                Arg.Any<CancellationToken>())
+            .Returns([
                 new LedgerBookDto(
                     LedgerBookId,
                     FundProfileId.ToString("D"),
@@ -694,12 +690,10 @@ public sealed class StatementToDeliveryAuthorityTests
                     ReportingNow.AddDays(-1),
                     AccountingBasis: AccountingBasisKindDto.Gaap)
             ]);
-        ledgerBooks
-            .Setup(service => service.ListPeriodsAsync(
-                It.IsAny<LedgerPeriodQuery>(),
-                It.IsAny<CancellationToken>()))
-            .ReturnsAsync(
-            [
+        ledgerBooks.ListPeriodsAsync(
+                Arg.Any<LedgerPeriodQuery>(),
+                Arg.Any<CancellationToken>())
+            .Returns([
                 new LedgerPeriodDto(
                     AccountingPeriodId,
                     LedgerBookId,
@@ -737,8 +731,8 @@ public sealed class StatementToDeliveryAuthorityTests
             NullLogger<FileEvidenceArtifactStore>.Instance);
         var reconciliation = new ReconciliationApiService(
             statementRuns,
-            accounts.Object,
-            tenancy.Object);
+            accounts,
+            tenancy);
         var derivation = new OperationsStatusDerivationService();
         var auditStore = new InMemoryOperationsWorkflowAuditStore();
         var journalStore = new ScenarioLedgerJournalStore(
@@ -761,9 +755,9 @@ public sealed class StatementToDeliveryAuthorityTests
             Path.Combine(dataRoot, "reconciliation-casework"),
             NullLogger<FileReconciliationBreakQueueRepository>.Instance);
         var authority = new StatementReconciliationIntakeAuthority(
-            accounts.Object,
-            tenancy.Object,
-            ledgerBooks.Object,
+            accounts,
+            tenancy,
+            ledgerBooks,
             operations,
             statementRuns,
             reconciliation,
@@ -814,19 +808,18 @@ public sealed class StatementToDeliveryAuthorityTests
             queue,
             statementEvidenceStore,
             journalStore,
-            tenancy.Object,
-            CreateAuthoritativeLedgerSource(journalStore, tenancy.Object, fundAccountId));
+            tenancy,
+            CreateAuthoritativeLedgerSource(journalStore, tenancy, fundAccountId));
     }
     private static LedgerReportingAuthoritativeSource CreateAuthoritativeLedgerSource(
         ScenarioLedgerJournalStore journalStore, IFundProfileTenancyRegistry tenancy,
         Guid fundAccountId)
     {
-        var structure = new Mock<IFundStructureService>(MockBehavior.Strict);
-        structure
-            .Setup(service => service.GetOrganizationStructureAsync(
-                It.IsAny<OrganizationStructureQuery>(),
-                It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new OrganizationStructureGraphDto(
+        var structure = Substitute.For<IFundStructureService>();
+        structure.GetOrganizationStructureAsync(
+                Arg.Any<OrganizationStructureQuery>(),
+                Arg.Any<CancellationToken>())
+            .Returns(new OrganizationStructureGraphDto(
                 Organizations:
                 [
                     new OrganizationSummaryDto(
@@ -904,7 +897,7 @@ public sealed class StatementToDeliveryAuthorityTests
         return new LedgerReportingAuthoritativeSource(
             journalStore,
             tenancy,
-            structure.Object,
+            structure,
             new FixedTimeProvider(ReportingNow));
     }
     private static ReconciliationCaseworkCommand CaseworkCommand(

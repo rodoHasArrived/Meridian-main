@@ -15,7 +15,7 @@ using Meridian.Storage.Ledger;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Tests.Application.Composition;
 
@@ -34,7 +34,7 @@ public sealed class IntercompanyEntityCompositionTests
         services.AddSingleton(new LedgerJournalStoreOptions { ConnectionString = connection, SchemaName = "ledger_synthetic" });
         services.AddSingleton(new FundStructureStoreOptions { ConnectionString = connection, Schema = "structure_synthetic" });
         services.AddSingleton<IFundStructureStore, PostgresFundStructureStore>();
-        services.AddSingleton(new Mock<IFundAccountService>().Object);
+        services.AddSingleton(Substitute.For<IFundAccountService>());
         services.AddSingleton<IFundStructurePolicyService, FundStructurePolicyService>();
         services.AddSingleton<PostgresFundStructureService>();
         services.Replace(ServiceDescriptor.Singleton<IFundStructureService>(sp => sp.GetRequiredService<PostgresFundStructureService>()));
@@ -82,7 +82,7 @@ public sealed class IntercompanyEntityCompositionTests
     {
         const string connection = "Host=localhost;Database=meridian_synthetic;Username=synthetic";
         var services = Basics();
-        services.AddSingleton<ILedgerJournalStore>(new Mock<ILedgerJournalStore>().Object);
+        services.AddSingleton<ILedgerJournalStore>(Substitute.For<ILedgerJournalStore>());
         services.AddIntercompanyEntityServices(new CompositionConfiguration(new ConfigurationBuilder().AddInMemoryCollection(
             new Dictionary<string, string?> { ["MERIDIAN_LEDGER_CONNECTION_STRING"] = connection }).Build()));
         using var provider = services.BuildServiceProvider();
@@ -117,7 +117,7 @@ public sealed class IntercompanyEntityCompositionTests
     {
         const string connection = "Host=localhost;Database=meridian_synthetic;Username=synthetic";
         var services = Basics();
-        var guarded = new TenantGuardedLocalFundStructureService(new Mock<IFundStructureService>(MockBehavior.Strict).Object,
+        var guarded = new TenantGuardedLocalFundStructureService(Substitute.For<IFundStructureService>(),
             new LocalTenantMigrationGate(TenantScopeEnforcementOptions.FailClosed));
         services.Replace(ServiceDescriptor.Singleton<IFundStructureService>(guarded));
         services.AddSingleton(new LedgerJournalStoreOptions { ConnectionString = connection, SchemaName = "ledger_synthetic" });
@@ -151,11 +151,11 @@ public sealed class IntercompanyEntityCompositionTests
     private static ServiceCollection Basics()
     {
         var services = new ServiceCollection();
-        services.AddSingleton(new Mock<IFundStructureService>().Object);
-        services.AddSingleton(new Mock<IAccountingConfigurationStore>().Object);
-        services.AddSingleton(new Mock<IFundProfileTenancyRegistry>().Object);
-        services.AddSingleton(new Mock<IAccountingPolicyService>().Object);
-        services.AddSingleton(new Mock<IAccountingJournalDraftService>().Object);
+        services.AddSingleton(Substitute.For<IFundStructureService>());
+        services.AddSingleton(Substitute.For<IAccountingConfigurationStore>());
+        services.AddSingleton(Substitute.For<IFundProfileTenancyRegistry>());
+        services.AddSingleton(Substitute.For<IAccountingPolicyService>());
+        services.AddSingleton(Substitute.For<IAccountingJournalDraftService>());
         return services;
     }
 }

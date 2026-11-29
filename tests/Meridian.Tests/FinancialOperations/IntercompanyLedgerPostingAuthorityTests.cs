@@ -1,4 +1,5 @@
 using System.Text.Json;
+using FluentAssertions;
 using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Ledger;
@@ -9,7 +10,8 @@ using Meridian.Ledger;
 using Meridian.Storage.FundStructure;
 using Meridian.Storage.Ledger;
 using Meridian.Tests.TestSupport;
-using Moq;
+using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 using Xunit;
 
 namespace Meridian.Tests.FinancialOperations;
@@ -24,7 +26,7 @@ public sealed class IntercompanyLedgerPostingAuthorityTests
         var lease = await fixture.Authority().AcquireAsync([context]);
         Assert.Contains(context.Decisions, x => x.Code == "AgreementVerified" && x.Allowed);
         Assert.All(fixture.Leases, x => Assert.False(x.Disposed));
-        fixture.Configuration.Verify(x => x.GetAsync(Fixture.Fund, fixture.BookId, It.IsAny<CancellationToken>(), Fixture.Tenant, Fixture.Company), Times.Once);
+        _ = fixture.Configuration.Received(1).GetAsync(Fixture.Fund, fixture.BookId, Arg.Any<CancellationToken>(), Fixture.Tenant, Fixture.Company);
         await lease.DisposeAsync();
         Assert.All(fixture.Leases, x => Assert.True(x.Disposed));
     }
@@ -59,7 +61,7 @@ public sealed class IntercompanyLedgerPostingAuthorityTests
         var context = fixture.Context(fixture.Write(functionalCurrency: "CAD"));
         var error = await Assert.ThrowsAsync<LedgerValidationException>(() => fixture.Authority().AcquireAsync([context]));
         Assert.Contains("functional currency differs", error.Message, StringComparison.OrdinalIgnoreCase);
-        fixture.Fx.Verify(x => x.ResolveAsync(It.IsAny<Guid>(), It.IsAny<DateOnly>(), It.IsAny<CancellationToken>()), Times.Never);
+        _ = fixture.Fx.DidNotReceive().ResolveAsync(Arg.Any<Guid>(), Arg.Any<DateOnly>(), Arg.Any<CancellationToken>());
         Assert.All(fixture.Leases, x => Assert.True(x.Disposed));
     }
 
@@ -149,7 +151,7 @@ public sealed class IntercompanyLedgerPostingAuthorityTests
             Assert.Contains(context.Decisions, decision => decision.Code == "HistoricalIntercompanyReversal" && decision.Allowed);
             Assert.Contains(context.Decisions, decision => decision.Code == "AgreementVerified" && decision.Allowed);
         }
-        fixture.Fx.Verify(x => x.ResolveAsync(It.IsAny<Guid>(), It.IsAny<DateOnly>(), It.IsAny<CancellationToken>()), Times.Never);
+        _ = fixture.Fx.DidNotReceive().ResolveAsync(Arg.Any<Guid>(), Arg.Any<DateOnly>(), Arg.Any<CancellationToken>());
 
         // Retaining the source id alone never grants the historical-date exception.
         var ordinary = reversal with { PostingCommand = reversal.PostingCommand! with { Intent = AccountingPostingIntentDto.Originating } };
@@ -227,13 +229,13 @@ public sealed class IntercompanyLedgerPostingAuthorityTests
         var fixture = await Fixture.CreateAsync();
         var write = fixture.ConsolidationWrite();
         Assert.NotNull(ConsolidationPostingEvidenceGuard.Validate(write));
-        var store = new Mock<IIntercompanyAccountingArrangementStore>(MockBehavior.Strict);
+        var store = Substitute.For<IIntercompanyAccountingArrangementStore>();
         var context = fixture.Context(write);
-        await using var lease = await fixture.Authority(store.Object).AcquireAsync([context]);
+        await using var lease = await fixture.Authority(store).AcquireAsync([context]);
         Assert.Contains(context.Decisions, x => x.Code == "DelegatedConsolidationAuthority" && x.Allowed);
-        fixture.Bindings.Verify(x => x.AcquireAuthorityLeaseAsync(It.IsAny<CancellationToken>()), Times.Never);
-        fixture.Fx.Verify(x => x.AcquireAuthorityLeaseAsync(It.IsAny<CancellationToken>()), Times.Never);
-        store.VerifyNoOtherCalls();
+        _ = fixture.Bindings.DidNotReceive().AcquireAuthorityLeaseAsync(Arg.Any<CancellationToken>());
+        _ = fixture.Fx.DidNotReceive().AcquireAuthorityLeaseAsync(Arg.Any<CancellationToken>());
+        store.ReceivedCalls().Should().BeEmpty();
     }
 
     [Fact]
@@ -248,7 +250,7 @@ public sealed class IntercompanyLedgerPostingAuthorityTests
             { Tags = new Dictionary<string, string> { [ConsolidationService.EvidenceTag] = "{}", [ConsolidationService.DigestTag] = Sha256Digest.ComputeUtf8("{}") } })
         };
         await Assert.ThrowsAsync<LedgerValidationException>(() => fixture.Authority().AcquireAsync([fixture.Context(invalid)]));
-        fixture.Bindings.Verify(x => x.AcquireAuthorityLeaseAsync(It.IsAny<CancellationToken>()), Times.Never);
+        _ = fixture.Bindings.DidNotReceive().AcquireAuthorityLeaseAsync(Arg.Any<CancellationToken>());
     }
 
     private sealed class Fixture
@@ -263,12 +265,12 @@ public sealed class IntercompanyLedgerPostingAuthorityTests
         private readonly InMemoryIntercompanyAccountingArrangementStore _store = new();
         private IntercompanyAccountingArrangementService _service = null!;
         private ResolvedIntercompanyAccountingArrangementDto _agreement = null!;
-        private Mock<IIntercompanyAccountingArrangementLegalAuthority> LegalAuthority { get; set; } = null!;
-        public Mock<IIntercompanyAccountBindingStore> Bindings { get; } = new();
-        public Mock<IAccountingConfigurationStore> Configuration { get; } = new();
-        public Mock<IConsolidationFxAuthority> Fx { get; } = new();
-        private Mock<IFundProfileTenancyRegistry> Owners { get; } = new();
-        private Mock<ILedgerJournalStore> Journals { get; } = new();
+        private IIntercompanyAccountingArrangementLegalAuthority LegalAuthority { get; set; } = null!;
+        public IIntercompanyAccountBindingStore Bindings { get; } = Substitute.For<IIntercompanyAccountBindingStore>();
+        public IAccountingConfigurationStore Configuration { get; } = Substitute.For<IAccountingConfigurationStore>();
+        public IConsolidationFxAuthority Fx { get; } = Substitute.For<IConsolidationFxAuthority>();
+        private IFundProfileTenancyRegistry Owners { get; } = Substitute.For<IFundProfileTenancyRegistry>();
+        private ILedgerJournalStore Journals { get; } = Substitute.For<ILedgerJournalStore>();
         public List<TrackingLease> Leases { get; } = [];
         public IReadOnlyList<IntercompanyAccountBindingDto> CurrentBindings { get; set; } = [];
         public IReadOnlyList<IntercompanyAccountBindingDto> RetainedBindings { get; private set; } = [];
@@ -283,7 +285,7 @@ public sealed class IntercompanyLedgerPostingAuthorityTests
                 [new(value.EntityId, value.BookId, "ar", "ap"), new(value.OtherEntityId, value.OtherBookId, "ar", "ap")],
                 Guid.NewGuid(), Time.AddMonths(-1), reference: "EUR accounting arrangement");
             value.LegalAuthority = IntercompanyArrangementTestData.LegalAuthority(value._agreement);
-            value._service = new(value._store, new Scope(), value.LegalAuthority.Object);
+            value._service = new(value._store, new Scope(), value.LegalAuthority);
             var approved = value._agreement.Arrangement;
             var draft = approved with
             {
@@ -305,17 +307,17 @@ public sealed class IntercompanyLedgerPostingAuthorityTests
             value.Workspace = new(Fund, value.BookId, AccountingConfigurationStatusDto.Active, "config-v1", Time, [],
                 [new("ar", "Assets:IC receivable", "IC receivable", "Asset", IntercompanyRole: IntercompanyAccountRoleDto.Receivable)],
                 [], [], [], [], TenantId: Tenant, CompanyId: Company);
-            value.Bindings.Setup(x => x.ListAsync(value.BookId, It.IsAny<DateOnly>(), It.IsAny<CancellationToken>())).ReturnsAsync(() => value.CurrentBindings);
-            value.Bindings.Setup(x => x.HistoryAsync(value.BookId, It.IsAny<CancellationToken>())).ReturnsAsync(() => value.CurrentBindings);
-            value.Bindings.Setup(x => x.GetRevisionAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync((Guid id, CancellationToken _) => value.RetainedBindings.SingleOrDefault(binding => binding.RevisionId == id));
-            value.Bindings.Setup(x => x.AcquireAuthorityLeaseAsync(It.IsAny<CancellationToken>())).Returns(() => value.NewLease());
-            value.Configuration.Setup(x => x.GetAsync(Fund, value.BookId, It.IsAny<CancellationToken>(), Tenant, Company)).ReturnsAsync(() => value.Workspace);
-            value.Owners.Setup(x => x.ResolveAsync(Fund, It.IsAny<CancellationToken>())).ReturnsAsync(new FundProfileOwnership(Fund, Tenant, Company));
-            value.Journals.Setup(x => x.QueryAsync(It.IsAny<LedgerJournalEntryQuery>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(Array.Empty<LedgerJournalEntryRecord>());
-            value.Fx.Setup(x => x.AcquireAuthorityLeaseAsync(It.IsAny<CancellationToken>())).Returns(() => value.NewLease());
-            value.Fx.Setup(x => x.ResolveAsync(value.BookId, Date, It.IsAny<CancellationToken>())).ReturnsAsync(() => value.FxContext);
+            value.Bindings.ListAsync(value.BookId, Arg.Any<DateOnly>(), Arg.Any<CancellationToken>()).Returns(_ => value.CurrentBindings);
+            value.Bindings.HistoryAsync(value.BookId, Arg.Any<CancellationToken>()).Returns(_ => value.CurrentBindings);
+            value.Bindings.GetRevisionAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+                .Returns(callInfo => { var id = callInfo.ArgAt<Guid>(0); return value.RetainedBindings.SingleOrDefault(binding => binding.RevisionId == id); });
+            value.Bindings.AcquireAuthorityLeaseAsync(Arg.Any<CancellationToken>()).Returns(_ => value.NewLease());
+            value.Configuration.GetAsync(Fund, value.BookId, Arg.Any<CancellationToken>(), Tenant, Company).Returns(_ => value.Workspace);
+            value.Owners.ResolveAsync(Fund, Arg.Any<CancellationToken>()).Returns(new FundProfileOwnership(Fund, Tenant, Company));
+            value.Journals.QueryAsync(Arg.Any<LedgerJournalEntryQuery>(), Arg.Any<CancellationToken>())
+                .Returns(Array.Empty<LedgerJournalEntryRecord>());
+            value.Fx.AcquireAuthorityLeaseAsync(Arg.Any<CancellationToken>()).Returns(_ => value.NewLease());
+            value.Fx.ResolveAsync(value.BookId, Date, Arg.Any<CancellationToken>()).Returns(_ => value.FxContext);
             var rates = new ConsolidationFxRateSetDto(Guid.NewGuid(), 1, Tenant, Company,
                 [new(Guid.NewGuid(), "EUR", "USD", Date, 1.2m, ConsolidationFxRateKindDto.TransactionDate, "retained fixing")],
                 "provider fixing", "preparer", "reviewer", Time);
@@ -356,14 +358,14 @@ public sealed class IntercompanyLedgerPostingAuthorityTests
         }
 
         public IntercompanyLedgerPostingAuthority Authority(IIntercompanyAccountingArrangementStore? store = null)
-            => new(store ?? _store, _service, Bindings.Object, Configuration.Object, Journals.Object, Owners.Object, fxAuthority: Fx.Object);
+            => new(store ?? _store, _service, Bindings, Configuration, Journals, Owners, fxAuthority: Fx);
 
         public void RetainOriginal(LedgerJournalEntryWrite original, bool foreignBook = false)
         {
             var sourceBook = foreignBook ? OtherBookId : BookId;
-            Journals.Setup(x => x.QueryAsync(It.Is<LedgerJournalEntryQuery>(query => query.LedgerBookId == sourceBook &&
-                    query.JournalEntryId == original.Entry.JournalEntryId), It.IsAny<CancellationToken>()))
-                .ReturnsAsync([new LedgerJournalEntryRecord(original.Entry, sourceBook, original.PeriodId,
+            Journals.QueryAsync(Arg.Is<LedgerJournalEntryQuery>(query => query.LedgerBookId == sourceBook &&
+                    query.JournalEntryId == original.Entry.JournalEntryId), Arg.Any<CancellationToken>())
+                .Returns([new LedgerJournalEntryRecord(original.Entry, sourceBook, original.PeriodId,
                     original.CommandId, null, 1, Time)]);
         }
 
@@ -379,8 +381,8 @@ public sealed class IntercompanyLedgerPostingAuthorityTests
             };
             await _store.AppendAsync(Tenant, _agreement.Version, new(Guid.NewGuid(), new string('d', 64),
                 IntercompanyAccountingArrangementActionDto.Retire, "owner", effective, "Retire completed mapping", retired));
-            LegalAuthority.Setup(authority => authority.GetEffectiveRevisionAsync(Tenant, _agreement.Arrangement.CanonicalReference,
-                    It.Is<DateOnly>(date => date >= cutoff), It.IsAny<CancellationToken>()))
+            LegalAuthority.GetEffectiveRevisionAsync(Tenant, _agreement.Arrangement.CanonicalReference,
+                    Arg.Is<DateOnly>(date => date >= cutoff), Arg.Any<CancellationToken>())
                 .ThrowsAsync(new InvalidOperationException("The pinned canonical legal revision is no longer effective."));
             if (novated)
             {
@@ -390,8 +392,8 @@ public sealed class IntercompanyLedgerPostingAuthorityTests
                     _agreement.TemplateKind, EntityId, OtherEntityId, _agreement.Currency, _agreement.PartyMappings,
                     Guid.NewGuid(), effective, canonicalId: Guid.NewGuid());
                 Assert.NotEqual(_agreement.CanonicalAgreementId, successor.CanonicalAgreementId);
-                LegalAuthority.Setup(authority => authority.ListEffectiveRevisionsAsync(Tenant, EntityId,
-                    It.Is<DateOnly>(date => date >= cutoff), It.IsAny<CancellationToken>())).ReturnsAsync([successor.LegalRevision]);
+                LegalAuthority.ListEffectiveRevisionsAsync(Tenant, EntityId,
+                    Arg.Is<DateOnly>(date => date >= cutoff), Arg.Any<CancellationToken>()).Returns([successor.LegalRevision]);
             }
         }
 

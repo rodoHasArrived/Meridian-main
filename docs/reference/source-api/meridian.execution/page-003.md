@@ -6,6 +6,91 @@
 
 Each entry retains source-declared members and XML summaries. See the index for lexical scope limitations.
 
+## PaperFillCostBreakdown
+
+Qualified name: <code>Meridian.Execution.PaperMatching.PaperFillCostBreakdown</code>. Kind: `record`.
+
+Source: [src/Meridian.Execution/PaperMatching/PaperTradingCostModel.cs:9](../../../../src/Meridian.Execution/PaperMatching/PaperTradingCostModel.cs#L9).
+
+Cost breakdown for one paper fill. Commission, Fees, and SlippageCost are explicit cash costs charged to the paper account; SpreadCost is the implicit cost already embedded in the fill price (distance from the quote midpoint), reported for economics visibility.
+
+```csharp
+public sealed record PaperFillCostBreakdown(decimal Commission, decimal Fees, decimal SlippageCost, decimal SpreadCost, string CostModelVersion)
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public decimal ExplicitCost =&gt; …;</code> | [src/Meridian.Execution/PaperMatching/PaperTradingCostModel.cs:17](../../../../src/Meridian.Execution/PaperMatching/PaperTradingCostModel.cs#L17) | Total explicit cash cost charged to the account for this fill. |
+| <code>public static PaperFillCostBreakdown Zero { get; } = new (0m, 0m, 0m, 0m, PaperTradingCostModel.CostModelVersion);</code> | [src/Meridian.Execution/PaperMatching/PaperTradingCostModel.cs:20](../../../../src/Meridian.Execution/PaperMatching/PaperTradingCostModel.cs#L20) | A zero-cost breakdown (used when no cost model is configured). |
+
+## PaperMarketObservation
+
+Qualified name: <code>Meridian.Execution.PaperMatching.PaperMarketObservation</code>. Kind: `record struct`.
+
+Source: [src/Meridian.Execution/PaperMatching/PaperMarketObservation.cs:13](../../../../src/Meridian.Execution/PaperMatching/PaperMarketObservation.cs#L13).
+
+The observed market data in effect for one symbol at paper-matching time: the last best-bid/offer quote, the last trade print, and the last completed bar, whichever are available. The observation defines the price envelope a paper fill may never leave — fills are anchored to observed market data, not fabricated prices.
+
+```csharp
+public readonly record struct PaperMarketObservation
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public IReadOnlyList&lt;MarketDataInputEvidence&gt;? MarketDataEvidence { get; init; }</code> | [src/Meridian.Execution/PaperMatching/PaperMarketObservation.cs:16](../../../../src/Meridian.Execution/PaperMatching/PaperMarketObservation.cs#L16) | Conservative input population for the price envelope and execution-cost model. |
+| <code>public decimal? BidPrice { get; init; }</code> | [src/Meridian.Execution/PaperMatching/PaperMarketObservation.cs:18](../../../../src/Meridian.Execution/PaperMatching/PaperMarketObservation.cs#L18) | Best observed bid price, when a quote has been seen. |
+| <code>public decimal? AskPrice { get; init; }</code> | [src/Meridian.Execution/PaperMatching/PaperMarketObservation.cs:21](../../../../src/Meridian.Execution/PaperMatching/PaperMarketObservation.cs#L21) | Best observed ask price, when a quote has been seen. |
+| <code>public decimal? LastTradePrice { get; init; }</code> | [src/Meridian.Execution/PaperMatching/PaperMarketObservation.cs:24](../../../../src/Meridian.Execution/PaperMatching/PaperMarketObservation.cs#L24) | Last observed trade price, when a trade print has been seen. |
+| <code>public decimal? BarLow { get; init; }</code> | [src/Meridian.Execution/PaperMatching/PaperMarketObservation.cs:27](../../../../src/Meridian.Execution/PaperMatching/PaperMarketObservation.cs#L27) | Low of the last observed bar, when bar data is in effect. |
+| <code>public decimal? BarHigh { get; init; }</code> | [src/Meridian.Execution/PaperMatching/PaperMarketObservation.cs:30](../../../../src/Meridian.Execution/PaperMatching/PaperMarketObservation.cs#L30) | High of the last observed bar, when bar data is in effect. |
+| <code>public decimal? BarClose { get; init; }</code> | [src/Meridian.Execution/PaperMatching/PaperMarketObservation.cs:33](../../../../src/Meridian.Execution/PaperMatching/PaperMarketObservation.cs#L33) | Close of the last observed bar, when bar data is in effect. |
+| <code>public bool IsStale { get; init; }</code> | [src/Meridian.Execution/PaperMatching/PaperMarketObservation.cs:40](../../../../src/Meridian.Execution/PaperMatching/PaperMarketObservation.cs#L40) | True when the symbol has tick data but none of it is inside the configured freshness window (PaperObservationFreshnessPolicy). A stale observation carries no prices: nothing fills, triggers, or prices against it. |
+| <code>public static PaperMarketObservation Stale =&gt; …;</code> | [src/Meridian.Execution/PaperMatching/PaperMarketObservation.cs:43](../../../../src/Meridian.Execution/PaperMatching/PaperMarketObservation.cs#L43) | The observation of a symbol whose tick feed has stalled. |
+| <code>public bool HasAnyObservation =&gt; …;</code> | [src/Meridian.Execution/PaperMatching/PaperMarketObservation.cs:46](../../../../src/Meridian.Execution/PaperMatching/PaperMarketObservation.cs#L46) | True when at least one usable observed price is present. |
+| <code>public decimal? EnvelopeLow =&gt; …;</code> | [src/Meridian.Execution/PaperMatching/PaperMarketObservation.cs:54](../../../../src/Meridian.Execution/PaperMatching/PaperMarketObservation.cs#L54) | Lower bound of the observed price envelope: the minimum across every observed price component present (bid, last trade, bar low/close). |
+| <code>public decimal? EnvelopeHigh =&gt; …;</code> | [src/Meridian.Execution/PaperMatching/PaperMarketObservation.cs:60](../../../../src/Meridian.Execution/PaperMatching/PaperMarketObservation.cs#L60) | Upper bound of the observed price envelope: the maximum across every observed price component present (ask, last trade, bar high/close). |
+| <code>public decimal? MidPrice =&gt; …;</code> | [src/Meridian.Execution/PaperMatching/PaperMarketObservation.cs:63](../../../../src/Meridian.Execution/PaperMatching/PaperMarketObservation.cs#L63) | Quote midpoint when both sides of the book have been observed. |
+| <code>public decimal? ResolveAggressiveReferencePrice(OrderSide side) =&gt; …;</code> | [src/Meridian.Execution/PaperMatching/PaperMarketObservation.cs:90](../../../../src/Meridian.Execution/PaperMatching/PaperMarketObservation.cs#L90) | The price a stop on side triggers against: the last trade, then the bar close, and only then the side the order would cross. null when nothing has been observed. This is the single definition of that precedence, and it exists as one method precisely so it cannot drift. Both the matcher (which decides whether a stop fires) and the pre-trade fat-finger guard (which decides whether a stop is on the wrong side of the market and would fire on arrival) resolve through here. A guard that reconstructed the precedence separately would disagree with the engine on exactly the cases that matter — approving an already-triggered stop, or refusing one that is still resting. |
+| <code>public decimal? ResolveStopTriggerPrice(OrderSide side) =&gt; …;</code> | [src/Meridian.Execution/PaperMatching/PaperMarketObservation.cs:93](../../../../src/Meridian.Execution/PaperMatching/PaperMarketObservation.cs#L93) |  |
+| <code>public static PaperMarketObservation Capture(ILiveFeedAdapter? feed, string symbol);</code> | [src/Meridian.Execution/PaperMatching/PaperMarketObservation.cs:101](../../../../src/Meridian.Execution/PaperMatching/PaperMarketObservation.cs#L101) | Captures the current observation for symbol from a live feed adapter. Non-positive prices are treated as absent. Returns an empty observation when no feed is wired or nothing has been observed yet. |
+| <code>public static PaperMarketObservation FromCallerPrice(decimal price) =&gt; …;</code> | [src/Meridian.Execution/PaperMatching/PaperMarketObservation.cs:163](../../../../src/Meridian.Execution/PaperMatching/PaperMarketObservation.cs#L163) | Builds a degenerate observation from a caller-supplied simulated price (the documented Market-order seam where the caller provides its own mark). The envelope collapses to that single price. |
+
+## PaperMatchOutcome
+
+Qualified name: <code>Meridian.Execution.PaperMatching.PaperMatchOutcome</code>. Kind: `enum`.
+
+Source: [src/Meridian.Execution/PaperMatching/PaperOrderMatchingPolicy.cs:6](../../../../src/Meridian.Execution/PaperMatching/PaperOrderMatchingPolicy.cs#L6).
+
+Outcome kind of one paper-matching evaluation.
+
+```csharp
+public enum PaperMatchOutcome
+```
+
+Enum declarations:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>Filled</code> | [src/Meridian.Execution/PaperMatching/PaperOrderMatchingPolicy.cs:9](../../../../src/Meridian.Execution/PaperMatching/PaperOrderMatchingPolicy.cs#L9) | The order fills now at PaperMatchResult.FillPrice. |
+| <code>Resting</code> | [src/Meridian.Execution/PaperMatching/PaperOrderMatchingPolicy.cs:12](../../../../src/Meridian.Execution/PaperMatching/PaperOrderMatchingPolicy.cs#L12) | The order does not fill against the current observation and rests. |
+| <code>NoMarketData</code> | [src/Meridian.Execution/PaperMatching/PaperOrderMatchingPolicy.cs:15](../../../../src/Meridian.Execution/PaperMatching/PaperOrderMatchingPolicy.cs#L15) | No usable market data has been observed for the symbol. |
+
+## PaperMatchResult
+
+Qualified name: <code>Meridian.Execution.PaperMatching.PaperMatchResult</code>. Kind: `record struct`.
+
+Source: [src/Meridian.Execution/PaperMatching/PaperOrderMatchingPolicy.cs:28](../../../../src/Meridian.Execution/PaperMatching/PaperOrderMatchingPolicy.cs#L28).
+
+Result of one paper-matching evaluation.
+
+```csharp
+public readonly record struct PaperMatchResult(PaperMatchOutcome Outcome, decimal? FillPrice, bool StopTriggered);
+```
+
 ## PaperObservationFreshnessPolicy
 
 Qualified name: <code>Meridian.Execution.PaperMatching.PaperObservationFreshnessPolicy</code>. Kind: `class`.
@@ -141,7 +226,7 @@ Declared public members:
 | <code>public Task&lt;ExecutionReport&gt; ModifyOrderAsync(string orderId, OrderModification modification, CancellationToken ct = default);</code> | [src/Meridian.Execution/PaperTradingGateway.cs:345](../../../../src/Meridian.Execution/PaperTradingGateway.cs#L345) |  |
 | <code>public async IAsyncEnumerable&lt;ExecutionReport&gt; StreamExecutionReportsAsync([EnumeratorCancellation] CancellationToken ct = default);</code> | [src/Meridian.Execution/PaperTradingGateway.cs:423](../../../../src/Meridian.Execution/PaperTradingGateway.cs#L423) |  |
 | <code>public void EvaluateSymbol(string symbol);</code> | [src/Meridian.Execution/PaperTradingGateway.cs:436](../../../../src/Meridian.Execution/PaperTradingGateway.cs#L436) |  |
-| <code>public async ValueTask DisposeAsync();</code> | [src/Meridian.Execution/PaperTradingGateway.cs:705](../../../../src/Meridian.Execution/PaperTradingGateway.cs#L705) |  |
+| <code>public async ValueTask DisposeAsync();</code> | [src/Meridian.Execution/PaperTradingGateway.cs:710](../../../../src/Meridian.Execution/PaperTradingGateway.cs#L710) |  |
 
 ## SecurityMasterGate
 
@@ -159,9 +244,8 @@ Declared public members:
 
 | Declaration | Source | Summary |
 | --- | --- | --- |
-| <code>public SecurityMasterGate(Meridian.Application.SecurityMaster.ISecurityResolver resolver, ILogger&lt;SecurityMasterGate&gt; logger) : this((ISecurityResolver) resolver, logger);</code> | [src/Meridian.Execution/SecurityMasterGate.cs:18](../../../../src/Meridian.Execution/SecurityMasterGate.cs#L18) |  |
-| <code>public SecurityMasterGate(ISecurityResolver resolver, ILogger&lt;SecurityMasterGate&gt; logger);</code> | [src/Meridian.Execution/SecurityMasterGate.cs:24](../../../../src/Meridian.Execution/SecurityMasterGate.cs#L24) |  |
-| <code>public async Task&lt;SecurityMasterGateResult&gt; CheckAsync(string symbol, CancellationToken ct = default);</code> | [src/Meridian.Execution/SecurityMasterGate.cs:31](../../../../src/Meridian.Execution/SecurityMasterGate.cs#L31) |  |
+| <code>public SecurityMasterGate(ISecurityResolver resolver, ILogger&lt;SecurityMasterGate&gt; logger);</code> | [src/Meridian.Execution/SecurityMasterGate.cs:16](../../../../src/Meridian.Execution/SecurityMasterGate.cs#L16) |  |
+| <code>public async Task&lt;SecurityMasterGateResult&gt; CheckAsync(string symbol, CancellationToken ct = default);</code> | [src/Meridian.Execution/SecurityMasterGate.cs:23](../../../../src/Meridian.Execution/SecurityMasterGate.cs#L23) |  |
 
 ## SecurityMasterGateResult
 
@@ -172,8 +256,14 @@ Source: [src/Meridian.Execution/ISecurityMasterGate.cs:8](../../../../src/Meridi
 Result from a Security Master gate check for an order symbol.
 
 ```csharp
-public sealed record SecurityMasterGateResult(bool IsApproved, string? Reason = null);
+public sealed record SecurityMasterGateResult(bool IsApproved, string? Reason = null)
 ```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public Guid? SecurityId { get; init; }</code> | [src/Meridian.Execution/ISecurityMasterGate.cs:15](../../../../src/Meridian.Execution/ISecurityMasterGate.cs#L15) | Canonical Security Master identity of the approved symbol, when the gate resolved one. Carry it on the order (OrderRequest.SecurityId) so fills post to SecurityId-keyed ledger accounts. |
 
 ## PaperFinancingApiJsonContext
 
@@ -199,7 +289,7 @@ public sealed record PaperFinancingRequest(DateOnly AccrualDate, decimal Amount,
 
 Qualified name: <code>Meridian.Execution.Services.AccountDefinition</code>. Kind: `record`.
 
-Source: [src/Meridian.Execution/Services/PaperTradingPortfolio.cs:1431](../../../../src/Meridian.Execution/Services/PaperTradingPortfolio.cs#L1431).
+Source: [src/Meridian.Execution/Services/PaperTradingPortfolio.cs:1468](../../../../src/Meridian.Execution/Services/PaperTradingPortfolio.cs#L1468).
 
 Defines one account within a multi-account paper trading session.
 
@@ -376,6 +466,18 @@ Declared public members:
 | --- | --- | --- |
 | <code>[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public string[]? BrokerOrderAliases { get; init; }</code> | [src/Meridian.Execution/Services/FileBrokerageOrderRecoveryStore.cs:179](../../../../src/Meridian.Execution/Services/FileBrokerageOrderRecoveryStore.cs#L179) |  |
 
+## CancelAllIncidentUpdate
+
+Qualified name: <code>Meridian.Execution.Services.CancelAllIncidentUpdate</code>. Kind: `record`.
+
+Source: [src/Meridian.Execution/Services/ExecutionAuditTrailService.CancelIncidents.cs:8](../../../../src/Meridian.Execution/Services/ExecutionAuditTrailService.CancelIncidents.cs#L8).
+
+A bounded delta, or one full initial/final snapshot, in the existing execution audit WAL.
+
+```csharp
+public sealed record CancelAllIncidentUpdate(string IncidentId, long Sequence, CancelAllIncident? Snapshot = null, CancelAllOrderOutcome? Order = null);
+```
+
 ## CanonicalPaperLotRecovery
 
 Qualified name: <code>Meridian.Execution.Services.CanonicalPaperLotRecovery</code>. Kind: `record`.
@@ -393,8 +495,16 @@ Qualified name: <code>Meridian.Execution.Services.CanonicalPaperPositionRecovery
 Source: [src/Meridian.Execution/Services/PaperTradingPortfolio.CanonicalRecovery.cs:9](../../../../src/Meridian.Execution/Services/PaperTradingPortfolio.CanonicalRecovery.cs#L9).
 
 ```csharp
-public sealed record CanonicalPaperPositionRecovery(string Symbol, IReadOnlyList<CanonicalPaperLotRecovery> Lots, decimal ObservedPrice, DateTimeOffset ObservedAtUtc, string ObservationSource);
+public sealed record CanonicalPaperPositionRecovery(string Symbol, IReadOnlyList<CanonicalPaperLotRecovery> Lots, decimal ObservedPrice, DateTimeOffset ObservedAtUtc, string ObservationSource)
 ```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public Guid? AccountingSecurityId { get; init; }</code> | [src/Meridian.Execution/Services/PaperTradingPortfolio.CanonicalRecovery.cs:13](../../../../src/Meridian.Execution/Services/PaperTradingPortfolio.CanonicalRecovery.cs#L13) |  |
+| <code>[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public string? AccountingRunId { get; init; }</code> | [src/Meridian.Execution/Services/PaperTradingPortfolio.CanonicalRecovery.cs:15](../../../../src/Meridian.Execution/Services/PaperTradingPortfolio.CanonicalRecovery.cs#L15) |  |
+| <code>[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public IReadOnlyList&lt;Guid&gt;? AccountingFillIds { get; init; }</code> | [src/Meridian.Execution/Services/PaperTradingPortfolio.CanonicalRecovery.cs:17](../../../../src/Meridian.Execution/Services/PaperTradingPortfolio.CanonicalRecovery.cs#L17) |  |
 
 ## CreatePaperSessionDto
 
@@ -457,7 +567,7 @@ Source: [src/Meridian.Execution/Services/ExecutionAuditTrailService.cs:34](../..
 Durable audit record for live-execution operations, approvals, and control changes.
 
 ```csharp
-public sealed record ExecutionAuditEntry(string AuditId, string Category, string Action, string Outcome, DateTimeOffset OccurredAt, string? Actor = null, string? BrokerName = null, string? OrderId = null, string? RunId = null, string? Symbol = null, string? CorrelationId = null, string? Message = null, string? Reason = null, string? Scope = null, IReadOnlyDictionary<string, string>? Metadata = null);
+public sealed record ExecutionAuditEntry(string AuditId, string Category, string Action, string Outcome, DateTimeOffset OccurredAt, string? Actor = null, string? BrokerName = null, string? OrderId = null, string? RunId = null, string? Symbol = null, string? CorrelationId = null, string? Message = null, string? Reason = null, string? Scope = null, IReadOnlyDictionary<string, string>? Metadata = null, CancelAllIncidentUpdate? CancelAllEvidence = null);
 ```
 
 ## ExecutionAuditTrailOptions
@@ -483,31 +593,44 @@ Declared public members:
 
 Qualified name: <code>Meridian.Execution.Services.ExecutionAuditTrailService</code>. Kind: `class`.
 
-Source: [src/Meridian.Execution/Services/ExecutionAuditTrailService.cs:58](../../../../src/Meridian.Execution/Services/ExecutionAuditTrailService.cs#L58).
-
-Durable execution audit trail backed by the platform WAL. The payload volume is low compared with market-data paths, so we bias toward explicit durability and traceability over raw throughput.
+Source: [src/Meridian.Execution/Services/ExecutionAuditTrailService.CancelIncidents.cs:14](../../../../src/Meridian.Execution/Services/ExecutionAuditTrailService.CancelIncidents.cs#L14).
 
 ```csharp
-public sealed class ExecutionAuditTrailService : IRiskControlAuditWriter, IAsyncDisposable
+public sealed partial class ExecutionAuditTrailService
 ```
 
 Declared public members:
 
 | Declaration | Source | Summary |
 | --- | --- | --- |
-| <code>public bool RetentionWindowComplete =&gt; …;</code> | [src/Meridian.Execution/Services/ExecutionAuditTrailService.cs:89](../../../../src/Meridian.Execution/Services/ExecutionAuditTrailService.cs#L89) | Whether every entry inside the retention window is actually retained. False once a burst exceeds the hard ceiling below. A consumer that reasons over a time window — &quot;no breach in the last hour&quot; — cannot make that claim from an incomplete window, and logging the shortfall does not make the claim true. Reading this lets such a consumer decline to assert safety instead, which is the only fail-closed answer available. Incompleteness is sticky until the gap itself ages out. It is judged from the newest entry ever discarded from inside the window, not from whether the currently retained set fits the cap — those differ exactly when it matters, because once entries have been dropped the retained set can fit again while the dropped ones are still inside the window. This answers for this trail&#x27;s window. A consumer reasoning over a shorter span should ask RetentionWindowCompleteFor instead, or it will keep failing closed after the gap has already left its own horizon. |
-| <code>public bool RetentionWindowCompleteFor(TimeSpan horizon);</code> | [src/Meridian.Execution/Services/ExecutionAuditTrailService.cs:110](../../../../src/Meridian.Execution/Services/ExecutionAuditTrailService.cs#L110) | Whether every entry inside the caller&#x27;s horizon is retained — the same question RetentionWindowComplete answers, asked at the span the caller actually reasons over rather than at this trail&#x27;s retention window. The distinction is not cosmetic, because incompleteness blocks callers. A discard is only capable of hiding something from a caller if it fell inside that caller&#x27;s horizon, so a trail retaining two hours and a consumer claiming one must stop reporting a gap once the discarded entry is an hour old, not two. Measuring against the longer window instead keeps every non-breached rule Constrained — and order readiness blocked — for an extra hour in which no breach the consumer could assert about was ever missing. This is orthogonal to whether the horizon fits at all: a caller whose horizon exceeds InMemoryRetentionWindow loses entries to age-based trimming that never register as discards, so it must compare the two windows as well. Neither check subsumes the other. |
-| <code>public static readonly TimeSpan DefaultInMemoryRetentionWindow = TimeSpan.FromHours(2);</code> | [src/Meridian.Execution/Services/ExecutionAuditTrailService.cs:125](../../../../src/Meridian.Execution/Services/ExecutionAuditTrailService.cs#L125) | Default window kept regardless of the count cap. See the option&#x27;s remarks. |
-| <code>public static readonly TimeSpan WriterClockSkewAllowance = TimeSpan.FromMinutes(5);</code> | [src/Meridian.Execution/Services/ExecutionAuditTrailService.cs:139](../../../../src/Meridian.Execution/Services/ExecutionAuditTrailService.cs#L139) | How far ahead of now a caller-stamped timestamp is still treated as real when deciding whether discarding it left a coverage gap. Writers do not share a clock, so a little drift is ordinary; a record stamped well beyond it is not evidence any consumer would have reasoned with, and counting its loss as a gap would let a caller hold completeness false — and order readiness closed — until wall-clock time caught up with the date it chose. Consumers apply their own plausibility bound when reading (RiskRuleRuntimeService uses a five-minute violation clock-skew allowance). This is the trail&#x27;s own, deliberately not shared: a consumer tightening its reading must not silently change what this records as lost. |
-| <code>public TimeSpan InMemoryRetentionWindow =&gt; …;</code> | [src/Meridian.Execution/Services/ExecutionAuditTrailService.cs:147](../../../../src/Meridian.Execution/Services/ExecutionAuditTrailService.cs#L147) | The window this instance actually keeps. A consumer whose own claim spans longer than this cannot establish that claim from this trail, however complete the window is — completeness is measured against this window, so an entry older than it is trimmed without ever registering as a gap. Consumers are expected to compare their horizon against this value. |
-| <code>public ExecutionAuditTrailService(ExecutionAuditTrailOptions? options, ILogger&lt;ExecutionAuditTrailService&gt; logger);</code> | [src/Meridian.Execution/Services/ExecutionAuditTrailService.cs:161](../../../../src/Meridian.Execution/Services/ExecutionAuditTrailService.cs#L161) |  |
-| <code>public ExecutionAuditTrailService(string rootDirectory, ILogger&lt;ExecutionAuditTrailService&gt; logger) : this(new ExecutionAuditTrailOptions(rootDirectory), logger);</code> | [src/Meridian.Execution/Services/ExecutionAuditTrailService.cs:187](../../../../src/Meridian.Execution/Services/ExecutionAuditTrailService.cs#L187) | Convenience constructor that accepts a root directory string directly. Useful for tests and simple host scenarios that do not need the full options object. |
-| <code>public async Task&lt;IReadOnlyList&lt;ExecutionAuditEntry&gt;&gt; GetRecentAsync(int take = 100, CancellationToken ct = default);</code> | [src/Meridian.Execution/Services/ExecutionAuditTrailService.cs:197](../../../../src/Meridian.Execution/Services/ExecutionAuditTrailService.cs#L197) | Returns the most recent audit entries, newest first. |
-| <code>public async Task&lt;IReadOnlyList&lt;ExecutionAuditEntry&gt;&gt; GetRecentOrSinceAsync(int take, DateTimeOffset since, CancellationToken ct = default);</code> | [src/Meridian.Execution/Services/ExecutionAuditTrailService.cs:224](../../../../src/Meridian.Execution/Services/ExecutionAuditTrailService.cs#L224) | The newest take entries plus every retained entry at or after since, newest first. A count-bounded query and a time-bounded claim do not mix. A caller that says &quot;a breach in the last hour holds this rule constrained&quot; and then reads a fixed number of newest entries silently drops that breach as soon as enough unrelated activity follows it — which on an active desk happens well inside the hour, turning a live breach into a healthy rule and reopening whatever gate reads it. The count still bounds ordinary history; the window is what the caller actually reasons about, so both are honoured. |
-| <code>public async Task&lt;IReadOnlyList&lt;ExecutionAuditEntry&gt;&gt; GetAllAsync(CancellationToken ct = default);</code> | [src/Meridian.Execution/Services/ExecutionAuditTrailService.cs:247](../../../../src/Meridian.Execution/Services/ExecutionAuditTrailService.cs#L247) | Returns all retained audit entries in chronological order. |
-| <code>public async Task&lt;ExecutionAuditEntry&gt; RecordAsync(string category, string action, string outcome, string? actor = null, string? brokerName = null, string? orderId = null, string? runId = null, string? symbol = null, string? correlationId = null, string? message = null, string? reason = null, string? scope = null, IReadOnlyDictionary&lt;string, string&gt;? metadata = null, CancellationToken ct = default);</code> | [src/Meridian.Execution/Services/ExecutionAuditTrailService.cs:266](../../../../src/Meridian.Execution/Services/ExecutionAuditTrailService.cs#L266) |  |
-| <code>public async Task RecordAsync(ExecutionAuditEntry entry, CancellationToken ct = default);</code> | [src/Meridian.Execution/Services/ExecutionAuditTrailService.cs:306](../../../../src/Meridian.Execution/Services/ExecutionAuditTrailService.cs#L306) | Appends a pre-built audit entry. |
-| <code>public async ValueTask DisposeAsync();</code> | [src/Meridian.Execution/Services/ExecutionAuditTrailService.cs:328](../../../../src/Meridian.Execution/Services/ExecutionAuditTrailService.cs#L328) |  |
+| <code>public async Task&lt;CancelAllIncident?&gt; GetCancelAllIncidentAsync(string incidentId, Guid fundAccountId, CancellationToken ct = default);</code> | [src/Meridian.Execution/Services/ExecutionAuditTrailService.CancelIncidents.cs:27](../../../../src/Meridian.Execution/Services/ExecutionAuditTrailService.CancelIncidents.cs#L27) | Reopens retained evidence for one account. Reading never contacts or acts on the broker. |
+| <code>public async Task&lt;IReadOnlyList&lt;CancelAllIncident&gt;&gt; GetCancelAllIncidentsAsync(Guid fundAccountId, int take = 50, CancellationToken ct = default);</code> | [src/Meridian.Execution/Services/ExecutionAuditTrailService.CancelIncidents.cs:38](../../../../src/Meridian.Execution/Services/ExecutionAuditTrailService.CancelIncidents.cs#L38) | Reads recent account-attributed incidents from durable history, beyond audit display retention. |
+
+Source: [src/Meridian.Execution/Services/ExecutionAuditTrailService.cs:60](../../../../src/Meridian.Execution/Services/ExecutionAuditTrailService.cs#L60).
+
+Durable execution audit trail backed by the platform WAL. The payload volume is low compared with market-data paths, so we bias toward explicit durability and traceability over raw throughput.
+
+```csharp
+public sealed partial class ExecutionAuditTrailService : IRiskControlAuditWriter, IAsyncDisposable
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public bool RetentionWindowComplete =&gt; …;</code> | [src/Meridian.Execution/Services/ExecutionAuditTrailService.cs:92](../../../../src/Meridian.Execution/Services/ExecutionAuditTrailService.cs#L92) | Whether every entry inside the retention window is actually retained. False once a burst exceeds the hard ceiling below. A consumer that reasons over a time window — &quot;no breach in the last hour&quot; — cannot make that claim from an incomplete window, and logging the shortfall does not make the claim true. Reading this lets such a consumer decline to assert safety instead, which is the only fail-closed answer available. Incompleteness is sticky until the gap itself ages out. It is judged from the newest entry ever discarded from inside the window, not from whether the currently retained set fits the cap — those differ exactly when it matters, because once entries have been dropped the retained set can fit again while the dropped ones are still inside the window. This answers for this trail&#x27;s window. A consumer reasoning over a shorter span should ask RetentionWindowCompleteFor instead, or it will keep failing closed after the gap has already left its own horizon. |
+| <code>public bool RetentionWindowCompleteFor(TimeSpan horizon);</code> | [src/Meridian.Execution/Services/ExecutionAuditTrailService.cs:113](../../../../src/Meridian.Execution/Services/ExecutionAuditTrailService.cs#L113) | Whether every entry inside the caller&#x27;s horizon is retained — the same question RetentionWindowComplete answers, asked at the span the caller actually reasons over rather than at this trail&#x27;s retention window. The distinction is not cosmetic, because incompleteness blocks callers. A discard is only capable of hiding something from a caller if it fell inside that caller&#x27;s horizon, so a trail retaining two hours and a consumer claiming one must stop reporting a gap once the discarded entry is an hour old, not two. Measuring against the longer window instead keeps every non-breached rule Constrained — and order readiness blocked — for an extra hour in which no breach the consumer could assert about was ever missing. This is orthogonal to whether the horizon fits at all: a caller whose horizon exceeds InMemoryRetentionWindow loses entries to age-based trimming that never register as discards, so it must compare the two windows as well. Neither check subsumes the other. |
+| <code>public static readonly TimeSpan DefaultInMemoryRetentionWindow = TimeSpan.FromHours(2);</code> | [src/Meridian.Execution/Services/ExecutionAuditTrailService.cs:128](../../../../src/Meridian.Execution/Services/ExecutionAuditTrailService.cs#L128) | Default window kept regardless of the count cap. See the option&#x27;s remarks. |
+| <code>public static readonly TimeSpan WriterClockSkewAllowance = TimeSpan.FromMinutes(5);</code> | [src/Meridian.Execution/Services/ExecutionAuditTrailService.cs:142](../../../../src/Meridian.Execution/Services/ExecutionAuditTrailService.cs#L142) | How far ahead of now a caller-stamped timestamp is still treated as real when deciding whether discarding it left a coverage gap. Writers do not share a clock, so a little drift is ordinary; a record stamped well beyond it is not evidence any consumer would have reasoned with, and counting its loss as a gap would let a caller hold completeness false — and order readiness closed — until wall-clock time caught up with the date it chose. Consumers apply their own plausibility bound when reading (RiskRuleRuntimeService uses a five-minute violation clock-skew allowance). This is the trail&#x27;s own, deliberately not shared: a consumer tightening its reading must not silently change what this records as lost. |
+| <code>public TimeSpan InMemoryRetentionWindow =&gt; …;</code> | [src/Meridian.Execution/Services/ExecutionAuditTrailService.cs:150](../../../../src/Meridian.Execution/Services/ExecutionAuditTrailService.cs#L150) | The window this instance actually keeps. A consumer whose own claim spans longer than this cannot establish that claim from this trail, however complete the window is — completeness is measured against this window, so an entry older than it is trimmed without ever registering as a gap. Consumers are expected to compare their horizon against this value. |
+| <code>public ExecutionAuditTrailService(ExecutionAuditTrailOptions? options, ILogger&lt;ExecutionAuditTrailService&gt; logger);</code> | [src/Meridian.Execution/Services/ExecutionAuditTrailService.cs:167](../../../../src/Meridian.Execution/Services/ExecutionAuditTrailService.cs#L167) |  |
+| <code>public ExecutionAuditTrailService(string rootDirectory, ILogger&lt;ExecutionAuditTrailService&gt; logger) : this(new ExecutionAuditTrailOptions(rootDirectory), logger);</code> | [src/Meridian.Execution/Services/ExecutionAuditTrailService.cs:194](../../../../src/Meridian.Execution/Services/ExecutionAuditTrailService.cs#L194) | Convenience constructor that accepts a root directory string directly. Useful for tests and simple host scenarios that do not need the full options object. |
+| <code>public async Task&lt;IReadOnlyList&lt;ExecutionAuditEntry&gt;&gt; GetRecentAsync(int take = 100, CancellationToken ct = default);</code> | [src/Meridian.Execution/Services/ExecutionAuditTrailService.cs:204](../../../../src/Meridian.Execution/Services/ExecutionAuditTrailService.cs#L204) | Returns the most recent audit entries, newest first. |
+| <code>public async Task&lt;IReadOnlyList&lt;ExecutionAuditEntry&gt;&gt; GetRecentOrSinceAsync(int take, DateTimeOffset since, CancellationToken ct = default);</code> | [src/Meridian.Execution/Services/ExecutionAuditTrailService.cs:231](../../../../src/Meridian.Execution/Services/ExecutionAuditTrailService.cs#L231) | The newest take entries plus every retained entry at or after since, newest first. A count-bounded query and a time-bounded claim do not mix. A caller that says &quot;a breach in the last hour holds this rule constrained&quot; and then reads a fixed number of newest entries silently drops that breach as soon as enough unrelated activity follows it — which on an active desk happens well inside the hour, turning a live breach into a healthy rule and reopening whatever gate reads it. The count still bounds ordinary history; the window is what the caller actually reasons about, so both are honoured. |
+| <code>public async Task&lt;IReadOnlyList&lt;ExecutionAuditEntry&gt;&gt; GetAllAsync(CancellationToken ct = default);</code> | [src/Meridian.Execution/Services/ExecutionAuditTrailService.cs:254](../../../../src/Meridian.Execution/Services/ExecutionAuditTrailService.cs#L254) | Returns all retained audit entries in chronological order. |
+| <code>public async Task&lt;ExecutionAuditEntry&gt; RecordAsync(string category, string action, string outcome, string? actor = null, string? brokerName = null, string? orderId = null, string? runId = null, string? symbol = null, string? correlationId = null, string? message = null, string? reason = null, string? scope = null, IReadOnlyDictionary&lt;string, string&gt;? metadata = null, CancellationToken ct = default);</code> | [src/Meridian.Execution/Services/ExecutionAuditTrailService.cs:273](../../../../src/Meridian.Execution/Services/ExecutionAuditTrailService.cs#L273) |  |
+| <code>public async Task RecordAsync(ExecutionAuditEntry entry, CancellationToken ct = default);</code> | [src/Meridian.Execution/Services/ExecutionAuditTrailService.cs:313](../../../../src/Meridian.Execution/Services/ExecutionAuditTrailService.cs#L313) | Appends a pre-built audit entry. |
+| <code>public async ValueTask DisposeAsync();</code> | [src/Meridian.Execution/Services/ExecutionAuditTrailService.cs:344](../../../../src/Meridian.Execution/Services/ExecutionAuditTrailService.cs#L344) |  |
 
 ## ExecutionCircuitBreakerState
 
@@ -788,83 +911,3 @@ Declared public members:
 | Declaration | Source | Summary |
 | --- | --- | --- |
 | <code>Task&lt;LiveOrderReadinessDecision&gt; EvaluateAsync(LiveOrderReadinessRequest request, CancellationToken ct = default);</code> | [src/Meridian.Execution/Services/ILiveOrderReadinessGate.cs:17](../../../../src/Meridian.Execution/Services/ILiveOrderReadinessGate.cs#L17) |  |
-
-## ILiveOrderReadinessPreview
-
-Qualified name: <code>Meridian.Execution.Services.ILiveOrderReadinessPreview</code>. Kind: `interface`.
-
-Source: [src/Meridian.Execution/Services/ILiveOrderReadinessGate.cs:6](../../../../src/Meridian.Execution/Services/ILiveOrderReadinessGate.cs#L6).
-
-Reads already-produced readiness evidence; never initializes or reconciles runtime state.
-
-```csharp
-public interface ILiveOrderReadinessPreview
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>LiveOrderReadinessDecision? Observe(LiveOrderReadinessRequest request);</code> | [src/Meridian.Execution/Services/ILiveOrderReadinessGate.cs:8](../../../../src/Meridian.Execution/Services/ILiveOrderReadinessGate.cs#L8) |  |
-
-## IPaperSessionStore
-
-Qualified name: <code>Meridian.Execution.Services.IPaperSessionStore</code>. Kind: `interface`.
-
-Source: [src/Meridian.Execution/Services/IPaperSessionStore.cs:349](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L349).
-
-Storage abstraction for paper trading session persistence. Implementations may store session data in-memory, on the local file system, or in any other durable backend.
-
-```csharp
-public interface IPaperSessionStore
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>bool SupportsJournalBatches =&gt; …;</code> | [src/Meridian.Execution/Services/IPaperSessionStore.cs:352](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L352) | Whether newly created sessions can use append-only effect journals. |
-| <code>Task&lt;PaperSessionJournalReceipt&gt; AppendJournalBatchAsync(PaperSessionJournalBatch batch, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Execution/Services/IPaperSessionStore.cs:355](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L355) | Appends one immutable batch or recovers an identical receipt. |
-| <code>Task&lt;IReadOnlyList&lt;PaperSessionJournalReceipt&gt;&gt; LoadJournalBatchesAsync(string sessionId, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Execution/Services/IPaperSessionStore.cs:360](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L360) | Loads all verified journal receipts for a session. |
-| <code>Task AppendFillAsync(string sessionId, ExecutionReport fill, CancellationToken ct = default);</code> | [src/Meridian.Execution/Services/IPaperSessionStore.cs:368](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L368) | Appends a single fill event to the session&#x27;s immutable fill log. |
-| <code>Task&lt;PaperSessionFillAppendResult&gt; TryAppendFillAsync(string sessionId, PaperSessionFillRecord record, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Execution/Services/IPaperSessionStore.cs:376](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L376) | Durably and atomically claims record before the caller applies it to portfolio state. Implementations must serialize concurrent claims for one FillId and must not complete until the claim is crash-durable. The default fails closed so a legacy store cannot silently substitute a read-then-append sequence. |
-| <code>Task MarkFillAppliedAsync(string sessionId, Guid fillId, string canonicalHash, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Execution/Services/IPaperSessionStore.cs:388](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L388) | Durably and idempotently marks a claimed fill as applied. Implementations must reject an unknown FillId or a canonical-hash mismatch and must not complete until the acknowledgement is crash-durable. The default fails closed instead of silently acknowledging nothing. |
-| <code>Task AppendOrderUpdateAsync(string sessionId, OrderState order, CancellationToken ct = default);</code> | [src/Meridian.Execution/Services/IPaperSessionStore.cs:397](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L397) | Appends an order-state snapshot to the session&#x27;s order history log. |
-| <code>Task SaveLedgerJournalAsync(string sessionId, IReadOnlyList&lt;PersistedJournalEntryDto&gt; entries, CancellationToken ct = default);</code> | [src/Meridian.Execution/Services/IPaperSessionStore.cs:403](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L403) | Writes the complete ledger journal for sessionId to a JSONL sidecar file (ledger.jsonl). Replaces any previously-written ledger for the same session. |
-| <code>Task&lt;IReadOnlyList&lt;PersistedSessionRecord&gt;&gt; LoadAllSessionsAsync(CancellationToken ct = default);</code> | [src/Meridian.Execution/Services/IPaperSessionStore.cs:409](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L409) | Returns metadata records for every persisted session. |
-| <code>Task&lt;IReadOnlyList&lt;ExecutionReport&gt;&gt; LoadFillsAsync(string sessionId, CancellationToken ct = default);</code> | [src/Meridian.Execution/Services/IPaperSessionStore.cs:412](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L412) | Returns all recorded fill events for sessionId, in order. |
-| <code>async Task&lt;IReadOnlyList&lt;PaperSessionFillRecord&gt;&gt; LoadFillRecordsAsync(string sessionId, CancellationToken ct = default);</code> | [src/Meridian.Execution/Services/IPaperSessionStore.cs:420](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L420) | Returns versioned fill records including durable apply state. The default adapter treats legacy raw fills as already acknowledged while deriving their account-independent canonical identity from the retained report content. New writes still require explicit atomic claim and acknowledgement implementations above. |
-| <code>Task&lt;IReadOnlyList&lt;OrderState&gt;&gt; LoadOrderHistoryAsync(string sessionId, CancellationToken ct = default);</code> | [src/Meridian.Execution/Services/IPaperSessionStore.cs:434](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L434) | Returns the order-state history for sessionId, in order. |
-| <code>Task&lt;PaperSessionSettlementAppendStatus&gt; TryAppendSettlementAsync(string sessionId, PaperSessionSettlementRecord record, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Execution/Services/IPaperSessionStore.cs:442](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L442) | Durably appends a daily variation-margin settlement unless its key (account, symbol, trading date) is already recorded. Implementations must serialize concurrent appends and must not complete until the record is crash-durable. The default fails closed, so a store that cannot persist settlements never lets one reach the portfolio. |
-| <code>Task&lt;IReadOnlyList&lt;PaperSessionSettlementRecord&gt;&gt; LoadSettlementsAsync(string sessionId, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Execution/Services/IPaperSessionStore.cs:453](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L453) | Returns the recorded variation-margin settlements for sessionId, in append order. The default returns none, which is exact for stores that cannot append them. |
-| <code>Task&lt;IReadOnlyList&lt;PersistedJournalEntryDto&gt;&gt; LoadLedgerJournalAsync(string sessionId, CancellationToken ct = default);</code> | [src/Meridian.Execution/Services/IPaperSessionStore.cs:462](../../../../src/Meridian.Execution/Services/IPaperSessionStore.cs#L462) | Returns the persisted ledger journal entries for sessionId. Returns an empty list when no ledger has been saved for this session. |
-
-## JournalAttribution
-
-Qualified name: <code>Meridian.Execution.Services.JournalAttribution</code>. Kind: `record`.
-
-Source: [src/Meridian.Execution/Services/ExecutionJournal.cs:24](../../../../src/Meridian.Execution/Services/ExecutionJournal.cs#L24).
-
-```csharp
-public sealed record JournalAttribution(string? StrategyId, string? RunId, string? Tag, decimal GrossRealizedPnl, decimal? NetRealizedPnl);
-```
-
-## JournalOpeningEvidence
-
-Qualified name: <code>Meridian.Execution.Services.JournalOpeningEvidence</code>. Kind: `record`.
-
-Source: [src/Meridian.Execution/Services/ExecutionJournal.cs:23](../../../../src/Meridian.Execution/Services/ExecutionJournal.cs#L23).
-
-```csharp
-public sealed record JournalOpeningEvidence(bool IsComplete, bool IsFlat, DateTimeOffset ObservedAt, string Source);
-```
-
-## JournalOrder
-
-Qualified name: <code>Meridian.Execution.Services.JournalOrder</code>. Kind: `record`.
-
-Source: [src/Meridian.Execution/Services/ExecutionJournal.cs:26](../../../../src/Meridian.Execution/Services/ExecutionJournal.cs#L26).
-
-```csharp
-public sealed record JournalOrder(string OrderId, string Scope, Guid AccountId, string Symbol, string Side, string Status, decimal Quantity, decimal FilledQuantity, decimal? AverageFillPrice, string? StrategyId, string? RunId, string? Tag, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, IReadOnlyList<ExecutionJournalEntry> Events, string? AttemptId = null);
-```

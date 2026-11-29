@@ -28,7 +28,10 @@ concurrency:
 
 jobs:
   publish:
-    if: github.event_name == 'workflow_run'
+    # A skipped source run means Generated Repair's own job condition declined the event
+    # (unlabeled or draft PR update, or a CI run without stale generated files). Without this
+    # guard the publisher would still request a trusted dispatch for every pull request update.
+    if: github.event_name == 'workflow_run' && github.event.workflow_run.conclusion != 'skipped'
     name: Validate and publish generated repair
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -67,7 +70,7 @@ jobs:
           (steps.inspect.outputs.status == 'ready' || steps.inspect.outputs.status == 'retry')
           && vars.GENERATED_REPAIR_APP_ID != ''
         id: app
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           app-id: ${{ vars.GENERATED_REPAIR_APP_ID }}
           private-key: ${{ secrets.GENERATED_REPAIR_APP_PRIVATE_KEY }}
@@ -124,7 +127,7 @@ jobs:
       - name: Create dispatch-only repository token
         if: vars.GENERATED_REPAIR_APP_ID != ''
         id: app
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           app-id: ${{ vars.GENERATED_REPAIR_APP_ID }}
           private-key: ${{ secrets.GENERATED_REPAIR_APP_PRIVATE_KEY }}

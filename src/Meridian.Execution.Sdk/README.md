@@ -6,10 +6,46 @@ module_id: SRC-EXECUTION-SDK
 path: src/Meridian.Execution.Sdk
 status: active
 owner_lane: Execution and Fund Accounts
-last_reviewed: 2026-11-17
+last_reviewed: 2026-11-23
 ---
 
 # src/Meridian.Execution.Sdk
+
+`ExecutionReport.AccountingFillId` carries the canonical OMS fill identity to authoritative
+in-process subscribers after the accounting handoff. The hub replaces any gateway-supplied value
+with its accepted identity and retains that delivery object across retries. The field is excluded
+from JSON, so durable broker-report hashes and replay identities do not become self-referential.
+Strategy metrics retain this exact fill identity for posted-journal and data-quality joins.
+
+`ExecutionReport.MarketDataEvidence` optionally carries the source and quality snapshots of the
+observations used to produce a fill. Producers freeze these snapshots before the observation cache
+advances; consumers retain them through accounting and recovery rather than looking up a later
+assessment. The nullable member is omitted when absent, preserving historical report hashes.
+Missing evidence remains unassessed and does not establish clean data or live execution provenance.
+
+`OrderState.AccountingSecurityId` and `ExecutionReport.AccountingSecurityId` retain the accepted
+admission's canonical identity. `OrderState.AccountingRunId` is minted only by new successful typed
+strategy-run admission from its authorized root. The OMS copies this field to the report before
+persistence and paper-book mutation; a gateway, legacy metadata or older `RunId`/`Origin` labels
+cannot supply either assertion or upgrade historical ownership.
+These nullable fields are omitted when absent, preserving historical payload hashes and fill IDs.
+They describe retained lineage and do not grant execution or posting authority.
+
+`CancelAllIncident` and `CancelAllOrderOutcome` define historical cancel-all evidence with stable
+incident and order identities, authority and account attribution, gateway/environment scope,
+filled and possible remaining quantities, explicit broker coverage and nullable valuation.
+`CancelAllOrderDisposition` separates confirmed cancellations, fills during cancellation, other
+terminal outcomes, still-working orders, unknown state and withdrawals before dispatch.
+`EvidenceStatus=Complete` means the full observation record was captured, not that exposure is zero.
+Account projections exclude foreign and unattributed orders and set `IsAccountProjection`; historical
+`ObservedAt` and valuation-reference timestamps must remain visible in consumers.
+`KillSwitchSweepResult.IncidentId`, `EvidenceRetained` and `EvidenceError` report retention separately
+from the sweep's cancellation result. Storage failure never authorizes skipping cancellation.
+
+`StrategyOrderAuthority.StrategyArtifactId` is optional Designer artifact lineage. It propagates
+through the OMS authority and retained intent claim when present; null is omitted from JSON so old
+intent fingerprints remain stable. The existing authority fingerprint rejects a reused intent key
+whose artifact identity changed.
 
 `IOrderManager.GetUnitReservingOrders` returns the exposure reservations, except that a pending amendment reserves its larger-quantity outcome rather than its larger-value one, for unit limits.
 
@@ -146,6 +182,8 @@ scope so synchronization and durable recovery revoke evidence when the active co
 The OMS retains it in `OrderState.BrokerAccountId` for exact account-qualified restart recovery;
 it is distinct from internal `FundAccountId` and cannot be supplied through caller routing metadata.
 Both fields are omitted when null, so old recovery snapshots remain readable without inventing ownership.
+`ExecutionReport.ExecutionId` is the broker's identifier for the single execution a report describes
+(IB `execId`); when present it is the fill's canonical identity. It is omitted when null.
 `ExecutionReport.BookedMoneyMultiplier` records the money scale a paper book applied to a fill (the
 contract multiplier for listed premium contracts); it is omitted when null, and an unstamped durable
 record replays at the 1× it was booked at. `ExecutionReport.BookedVariationMargin` records that a

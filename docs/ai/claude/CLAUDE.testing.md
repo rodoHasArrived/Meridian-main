@@ -14,8 +14,7 @@ This document provides guidance for AI assistants working with tests in Meridian
 |---------|---------|---------|
 | xUnit | 2.6.6 | Test framework |
 | FluentAssertions | 6.12.0 | Fluent assertion library |
-| Moq | 4.20.70 | Mocking framework |
-| NSubstitute | 5.1.0 | Alternative mocking framework |
+| NSubstitute | 5.3.0 | Mocking framework (the only one; Moq was removed, see ci-health-021) |
 | MassTransit.TestFramework | 8.2.5 | Message bus testing |
 | coverlet | 6.0.0 | Code coverage |
 | BenchmarkDotNet | (benchmarks) | Performance testing |
@@ -258,26 +257,28 @@ order.Should().BeEquivalentTo(expected, options => options
     .WhenTypeIs<DateTime>());
 ```
 
-### Mocking with Moq
+### Mocking a collector with NSubstitute
 
 ```csharp
+using NSubstitute;
+
 public class TradeDataCollectorTests
 {
-    private readonly Mock<IMarketEventPublisher> _publisherMock;
-    private readonly Mock<IQuoteStateStore> _quoteStoreMock;
-    private readonly Mock<ILogger<TradeDataCollector>> _loggerMock;
+    private readonly IMarketEventPublisher _publisherMock;
+    private readonly IQuoteStateStore _quoteStoreMock;
+    private readonly ILogger<TradeDataCollector> _loggerMock;
     private readonly TradeDataCollector _sut;
 
     public TradeDataCollectorTests()
     {
-        _publisherMock = new Mock<IMarketEventPublisher>();
-        _quoteStoreMock = new Mock<IQuoteStateStore>();
-        _loggerMock = new Mock<ILogger<TradeDataCollector>>();
+        _publisherMock = Substitute.For<IMarketEventPublisher>();
+        _quoteStoreMock = Substitute.For<IQuoteStateStore>();
+        _loggerMock = Substitute.For<ILogger<TradeDataCollector>>();
 
         _sut = new TradeDataCollector(
-            _publisherMock.Object,
-            _quoteStoreMock.Object,
-            _loggerMock.Object);
+            _publisherMock,
+            _quoteStoreMock,
+            _loggerMock);
     }
 
     [Fact]
@@ -290,11 +291,9 @@ public class TradeDataCollectorTests
         _sut.OnTrade(trade);
 
         // Assert
-        _publisherMock.Verify(
-            x => x.Publish(It.Is<MarketEvent>(e =>
+        _publisherMock.Received(1).Publish(Arg.Is<MarketEvent>(e =>
                 e.Type == MarketEventType.Trade &&
-                e.Symbol == trade.Symbol)),
-            Times.Once);
+                e.Symbol == trade.Symbol));
     }
 
     [Fact]
@@ -302,11 +301,11 @@ public class TradeDataCollectorTests
     {
         // Arrange
         var quote = new BboQuotePayload { BidPrice = 99m, AskPrice = 101m };
-        _quoteStoreMock
-            .Setup(x => x.TryGet("AAPL", out It.Ref<BboQuotePayload>.IsAny))
-            .Returns((string _, out BboQuotePayload q) =>
+        // Out parameters are set through CallInfo by position.
+        _quoteStoreMock.TryGet("AAPL", out Arg.Any<BboQuotePayload>())
+            .Returns(callInfo =>
             {
-                q = quote;
+                callInfo[1] = quote;
                 return true;
             });
 
@@ -316,10 +315,8 @@ public class TradeDataCollectorTests
         _sut.OnTrade(trade);
 
         // Assert
-        _publisherMock.Verify(
-            x => x.Publish(It.Is<MarketEvent>(e =>
-                ((Trade)e.Payload).Aggressor == AggressorSide.Buyer)),
-            Times.Once);
+        _publisherMock.Received(1).Publish(Arg.Is<MarketEvent>(e =>
+                ((Trade)e.Payload).Aggressor == AggressorSide.Buyer));
     }
 }
 ```
@@ -819,7 +816,7 @@ public void PerformanceTest() { }
 
 - [xUnit Documentation](https://xunit.net/docs/getting-started/netcore/cmdline)
 - [FluentAssertions Documentation](https://fluentassertions.com/introduction)
-- [Moq Documentation](https://github.com/moq/moq4/wiki/Quickstart)
+- [NSubstitute Documentation](https://nsubstitute.github.io/help/getting-started/)
 - [MassTransit Testing](https://masstransit.io/documentation/concepts/testing)
 - [BenchmarkDotNet Documentation](https://benchmarkdotnet.org/articles/overview.html)
 

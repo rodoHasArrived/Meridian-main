@@ -25,6 +25,19 @@ regexes     = [
 ]
 
 [[allowlists]]
+id          = "design-system-api-content-hashes"
+description = "Design-system API manifests map file paths and evidence keys to SHA-256 content digests, never credentials"
+condition   = "AND"
+paths       = [
+    '''^Meridian Design System/api/(project-compatibility|dashboard-validation|source-contract-results)\.json$''',
+]
+# Match the whole JSON entry, not only the value, so a non-hash string in these files still reports.
+regexTarget = "line"
+regexes     = [
+    '''^\s*"[^"]+":\s*"(sha256:)?[0-9a-f]{64}",?\s*$''',
+]
+
+[[allowlists]]
 id          = "generated-database-catalog-fingerprints"
 description = "Deterministic generated database catalog contains schema fingerprints and key metadata, never credentials"
 paths       = [
@@ -40,6 +53,17 @@ paths       = [
 ]
 stopwords   = [
     "correlation-42",
+]
+
+[[allowlists]]
+id          = "tax-lot-rekey-test-lot-label"
+description = "Account re-key tests label a fixture tax lot; the generic rule reads the preceding LegacyRekeyAccount argument as a key name"
+condition   = "AND"
+paths       = [
+    '''^tests/Meridian\.Tests/Storage/AtomicTaxLotJournalStoreTests\.AccountRekey\.cs$''',
+]
+stopwords   = [
+    "lot-legacy-20260512",
 ]
 
 [[allowlists]]

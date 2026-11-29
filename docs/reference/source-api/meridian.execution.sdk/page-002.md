@@ -6,6 +6,63 @@
 
 Each entry retains source-declared members and XML summaries. See the index for lexical scope limitations.
 
+## OptionGreeks
+
+Qualified name: <code>Meridian.Execution.Sdk.Derivatives.OptionGreeks</code>. Kind: `record`.
+
+Source: [src/Meridian.Execution.Sdk/Derivatives/OptionGreeks.cs:30](../../../../src/Meridian.Execution.Sdk/Derivatives/OptionGreeks.cs#L30).
+
+A point-in-time snapshot of an option position&#x27;s Greek sensitivities. All values are expressed in the standard &quot;per share&quot; convention; multiply by OptionDetails.ContractMultiplier for the full contract impact.
+
+```csharp
+public sealed record OptionGreeks(double Delta, double Gamma, double Theta, double Vega, double Rho, double ImpliedVolatility, DateTimeOffset AsOf)
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public double DollarDelta(int contracts, int multiplier = 100) =&gt; …;</code> | [src/Meridian.Execution.Sdk/Derivatives/OptionGreeks.cs:43](../../../../src/Meridian.Execution.Sdk/Derivatives/OptionGreeks.cs#L43) | Dollar-delta: the P&amp;L sensitivity to a $1 move, scaled for a given number of contracts with the specified multiplier. |
+| <code>public double DollarTheta(int contracts, int multiplier = 100) =&gt; …;</code> | [src/Meridian.Execution.Sdk/Derivatives/OptionGreeks.cs:50](../../../../src/Meridian.Execution.Sdk/Derivatives/OptionGreeks.cs#L50) | Dollar-theta: daily time-decay cost, scaled for a given number of contracts with the specified multiplier. |
+
+## OptionRight
+
+Qualified name: <code>Meridian.Execution.Sdk.Derivatives.OptionRight</code>. Kind: `enum`.
+
+Source: [src/Meridian.Execution.Sdk/Derivatives/OptionDetails.cs:6](../../../../src/Meridian.Execution.Sdk/Derivatives/OptionDetails.cs#L6).
+
+Specifies which side of the options market a contract grants access to.
+
+```csharp
+public enum OptionRight
+```
+
+Enum declarations:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>Call</code> | [src/Meridian.Execution.Sdk/Derivatives/OptionDetails.cs:9](../../../../src/Meridian.Execution.Sdk/Derivatives/OptionDetails.cs#L9) | The holder may buy the underlying. |
+| <code>Put</code> | [src/Meridian.Execution.Sdk/Derivatives/OptionDetails.cs:12](../../../../src/Meridian.Execution.Sdk/Derivatives/OptionDetails.cs#L12) | The holder may sell the underlying. |
+
+## OptionStyle
+
+Qualified name: <code>Meridian.Execution.Sdk.Derivatives.OptionStyle</code>. Kind: `enum`.
+
+Source: [src/Meridian.Execution.Sdk/Derivatives/OptionDetails.cs:18](../../../../src/Meridian.Execution.Sdk/Derivatives/OptionDetails.cs#L18).
+
+Exercise style of an option contract.
+
+```csharp
+public enum OptionStyle
+```
+
+Enum declarations:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>European</code> | [src/Meridian.Execution.Sdk/Derivatives/OptionDetails.cs:21](../../../../src/Meridian.Execution.Sdk/Derivatives/OptionDetails.cs#L21) | May only be exercised at expiry (European-style). |
+| <code>American</code> | [src/Meridian.Execution.Sdk/Derivatives/OptionDetails.cs:24](../../../../src/Meridian.Execution.Sdk/Derivatives/OptionDetails.cs#L24) | May be exercised at any time before or at expiry (American-style). |
+
 ## ExecutionAccountGrant
 
 Qualified name: <code>Meridian.Execution.Sdk.ExecutionAccountGrant</code>. Kind: `class`.
@@ -51,7 +108,7 @@ Declared public members:
 
 Qualified name: <code>Meridian.Execution.Sdk.ExecutionDiagnostics</code>. Kind: `record`.
 
-Source: [src/Meridian.Execution.Sdk/Models.cs:301](../../../../src/Meridian.Execution.Sdk/Models.cs#L301).
+Source: [src/Meridian.Execution.Sdk/Models.cs:347](../../../../src/Meridian.Execution.Sdk/Models.cs#L347).
 
 Normalized operational diagnostics derived from broker status/reject payloads.
 
@@ -63,12 +120,12 @@ Declared public members:
 
 | Declaration | Source | Summary |
 | --- | --- | --- |
-| <code>public string? BrokerStatus { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:303](../../../../src/Meridian.Execution.Sdk/Models.cs#L303) |  |
-| <code>public string? BrokerRejectReason { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:304](../../../../src/Meridian.Execution.Sdk/Models.cs#L304) |  |
-| <code>public string? RejectCode { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:305](../../../../src/Meridian.Execution.Sdk/Models.cs#L305) |  |
-| <code>public string? Category { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:306](../../../../src/Meridian.Execution.Sdk/Models.cs#L306) |  |
-| <code>public string? Severity { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:307](../../../../src/Meridian.Execution.Sdk/Models.cs#L307) |  |
-| <code>public string? RecommendedAction { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:308](../../../../src/Meridian.Execution.Sdk/Models.cs#L308) |  |
+| <code>public string? BrokerStatus { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:349](../../../../src/Meridian.Execution.Sdk/Models.cs#L349) |  |
+| <code>public string? BrokerRejectReason { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:350](../../../../src/Meridian.Execution.Sdk/Models.cs#L350) |  |
+| <code>public string? RejectCode { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:351](../../../../src/Meridian.Execution.Sdk/Models.cs#L351) |  |
+| <code>public string? Category { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:352](../../../../src/Meridian.Execution.Sdk/Models.cs#L352) |  |
+| <code>public string? Severity { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:353](../../../../src/Meridian.Execution.Sdk/Models.cs#L353) |  |
+| <code>public string? RecommendedAction { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:354](../../../../src/Meridian.Execution.Sdk/Models.cs#L354) |  |
 
 ## ExecutionMode
 
@@ -114,7 +171,7 @@ Declared public members:
 
 Qualified name: <code>Meridian.Execution.Sdk.ExecutionReport</code>. Kind: `record`.
 
-Source: [src/Meridian.Execution.Sdk/Models.cs:151](../../../../src/Meridian.Execution.Sdk/Models.cs#L151).
+Source: [src/Meridian.Execution.Sdk/Models.cs:158](../../../../src/Meridian.Execution.Sdk/Models.cs#L158).
 
 Report from the execution gateway about an order event.
 
@@ -126,43 +183,49 @@ Declared public members:
 
 | Declaration | Source | Summary |
 | --- | --- | --- |
-| <code>public required string OrderId { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:153](../../../../src/Meridian.Execution.Sdk/Models.cs#L153) |  |
-| <code>public required ExecutionReportType ReportType { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:154](../../../../src/Meridian.Execution.Sdk/Models.cs#L154) |  |
-| <code>public required string Symbol { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:155](../../../../src/Meridian.Execution.Sdk/Models.cs#L155) |  |
-| <code>public required OrderSide Side { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:156](../../../../src/Meridian.Execution.Sdk/Models.cs#L156) |  |
-| <code>public required OrderStatus OrderStatus { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:157](../../../../src/Meridian.Execution.Sdk/Models.cs#L157) |  |
-| <code>public decimal OrderQuantity { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:158](../../../../src/Meridian.Execution.Sdk/Models.cs#L158) |  |
-| <code>public decimal FilledQuantity { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:159](../../../../src/Meridian.Execution.Sdk/Models.cs#L159) |  |
-| <code>public decimal? FillPrice { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:160](../../../../src/Meridian.Execution.Sdk/Models.cs#L160) |  |
-| <code>public decimal? Commission { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:161](../../../../src/Meridian.Execution.Sdk/Models.cs#L161) |  |
-| <code>[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public decimal? LastFillQuantity { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:175](../../../../src/Meridian.Execution.Sdk/Models.cs#L175) | Quantity executed by this specific fill event, when the gateway reports it alongside the cumulative FilledQuantity (Alpaca&#x27;s trade-update qty and FILL-activity qty). The OMS derives fill increments from tracked order state, so this is not consulted for orders it placed; it is what lets a fill for an order the process no longer tracks -- a durably admitted event replayed into a restarted host -- be booked as exactly the increment the broker executed rather than as the whole cumulative quantity. Null when the gateway does not report per-event quantities, and omitted from serialized payloads so existing durable fill records keep their canonical content hash. |
-| <code>[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public string? AssetClass { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:188](../../../../src/Meridian.Execution.Sdk/Models.cs#L188) | The broker&#x27;s asset class for the filled instrument, in the broker&#x27;s own vocabulary (for Alpaca: us_equity, us_option, crypto, and the fixed-income classes), when the gateway reports it. Read only when a fill arrives for an order this process does not track: an equity fill can be booked from the report alone, while an option or bond fill needs the contract multiplier or face-value sizing a submission would have carried, so an adoption that cannot establish those refuses rather than books at share semantics. Omitted from serialized payloads when null so existing durable records are unaffected. |
-| <code>[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public Meridian.Contracts.SecurityMaster.SecurityLotUnitKind? LotUnitKind { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:192](../../../../src/Meridian.Execution.Sdk/Models.cs#L192) | Security-definition lot denomination retained for paper fill replay; absent on legacy reports. |
-| <code>[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public decimal? LotMultiplier { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:196](../../../../src/Meridian.Execution.Sdk/Models.cs#L196) | Positive security-definition multiplier retained alongside the lot denomination. |
-| <code>[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public decimal? BookedMoneyMultiplier { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:206](../../../../src/Meridian.Execution.Sdk/Models.cs#L206) | The money multiplier the paper book applied to this fill: quote × quantity × this value is the cash it moved (the contract multiplier for listed premium contracts, 1 otherwise). Stamped when the fill is booked so a session replay reproduces the same economics. Absent on records written before paper books scaled contract premiums; those replay at 1×, as they were booked. Omitted from serialized payloads when null so existing records are unaffected. |
-| <code>[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public bool? BookedVariationMargin { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:216](../../../../src/Meridian.Execution.Sdk/Models.cs#L216) | Whether the paper book booked this fill under daily variation margin (futures): opening moves no notional and a close settles only the change since the last settlement. Stamped with BookedMoneyMultiplier so a replay books the fill the same way. Absent on records written before paper futures settled variation margin; those replay on the 1× notional model they were booked on. Omitted from serialized payloads when null. |
-| <code>[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public decimal? AccruedInterestPer100 { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:227](../../../../src/Meridian.Execution.Sdk/Models.cs#L227) | Accrued interest per 100 face at SettlementDate, for a face-value fill of a coupon-bearing bond whose clean price is FillPrice. The buyer pays and the seller receives it on top of the clean consideration, so settlement cash is the dirty amount. Stated per 100 face (like the price) so a partial-fill increment scales it by its own face. Absent when the gateway priced no accrual; those fills settle clean, as before. Omitted from serialized payloads when null so existing durable records are unaffected. |
-| <code>[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public DateOnly? SettlementDate { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:231](../../../../src/Meridian.Execution.Sdk/Models.cs#L231) | Contractual settlement date the accrued interest was measured to; absent when none was priced. |
-| <code>public decimal? Fees { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:234](../../../../src/Meridian.Execution.Sdk/Models.cs#L234) | Regulatory/exchange fees for this fill, when the gateway models them. |
-| <code>public decimal? SlippageCost { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:237](../../../../src/Meridian.Execution.Sdk/Models.cs#L237) | Explicit slippage cash cost for this fill, when the gateway models it. |
-| <code>public DateTimeOffset Timestamp { get; init; } = DateTimeOffset.UtcNow;</code> | [src/Meridian.Execution.Sdk/Models.cs:239](../../../../src/Meridian.Execution.Sdk/Models.cs#L239) |  |
-| <code>public string? RejectReason { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:240](../../../../src/Meridian.Execution.Sdk/Models.cs#L240) |  |
-| <code>public string? GatewayOrderId { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:242](../../../../src/Meridian.Execution.Sdk/Models.cs#L242) | Broker-assigned order ID (may differ from the client-provided OrderId). |
-| <code>[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public string? BrokerAccountId { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:245](../../../../src/Meridian.Execution.Sdk/Models.cs#L245) | Broker-reported external account that owns the order, never caller routing metadata. |
-| <code>[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public string? BrokerActivityId { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:248](../../../../src/Meridian.Execution.Sdk/Models.cs#L248) | Exact account-activity identifier supplied by the broker for this fill. |
-| <code>public string? ClientOrderId { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:250](../../../../src/Meridian.Execution.Sdk/Models.cs#L250) | The client-provided order ID from the original OrderRequest. |
-| <code>[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public string? ReplacesOrderId { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:253](../../../../src/Meridian.Execution.Sdk/Models.cs#L253) | Broker identity superseded by this replacement, when explicitly reported. |
-| <code>[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public string? CandidateGatewayOrderId { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:256](../../../../src/Meridian.Execution.Sdk/Models.cs#L256) | Provisional successor identity; it is not yet the active broker order. |
-| <code>[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public string? CandidateClientOrderId { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:259](../../../../src/Meridian.Execution.Sdk/Models.cs#L259) | Provisional client/ref identity, distinct from the broker order namespace. |
-| <code>[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public decimal? OrderLimitPrice { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:261](../../../../src/Meridian.Execution.Sdk/Models.cs#L261) |  |
-| <code>[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public decimal? OrderStopPrice { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:263](../../../../src/Meridian.Execution.Sdk/Models.cs#L263) |  |
-| <code>[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] public bool HasOrderTerms { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:266](../../../../src/Meridian.Execution.Sdk/Models.cs#L266) | Both order prices (including absent prices) are authoritative broker terms. |
-| <code>[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] public bool FillPriceIsCumulativeAverage { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:269](../../../../src/Meridian.Execution.Sdk/Models.cs#L269) | FillPrice is a snapshot&#x27;s cumulative average, rather than the latest fill price. |
-| <code>public OptionContractIdentity? OptionContract { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:270](../../../../src/Meridian.Execution.Sdk/Models.cs#L270) |  |
-| <code>public IReadOnlyList&lt;OrderLeg&gt;? Legs { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:271](../../../../src/Meridian.Execution.Sdk/Models.cs#L271) |  |
-| <code>public ExecutionDiagnostics? Diagnostics { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:272](../../../../src/Meridian.Execution.Sdk/Models.cs#L272) |  |
-| <code>[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public IReadOnlyList&lt;BrokerOrder&gt;? ChildOrders { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:285](../../../../src/Meridian.Execution.Sdk/Models.cs#L285) | Broker-created child orders accompanying this acknowledgement — the take-profit and stop-loss legs a bracket/OCO submission spawned server-side, each with its own broker order id. Populated by gateways that parse child legs out of the submit response so the OMS can register them as tracked orders; without this, their execution reports are dropped as untracked and a kill-switch sweep never sees them. Null on every other report, and omitted from serialized payloads so existing durable records keep their canonical content hash. |
-| <code>[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] public bool UsesFaceValuePercentageOfPar { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:297](../../../../src/Meridian.Execution.Sdk/Models.cs#L297) | The active gateway routed FilledQuantity as face value with prices quoted as a percentage of par (fixed income). Stamped server-side by the OMS from the gateway-resolved order sizing, so booking, session persistence, and restart replay all read one authoritative classification instead of each re-deriving it. Omitted from serialized payloads when false so existing durable fill records keep their canonical content hash. |
+| <code>[System.Text.Json.Serialization.JsonIgnore] public Guid? AccountingFillId { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:165](../../../../src/Meridian.Execution.Sdk/Models.cs#L165) | Canonical OMS fill identity passed to authoritative subscribers after the accounting handoff. It is recreated by the OMS on replay and is never part of a broker-report fingerprint. |
+| <code>[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public Guid? AccountingSecurityId { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:169](../../../../src/Meridian.Execution.Sdk/Models.cs#L169) | Canonical identity retained from the accepted order admission; absent on older reports. |
+| <code>[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public string? AccountingRunId { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:173](../../../../src/Meridian.Execution.Sdk/Models.cs#L173) | Server-owned run identity retained with the fill for native position accounting. |
+| <code>[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public IReadOnlyList&lt;Meridian.Contracts.Operations.MarketDataInputEvidence&gt;? MarketDataEvidence { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:177](../../../../src/Meridian.Execution.Sdk/Models.cs#L177) | Source and quality snapshot of the observations used to produce this fill. |
+| <code>public required string OrderId { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:179](../../../../src/Meridian.Execution.Sdk/Models.cs#L179) |  |
+| <code>public required ExecutionReportType ReportType { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:180](../../../../src/Meridian.Execution.Sdk/Models.cs#L180) |  |
+| <code>public required string Symbol { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:181](../../../../src/Meridian.Execution.Sdk/Models.cs#L181) |  |
+| <code>public required OrderSide Side { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:182](../../../../src/Meridian.Execution.Sdk/Models.cs#L182) |  |
+| <code>public required OrderStatus OrderStatus { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:183](../../../../src/Meridian.Execution.Sdk/Models.cs#L183) |  |
+| <code>public decimal OrderQuantity { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:184](../../../../src/Meridian.Execution.Sdk/Models.cs#L184) |  |
+| <code>public decimal FilledQuantity { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:185](../../../../src/Meridian.Execution.Sdk/Models.cs#L185) |  |
+| <code>public decimal? FillPrice { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:186](../../../../src/Meridian.Execution.Sdk/Models.cs#L186) |  |
+| <code>public decimal? Commission { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:187](../../../../src/Meridian.Execution.Sdk/Models.cs#L187) |  |
+| <code>[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public decimal? LastFillQuantity { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:201](../../../../src/Meridian.Execution.Sdk/Models.cs#L201) | Quantity executed by this specific fill event, when the gateway reports it alongside the cumulative FilledQuantity (Alpaca&#x27;s trade-update qty and FILL-activity qty). The OMS derives fill increments from tracked order state, so this is not consulted for orders it placed; it is what lets a fill for an order the process no longer tracks -- a durably admitted event replayed into a restarted host -- be booked as exactly the increment the broker executed rather than as the whole cumulative quantity. Null when the gateway does not report per-event quantities, and omitted from serialized payloads so existing durable fill records keep their canonical content hash. |
+| <code>[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public string? ExecutionId { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:213](../../../../src/Meridian.Execution.Sdk/Models.cs#L213) | The broker&#x27;s own identifier for the single execution this report describes (Interactive Brokers&#x27; execId), when the gateway reports one. When present it is the fill&#x27;s canonical identity, so two executions with identical economics stay distinct and a re-delivered execution resolves to the fill already recorded. Null for reports that do not describe one execution (status updates, snapshots), and omitted from serialized payloads so existing durable fill records keep their canonical content hash and FillId. |
+| <code>[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public string? AssetClass { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:226](../../../../src/Meridian.Execution.Sdk/Models.cs#L226) | The broker&#x27;s asset class for the filled instrument, in the broker&#x27;s own vocabulary (for Alpaca: us_equity, us_option, crypto, and the fixed-income classes), when the gateway reports it. Read only when a fill arrives for an order this process does not track: an equity fill can be booked from the report alone, while an option or bond fill needs the contract multiplier or face-value sizing a submission would have carried, so an adoption that cannot establish those refuses rather than books at share semantics. Omitted from serialized payloads when null so existing durable records are unaffected. |
+| <code>[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public Guid? SecurityId { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:234](../../../../src/Meridian.Execution.Sdk/Models.cs#L234) | Security Master identity of the filled instrument, carried from order admission (or the gateway&#x27;s security definition). Per-security ledger accounts are keyed by it (Security Master review F2). Omitted from serialized payloads when null so existing durable records are unaffected. |
+| <code>[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public Meridian.Contracts.SecurityMaster.SecurityLotUnitKind? LotUnitKind { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:238](../../../../src/Meridian.Execution.Sdk/Models.cs#L238) | Security-definition lot denomination retained for paper fill replay; absent on legacy reports. |
+| <code>[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public decimal? LotMultiplier { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:242](../../../../src/Meridian.Execution.Sdk/Models.cs#L242) | Positive security-definition multiplier retained alongside the lot denomination. |
+| <code>[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public decimal? BookedMoneyMultiplier { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:252](../../../../src/Meridian.Execution.Sdk/Models.cs#L252) | The money multiplier the paper book applied to this fill: quote × quantity × this value is the cash it moved (the contract multiplier for listed premium contracts, 1 otherwise). Stamped when the fill is booked so a session replay reproduces the same economics. Absent on records written before paper books scaled contract premiums; those replay at 1×, as they were booked. Omitted from serialized payloads when null so existing records are unaffected. |
+| <code>[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public bool? BookedVariationMargin { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:262](../../../../src/Meridian.Execution.Sdk/Models.cs#L262) | Whether the paper book booked this fill under daily variation margin (futures): opening moves no notional and a close settles only the change since the last settlement. Stamped with BookedMoneyMultiplier so a replay books the fill the same way. Absent on records written before paper futures settled variation margin; those replay on the 1× notional model they were booked on. Omitted from serialized payloads when null. |
+| <code>[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public decimal? AccruedInterestPer100 { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:273](../../../../src/Meridian.Execution.Sdk/Models.cs#L273) | Accrued interest per 100 face at SettlementDate, for a face-value fill of a coupon-bearing bond whose clean price is FillPrice. The buyer pays and the seller receives it on top of the clean consideration, so settlement cash is the dirty amount. Stated per 100 face (like the price) so a partial-fill increment scales it by its own face. Absent when the gateway priced no accrual; those fills settle clean, as before. Omitted from serialized payloads when null so existing durable records are unaffected. |
+| <code>[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public DateOnly? SettlementDate { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:277](../../../../src/Meridian.Execution.Sdk/Models.cs#L277) | Contractual settlement date the accrued interest was measured to; absent when none was priced. |
+| <code>public decimal? Fees { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:280](../../../../src/Meridian.Execution.Sdk/Models.cs#L280) | Regulatory/exchange fees for this fill, when the gateway models them. |
+| <code>public decimal? SlippageCost { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:283](../../../../src/Meridian.Execution.Sdk/Models.cs#L283) | Explicit slippage cash cost for this fill, when the gateway models it. |
+| <code>public DateTimeOffset Timestamp { get; init; } = DateTimeOffset.UtcNow;</code> | [src/Meridian.Execution.Sdk/Models.cs:285](../../../../src/Meridian.Execution.Sdk/Models.cs#L285) |  |
+| <code>public string? RejectReason { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:286](../../../../src/Meridian.Execution.Sdk/Models.cs#L286) |  |
+| <code>public string? GatewayOrderId { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:288](../../../../src/Meridian.Execution.Sdk/Models.cs#L288) | Broker-assigned order ID (may differ from the client-provided OrderId). |
+| <code>[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public string? BrokerAccountId { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:291](../../../../src/Meridian.Execution.Sdk/Models.cs#L291) | Broker-reported external account that owns the order, never caller routing metadata. |
+| <code>[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public string? BrokerActivityId { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:294](../../../../src/Meridian.Execution.Sdk/Models.cs#L294) | Exact account-activity identifier supplied by the broker for this fill. |
+| <code>public string? ClientOrderId { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:296](../../../../src/Meridian.Execution.Sdk/Models.cs#L296) | The client-provided order ID from the original OrderRequest. |
+| <code>[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public string? ReplacesOrderId { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:299](../../../../src/Meridian.Execution.Sdk/Models.cs#L299) | Broker identity superseded by this replacement, when explicitly reported. |
+| <code>[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public string? CandidateGatewayOrderId { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:302](../../../../src/Meridian.Execution.Sdk/Models.cs#L302) | Provisional successor identity; it is not yet the active broker order. |
+| <code>[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public string? CandidateClientOrderId { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:305](../../../../src/Meridian.Execution.Sdk/Models.cs#L305) | Provisional client/ref identity, distinct from the broker order namespace. |
+| <code>[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public decimal? OrderLimitPrice { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:307](../../../../src/Meridian.Execution.Sdk/Models.cs#L307) |  |
+| <code>[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public decimal? OrderStopPrice { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:309](../../../../src/Meridian.Execution.Sdk/Models.cs#L309) |  |
+| <code>[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] public bool HasOrderTerms { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:312](../../../../src/Meridian.Execution.Sdk/Models.cs#L312) | Both order prices (including absent prices) are authoritative broker terms. |
+| <code>[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] public bool FillPriceIsCumulativeAverage { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:315](../../../../src/Meridian.Execution.Sdk/Models.cs#L315) | FillPrice is a snapshot&#x27;s cumulative average, rather than the latest fill price. |
+| <code>public OptionContractIdentity? OptionContract { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:316](../../../../src/Meridian.Execution.Sdk/Models.cs#L316) |  |
+| <code>public IReadOnlyList&lt;OrderLeg&gt;? Legs { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:317](../../../../src/Meridian.Execution.Sdk/Models.cs#L317) |  |
+| <code>public ExecutionDiagnostics? Diagnostics { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:318](../../../../src/Meridian.Execution.Sdk/Models.cs#L318) |  |
+| <code>[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public IReadOnlyList&lt;BrokerOrder&gt;? ChildOrders { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:331](../../../../src/Meridian.Execution.Sdk/Models.cs#L331) | Broker-created child orders accompanying this acknowledgement — the take-profit and stop-loss legs a bracket/OCO submission spawned server-side, each with its own broker order id. Populated by gateways that parse child legs out of the submit response so the OMS can register them as tracked orders; without this, their execution reports are dropped as untracked and a kill-switch sweep never sees them. Null on every other report, and omitted from serialized payloads so existing durable records keep their canonical content hash. |
+| <code>[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] public bool UsesFaceValuePercentageOfPar { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:343](../../../../src/Meridian.Execution.Sdk/Models.cs#L343) | The active gateway routed FilledQuantity as face value with prices quoted as a percentage of par (fixed income). Stamped server-side by the OMS from the gateway-resolved order sizing, so booking, session persistence, and restart replay all read one authoritative classification instead of each re-deriving it. Omitted from serialized payloads when false so existing durable fill records keep their canonical content hash. |
 
 ## ExecutionReportType
 
@@ -210,8 +273,9 @@ Declared public members:
 | <code>public ValidatedOrder Order { get; }</code> | [src/Meridian.Execution.Sdk/GatewayResolvedOrder.cs:15](../../../../src/Meridian.Execution.Sdk/GatewayResolvedOrder.cs#L15) |  |
 | <code>public OrderRequest Request =&gt; …;</code> | [src/Meridian.Execution.Sdk/GatewayResolvedOrder.cs:16](../../../../src/Meridian.Execution.Sdk/GatewayResolvedOrder.cs#L16) |  |
 | <code>public OrderSizing Sizing { get; }</code> | [src/Meridian.Execution.Sdk/GatewayResolvedOrder.cs:17](../../../../src/Meridian.Execution.Sdk/GatewayResolvedOrder.cs#L17) |  |
-| <code>public static bool TryResolve(ValidatedOrder order, IExecutionGateway gateway, [NotNullWhen(true)] out GatewayResolvedOrder? resolved, out string? rejectionReason);</code> | [src/Meridian.Execution.Sdk/GatewayResolvedOrder.cs:23](../../../../src/Meridian.Execution.Sdk/GatewayResolvedOrder.cs#L23) | Resolves capabilities once per submission. A metadata label alone never establishes sizing authority; unsupported native notional is refused before risk can measure it. |
-| <code>public OrderRequest ToRiskRequest();</code> | [src/Meridian.Execution.Sdk/GatewayResolvedOrder.cs:56](../../../../src/Meridian.Execution.Sdk/GatewayResolvedOrder.cs#L56) | Compatibility boundary for existing risk rules. Caller markers are removed and only the resolved sizing can stamp one; the gateway request itself is never stamped. |
+| <code>public GatewayResolvedOrder WithSecurityId(Guid securityId);</code> | [src/Meridian.Execution.Sdk/GatewayResolvedOrder.cs:20](../../../../src/Meridian.Execution.Sdk/GatewayResolvedOrder.cs#L20) | Returns this resolved order carrying the Security Master identity resolved at admission. |
+| <code>public static bool TryResolve(ValidatedOrder order, IExecutionGateway gateway, [NotNullWhen(true)] out GatewayResolvedOrder? resolved, out string? rejectionReason);</code> | [src/Meridian.Execution.Sdk/GatewayResolvedOrder.cs:30](../../../../src/Meridian.Execution.Sdk/GatewayResolvedOrder.cs#L30) | Resolves capabilities once per submission. A metadata label alone never establishes sizing authority; unsupported native notional is refused before risk can measure it. |
+| <code>public OrderRequest ToRiskRequest();</code> | [src/Meridian.Execution.Sdk/GatewayResolvedOrder.cs:63](../../../../src/Meridian.Execution.Sdk/GatewayResolvedOrder.cs#L63) | Compatibility boundary for existing risk rules. Caller markers are removed and only the resolved sizing can stamp one; the gateway request itself is never stamped. |
 
 ## IBrokerageAccountCatalog
 
@@ -561,7 +625,7 @@ Declared public members:
 
 Qualified name: <code>Meridian.Execution.Sdk.IOrderIntentSubmitter</code>. Kind: `interface`.
 
-Source: [src/Meridian.Execution.Sdk/OrderIntent.cs:30](../../../../src/Meridian.Execution.Sdk/OrderIntent.cs#L30).
+Source: [src/Meridian.Execution.Sdk/OrderIntent.cs:35](../../../../src/Meridian.Execution.Sdk/OrderIntent.cs#L35).
 
 Versioned submissions use the same OMS instance as existing order requests.
 
@@ -573,7 +637,7 @@ Declared public members:
 
 | Declaration | Source | Summary |
 | --- | --- | --- |
-| <code>Task&lt;OrderResult&gt; SubmitIntentAsync(OrderIntent intent, CancellationToken ct = default);</code> | [src/Meridian.Execution.Sdk/OrderIntent.cs:32](../../../../src/Meridian.Execution.Sdk/OrderIntent.cs#L32) |  |
+| <code>Task&lt;OrderResult&gt; SubmitIntentAsync(OrderIntent intent, CancellationToken ct = default);</code> | [src/Meridian.Execution.Sdk/OrderIntent.cs:37](../../../../src/Meridian.Execution.Sdk/OrderIntent.cs#L37) |  |
 
 ## IOrderManager
 
@@ -824,19 +888,22 @@ Declared public members:
 
 | Declaration | Source | Summary |
 | --- | --- | --- |
-| <code>public bool BrokerViewUnavailable { get; init; }</code> | [src/Meridian.Execution.Sdk/KillSwitchSweepResult.cs:56](../../../../src/Meridian.Execution.Sdk/KillSwitchSweepResult.cs#L56) | True when the broker&#x27;s own open-order book could not be enumerated, so the sweep covered only the in-memory book. Distinct from Outcome because the two failures call for different operator responses: StillWorking names orders to cancel by hand, while this flag means the broker may hold orders the sweep never even saw — after an OMS restart or for legs the OMS does not track — and the broker book must be verified directly. |
-| <code>public string? BrokerViewError { get; init; }</code> | [src/Meridian.Execution.Sdk/KillSwitchSweepResult.cs:59](../../../../src/Meridian.Execution.Sdk/KillSwitchSweepResult.cs#L59) | Why the broker book could not be enumerated, when BrokerViewUnavailable. |
-| <code>public static KillSwitchSweepResult Empty { get; } = new (KillSwitchSweepOutcome.Completed, 0, 0, []);</code> | [src/Meridian.Execution.Sdk/KillSwitchSweepResult.cs:62](../../../../src/Meridian.Execution.Sdk/KillSwitchSweepResult.cs#L62) | A sweep over an empty book. Vacuously complete, and honestly so. |
-| <code>public static KillSwitchSweepResult Unestablished(int openCount) =&gt; …;</code> | [src/Meridian.Execution.Sdk/KillSwitchSweepResult.cs:71](../../../../src/Meridian.Execution.Sdk/KillSwitchSweepResult.cs#L71) | A sweep whose outcome an order manager did not report. Failed rather than completed, because &quot;we were told nothing&quot; and &quot;the book is empty&quot; are the same value only if you assume the answer you wanted — and on a kill switch that assumption routes orders. |
-| <code>public bool RequiresOperatorAction =&gt; …;</code> | [src/Meridian.Execution.Sdk/KillSwitchSweepResult.cs:88](../../../../src/Meridian.Execution.Sdk/KillSwitchSweepResult.cs#L88) | Whether an operator has to act. True whenever anything is still working — or whenever the broker book could not be enumerated, because a sweep that never saw the broker&#x27;s view cannot establish the book is empty, which is the question the audit trail and the endpoint response both need answered. |
-| <code>public static KillSwitchSweepResult From(int requested, int cancelled, IReadOnlyList&lt;KillSwitchSweepFailure&gt; stillWorking);</code> | [src/Meridian.Execution.Sdk/KillSwitchSweepResult.cs:96](../../../../src/Meridian.Execution.Sdk/KillSwitchSweepResult.cs#L96) | Builds the aggregate from per-order outcomes. Partial rather than failed whenever anything was cancelled, because the two call for different operator responses: a partial sweep leaves a named list to chase, while a failed one means the kill switch did not fire at all. |
-| <code>public string Describe();</code> | [src/Meridian.Execution.Sdk/KillSwitchSweepResult.cs:118](../../../../src/Meridian.Execution.Sdk/KillSwitchSweepResult.cs#L118) | Operator-facing summary naming the orders still working, because a count alone tells an operator that something survived without telling them what to cancel by hand. |
+| <code>public string? IncidentId { get; init; }</code> | [src/Meridian.Execution.Sdk/KillSwitchSweepResult.cs:49](../../../../src/Meridian.Execution.Sdk/KillSwitchSweepResult.cs#L49) | Stable identity of the retained incident, including an interrupted or unretained sweep. |
+| <code>public bool EvidenceRetained { get; init; }</code> | [src/Meridian.Execution.Sdk/KillSwitchSweepResult.cs:52](../../../../src/Meridian.Execution.Sdk/KillSwitchSweepResult.cs#L52) | True only after the complete structured incident was acknowledged by durable storage. |
+| <code>public string? EvidenceError { get; init; }</code> | [src/Meridian.Execution.Sdk/KillSwitchSweepResult.cs:55](../../../../src/Meridian.Execution.Sdk/KillSwitchSweepResult.cs#L55) | Retention failure is distinct from cancellation failure; cancellations still run. |
+| <code>public bool BrokerViewUnavailable { get; init; }</code> | [src/Meridian.Execution.Sdk/KillSwitchSweepResult.cs:65](../../../../src/Meridian.Execution.Sdk/KillSwitchSweepResult.cs#L65) | True when the broker&#x27;s own open-order book could not be enumerated, so the sweep covered only the in-memory book. Distinct from Outcome because the two failures call for different operator responses: StillWorking names orders to cancel by hand, while this flag means the broker may hold orders the sweep never even saw — after an OMS restart or for legs the OMS does not track — and the broker book must be verified directly. |
+| <code>public string? BrokerViewError { get; init; }</code> | [src/Meridian.Execution.Sdk/KillSwitchSweepResult.cs:68](../../../../src/Meridian.Execution.Sdk/KillSwitchSweepResult.cs#L68) | Why the broker book could not be enumerated, when BrokerViewUnavailable. |
+| <code>public static KillSwitchSweepResult Empty { get; } = new (KillSwitchSweepOutcome.Completed, 0, 0, []);</code> | [src/Meridian.Execution.Sdk/KillSwitchSweepResult.cs:71](../../../../src/Meridian.Execution.Sdk/KillSwitchSweepResult.cs#L71) | A sweep over an empty book. Vacuously complete, and honestly so. |
+| <code>public static KillSwitchSweepResult Unestablished(int openCount) =&gt; …;</code> | [src/Meridian.Execution.Sdk/KillSwitchSweepResult.cs:80](../../../../src/Meridian.Execution.Sdk/KillSwitchSweepResult.cs#L80) | A sweep whose outcome an order manager did not report. Failed rather than completed, because &quot;we were told nothing&quot; and &quot;the book is empty&quot; are the same value only if you assume the answer you wanted — and on a kill switch that assumption routes orders. |
+| <code>public bool RequiresOperatorAction =&gt; …;</code> | [src/Meridian.Execution.Sdk/KillSwitchSweepResult.cs:97](../../../../src/Meridian.Execution.Sdk/KillSwitchSweepResult.cs#L97) | Whether an operator has to act. True whenever anything is still working — or whenever the broker book could not be enumerated, because a sweep that never saw the broker&#x27;s view cannot establish the book is empty, which is the question the audit trail and the endpoint response both need answered. |
+| <code>public static KillSwitchSweepResult From(int requested, int cancelled, IReadOnlyList&lt;KillSwitchSweepFailure&gt; stillWorking);</code> | [src/Meridian.Execution.Sdk/KillSwitchSweepResult.cs:105](../../../../src/Meridian.Execution.Sdk/KillSwitchSweepResult.cs#L105) | Builds the aggregate from per-order outcomes. Partial rather than failed whenever anything was cancelled, because the two call for different operator responses: a partial sweep leaves a named list to chase, while a failed one means the kill switch did not fire at all. |
+| <code>public string Describe();</code> | [src/Meridian.Execution.Sdk/KillSwitchSweepResult.cs:127](../../../../src/Meridian.Execution.Sdk/KillSwitchSweepResult.cs#L127) | Operator-facing summary naming the orders still working, because a count alone tells an operator that something survived without telling them what to cancel by hand. |
 
 ## OptionContractIdentity
 
 Qualified name: <code>Meridian.Execution.Sdk.OptionContractIdentity</code>. Kind: `record`.
 
-Source: [src/Meridian.Execution.Sdk/Models.cs:122](../../../../src/Meridian.Execution.Sdk/Models.cs#L122).
+Source: [src/Meridian.Execution.Sdk/Models.cs:129](../../../../src/Meridian.Execution.Sdk/Models.cs#L129).
 
 Canonical identity for options contracts across broker adapters and execution events.
 
@@ -848,14 +915,14 @@ Declared public members:
 
 | Declaration | Source | Summary |
 | --- | --- | --- |
-| <code>public string? UnderlyingSymbol { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:124](../../../../src/Meridian.Execution.Sdk/Models.cs#L124) |  |
-| <code>public DateOnly? ExpirationDate { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:125](../../../../src/Meridian.Execution.Sdk/Models.cs#L125) |  |
-| <code>public decimal? StrikePrice { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:126](../../../../src/Meridian.Execution.Sdk/Models.cs#L126) |  |
-| <code>public string? Right { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:128](../../../../src/Meridian.Execution.Sdk/Models.cs#L128) | Normalized right code (C/P) where available. |
-| <code>public string? Multiplier { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:129](../../../../src/Meridian.Execution.Sdk/Models.cs#L129) |  |
-| <code>public string? ContractMonth { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:130](../../../../src/Meridian.Execution.Sdk/Models.cs#L130) |  |
-| <code>public string? TradingClass { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:131](../../../../src/Meridian.Execution.Sdk/Models.cs#L131) |  |
-| <code>public string? LocalSymbol { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:132](../../../../src/Meridian.Execution.Sdk/Models.cs#L132) |  |
+| <code>public string? UnderlyingSymbol { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:131](../../../../src/Meridian.Execution.Sdk/Models.cs#L131) |  |
+| <code>public DateOnly? ExpirationDate { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:132](../../../../src/Meridian.Execution.Sdk/Models.cs#L132) |  |
+| <code>public decimal? StrikePrice { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:133](../../../../src/Meridian.Execution.Sdk/Models.cs#L133) |  |
+| <code>public string? Right { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:135](../../../../src/Meridian.Execution.Sdk/Models.cs#L135) | Normalized right code (C/P) where available. |
+| <code>public string? Multiplier { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:136](../../../../src/Meridian.Execution.Sdk/Models.cs#L136) |  |
+| <code>public string? ContractMonth { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:137](../../../../src/Meridian.Execution.Sdk/Models.cs#L137) |  |
+| <code>public string? TradingClass { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:138](../../../../src/Meridian.Execution.Sdk/Models.cs#L138) |  |
+| <code>public string? LocalSymbol { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:139](../../../../src/Meridian.Execution.Sdk/Models.cs#L139) |  |
 
 ## OrderCancelAllCommand
 
@@ -959,56 +1026,3 @@ Enum declarations:
 | <code>EscalationRelease</code> | [src/Meridian.Execution.Sdk/OrderCommandAuthority.cs:26](../../../../src/Meridian.Execution.Sdk/OrderCommandAuthority.cs#L26) | A risk-escalated order released by an approver; carries the parked authority. |
 | <code>StrategyRun</code> | [src/Meridian.Execution.Sdk/OrderCommandAuthority.cs:29](../../../../src/Meridian.Execution.Sdk/OrderCommandAuthority.cs#L29) | An order generated by a running strategy (paper or live run). |
 | <code>KillSwitch</code> | [src/Meridian.Execution.Sdk/OrderCommandAuthority.cs:32](../../../../src/Meridian.Execution.Sdk/OrderCommandAuthority.cs#L32) | A kill-switch cancellation. Cancel-only; never refused on authority. |
-
-## OrderIntent
-
-Qualified name: <code>Meridian.Execution.Sdk.OrderIntent</code>. Kind: `record`.
-
-Source: [src/Meridian.Execution.Sdk/OrderIntent.cs:4](../../../../src/Meridian.Execution.Sdk/OrderIntent.cs#L4).
-
-Server-resolved scope and terms for submitting one order to the OMS.
-
-```csharp
-public sealed record OrderIntent(Guid IntentId, string TenantId, string CompanyId, Guid FundAccountId, string Actor, OrderRequest Terms, StrategyOrderAuthority? StrategyAuthority = null);
-```
-
-## OrderIntentStatus
-
-Qualified name: <code>Meridian.Execution.Sdk.OrderIntentStatus</code>. Kind: `class`.
-
-Source: [src/Meridian.Execution.Sdk/OrderIntent.cs:21](../../../../src/Meridian.Execution.Sdk/OrderIntent.cs#L21).
-
-```csharp
-public static class OrderIntentStatus
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public const string Retained = &quot;Retained&quot;;</code> | [src/Meridian.Execution.Sdk/OrderIntent.cs:23](../../../../src/Meridian.Execution.Sdk/OrderIntent.cs#L23) |  |
-| <code>public const string Conflict = &quot;Conflict&quot;;</code> | [src/Meridian.Execution.Sdk/OrderIntent.cs:24](../../../../src/Meridian.Execution.Sdk/OrderIntent.cs#L24) |  |
-| <code>public const string ReconciliationRequired = &quot;ReconciliationRequired&quot;;</code> | [src/Meridian.Execution.Sdk/OrderIntent.cs:25](../../../../src/Meridian.Execution.Sdk/OrderIntent.cs#L25) |  |
-| <code>public const string Blocked = &quot;Blocked&quot;;</code> | [src/Meridian.Execution.Sdk/OrderIntent.cs:26](../../../../src/Meridian.Execution.Sdk/OrderIntent.cs#L26) |  |
-
-## OrderLeg
-
-Qualified name: <code>Meridian.Execution.Sdk.OrderLeg</code>. Kind: `record`.
-
-Source: [src/Meridian.Execution.Sdk/Models.cs:112](../../../../src/Meridian.Execution.Sdk/Models.cs#L112).
-
-One leg in a multi-leg options order.
-
-```csharp
-public sealed record OrderLeg
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public required string Symbol { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:114](../../../../src/Meridian.Execution.Sdk/Models.cs#L114) |  |
-| <code>public required OrderSide Side { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:115](../../../../src/Meridian.Execution.Sdk/Models.cs#L115) |  |
-| <code>public required decimal RatioQuantity { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:116](../../../../src/Meridian.Execution.Sdk/Models.cs#L116) |  |
-| <code>public PositionIntent? PositionIntent { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:117](../../../../src/Meridian.Execution.Sdk/Models.cs#L117) |  |
-| <code>public OptionContractIdentity? OptionContract { get; init; }</code> | [src/Meridian.Execution.Sdk/Models.cs:118](../../../../src/Meridian.Execution.Sdk/Models.cs#L118) |  |
