@@ -802,6 +802,7 @@ public static class WorkstationServiceCollectionExtensions
         // policy over it on its operator-direct path, the command service reads independent review
         // from it, and the routes consult it so they can refuse before reading the request's security.
         services.AddSecurityMasterGovernanceRequirements();
+        services.AddSecurityMasterOperatorWorkflows();
         // Phase 3 period-aware propagation: the ledger accounting-period status is the lock
         // authority (default-deny → HardClosed when indeterminate). The restatement resolver routes a
         // closed-period edit into a governed restatement proposal rather than a silent mutation; the
@@ -1388,7 +1389,8 @@ public static class WorkstationServiceCollectionExtensions
                 sp.GetRequiredService<Meridian.Application.Subscriptions.Services.WatchlistService>(),
                 sp.GetService<ILedgerJournalStore>() is { } importStore
                     ? new PortfolioOpeningBalanceQueue(sp.GetRequiredService<AutomatedJournalDraftIntakeService>(),
-                        sp.GetRequiredService<ConfigStore>(), importStore, sp.GetService<ContractSecurityMasterQueryService>(), sp.GetService<IFundAccountService>())
+                        sp.GetRequiredService<ConfigStore>(), importStore, sp.GetService<ContractSecurityMasterQueryService>(), sp.GetService<IFundAccountService>(),
+                        sp.GetService<Meridian.Contracts.SecurityMaster.ISecurityResolver>())
                     : null));
         services.TryAddSingleton(AutomatedJournalEvidencePolicy.Default);
         services.TryAddSingleton(sp =>

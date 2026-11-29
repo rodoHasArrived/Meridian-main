@@ -604,6 +604,15 @@
       "sha256": "1ffd0947e38c3e2a594a899667852af30e6a187a28c617e9dc8f8b002e658de6"
     },
     {
+      "filename": "070_rate_repair_governance.sql",
+      "immutable": true,
+      "migration_set_id": "security-master",
+      "ordinal": 70,
+      "path": "src/Meridian.Storage/SecurityMaster/Migrations/070_rate_repair_governance.sql",
+      "schema": "security_master",
+      "sha256": "84e2f3bd803420c98dbf6d2ef1317121e4841e01b5e49ae213535d6adb357872"
+    },
+    {
       "filename": "001_direct_lending.sql",
       "immutable": true,
       "migration_set_id": "direct-lending",
@@ -1468,6 +1477,24 @@
       "sha256": "e8837484c7ea4a52d39f8d6967aadf1deac7baa7fb5075ef0ff3450e116cc358"
     },
     {
+      "filename": "V_ledger_085__security_id_account_keys.sql",
+      "immutable": true,
+      "migration_set_id": "ledger",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_085__security_id_account_keys.sql",
+      "schema": "ledger",
+      "sha256": "c466e6203ca4bceeeb1a2f74c3b88c701d69be18d7c7859d8a3e673f27189dc7"
+    },
+    {
+      "filename": "V_ledger_086__tax_lot_account_rekey.sql",
+      "immutable": true,
+      "migration_set_id": "ledger",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_086__tax_lot_account_rekey.sql",
+      "schema": "ledger",
+      "sha256": "5f7aabf163d44d18b85ff4cf6a0e875d81ab4073ed7191edf7dfac7789f0e863"
+    },
+    {
       "filename": "001_fund_structure.sql",
       "immutable": true,
       "migration_set_id": "fund-structure",
@@ -1811,7 +1838,7 @@
     }
   ],
   "findings": [],
-  "fingerprint": "d2ce8d0f39c6c190ebef5667af37e99964fffcba31553c6678fb82d5f6d3e1b1",
+  "fingerprint": "7c40caf094c7fb05eca53f50a4bcb2a00c5a4c1ea00ffcffc849158fbcbf972e",
   "format": "meridian.migration-manifest.v1",
   "migration_sets": [
     {
@@ -2073,9 +2100,9 @@
   ],
   "summary": {
     "errors": 0,
-    "files": 201,
+    "files": 204,
     "migration_sets": 11,
-    "waivers": 59,
+    "waivers": 62,
     "warnings": 0
   },
   "waivers": [
@@ -2382,6 +2409,20 @@
     },
     {
       "category": "destructive_changes",
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_085__security_id_account_keys.sql",
+      "reason": "Authorized by the repository owner on 2026-11-25 (Security Master review F2: key ledger security accounts by SecurityId). Replaces only ux_tax_lots_book_account_lot, ix_tax_lots_book_account_open and ux_tax_lot_policies_book_account_effective with equivalents keyed on coalesce(account_security_id::text, symbol, '') so a SecurityId-keyed account is one identity across ticker renames. The replacement indexes are created in the same migration transaction; no rows, columns, constraints or triggers are removed, and legacy ticker-keyed rows keep the same uniqueness they had. Failure rolls back the original indexes.",
+      "review_after": "2027-02-25",
+      "rule_id": "migration-drop-object"
+    },
+    {
+      "category": "destructive_changes",
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_086__tax_lot_account_rekey.sql",
+      "reason": "Authorized by the repository owner on 2026-11-25 (Security Master review F2 tax-lot re-key). Replaces ck_atomic_tax_lot_batch_kind, ck_tax_lot_mutations_kind, ck_tax_lot_mutations_quantities and ck_tax_lot_mutations_cost with strict supersets that admit the AccountRekey kind, and adds ck_atomic_tax_lot_account_rekey_instruction (drop-if-exists for idempotent reapply). Every existing kind keeps its exact prior predicate. The migration runner performs drop and replacement within one transaction; no rows, columns or immutability triggers are removed. Never narrow these checks while AccountRekey batches exist.",
+      "review_after": "2027-02-25",
+      "rule_id": "migration-drop-table-member"
+    },
+    {
+      "category": "destructive_changes",
       "path": "src/Meridian.Storage/SecurityMaster/Migrations/032_security_master_normalized_primary_identifier_uniqueness.sql",
       "reason": "The migration drops only the superseded raw-value unique index and normalized non-unique index after its deterministic collision preflight succeeds, then immediately creates the normalized unique index. No table data or identifier history is removed.",
       "review_after": "2027-02-28",
@@ -2483,6 +2524,13 @@
       "path": "src/Meridian.Storage/SecurityMaster/Migrations/066_corporate_action_cash_dividend_attestations.sql",
       "reason": "The lexical TRUNCATE matches declare only BEFORE TRUNCATE rejection triggers on the newly created bounded cash-dividend declaration history, reservations, event aliases, postings and attestation receipts. No TRUNCATE command or data removal is executed. UPDATE and DELETE guards remain intact. The real PostgreSQL native-post regression attempts UPDATE, DELETE and raw TRUNCATE CASCADE after a successful posting, requires SQLSTATE 55000 from the rejection triggers, and checks that every original row remains unchanged. This exception covers only this migration's truncation-rejection trigger declarations.",
       "review_after": "2027-05-12",
+      "rule_id": "migration-truncate"
+    },
+    {
+      "category": "destructive_changes",
+      "path": "src/Meridian.Storage/SecurityMaster/Migrations/070_rate_repair_governance.sql",
+      "reason": "The lexical TRUNCATE matches declare only BEFORE TRUNCATE rejection triggers protecting the frozen rate-repair manifests and retained execution progress. No TRUNCATE command or data removal is executed. Preserve these guards; this exception authorizes neither truncation nor a history-removing downgrade. These statements were authored inside 069_rate_repair_governance.sql in the unmerged security-pack change, whose 2026-11-14 AI schema/storage review applied to that text; they were moved unchanged into this file when the revision review-context columns were split into 069. On 2026-11-26 this file was applied through the migration runner to a disposable local PostgreSQL 16 database and exercised by the repository's rate-repair PostgreSQL tests. Full migration-catalog verification and repository-owner merge authority remain separate.",
+      "review_after": "2027-05-25",
       "rule_id": "migration-truncate"
     },
     {
