@@ -359,6 +359,12 @@
       "rule_id": "migration-drop-table-member",
       "reason": "Authorized by the repository owner on 2026-11-25 (Security Master review F2 tax-lot re-key). Replaces ck_atomic_tax_lot_batch_kind, ck_tax_lot_mutations_kind, ck_tax_lot_mutations_quantities and ck_tax_lot_mutations_cost with strict supersets that admit the AccountRekey kind, and adds ck_atomic_tax_lot_account_rekey_instruction (drop-if-exists for idempotent reapply). Every existing kind keeps its exact prior predicate. The migration runner performs drop and replacement within one transaction; no rows, columns or immutability triggers are removed. Never narrow these checks while AccountRekey batches exist.",
       "review_after": "2027-02-25"
+    },
+    {
+      "path": "src/Meridian.Storage/SecurityMaster/Migrations/070_rate_repair_governance.sql",
+      "rule_id": "migration-truncate",
+      "reason": "The lexical TRUNCATE matches declare only BEFORE TRUNCATE rejection triggers protecting the frozen rate-repair manifests and retained execution progress. No TRUNCATE command or data removal is executed. Preserve these guards; this exception authorizes neither truncation nor a history-removing downgrade. These statements were authored inside 069_rate_repair_governance.sql in the unmerged security-pack change, whose 2026-11-14 AI schema/storage review applied to that text; they were moved unchanged into this file when the revision review-context columns were split into 069. On 2026-11-26 this file was applied through the migration runner to a disposable local PostgreSQL 16 database and exercised by the repository's rate-repair PostgreSQL tests. Full migration-catalog verification and repository-owner merge authority remain separate.",
+      "review_after": "2027-05-25"
     }
   ],
   "removed_migrations": [

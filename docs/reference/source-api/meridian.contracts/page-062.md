@@ -6,6 +6,24 @@
 
 Each entry retains source-declared members and XML summaries. See the index for lexical scope limitations.
 
+## DailyValuationBatchLifecycleResultDto
+
+Qualified name: <code>Meridian.Contracts.Workstation.DailyValuationBatchLifecycleResultDto</code>. Kind: `record`.
+
+Source: [src/Meridian.Contracts/Workstation/DailyValuationScheduleDtos.cs:73](../../../../src/Meridian.Contracts/Workstation/DailyValuationScheduleDtos.cs#L73).
+
+Result of one governed daily-valuation batch lifecycle command.
+
+```csharp
+public sealed record DailyValuationBatchLifecycleResultDto(string ScheduleId, string BatchCorrelationId, bool IsComplete, IReadOnlyList<Guid> JournalEntryIds, IReadOnlyList<Guid> PostedJournalEntryIds, IReadOnlyList<string>? Blockers = null)
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public IReadOnlyList&lt;string&gt; Blockers { get; init; } = Blockers??[];</code> | [src/Meridian.Contracts/Workstation/DailyValuationScheduleDtos.cs:81](../../../../src/Meridian.Contracts/Workstation/DailyValuationScheduleDtos.cs#L81) |  |
+
 ## DailyValuationScheduleStateDto
 
 Qualified name: <code>Meridian.Contracts.Workstation.DailyValuationScheduleStateDto</code>. Kind: `enum`.
@@ -741,13 +759,3 @@ Declared public members:
 | Declaration | Source | Summary |
 | --- | --- | --- |
 | <code>public static EvidenceProofChainDto Empty { get; } = new (CoveragePercent : 0, Status : EvidenceStatusDto.Unknown, CoveredLayerCount : 0, TotalLayerCount : 0, Layers :[], Summary : &quot;Proof-chain coverage was not evaluated.&quot;);</code> | [src/Meridian.Contracts/Workstation/EvidenceWorkflowDtos.cs:395](../../../../src/Meridian.Contracts/Workstation/EvidenceWorkflowDtos.cs#L395) |  |
-
-## EvidenceProofChainLayerDto
-
-Qualified name: <code>Meridian.Contracts.Workstation.EvidenceProofChainLayerDto</code>. Kind: `record`.
-
-Source: [src/Meridian.Contracts/Workstation/EvidenceWorkflowDtos.cs:374](../../../../src/Meridian.Contracts/Workstation/EvidenceWorkflowDtos.cs#L374).
-
-```csharp
-public sealed record EvidenceProofChainLayerDto(EvidenceProofChainLayerKindDto Layer, string Label, EvidenceStatusDto Status, int CoveragePercent, IReadOnlyList<string> RequiredEvidenceIds, IReadOnlyList<string> EvidenceIds, IReadOnlyList<string> ReadyEvidenceIds, IReadOnlyList<string> ReviewEvidenceIds, IReadOnlyList<string> MissingEvidenceIds, IReadOnlyList<string> EvidenceKinds, string Summary);
-```

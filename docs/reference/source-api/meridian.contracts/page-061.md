@@ -537,6 +537,16 @@ Source: [src/Meridian.Contracts/Workstation/SecurityMasterImpactPreviewDtos.cs:1
 public sealed record CreateSecurityMasterImpactPreviewRequest(DateTimeOffset AsOf);
 ```
 
+## CreateSecurityRateRepairBatchRequest
+
+Qualified name: <code>Meridian.Contracts.Workstation.CreateSecurityRateRepairBatchRequest</code>. Kind: `record`.
+
+Source: [src/Meridian.Contracts/Workstation/SecurityRateRepairDtos.cs:37](../../../../src/Meridian.Contracts/Workstation/SecurityRateRepairDtos.cs#L37).
+
+```csharp
+public sealed record CreateSecurityRateRepairBatchRequest(Guid RequestId, SecurityRateRepairScopeDto Scope, SecurityRateRepairCohortDto Cohort, IReadOnlyList<SecurityRateRepairSelectionDto> Items, string Unit, DateTimeOffset EffectiveFrom, string EvidenceId, string Justification, bool EvidenceAppliesToAllRecords);
+```
+
 ## CrossFundReportingConsolidationDto
 
 Qualified name: <code>Meridian.Contracts.Workstation.CrossFundReportingConsolidationDto</code>. Kind: `record`.
@@ -584,21 +594,3 @@ Declared public members:
 | Declaration | Source | Summary |
 | --- | --- | --- |
 | <code>public IReadOnlyList&lt;string&gt; EvidenceLinks { get; init; } = EvidenceLinks??[];</code> | [src/Meridian.Contracts/Workstation/DailyValuationScheduleDtos.cs:69](../../../../src/Meridian.Contracts/Workstation/DailyValuationScheduleDtos.cs#L69) |  |
-
-## DailyValuationBatchLifecycleResultDto
-
-Qualified name: <code>Meridian.Contracts.Workstation.DailyValuationBatchLifecycleResultDto</code>. Kind: `record`.
-
-Source: [src/Meridian.Contracts/Workstation/DailyValuationScheduleDtos.cs:73](../../../../src/Meridian.Contracts/Workstation/DailyValuationScheduleDtos.cs#L73).
-
-Result of one governed daily-valuation batch lifecycle command.
-
-```csharp
-public sealed record DailyValuationBatchLifecycleResultDto(string ScheduleId, string BatchCorrelationId, bool IsComplete, IReadOnlyList<Guid> JournalEntryIds, IReadOnlyList<Guid> PostedJournalEntryIds, IReadOnlyList<string>? Blockers = null)
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public IReadOnlyList&lt;string&gt; Blockers { get; init; } = Blockers??[];</code> | [src/Meridian.Contracts/Workstation/DailyValuationScheduleDtos.cs:81](../../../../src/Meridian.Contracts/Workstation/DailyValuationScheduleDtos.cs#L81) |  |

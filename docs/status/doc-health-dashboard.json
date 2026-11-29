@@ -1,11 +1,11 @@
 {
-  "total_files": 1293,
+  "total_files": 1294,
   "orphaned_count": 379,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 297,
   "health_score": 86,
-  "signal_digest": "sha256:8c4e763a8339c26ebc0a93cf763d1267db7482f009da4cddd17a73eea49f94c7",
+  "signal_digest": "sha256:0ccebfe7e86b5882bbc7cab14476376851d1e312190882aa5a69340a0825b8dc",
   "orphaned_files": [
     ".agents/skills/meridian-blueprint/SKILL.md",
     ".agents/skills/meridian-brainstorm/SKILL.md",
@@ -3494,6 +3494,13 @@
     },
     {
       "path": "docs/operators/security-master-normalized-identifier-migration.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/operators/security-master-repairs-and-evidence.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
