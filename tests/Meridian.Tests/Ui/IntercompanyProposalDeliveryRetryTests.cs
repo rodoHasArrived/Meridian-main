@@ -252,7 +252,8 @@ public sealed class IntercompanyProposalDeliveryRetryTests
             _proposals.ClaimAsync("worker", 20, Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>())
                 .Returns(_ => [Claim]);
             _proposals.CompleteAsync("tenant-a", ProposalId, Arg.Any<string>(), Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>())
-                .Returns(callInfo => {
+                .Returns(callInfo =>
+                {
                     var token = callInfo.ArgAt<string>(2);
                     var book = callInfo.ArgAt<Guid>(3);
                     var journal = callInfo.ArgAt<Guid>(4);
@@ -265,7 +266,8 @@ public sealed class IntercompanyProposalDeliveryRetryTests
                     return Task.CompletedTask;
                 });
             _proposals.FailAsync("tenant-a", ProposalId, Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
-                .Returns(callInfo => {
+                .Returns(callInfo =>
+                {
                     var error = callInfo.ArgAt<string>(3);
                     Failures.Add(error);
                     return Task.CompletedTask;
@@ -279,16 +281,18 @@ public sealed class IntercompanyProposalDeliveryRetryTests
             _journals.GetPeriodAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
                 .Returns(callInfo => { var id = callInfo.ArgAt<Guid>(0); return Periods.FirstOrDefault(period => period.PeriodId == id); });
             // The durable ledger owns agreement authority; this seam records what the workbench asks it to review.
-                        ((IIntercompanyAgreementJournalValidation)_journals).ValidateIntercompanyAgreementReferencesAsync(Arg.Any<LedgerJournalEntryWrite>(), Arg.Any<CancellationToken>())
-                .Returns(callInfo => {
-                    var write = callInfo.ArgAt<LedgerJournalEntryWrite>(0);
-                    AgreementReviews.Add(write);
-                    return Task.CompletedTask;
-                });
+            ((IIntercompanyAgreementJournalValidation)_journals).ValidateIntercompanyAgreementReferencesAsync(Arg.Any<LedgerJournalEntryWrite>(), Arg.Any<CancellationToken>())
+    .Returns(callInfo =>
+    {
+        var write = callInfo.ArgAt<LedgerJournalEntryWrite>(0);
+        AgreementReviews.Add(write);
+        return Task.CompletedTask;
+    });
             _journals.ListPeriodsAsync(IntercompanyProposalTestData.BookB, null, null, null, Arg.Any<CancellationToken>())
                 .Returns(_ => Periods);
             _journals.QueryAsync(Arg.Any<LedgerJournalEntryQuery>(), Arg.Any<CancellationToken>())
-                .Returns(callInfo => {
+                .Returns(callInfo =>
+                {
                     var query = callInfo.ArgAt<LedgerJournalEntryQuery>(0);
                     Queries.Add(query);
                     var population = query.LedgerBookId == IntercompanyProposalTestData.BookB ? TargetRecords : [];

@@ -200,6 +200,8 @@ public sealed class ProviderRoutingEligibilityTests : IDisposable
     {
         var store = await SaveAsync([Connection("legacy") with { ProviderFamilyId = "legacy-unregistered" }], [Binding("legacy")]);
         var catalog = Substitute.For<IProviderFamilyCatalogService>();
+        // The family is unregistered: the catalog has no adapter for it.
+        catalog.GetFamily(Arg.Any<string>()).Returns((IProviderFamilyAdapter?)null);
         var service = new ProviderRoutingService(store, new RecordingHealthSource(), catalog);
 
         var result = await service.RouteAsync(new ProviderRouteContext(ProviderCapabilityKind.HistoricalBars));

@@ -188,7 +188,8 @@ public sealed class EntityLifecycleProjectionRecoveryTests
             structure.GetOrganizationStructureAsync(Arg.Any<OrganizationStructureQuery>(), Arg.Any<CancellationToken>())
                 .Returns(callInfo => { var query = callInfo.ArgAt<OrganizationStructureQuery>(0); var ct = callInfo.ArgAt<CancellationToken>(1); return fixture.Structure.GetOrganizationStructureAsync(query, ct); });
             ((IEntityLifecycleProjectionSink)structure).ApplyLifecycleProjectionAsync(Arg.Any<EntityLifecycleRevisionDto>(), Arg.Any<CancellationToken>())
-                .Returns(callInfo => {
+                .Returns(callInfo =>
+                {
                     var revision = callInfo.ArgAt<EntityLifecycleRevisionDto>(0);
                     var ct = callInfo.ArgAt<CancellationToken>(1);
                     fixture.Projections.Enqueue(revision);

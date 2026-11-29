@@ -90,10 +90,14 @@ public sealed class LedgerReportingPartnersCapitalSourceTests
         store.ListPeriodsAsync(Book, Arg.Any<string?>(), Fund, Arg.Any<Guid?>(), Arg.Any<CancellationToken>())
             .Returns([June]);
         store.QueryAsync(Arg.Any<LedgerJournalEntryQuery>(), Arg.Any<CancellationToken>())
-            .Returns(callInfo => { var query = callInfo.ArgAt<LedgerJournalEntryQuery>(0); return records
+            .Returns(callInfo =>
+            {
+                var query = callInfo.ArgAt<LedgerJournalEntryQuery>(0);
+                return records
                 .Where(record => record.AggregateId == query.LedgerBookId
                     && (query.OccurredTo is not { } to || record.Entry.Timestamp <= to))
-                .ToArray(); });
+                .ToArray();
+            });
         return store;
     }
 

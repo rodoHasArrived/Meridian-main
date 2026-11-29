@@ -207,7 +207,8 @@ public sealed class CompositeHistoricalDataProviderTests : IDisposable
     {
         var p1 = CreateMockProvider("p1", priority: 1);
         p1.GetDailyBarsAsync("SPY", Arg.Any<DateOnly?>(), Arg.Any<DateOnly?>(), Arg.Any<CancellationToken>())
-            .Returns(callInfo => {
+            .Returns(callInfo =>
+            {
                 var ct = callInfo.ArgAt<CancellationToken>(3);
                 ct.ThrowIfCancellationRequested();
                 return Task.FromResult<IReadOnlyList<HistoricalBar>>(Array.Empty<HistoricalBar>());

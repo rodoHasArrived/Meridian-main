@@ -237,14 +237,19 @@ public sealed class PriorPeriodAdjustmentCorrectionTests
             _store.GetPeriodAsync(ClosedPeriod.PeriodId, Arg.Any<CancellationToken>()).Returns(ClosedPeriod);
             _store.GetPeriodAsync(OpenPeriod.PeriodId, Arg.Any<CancellationToken>()).Returns(OpenPeriod);
             _store.QueryAsync(Arg.Any<LedgerJournalEntryQuery>(), Arg.Any<CancellationToken>())
-                .Returns(callInfo => { var query = callInfo.ArgAt<LedgerJournalEntryQuery>(0); return Task.FromResult<IReadOnlyList<LedgerJournalEntryRecord>>(
+                .Returns(callInfo =>
+                {
+                    var query = callInfo.ArgAt<LedgerJournalEntryQuery>(0);
+                    return Task.FromResult<IReadOnlyList<LedgerJournalEntryRecord>>(
                     Journals.Where(record => (!query.LedgerBookId.HasValue || record.AggregateId == query.LedgerBookId)
                         && (!query.JournalEntryId.HasValue || record.Entry.JournalEntryId == query.JournalEntryId)
-                        && (!query.PeriodId.HasValue || record.PeriodId == query.PeriodId)).ToArray()); });
+                        && (!query.PeriodId.HasValue || record.PeriodId == query.PeriodId)).ToArray());
+                });
             _store.GetByAggregateAsync(Book.LedgerBookId, Arg.Any<CancellationToken>())
                 .Returns(_ => Task.FromResult<IReadOnlyList<LedgerJournalEntryRecord>>(Journals.ToArray()));
             _store.AppendAsync(Arg.Any<LedgerJournalEntryWrite>(), Arg.Any<CancellationToken>())
-                .Returns(callInfo => {
+                .Returns(callInfo =>
+                {
                     var write = callInfo.ArgAt<LedgerJournalEntryWrite>(0);
                     LedgerPeriodPostingGuard.Validate(write, OpenPeriod);
                     Journals.Add(new(write.Entry, write.AggregateId, write.PeriodId, write.CommandId, write.CorrelationId,

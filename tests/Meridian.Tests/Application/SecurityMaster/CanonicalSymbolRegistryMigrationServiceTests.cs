@@ -137,7 +137,8 @@ public sealed class CanonicalSymbolRegistryMigrationServiceTests
                     Arg.Any<string>(),
                     Arg.Any<IEnumerable<CanonicalSymbolDefinition>>(),
                     Arg.Any<CancellationToken>())
-                .Returns(callInfo => {
+                .Returns(callInfo =>
+                {
                     var fingerprint = callInfo.ArgAt<string>(1);
                     var definitions = callInfo.ArgAt<IEnumerable<CanonicalSymbolDefinition>>(2);
                     var ct = callInfo.ArgAt<CancellationToken>(3);

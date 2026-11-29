@@ -59,9 +59,13 @@ internal sealed class IntercompanyBalanceConfirmationFixture : IDisposable
         Registry.ResolveAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(callInfo => { var fund = callInfo.ArgAt<string>(0); return Owners.GetValueOrDefault(fund); });
         Journals.GetLedgerBookAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
-            .Returns(callInfo => { var book = callInfo.ArgAt<Guid>(0); return book == LenderBook
+            .Returns(callInfo =>
+            {
+                var book = callInfo.ArgAt<Guid>(0);
+                return book == LenderBook
                 ? new LedgerBookRecord(LenderBook, "lender-fund", Lender, FundStructureNodeKindDto.Entity, "Lender", "USD", start, start)
-                : book == BorrowerBook ? new LedgerBookRecord(BorrowerBook, "borrower-fund", Borrower, FundStructureNodeKindDto.Entity, "Borrower", "USD", start, start) : null; });
+                : book == BorrowerBook ? new LedgerBookRecord(BorrowerBook, "borrower-fund", Borrower, FundStructureNodeKindDto.Entity, "Borrower", "USD", start, start) : null;
+            });
         Service = new IntercompanyBalanceConfirmationService(
             new FileIntercompanyBalanceConfirmationStore(Path.Combine(_directory, "confirmations.json"), new Accessor()), Balances,
             IntercompanyArrangementTestData.Service(arrangements, resolved), arrangements, Journals, Registry);

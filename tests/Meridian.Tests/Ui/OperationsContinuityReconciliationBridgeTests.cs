@@ -373,7 +373,8 @@ public sealed class OperationsContinuityReconciliationBridgeTests
                 workflow.FundAccountId,
                 AlphaScope,
                 cts.Token)
-            .Returns(_ => {
+            .Returns(_ =>
+            {
                 cts.Cancel();
                 return Task.FromCanceled<ReconciliationFundAccountAuthorization?>(cts.Token);
             });

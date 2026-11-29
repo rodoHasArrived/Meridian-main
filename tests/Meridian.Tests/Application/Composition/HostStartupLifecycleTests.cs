@@ -593,12 +593,13 @@ public sealed class HostStartupLifecycleTests
                 Arg.Any<DateOnly?>(),
                 Arg.Any<DateOnly?>(),
                 Arg.Any<CancellationToken>())
-            .Returns(async callInfo => {
-                    var token = callInfo.ArgAt<CancellationToken>(3);
-                    providerCallStarted.TrySetResult();
-                    await Task.Delay(Timeout.InfiniteTimeSpan, token);
-                    return (IReadOnlyList<Meridian.Contracts.Domain.Models.HistoricalBar>)Array.Empty<Meridian.Contracts.Domain.Models.HistoricalBar>();
-                });
+            .Returns(async callInfo =>
+            {
+                var token = callInfo.ArgAt<CancellationToken>(3);
+                providerCallStarted.TrySetResult();
+                await Task.Delay(Timeout.InfiniteTimeSpan, token);
+                return (IReadOnlyList<Meridian.Contracts.Domain.Models.HistoricalBar>)Array.Empty<Meridian.Contracts.Domain.Models.HistoricalBar>();
+            });
         provider.When(item => item.Dispose()).Do(_ => Interlocked.Increment(ref disposeCount));
 
         var runner = new BackfillModeRunner(

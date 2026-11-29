@@ -115,7 +115,8 @@ public sealed class ReconciliationEngineServiceTests
                 Arg.Any<string?>(),
                 Arg.Any<CancellationToken>(),
                 Arg.Any<DateTimeOffset?>())
-            .Returns(callInfo => {
+            .Returns(callInfo =>
+            {
                 var token = callInfo.ArgAt<CancellationToken>(3);
                 cts.Cancel();
                 token.ThrowIfCancellationRequested();

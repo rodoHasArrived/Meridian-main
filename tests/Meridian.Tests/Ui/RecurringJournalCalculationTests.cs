@@ -761,11 +761,17 @@ public sealed partial class RecurringJournalCalculationTests : IDisposable
         var service = Substitute.For<ISecurityMasterCashFlowService>();
         service.GetProjectionAsOfAsync(SecurityId, StructuredCashFlowScenario.Base,
                 Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
-            .Returns(callInfo => { var securityId = callInfo.ArgAt<Guid>(0); var scenario = callInfo.ArgAt<StructuredCashFlowScenario>(1); var asOf = callInfo.ArgAt<DateTimeOffset>(2); return new StructuredCashFlowProjectionDto(securityId, StructuredCashFlowSourceKind.CalculatedBullet, scenario, asOf,
+            .Returns(callInfo =>
+            {
+                var securityId = callInfo.ArgAt<Guid>(0);
+                var scenario = callInfo.ArgAt<StructuredCashFlowScenario>(1);
+                var asOf = callInfo.ArgAt<DateTimeOffset>(2);
+                return new StructuredCashFlowProjectionDto(securityId, StructuredCashFlowSourceKind.CalculatedBullet, scenario, asOf,
                     [new StructuredCashFlowScheduleEntry(new DateTimeOffset(2026, 1, 31, 0, 0, 0, TimeSpan.Zero), 0m, 30_000m, 1m)],
                     StructuredCashFlowStaleness.Fresh, asOf,
                     TermsUsed: StructuredCashFlowTerms.Empty with
-                    { MaturityDate = new DateOnly(2030, 12, 31), DayCountConvention = "ACT/365", PrincipalFace = 1_000_000m }); });
+                    { MaturityDate = new DateOnly(2030, 12, 31), DayCountConvention = "ACT/365", PrincipalFace = 1_000_000m });
+            });
         var lot = new LedgerTaxLot("lot-1", new(2025, 12, 31), 10_000m, 100m, SecurityId) { UnitKind = SecurityLotUnitKind.FaceValue, Multiplier = 100m };
         var fixture = await CreateFixtureAsync(lots: [lot], cashFlows: service);
 
@@ -879,12 +885,17 @@ public sealed partial class RecurringJournalCalculationTests : IDisposable
         var posted = new List<LedgerJournalEntryRecord>();
         var postingLookup = ((ILedgerPostingIdentityCollisionLookup)journal);
         postingLookup.FindPostingIdentityCollisionsAsync(Arg.Any<LedgerPostingIdentity>(), Arg.Any<CancellationToken>())
-            .Returns(callInfo => { var identity = callInfo.ArgAt<LedgerPostingIdentity>(0); return Task.FromResult<IReadOnlyList<LedgerJournalEntryRecord>>(
-                posted.Where(record => LedgerPostingIdentityCollisionLookupExtensions.IsCollision(record, identity)).ToArray()); });
+            .Returns(callInfo =>
+            {
+                var identity = callInfo.ArgAt<LedgerPostingIdentity>(0);
+                return Task.FromResult<IReadOnlyList<LedgerJournalEntryRecord>>(
+                posted.Where(record => LedgerPostingIdentityCollisionLookupExtensions.IsCollision(record, identity)).ToArray());
+            });
         journal.GetLedgerBookAsync(Book, Arg.Any<CancellationToken>()).Returns(new LedgerBookRecord(Book, Fund, Guid.Parse("11223344-1122-3344-5566-778899aabbcc"),
                 Meridian.Contracts.FundStructure.FundStructureNodeKindDto.Entity, "Calculated accrual book", "USD", Registered, Registered));
         journal.AppendAsync(Arg.Any<LedgerJournalEntryWrite>(), Arg.Any<CancellationToken>())
-            .Returns(callInfo => {
+            .Returns(callInfo =>
+            {
                 var raw = callInfo.ArgAt<LedgerJournalEntryWrite>(0);
                 var write = AccountingPostingCommandValidator.NormalizeAndValidate(raw);
                 posted.Add(new(write.Entry, write.AggregateId, write.PeriodId, write.CommandId, write.CorrelationId,
@@ -989,7 +1000,8 @@ public sealed partial class RecurringJournalCalculationTests : IDisposable
         var service = Substitute.For<ISecurityMasterCashFlowService>();
         service.GetProjectionAsOfAsync(SecurityId, StructuredCashFlowScenario.Base,
                 Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
-            .Returns(callInfo => {
+            .Returns(callInfo =>
+            {
                 var securityId = callInfo.ArgAt<Guid>(0);
                 var scenario = callInfo.ArgAt<StructuredCashFlowScenario>(1);
                 var asOf = callInfo.ArgAt<DateTimeOffset>(2);

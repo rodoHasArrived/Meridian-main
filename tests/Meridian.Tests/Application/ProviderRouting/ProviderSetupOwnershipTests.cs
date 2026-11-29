@@ -63,7 +63,8 @@ public sealed class ProviderSetupOwnershipTests : IDisposable
         var enteredOperation = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseOperation = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         vault.SaveScopedAsync(Arg.Any<ProviderCredentialSaveRequest>(), Arg.Any<ProviderCredentialScope>(), Arg.Any<CancellationToken>())
-            .Returns(async callInfo => {
+            .Returns(async callInfo =>
+            {
                 var request = callInfo.ArgAt<ProviderCredentialSaveRequest>(0);
                 var scope = callInfo.ArgAt<ProviderCredentialScope>(1);
                 var ct = callInfo.ArgAt<CancellationToken>(2);
@@ -75,7 +76,8 @@ public sealed class ProviderSetupOwnershipTests : IDisposable
                 await realVault.SaveScopedAsync(request, scope, ct);
             });
         vault.GetScopedStatusAsync(Arg.Any<string>(), Arg.Any<ProviderCredentialScope>(), Arg.Any<CancellationToken>())
-            .Returns(async callInfo => {
+            .Returns(async callInfo =>
+            {
                 var provider = callInfo.ArgAt<string>(0);
                 var scope = callInfo.ArgAt<ProviderCredentialScope>(1);
                 var ct = callInfo.ArgAt<CancellationToken>(2);
@@ -201,7 +203,8 @@ public sealed class ProviderSetupOwnershipTests : IDisposable
         var enteredOperation = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseOperation = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         vault.SaveAsync(Arg.Any<ProviderCredentialSaveRequest>(), Arg.Any<CancellationToken>())
-            .Returns(async callInfo => {
+            .Returns(async callInfo =>
+            {
                 var request = callInfo.ArgAt<ProviderCredentialSaveRequest>(0);
                 var ct = callInfo.ArgAt<CancellationToken>(1);
                 if (phase == "save")
@@ -212,7 +215,8 @@ public sealed class ProviderSetupOwnershipTests : IDisposable
                 await realVault.SaveAsync(request, ct);
             });
         vault.GetStatusAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(async callInfo => {
+            .Returns(async callInfo =>
+            {
                 var provider = callInfo.ArgAt<string>(0);
                 var ct = callInfo.ArgAt<CancellationToken>(1);
                 if (phase == "status")
@@ -253,7 +257,8 @@ public sealed class ProviderSetupOwnershipTests : IDisposable
         handler.Validate(Arg.Any<ProviderSetupContext>())
             .Returns(callInfo => { var context = callInfo.ArgAt<ProviderSetupContext>(0); return realHandler.Validate(context); });
         handler.BuildExecution(Arg.Any<ProviderSetupContext>(), Arg.Any<ProviderCredentialStoreStatus>())
-            .Returns(callInfo => {
+            .Returns(callInfo =>
+            {
                 var context = callInfo.ArgAt<ProviderSetupContext>(0);
                 var status = callInfo.ArgAt<ProviderCredentialStoreStatus>(1);
                 // The vault phase has finished and released the connection lease. Publish a new

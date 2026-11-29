@@ -359,7 +359,8 @@ public sealed class CrossProviderToleranceEndpointTests
         mock.Name.Returns(name);
         mock.IsSimulated.Returns(false);
         mock.GetDailyBarsAsync(Arg.Any<string>(), Arg.Any<DateOnly?>(), Arg.Any<DateOnly?>(), Arg.Any<CancellationToken>())
-            .Returns(callInfo => {
+            .Returns(callInfo =>
+            {
                 var symbol = callInfo.ArgAt<string>(0);
                 var from = callInfo.ArgAt<DateOnly?>(1);
                 var to = callInfo.ArgAt<DateOnly?>(2);
@@ -383,7 +384,8 @@ public sealed class CrossProviderToleranceEndpointTests
         mock.Name.Returns(name);
         mock.IsSimulated.Returns(false);
         mock.GetDailyBarsAsync(Arg.Any<string>(), Arg.Any<DateOnly?>(), Arg.Any<DateOnly?>(), Arg.Any<CancellationToken>())
-            .Returns(callInfo => {
+            .Returns(callInfo =>
+            {
                 var symbol = callInfo.ArgAt<string>(0);
                 var from = callInfo.ArgAt<DateOnly?>(1);
                 var to = callInfo.ArgAt<DateOnly?>(2);

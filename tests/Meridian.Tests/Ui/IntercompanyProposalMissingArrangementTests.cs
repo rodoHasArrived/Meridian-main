@@ -109,7 +109,8 @@ public sealed class IntercompanyProposalMissingArrangementTests
             var proposals = Substitute.For<IIntercompanyProposalStore>();
             proposals.ClaimAsync("worker", 20, Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>()).Returns(Claims);
             proposals.CompleteAsync("tenant-a", Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>())
-                .Returns(callInfo => {
+                .Returns(callInfo =>
+                {
                     var proposal = callInfo.ArgAt<Guid>(1);
                     var token = callInfo.ArgAt<string>(2);
                     var book = callInfo.ArgAt<Guid>(3);
@@ -118,7 +119,8 @@ public sealed class IntercompanyProposalMissingArrangementTests
                     return Task.CompletedTask;
                 });
             proposals.FailAsync("tenant-a", Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
-                .Returns(callInfo => {
+                .Returns(callInfo =>
+                {
                     var proposal = callInfo.ArgAt<Guid>(1);
                     var token = callInfo.ArgAt<string>(2);
                     var error = callInfo.ArgAt<string>(3);

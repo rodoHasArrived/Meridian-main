@@ -53,7 +53,8 @@ public sealed class IntercompanyObligationEndpointTests
         Microsoft.AspNetCore.Http.IHttpContextAccessor? accessor = null;
         monitor.EvaluateAsync(Arg.Any<IntercompanyAgreementCallContext>(), Arg.Any<string>(),
             Arg.Any<IntercompanyObligationMonitorRequestDto>(), Arg.Any<CancellationToken>())
-            .Returns(_ => {
+            .Returns(_ =>
+            {
                 var required = Assert.IsAssignableFrom<IReadOnlyCollection<UserPermission>>(
                     accessor!.HttpContext!.Items[Meridian.Ui.Shared.Services.HttpContextIntercompanyAgreementAccessAuthority.RequiredPermissionKey]);
                 Assert.Equal(new[] { UserPermission.ViewLedgerReports, UserPermission.ManageLedgerReports }, required);

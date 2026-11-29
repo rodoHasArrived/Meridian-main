@@ -166,10 +166,14 @@ public sealed partial class AccountingSystemIntegrationServiceTests
         }
         var ledger = Substitute.For<ILedgerJournalStore>();
         ledger.QueryAsync(Arg.Is<LedgerJournalEntryQuery>(q => q.LedgerBookId == ExternalGlLedgerBookId), Arg.Any<CancellationToken>())
-            .Returns(callInfo => { var query = callInfo.ArgAt<LedgerJournalEntryQuery>(0); return (IReadOnlyList<LedgerJournalEntryRecord>)records
+            .Returns(callInfo =>
+            {
+                var query = callInfo.ArgAt<LedgerJournalEntryQuery>(0);
+                return (IReadOnlyList<LedgerJournalEntryRecord>)records
                 .Where(record => (!query.JournalEntryId.HasValue || record.Entry.JournalEntryId == query.JournalEntryId)
                     && (!query.EffectiveFrom.HasValue || (record.Entry.Metadata?.EffectiveDate ?? DateOnly.FromDateTime(record.Entry.Timestamp.UtcDateTime)) >= query.EffectiveFrom)
-                    && (!query.EffectiveTo.HasValue || (record.Entry.Metadata?.EffectiveDate ?? DateOnly.FromDateTime(record.Entry.Timestamp.UtcDateTime)) <= query.EffectiveTo)).ToArray(); });
+                    && (!query.EffectiveTo.HasValue || (record.Entry.Metadata?.EffectiveDate ?? DateOnly.FromDateTime(record.Entry.Timestamp.UtcDateTime)) <= query.EffectiveTo)).ToArray();
+            });
         ledger.ListPeriodsAsync(ExternalGlLedgerBookId, null, "default-fund", null, Arg.Any<CancellationToken>())
             .Returns(periods);
         ledger.GetLedgerBookAsync(ExternalGlLedgerBookId, Arg.Any<CancellationToken>()).Returns(new LedgerBookRecord(ExternalGlLedgerBookId, "default-fund", Guid.NewGuid(), FundStructureNodeKindDto.Fund, "Book", "USD", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow));

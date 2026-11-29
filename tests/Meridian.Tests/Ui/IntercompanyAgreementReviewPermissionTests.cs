@@ -181,8 +181,15 @@ public sealed class IntercompanyAgreementReviewPermissionTests
             var authorization = Substitute.For<IScopedAuthorizationService>();
             authorization.AuthorizeManyAsync(actor, Arg.Any<UserPermission>(),
                 AccessScopeKindDto.LegalEntity, Arg.Any<IReadOnlyCollection<Guid>>(), permission, Arg.Any<CancellationToken>())
-                .Returns(callInfo => { var user = callInfo.ArgAt<string>(0); var required = callInfo.ArgAt<UserPermission>(1); var kind = callInfo.ArgAt<AccessScopeKindDto>(2); var ids = callInfo.ArgAt<IReadOnlyCollection<Guid>>(3); return (IReadOnlyDictionary<Guid, ScopedAuthorizationDecisionDto>)ids
-                    .ToDictionary(id => id, id => new ScopedAuthorizationDecisionDto(true, user, required, kind, id, "Synthetic grant")); });
+                .Returns(callInfo =>
+                {
+                    var user = callInfo.ArgAt<string>(0);
+                    var required = callInfo.ArgAt<UserPermission>(1);
+                    var kind = callInfo.ArgAt<AccessScopeKindDto>(2);
+                    var ids = callInfo.ArgAt<IReadOnlyCollection<Guid>>(3);
+                    return (IReadOnlyDictionary<Guid, ScopedAuthorizationDecisionDto>)ids
+                    .ToDictionary(id => id, id => new ScopedAuthorizationDecisionDto(true, user, required, kind, id, "Synthetic grant"));
+                });
             var structure = Substitute.For<IFundStructureStore>();
             structure.GetNodeTenantsAsync(Arg.Any<CancellationToken>()).Returns(new FundStructureTenantMap(true, new Dictionary<Guid, string> { [first] = "tenant-a", [second] = "tenant-a" }));
             var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = Environments.Development });

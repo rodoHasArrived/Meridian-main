@@ -125,9 +125,16 @@ public sealed class WorkstationBookReceiptEndpointTests
         var authorization = Substitute.For<IScopedAuthorizationService>();
         authorization.AuthorizeAsync(Arg.Any<string>(), Arg.Any<UserPermission>(), Arg.Any<AccessScopeKindDto>(),
             Arg.Any<Guid?>(), Arg.Any<UserPermission>(), Arg.Any<CancellationToken>())
-            .Returns(callInfo => { var actor = callInfo.ArgAt<string>(0); var required = callInfo.ArgAt<UserPermission>(1); var kind = callInfo.ArgAt<AccessScopeKindDto>(2); var id = callInfo.ArgAt<Guid?>(3); return new ScopedAuthorizationDecisionDto(
+            .Returns(callInfo =>
+            {
+                var actor = callInfo.ArgAt<string>(0);
+                var required = callInfo.ArgAt<UserPermission>(1);
+                var kind = callInfo.ArgAt<AccessScopeKindDto>(2);
+                var id = callInfo.ArgAt<Guid?>(3);
+                return new ScopedAuthorizationDecisionDto(
                     scopedGrant && kind == AccessScopeKindDto.LegalEntity && id == EntityId,
-                    actor, required, kind, id, "Synthetic scoped grant"); });
+                    actor, required, kind, id, "Synthetic scoped grant");
+            });
         builder.Services.AddSingleton(authorization);
         if (bookAuthority)
         {

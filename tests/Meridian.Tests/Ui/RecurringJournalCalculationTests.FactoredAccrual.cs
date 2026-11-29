@@ -401,8 +401,14 @@ public sealed partial class RecurringJournalCalculationTests
             .Returns(callInfo => { var securityId = callInfo.ArgAt<Guid>(0); var scenario = callInfo.ArgAt<StructuredCashFlowScenario>(1); var asOf = callInfo.ArgAt<DateTimeOffset>(2); return Projection(securityId, scenario, asOf); });
         service.GetProjectionAsync(Arg.Any<SecurityDetailDto>(), StructuredCashFlowScenario.Base,
                 Arg.Any<BondCalculationContext>(), Arg.Any<CancellationToken>())
-            .Returns(callInfo => { var selected = callInfo.ArgAt<SecurityDetailDto>(0); var scenario = callInfo.ArgAt<StructuredCashFlowScenario>(1); var context = callInfo.ArgAt<BondCalculationContext>(2); return retainedEvidence ? WithSyntheticReceipt(Projection(selected.SecurityId, scenario, context.AsOf))
-                    : Projection(selected.SecurityId, scenario, context.AsOf); });
+            .Returns(callInfo =>
+            {
+                var selected = callInfo.ArgAt<SecurityDetailDto>(0);
+                var scenario = callInfo.ArgAt<StructuredCashFlowScenario>(1);
+                var context = callInfo.ArgAt<BondCalculationContext>(2);
+                return retainedEvidence ? WithSyntheticReceipt(Projection(selected.SecurityId, scenario, context.AsOf))
+                    : Projection(selected.SecurityId, scenario, context.AsOf);
+            });
         return service;
     }
 

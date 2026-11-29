@@ -296,7 +296,7 @@ public sealed class RetainedAccountingPopulationTests
             var calculated = new SecurityMasterAccountingEventService().Generate(source);
             calculated.ExpectedEvents.Should().BeEmpty();
             calculated.Issues.Should().Contain(issue => issue.Code == "SM_RECON_POSITION_QUANTITY_UNAVAILABLE");
-            query.ReceivedCalls().Should().HaveCount(1, "no calls beyond those verified above are expected");
+            query.ReceivedCalls().Should().BeEmpty();
         }
     }
 

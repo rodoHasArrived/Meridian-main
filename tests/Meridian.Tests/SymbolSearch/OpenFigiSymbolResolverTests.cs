@@ -21,7 +21,7 @@ public sealed class OpenFigiSymbolResolverTests
         var responses = new Queue<HttpResponseMessage>([Response(first, second), Response(second, first)]);
         using var handler = new StubHttpMessageHandler(_ => responses.Dequeue());
         using var http = new HttpClient(handler);
-        var registry = Substitute.For<ICanonicalSymbolRegistry>();
+        var registry = CanonicalSymbolRegistrySubstitutes.Unresolved();
         using var resolver = new CanonicalRegistrySymbolResolver(registry, new OpenFigiSymbolResolver("test-key", http));
 
         (await resolver.ResolveAsync("AAPL")).Should().BeNull();
@@ -45,7 +45,7 @@ public sealed class OpenFigiSymbolResolverTests
             return reverse ? Response(other, selected) : Response(selected, other);
         });
         using var http = new HttpClient(handler);
-        var registry = Substitute.For<ICanonicalSymbolRegistry>();
+        var registry = CanonicalSymbolRegistrySubstitutes.Unresolved();
         registry.RegisterAsync(Arg.Any<CanonicalSymbolDefinition>(), Arg.Any<CancellationToken>())
             .Returns(Task.CompletedTask);
         using var resolver = new CanonicalRegistrySymbolResolver(registry, new OpenFigiSymbolResolver("test-key", http));
@@ -107,7 +107,7 @@ public sealed class OpenFigiSymbolResolverTests
             Array.Reverse(candidates);
         using var handler = new StubHttpMessageHandler(_ => Response(candidates));
         using var http = new HttpClient(handler);
-        var registry = Substitute.For<ICanonicalSymbolRegistry>();
+        var registry = CanonicalSymbolRegistrySubstitutes.Unresolved();
         using var resolver = new CanonicalRegistrySymbolResolver(registry, new OpenFigiSymbolResolver("test-key", http));
 
         (await resolver.ResolveAsync("AAPL", exchange)).Should().BeNull();
@@ -162,7 +162,7 @@ public sealed class OpenFigiSymbolResolverTests
         candidate[field] = value;
         using var handler = new StubHttpMessageHandler(_ => Response(candidate));
         using var http = new HttpClient(handler);
-        var registry = Substitute.For<ICanonicalSymbolRegistry>();
+        var registry = CanonicalSymbolRegistrySubstitutes.Unresolved();
         using var resolver = new CanonicalRegistrySymbolResolver(registry, new OpenFigiSymbolResolver("test-key", http));
 
         (await resolver.ResolveAsync("AAPL", "UW")).Should().BeNull();
@@ -234,7 +234,7 @@ public sealed class OpenFigiSymbolResolverTests
     {
         using var handler = new StubHttpMessageHandler(_ => Response(Mapping("BBG000B9XRY4", "UW"), Mapping("BBG000QNH748", "US")));
         using var http = new HttpClient(handler);
-        var registry = Substitute.For<ICanonicalSymbolRegistry>();
+        var registry = CanonicalSymbolRegistrySubstitutes.Unresolved();
         using var resolver = new CanonicalRegistrySymbolResolver(registry, new OpenFigiSymbolResolver("test-key", http));
 
         (await resolver.MapSymbolAsync("AAPL", "alpaca", "stooq")).Should().BeNull();

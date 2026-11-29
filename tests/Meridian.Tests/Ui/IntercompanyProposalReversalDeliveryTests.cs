@@ -38,9 +38,13 @@ public sealed class IntercompanyProposalReversalDeliveryTests
             claim.Source.ProposalId, Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
         var journals = Substitute.For<ILedgerJournalStore>();
         journals.QueryAsync(Arg.Any<LedgerJournalEntryQuery>(), Arg.Any<CancellationToken>())
-            .Returns(callInfo => { var query = callInfo.ArgAt<LedgerJournalEntryQuery>(0); return Task.FromResult<IReadOnlyList<LedgerJournalEntryRecord>>(
+            .Returns(callInfo =>
+            {
+                var query = callInfo.ArgAt<LedgerJournalEntryQuery>(0);
+                return Task.FromResult<IReadOnlyList<LedgerJournalEntryRecord>>(
                 (query.LedgerBookId == IntercompanyProposalTestData.BookA ? new[] { source, inverse } : targets.ToArray())
-                    .Where(record => query.JournalEntryId is null || record.Entry.JournalEntryId == query.JournalEntryId).ToArray()); });
+                    .Where(record => query.JournalEntryId is null || record.Entry.JournalEntryId == query.JournalEntryId).ToArray());
+            });
         journals.GetLedgerBookAsync(IntercompanyProposalTestData.BookB, Arg.Any<CancellationToken>()).Returns(IntercompanyProposalTestData.TargetBook());
         var period = IntercompanyProposalTestData.Period() with { StartDate = new(2026, 7, 1), EndDate = new(2026, 7, 31) };
         journals.ListPeriodsAsync(IntercompanyProposalTestData.BookB, null, null, null, Arg.Any<CancellationToken>()).Returns([period]);

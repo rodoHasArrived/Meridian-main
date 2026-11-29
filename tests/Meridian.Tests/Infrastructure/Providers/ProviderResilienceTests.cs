@@ -42,7 +42,8 @@ public sealed class CompositeSinkCircuitBreakerTests
         var mock = Substitute.For<IStorageSink>();
         var calls = 0;
         mock.AppendAsync(Arg.Any<MarketEvent>(), Arg.Any<CancellationToken>())
-            .Returns(callInfo => {
+            .Returns(callInfo =>
+            {
                 calls++;
                 if (calls > failAfterNth)
                     throw new InvalidOperationException($"Simulated sink failure on call {calls}");
@@ -140,7 +141,8 @@ public sealed class CompositeSinkCircuitBreakerTests
         var callCount = 0;
         var failingSink = Substitute.For<IStorageSink>();
         failingSink.AppendAsync(Arg.Any<MarketEvent>(), Arg.Any<CancellationToken>())
-                   .Returns(callInfo => {
+                   .Returns(callInfo =>
+                   {
                        callCount++;
                        if (callCount <= 2)
                            throw new InvalidOperationException("initial failure");

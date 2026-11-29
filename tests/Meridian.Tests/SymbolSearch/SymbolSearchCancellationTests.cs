@@ -15,7 +15,8 @@ public sealed class SymbolSearchCancellationTests
         using var cts = new CancellationTokenSource();
         var provider = Provider();
         provider.SearchAsync(Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
-            .Returns(callInfo => {
+            .Returns(callInfo =>
+            {
                 var ct = callInfo.ArgAt<CancellationToken>(2);
                 cts.Cancel();
                 return Task.FromCanceled<IReadOnlyList<SymbolSearchResult>>(ct);
@@ -32,7 +33,8 @@ public sealed class SymbolSearchCancellationTests
         var provider = Provider();
         var calls = 0;
         provider.SearchAsync(Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
-            .Returns(_ => {
+            .Returns(_ =>
+            {
                 if (++calls == 1)
                     cts.Cancel();
                 return Task.FromResult<IReadOnlyList<SymbolSearchResult>>([]);
@@ -65,7 +67,8 @@ public sealed class SymbolSearchCancellationTests
         using var cts = new CancellationTokenSource();
         var provider = Provider();
         provider.GetDetailsAsync(Arg.Any<SymbolId>(), Arg.Any<CancellationToken>())
-            .Returns(callInfo => {
+            .Returns(callInfo =>
+            {
                 var ct = callInfo.ArgAt<CancellationToken>(1);
                 cts.Cancel();
                 return Task.FromCanceled<SymbolDetails?>(ct);
@@ -80,7 +83,8 @@ public sealed class SymbolSearchCancellationTests
     {
         using var cts = new CancellationTokenSource();
         var provider = Provider();
-        provider.IsAvailableAsync(Arg.Any<CancellationToken>()).Returns(callInfo => {
+        provider.IsAvailableAsync(Arg.Any<CancellationToken>()).Returns(callInfo =>
+        {
             var ct = callInfo.ArgAt<CancellationToken>(0);
             cts.Cancel();
             return Task.FromCanceled<bool>(ct);

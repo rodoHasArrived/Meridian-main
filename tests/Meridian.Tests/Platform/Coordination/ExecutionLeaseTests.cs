@@ -111,12 +111,21 @@ public sealed class ExecutionLeaseTests : IDisposable
         var store = Substitute.For<ICoordinationStore>();
         store.TryAcquireLeaseAsync(Arg.Any<string>(), Arg.Any<string>(),
                 Arg.Any<TimeSpan>(), Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>())
-            .Returns(callInfo => { var resource = callInfo.ArgAt<string>(0); var owner = callInfo.ArgAt<string>(1); var ttl = callInfo.ArgAt<TimeSpan>(2); var delay = callInfo.ArgAt<TimeSpan>(3); var ct = callInfo.ArgAt<CancellationToken>(4); return new LeaseAcquireResult(true, false,
+            .Returns(callInfo =>
+            {
+                var resource = callInfo.ArgAt<string>(0);
+                var owner = callInfo.ArgAt<string>(1);
+                var ttl = callInfo.ArgAt<TimeSpan>(2);
+                var delay = callInfo.ArgAt<TimeSpan>(3);
+                var ct = callInfo.ArgAt<CancellationToken>(4);
+                return new LeaseAcquireResult(true, false,
                     new LeaseRecord(resource, owner, 1, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow + ttl, DateTimeOffset.UtcNow),
-                    null, null, null); });
+                    null, null, null);
+            });
         store.ExecuteUnderLeaseAsync(Arg.Any<LeaseRecord>(),
                 Arg.Any<Func<CancellationToken, Task>>(), Arg.Any<CancellationToken>())
-            .Returns(async callInfo => {
+            .Returns(async callInfo =>
+            {
                 var lease = callInfo.ArgAt<LeaseRecord>(0);
                 var action = callInfo.ArgAt<Func<CancellationToken, Task>>(1);
                 var ct = callInfo.ArgAt<CancellationToken>(2);
@@ -168,7 +177,8 @@ public sealed class ExecutionLeaseTests : IDisposable
         var store = Substitute.For<ICoordinationStore>();
         store.TryAcquireLeaseAsync(Arg.Any<string>(), Arg.Any<string>(),
                 Arg.Any<TimeSpan>(), Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>())
-            .Returns(callInfo => {
+            .Returns(callInfo =>
+            {
                 var resource = callInfo.ArgAt<string>(0);
                 var owner = callInfo.ArgAt<string>(1);
                 var ttl = callInfo.ArgAt<TimeSpan>(2);

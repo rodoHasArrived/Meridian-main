@@ -87,7 +87,8 @@ public sealed partial class FinancialOperationsCommandCenterReadServiceTests
         var reader = Substitute.For<IAccountingCloseManagementService>();
         var reads = 0;
         reader.GetPeriodPlanScopedAsync(workflow.WorkflowId, Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
-            .Returns(async _ => {
+            .Returns(async _ =>
+            {
                 var captured = await plans.GetPeriodPlanAsync(workflow.WorkflowId);
                 if (++reads == 1)
                 {

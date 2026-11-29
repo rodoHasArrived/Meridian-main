@@ -191,7 +191,8 @@ public sealed partial class SecurityMasterGovernedConcurrencyPostgresTests(Secur
         options ??= fixture.Options;
         var query = Substitute.For<ISecurityMasterWorkbenchQueryService>();
         query.GetInstrumentPassportAsync(id, Arg.Any<string?>(), Arg.Any<CancellationToken>())
-            .Returns(async _ => {
+            .Returns(async _ =>
+            {
                 if (beforeValidation is not null)
                     await beforeValidation();
                 return new InstrumentPassportDto(id, null!,

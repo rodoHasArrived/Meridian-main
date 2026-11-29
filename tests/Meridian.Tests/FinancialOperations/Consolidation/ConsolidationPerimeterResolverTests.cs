@@ -215,10 +215,10 @@ public sealed class ConsolidationPerimeterResolverTests
         var graph = Graph();
         var authority = Substitute.For<IFundStructureService>();
         authority.GetOrganizationStructureAsync(Arg.Any<OrganizationStructureQuery>(), Arg.Any<CancellationToken>()).Returns(_ => graph, _ => graph with
-            {
-                OwnershipLinks = graph.OwnershipLinks.Select(link => link.ChildNodeId == FirstId
-                ? link with { OwnershipPercent = 75m } : link).ToArray()
-            });
+        {
+            OwnershipLinks = graph.OwnershipLinks.Select(link => link.ChildNodeId == FirstId
+            ? link with { OwnershipPercent = 75m } : link).ToArray()
+        });
         var service = new ConsolidationPerimeterResolver(authority);
 
         await service.ResolveAsync(OrganizationId, RootId, AsOf);

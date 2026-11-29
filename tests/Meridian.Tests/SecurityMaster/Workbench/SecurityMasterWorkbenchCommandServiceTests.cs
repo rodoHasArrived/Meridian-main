@@ -3122,7 +3122,8 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
                 : null);
         harness.Overrides.PatchAsync(
                 Arg.Any<Guid>(), Arg.Any<OperatorOverridesPatchRequest>(), Arg.Any<string>(), Arg.Any<CancellationToken>(), Arg.Any<long?>())
-            .Returns(callInfo => {
+            .Returns(callInfo =>
+            {
                 var id = callInfo.ArgAt<Guid>(0);
                 var actor = callInfo.ArgAt<string>(2);
                 patched = true;
@@ -3282,7 +3283,8 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
         var decided = false;
         harness.Overrides.PatchAsync(
                 SecurityId, Arg.Any<OperatorOverridesPatchRequest>(), Arg.Any<string>(), Arg.Any<CancellationToken>(), Arg.Any<long?>())
-            .Returns(callInfo => {
+            .Returns(callInfo =>
+            {
                 var id = callInfo.ArgAt<Guid>(0);
                 var patch = callInfo.ArgAt<OperatorOverridesPatchRequest>(1);
                 var actor = callInfo.ArgAt<string>(2);

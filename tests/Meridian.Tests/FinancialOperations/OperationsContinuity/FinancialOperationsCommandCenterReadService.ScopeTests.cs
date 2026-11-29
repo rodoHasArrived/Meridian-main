@@ -169,8 +169,12 @@ public sealed partial class FinancialOperationsCommandCenterReadServiceTests
     {
         var source = Substitute.For<ICloseReadinessSubjectSource>();
         source.GetSubjectAsync(Arg.Any<CloseReadinessScopeDto>(), Arg.Any<CancellationToken>())
-            .Returns(callInfo => { var scope = callInfo.ArgAt<CloseReadinessScopeDto>(0); return new CloseReadinessSubjectDto(scope, "Ready", DateTimeOffset.UtcNow, "membership-v1",
-                    [scope.FundAccountId!.Value.ToString("D"), scope.EntityId!]); });
+            .Returns(callInfo =>
+            {
+                var scope = callInfo.ArgAt<CloseReadinessScopeDto>(0);
+                return new CloseReadinessSubjectDto(scope, "Ready", DateTimeOffset.UtcNow, "membership-v1",
+                    [scope.FundAccountId!.Value.ToString("D"), scope.EntityId!]);
+            });
         return source;
     }
 

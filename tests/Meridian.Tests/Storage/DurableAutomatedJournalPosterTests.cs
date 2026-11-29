@@ -159,7 +159,10 @@ public sealed class DurableAutomatedJournalPosterTests
         store.GetByAggregateAsync(approval.ApprovalId, Arg.Any<CancellationToken>())
             .Returns(_ => retained is null ? [] : [retained]);
         store.AppendAsync(Arg.Any<LedgerJournalEntryWrite>(), Arg.Any<CancellationToken>())
-            .Returns(Task.CompletedTask).AndDoes(callInfo => { var write = callInfo.ArgAt<LedgerJournalEntryWrite>(0); retained = new LedgerJournalEntryRecord(
+            .Returns(Task.CompletedTask).AndDoes(callInfo =>
+            {
+                var write = callInfo.ArgAt<LedgerJournalEntryWrite>(0);
+                retained = new LedgerJournalEntryRecord(
                     write.Entry,
                     write.AggregateId,
                     write.PeriodId,
@@ -175,7 +178,8 @@ public sealed class DurableAutomatedJournalPosterTests
                     write.SourceEventId,
                     write.SourceJournalEntryId,
                     write.PostingKind,
-                    write.AdjustmentApproval); });
+                    write.AdjustmentApproval);
+            });
         var poster = new DurableAutomatedJournalPoster(store);
 
         await poster.PostAsync(

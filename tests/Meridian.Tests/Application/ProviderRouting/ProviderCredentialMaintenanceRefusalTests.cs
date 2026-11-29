@@ -97,7 +97,8 @@ public sealed class ProviderCredentialMaintenanceRefusalTests : IDisposable
         var tracker = new ProviderRuntimeCredentialApplicationTracker();
         var applier = Substitute.For<IProviderRuntimeCredentialApplier>();
         applier.StopAndDrainAsync(Arg.Any<ProviderRuntimeCredentialBinding>(), Arg.Any<CancellationToken>())
-            .Returns(callInfo => {
+            .Returns(callInfo =>
+            {
                 var binding = callInfo.ArgAt<ProviderRuntimeCredentialBinding>(0);
                 binding.ConnectionId.Should().Be(Scope.ConnectionId);
                 Config.LoadRequired().ProviderConnections!.Connections!.Single().Enabled.Should().BeTrue();

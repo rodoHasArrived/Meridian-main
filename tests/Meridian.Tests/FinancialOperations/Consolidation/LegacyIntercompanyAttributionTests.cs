@@ -183,11 +183,13 @@ public sealed class LegacyIntercompanyAttributionTests
         var actions = new List<string>();
         var (_, validator, first) = Setup(superseded: true, configureAuthorities: (bindings, arrangements) =>
         {
-            bindings.AcquireAuthorityLeaseAsync(Arg.Any<CancellationToken>()).Returns(_ => {
+            bindings.AcquireAuthorityLeaseAsync(Arg.Any<CancellationToken>()).Returns(_ =>
+            {
                 actions.Add("acquire-binding");
                 return new TrackedLease(() => actions.Add("release-binding"));
             });
-            arrangements.AcquireAuthorityLeaseAsync(Arg.Any<CancellationToken>()).Returns(_ => {
+            arrangements.AcquireAuthorityLeaseAsync(Arg.Any<CancellationToken>()).Returns(_ =>
+            {
                 actions.Add("acquire-arrangement");
                 return new TrackedLease(() => actions.Add("release-arrangement"));
             });

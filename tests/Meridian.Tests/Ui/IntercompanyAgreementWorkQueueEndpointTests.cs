@@ -47,7 +47,8 @@ public sealed class IntercompanyAgreementWorkQueueEndpointTests
         IHttpContextAccessor? accessor = null;
         service.GetAsync(Arg.Any<IntercompanyAgreementCallContext>(), Arg.Any<string>(),
                 Arg.Any<IntercompanyObligationMonitorRequestDto>(), Arg.Any<CancellationToken>())
-            .Returns(callInfo => {
+            .Returns(callInfo =>
+            {
                 var context = callInfo.ArgAt<IntercompanyAgreementCallContext>(0);
                 var company = callInfo.ArgAt<string?>(1);
                 var scope = callInfo.ArgAt<IntercompanyObligationMonitorRequestDto>(2);
@@ -94,9 +95,16 @@ public sealed class IntercompanyAgreementWorkQueueEndpointTests
         var scoped = Substitute.For<IScopedAuthorizationService>();
         scoped.AuthorizeManyAsync("operator-a", Arg.Any<UserPermission>(), AccessScopeKindDto.LegalEntity,
                 Arg.Any<IReadOnlyCollection<Guid>>(), permissions, Arg.Any<CancellationToken>())
-            .Returns(callInfo => { var actor = callInfo.ArgAt<string>(0); var required = callInfo.ArgAt<UserPermission>(1); var kind = callInfo.ArgAt<AccessScopeKindDto>(2); var ids = callInfo.ArgAt<IReadOnlyCollection<Guid>>(3); return (IReadOnlyDictionary<Guid, ScopedAuthorizationDecisionDto>)ids.ToDictionary(id => id,
+            .Returns(callInfo =>
+            {
+                var actor = callInfo.ArgAt<string>(0);
+                var required = callInfo.ArgAt<UserPermission>(1);
+                var kind = callInfo.ArgAt<AccessScopeKindDto>(2);
+                var ids = callInfo.ArgAt<IReadOnlyCollection<Guid>>(3);
+                return (IReadOnlyDictionary<Guid, ScopedAuthorizationDecisionDto>)ids.ToDictionary(id => id,
                     id => new ScopedAuthorizationDecisionDto(required == UserPermission.ViewLedgerReports || id == EntityId,
-                        actor, required, kind, id, "Synthetic scoped grant")); });
+                        actor, required, kind, id, "Synthetic scoped grant"));
+            });
         var structure = Substitute.For<IFundStructureStore>();
         structure.GetNodeTenantsAsync(Arg.Any<CancellationToken>()).Returns(new FundStructureTenantMap(
             true, new Dictionary<Guid, string> { [EntityId] = "tenant-a", [otherParty] = "tenant-a" }));

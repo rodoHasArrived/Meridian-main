@@ -136,16 +136,27 @@ public sealed class IntercompanyBalanceScheduleTests
         journals.GetLedgerBookAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
             .Returns(callInfo => { var book = callInfo.ArgAt<Guid>(0); return Task.FromResult<LedgerBookRecord?>(book == sourceBook.LedgerBookId ? sourceBook : targetBook); });
         journals.QueryAsync(Arg.Any<LedgerJournalEntryQuery>(), Arg.Any<CancellationToken>())
-            .Returns(callInfo => { var query = callInfo.ArgAt<LedgerJournalEntryQuery>(0); return Task.FromResult<IReadOnlyList<LedgerJournalEntryRecord>>(
-                (query.LedgerBookId == sourceBook.LedgerBookId ? sourceRecords : targetRecords).ToArray()); });
+            .Returns(callInfo =>
+            {
+                var query = callInfo.ArgAt<LedgerJournalEntryQuery>(0);
+                return Task.FromResult<IReadOnlyList<LedgerJournalEntryRecord>>(
+                (query.LedgerBookId == sourceBook.LedgerBookId ? sourceRecords : targetRecords).ToArray());
+            });
         var bindings = Substitute.For<IIntercompanyAccountBindingStore>();
         bindings.AcquireAuthorityLeaseAsync(Arg.Any<CancellationToken>()).Returns(EmptyLedgerAuthorityLease.Instance);
         bindings.HistoryAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(callInfo => { var book = callInfo.ArgAt<Guid>(0); return Task.FromResult<IReadOnlyList<IntercompanyAccountBindingDto>>(canonicalWithoutMetadata ? [] : book == sourceBook.LedgerBookId ? [sourceBinding] : [targetBinding]); });
         var configuration = Substitute.For<IAccountingConfigurationStore>();
         configuration.GetAsync(Arg.Any<string>(), Arg.Any<Guid?>(), Arg.Any<CancellationToken>(), tenant, company)
-            .Returns(callInfo => { var fund = callInfo.ArgAt<string>(0); var book = callInfo.ArgAt<Guid?>(1); var scopeTenant = callInfo.ArgAt<string?>(3); var scopeCompany = callInfo.ArgAt<string?>(4); return Task.FromResult<AccountingConfigurationWorkspaceDto?>(
+            .Returns(callInfo =>
+            {
+                var fund = callInfo.ArgAt<string>(0);
+                var book = callInfo.ArgAt<Guid?>(1);
+                var scopeTenant = callInfo.ArgAt<string?>(3);
+                var scopeCompany = callInfo.ArgAt<string?>(4);
+                return Task.FromResult<AccountingConfigurationWorkspaceDto?>(
                 new(fund, book, AccountingConfigurationStatusDto.Active, "v1", IntercompanyProposalTestData.Now, [],
-                    canonicalWithoutMetadata ? [] : book == sourceBook.LedgerBookId ? [sourceChart] : [targetChart], [], [], [], [])); });
+                    canonicalWithoutMetadata ? [] : book == sourceBook.LedgerBookId ? [sourceChart] : [targetChart], [], [], [], []));
+            });
         var ownership = Substitute.For<IFundProfileTenancyRegistry>();
         ownership.ResolveAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(callInfo => { var fund = callInfo.ArgAt<string>(0); return Task.FromResult<FundProfileOwnership?>(new(fund, tenant, company)); });
         var agreements = Substitute.For<IIntercompanyAccountingArrangementStore>();

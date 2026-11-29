@@ -92,7 +92,8 @@ public sealed class IntercompanyAgreementWorkQueueAdversarialTests
         var captures = 0;
         fixture.Monitor.EvaluateAsync(Arg.Any<IntercompanyAgreementCallContext>(),
                 Arg.Any<string>(), Arg.Any<IntercompanyObligationMonitorRequestDto>(), Arg.Any<CancellationToken>())
-            .Returns(callInfo => {
+            .Returns(callInfo =>
+            {
                 var context = callInfo.ArgAt<IntercompanyAgreementCallContext>(0);
                 var company = callInfo.ArgAt<string>(1);
                 var scope = callInfo.ArgAt<IntercompanyObligationMonitorRequestDto>(2);

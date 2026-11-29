@@ -205,8 +205,12 @@ public sealed class IntercompanyProposalDestinationAuthorityTests
                 FundStructureNodeKindDto.Entity, "Source", "USD", IntercompanyProposalTestData.Now, IntercompanyProposalTestData.Now);
             var journals = Substitute.For<ILedgerJournalStore>();
             journals.GetLedgerBookAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
-                .Returns(callInfo => { var book = callInfo.ArgAt<Guid>(0); return book == IntercompanyProposalTestData.BookA ? sourceBook
-                    : book == IntercompanyProposalTestData.BookB ? IntercompanyProposalTestData.TargetBook() : null; });
+                .Returns(callInfo =>
+                {
+                    var book = callInfo.ArgAt<Guid>(0);
+                    return book == IntercompanyProposalTestData.BookA ? sourceBook
+                    : book == IntercompanyProposalTestData.BookB ? IntercompanyProposalTestData.TargetBook() : null;
+                });
             journals.QueryAsync(Arg.Any<LedgerJournalEntryQuery>(), Arg.Any<CancellationToken>())
                 .Returns(callInfo => { var query = callInfo.ArgAt<LedgerJournalEntryQuery>(0); return (query.LedgerBookId == IntercompanyProposalTestData.BookA ? _source : _target).ToArray(); });
             var arrangements = Substitute.For<IIntercompanyAccountingArrangementStore>();

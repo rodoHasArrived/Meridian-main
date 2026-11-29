@@ -21,7 +21,8 @@ public sealed class LiveBrokeragePortfolioSyncServiceTests
         var originalPortfolio = fixture.Current;
         var reads = 0;
         ((IBrokeragePortfolioSync)fixture.Gateway).GetPortfolioSnapshotAsync("broker-a", Arg.Any<CancellationToken>())
-            .Returns(_ => {
+            .Returns(_ =>
+            {
                 if (++reads == 2)
                     fixture.BrokerOrders = [Broker(fixture.Order() with { OrderId = "externally-accepted-order" })];
                 return originalPortfolio;
@@ -50,7 +51,8 @@ public sealed class LiveBrokeragePortfolioSyncServiceTests
         fixture.BrokerOrders = [Broker(fixture.LocalOrders[0])];
         var reads = 0;
         ((IBrokeragePortfolioSync)fixture.Gateway).GetPortfolioSnapshotAsync("broker-a", Arg.Any<CancellationToken>())
-            .Returns(_ => {
+            .Returns(_ =>
+            {
                 if (++reads == 2)
                     fixture.BrokerOrders = [fixture.BrokerOrders[0] with { LimitPrice = 110m }];
                 return fixture.Current;
@@ -365,7 +367,8 @@ public sealed class LiveBrokeragePortfolioSyncServiceTests
     {
         var fixture = new Fixture();
         ((IBrokeragePortfolioSync)fixture.Gateway).GetPortfolioSnapshotAsync("broker-a", Arg.Any<CancellationToken>())
-            .Returns(_ => {
+            .Returns(_ =>
+            {
                 fixture.Service.InvalidateAccountBinding(fixture.AccountId, "alpaca", "broker-b");
                 return fixture.Current;
             });
@@ -468,12 +471,12 @@ public sealed class LiveBrokeragePortfolioSyncServiceTests
         ((IBrokerageAccountIdentity)fixture.Gateway).IdentifiesConnectedAccount(Arg.Any<string>())
             .Returns(callInfo => { var id = callInfo.ArgAt<string>(0); return id is "broker-a" or "broker-a-uuid"; });
         // The gateway answers under the name the caller used.
-                ((IBrokeragePortfolioSync)fixture.Gateway).GetPortfolioSnapshotAsync("broker-a-uuid", Arg.Any<CancellationToken>())
-            .Returns(_ => fixture.Current with
-            {
-                Account = fixture.Current.Account with { AccountId = "broker-a-uuid" },
-                AccountSnapshot = fixture.Current.AccountSnapshot! with { AccountId = "broker-a-uuid" }
-            });
+        ((IBrokeragePortfolioSync)fixture.Gateway).GetPortfolioSnapshotAsync("broker-a-uuid", Arg.Any<CancellationToken>())
+    .Returns(_ => fixture.Current with
+    {
+        Account = fixture.Current.Account with { AccountId = "broker-a-uuid" },
+        AccountSnapshot = fixture.Current.AccountSnapshot! with { AccountId = "broker-a-uuid" }
+    });
 
         var aliased = await fixture.Service.SynchronizeAsync(fixture.AccountId, "broker-a-uuid");
         var second = await fixture.Service.SynchronizeAsync(Guid.NewGuid(), "broker-a");

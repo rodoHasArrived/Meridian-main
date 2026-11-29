@@ -210,7 +210,8 @@ public sealed class FixtureDataServiceTests
         TimeSpan? scheduledPeriod = null;
         timeProvider.CreateTimer(
                 Arg.Any<TimerCallback>(), Arg.Any<object?>(), Arg.Any<TimeSpan>(), Arg.Any<TimeSpan>())
-            .Returns(Substitute.For<ITimer>()).AndDoes(callInfo => {
+            .Returns(Substitute.For<ITimer>()).AndDoes(callInfo =>
+            {
                 var callback = callInfo.ArgAt<TimerCallback>(0);
                 var state = callInfo.ArgAt<object?>(1);
                 var dueTime = callInfo.ArgAt<TimeSpan>(2);

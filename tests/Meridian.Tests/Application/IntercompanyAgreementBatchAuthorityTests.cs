@@ -26,8 +26,12 @@ public sealed class IntercompanyAgreementBatchAuthorityTests
         var lease = Substitute.For<IIntercompanyAgreementPostingLease>();
         lease.Agreements.Returns([state]);
         lease.GetLegalEntityAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
-            .Returns(callInfo => { var id = callInfo.ArgAt<Guid>(0); return new LegalEntitySummaryDto(id, LegalEntityTypeDto.Fund,
-                id.ToString("N"), "Entity", "US", "USD", true, start, null); });
+            .Returns(callInfo =>
+            {
+                var id = callInfo.ArgAt<Guid>(0);
+                return new LegalEntitySummaryDto(id, LegalEntityTypeDto.Fund,
+                id.ToString("N"), "Entity", "US", "USD", true, start, null);
+            });
         lease.DisposeAsync().Returns(ValueTask.CompletedTask);
         var store = Substitute.For<IIntercompanyAgreementStore>();
         store.AcquirePostingLeaseAsync("tenant", Arg.Is<IReadOnlyList<Guid>>(ids => ids.Count == 1 && ids[0] == agreementId),

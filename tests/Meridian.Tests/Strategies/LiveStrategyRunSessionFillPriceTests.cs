@@ -81,23 +81,27 @@ public sealed class LiveStrategyRunSessionFillPriceTests
 
             var orders = Substitute.For<ExecutionSdk.IOrderManager>();
             orders.PlaceOrderAsync(Arg.Any<ExecutionSdk.OrderRequest>(), Arg.Any<CancellationToken>())
-                .Returns(callInfo => { var request = callInfo.ArgAt<ExecutionSdk.OrderRequest>(0); return new ExecutionSdk.OrderResult
+                .Returns(callInfo =>
                 {
-                    Success = true,
-                    OrderId = request.ClientOrderId!,
-                    OrderState = new ExecutionSdk.OrderState
+                    var request = callInfo.ArgAt<ExecutionSdk.OrderRequest>(0);
+                    return new ExecutionSdk.OrderResult
                     {
+                        Success = true,
                         OrderId = request.ClientOrderId!,
-                        Symbol = request.Symbol,
-                        Side = request.Side,
-                        Type = request.Type,
-                        Quantity = request.Quantity,
-                        FilledQuantity = request.Quantity,
-                        Status = ExecutionSdk.OrderStatus.Filled,
-                        AverageFillPrice = averageFillPrice,
-                        LastUpdatedAt = DateTimeOffset.UtcNow
-                    }
-                }; });
+                        OrderState = new ExecutionSdk.OrderState
+                        {
+                            OrderId = request.ClientOrderId!,
+                            Symbol = request.Symbol,
+                            Side = request.Side,
+                            Type = request.Type,
+                            Quantity = request.Quantity,
+                            FilledQuantity = request.Quantity,
+                            Status = ExecutionSdk.OrderStatus.Filled,
+                            AverageFillPrice = averageFillPrice,
+                            LastUpdatedAt = DateTimeOffset.UtcNow
+                        }
+                    };
+                });
 
             Session = new LiveStrategyRunSession(run, Strategy, context, new OneEventFeed(),
                 orders, repository, auditTrail: null,

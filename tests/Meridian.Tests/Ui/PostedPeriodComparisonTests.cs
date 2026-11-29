@@ -314,9 +314,13 @@ public sealed class PostedPeriodComparisonTests
         fixture.Journals.ListPeriodsAsync(BookId, null, null, null, Arg.Any<CancellationToken>())
             .Returns([fixture.Current, .. earlier]);
         fixture.Journals.QueryAsync(Arg.Any<LedgerJournalEntryQuery>(), Arg.Any<CancellationToken>())
-            .Returns(callInfo => { var query = callInfo.ArgAt<LedgerJournalEntryQuery>(0); return query.PeriodId is { } periodId
+            .Returns(callInfo =>
+            {
+                var query = callInfo.ArgAt<LedgerJournalEntryQuery>(0);
+                return query.PeriodId is { } periodId
                 ? records.Where(record => record.PeriodId == periodId).ToArray()
-                : records.ToArray(); });
+                : records.ToArray();
+            });
         return records;
     }
 

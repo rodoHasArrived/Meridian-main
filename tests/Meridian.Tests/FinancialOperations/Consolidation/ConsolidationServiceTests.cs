@@ -399,10 +399,14 @@ public sealed partial class ConsolidationServiceTests
             Store.ListLedgerBooksAsync(Profile, Arg.Any<Guid?>(), FundStructureNodeKindDto.Entity, Arg.Any<CancellationToken>())
                 .Returns(callInfo => { var node = callInfo.ArgAt<Guid?>(1); return (IReadOnlyList<LedgerBookRecord>)books.Where(book => book.FundStructureNodeId == node).ToArray(); });
             Store.QueryAsync(Arg.Any<LedgerJournalEntryQuery>(), Arg.Any<CancellationToken>())
-                .Returns(callInfo => { var query = callInfo.ArgAt<LedgerJournalEntryQuery>(0); return (IReadOnlyList<LedgerJournalEntryRecord>)_records[query.LedgerBookId!.Value]
+                .Returns(callInfo =>
+                {
+                    var query = callInfo.ArgAt<LedgerJournalEntryQuery>(0);
+                    return (IReadOnlyList<LedgerJournalEntryRecord>)_records[query.LedgerBookId!.Value]
                         .Where(record => !query.EffectiveTo.HasValue ||
                             (record.Entry.Metadata.EffectiveDate ?? DateOnly.FromDateTime(record.Entry.Timestamp.UtcDateTime)) <= query.EffectiveTo.Value)
-                        .ToArray(); });
+                        .ToArray();
+                });
             Service = new ConsolidationService(new ConsolidationPerimeterResolver(Structure), Store,
                 Policies, new AccountingJournalDraftService(Policies, new AccountingBasisProjectionService(Policies)));
             AddSource(FirstBookId, FirstId, 1,

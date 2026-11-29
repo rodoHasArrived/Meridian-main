@@ -199,7 +199,8 @@ public sealed class ProviderRuntimeCredentialQuiescenceTests : IDisposable
         using var cancellation = new CancellationTokenSource();
         var client = Substitute.For<IQuickBooksOnlineClient>();
         client.RefreshAccessTokenAsync(Arg.Any<QuickBooksOnlineConnection>(), Arg.Any<CancellationToken>())
-            .Returns(callInfo => {
+            .Returns(callInfo =>
+            {
                 var connection = callInfo.ArgAt<QuickBooksOnlineConnection>(0);
                 var ct = callInfo.ArgAt<CancellationToken>(1);
                 connection.RefreshToken.Should().Be("original-refresh");
@@ -208,7 +209,8 @@ public sealed class ProviderRuntimeCredentialQuiescenceTests : IDisposable
                 return Task.FromResult(new QuickBooksOnlineTokenExchangeResult("synthetic-access", "rotated-refresh", DateTimeOffset.UtcNow.AddHours(1), []));
             });
         client.VerifyCompanyAsync(Arg.Any<QuickBooksOnlineConnection>(), "synthetic-access", Arg.Any<CancellationToken>())
-            .Returns(callInfo => {
+            .Returns(callInfo =>
+            {
                 var connection = callInfo.ArgAt<QuickBooksOnlineConnection>(0);
                 var access = callInfo.ArgAt<string>(1);
                 var ct = callInfo.ArgAt<CancellationToken>(2);

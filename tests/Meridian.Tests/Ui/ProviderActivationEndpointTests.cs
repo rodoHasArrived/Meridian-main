@@ -24,6 +24,21 @@ namespace Meridian.Tests.Ui;
 
 public sealed class ProviderActivationEndpointTests
 {
+    // Stands in for an interface mock with CallBase: every default interface member runs as
+    // declared (diagnostics snapshot, metadata, capabilities), and the abstract members return
+    // empty defaults. A substitute would answer the default members with auto values instead.
+    private sealed class DefaultMembersMarketDataClient : IMarketDataClient
+    {
+        public bool IsEnabled => true;
+        public Task ConnectAsync(CancellationToken ct = default) => Task.CompletedTask;
+        public Task DisconnectAsync(CancellationToken ct = default) => Task.CompletedTask;
+        public int SubscribeMarketDepth(SymbolConfig cfg) => 0;
+        public void UnsubscribeMarketDepth(int subscriptionId) { }
+        public int SubscribeTrades(SymbolConfig cfg) => 0;
+        public void UnsubscribeTrades(int subscriptionId) { }
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
     [Fact]
     public async Task SingleSourceToggleReportsNoRuntimeEffectAndPreservesRunningEvidence()
     {
@@ -34,10 +49,9 @@ public sealed class ProviderActivationEndpointTests
             new AppConfig(DataSources: new DataSourcesConfig(Sources: [source])), AppConfigJsonOptions.Write));
         await using var applier = new CollectorConfigurationRuntime(store, new SingleSourceProviderConfigApplier(),
             store.LoadRequired(), Log.Logger, CancellationToken.None);
-        var clientMock = Substitute.ForPartsOf<IMarketDataClient>();
-        clientMock.IsEnabled.Returns(true);
+        var streamingClient = new DefaultMembersMarketDataClient();
         using var activation = new StreamingProviderActivation(store.ConfigPath,
-            new Dictionary<string, IMarketDataClient> { ["ibkr"] = clientMock }, [], null, null);
+            new Dictionary<string, IMarketDataClient> { ["ibkr"] = streamingClient }, [], null, null);
         activation.MarkConnected();
         await using var app = await fixture.CreateAppAsync(UserPermission.ViewConfig);
         using var client = app.GetTestClient();

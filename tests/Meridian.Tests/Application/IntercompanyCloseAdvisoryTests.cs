@@ -53,7 +53,8 @@ public sealed class IntercompanyCloseAdvisoryTests
         using var cancellation = new CancellationTokenSource();
         var source = Substitute.For<IIntercompanyCloseAdvisorySource>();
         source.GetAsync(Arg.Any<CloseReadinessScopeDto>(), Arg.Any<string?>(), Arg.Any<string?>(),
-            Arg.Any<CancellationToken>()).Returns(callInfo => {
+            Arg.Any<CancellationToken>()).Returns(callInfo =>
+            {
                 var ct = callInfo.ArgAt<CancellationToken>(3);
                 cancellation.Cancel();
                 return Task.FromCanceled<IntercompanyObligationMonitorDto>(ct);

@@ -169,7 +169,8 @@ public sealed partial class ConsolidationServiceTests
         engine.Store.GetByAggregateAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
             .Returns(callInfo => { var id = callInfo.ArgAt<Guid>(0); return (IReadOnlyList<LedgerJournalEntryRecord>)engine.Records[id].ToArray(); });
         engine.Store.AppendAsync(Arg.Any<LedgerJournalEntryWrite>(), Arg.Any<CancellationToken>())
-            .Returns(callInfo => {
+            .Returns(callInfo =>
+            {
                 var raw = callInfo.ArgAt<LedgerJournalEntryWrite>(0);
                 var write = AccountingPostingCommandValidator.NormalizeAndValidate(raw);
                 LedgerPeriodPostingGuard.Validate(write, calculation.Period);

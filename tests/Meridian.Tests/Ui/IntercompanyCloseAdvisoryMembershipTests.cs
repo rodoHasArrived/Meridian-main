@@ -263,7 +263,8 @@ public sealed class IntercompanyCloseAdvisoryMembershipTests
             var nativeSubjects = new CloseReadinessSubjectSource(books, Accounts);
             var subjects = Substitute.For<ICloseReadinessSubjectSource>();
             subjects.GetSubjectAsync(Arg.Any<CloseReadinessScopeDto>(), Arg.Any<CancellationToken>())
-                .Returns(async callInfo => {
+                .Returns(async callInfo =>
+                {
                     var scope = callInfo.ArgAt<CloseReadinessScopeDto>(0);
                     var ct = callInfo.ArgAt<CancellationToken>(1);
                     var subject = await nativeSubjects.GetSubjectAsync(scope, ct);
@@ -274,8 +275,15 @@ public sealed class IntercompanyCloseAdvisoryMembershipTests
             var authorization = Substitute.For<IScopedAuthorizationService>();
             authorization.AuthorizeManyAsync(Actor, UserPermission.ViewLedgerReports, AccessScopeKindDto.LegalEntity,
                 Arg.Any<IReadOnlyCollection<Guid>>(), UserPermission.ViewLedgerReports, Arg.Any<CancellationToken>())
-                .Returns(callInfo => { var actor = callInfo.ArgAt<string>(0); var permission = callInfo.ArgAt<UserPermission>(1); var scope = callInfo.ArgAt<AccessScopeKindDto>(2); var ids = callInfo.ArgAt<IReadOnlyCollection<Guid>>(3); return (IReadOnlyDictionary<Guid, ScopedAuthorizationDecisionDto>)ids.ToDictionary(id => id,
-                        id => new ScopedAuthorizationDecisionDto(EntityReportAllowed && id == EntityId, actor, permission, scope, id, "Synthetic reporting decision")); });
+                .Returns(callInfo =>
+                {
+                    var actor = callInfo.ArgAt<string>(0);
+                    var permission = callInfo.ArgAt<UserPermission>(1);
+                    var scope = callInfo.ArgAt<AccessScopeKindDto>(2);
+                    var ids = callInfo.ArgAt<IReadOnlyCollection<Guid>>(3);
+                    return (IReadOnlyDictionary<Guid, ScopedAuthorizationDecisionDto>)ids.ToDictionary(id => id,
+                        id => new ScopedAuthorizationDecisionDto(EntityReportAllowed && id == EntityId, actor, permission, scope, id, "Synthetic reporting decision"));
+                });
             var accessor = new HttpContextAccessor { HttpContext = Http };
             var access = new HttpContextIntercompanyAgreementAccessAuthority(accessor, structure);
             Schedules.GetAsync(Tenant, Company, Book.FundProfileId, Book.LedgerBookId, Period.EndDate, Arg.Any<CancellationToken>())
@@ -286,7 +294,8 @@ public sealed class IntercompanyCloseAdvisoryMembershipTests
             lifecycle.GetAsync(EntityId, null, Arg.Any<CancellationToken>()).Returns((EntityLifecycleRevisionDto?)null);
             var nativeMonitor = new IntercompanyObligationMonitorService(Schedules, Agreements, lifecycle, journals, access);
             Monitor.EvaluateAsync(new(Tenant, Actor), Company, Arg.Any<IntercompanyObligationMonitorRequestDto>(), Arg.Any<CancellationToken>())
-                .Returns(callInfo => {
+                .Returns(callInfo =>
+                {
                     var context = callInfo.ArgAt<IntercompanyAgreementCallContext>(0);
                     var company = callInfo.ArgAt<string?>(1);
                     var request = callInfo.ArgAt<IntercompanyObligationMonitorRequestDto>(2);

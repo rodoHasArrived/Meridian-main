@@ -194,7 +194,8 @@ public sealed class OnboardingOpeningStateSourceTests
             Accounts.GetBalanceTimelineAsync(AccountId, Date, Date, Arg.Any<CancellationToken>())
                 .Returns(_ => Task.FromResult<IReadOnlyList<AccountBalanceSnapshotDto>>(Balance is { } balance ? [balance] : []));
             Accounts.GetCustodianPositionsAsync(AccountId, Date, Arg.Any<CancellationToken>())
-                .Returns(_ => {
+                .Returns(_ =>
+                {
                     DuringPositionRead?.Invoke();
                     return Task.FromResult(Positions);
                 });

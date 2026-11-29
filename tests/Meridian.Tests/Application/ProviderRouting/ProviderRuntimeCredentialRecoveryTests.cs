@@ -110,7 +110,8 @@ public sealed class ProviderRuntimeCredentialRecoveryTests : IDisposable
         var enteredVault = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseVault = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var store = Substitute.For<IScopedProviderCredentialStore>();
-        store.ReadScopedAsync("alpaca", Owner, Arg.Any<CancellationToken>()).Returns(async _ => {
+        store.ReadScopedAsync("alpaca", Owner, Arg.Any<CancellationToken>()).Returns(async _ =>
+        {
             enteredVault.TrySetResult();
             await releaseVault.Task;
             return credential;

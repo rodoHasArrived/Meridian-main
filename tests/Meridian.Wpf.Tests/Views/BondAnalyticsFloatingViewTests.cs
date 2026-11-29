@@ -49,7 +49,8 @@ public sealed class BondAnalyticsFloatingViewTests
             var client = Substitute.For<IWorkstationSecurityMasterApiClient>();
             var requests = new List<BondAnalyticsRequest>();
             client.GetBondAnalyticsAsync(Arg.Any<BondAnalyticsRequest>(), Arg.Any<CancellationToken>())
-                .Returns(async callInfo => {
+                .Returns(async callInfo =>
+                {
                     var request = callInfo.ArgAt<BondAnalyticsRequest>(0);
                     var token = callInfo.ArgAt<CancellationToken>(1);
                     requests.Add(request);
@@ -158,7 +159,8 @@ public sealed class BondAnalyticsFloatingViewTests
         grid.Loaded += onLoaded;
         try
         {
-            if (grid.IsLoaded) loaded.TrySetResult();
+            if (grid.IsLoaded)
+                loaded.TrySetResult();
             expander.IsExpanded = true;
             expander.BringIntoView();
             // The Material Design expander attaches its content through template bindings on the
@@ -182,8 +184,10 @@ public sealed class BondAnalyticsFloatingViewTests
         for (var index = 0; index < VisualTreeHelper.GetChildrenCount(root); index++)
         {
             var child = VisualTreeHelper.GetChild(root, index);
-            if (child is T match) yield return match;
-            foreach (var descendant in Descendants<T>(child)) yield return descendant;
+            if (child is T match)
+                yield return match;
+            foreach (var descendant in Descendants<T>(child))
+                yield return descendant;
         }
     }
 

@@ -239,9 +239,13 @@ public sealed class IntercompanyObligationExpiryChronologyTests
                 Arg.Any<IReadOnlyList<Guid>>(), Arg.Any<CancellationToken>()).Returns(true);
             var lifecycle = Substitute.For<IEntityLifecycleService>();
             lifecycle.GetAsync(Arg.Any<Guid>(), Arg.Any<long?>(), Arg.Any<CancellationToken>())
-                .Returns(callInfo => { var entity = callInfo.ArgAt<Guid>(0); return EntityLifecycleRevisionIntegrity.Seal(
+                .Returns(callInfo =>
+                {
+                    var entity = callInfo.ArgAt<Guid>(0);
+                    return EntityLifecycleRevisionIntegrity.Seal(
                     new(_context.TenantId, entity, 1, now, "operator", "Synthetic baseline", "synthetic:evidence", "", "",
-                        [new(entity, now, null, LegalEntityLifecycleStatusDto.Active, LegalEntityLifecycleEventKindDto.Other)])); });
+                        [new(entity, now, null, LegalEntityLifecycleStatusDto.Active, LegalEntityLifecycleEventKindDto.Other)]));
+                });
             _service = new(schedules, Agreements, lifecycle, journals, access);
         }
 

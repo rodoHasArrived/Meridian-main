@@ -157,14 +157,20 @@ public sealed class RecurringJournalCalculationPostgresTests
             var cashFlows = Substitute.For<Meridian.Contracts.SecurityMaster.ISecurityMasterCashFlowService>();
             cashFlows.GetProjectionAsOfAsync(securityId, Meridian.Contracts.SecurityMaster.StructuredCashFlowScenario.Base,
                     Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
-                .Returns(callInfo => { var id = callInfo.ArgAt<Guid>(0); var scenario = callInfo.ArgAt<Meridian.Contracts.SecurityMaster.StructuredCashFlowScenario>(1); var asOf = callInfo.ArgAt<DateTimeOffset>(2); return new Meridian.Contracts.SecurityMaster.StructuredCashFlowProjectionDto(id,
+                .Returns(callInfo =>
+                {
+                    var id = callInfo.ArgAt<Guid>(0);
+                    var scenario = callInfo.ArgAt<Meridian.Contracts.SecurityMaster.StructuredCashFlowScenario>(1);
+                    var asOf = callInfo.ArgAt<DateTimeOffset>(2);
+                    return new Meridian.Contracts.SecurityMaster.StructuredCashFlowProjectionDto(id,
                         Meridian.Contracts.SecurityMaster.StructuredCashFlowSourceKind.CalculatedBullet, scenario, asOf,
                         [new Meridian.Contracts.SecurityMaster.StructuredCashFlowScheduleEntry(
                             new DateTimeOffset(2026, 6, 30, 0, 0, 0, TimeSpan.Zero), 0m, 18_100m, 1m)
                         { AccrualStart = new DateOnly(2025, 12, 31), AccrualEnd = new DateOnly(2026, 6, 30) }],
                         Meridian.Contracts.SecurityMaster.StructuredCashFlowStaleness.Fresh, asOf,
                         TermsUsed: Meridian.Contracts.SecurityMaster.StructuredCashFlowTerms.Empty with
-                        { MaturityDate = new DateOnly(2026, 12, 31), DayCountConvention = "ACT/365", PrincipalFace = 1_000_000m }); });
+                        { MaturityDate = new DateOnly(2026, 12, 31), DayCountConvention = "ACT/365", PrincipalFace = 1_000_000m });
+                });
 
             var securities = Substitute.For<Meridian.Contracts.SecurityMaster.ISecurityMasterQueryService>();
             securities.GetByIdAsync(securityId, Arg.Any<CancellationToken>())

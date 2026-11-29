@@ -23,7 +23,8 @@ public sealed partial class AccountingSystemIntegrationServiceTests
             agreements.AcquireAuthorityLeaseAsync(Arg.Any<CancellationToken>()).Returns(EmptyLedgerAuthorityLease.Instance);
             var configuration = Substitute.For<IAccountingConfigurationStore>();
             configuration.GetAsync(Arg.Any<string>(), Arg.Any<Guid?>(), Arg.Any<CancellationToken>(), Arg.Any<string?>(), Arg.Any<string?>())
-                .Returns(async callInfo => {
+                .Returns(async callInfo =>
+                {
                     var fund = callInfo.ArgAt<string>(0);
                     var book = callInfo.ArgAt<Guid?>(1);
                     var ct = callInfo.ArgAt<CancellationToken>(2);

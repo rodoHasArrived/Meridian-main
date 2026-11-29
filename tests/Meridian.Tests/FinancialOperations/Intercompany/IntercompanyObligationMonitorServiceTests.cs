@@ -256,7 +256,8 @@ public sealed class IntercompanyObligationMonitorServiceTests
                 Arg.Any<CancellationToken>()).Returns(_ => new IntercompanyAgreementListDto([Detail], null));
             Agreements.GetAsync(Arg.Any<IntercompanyAgreementCallContext>(), Arg.Any<Guid>(), Arg.Any<DateOnly?>(),
                 Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
-                .Returns(callInfo => {
+                .Returns(callInfo =>
+                {
                     var asOf = callInfo.ArgAt<DateOnly?>(2);
                     var knownAt = callInfo.ArgAt<DateTimeOffset?>(3);
                     var date = asOf ?? AsOf;
@@ -267,10 +268,14 @@ public sealed class IntercompanyObligationMonitorServiceTests
             Access.CanAccessEntitiesAsync(Arg.Any<IntercompanyAgreementCallContext>(), Arg.Any<IReadOnlyList<Guid>>(),
                 Arg.Any<CancellationToken>()).Returns(true);
             Lifecycle.GetAsync(Arg.Any<Guid>(), Arg.Any<long?>(), Arg.Any<CancellationToken>())
-                .Returns(callInfo => { var entity = callInfo.ArgAt<Guid>(0); return MissingLifecycle ? null : EntityLifecycleRevisionIntegrity.Seal(
+                .Returns(callInfo =>
+                {
+                    var entity = callInfo.ArgAt<Guid>(0);
+                    return MissingLifecycle ? null : EntityLifecycleRevisionIntegrity.Seal(
                     new(Context.TenantId, entity, 1, now, "operator", "Synthetic baseline", "synthetic:evidence", "", "",
                         [new(entity, LifecycleFrom, null, LifecycleStatus, LegalEntityLifecycleEventKindDto.Other,
-                            LifecycleStatus == LegalEntityLifecycleStatusDto.Merged ? (entity == EntityId ? CounterpartyId : EntityId) : null)])); });
+                            LifecycleStatus == LegalEntityLifecycleStatusDto.Merged ? (entity == EntityId ? CounterpartyId : EntityId) : null)]));
+                });
             Service = new(Schedules, Agreements, Lifecycle, Journals, Access);
         }
         public static string Hash(string value) => Sha256Digest.ComputeUtf8(value);

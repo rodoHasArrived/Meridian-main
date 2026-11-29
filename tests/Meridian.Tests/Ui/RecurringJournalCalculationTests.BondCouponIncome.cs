@@ -192,10 +192,14 @@ public sealed partial class RecurringJournalCalculationTests
             Coupons.PrepareAsync(Arg.Any<AccountCashForecastScopeDto>(),
                     Arg.Any<BondCouponRecognitionRequest>(), Arg.Any<string>(), Arg.Any<string>(),
                     Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
-                .Returns(callInfo => { var request = callInfo.ArgAt<BondCouponRecognitionRequest>(1); return new BondCouponRecognitionPreparationDto(
+                .Returns(callInfo =>
+                {
+                    var request = callInfo.ArgAt<BondCouponRecognitionRequest>(1);
+                    return new BondCouponRecognitionPreparationDto(
                         Preview(request, hasChanges, earned),
                         new ProjectAssetAccountingEventRequestDto(AssetAccountingEventKindDto.Income, null!, null!, null!, null!,
-                            earned, "USD", 1, "coupon-prep:" + request.RunId, DateTimeOffset.UnixEpoch)); });
+                            earned, "USD", 1, "coupon-prep:" + request.RunId, DateTimeOffset.UnixEpoch));
+                });
         }
 
         private static BondCouponRecognitionPreviewDto Preview(BondCouponRecognitionRequest request, bool hasChanges, decimal earned)

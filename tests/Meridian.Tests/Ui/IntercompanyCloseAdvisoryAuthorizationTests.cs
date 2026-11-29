@@ -120,7 +120,7 @@ public sealed class IntercompanyCloseAdvisoryAuthorizationTests
     {
         using var fixture = new Fixture(UserPermission.AdminMaintenance);
         fixture.Structure.GetNodeTenantsAsync(Arg.Any<CancellationToken>()).Returns(new FundStructureTenantMap(true, new Dictionary<Guid, string>
-            { [fixture.EntityId] = Fixture.Tenant, [fixture.CounterpartyId] = "another-tenant" }));
+        { [fixture.EntityId] = Fixture.Tenant, [fixture.CounterpartyId] = "another-tenant" }));
         fixture.UseActualScopedAuthority();
         var result = await fixture.Adapter.GetAsync(fixture.Scope, Fixture.Tenant, Fixture.Company);
         Assert.Equal("Unavailable", result.Status);
@@ -175,8 +175,15 @@ public sealed class IntercompanyCloseAdvisoryAuthorizationTests
             Structure.GetNodeTenantsAsync(Arg.Any<CancellationToken>()).Returns(new FundStructureTenantMap(true, new Dictionary<Guid, string> { [EntityId] = Tenant, [CounterpartyId] = Tenant }));
             Authorization.AuthorizeManyAsync(Actor, Arg.Any<UserPermission>(), AccessScopeKindDto.LegalEntity,
                 Arg.Any<IReadOnlyCollection<Guid>>(), permissions, Arg.Any<CancellationToken>())
-                .Returns(callInfo => { var actor = callInfo.ArgAt<string>(0); var permission = callInfo.ArgAt<UserPermission>(1); var kind = callInfo.ArgAt<AccessScopeKindDto>(2); var entities = callInfo.ArgAt<IReadOnlyCollection<Guid>>(3); return (IReadOnlyDictionary<Guid, ScopedAuthorizationDecisionDto>)entities.ToDictionary(id => id,
-                        id => new ScopedAuthorizationDecisionDto(Grant(permission, id), actor, permission, kind, id, "Synthetic scoped decision")); });
+                .Returns(callInfo =>
+                {
+                    var actor = callInfo.ArgAt<string>(0);
+                    var permission = callInfo.ArgAt<UserPermission>(1);
+                    var kind = callInfo.ArgAt<AccessScopeKindDto>(2);
+                    var entities = callInfo.ArgAt<IReadOnlyCollection<Guid>>(3);
+                    return (IReadOnlyDictionary<Guid, ScopedAuthorizationDecisionDto>)entities.ToDictionary(id => id,
+                        id => new ScopedAuthorizationDecisionDto(Grant(permission, id), actor, permission, kind, id, "Synthetic scoped decision"));
+                });
             Access = new(accessor, Structure);
             Adapter = new(_services);
         }
@@ -189,7 +196,8 @@ public sealed class IntercompanyCloseAdvisoryAuthorizationTests
                 .Returns(new FundProfileOwnership(Book.FundProfileId, Tenant, Company));
             Monitor.EvaluateAsync(Arg.Any<IntercompanyAgreementCallContext>(), Company,
                 Arg.Any<IntercompanyObligationMonitorRequestDto>(), Arg.Any<CancellationToken>())
-                .Returns(async callInfo => {
+                .Returns(async callInfo =>
+                {
                     var context = callInfo.ArgAt<IntercompanyAgreementCallContext>(0);
                     var company = callInfo.ArgAt<string?>(1);
                     var request = callInfo.ArgAt<IntercompanyObligationMonitorRequestDto>(2);
