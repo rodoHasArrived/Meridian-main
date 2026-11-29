@@ -203,8 +203,15 @@ public sealed class SecurityMasterAccountingValidTimeTests
         var summary = new StrategyRunSummary("vt-run", "synthetic", "Synthetic", default, default, default,
             IssueInstant, RunAsOf, null, null, "synthetic", null, null, null, null, 0, RunAsOf);
         var reference = new WorkstationSecurityReference(id, "Synthetic CD", "CertificateOfDeposit", "USD", SecurityStatusDto.Active, "SYNTH");
+        // The adapter reads retained native accounting positions; a display-only portfolio position
+        // has no native-unit evidence and is reported as a coverage issue instead.
         var portfolio = new PortfolioSummary("synthetic", "vt-run", RunAsOf, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-            [new PortfolioPositionSummary("SYNTH", (long)Par, 100m, 0, 0, false, reference)]);
+            [new PortfolioPositionSummary("SYNTH", (long)Par, 100m, 0, 0, false, reference)])
+        {
+            AccountingPositions = [new StrategyPositionAccountingEvidence(
+                "SYNTH", "synthetic", id, IsShort: false, Quantity: Par, MonetaryBasis: Par,
+                QuantityUnit: nameof(SecurityLotUnitKind.FaceValue), Multiplier: 1m, Currency: "USD")]
+        };
         return new StrategyRunDetail(summary, new Dictionary<string, string>(), portfolio, null);
     }
 
