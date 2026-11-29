@@ -603,6 +603,18 @@ Declared public members:
 | --- | --- | --- |
 | <code>public static void MapCanonicalizationEndpoints(this WebApplication app, JsonSerializerOptions jsonOptions);</code> | [src/Meridian.Ui.Shared/Endpoints/CanonicalizationEndpoints.cs:16](../../../../src/Meridian.Ui.Shared/Endpoints/CanonicalizationEndpoints.cs#L16) |  |
 
+## CashFlowShadowCompareRequest
+
+Qualified name: <code>Meridian.Ui.Shared.Endpoints.CashFlowShadowCompareRequest</code>. Kind: `record`.
+
+Source: [src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.ExceptionCases.cs:15](../../../../src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.ExceptionCases.cs#L15).
+
+Securities to shadow-compare and the valuation date to compare from.
+
+```csharp
+public sealed record CashFlowShadowCompareRequest(IReadOnlyList<Guid> SecurityIds, DateOnly? ValuationDate);
+```
+
 ## CatalogEndpoints
 
 Qualified name: <code>Meridian.Ui.Shared.Endpoints.CatalogEndpoints</code>. Kind: `class`.
@@ -810,21 +822,3 @@ Declared public members:
 | Declaration | Source | Summary |
 | --- | --- | --- |
 | <code>public static IApplicationBuilder UseCookieCsrfProtection(this IApplicationBuilder app) =&gt; …;</code> | [src/Meridian.Ui.Shared/Endpoints/CookieCsrfMiddleware.cs:147](../../../../src/Meridian.Ui.Shared/Endpoints/CookieCsrfMiddleware.cs#L147) |  |
-
-## CoveredCallEndpoints
-
-Qualified name: <code>Meridian.Ui.Shared.Endpoints.CoveredCallEndpoints</code>. Kind: `class`.
-
-Source: [src/Meridian.Ui.Shared/Endpoints/CoveredCallEndpoints.cs:20](../../../../src/Meridian.Ui.Shared/Endpoints/CoveredCallEndpoints.cs#L20).
-
-REST endpoints for the covered-call backtest UI (slice 1). Endpoints return 501 when ICoveredCallBacktestService is not registered, matching the shared &quot;service not registered&quot; convention used across the UI endpoints.
-
-```csharp
-public static class CoveredCallEndpoints
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public static void MapCoveredCallEndpoints(this WebApplication app, JsonSerializerOptions jsonOptions);</code> | [src/Meridian.Ui.Shared/Endpoints/CoveredCallEndpoints.cs:22](../../../../src/Meridian.Ui.Shared/Endpoints/CoveredCallEndpoints.cs#L22) |  |

@@ -6,6 +6,24 @@
 
 Each entry retains source-declared members and XML summaries. See the index for lexical scope limitations.
 
+## CoveredCallEndpoints
+
+Qualified name: <code>Meridian.Ui.Shared.Endpoints.CoveredCallEndpoints</code>. Kind: `class`.
+
+Source: [src/Meridian.Ui.Shared/Endpoints/CoveredCallEndpoints.cs:20](../../../../src/Meridian.Ui.Shared/Endpoints/CoveredCallEndpoints.cs#L20).
+
+REST endpoints for the covered-call backtest UI (slice 1). Endpoints return 501 when ICoveredCallBacktestService is not registered, matching the shared &quot;service not registered&quot; convention used across the UI endpoints.
+
+```csharp
+public static class CoveredCallEndpoints
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public static void MapCoveredCallEndpoints(this WebApplication app, JsonSerializerOptions jsonOptions);</code> | [src/Meridian.Ui.Shared/Endpoints/CoveredCallEndpoints.cs:22](../../../../src/Meridian.Ui.Shared/Endpoints/CoveredCallEndpoints.cs#L22) |  |
+
 ## CreateExecutionManualOverrideRequest
 
 Qualified name: <code>Meridian.Ui.Shared.Endpoints.CreateExecutionManualOverrideRequest</code>. Kind: `record`.
@@ -865,93 +883,3 @@ Declared public members:
 | Declaration | Source | Summary |
 | --- | --- | --- |
 | <code>public static readonly FundScopedWriteTenantOptions Disabled = new (Enforce : false);</code> | [src/Meridian.Ui.Shared/Endpoints/WorkstationTenantContext.cs:193](../../../../src/Meridian.Ui.Shared/Endpoints/WorkstationTenantContext.cs#L193) |  |
-
-## FundStructureEndpoints
-
-Qualified name: <code>Meridian.Ui.Shared.Endpoints.FundStructureEndpoints</code>. Kind: `class`.
-
-Source: [src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.cs:20](../../../../src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.cs#L20).
-
-```csharp
-public static partial class FundStructureEndpoints
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public static void MapFundStructureEndpoints(this WebApplication app, JsonSerializerOptions jsonOptions);</code> | [src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.cs:22](../../../../src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.cs#L22) |  |
-
-Source: [src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.ReportingAmountProof.cs:11](../../../../src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.ReportingAmountProof.cs#L11).
-
-```csharp
-public static partial class FundStructureEndpoints
-```
-
-Source: [src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.ReportingCompatibility.cs:15](../../../../src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.ReportingCompatibility.cs#L15).
-
-```csharp
-public static partial class FundStructureEndpoints
-```
-
-Source: [src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.ReportingGovernance.cs:19](../../../../src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.ReportingGovernance.cs#L19).
-
-Canonical governed-reporting lifecycle API. This mapper is intentionally separate from the legacy report-pack routes so one integration call can activate the new surface without growing the already-large FundStructureEndpoints.cs file.
-
-```csharp
-public static partial class FundStructureEndpoints
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public static void MapReportingGovernanceEndpoints(this WebApplication app, JsonSerializerOptions jsonOptions);</code> | [src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.ReportingGovernance.cs:21](../../../../src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.ReportingGovernance.cs#L21) |  |
-
-Source: [src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.ReportingIncomeComparison.cs:12](../../../../src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.ReportingIncomeComparison.cs#L12).
-
-```csharp
-public static partial class FundStructureEndpoints
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public static void MapReportingIncomeComparisonEndpoints(this WebApplication app, JsonSerializerOptions jsonOptions);</code> | [src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.ReportingIncomeComparison.cs:14](../../../../src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.ReportingIncomeComparison.cs#L14) |  |
-
-Source: [src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.ReportingRunStream.cs:16](../../../../src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.ReportingRunStream.cs#L16).
-
-```csharp
-public static partial class FundStructureEndpoints
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public static void MapReportingRunStreamEndpoints(this WebApplication app, JsonSerializerOptions jsonOptions);</code> | [src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.ReportingRunStream.cs:23](../../../../src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.ReportingRunStream.cs#L23) | Register the report-run status Server-Sent Events endpoint. Authorization is enforced here, where the HttpContext is available; the background broadcaster then rebuilds each run&#x27;s payload by its immutable tenant, company, and run identity. |
-
-Source: [src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.ReportingScheduleAuthority.cs:10](../../../../src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.ReportingScheduleAuthority.cs#L10).
-
-```csharp
-public static partial class FundStructureEndpoints
-```
-
-Source: [src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.ReportingTombstones.cs:9](../../../../src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.ReportingTombstones.cs#L9).
-
-```csharp
-public static partial class FundStructureEndpoints
-```
-
-Source: [src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.ScopeAuthorization.cs:7](../../../../src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.ScopeAuthorization.cs#L7).
-
-```csharp
-public static partial class FundStructureEndpoints
-```
-
-Source: [src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.StructuredReportingExport.cs:8](../../../../src/Meridian.Ui.Shared/Endpoints/FundStructureEndpoints.StructuredReportingExport.cs#L8).
-
-```csharp
-public static partial class FundStructureEndpoints
-```

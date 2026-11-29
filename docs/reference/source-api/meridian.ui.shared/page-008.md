@@ -6,6 +6,106 @@
 
 Each entry retains source-declared members and XML summaries. See the index for lexical scope limitations.
 
+## BackfillExecutionContractProjection
+
+Qualified name: <code>Meridian.Ui.Shared.Services.BackfillExecutionContractProjection</code>. Kind: `class`.
+
+Source: [src/Meridian.Ui.Shared/Services/BackfillExecutionContractProjection.cs:14](../../../../src/Meridian.Ui.Shared/Services/BackfillExecutionContractProjection.cs#L14).
+
+Projects application-owned execution history into a stable workstation contract. Legacy warning metadata remains readable, but all callers receive the same typed SLA shape.
+
+```csharp
+public static class BackfillExecutionContractProjection
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public static BackfillExecutionHistoryResponse Build(IReadOnlyList&lt;BackfillExecutionLog&gt; executions, string? defaultProvider, DateTimeOffset? nowUtc = null, TimeSpan? dueSoonWindow = null);</code> | [src/Meridian.Ui.Shared/Services/BackfillExecutionContractProjection.cs:18](../../../../src/Meridian.Ui.Shared/Services/BackfillExecutionContractProjection.cs#L18) |  |
+
+## BacktestLedgerExportMapper
+
+Qualified name: <code>Meridian.Ui.Shared.Services.BacktestLedgerExportMapper</code>. Kind: `class`.
+
+Source: [src/Meridian.Ui.Shared/Services/BacktestLedgerExportMapper.cs:13](../../../../src/Meridian.Ui.Shared/Services/BacktestLedgerExportMapper.cs#L13).
+
+Builds lot schedules from retained simulated portfolio evidence. No current market quote is substituted for a missing historical snapshot.
+
+```csharp
+public static class BacktestLedgerExportMapper
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public static LedgerExportRequest Build(BacktestResult result, DateTimeOffset periodStart, DateTimeOffset asOf, string outputDirectory, ExportFormat format, string? financialAccountId = null);</code> | [src/Meridian.Ui.Shared/Services/BacktestLedgerExportMapper.cs:15](../../../../src/Meridian.Ui.Shared/Services/BacktestLedgerExportMapper.cs#L15) |  |
+
+## BankFeedScheduleDefinition
+
+Qualified name: <code>Meridian.Ui.Shared.Services.BankFeedScheduleDefinition</code>. Kind: `record`.
+
+Source: [src/Meridian.Ui.Shared/Services/BankFeedTransportService.cs:20](../../../../src/Meridian.Ui.Shared/Services/BankFeedTransportService.cs#L20).
+
+```csharp
+public sealed record BankFeedScheduleDefinition(string ScheduleId, BankFeedTransportKind TransportKind, TimeSpan Interval, DateTimeOffset? LastRunAtUtc, Guid? AccountId = null, string? BankName = null, EtlSourceDefinition? Source = null, string? PlaidItemId = null, DateOnly? StatementDate = null, string? Notes = null, bool IsBackfill = false, string RequestedBy = "bank-feed-scheduler");
+```
+
+## BankFeedTransportKind
+
+Qualified name: <code>Meridian.Ui.Shared.Services.BankFeedTransportKind</code>. Kind: `enum`.
+
+Source: [src/Meridian.Ui.Shared/Services/BankFeedTransportService.cs:13](../../../../src/Meridian.Ui.Shared/Services/BankFeedTransportService.cs#L13).
+
+```csharp
+public enum BankFeedTransportKind
+```
+
+Enum declarations:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>LocalFile = 0</code> | [src/Meridian.Ui.Shared/Services/BankFeedTransportService.cs:15](../../../../src/Meridian.Ui.Shared/Services/BankFeedTransportService.cs#L15) |  |
+| <code>Sftp = 1</code> | [src/Meridian.Ui.Shared/Services/BankFeedTransportService.cs:16](../../../../src/Meridian.Ui.Shared/Services/BankFeedTransportService.cs#L16) |  |
+| <code>PlaidApi = 2</code> | [src/Meridian.Ui.Shared/Services/BankFeedTransportService.cs:17](../../../../src/Meridian.Ui.Shared/Services/BankFeedTransportService.cs#L17) |  |
+
+## BankFeedTransportRunResult
+
+Qualified name: <code>Meridian.Ui.Shared.Services.BankFeedTransportRunResult</code>. Kind: `record`.
+
+Source: [src/Meridian.Ui.Shared/Services/BankFeedTransportService.cs:34](../../../../src/Meridian.Ui.Shared/Services/BankFeedTransportService.cs#L34).
+
+```csharp
+public sealed record BankFeedTransportRunResult(string ScheduleId, BankFeedTransportKind TransportKind, bool Ran, bool Success, DateTimeOffset EvaluatedAtUtc, int FilesProcessed, int BankStatementLinesImported, int ApiItemsSynced, IReadOnlyList<Guid> ImportedBatchIds, IReadOnlyList<string> Errors)
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public static BankFeedTransportRunResult Skipped(BankFeedScheduleDefinition schedule, DateTimeOffset evaluatedAtUtc, string reason) =&gt; …;</code> | [src/Meridian.Ui.Shared/Services/BankFeedTransportService.cs:46](../../../../src/Meridian.Ui.Shared/Services/BankFeedTransportService.cs#L46) |  |
+
+## BankFeedTransportService
+
+Qualified name: <code>Meridian.Ui.Shared.Services.BankFeedTransportService</code>. Kind: `class`.
+
+Source: [src/Meridian.Ui.Shared/Services/BankFeedTransportService.cs:66](../../../../src/Meridian.Ui.Shared/Services/BankFeedTransportService.cs#L66).
+
+Runs scheduled bank-feed transport and parses received statements into import batches.
+
+```csharp
+public sealed class BankFeedTransportService
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public BankFeedTransportService(IFundAccountService fundAccountService, IEnumerable&lt;IEtlSourceReader&gt; sourceReaders, IPlaidIngestionService? plaidIngestionService = null);</code> | [src/Meridian.Ui.Shared/Services/BankFeedTransportService.cs:72](../../../../src/Meridian.Ui.Shared/Services/BankFeedTransportService.cs#L72) |  |
+| <code>public bool IsDue(BankFeedScheduleDefinition schedule, DateTimeOffset nowUtc);</code> | [src/Meridian.Ui.Shared/Services/BankFeedTransportService.cs:82](../../../../src/Meridian.Ui.Shared/Services/BankFeedTransportService.cs#L82) |  |
+| <code>public async Task&lt;BankFeedTransportRunResult&gt; RunIfDueAsync(BankFeedScheduleDefinition schedule, DateTimeOffset nowUtc, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/BankFeedTransportService.cs:93](../../../../src/Meridian.Ui.Shared/Services/BankFeedTransportService.cs#L93) |  |
+
 ## BondCollectionCaseworkProjection
 
 Qualified name: <code>Meridian.Ui.Shared.Services.BondCollectionCaseworkProjection</code>. Kind: `class`.
@@ -908,104 +1008,3 @@ Declared public members:
 | Declaration | Source | Summary |
 | --- | --- | --- |
 | <code>public async Task&lt;CashDividendReconciliationSupportDto&gt; GetSupportAsync(CorporateActionCaseScopeDto scope, Guid securityId, DateOnly entitlementCutoff, IReadOnlyList&lt;CashDividendReconciliationAccountDto&gt; accounts, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/CorporateActionCashDividendReconciliationSupport.cs:34](../../../../src/Meridian.Ui.Shared/Services/CorporateActionCashDividendReconciliationSupport.cs#L34) |  |
-
-## CorporateActionDividendEventProducer
-
-Qualified name: <code>Meridian.Ui.Shared.Services.CorporateActionDividendEventProducer</code>. Kind: `class`.
-
-Source: [src/Meridian.Ui.Shared/Services/AutomatedJournalEventProducers.cs:62](../../../../src/Meridian.Ui.Shared/Services/AutomatedJournalEventProducers.cs#L62).
-
-Produces AutomatedJournalEventKind.DividendDeclared events from the Security Master&#x27;s corporate-action store: effective (non-cancelled, amendment-collapsed) dividend actions with an ex-date in the window, multiplied by the held quantity. Unresolvable symbols and failed lookups surface as skips, never silently.
-
-```csharp
-public sealed class CorporateActionDividendEventProducer
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public CorporateActionDividendEventProducer(ISecurityMasterQueryService securityMaster);</code> | [src/Meridian.Ui.Shared/Services/AutomatedJournalEventProducers.cs:66](../../../../src/Meridian.Ui.Shared/Services/AutomatedJournalEventProducers.cs#L66) |  |
-| <code>public async Task&lt;AutomatedJournalEventProduction&gt; ProduceAsync(CorporateActionDividendRequest request, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/AutomatedJournalEventProducers.cs:71](../../../../src/Meridian.Ui.Shared/Services/AutomatedJournalEventProducers.cs#L71) |  |
-
-## CorporateActionDividendRequest
-
-Qualified name: <code>Meridian.Ui.Shared.Services.CorporateActionDividendRequest</code>. Kind: `record`.
-
-Source: [src/Meridian.Ui.Shared/Services/AutomatedJournalEventProducers.cs:46](../../../../src/Meridian.Ui.Shared/Services/AutomatedJournalEventProducers.cs#L46).
-
-Request to produce dividend-declared events from Security Master corporate actions whose ex-date falls inside the window. A positive WithholdingTaxRate additionally accrues withholding tax against each declared dividend.
-
-```csharp
-public sealed record CorporateActionDividendRequest(IReadOnlyList<DividendAccrualPosition> Positions, string Currency, DateOnly WindowStart, DateOnly WindowEnd, DateTimeOffset AsOf, decimal WithholdingTaxRate = 0m, decimal MinimumEvidenceConfidence = 0.75m, int MaximumPositionAgeDays = 7);
-```
-
-## CounterpartyThresholdPolicy
-
-Qualified name: <code>Meridian.Ui.Shared.Services.CounterpartyThresholdPolicy</code>. Kind: `record`.
-
-Source: [src/Meridian.Ui.Shared/Services/CollateralExposureService.cs:35](../../../../src/Meridian.Ui.Shared/Services/CollateralExposureService.cs#L35).
-
-```csharp
-public sealed record CounterpartyThresholdPolicy(string Counterparty, decimal EarlyWarningCoverageRatio, decimal HardBreachCoverageRatio);
-```
-
-## CouponEvent
-
-Qualified name: <code>Meridian.Ui.Shared.Services.CouponEvent</code>. Kind: `record`.
-
-Source: [src/Meridian.Ui.Shared/Services/CashSyncOrchestrationService.cs:47](../../../../src/Meridian.Ui.Shared/Services/CashSyncOrchestrationService.cs#L47).
-
-```csharp
-public sealed record CouponEvent(string EventId, string SecurityId, string AccountId, string Currency, decimal Amount, DateOnly ExDate, DateOnly PayDate, string Status);
-```
-
-## CoveredCallBacktestOptions
-
-Qualified name: <code>Meridian.Ui.Shared.Services.CoveredCall.CoveredCallBacktestOptions</code>. Kind: `class`.
-
-Source: [src/Meridian.Ui.Shared/Services/CoveredCall/CoveredCallBacktestOptions.cs:7](../../../../src/Meridian.Ui.Shared/Services/CoveredCall/CoveredCallBacktestOptions.cs#L7).
-
-Host-level options for the covered-call backtest service. Hot-reloadable via IOptionsMonitor&lt;CoveredCallBacktestOptions&gt;.
-
-```csharp
-public sealed class CoveredCallBacktestOptions
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public const string SectionName = &quot;Strategies:CoveredCall&quot;;</code> | [src/Meridian.Ui.Shared/Services/CoveredCall/CoveredCallBacktestOptions.cs:12](../../../../src/Meridian.Ui.Shared/Services/CoveredCall/CoveredCallBacktestOptions.cs#L12) | Configuration section name (Strategies:CoveredCall). |
-| <code>public int MaxConcurrentRuns { get; init; } = 3;</code> | [src/Meridian.Ui.Shared/Services/CoveredCall/CoveredCallBacktestOptions.cs:15](../../../../src/Meridian.Ui.Shared/Services/CoveredCall/CoveredCallBacktestOptions.cs#L15) | Soft cap on simultaneous in-flight covered-call runs. |
-| <code>public TimeSpan ResultCacheDuration { get; init; } = DefaultResultCacheDuration;</code> | [src/Meridian.Ui.Shared/Services/CoveredCall/CoveredCallBacktestOptions.cs:18](../../../../src/Meridian.Ui.Shared/Services/CoveredCall/CoveredCallBacktestOptions.cs#L18) | How long a completed run&#x27;s full result stays cached in memory before re-hydration. |
-| <code>public int MaxStrikesPerExpiration { get; init; } = 80;</code> | [src/Meridian.Ui.Shared/Services/CoveredCall/CoveredCallBacktestOptions.cs:21](../../../../src/Meridian.Ui.Shared/Services/CoveredCall/CoveredCallBacktestOptions.cs#L21) | Max strikes per expiration to materialise from the production chain provider. |
-| <code>public string? DataRootOverride { get; init; }</code> | [src/Meridian.Ui.Shared/Services/CoveredCall/CoveredCallBacktestOptions.cs:27](../../../../src/Meridian.Ui.Shared/Services/CoveredCall/CoveredCallBacktestOptions.cs#L27) | Optional override of the underlying-bar DataRoot for the backtest engine. When null, callers must supply a data root in the request (or the engine falls back to its default). |
-
-## CoveredCallBacktestService
-
-Qualified name: <code>Meridian.Ui.Shared.Services.CoveredCall.CoveredCallBacktestService</code>. Kind: `class`.
-
-Source: [src/Meridian.Ui.Shared/Services/CoveredCall/CoveredCallBacktestService.cs:29](../../../../src/Meridian.Ui.Shared/Services/CoveredCall/CoveredCallBacktestService.cs#L29).
-
-Default implementation of ICoveredCallBacktestService. Runs covered-call backtests in-process behind a bounded channel, persists completed runs through IStrategyRepository, and caches full results for quick re-hydration.
-
-```csharp
-public sealed class CoveredCallBacktestService : ICoveredCallBacktestService, IHostedService, IAsyncDisposable
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public const string StrategyId = &quot;covered-call-overwrite&quot;;</code> | [src/Meridian.Ui.Shared/Services/CoveredCall/CoveredCallBacktestService.cs:32](../../../../src/Meridian.Ui.Shared/Services/CoveredCall/CoveredCallBacktestService.cs#L32) | Strategy identifier used when persisting StrategyRunEntry. |
-| <code>public CoveredCallBacktestService(Func&lt;BacktestRequest, BacktestEngine&gt; engineFactory, ICoveredCallChainProviderFactory chainFactory, IStrategyRepository runRepository, IOptionsMonitor&lt;CoveredCallBacktestOptions&gt; options, IMemoryCache resultCache, ILoggerFactory loggerFactory, TimeProvider? timeProvider = null, IEvidenceArtifactStore? evidenceArtifactStore = null, StrategyArtifactRegistry? strategyArtifacts = null);</code> | [src/Meridian.Ui.Shared/Services/CoveredCall/CoveredCallBacktestService.cs:90](../../../../src/Meridian.Ui.Shared/Services/CoveredCall/CoveredCallBacktestService.cs#L90) |  |
-| <code>public Task StartAsync(CancellationToken cancellationToken);</code> | [src/Meridian.Ui.Shared/Services/CoveredCall/CoveredCallBacktestService.cs:120](../../../../src/Meridian.Ui.Shared/Services/CoveredCall/CoveredCallBacktestService.cs#L120) |  |
-| <code>public async Task StopAsync(CancellationToken cancellationToken);</code> | [src/Meridian.Ui.Shared/Services/CoveredCall/CoveredCallBacktestService.cs:131](../../../../src/Meridian.Ui.Shared/Services/CoveredCall/CoveredCallBacktestService.cs#L131) |  |
-| <code>public async ValueTask DisposeAsync();</code> | [src/Meridian.Ui.Shared/Services/CoveredCall/CoveredCallBacktestService.cs:163](../../../../src/Meridian.Ui.Shared/Services/CoveredCall/CoveredCallBacktestService.cs#L163) |  |
-| <code>public async ValueTask&lt;CoveredCallRunHandle&gt; StartAsync(CoveredCallBacktestRequest request, CoveredCallRunScope scope, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/CoveredCall/CoveredCallBacktestService.cs:175](../../../../src/Meridian.Ui.Shared/Services/CoveredCall/CoveredCallBacktestService.cs#L175) |  |
-| <code>public ValueTask&lt;CoveredCallRunStatusDto?&gt; GetStatusAsync(string runId, CoveredCallRunScope scope, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/CoveredCall/CoveredCallBacktestService.cs:227](../../../../src/Meridian.Ui.Shared/Services/CoveredCall/CoveredCallBacktestService.cs#L227) |  |
-| <code>public async ValueTask&lt;CoveredCallRunResult?&gt; GetResultAsync(string runId, CoveredCallRunScope scope, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/CoveredCall/CoveredCallBacktestService.cs:248](../../../../src/Meridian.Ui.Shared/Services/CoveredCall/CoveredCallBacktestService.cs#L248) |  |
-| <code>public async ValueTask&lt;IReadOnlyList&lt;CoveredCallRunSummary&gt;&gt; ListRunsAsync(CoveredCallRunScope scope, int limit = 50, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/CoveredCall/CoveredCallBacktestService.cs:412](../../../../src/Meridian.Ui.Shared/Services/CoveredCall/CoveredCallBacktestService.cs#L412) |  |
-| <code>public ValueTask CancelAsync(string runId, CoveredCallRunScope scope, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/CoveredCall/CoveredCallBacktestService.cs:494](../../../../src/Meridian.Ui.Shared/Services/CoveredCall/CoveredCallBacktestService.cs#L494) |  |
-| <code>public async ValueTask&lt;CoveredCallChainPreview&gt; PreviewChainAsync(CoveredCallChainPreviewRequest request, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/CoveredCall/CoveredCallBacktestService.cs:518](../../../../src/Meridian.Ui.Shared/Services/CoveredCall/CoveredCallBacktestService.cs#L518) |  |

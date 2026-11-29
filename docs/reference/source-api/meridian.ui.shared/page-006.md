@@ -6,6 +6,206 @@
 
 Each entry retains source-declared members and XML summaries. See the index for lexical scope limitations.
 
+## EvidenceTemplateRegistry
+
+Qualified name: <code>Meridian.Ui.Shared.Evidence.EvidenceTemplateRegistry</code>. Kind: `class`.
+
+Source: [src/Meridian.Ui.Shared/Evidence/EvidenceTemplateRegistry.cs:8](../../../../src/Meridian.Ui.Shared/Evidence/EvidenceTemplateRegistry.cs#L8).
+
+Provides built-in evidence requirements and templates for supported review workflows.
+
+```csharp
+public sealed class EvidenceTemplateRegistry
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public IReadOnlyList&lt;EvidenceTemplateDto&gt; GetTemplates() =&gt; …;</code> | [src/Meridian.Ui.Shared/Evidence/EvidenceTemplateRegistry.cs:221](../../../../src/Meridian.Ui.Shared/Evidence/EvidenceTemplateRegistry.cs#L221) |  |
+| <code>public EvidenceTemplateDto? GetTemplate(string? workflowId);</code> | [src/Meridian.Ui.Shared/Evidence/EvidenceTemplateRegistry.cs:223](../../../../src/Meridian.Ui.Shared/Evidence/EvidenceTemplateRegistry.cs#L223) |  |
+
+## EvidenceVaultEvidenceContributor
+
+Qualified name: <code>Meridian.Ui.Shared.Evidence.EvidenceVaultEvidenceContributor</code>. Kind: `class`.
+
+Source: [src/Meridian.Ui.Shared/Evidence/EvidenceContributors.cs:2540](../../../../src/Meridian.Ui.Shared/Evidence/EvidenceContributors.cs#L2540).
+
+Adds retained Evidence Vault documents, review status, and linked artifacts to an evidence graph.
+
+```csharp
+public sealed class EvidenceVaultEvidenceContributor : IEvidenceContributor
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public EvidenceVaultEvidenceContributor(IServiceProvider services);</code> | [src/Meridian.Ui.Shared/Evidence/EvidenceContributors.cs:2544](../../../../src/Meridian.Ui.Shared/Evidence/EvidenceContributors.cs#L2544) |  |
+| <code>public string ContributorId =&gt; …;</code> | [src/Meridian.Ui.Shared/Evidence/EvidenceContributors.cs:2549](../../../../src/Meridian.Ui.Shared/Evidence/EvidenceContributors.cs#L2549) |  |
+| <code>public bool Supports(EvidenceSubjectDto subject) =&gt; …;</code> | [src/Meridian.Ui.Shared/Evidence/EvidenceContributors.cs:2551](../../../../src/Meridian.Ui.Shared/Evidence/EvidenceContributors.cs#L2551) |  |
+| <code>public async Task&lt;EvidenceContribution&gt; ContributeAsync(EvidenceContributionContext context);</code> | [src/Meridian.Ui.Shared/Evidence/EvidenceContributors.cs:2554](../../../../src/Meridian.Ui.Shared/Evidence/EvidenceContributors.cs#L2554) |  |
+
+## EvidenceWorkflowServiceCollectionExtensions
+
+Qualified name: <code>Meridian.Ui.Shared.Evidence.EvidenceWorkflowServiceCollectionExtensions</code>. Kind: `class`.
+
+Source: [src/Meridian.Ui.Shared/Evidence/EvidenceWorkflowServiceCollectionExtensions.cs:19](../../../../src/Meridian.Ui.Shared/Evidence/EvidenceWorkflowServiceCollectionExtensions.cs#L19).
+
+Registers evidence artifact storage and the services that assemble workflow evidence.
+
+```csharp
+public static class EvidenceWorkflowServiceCollectionExtensions
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public static IServiceCollection AddEvidenceArtifactStorage(this IServiceCollection services);</code> | [src/Meridian.Ui.Shared/Evidence/EvidenceWorkflowServiceCollectionExtensions.cs:22](../../../../src/Meridian.Ui.Shared/Evidence/EvidenceWorkflowServiceCollectionExtensions.cs#L22) | Registers the shared evidence store and host-configured storage limits for browser and desktop hosts. |
+| <code>public static IServiceCollection AddEvidenceWorkflowFabric(this IServiceCollection services, bool isProductionComposition = false);</code> | [src/Meridian.Ui.Shared/Evidence/EvidenceWorkflowServiceCollectionExtensions.cs:86](../../../../src/Meridian.Ui.Shared/Evidence/EvidenceWorkflowServiceCollectionExtensions.cs#L86) |  |
+
+## ExportEvidenceContributor
+
+Qualified name: <code>Meridian.Ui.Shared.Evidence.ExportEvidenceContributor</code>. Kind: `class`.
+
+Source: [src/Meridian.Ui.Shared/Evidence/EvidenceContributors.cs:1026](../../../../src/Meridian.Ui.Shared/Evidence/EvidenceContributors.cs#L1026).
+
+Adds analysis-export evidence for portfolio reporting review.
+
+```csharp
+public sealed class ExportEvidenceContributor : IEvidenceContributor
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public string ContributorId =&gt; …;</code> | [src/Meridian.Ui.Shared/Evidence/EvidenceContributors.cs:1028](../../../../src/Meridian.Ui.Shared/Evidence/EvidenceContributors.cs#L1028) |  |
+| <code>public bool Supports(EvidenceSubjectDto subject) =&gt; …;</code> | [src/Meridian.Ui.Shared/Evidence/EvidenceContributors.cs:1030](../../../../src/Meridian.Ui.Shared/Evidence/EvidenceContributors.cs#L1030) |  |
+| <code>public Task&lt;EvidenceContribution&gt; ContributeAsync(EvidenceContributionContext context);</code> | [src/Meridian.Ui.Shared/Evidence/EvidenceContributors.cs:1034](../../../../src/Meridian.Ui.Shared/Evidence/EvidenceContributors.cs#L1034) |  |
+
+## FileEvidenceArtifactStore
+
+Qualified name: <code>Meridian.Ui.Shared.Evidence.FileEvidenceArtifactStore</code>. Kind: `class`.
+
+Source: [src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.AccountCashSource.cs:5](../../../../src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.AccountCashSource.cs#L5).
+
+```csharp
+public sealed partial class FileEvidenceArtifactStore
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public async Task&lt;EvidenceManifestFile?&gt; TryOpenDocumentContentAsync(string vaultId, string documentId, string tenantId, string scope, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.AccountCashSource.cs:7](../../../../src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.AccountCashSource.cs#L7) |  |
+
+Source: [src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.cs:91](../../../../src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.cs#L91).
+
+Retains evidence content, manifests, document reviews, and exports in file-backed storage.
+
+```csharp
+public sealed partial class FileEvidenceArtifactStore : IEvidenceArtifactStore
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public FileEvidenceArtifactStore(string dataRoot, ILogger&lt;FileEvidenceArtifactStore&gt; logger) : this(dataRoot, logger, MaxDocumentVerificationBytesPerRequest);</code> | [src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.cs:142](../../../../src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.cs#L142) |  |
+| <code>public FileEvidenceArtifactStore(string dataRoot, ILogger&lt;FileEvidenceArtifactStore&gt; logger, EvidenceStorageQuotaOptions quotaOptions) : this(dataRoot, logger, MaxDocumentVerificationBytesPerRequest, quotaOptions : quotaOptions);</code> | [src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.cs:147](../../../../src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.cs#L147) |  |
+| <code>public async Task&lt;EvidenceVaultIntakeResponseDto&gt; WriteIntakeArtifactAsync(EvidenceVaultIntakeRequestDto request, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.cs:184](../../../../src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.cs#L184) |  |
+
+Source: [src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.DocumentReview.cs:9](../../../../src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.DocumentReview.cs#L9).
+
+```csharp
+public sealed partial class FileEvidenceArtifactStore
+```
+
+Source: [src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.Export.cs:11](../../../../src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.Export.cs#L11).
+
+```csharp
+public sealed partial class FileEvidenceArtifactStore
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public async Task&lt;EvidencePacketExportResponse&gt; WriteManifestAsync(EvidencePacketDto packet, EvidencePacketExportRequest request, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.Export.cs:13](../../../../src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.Export.cs#L13) |  |
+
+Source: [src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.Models.cs:5](../../../../src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.Models.cs#L5).
+
+```csharp
+public sealed partial class FileEvidenceArtifactStore
+```
+
+Source: [src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.PinnedDocument.cs:5](../../../../src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.PinnedDocument.cs#L5).
+
+```csharp
+public sealed partial class FileEvidenceArtifactStore
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public async Task&lt;bool&gt; VerifyDocumentContentAsync(string vaultId, string documentId, string artifactId, string contentHashSha256, string tenantId, string scope, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.PinnedDocument.cs:7](../../../../src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.PinnedDocument.cs#L7) |  |
+
+Source: [src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.StorageQuota.cs:10](../../../../src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.StorageQuota.cs#L10).
+
+```csharp
+public sealed partial class FileEvidenceArtifactStore
+```
+
+Source: [src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.VaultAccess.cs:14](../../../../src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.VaultAccess.cs#L14).
+
+```csharp
+public sealed partial class FileEvidenceArtifactStore
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public async Task&lt;bool&gt; VerifyRetainedContentAsync(string vaultId, string tenantId, string scope, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.VaultAccess.cs:16](../../../../src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.VaultAccess.cs#L16) |  |
+| <code>public async Task&lt;EvidenceManifestFile?&gt; TryOpenManifestAsync(string subjectKind, string subjectId, string fileName, string tenantId, string scope, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.VaultAccess.cs:46](../../../../src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.VaultAccess.cs#L46) |  |
+| <code>public async Task&lt;EvidenceManifestFile?&gt; TryOpenManifestByVaultIdAsync(string vaultId, string tenantId, string scope, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.VaultAccess.cs:74](../../../../src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.VaultAccess.cs#L74) |  |
+| <code>public async Task&lt;EvidenceVaultIdentityDto?&gt; TryGetVaultIdentityAsync(string vaultId, string tenantId, string scope, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.VaultAccess.cs:100](../../../../src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.VaultAccess.cs#L100) |  |
+| <code>public static string ResolveDataRoot(IServiceProvider services);</code> | [src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.VaultAccess.cs:265](../../../../src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.VaultAccess.cs#L265) |  |
+| <code>public async Task&lt;IReadOnlyList&lt;EvidenceVaultIdentityDto&gt;&gt; FindByLinkageAsync(EvidenceVaultLookupRequestDto request, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.VaultAccess.cs:284](../../../../src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.VaultAccess.cs#L284) |  |
+| <code>public async Task&lt;IReadOnlyList&lt;EvidenceVaultRequestListEntryDto&gt;&gt; ListRequestListsAsync(EvidenceVaultRequestListQueryDto query, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.VaultAccess.cs:333](../../../../src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.VaultAccess.cs#L333) |  |
+| <code>public async Task&lt;IReadOnlyList&lt;EvidenceVaultDocumentEntryDto&gt;&gt; ListDocumentsAsync(EvidenceVaultDocumentQueryDto query, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.VaultAccess.cs:414](../../../../src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.VaultAccess.cs#L414) |  |
+| <code>public async Task&lt;EvidenceVaultDocumentReviewResponseDto?&gt; ReviewDocumentAsync(string vaultId, string documentId, string tenantId, string scope, EvidenceVaultDocumentReviewRequestDto request, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.VaultAccess.cs:767](../../../../src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.VaultAccess.cs#L767) |  |
+
+## FileStatementReconciliationReportAuthorityStore
+
+Qualified name: <code>Meridian.Ui.Shared.Evidence.FileStatementReconciliationReportAuthorityStore</code>. Kind: `class`.
+
+Source: [src/Meridian.Ui.Shared/Evidence/FileStatementReconciliationReportAuthorityStore.cs:14](../../../../src/Meridian.Ui.Shared/Evidence/FileStatementReconciliationReportAuthorityStore.cs#L14).
+
+Local compatibility authority for tests and single-process development. Production composition must use a shared durable implementation.
+
+```csharp
+public sealed class FileStatementReconciliationReportAuthorityStore : IStatementReconciliationReportAuthorityStore
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public FileStatementReconciliationReportAuthorityStore(string dataRoot);</code> | [src/Meridian.Ui.Shared/Evidence/FileStatementReconciliationReportAuthorityStore.cs:26](../../../../src/Meridian.Ui.Shared/Evidence/FileStatementReconciliationReportAuthorityStore.cs#L26) |  |
+| <code>public bool IsDurableAuthority =&gt; …;</code> | [src/Meridian.Ui.Shared/Evidence/FileStatementReconciliationReportAuthorityStore.cs:33](../../../../src/Meridian.Ui.Shared/Evidence/FileStatementReconciliationReportAuthorityStore.cs#L33) |  |
+| <code>public string StorageKind =&gt; …;</code> | [src/Meridian.Ui.Shared/Evidence/FileStatementReconciliationReportAuthorityStore.cs:35](../../../../src/Meridian.Ui.Shared/Evidence/FileStatementReconciliationReportAuthorityStore.cs#L35) |  |
+| <code>public async ValueTask&lt;IAsyncDisposable&gt; AcquireWorkflowLeaseAsync(StatementReconciliationReportAuthorityScope scope, CancellationToken cancellationToken = default);</code> | [src/Meridian.Ui.Shared/Evidence/FileStatementReconciliationReportAuthorityStore.cs:37](../../../../src/Meridian.Ui.Shared/Evidence/FileStatementReconciliationReportAuthorityStore.cs#L37) |  |
+| <code>public ValueTask&lt;bool&gt; DocumentExistsAsync(StatementReconciliationReportAuthorityScope scope, string documentKey, CancellationToken cancellationToken = default);</code> | [src/Meridian.Ui.Shared/Evidence/FileStatementReconciliationReportAuthorityStore.cs:76](../../../../src/Meridian.Ui.Shared/Evidence/FileStatementReconciliationReportAuthorityStore.cs#L76) |  |
+| <code>public async ValueTask&lt;StatementReconciliationReportAuthorityDocument?&gt; GetDocumentAsync(StatementReconciliationReportAuthorityScope scope, string documentKey, CancellationToken cancellationToken = default);</code> | [src/Meridian.Ui.Shared/Evidence/FileStatementReconciliationReportAuthorityStore.cs:87](../../../../src/Meridian.Ui.Shared/Evidence/FileStatementReconciliationReportAuthorityStore.cs#L87) |  |
+| <code>public async ValueTask&lt;byte[]?&gt; TryReadDocumentAsync(StatementReconciliationReportAuthorityScope scope, string documentKey, CancellationToken cancellationToken = default);</code> | [src/Meridian.Ui.Shared/Evidence/FileStatementReconciliationReportAuthorityStore.cs:136](../../../../src/Meridian.Ui.Shared/Evidence/FileStatementReconciliationReportAuthorityStore.cs#L136) |  |
+| <code>public async ValueTask&lt;StatementReconciliationReportAuthorityDocument&gt; WriteDocumentAsync(StatementReconciliationReportAuthorityScope scope, string documentKey, ReadOnlyMemory&lt;byte&gt; content, bool isImmutable, CancellationToken cancellationToken = default);</code> | [src/Meridian.Ui.Shared/Evidence/FileStatementReconciliationReportAuthorityStore.cs:166](../../../../src/Meridian.Ui.Shared/Evidence/FileStatementReconciliationReportAuthorityStore.cs#L166) |  |
+| <code>public ValueTask&lt;IReadOnlyList&lt;string&gt;&gt; ListDocumentKeysAsync(StatementReconciliationReportAuthorityScope scope, string documentKeyPrefix, CancellationToken cancellationToken = default);</code> | [src/Meridian.Ui.Shared/Evidence/FileStatementReconciliationReportAuthorityStore.cs:242](../../../../src/Meridian.Ui.Shared/Evidence/FileStatementReconciliationReportAuthorityStore.cs#L242) |  |
+| <code>public ValueTask ProbeAsync(CancellationToken cancellationToken = default);</code> | [src/Meridian.Ui.Shared/Evidence/FileStatementReconciliationReportAuthorityStore.cs:267](../../../../src/Meridian.Ui.Shared/Evidence/FileStatementReconciliationReportAuthorityStore.cs#L267) |  |
+
 ## IEvidenceArtifactStore
 
 Qualified name: <code>Meridian.Ui.Shared.Evidence.IEvidenceArtifactStore</code>. Kind: `interface`.
@@ -963,105 +1163,3 @@ Declared public members:
 | <code>public static string BuildLeanFileName(DateTime date, string mdcEventType) =&gt; …;</code> | [src/Meridian.Ui.Shared/LeanSymbolMapper.cs:108](../../../../src/Meridian.Ui.Shared/LeanSymbolMapper.cs#L108) | Builds the Lean zip file name for a given date and event type. Lean names trade files &quot;{yyyyMMdd}_trade.zip&quot; and quote files &quot;{yyyyMMdd}_quote.zip&quot;. |
 | <code>public static string MapEventTypeToLean(string mdcEventType);</code> | [src/Meridian.Ui.Shared/LeanSymbolMapper.cs:114](../../../../src/Meridian.Ui.Shared/LeanSymbolMapper.cs#L114) | Maps an Meridian event type name to the Lean data type name used in file names. |
 | <code>public static string MapResolutionToMdc(string leanResolution) =&gt; …;</code> | [src/Meridian.Ui.Shared/LeanSymbolMapper.cs:130](../../../../src/Meridian.Ui.Shared/LeanSymbolMapper.cs#L130) | Maps a Lean resolution string to an Meridian-friendly description. |
-
-## ScoreExplanationProjection
-
-Qualified name: <code>Meridian.Ui.Shared.ScoreExplanationProjection</code>. Kind: `record`.
-
-Source: [src/Meridian.Ui.Shared/ScoreExplanationProjection.cs:6](../../../../src/Meridian.Ui.Shared/ScoreExplanationProjection.cs#L6).
-
-Compact UI-facing projection for rendering &quot;why&quot; artifacts next to a score.
-
-```csharp
-public sealed record ScoreExplanationProjection(double Score, string Summary, IReadOnlyList<ScoreReasonProjection> Reasons)
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public static ScoreExplanationProjection Create(double score, IEnumerable&lt;ScoreReasonProjection&gt; reasons, int maxReasons = 3);</code> | [src/Meridian.Ui.Shared/ScoreExplanationProjection.cs:11](../../../../src/Meridian.Ui.Shared/ScoreExplanationProjection.cs#L11) |  |
-
-## ScoreReasonProjection
-
-Qualified name: <code>Meridian.Ui.Shared.ScoreReasonProjection</code>. Kind: `record`.
-
-Source: [src/Meridian.Ui.Shared/ScoreExplanationProjection.cs:33](../../../../src/Meridian.Ui.Shared/ScoreExplanationProjection.cs#L33).
-
-Single compact reason entry shown in workstation surfaces.
-
-```csharp
-public sealed record ScoreReasonProjection(string Code, double Contribution);
-```
-
-## RunLedgerExportRequest
-
-Qualified name: <code>Meridian.Ui.Shared.Serialization.RunLedgerExportRequest</code>. Kind: `record`.
-
-Source: [src/Meridian.Ui.Shared/Serialization/RunLedgerQueryJsonContext.cs:15](../../../../src/Meridian.Ui.Shared/Serialization/RunLedgerQueryJsonContext.cs#L15).
-
-```csharp
-public sealed record RunLedgerExportRequest(string Format = "csv", IReadOnlyDictionary<string, string>? AccountMapping = null)
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public DateOnly? From { get; init; }</code> | [src/Meridian.Ui.Shared/Serialization/RunLedgerQueryJsonContext.cs:19](../../../../src/Meridian.Ui.Shared/Serialization/RunLedgerQueryJsonContext.cs#L19) |  |
-| <code>public DateOnly? To { get; init; }</code> | [src/Meridian.Ui.Shared/Serialization/RunLedgerQueryJsonContext.cs:20](../../../../src/Meridian.Ui.Shared/Serialization/RunLedgerQueryJsonContext.cs#L20) |  |
-| <code>public IReadOnlyList&lt;Guid&gt;? JournalEntryIds { get; init; }</code> | [src/Meridian.Ui.Shared/Serialization/RunLedgerQueryJsonContext.cs:21](../../../../src/Meridian.Ui.Shared/Serialization/RunLedgerQueryJsonContext.cs#L21) |  |
-
-## W4AcceptanceFilter
-
-Qualified name: <code>Meridian.Ui.Shared.Services.Acceptance.W4AcceptanceFilter</code>. Kind: `class`.
-
-Source: [src/Meridian.Ui.Shared/Services/Acceptance/W4AcceptanceFilter.cs:8](../../../../src/Meridian.Ui.Shared/Services/Acceptance/W4AcceptanceFilter.cs#L8).
-
-Separates W4 acceptance evidence from supporting manifest/export evidence for pilot readiness artifacts.
-
-```csharp
-public sealed class W4AcceptanceFilter
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public static readonly IReadOnlyList&lt;PilotAcceptanceEvidenceCategoryDto&gt; RequiredAcceptanceCategories = [PilotAcceptanceEvidenceCategoryDto.ReconciliationCasework, PilotAcceptanceEvidenceCategoryDto.AccountingCloseChecklist, PilotAcceptanceEvidenceCategoryDto.ReportingReviewApproval, PilotAcceptanceEvidenceCategoryDto.GovernedReportPackPublication, PilotAcceptanceEvidenceCategoryDto.RestatementReadiness];</code> | [src/Meridian.Ui.Shared/Services/Acceptance/W4AcceptanceFilter.cs:10](../../../../src/Meridian.Ui.Shared/Services/Acceptance/W4AcceptanceFilter.cs#L10) |  |
-| <code>public static readonly IReadOnlyList&lt;PilotAcceptanceEvidenceCategoryDto&gt; RequiredSupportCategories = [PilotAcceptanceEvidenceCategoryDto.EvidenceVaultManifestExportSupport];</code> | [src/Meridian.Ui.Shared/Services/Acceptance/W4AcceptanceFilter.cs:19](../../../../src/Meridian.Ui.Shared/Services/Acceptance/W4AcceptanceFilter.cs#L19) |  |
-| <code>public PilotW4AcceptanceEvaluationDto Evaluate(PilotReadinessArtifactDto artifact);</code> | [src/Meridian.Ui.Shared/Services/Acceptance/W4AcceptanceFilter.cs:24](../../../../src/Meridian.Ui.Shared/Services/Acceptance/W4AcceptanceFilter.cs#L24) |  |
-| <code>public PilotW4AcceptanceEvaluationDto Evaluate(IReadOnlyList&lt;PilotAcceptanceEvidenceDto&gt;? evidence);</code> | [src/Meridian.Ui.Shared/Services/Acceptance/W4AcceptanceFilter.cs:30](../../../../src/Meridian.Ui.Shared/Services/Acceptance/W4AcceptanceFilter.cs#L30) |  |
-| <code>public PilotReadinessArtifactDto ApplyToArtifact(PilotReadinessArtifactDto artifact);</code> | [src/Meridian.Ui.Shared/Services/Acceptance/W4AcceptanceFilter.cs:59](../../../../src/Meridian.Ui.Shared/Services/Acceptance/W4AcceptanceFilter.cs#L59) |  |
-| <code>public PilotReadinessStageGateDto ApplyToGovernedReportPackGate(PilotReadinessStageGateDto gate, PilotW4AcceptanceEvaluationDto evaluation);</code> | [src/Meridian.Ui.Shared/Services/Acceptance/W4AcceptanceFilter.cs:71](../../../../src/Meridian.Ui.Shared/Services/Acceptance/W4AcceptanceFilter.cs#L71) |  |
-| <code>public IReadOnlyList&lt;PilotReadinessStageGateDto&gt; ApplyToGovernedReportPackGate(IReadOnlyList&lt;PilotReadinessStageGateDto&gt; gates, PilotW4AcceptanceEvaluationDto evaluation) =&gt; …;</code> | [src/Meridian.Ui.Shared/Services/Acceptance/W4AcceptanceFilter.cs:98](../../../../src/Meridian.Ui.Shared/Services/Acceptance/W4AcceptanceFilter.cs#L98) |  |
-
-## AccessContext
-
-Qualified name: <code>Meridian.Ui.Shared.Services.AccessContext</code>. Kind: `record`.
-
-Source: [src/Meridian.Ui.Shared/Services/SensitiveActionGovernance.cs:18](../../../../src/Meridian.Ui.Shared/Services/SensitiveActionGovernance.cs#L18).
-
-```csharp
-public sealed record AccessContext(string Actor, UserRole Role, string Team, string Entity, string SourceIp, string DeviceId, string CorrelationId, bool MfaSatisfied, IReadOnlyCollection<string>? SecondaryApprovers = null);
-```
-
-## AccountingAuditChainAnchorException
-
-Qualified name: <code>Meridian.Ui.Shared.Services.AccountingAuditChainAnchorException</code>. Kind: `class`.
-
-Source: [src/Meridian.Ui.Shared/Services/AccountingAuditChainAnchor.cs:12](../../../../src/Meridian.Ui.Shared/Services/AccountingAuditChainAnchor.cs#L12).
-
-Raised when the external head journal is unreadable or internally inconsistent.
-
-```csharp
-public sealed class AccountingAuditChainAnchorException : MeridianException
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public AccountingAuditChainAnchorException(string message, bool isIntegrityFailure = false, bool isUnsupportedSchemaVersion = false) : base(message);</code> | [src/Meridian.Ui.Shared/Services/AccountingAuditChainAnchor.cs:14](../../../../src/Meridian.Ui.Shared/Services/AccountingAuditChainAnchor.cs#L14) |  |
-| <code>public bool IsUnsupportedSchemaVersion { get; }</code> | [src/Meridian.Ui.Shared/Services/AccountingAuditChainAnchor.cs:28](../../../../src/Meridian.Ui.Shared/Services/AccountingAuditChainAnchor.cs#L28) | True when a journal line was written under a schema version this build does not implement, the expected state during a rolling upgrade or downgrade rather than evidence of tampering. |
-| <code>public bool IsIntegrityFailure { get; }</code> | [src/Meridian.Ui.Shared/Services/AccountingAuditChainAnchor.cs:34](../../../../src/Meridian.Ui.Shared/Services/AccountingAuditChainAnchor.cs#L34) | True when a readable journal line failed its own hash or predecessor binding: proven tampering with the head journal, as opposed to a line this build cannot read. |
