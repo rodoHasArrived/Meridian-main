@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { FormGrid, FormRow } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
+import { VALUE_STATE_LABELS } from "@/lib/format";
 import { Select } from "@/components/ui/select";
 import type { CreateRateRepairBatch, RateRepairAction, RateRepairCandidate } from "@/lib/api/security-rate-repair.api";
 
@@ -31,7 +32,7 @@ export function RateRepairSelection({ candidates, action, disabled, initialSearc
   const first = selectedRows[0];
   const units = first?.allowedUnits.filter(unit => selectedRows.every(row => row.allowedUnits.includes(unit))) ?? [];
   const rows = candidates.filter(row => (!vendor || row.sourceSystem === vendor) && (!assetClass || row.assetClass === assetClass)
-    && (!issuer || (row.issuer ?? "Not retained") === issuer) && (!search ||
+    && (!issuer || (row.issuer ?? VALUE_STATE_LABELS.unavailable) === issuer) && (!search ||
       `${row.displayName} ${row.securityId}`.toLowerCase().includes(search.toLowerCase())));
   const permissionReason = action?.enabled ? null : action?.disabledReason ?? "Current batch-creation permission is unavailable. Refresh the queue.";
   const locked = disabled || Boolean(permissionReason);
@@ -69,7 +70,7 @@ export function RateRepairSelection({ candidates, action, disabled, initialSearc
       onCheckedChange={checked => pick(row, checked)} /> },
     { id: "security", label: "Security / issuer", rowHeader: true, render: row => <><Link className="font-medium underline" to={`/accounting/security-master?securityId=${encodeURIComponent(row.securityId)}`}>{row.displayName}</Link><span className="block text-xs text-muted-foreground">{row.assetClass} · {row.issuer ?? "Issuer not retained"}</span></> },
     { id: "source", label: "Source / schema", render: row => <>{row.sourceSystem}<span className="block text-xs text-muted-foreground">{row.sourceField} · {row.sourceSchemaVersion ?? "Schema version needs evidence"}</span></> },
-    { id: "raw", label: "Original scalar", numeric: true, render: row => <span className="font-mono break-all">{row.rawValue ?? "Unavailable"}</span> },
+    { id: "raw", label: "Original scalar", numeric: true, render: row => <span className="font-mono break-all">{row.rawValue ?? VALUE_STATE_LABELS.unavailable}</span> },
     { id: "unit", label: "Declared unit", render: row => row.currentUnit ?? "Missing" },
     { id: "state", label: "Repair eligibility", render: row => <>{row.eligible
       ? first && rateRepairCohortKey(first) !== rateRepairCohortKey(row) ? "Different source cohort" : "Eligible for reviewed declaration"
@@ -81,7 +82,7 @@ export function RateRepairSelection({ candidates, action, disabled, initialSearc
     <FormGrid columns={3}>
       <FormRow label="Vendor" labelFor={`${id}-vendor`}><Select id={`${id}-vendor`} value={vendor} onChange={event => setVendor(event.target.value)}><option value="">All vendors</option>{options(row => row.sourceSystem).map(value => <option key={value}>{value}</option>)}</Select></FormRow>
       <FormRow label="Asset class" labelFor={`${id}-class`}><Select id={`${id}-class`} value={assetClass} onChange={event => setAssetClass(event.target.value)}><option value="">All classes</option>{options(row => row.assetClass).map(value => <option key={value}>{value}</option>)}</Select></FormRow>
-      <FormRow label="Issuer" labelFor={`${id}-issuer`}><Select id={`${id}-issuer`} value={issuer} onChange={event => setIssuer(event.target.value)}><option value="">All issuers</option>{options(row => row.issuer ?? "Not retained").map(value => <option key={value}>{value}</option>)}</Select></FormRow>
+      <FormRow label="Issuer" labelFor={`${id}-issuer`}><Select id={`${id}-issuer`} value={issuer} onChange={event => setIssuer(event.target.value)}><option value="">All issuers</option>{options(row => row.issuer ?? VALUE_STATE_LABELS.unavailable).map(value => <option key={value}>{value}</option>)}</Select></FormRow>
     </FormGrid>
     <label className="grid gap-1 text-sm">Search security or name<Input value={search} onChange={event => setSearch(event.target.value)} /></label>
     <p className="text-xs text-muted-foreground">{rows.length} visible · {selectedRows.length} selected across all filters. Showing fetched discovery pages.</p>
