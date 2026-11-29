@@ -4097,7 +4097,8 @@ the person. `hooks/use-signed-in-username.ts` reads the signed-in username once 
   hint only.
 - **Unverified actors:** Settings' advanced provider route has an "Unverified actors" panel
   (`screens/settings-provider-integration-actor-flags.tsx`). It lists and scans append-only flags on
-  provider-integration records stored under a desk label.
+  provider-integration records stored under a desk label. A flag with no recorded time shows the shared
+  `VALUE_STATE_LABELS.unavailable` label, per the placeholder-vocabulary ratchet.
 
 Financing figures that the host reports as `null` (unmeasured run financing) render as
 "Unavailable" in the accounting cash-flow evidence rows, never as $0.

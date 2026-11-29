@@ -9,6 +9,7 @@ import {
   type ProviderIntegrationActorFlag,
   type ProviderIntegrationActorFlagScanResult
 } from "@/lib/api/provider-integration-actor-flags.api";
+import { VALUE_STATE_LABELS } from "@/lib/format";
 
 const actorFlagColumns: DenseDataTableColumn<ProviderIntegrationActorFlag>[] = [
   {
@@ -25,7 +26,7 @@ const actorFlagColumns: DenseDataTableColumn<ProviderIntegrationActorFlag>[] = [
   { id: "field", label: "Field", className: "font-mono text-xs", render: (flag) => flag.fieldPath },
   { id: "recorded", label: "Recorded as", render: (flag) => (flag.recordedValue.trim() ? flag.recordedValue : "(blank)") },
   { id: "reason", label: "Why", render: (flag) => flag.reason },
-  { id: "when", label: "When", render: (flag) => flag.recordedAt ?? "—" },
+  { id: "when", label: "When", render: (flag) => flag.recordedAt ?? VALUE_STATE_LABELS.unavailable },
   { id: "flaggedBy", label: "Flagged by", render: (flag) => flag.flaggedBy }
 ];
 
