@@ -37,24 +37,25 @@ public sealed class BondAnalyticsFloatingViewTests
         {
             var retainFixing = true;
             var retainCurve = true;
-            var query = new Mock<ISecurityMasterQueryService>();
-            query.Setup(value => value.GetByIdAsync(SecurityId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(() => Floating(retainFixing));
-            var curves = new Mock<ISecurityForwardCurveProvider>();
-            curves.Setup(value => value.GetForwardCurveAsync("SOFR", It.IsAny<BondCalculationContext>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(() => retainCurve ? new SecurityForwardCurve("SOFR", new DateOnly(2026, 1, 1),
+            var query = Substitute.For<ISecurityMasterQueryService>();
+            query.GetByIdAsync(SecurityId, Arg.Any<CancellationToken>())
+                .Returns(_ => Floating(retainFixing));
+            var curves = Substitute.For<ISecurityForwardCurveProvider>();
+            curves.GetForwardCurveAsync("SOFR", Arg.Any<BondCalculationContext>(), Arg.Any<CancellationToken>())
+                .Returns(_ => retainCurve ? new SecurityForwardCurve("SOFR", new DateOnly(2026, 1, 1),
                     [new(new DateOnly(2026, 1, 1), 0.02m), new(new DateOnly(2029, 1, 1), 0.02m)], Source: "synthetic-sofr-forward") : null);
-            var service = new BondAnalyticsService(query.Object,
-                new StaticBusinessDayCalendarSource([BusinessDayCalendars.WeekendsOnly]), forwardCurves: curves.Object);
-            var client = new Mock<IWorkstationSecurityMasterApiClient>();
+            var service = new BondAnalyticsService(query,
+                new StaticBusinessDayCalendarSource([BusinessDayCalendars.WeekendsOnly]), forwardCurves: curves);
+            var client = Substitute.For<IWorkstationSecurityMasterApiClient>();
             var requests = new List<BondAnalyticsRequest>();
-            client.Setup(value => value.GetBondAnalyticsAsync(It.IsAny<BondAnalyticsRequest>(), It.IsAny<CancellationToken>()))
-                .Returns(async (BondAnalyticsRequest request, CancellationToken token) =>
-                {
+            client.GetBondAnalyticsAsync(Arg.Any<BondAnalyticsRequest>(), Arg.Any<CancellationToken>())
+                .Returns(async callInfo => {
+                    var request = callInfo.ArgAt<BondAnalyticsRequest>(0);
+                    var token = callInfo.ArgAt<CancellationToken>(1);
                     requests.Add(request);
                     return ApiResponse<BondAnalyticsResult>.Ok((await service.CalculateAsync(request, token))!);
                 });
-            var editor = new SecurityPassportEditorViewModel(client.Object)
+            var editor = new SecurityPassportEditorViewModel(client)
             {
                 Parameter = new SecurityPassportEditorParameter(SecurityId, 7, "Synthetic SOFR + 100 bp", "Bond")
             };

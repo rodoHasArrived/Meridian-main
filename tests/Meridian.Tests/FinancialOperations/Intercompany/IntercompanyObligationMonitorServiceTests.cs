@@ -5,7 +5,8 @@ using Meridian.Contracts.Ledger;
 using Meridian.Contracts.Services;
 using Meridian.FinancialOperations.Intercompany;
 using Meridian.Storage.Ledger;
-using Moq;
+using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 
 namespace Meridian.Tests.FinancialOperations.Intercompany;
 
@@ -24,7 +25,7 @@ public sealed class IntercompanyObligationMonitorServiceTests
         Assert.Contains(result.SourceVersions, x => x.SourceKind == "balance-schedule");
         Assert.Contains(result.SourceVersions, x => x.SourceKind == "legal-agreement");
         Assert.Contains(result.SourceVersions, x => x.SourceKind == "entity-lifecycle");
-        fixture.Journals.Verify(x => x.AppendAsync(It.IsAny<LedgerJournalEntryWrite>(), It.IsAny<CancellationToken>()), Times.Never);
+        _ = fixture.Journals.DidNotReceive().AppendAsync(Arg.Any<LedgerJournalEntryWrite>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -113,10 +114,9 @@ public sealed class IntercompanyObligationMonitorServiceTests
     {
         var fixture = new Fixture();
         var guarantee = fixture.Detail with { AgreementId = Guid.NewGuid(), AgreementType = IntercompanyAgreementTypeDto.Guarantee };
-        fixture.Agreements.Setup(x => x.ListAsync(It.IsAny<IntercompanyAgreementCallContext>(),
-            It.IsAny<IntercompanyAgreementQueryDto>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IntercompanyAgreementCallContext _, IntercompanyAgreementQueryDto query, CancellationToken _) =>
-                query.Cursor is null ? new IntercompanyAgreementListDto([fixture.Detail], "second-page") : new([guarantee], null));
+        fixture.Agreements.ListAsync(Arg.Any<IntercompanyAgreementCallContext>(),
+            Arg.Any<IntercompanyAgreementQueryDto>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo => { var query = callInfo.ArgAt<IntercompanyAgreementQueryDto>(1); return query.Cursor is null ? new IntercompanyAgreementListDto([fixture.Detail], "second-page") : new([guarantee], null); });
         Assert.Single((await fixture.RunAsync()).Guarantees);
     }
 
@@ -124,9 +124,8 @@ public sealed class IntercompanyObligationMonitorServiceTests
     public async Task ChangedNativeScheduleDuringEvaluationIsStale()
     {
         var fixture = new Fixture();
-        fixture.Schedules.SetupSequence(x => x.GetAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
-            It.IsAny<Guid?>(), It.IsAny<DateOnly>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(fixture.Schedule()).ReturnsAsync(fixture.Schedule() with { ContentHash = Fixture.Hash("new-source") });
+        fixture.Schedules.GetAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(),
+            Arg.Any<Guid?>(), Arg.Any<DateOnly>(), Arg.Any<CancellationToken>()).Returns(_ => fixture.Schedule(), _ => fixture.Schedule() with { ContentHash = Fixture.Hash("new-source") });
         var result = await fixture.RunAsync();
         Assert.Equal("Stale", result.Status);
         Assert.False(result.IsComplete);
@@ -138,9 +137,9 @@ public sealed class IntercompanyObligationMonitorServiceTests
     {
         var fixture = new Fixture();
         var calls = 0;
-        fixture.Agreements.Setup(x => x.ListAsync(It.IsAny<IntercompanyAgreementCallContext>(),
-            It.IsAny<IntercompanyAgreementQueryDto>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => new IntercompanyAgreementListDto([fixture.Detail with { AggregateVersion = ++calls > 2 ? 5 : 4 }], null));
+        fixture.Agreements.ListAsync(Arg.Any<IntercompanyAgreementCallContext>(),
+            Arg.Any<IntercompanyAgreementQueryDto>(), Arg.Any<CancellationToken>())
+            .Returns(_ => new IntercompanyAgreementListDto([fixture.Detail with { AggregateVersion = ++calls > 2 ? 5 : 4 }], null));
         Assert.Equal("Stale", (await fixture.RunAsync()).Status);
     }
 
@@ -148,22 +147,22 @@ public sealed class IntercompanyObligationMonitorServiceTests
     public async Task AccessFailureDoesNotDiscloseScheduleLegalPartiesOrLifecycle()
     {
         var fixture = new Fixture();
-        fixture.Access.Setup(x => x.CanAccessEntitiesAsync(It.IsAny<IntercompanyAgreementCallContext>(),
-            It.IsAny<IReadOnlyList<Guid>>(), It.IsAny<CancellationToken>())).ReturnsAsync(false);
+        fixture.Access.CanAccessEntitiesAsync(Arg.Any<IntercompanyAgreementCallContext>(),
+            Arg.Any<IReadOnlyList<Guid>>(), Arg.Any<CancellationToken>()).Returns(false);
         var result = await fixture.RunAsync();
         Assert.Equal("Unavailable", result.Status);
         Assert.Null(result.BalanceSchedule);
         Assert.Empty(result.Guarantees);
         Assert.DoesNotContain(fixture.Detail.Name, Assert.Single(result.Findings).Message);
-        fixture.Lifecycle.Verify(x => x.GetAsync(It.IsAny<Guid>(), It.IsAny<long?>(), It.IsAny<CancellationToken>()), Times.Never);
+        _ = fixture.Lifecycle.DidNotReceive().GetAsync(Arg.Any<Guid>(), Arg.Any<long?>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
     public async Task UnavailableAuthorityDoesNotReportEveryBalanceUncovered()
     {
         var fixture = new Fixture();
-        fixture.Schedules.Setup(x => x.GetAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
-            It.IsAny<Guid?>(), It.IsAny<DateOnly>(), It.IsAny<CancellationToken>())).ThrowsAsync(new IOException("Provider unavailable"));
+        fixture.Schedules.GetAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(),
+            Arg.Any<Guid?>(), Arg.Any<DateOnly>(), Arg.Any<CancellationToken>()).ThrowsAsync(new IOException("Provider unavailable"));
         var result = await fixture.RunAsync();
         Assert.Equal("Unavailable", result.Status);
         Assert.False(result.IsComplete);
@@ -182,9 +181,9 @@ public sealed class IntercompanyObligationMonitorServiceTests
             TransactionSignedBalance = -100m,
             FunctionalSignedBalance = -100m
         };
-        fixture.Schedules.Setup(x => x.GetAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
-            It.IsAny<Guid?>(), It.IsAny<DateOnly>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(fixture.Schedule() with { Rows = [fixture.Row, reciprocal] });
+        fixture.Schedules.GetAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(),
+            Arg.Any<Guid?>(), Arg.Any<DateOnly>(), Arg.Any<CancellationToken>())
+            .Returns(fixture.Schedule() with { Rows = [fixture.Row, reciprocal] });
         var result = await fixture.Service.EvaluateAsync(fixture.Context, fixture.Company,
             fixture.Request with { EntityId = fixture.EntityId });
         Assert.Equal(2, result.BalanceSchedule!.Rows.Count);
@@ -199,9 +198,9 @@ public sealed class IntercompanyObligationMonitorServiceTests
             fixture.Request with { EntityId = Guid.NewGuid() });
         Assert.Equal("Unavailable", unrelated.Status);
         Assert.Null(unrelated.BalanceSchedule);
-        fixture.Schedules.Setup(x => x.GetAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
-            It.IsAny<Guid?>(), It.IsAny<DateOnly>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(fixture.Schedule() with { CompanyId = "another-company" });
+        fixture.Schedules.GetAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(),
+            Arg.Any<Guid?>(), Arg.Any<DateOnly>(), Arg.Any<CancellationToken>())
+            .Returns(fixture.Schedule() with { CompanyId = "another-company" });
         Assert.Equal("Unavailable", (await fixture.RunAsync()).Status);
     }
 
@@ -229,11 +228,11 @@ public sealed class IntercompanyObligationMonitorServiceTests
         public LegalEntityLifecycleStatusDto LifecycleStatus { get; set; } = LegalEntityLifecycleStatusDto.Active;
         public bool MissingLifecycle { get; set; }
         public DateTimeOffset LifecycleFrom { get; set; } = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
-        public Mock<IIntercompanyBalanceScheduleSource> Schedules { get; } = new();
-        public Mock<IIntercompanyAgreementService> Agreements { get; } = new();
-        public Mock<IEntityLifecycleService> Lifecycle { get; } = new();
-        public Mock<ILedgerJournalStore> Journals { get; } = new();
-        public Mock<IIntercompanyAgreementAccessAuthority> Access { get; } = new();
+        public IIntercompanyBalanceScheduleSource Schedules { get; } = Substitute.For<IIntercompanyBalanceScheduleSource>();
+        public IIntercompanyAgreementService Agreements { get; } = Substitute.For<IIntercompanyAgreementService>();
+        public IEntityLifecycleService Lifecycle { get; } = Substitute.For<IEntityLifecycleService>();
+        public ILedgerJournalStore Journals { get; } = Substitute.For<ILedgerJournalStore>();
+        public IIntercompanyAgreementAccessAuthority Access { get; } = Substitute.For<IIntercompanyAgreementAccessAuthority>();
         public IntercompanyObligationMonitorService Service { get; }
         public IntercompanyObligationMonitorRequestDto Request => new(Fund, Book.LedgerBookId, AsOf);
         public Fixture()
@@ -251,27 +250,28 @@ public sealed class IntercompanyObligationMonitorServiceTests
             Row = new(Book.LedgerBookId, EntityId, CounterpartyId, Guid.NewGuid(), Guid.NewGuid(), "Loan", "receivable-node",
                 IntercompanyAccountRoleDto.Receivable, "USD", "USD", 100m, 100m, true, [Guid.NewGuid()], [Guid.NewGuid().ToString("D")])
             { IntercompanyAgreementId = legalId, IntercompanyAgreementVersion = 1, IntercompanyAgreementPayloadHash = Revision.PayloadHash };
-            Schedules.Setup(x => x.GetAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Guid?>(),
-                It.IsAny<DateOnly>(), It.IsAny<CancellationToken>())).ReturnsAsync(() => Schedule());
-            Agreements.Setup(x => x.ListAsync(It.IsAny<IntercompanyAgreementCallContext>(), It.IsAny<IntercompanyAgreementQueryDto>(),
-                It.IsAny<CancellationToken>())).ReturnsAsync(() => new IntercompanyAgreementListDto([Detail], null));
-            Agreements.Setup(x => x.GetAsync(It.IsAny<IntercompanyAgreementCallContext>(), It.IsAny<Guid>(), It.IsAny<DateOnly?>(),
-                It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync((IntercompanyAgreementCallContext _, Guid _, DateOnly? asOf, DateTimeOffset? knownAt, CancellationToken _) =>
-                {
+            Schedules.GetAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<Guid?>(),
+                Arg.Any<DateOnly>(), Arg.Any<CancellationToken>()).Returns(_ => Schedule());
+            Agreements.ListAsync(Arg.Any<IntercompanyAgreementCallContext>(), Arg.Any<IntercompanyAgreementQueryDto>(),
+                Arg.Any<CancellationToken>()).Returns(_ => new IntercompanyAgreementListDto([Detail], null));
+            Agreements.GetAsync(Arg.Any<IntercompanyAgreementCallContext>(), Arg.Any<Guid>(), Arg.Any<DateOnly?>(),
+                Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
+                .Returns(callInfo => {
+                    var asOf = callInfo.ArgAt<DateOnly?>(2);
+                    var knownAt = callInfo.ArgAt<DateTimeOffset?>(3);
                     var date = asOf ?? AsOf;
                     var timeline = IntercompanyAgreementTimeline.Resolve(Detail.Revisions, date, knownAt);
                     return Detail with { AsOf = date, EffectiveStatus = timeline.Status, ApplicableRevision = timeline.Revision };
                 });
-            Journals.Setup(x => x.GetLedgerBookAsync(Book.LedgerBookId, It.IsAny<CancellationToken>())).ReturnsAsync(() => Book);
-            Access.Setup(x => x.CanAccessEntitiesAsync(It.IsAny<IntercompanyAgreementCallContext>(), It.IsAny<IReadOnlyList<Guid>>(),
-                It.IsAny<CancellationToken>())).ReturnsAsync(true);
-            Lifecycle.Setup(x => x.GetAsync(It.IsAny<Guid>(), It.IsAny<long?>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync((Guid entity, long? _, CancellationToken _) => MissingLifecycle ? null : EntityLifecycleRevisionIntegrity.Seal(
+            Journals.GetLedgerBookAsync(Book.LedgerBookId, Arg.Any<CancellationToken>()).Returns(_ => Book);
+            Access.CanAccessEntitiesAsync(Arg.Any<IntercompanyAgreementCallContext>(), Arg.Any<IReadOnlyList<Guid>>(),
+                Arg.Any<CancellationToken>()).Returns(true);
+            Lifecycle.GetAsync(Arg.Any<Guid>(), Arg.Any<long?>(), Arg.Any<CancellationToken>())
+                .Returns(callInfo => { var entity = callInfo.ArgAt<Guid>(0); return MissingLifecycle ? null : EntityLifecycleRevisionIntegrity.Seal(
                     new(Context.TenantId, entity, 1, now, "operator", "Synthetic baseline", "synthetic:evidence", "", "",
                         [new(entity, LifecycleFrom, null, LifecycleStatus, LegalEntityLifecycleEventKindDto.Other,
-                            LifecycleStatus == LegalEntityLifecycleStatusDto.Merged ? (entity == EntityId ? CounterpartyId : EntityId) : null)])));
-            Service = new(Schedules.Object, Agreements.Object, Lifecycle.Object, Journals.Object, Access.Object);
+                            LifecycleStatus == LegalEntityLifecycleStatusDto.Merged ? (entity == EntityId ? CounterpartyId : EntityId) : null)])); });
+            Service = new(Schedules, Agreements, Lifecycle, Journals, Access);
         }
         public static string Hash(string value) => Sha256Digest.ComputeUtf8(value);
         public IntercompanyBalanceScheduleDto Schedule() => new(Context.TenantId, Company, Fund, Book.LedgerBookId,

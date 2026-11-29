@@ -5,7 +5,7 @@ using Meridian.Application.UI;
 using Meridian.Contracts.Api;
 using Meridian.Core.Config;
 using Meridian.DataIntegration.Credentials;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Tests.Application.ProviderRouting;
 
@@ -39,8 +39,8 @@ public sealed class ProviderSetupOwnershipTests : IDisposable
     public async Task ConfigureOwnedConnection_CancellationWhileWaitingNeverReachesTheVault()
     {
         await CreateOwnedConnectionAsync();
-        var vault = new Mock<IScopedProviderCredentialStore>(MockBehavior.Strict);
-        var service = CreateService(vault.Object);
+        var vault = Substitute.For<IScopedProviderCredentialStore>();
+        var service = CreateService(vault);
         using var lease = await new ConfigStore(ConfigPath).AcquireWriteLeaseAsync();
         using var cancellation = new CancellationTokenSource();
         var pending = service.ConfigureForConnectionAsync(Request(), "owned", "tenant-a", "operator", cancellation.Token);
@@ -48,7 +48,7 @@ public sealed class ProviderSetupOwnershipTests : IDisposable
 
         Func<Task> configure = async () => await pending.WaitAsync(TimeSpan.FromSeconds(10));
         await configure.Should().ThrowAsync<OperationCanceledException>();
-        vault.VerifyNoOtherCalls();
+        vault.ReceivedCalls().Should().BeEmpty();
         (await new ProviderConnectionService(new ConfigStore(ConfigPath)).GetConnectionAsync("owned")).Should().NotBeNull();
     }
 
@@ -59,12 +59,14 @@ public sealed class ProviderSetupOwnershipTests : IDisposable
     {
         await CreateOwnedConnectionAsync();
         var realVault = new FileProviderCredentialStore(_root);
-        var vault = new Mock<IScopedProviderCredentialStore>(MockBehavior.Strict);
+        var vault = Substitute.For<IScopedProviderCredentialStore>();
         var enteredOperation = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseOperation = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        vault.Setup(store => store.SaveScopedAsync(It.IsAny<ProviderCredentialSaveRequest>(), It.IsAny<ProviderCredentialScope>(), It.IsAny<CancellationToken>()))
-            .Returns(async (ProviderCredentialSaveRequest request, ProviderCredentialScope scope, CancellationToken ct) =>
-            {
+        vault.SaveScopedAsync(Arg.Any<ProviderCredentialSaveRequest>(), Arg.Any<ProviderCredentialScope>(), Arg.Any<CancellationToken>())
+            .Returns(async callInfo => {
+                var request = callInfo.ArgAt<ProviderCredentialSaveRequest>(0);
+                var scope = callInfo.ArgAt<ProviderCredentialScope>(1);
+                var ct = callInfo.ArgAt<CancellationToken>(2);
                 if (phase == "save")
                 {
                     enteredOperation.SetResult();
@@ -72,9 +74,11 @@ public sealed class ProviderSetupOwnershipTests : IDisposable
                 }
                 await realVault.SaveScopedAsync(request, scope, ct);
             });
-        vault.Setup(store => store.GetScopedStatusAsync(It.IsAny<string>(), It.IsAny<ProviderCredentialScope>(), It.IsAny<CancellationToken>()))
-            .Returns(async (string provider, ProviderCredentialScope scope, CancellationToken ct) =>
-            {
+        vault.GetScopedStatusAsync(Arg.Any<string>(), Arg.Any<ProviderCredentialScope>(), Arg.Any<CancellationToken>())
+            .Returns(async callInfo => {
+                var provider = callInfo.ArgAt<string>(0);
+                var scope = callInfo.ArgAt<ProviderCredentialScope>(1);
+                var ct = callInfo.ArgAt<CancellationToken>(2);
                 if (phase == "status")
                 {
                     enteredOperation.SetResult();
@@ -82,7 +86,7 @@ public sealed class ProviderSetupOwnershipTests : IDisposable
                 }
                 return await realVault.GetScopedStatusAsync(provider, scope, ct);
             });
-        var setup = CreateService(vault.Object).ConfigureForConnectionAsync(Request(), "owned", "tenant-a", "operator");
+        var setup = CreateService(vault).ConfigureForConnectionAsync(Request(), "owned", "tenant-a", "operator");
         Task<IDisposable>? competingLease = null;
         try
         {
@@ -113,13 +117,13 @@ public sealed class ProviderSetupOwnershipTests : IDisposable
     {
         await CreateOwnedConnectionAsync();
         await File.WriteAllTextAsync(ConfigPath, body);
-        var vault = new Mock<IScopedProviderCredentialStore>(MockBehavior.Strict);
-        Func<Task> configure = () => CreateService(vault.Object).ConfigureForConnectionAsync(Request(), "owned", "tenant-a", "operator");
+        var vault = Substitute.For<IScopedProviderCredentialStore>();
+        Func<Task> configure = () => CreateService(vault).ConfigureForConnectionAsync(Request(), "owned", "tenant-a", "operator");
 
         var exception = await Record.ExceptionAsync(configure);
         exception.Should().NotBeNull();
         exception!.GetType().Should().Be(body == "null" ? typeof(InvalidDataException) : typeof(JsonException));
-        vault.VerifyNoOtherCalls();
+        vault.ReceivedCalls().Should().BeEmpty();
         (await File.ReadAllTextAsync(ConfigPath)).Should().Be(body);
     }
 
@@ -159,13 +163,13 @@ public sealed class ProviderSetupOwnershipTests : IDisposable
         };
         await File.WriteAllTextAsync(ConfigPath, JsonSerializer.Serialize(retained, AppConfigJsonOptions.Write));
         var before = await File.ReadAllTextAsync(ConfigPath);
-        var vault = new Mock<IProviderCredentialStore>(MockBehavior.Strict);
+        var vault = Substitute.For<IProviderCredentialStore>();
 
-        var result = await CreateService(vault.Object).ConfigureAsync(Request());
+        var result = await CreateService(vault).ConfigureAsync(Request());
 
         result.Success.Should().BeFalse();
         result.Error.Should().Contain("authorized connection");
-        vault.VerifyNoOtherCalls();
+        vault.ReceivedCalls().Should().BeEmpty();
         (await File.ReadAllTextAsync(ConfigPath)).Should().Be(before);
     }
 
@@ -176,12 +180,12 @@ public sealed class ProviderSetupOwnershipTests : IDisposable
     {
         Directory.CreateDirectory(_root);
         await File.WriteAllTextAsync(ConfigPath, body);
-        var vault = new Mock<IProviderCredentialStore>(MockBehavior.Strict);
+        var vault = Substitute.For<IProviderCredentialStore>();
 
-        var result = await CreateService(vault.Object).ConfigureAsync(Request());
+        var result = await CreateService(vault).ConfigureAsync(Request());
 
         result.Success.Should().BeFalse();
-        vault.VerifyNoOtherCalls();
+        vault.ReceivedCalls().Should().BeEmpty();
         (await File.ReadAllTextAsync(ConfigPath)).Should().Be(body);
     }
 
@@ -193,12 +197,13 @@ public sealed class ProviderSetupOwnershipTests : IDisposable
         Directory.CreateDirectory(_root);
         await File.WriteAllTextAsync(ConfigPath, "{}");
         var realVault = new FileProviderCredentialStore(_root);
-        var vault = new Mock<IProviderCredentialStore>(MockBehavior.Strict);
+        var vault = Substitute.For<IProviderCredentialStore>();
         var enteredOperation = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseOperation = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        vault.Setup(store => store.SaveAsync(It.IsAny<ProviderCredentialSaveRequest>(), It.IsAny<CancellationToken>()))
-            .Returns(async (ProviderCredentialSaveRequest request, CancellationToken ct) =>
-            {
+        vault.SaveAsync(Arg.Any<ProviderCredentialSaveRequest>(), Arg.Any<CancellationToken>())
+            .Returns(async callInfo => {
+                var request = callInfo.ArgAt<ProviderCredentialSaveRequest>(0);
+                var ct = callInfo.ArgAt<CancellationToken>(1);
                 if (phase == "save")
                 {
                     enteredOperation.SetResult();
@@ -206,9 +211,10 @@ public sealed class ProviderSetupOwnershipTests : IDisposable
                 }
                 await realVault.SaveAsync(request, ct);
             });
-        vault.Setup(store => store.GetStatusAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .Returns(async (string provider, CancellationToken ct) =>
-            {
+        vault.GetStatusAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(async callInfo => {
+                var provider = callInfo.ArgAt<string>(0);
+                var ct = callInfo.ArgAt<CancellationToken>(1);
                 if (phase == "status")
                 {
                     enteredOperation.SetResult();
@@ -216,7 +222,7 @@ public sealed class ProviderSetupOwnershipTests : IDisposable
                 }
                 return await realVault.GetStatusAsync(provider, ct);
             });
-        var setup = CreateService(vault.Object).ConfigureAsync(Request());
+        var setup = CreateService(vault).ConfigureAsync(Request());
         Task<IDisposable>? competingLease = null;
         try
         {
@@ -241,14 +247,15 @@ public sealed class ProviderSetupOwnershipTests : IDisposable
         Directory.CreateDirectory(_root);
         await File.WriteAllTextAsync(ConfigPath, "{}");
         var realHandler = new AlpacaProviderSetupHandler();
-        var handler = new Mock<IProviderSetupHandler>(MockBehavior.Strict);
-        handler.SetupGet(value => value.Descriptor).Returns(realHandler.Descriptor);
-        handler.Setup(value => value.CanHandle("alpaca")).Returns(true);
-        handler.Setup(value => value.Validate(It.IsAny<ProviderSetupContext>()))
-            .Returns((ProviderSetupContext context) => realHandler.Validate(context));
-        handler.Setup(value => value.BuildExecution(It.IsAny<ProviderSetupContext>(), It.IsAny<ProviderCredentialStoreStatus>()))
-            .Returns((ProviderSetupContext context, ProviderCredentialStoreStatus status) =>
-            {
+        var handler = Substitute.For<IProviderSetupHandler>();
+        handler.Descriptor.Returns(realHandler.Descriptor);
+        handler.CanHandle("alpaca").Returns(true);
+        handler.Validate(Arg.Any<ProviderSetupContext>())
+            .Returns(callInfo => { var context = callInfo.ArgAt<ProviderSetupContext>(0); return realHandler.Validate(context); });
+        handler.BuildExecution(Arg.Any<ProviderSetupContext>(), Arg.Any<ProviderCredentialStoreStatus>())
+            .Returns(callInfo => {
+                var context = callInfo.ArgAt<ProviderSetupContext>(0);
+                var status = callInfo.ArgAt<ProviderCredentialStoreStatus>(1);
                 // The vault phase has finished and released the connection lease. Publish a new
                 // owner through the real configuration writer before setup attempts its commit.
                 new ProviderConnectionService(new ConfigStore(ConfigPath)).UpsertForTenantAsync(
@@ -257,7 +264,7 @@ public sealed class ProviderSetupOwnershipTests : IDisposable
                 return realHandler.BuildExecution(context, status);
             });
         var vault = new FileProviderCredentialStore(_root);
-        var service = new ProviderSetupService(new ConfigStore(ConfigPath), vault, new ProviderSetupRegistry([handler.Object]));
+        var service = new ProviderSetupService(new ConfigStore(ConfigPath), vault, new ProviderSetupRegistry([handler]));
 
         var result = await service.ConfigureAsync(Request());
 
@@ -275,12 +282,12 @@ public sealed class ProviderSetupOwnershipTests : IDisposable
     {
         await CreateOwnedConnectionAsync();
         var before = await File.ReadAllTextAsync(ConfigPath);
-        var vault = new Mock<IScopedProviderCredentialStore>(MockBehavior.Strict);
+        var vault = Substitute.For<IScopedProviderCredentialStore>();
 
-        Func<Task> configure = () => CreateService(vault.Object).ConfigureForConnectionAsync(Request(), "owned", "tenant-b", "operator");
+        Func<Task> configure = () => CreateService(vault).ConfigureForConnectionAsync(Request(), "owned", "tenant-b", "operator");
 
         await configure.Should().ThrowAsync<UnauthorizedAccessException>();
-        vault.VerifyNoOtherCalls();
+        vault.ReceivedCalls().Should().BeEmpty();
         (await File.ReadAllTextAsync(ConfigPath)).Should().Be(before);
     }
 

@@ -16,7 +16,6 @@ using Meridian.Identity;
 using Meridian.Identity.Auth;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
-using Moq;
 using NSubstitute;
 
 namespace Meridian.Tests.Ui;
@@ -33,8 +32,8 @@ public sealed class OperationsApprovalCollaborationEndpointTests
     {
         var bookId = Guid.NewGuid();
         var accountId = Guid.NewGuid();
-        var books = new Mock<ILedgerBookService>();
-        books.Setup(service => service.GetBookAsync(bookId, It.IsAny<CancellationToken>())).ReturnsAsync(new LedgerBookDto(
+        var books = Substitute.For<ILedgerBookService>();
+        books.GetBookAsync(bookId, Arg.Any<CancellationToken>()).Returns(new LedgerBookDto(
             variation == "wrong-book-id" ? Guid.NewGuid() : bookId, "test-fund-profile",
             variation == "wrong-account" ? Guid.NewGuid() : accountId,
             variation == "wrong-node-kind" ? FundStructureNodeKindDto.Entity : FundStructureNodeKindDto.Account,
@@ -42,7 +41,7 @@ public sealed class OperationsApprovalCollaborationEndpointTests
         await using var app = await CreateAppAsync(services =>
         {
             RegisterOperationsContinuityServices(services);
-            services.AddSingleton(books.Object);
+            services.AddSingleton(books);
             if (variation is "foreign-tenant" or "foreign-company")
                 services.AddSingleton<IFundProfileTenancyRegistry>(
                 new TestCurrentScopeFundProfileTenancyRegistry(variation == "foreign-tenant" ? "other-tenant" : "tenant-test",
@@ -126,10 +125,9 @@ public sealed class OperationsApprovalCollaborationEndpointTests
 
     private static void RegisterRetainedReportBook(IServiceCollection services, Guid bookId, Guid accountId)
     {
-        var books = new Mock<ILedgerBookService>();
-        books.Setup(service => service.GetBookAsync(bookId, It.IsAny<CancellationToken>())).ReturnsAsync(
-            new LedgerBookDto(bookId, "test-fund-profile", accountId, FundStructureNodeKindDto.Account, "Primary", "USD", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow));
-        services.AddSingleton(books.Object);
+        var books = Substitute.For<ILedgerBookService>();
+        books.GetBookAsync(bookId, Arg.Any<CancellationToken>()).Returns(new LedgerBookDto(bookId, "test-fund-profile", accountId, FundStructureNodeKindDto.Account, "Primary", "USD", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow));
+        services.AddSingleton(books);
     }
 
     private sealed class TestCurrentScopeFundProfileTenancyRegistry(string tenantId, string companyId) : IFundProfileTenancyRegistry

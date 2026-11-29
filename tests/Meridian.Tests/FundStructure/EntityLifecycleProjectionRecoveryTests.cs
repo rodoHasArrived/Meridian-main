@@ -6,7 +6,7 @@ using Meridian.Contracts.Services;
 using Meridian.Contracts.Tenancy;
 using Meridian.PortfolioRecords.FundAccounts;
 using Meridian.Storage.FundStructure;
-using Moq;
+using NSubstitute;
 using Xunit;
 
 namespace Meridian.Tests.FundStructure;
@@ -49,8 +49,8 @@ public sealed class EntityLifecycleProjectionRecoveryTests
         Assert.Equal(2, (await fixture.Store.GetHistoryAsync("tenant-a", fixture.EntityId)).Count);
         Assert.Equal(LegalEntityLifecycleStatusDto.WindingDown, await fixture.ReadPersistedStatusAsync());
         Assert.Equal(new long[] { 2, 2 }, fixture.Projections.Select(revision => revision.Revision));
-        fixture.EvidenceAuthority.Verify(authority => authority.ResolveAsync("tenant-a", "operator", fixture.EntityId,
-            It.IsAny<IntercompanyAgreementEvidenceDto>(), It.IsAny<CancellationToken>()), Times.Once);
+        _ = fixture.EvidenceAuthority.Received(1).ResolveAsync("tenant-a", "operator", fixture.EntityId,
+            Arg.Any<IntercompanyAgreementEvidenceDto>(), Arg.Any<CancellationToken>());
     }
 
     [Theory]
@@ -160,7 +160,7 @@ public sealed class EntityLifecycleProjectionRecoveryTests
         private readonly TenantAccessor _tenant = new();
         public Guid EntityId { get; } = Guid.NewGuid();
         public InMemoryEntityLifecycleStore Store { get; } = new();
-        public Mock<IEntityLifecycleExternalReviewEvidenceAuthority> EvidenceAuthority { get; } = new();
+        public IEntityLifecycleExternalReviewEvidenceAuthority EvidenceAuthority { get; } = Substitute.For<IEntityLifecycleExternalReviewEvidenceAuthority>();
         public ConcurrentQueue<EntityLifecycleRevisionDto> Projections { get; } = new();
         public Func<EntityLifecycleRevisionDto, CancellationToken, Task> Project { get; set; } = null!;
         public EntityLifecycleService Service { get; private set; } = null!;
@@ -184,20 +184,20 @@ public sealed class EntityLifecycleProjectionRecoveryTests
                 "ENTITY", "Synthetic entity", "US", "USD", Now.AddDays(-3), "setup-operator"));
             await fixture.Structure.LinkNodesAsync(new(Guid.NewGuid(), fundId, fixture.EntityId, OwnershipRelationshipTypeDto.Owns,
                 Now.AddDays(-3), "setup-operator", OwnershipPercent: 100m));
-            var structure = new Mock<IFundStructureService>();
-            structure.Setup(service => service.GetOrganizationStructureAsync(It.IsAny<OrganizationStructureQuery>(), It.IsAny<CancellationToken>()))
-                .Returns((OrganizationStructureQuery query, CancellationToken ct) => fixture.Structure.GetOrganizationStructureAsync(query, ct));
-            structure.As<IEntityLifecycleProjectionSink>()
-                .Setup(sink => sink.ApplyLifecycleProjectionAsync(It.IsAny<EntityLifecycleRevisionDto>(), It.IsAny<CancellationToken>()))
-                .Returns((EntityLifecycleRevisionDto revision, CancellationToken ct) =>
-                {
+            var structure = Substitute.For<IFundStructureService, IEntityLifecycleProjectionSink>();
+            structure.GetOrganizationStructureAsync(Arg.Any<OrganizationStructureQuery>(), Arg.Any<CancellationToken>())
+                .Returns(callInfo => { var query = callInfo.ArgAt<OrganizationStructureQuery>(0); var ct = callInfo.ArgAt<CancellationToken>(1); return fixture.Structure.GetOrganizationStructureAsync(query, ct); });
+            ((IEntityLifecycleProjectionSink)structure).ApplyLifecycleProjectionAsync(Arg.Any<EntityLifecycleRevisionDto>(), Arg.Any<CancellationToken>())
+                .Returns(callInfo => {
+                    var revision = callInfo.ArgAt<EntityLifecycleRevisionDto>(0);
+                    var ct = callInfo.ArgAt<CancellationToken>(1);
                     fixture.Projections.Enqueue(revision);
                     return fixture.Project(revision, ct);
                 });
-            fixture.EvidenceAuthority.Setup(authority => authority.ResolveAsync("tenant-a", "operator", fixture.EntityId,
-                It.IsAny<IntercompanyAgreementEvidenceDto>(), It.IsAny<CancellationToken>())).ReturnsAsync(fixture.Evidence);
+            fixture.EvidenceAuthority.ResolveAsync("tenant-a", "operator", fixture.EntityId,
+                Arg.Any<IntercompanyAgreementEvidenceDto>(), Arg.Any<CancellationToken>()).Returns(fixture.Evidence);
             fixture.Project = fixture.ApplyProjectionAsync;
-            fixture.Service = new(structure.Object, fixture.Store, fixture._tenant, fixture.EvidenceAuthority.Object, new FixedClock());
+            fixture.Service = new(structure, fixture.Store, fixture._tenant, fixture.EvidenceAuthority, new FixedClock());
             return fixture;
         }
 

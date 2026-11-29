@@ -13,7 +13,7 @@ using Meridian.Tests.TestHelpers;
 using Meridian.Tests.Ui;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Moq;
+using NSubstitute;
 using Xunit;
 
 namespace Meridian.Tests.Infrastructure.Providers;
@@ -213,7 +213,7 @@ public sealed class ProviderFactoryCredentialIsolationTests : IDisposable
         services.AddLogging();
         services.AddSingleton<IConfiguration>(new ConfigurationBuilder().AddEnvironmentVariables().Build());
         services.AddSingleton<IHttpClientFactory>(new CaptureClientFactory(handler));
-        services.AddSingleton(Mock.Of<IAtomicFileWriter>());
+        services.AddSingleton(Substitute.For<IAtomicFileWriter>());
         var publisher = new TestMarketEventPublisher();
         services.AddSingleton(new TradeDataCollector(publisher));
         services.AddSingleton(new QuoteCollector(publisher));

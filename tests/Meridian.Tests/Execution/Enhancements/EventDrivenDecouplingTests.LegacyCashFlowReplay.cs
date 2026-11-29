@@ -5,7 +5,7 @@ using Meridian.Execution.Sdk;
 using Meridian.Ledger;
 using Meridian.Storage.Ledger;
 using Microsoft.Extensions.Logging.Abstractions;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Tests.Execution.Enhancements;
 
@@ -29,8 +29,8 @@ public sealed partial class EventDrivenDecouplingTests
                              NullLogger<WalTradeFillPostingStore>.Instance))
                 await pending.AcceptAsync(evt);
             var journalStore = ReplayJournalStore(retained);
-            using var governed = new DurableLedgerPostingTarget(journalStore.Object);
-            var target = new GovernedTradeFillLedgerPostingTarget(governed, journalStore.Object);
+            using var governed = new DurableLedgerPostingTarget(journalStore);
+            var target = new GovernedTradeFillLedgerPostingTarget(governed, journalStore);
             await using var recovered = new WalTradeFillPostingStore(new(root, TestPostingContext),
                 NullLogger<WalTradeFillPostingStore>.Instance);
             var ledger = new Meridian.Ledger.Ledger();
@@ -45,7 +45,7 @@ public sealed partial class EventDrivenDecouplingTests
             ledger.Journal.Should().OnlyContain(entry => !entry.Metadata.Tags!.Keys.Any(IsCashFlowEvidence));
             JsonSerializer.Serialize(retained).Should().Be(originalBytes, "replay must never invent historical attribution");
             JsonSerializer.Serialize(ledger.Journal).Should().Be(JsonSerializer.Serialize(retained.Select(record => record.Entry)));
-            journalStore.Verify(store => store.AppendAsync(It.IsAny<LedgerJournalEntryWrite>(), It.IsAny<CancellationToken>()), Times.Never);
+            _ = journalStore.DidNotReceive().AppendAsync(Arg.Any<LedgerJournalEntryWrite>(), Arg.Any<CancellationToken>());
         }
         finally { if (Directory.Exists(root)) Directory.Delete(root, recursive: true); }
     }
@@ -114,8 +114,8 @@ public sealed partial class EventDrivenDecouplingTests
             retained.Add(record with { GlobalSequence = 2 });
         var originalBytes = JsonSerializer.Serialize(retained);
         var journalStore = ReplayJournalStore(retained);
-        using var governed = new DurableLedgerPostingTarget(journalStore.Object);
-        var target = new GovernedTradeFillLedgerPostingTarget(governed, journalStore.Object);
+        using var governed = new DurableLedgerPostingTarget(journalStore);
+        var target = new GovernedTradeFillLedgerPostingTarget(governed, journalStore);
         var pending = new InMemoryTradeFillPostingStore(TestPostingScope);
         await pending.AcceptAsync(evt);
         var ledger = new Meridian.Ledger.Ledger();
@@ -128,7 +128,7 @@ public sealed partial class EventDrivenDecouplingTests
         (await pending.LoadPendingAsync()).Should().ContainSingle().Which.FailureCount.Should().BeGreaterThan(0);
         ledger.Journal.Should().BeEmpty();
         JsonSerializer.Serialize(retained).Should().Be(originalBytes);
-        journalStore.Verify(store => store.AppendAsync(It.IsAny<LedgerJournalEntryWrite>(), It.IsAny<CancellationToken>()), Times.Never);
+        _ = journalStore.DidNotReceive().AppendAsync(Arg.Any<LedgerJournalEntryWrite>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -136,10 +136,10 @@ public sealed partial class EventDrivenDecouplingTests
     {
         var retained = new List<LedgerJournalEntryRecord>();
         var journalStore = ReplayJournalStore(retained, allowAppend: true);
-        using var governed = new DurableLedgerPostingTarget(journalStore.Object);
+        using var governed = new DurableLedgerPostingTarget(journalStore);
         var pending = new InMemoryTradeFillPostingStore(TestPostingScope);
         var ledger = new Meridian.Ledger.Ledger();
-        var consumer = new LedgerPostingConsumer(new GovernedTradeFillLedgerPostingTarget(governed, journalStore.Object),
+        var consumer = new LedgerPostingConsumer(new GovernedTradeFillLedgerPostingTarget(governed, journalStore),
             NullLogger<LedgerPostingConsumer>.Instance, pending, TestPostingContext, projectionLedger: ledger,
             securityValidationGate: new PassingSecurityValidationGate());
 
@@ -150,7 +150,7 @@ public sealed partial class EventDrivenDecouplingTests
         retained.Should().ContainSingle();
         retained[0].Entry.Metadata.Tags!.Keys.Should().Contain(key => key.StartsWith("cash-flow.group.v2."));
         JsonSerializer.Serialize(ledger.Journal).Should().Be(JsonSerializer.Serialize(retained.Select(record => record.Entry)));
-        journalStore.Verify(store => store.AppendAsync(It.IsAny<LedgerJournalEntryWrite>(), It.IsAny<CancellationToken>()), Times.Once);
+        _ = journalStore.Received(1).AppendAsync(Arg.Any<LedgerJournalEntryWrite>(), Arg.Any<CancellationToken>());
     }
 
     private static async Task<IReadOnlyList<LedgerJournalEntryWrite>> CaptureCanonicalWritesAsync(TradeExecutedEvent evt)
@@ -184,16 +184,16 @@ public sealed partial class EventDrivenDecouplingTests
             write.Entry.Timestamp, write.AccountingBasis, write.AccountingPolicyId, write.AccountingPolicyVersion,
             write.RuleId, write.RuleVersion, write.SourceEventId, write.SourceJournalEntryId, write.PostingKind, write.AdjustmentApproval);
 
-    private static Mock<ILedgerJournalStore> ReplayJournalStore(List<LedgerJournalEntryRecord> retained, bool allowAppend = false)
+    private static ILedgerJournalStore ReplayJournalStore(List<LedgerJournalEntryRecord> retained, bool allowAppend = false)
     {
-        var store = new Mock<ILedgerJournalStore>(MockBehavior.Strict);
-        store.As<ILedgerPostingIdentityCollisionLookup>().Setup(target => target.FindPostingIdentityCollisionsAsync(
-                It.IsAny<LedgerPostingIdentity>(), It.IsAny<CancellationToken>()))
-            .Returns((LedgerPostingIdentity identity, CancellationToken _) => Task.FromResult<IReadOnlyList<LedgerJournalEntryRecord>>(
-                retained.Where(record => LedgerPostingIdentityCollisionLookupExtensions.IsCollision(record, identity)).ToArray()));
-        store.Setup(target => target.AppendAsync(It.IsAny<LedgerJournalEntryWrite>(), It.IsAny<CancellationToken>()))
-            .Returns<LedgerJournalEntryWrite, CancellationToken>((write, _) =>
-            {
+        var store = Substitute.For<ILedgerJournalStore, ILedgerPostingIdentityCollisionLookup>();
+        ((ILedgerPostingIdentityCollisionLookup)store).FindPostingIdentityCollisionsAsync(
+                Arg.Any<LedgerPostingIdentity>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo => { var identity = callInfo.ArgAt<LedgerPostingIdentity>(0); return Task.FromResult<IReadOnlyList<LedgerJournalEntryRecord>>(
+                retained.Where(record => LedgerPostingIdentityCollisionLookupExtensions.IsCollision(record, identity)).ToArray()); });
+        store.AppendAsync(Arg.Any<LedgerJournalEntryWrite>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo => {
+                var write = callInfo.ArgAt<LedgerJournalEntryWrite>(0);
                 if (!allowAppend)
                     throw new InvalidOperationException("No append is permitted during retained replay.");
                 retained.Add(ToRetainedFillRecord(write));

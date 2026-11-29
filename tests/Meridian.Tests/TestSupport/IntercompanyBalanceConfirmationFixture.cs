@@ -4,7 +4,7 @@ using Meridian.Contracts.Tenancy;
 using Meridian.FinancialOperations.Intercompany;
 using Meridian.Storage.FundStructure;
 using Meridian.Storage.Ledger;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Tests.TestSupport;
 
@@ -34,8 +34,8 @@ internal sealed class IntercompanyBalanceConfirmationFixture : IDisposable
         ["lender-fund"] = new("lender-fund", Tenant, Company),
         ["borrower-fund"] = new("borrower-fund", Tenant, Company)
     };
-    public Mock<ILedgerJournalStore> Journals { get; } = new();
-    public Mock<IFundProfileTenancyRegistry> Registry { get; } = new();
+    public ILedgerJournalStore Journals { get; } = Substitute.For<ILedgerJournalStore>();
+    public IFundProfileTenancyRegistry Registry { get; } = Substitute.For<IFundProfileTenancyRegistry>();
 
     public static async Task<IntercompanyBalanceConfirmationFixture> CreateAsync()
     {
@@ -56,15 +56,15 @@ internal sealed class IntercompanyBalanceConfirmationFixture : IDisposable
         await arrangements.AppendAsync(Tenant, 1, new(Guid.NewGuid(), new string('b', 64), IntercompanyAccountingArrangementActionDto.Submit, "preparer", start, null,
             draft with { Version = 2, Status = IntercompanyAccountingArrangementStatusDto.Submitted }));
         await arrangements.AppendAsync(Tenant, 2, new(Guid.NewGuid(), new string('c', 64), IntercompanyAccountingArrangementActionDto.Approve, "reviewer", start, null, approved));
-        Registry.Setup(item => item.ResolveAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((string fund, CancellationToken _) => Owners.GetValueOrDefault(fund));
-        Journals.Setup(item => item.GetLedgerBookAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Guid book, CancellationToken _) => book == LenderBook
+        Registry.ResolveAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo => { var fund = callInfo.ArgAt<string>(0); return Owners.GetValueOrDefault(fund); });
+        Journals.GetLedgerBookAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo => { var book = callInfo.ArgAt<Guid>(0); return book == LenderBook
                 ? new LedgerBookRecord(LenderBook, "lender-fund", Lender, FundStructureNodeKindDto.Entity, "Lender", "USD", start, start)
-                : book == BorrowerBook ? new LedgerBookRecord(BorrowerBook, "borrower-fund", Borrower, FundStructureNodeKindDto.Entity, "Borrower", "USD", start, start) : null);
+                : book == BorrowerBook ? new LedgerBookRecord(BorrowerBook, "borrower-fund", Borrower, FundStructureNodeKindDto.Entity, "Borrower", "USD", start, start) : null; });
         Service = new IntercompanyBalanceConfirmationService(
             new FileIntercompanyBalanceConfirmationStore(Path.Combine(_directory, "confirmations.json"), new Accessor()), Balances,
-            IntercompanyArrangementTestData.Service(arrangements, resolved), arrangements, Journals.Object, Registry.Object);
+            IntercompanyArrangementTestData.Service(arrangements, resolved), arrangements, Journals, Registry);
     }
 
     public static IntercompanyBalanceConfirmationActionRequest Confirm(IntercompanyBalanceConfirmationDto current, IntercompanyBalanceConfirmationPartyDto party)

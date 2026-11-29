@@ -3,7 +3,7 @@ using Meridian.FinancialOperations.Consolidation;
 using Meridian.Ledger;
 using Meridian.Storage.Ledger;
 using Meridian.Ui.Shared.Services;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Tests.FinancialOperations.Consolidation;
 
@@ -250,11 +250,11 @@ public sealed partial class ConsolidationServiceTests
     {
         var engine = new Fixture();
         var calculation = await engine.Calculate();
-        engine.Store.Setup(store => store.GetByAggregateAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Guid id, CancellationToken _) => (IReadOnlyList<LedgerJournalEntryRecord>)engine.Records[id].ToArray());
-        engine.Store.Setup(store => store.AppendAsync(It.IsAny<LedgerJournalEntryWrite>(), It.IsAny<CancellationToken>()))
-            .Returns((LedgerJournalEntryWrite raw, CancellationToken _) =>
-            {
+        engine.Store.GetByAggregateAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo => { var id = callInfo.ArgAt<Guid>(0); return (IReadOnlyList<LedgerJournalEntryRecord>)engine.Records[id].ToArray(); });
+        engine.Store.AppendAsync(Arg.Any<LedgerJournalEntryWrite>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo => {
+                var raw = callInfo.ArgAt<LedgerJournalEntryWrite>(0);
                 var write = AccountingPostingCommandValidator.NormalizeAndValidate(raw);
                 LedgerPeriodPostingGuard.Validate(write, calculation.Period);
                 var sequence = engine.Records.Values.SelectMany(rows => rows).Max(record => record.GlobalSequence) + 1;
@@ -275,7 +275,7 @@ public sealed partial class ConsolidationServiceTests
                 new ChartOfAccountsNodeDto("ap", ConsolidationService.PayableAccount, ConsolidationService.PayableAccount, "Liability"), "maker"));
         var drafts = new InMemoryManualJournalEntryDraftStore();
         var workbench = new ManualJournalEntryWorkbenchService(drafts, configuration, audit,
-            journalStore: engine.Store.Object, consolidationGuard: engine.Service);
+            journalStore: engine.Store, consolidationGuard: engine.Service);
         var bridge = new ConsolidationWorkbenchService(engine.Service, drafts, workbench, configuration);
         return new WorkbenchFixture(engine, drafts, workbench, bridge, calculation.Request, configuration);
     }

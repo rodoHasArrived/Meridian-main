@@ -1,7 +1,7 @@
 using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Services;
 using Meridian.FinancialOperations.Consolidation;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Tests.FinancialOperations.Consolidation;
 
@@ -28,9 +28,9 @@ public sealed class ConsolidationPerimeterResolverTests
         Assert.Equal(4, result.OwnershipEvidence.Count);
         Assert.All(graph.OwnershipLinks, link => Assert.Contains(link, result.OwnershipEvidence));
         Assert.Contains("no indirect ownership", result.ScopeLimitation, StringComparison.Ordinal);
-        authority.Verify(item => item.GetOrganizationStructureAsync(
-            It.Is<OrganizationStructureQuery>(query => query.OrganizationId == null
-                && query.NodeId == null && !query.ActiveOnly && query.AsOf == AsOf), It.IsAny<CancellationToken>()), Times.Once);
+        _ = authority.Received(1).GetOrganizationStructureAsync(
+            Arg.Is<OrganizationStructureQuery>(query => query.OrganizationId == null
+                && query.NodeId == null && !query.ActiveOnly && query.AsOf == AsOf), Arg.Any<CancellationToken>());
     }
 
     [Theory]
@@ -213,15 +213,13 @@ public sealed class ConsolidationPerimeterResolverTests
     public async Task ResolveAsync_RereadsAuthoritativeOwnershipOnEveryRun()
     {
         var graph = Graph();
-        var authority = new Mock<IFundStructureService>(MockBehavior.Strict);
-        authority.SetupSequence(item => item.GetOrganizationStructureAsync(It.IsAny<OrganizationStructureQuery>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(graph)
-            .ReturnsAsync(graph with
+        var authority = Substitute.For<IFundStructureService>();
+        authority.GetOrganizationStructureAsync(Arg.Any<OrganizationStructureQuery>(), Arg.Any<CancellationToken>()).Returns(_ => graph, _ => graph with
             {
                 OwnershipLinks = graph.OwnershipLinks.Select(link => link.ChildNodeId == FirstId
                 ? link with { OwnershipPercent = 75m } : link).ToArray()
             });
-        var service = new ConsolidationPerimeterResolver(authority.Object);
+        var service = new ConsolidationPerimeterResolver(authority);
 
         await service.ResolveAsync(OrganizationId, RootId, AsOf);
         await Assert.ThrowsAsync<InvalidOperationException>(() => service.ResolveAsync(OrganizationId, RootId, AsOf));
@@ -230,12 +228,12 @@ public sealed class ConsolidationPerimeterResolverTests
     private static ConsolidationPerimeterResolver Service(OrganizationStructureGraphDto graph)
         => Service(graph, out _);
 
-    private static ConsolidationPerimeterResolver Service(OrganizationStructureGraphDto graph, out Mock<IFundStructureService> authority)
+    private static ConsolidationPerimeterResolver Service(OrganizationStructureGraphDto graph, out IFundStructureService authority)
     {
-        authority = new Mock<IFundStructureService>(MockBehavior.Strict);
-        authority.Setup(item => item.GetOrganizationStructureAsync(It.IsAny<OrganizationStructureQuery>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(graph);
-        return new ConsolidationPerimeterResolver(authority.Object);
+        authority = Substitute.For<IFundStructureService>();
+        authority.GetOrganizationStructureAsync(Arg.Any<OrganizationStructureQuery>(), Arg.Any<CancellationToken>())
+            .Returns(graph);
+        return new ConsolidationPerimeterResolver(authority);
     }
 
     private static OrganizationStructureGraphDto Graph()

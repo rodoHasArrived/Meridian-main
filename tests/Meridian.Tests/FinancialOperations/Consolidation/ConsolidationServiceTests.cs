@@ -5,7 +5,7 @@ using Meridian.FinancialOperations.Consolidation;
 using Meridian.FinancialOperations.Ledger;
 using Meridian.Ledger;
 using Meridian.Storage.Ledger;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Tests.FinancialOperations.Consolidation;
 
@@ -45,7 +45,7 @@ public sealed partial class ConsolidationServiceTests
         Assert.Equal(3, calculation.Evidence.BookVersions.Count);
         Assert.All(new[] { Fixture.FirstBookId, Fixture.SecondBookId, Fixture.OverlayBookId },
             id => Assert.Contains(calculation.Evidence.BookVersions, version => version.LedgerBookId == id));
-        fixture.Store.Verify(store => store.AppendAsync(It.IsAny<LedgerJournalEntryWrite>(), It.IsAny<CancellationToken>()), Times.Never);
+        _ = fixture.Store.DidNotReceive().AppendAsync(Arg.Any<LedgerJournalEntryWrite>(), Arg.Any<CancellationToken>());
         await fixture.Service.ValidateCurrentAsync(draft);
     }
 
@@ -224,8 +224,7 @@ public sealed partial class ConsolidationServiceTests
         fixture.Post(await fixture.Draft(await fixture.Calculate()), 3);
         var laterDate = Fixture.Date.AddDays(1);
         var laterPeriod = Guid.NewGuid();
-        fixture.Store.Setup(store => store.GetPeriodAsync(laterPeriod, It.IsAny<CancellationToken>())).ReturnsAsync(
-            new LedgerAccountingPeriod(laterPeriod, Fixture.OverlayBookId, 2026, 7, "July", laterDate,
+        fixture.Store.GetPeriodAsync(laterPeriod, Arg.Any<CancellationToken>()).Returns(new LedgerAccountingPeriod(laterPeriod, Fixture.OverlayBookId, 2026, 7, "July", laterDate,
                 new DateOnly(2026, 7, 31), "Open", Fixture.Time.AddDays(1), null, 0));
 
         var later = await fixture.Service.CalculateAsync(
@@ -245,8 +244,7 @@ public sealed partial class ConsolidationServiceTests
         var fixture = new Fixture();
         var mayDate = new DateOnly(2026, 5, 31);
         var mayPeriod = Guid.NewGuid();
-        fixture.Store.Setup(store => store.GetPeriodAsync(mayPeriod, It.IsAny<CancellationToken>())).ReturnsAsync(
-            new LedgerAccountingPeriod(mayPeriod, Fixture.OverlayBookId, 2026, 5, "May", new DateOnly(2026, 5, 1),
+        fixture.Store.GetPeriodAsync(mayPeriod, Arg.Any<CancellationToken>()).Returns(new LedgerAccountingPeriod(mayPeriod, Fixture.OverlayBookId, 2026, 5, "May", new DateOnly(2026, 5, 1),
                 mayDate, "Open", Fixture.Time.AddMonths(-1), null, 0));
         fixture.Records[Fixture.FirstBookId].Clear();
         fixture.Records[Fixture.SecondBookId].Clear();
@@ -288,7 +286,7 @@ public sealed partial class ConsolidationServiceTests
         Assert.Empty(june.ProposedLines);
         Assert.Equal(80m, june.Posted.SelectMany(record => record.Entry.Lines)
             .Where(line => line.Account.Name == ConsolidationService.ReceivableAccount).Sum(line => line.Credit - line.Debit));
-        fixture.Store.Verify(store => store.AppendAsync(It.IsAny<LedgerJournalEntryWrite>(), It.IsAny<CancellationToken>()), Times.Never);
+        _ = fixture.Store.DidNotReceive().AppendAsync(Arg.Any<LedgerJournalEntryWrite>(), Arg.Any<CancellationToken>());
     }
 
     [Theory]
@@ -305,15 +303,15 @@ public sealed partial class ConsolidationServiceTests
         var fixture = new Fixture();
         var calculation = await fixture.Calculate();
         var draft = await fixture.Draft(calculation);
-        fixture.Store.Setup(store => store.GetLedgerBookAsync(Fixture.OverlayBookId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(calculation.Book with { FundStructureNodeKind = kind });
+        fixture.Store.GetLedgerBookAsync(Fixture.OverlayBookId, Arg.Any<CancellationToken>())
+            .Returns(calculation.Book with { FundStructureNodeKind = kind });
 
         var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => fixture.Calculate());
         await Assert.ThrowsAsync<InvalidOperationException>(() => fixture.Service.ValidateCurrentAsync(draft));
         await Assert.ThrowsAsync<InvalidOperationException>(() => fixture.Service.ValidateEvidenceCurrentAsync(calculation.Evidence));
 
         Assert.Contains("Fund ownership root", exception.Message);
-        fixture.Store.Verify(store => store.AppendAsync(It.IsAny<LedgerJournalEntryWrite>(), It.IsAny<CancellationToken>()), Times.Never);
+        _ = fixture.Store.DidNotReceive().AppendAsync(Arg.Any<LedgerJournalEntryWrite>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -333,11 +331,10 @@ public sealed partial class ConsolidationServiceTests
                 ? link with { OwnershipLinkId = Guid.NewGuid(), ChildNodeId = replacementId } : link).ToArray(),
             Funds = [graph.Funds[0] with { EntityIds = [replacementId, Fixture.SecondId] }]
         };
-        fixture.Structure.Setup(service => service.GetOrganizationStructureAsync(It.IsAny<OrganizationStructureQuery>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(graph);
-        fixture.Store.Setup(store => store.ListLedgerBooksAsync(Fixture.Profile, replacementId,
-            FundStructureNodeKindDto.Entity, It.IsAny<CancellationToken>())).ReturnsAsync(
-            (IReadOnlyList<LedgerBookRecord>)[new(Fixture.FirstBookId, Fixture.Profile, replacementId,
+        fixture.Structure.GetOrganizationStructureAsync(Arg.Any<OrganizationStructureQuery>(), Arg.Any<CancellationToken>())
+            .Returns(graph);
+        fixture.Store.ListLedgerBooksAsync(Fixture.Profile, replacementId,
+            FundStructureNodeKindDto.Entity, Arg.Any<CancellationToken>()).Returns((IReadOnlyList<LedgerBookRecord>)[new(Fixture.FirstBookId, Fixture.Profile, replacementId,
                 FundStructureNodeKindDto.Entity, "Replacement entity book", "USD", Fixture.Time, Fixture.Time)]);
         fixture.Records[Fixture.FirstBookId].Clear();
         fixture.Records[Fixture.SecondBookId].Clear();
@@ -379,8 +376,8 @@ public sealed partial class ConsolidationServiceTests
             [SecondBookId] = [],
             [OverlayBookId] = []
         };
-        internal Mock<ILedgerJournalStore> Store { get; } = new(MockBehavior.Strict);
-        internal Mock<IFundStructureService> Structure { get; } = new(MockBehavior.Strict);
+        internal ILedgerJournalStore Store { get; } = Substitute.For<ILedgerJournalStore>();
+        internal IFundStructureService Structure { get; } = Substitute.For<IFundStructureService>();
         internal AccountingPolicyService Policies { get; } = new();
         internal ConsolidationService Service { get; }
         internal Dictionary<Guid, List<LedgerJournalEntryRecord>> Records => _records;
@@ -389,27 +386,24 @@ public sealed partial class ConsolidationServiceTests
 
         internal Fixture(string? payableCounterparty)
         {
-            Structure.Setup(service => service.GetOrganizationStructureAsync(It.IsAny<OrganizationStructureQuery>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(Graph());
+            Structure.GetOrganizationStructureAsync(Arg.Any<OrganizationStructureQuery>(), Arg.Any<CancellationToken>())
+                .Returns(Graph());
             var overlayBook = Book(OverlayBookId, RootId, FundStructureNodeKindDto.Fund) with
             {
                 AccountingPolicyId = "consolidation-v1",
                 AccountingPolicyVersion = "w10-v1"
             };
             var books = new[] { Book(FirstBookId, FirstId), Book(SecondBookId, SecondId), overlayBook };
-            Store.Setup(store => store.GetLedgerBookAsync(OverlayBookId, It.IsAny<CancellationToken>())).ReturnsAsync(overlayBook);
-            Store.Setup(store => store.GetPeriodAsync(PeriodId, It.IsAny<CancellationToken>())).ReturnsAsync(
-                new LedgerAccountingPeriod(PeriodId, OverlayBookId, 2026, 6, "June", new DateOnly(2026, 6, 1), Date, "Open", Time, null, 0));
-            Store.Setup(store => store.ListLedgerBooksAsync(Profile, It.IsAny<Guid?>(), FundStructureNodeKindDto.Entity, It.IsAny<CancellationToken>()))
-                .ReturnsAsync((string? _, Guid? node, FundStructureNodeKindDto? _, CancellationToken _)
-                    => (IReadOnlyList<LedgerBookRecord>)books.Where(book => book.FundStructureNodeId == node).ToArray());
-            Store.Setup(store => store.QueryAsync(It.IsAny<LedgerJournalEntryQuery>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync((LedgerJournalEntryQuery query, CancellationToken _)
-                    => (IReadOnlyList<LedgerJournalEntryRecord>)_records[query.LedgerBookId!.Value]
+            Store.GetLedgerBookAsync(OverlayBookId, Arg.Any<CancellationToken>()).Returns(overlayBook);
+            Store.GetPeriodAsync(PeriodId, Arg.Any<CancellationToken>()).Returns(new LedgerAccountingPeriod(PeriodId, OverlayBookId, 2026, 6, "June", new DateOnly(2026, 6, 1), Date, "Open", Time, null, 0));
+            Store.ListLedgerBooksAsync(Profile, Arg.Any<Guid?>(), FundStructureNodeKindDto.Entity, Arg.Any<CancellationToken>())
+                .Returns(callInfo => { var node = callInfo.ArgAt<Guid?>(1); return (IReadOnlyList<LedgerBookRecord>)books.Where(book => book.FundStructureNodeId == node).ToArray(); });
+            Store.QueryAsync(Arg.Any<LedgerJournalEntryQuery>(), Arg.Any<CancellationToken>())
+                .Returns(callInfo => { var query = callInfo.ArgAt<LedgerJournalEntryQuery>(0); return (IReadOnlyList<LedgerJournalEntryRecord>)_records[query.LedgerBookId!.Value]
                         .Where(record => !query.EffectiveTo.HasValue ||
                             (record.Entry.Metadata.EffectiveDate ?? DateOnly.FromDateTime(record.Entry.Timestamp.UtcDateTime)) <= query.EffectiveTo.Value)
-                        .ToArray());
-            Service = new ConsolidationService(new ConsolidationPerimeterResolver(Structure.Object), Store.Object,
+                        .ToArray(); });
+            Service = new ConsolidationService(new ConsolidationPerimeterResolver(Structure), Store,
                 Policies, new AccountingJournalDraftService(Policies, new AccountingBasisProjectionService(Policies)));
             AddSource(FirstBookId, FirstId, 1,
                 (ConsolidationService.ReceivableAccount, 100m, SecondId.ToString("D")), ("Equity:Opening", -100m, null));

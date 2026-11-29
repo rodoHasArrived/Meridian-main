@@ -6,7 +6,8 @@ using Meridian.Storage.Ledger;
 using Meridian.Ledger;
 using Meridian.Contracts.Tenancy;
 using System.Text.Json;
-using Moq;
+using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 using Fixture = Meridian.Tests.FinancialOperations.Consolidation.ConsolidationServiceTests.Fixture;
 
 namespace Meridian.Tests.FinancialOperations.Consolidation;
@@ -182,13 +183,11 @@ public sealed class LegacyIntercompanyAttributionTests
         var actions = new List<string>();
         var (_, validator, first) = Setup(superseded: true, configureAuthorities: (bindings, arrangements) =>
         {
-            bindings.Setup(x => x.AcquireAuthorityLeaseAsync(It.IsAny<CancellationToken>())).ReturnsAsync(() =>
-            {
+            bindings.AcquireAuthorityLeaseAsync(Arg.Any<CancellationToken>()).Returns(_ => {
                 actions.Add("acquire-binding");
                 return new TrackedLease(() => actions.Add("release-binding"));
             });
-            arrangements.Setup(x => x.AcquireAuthorityLeaseAsync(It.IsAny<CancellationToken>())).ReturnsAsync(() =>
-            {
+            arrangements.AcquireAuthorityLeaseAsync(Arg.Any<CancellationToken>()).Returns(_ => {
                 actions.Add("acquire-arrangement");
                 return new TrackedLease(() => actions.Add("release-arrangement"));
             });
@@ -211,13 +210,13 @@ public sealed class LegacyIntercompanyAttributionTests
         var (_, validator, first) = Setup(superseded: true, configureAuthorities: (bindings, arrangements) =>
         {
             if (bindingUnavailable)
-                bindings.Setup(x => x.AcquireAuthorityLeaseAsync(It.IsAny<CancellationToken>()))
+                bindings.AcquireAuthorityLeaseAsync(Arg.Any<CancellationToken>())
                     .ThrowsAsync(new InvalidOperationException("Binding authority unavailable."));
             else
             {
-                bindings.Setup(x => x.AcquireAuthorityLeaseAsync(It.IsAny<CancellationToken>()))
-                    .ReturnsAsync(new TrackedLease(() => releasedBinding = true));
-                arrangements.Setup(x => x.AcquireAuthorityLeaseAsync(It.IsAny<CancellationToken>()))
+                bindings.AcquireAuthorityLeaseAsync(Arg.Any<CancellationToken>())
+                    .Returns(new TrackedLease(() => releasedBinding = true));
+                arrangements.AcquireAuthorityLeaseAsync(Arg.Any<CancellationToken>())
                     .ThrowsAsync(new InvalidOperationException("Arrangement authority unavailable."));
             }
         });
@@ -238,7 +237,8 @@ public sealed class LegacyIntercompanyAttributionTests
             // Retained attribution was reviewed before the profile's later supersession.
             await File.WriteAllTextAsync(path, JsonSerializer.Serialize<IReadOnlyList<LegacyIntercompanyAttributionDto>>([first],
                 LegacyIntercompanyAttributionJsonContext.Default.IReadOnlyListLegacyIntercompanyAttributionDto));
-            var tenants = Mock.Of<IFundScopeTenantAccessor>(tenant => tenant.ResolveCallerTenant() == first.TenantId);
+            var tenants = Substitute.For<IFundScopeTenantAccessor>();
+            tenants.ResolveCallerTenant().Returns(first.TenantId);
             var store = new FileLegacyIntercompanyAttributionStore(path, tenants, validator);
             var revoked = Revoke(first);
             var saved = await store.AppendAsync(revoked, first.AttributionId);
@@ -279,12 +279,12 @@ public sealed class LegacyIntercompanyAttributionTests
 
     private static (Fixture, LegacyIntercompanyAttributionValidator, LegacyIntercompanyAttributionDto) Setup(Guid? agreementCounterparty = null, bool superseded = false,
         Guid? retainedCanonicalId = null, int retainedCanonicalVersion = 1,
-        Action<Mock<IIntercompanyAccountBindingStore>, Mock<IIntercompanyAccountingArrangementStore>>? configureAuthorities = null)
+        Action<IIntercompanyAccountBindingStore, IIntercompanyAccountingArrangementStore>? configureAuthorities = null)
     {
         var fixture = new Fixture();
         var book = new LedgerBookRecord(Fixture.FirstBookId, Fixture.Profile, Fixture.FirstId,
             FundStructureNodeKindDto.Entity, "Source", "USD", Fixture.Time, Fixture.Time);
-        fixture.Store.Setup(x => x.GetLedgerBookAsync(Fixture.FirstBookId, It.IsAny<CancellationToken>())).ReturnsAsync(book);
+        fixture.Store.GetLedgerBookAsync(Fixture.FirstBookId, Arg.Any<CancellationToken>()).Returns(book);
         var record = fixture.Records[Fixture.FirstBookId][0];
         if (retainedCanonicalId is { } canonicalId)
         {
@@ -305,12 +305,12 @@ public sealed class LegacyIntercompanyAttributionTests
         var binding = new IntercompanyAccountBindingDto(Guid.NewGuid(), Guid.NewGuid(), 1, book.LedgerBookId,
             "related-ar", IntercompanyAccountRoleDto.Receivable, line.Account.Name, line.Account.Name, "Asset",
             Fixture.Date.AddYears(-1), null, [], "tenant-test", "company-test", "preparer", Fixture.Time, "Reviewed legacy mapping");
-        var agreements = new Mock<IIntercompanyAccountingArrangementStore>(MockBehavior.Strict);
-        var bindings = new Mock<IIntercompanyAccountBindingStore>(MockBehavior.Strict);
-        bindings.Setup(x => x.AcquireAuthorityLeaseAsync(It.IsAny<CancellationToken>())).ReturnsAsync(EmptyLedgerAuthorityLease.Instance);
-        agreements.Setup(x => x.AcquireAuthorityLeaseAsync(It.IsAny<CancellationToken>())).ReturnsAsync(EmptyLedgerAuthorityLease.Instance);
+        var agreements = Substitute.For<IIntercompanyAccountingArrangementStore>();
+        var bindings = Substitute.For<IIntercompanyAccountBindingStore>();
+        bindings.AcquireAuthorityLeaseAsync(Arg.Any<CancellationToken>()).Returns(EmptyLedgerAuthorityLease.Instance);
+        agreements.AcquireAuthorityLeaseAsync(Arg.Any<CancellationToken>()).Returns(EmptyLedgerAuthorityLease.Instance);
         configureAuthorities?.Invoke(bindings, agreements);
-        bindings.Setup(x => x.GetRevisionAsync(binding.RevisionId, It.IsAny<CancellationToken>())).ReturnsAsync(binding);
+        bindings.GetRevisionAsync(binding.RevisionId, Arg.Any<CancellationToken>()).Returns(binding);
         var resolved = IntercompanyArrangementTestData.Create(Guid.NewGuid(), Fixture.OrganizationId,
             IntercompanyAccountingTemplateKindDto.Loan, Fixture.FirstId, agreementCounterparty ?? Fixture.SecondId, "USD",
             [new(Fixture.FirstId, Fixture.FirstBookId, binding.ChartAccountNodeId, "related-ap"),
@@ -328,8 +328,8 @@ public sealed class LegacyIntercompanyAttributionTests
                     EffectiveFrom = Fixture.Time.AddDays(-1),
                     SupersedesRevisionId = agreement.RevisionId
                 }));
-        agreements.Setup(x => x.GetAsync("tenant-test", agreement.ArrangementId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new IntercompanyAccountingArrangementHistoryDto(events));
+        agreements.GetAsync("tenant-test", agreement.ArrangementId, Arg.Any<CancellationToken>())
+            .Returns(new IntercompanyAccountingArrangementHistoryDto(events));
         var fact = new LegacyIntercompanyAttributionDto(Guid.NewGuid(), 1, book.LedgerBookId, record.Entry.JournalEntryId,
             line.EntryId, LegacyIntercompanyAttributionRules.SourceDigest(book, record, line), agreement.ArrangementId,
             agreement.RevisionId, binding.RevisionId, binding.ChartAccountNodeId, "legacy-transaction-one",
@@ -339,7 +339,7 @@ public sealed class LegacyIntercompanyAttributionTests
             IntercompanyAgreementVersion = resolved.CanonicalAgreementVersion,
             IntercompanyAgreementPayloadHash = resolved.CanonicalPayloadHash
         };
-        return (fixture, new LegacyIntercompanyAttributionValidator(fixture.Store.Object, bindings.Object, agreements.Object, IntercompanyArrangementTestData.LegalAuthority(resolved).Object), fact);
+        return (fixture, new LegacyIntercompanyAttributionValidator(fixture.Store, bindings, agreements, IntercompanyArrangementTestData.LegalAuthority(resolved)), fact);
     }
 
     private sealed class TrackedLease(Action release) : IAsyncDisposable

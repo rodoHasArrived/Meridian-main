@@ -13,7 +13,8 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
-using Moq;
+using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 
 namespace Meridian.Tests.Ui;
 
@@ -25,12 +26,11 @@ public sealed class IntercompanyAgreementEndpointTests
     public async Task Create_DerivesTenantAndActorFromSession_NotBodyFields()
     {
         var command = Command();
-        var service = new Mock<IIntercompanyAgreementService>();
+        var service = Substitute.For<IIntercompanyAgreementService>();
         IntercompanyAgreementCallContext? actual = null;
-        service.Setup(s => s.CreateAsync(It.IsAny<IntercompanyAgreementCallContext>(), command, It.IsAny<CancellationToken>()))
-            .Callback<IntercompanyAgreementCallContext, IntercompanyAgreementCommandDto, CancellationToken>((context, _, _) => actual = context)
-            .ReturnsAsync(Result(command));
-        await using var app = await CreateAppAsync(service.Object);
+        service.CreateAsync(Arg.Any<IntercompanyAgreementCallContext>(), command, Arg.Any<CancellationToken>())
+            .Returns(Result(command)).AndDoes(callInfo => { var context = callInfo.ArgAt<IntercompanyAgreementCallContext>(0); actual = context; });
+        await using var app = await CreateAppAsync(service);
         var body = JsonSerializer.SerializeToElement(command, JsonOptions).EnumerateObject()
             .ToDictionary(item => item.Name, item => (object?)item.Value);
         body["tenantId"] = "foreign-tenant";
@@ -45,13 +45,13 @@ public sealed class IntercompanyAgreementEndpointTests
     [Fact]
     public async Task MissingTenantAndCompany_DeniesBeforeInvokingRegistry()
     {
-        var service = new Mock<IIntercompanyAgreementService>(MockBehavior.Strict);
-        await using var app = await CreateAppAsync(service.Object, includeScope: false);
+        var service = Substitute.For<IIntercompanyAgreementService>();
+        await using var app = await CreateAppAsync(service, includeScope: false);
 
         var response = await app.GetTestClient().GetAsync("/api/fund-structure/intercompany-agreements");
 
         response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
-        service.VerifyNoOtherCalls();
+        service.ReceivedCalls().Should().BeEmpty();
     }
 
     [Fact]
@@ -68,10 +68,10 @@ public sealed class IntercompanyAgreementEndpointTests
     public async Task ReadOnlyPermission_MasksMutationCapabilities_AndCannotCreate()
     {
         var command = Command();
-        var service = new Mock<IIntercompanyAgreementService>();
-        service.Setup(s => s.ListAsync(It.IsAny<IntercompanyAgreementCallContext>(), It.IsAny<IntercompanyAgreementQueryDto>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new IntercompanyAgreementListDto([Detail(command.AgreementId)], null) { CanCreate = true });
-        await using var app = await CreateAppAsync(service.Object, permissions: UserPermission.ManageDirectLending);
+        var service = Substitute.For<IIntercompanyAgreementService>();
+        service.ListAsync(Arg.Any<IntercompanyAgreementCallContext>(), Arg.Any<IntercompanyAgreementQueryDto>(), Arg.Any<CancellationToken>())
+            .Returns(new IntercompanyAgreementListDto([Detail(command.AgreementId)], null) { CanCreate = true });
+        await using var app = await CreateAppAsync(service, permissions: UserPermission.ManageDirectLending);
 
         var response = await app.GetTestClient().GetAsync("/api/fund-structure/intercompany-agreements");
         var list = await response.Content.ReadFromJsonAsync<IntercompanyAgreementListDto>(JsonOptions);
@@ -87,28 +87,28 @@ public sealed class IntercompanyAgreementEndpointTests
     [Fact]
     public async Task RouteBodyIdentityMismatch_IsRejectedBeforeChangingAnotherAgreement()
     {
-        var service = new Mock<IIntercompanyAgreementService>(MockBehavior.Strict);
+        var service = Substitute.For<IIntercompanyAgreementService>();
         var command = Command();
-        await using var app = await CreateAppAsync(service.Object);
+        await using var app = await CreateAppAsync(service);
 
         var response = await app.GetTestClient().PostAsJsonAsync(
             $"/api/fund-structure/intercompany-agreements/{Guid.NewGuid()}/proposals/{command.ProposalId}/submit", command);
 
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        service.VerifyNoOtherCalls();
+        service.ReceivedCalls().Should().BeEmpty();
     }
 
     [Fact]
     public async Task JournalCoverage_RequiresLedgerPermissionInAdditionToAgreementAccess()
     {
-        var service = new Mock<IIntercompanyAgreementService>(MockBehavior.Strict);
-        await using var app = await CreateAppAsync(service.Object);
+        var service = Substitute.For<IIntercompanyAgreementService>();
+        await using var app = await CreateAppAsync(service);
 
         var response = await app.GetTestClient().GetAsync(
             $"/api/fund-structure/intercompany-agreements/{Guid.NewGuid()}/journal-lines?ledgerBookId={Guid.NewGuid()}");
 
         response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
-        service.VerifyNoOtherCalls();
+        service.ReceivedCalls().Should().BeEmpty();
     }
 
     [Fact]
@@ -116,24 +116,23 @@ public sealed class IntercompanyAgreementEndpointTests
     {
         var detail = Detail(Guid.NewGuid());
         var bookId = Guid.NewGuid();
-        var service = new Mock<IIntercompanyAgreementService>();
-        service.Setup(s => s.GetAsync(It.IsAny<IntercompanyAgreementCallContext>(), detail.AgreementId,
-            It.IsAny<DateOnly?>(), It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>())).ReturnsAsync(detail);
-        var ledger = new Mock<ILedgerJournalStore>(MockBehavior.Strict);
-        ledger.Setup(store => store.GetLedgerBookAsync(bookId, It.IsAny<CancellationToken>())).ReturnsAsync(
-            new LedgerBookRecord(bookId, "foreign-fund", detail.PartyOneId, FundStructureNodeKindDto.Entity,
+        var service = Substitute.For<IIntercompanyAgreementService>();
+        service.GetAsync(Arg.Any<IntercompanyAgreementCallContext>(), detail.AgreementId,
+            Arg.Any<DateOnly?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>()).Returns(detail);
+        var ledger = Substitute.For<ILedgerJournalStore>();
+        ledger.GetLedgerBookAsync(bookId, Arg.Any<CancellationToken>()).Returns(new LedgerBookRecord(bookId, "foreign-fund", detail.PartyOneId, FundStructureNodeKindDto.Entity,
                 "Foreign book", "USD", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow));
-        var tenancy = new Mock<IFundProfileTenancyRegistry>();
-        tenancy.Setup(registry => registry.ResolveAsync("foreign-fund", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new FundProfileOwnership("foreign-fund", "foreign-tenant", "foreign-company"));
-        await using var app = await CreateAppAsync(service.Object, permissions: UserPermission.AdminMaintenance,
-            configure: services => { services.AddSingleton(ledger.Object); services.AddSingleton(tenancy.Object); });
+        var tenancy = Substitute.For<IFundProfileTenancyRegistry>();
+        tenancy.ResolveAsync("foreign-fund", Arg.Any<CancellationToken>())
+            .Returns(new FundProfileOwnership("foreign-fund", "foreign-tenant", "foreign-company"));
+        await using var app = await CreateAppAsync(service, permissions: UserPermission.AdminMaintenance,
+            configure: services => { services.AddSingleton(ledger); services.AddSingleton(tenancy); });
 
         var response = await app.GetTestClient().GetAsync(
             $"/api/fund-structure/intercompany-agreements/{detail.AgreementId}/journal-lines?ledgerBookId={bookId}");
 
         response.StatusCode.Should().Be(HttpStatusCode.NotFound);
-        ledger.Verify(store => store.QueryAsync(It.IsAny<LedgerJournalEntryQuery>(), It.IsAny<CancellationToken>()), Times.Never);
+        _ = ledger.DidNotReceive().QueryAsync(Arg.Any<LedgerJournalEntryQuery>(), Arg.Any<CancellationToken>());
     }
 
     [Theory]
@@ -142,15 +141,15 @@ public sealed class IntercompanyAgreementEndpointTests
     [InlineData("approve/")]
     public async Task ApiKeyPrincipal_CannotApproveEvenWithManagementPermission(string action)
     {
-        var service = new Mock<IIntercompanyAgreementService>(MockBehavior.Strict);
+        var service = Substitute.For<IIntercompanyAgreementService>();
         var command = Command();
-        await using var app = await CreateAppAsync(service.Object, apiKey: true);
+        await using var app = await CreateAppAsync(service, apiKey: true);
 
         var response = await app.GetTestClient().PostAsJsonAsync(
             $"/api/fund-structure/intercompany-agreements/{command.AgreementId}/proposals/{command.ProposalId}/{action}", command);
 
         response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
-        service.VerifyNoOtherCalls();
+        service.ReceivedCalls().Should().BeEmpty();
     }
 
     [Theory]
@@ -167,10 +166,10 @@ public sealed class IntercompanyAgreementEndpointTests
             "forbidden" => new IntercompanyAgreementForbiddenException("Independent reviewer required"),
             _ => new IntercompanyAgreementValidationException("Invalid terms")
         };
-        var service = new Mock<IIntercompanyAgreementService>();
-        service.Setup(s => s.CreateAsync(It.IsAny<IntercompanyAgreementCallContext>(), It.IsAny<IntercompanyAgreementCommandDto>(), It.IsAny<CancellationToken>()))
+        var service = Substitute.For<IIntercompanyAgreementService>();
+        service.CreateAsync(Arg.Any<IntercompanyAgreementCallContext>(), Arg.Any<IntercompanyAgreementCommandDto>(), Arg.Any<CancellationToken>())
             .ThrowsAsync(exception);
-        await using var app = await CreateAppAsync(service.Object);
+        await using var app = await CreateAppAsync(service);
 
         var response = await app.GetTestClient().PostAsJsonAsync("/api/fund-structure/intercompany-agreements", Command());
 

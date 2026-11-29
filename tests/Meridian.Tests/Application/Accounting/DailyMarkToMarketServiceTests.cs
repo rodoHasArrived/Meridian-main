@@ -5,7 +5,8 @@ using Meridian.Contracts.Integrity;
 using Meridian.Domain.Models;
 using Meridian.Infrastructure.Adapters.Core;
 using Meridian.Ledger;
-using Moq;
+using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 using Xunit;
 
 namespace Meridian.Tests.Application.Accounting;
@@ -231,12 +232,12 @@ public sealed class DailyMarkToMarketServiceTests
         var sunday = new DateOnly(2026, 07, 05);
         var close = new AccountingClosePrice("AAPL", priorSession, 151.25m, "stooq", "daily",
             AccountingClosePriceBasis.Raw, Sha256Digest.ComputeUtf8("synthetic raw close fixture"));
-        var provider = new Mock<IHistoricalDataProvider>();
-        provider.Setup(p => p.Name).Returns("composite");
-        provider.Setup(p => p.GetRawAccountingCloseAsync("AAPL", sunday.AddDays(-7), sunday, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(close);
+        var provider = Substitute.For<IHistoricalDataProvider>();
+        provider.Name.Returns("composite");
+        provider.GetRawAccountingCloseAsync("AAPL", sunday.AddDays(-7), sunday, Arg.Any<CancellationToken>())
+            .Returns(close);
 
-        var source = new HistoricalCloseMarkPriceSource(provider.Object);
+        var source = new HistoricalCloseMarkPriceSource(provider);
 
         var quote = await source.GetMarkPriceAsync("AAPL", sunday);
 
@@ -249,12 +250,12 @@ public sealed class DailyMarkToMarketServiceTests
     [Fact]
     public async Task HistoricalCloseMarkPriceSource_ProviderFailure_ReturnsNullInsteadOfThrowing()
     {
-        var provider = new Mock<IHistoricalDataProvider>();
-        provider.Setup(p => p.Name).Returns("composite");
-        provider.Setup(p => p.GetRawAccountingCloseAsync("AAPL", It.IsAny<DateOnly>(), It.IsAny<DateOnly>(), It.IsAny<CancellationToken>()))
+        var provider = Substitute.For<IHistoricalDataProvider>();
+        provider.Name.Returns("composite");
+        provider.GetRawAccountingCloseAsync("AAPL", Arg.Any<DateOnly>(), Arg.Any<DateOnly>(), Arg.Any<CancellationToken>())
             .ThrowsAsync(new AggregateException("All providers failed for AAPL"));
 
-        var source = new HistoricalCloseMarkPriceSource(provider.Object);
+        var source = new HistoricalCloseMarkPriceSource(provider);
 
         var quote = await source.GetMarkPriceAsync("AAPL", new DateOnly(2026, 07, 03));
 

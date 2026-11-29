@@ -7,7 +7,7 @@ using Meridian.FinancialOperations.Consolidation;
 using Meridian.Ledger;
 using Meridian.Storage.Ledger;
 using Meridian.Ui.Shared.Services;
-using Moq;
+using NSubstitute;
 using Xunit.Abstractions;
 using System.Diagnostics;
 
@@ -37,8 +37,8 @@ public sealed partial class ConsolidationServiceTests
                     { OwnershipLinkId = Guid.NewGuid(), ChildNodeId = entity }]
             };
             fixture.Engine.Records[book] = [];
-            fixture.Engine.Store.Setup(x => x.ListLedgerBooksAsync(Fixture.Profile, entity, FundStructureNodeKindDto.Entity, It.IsAny<CancellationToken>()))
-                .ReturnsAsync([new LedgerBookRecord(book, Fixture.Profile, entity, FundStructureNodeKindDto.Entity, "Scale member", "USD", Fixture.Time, Fixture.Time)]);
+            fixture.Engine.Store.ListLedgerBooksAsync(Fixture.Profile, entity, FundStructureNodeKindDto.Entity, Arg.Any<CancellationToken>())
+                .Returns([new LedgerBookRecord(book, Fixture.Profile, entity, FundStructureNodeKindDto.Entity, "Scale member", "USD", Fixture.Time, Fixture.Time)]);
             fixture.Bindings.Add(SourceBinding(book, IntercompanyAccountRoleDto.Receivable));
             fixture.Bindings.Add(SourceBinding(book, IntercompanyAccountRoleDto.Payable));
             var toFirst = 30m + index;
@@ -48,7 +48,7 @@ public sealed partial class ConsolidationServiceTests
             fixture.Engine.AddSource(Fixture.FirstBookId, Fixture.FirstId, sequence++, (ConsolidationService.ReceivableAccount, fromFirst, entity.ToString("D")), ("Equity:Opening", -fromFirst, null));
             fixture.Engine.AddSource(book, entity, sequence++, ("Assets:Cash", fromFirst, null), (ConsolidationService.PayableAccount, -fromFirst, Fixture.FirstId.ToString("D")));
         }
-        fixture.Engine.Structure.Setup(x => x.GetOrganizationStructureAsync(It.IsAny<Meridian.Contracts.FundStructure.OrganizationStructureQuery>(), It.IsAny<CancellationToken>())).ReturnsAsync(graph);
+        fixture.Engine.Structure.GetOrganizationStructureAsync(Arg.Any<Meridian.Contracts.FundStructure.OrganizationStructureQuery>(), Arg.Any<CancellationToken>()).Returns(graph);
         var elapsed = Stopwatch.StartNew();
         var pending = await fixture.Bridge.CreateDraftAsync(fixture.Request, "maker", null, null);
         Assert.Equal(10, pending.EntityIds.Count);
@@ -136,19 +136,19 @@ public sealed partial class ConsolidationServiceTests
             TranslationReserveAccount: "Equity:Group Translation");
         var context = new ConsolidationFxContextDto(new(Fixture.OverlayBookId, 1, "tenant-test", "company-test",
             Fixture.Date.AddYears(-1), null, rates.RateSetId, 1, policy, "reviewer", Fixture.Time), rates);
-        var fx = new Mock<IConsolidationFxAuthority>(MockBehavior.Strict);
-        fx.Setup(x => x.ResolveAsync(Fixture.OverlayBookId, Fixture.Date, It.IsAny<CancellationToken>())).ReturnsAsync(context);
+        var fx = Substitute.For<IConsolidationFxAuthority>();
+        fx.ResolveAsync(Fixture.OverlayBookId, Fixture.Date, Arg.Any<CancellationToken>()).Returns(context);
         var arrangement = IntercompanyArrangementTestData.Create(Guid.Parse("aaaaaaaa-1234-1234-1234-123456789012"),
             Fixture.OrganizationId, IntercompanyAccountingTemplateKindDto.ManagementFee, Fixture.FirstId, Fixture.SecondId, "USD",
             [new(Fixture.FirstId, Fixture.FirstBookId, "Receivable", "Payable", RevenueAccountNodeId: "Revenue", ExpenseAccountNodeId: "Expense"),
              new(Fixture.SecondId, Fixture.SecondBookId, "Receivable", "Payable", RevenueAccountNodeId: "Revenue", ExpenseAccountNodeId: "Expense")],
             Guid.Parse("bbbbbbbb-1234-1234-1234-123456789012"), Fixture.Time.AddYears(-1));
-        var arrangementStore = new Mock<IIntercompanyAccountingArrangementStore>();
-        arrangementStore.Setup(x => x.GetAsync("tenant-test", arrangement.ArrangementId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new IntercompanyAccountingArrangementHistoryDto([new(Guid.NewGuid(), "approval", IntercompanyAccountingArrangementActionDto.Approve,
+        var arrangementStore = Substitute.For<IIntercompanyAccountingArrangementStore>();
+        arrangementStore.GetAsync("tenant-test", arrangement.ArrangementId, Arg.Any<CancellationToken>())
+            .Returns(new IntercompanyAccountingArrangementHistoryDto([new(Guid.NewGuid(), "approval", IntercompanyAccountingArrangementActionDto.Approve,
                 "reviewer", Fixture.Time, "Reviewed fee mapping", arrangement.Arrangement)]));
-        var (engine, service, bindings) = await ConsolidationGovernedServiceTests.Governed(version: version, fxAuthority: fx.Object,
-            arrangements: IntercompanyArrangementTestData.Service(arrangementStore.Object, arrangement));
+        var (engine, service, bindings) = await ConsolidationGovernedServiceTests.Governed(version: version, fxAuthority: fx,
+            arrangements: IntercompanyArrangementTestData.Service(arrangementStore, arrangement));
         var arIndex = bindings.FindIndex(x => x.LedgerBookId == Fixture.OverlayBookId && x.Role == IntercompanyAccountRoleDto.Receivable);
         bindings[arIndex] = bindings[arIndex] with { AccountName = "Related-party receivables" };
         bindings.Add(Output(IntercompanyAccountRoleDto.TranslationReserve, "Equity:Group Translation", "Equity"));
@@ -166,11 +166,11 @@ public sealed partial class ConsolidationServiceTests
         }
         var calculation = await service.CalculateAsync(new(Fixture.OrganizationId, Fixture.RootId, Fixture.OverlayBookId, Fixture.PeriodId, Fixture.Date));
         var writes = new List<LedgerJournalEntryWrite>();
-        engine.Store.Setup(x => x.GetByAggregateAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Guid id, CancellationToken _) => (IReadOnlyList<LedgerJournalEntryRecord>)engine.Records[id].ToArray());
-        engine.Store.Setup(x => x.AppendAsync(It.IsAny<LedgerJournalEntryWrite>(), It.IsAny<CancellationToken>()))
-            .Returns((LedgerJournalEntryWrite raw, CancellationToken _) =>
-            {
+        engine.Store.GetByAggregateAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo => { var id = callInfo.ArgAt<Guid>(0); return (IReadOnlyList<LedgerJournalEntryRecord>)engine.Records[id].ToArray(); });
+        engine.Store.AppendAsync(Arg.Any<LedgerJournalEntryWrite>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo => {
+                var raw = callInfo.ArgAt<LedgerJournalEntryWrite>(0);
                 var write = AccountingPostingCommandValidator.NormalizeAndValidate(raw);
                 LedgerPeriodPostingGuard.Validate(write, calculation.Period);
                 writes.Add(write);
@@ -188,7 +188,7 @@ public sealed partial class ConsolidationServiceTests
                 { IntercompanyRole = binding.Role }, "maker"));
         var drafts = new InMemoryManualJournalEntryDraftStore();
         var workbench = new ManualJournalEntryWorkbenchService(drafts, configuration, audit,
-            journalStore: engine.Store.Object, consolidationGuard: service);
+            journalStore: engine.Store, consolidationGuard: service);
         return new(engine, drafts, workbench, new(service, drafts, workbench, configuration), calculation.Request, writes, bindings);
 
         IntercompanyAccountBindingDto Output(IntercompanyAccountRoleDto role, string path, string type)

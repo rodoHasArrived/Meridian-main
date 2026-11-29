@@ -5,7 +5,7 @@ using Meridian.Contracts.Catalog;
 using Meridian.Core.Config;
 using Meridian.Storage.Interfaces;
 using Microsoft.Extensions.Logging.Abstractions;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Tests.Application.SecurityMaster;
 
@@ -122,8 +122,8 @@ public sealed class CanonicalSymbolRegistryMigrationServiceTests
     {
         private const string MigrationId = "canonical-symbol-spine-v1";
         private readonly string _root;
-        private readonly Mock<ICanonicalSymbolRegistry> _registry = new(MockBehavior.Strict);
-        private readonly Mock<ISymbolRegistryService> _store = new(MockBehavior.Strict);
+        private readonly ICanonicalSymbolRegistry _registry = Substitute.For<ICanonicalSymbolRegistry, ICanonicalSymbolRegistryMigrationWriter>();
+        private readonly ISymbolRegistryService _store = Substitute.For<ISymbolRegistryService>();
 
         private MigrationHarness(string root)
         {
@@ -132,19 +132,15 @@ public sealed class CanonicalSymbolRegistryMigrationServiceTests
             ExternalMappingsPath = Path.Combine(root, "legacy-symbol-mappings.json");
             ConfigStore = new ConfigStore(ConfigPath);
 
-            _registry
-                .As<ICanonicalSymbolRegistryMigrationWriter>()
-                .Setup(registry => registry.ApplyMigrationAsync(
+            ((ICanonicalSymbolRegistryMigrationWriter)_registry).ApplyMigrationAsync(
                     MigrationId,
-                    It.IsAny<string>(),
-                    It.IsAny<IEnumerable<CanonicalSymbolDefinition>>(),
-                    It.IsAny<CancellationToken>()))
-                .Returns((
-                    string _,
-                    string fingerprint,
-                    IEnumerable<CanonicalSymbolDefinition> definitions,
-                    CancellationToken ct) =>
-                {
+                    Arg.Any<string>(),
+                    Arg.Any<IEnumerable<CanonicalSymbolDefinition>>(),
+                    Arg.Any<CancellationToken>())
+                .Returns(callInfo => {
+                    var fingerprint = callInfo.ArgAt<string>(1);
+                    var definitions = callInfo.ArgAt<IEnumerable<CanonicalSymbolDefinition>>(2);
+                    var ct = callInfo.ArgAt<CancellationToken>(3);
                     ct.ThrowIfCancellationRequested();
                     var batch = definitions.ToArray();
                     ImportedDefinitions.AddRange(batch);
@@ -152,9 +148,8 @@ public sealed class CanonicalSymbolRegistryMigrationServiceTests
                     PersistedMarkerWrites++;
                     return Task.FromResult(batch.Length);
                 });
-            _store
-                .Setup(store => store.GetMigrationMarkerAsync(MigrationId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(() => PersistedFingerprint);
+            _store.GetMigrationMarkerAsync(MigrationId, Arg.Any<CancellationToken>())
+                .Returns(_ => PersistedFingerprint);
         }
 
         public string ConfigPath { get; }
@@ -189,8 +184,8 @@ public sealed class CanonicalSymbolRegistryMigrationServiceTests
         public CanonicalSymbolRegistryMigrationService CreateService()
             => new(
                 ConfigStore,
-                _registry.Object,
-                _store.Object,
+                _registry,
+                _store,
                 NullLogger<CanonicalSymbolRegistryMigrationService>.Instance);
 
         public void Dispose()

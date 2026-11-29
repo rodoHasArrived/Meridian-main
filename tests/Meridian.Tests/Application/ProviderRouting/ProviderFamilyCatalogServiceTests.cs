@@ -4,7 +4,7 @@ using Meridian.Application.ProviderRouting;
 using Meridian.Infrastructure;
 using Meridian.Infrastructure.Adapters.Core;
 using Meridian.ProviderSdk;
-using Moq;
+using NSubstitute;
 using Xunit;
 
 namespace Meridian.Tests.Application.ProviderRouting;
@@ -15,19 +15,19 @@ public sealed class ProviderFamilyCatalogServiceTests
     public async Task CatalogHistoricalMetadata_DoesNotMaskTheRegisteredProvider()
     {
         using var registry = new ProviderRegistry();
-        var historical = new Mock<IHistoricalDataProvider>();
-        historical.SetupGet(provider => provider.ProviderId).Returns("stooq");
-        historical.SetupGet(provider => provider.ProviderDisplayName).Returns("Synthetic Stooq fixture");
-        historical.SetupGet(provider => provider.ProviderDescription).Returns("Deterministic contract test");
-        historical.SetupGet(provider => provider.ProviderCapabilities).Returns(ProviderCapabilities.None);
-        registry.Register(historical.Object);
+        var historical = Substitute.For<IHistoricalDataProvider>();
+        historical.ProviderId.Returns("stooq");
+        historical.ProviderDisplayName.Returns("Synthetic Stooq fixture");
+        historical.ProviderDescription.Returns("Deterministic contract test");
+        historical.ProviderCapabilities.Returns(ProviderCapabilities.None);
+        registry.Register(historical);
         var catalog = new ProviderFamilyCatalogService(registry, [], []);
 
         var family = catalog.GetFamily("stooq");
 
         family.Should().NotBeNull();
         (await family!.ResolveCapabilityAsync<IHistoricalDataProvider>(ProviderCapabilityKind.HistoricalBars))
-            .Should().BeSameAs(historical.Object);
+            .Should().BeSameAs(historical);
     }
 
     [Fact]
@@ -43,7 +43,7 @@ public sealed class ProviderFamilyCatalogServiceTests
                 return ValueTask.FromResult(PreparedProviderCredentials.None);
             }
         };
-        var client = Mock.Of<IMarketDataClient>();
+        var client = Substitute.For<IMarketDataClient>();
         registry.RegisterStreamingFactory("alpaca", () =>
         {
             prepared.Should().BeTrue("asynchronous resolution must prepare credentials before calling the synchronous factory");

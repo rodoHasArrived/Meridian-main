@@ -2,6 +2,7 @@ using FluentAssertions;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.FinancialOperations.Reconciliation;
 using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
 
 namespace Meridian.Tests.FinancialOperations.Reconciliation;
 
@@ -107,22 +108,21 @@ public sealed class ReconciliationEngineServiceTests
         // The per-security catch used to swallow cancellation, log a warning, and continue the
         // run with a partial lookup as though resolution had merely failed.
         using var cts = new CancellationTokenSource();
-        var securityMaster = new Moq.Mock<ISecurityMasterQueryService>();
-        securityMaster
-            .Setup(s => s.GetByIdentifierAsync(
-                Moq.It.IsAny<SecurityIdentifierKind>(),
-                Moq.It.IsAny<string>(),
-                Moq.It.IsAny<string?>(),
-                Moq.It.IsAny<CancellationToken>(),
-                Moq.It.IsAny<DateTimeOffset?>()))
-            .Returns<SecurityIdentifierKind, string, string?, CancellationToken, DateTimeOffset?>((_, _, _, token, _) =>
-            {
+        var securityMaster = Substitute.For<ISecurityMasterQueryService>();
+        securityMaster.GetByIdentifierAsync(
+                Arg.Any<SecurityIdentifierKind>(),
+                Arg.Any<string>(),
+                Arg.Any<string?>(),
+                Arg.Any<CancellationToken>(),
+                Arg.Any<DateTimeOffset?>())
+            .Returns(callInfo => {
+                var token = callInfo.ArgAt<CancellationToken>(3);
                 cts.Cancel();
                 token.ThrowIfCancellationRequested();
                 return Task.FromResult<SecurityDetailDto?>(null);
             });
         var service = new ReconciliationEngineService(
-            securityMaster.Object,
+            securityMaster,
             NullLogger<ReconciliationEngineService>.Instance);
         var request = new EngineReconciliationRequest(
             PortfolioId: "portfolio-cancel",
@@ -138,12 +138,13 @@ public sealed class ReconciliationEngineServiceTests
         var act = () => service.RunAsync(request, cts.Token);
 
         await act.Should().ThrowAsync<OperationCanceledException>();
-        securityMaster.Verify(s => s.GetByIdentifierAsync(
-            Moq.It.IsAny<SecurityIdentifierKind>(),
-            Moq.It.IsAny<string>(),
-            Moq.It.IsAny<string?>(),
-            Moq.It.IsAny<CancellationToken>(),
-            Moq.It.IsAny<DateTimeOffset?>()), Moq.Times.Once(), "no further securities are probed after cancellation");
+        // No further securities are probed after cancellation.
+        _ = securityMaster.Received(1).GetByIdentifierAsync(
+            Arg.Any<SecurityIdentifierKind>(),
+            Arg.Any<string>(),
+            Arg.Any<string?>(),
+            Arg.Any<CancellationToken>(),
+            Arg.Any<DateTimeOffset?>());
     }
 
     private sealed class EmptySecurityMasterQueryService : ISecurityMasterQueryService

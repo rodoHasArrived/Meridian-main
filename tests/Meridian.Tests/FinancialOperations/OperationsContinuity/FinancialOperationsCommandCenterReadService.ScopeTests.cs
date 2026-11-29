@@ -1,9 +1,10 @@
 using FluentAssertions;
 using Meridian.Contracts.Workstation;
 using Meridian.FinancialOperations.OperationsContinuity;
-using Moq;
 using Meridian.Contracts.Ledger;
 using Meridian.FinancialOperations.AccountingClose;
+using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 
 namespace Meridian.Tests.FinancialOperations.OperationsContinuity;
 
@@ -26,14 +27,14 @@ public sealed partial class FinancialOperationsCommandCenterReadServiceTests
     [Fact]
     public async Task MissingScope_DoesNotReadOrInferAWorkflow()
     {
-        var workflows = new Mock<IOperationsContinuityWorkflowService>(MockBehavior.Strict);
-        var service = new FinancialOperationsCommandCenterReadService(workflows.Object);
+        var workflows = Substitute.For<IOperationsContinuityWorkflowService>();
+        var service = new FinancialOperationsCommandCenterReadService(workflows);
         var result = await service.GetCommandCenterAsync(fundProfileId: "fund-alpha");
         result.ActiveWorkflow.Should().BeNull();
         result.FundAccountId.Should().BeNull();
         result.CloseReadiness!.IsComplete.Should().BeFalse();
         result.CloseReadiness.Blockers.Should().Contain(b => b.Code == "close.scope.required");
-        workflows.VerifyNoOtherCalls();
+        workflows.ReceivedCalls().Should().BeEmpty();
     }
 
     [Theory]
@@ -89,11 +90,11 @@ public sealed partial class FinancialOperationsCommandCenterReadServiceTests
     public async Task FailedContributor_RemainsVisibleAsIncompleteWithoutLeakingException()
     {
         var workflow = CreateWorkflow();
-        var calendar = new Mock<IOperationsCloseCalendarService>();
-        calendar.Setup(x => x.GetCalendarAsync(workflow.FundAccountId, workflow.PeriodId, It.IsAny<CancellationToken>()))
+        var calendar = Substitute.For<IOperationsCloseCalendarService>();
+        calendar.GetCalendarAsync(workflow.FundAccountId, workflow.PeriodId, Arg.Any<CancellationToken>())
             .ThrowsAsync(new IOException("private connection details"));
         var service = new FinancialOperationsCommandCenterReadService(new StubOperationsContinuityWorkflowService(workflow),
-            calendar.Object, new StubPrivateCapitalCloseCockpitService(FreshCockpit(workflow)), CreateBookService(),
+            calendar, new StubPrivateCapitalCloseCockpitService(FreshCockpit(workflow)), CreateBookService(),
             closeSubjectSource: CreateSubjectSource());
         var result = await ReadScoped(service, workflow);
         result.CloseReadiness!.IsComplete.Should().BeFalse();
@@ -128,12 +129,11 @@ public sealed partial class FinancialOperationsCommandCenterReadServiceTests
     {
         var workflow = CreateWorkflow();
         var original = new StubOperationsContinuityWorkflowService(workflow);
-        var workflows = new Mock<IOperationsContinuityWorkflowService>();
-        workflows.Setup(x => x.ListAsync(workflow.FundAccountId, workflow.PeriodId, null,
-            It.IsAny<CancellationToken>(), BookId)).Returns(original.ListAsync());
-        workflows.SetupSequence(x => x.GetAsync(workflow.WorkflowId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(workflow).ReturnsAsync(workflow with { Version = workflow.Version + 1 });
-        var service = new FinancialOperationsCommandCenterReadService(workflows.Object,
+        var workflows = Substitute.For<IOperationsContinuityWorkflowService>();
+        workflows.ListAsync(workflow.FundAccountId, workflow.PeriodId, null,
+            Arg.Any<CancellationToken>(), BookId).Returns(original.ListAsync());
+        workflows.GetAsync(workflow.WorkflowId, Arg.Any<CancellationToken>()).Returns(_ => workflow, _ => workflow with { Version = workflow.Version + 1 });
+        var service = new FinancialOperationsCommandCenterReadService(workflows,
             new StubCloseCalendarService(ReadyCalendar(workflow)),
             new StubPrivateCapitalCloseCockpitService(FreshCockpit(workflow)), CreateBookService(),
             CreateClosePlanService(workflow), CreateSubjectSource());
@@ -155,24 +155,23 @@ public sealed partial class FinancialOperationsCommandCenterReadServiceTests
 
     private static IAccountingCloseManagementService CreateClosePlanService(OperationsContinuityWorkflowDto workflow)
     {
-        var mock = new Mock<IAccountingCloseManagementService>();
-        mock.Setup(x => x.GetPeriodPlanScopedAsync(workflow.WorkflowId, It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new ClosePeriodPlanDto("plan", "fund-alpha", BookId, workflow.PeriodId,
+        var mock = Substitute.For<IAccountingCloseManagementService>();
+        mock.GetPeriodPlanScopedAsync(workflow.WorkflowId, Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+            .Returns(new ClosePeriodPlanDto("plan", "fund-alpha", BookId, workflow.PeriodId,
                 default, default, default, false, [], [], new MaterialityPolicyDto("policy", 0, 0, "USD", "Controller", true),
                 ClosingEntriesGate: new("closing-entries", "Closing entries", ClosePostingGateStateDto.NotRequired, true, 0, 0, "Temporary balances clear."),
                 WorkflowVersion: workflow.Version, WorkflowId: workflow.WorkflowId, FundAccountId: workflow.FundAccountId,
                 EvidenceVersion: "retained-plan-v1", EvaluatedAtUtc: DateTimeOffset.UtcNow));
-        return mock.Object;
+        return mock;
     }
 
     private static ICloseReadinessSubjectSource CreateSubjectSource()
     {
-        var source = new Mock<ICloseReadinessSubjectSource>();
-        source.Setup(x => x.GetSubjectAsync(It.IsAny<CloseReadinessScopeDto>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((CloseReadinessScopeDto scope, CancellationToken _) =>
-                new CloseReadinessSubjectDto(scope, "Ready", DateTimeOffset.UtcNow, "membership-v1",
-                    [scope.FundAccountId!.Value.ToString("D"), scope.EntityId!]));
-        return source.Object;
+        var source = Substitute.For<ICloseReadinessSubjectSource>();
+        source.GetSubjectAsync(Arg.Any<CloseReadinessScopeDto>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo => { var scope = callInfo.ArgAt<CloseReadinessScopeDto>(0); return new CloseReadinessSubjectDto(scope, "Ready", DateTimeOffset.UtcNow, "membership-v1",
+                    [scope.FundAccountId!.Value.ToString("D"), scope.EntityId!]); });
+        return source;
     }
 
     private static Task<FinancialOperationsCommandCenterDto> ReadScoped(

@@ -25,7 +25,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
-using Moq;
+using NSubstitute;
 using Xunit;
 
 namespace Meridian.Tests.Ui;
@@ -225,8 +225,8 @@ public sealed class CrossProviderToleranceEndpointTests
             problem.GetProperty("errors").GetProperty("assetClass")[0].GetString().Should().Contain(evidence);
             foreach (var provider in app.Services.GetRequiredService<IEnumerable<IHistoricalDataProvider>>())
             {
-                Mock.Get(provider).Verify(p => p.GetDailyBarsAsync(It.IsAny<string>(), It.IsAny<DateOnly?>(),
-                    It.IsAny<DateOnly?>(), It.IsAny<CancellationToken>()), Times.Never);
+                _ = (provider).DidNotReceive().GetDailyBarsAsync(Arg.Any<string>(), Arg.Any<DateOnly?>(),
+                    Arg.Any<DateOnly?>(), Arg.Any<CancellationToken>());
             }
         }
         finally
@@ -273,20 +273,20 @@ public sealed class CrossProviderToleranceEndpointTests
             JsonSerializer.SerializeToElement(new { }), JsonSerializer.SerializeToElement(new { }),
             [new SecurityIdentifierDto(SecurityIdentifierKind.ListingId, "SPY:ARCX", true, effectiveFrom)],
             [], 1, effectiveFrom, null);
-        var identities = new Mock<ISecurityIdentityQueryService>();
-        identities.Setup(service => service.GetByIdentifierAsync(SecurityIdentifierKind.Ticker, "SPY", null,
-            It.IsAny<CancellationToken>(), It.IsAny<DateTimeOffset?>())).ReturnsAsync(identity);
-        var calendar = new Mock<IOperationalTradingCalendar>();
-        calendar.Setup(service => service.IsTradingDay(It.IsAny<DateOnly>(), "US"))
-            .Returns((DateOnly date, string _) => date != closure);
+        var identities = Substitute.For<ISecurityIdentityQueryService>();
+        identities.GetByIdentifierAsync(SecurityIdentifierKind.Ticker, "SPY", null,
+            Arg.Any<CancellationToken>(), Arg.Any<DateTimeOffset?>()).Returns(identity);
+        var calendar = Substitute.For<IOperationalTradingCalendar>();
+        calendar.IsTradingDay(Arg.Any<DateOnly>(), "US")
+            .Returns(callInfo => { var date = callInfo.ArgAt<DateOnly>(0); return date != closure; });
         var (app, _, directory) = await CreateApp(UserPermission.ViewConfig | UserPermission.ModifyConfig, configure: services =>
         {
-            services.AddSingleton(identities.Object);
-            services.AddSingleton(calendar.Object);
+            services.AddSingleton(identities);
+            services.AddSingleton(calendar);
             services.AddSingleton<IEnumerable<IHistoricalDataProvider>>(new[]
             {
-                Provider("stooq", _ => 100m, date => date != missing && date != closure).Object,
-                Provider("tiingo", _ => 100m, date => date != missing && date != closure).Object
+                Provider("stooq", _ => 100m, date => date != missing && date != closure),
+                Provider("tiingo", _ => 100m, date => date != missing && date != closure)
             });
         });
         try
@@ -299,9 +299,9 @@ public sealed class CrossProviderToleranceEndpointTests
             preview.GetProperty("missingSessions").GetInt32().Should().Be(1, "the shared missing session counts, but the declared closure does not");
             preview.GetProperty("providerErrors").GetArrayLength().Should().Be(0);
             preview.GetProperty("flaggedDays").GetInt32().Should().Be(0);
-            identities.Verify(service => service.GetByIdentifierAsync(SecurityIdentifierKind.Ticker, "SPY", null,
-                It.IsAny<CancellationToken>(), It.IsAny<DateTimeOffset?>()), Times.Once);
-            calendar.Verify(service => service.IsTradingDay(missing, "US"), Times.Once);
+            _ = identities.Received(1).GetByIdentifierAsync(SecurityIdentifierKind.Ticker, "SPY", null,
+                Arg.Any<CancellationToken>(), Arg.Any<DateTimeOffset?>());
+            calendar.Received(1).IsTradingDay(missing, "US");
         }
         finally
         {
@@ -316,8 +316,8 @@ public sealed class CrossProviderToleranceEndpointTests
         var day = new DateOnly(2024, 7, 4);
         var service = new CrossSourceBackfillReconciliationService(new[]
         {
-            Provider("stooq", _ => 100m).Object,
-            Provider("tiingo", _ => 100m).Object
+            Provider("stooq", _ => 100m),
+            Provider("tiingo", _ => 100m)
         })
         {
             ResolveSessionCoverageAsync = (_, from, to, _) =>
@@ -353,14 +353,16 @@ public sealed class CrossProviderToleranceEndpointTests
         preview.InformationalDays.Should().Be(1);
     }
 
-    private static Mock<IHistoricalDataProvider> Provider(string name, Func<DateOnly, decimal> close, Func<DateOnly, bool>? include = null)
+    private static IHistoricalDataProvider Provider(string name, Func<DateOnly, decimal> close, Func<DateOnly, bool>? include = null)
     {
-        var mock = new Mock<IHistoricalDataProvider>();
-        mock.Setup(p => p.Name).Returns(name);
-        mock.Setup(p => p.IsSimulated).Returns(false);
-        mock.Setup(p => p.GetDailyBarsAsync(It.IsAny<string>(), It.IsAny<DateOnly?>(), It.IsAny<DateOnly?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((string symbol, DateOnly? from, DateOnly? to, CancellationToken _) =>
-            {
+        var mock = Substitute.For<IHistoricalDataProvider>();
+        mock.Name.Returns(name);
+        mock.IsSimulated.Returns(false);
+        mock.GetDailyBarsAsync(Arg.Any<string>(), Arg.Any<DateOnly?>(), Arg.Any<DateOnly?>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo => {
+                var symbol = callInfo.ArgAt<string>(0);
+                var from = callInfo.ArgAt<DateOnly?>(1);
+                var to = callInfo.ArgAt<DateOnly?>(2);
                 var bars = new List<HistoricalBar>();
                 for (var date = from!.Value; date <= to!.Value; date = date.AddDays(1))
                 {
@@ -375,14 +377,16 @@ public sealed class CrossProviderToleranceEndpointTests
         return mock;
     }
 
-    private static Mock<IHistoricalDataProvider> Provider(string name, Func<DateOnly, DateOnly, decimal> close)
+    private static IHistoricalDataProvider Provider(string name, Func<DateOnly, DateOnly, decimal> close)
     {
-        var mock = new Mock<IHistoricalDataProvider>();
-        mock.Setup(p => p.Name).Returns(name);
-        mock.Setup(p => p.IsSimulated).Returns(false);
-        mock.Setup(p => p.GetDailyBarsAsync(It.IsAny<string>(), It.IsAny<DateOnly?>(), It.IsAny<DateOnly?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((string symbol, DateOnly? from, DateOnly? to, CancellationToken _) =>
-            {
+        var mock = Substitute.For<IHistoricalDataProvider>();
+        mock.Name.Returns(name);
+        mock.IsSimulated.Returns(false);
+        mock.GetDailyBarsAsync(Arg.Any<string>(), Arg.Any<DateOnly?>(), Arg.Any<DateOnly?>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo => {
+                var symbol = callInfo.ArgAt<string>(0);
+                var from = callInfo.ArgAt<DateOnly?>(1);
+                var to = callInfo.ArgAt<DateOnly?>(2);
                 var bars = new List<HistoricalBar>();
                 for (var date = from!.Value; date <= to!.Value; date = date.AddDays(1))
                 {
@@ -423,8 +427,8 @@ public sealed class CrossProviderToleranceEndpointTests
         }
         builder.Services.AddSingleton<IEnumerable<IHistoricalDataProvider>>(new[]
         {
-            Provider("stooq", (_, _) => 100m).Object,
-            Provider("tiingo", (date, end) => date == end ? 100.3m : 100m).Object
+            Provider("stooq", (_, _) => 100m),
+            Provider("tiingo", (date, end) => date == end ? 100.3m : 100m)
         });
         builder.Services.AddRateLimiter(options => options.AddPolicy(UiEndpoints.MutationRateLimitPolicy,
             _ => RateLimitPartition.GetNoLimiter("test")));

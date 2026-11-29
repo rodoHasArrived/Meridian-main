@@ -6,7 +6,7 @@ using Meridian.Contracts.Workstation;
 using Meridian.Ledger;
 using Meridian.Storage.Ledger;
 using Meridian.Ui.Shared.Services;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Tests.Ui;
 
@@ -201,7 +201,7 @@ public sealed class PriorPeriodAdjustmentCorrectionTests
         public const string Company = "synthetic-correction-company";
         private static readonly DateTimeOffset At = new(2026, 5, 31, 23, 0, 0, TimeSpan.Zero);
         private readonly string _directory = Path.Combine(Path.GetTempPath(), "meridian-period-correction-" + Guid.NewGuid().ToString("N"));
-        private readonly Mock<ILedgerJournalStore> _store = new();
+        private readonly ILedgerJournalStore _store = Substitute.For<ILedgerJournalStore>();
         private readonly IAccountingConfigurationService _configuration;
         private readonly IAccountingConfigurationService _postingConfiguration;
         private readonly InMemoryAccountingActionAuditStore _audit = new();
@@ -233,38 +233,38 @@ public sealed class PriorPeriodAdjustmentCorrectionTests
             ], new(EffectiveDate: ClosedPeriod.EndDate));
             ClosedSource = new(entry, Book.LedgerBookId, ClosedPeriod.PeriodId, null, null, 1, At);
             Journals.Add(ClosedSource);
-            _store.Setup(store => store.GetLedgerBookAsync(Book.LedgerBookId, It.IsAny<CancellationToken>())).ReturnsAsync(Book);
-            _store.Setup(store => store.GetPeriodAsync(ClosedPeriod.PeriodId, It.IsAny<CancellationToken>())).ReturnsAsync(ClosedPeriod);
-            _store.Setup(store => store.GetPeriodAsync(OpenPeriod.PeriodId, It.IsAny<CancellationToken>())).ReturnsAsync(OpenPeriod);
-            _store.Setup(store => store.QueryAsync(It.IsAny<LedgerJournalEntryQuery>(), It.IsAny<CancellationToken>()))
-                .Returns((LedgerJournalEntryQuery query, CancellationToken _) => Task.FromResult<IReadOnlyList<LedgerJournalEntryRecord>>(
+            _store.GetLedgerBookAsync(Book.LedgerBookId, Arg.Any<CancellationToken>()).Returns(Book);
+            _store.GetPeriodAsync(ClosedPeriod.PeriodId, Arg.Any<CancellationToken>()).Returns(ClosedPeriod);
+            _store.GetPeriodAsync(OpenPeriod.PeriodId, Arg.Any<CancellationToken>()).Returns(OpenPeriod);
+            _store.QueryAsync(Arg.Any<LedgerJournalEntryQuery>(), Arg.Any<CancellationToken>())
+                .Returns(callInfo => { var query = callInfo.ArgAt<LedgerJournalEntryQuery>(0); return Task.FromResult<IReadOnlyList<LedgerJournalEntryRecord>>(
                     Journals.Where(record => (!query.LedgerBookId.HasValue || record.AggregateId == query.LedgerBookId)
                         && (!query.JournalEntryId.HasValue || record.Entry.JournalEntryId == query.JournalEntryId)
-                        && (!query.PeriodId.HasValue || record.PeriodId == query.PeriodId)).ToArray()));
-            _store.Setup(store => store.GetByAggregateAsync(Book.LedgerBookId, It.IsAny<CancellationToken>()))
-                .Returns(() => Task.FromResult<IReadOnlyList<LedgerJournalEntryRecord>>(Journals.ToArray()));
-            _store.Setup(store => store.AppendAsync(It.IsAny<LedgerJournalEntryWrite>(), It.IsAny<CancellationToken>()))
-                .Returns((LedgerJournalEntryWrite write, CancellationToken _) =>
-                {
+                        && (!query.PeriodId.HasValue || record.PeriodId == query.PeriodId)).ToArray()); });
+            _store.GetByAggregateAsync(Book.LedgerBookId, Arg.Any<CancellationToken>())
+                .Returns(_ => Task.FromResult<IReadOnlyList<LedgerJournalEntryRecord>>(Journals.ToArray()));
+            _store.AppendAsync(Arg.Any<LedgerJournalEntryWrite>(), Arg.Any<CancellationToken>())
+                .Returns(callInfo => {
+                    var write = callInfo.ArgAt<LedgerJournalEntryWrite>(0);
                     LedgerPeriodPostingGuard.Validate(write, OpenPeriod);
                     Journals.Add(new(write.Entry, write.AggregateId, write.PeriodId, write.CommandId, write.CorrelationId,
                         Journals.Count + 1, At.AddDays(1), write.AccountingBasis, write.AccountingPolicyId, write.AccountingPolicyVersion,
                         write.RuleId, write.RuleVersion, write.SourceEventId, write.SourceJournalEntryId, write.PostingKind, write.AdjustmentApproval));
                     return Task.CompletedTask;
                 });
-            _target = new DurableLedgerPostingTarget(_store.Object);
+            _target = new DurableLedgerPostingTarget(_store);
             Workbench = RestartWorkbench();
-            _preparation = new(_store.Object, new AutomatedJournalDraftIntakeService(Workbench, new FileManualJournalEntryDraftStore(DraftPath), configuration));
+            _preparation = new(_store, new AutomatedJournalDraftIntakeService(Workbench, new FileManualJournalEntryDraftStore(DraftPath), configuration));
         }
 
         public ManualJournalEntryWorkbenchService RestartWorkbench() => new(new FileManualJournalEntryDraftStore(DraftPath),
-            _postingConfiguration, _audit, journalStore: _store.Object, postingTarget: _target);
+            _postingConfiguration, _audit, journalStore: _store, postingTarget: _target);
 
         public void ReturnReopenedTargetAfterInitialCloseCheck()
         {
             var reads = 0;
-            _store.Setup(store => store.GetPeriodAsync(OpenPeriod.PeriodId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(() => ++reads == 1 ? OpenPeriod with { Status = "HardClosed" } : OpenPeriod);
+            _store.GetPeriodAsync(OpenPeriod.PeriodId, Arg.Any<CancellationToken>())
+                .Returns(_ => ++reads == 1 ? OpenPeriod with { Status = "HardClosed" } : OpenPeriod);
         }
 
         public Task<AccountingConfigurationWorkspaceDto> ChangeCashMappingAsync() => _configuration.UpsertChartNodeAsync(new(Fund,

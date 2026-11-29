@@ -5,7 +5,7 @@ using Meridian.Execution;
 using Meridian.Execution.Sdk;
 using Meridian.Execution.Services;
 using Microsoft.Extensions.Logging.Abstractions;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Tests.Execution;
 
@@ -22,18 +22,18 @@ public sealed class ExecutionJournalAttemptTests
         await using (var journal = new ExecutionJournal(root)
         { OpeningEvidenceSource = (_, _) => new(true, true, At, "test opening evidence") })
         {
-            var gateway = new Mock<IExecutionGateway>();
-            gateway.SetupGet(value => value.GatewayId).Returns("paper");
-            gateway.Setup(value => value.StreamExecutionReportsAsync(It.IsAny<CancellationToken>())).Returns(EmptyReports());
-            gateway.Setup(value => value.SubmitOrderAsync(It.IsAny<OrderRequest>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync((OrderRequest request, CancellationToken _) => FillReport(request, request.Side == OrderSide.Buy ? 100m : 120m));
-            var coverage = new Mock<IOrderInstrumentCoverageSource>();
-            coverage.Setup(source => source.IsUsdEquityAsync(It.IsAny<OrderRequest>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
-            var prices = new Mock<IOrderMarketReferenceSource>();
-            prices.Setup(source => source.GetReference("SPY", It.IsAny<OrderSide>()))
-                .Returns(() => new OrderMarketReference(100m, DateTimeOffset.UtcNow, "test quote"));
-            await using var oms = new OrderManagementSystem(gateway.Object, NullLogger<OrderManagementSystem>.Instance,
-                journal: journal, instrumentCoverage: coverage.Object, marketReferences: prices.Object);
+            var gateway = Substitute.For<IExecutionGateway>();
+            gateway.GatewayId.Returns("paper");
+            gateway.StreamExecutionReportsAsync(Arg.Any<CancellationToken>()).Returns(EmptyReports());
+            gateway.SubmitOrderAsync(Arg.Any<OrderRequest>(), Arg.Any<CancellationToken>())
+                .Returns(callInfo => { var request = callInfo.ArgAt<OrderRequest>(0); return FillReport(request, request.Side == OrderSide.Buy ? 100m : 120m); });
+            var coverage = Substitute.For<IOrderInstrumentCoverageSource>();
+            coverage.IsUsdEquityAsync(Arg.Any<OrderRequest>(), Arg.Any<CancellationToken>()).Returns(true);
+            var prices = Substitute.For<IOrderMarketReferenceSource>();
+            prices.GetReference("SPY", Arg.Any<OrderSide>())
+                .Returns(_ => new OrderMarketReference(100m, DateTimeOffset.UtcNow, "test quote"));
+            await using var oms = new OrderManagementSystem(gateway, NullLogger<OrderManagementSystem>.Instance,
+                journal: journal, instrumentCoverage: coverage, marketReferences: prices);
             await oms.StartAsync();
 
             (await oms.PlaceOrderAsync(Request("reused", "AAPL", "refused") with { Quantity = 0m })).Success.Should().BeFalse();
@@ -79,12 +79,12 @@ public sealed class ExecutionJournalAttemptTests
 
         var request = Request("reused", "SPY", "first");
         var oldFill = FillReport(request, 100m) with { Timestamp = DateTimeOffset.UtcNow.AddSeconds(-1) };
-        var gateway = new Mock<IExecutionGateway>();
-        gateway.SetupGet(value => value.GatewayId).Returns("paper");
-        gateway.Setup(value => value.StreamExecutionReportsAsync(It.IsAny<CancellationToken>()))
-            .Returns((CancellationToken ct) => ReadReports(ct));
-        gateway.Setup(value => value.SubmitOrderAsync(It.IsAny<OrderRequest>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((OrderRequest submitted, CancellationToken _) => submitted.Symbol == "SPY" ? oldFill : new ExecutionReport
+        var gateway = Substitute.For<IExecutionGateway>();
+        gateway.GatewayId.Returns("paper");
+        gateway.StreamExecutionReportsAsync(Arg.Any<CancellationToken>())
+            .Returns(callInfo => { var ct = callInfo.ArgAt<CancellationToken>(0); return ReadReports(ct); });
+        gateway.SubmitOrderAsync(Arg.Any<OrderRequest>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo => { var submitted = callInfo.ArgAt<OrderRequest>(0); return submitted.Symbol == "SPY" ? oldFill : new ExecutionReport
             {
                 OrderId = submitted.ClientOrderId!,
                 ClientOrderId = submitted.ClientOrderId,
@@ -93,8 +93,8 @@ public sealed class ExecutionJournalAttemptTests
                 ReportType = ExecutionReportType.New,
                 OrderStatus = OrderStatus.Accepted,
                 OrderQuantity = submitted.Quantity
-            });
-        await using var oms = new OrderManagementSystem(gateway.Object, NullLogger<OrderManagementSystem>.Instance, journal: journal);
+            }; });
+        await using var oms = new OrderManagementSystem(gateway, NullLogger<OrderManagementSystem>.Instance, journal: journal);
         await oms.StartAsync();
         (await oms.PlaceOrderAsync(request)).Success.Should().BeTrue();
         var currentAccount = reuseAcrossAccounts ? Guid.NewGuid() : Account;

@@ -4,8 +4,8 @@ using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Workstation;
 using Meridian.FinancialOperations.OperationsContinuity;
 using Meridian.Storage.SecurityMaster;
-using Moq;
 using Npgsql;
+using NSubstitute;
 
 namespace Meridian.Tests.SecurityMaster;
 
@@ -40,18 +40,17 @@ public sealed partial class SecurityMasterGovernedConcurrencyPostgresTests
         var workflowId = Guid.NewGuid();
         await revisions.TransitionAsync(revision.RevisionId, SecurityMasterRevisionStateDto.Draft,
             SecurityMasterRevisionStateDto.Submitted, "maker", workflowIdForSubmit: workflowId);
-        var workflow = new Mock<IOperationsContinuityWorkflowService>(MockBehavior.Strict);
+        var workflow = Substitute.For<IOperationsContinuityWorkflowService>();
         var workflowState = new OperationsContinuityWorkflowDto(workflowId, Guid.NewGuid(), "2026-06", null,
             "custodian", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, 1,
             OperationsWorkflowStatusDto.ApprovalPending, OperationsBrokerIntakeStateDto.Complete,
             OperationsSecurityMasterStateDto.Complete, OperationsLedgerPostingStateDto.Complete,
             OperationsReconciliationStateDto.Complete, OperationsApprovalStateDto.Submitted,
             [], [], [], null, [], new OperationsReportPackReadinessDto(true, "rp-1", null, []), [], [], [], []);
-        workflow.Setup(w => w.GetAsync(workflowId, It.IsAny<CancellationToken>())).ReturnsAsync(() => workflowState);
-        workflow.Setup(w => w.RejectWorkflowAsync(workflowId, It.IsAny<OperationsRejectWorkflowRequestDto>(),
-                It.IsAny<CancellationToken>()))
-            .Callback(() => workflowState = workflowState with { ApprovalState = OperationsApprovalStateDto.Rejected })
-            .ReturnsAsync(new OperationsTransitionResultDto(true, null, null, null, [], [], 2));
+        workflow.GetAsync(workflowId, Arg.Any<CancellationToken>()).Returns(_ => workflowState);
+        workflow.RejectWorkflowAsync(workflowId, Arg.Any<OperationsRejectWorkflowRequestDto>(),
+                Arg.Any<CancellationToken>())
+            .Returns(new OperationsTransitionResultDto(true, null, null, null, [], [], 2)).AndDoes(_ => workflowState = workflowState with { ApprovalState = OperationsApprovalStateDto.Rejected });
         (await provenance.GetAsync(id)).Should().ContainSingle();
         var generation = await GenerationAsync(id);
         var trigger = "fail_discard_provenance_" + id.ToString("N");
@@ -68,7 +67,7 @@ public sealed partial class SecurityMasterGovernedConcurrencyPostgresTests
             """);
         try
         {
-            var result = await Service(id, fieldProvenance: provenance, approvalWorkflow: workflow.Object)
+            var result = await Service(id, fieldProvenance: provenance, approvalWorkflow: workflow)
                 .DiscardRevisionAsync(new(id, revision.RevisionId, "checker", "Abandoned edit."));
 
             result.State.Should().Be(SecurityMasterRevisionStateDto.Rejected);

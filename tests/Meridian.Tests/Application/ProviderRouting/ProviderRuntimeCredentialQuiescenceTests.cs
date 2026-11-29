@@ -5,9 +5,9 @@ using Meridian.Contracts.Api;
 using Meridian.Core.Config;
 using Meridian.DataIntegration.Credentials;
 using Meridian.DataIntegration.AccountingSystem.QuickBooks;
-using Moq;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
+using NSubstitute;
 using Lifecycle = Meridian.Ui.Shared.Services.ProviderConnectionLifecycleService;
 using WorkstationConfigStore = Meridian.Ui.Shared.Services.ConfigStore;
 
@@ -197,28 +197,31 @@ public sealed class ProviderRuntimeCredentialQuiescenceTests : IDisposable
         }, scope.Environment), scope);
         var original = (await vault.ReadScopedAsync("quickbooks", scope))!;
         using var cancellation = new CancellationTokenSource();
-        var client = new Mock<IQuickBooksOnlineClient>(MockBehavior.Strict);
-        client.Setup(value => value.RefreshAccessTokenAsync(It.IsAny<QuickBooksOnlineConnection>(), It.IsAny<CancellationToken>()))
-            .Returns((QuickBooksOnlineConnection connection, CancellationToken ct) =>
-            {
+        var client = Substitute.For<IQuickBooksOnlineClient>();
+        client.RefreshAccessTokenAsync(Arg.Any<QuickBooksOnlineConnection>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo => {
+                var connection = callInfo.ArgAt<QuickBooksOnlineConnection>(0);
+                var ct = callInfo.ArgAt<CancellationToken>(1);
                 connection.RefreshToken.Should().Be("original-refresh");
                 if (cancelAfterExchange)
                     cancellation.Cancel();
                 return Task.FromResult(new QuickBooksOnlineTokenExchangeResult("synthetic-access", "rotated-refresh", DateTimeOffset.UtcNow.AddHours(1), []));
             });
-        client.Setup(value => value.VerifyCompanyAsync(It.IsAny<QuickBooksOnlineConnection>(), "synthetic-access", It.IsAny<CancellationToken>()))
-            .Returns((QuickBooksOnlineConnection connection, string access, CancellationToken ct) =>
-            {
+        client.VerifyCompanyAsync(Arg.Any<QuickBooksOnlineConnection>(), "synthetic-access", Arg.Any<CancellationToken>())
+            .Returns(callInfo => {
+                var connection = callInfo.ArgAt<QuickBooksOnlineConnection>(0);
+                var access = callInfo.ArgAt<string>(1);
+                var ct = callInfo.ArgAt<CancellationToken>(2);
                 ct.ThrowIfCancellationRequested();
                 return Task.CompletedTask;
             });
-        var applier = new Mock<IProviderRuntimeCredentialApplier>(MockBehavior.Strict);
+        var applier = Substitute.For<IProviderRuntimeCredentialApplier>();
         var tracker = new ProviderRuntimeCredentialApplicationTracker();
-        var guard = new ProviderRuntimeCredentialMutationGuard(Config, Required, applier.Object, tracker);
+        var guard = new ProviderRuntimeCredentialMutationGuard(Config, Required, applier, tracker);
         var runtime = new ProviderRuntimeCredentialService(Config, vault, applicationTracker: tracker,
-            applier: applier.Object, mutationGuard: guard, ownershipPolicy: Required);
+            applier: applier, mutationGuard: guard, ownershipPolicy: Required);
         await runtime.BindAsync("quickbooks", scope.ConnectionId, scope.TenantId);
-        var accounting = new QuickBooksOnlineAccountingProvider(new QuickBooksOnlineProviderCredentialConnectionStore(vault), client.Object);
+        var accounting = new QuickBooksOnlineAccountingProvider(new QuickBooksOnlineProviderCredentialConnectionStore(vault), client);
         var lifecycle = new Lifecycle(vault, new WorkstationConfigStore(Config.ConfigPath), NullLogger<Lifecycle>.Instance,
             accountingSystemProviders: [accounting], ownershipPolicy: Required, mutationGuard: guard)
             .ForConnection(scope.ConnectionId, scope.TenantId, "quickbooks");
@@ -230,7 +233,7 @@ public sealed class ProviderRuntimeCredentialQuiescenceTests : IDisposable
         var retained = (await new FileProviderCredentialStore(_root).ReadScopedAsync("quickbooks", scope))!;
         retained.Get("RefreshToken").Should().Be("rotated-refresh");
         retained.CredentialGeneration.Should().NotBe(original.CredentialGeneration);
-        applier.VerifyNoOtherCalls();
+        applier.ReceivedCalls().Should().BeEmpty();
     }
 
     private Lifecycle Lifecycle(FileProviderCredentialStore vault, ProviderRuntimeCredentialMutationGuard guard)

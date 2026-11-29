@@ -16,7 +16,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
-using Moq;
+using NSubstitute;
 using Serilog;
 using Xunit;
 
@@ -34,10 +34,10 @@ public sealed class ProviderActivationEndpointTests
             new AppConfig(DataSources: new DataSourcesConfig(Sources: [source])), AppConfigJsonOptions.Write));
         await using var applier = new CollectorConfigurationRuntime(store, new SingleSourceProviderConfigApplier(),
             store.LoadRequired(), Log.Logger, CancellationToken.None);
-        var clientMock = new Mock<IMarketDataClient> { CallBase = true };
-        clientMock.SetupGet(client => client.IsEnabled).Returns(true);
+        var clientMock = Substitute.ForPartsOf<IMarketDataClient>();
+        clientMock.IsEnabled.Returns(true);
         using var activation = new StreamingProviderActivation(store.ConfigPath,
-            new Dictionary<string, IMarketDataClient> { ["ibkr"] = clientMock.Object }, [], null, null);
+            new Dictionary<string, IMarketDataClient> { ["ibkr"] = clientMock }, [], null, null);
         activation.MarkConnected();
         await using var app = await fixture.CreateAppAsync(UserPermission.ViewConfig);
         using var client = app.GetTestClient();

@@ -7,7 +7,7 @@ using Meridian.FinancialOperations.Ledger;
 using Meridian.Ledger;
 using Meridian.Storage.FixedIncome;
 using Meridian.Ui.Shared.Services;
-using Moq;
+using NSubstitute;
 using Xunit;
 
 namespace Meridian.Tests.Ui;
@@ -37,17 +37,17 @@ public sealed partial class RecurringJournalCalculationTests
         result.Summary.Should().Contain("prepared for accounting review").And.Contain(CouponEvent.ToString("D"))
             .And.Contain("4166.67 earned");
         var expectedRun = BondCouponIncomeCalculation.RunId(ScheduleId, JanuaryEnd);
-        harness.Coupons.Verify(service => service.PrepareAsync(
-            It.Is<AccountCashForecastScopeDto>(scope => scope.TenantId == Tenant && scope.CompanyId == Company
+        _ = harness.Coupons.Received(1).PrepareAsync(
+            Arg.Is<AccountCashForecastScopeDto>(scope => scope.TenantId == Tenant && scope.CompanyId == Company
                 && scope.AccountId == CouponAccount.ToString("D") && scope.BookId == Book.ToString("D") && scope.BaseCurrency == "USD"),
-            It.Is<BondCouponRecognitionRequest>(request => request.RunId == expectedRun && request.TaxLotRecordId == CouponLot
+            Arg.Is<BondCouponRecognitionRequest>(request => request.RunId == expectedRun && request.TaxLotRecordId == CouponLot
                 && request.PeriodId == January && request.ThroughDate == JanuaryEnd && request.CashAllocations.Count == 0),
-            "fingerprint-" + expectedRun, $"recurring-journal:{ScheduleId}", It.IsAny<DateTimeOffset>(),
-            It.IsAny<CancellationToken>()), Times.Once);
-        harness.Spine.Verify(spine => spine.ProjectAsync(It.Is<ProjectAssetAccountingEventRequestDto>(request =>
-            request.Actor == "coupon-prep:" + expectedRun), It.IsAny<CancellationToken>()), Times.Once);
+            "fingerprint-" + expectedRun, $"recurring-journal:{ScheduleId}", Arg.Any<DateTimeOffset>(),
+            Arg.Any<CancellationToken>());
+        _ = harness.Spine.Received(1).ProjectAsync(Arg.Is<ProjectAssetAccountingEventRequestDto>(request =>
+            request.Actor == "coupon-prep:" + expectedRun), Arg.Any<CancellationToken>());
         (await fixture.Drafts.ListAsync(Fund, Book)).Should().BeEmpty("the spine candidate, not a manual draft, carries the coupon posting");
-        harness.IncomePreparation.VerifyNoOtherCalls();
+        harness.IncomePreparation.ReceivedCalls().Should().BeEmpty();
     }
 
     [Fact]
@@ -63,18 +63,18 @@ public sealed partial class RecurringJournalCalculationTests
             .Single(result => result.ScheduledForUtc.Month == 2);
         waiting.State.Should().Be(AutomatedJournalScheduleStateDto.Blocked);
         waiting.Blockers.Should().ContainSingle().Which.Should().Contain("awaiting approval and posting");
-        harness.Coupons.Verify(service => service.PrepareAsync(It.IsAny<AccountCashForecastScopeDto>(),
-            It.Is<BondCouponRecognitionRequest>(request => request.ThroughDate == FebruaryEnd), It.IsAny<string>(),
-            It.IsAny<string>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()), Times.Never);
+        _ = harness.Coupons.DidNotReceive().PrepareAsync(Arg.Any<AccountCashForecastScopeDto>(),
+            Arg.Is<BondCouponRecognitionRequest>(request => request.ThroughDate == FebruaryEnd), Arg.Any<string>(),
+            Arg.Any<string>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>());
 
         harness.MarkPosted(BondCouponIncomeCalculation.RunId(ScheduleId, JanuaryEnd));
         var released = (await fixture.Runner.RunDueAsync(Due(FebruaryEnd).AddHours(1)))
             .Single(result => result.ScheduledForUtc.Month == 2);
 
         released.State.Should().Be(AutomatedJournalScheduleStateDto.NoDraftRequired);
-        harness.Coupons.Verify(service => service.PrepareAsync(It.IsAny<AccountCashForecastScopeDto>(),
-            It.Is<BondCouponRecognitionRequest>(request => request.ThroughDate == FebruaryEnd && request.PeriodId == February),
-            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()), Times.Once);
+        _ = harness.Coupons.Received(1).PrepareAsync(Arg.Any<AccountCashForecastScopeDto>(),
+            Arg.Is<BondCouponRecognitionRequest>(request => request.ThroughDate == FebruaryEnd && request.PeriodId == February),
+            Arg.Any<string>(), Arg.Any<string>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -90,17 +90,17 @@ public sealed partial class RecurringJournalCalculationTests
         var result = (await fixture.Runner.RunDueAsync(Due(JanuaryEnd))).Should().ContainSingle().Subject;
 
         result.State.Should().Be(AutomatedJournalScheduleStateDto.NoDraftRequired);
-        harness.IncomePreparation.Verify(service => service.PrepareAsync(
-            It.Is<BondIncomePreparationRequestDto>(request => request.ExpectedFingerprint == "income-fingerprint"
+        _ = harness.IncomePreparation.Received(1).PrepareAsync(
+            Arg.Is<BondIncomePreparationRequestDto>(request => request.ExpectedFingerprint == "income-fingerprint"
                 && request.PeriodId == January && request.Request.TaxLotRecordId == CouponLot
                 && request.Request.LedgerBookId == Book && request.Request.ThroughDate == JanuaryEnd
                 && request.Request.AccountId == CouponAccount),
-            Tenant, Company, $"recurring-journal:{ScheduleId}", It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()), Times.Once);
+            Tenant, Company, $"recurring-journal:{ScheduleId}", Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>());
         // No coupon movement remained, so nothing was prepared or projected for the coupon leg.
-        harness.Coupons.Verify(service => service.PrepareAsync(It.IsAny<AccountCashForecastScopeDto>(),
-            It.IsAny<BondCouponRecognitionRequest>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DateTimeOffset>(),
-            It.IsAny<CancellationToken>()), Times.Never);
-        harness.Spine.VerifyNoOtherCalls();
+        _ = harness.Coupons.DidNotReceive().PrepareAsync(Arg.Any<AccountCashForecastScopeDto>(),
+            Arg.Any<BondCouponRecognitionRequest>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<DateTimeOffset>(),
+            Arg.Any<CancellationToken>());
+        harness.Spine.ReceivedCalls().Should().BeEmpty();
     }
 
     [Fact]
@@ -146,7 +146,7 @@ public sealed partial class RecurringJournalCalculationTests
         result.State.Should().Be(AutomatedJournalScheduleStateDto.Blocked);
         result.Blockers.Should().ContainSingle().Which.Should().Contain("bridge-accrual-schedule")
             .And.Contain("not recognized twice");
-        harness.Coupons.VerifyNoOtherCalls();
+        harness.Coupons.ReceivedCalls().Should().BeEmpty();
     }
 
     private static Dictionary<string, string> CouponInputs() => new()
@@ -161,45 +161,41 @@ public sealed partial class RecurringJournalCalculationTests
 
         public CouponHarness(string root)
         {
-            Spine.Setup(spine => spine.ProjectAsync(It.IsAny<ProjectAssetAccountingEventRequestDto>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new AssetAccountingEventSpineAppendResultDto(null!, false));
-            Receipts.Setup(store => store.GetCouponRecognitionRunAsync(It.IsAny<AccountCashForecastScopeDto>(), CouponLot,
-                    It.IsAny<string>(), It.IsAny<CancellationToken>()))
-                .Returns((AccountCashForecastScopeDto _, Guid _, string runId, CancellationToken _) =>
-                    Task.FromResult(_posted.Contains(runId) ? new BondCouponRecognitionReceiptDto(runId, Guid.NewGuid(), DateTimeOffset.UtcNow, null!) : null));
-            Income.Setup(service => service.PreviewAsync(It.IsAny<BondIncomePreviewRequestDto>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync((BondIncomePreviewRequestDto request, CancellationToken _) =>
-                    new BondIncomePreviewDto(request.LedgerBookId, request.TaxLotRecordId, "income-fingerprint", null!, null!, null!));
-            IncomePreparation.Setup(service => service.PrepareAsync(It.IsAny<BondIncomePreparationRequestDto>(), It.IsAny<string>(),
-                    It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new BondIncomePreviewDto(Book, CouponLot, "income-fingerprint", null!, null!, null!));
-            Calculation = new BondCouponIncomeCalculation(Coupons.Object, Spine.Object, new BondWorkspaceSnapshotStore(root),
-                Receipts.Object, Income.Object, IncomePreparation.Object);
+            Spine.ProjectAsync(Arg.Any<ProjectAssetAccountingEventRequestDto>(), Arg.Any<CancellationToken>())
+                .Returns(new AssetAccountingEventSpineAppendResultDto(null!, false));
+            Receipts.GetCouponRecognitionRunAsync(Arg.Any<AccountCashForecastScopeDto>(), CouponLot,
+                    Arg.Any<string>(), Arg.Any<CancellationToken>())
+                .Returns(callInfo => { var runId = callInfo.ArgAt<string>(2); return Task.FromResult(_posted.Contains(runId) ? new BondCouponRecognitionReceiptDto(runId, Guid.NewGuid(), DateTimeOffset.UtcNow, null!) : null); });
+            Income.PreviewAsync(Arg.Any<BondIncomePreviewRequestDto>(), Arg.Any<CancellationToken>())
+                .Returns(callInfo => { var request = callInfo.ArgAt<BondIncomePreviewRequestDto>(0); return new BondIncomePreviewDto(request.LedgerBookId, request.TaxLotRecordId, "income-fingerprint", null!, null!, null!); });
+            IncomePreparation.PrepareAsync(Arg.Any<BondIncomePreparationRequestDto>(), Arg.Any<string>(),
+                    Arg.Any<string>(), Arg.Any<string>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
+                .Returns(new BondIncomePreviewDto(Book, CouponLot, "income-fingerprint", null!, null!, null!));
+            Calculation = new BondCouponIncomeCalculation(Coupons, Spine, new BondWorkspaceSnapshotStore(root),
+                Receipts, Income, IncomePreparation);
         }
 
-        public Mock<IBondCouponRecognitionService> Coupons { get; } = new(MockBehavior.Strict);
-        public Mock<IAssetAccountingEventSpineService> Spine { get; } = new(MockBehavior.Strict);
-        public Mock<IBondCouponRecognitionStore> Receipts { get; } = new(MockBehavior.Strict);
-        public Mock<IBondIncomeService> Income { get; } = new(MockBehavior.Strict);
-        public Mock<IBondIncomePreparationService> IncomePreparation { get; } = new(MockBehavior.Strict);
+        public IBondCouponRecognitionService Coupons { get; } = Substitute.For<IBondCouponRecognitionService>();
+        public IAssetAccountingEventSpineService Spine { get; } = Substitute.For<IAssetAccountingEventSpineService>();
+        public IBondCouponRecognitionStore Receipts { get; } = Substitute.For<IBondCouponRecognitionStore>();
+        public IBondIncomeService Income { get; } = Substitute.For<IBondIncomeService>();
+        public IBondIncomePreparationService IncomePreparation { get; } = Substitute.For<IBondIncomePreparationService>();
         public BondCouponIncomeCalculation Calculation { get; }
 
         public void MarkPosted(string runId) => _posted.Add(runId);
 
         public void PreviewReturns(bool hasChanges, decimal earned)
         {
-            Coupons.Setup(service => service.PreviewAsync(It.IsAny<AccountCashForecastScopeDto>(),
-                    It.IsAny<BondCouponRecognitionRequest>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync((AccountCashForecastScopeDto _, BondCouponRecognitionRequest request, CancellationToken _) =>
-                    Preview(request, hasChanges, earned));
-            Coupons.Setup(service => service.PrepareAsync(It.IsAny<AccountCashForecastScopeDto>(),
-                    It.IsAny<BondCouponRecognitionRequest>(), It.IsAny<string>(), It.IsAny<string>(),
-                    It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync((AccountCashForecastScopeDto _, BondCouponRecognitionRequest request, string _, string _,
-                    DateTimeOffset _, CancellationToken _) => new BondCouponRecognitionPreparationDto(
+            Coupons.PreviewAsync(Arg.Any<AccountCashForecastScopeDto>(),
+                    Arg.Any<BondCouponRecognitionRequest>(), Arg.Any<CancellationToken>())
+                .Returns(callInfo => { var request = callInfo.ArgAt<BondCouponRecognitionRequest>(1); return Preview(request, hasChanges, earned); });
+            Coupons.PrepareAsync(Arg.Any<AccountCashForecastScopeDto>(),
+                    Arg.Any<BondCouponRecognitionRequest>(), Arg.Any<string>(), Arg.Any<string>(),
+                    Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
+                .Returns(callInfo => { var request = callInfo.ArgAt<BondCouponRecognitionRequest>(1); return new BondCouponRecognitionPreparationDto(
                         Preview(request, hasChanges, earned),
                         new ProjectAssetAccountingEventRequestDto(AssetAccountingEventKindDto.Income, null!, null!, null!, null!,
-                            earned, "USD", 1, "coupon-prep:" + request.RunId, DateTimeOffset.UnixEpoch)));
+                            earned, "USD", 1, "coupon-prep:" + request.RunId, DateTimeOffset.UnixEpoch)); });
         }
 
         private static BondCouponRecognitionPreviewDto Preview(BondCouponRecognitionRequest request, bool hasChanges, decimal earned)

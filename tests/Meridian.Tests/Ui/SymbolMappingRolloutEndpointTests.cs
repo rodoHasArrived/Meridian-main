@@ -14,7 +14,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
-using Moq;
+using NSubstitute;
 using Xunit;
 
 namespace Meridian.Tests.Ui;
@@ -62,7 +62,7 @@ public sealed class SymbolMappingRolloutEndpointTests
     public async Task StaleComparisonEvidence_RefusesPromotion()
     {
         using var fixture = new Fixture();
-        fixture.MismatchReader.SetupGet(reader => reader.TotalCount).Returns(2);
+        fixture.MismatchReader.TotalCount.Returns(2);
         await using var app = await fixture.CreateAppAsync();
 
         var response = await app.GetTestClient().PutAsJsonAsync("/api/symbols/mappings/rollout/yahoo", Confirmed());
@@ -90,14 +90,14 @@ public sealed class SymbolMappingRolloutEndpointTests
     {
         private readonly string _root = Path.Combine(Path.GetTempPath(), "meridian-symbol-rollout", Guid.NewGuid().ToString("N"));
         public ConfigStore Store { get; }
-        public Mock<ISymbolResolutionMismatchReader> MismatchReader { get; } = new();
+        public ISymbolResolutionMismatchReader MismatchReader { get; } = Substitute.For<ISymbolResolutionMismatchReader>();
 
         public Fixture()
         {
             Directory.CreateDirectory(_root);
             Store = new ConfigStore(Path.Combine(_root, "appsettings.json"));
             File.WriteAllText(Store.ConfigPath, "{}");
-            MismatchReader.Setup(reader => reader.GetRecent()).Returns(Array.Empty<SymbolResolutionMismatch>());
+            MismatchReader.GetRecent().Returns(Array.Empty<SymbolResolutionMismatch>());
         }
 
         public async Task<WebApplication> CreateAppAsync(UserPermission permissions = UserPermission.ModifyConfig)
@@ -105,10 +105,10 @@ public sealed class SymbolMappingRolloutEndpointTests
             var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = Environments.Development });
             builder.WebHost.UseTestServer();
             builder.Services.AddSingleton(Store);
-            var registry = new Mock<ICanonicalSymbolRegistry>();
-            builder.Services.AddSingleton(registry.Object);
-            builder.Services.AddSingleton<ISymbolResolver>(new CanonicalRegistrySymbolResolver(registry.Object, mode: SymbolResolutionMode.Compare));
-            builder.Services.AddSingleton(MismatchReader.Object);
+            var registry = Substitute.For<ICanonicalSymbolRegistry>();
+            builder.Services.AddSingleton(registry);
+            builder.Services.AddSingleton<ISymbolResolver>(new CanonicalRegistrySymbolResolver(registry, mode: SymbolResolutionMode.Compare));
+            builder.Services.AddSingleton(MismatchReader);
             builder.Services.AddRateLimiter(options => options.AddPolicy(UiEndpoints.MutationRateLimitPolicy, _ => RateLimitPartition.GetNoLimiter("test")));
             var app = builder.Build();
             app.Use(async (context, next) =>

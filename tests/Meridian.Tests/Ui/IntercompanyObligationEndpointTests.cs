@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using FluentAssertions;
 using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Ledger;
 using Meridian.Contracts.Services;
@@ -14,7 +15,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Tests.Ui;
 
@@ -27,16 +28,14 @@ public sealed class IntercompanyObligationEndpointTests
     [Fact]
     public async Task MonitorDerivesNativeContextAndFundFromAuthenticatedBookScope()
     {
-        var monitor = new Mock<IIntercompanyObligationMonitorService>();
+        var monitor = Substitute.For<IIntercompanyObligationMonitorService>();
         IntercompanyAgreementCallContext? actualContext = null;
         string? actualCompany = null;
         IntercompanyObligationMonitorRequestDto? actualRequest = null;
-        monitor.Setup(x => x.EvaluateAsync(It.IsAny<IntercompanyAgreementCallContext>(), It.IsAny<string>(),
-            It.IsAny<IntercompanyObligationMonitorRequestDto>(), It.IsAny<CancellationToken>()))
-            .Callback<IntercompanyAgreementCallContext, string?, IntercompanyObligationMonitorRequestDto, CancellationToken>((context, company, request, _) =>
-            { actualContext = context; actualCompany = company; actualRequest = request; })
-            .ReturnsAsync(Observation());
-        await using var app = await AppAsync(monitor.Object);
+        monitor.EvaluateAsync(Arg.Any<IntercompanyAgreementCallContext>(), Arg.Any<string>(),
+            Arg.Any<IntercompanyObligationMonitorRequestDto>(), Arg.Any<CancellationToken>())
+            .Returns(Observation()).AndDoes(callInfo => { var context = callInfo.ArgAt<IntercompanyAgreementCallContext>(0); var company = callInfo.ArgAt<string?>(1); var request = callInfo.ArgAt<IntercompanyObligationMonitorRequestDto>(2); actualContext = context; actualCompany = company; actualRequest = request; });
+        await using var app = await AppAsync(monitor);
         var response = await app.GetTestClient().GetAsync($"/api/ledger/intercompany/obligations?ledgerBookId={BookId:D}&asOf=2026-11-13&tenantId=forged&actor=forged");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal(new IntercompanyAgreementCallContext("tenant-a", "operator-a"), actualContext);
@@ -50,18 +49,17 @@ public sealed class IntercompanyObligationEndpointTests
     [Fact]
     public async Task DirectMonitorUsesReportingGrantScopeInsteadOfComplianceOrAuthoringScope()
     {
-        var monitor = new Mock<IIntercompanyObligationMonitorService>();
+        var monitor = Substitute.For<IIntercompanyObligationMonitorService>();
         Microsoft.AspNetCore.Http.IHttpContextAccessor? accessor = null;
-        monitor.Setup(x => x.EvaluateAsync(It.IsAny<IntercompanyAgreementCallContext>(), It.IsAny<string>(),
-            It.IsAny<IntercompanyObligationMonitorRequestDto>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() =>
-            {
+        monitor.EvaluateAsync(Arg.Any<IntercompanyAgreementCallContext>(), Arg.Any<string>(),
+            Arg.Any<IntercompanyObligationMonitorRequestDto>(), Arg.Any<CancellationToken>())
+            .Returns(_ => {
                 var required = Assert.IsAssignableFrom<IReadOnlyCollection<UserPermission>>(
                     accessor!.HttpContext!.Items[Meridian.Ui.Shared.Services.HttpContextIntercompanyAgreementAccessAuthority.RequiredPermissionKey]);
                 Assert.Equal(new[] { UserPermission.ViewLedgerReports, UserPermission.ManageLedgerReports }, required);
                 return Observation();
             });
-        await using var app = await AppAsync(monitor.Object,
+        await using var app = await AppAsync(monitor,
             permissions: UserPermission.ViewLedgerReports | UserPermission.ManageCompliance);
         accessor = app.Services.GetRequiredService<Microsoft.AspNetCore.Http.IHttpContextAccessor>();
         var response = await app.GetTestClient().GetAsync($"/api/ledger/intercompany/obligations?ledgerBookId={BookId:D}&asOf=2026-11-13");
@@ -71,11 +69,11 @@ public sealed class IntercompanyObligationEndpointTests
     [Fact]
     public async Task SameTenantDifferentCompanyBookIsDeniedBeforeMonitor()
     {
-        var monitor = new Mock<IIntercompanyObligationMonitorService>(MockBehavior.Strict);
-        await using var app = await AppAsync(monitor.Object, ownerCompany: "another-company");
+        var monitor = Substitute.For<IIntercompanyObligationMonitorService>();
+        await using var app = await AppAsync(monitor, ownerCompany: "another-company");
         var response = await app.GetTestClient().GetAsync($"/api/ledger/intercompany/obligations?ledgerBookId={BookId:D}&asOf=2026-11-13");
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
-        monitor.VerifyNoOtherCalls();
+        monitor.ReceivedCalls().Should().BeEmpty();
     }
 
     [Theory]
@@ -84,11 +82,11 @@ public sealed class IntercompanyObligationEndpointTests
     [InlineData("ledgerBookId=941d8a91-c293-4408-910d-d030447edbbb")]
     public async Task MissingBookOrInvalidDateIsBadRequestBeforeMonitor(string query)
     {
-        var monitor = new Mock<IIntercompanyObligationMonitorService>(MockBehavior.Strict);
-        await using var app = await AppAsync(monitor.Object);
+        var monitor = Substitute.For<IIntercompanyObligationMonitorService>();
+        await using var app = await AppAsync(monitor);
         Assert.Equal(HttpStatusCode.BadRequest,
             (await app.GetTestClient().GetAsync("/api/ledger/intercompany/obligations?" + query)).StatusCode);
-        monitor.VerifyNoOtherCalls();
+        monitor.ReceivedCalls().Should().BeEmpty();
     }
 
     [Theory]
@@ -96,11 +94,11 @@ public sealed class IntercompanyObligationEndpointTests
     [InlineData("entityId=11111111-2222-3333-4444-555555555555")]
     public async Task MismatchedFundOrEntityAssertionIsDenied(string extra)
     {
-        var monitor = new Mock<IIntercompanyObligationMonitorService>(MockBehavior.Strict);
-        await using var app = await AppAsync(monitor.Object);
+        var monitor = Substitute.For<IIntercompanyObligationMonitorService>();
+        await using var app = await AppAsync(monitor);
         Assert.Equal(HttpStatusCode.Forbidden, (await app.GetTestClient().GetAsync(
             $"/api/ledger/intercompany/obligations?ledgerBookId={BookId:D}&asOf=2026-11-13&{extra}")).StatusCode);
-        monitor.VerifyNoOtherCalls();
+        monitor.ReceivedCalls().Should().BeEmpty();
     }
 
     [Fact]
@@ -109,11 +107,11 @@ public sealed class IntercompanyObligationEndpointTests
         await using (var unconfigured = await AppAsync(null))
             Assert.Equal(HttpStatusCode.ServiceUnavailable, (await unconfigured.GetTestClient().GetAsync(
                 $"/api/ledger/intercompany/obligations?ledgerBookId={BookId:D}&asOf=2026-11-13")).StatusCode);
-        var monitor = new Mock<IIntercompanyObligationMonitorService>(MockBehavior.Strict);
-        await using var unscoped = await AppAsync(monitor.Object, includeScope: false);
+        var monitor = Substitute.For<IIntercompanyObligationMonitorService>();
+        await using var unscoped = await AppAsync(monitor, includeScope: false);
         Assert.Equal(HttpStatusCode.Forbidden, (await unscoped.GetTestClient().GetAsync(
             $"/api/ledger/intercompany/obligations?ledgerBookId={BookId:D}&asOf=2026-11-13")).StatusCode);
-        monitor.VerifyNoOtherCalls();
+        monitor.ReceivedCalls().Should().BeEmpty();
     }
 
     [Fact]
@@ -121,12 +119,11 @@ public sealed class IntercompanyObligationEndpointTests
     {
         var detail = Detail();
         var legal = Legal(detail);
-        var preview = new Mock<IIntercompanyStructuredTermsPreviewService>();
+        var preview = Substitute.For<IIntercompanyStructuredTermsPreviewService>();
         IntercompanyAgreementDraftDto? actualDraft = null;
-        preview.Setup(x => x.Preview(It.IsAny<IntercompanyAgreementDraftDto>(), It.IsAny<string>()))
-            .Callback<IntercompanyAgreementDraftDto, string>((draft, _) => actualDraft = draft)
-            .Returns((IntercompanyAgreementDraftDto _, string hash) => Preview(hash));
-        await using var app = await AppAsync(null, legal: legal.Object, preview: preview.Object);
+        preview.Preview(Arg.Any<IntercompanyAgreementDraftDto>(), Arg.Any<string>())
+            .Returns(callInfo => { var hash = callInfo.ArgAt<string>(1); return Preview(hash); }).AndDoes(callInfo => { var draft = callInfo.ArgAt<IntercompanyAgreementDraftDto>(0); actualDraft = draft; });
+        await using var app = await AppAsync(null, legal: legal, preview: preview);
         var response = await app.GetTestClient().GetAsync($"/api/fund-structure/intercompany-agreements/{detail.AgreementId:D}/schedule?version=1");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Same(detail.Revisions[0].Terms, actualDraft);
@@ -139,14 +136,14 @@ public sealed class IntercompanyObligationEndpointTests
     {
         var detail = Detail();
         var legal = Legal(detail);
-        var preview = new Mock<IIntercompanyStructuredTermsPreviewService>();
-        preview.Setup(x => x.Preview(It.IsAny<IntercompanyAgreementDraftDto>(), It.IsAny<string>()))
-            .Returns((IntercompanyAgreementDraftDto _, string hash) => Preview(hash));
-        await using var app = await AppAsync(null, legal: legal.Object, preview: preview.Object);
+        var preview = Substitute.For<IIntercompanyStructuredTermsPreviewService>();
+        preview.Preview(Arg.Any<IntercompanyAgreementDraftDto>(), Arg.Any<string>())
+            .Returns(callInfo => { var hash = callInfo.ArgAt<string>(1); return Preview(hash); });
+        await using var app = await AppAsync(null, legal: legal, preview: preview);
         var proposal = detail.Proposals.Single();
         var response = await app.GetTestClient().GetAsync($"/api/fund-structure/intercompany-agreements/{detail.AgreementId:D}/schedule?proposalId={proposal.ProposalId:D}");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        preview.Verify(x => x.Preview(proposal.Draft, proposal.SubmittedHash!), Times.Once);
+        preview.Received(1).Preview(proposal.Draft, proposal.SubmittedHash!);
         Assert.Equal(HttpStatusCode.BadRequest, (await app.GetTestClient().GetAsync(
             $"/api/fund-structure/intercompany-agreements/{detail.AgreementId:D}/schedule?version=1&proposalId={proposal.ProposalId:D}")).StatusCode);
     }
@@ -154,13 +151,11 @@ public sealed class IntercompanyObligationEndpointTests
     [Fact]
     public async Task RawJsonKeepsStringEnumsAndExactDecimalTermsAcrossHttpBinding()
     {
-        var legal = new Mock<IIntercompanyAgreementService>();
+        var legal = Substitute.For<IIntercompanyAgreementService>();
         IntercompanyAgreementCommandDto? actual = null;
-        legal.Setup(x => x.CreateAsync(It.IsAny<IntercompanyAgreementCallContext>(), It.IsAny<IntercompanyAgreementCommandDto>(), It.IsAny<CancellationToken>()))
-            .Callback<IntercompanyAgreementCallContext, IntercompanyAgreementCommandDto, CancellationToken>((_, command, _) => actual = command)
-            .ReturnsAsync((IntercompanyAgreementCallContext _, IntercompanyAgreementCommandDto command, CancellationToken _) =>
-                new IntercompanyAgreementCommandResultDto(Detail(), new(command.CommandId, "Create", "synthetic", "operator-a", DateTimeOffset.UtcNow, 1, Detail())));
-        await using var app = await AppAsync(null, legal: legal.Object, permissions: UserPermission.ManageFundStructure);
+        legal.CreateAsync(Arg.Any<IntercompanyAgreementCallContext>(), Arg.Any<IntercompanyAgreementCommandDto>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo => { var command = callInfo.ArgAt<IntercompanyAgreementCommandDto>(1); return new IntercompanyAgreementCommandResultDto(Detail(), new(command.CommandId, "Create", "synthetic", "operator-a", DateTimeOffset.UtcNow, 1, Detail())); }).AndDoes(callInfo => { var command = callInfo.ArgAt<IntercompanyAgreementCommandDto>(1); actual = command; });
+        await using var app = await AppAsync(null, legal: legal, permissions: UserPermission.ManageFundStructure);
         const string rate = "0.0123456789012345678901234567";
         var json = $$"""
             {"commandId":"{{Guid.NewGuid():D}}","agreementId":"{{Guid.NewGuid():D}}","expectedAggregateVersion":0,"proposalId":"{{Guid.NewGuid():D}}",
@@ -180,11 +175,11 @@ public sealed class IntercompanyObligationEndpointTests
         Assert.Equal(rate, document.RootElement.GetProperty("draft").GetProperty("terms").GetProperty("structuredTerms").GetProperty("fixedAnnualRate").GetString());
     }
 
-    private static Mock<IIntercompanyAgreementService> Legal(IntercompanyAgreementDetailDto detail)
+    private static IIntercompanyAgreementService Legal(IntercompanyAgreementDetailDto detail)
     {
-        var legal = new Mock<IIntercompanyAgreementService>();
-        legal.Setup(x => x.GetAsync(It.IsAny<IntercompanyAgreementCallContext>(), detail.AgreementId, It.IsAny<DateOnly?>(),
-            It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>())).ReturnsAsync(detail);
+        var legal = Substitute.For<IIntercompanyAgreementService>();
+        legal.GetAsync(Arg.Any<IntercompanyAgreementCallContext>(), detail.AgreementId, Arg.Any<DateOnly?>(),
+            Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>()).Returns(detail);
         return legal;
     }
     private static IntercompanyStructuredTermsPreviewDto Preview(string hash) => new("Ready", "StructuredV1", hash,
@@ -230,13 +225,13 @@ public sealed class IntercompanyObligationEndpointTests
             builder.Services.AddSingleton(legal);
         if (preview is not null)
             builder.Services.AddSingleton(preview);
-        var journals = new Mock<ILedgerJournalStore>();
-        journals.Setup(x => x.GetLedgerBookAsync(BookId, It.IsAny<CancellationToken>())).ReturnsAsync(new LedgerBookRecord(
+        var journals = Substitute.For<ILedgerJournalStore>();
+        journals.GetLedgerBookAsync(BookId, Arg.Any<CancellationToken>()).Returns(new LedgerBookRecord(
             BookId, "fund-a", EntityId, FundStructureNodeKindDto.Entity, "Synthetic book", "USD", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow));
-        var owners = new Mock<IFundProfileTenancyRegistry>();
-        owners.Setup(x => x.ResolveAsync("fund-a", It.IsAny<CancellationToken>())).ReturnsAsync(new FundProfileOwnership("fund-a", "tenant-a", ownerCompany));
-        builder.Services.AddSingleton(journals.Object);
-        builder.Services.AddSingleton(owners.Object);
+        var owners = Substitute.For<IFundProfileTenancyRegistry>();
+        owners.ResolveAsync("fund-a", Arg.Any<CancellationToken>()).Returns(new FundProfileOwnership("fund-a", "tenant-a", ownerCompany));
+        builder.Services.AddSingleton(journals);
+        builder.Services.AddSingleton(owners);
         var app = builder.Build();
         app.Use(async (http, next) =>
         {

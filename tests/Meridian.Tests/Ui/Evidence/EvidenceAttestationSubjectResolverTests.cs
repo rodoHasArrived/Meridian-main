@@ -4,7 +4,7 @@ using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Workstation;
 using Meridian.Ui.Shared.Evidence;
 using Microsoft.Extensions.Logging.Abstractions;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Tests.Ui.Evidence;
 
@@ -139,16 +139,14 @@ public sealed class EvidenceAttestationSubjectResolverTests : IDisposable
     {
         var intake = await RetainAsync();
         var identity = await Store().TryGetVaultIdentityAsync(intake.VaultIdentity.VaultId, Tenant, Company);
-        var artifacts = new Mock<IEvidenceArtifactStore>();
-        artifacts.SetupSequence(store => store.TryGetVaultIdentityAsync(identity!.VaultId, Tenant, Company, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(identity)
-            .ReturnsAsync(identity! with { ContentHashSha256 = Sha256Digest.ComputeUtf8("newer document operands") });
-        artifacts.Setup(store => store.TryOpenDocumentContentAsync(identity!.VaultId, intake.Document!.DocumentId,
-                Tenant, Company, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new EvidenceManifestFile(new MemoryStream(Encoding.UTF8.GetBytes("{\"amount\":100}")),
+        var artifacts = Substitute.For<IEvidenceArtifactStore>();
+        artifacts.TryGetVaultIdentityAsync(identity!.VaultId, Tenant, Company, Arg.Any<CancellationToken>()).Returns(_ => identity, _ => identity! with { ContentHashSha256 = Sha256Digest.ComputeUtf8("newer document operands") });
+        artifacts.TryOpenDocumentContentAsync(identity!.VaultId, intake.Document!.DocumentId,
+                Tenant, Company, Arg.Any<CancellationToken>())
+            .Returns(new EvidenceManifestFile(new MemoryStream(Encoding.UTF8.GetBytes("{\"amount\":100}")),
                 "application/json", "source.json", DateTimeOffset.UtcNow));
 
-        var snapshot = await new EvidenceAttestationSubjectResolver(artifacts.Object).ResolveAsync(
+        var snapshot = await new EvidenceAttestationSubjectResolver(artifacts).ResolveAsync(
             identity!.VaultId, intake.Document!.DocumentId, Tenant, Company);
         snapshot.Should().BeNull();
     }

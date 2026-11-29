@@ -5,7 +5,7 @@ using Meridian.Core.Config;
 using Meridian.Infrastructure;
 using Meridian.Infrastructure.Adapters.Core;
 using Meridian.ProviderSdk;
-using Moq;
+using NSubstitute;
 using Xunit;
 
 namespace Meridian.Tests.Application.ProviderRouting;
@@ -165,7 +165,7 @@ public sealed class ProviderRoutingEligibilityTests : IDisposable
         using var registry = new ProviderRegistry();
         // IBKR is supplied by the runtime registry rather than the built-in static catalog.
         if (providerId == "ibkr")
-            registry.RegisterStreamingFactory(providerId, () => Mock.Of<IMarketDataClient>());
+            registry.RegisterStreamingFactory(providerId, () => Substitute.For<IMarketDataClient>());
         var catalog = new ProviderFamilyCatalogService(registry, [], []);
         var family = catalog.GetFamily(providerId);
         family.Should().NotBeNull();
@@ -199,8 +199,8 @@ public sealed class ProviderRoutingEligibilityTests : IDisposable
     public async Task LegacyConnectionWithoutAnAdapter_RetainsTypeBasedCompatibility()
     {
         var store = await SaveAsync([Connection("legacy") with { ProviderFamilyId = "legacy-unregistered" }], [Binding("legacy")]);
-        var catalog = new Mock<IProviderFamilyCatalogService>();
-        var service = new ProviderRoutingService(store, new RecordingHealthSource(), catalog.Object);
+        var catalog = Substitute.For<IProviderFamilyCatalogService>();
+        var service = new ProviderRoutingService(store, new RecordingHealthSource(), catalog);
 
         var result = await service.RouteAsync(new ProviderRouteContext(ProviderCapabilityKind.HistoricalBars));
 
@@ -226,12 +226,12 @@ public sealed class ProviderRoutingEligibilityTests : IDisposable
         bool tenantScoped, bool scored, bool requireProductionReady = false,
         ProviderCapabilityKind capability = ProviderCapabilityKind.HistoricalBars)
     {
-        var adapter = new Mock<IProviderFamilyAdapter>();
-        adapter.Setup(candidate => candidate.SupportsCapability(It.IsAny<ProviderCapabilityKind>()))
-            .Returns((ProviderCapabilityKind candidate) => candidate == ProviderCapabilityKind.HistoricalBars);
-        var catalog = new Mock<IProviderFamilyCatalogService>();
-        catalog.Setup(candidate => candidate.GetFamily(It.IsAny<string>())).Returns(adapter.Object);
-        var router = new ProviderRoutingService(store, health, catalog.Object);
+        var adapter = Substitute.For<IProviderFamilyAdapter>();
+        adapter.SupportsCapability(Arg.Any<ProviderCapabilityKind>())
+            .Returns(callInfo => { var candidate = callInfo.ArgAt<ProviderCapabilityKind>(0); return candidate == ProviderCapabilityKind.HistoricalBars; });
+        var catalog = Substitute.For<IProviderFamilyCatalogService>();
+        catalog.GetFamily(Arg.Any<string>()).Returns(adapter);
+        var router = new ProviderRoutingService(store, health, catalog);
         var context = new ProviderRouteContext(capability, RequireProductionReady: requireProductionReady);
         if (scored)
         {

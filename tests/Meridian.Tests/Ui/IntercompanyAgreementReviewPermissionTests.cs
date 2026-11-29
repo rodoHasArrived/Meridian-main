@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using FluentAssertions;
 using Meridian.Application.FundStructure;
 using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Services;
@@ -15,7 +16,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Tests.Ui;
 
@@ -34,8 +35,8 @@ public sealed class IntercompanyAgreementReviewPermissionTests
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         fixture.AssertSubmitted();
-        fixture.Authorization.VerifyNoOtherCalls();
-        fixture.Evidence.VerifyNoOtherCalls();
+        fixture.Authorization.ReceivedCalls().Should().BeEmpty();
+        fixture.Evidence.ReceivedCalls().Should().BeEmpty();
     }
 
     [Theory]
@@ -76,12 +77,12 @@ public sealed class IntercompanyAgreementReviewPermissionTests
             Assert.Equal(attestation, Assert.Single(fixture.Store.State.Revisions).ExternalReview);
         else
             Assert.Empty(fixture.Store.State.Revisions);
-        fixture.Authorization.Verify(service => service.AuthorizeManyAsync("preparer", UserPermission.ManageCompliance,
-            AccessScopeKindDto.LegalEntity, It.IsAny<IReadOnlyCollection<Guid>>(), UserPermission.ManageCompliance,
-            It.IsAny<CancellationToken>()), Times.AtLeastOnce);
-        fixture.Evidence.Verify(service => service.ResolveAsync(new("tenant-a", "preparer"), fixture.Command.AgreementId,
-            fixture.Command.ProposalId, It.Is<IReadOnlyList<IntercompanyAgreementEvidenceDto>>(items => items.Count == 1
-                && items[0] == fixture.Review.Evidence), It.IsAny<CancellationToken>()), Times.AtLeastOnce);
+        _ = fixture.Authorization.Received().AuthorizeManyAsync("preparer", UserPermission.ManageCompliance,
+            AccessScopeKindDto.LegalEntity, Arg.Any<IReadOnlyCollection<Guid>>(), UserPermission.ManageCompliance,
+            Arg.Any<CancellationToken>());
+        _ = fixture.Evidence.Received().ResolveAsync(new("tenant-a", "preparer"), fixture.Command.AgreementId,
+            fixture.Command.ProposalId, Arg.Is<IReadOnlyList<IntercompanyAgreementEvidenceDto>>(items => items.Count == 1
+                && items[0] == fixture.Review.Evidence), Arg.Any<CancellationToken>());
     }
 
     [Theory]
@@ -121,19 +122,19 @@ public sealed class IntercompanyAgreementReviewPermissionTests
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         fixture.AssertSubmitted();
-        fixture.Authorization.VerifyNoOtherCalls();
-        fixture.Evidence.VerifyNoOtherCalls();
+        fixture.Authorization.ReceivedCalls().Should().BeEmpty();
+        fixture.Evidence.ReceivedCalls().Should().BeEmpty();
     }
 
     private sealed class Fixture(WebApplication app, MemoryStore store, IntercompanyAgreementCommandDto command,
-        IntercompanyExternalReviewDto review, Mock<IScopedAuthorizationService> authorization,
-        Mock<IIntercompanyAgreementEvidenceAuthority> evidence) : IAsyncDisposable
+        IntercompanyExternalReviewDto review, IScopedAuthorizationService authorization,
+        IIntercompanyAgreementEvidenceAuthority evidence) : IAsyncDisposable
     {
         public MemoryStore Store => store;
         public IntercompanyAgreementCommandDto Command => command;
         public IntercompanyExternalReviewDto Review => review;
-        public Mock<IScopedAuthorizationService> Authorization => authorization;
-        public Mock<IIntercompanyAgreementEvidenceAuthority> Evidence => evidence;
+        public IScopedAuthorizationService Authorization => authorization;
+        public IIntercompanyAgreementEvidenceAuthority Evidence => evidence;
 
         public Task<HttpResponseMessage> DecideAsync(string action, IntercompanyAgreementCommandDto decision)
             => app.GetTestClient().PostAsJsonAsync(
@@ -154,16 +155,15 @@ public sealed class IntercompanyAgreementReviewPermissionTests
             var first = Guid.NewGuid();
             var second = Guid.NewGuid();
             var store = new MemoryStore(first, second);
-            var access = new Mock<IIntercompanyAgreementAccessAuthority>();
-            access.Setup(service => service.CanAccessEntitiesAsync(It.IsAny<IntercompanyAgreementCallContext>(),
-                It.IsAny<IReadOnlyList<Guid>>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
-            var evidence = new Mock<IIntercompanyAgreementEvidenceAuthority>(MockBehavior.Strict);
-            evidence.Setup(service => service.ResolveAsync(It.IsAny<IntercompanyAgreementCallContext>(), It.IsAny<Guid>(),
-                It.IsAny<Guid>(), It.IsAny<IReadOnlyList<IntercompanyAgreementEvidenceDto>>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync((IntercompanyAgreementCallContext _, Guid _, Guid _, IReadOnlyList<IntercompanyAgreementEvidenceDto> items,
-                    CancellationToken _) => items);
+            var access = Substitute.For<IIntercompanyAgreementAccessAuthority>();
+            access.CanAccessEntitiesAsync(Arg.Any<IntercompanyAgreementCallContext>(),
+                Arg.Any<IReadOnlyList<Guid>>(), Arg.Any<CancellationToken>()).Returns(true);
+            var evidence = Substitute.For<IIntercompanyAgreementEvidenceAuthority>();
+            evidence.ResolveAsync(Arg.Any<IntercompanyAgreementCallContext>(), Arg.Any<Guid>(),
+                Arg.Any<Guid>(), Arg.Any<IReadOnlyList<IntercompanyAgreementEvidenceDto>>(), Arg.Any<CancellationToken>())
+                .Returns(callInfo => { var items = callInfo.ArgAt<IReadOnlyList<IntercompanyAgreementEvidenceDto>>(3); return items; });
             var retainedEvidence = new IntercompanyAgreementEvidenceDto("vault:agreement", "artifact-1", new string('a', 64));
-            var service = new IntercompanyAgreementService(store, access.Object, evidence.Object, new Clock());
+            var service = new IntercompanyAgreementService(store, access, evidence, new Clock());
             var context = new IntercompanyAgreementCallContext("tenant-a", "preparer");
             var create = new IntercompanyAgreementCommandDto(Guid.NewGuid(), Guid.NewGuid(), 0, Guid.NewGuid(),
                 new("IC-1", "Synthetic loan", first, "Lender", second, "Borrower", IntercompanyAgreementTypeDto.Loan,
@@ -176,25 +176,23 @@ public sealed class IntercompanyAgreementReviewPermissionTests
             { CommandId = Guid.NewGuid(), ExpectedAggregateVersion = 2, Draft = null, SubmittedHash = hash };
             var review = new IntercompanyExternalReviewDto("External counsel", "counsel:matter-1", new(2026, 11, 11),
                 retainedEvidence, "I attest the retained external review covers these submitted terms.", hash);
-            evidence.Invocations.Clear();
+            evidence.ClearReceivedCalls();
 
-            var authorization = new Mock<IScopedAuthorizationService>(MockBehavior.Strict);
-            authorization.Setup(scope => scope.AuthorizeManyAsync(actor, It.IsAny<UserPermission>(),
-                AccessScopeKindDto.LegalEntity, It.IsAny<IReadOnlyCollection<Guid>>(), permission, It.IsAny<CancellationToken>()))
-                .ReturnsAsync((string user, UserPermission required, AccessScopeKindDto kind, IReadOnlyCollection<Guid> ids,
-                    UserPermission _, CancellationToken _) => (IReadOnlyDictionary<Guid, ScopedAuthorizationDecisionDto>)ids
-                    .ToDictionary(id => id, id => new ScopedAuthorizationDecisionDto(true, user, required, kind, id, "Synthetic grant")));
-            var structure = new Mock<IFundStructureStore>(MockBehavior.Strict);
-            structure.Setup(graph => graph.GetNodeTenantsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(
-                new FundStructureTenantMap(true, new Dictionary<Guid, string> { [first] = "tenant-a", [second] = "tenant-a" }));
+            var authorization = Substitute.For<IScopedAuthorizationService>();
+            authorization.AuthorizeManyAsync(actor, Arg.Any<UserPermission>(),
+                AccessScopeKindDto.LegalEntity, Arg.Any<IReadOnlyCollection<Guid>>(), permission, Arg.Any<CancellationToken>())
+                .Returns(callInfo => { var user = callInfo.ArgAt<string>(0); var required = callInfo.ArgAt<UserPermission>(1); var kind = callInfo.ArgAt<AccessScopeKindDto>(2); var ids = callInfo.ArgAt<IReadOnlyCollection<Guid>>(3); return (IReadOnlyDictionary<Guid, ScopedAuthorizationDecisionDto>)ids
+                    .ToDictionary(id => id, id => new ScopedAuthorizationDecisionDto(true, user, required, kind, id, "Synthetic grant")); });
+            var structure = Substitute.For<IFundStructureStore>();
+            structure.GetNodeTenantsAsync(Arg.Any<CancellationToken>()).Returns(new FundStructureTenantMap(true, new Dictionary<Guid, string> { [first] = "tenant-a", [second] = "tenant-a" }));
             var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = Environments.Development });
             builder.WebHost.UseTestServer();
             builder.Services.AddHttpContextAccessor();
-            builder.Services.AddSingleton(structure.Object);
-            builder.Services.AddSingleton(authorization.Object);
+            builder.Services.AddSingleton(structure);
+            builder.Services.AddSingleton(authorization);
             builder.Services.AddSingleton<IIntercompanyAgreementAccessAuthority, HttpContextIntercompanyAgreementAccessAuthority>();
             builder.Services.AddSingleton<IIntercompanyAgreementService>(services => new IntercompanyAgreementService(store,
-                services.GetRequiredService<IIntercompanyAgreementAccessAuthority>(), evidence.Object, new Clock()));
+                services.GetRequiredService<IIntercompanyAgreementAccessAuthority>(), evidence, new Clock()));
             var app = builder.Build();
             app.Use(async (http, next) =>
             {

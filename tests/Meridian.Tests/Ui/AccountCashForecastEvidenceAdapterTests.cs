@@ -14,9 +14,9 @@ using Meridian.Ui.Shared.Evidence;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
-using Moq;
 using System.Net;
 using System.Net.Http.Json;
+using NSubstitute;
 
 namespace Meridian.Tests.Ui;
 
@@ -280,13 +280,13 @@ public sealed partial class WorkstationEndpointsTests
         var store = new FileAccountCashForecastStore(source.Root);
         await store.InitializeAsync();
         var service = new AccountCashForecastService(store);
-        var books = new Mock<ILedgerBookService>(MockBehavior.Strict);
-        books.Setup(item => item.GetBookAsync(bookId, It.IsAny<CancellationToken>())).ReturnsAsync(new LedgerBookDto(
+        var books = Substitute.For<ILedgerBookService>();
+        books.GetBookAsync(bookId, Arg.Any<CancellationToken>()).Returns(new LedgerBookDto(
             bookId, "source-fund", accountId, FundStructureNodeKindDto.Account, "Reviewed source account", "USD",
             DateTimeOffset.UtcNow, DateTimeOffset.UtcNow));
         await using var app = await CreateAppAsync(services =>
         {
-            services.AddSingleton(books.Object);
+            services.AddSingleton(books);
             services.AddSingleton<IEvidenceArtifactStore>(source.Store());
             services.AddSingleton<IAccountCashForecastService>(service);
         }, currentUserPermissions: UserPermission.ManageLedgerReports, currentUserTenantId: request.Scope.TenantId,

@@ -21,7 +21,7 @@ public sealed class TestWriterPrompts(RepoPathService repo)
 
         sb.AppendLine("## Meridian Test Conventions\n");
         sb.AppendLine("- Framework: **xUnit** with **FluentAssertions**");
-        sb.AppendLine("- Mocking: **NSubstitute** (preferred) or **Moq**");
+        sb.AppendLine("- Mocking: **NSubstitute** (the only mocking library; do not add Moq)");
         sb.AppendLine("- Test naming: `MethodName_StateUnderTest_ExpectedBehavior`");
         sb.AppendLine("- Async tests: `async Task` return, proper `await`, never block on task completion APIs");
         sb.AppendLine("- One assertion concept per test — use `FluentAssertions` `.Should().Be()` etc.");

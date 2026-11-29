@@ -1,7 +1,8 @@
 using FluentAssertions;
 using Meridian.Ledger;
 using Meridian.Storage.Ledger;
-using Moq;
+using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 using Xunit;
 
 namespace Meridian.Tests.Storage;
@@ -32,14 +33,13 @@ public sealed class DurableAutomatedJournalPosterTests
     [Fact]
     public async Task PostAsync_AppendsDurablyThenPostsProjectionAndTransitions()
     {
-        var store = new Mock<ILedgerJournalStore>();
-        store.Setup(s => s.GetByAggregateAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([]);
+        var store = Substitute.For<ILedgerJournalStore>();
+        store.GetByAggregateAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns([]);
         LedgerJournalEntryWrite? captured = null;
-        store.Setup(s => s.AppendAsync(It.IsAny<LedgerJournalEntryWrite>(), It.IsAny<CancellationToken>()))
-            .Callback<LedgerJournalEntryWrite, CancellationToken>((write, _) => captured = write)
-            .Returns(Task.CompletedTask);
-        var poster = new DurableAutomatedJournalPoster(store.Object);
+        store.AppendAsync(Arg.Any<LedgerJournalEntryWrite>(), Arg.Any<CancellationToken>())
+            .Returns(Task.CompletedTask).AndDoes(callInfo => { var write = callInfo.ArgAt<LedgerJournalEntryWrite>(0); captured = write; });
+        var poster = new DurableAutomatedJournalPoster(store);
         var projection = new Meridian.Ledger.Ledger();
         var approval = ApprovedFeeDraft();
 
@@ -62,15 +62,14 @@ public sealed class DurableAutomatedJournalPosterTests
     public async Task PostAsync_AsPostingTarget_AppendsGovernedWriteFromSharedContext()
     {
         var aggregateId = Guid.Parse("af8bd6c2-b624-4ec4-b5be-577d09eeebf9");
-        var store = new Mock<ILedgerJournalStore>();
-        store.Setup(s => s.GetByAggregateAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([]);
+        var store = Substitute.For<ILedgerJournalStore>();
+        store.GetByAggregateAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns([]);
         LedgerJournalEntryWrite? captured = null;
-        store.Setup(s => s.AppendAsync(It.IsAny<LedgerJournalEntryWrite>(), It.IsAny<CancellationToken>()))
-            .Callback<LedgerJournalEntryWrite, CancellationToken>((write, _) => captured = write)
-            .Returns(Task.CompletedTask);
+        store.AppendAsync(Arg.Any<LedgerJournalEntryWrite>(), Arg.Any<CancellationToken>())
+            .Returns(Task.CompletedTask).AndDoes(callInfo => { var write = callInfo.ArgAt<LedgerJournalEntryWrite>(0); captured = write; });
         var projection = new Meridian.Ledger.Ledger();
-        IAutomatedJournalPostingTarget target = new DurableAutomatedJournalPoster(store.Object, projection);
+        IAutomatedJournalPostingTarget target = new DurableAutomatedJournalPoster(store, projection);
         var approval = ApprovedFeeDraft();
 
         var posted = await target.PostAsync(
@@ -96,12 +95,12 @@ public sealed class DurableAutomatedJournalPosterTests
     [Fact]
     public async Task PostAsync_DurableFailure_LeavesApprovalUnposted()
     {
-        var store = new Mock<ILedgerJournalStore>();
-        store.Setup(s => s.GetByAggregateAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([]);
-        store.Setup(s => s.AppendAsync(It.IsAny<LedgerJournalEntryWrite>(), It.IsAny<CancellationToken>()))
+        var store = Substitute.For<ILedgerJournalStore>();
+        store.GetByAggregateAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns([]);
+        store.AppendAsync(Arg.Any<LedgerJournalEntryWrite>(), Arg.Any<CancellationToken>())
             .ThrowsAsync(new IOException("wal full"));
-        var poster = new DurableAutomatedJournalPoster(store.Object);
+        var poster = new DurableAutomatedJournalPoster(store);
         var projection = new Meridian.Ledger.Ledger();
         var approval = ApprovedFeeDraft();
 
@@ -117,8 +116,8 @@ public sealed class DurableAutomatedJournalPosterTests
     [Fact]
     public async Task PostAsync_UnapprovedDraft_ThrowsBeforeAppending()
     {
-        var store = new Mock<ILedgerJournalStore>();
-        var poster = new DurableAutomatedJournalPoster(store.Object);
+        var store = Substitute.For<ILedgerJournalStore>();
+        var poster = new DurableAutomatedJournalPoster(store);
         var draft = AutomatedJournalDraftProjector.Project(new AutomatedJournalEvent(
             AutomatedJournalEventKind.ManagementFeeAccrued, "FUND-ALPHA", 100m, AsOf));
         var submittedOnly = AutomatedJournalApproval.Submit(draft, "automation", AsOf, "fee accrual");
@@ -127,13 +126,13 @@ public sealed class DurableAutomatedJournalPosterTests
             submittedOnly, PeriodId, "controller", AsOf, "posted", ["/evidence"], LedgerBookId, 1, projectionLedger: null);
 
         await act.Should().ThrowAsync<InvalidOperationException>();
-        store.Verify(s => s.AppendAsync(It.IsAny<LedgerJournalEntryWrite>(), It.IsAny<CancellationToken>()), Times.Never);
+        _ = store.DidNotReceive().AppendAsync(Arg.Any<LedgerJournalEntryWrite>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
     public async Task PostAsync_AlreadyPostedApproval_IsIdempotentWithoutStoreAccess()
     {
-        var store = new Mock<ILedgerJournalStore>();
+        var store = Substitute.For<ILedgerJournalStore>();
         var approval = ApprovedFeeDraft();
         var posted = approval.PostTo(
             new Meridian.Ledger.Ledger(),
@@ -141,18 +140,14 @@ public sealed class DurableAutomatedJournalPosterTests
             AsOf,
             "posted",
             ["/evidence/fees/2026-Q2"]);
-        var poster = new DurableAutomatedJournalPoster(store.Object);
+        var poster = new DurableAutomatedJournalPoster(store);
 
         var replayed = await poster.PostAsync(
             posted, PeriodId, "controller", AsOf, "retry", ["/evidence/fees/2026-Q2"], LedgerBookId, 1);
 
         replayed.Should().BeSameAs(posted);
-        store.Verify(
-            s => s.GetByAggregateAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()),
-            Times.Never);
-        store.Verify(
-            s => s.AppendAsync(It.IsAny<LedgerJournalEntryWrite>(), It.IsAny<CancellationToken>()),
-            Times.Never);
+        _ = store.DidNotReceive().GetByAggregateAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>());
+        _ = store.DidNotReceive().AppendAsync(Arg.Any<LedgerJournalEntryWrite>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -160,12 +155,11 @@ public sealed class DurableAutomatedJournalPosterTests
     {
         var approval = ApprovedFeeDraft();
         LedgerJournalEntryRecord? retained = null;
-        var store = new Mock<ILedgerJournalStore>();
-        store.Setup(s => s.GetByAggregateAsync(approval.ApprovalId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => retained is null ? [] : [retained]);
-        store.Setup(s => s.AppendAsync(It.IsAny<LedgerJournalEntryWrite>(), It.IsAny<CancellationToken>()))
-            .Callback<LedgerJournalEntryWrite, CancellationToken>((write, _) =>
-                retained = new LedgerJournalEntryRecord(
+        var store = Substitute.For<ILedgerJournalStore>();
+        store.GetByAggregateAsync(approval.ApprovalId, Arg.Any<CancellationToken>())
+            .Returns(_ => retained is null ? [] : [retained]);
+        store.AppendAsync(Arg.Any<LedgerJournalEntryWrite>(), Arg.Any<CancellationToken>())
+            .Returns(Task.CompletedTask).AndDoes(callInfo => { var write = callInfo.ArgAt<LedgerJournalEntryWrite>(0); retained = new LedgerJournalEntryRecord(
                     write.Entry,
                     write.AggregateId,
                     write.PeriodId,
@@ -181,9 +175,8 @@ public sealed class DurableAutomatedJournalPosterTests
                     write.SourceEventId,
                     write.SourceJournalEntryId,
                     write.PostingKind,
-                    write.AdjustmentApproval))
-            .Returns(Task.CompletedTask);
-        var poster = new DurableAutomatedJournalPoster(store.Object);
+                    write.AdjustmentApproval); });
+        var poster = new DurableAutomatedJournalPoster(store);
 
         await poster.PostAsync(
             approval, PeriodId, "controller", AsOf, "retry after response loss", ["/evidence/fees/2026-Q2"], LedgerBookId, 1);
@@ -191,8 +184,6 @@ public sealed class DurableAutomatedJournalPosterTests
             approval, PeriodId, "controller", AsOf, "retry after response loss", ["/evidence/fees/2026-Q2"], LedgerBookId, 1);
 
         posted.Status.Should().Be(AutomatedJournalApprovalStatus.Posted);
-        store.Verify(
-            s => s.AppendAsync(It.IsAny<LedgerJournalEntryWrite>(), It.IsAny<CancellationToken>()),
-            Times.Once);
+        _ = store.Received(1).AppendAsync(Arg.Any<LedgerJournalEntryWrite>(), Arg.Any<CancellationToken>());
     }
 }

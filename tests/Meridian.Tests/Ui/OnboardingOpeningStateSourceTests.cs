@@ -9,7 +9,7 @@ using Meridian.FinancialOperations.Onboarding;
 using Meridian.FinancialOperations.Onboarding.OpeningBalances;
 using Meridian.PortfolioRecords.Accounts;
 using Meridian.Ui.Shared.Services;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Tests.Ui;
 
@@ -32,7 +32,7 @@ public sealed class OnboardingOpeningStateSourceTests
         payload.RootElement.GetProperty("asOfDate").GetString().Should().Be("2026-05-31");
         payload.RootElement.GetProperty("subjectEvidenceVersion").GetString().Should().NotBeNullOrWhiteSpace();
         payload.RootElement.GetProperty("ownership").GetProperty("companyId").GetString().Should().Be(Fixture.Company);
-        fixture.Tenancy.Verify(registry => registry.ResolveAsync(Fixture.Fund, It.IsAny<CancellationToken>()), Times.Exactly(2));
+        _ = fixture.Tenancy.Received(2).ResolveAsync(Fixture.Fund, Arg.Any<CancellationToken>());
     }
 
     [Theory]
@@ -63,8 +63,8 @@ public sealed class OnboardingOpeningStateSourceTests
     {
         using var fixture = new Fixture();
         var workspace = await fixture.CreateWorkspaceAsync();
-        var source = new OnboardingOpeningStateSource(missing == "accounts" ? null : fixture.Accounts.Object,
-            missing == "subjects" ? null : fixture.Subjects, missing == "tenancy" ? null : fixture.Tenancy.Object);
+        var source = new OnboardingOpeningStateSource(missing == "accounts" ? null : fixture.Accounts,
+            missing == "subjects" ? null : fixture.Subjects, missing == "tenancy" ? null : fixture.Tenancy);
 
         await source.Invoking(value => value.CaptureOpeningAsync(workspace))
             .Should().ThrowAsync<OnboardingValidationException>().WithMessage("*authorities are required*");
@@ -81,8 +81,8 @@ public sealed class OnboardingOpeningStateSourceTests
         {
             AccountIds = [fixture.AccountId.ToString("D"), second.ToString("D")]
         });
-        fixture.Accounts.Setup(accounts => accounts.GetAccountAsync(second, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(fixture.Account with { AccountId = second, EntityId = Guid.NewGuid() });
+        fixture.Accounts.GetAccountAsync(second, Arg.Any<CancellationToken>())
+            .Returns(fixture.Account with { AccountId = second, EntityId = Guid.NewGuid() });
 
         await fixture.Source.Invoking(source => source.CaptureOpeningAsync(workspace))
             .Should().ThrowAsync<OnboardingValidationException>();
@@ -115,8 +115,8 @@ public sealed class OnboardingOpeningStateSourceTests
         retained.DataRevision.Should().Be(workspace.DataRevision);
         retained.Comparisons.Should().BeEmpty();
         retained.ShadowAudit.Should().ContainSingle().Which.Action.Should().Be("ShadowDesignated");
-        fixture.Accounts.Verify(accounts => accounts.GetBalanceTimelineAsync(fixture.AccountId, Fixture.Date, Fixture.Date,
-            It.IsAny<CancellationToken>()), Times.Once);
+        _ = fixture.Accounts.Received(1).GetBalanceTimelineAsync(fixture.AccountId, Fixture.Date, Fixture.Date,
+            Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -160,9 +160,9 @@ public sealed class OnboardingOpeningStateSourceTests
         public static readonly DateOnly Date = new(2026, 5, 31);
         private readonly string _root = Path.Combine(Path.GetTempPath(), "meridian-opening-scope", Guid.NewGuid().ToString("N"));
         public Guid AccountId { get; } = Guid.NewGuid();
-        public Mock<IAccountQueryService> Accounts { get; } = new();
-        public Mock<ILedgerBookService> Books { get; } = new();
-        public Mock<IFundProfileTenancyRegistry> Tenancy { get; } = new();
+        public IAccountQueryService Accounts { get; } = Substitute.For<IAccountQueryService>();
+        public ILedgerBookService Books { get; } = Substitute.For<ILedgerBookService>();
+        public IFundProfileTenancyRegistry Tenancy { get; } = Substitute.For<IFundProfileTenancyRegistry>();
         public FundProfileOwnership? Ownership { get; set; } = new(Fund, Tenant, Company);
         public AccountSummaryDto Account { get; set; }
         public LedgerBookDto Book { get; set; }
@@ -188,21 +188,20 @@ public sealed class OnboardingOpeningStateSourceTests
                 "retained", new DateTimeOffset(2026, 5, 31, 0, 0, 0, TimeSpan.Zero), "opening-evidence");
             Scope = new(Tenant, Company, entity.ToString("D"), Fund, Book.LedgerBookId,
                 [AccountId.ToString("D")], Date, Date);
-            Tenancy.Setup(registry => registry.ResolveAsync(Fund, It.IsAny<CancellationToken>())).ReturnsAsync(() => Ownership);
-            Books.Setup(books => books.GetBookAsync(Book.LedgerBookId, It.IsAny<CancellationToken>())).ReturnsAsync(() => Book);
-            Accounts.Setup(accounts => accounts.GetAccountAsync(AccountId, It.IsAny<CancellationToken>())).ReturnsAsync(() => Account);
-            Accounts.Setup(accounts => accounts.GetBalanceTimelineAsync(AccountId, Date, Date, It.IsAny<CancellationToken>()))
-                .Returns(() => Task.FromResult<IReadOnlyList<AccountBalanceSnapshotDto>>(Balance is { } balance ? [balance] : []));
-            Accounts.Setup(accounts => accounts.GetCustodianPositionsAsync(AccountId, Date, It.IsAny<CancellationToken>()))
-                .Returns(() =>
-                {
+            Tenancy.ResolveAsync(Fund, Arg.Any<CancellationToken>()).Returns(_ => Ownership);
+            Books.GetBookAsync(Book.LedgerBookId, Arg.Any<CancellationToken>()).Returns(_ => Book);
+            Accounts.GetAccountAsync(AccountId, Arg.Any<CancellationToken>()).Returns(_ => Account);
+            Accounts.GetBalanceTimelineAsync(AccountId, Date, Date, Arg.Any<CancellationToken>())
+                .Returns(_ => Task.FromResult<IReadOnlyList<AccountBalanceSnapshotDto>>(Balance is { } balance ? [balance] : []));
+            Accounts.GetCustodianPositionsAsync(AccountId, Date, Arg.Any<CancellationToken>())
+                .Returns(_ => {
                     DuringPositionRead?.Invoke();
                     return Task.FromResult(Positions);
                 });
-            Subjects = new(Books.Object, Accounts.Object);
-            Source = new(Accounts.Object, Subjects, Tenancy.Object);
+            Subjects = new(Books, Accounts);
+            Source = new(Accounts, Subjects, Tenancy);
             Store = new(Path.Combine(_root, "onboarding.json"));
-            Service = new(Store, Mock.Of<IOnboardingSourceProvider>(), openingSources: new OnboardingOpeningSourceReader(), openingState: Source);
+            Service = new(Store, Substitute.For<IOnboardingSourceProvider>(), openingSources: new OnboardingOpeningSourceReader(), openingState: Source);
         }
 
         public async Task<OnboardingWorkspaceDto> CreateWorkspaceAsync(OnboardingScopeDto? selectedScope = null)
@@ -250,10 +249,10 @@ public sealed class OnboardingOpeningStateSourceTests
 
         public void AssertNoFinancialReads()
         {
-            Accounts.Verify(accounts => accounts.GetBalanceTimelineAsync(It.IsAny<Guid>(), It.IsAny<DateOnly?>(), It.IsAny<DateOnly?>(),
-                It.IsAny<CancellationToken>()), Times.Never);
-            Accounts.Verify(accounts => accounts.GetCustodianPositionsAsync(It.IsAny<Guid>(), It.IsAny<DateOnly>(),
-                It.IsAny<CancellationToken>()), Times.Never);
+            _ = Accounts.DidNotReceive().GetBalanceTimelineAsync(Arg.Any<Guid>(), Arg.Any<DateOnly?>(), Arg.Any<DateOnly?>(),
+                Arg.Any<CancellationToken>());
+            _ = Accounts.DidNotReceive().GetCustodianPositionsAsync(Arg.Any<Guid>(), Arg.Any<DateOnly>(),
+                Arg.Any<CancellationToken>());
         }
 
         public void Dispose() => Directory.Delete(_root, true);

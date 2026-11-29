@@ -1,7 +1,7 @@
 using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Ledger;
 using Meridian.Storage.Operations;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Tests.FinancialOperations.Intercompany;
 
@@ -13,11 +13,9 @@ public sealed class IntercompanyAgreementWorkQueueAdversarialTests
     public async Task CurrentFlagCannotReplaceMissingSourceFingerprint(string fingerprint)
     {
         using var fixture = new IntercompanyAgreementWorkQueueFixture();
-        fixture.Monitor.Setup(service => service.EvaluateAsync(It.IsAny<IntercompanyAgreementCallContext>(),
-                It.IsAny<string>(), It.IsAny<IntercompanyObligationMonitorRequestDto>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IntercompanyAgreementCallContext context, string company,
-                IntercompanyObligationMonitorRequestDto scope, CancellationToken _) =>
-                fixture.Observation(context, company, scope) with { SourceFingerprint = fingerprint });
+        fixture.Monitor.EvaluateAsync(Arg.Any<IntercompanyAgreementCallContext>(),
+                Arg.Any<string>(), Arg.Any<IntercompanyObligationMonitorRequestDto>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo => { var context = callInfo.ArgAt<IntercompanyAgreementCallContext>(0); var company = callInfo.ArgAt<string>(1); var scope = callInfo.ArgAt<IntercompanyObligationMonitorRequestDto>(2); return fixture.Observation(context, company, scope) with { SourceFingerprint = fingerprint }; });
 
         await Assert.ThrowsAsync<IntercompanyAgreementWorkQueueUnavailableException>(() => fixture.GetAsync());
 
@@ -76,10 +74,9 @@ public sealed class IntercompanyAgreementWorkQueueAdversarialTests
             Revisions = [revision]
         };
         fixture.Findings = [];
-        fixture.Access.Setup(authority => authority.CanAccessEntitiesAsync(It.IsAny<IntercompanyAgreementCallContext>(),
-                It.IsAny<IReadOnlyList<Guid>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IntercompanyAgreementCallContext _, IReadOnlyList<Guid> ids, CancellationToken _) =>
-                !ids.Contains(fixture.CounterpartyId));
+        fixture.Access.CanAccessEntitiesAsync(Arg.Any<IntercompanyAgreementCallContext>(),
+                Arg.Any<IReadOnlyList<Guid>>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo => { var ids = callInfo.ArgAt<IReadOnlyList<Guid>>(1); return !ids.Contains(fixture.CounterpartyId); });
 
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => fixture.GetAsync());
 
@@ -93,11 +90,12 @@ public sealed class IntercompanyAgreementWorkQueueAdversarialTests
         var tracked = await fixture.TrackAsync();
         var queue = await fixture.GetAsync();
         var captures = 0;
-        fixture.Monitor.Setup(service => service.EvaluateAsync(It.IsAny<IntercompanyAgreementCallContext>(),
-                It.IsAny<string>(), It.IsAny<IntercompanyObligationMonitorRequestDto>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IntercompanyAgreementCallContext context, string company,
-                IntercompanyObligationMonitorRequestDto scope, CancellationToken _) =>
-            {
+        fixture.Monitor.EvaluateAsync(Arg.Any<IntercompanyAgreementCallContext>(),
+                Arg.Any<string>(), Arg.Any<IntercompanyObligationMonitorRequestDto>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo => {
+                var context = callInfo.ArgAt<IntercompanyAgreementCallContext>(0);
+                var company = callInfo.ArgAt<string>(1);
+                var scope = callInfo.ArgAt<IntercompanyObligationMonitorRequestDto>(2);
                 if (++captures == 2)
                     fixture.SourceTag = "source-changed-before-append";
                 return fixture.Observation(context, company, scope);
