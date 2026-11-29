@@ -117,6 +117,7 @@ public static class LedgerSecurityKeyMigration
     /// the SecurityId-keyed account. Returns <see langword="null"/> when no balance must move.
     /// Ambiguous and unregistered tickers are excluded and stay listed in <see cref="LedgerSecurityKeyMappingReport.Unmapped"/>.
     /// </summary>
+    [PostingCalculationNotYetConnected("Not yet connected: LedgerSecurityKeyRekeyService lists balance-only rows (no tax lots) for this governed reclass, but no production workflow submits the proposal for review and posting yet; it is exercised only by LedgerSecurityKeyTests.")]
     public static LedgerSecurityKeyReclassProposal? ProposeReclass(LedgerSecurityKeyMappingReport report)
     {
         ArgumentNullException.ThrowIfNull(report);
