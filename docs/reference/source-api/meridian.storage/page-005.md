@@ -526,6 +526,41 @@ Declared public members:
 | <code>public async Task&lt;LegacyIntercompanyAttributionDto&gt; AppendAsync(LegacyIntercompanyAttributionDto attribution, Guid? expectedPreviousAttributionId, CancellationToken ct = default);</code> | [src/Meridian.Storage/Ledger/FileLegacyIntercompanyAttributionStore.cs:26](../../../../src/Meridian.Storage/Ledger/FileLegacyIntercompanyAttributionStore.cs#L26) |  |
 | <code>public async Task&lt;IAsyncDisposable&gt; AcquireAuthorityLeaseAsync(CancellationToken ct = default);</code> | [src/Meridian.Storage/Ledger/FileLegacyIntercompanyAttributionStore.cs:51](../../../../src/Meridian.Storage/Ledger/FileLegacyIntercompanyAttributionStore.cs#L51) |  |
 
+## FileTradeFillLedgerJournalStore
+
+Qualified name: <code>Meridian.Storage.Ledger.FileTradeFillLedgerJournalStore</code>. Kind: `class`.
+
+Source: [src/Meridian.Storage/Ledger/FileTradeFillLedgerJournalStore.cs:33](../../../../src/Meridian.Storage/Ledger/FileTradeFillLedgerJournalStore.cs#L33).
+
+File-backed journal store for execution trade-fill postings when no Postgres ledger is configured. Journal entries live in a hash-chained FileLedgerJournalLog; the posting envelope that the governed posting path compares on replay (aggregate, period, command, policy, rule and source identities) lives in a separate fsynced write-ahead log.
+
+```csharp
+public sealed class FileTradeFillLedgerJournalStore : ILedgerJournalStore, ILedgerPostingIdentityCollisionLookup, IAsyncDisposable
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public FileTradeFillLedgerJournalStore(string directory, string scopeId, LedgerPolicy? policy);</code> | [src/Meridian.Storage/Ledger/FileTradeFillLedgerJournalStore.cs:57](../../../../src/Meridian.Storage/Ledger/FileTradeFillLedgerJournalStore.cs#L57) |  |
+| <code>public string RootDirectory { get; }</code> | [src/Meridian.Storage/Ledger/FileTradeFillLedgerJournalStore.cs:74](../../../../src/Meridian.Storage/Ledger/FileTradeFillLedgerJournalStore.cs#L74) | Directory that holds this scope&#x27;s envelope WAL and journal. |
+| <code>public string ScopeId { get; }</code> | [src/Meridian.Storage/Ledger/FileTradeFillLedgerJournalStore.cs:77](../../../../src/Meridian.Storage/Ledger/FileTradeFillLedgerJournalStore.cs#L77) | Posting scope the journal belongs to. |
+| <code>public static string DirectoryFor(string root, string scopeId);</code> | [src/Meridian.Storage/Ledger/FileTradeFillLedgerJournalStore.cs:83](../../../../src/Meridian.Storage/Ledger/FileTradeFillLedgerJournalStore.cs#L83) | Default directory for scopeId under root. Scopes are hashed so any scope id is a safe directory name and two scopes can never share a journal. |
+| <code>public async Task&lt;LedgerJournalChainVerification&gt; VerifyAsync(CancellationToken ct = default);</code> | [src/Meridian.Storage/Ledger/FileTradeFillLedgerJournalStore.cs:95](../../../../src/Meridian.Storage/Ledger/FileTradeFillLedgerJournalStore.cs#L95) | Loads and verifies the journal chain and its envelope bindings. Call before the host starts so a damaged ledger stops startup instead of surfacing on the first fill. |
+| <code>public async Task&lt;global::Meridian.Ledger.Ledger&gt; LoadLedgerAsync(CancellationToken ct = default);</code> | [src/Meridian.Storage/Ledger/FileTradeFillLedgerJournalStore.cs:114](../../../../src/Meridian.Storage/Ledger/FileTradeFillLedgerJournalStore.cs#L114) | Returns a fresh ledger rebuilt from every retained journal, in posting order. |
+| <code>public async Task&lt;IReadOnlyList&lt;LedgerJournalEntryRecord&gt;&gt; GetAllAsync(CancellationToken ct = default);</code> | [src/Meridian.Storage/Ledger/FileTradeFillLedgerJournalStore.cs:129](../../../../src/Meridian.Storage/Ledger/FileTradeFillLedgerJournalStore.cs#L129) | Every retained journal record, in posting order. |
+| <code>public async Task AppendAsync(LedgerJournalEntryWrite entry, CancellationToken ct = default);</code> | [src/Meridian.Storage/Ledger/FileTradeFillLedgerJournalStore.cs:144](../../../../src/Meridian.Storage/Ledger/FileTradeFillLedgerJournalStore.cs#L144) |  |
+| <code>public async Task&lt;IReadOnlyList&lt;LedgerJournalEntryRecord&gt;&gt; FindPostingIdentityCollisionsAsync(LedgerPostingIdentity identity, CancellationToken ct = default);</code> | [src/Meridian.Storage/Ledger/FileTradeFillLedgerJournalStore.cs:194](../../../../src/Meridian.Storage/Ledger/FileTradeFillLedgerJournalStore.cs#L194) |  |
+| <code>public async Task&lt;IReadOnlyList&lt;LedgerJournalEntryRecord&gt;&gt; GetByAggregateAsync(Guid aggregateId, CancellationToken ct = default);</code> | [src/Meridian.Storage/Ledger/FileTradeFillLedgerJournalStore.cs:214](../../../../src/Meridian.Storage/Ledger/FileTradeFillLedgerJournalStore.cs#L214) |  |
+| <code>public async Task&lt;IReadOnlyList&lt;LedgerJournalEntryRecord&gt;&gt; GetByPeriodAsync(Guid periodId, CancellationToken ct = default);</code> | [src/Meridian.Storage/Ledger/FileTradeFillLedgerJournalStore.cs:229](../../../../src/Meridian.Storage/Ledger/FileTradeFillLedgerJournalStore.cs#L229) |  |
+| <code>public Task&lt;LedgerAccountingPeriod?&gt; GetPeriodAsync(Guid periodId, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Storage/Ledger/FileTradeFillLedgerJournalStore.cs:244](../../../../src/Meridian.Storage/Ledger/FileTradeFillLedgerJournalStore.cs#L244) |  |
+| <code>public Task&lt;IReadOnlyList&lt;LedgerAccountingPeriod&gt;&gt; ListPeriodsAsync(Guid? ledgerBookId = null, string? status = null, string? fundProfileId = null, Guid? fundStructureNodeId = null, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Storage/Ledger/FileTradeFillLedgerJournalStore.cs:248](../../../../src/Meridian.Storage/Ledger/FileTradeFillLedgerJournalStore.cs#L248) |  |
+| <code>public Task&lt;LedgerAccountingPeriod&gt; SavePeriodAsync(LedgerAccountingPeriod period, long expectedVersion, PeriodCloseEventRecord? closeEvent = null, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Storage/Ledger/FileTradeFillLedgerJournalStore.cs:257](../../../../src/Meridian.Storage/Ledger/FileTradeFillLedgerJournalStore.cs#L257) |  |
+| <code>public Task&lt;LedgerBookRecord?&gt; GetLedgerBookAsync(Guid ledgerBookId, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Storage/Ledger/FileTradeFillLedgerJournalStore.cs:265](../../../../src/Meridian.Storage/Ledger/FileTradeFillLedgerJournalStore.cs#L265) |  |
+| <code>public Task&lt;IReadOnlyList&lt;LedgerBookRecord&gt;&gt; ListLedgerBooksAsync(string? fundProfileId = null, Guid? fundStructureNodeId = null, FundStructureNodeKindDto? fundStructureNodeKind = null, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Storage/Ledger/FileTradeFillLedgerJournalStore.cs:269](../../../../src/Meridian.Storage/Ledger/FileTradeFillLedgerJournalStore.cs#L269) |  |
+| <code>public Task&lt;LedgerBookRecord&gt; SaveLedgerBookAsync(LedgerBookRecord book, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Storage/Ledger/FileTradeFillLedgerJournalStore.cs:277](../../../../src/Meridian.Storage/Ledger/FileTradeFillLedgerJournalStore.cs#L277) |  |
+| <code>public async ValueTask DisposeAsync();</code> | [src/Meridian.Storage/Ledger/FileTradeFillLedgerJournalStore.cs:366](../../../../src/Meridian.Storage/Ledger/FileTradeFillLedgerJournalStore.cs#L366) |  |
+
 ## FiscalYearCloseProjection
 
 Qualified name: <code>Meridian.Storage.Ledger.FiscalYearCloseProjection</code>. Kind: `class`.
@@ -922,21 +957,3 @@ Declared public members:
 | <code>Task LinkAsync(string tenantId, Guid proposalId, LinkIntercompanyCounterpartRequest request, string actor, CancellationToken ct = default);</code> | [src/Meridian.Storage/Ledger/IIntercompanyProposalStore.cs:14](../../../../src/Meridian.Storage/Ledger/IIntercompanyProposalStore.cs#L14) |  |
 | <code>Task LinkRejectedDraftAsync(string tenantId, Guid proposalId, LinkIntercompanyCounterpartRequest request, string actor, RejectedIntercompanyDraftEvidenceDto rejectedDraft, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Storage/Ledger/IIntercompanyProposalStore.cs:16](../../../../src/Meridian.Storage/Ledger/IIntercompanyProposalStore.cs#L16) |  |
 | <code>Task RetryAsync(string tenantId, Guid proposalId, RetryIntercompanyProposalRequest request, string actor, CancellationToken ct = default);</code> | [src/Meridian.Storage/Ledger/IIntercompanyProposalStore.cs:19](../../../../src/Meridian.Storage/Ledger/IIntercompanyProposalStore.cs#L19) |  |
-
-## ILedgerBalanceSnapshotSource
-
-Qualified name: <code>Meridian.Storage.Ledger.ILedgerBalanceSnapshotSource</code>. Kind: `interface`.
-
-Source: [src/Meridian.Storage/Ledger/ILedgerBalanceSnapshotSource.cs:9](../../../../src/Meridian.Storage/Ledger/ILedgerBalanceSnapshotSource.cs#L9).
-
-Reads account balances from an authenticated immutable close checkpoint and the remaining journal population without materializing every historical journal.
-
-```csharp
-public interface ILedgerBalanceSnapshotSource
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>Task&lt;IReadOnlyDictionary&lt;LedgerAccount, decimal&gt;&gt; ReadTrialBalanceAsOfAsync(Guid ledgerBookId, DateTimeOffset asOfUtc, string? financialAccountId = null, LedgerLineDimensionSet? lineDimensions = null, CancellationToken ct = default);</code> | [src/Meridian.Storage/Ledger/ILedgerBalanceSnapshotSource.cs:11](../../../../src/Meridian.Storage/Ledger/ILedgerBalanceSnapshotSource.cs#L11) |  |
