@@ -6,6 +6,27 @@
 
 Each entry retains source-declared members and XML summaries. See the index for lexical scope limitations.
 
+## ProviderRouteExplainabilityService
+
+Qualified name: <code>Meridian.Application.ProviderRouting.ProviderRouteExplainabilityService</code>. Kind: `class`.
+
+Source: [src/Meridian.Application/ProviderRouting/ProviderOperationsSupportServices.cs:293](../../../../src/Meridian.Application/ProviderRouting/ProviderOperationsSupportServices.cs#L293).
+
+Converts route decisions into API-facing explainability models.
+
+```csharp
+public sealed class ProviderRouteExplainabilityService
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public ProviderRouteExplainabilityService(IBestOfBreedProviderSelector selector, ProviderRoutingService routingService);</code> | [src/Meridian.Application/ProviderRouting/ProviderOperationsSupportServices.cs:298](../../../../src/Meridian.Application/ProviderRouting/ProviderOperationsSupportServices.cs#L298) |  |
+| <code>public async Task&lt;RoutePreviewResponse&gt; PreviewAsync(RoutePreviewRequest request, CancellationToken ct = default);</code> | [src/Meridian.Application/ProviderRouting/ProviderOperationsSupportServices.cs:306](../../../../src/Meridian.Application/ProviderRouting/ProviderOperationsSupportServices.cs#L306) |  |
+| <code>public async Task&lt;RoutePreviewResponse&gt; PreviewForTenantAsync(RoutePreviewRequest request, string tenantId, CancellationToken ct = default);</code> | [src/Meridian.Application/ProviderRouting/ProviderOperationsSupportServices.cs:312](../../../../src/Meridian.Application/ProviderRouting/ProviderOperationsSupportServices.cs#L312) |  |
+| <code>public Task&lt;IReadOnlyList&lt;RoutePreviewResponse&gt;&gt; GetHistoryAsync(CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Application/ProviderRouting/ProviderOperationsSupportServices.cs:328](../../../../src/Meridian.Application/ProviderRouting/ProviderOperationsSupportServices.cs#L328) |  |
+
 ## ProviderRoutingPreviewConfig
 
 Qualified name: <code>Meridian.Application.ProviderRouting.ProviderRoutingPreviewConfig</code>. Kind: `class`.
@@ -1091,23 +1112,3 @@ Declared public members:
 | --- | --- | --- |
 | <code>public static string? EvaluateBlockReason(StructuredCashFlowProjectionDto projection);</code> | [src/Meridian.Application/SecurityMaster/CashFlow/StructuredCashFlowLedgerGate.cs:18](../../../../src/Meridian.Application/SecurityMaster/CashFlow/StructuredCashFlowLedgerGate.cs#L18) | Returns null when the projection may post to the ledger; otherwise a human-readable reason describing the gate that blocked it. Freshness is evaluated before the scenario so a source without verified freshness or a stale source is reported even for a what-if projection. |
 | <code>public static bool IsPostable(StructuredCashFlowProjectionDto projection) =&gt; …;</code> | [src/Meridian.Application/SecurityMaster/CashFlow/StructuredCashFlowLedgerGate.cs:58](../../../../src/Meridian.Application/SecurityMaster/CashFlow/StructuredCashFlowLedgerGate.cs#L58) | True when the projection passes every ledger-posting gate. |
-
-## ConfiguredSymbolCoverageSource
-
-Qualified name: <code>Meridian.Application.SecurityMaster.ConfiguredSymbolCoverageSource</code>. Kind: `class`.
-
-Source: [src/Meridian.Application/SecurityMaster/ConfiguredSymbolCoverageSource.cs:11](../../../../src/Meridian.Application/SecurityMaster/ConfiguredSymbolCoverageSource.cs#L11).
-
-Coverage source exposing the streaming symbols configured in AppConfig, so the security-master coverage sweep can flag configured-but-unmastered instruments. Returns an empty set when no config store is available (e.g. minimal test hosts).
-
-```csharp
-public sealed class ConfiguredSymbolCoverageSource : ISecurityCoverageSymbolSource
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public ConfiguredSymbolCoverageSource(ConfigStore? configStore = null);</code> | [src/Meridian.Application/SecurityMaster/ConfiguredSymbolCoverageSource.cs:15](../../../../src/Meridian.Application/SecurityMaster/ConfiguredSymbolCoverageSource.cs#L15) |  |
-| <code>public string SourceName =&gt; …;</code> | [src/Meridian.Application/SecurityMaster/ConfiguredSymbolCoverageSource.cs:20](../../../../src/Meridian.Application/SecurityMaster/ConfiguredSymbolCoverageSource.cs#L20) |  |
-| <code>public Task&lt;IReadOnlyCollection&lt;string&gt;&gt; GetActiveSymbolsAsync(CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/ConfiguredSymbolCoverageSource.cs:22](../../../../src/Meridian.Application/SecurityMaster/ConfiguredSymbolCoverageSource.cs#L22) |  |

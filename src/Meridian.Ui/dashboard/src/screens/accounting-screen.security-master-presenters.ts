@@ -321,16 +321,16 @@ export function describeSecurityChangeValidTo(
     return { label: formatDateTimeLabel(item.validToUtc), validity: "bounded" };
   }
 
-  return item.validFromUtc ? { label: "open", validity: "open" } : { label: "—", validity: "none" };
+  return item.validFromUtc ? { label: "open", validity: "open" } : { label: VALUE_STATE_LABELS.unavailable, validity: "none" };
 }
 
 export function buildSecurityChangeHistoryRow(item: SecurityMasterChangeHistoryItem): SecurityChangeHistoryRowViewModel {
   const validTo = describeSecurityChangeValidTo(item);
-  const validFromLabel = item.validFromUtc ? formatDateTimeLabel(item.validFromUtc) : "—";
+  const validFromLabel = item.validFromUtc ? formatDateTimeLabel(item.validFromUtc) : VALUE_STATE_LABELS.unavailable;
   const changedAtLabel = formatDateTimeLabel(item.changedAtUtc);
   const changedFieldsLabel = item.changedFieldsSummary?.trim()
-    || (item.changedFields?.length ? item.changedFields.join(", ") : "—");
-  const actorLabel = item.actor?.trim() || "—";
+    || (item.changedFields?.length ? item.changedFields.join(", ") : VALUE_STATE_LABELS.unavailable);
+  const actorLabel = item.actor?.trim() || VALUE_STATE_LABELS.unavailable;
   const versionLabel = `v${item.streamVersion}`;
 
   return {

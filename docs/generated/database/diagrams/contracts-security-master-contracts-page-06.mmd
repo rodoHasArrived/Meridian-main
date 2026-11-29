@@ -1,5 +1,8 @@
 classDiagram
     %% security-master-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_SecurityMaster_SecurityCanonicalAssetHomes["SecurityCanonicalAssetHomes"] {
+        +IReadOnlyList~string~ SecuritizedLabels
+    }
     class Meridian_Contracts_SecurityMaster_SecurityCanonicalResolution["SecurityCanonicalResolution"] {
         +IReadOnlyList~Guid~ CandidateSecurityIds
         +SecurityCanonicalResolution NotFound
@@ -421,8 +424,6 @@ classDiagram
         +string Code
         +string FieldPath
         +string Message
-    }
-    class Meridian_Contracts_SecurityMaster_SecurityLotModel["SecurityLotModel"] {
     }
     Meridian_Contracts_SecurityMaster_SecurityCashFlowCalculationReceipt --> Meridian_Contracts_SecurityMaster_SecurityCashFlowSourceDto
     Meridian_Contracts_SecurityMaster_SecurityCashFlowCalculationReceipt --> Meridian_Contracts_SecurityMaster_SecurityDetailDto

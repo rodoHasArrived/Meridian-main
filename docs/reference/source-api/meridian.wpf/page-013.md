@@ -1814,22 +1814,3 @@ Declared public members:
 | <code>public string CustomSymbol { get; set; }</code> | [src/Meridian.Wpf/ViewModels/IndexSubscriptionViewModel.cs:68](../../../../src/Meridian.Wpf/ViewModels/IndexSubscriptionViewModel.cs#L68) |  |
 | <code>public void LoadSectorETFs();</code> | [src/Meridian.Wpf/ViewModels/IndexSubscriptionViewModel.cs:74](../../../../src/Meridian.Wpf/ViewModels/IndexSubscriptionViewModel.cs#L74) |  |
 | <code>public async Task SubscribeIndexAsync(string symbol, string displayName);</code> | [src/Meridian.Wpf/ViewModels/IndexSubscriptionViewModel.cs:103](../../../../src/Meridian.Wpf/ViewModels/IndexSubscriptionViewModel.cs#L103) |  |
-
-## IPageActionBarProvider
-
-Qualified name: <code>Meridian.Wpf.ViewModels.IPageActionBarProvider</code>. Kind: `interface`.
-
-Source: [src/Meridian.Wpf/ViewModels/IPageActionBarProvider.cs:9](../../../../src/Meridian.Wpf/ViewModels/IPageActionBarProvider.cs#L9).
-
-Interface for ViewModels that provide contextual action bar content.
-
-```csharp
-public interface IPageActionBarProvider
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>string PageTitle { get; }</code> | [src/Meridian.Wpf/ViewModels/IPageActionBarProvider.cs:14](../../../../src/Meridian.Wpf/ViewModels/IPageActionBarProvider.cs#L14) | The title to display on the left of the action bar. |
-| <code>ObservableCollection&lt;ActionEntry&gt; Actions { get; }</code> | [src/Meridian.Wpf/ViewModels/IPageActionBarProvider.cs:19](../../../../src/Meridian.Wpf/ViewModels/IPageActionBarProvider.cs#L19) | Observable collection of actions to display in the action bar. |

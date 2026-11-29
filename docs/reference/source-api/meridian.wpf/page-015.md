@@ -6,6 +6,34 @@
 
 Each entry retains source-declared members and XML summaries. See the index for lexical scope limitations.
 
+## ProviderCatalogViewModel
+
+Qualified name: <code>Meridian.Wpf.ViewModels.ProviderCatalogViewModel</code>. Kind: `class`.
+
+Source: [src/Meridian.Wpf/ViewModels/AddProviderWizardViewModel.cs:596](../../../../src/Meridian.Wpf/ViewModels/AddProviderWizardViewModel.cs#L596).
+
+View model for provider catalog cards in the wizard.
+
+```csharp
+public sealed class ProviderCatalogViewModel
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public ProviderCatalogViewModel(ProviderCatalogEntry entry, ProviderCredentialStatus? credStatus);</code> | [src/Meridian.Wpf/ViewModels/AddProviderWizardViewModel.cs:607](../../../../src/Meridian.Wpf/ViewModels/AddProviderWizardViewModel.cs#L607) |  |
+| <code>public string Id { get; }</code> | [src/Meridian.Wpf/ViewModels/AddProviderWizardViewModel.cs:644](../../../../src/Meridian.Wpf/ViewModels/AddProviderWizardViewModel.cs#L644) |  |
+| <code>public string DisplayName { get; }</code> | [src/Meridian.Wpf/ViewModels/AddProviderWizardViewModel.cs:645](../../../../src/Meridian.Wpf/ViewModels/AddProviderWizardViewModel.cs#L645) |  |
+| <code>public string Description { get; }</code> | [src/Meridian.Wpf/ViewModels/AddProviderWizardViewModel.cs:646](../../../../src/Meridian.Wpf/ViewModels/AddProviderWizardViewModel.cs#L646) |  |
+| <code>public bool SupportsStreaming { get; }</code> | [src/Meridian.Wpf/ViewModels/AddProviderWizardViewModel.cs:647](../../../../src/Meridian.Wpf/ViewModels/AddProviderWizardViewModel.cs#L647) |  |
+| <code>public bool SupportsHistorical { get; }</code> | [src/Meridian.Wpf/ViewModels/AddProviderWizardViewModel.cs:648](../../../../src/Meridian.Wpf/ViewModels/AddProviderWizardViewModel.cs#L648) |  |
+| <code>public string TierLabel { get; }</code> | [src/Meridian.Wpf/ViewModels/AddProviderWizardViewModel.cs:649](../../../../src/Meridian.Wpf/ViewModels/AddProviderWizardViewModel.cs#L649) |  |
+| <code>public Brush TierBrush { get; }</code> | [src/Meridian.Wpf/ViewModels/AddProviderWizardViewModel.cs:650](../../../../src/Meridian.Wpf/ViewModels/AddProviderWizardViewModel.cs#L650) |  |
+| <code>public Brush CredentialStatusBrush { get; }</code> | [src/Meridian.Wpf/ViewModels/AddProviderWizardViewModel.cs:651](../../../../src/Meridian.Wpf/ViewModels/AddProviderWizardViewModel.cs#L651) |  |
+| <code>public Visibility StreamingVisibility { get; }</code> | [src/Meridian.Wpf/ViewModels/AddProviderWizardViewModel.cs:652](../../../../src/Meridian.Wpf/ViewModels/AddProviderWizardViewModel.cs#L652) |  |
+| <code>public Visibility HistoricalVisibility { get; }</code> | [src/Meridian.Wpf/ViewModels/AddProviderWizardViewModel.cs:653](../../../../src/Meridian.Wpf/ViewModels/AddProviderWizardViewModel.cs#L653) |  |
+
 ## ProviderDataProjectionViewModel
 
 Qualified name: <code>Meridian.Wpf.ViewModels.ProviderDataProjectionViewModel</code>. Kind: `class`.
@@ -1377,34 +1405,3 @@ Declared public members:
 | Declaration | Source | Summary |
 | --- | --- | --- |
 | <code>public static SecurityMasterPendingRevisionRow From(SecurityMasterPendingRevisionDto dto) =&gt; …;</code> | [src/Meridian.Wpf/ViewModels/SecurityMaster/SecurityMasterReviewInboxViewModel.cs:23](../../../../src/Meridian.Wpf/ViewModels/SecurityMaster/SecurityMasterReviewInboxViewModel.cs#L23) |  |
-
-## SecurityMasterReviewInboxViewModel
-
-Qualified name: <code>Meridian.Wpf.ViewModels.SecurityMaster.SecurityMasterReviewInboxViewModel</code>. Kind: `class`.
-
-Source: [src/Meridian.Wpf/ViewModels/SecurityMaster/SecurityMasterReviewInboxViewModel.cs:41](../../../../src/Meridian.Wpf/ViewModels/SecurityMaster/SecurityMasterReviewInboxViewModel.cs#L41).
-
-Desktop parity for the browser review inbox (Security Master review P5/D1): governed revisions awaiting action across every security, oldest first. Opening a row hands the security and revision to the passport editor so a reviewer who is not the drafter can approve or publish it; discarding withdraws an abandoned Draft or gate-rejected Submitted revision. Rows come from the shared route as served.
-
-```csharp
-public sealed class SecurityMasterReviewInboxViewModel : BindableBase, IDisposable
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public const string DiscardReason = &quot;Discarded from the review inbox.&quot;;</code> | [src/Meridian.Wpf/ViewModels/SecurityMaster/SecurityMasterReviewInboxViewModel.cs:43](../../../../src/Meridian.Wpf/ViewModels/SecurityMaster/SecurityMasterReviewInboxViewModel.cs#L43) |  |
-| <code>public SecurityMasterReviewInboxViewModel(ISecurityMasterReviewQueueApiClient client, Func&lt;SecurityMasterPendingRevisionRow, Task&gt;? openRevision = null);</code> | [src/Meridian.Wpf/ViewModels/SecurityMaster/SecurityMasterReviewInboxViewModel.cs:53](../../../../src/Meridian.Wpf/ViewModels/SecurityMaster/SecurityMasterReviewInboxViewModel.cs#L53) |  |
-| <code>public ObservableCollection&lt;SecurityMasterPendingRevisionRow&gt; Rows { get; } = new ();</code> | [src/Meridian.Wpf/ViewModels/SecurityMaster/SecurityMasterReviewInboxViewModel.cs:64](../../../../src/Meridian.Wpf/ViewModels/SecurityMaster/SecurityMasterReviewInboxViewModel.cs#L64) |  |
-| <code>public IAsyncRelayCommand RefreshCommand { get; }</code> | [src/Meridian.Wpf/ViewModels/SecurityMaster/SecurityMasterReviewInboxViewModel.cs:65](../../../../src/Meridian.Wpf/ViewModels/SecurityMaster/SecurityMasterReviewInboxViewModel.cs#L65) |  |
-| <code>public IAsyncRelayCommand&lt;SecurityMasterPendingRevisionRow&gt; DiscardCommand { get; }</code> | [src/Meridian.Wpf/ViewModels/SecurityMaster/SecurityMasterReviewInboxViewModel.cs:66](../../../../src/Meridian.Wpf/ViewModels/SecurityMaster/SecurityMasterReviewInboxViewModel.cs#L66) |  |
-| <code>public IAsyncRelayCommand&lt;SecurityMasterPendingRevisionRow&gt; OpenCommand { get; }</code> | [src/Meridian.Wpf/ViewModels/SecurityMaster/SecurityMasterReviewInboxViewModel.cs:67](../../../../src/Meridian.Wpf/ViewModels/SecurityMaster/SecurityMasterReviewInboxViewModel.cs#L67) |  |
-| <code>public bool IsBusy { get; private set; }</code> | [src/Meridian.Wpf/ViewModels/SecurityMaster/SecurityMasterReviewInboxViewModel.cs:69](../../../../src/Meridian.Wpf/ViewModels/SecurityMaster/SecurityMasterReviewInboxViewModel.cs#L69) |  |
-| <code>public bool IsLoaded { get; private set; }</code> | [src/Meridian.Wpf/ViewModels/SecurityMaster/SecurityMasterReviewInboxViewModel.cs:82](../../../../src/Meridian.Wpf/ViewModels/SecurityMaster/SecurityMasterReviewInboxViewModel.cs#L82) |  |
-| <code>public bool IsEmpty =&gt; …;</code> | [src/Meridian.Wpf/ViewModels/SecurityMaster/SecurityMasterReviewInboxViewModel.cs:83](../../../../src/Meridian.Wpf/ViewModels/SecurityMaster/SecurityMasterReviewInboxViewModel.cs#L83) |  |
-| <code>public string StatusText { get; private set; }</code> | [src/Meridian.Wpf/ViewModels/SecurityMaster/SecurityMasterReviewInboxViewModel.cs:84](../../../../src/Meridian.Wpf/ViewModels/SecurityMaster/SecurityMasterReviewInboxViewModel.cs#L84) |  |
-| <code>public string? ErrorText { get; private set; }</code> | [src/Meridian.Wpf/ViewModels/SecurityMaster/SecurityMasterReviewInboxViewModel.cs:85](../../../../src/Meridian.Wpf/ViewModels/SecurityMaster/SecurityMasterReviewInboxViewModel.cs#L85) |  |
-| <code>public bool HasError =&gt; …;</code> | [src/Meridian.Wpf/ViewModels/SecurityMaster/SecurityMasterReviewInboxViewModel.cs:86](../../../../src/Meridian.Wpf/ViewModels/SecurityMaster/SecurityMasterReviewInboxViewModel.cs#L86) |  |
-| <code>public Task RefreshAsync() =&gt; …;</code> | [src/Meridian.Wpf/ViewModels/SecurityMaster/SecurityMasterReviewInboxViewModel.cs:88](../../../../src/Meridian.Wpf/ViewModels/SecurityMaster/SecurityMasterReviewInboxViewModel.cs#L88) |  |
-| <code>public void Dispose();</code> | [src/Meridian.Wpf/ViewModels/SecurityMaster/SecurityMasterReviewInboxViewModel.cs:191](../../../../src/Meridian.Wpf/ViewModels/SecurityMaster/SecurityMasterReviewInboxViewModel.cs#L191) |  |

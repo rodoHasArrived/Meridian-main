@@ -1,6 +1,7 @@
 import { render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import type { SecurityMasterChangeHistoryItem } from "@/lib/api/security-master-workbench.api";
+import { VALUE_STATE_LABELS } from "@/lib/format";
 import { formatDateTimeLabel } from "./accounting-screen.formatting";
 import { SecurityChangeHistoryPanel } from "./accounting-screen.security-master-detail-panels";
 import {
@@ -45,7 +46,7 @@ describe("Security Master change history valid time", () => {
       .toEqual({ label: "open", validity: "open" });
     expect(describeSecurityChangeValidTo({ validFromUtc: "2026-06-01T00:00:00Z", supersededByStreamVersion: 4 }))
       .toEqual({ label: "superseded by v4", validity: "superseded" });
-    expect(describeSecurityChangeValidTo({})).toEqual({ label: "—", validity: "none" });
+    expect(describeSecurityChangeValidTo({})).toEqual({ label: VALUE_STATE_LABELS.unavailable, validity: "none" });
   });
 
   it("maps rows newest recording first with valid-time, actor, and changed-field labels", () => {
@@ -53,7 +54,7 @@ describe("Security Master change history valid time", () => {
 
     expect(rows.map((row) => row.versionLabel)).toEqual(["v5", "v4", "v3", "v2"]);
     const [staged, governing, corrected, bounded] = rows;
-    expect(staged).toMatchObject({ validFromLabel: "—", validToLabel: "—", validity: "none", actorLabel: "—", changedFieldsLabel: "—" });
+    expect(staged).toMatchObject({ validFromLabel: VALUE_STATE_LABELS.unavailable, validToLabel: VALUE_STATE_LABELS.unavailable, validity: "none", actorLabel: VALUE_STATE_LABELS.unavailable, changedFieldsLabel: VALUE_STATE_LABELS.unavailable });
     expect(governing).toMatchObject({ validFromLabel: formatDateTimeLabel("2026-06-01T00:00:00Z"), validToLabel: "open", validity: "open" });
     expect(corrected).toMatchObject({ validToLabel: "superseded by v4", validity: "superseded" });
     expect(bounded).toMatchObject({

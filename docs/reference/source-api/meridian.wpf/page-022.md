@@ -6,6 +6,25 @@
 
 Each entry retains source-declared members and XML summaries. See the index for lexical scope limitations.
 
+## WorkstationCommandMapper
+
+Qualified name: <code>Meridian.Wpf.Workstation.Models.WorkstationCommandMapper</code>. Kind: `class`.
+
+Source: [src/Meridian.Wpf/Workstation/Models/WorkstationPresentationModels.cs:190](../../../../src/Meridian.Wpf/Workstation/Models/WorkstationPresentationModels.cs#L190).
+
+Projects workspace command metadata and availability into workstation command presentation models.
+
+```csharp
+public static class WorkstationCommandMapper
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public static WorkstationCommandModel FromWorkspaceCommand(WorkspaceCommandItem command);</code> | [src/Meridian.Wpf/Workstation/Models/WorkstationPresentationModels.cs:192](../../../../src/Meridian.Wpf/Workstation/Models/WorkstationPresentationModels.cs#L192) |  |
+| <code>public static WorkstationCommandGroupModel FromWorkspaceCommandGroup(WorkspaceCommandGroup commandGroup);</code> | [src/Meridian.Wpf/Workstation/Models/WorkstationPresentationModels.cs:226](../../../../src/Meridian.Wpf/Workstation/Models/WorkstationPresentationModels.cs#L226) |  |
+
 ## WorkstationCommandModel
 
 Qualified name: <code>Meridian.Wpf.Workstation.Models.WorkstationCommandModel</code>. Kind: `record`.

@@ -2,11 +2,17 @@
 
 # `security-master-contracts` data objects - page 5 of 8
 
-Objects 321-400 of 626. References crossing pages remain available in the dependency manifest.
+Objects 321-400 of 631. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% security-master-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_SecurityMaster_ResolveCanonicalSecurityRequest["ResolveCanonicalSecurityRequest"] {
+        +bool ActiveOnly
+        +DateTimeOffset? AsOfUtc
+        +SecurityIdentifierKind IdentifierKind
+        +string IdentifierValue
+    }
     class Meridian_Contracts_SecurityMaster_ResolveConflictRequest["ResolveConflictRequest"] {
         +string? ChosenWinnerSource
         +Guid ConflictId
@@ -458,9 +464,6 @@ classDiagram
     }
     class Meridian_Contracts_SecurityMaster_SecurityAssetTermsSchema["SecurityAssetTermsSchema"] {
         +IReadOnlyCollection~string~ AssetClasses
-    }
-    class Meridian_Contracts_SecurityMaster_SecurityCanonicalAssetHomes["SecurityCanonicalAssetHomes"] {
-        +IReadOnlyList~string~ SecuritizedLabels
     }
     Meridian_Contracts_SecurityMaster_Schedules_ScheduleCalendarUsage --> Meridian_Contracts_SecurityMaster_Schedules_ScheduleCalendarPurpose
     Meridian_Contracts_SecurityMaster_Schedules_ScheduleDiagnostic --> Meridian_Contracts_SecurityMaster_Schedules_ScheduleDiagnosticCode

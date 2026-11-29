@@ -6,6 +6,28 @@
 
 Each entry retains source-declared members and XML summaries. See the index for lexical scope limitations.
 
+## BackfillOutcome
+
+Qualified name: <code>Meridian.Application.Monitoring.PrometheusMetrics.BackfillOutcome</code>. Kind: `class`.
+
+Source: [src/Meridian.Application/Monitoring/PrometheusMetrics.cs:548](../../../../src/Meridian.Application/Monitoring/PrometheusMetrics.cs#L548).
+
+The outcome label values of mdc_backfill_runs_total.
+
+```csharp
+public static class BackfillOutcome
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public const string Succeeded = &quot;succeeded&quot;;</code> | [src/Meridian.Application/Monitoring/PrometheusMetrics.cs:551](../../../../src/Meridian.Application/Monitoring/PrometheusMetrics.cs#L551) | The run completed and reported success. |
+| <code>public const string Failed = &quot;failed&quot;;</code> | [src/Meridian.Application/Monitoring/PrometheusMetrics.cs:554](../../../../src/Meridian.Application/Monitoring/PrometheusMetrics.cs#L554) | The run completed but reported failure (for example every provider failed). |
+| <code>public const string Error = &quot;error&quot;;</code> | [src/Meridian.Application/Monitoring/PrometheusMetrics.cs:557](../../../../src/Meridian.Application/Monitoring/PrometheusMetrics.cs#L557) | The run threw an unexpected exception. |
+| <code>public const string Cancelled = &quot;cancelled&quot;;</code> | [src/Meridian.Application/Monitoring/PrometheusMetrics.cs:560](../../../../src/Meridian.Application/Monitoring/PrometheusMetrics.cs#L560) | The run was cancelled. |
+| <code>public const string Rejected = &quot;rejected&quot;;</code> | [src/Meridian.Application/Monitoring/PrometheusMetrics.cs:563](../../../../src/Meridian.Application/Monitoring/PrometheusMetrics.cs#L563) | The request was refused before fetching (for example a clone conflict). |
+
 ## PrometheusMetricsUpdater
 
 Qualified name: <code>Meridian.Application.Monitoring.PrometheusMetricsUpdater</code>. Kind: `class`.
@@ -1017,24 +1039,3 @@ Declared public members:
 | <code>public ProviderPresetService(UI.ConfigStore store);</code> | [src/Meridian.Application/ProviderRouting/ProviderOperationsSupportServices.cs:14](../../../../src/Meridian.Application/ProviderRouting/ProviderOperationsSupportServices.cs#L14) |  |
 | <code>public Task&lt;IReadOnlyList&lt;ProviderPresetDto&gt;&gt; GetPresetsAsync(CancellationToken ct = default);</code> | [src/Meridian.Application/ProviderRouting/ProviderOperationsSupportServices.cs:19](../../../../src/Meridian.Application/ProviderRouting/ProviderOperationsSupportServices.cs#L19) |  |
 | <code>public async Task&lt;ProviderPresetDto?&gt; ApplyAsync(string presetId, CancellationToken ct = default);</code> | [src/Meridian.Application/ProviderRouting/ProviderOperationsSupportServices.cs:28](../../../../src/Meridian.Application/ProviderRouting/ProviderOperationsSupportServices.cs#L28) |  |
-
-## ProviderRouteExplainabilityService
-
-Qualified name: <code>Meridian.Application.ProviderRouting.ProviderRouteExplainabilityService</code>. Kind: `class`.
-
-Source: [src/Meridian.Application/ProviderRouting/ProviderOperationsSupportServices.cs:293](../../../../src/Meridian.Application/ProviderRouting/ProviderOperationsSupportServices.cs#L293).
-
-Converts route decisions into API-facing explainability models.
-
-```csharp
-public sealed class ProviderRouteExplainabilityService
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public ProviderRouteExplainabilityService(IBestOfBreedProviderSelector selector, ProviderRoutingService routingService);</code> | [src/Meridian.Application/ProviderRouting/ProviderOperationsSupportServices.cs:298](../../../../src/Meridian.Application/ProviderRouting/ProviderOperationsSupportServices.cs#L298) |  |
-| <code>public async Task&lt;RoutePreviewResponse&gt; PreviewAsync(RoutePreviewRequest request, CancellationToken ct = default);</code> | [src/Meridian.Application/ProviderRouting/ProviderOperationsSupportServices.cs:306](../../../../src/Meridian.Application/ProviderRouting/ProviderOperationsSupportServices.cs#L306) |  |
-| <code>public async Task&lt;RoutePreviewResponse&gt; PreviewForTenantAsync(RoutePreviewRequest request, string tenantId, CancellationToken ct = default);</code> | [src/Meridian.Application/ProviderRouting/ProviderOperationsSupportServices.cs:312](../../../../src/Meridian.Application/ProviderRouting/ProviderOperationsSupportServices.cs#L312) |  |
-| <code>public Task&lt;IReadOnlyList&lt;RoutePreviewResponse&gt;&gt; GetHistoryAsync(CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Application/ProviderRouting/ProviderOperationsSupportServices.cs:328](../../../../src/Meridian.Application/ProviderRouting/ProviderOperationsSupportServices.cs#L328) |  |

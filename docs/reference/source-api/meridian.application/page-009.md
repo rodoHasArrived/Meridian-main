@@ -6,6 +6,24 @@
 
 Each entry retains source-declared members and XML summaries. See the index for lexical scope limitations.
 
+## ISecurityMasterCanonicalMergeOutcomeReporter
+
+Qualified name: <code>Meridian.Application.SecurityMaster.ISecurityMasterCanonicalMergeOutcomeReporter</code>. Kind: `interface`.
+
+Source: [src/Meridian.Application/SecurityMaster/ISecurityMasterCanonicalMergeOutcomeReporter.cs:9](../../../../src/Meridian.Application/SecurityMaster/ISecurityMasterCanonicalMergeOutcomeReporter.cs#L9).
+
+A published-revision handler that can say what it did to the canonical record, so publish can tell the operator whether the approved edit changed the golden record or stayed overlay-only.
+
+```csharp
+public interface ISecurityMasterCanonicalMergeOutcomeReporter
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>SecurityMasterCanonicalMergeOutcomeDto? TakeOutcome(Guid revisionId);</code> | [src/Meridian.Application/SecurityMaster/ISecurityMasterCanonicalMergeOutcomeReporter.cs:12](../../../../src/Meridian.Application/SecurityMaster/ISecurityMasterCanonicalMergeOutcomeReporter.cs#L12) | Returns and forgets the outcome recorded for revisionId, or null. |
+
 ## ISecurityMasterConflictAuthorityPolicy
 
 Qualified name: <code>Meridian.Application.SecurityMaster.ISecurityMasterConflictAuthorityPolicy</code>. Kind: `interface`.
@@ -608,7 +626,7 @@ Declared public members:
 
 Qualified name: <code>Meridian.Application.SecurityMaster.NullRestatementCandidateResolver</code>. Kind: `class`.
 
-Source: [src/Meridian.Application/SecurityMaster/IPeriodAwareRestatementResolver.cs:80](../../../../src/Meridian.Application/SecurityMaster/IPeriodAwareRestatementResolver.cs#L80).
+Source: [src/Meridian.Application/SecurityMaster/IPeriodAwareRestatementResolver.cs:108](../../../../src/Meridian.Application/SecurityMaster/IPeriodAwareRestatementResolver.cs#L108).
 
 No-op candidate resolver retained as the fallback for hosts without a report-pack backend. The report-pack-backed resolver (ReportPackRestatementCandidateResolver in the workstation layer) is the registered default; this surfaces no packs, leaving the caller&#x27;s default-deny safety net to flag a hard-closed book for manual locate.
 
@@ -620,7 +638,7 @@ Declared public members:
 
 | Declaration | Source | Summary |
 | --- | --- | --- |
-| <code>public Task&lt;RestatementCandidateResult&gt; ResolveAsync(Guid securityId, Guid ledgerBookId, DateOnly effectiveDate, IReadOnlyList&lt;string&gt; changedFields, string? fundProfileId, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Application/SecurityMaster/IPeriodAwareRestatementResolver.cs:82](../../../../src/Meridian.Application/SecurityMaster/IPeriodAwareRestatementResolver.cs#L82) |  |
+| <code>public Task&lt;RestatementCandidateResult&gt; ResolveAsync(Guid securityId, Guid ledgerBookId, DateOnly effectiveDate, IReadOnlyList&lt;string&gt; changedFields, string? fundProfileId, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Application/SecurityMaster/IPeriodAwareRestatementResolver.cs:110](../../../../src/Meridian.Application/SecurityMaster/IPeriodAwareRestatementResolver.cs#L110) |  |
 
 ## NullSecurityMasterCashFlowService
 
@@ -899,7 +917,7 @@ Declared public members:
 
 Qualified name: <code>Meridian.Application.SecurityMaster.PeriodAwareRestatementResolver</code>. Kind: `class`.
 
-Source: [src/Meridian.Application/SecurityMaster/IPeriodAwareRestatementResolver.cs:120](../../../../src/Meridian.Application/SecurityMaster/IPeriodAwareRestatementResolver.cs#L120).
+Source: [src/Meridian.Application/SecurityMaster/IPeriodAwareRestatementResolver.cs:148](../../../../src/Meridian.Application/SecurityMaster/IPeriodAwareRestatementResolver.cs#L148).
 
 Default IPeriodAwareRestatementResolver over the authoritative ILedgerPeriodLockReader. Pure routing — it never posts; it only proposes.
 
@@ -911,8 +929,8 @@ Declared public members:
 
 | Declaration | Source | Summary |
 | --- | --- | --- |
-| <code>public PeriodAwareRestatementResolver(ILedgerPeriodLockReader lockReader, IRestatementCandidateResolver candidateResolver, ILogger&lt;PeriodAwareRestatementResolver&gt; logger);</code> | [src/Meridian.Application/SecurityMaster/IPeriodAwareRestatementResolver.cs:126](../../../../src/Meridian.Application/SecurityMaster/IPeriodAwareRestatementResolver.cs#L126) |  |
-| <code>public async Task&lt;SecurityMasterRestatementDecision&gt; ResolveAsync(SecurityMasterRevisionPublishedEvent publishedEvent, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/IPeriodAwareRestatementResolver.cs:136](../../../../src/Meridian.Application/SecurityMaster/IPeriodAwareRestatementResolver.cs#L136) |  |
+| <code>public PeriodAwareRestatementResolver(ILedgerPeriodLockReader lockReader, IRestatementCandidateResolver candidateResolver, ILogger&lt;PeriodAwareRestatementResolver&gt; logger, ISecurityTermsValidTimeReader? validTime = null);</code> | [src/Meridian.Application/SecurityMaster/IPeriodAwareRestatementResolver.cs:155](../../../../src/Meridian.Application/SecurityMaster/IPeriodAwareRestatementResolver.cs#L155) |  |
+| <code>public async Task&lt;SecurityMasterRestatementDecision&gt; ResolveAsync(SecurityMasterRevisionPublishedEvent publishedEvent, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/IPeriodAwareRestatementResolver.cs:169](../../../../src/Meridian.Application/SecurityMaster/IPeriodAwareRestatementResolver.cs#L169) |  |
 
 ## PostgresSecurityMasterConflictService
 
@@ -999,23 +1017,3 @@ Declared public members:
 | Declaration | Source | Summary |
 | --- | --- | --- |
 | <code>public Task&lt;SecurityMasterRevisionRecord&gt; BindImpactPreviewAsync(Guid revisionId, Guid securityId, SecurityMasterRevisionStateDto expectedState, string receiptId, long canonicalVersion, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Application/SecurityMaster/PostgresSecurityMasterRevisionStore.Impact.cs:8](../../../../src/Meridian.Application/SecurityMaster/PostgresSecurityMasterRevisionStore.Impact.cs#L8) |  |
-
-## PostgresSecurityRateRepairStore
-
-Qualified name: <code>Meridian.Application.SecurityMaster.PostgresSecurityRateRepairStore</code>. Kind: `class`.
-
-Source: [src/Meridian.Application/SecurityMaster/PostgresSecurityRateRepairStore.cs:11](../../../../src/Meridian.Application/SecurityMaster/PostgresSecurityRateRepairStore.cs#L11).
-
-```csharp
-public sealed class PostgresSecurityRateRepairStore(SecurityMasterOptions options) : ISecurityRateRepairStore
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public async Task&lt;SecurityRateRepairRetainedBatch&gt; CreateAsync(SecurityRateRepairManifest manifest, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/PostgresSecurityRateRepairStore.cs:16](../../../../src/Meridian.Application/SecurityMaster/PostgresSecurityRateRepairStore.cs#L16) |  |
-| <code>public async Task&lt;SecurityRateRepairRetainedBatch?&gt; GetAsync(Guid batchId, string tenantId, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/PostgresSecurityRateRepairStore.cs:53](../../../../src/Meridian.Application/SecurityMaster/PostgresSecurityRateRepairStore.cs#L53) |  |
-| <code>public async Task&lt;IReadOnlyList&lt;SecurityRateRepairRetainedBatch&gt;&gt; ListAsync(string tenantId, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/PostgresSecurityRateRepairStore.cs:68](../../../../src/Meridian.Application/SecurityMaster/PostgresSecurityRateRepairStore.cs#L68) |  |
-| <code>public async Task&lt;IAsyncDisposable&gt; AcquireCommandLeaseAsync(Guid batchId, string tenantId, long expectedVersion, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/PostgresSecurityRateRepairStore.cs:86](../../../../src/Meridian.Application/SecurityMaster/PostgresSecurityRateRepairStore.cs#L86) |  |
-| <code>public Task ExecuteItemAsync(Guid batchId, string tenantId, Guid securityId, Func&lt;SecurityRateRepairProgress, Task&lt;SecurityRateRepairProgress&gt;&gt; operation, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Application/SecurityMaster/PostgresSecurityRateRepairStore.cs:118](../../../../src/Meridian.Application/SecurityMaster/PostgresSecurityRateRepairStore.cs#L118) |  |

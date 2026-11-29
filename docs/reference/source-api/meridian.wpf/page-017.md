@@ -6,6 +6,28 @@
 
 Each entry retains source-declared members and XML summaries. See the index for lexical scope limitations.
 
+## SystemEventItem
+
+Qualified name: <code>Meridian.Wpf.ViewModels.SystemHealthViewModel.SystemEventItem</code>. Kind: `class`.
+
+Source: [src/Meridian.Wpf/ViewModels/SystemHealthViewModel.cs:954](../../../../src/Meridian.Wpf/ViewModels/SystemHealthViewModel.cs#L954).
+
+Presents a system event&#x27;s source, severity, message, and timestamp.
+
+```csharp
+public sealed class SystemEventItem
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public string Source { get; set; } = string.Empty;</code> | [src/Meridian.Wpf/ViewModels/SystemHealthViewModel.cs:956](../../../../src/Meridian.Wpf/ViewModels/SystemHealthViewModel.cs#L956) |  |
+| <code>public string Severity { get; set; } = string.Empty;</code> | [src/Meridian.Wpf/ViewModels/SystemHealthViewModel.cs:957](../../../../src/Meridian.Wpf/ViewModels/SystemHealthViewModel.cs#L957) |  |
+| <code>public string Message { get; set; } = string.Empty;</code> | [src/Meridian.Wpf/ViewModels/SystemHealthViewModel.cs:958](../../../../src/Meridian.Wpf/ViewModels/SystemHealthViewModel.cs#L958) |  |
+| <code>public Brush SeverityColor { get; set; } = Brushes.Gray;</code> | [src/Meridian.Wpf/ViewModels/SystemHealthViewModel.cs:959](../../../../src/Meridian.Wpf/ViewModels/SystemHealthViewModel.cs#L959) |  |
+| <code>public string TimeText { get; set; } = string.Empty;</code> | [src/Meridian.Wpf/ViewModels/SystemHealthViewModel.cs:960](../../../../src/Meridian.Wpf/ViewModels/SystemHealthViewModel.cs#L960) |  |
+
 ## TickerItemViewModel
 
 Qualified name: <code>Meridian.Wpf.ViewModels.TickerItemViewModel</code>. Kind: `class`.
@@ -1301,24 +1323,3 @@ Declared public members:
 | <code>public string? SelectedActionId { get; private set; }</code> | [src/Meridian.Wpf/Views/CommandPaletteWindow.xaml.cs:21](../../../../src/Meridian.Wpf/Views/CommandPaletteWindow.xaml.cs#L21) | Gets the selected command&#x27;s action ID after the dialog closes. |
 | <code>public PaletteCommandCategory SelectedCategory { get; private set; }</code> | [src/Meridian.Wpf/Views/CommandPaletteWindow.xaml.cs:26](../../../../src/Meridian.Wpf/Views/CommandPaletteWindow.xaml.cs#L26) | Gets the selected command&#x27;s category. |
 | <code>public CommandPaletteWindow(CommandPaletteService paletteService);</code> | [src/Meridian.Wpf/Views/CommandPaletteWindow.xaml.cs:28](../../../../src/Meridian.Wpf/Views/CommandPaletteWindow.xaml.cs#L28) |  |
-
-## CreateWatchlistDialog
-
-Qualified name: <code>Meridian.Wpf.Views.CreateWatchlistDialog</code>. Kind: `class`.
-
-Source: [src/Meridian.Wpf/Views/CreateWatchlistDialog.cs:10](../../../../src/Meridian.Wpf/Views/CreateWatchlistDialog.cs#L10).
-
-Dialog for creating a new watchlist.
-
-```csharp
-public sealed class CreateWatchlistDialog : Window
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public string WatchlistName =&gt; …;</code> | [src/Meridian.Wpf/Views/CreateWatchlistDialog.cs:16](../../../../src/Meridian.Wpf/Views/CreateWatchlistDialog.cs#L16) |  |
-| <code>public string InitialSymbols =&gt; …;</code> | [src/Meridian.Wpf/Views/CreateWatchlistDialog.cs:17](../../../../src/Meridian.Wpf/Views/CreateWatchlistDialog.cs#L17) |  |
-| <code>public string? SelectedColor =&gt; …;</code> | [src/Meridian.Wpf/Views/CreateWatchlistDialog.cs:18](../../../../src/Meridian.Wpf/Views/CreateWatchlistDialog.cs#L18) |  |
-| <code>public CreateWatchlistDialog();</code> | [src/Meridian.Wpf/Views/CreateWatchlistDialog.cs:32](../../../../src/Meridian.Wpf/Views/CreateWatchlistDialog.cs#L32) |  |

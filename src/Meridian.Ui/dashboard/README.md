@@ -4108,6 +4108,7 @@ Financing figures that the host reports as `null` (unmeasured run financing) ren
 - `SecurityMasterTrustSnapshot.changeHistory` and the history item's `validFromUtc`, `validToUtc` and
   `supersededByStreamVersion` fields mirror the server read model.
 - `buildSecurityChangeHistoryViewState` (presenters) maps the history newest recording first; valid to
-  reads an end date, "open", or "superseded by vN".
+  reads an end date, "open", or "superseded by vN". A missing valid time, actor or field list shows the
+  shared `VALUE_STATE_LABELS.unavailable` label.
 - `SecurityChangeHistoryPanel` renders it read-only in the Security Master schedules tab, with loading,
   error and empty states. Tests: `screens/security-master-change-history.test.tsx`.

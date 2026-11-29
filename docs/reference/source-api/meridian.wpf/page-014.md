@@ -6,6 +6,25 @@
 
 Each entry retains source-declared members and XML summaries. See the index for lexical scope limitations.
 
+## IPageActionBarProvider
+
+Qualified name: <code>Meridian.Wpf.ViewModels.IPageActionBarProvider</code>. Kind: `interface`.
+
+Source: [src/Meridian.Wpf/ViewModels/IPageActionBarProvider.cs:9](../../../../src/Meridian.Wpf/ViewModels/IPageActionBarProvider.cs#L9).
+
+Interface for ViewModels that provide contextual action bar content.
+
+```csharp
+public interface IPageActionBarProvider
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>string PageTitle { get; }</code> | [src/Meridian.Wpf/ViewModels/IPageActionBarProvider.cs:14](../../../../src/Meridian.Wpf/ViewModels/IPageActionBarProvider.cs#L14) | The title to display on the left of the action bar. |
+| <code>ObservableCollection&lt;ActionEntry&gt; Actions { get; }</code> | [src/Meridian.Wpf/ViewModels/IPageActionBarProvider.cs:19](../../../../src/Meridian.Wpf/ViewModels/IPageActionBarProvider.cs#L19) | Observable collection of actions to display in the action bar. |
+
 ## IRetentionAssuranceClient
 
 Qualified name: <code>Meridian.Wpf.ViewModels.IRetentionAssuranceClient</code>. Kind: `interface`.
@@ -1632,31 +1651,3 @@ Declared public members:
 | <code>public ProviderActivationEntry? Find(string providerId, string surface) =&gt; …;</code> | [src/Meridian.Wpf/ViewModels/ProviderActivationViewModel.cs:79](../../../../src/Meridian.Wpf/ViewModels/ProviderActivationViewModel.cs#L79) |  |
 | <code>public async Task RefreshAsync(CancellationToken ct = default);</code> | [src/Meridian.Wpf/ViewModels/ProviderActivationViewModel.cs:83](../../../../src/Meridian.Wpf/ViewModels/ProviderActivationViewModel.cs#L83) |  |
 | <code>public void CancelPending();</code> | [src/Meridian.Wpf/ViewModels/ProviderActivationViewModel.cs:113](../../../../src/Meridian.Wpf/ViewModels/ProviderActivationViewModel.cs#L113) |  |
-
-## ProviderCatalogViewModel
-
-Qualified name: <code>Meridian.Wpf.ViewModels.ProviderCatalogViewModel</code>. Kind: `class`.
-
-Source: [src/Meridian.Wpf/ViewModels/AddProviderWizardViewModel.cs:596](../../../../src/Meridian.Wpf/ViewModels/AddProviderWizardViewModel.cs#L596).
-
-View model for provider catalog cards in the wizard.
-
-```csharp
-public sealed class ProviderCatalogViewModel
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public ProviderCatalogViewModel(ProviderCatalogEntry entry, ProviderCredentialStatus? credStatus);</code> | [src/Meridian.Wpf/ViewModels/AddProviderWizardViewModel.cs:607](../../../../src/Meridian.Wpf/ViewModels/AddProviderWizardViewModel.cs#L607) |  |
-| <code>public string Id { get; }</code> | [src/Meridian.Wpf/ViewModels/AddProviderWizardViewModel.cs:644](../../../../src/Meridian.Wpf/ViewModels/AddProviderWizardViewModel.cs#L644) |  |
-| <code>public string DisplayName { get; }</code> | [src/Meridian.Wpf/ViewModels/AddProviderWizardViewModel.cs:645](../../../../src/Meridian.Wpf/ViewModels/AddProviderWizardViewModel.cs#L645) |  |
-| <code>public string Description { get; }</code> | [src/Meridian.Wpf/ViewModels/AddProviderWizardViewModel.cs:646](../../../../src/Meridian.Wpf/ViewModels/AddProviderWizardViewModel.cs#L646) |  |
-| <code>public bool SupportsStreaming { get; }</code> | [src/Meridian.Wpf/ViewModels/AddProviderWizardViewModel.cs:647](../../../../src/Meridian.Wpf/ViewModels/AddProviderWizardViewModel.cs#L647) |  |
-| <code>public bool SupportsHistorical { get; }</code> | [src/Meridian.Wpf/ViewModels/AddProviderWizardViewModel.cs:648](../../../../src/Meridian.Wpf/ViewModels/AddProviderWizardViewModel.cs#L648) |  |
-| <code>public string TierLabel { get; }</code> | [src/Meridian.Wpf/ViewModels/AddProviderWizardViewModel.cs:649](../../../../src/Meridian.Wpf/ViewModels/AddProviderWizardViewModel.cs#L649) |  |
-| <code>public Brush TierBrush { get; }</code> | [src/Meridian.Wpf/ViewModels/AddProviderWizardViewModel.cs:650](../../../../src/Meridian.Wpf/ViewModels/AddProviderWizardViewModel.cs#L650) |  |
-| <code>public Brush CredentialStatusBrush { get; }</code> | [src/Meridian.Wpf/ViewModels/AddProviderWizardViewModel.cs:651](../../../../src/Meridian.Wpf/ViewModels/AddProviderWizardViewModel.cs#L651) |  |
-| <code>public Visibility StreamingVisibility { get; }</code> | [src/Meridian.Wpf/ViewModels/AddProviderWizardViewModel.cs:652](../../../../src/Meridian.Wpf/ViewModels/AddProviderWizardViewModel.cs#L652) |  |
-| <code>public Visibility HistoricalVisibility { get; }</code> | [src/Meridian.Wpf/ViewModels/AddProviderWizardViewModel.cs:653](../../../../src/Meridian.Wpf/ViewModels/AddProviderWizardViewModel.cs#L653) |  |

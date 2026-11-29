@@ -2,11 +2,18 @@
 
 # `security-master-contracts` data objects - page 4 of 8
 
-Objects 241-320 of 626. References crossing pages remain available in the dependency manifest.
+Objects 241-320 of 631. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% security-master-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_SecurityMaster_OfferCorporateActionTerms["OfferCorporateActionTerms"] {
+        +string EventType
+        +DateOnly? ExpiryDate
+        +bool? IsPartial
+        +bool? IsVoluntary
+        +decimal? OfferPricePerUnit
+    }
     class Meridian_Contracts_SecurityMaster_OperatorOverrideDecisionRequest["OperatorOverrideDecisionRequest"] {
         +string? Comment
         +SecurityOverrideApprovalStatusDto Decision
@@ -485,12 +492,6 @@ classDiagram
         +string IdempotencyKey
         +Guid ProposalId
         +string Reason
-    }
-    class Meridian_Contracts_SecurityMaster_ResolveCanonicalSecurityRequest["ResolveCanonicalSecurityRequest"] {
-        +bool ActiveOnly
-        +DateTimeOffset? AsOfUtc
-        +SecurityIdentifierKind IdentifierKind
-        +string IdentifierValue
     }
     Meridian_Contracts_SecurityMaster_OtcAuctionSettlementData --> Meridian_Contracts_SecurityMaster_OtcContractLifecycleData
     Meridian_Contracts_SecurityMaster_OtcCollateralAgreementDto --> Meridian_Contracts_SecurityMaster_OtcEligibleCollateralDto

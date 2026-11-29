@@ -6,6 +6,37 @@
 
 Each entry retains source-declared members and XML summaries. See the index for lexical scope limitations.
 
+## SecurityMasterReviewInboxViewModel
+
+Qualified name: <code>Meridian.Wpf.ViewModels.SecurityMaster.SecurityMasterReviewInboxViewModel</code>. Kind: `class`.
+
+Source: [src/Meridian.Wpf/ViewModels/SecurityMaster/SecurityMasterReviewInboxViewModel.cs:41](../../../../src/Meridian.Wpf/ViewModels/SecurityMaster/SecurityMasterReviewInboxViewModel.cs#L41).
+
+Desktop parity for the browser review inbox (Security Master review P5/D1): governed revisions awaiting action across every security, oldest first. Opening a row hands the security and revision to the passport editor so a reviewer who is not the drafter can approve or publish it; discarding withdraws an abandoned Draft or gate-rejected Submitted revision. Rows come from the shared route as served.
+
+```csharp
+public sealed class SecurityMasterReviewInboxViewModel : BindableBase, IDisposable
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public const string DiscardReason = &quot;Discarded from the review inbox.&quot;;</code> | [src/Meridian.Wpf/ViewModels/SecurityMaster/SecurityMasterReviewInboxViewModel.cs:43](../../../../src/Meridian.Wpf/ViewModels/SecurityMaster/SecurityMasterReviewInboxViewModel.cs#L43) |  |
+| <code>public SecurityMasterReviewInboxViewModel(ISecurityMasterReviewQueueApiClient client, Func&lt;SecurityMasterPendingRevisionRow, Task&gt;? openRevision = null);</code> | [src/Meridian.Wpf/ViewModels/SecurityMaster/SecurityMasterReviewInboxViewModel.cs:53](../../../../src/Meridian.Wpf/ViewModels/SecurityMaster/SecurityMasterReviewInboxViewModel.cs#L53) |  |
+| <code>public ObservableCollection&lt;SecurityMasterPendingRevisionRow&gt; Rows { get; } = new ();</code> | [src/Meridian.Wpf/ViewModels/SecurityMaster/SecurityMasterReviewInboxViewModel.cs:64](../../../../src/Meridian.Wpf/ViewModels/SecurityMaster/SecurityMasterReviewInboxViewModel.cs#L64) |  |
+| <code>public IAsyncRelayCommand RefreshCommand { get; }</code> | [src/Meridian.Wpf/ViewModels/SecurityMaster/SecurityMasterReviewInboxViewModel.cs:65](../../../../src/Meridian.Wpf/ViewModels/SecurityMaster/SecurityMasterReviewInboxViewModel.cs#L65) |  |
+| <code>public IAsyncRelayCommand&lt;SecurityMasterPendingRevisionRow&gt; DiscardCommand { get; }</code> | [src/Meridian.Wpf/ViewModels/SecurityMaster/SecurityMasterReviewInboxViewModel.cs:66](../../../../src/Meridian.Wpf/ViewModels/SecurityMaster/SecurityMasterReviewInboxViewModel.cs#L66) |  |
+| <code>public IAsyncRelayCommand&lt;SecurityMasterPendingRevisionRow&gt; OpenCommand { get; }</code> | [src/Meridian.Wpf/ViewModels/SecurityMaster/SecurityMasterReviewInboxViewModel.cs:67](../../../../src/Meridian.Wpf/ViewModels/SecurityMaster/SecurityMasterReviewInboxViewModel.cs#L67) |  |
+| <code>public bool IsBusy { get; private set; }</code> | [src/Meridian.Wpf/ViewModels/SecurityMaster/SecurityMasterReviewInboxViewModel.cs:69](../../../../src/Meridian.Wpf/ViewModels/SecurityMaster/SecurityMasterReviewInboxViewModel.cs#L69) |  |
+| <code>public bool IsLoaded { get; private set; }</code> | [src/Meridian.Wpf/ViewModels/SecurityMaster/SecurityMasterReviewInboxViewModel.cs:82](../../../../src/Meridian.Wpf/ViewModels/SecurityMaster/SecurityMasterReviewInboxViewModel.cs#L82) |  |
+| <code>public bool IsEmpty =&gt; …;</code> | [src/Meridian.Wpf/ViewModels/SecurityMaster/SecurityMasterReviewInboxViewModel.cs:83](../../../../src/Meridian.Wpf/ViewModels/SecurityMaster/SecurityMasterReviewInboxViewModel.cs#L83) |  |
+| <code>public string StatusText { get; private set; }</code> | [src/Meridian.Wpf/ViewModels/SecurityMaster/SecurityMasterReviewInboxViewModel.cs:84](../../../../src/Meridian.Wpf/ViewModels/SecurityMaster/SecurityMasterReviewInboxViewModel.cs#L84) |  |
+| <code>public string? ErrorText { get; private set; }</code> | [src/Meridian.Wpf/ViewModels/SecurityMaster/SecurityMasterReviewInboxViewModel.cs:85](../../../../src/Meridian.Wpf/ViewModels/SecurityMaster/SecurityMasterReviewInboxViewModel.cs#L85) |  |
+| <code>public bool HasError =&gt; …;</code> | [src/Meridian.Wpf/ViewModels/SecurityMaster/SecurityMasterReviewInboxViewModel.cs:86](../../../../src/Meridian.Wpf/ViewModels/SecurityMaster/SecurityMasterReviewInboxViewModel.cs#L86) |  |
+| <code>public Task RefreshAsync() =&gt; …;</code> | [src/Meridian.Wpf/ViewModels/SecurityMaster/SecurityMasterReviewInboxViewModel.cs:88](../../../../src/Meridian.Wpf/ViewModels/SecurityMaster/SecurityMasterReviewInboxViewModel.cs#L88) |  |
+| <code>public void Dispose();</code> | [src/Meridian.Wpf/ViewModels/SecurityMaster/SecurityMasterReviewInboxViewModel.cs:191](../../../../src/Meridian.Wpf/ViewModels/SecurityMaster/SecurityMasterReviewInboxViewModel.cs#L191) |  |
+
 ## SecurityMasterDeactivateViewModel
 
 Qualified name: <code>Meridian.Wpf.ViewModels.SecurityMasterDeactivateViewModel</code>. Kind: `class`.
@@ -1987,25 +2018,3 @@ Declared public members:
 | <code>public Brush StatusColor { get; set; } = Brushes.Gray;</code> | [src/Meridian.Wpf/ViewModels/SystemHealthViewModel.cs:946](../../../../src/Meridian.Wpf/ViewModels/SystemHealthViewModel.cs#L946) |  |
 | <code>public string LatencyText { get; set; } = string.Empty;</code> | [src/Meridian.Wpf/ViewModels/SystemHealthViewModel.cs:947](../../../../src/Meridian.Wpf/ViewModels/SystemHealthViewModel.cs#L947) |  |
 | <code>public string EventsText { get; set; } = string.Empty;</code> | [src/Meridian.Wpf/ViewModels/SystemHealthViewModel.cs:948](../../../../src/Meridian.Wpf/ViewModels/SystemHealthViewModel.cs#L948) |  |
-
-## SystemEventItem
-
-Qualified name: <code>Meridian.Wpf.ViewModels.SystemHealthViewModel.SystemEventItem</code>. Kind: `class`.
-
-Source: [src/Meridian.Wpf/ViewModels/SystemHealthViewModel.cs:954](../../../../src/Meridian.Wpf/ViewModels/SystemHealthViewModel.cs#L954).
-
-Presents a system event&#x27;s source, severity, message, and timestamp.
-
-```csharp
-public sealed class SystemEventItem
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public string Source { get; set; } = string.Empty;</code> | [src/Meridian.Wpf/ViewModels/SystemHealthViewModel.cs:956](../../../../src/Meridian.Wpf/ViewModels/SystemHealthViewModel.cs#L956) |  |
-| <code>public string Severity { get; set; } = string.Empty;</code> | [src/Meridian.Wpf/ViewModels/SystemHealthViewModel.cs:957](../../../../src/Meridian.Wpf/ViewModels/SystemHealthViewModel.cs#L957) |  |
-| <code>public string Message { get; set; } = string.Empty;</code> | [src/Meridian.Wpf/ViewModels/SystemHealthViewModel.cs:958](../../../../src/Meridian.Wpf/ViewModels/SystemHealthViewModel.cs#L958) |  |
-| <code>public Brush SeverityColor { get; set; } = Brushes.Gray;</code> | [src/Meridian.Wpf/ViewModels/SystemHealthViewModel.cs:959](../../../../src/Meridian.Wpf/ViewModels/SystemHealthViewModel.cs#L959) |  |
-| <code>public string TimeText { get; set; } = string.Empty;</code> | [src/Meridian.Wpf/ViewModels/SystemHealthViewModel.cs:960](../../../../src/Meridian.Wpf/ViewModels/SystemHealthViewModel.cs#L960) |  |

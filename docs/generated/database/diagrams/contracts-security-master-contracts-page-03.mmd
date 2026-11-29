@@ -396,13 +396,6 @@ classDiagram
         +Guid SecurityId
         +decimal UpfrontPayment
     }
-    class Meridian_Contracts_SecurityMaster_OfferCorporateActionTerms["OfferCorporateActionTerms"] {
-        +string EventType
-        +DateOnly? ExpiryDate
-        +bool? IsPartial
-        +bool? IsVoluntary
-        +decimal? OfferPricePerUnit
-    }
     Meridian_Contracts_SecurityMaster_DayCountPeriodContext --> Meridian_Contracts_SecurityMaster_DayCountReferencePeriod
     Meridian_Contracts_SecurityMaster_DeclaredScheduleRefusal --> Meridian_Contracts_SecurityMaster_DeclaredScheduleRefusalCode
     Meridian_Contracts_SecurityMaster_DeclaredScheduleResolution --> Meridian_Contracts_SecurityMaster_DeclaredScheduleRefusal

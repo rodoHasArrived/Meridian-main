@@ -6,6 +6,24 @@
 
 Each entry retains source-declared members and XML summaries. See the index for lexical scope limitations.
 
+## IntercompanyAccrualPreviewService
+
+Qualified name: <code>Meridian.Application.FundStructure.IntercompanyAccrualPreviewService</code>. Kind: `class`.
+
+Source: [src/Meridian.Application/FundStructure/IntercompanyAccrualPreviewService.cs:22](../../../../src/Meridian.Application/FundStructure/IntercompanyAccrualPreviewService.cs#L22).
+
+Turns declared fixed- or floating-rate loan terms into an interest amount for a half-open accrual window. Pure: it never reads a ledger, fetches a fixing, creates a draft or authorizes a journal. Floating slices use only the approved fixings the server placed on the input (rule IntercompanyAccrualRules.FloatingRuleVersion).
+
+```csharp
+public sealed class IntercompanyAccrualPreviewService(IBusinessDayCalendarSource calendars) : IIntercompanyAccrualPreviewService
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public IntercompanyAccrualPreviewDto Preview(IntercompanyAccrualComputationInput input);</code> | [src/Meridian.Application/FundStructure/IntercompanyAccrualPreviewService.cs:25](../../../../src/Meridian.Application/FundStructure/IntercompanyAccrualPreviewService.cs#L25) |  |
+
 ## IntercompanyAgreementRules
 
 Qualified name: <code>Meridian.Application.FundStructure.IntercompanyAgreementRules</code>. Kind: `class`.
@@ -1012,25 +1030,3 @@ Declared public members:
 | <code>public static void RecordRunContinuityUnresolvedBlockerLinkage(string surface, string failureKind);</code> | [src/Meridian.Application/Monitoring/PrometheusMetrics.cs:942](../../../../src/Meridian.Application/Monitoring/PrometheusMetrics.cs#L942) | Records a run continuity blocker-linkage failure for the specified surface. |
 | <code>public static void RecordRunContinuityCrossSurfaceIdentityMismatch(string surface, string failureKind);</code> | [src/Meridian.Application/Monitoring/PrometheusMetrics.cs:952](../../../../src/Meridian.Application/Monitoring/PrometheusMetrics.cs#L952) | Records a cross-surface run identity mismatch for the specified surface. |
 | <code>public static CollectorRegistry Registry =&gt; …;</code> | [src/Meridian.Application/Monitoring/PrometheusMetrics.cs:998](../../../../src/Meridian.Application/Monitoring/PrometheusMetrics.cs#L998) | Gets the Prometheus metrics registry for HTTP export. Use this with Prometheus.MetricServer or ASP.NET Core middleware. |
-
-## BackfillOutcome
-
-Qualified name: <code>Meridian.Application.Monitoring.PrometheusMetrics.BackfillOutcome</code>. Kind: `class`.
-
-Source: [src/Meridian.Application/Monitoring/PrometheusMetrics.cs:548](../../../../src/Meridian.Application/Monitoring/PrometheusMetrics.cs#L548).
-
-The outcome label values of mdc_backfill_runs_total.
-
-```csharp
-public static class BackfillOutcome
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public const string Succeeded = &quot;succeeded&quot;;</code> | [src/Meridian.Application/Monitoring/PrometheusMetrics.cs:551](../../../../src/Meridian.Application/Monitoring/PrometheusMetrics.cs#L551) | The run completed and reported success. |
-| <code>public const string Failed = &quot;failed&quot;;</code> | [src/Meridian.Application/Monitoring/PrometheusMetrics.cs:554](../../../../src/Meridian.Application/Monitoring/PrometheusMetrics.cs#L554) | The run completed but reported failure (for example every provider failed). |
-| <code>public const string Error = &quot;error&quot;;</code> | [src/Meridian.Application/Monitoring/PrometheusMetrics.cs:557](../../../../src/Meridian.Application/Monitoring/PrometheusMetrics.cs#L557) | The run threw an unexpected exception. |
-| <code>public const string Cancelled = &quot;cancelled&quot;;</code> | [src/Meridian.Application/Monitoring/PrometheusMetrics.cs:560](../../../../src/Meridian.Application/Monitoring/PrometheusMetrics.cs#L560) | The run was cancelled. |
-| <code>public const string Rejected = &quot;rejected&quot;;</code> | [src/Meridian.Application/Monitoring/PrometheusMetrics.cs:563](../../../../src/Meridian.Application/Monitoring/PrometheusMetrics.cs#L563) | The request was refused before fetching (for example a clone conflict). |

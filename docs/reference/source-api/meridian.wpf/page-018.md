@@ -6,6 +6,27 @@
 
 Each entry retains source-declared members and XML summaries. See the index for lexical scope limitations.
 
+## CreateWatchlistDialog
+
+Qualified name: <code>Meridian.Wpf.Views.CreateWatchlistDialog</code>. Kind: `class`.
+
+Source: [src/Meridian.Wpf/Views/CreateWatchlistDialog.cs:10](../../../../src/Meridian.Wpf/Views/CreateWatchlistDialog.cs#L10).
+
+Dialog for creating a new watchlist.
+
+```csharp
+public sealed class CreateWatchlistDialog : Window
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public string WatchlistName =&gt; …;</code> | [src/Meridian.Wpf/Views/CreateWatchlistDialog.cs:16](../../../../src/Meridian.Wpf/Views/CreateWatchlistDialog.cs#L16) |  |
+| <code>public string InitialSymbols =&gt; …;</code> | [src/Meridian.Wpf/Views/CreateWatchlistDialog.cs:17](../../../../src/Meridian.Wpf/Views/CreateWatchlistDialog.cs#L17) |  |
+| <code>public string? SelectedColor =&gt; …;</code> | [src/Meridian.Wpf/Views/CreateWatchlistDialog.cs:18](../../../../src/Meridian.Wpf/Views/CreateWatchlistDialog.cs#L18) |  |
+| <code>public CreateWatchlistDialog();</code> | [src/Meridian.Wpf/Views/CreateWatchlistDialog.cs:32](../../../../src/Meridian.Wpf/Views/CreateWatchlistDialog.cs#L32) |  |
+
 ## CredentialManagementPage
 
 Qualified name: <code>Meridian.Wpf.Views.CredentialManagementPage</code>. Kind: `class`.
@@ -1029,21 +1050,3 @@ Declared public members:
 | Declaration | Source | Summary |
 | --- | --- | --- |
 | <code>public OnboardingShadowControl() =&gt; …;</code> | [src/Meridian.Wpf/Views/OnboardingShadowControl.xaml.cs:13](../../../../src/Meridian.Wpf/Views/OnboardingShadowControl.xaml.cs#L13) |  |
-
-## OperationsContinuityPage
-
-Qualified name: <code>Meridian.Wpf.Views.OperationsContinuityPage</code>. Kind: `class`.
-
-Source: [src/Meridian.Wpf/Views/OperationsContinuityPage.xaml.cs:11](../../../../src/Meridian.Wpf/Views/OperationsContinuityPage.xaml.cs#L11).
-
-Provides the desktop page to review continuity workflows, gates, close calendar, and governed approval policy.
-
-```csharp
-public partial class OperationsContinuityPage : Page
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public OperationsContinuityPage(OperationsContinuityViewModel viewModel);</code> | [src/Meridian.Wpf/Views/OperationsContinuityPage.xaml.cs:15](../../../../src/Meridian.Wpf/Views/OperationsContinuityPage.xaml.cs#L15) |  |
