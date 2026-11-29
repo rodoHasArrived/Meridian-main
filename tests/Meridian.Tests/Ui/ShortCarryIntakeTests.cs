@@ -23,7 +23,7 @@ public sealed class ShortCarryIntakeTests
     private static readonly Guid LotRecordId = Guid.Parse("5c000000-0000-0000-0000-0000000000a1");
     private static readonly Guid SecurityId = Guid.Parse("5c000000-0000-0000-0000-0000000000c1");
     private static readonly DateTimeOffset Now = new(2026, 11, 25, 12, 0, 0, TimeSpan.Zero);
-    private static readonly LedgerAccount ShortCarrying = LedgerAccounts.ShortSecuritiesPayable("XYZ");
+    private static readonly LedgerAccount ShortCarrying = LedgerAccounts.ShortSecuritiesPayable(LedgerSecurityKey.Unresolved("XYZ"));
 
     [Fact]
     public void BorrowFeeDraft_DebitsBorrowFeeExpenseAndCreditsCash_OnTheLastAccruedDay()
@@ -63,7 +63,7 @@ public sealed class ShortCarryIntakeTests
     [Fact]
     public void LongCarryingAccount_IsRefused()
     {
-        var build = () => ShortCarryDraftBuilder.BuildDraft(BorrowFee(), LedgerAccounts.Securities("XYZ"), SecurityId, Now, "ops-user");
+        var build = () => ShortCarryDraftBuilder.BuildDraft(BorrowFee(), LedgerAccounts.Securities(LedgerSecurityKey.Unresolved("XYZ")), SecurityId, Now, "ops-user");
 
         build.Should().Throw<ArgumentException>().WithMessage("*liability carrying account*");
     }
