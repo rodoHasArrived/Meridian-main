@@ -6,8 +6,8 @@ using Meridian.Ledger;
 using Meridian.Storage.AssetOperations;
 using Meridian.Storage.Ledger;
 using Meridian.Storage.SecurityMaster;
-using Moq;
 using Npgsql;
+using NSubstitute;
 
 namespace Meridian.Tests.Storage;
 
@@ -75,8 +75,8 @@ public sealed partial class AtomicTaxLotJournalStoreTests
             {
                 (new(database.Options, postingAuthorities: LedgerPostgresTestDatabase.SyntheticFinancialPostingAuthorities),
                     "*reference authority requires PostgreSQL*"),
-                (new(database.Options, backfillSecurityMaster: () => Mock.Of<ISecurityMasterStore>(),
-                    backfillPositions: () => Mock.Of<IInstrumentPositionProjectionStore>(),
+                (new(database.Options, backfillSecurityMaster: () => Substitute.For<ISecurityMasterStore>(),
+                    backfillPositions: () => Substitute.For<IInstrumentPositionProjectionStore>(),
                     postingAuthorities: LedgerPostgresTestDatabase.SyntheticFinancialPostingAuthorities), "*reference authority requires PostgreSQL*"),
                 (new(database.Options, backfillSecurityMaster: () => new PostgresSecurityMasterStore(new()
                     { ConnectionString = otherDatabase, Schema = authority.SecurityOptions.Schema }),

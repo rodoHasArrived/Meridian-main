@@ -149,7 +149,6 @@ updates:
         patterns:
           - "xunit*"
           - "FluentAssertions*"
-          - "Moq*"
           - "NSubstitute*"
           - "coverlet*"
           - "Microsoft.NET.Test.*"

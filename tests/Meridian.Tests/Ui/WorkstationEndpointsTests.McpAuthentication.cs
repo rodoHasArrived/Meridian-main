@@ -18,7 +18,7 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
-using Moq;
+using NSubstitute;
 using Xunit;
 
 namespace Meridian.Tests.Ui;
@@ -147,25 +147,25 @@ public sealed partial class WorkstationEndpointsTests
         builder.Services.AddSingleton(authentication);
         builder.Services.AddSingleton(new UserProfileRegistry(null, null, TenantScopeEnforcementOptions.FailClosed, authentication));
         builder.Services.AddSingleton<LoginSessionService>();
-        builder.Services.AddSingleton(Mock.Of<IRolePermissionProfileStore>());
-        builder.Services.AddSingleton(Mock.Of<IUserAccountStore>());
-        builder.Services.AddSingleton(Mock.Of<IScopedAccessAssignmentService>());
+        builder.Services.AddSingleton(Substitute.For<IRolePermissionProfileStore>());
+        builder.Services.AddSingleton(Substitute.For<IUserAccountStore>());
+        builder.Services.AddSingleton(Substitute.For<IScopedAccessAssignmentService>());
         RegisterRunReadServices(builder.Services);
         builder.Services.AddSingleton<IFundProfileTenancyRegistry>(new TestCurrentScopeFundProfileTenancyRegistry("company-a", "company-a"));
         var book = new LedgerBookDto(bookId, "mcp-owned-fund", Guid.NewGuid(), FundStructureNodeKindDto.Fund,
             "Synthetic MCP book", "USD", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
-        var books = new Mock<ILedgerBookService>();
-        books.Setup(service => service.GetBookAsync(bookId, It.IsAny<CancellationToken>())).ReturnsAsync(book);
-        builder.Services.AddSingleton(books.Object);
+        var books = Substitute.For<ILedgerBookService>();
+        books.GetBookAsync(bookId, Arg.Any<CancellationToken>()).Returns(book);
+        builder.Services.AddSingleton(books);
         var source = BuildReconciliationReadyRun("mcp-posted-source");
         var records = source.Metrics!.Ledger.Journal.Select((entry, index) => new LedgerJournalEntryRecord(entry,
             bookId, periodId, null, null, index + 1, entry.Timestamp)).ToArray();
         var period = new LedgerAccountingPeriod(periodId, bookId, 2026, 3, "Synthetic March", new(2026, 3, 1), new(2026, 3, 31),
             "Open", source.StartedAt, null, 1);
-        var journals = new Mock<ILedgerJournalStore>();
-        journals.Setup(store => store.GetPeriodAsync(periodId, It.IsAny<CancellationToken>())).ReturnsAsync(period);
-        journals.Setup(store => store.QueryAsync(It.IsAny<LedgerJournalEntryQuery>(), It.IsAny<CancellationToken>())).ReturnsAsync(records);
-        builder.Services.AddSingleton(journals.Object);
+        var journals = Substitute.For<ILedgerJournalStore>();
+        journals.GetPeriodAsync(periodId, Arg.Any<CancellationToken>()).Returns(period);
+        journals.QueryAsync(Arg.Any<LedgerJournalEntryQuery>(), Arg.Any<CancellationToken>()).Returns(records);
+        builder.Services.AddSingleton(journals);
         var app = builder.Build();
         app.Use(async (context, next) =>
         {

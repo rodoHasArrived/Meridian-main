@@ -14,7 +14,8 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
-using Moq;
+using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 
 namespace Meridian.Tests.Ui;
 
@@ -23,50 +24,50 @@ public sealed class SecurityRateRepairEndpointsTests
     [Fact]
     public async Task DiscoveryWithoutTenant_RefusesBeforeReadingSourceRecords()
     {
-        var query = new Mock<ISecurityMasterQueryService>();
-        await using var app = await AppAsync(Service(query: query.Object), UserPermission.ViewSecurityMaster, tenant: null);
+        var query = Substitute.For<ISecurityMasterQueryService>();
+        await using var app = await AppAsync(Service(query: query), UserPermission.ViewSecurityMaster, tenant: null);
         using var response = await app.GetTestClient().GetAsync("/api/security-master/rate-repairs/candidates");
         response.StatusCode.Should().BeOneOf(HttpStatusCode.Unauthorized, HttpStatusCode.Forbidden);
-        query.Verify(query => query.SearchAsync(It.IsAny<SecuritySearchRequest>(), It.IsAny<CancellationToken>()), Times.Never);
+        _ = query.DidNotReceive().SearchAsync(Arg.Any<SecuritySearchRequest>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
     public async Task CreateWithoutModifyPermission_RefusesWithoutPersistingAnything()
     {
-        var store = new Mock<ISecurityRateRepairStore>();
-        await using var app = await AppAsync(Service(store.Object), UserPermission.ViewSecurityMaster);
+        var store = Substitute.For<ISecurityRateRepairStore>();
+        await using var app = await AppAsync(Service(store), UserPermission.ViewSecurityMaster);
         using var response = await app.GetTestClient().PostAsJsonAsync("/api/security-master/rate-repairs", Request());
         response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
-        store.Verify(store => store.CreateAsync(It.IsAny<SecurityRateRepairManifest>(), It.IsAny<CancellationToken>()), Times.Never);
+        _ = store.DidNotReceive().CreateAsync(Arg.Any<SecurityRateRepairManifest>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
     public async Task ForeignBatchIdentity_IsNotFoundInTheServerResolvedTenant()
     {
-        var store = new Mock<ISecurityRateRepairStore>();
+        var store = Substitute.For<ISecurityRateRepairStore>();
         var id = Guid.NewGuid();
-        await using var app = await AppAsync(Service(store.Object), UserPermission.ViewSecurityMaster);
+        await using var app = await AppAsync(Service(store), UserPermission.ViewSecurityMaster);
         using var response = await app.GetTestClient().GetAsync($"/api/security-master/rate-repairs/{id:D}?tenantId=another-tenant");
         response.StatusCode.Should().Be(HttpStatusCode.NotFound);
-        store.Verify(store => store.GetAsync(id, "tenant-test", It.IsAny<CancellationToken>()), Times.Once);
-        store.Verify(store => store.GetAsync(id, "another-tenant", It.IsAny<CancellationToken>()), Times.Never);
+        _ = store.Received(1).GetAsync(id, "tenant-test", Arg.Any<CancellationToken>());
+        _ = store.DidNotReceive().GetAsync(id, "another-tenant", Arg.Any<CancellationToken>());
     }
 
     [Fact]
     public async Task UnavailableFundOwnership_FailsClosedBeforeBulkStaging()
     {
-        var store = new Mock<ISecurityRateRepairStore>();
-        var guard = new Mock<IFundProfileTenantGuard>();
-        guard.Setup(guard => guard.EvaluateAsync(It.IsAny<WorkstationTenantContext>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(FundProfileTenantDecision.Allow("Known own fund"));
-        var registry = new Mock<IFundProfileTenancyRegistry>();
-        registry.Setup(registry => registry.BindAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+        var store = Substitute.For<ISecurityRateRepairStore>();
+        var guard = Substitute.For<IFundProfileTenantGuard>();
+        guard.EvaluateAsync(Arg.Any<WorkstationTenantContext>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(FundProfileTenantDecision.Allow("Known own fund"));
+        var registry = Substitute.For<IFundProfileTenancyRegistry>();
+        registry.BindAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .ThrowsAsync(new IOException("synthetic authority outage"));
-        await using var app = await AppAsync(Service(store.Object), UserPermission.ModifySecurityMaster,
-            guard: guard.Object, registry: registry.Object);
+        await using var app = await AppAsync(Service(store), UserPermission.ModifySecurityMaster,
+            guard: guard, registry: registry);
         using var response = await app.GetTestClient().PostAsJsonAsync("/api/security-master/rate-repairs", Request());
         response.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
-        store.Verify(store => store.CreateAsync(It.IsAny<SecurityRateRepairManifest>(), It.IsAny<CancellationToken>()), Times.Never);
+        _ = store.DidNotReceive().CreateAsync(Arg.Any<SecurityRateRepairManifest>(), Arg.Any<CancellationToken>());
     }
 
     private static CreateSecurityRateRepairBatchRequest Request()
@@ -75,9 +76,9 @@ public sealed class SecurityRateRepairEndpointsTests
             "Percent", DateTimeOffset.UtcNow, "ev-0123456789abcdef0123456789abcdef", "Retained unit definition", true);
 
     private static SecurityRateRepairService Service(ISecurityRateRepairStore? store = null, ISecurityMasterQueryService? query = null)
-        => new(store ?? Mock.Of<ISecurityRateRepairStore>(), query ?? Mock.Of<ISecurityMasterQueryService>(), Mock.Of<ISecurityMasterStore>(),
-            Mock.Of<ISecurityMasterRevisionStore>(), Mock.Of<ISecurityMasterWorkbenchCommandService>(), Mock.Of<IOperationsContinuityWorkflowService>(),
-            Mock.Of<ISecurityRateRepairEvidenceResolver>(), Mock.Of<ISecurityMasterImpactPreviewService>(), Mock.Of<ILedgerJournalStore>());
+        => new(store ?? Substitute.For<ISecurityRateRepairStore>(), query ?? Substitute.For<ISecurityMasterQueryService>(), Substitute.For<ISecurityMasterStore>(),
+            Substitute.For<ISecurityMasterRevisionStore>(), Substitute.For<ISecurityMasterWorkbenchCommandService>(), Substitute.For<IOperationsContinuityWorkflowService>(),
+            Substitute.For<ISecurityRateRepairEvidenceResolver>(), Substitute.For<ISecurityMasterImpactPreviewService>(), Substitute.For<ILedgerJournalStore>());
 
     private static async Task<WebApplication> AppAsync(SecurityRateRepairService service, UserPermission permissions,
         string? tenant = "tenant-test", IFundProfileTenantGuard? guard = null, IFundProfileTenancyRegistry? registry = null)

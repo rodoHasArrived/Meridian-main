@@ -258,7 +258,7 @@ public sealed partial class WorkstationEndpointsTests
     }
 
     [Fact]
-    public async Task MapWorkstationEndpoints_ProviderIntegrationSetupSave_ReturnsValidationProblemWithFieldErrors()
+    public async Task MapWorkstationEndpoints_ProviderIntegrationSetupSave_ReturnsValidationProblemWithFieldErrors_AndIgnoresClientSavedBy()
     {
         var testRoot = CreateProviderIntegrationTestRoot();
         try
@@ -1485,6 +1485,8 @@ public sealed partial class WorkstationEndpointsTests
             (await tenantStore.GetConnectionAsync(connection.ConnectionId))!.ApprovalEvidenceId.Should().Be("approval-evidence-endpoint-1");
             var activeManifest = (await tenantStore.GetManifestAsync(manifest.ManifestId))!;
             activeManifest.ManifestVersion.Should().Be(manifest.ManifestVersion + 1);
+            activeManifest.ApprovedBy.Should().Be("ops-user",
+                "the approver is the authenticated operator, not the approvedBy the client sent (approver@example.com)");
             result.ManifestReference.Should().Be(ProviderIntegrationManifestIdentity.Create(activeManifest));
             (await tenantStore.GetManifestVersionAsync(manifest.ManifestId, manifest.ManifestVersion))
                 .Should().BeEquivalentTo(manifest);
@@ -1722,6 +1724,7 @@ public sealed partial class WorkstationEndpointsTests
         services.AddSingleton<ProviderIntegrationReconciliationHandoffService>();
         services.AddSingleton<ProviderIntegrationQuarantineReviewService>();
         services.AddSingleton<ProviderIntegrationQuarantineReplayService>();
+        services.AddSingleton<ProviderIntegrationActorFlagService>();
     }
 
     private static async Task<FileProviderIntegrationManifestStore> CreateSeededProviderIntegrationStoreAsync(string testRoot)

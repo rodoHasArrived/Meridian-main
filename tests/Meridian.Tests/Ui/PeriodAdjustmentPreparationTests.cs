@@ -6,9 +6,10 @@ using Meridian.Contracts.Workstation;
 using Meridian.Ledger;
 using Meridian.Storage.Ledger;
 using Meridian.Ui.Shared.Services;
-using Moq;
 using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 
 namespace Meridian.Tests.Ui;
 
@@ -38,8 +39,8 @@ public sealed class PeriodAdjustmentPreparationTests
         var replay = await fixture.Service.PrepareAsync(fixture.Request, "preparer", Tenant, Company);
         replay.Created.Should().BeEmpty();
         replay.Skipped.Should().ContainSingle().Which.IsReadyDuplicate.Should().BeTrue();
-        fixture.Store.Verify(x => x.AppendAsync(It.IsAny<LedgerJournalEntryWrite>(), It.IsAny<CancellationToken>()), Times.Never);
-        fixture.Store.Verify(x => x.SavePeriodAsync(It.IsAny<LedgerAccountingPeriod>(), It.IsAny<long>(), It.IsAny<PeriodCloseEventRecord?>(), It.IsAny<CancellationToken>()), Times.Never);
+        _ = fixture.Store.DidNotReceive().AppendAsync(Arg.Any<LedgerJournalEntryWrite>(), Arg.Any<CancellationToken>());
+        _ = fixture.Store.DidNotReceive().SavePeriodAsync(Arg.Any<LedgerAccountingPeriod>(), Arg.Any<long>(), Arg.Any<PeriodCloseEventRecord?>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -51,8 +52,8 @@ public sealed class PeriodAdjustmentPreparationTests
         await collision.Should().ThrowAsync<InvalidOperationException>().WithMessage("*different source, target, policy or reason*");
         var date = () => fixture.Service.PrepareAsync(fixture.Request with { AccountingDate = new DateOnly(2026, 7, 1) }, "preparer", Tenant, Company);
         await date.Should().ThrowAsync<InvalidOperationException>().WithMessage("*valid target accounting date*");
-        fixture.Store.Setup(x => x.GetPeriodAsync(fixture.Target.PeriodId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(fixture.Target with { LedgerBookId = Guid.NewGuid() });
+        fixture.Store.GetPeriodAsync(fixture.Target.PeriodId, Arg.Any<CancellationToken>())
+            .Returns(fixture.Target with { LedgerBookId = Guid.NewGuid() });
         var book = () => fixture.Service.PrepareAsync(fixture.Request, "preparer", Tenant, Company);
         await book.Should().ThrowAsync<InvalidOperationException>().WithMessage("*same book*");
     }
@@ -100,7 +101,7 @@ public sealed class PeriodAdjustmentPreparationTests
         {
             var path = Path.Combine(directory, "schedules.json");
             var schedules = new FileAutomatedJournalScheduleStore(path);
-            var service = new PeriodAdjustmentPreparationService(fixture.Store.Object, fixture.Intake, schedules);
+            var service = new PeriodAdjustmentPreparationService(fixture.Store, fixture.Intake, schedules);
             var request = fixture.Request with { ReversePeriodEndMark = true };
             var scheduled = await service.ScheduleMarkReversalAsync(request, "preparer", Tenant, Company);
             scheduled.PeriodAdjustment.Should().Be(request);
@@ -127,12 +128,12 @@ public sealed class PeriodAdjustmentPreparationTests
             recovered.Runs.Should().ContainSingle().Which.State.Should().Be(AutomatedJournalScheduleStateDto.DraftReady);
             (await restarted.GetAsync(scheduled.ScheduleId))!.JournalEntryIds.Should().Equal(retained.JournalEntryIds);
             (await Worker(restarted).RunDueAsync(due.AddMinutes(2))).Runs.Should().BeEmpty();
-            fixture.Store.Verify(x => x.AppendAsync(It.IsAny<LedgerJournalEntryWrite>(), It.IsAny<CancellationToken>()), Times.Never);
+            _ = fixture.Store.DidNotReceive().AppendAsync(Arg.Any<LedgerJournalEntryWrite>(), Arg.Any<CancellationToken>());
 
             AutomatedJournalScheduledWorker Worker(IAutomatedJournalScheduleStore store) => new(store,
                 new AutomatedJournalIntakeRunner(fixture.Intake, new FeeScheduleAccrualEventProducer()),
                 NullLogger<AutomatedJournalScheduledWorker>.Instance,
-                periodAdjustmentJournalStore: fixture.Store.Object, periodAdjustmentIntake: fixture.Intake);
+                periodAdjustmentJournalStore: fixture.Store, periodAdjustmentIntake: fixture.Intake);
         }
         finally { Directory.Delete(directory, true); }
     }
@@ -142,19 +143,19 @@ public sealed class PeriodAdjustmentPreparationTests
     {
         var fixture = await FixtureAsync(mark: true);
         var schedules = new InMemoryAutomatedJournalScheduleStore();
-        var service = new PeriodAdjustmentPreparationService(fixture.Store.Object, fixture.Intake, schedules);
+        var service = new PeriodAdjustmentPreparationService(fixture.Store, fixture.Intake, schedules);
         var request = fixture.Request with { ReversePeriodEndMark = true };
         var scheduled = await service.ScheduleMarkReversalAsync(request, "preparer", Tenant, Company);
-        fixture.Store.Setup(x => x.GetPeriodAsync(fixture.Target.PeriodId, It.IsAny<CancellationToken>()))
+        fixture.Store.GetPeriodAsync(fixture.Target.PeriodId, Arg.Any<CancellationToken>())
             .ThrowsAsync(new IOException("Injected period source outage"));
         var worker = new AutomatedJournalScheduledWorker(schedules,
             new AutomatedJournalIntakeRunner(fixture.Intake, new FeeScheduleAccrualEventProducer()),
             NullLogger<AutomatedJournalScheduledWorker>.Instance,
-            periodAdjustmentJournalStore: fixture.Store.Object, periodAdjustmentIntake: fixture.Intake);
+            periodAdjustmentJournalStore: fixture.Store, periodAdjustmentIntake: fixture.Intake);
         (await worker.RunDueAsync(scheduled.ScheduledForUtc!.Value)).Runs.Should().ContainSingle()
             .Which.State.Should().Be(AutomatedJournalScheduleStateDto.Failed);
-        fixture.Store.Setup(x => x.GetPeriodAsync(fixture.Target.PeriodId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(fixture.Target);
+        fixture.Store.GetPeriodAsync(fixture.Target.PeriodId, Arg.Any<CancellationToken>())
+            .Returns(fixture.Target);
         var rearmed = await service.ScheduleMarkReversalAsync(request, "retrying-controller", Tenant, Company);
         rearmed.State.Should().Be(AutomatedJournalScheduleStateDto.Scheduled);
         rearmed.CreatedBy.Should().Be("preparer");
@@ -183,7 +184,7 @@ public sealed class PeriodAdjustmentPreparationTests
         await attempt.Should().ThrowAsync<InvalidOperationException>().WithMessage("*native book-currency lines only*");
     }
 
-    private sealed record Fixture(Mock<ILedgerJournalStore> Store, LedgerAccountingPeriod SourcePeriod,
+    private sealed record Fixture(ILedgerJournalStore Store, LedgerAccountingPeriod SourcePeriod,
         LedgerAccountingPeriod Target, LedgerJournalEntryRecord Source, PreparePeriodAdjustmentRequest Request,
         PeriodAdjustmentPreparationService Service, ManualJournalEntryWorkbenchService Workbench,
         AutomatedJournalDraftIntakeService Intake);
@@ -204,11 +205,11 @@ public sealed class PeriodAdjustmentPreparationTests
                 currency: new LedgerEntryCurrency(currency, "USD", 0m, 100m, 1m))
         ], Metadata(mark));
         var source = new LedgerJournalEntryRecord(entry, book.LedgerBookId, period.PeriodId, null, null, 1, At);
-        var store = new Mock<ILedgerJournalStore>();
-        store.Setup(x => x.GetLedgerBookAsync(book.LedgerBookId, It.IsAny<CancellationToken>())).ReturnsAsync(book);
-        store.Setup(x => x.QueryAsync(It.Is<LedgerJournalEntryQuery>(q => q.JournalEntryId == id && q.LedgerBookId == book.LedgerBookId), It.IsAny<CancellationToken>())).ReturnsAsync(new[] { source });
-        store.Setup(x => x.GetPeriodAsync(period.PeriodId, It.IsAny<CancellationToken>())).ReturnsAsync(period);
-        store.Setup(x => x.GetPeriodAsync(target.PeriodId, It.IsAny<CancellationToken>())).ReturnsAsync(target);
+        var store = Substitute.For<ILedgerJournalStore>();
+        store.GetLedgerBookAsync(book.LedgerBookId, Arg.Any<CancellationToken>()).Returns(book);
+        store.QueryAsync(Arg.Is<LedgerJournalEntryQuery>(q => q.JournalEntryId == id && q.LedgerBookId == book.LedgerBookId), Arg.Any<CancellationToken>()).Returns(new[] { source });
+        store.GetPeriodAsync(period.PeriodId, Arg.Any<CancellationToken>()).Returns(period);
+        store.GetPeriodAsync(target.PeriodId, Arg.Any<CancellationToken>()).Returns(target);
         var configStore = new InMemoryAccountingConfigurationStore();
         await configStore.SaveAsync(new AccountingConfigurationWorkspaceDto(Fund, null,
             AccountingConfigurationStatusDto.Draft, "test", At, [],
@@ -216,10 +217,10 @@ public sealed class PeriodAdjustmentPreparationTests
             [], [], [], [], TenantId: Tenant, CompanyId: Company));
         var config = new AccountingConfigurationService(configStore, new InMemoryAccountingActionAuditStore());
         var drafts = new InMemoryManualJournalEntryDraftStore();
-        var workbench = new ManualJournalEntryWorkbenchService(drafts, config, new InMemoryAccountingActionAuditStore(), journalStore: store.Object);
+        var workbench = new ManualJournalEntryWorkbenchService(drafts, config, new InMemoryAccountingActionAuditStore(), journalStore: store);
         var intake = new AutomatedJournalDraftIntakeService(workbench, drafts, config);
         var request = new PreparePeriodAdjustmentRequest(book.LedgerBookId, id, target.PeriodId, new(2026, 6, 1), "synthetic-correction-1", "Correct retained source in current period");
-        return new(store, period, target, source, request, new PeriodAdjustmentPreparationService(store.Object, intake), workbench, intake);
+        return new(store, period, target, source, request, new PeriodAdjustmentPreparationService(store, intake), workbench, intake);
     }
 
     private static JournalEntryMetadata Metadata(bool mark)

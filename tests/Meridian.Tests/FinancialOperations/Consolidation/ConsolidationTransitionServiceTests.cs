@@ -6,7 +6,7 @@ using Meridian.FinancialOperations.Consolidation;
 using Meridian.FinancialOperations.Ledger;
 using Meridian.Ledger;
 using Meridian.Storage.Ledger;
-using Moq;
+using NSubstitute;
 using Fixture = Meridian.Tests.FinancialOperations.Consolidation.ConsolidationServiceTests.Fixture;
 
 namespace Meridian.Tests.FinancialOperations.Consolidation;
@@ -126,13 +126,13 @@ public sealed class ConsolidationTransitionServiceTests
             NewBook = OldBook with { LedgerBookId = Guid.NewGuid(), DisplayName = "Successor reporting" };
             Engine.Records[NewBook.LedgerBookId] = [];
             Engine.Records[_thirdBook] = [];
-            Engine.Store.Setup(x => x.GetLedgerBookAsync(OldBook.LedgerBookId, It.IsAny<CancellationToken>())).ReturnsAsync(OldBook);
-            Engine.Store.Setup(x => x.GetLedgerBookAsync(NewBook.LedgerBookId, It.IsAny<CancellationToken>())).ReturnsAsync(NewBook);
-            Engine.Store.Setup(x => x.ListLedgerBooksAsync(Fixture.Profile, Fixture.RootId, FundStructureNodeKindDto.Fund, It.IsAny<CancellationToken>())).ReturnsAsync([OldBook, NewBook]);
-            Engine.Store.Setup(x => x.GetPeriodAsync(_newPeriod, It.IsAny<CancellationToken>())).ReturnsAsync(new LedgerAccountingPeriod(_newPeriod,
+            Engine.Store.GetLedgerBookAsync(OldBook.LedgerBookId, Arg.Any<CancellationToken>()).Returns(OldBook);
+            Engine.Store.GetLedgerBookAsync(NewBook.LedgerBookId, Arg.Any<CancellationToken>()).Returns(NewBook);
+            Engine.Store.ListLedgerBooksAsync(Fixture.Profile, Fixture.RootId, FundStructureNodeKindDto.Fund, Arg.Any<CancellationToken>()).Returns([OldBook, NewBook]);
+            Engine.Store.GetPeriodAsync(_newPeriod, Arg.Any<CancellationToken>()).Returns(new LedgerAccountingPeriod(_newPeriod,
                 NewBook.LedgerBookId, 2026, 7, "July", Cutover, Cutover.AddMonths(1).AddDays(-1), "Open", Fixture.Time, null, 0));
-            Engine.Store.Setup(x => x.ListLedgerBooksAsync(Fixture.Profile, ThirdEntity, FundStructureNodeKindDto.Entity, It.IsAny<CancellationToken>()))
-                .ReturnsAsync([new LedgerBookRecord(_thirdBook, Fixture.Profile, ThirdEntity, FundStructureNodeKindDto.Entity, "Third", "USD", Fixture.Time, Fixture.Time)]);
+            Engine.Store.ListLedgerBooksAsync(Fixture.Profile, ThirdEntity, FundStructureNodeKindDto.Entity, Arg.Any<CancellationToken>())
+                .Returns([new LedgerBookRecord(_thirdBook, Fixture.Profile, ThirdEntity, FundStructureNodeKindDto.Entity, "Third", "USD", Fixture.Time, Fixture.Time)]);
             var instant = new DateTimeOffset(Cutover.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
             _graph = _graph with
             {
@@ -141,7 +141,7 @@ public sealed class ConsolidationTransitionServiceTests
                 OwnershipLinks = [.. _graph.OwnershipLinks, _graph.OwnershipLinks.First(x => x.ChildNodeId == Fixture.FirstId) with
                     { OwnershipLinkId = Guid.NewGuid(), ChildNodeId = ThirdEntity, EffectiveFrom = remove ? Fixture.Time.AddYears(-1) : instant, EffectiveTo = remove ? instant : null }]
             };
-            Engine.Structure.Setup(x => x.GetOrganizationStructureAsync(It.IsAny<OrganizationStructureQuery>(), It.IsAny<CancellationToken>())).ReturnsAsync(() => _graph);
+            Engine.Structure.GetOrganizationStructureAsync(Arg.Any<OrganizationStructureQuery>(), Arg.Any<CancellationToken>()).Returns(_ => _graph);
             var sourceDate = remove ? Fixture.Date : Cutover;
             Engine.AddSourceOn(sourceDate, _thirdBook, ThirdEntity, 3, (ConsolidationService.ReceivableAccount, 30m, Fixture.FirstId.ToString("D")), ("Equity:Opening", -30m, null));
             Engine.AddSourceOn(sourceDate, Fixture.FirstBookId, Fixture.FirstId, 4, ("Assets:Cash", 30m, null), (ConsolidationService.PayableAccount, -30m, ThirdEntity.ToString("D")));
@@ -150,24 +150,24 @@ public sealed class ConsolidationTransitionServiceTests
                 Bindings.Add(Binding(book, IntercompanyAccountRoleDto.Receivable));
                 Bindings.Add(Binding(book, IntercompanyAccountRoleDto.Payable));
             }
-            var bindings = new Mock<IIntercompanyAccountBindingStore>();
-            bindings.Setup(x => x.ListAsync(It.IsAny<Guid>(), It.IsAny<DateOnly>(), It.IsAny<CancellationToken>())).ReturnsAsync((Guid book, DateOnly _, CancellationToken _) => (IReadOnlyList<IntercompanyAccountBindingDto>)Bindings.Where(x => x.LedgerBookId == book).ToArray());
-            bindings.Setup(x => x.HistoryAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync((Guid book, CancellationToken _) => (IReadOnlyList<IntercompanyAccountBindingDto>)Bindings.Where(x => x.LedgerBookId == book).ToArray());
-            bindings.Setup(x => x.AcquireAuthorityLeaseAsync(It.IsAny<CancellationToken>())).ReturnsAsync(() => EmptyLedgerAuthorityLease.Instance);
-            var legacy = new Mock<ILegacyIntercompanyAttributionStore>();
-            legacy.Setup(x => x.ListAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
-            legacy.Setup(x => x.AcquireAuthorityLeaseAsync(It.IsAny<CancellationToken>())).ReturnsAsync(() => EmptyLedgerAuthorityLease.Instance);
-            var fx = new Mock<IConsolidationFxAuthority>();
-            fx.Setup(x => x.AcquireAuthorityLeaseAsync(It.IsAny<CancellationToken>())).ReturnsAsync(() => EmptyLedgerAuthorityLease.Instance);
-            var tenants = new Mock<IFundScopeTenantAccessor>();
-            tenants.Setup(x => x.ResolveCallerTenant()).Returns("tenant-test");
-            var owners = new Mock<IFundProfileTenancyRegistry>();
-            owners.Setup(x => x.ResolveAsync(Fixture.Profile, It.IsAny<CancellationToken>())).ReturnsAsync(new FundProfileOwnership(Fixture.Profile, "tenant-test", "company-test"));
-            Transitions = new ConsolidationTransitionFileStore(Path.Combine(_directory, "route.json"), tenants.Object, Engine.Store.Object, owners.Object);
-            Consolidation = new(new(Engine.Structure.Object), Engine.Store.Object, Engine.Policies,
-                new AccountingJournalDraftService(Engine.Policies, new AccountingBasisProjectionService(Engine.Policies)), bindings.Object,
-                fx.Object, legacy.Object, Transitions);
-            Service = new(Consolidation, Engine.Store.Object, Transitions, Engine.Policies, bindings.Object, fx.Object, legacy.Object, owners.Object);
+            var bindings = Substitute.For<IIntercompanyAccountBindingStore>();
+            bindings.ListAsync(Arg.Any<Guid>(), Arg.Any<DateOnly>(), Arg.Any<CancellationToken>()).Returns(callInfo => { var book = callInfo.ArgAt<Guid>(0); return (IReadOnlyList<IntercompanyAccountBindingDto>)Bindings.Where(x => x.LedgerBookId == book).ToArray(); });
+            bindings.HistoryAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(callInfo => { var book = callInfo.ArgAt<Guid>(0); return (IReadOnlyList<IntercompanyAccountBindingDto>)Bindings.Where(x => x.LedgerBookId == book).ToArray(); });
+            bindings.AcquireAuthorityLeaseAsync(Arg.Any<CancellationToken>()).Returns(_ => EmptyLedgerAuthorityLease.Instance);
+            var legacy = Substitute.For<ILegacyIntercompanyAttributionStore>();
+            legacy.ListAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns([]);
+            legacy.AcquireAuthorityLeaseAsync(Arg.Any<CancellationToken>()).Returns(_ => EmptyLedgerAuthorityLease.Instance);
+            var fx = Substitute.For<IConsolidationFxAuthority>();
+            fx.AcquireAuthorityLeaseAsync(Arg.Any<CancellationToken>()).Returns(_ => EmptyLedgerAuthorityLease.Instance);
+            var tenants = Substitute.For<IFundScopeTenantAccessor>();
+            tenants.ResolveCallerTenant().Returns("tenant-test");
+            var owners = Substitute.For<IFundProfileTenancyRegistry>();
+            owners.ResolveAsync(Fixture.Profile, Arg.Any<CancellationToken>()).Returns(new FundProfileOwnership(Fixture.Profile, "tenant-test", "company-test"));
+            Transitions = new ConsolidationTransitionFileStore(Path.Combine(_directory, "route.json"), tenants, Engine.Store, owners);
+            Consolidation = new(new(Engine.Structure), Engine.Store, Engine.Policies,
+                new AccountingJournalDraftService(Engine.Policies, new AccountingBasisProjectionService(Engine.Policies)), bindings,
+                fx, legacy, Transitions);
+            Service = new(Consolidation, Engine.Store, Transitions, Engine.Policies, bindings, fx, legacy, owners);
             var initial = await Calculate(OldBook.LedgerBookId, Fixture.Date);
             var draft = Assert.IsType<ManualJournalEntryDraftDto>(await Consolidation.BuildDraftAsync(initial, "maker", "tenant-test", "company-test"));
             Post(draft, OldBook, 5);

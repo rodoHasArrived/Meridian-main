@@ -3,7 +3,7 @@ using Meridian.Application.SecurityMaster;
 using Meridian.Contracts.Workstation;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.FinancialOperations.OperationsContinuity;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Tests.SecurityMaster.Workbench;
 
@@ -33,8 +33,8 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
         await harness.Service.Invoking(service => service.SubmitForApprovalAsync(
             Submit(draft.RevisionId, Guid.NewGuid(), submitter: "delegate", reviewer: "MAKER")))
             .Should().ThrowAsync<ArgumentException>().WithMessage("*drafted the revision*");
-        harness.Workflow.Verify(workflow => workflow.SubmitForApprovalAsync(It.IsAny<Guid>(),
-            It.IsAny<OperationsSubmitApprovalRequestDto>(), It.IsAny<CancellationToken>()), Times.Never);
+        _ = harness.Workflow.DidNotReceive().SubmitForApprovalAsync(Arg.Any<Guid>(),
+            Arg.Any<OperationsSubmitApprovalRequestDto>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -48,8 +48,8 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
         await harness.Service.Invoking(service => service.ApproveRevisionAsync(
             Approve(draft.RevisionId, workflowId, approver: "MAKER")))
             .Should().ThrowAsync<ArgumentException>();
-        harness.Workflow.Verify(workflow => workflow.ApproveWorkflowAsync(It.IsAny<Guid>(),
-            It.IsAny<OperationsApprovalDecisionRequestDto>(), It.IsAny<CancellationToken>()), Times.Never);
+        _ = harness.Workflow.DidNotReceive().ApproveWorkflowAsync(Arg.Any<Guid>(),
+            Arg.Any<OperationsApprovalDecisionRequestDto>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -59,22 +59,22 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
         var revision = await harness.SeedRevisionAsync(SecurityMasterRevisionStateDto.Draft, actor: "maker");
         var workflowId = Guid.NewGuid();
         var otherRevision = Guid.NewGuid();
-        var authority = new Mock<ISecurityMasterRevisionWorkflowAuthority>();
-        authority.Setup(authority => authority.ResolveAsync(otherRevision, "maker", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new SecurityMasterRevisionWorkflowAuthority(workflowId, otherRevision,
+        var authority = Substitute.For<ISecurityMasterRevisionWorkflowAuthority>();
+        authority.ResolveAsync(otherRevision, "maker", Arg.Any<CancellationToken>())
+            .Returns(new SecurityMasterRevisionWorkflowAuthority(workflowId, otherRevision,
                 Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid().ToString("D"), "maker", "retained-source", new string('a', 64)));
         var realGate = new OperationsContinuityWorkflowService(
             new InMemoryOperationsContinuityRepository(new OperationsStatusDerivationService()),
             new InMemoryOperationsWorkflowAuditStore(), new OperationsStatusDerivationService(),
-            revisionWorkflowAuthority: authority.Object);
+            revisionWorkflowAuthority: authority);
         var started = await realGate.StartSecurityMasterRevisionWorkflowAsync(workflowId, otherRevision, "maker");
         started.Success.Should().BeTrue();
-        harness.Workflow.Setup(workflow => workflow.GetAsync(workflowId, It.IsAny<CancellationToken>())).ReturnsAsync(started.Workflow);
+        harness.Workflow.GetAsync(workflowId, Arg.Any<CancellationToken>()).Returns(started.Workflow);
 
         await harness.Service.Invoking(service => service.SubmitForApprovalAsync(
             Submit(revision, workflowId, submitter: "maker", reviewer: "checker")))
             .Should().ThrowAsync<ArgumentException>().WithMessage("*exact subject-scoped workflow*");
-        harness.Workflow.Verify(workflow => workflow.SubmitForApprovalAsync(It.IsAny<Guid>(),
-            It.IsAny<OperationsSubmitApprovalRequestDto>(), It.IsAny<CancellationToken>()), Times.Never);
+        _ = harness.Workflow.DidNotReceive().SubmitForApprovalAsync(Arg.Any<Guid>(),
+            Arg.Any<OperationsSubmitApprovalRequestDto>(), Arg.Any<CancellationToken>());
     }
 }

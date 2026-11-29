@@ -21,7 +21,6 @@
     </PackageReference>
     <PackageReference Include="FluentAssertions" />
     <PackageReference Include="FsCheck.Xunit" />
-    <PackageReference Include="Moq" />
     <PackageReference Include="NSubstitute" />
   </ItemGroup>
   <ItemGroup>

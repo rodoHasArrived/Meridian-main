@@ -9,7 +9,7 @@ using Meridian.FinancialOperations.OperationsContinuity;
 using Meridian.Storage.Ledger;
 using Meridian.Storage.SecurityMaster;
 using Microsoft.Extensions.Logging.Abstractions;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Tests.SecurityMaster;
 
@@ -51,22 +51,24 @@ public sealed class SecurityRateRepairWorkflowPostgresTests(SecurityMasterDataba
         var bookId = Guid.NewGuid();
         var periodId = Guid.NewGuid();
         var accountId = Guid.NewGuid();
-        var ledger = new Mock<ILedgerJournalStore>();
-        ledger.Setup(ledger => ledger.GetLedgerBookAsync(bookId, It.IsAny<CancellationToken>())).ReturnsAsync(
-            new LedgerBookRecord(bookId, "synthetic-fund", Guid.NewGuid(), (FundStructureNodeKindDto)0, "Book", "USD", effective, effective));
-        ledger.Setup(ledger => ledger.GetPeriodAsync(periodId, It.IsAny<CancellationToken>())).ReturnsAsync(
-            new LedgerAccountingPeriod(periodId, bookId, 2026, 10, "October", new(2026, 10, 1), new(2026, 10, 31), "Open", effective, null, 1));
+        var ledger = Substitute.For<ILedgerJournalStore>();
+        ledger.GetLedgerBookAsync(bookId, Arg.Any<CancellationToken>()).Returns(new LedgerBookRecord(bookId, "synthetic-fund", Guid.NewGuid(), (FundStructureNodeKindDto)0, "Book", "USD", effective, effective));
+        ledger.GetPeriodAsync(periodId, Arg.Any<CancellationToken>()).Returns(new LedgerAccountingPeriod(periodId, bookId, 2026, 10, "October", new(2026, 10, 1), new(2026, 10, 31), "Open", effective, null, 1));
         var scope = new SecurityMasterImpactScope("repair-tenant", "repair-company");
-        var scopeAccessor = new Mock<ISecurityMasterImpactScopeAccessor>();
-        scopeAccessor.Setup(scope => scope.GetRequired()).Returns(scope);
-        var authority = new SecurityRateRepairWorkflowAuthority(revisions, batches, scopeAccessor.Object, ledger.Object);
+        var scopeAccessor = Substitute.For<ISecurityMasterImpactScopeAccessor>();
+        scopeAccessor.GetRequired().Returns(scope);
+        var authority = new SecurityRateRepairWorkflowAuthority(revisions, batches, scopeAccessor, ledger);
         var workflows = new OperationsContinuityWorkflowService(new InMemoryOperationsContinuityRepository(new OperationsStatusDerivationService()),
             new InMemoryOperationsWorkflowAuditStore(), new OperationsStatusDerivationService(), revisionWorkflowAuthority: authority);
-        var impact = new Mock<ISecurityMasterImpactPreviewService>();
+        var impact = Substitute.For<ISecurityMasterImpactPreviewService>();
         var retained = new Dictionary<string, SecurityMasterImpactPreviewReceipt>();
-        impact.Setup(impact => impact.CreateAsync(It.IsAny<Guid>(), It.IsAny<Guid>(), scope, It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
-            .Returns(async (Guid securityId, Guid revisionId, SecurityMasterImpactScope _, DateTimeOffset asOf, CancellationToken token) =>
+        impact.CreateAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), scope, Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
+            .Returns(async callInfo =>
             {
+                var securityId = callInfo.ArgAt<Guid>(0);
+                var revisionId = callInfo.ArgAt<Guid>(1);
+                var asOf = callInfo.ArgAt<DateTimeOffset>(3);
+                var token = callInfo.ArgAt<CancellationToken>(4);
                 var revision = (await revisions.GetAsync(revisionId, token))!;
                 var projection = (await securities.GetProjectionAsync(securityId, token))!;
                 var before = SecurityMasterMapping.ToDetail(projection);
@@ -83,41 +85,46 @@ public sealed class SecurityRateRepairWorkflowPostgresTests(SecurityMasterDataba
                 retained[digest] = receipt;
                 return receipt;
             });
-        impact.Setup(impact => impact.GetAsync(scope, It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((SecurityMasterImpactScope _, string digest, CancellationToken _) =>
-                retained.GetValueOrDefault(digest));
-        impact.Setup(impact => impact.ValidateAsync(It.IsAny<SecurityMasterRevisionRecord>(), scope, It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((SecurityMasterRevisionRecord revision, SecurityMasterImpactScope _, string digest, bool _, CancellationToken _) =>
+        impact.GetAsync(scope, Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo => { var digest = callInfo.ArgAt<string>(1); return retained.GetValueOrDefault(digest); });
+        impact.ValidateAsync(Arg.Any<SecurityMasterRevisionRecord>(), scope, Arg.Any<string>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo =>
             {
+                var revision = callInfo.ArgAt<SecurityMasterRevisionRecord>(0);
+                var digest = callInfo.ArgAt<string>(2);
                 retained[digest].RevisionId.Should().Be(revision.RevisionId);
                 return retained[digest];
             });
-        impact.Setup(impact => impact.AcquireFinalizationLeaseAsync(It.IsAny<SecurityMasterRevisionRecord>(), scope, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new NoopLease());
-        var restatement = new Mock<IPeriodAwareRestatementResolver>();
-        restatement.Setup(resolver => resolver.ResolveAsync(It.IsAny<SecurityMasterRevisionPublishedEvent>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new SecurityMasterRestatementDecision(false, []));
-        var books = new Mock<IAffectedLedgerBookResolver>();
-        books.Setup(resolver => resolver.ResolveAsync(It.IsAny<SecurityMasterDownstreamImpactDto>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(Array.Empty<Guid>());
-        var workbenchQuery = new Mock<ISecurityMasterWorkbenchQueryService>();
-        workbenchQuery.Setup(query => query.GetInstrumentPassportAsync(It.IsAny<Guid>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Guid securityId, string? _, CancellationToken _) => new InstrumentPassportDto(
+        impact.AcquireFinalizationLeaseAsync(Arg.Any<SecurityMasterRevisionRecord>(), scope, Arg.Any<CancellationToken>())
+            .Returns(new NoopLease());
+        var restatement = Substitute.For<IPeriodAwareRestatementResolver>();
+        restatement.ResolveAsync(Arg.Any<SecurityMasterRevisionPublishedEvent>(), Arg.Any<CancellationToken>())
+            .Returns(new SecurityMasterRestatementDecision(false, []));
+        var books = Substitute.For<IAffectedLedgerBookResolver>();
+        books.ResolveAsync(Arg.Any<SecurityMasterDownstreamImpactDto>(), Arg.Any<CancellationToken>())
+            .Returns(Array.Empty<Guid>());
+        var workbenchQuery = Substitute.For<ISecurityMasterWorkbenchQueryService>();
+        workbenchQuery.GetInstrumentPassportAsync(Arg.Any<Guid>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo =>
+            {
+                var securityId = callInfo.ArgAt<Guid>(0);
+                return new InstrumentPassportDto(
                 securityId, Identity: null!, EconomicDefinition: new SecurityMasterEconomicDefinitionDrillInDto(
                     securityId, "CertificateOfDeposit", "USD", 1, effective, null,
                     null, null, null, null, null, null, null, null, null),
                 IdentifierSummary: null!, ProviderMappings: [], LifecycleEvents: [], CorporateActions: [],
-                Pricing: null!, Usage: null!, TrustPosture: null!, RetrievedAtUtc: effective));
+                Pricing: null!, Usage: null!, TrustPosture: null!, RetrievedAtUtc: effective);
+            });
         var workbench = new SecurityMasterWorkbenchCommandService(events, new PostgresOperatorOverridesStore(options),
-            Mock.Of<ISecurityMasterConflictAuthorityPolicy>(), Mock.Of<ISecurityMasterConflictService>(), workbenchQuery.Object,
-            workflows, revisions, restatement.Object, books.Object,
+            Substitute.For<ISecurityMasterConflictAuthorityPolicy>(), Substitute.For<ISecurityMasterConflictService>(), workbenchQuery,
+            workflows, revisions, restatement, books,
             [new ApprovedFieldEditCanonicalMergeHandler(revisions, NullLogger<ApprovedFieldEditCanonicalMergeHandler>.Instance, securities, canonical)],
-            NullLogger<SecurityMasterWorkbenchCommandService>.Instance, projectionStore: securities, impactPreview: impact.Object, impactScope: scopeAccessor.Object);
-        var evidence = new Mock<ISecurityRateRepairEvidenceResolver>();
-        evidence.Setup(evidence => evidence.ResolveAsync("synthetic-evidence", scope.TenantId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new SecurityRateRepairEvidence("synthetic-evidence", new string('b', 64)));
-        var service = new SecurityRateRepairService(batches, Mock.Of<ISecurityMasterQueryService>(), securities, revisions, workbench,
-            workflows, evidence.Object, impact.Object, ledger.Object);
+            NullLogger<SecurityMasterWorkbenchCommandService>.Instance, projectionStore: securities, impactPreview: impact, impactScope: scopeAccessor);
+        var evidence = Substitute.For<ISecurityRateRepairEvidenceResolver>();
+        evidence.ResolveAsync("synthetic-evidence", scope.TenantId, Arg.Any<CancellationToken>())
+            .Returns(new SecurityRateRepairEvidence("synthetic-evidence", new string('b', 64)));
+        var service = new SecurityRateRepairService(batches, Substitute.For<ISecurityMasterQueryService>(), securities, revisions, workbench,
+            workflows, evidence, impact, ledger);
         var maker = new SecurityRateRepairActor(scope.TenantId, scope.CompanyId, "maker", true);
         var checker = maker with { Actor = "checker" };
         var created = await service.CreateAsync(new(Guid.NewGuid(), new(accountId, bookId, "synthetic-fund", periodId.ToString("D")),

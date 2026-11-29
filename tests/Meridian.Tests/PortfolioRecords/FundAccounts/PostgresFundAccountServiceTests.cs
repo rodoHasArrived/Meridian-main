@@ -2,7 +2,7 @@ using FluentAssertions;
 using Meridian.Contracts.FundStructure;
 using Meridian.PortfolioRecords.FundAccounts;
 using Meridian.Storage.FundAccounts;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Tests.PortfolioRecords.FundAccounts;
 
@@ -11,33 +11,34 @@ public sealed class PostgresFundAccountServiceTests
     [Fact]
     public async Task CreateAccountAsync_AtomicCreateRefused_ThrowsWithoutUpserting()
     {
-        var store = new Mock<IFundAccountStore>(MockBehavior.Strict);
+        var store = Substitute.For<IFundAccountStore>();
         var request = MakeAccountRequest();
-        store.Setup(s => s.TryCreateAccountAsync(It.Is<AccountSummaryDto>(a => a.AccountId == request.AccountId), default))
-            .ReturnsAsync(false);
-        var service = new PostgresFundAccountService(store.Object);
+        store.TryCreateAccountAsync(Arg.Is<AccountSummaryDto>(a => a.AccountId == request.AccountId), default)
+            .Returns(false);
+        var service = new PostgresFundAccountService(store);
 
         var act = () => service.CreateAccountAsync(request);
 
         await act.Should().ThrowAsync<InvalidOperationException>().WithMessage($"Account {request.AccountId} already exists.");
-        store.VerifyAll();
-        store.VerifyNoOtherCalls();
+        _ = store.Received(1).TryCreateAccountAsync(Arg.Is<AccountSummaryDto>(a => a.AccountId == request.AccountId), default);
+        store.ReceivedCalls().Should().HaveCount(1, "nothing is upserted after the atomic create is refused");
     }
 
     [Fact]
     public async Task RecordBalanceSnapshotAsync_FundAccount_RetainsFundScope()
     {
-        var store = new Mock<IFundAccountStore>(MockBehavior.Strict);
+        var store = Substitute.For<IFundAccountStore>();
         var account = MakeAccount();
-        store.Setup(s => s.GetAccountAsync(account.AccountId, default)).ReturnsAsync(account);
-        store.Setup(s => s.InsertBalanceSnapshotAsync(It.Is<AccountBalanceSnapshotDto>(snapshot => snapshot.FundId == account.FundId), default))
+        store.GetAccountAsync(account.AccountId, default).Returns(account);
+        store.InsertBalanceSnapshotAsync(Arg.Is<AccountBalanceSnapshotDto>(snapshot => snapshot.FundId == account.FundId), default)
             .Returns(Task.CompletedTask);
-        var service = new PostgresFundAccountService(store.Object);
+        var service = new PostgresFundAccountService(store);
 
         var snapshot = await service.RecordBalanceSnapshotAsync(new(account.AccountId, new(2026, 10, 7), "USD", 125m, "manual"));
 
         snapshot.FundId.Should().Be(account.FundId);
-        store.VerifyAll();
+        _ = store.Received().GetAccountAsync(account.AccountId, default);
+        _ = store.Received().InsertBalanceSnapshotAsync(Arg.Is<AccountBalanceSnapshotDto>(snapshot => snapshot.FundId == account.FundId), default);
     }
 
     [Theory]
@@ -49,16 +50,16 @@ public sealed class PostgresFundAccountServiceTests
     [InlineData("margin")]
     public async Task ChildMutation_UnknownAccount_RejectsBeforeWriting(string operation)
     {
-        var store = new Mock<IFundAccountStore>(MockBehavior.Strict);
+        var store = Substitute.For<IFundAccountStore>();
         var accountId = Guid.NewGuid();
-        store.Setup(s => s.GetAccountAsync(accountId, default)).ReturnsAsync((AccountSummaryDto?)null);
-        var service = new PostgresFundAccountService(store.Object);
+        store.GetAccountAsync(accountId, default).Returns((AccountSummaryDto?)null);
+        var service = new PostgresFundAccountService(store);
 
         var act = () => MutateAsync(service, operation, accountId);
 
         await act.Should().ThrowAsync<InvalidOperationException>().WithMessage($"Account {accountId} not found.");
-        store.VerifyAll();
-        store.VerifyNoOtherCalls();
+        _ = store.Received(1).GetAccountAsync(accountId, default);
+        store.ReceivedCalls().Should().HaveCount(1, "nothing is written for an unknown account");
     }
 
     [Theory]
@@ -74,22 +75,22 @@ public sealed class PostgresFundAccountServiceTests
     [InlineData("margin")]
     public async Task Mutation_PreCancelledToken_DoesNotAccessStore(string operation)
     {
-        var store = new Mock<IFundAccountStore>(MockBehavior.Strict);
-        var service = new PostgresFundAccountService(store.Object);
+        var store = Substitute.For<IFundAccountStore>();
+        var service = new PostgresFundAccountService(store);
         using var cancelled = new CancellationTokenSource();
         cancelled.Cancel();
 
         var act = () => MutateAsync(service, operation, Guid.NewGuid(), cancelled.Token);
 
         await act.Should().ThrowAsync<OperationCanceledException>();
-        store.VerifyNoOtherCalls();
+        store.ReceivedCalls().Should().BeEmpty();
     }
 
     [Fact]
     public async Task IngestBankStatementAsync_ForeignAccountLine_RejectsBeforeAccessingStore()
     {
-        var store = new Mock<IFundAccountStore>(MockBehavior.Strict);
-        var service = new PostgresFundAccountService(store.Object);
+        var store = Substitute.For<IFundAccountStore>();
+        var service = new PostgresFundAccountService(store);
         var batchId = Guid.NewGuid();
         var date = new DateOnly(2026, 10, 7);
         var line = new BankStatementLineDto(Guid.NewGuid(), batchId, Guid.NewGuid(), date, date, 50m, "USD", "credit", "Deposit", null, null);
@@ -97,22 +98,22 @@ public sealed class PostgresFundAccountServiceTests
         var act = () => service.IngestBankStatementAsync(new(batchId, Guid.NewGuid(), date, "Bank", null, [line], "ops"));
 
         await act.Should().ThrowAsync<ArgumentException>();
-        store.VerifyNoOtherCalls();
+        store.ReceivedCalls().Should().BeEmpty();
     }
 
     [Fact]
     public async Task GetSyncHistoryAsync_CapabilityWithWhitespace_PassesNormalizedFilter()
     {
-        var store = new Mock<IFundAccountStore>(MockBehavior.Strict);
+        var store = Substitute.For<IFundAccountStore>();
         var accountId = Guid.NewGuid();
-        store.Setup(s => s.GetSyncHistoryAsync(accountId, "balances", default)).ReturnsAsync(Array.Empty<AccountSyncHistoryEntryDto>());
-        var service = new PostgresFundAccountService(store.Object);
+        store.GetSyncHistoryAsync(accountId, "balances", default).Returns(Array.Empty<AccountSyncHistoryEntryDto>());
+        var service = new PostgresFundAccountService(store);
 
         await service.GetSyncHistoryAsync(accountId, " balances ");
         await service.GetLatestSyncHistoryAsync(accountId, " balances ");
 
-        store.Verify(s => s.GetSyncHistoryAsync(accountId, "balances", default), Times.Exactly(2));
-        store.VerifyNoOtherCalls();
+        _ = store.Received(2).GetSyncHistoryAsync(accountId, "balances", default);
+        store.ReceivedCalls().Should().HaveCount(2, "no calls beyond those verified above are expected");
     }
 
     private static Task MutateAsync(PostgresFundAccountService service, string operation, Guid accountId, CancellationToken ct = default)

@@ -9,7 +9,7 @@ using Meridian.Infrastructure.DataSources;
 using Meridian.Ui.Shared.Services;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Moq;
+using NSubstitute;
 using CoreConfigStore = Meridian.Application.UI.ConfigStore;
 using ModuleCredentialStore = Meridian.Core.Contracts.IProviderCredentialStore;
 
@@ -61,7 +61,7 @@ public sealed class ProviderModuleRuntimeCredentialTests : IDisposable
         }
 
         var vault = ObserveReads(store);
-        using var services = CreateServices(vault.Object);
+        using var services = CreateServices(vault);
         using var observation = new ProbeObservation();
         var modules = services.GetRequiredService<IProviderModuleSetupService>();
 
@@ -75,7 +75,7 @@ public sealed class ProviderModuleRuntimeCredentialTests : IDisposable
         status.CredentialStatus.Should().NotBeEmpty().And.OnlyContain(key => !key.HasValue);
         status.LastTestResult.Should().Contain("tenant-aware");
         observation.AssertUnused();
-        vault.VerifyNoOtherCalls();
+        vault.ReceivedCalls().Should().BeEmpty();
     }
 
     [Theory]
@@ -85,7 +85,7 @@ public sealed class ProviderModuleRuntimeCredentialTests : IDisposable
     {
         var store = await SetupAsync(savedCredentials: true);
         var vault = ObserveReads(store);
-        using var services = CreateServices(vault.Object);
+        using var services = CreateServices(vault);
         var modules = services.GetRequiredService<IProviderModuleSetupService>();
         using var observation = new ProbeObservation();
         if (corrupt)
@@ -106,7 +106,7 @@ public sealed class ProviderModuleRuntimeCredentialTests : IDisposable
             await list.Should().ThrowAsync<IOException>();
         }
         observation.AssertUnused();
-        vault.VerifyNoOtherCalls();
+        vault.ReceivedCalls().Should().BeEmpty();
     }
 
     [Theory]
@@ -206,11 +206,11 @@ public sealed class ProviderModuleRuntimeCredentialTests : IDisposable
         new ProviderConnectionService(Config).UpsertForTenantAsync(new CreateProviderConnectionRequest(
             "owned", "alpaca", "Synthetic owned connection", ExternalAccountId: "account-a"), "tenant-a", "paper", ct);
 
-    private static Mock<IProviderCredentialStore> ObserveReads(FileProviderCredentialStore store)
+    private static IProviderCredentialStore ObserveReads(FileProviderCredentialStore store)
     {
-        var result = new Mock<IProviderCredentialStore>(MockBehavior.Strict);
-        result.Setup(value => value.ReadForProviderAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .Returns((string providerId, CancellationToken ct) => store.ReadForProviderAsync(providerId, ct));
+        var result = Substitute.For<IProviderCredentialStore>();
+        result.ReadForProviderAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo => { var providerId = callInfo.ArgAt<string>(0); var ct = callInfo.ArgAt<CancellationToken>(1); return store.ReadForProviderAsync(providerId, ct); });
         return result;
     }
 

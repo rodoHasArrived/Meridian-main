@@ -29,12 +29,11 @@ produced by this skill must pass the `meridian-code-review` Lens 4 (Test Code Qu
 |------|---------|---------|
 | xUnit | Test runner | `xunit` |
 | FluentAssertions | Assertion library | `FluentAssertions` |
-| Moq | Mocking | `Moq` |
-| NSubstitute | Alternative mocking | `NSubstitute` |
+| NSubstitute | Mocking (the only mocking library) | `NSubstitute` |
 | coverlet | Coverage collection | `coverlet.collector` |
 
-Check the project's test project `.csproj` for which mock library is in use before choosing.
-Most tests in `Meridian.Tests` use Moq; WPF tests use NSubstitute.
+Every test project uses NSubstitute. Moq was removed (ci-health-021) and must not return: its 4.21
+release pulls Castle.Core 5.2.1, whose proxies cannot call interface default members.
 
 ---
 
@@ -151,10 +150,11 @@ Examples:
 ### Rule 6: No Shared Static Mutable State
 
 ```csharp
+using NSubstitute;
 // ✅ Correct — each test creates its own instance
 public sealed class FooTests
 {
-    private Foo CreateSut() => new Foo(new Mock<IBar>().Object);
+    private Foo CreateSut() => new Foo(Substitute.For<IBar>());
 
     [Fact]
     public async Task Method_Scenario_Expected()
@@ -187,26 +187,27 @@ public void Dispose() => Directory.Delete(_tempDir, recursive: true);
 ## Pattern A: Historical Provider Tests
 
 ```csharp
+using NSubstitute;
 namespace Meridian.Tests.Infrastructure.Providers;
 
 public sealed class MyProviderHistoricalDataProviderTests
 {
-    private readonly Mock<IOptionsMonitor<MyProviderOptions>> _options = new();
-    private readonly Mock<ILogger<MyProviderHistoricalDataProvider>> _logger = new();
-    private readonly Mock<HttpMessageHandler> _handler = new(MockBehavior.Strict);
+    private readonly IOptionsMonitor<MyProviderOptions> _options = Substitute.For<IOptionsMonitor<MyProviderOptions>>();
+    private readonly ILogger<MyProviderHistoricalDataProvider> _logger = Substitute.For<ILogger<MyProviderHistoricalDataProvider>>();
+    private readonly HttpMessageHandler _handler = Substitute.For<HttpMessageHandler>();
 
     private MyProviderHistoricalDataProvider CreateSut(
         MyProviderOptions? opts = null)
     {
-        _options.Setup(o => o.CurrentValue)
+        _options.CurrentValue
                 .Returns(opts ?? new MyProviderOptions { ApiKey = "test-key" });
 
-        var http = new HttpClient(_handler.Object)
+        var http = new HttpClient(_handler)
         {
             BaseAddress = new Uri("https://api.myprovider.com"),
         };
 
-        return new MyProviderHistoricalDataProvider(http, _options.Object, _logger.Object);
+        return new MyProviderHistoricalDataProvider(http, _options, _logger);
     }
 
     [Fact]
@@ -295,18 +296,20 @@ public sealed class MyProviderHistoricalDataProviderTests
 ## Pattern B: Streaming Provider Tests
 
 ```csharp
+using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 namespace Meridian.Tests.Infrastructure.Providers;
 
 public sealed class MyStreamingProviderClientTests : IAsyncDisposable
 {
-    private readonly Mock<WebSocketConnectionManager> _ws = new();
-    private readonly Mock<IOptionsMonitor<MyProviderOptions>> _options = new();
-    private readonly Mock<IMarketEventPublisher> _publisher = new();
-    private readonly Mock<ILogger<MyStreamingProviderClient>> _logger = new();
+    private readonly WebSocketConnectionManager _ws = Substitute.For<WebSocketConnectionManager>();
+    private readonly IOptionsMonitor<MyProviderOptions> _options = Substitute.For<IOptionsMonitor<MyProviderOptions>>();
+    private readonly IMarketEventPublisher _publisher = Substitute.For<IMarketEventPublisher>();
+    private readonly ILogger<MyStreamingProviderClient> _logger = Substitute.For<ILogger<MyStreamingProviderClient>>();
 
     public MyStreamingProviderClientTests()
     {
-        _options.Setup(o => o.CurrentValue).Returns(new MyProviderOptions
+        _options.CurrentValue.Returns(new MyProviderOptions
         {
             IsEnabled = true,
             WebSocketUri = new Uri("wss://test.example.com"),
@@ -314,12 +317,12 @@ public sealed class MyStreamingProviderClientTests : IAsyncDisposable
     }
 
     private MyStreamingProviderClient CreateSut() =>
-        new(_ws.Object, _options.Object, _publisher.Object, _logger.Object);
+        new(_ws, _options, _publisher, _logger);
 
     [Fact]
     public async Task ConnectAsync_Success_CallsWebSocketConnect()
     {
-        _ws.Setup(w => w.ConnectAsync(It.IsAny<Uri>(), It.IsAny<CancellationToken>()))
+        _ws.ConnectAsync(Arg.Any<Uri>(), Arg.Any<CancellationToken>())
            .Returns(Task.CompletedTask);
 
         await using var sut = CreateSut();
@@ -327,14 +330,14 @@ public sealed class MyStreamingProviderClientTests : IAsyncDisposable
 
         await sut.ConnectAsync(cts.Token);
 
-        _ws.Verify(w => w.ConnectAsync(
-            It.IsAny<Uri>(), It.IsAny<CancellationToken>()), Times.Once);
+        _ = _ws.Received(1).ConnectAsync(
+            Arg.Any<Uri>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
     public async Task ConnectAsync_WebSocketThrows_ThrowsConnectionException()
     {
-        _ws.Setup(w => w.ConnectAsync(It.IsAny<Uri>(), It.IsAny<CancellationToken>()))
+        _ws.ConnectAsync(Arg.Any<Uri>(), Arg.Any<CancellationToken>())
            .ThrowsAsync(new WebSocketException("Connection refused"));
 
         await using var sut = CreateSut();
@@ -348,9 +351,9 @@ public sealed class MyStreamingProviderClientTests : IAsyncDisposable
     [Fact]
     public async Task DisposeAsync_DoesNotHang()
     {
-        _ws.Setup(w => w.ConnectAsync(It.IsAny<Uri>(), It.IsAny<CancellationToken>()))
+        _ws.ConnectAsync(Arg.Any<Uri>(), Arg.Any<CancellationToken>())
            .Returns(Task.CompletedTask);
-        _ws.Setup(w => w.DisconnectAsync(It.IsAny<CancellationToken>()))
+        _ws.DisconnectAsync(Arg.Any<CancellationToken>())
            .Returns(Task.CompletedTask);
 
         var sut = CreateSut();
@@ -376,6 +379,7 @@ public sealed class MyStreamingProviderClientTests : IAsyncDisposable
 ## Pattern C: Storage Sink Tests
 
 ```csharp
+using NSubstitute;
 namespace Meridian.Tests.Storage;
 
 public sealed class JsonlStorageSinkTests : IDisposable
@@ -456,11 +460,11 @@ public sealed class JsonlStorageSinkTests : IDisposable
 
     private JsonlStorageSink CreateSut(StorageOptions options)
     {
-        var optMonitor = new Mock<IOptionsMonitor<StorageOptions>>();
-        optMonitor.Setup(o => o.CurrentValue).Returns(options);
+        var optMonitor = Substitute.For<IOptionsMonitor<StorageOptions>>();
+        optMonitor.CurrentValue.Returns(options);
 
-        var logger = new Mock<ILogger<JsonlStorageSink>>().Object;
-        return new JsonlStorageSink(optMonitor.Object, logger);
+        var logger = Substitute.For<ILogger<JsonlStorageSink>>();
+        return new JsonlStorageSink(optMonitor, logger);
     }
 }
 ```
@@ -470,21 +474,21 @@ public sealed class JsonlStorageSinkTests : IDisposable
 ## Pattern D: Pipeline / EventPipeline Tests
 
 ```csharp
+using NSubstitute;
 namespace Meridian.Tests.Application.Pipeline;
 
 public sealed class EventPipelineTests : IAsyncDisposable
 {
-    private readonly Mock<IStorageSink> _sink = new();
-    private readonly Mock<ILogger<EventPipeline>> _logger = new();
+    private readonly IStorageSink _sink = Substitute.For<IStorageSink>();
+    private readonly ILogger<EventPipeline> _logger = Substitute.For<ILogger<EventPipeline>>();
 
     [Fact]
     public async Task PublishAsync_ValidEvent_SinkReceivesEvent()
     {
         // Arrange
         var received = new List<MarketEvent>();
-        _sink.Setup(s => s.WriteAsync(It.IsAny<MarketEvent>(), It.IsAny<CancellationToken>()))
-             .Callback<MarketEvent, CancellationToken>((e, _) => received.Add(e))
-             .Returns(ValueTask.CompletedTask);
+        _sink.WriteAsync(Arg.Any<MarketEvent>(), Arg.Any<CancellationToken>())
+             .Returns(ValueTask.CompletedTask).AndDoes(callInfo => { var e = callInfo.ArgAt<MarketEvent>(0); received.Add(e); });
 
         await using var pipeline = CreateSut();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
@@ -502,9 +506,8 @@ public sealed class EventPipelineTests : IAsyncDisposable
     public async Task DisposeAsync_FlushesQueueBeforeExit()
     {
         var flushed = false;
-        _sink.Setup(s => s.FlushAsync(It.IsAny<CancellationToken>()))
-             .Callback(() => flushed = true)
-             .Returns(Task.CompletedTask);
+        _sink.FlushAsync(Arg.Any<CancellationToken>())
+             .Returns(Task.CompletedTask).AndDoes(_ => flushed = true);
 
         var pipeline = CreateSut();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
@@ -516,7 +519,7 @@ public sealed class EventPipelineTests : IAsyncDisposable
     }
 
     private EventPipeline CreateSut() =>
-        new(_sink.Object, _logger.Object);
+        new(_sink, _logger);
 
     public async ValueTask DisposeAsync() { /* cleanup */ }
 }

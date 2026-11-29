@@ -3,7 +3,7 @@ using Meridian.Execution.Models;
 using Meridian.Risk;
 using Meridian.Strategies.Services;
 using Meridian.Ui.Shared.Services;
-using Moq;
+using NSubstitute;
 using Xunit;
 
 namespace Meridian.Tests.Ui;
@@ -52,16 +52,15 @@ public sealed class AggregatePortfolioExposureProviderTests
     [Fact]
     public void GetSnapshot_AggregatesGrossNetAndPerSymbolExposure()
     {
-        var aggregate = new Mock<IAggregatePortfolioService>();
-        aggregate.Setup(a => a.GetAggregatedPositions(null)).Returns(
-        [
+        var aggregate = Substitute.For<IAggregatePortfolioService>();
+        aggregate.GetAggregatedPositions(null).Returns([
             Position("AAPL", longQty: 100m, shortQty: 0m, weightedAverageCost: 200m),
             Position("MSFT", longQty: 0m, shortQty: 50m, weightedAverageCost: 100m)
         ]);
-        var portfolioState = new Mock<IPortfolioState>();
-        portfolioState.SetupGet(p => p.PortfolioValue).Returns(150_000m);
+        var portfolioState = Substitute.For<IPortfolioState>();
+        portfolioState.PortfolioValue.Returns(150_000m);
 
-        var provider = new AggregatePortfolioExposureProvider(aggregate.Object, portfolioState.Object);
+        var provider = new AggregatePortfolioExposureProvider(aggregate, portfolioState);
         var snapshot = provider.GetSnapshot();
 
         snapshot.GrossExposure.Should().Be(25_000m, "AAPL 100×200 long + MSFT 50×100 short");
@@ -92,9 +91,8 @@ public sealed class AggregatePortfolioExposureProviderTests
             UnrealisedPnl: 0m,
             ContractMultiplier: 100m);
 
-        var aggregate = new Mock<IAggregatePortfolioService>();
-        aggregate.Setup(a => a.GetAggregatedPositions(null)).Returns(
-        [
+        var aggregate = Substitute.For<IAggregatePortfolioService>();
+        aggregate.GetAggregatedPositions(null).Returns([
             new AggregatedPosition(
                 Symbol: "AAPL240119C00150000",
                 TotalQuantity: 100m,
@@ -105,7 +103,7 @@ public sealed class AggregatePortfolioExposureProviderTests
                 Contributions: [contribution])
         ]);
 
-        var provider = new AggregatePortfolioExposureProvider(aggregate.Object);
+        var provider = new AggregatePortfolioExposureProvider(aggregate);
         var exposure = provider.GetSnapshot().GetSymbolExposure("AAPL240119C00150000");
 
         exposure.GrossExposure.Should().Be(50_000m, "100 contracts x $5 x 100 multiplier");
@@ -117,13 +115,12 @@ public sealed class AggregatePortfolioExposureProviderTests
     {
         // Long 100 @ 100 and short 90 @ 200 in the same symbol: the netted weighted
         // average cost is meaningless (negative), but gross exposure is 10k + 18k = 28k.
-        var aggregate = new Mock<IAggregatePortfolioService>();
-        aggregate.Setup(a => a.GetAggregatedPositions(null)).Returns(
-        [
+        var aggregate = Substitute.For<IAggregatePortfolioService>();
+        aggregate.GetAggregatedPositions(null).Returns([
             Position("AAPL", (100m, 100m), (-90m, 200m))
         ]);
 
-        var provider = new AggregatePortfolioExposureProvider(aggregate.Object);
+        var provider = new AggregatePortfolioExposureProvider(aggregate);
         var snapshot = provider.GetSnapshot();
 
         snapshot.GrossExposure.Should().Be(28_000m, "each lot contributes its absolute quantity at its own cost");
@@ -135,13 +132,12 @@ public sealed class AggregatePortfolioExposureProviderTests
     [Fact]
     public void GetSnapshot_WithoutPortfolioState_FallsBackToGrossExposure()
     {
-        var aggregate = new Mock<IAggregatePortfolioService>();
-        aggregate.Setup(a => a.GetAggregatedPositions(null)).Returns(
-        [
+        var aggregate = Substitute.For<IAggregatePortfolioService>();
+        aggregate.GetAggregatedPositions(null).Returns([
             Position("AAPL", longQty: 10m, shortQty: 0m, weightedAverageCost: 100m)
         ]);
 
-        var provider = new AggregatePortfolioExposureProvider(aggregate.Object, portfolioState: null);
+        var provider = new AggregatePortfolioExposureProvider(aggregate, portfolioState: null);
         var snapshot = provider.GetSnapshot();
 
         snapshot.PortfolioValue.Should().Be(1_000m, "portfolio value falls back to gross exposure so concentration stays defined");
@@ -150,10 +146,10 @@ public sealed class AggregatePortfolioExposureProviderTests
     [Fact]
     public void GetSnapshot_EmptyPortfolio_ReturnsZeroedSnapshot()
     {
-        var aggregate = new Mock<IAggregatePortfolioService>();
-        aggregate.Setup(a => a.GetAggregatedPositions(null)).Returns([]);
+        var aggregate = Substitute.For<IAggregatePortfolioService>();
+        aggregate.GetAggregatedPositions(null).Returns([]);
 
-        var provider = new AggregatePortfolioExposureProvider(aggregate.Object);
+        var provider = new AggregatePortfolioExposureProvider(aggregate);
         var snapshot = provider.GetSnapshot();
 
         snapshot.GrossExposure.Should().Be(0m);
@@ -163,14 +159,13 @@ public sealed class AggregatePortfolioExposureProviderTests
     [Fact]
     public void GetSnapshot_ReservesExposureForWorkingOrders()
     {
-        var aggregate = new Mock<IAggregatePortfolioService>();
-        aggregate.Setup(a => a.GetAggregatedPositions(null)).Returns([]);
+        var aggregate = Substitute.For<IAggregatePortfolioService>();
+        aggregate.GetAggregatedPositions(null).Returns([]);
 
         // An accepted-but-unfilled limit buy: 100 x $600 = $60k of working exposure that
         // must be reserved, or a second identical order would also see a flat book.
-        var orderManager = new Mock<Meridian.Execution.Sdk.IOrderManager>();
-        orderManager.Setup(m => m.GetExposureReservingOrders()).Returns(
-        [
+        var orderManager = Substitute.For<Meridian.Execution.Sdk.IOrderManager>();
+        orderManager.GetExposureReservingOrders().Returns([
             new Meridian.Execution.Sdk.OrderState
             {
                 OrderId = "working-1",
@@ -185,8 +180,8 @@ public sealed class AggregatePortfolioExposureProviderTests
         ]);
 
         var provider = new AggregatePortfolioExposureProvider(
-            aggregate.Object,
-            orderManagerAccessor: () => orderManager.Object);
+            aggregate,
+            orderManagerAccessor: () => orderManager);
         var snapshot = provider.GetSnapshot();
 
         snapshot.GrossExposure.Should().Be(60_000m, "working orders reserve their projected exposure");
@@ -200,15 +195,13 @@ public sealed class AggregatePortfolioExposureProviderTests
     {
         // The filled 40 shares are already carried by the position below; only the
         // remaining 60 x $100 = $6k may be reserved again.
-        var aggregate = new Mock<IAggregatePortfolioService>();
-        aggregate.Setup(a => a.GetAggregatedPositions(null)).Returns(
-        [
+        var aggregate = Substitute.For<IAggregatePortfolioService>();
+        aggregate.GetAggregatedPositions(null).Returns([
             Position("AAPL", longQty: 40m, shortQty: 0m, weightedAverageCost: 100m)
         ]);
 
-        var orderManager = new Mock<Meridian.Execution.Sdk.IOrderManager>();
-        orderManager.Setup(m => m.GetExposureReservingOrders()).Returns(
-        [
+        var orderManager = Substitute.For<Meridian.Execution.Sdk.IOrderManager>();
+        orderManager.GetExposureReservingOrders().Returns([
             new Meridian.Execution.Sdk.OrderState
             {
                 OrderId = "working-2",
@@ -224,8 +217,8 @@ public sealed class AggregatePortfolioExposureProviderTests
         ]);
 
         var provider = new AggregatePortfolioExposureProvider(
-            aggregate.Object,
-            orderManagerAccessor: () => orderManager.Object);
+            aggregate,
+            orderManagerAccessor: () => orderManager);
 
         provider.GetSnapshot().GrossExposure.Should().Be(
             10_000m,
@@ -235,14 +228,13 @@ public sealed class AggregatePortfolioExposureProviderTests
     [Fact]
     public void GetSnapshot_WorkingOrder_ReservesBrokerNativeRoutedNotional()
     {
-        var aggregate = new Mock<IAggregatePortfolioService>();
-        aggregate.Setup(a => a.GetAggregatedPositions(null)).Returns([]);
+        var aggregate = Substitute.For<IAggregatePortfolioService>();
+        aggregate.GetAggregatedPositions(null).Returns([]);
 
         // Alpaca-style notional sizing: the gateway routes $500k and discards quantity,
         // so reserving quantity x price would hold back roughly one share.
-        var orderManager = new Mock<Meridian.Execution.Sdk.IOrderManager>();
-        orderManager.Setup(m => m.GetExposureReservingOrders()).Returns(
-        [
+        var orderManager = Substitute.For<Meridian.Execution.Sdk.IOrderManager>();
+        orderManager.GetExposureReservingOrders().Returns([
             new Meridian.Execution.Sdk.OrderState
             {
                 OrderId = "notional-1",
@@ -257,8 +249,8 @@ public sealed class AggregatePortfolioExposureProviderTests
         ]);
 
         var provider = new AggregatePortfolioExposureProvider(
-            aggregate.Object,
-            orderManagerAccessor: () => orderManager.Object);
+            aggregate,
+            orderManagerAccessor: () => orderManager);
 
         provider.GetSnapshot().GrossExposure.Should().Be(
             500_000m,
@@ -268,12 +260,11 @@ public sealed class AggregatePortfolioExposureProviderTests
     [Fact]
     public void GetSnapshot_WorkingFaceValueOrder_UsesPercentageOfPar()
     {
-        var aggregate = new Mock<IAggregatePortfolioService>();
-        aggregate.Setup(a => a.GetAggregatedPositions(null)).Returns([]);
+        var aggregate = Substitute.For<IAggregatePortfolioService>();
+        aggregate.GetAggregatedPositions(null).Returns([]);
 
-        var orderManager = new Mock<Meridian.Execution.Sdk.IOrderManager>();
-        orderManager.Setup(m => m.GetExposureReservingOrders()).Returns(
-        [
+        var orderManager = Substitute.For<Meridian.Execution.Sdk.IOrderManager>();
+        orderManager.GetExposureReservingOrders().Returns([
             new Meridian.Execution.Sdk.OrderState
             {
                 OrderId = "treasury-1",
@@ -289,8 +280,8 @@ public sealed class AggregatePortfolioExposureProviderTests
         ]);
 
         var provider = new AggregatePortfolioExposureProvider(
-            aggregate.Object,
-            orderManagerAccessor: () => orderManager.Object);
+            aggregate,
+            orderManagerAccessor: () => orderManager);
 
         var snapshot = provider.GetSnapshot();
         snapshot.GrossExposure.Should().Be(101_250m);
@@ -302,15 +293,14 @@ public sealed class AggregatePortfolioExposureProviderTests
     [Fact]
     public void GetSnapshot_NotionalOrderPartialFill_RetiresReserveByFilledDollars()
     {
-        var aggregate = new Mock<IAggregatePortfolioService>();
-        aggregate.Setup(a => a.GetAggregatedPositions(null)).Returns([]);
+        var aggregate = Substitute.For<IAggregatePortfolioService>();
+        aggregate.GetAggregatedPositions(null).Returns([]);
 
         // A $500k dollar-sized order submitted with a placeholder quantity of 1 receives a
         // one-share partial fill at $100. Retiring by quantity would drop the entire
         // reserve while $499,900 is still working at the broker.
-        var orderManager = new Mock<Meridian.Execution.Sdk.IOrderManager>();
-        orderManager.Setup(m => m.GetExposureReservingOrders()).Returns(
-        [
+        var orderManager = Substitute.For<Meridian.Execution.Sdk.IOrderManager>();
+        orderManager.GetExposureReservingOrders().Returns([
             new Meridian.Execution.Sdk.OrderState
             {
                 OrderId = "notional-partial",
@@ -327,8 +317,8 @@ public sealed class AggregatePortfolioExposureProviderTests
         ]);
 
         var provider = new AggregatePortfolioExposureProvider(
-            aggregate.Object,
-            orderManagerAccessor: () => orderManager.Object);
+            aggregate,
+            orderManagerAccessor: () => orderManager);
 
         provider.GetSnapshot().GrossExposure.Should().Be(
             499_900m,
@@ -342,9 +332,8 @@ public sealed class AggregatePortfolioExposureProviderTests
         // the sell's full notional on top would report $150k and could trip the Critical
         // gross-exposure breaker on an unrelated order.
         var account = Guid.Parse("55555555-5555-5555-5555-555555555555");
-        var aggregate = new Mock<IAggregatePortfolioService>();
-        aggregate.Setup(a => a.GetAggregatedPositions(null)).Returns(
-        [
+        var aggregate = Substitute.For<IAggregatePortfolioService>();
+        aggregate.GetAggregatedPositions(null).Returns([
             new AggregatedPosition(
                 Symbol: "AAPL",
                 TotalQuantity: 1_000m,
@@ -355,9 +344,8 @@ public sealed class AggregatePortfolioExposureProviderTests
                 Contributions: [new RunPositionContribution("run-a", account.ToString("D"), 1_000m, 100m, 0m)])
         ]);
 
-        var orderManager = new Mock<Meridian.Execution.Sdk.IOrderManager>();
-        orderManager.Setup(m => m.GetExposureReservingOrders()).Returns(
-        [
+        var orderManager = Substitute.For<Meridian.Execution.Sdk.IOrderManager>();
+        orderManager.GetExposureReservingOrders().Returns([
             new Meridian.Execution.Sdk.OrderState
             {
                 OrderId = "reducing-sell",
@@ -373,8 +361,8 @@ public sealed class AggregatePortfolioExposureProviderTests
         ]);
 
         var provider = new AggregatePortfolioExposureProvider(
-            aggregate.Object,
-            orderManagerAccessor: () => orderManager.Object);
+            aggregate,
+            orderManagerAccessor: () => orderManager);
 
         provider.GetSnapshot().GrossExposure.Should().Be(
             100_000m,
@@ -388,9 +376,8 @@ public sealed class AggregatePortfolioExposureProviderTests
         // so the maximum gross this can reach is $100k — the $50k beyond the flat point
         // is new exposure, the rest merely unwinds.
         var account = Guid.Parse("66666666-6666-6666-6666-666666666666");
-        var aggregate = new Mock<IAggregatePortfolioService>();
-        aggregate.Setup(a => a.GetAggregatedPositions(null)).Returns(
-        [
+        var aggregate = Substitute.For<IAggregatePortfolioService>();
+        aggregate.GetAggregatedPositions(null).Returns([
             new AggregatedPosition(
                 Symbol: "AAPL",
                 TotalQuantity: 1_000m,
@@ -401,9 +388,8 @@ public sealed class AggregatePortfolioExposureProviderTests
                 Contributions: [new RunPositionContribution("run-a", account.ToString("D"), 1_000m, 100m, 0m)])
         ]);
 
-        var orderManager = new Mock<Meridian.Execution.Sdk.IOrderManager>();
-        orderManager.Setup(m => m.GetExposureReservingOrders()).Returns(
-        [
+        var orderManager = Substitute.For<Meridian.Execution.Sdk.IOrderManager>();
+        orderManager.GetExposureReservingOrders().Returns([
             new Meridian.Execution.Sdk.OrderState
             {
                 OrderId = "crossing-sell",
@@ -419,8 +405,8 @@ public sealed class AggregatePortfolioExposureProviderTests
         ]);
 
         var provider = new AggregatePortfolioExposureProvider(
-            aggregate.Object,
-            orderManagerAccessor: () => orderManager.Object);
+            aggregate,
+            orderManagerAccessor: () => orderManager);
 
         provider.GetSnapshot().GrossExposure.Should().Be(100_000m);
     }
@@ -432,9 +418,8 @@ public sealed class AggregatePortfolioExposureProviderTests
         // so reserving them one at a time (0 for the first, $40k for the second) would
         // report $140k and could trip the Critical gross ceiling.
         var account = Guid.Parse("77777777-7777-7777-7777-777777777777");
-        var aggregate = new Mock<IAggregatePortfolioService>();
-        aggregate.Setup(a => a.GetAggregatedPositions(null)).Returns(
-        [
+        var aggregate = Substitute.For<IAggregatePortfolioService>();
+        aggregate.GetAggregatedPositions(null).Returns([
             new AggregatedPosition(
                 Symbol: "AAPL",
                 TotalQuantity: 1_000m,
@@ -458,12 +443,12 @@ public sealed class AggregatePortfolioExposureProviderTests
             CreatedAt = DateTimeOffset.UtcNow
         };
 
-        var orderManager = new Mock<Meridian.Execution.Sdk.IOrderManager>();
-        orderManager.Setup(m => m.GetExposureReservingOrders()).Returns([Sell("sell-1"), Sell("sell-2")]);
+        var orderManager = Substitute.For<Meridian.Execution.Sdk.IOrderManager>();
+        orderManager.GetExposureReservingOrders().Returns([Sell("sell-1"), Sell("sell-2")]);
 
         var provider = new AggregatePortfolioExposureProvider(
-            aggregate.Object,
-            orderManagerAccessor: () => orderManager.Object);
+            aggregate,
+            orderManagerAccessor: () => orderManager);
 
         provider.GetSnapshot().GrossExposure.Should().Be(
             100_000m,
@@ -477,8 +462,8 @@ public sealed class AggregatePortfolioExposureProviderTests
         // but either can fill alone and create $100k of exposure. Reserving the net would
         // understate the book and let another order breach the ceiling.
         var account = Guid.Parse("88888888-8888-8888-8888-888888888888");
-        var aggregate = new Mock<IAggregatePortfolioService>();
-        aggregate.Setup(a => a.GetAggregatedPositions(null)).Returns([]);
+        var aggregate = Substitute.For<IAggregatePortfolioService>();
+        aggregate.GetAggregatedPositions(null).Returns([]);
 
         Meridian.Execution.Sdk.OrderState Order(string id, Meridian.Execution.Sdk.OrderSide side) => new()
         {
@@ -493,16 +478,15 @@ public sealed class AggregatePortfolioExposureProviderTests
             CreatedAt = DateTimeOffset.UtcNow
         };
 
-        var orderManager = new Mock<Meridian.Execution.Sdk.IOrderManager>();
-        orderManager.Setup(m => m.GetExposureReservingOrders()).Returns(
-        [
+        var orderManager = Substitute.For<Meridian.Execution.Sdk.IOrderManager>();
+        orderManager.GetExposureReservingOrders().Returns([
             Order("buy-1", Meridian.Execution.Sdk.OrderSide.Buy),
             Order("sell-1", Meridian.Execution.Sdk.OrderSide.Sell)
         ]);
 
         var provider = new AggregatePortfolioExposureProvider(
-            aggregate.Object,
-            orderManagerAccessor: () => orderManager.Object);
+            aggregate,
+            orderManagerAccessor: () => orderManager);
 
         provider.GetSnapshot().GrossExposure.Should().Be(
             100_000m,
@@ -517,9 +501,8 @@ public sealed class AggregatePortfolioExposureProviderTests
         // per-account attribution.
         var longAccount = Guid.Parse("33333333-3333-3333-3333-333333333333");
         var shortAccount = Guid.Parse("44444444-4444-4444-4444-444444444444");
-        var aggregate = new Mock<IAggregatePortfolioService>();
-        aggregate.Setup(a => a.GetAggregatedPositions(null)).Returns(
-        [
+        var aggregate = Substitute.For<IAggregatePortfolioService>();
+        aggregate.GetAggregatedPositions(null).Returns([
             new AggregatedPosition(
                 Symbol: "AAPL",
                 TotalQuantity: 100m,
@@ -534,7 +517,7 @@ public sealed class AggregatePortfolioExposureProviderTests
                 ])
         ]);
 
-        var exposure = new AggregatePortfolioExposureProvider(aggregate.Object)
+        var exposure = new AggregatePortfolioExposureProvider(aggregate)
             .GetSnapshot()
             .GetSymbolExposure("AAPL");
 
@@ -547,25 +530,25 @@ public sealed class AggregatePortfolioExposureProviderTests
     [Fact]
     public void GetSnapshot_WithRegistry_SumsPortfolioValueAcrossRegisteredPortfolios()
     {
-        var aggregate = new Mock<IAggregatePortfolioService>();
-        aggregate.Setup(a => a.GetAggregatedPositions(null)).Returns([]);
+        var aggregate = Substitute.For<IAggregatePortfolioService>();
+        aggregate.GetAggregatedPositions(null).Returns([]);
 
         // Positions aggregate across every registered portfolio, so the concentration
         // denominator must too — not just the host state's own value.
-        var host = new Mock<IMultiAccountPortfolioState>();
-        host.SetupGet(p => p.PortfolioValue).Returns(100_000m);
-        var secondRun = new Mock<IMultiAccountPortfolioState>();
-        secondRun.SetupGet(p => p.PortfolioValue).Returns(50_000m);
+        var host = Substitute.For<IMultiAccountPortfolioState>();
+        host.PortfolioValue.Returns(100_000m);
+        var secondRun = Substitute.For<IMultiAccountPortfolioState>();
+        secondRun.PortfolioValue.Returns(50_000m);
 
         var registry = new Meridian.Execution.Services.PortfolioRegistry();
-        registry.Register("workstation-paper", host.Object);
-        registry.Register("strategy-run", secondRun.Object);
+        registry.Register("workstation-paper", host);
+        registry.Register("strategy-run", secondRun);
         // The same instance under a second run id must not double-count.
-        registry.Register("strategy-run-alias", secondRun.Object);
+        registry.Register("strategy-run-alias", secondRun);
 
         var provider = new AggregatePortfolioExposureProvider(
-            aggregate.Object,
-            portfolioState: host.Object,
+            aggregate,
+            portfolioState: host,
             registry: registry);
 
         provider.GetSnapshot().PortfolioValue.Should().Be(
@@ -576,24 +559,24 @@ public sealed class AggregatePortfolioExposureProviderTests
     [Fact]
     public void GetSnapshot_WithRegistry_SumsPortfolioValueSigned()
     {
-        var aggregate = new Mock<IAggregatePortfolioService>();
-        aggregate.Setup(a => a.GetAggregatedPositions(null)).Returns([]);
+        var aggregate = Substitute.For<IAggregatePortfolioService>();
+        aggregate.GetAggregatedPositions(null).Returns([]);
 
         // A run carrying negative net asset value reduces what the book is actually worth.
         // Skipping it would inflate the concentration denominator and quietly loosen every
         // percentage-of-portfolio limit at exactly the moment the book is impaired.
-        var host = new Mock<IMultiAccountPortfolioState>();
-        host.SetupGet(p => p.PortfolioValue).Returns(100_000m);
-        var impairedRun = new Mock<IMultiAccountPortfolioState>();
-        impairedRun.SetupGet(p => p.PortfolioValue).Returns(-30_000m);
+        var host = Substitute.For<IMultiAccountPortfolioState>();
+        host.PortfolioValue.Returns(100_000m);
+        var impairedRun = Substitute.For<IMultiAccountPortfolioState>();
+        impairedRun.PortfolioValue.Returns(-30_000m);
 
         var registry = new Meridian.Execution.Services.PortfolioRegistry();
-        registry.Register("workstation-paper", host.Object);
-        registry.Register("impaired-run", impairedRun.Object);
+        registry.Register("workstation-paper", host);
+        registry.Register("impaired-run", impairedRun);
 
         var provider = new AggregatePortfolioExposureProvider(
-            aggregate.Object,
-            portfolioState: host.Object,
+            aggregate,
+            portfolioState: host,
             registry: registry);
 
         provider.GetSnapshot().PortfolioValue.Should().Be(
@@ -608,9 +591,8 @@ public sealed class AggregatePortfolioExposureProviderTests
         // close has no book of its own to net against. Bucketing it under its fund id
         // would reserve the whole sell as new exposure on top of the long it retires.
         var fundAccountId = Guid.Parse("cccccccc-cccc-cccc-cccc-cccccccccccc");
-        var aggregate = new Mock<IAggregatePortfolioService>();
-        aggregate.Setup(a => a.GetAggregatedPositions(null)).Returns(
-        [
+        var aggregate = Substitute.For<IAggregatePortfolioService>();
+        aggregate.GetAggregatedPositions(null).Returns([
             new AggregatedPosition(
                 Symbol: "AAPL",
                 TotalQuantity: 100m,
@@ -624,9 +606,8 @@ public sealed class AggregatePortfolioExposureProviderTests
                 ])
         ]);
 
-        var orderManager = new Mock<Meridian.Execution.Sdk.IOrderManager>();
-        orderManager.Setup(m => m.GetExposureReservingOrders()).Returns(
-        [
+        var orderManager = Substitute.For<Meridian.Execution.Sdk.IOrderManager>();
+        orderManager.GetExposureReservingOrders().Returns([
             new Meridian.Execution.Sdk.OrderState
             {
                 OrderId = "close-1",
@@ -642,8 +623,8 @@ public sealed class AggregatePortfolioExposureProviderTests
         ]);
 
         var provider = new AggregatePortfolioExposureProvider(
-            aggregate.Object,
-            orderManagerAccessor: () => orderManager.Object);
+            aggregate,
+            orderManagerAccessor: () => orderManager);
         var snapshot = provider.GetSnapshot();
 
         snapshot.GetSymbolExposure("AAPL").GrossExposure.Should().Be(
@@ -654,8 +635,8 @@ public sealed class AggregatePortfolioExposureProviderTests
     [Fact]
     public void TryGetReferencePrice_IgnoresAMarkOlderThanTheFreshnessBound()
     {
-        var aggregate = new Mock<IAggregatePortfolioService>();
-        aggregate.Setup(a => a.GetAggregatedPositions(null)).Returns([]);
+        var aggregate = Substitute.For<IAggregatePortfolioService>();
+        aggregate.GetAggregatedPositions(null).Returns([]);
 
         var now = new DateTimeOffset(2026, 7, 28, 15, 0, 0, TimeSpan.Zero);
         var quotes = new Meridian.Domain.Collectors.QuoteCollector(
@@ -669,7 +650,7 @@ public sealed class AggregatePortfolioExposureProviderTests
             AskSize: 100, Source: "TEST"));
 
         var provider = new AggregatePortfolioExposureProvider(
-            aggregate.Object,
+            aggregate,
             quotes: quotes,
             markMaxAge: TimeSpan.FromMinutes(5),
             clock: () => now);
@@ -683,8 +664,8 @@ public sealed class AggregatePortfolioExposureProviderTests
     [Fact]
     public void TryGetReferencePrice_UsesAMarkInsideTheFreshnessBound()
     {
-        var aggregate = new Mock<IAggregatePortfolioService>();
-        aggregate.Setup(a => a.GetAggregatedPositions(null)).Returns([]);
+        var aggregate = Substitute.For<IAggregatePortfolioService>();
+        aggregate.GetAggregatedPositions(null).Returns([]);
 
         var now = new DateTimeOffset(2026, 7, 28, 15, 0, 0, TimeSpan.Zero);
         var quotes = new Meridian.Domain.Collectors.QuoteCollector(
@@ -698,7 +679,7 @@ public sealed class AggregatePortfolioExposureProviderTests
             AskSize: 100, Source: "TEST"));
 
         var provider = new AggregatePortfolioExposureProvider(
-            aggregate.Object,
+            aggregate,
             quotes: quotes,
             markMaxAge: TimeSpan.FromMinutes(5),
             clock: () => now);
@@ -712,9 +693,8 @@ public sealed class AggregatePortfolioExposureProviderTests
         // 100 contracts at a $5 premium with the standard 100x multiplier is $50k of
         // exposure. Measuring it as 100 shares would understate the book by 100x for every
         // check made after the first option fill.
-        var aggregate = new Mock<IAggregatePortfolioService>();
-        aggregate.Setup(a => a.GetAggregatedPositions(null)).Returns(
-        [
+        var aggregate = Substitute.For<IAggregatePortfolioService>();
+        aggregate.GetAggregatedPositions(null).Returns([
             new AggregatedPosition(
                 Symbol: "AAPL_C250",
                 TotalQuantity: 100m,
@@ -728,7 +708,7 @@ public sealed class AggregatePortfolioExposureProviderTests
                 ])
         ]);
 
-        var provider = new AggregatePortfolioExposureProvider(aggregate.Object);
+        var provider = new AggregatePortfolioExposureProvider(aggregate);
 
         provider.GetSnapshot().GrossExposure.Should().Be(50_000m);
     }
@@ -736,14 +716,14 @@ public sealed class AggregatePortfolioExposureProviderTests
     [Fact]
     public void GetSnapshot_WithEmptyRegistry_FallsBackToHostPortfolioValue()
     {
-        var aggregate = new Mock<IAggregatePortfolioService>();
-        aggregate.Setup(a => a.GetAggregatedPositions(null)).Returns([]);
-        var portfolioState = new Mock<IPortfolioState>();
-        portfolioState.SetupGet(p => p.PortfolioValue).Returns(75_000m);
+        var aggregate = Substitute.For<IAggregatePortfolioService>();
+        aggregate.GetAggregatedPositions(null).Returns([]);
+        var portfolioState = Substitute.For<IPortfolioState>();
+        portfolioState.PortfolioValue.Returns(75_000m);
 
         var provider = new AggregatePortfolioExposureProvider(
-            aggregate.Object,
-            portfolioState: portfolioState.Object,
+            aggregate,
+            portfolioState: portfolioState,
             registry: new Meridian.Execution.Services.PortfolioRegistry());
 
         provider.GetSnapshot().PortfolioValue.Should().Be(75_000m);
@@ -761,8 +741,8 @@ public sealed class AggregatePortfolioExposureProviderTests
     [Fact]
     public void TryGetTouchPrice_OneSidedBook_PrefersTheLastPrintOverTheOppositeQuote()
     {
-        var aggregate = new Mock<IAggregatePortfolioService>();
-        aggregate.Setup(a => a.GetAggregatedPositions(null)).Returns([]);
+        var aggregate = Substitute.For<IAggregatePortfolioService>();
+        aggregate.GetAggregatedPositions(null).Returns([]);
 
         var publisher = new Meridian.Tests.TestHelpers.TestMarketEventPublisher();
         var quotes = new Meridian.Domain.Collectors.QuoteCollector(publisher);
@@ -785,7 +765,7 @@ public sealed class AggregatePortfolioExposureProviderTests
             SequenceNumber: 1, Source: "TEST"));
 
         var provider = new AggregatePortfolioExposureProvider(
-            aggregate.Object,
+            aggregate,
             quotes: quotes,
             trades: trades);
 
@@ -796,7 +776,7 @@ public sealed class AggregatePortfolioExposureProviderTests
         // A null here routes the order to FAT_FINGER_UNMEASURABLE rather than recording a
         // measured breach that would hold the rule Constrained for an hour.
         var quotesOnly = new AggregatePortfolioExposureProvider(
-            aggregate.Object,
+            aggregate,
             quotes: quotes,
             trades: null);
         quotesOnly.TryGetTouchPrice("AAPL", Meridian.Execution.Sdk.OrderSide.Sell)
@@ -816,15 +796,15 @@ public sealed class AggregatePortfolioExposureProviderTests
     [Fact]
     public void TryGetTriggerReferencePrice_UsesTheMatcherObservation_IncludingAStalePrint()
     {
-        var aggregate = new Mock<IAggregatePortfolioService>();
-        aggregate.Setup(a => a.GetAggregatedPositions(null)).Returns([]);
+        var aggregate = Substitute.For<IAggregatePortfolioService>();
+        aggregate.GetAggregatedPositions(null).Returns([]);
 
         // Six minutes past this provider's mark window: the collectors would discard it, the
         // matcher would not.
         var feed = new StubLiveFeed(lastTrade: 130m, bid: 90m, ask: 100m);
 
         var provider = new AggregatePortfolioExposureProvider(
-            aggregate.Object,
+            aggregate,
             liveFeedAccessor: () => feed,
             paperMatchingIsAuthoritative: () => true);
 
@@ -842,8 +822,8 @@ public sealed class AggregatePortfolioExposureProviderTests
     [Fact]
     public void TryGetTriggerReferencePrice_InALivePosture_DoesNotPreferAStalePrint()
     {
-        var aggregate = new Mock<IAggregatePortfolioService>();
-        aggregate.Setup(a => a.GetAggregatedPositions(null)).Returns([]);
+        var aggregate = Substitute.For<IAggregatePortfolioService>();
+        aggregate.GetAggregatedPositions(null).Returns([]);
 
         var publisher = new Meridian.Tests.TestHelpers.TestMarketEventPublisher();
         var quotes = new Meridian.Domain.Collectors.QuoteCollector(publisher);
@@ -859,7 +839,7 @@ public sealed class AggregatePortfolioExposureProviderTests
             AskSize: 100, Source: "TEST"));
 
         var provider = new AggregatePortfolioExposureProvider(
-            aggregate.Object,
+            aggregate,
             quotes: quotes,
             trades: trades,
             liveFeedAccessor: () => new StubLiveFeed(lastTrade: 50m, bid: 99m, ask: 100m));
@@ -876,13 +856,13 @@ public sealed class AggregatePortfolioExposureProviderTests
     [Fact]
     public void TryGetTriggerReferencePrice_FallsToTheBarClose_BeforeTheQuote()
     {
-        var aggregate = new Mock<IAggregatePortfolioService>();
-        aggregate.Setup(a => a.GetAggregatedPositions(null)).Returns([]);
+        var aggregate = Substitute.For<IAggregatePortfolioService>();
+        aggregate.GetAggregatedPositions(null).Returns([]);
 
         var feed = new StubLiveFeed(lastTrade: null, bid: 90m, ask: 100m, barClose: 130m);
 
         var provider = new AggregatePortfolioExposureProvider(
-            aggregate.Object,
+            aggregate,
             liveFeedAccessor: () => feed,
             paperMatchingIsAuthoritative: () => true);
 
@@ -899,8 +879,8 @@ public sealed class AggregatePortfolioExposureProviderTests
     [Fact]
     public void TryGetTriggerReferencePrice_PrefersTheLastPrintOverTheQuoteMidpoint()
     {
-        var aggregate = new Mock<IAggregatePortfolioService>();
-        aggregate.Setup(a => a.GetAggregatedPositions(null)).Returns([]);
+        var aggregate = Substitute.For<IAggregatePortfolioService>();
+        aggregate.GetAggregatedPositions(null).Returns([]);
 
         var publisher = new Meridian.Tests.TestHelpers.TestMarketEventPublisher();
         var quotes = new Meridian.Domain.Collectors.QuoteCollector(publisher);
@@ -922,7 +902,7 @@ public sealed class AggregatePortfolioExposureProviderTests
             SequenceNumber: 1, Source: "TEST"));
 
         var provider = new AggregatePortfolioExposureProvider(
-            aggregate.Object,
+            aggregate,
             quotes: quotes,
             trades: trades);
 

@@ -7,7 +7,7 @@ using Meridian.Contracts.Domain.Models;
 using Meridian.Domain.Events;
 using Meridian.Storage.Interfaces;
 using Microsoft.Extensions.Logging;
-using Moq;
+using NSubstitute;
 using Xunit;
 
 namespace Meridian.Tests.Application.Pipeline;
@@ -23,16 +23,16 @@ public sealed class EventPipelineLoggingTests
     public async Task QueuePastEightyPercent_WithAStalledSink_LogsTheUtilizationWarning()
     {
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var sink = new Mock<IStorageSink>();
-        sink.Setup(s => s.AppendAsync(It.IsAny<MarketEvent>(), It.IsAny<CancellationToken>()))
-            .Returns(() => new ValueTask(release.Task));
-        sink.Setup(s => s.FlushAsync(It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
+        var sink = Substitute.For<IStorageSink>();
+        sink.AppendAsync(Arg.Any<MarketEvent>(), Arg.Any<CancellationToken>())
+            .Returns(_ => new ValueTask(release.Task));
+        sink.FlushAsync(Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
         var logger = new CapturingLogger<EventPipeline>();
 
         // The queue depth is sampled every 64th publish: with capacity 150 and one event held by
         // the stalled consumer, the 128th publish samples ~127 queued events, past the 80% mark (120).
         await using (var pipeline = new EventPipeline(
-            sink.Object,
+            sink,
             capacity: 150,
             fullMode: BoundedChannelFullMode.Wait,
             batchSize: 1,

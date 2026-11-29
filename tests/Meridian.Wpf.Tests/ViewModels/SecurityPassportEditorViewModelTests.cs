@@ -7,7 +7,6 @@ using Meridian.Contracts.Api;
 using Meridian.Contracts.Workstation;
 using Meridian.Wpf.Services;
 using Meridian.Wpf.ViewModels;
-using Moq;
 
 namespace Meridian.Wpf.Tests.ViewModels;
 
@@ -34,12 +33,11 @@ public sealed class SecurityPassportEditorViewModelTests
     [Fact]
     public async Task SchemaPicker_FillsFieldPath_OffersChoices_AndBlocksInvalidValues()
     {
-        var client = new Mock<IWorkstationSecurityMasterApiClient>();
-        client
-            .Setup(c => c.GetAssetClassDefinitionAsync("Equity", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(Meridian.Contracts.SecurityMaster.SecurityAssetClassRegistry.ToDto(
+        var client = Substitute.For<IWorkstationSecurityMasterApiClient>();
+        client.GetAssetClassDefinitionAsync("Equity", Arg.Any<CancellationToken>())
+            .Returns(Meridian.Contracts.SecurityMaster.SecurityAssetClassRegistry.ToDto(
                 Meridian.Contracts.SecurityMaster.SecurityAssetClassRegistry.Get("Equity")));
-        var viewModel = new SecurityPassportEditorViewModel(client.Object)
+        var viewModel = new SecurityPassportEditorViewModel(client)
         {
             SecurityId = SecurityId,
             Version = 7,
@@ -69,7 +67,7 @@ public sealed class SecurityPassportEditorViewModelTests
     [Fact]
     public void PublishCommand_IsDisabledUntilApproved()
     {
-        var viewModel = new SecurityPassportEditorViewModel(new Mock<IWorkstationSecurityMasterApiClient>().Object)
+        var viewModel = new SecurityPassportEditorViewModel(Substitute.For<IWorkstationSecurityMasterApiClient>())
         {
             SecurityId = SecurityId,
             Version = 7
@@ -85,13 +83,11 @@ public sealed class SecurityPassportEditorViewModelTests
     public async Task SaveDraft_PostsLoadedVersionAndAdvancesLifecycle()
     {
         UpdateSecurityFieldRequest? captured = null;
-        var client = new Mock<IWorkstationSecurityMasterApiClient>();
-        client
-            .Setup(c => c.UpdateFieldAsync(SecurityId, It.IsAny<UpdateSecurityFieldRequest>(), It.IsAny<CancellationToken>()))
-            .Callback<Guid, UpdateSecurityFieldRequest, CancellationToken>((_, request, _) => captured = request)
-            .ReturnsAsync(ApiResponse<SecurityMasterEditResultDto>.Ok(EditResult(SecurityMasterRevisionStateDto.Draft, 8)));
+        var client = Substitute.For<IWorkstationSecurityMasterApiClient>();
+        client.UpdateFieldAsync(SecurityId, Arg.Any<UpdateSecurityFieldRequest>(), Arg.Any<CancellationToken>())
+            .Returns(ApiResponse<SecurityMasterEditResultDto>.Ok(EditResult(SecurityMasterRevisionStateDto.Draft, 8))).AndDoes(callInfo => { var request = callInfo.ArgAt<UpdateSecurityFieldRequest>(1); captured = request; });
 
-        var viewModel = new SecurityPassportEditorViewModel(client.Object)
+        var viewModel = new SecurityPassportEditorViewModel(client)
         {
             SecurityId = SecurityId,
             Version = 7,
@@ -114,12 +110,11 @@ public sealed class SecurityPassportEditorViewModelTests
     [Fact]
     public async Task SaveDraft_OnVersionConflict_RaisesReloadBanner()
     {
-        var client = new Mock<IWorkstationSecurityMasterApiClient>();
-        client
-            .Setup(c => c.UpdateFieldAsync(SecurityId, It.IsAny<UpdateSecurityFieldRequest>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(ApiResponse<SecurityMasterEditResultDto>.Fail("{\"error\":\"version-conflict\",\"currentVersion\":9}", 409));
+        var client = Substitute.For<IWorkstationSecurityMasterApiClient>();
+        client.UpdateFieldAsync(SecurityId, Arg.Any<UpdateSecurityFieldRequest>(), Arg.Any<CancellationToken>())
+            .Returns(ApiResponse<SecurityMasterEditResultDto>.Fail("{\"error\":\"version-conflict\",\"currentVersion\":9}", 409));
 
-        var viewModel = new SecurityPassportEditorViewModel(client.Object)
+        var viewModel = new SecurityPassportEditorViewModel(client)
         {
             SecurityId = SecurityId,
             Version = 7,
@@ -140,12 +135,11 @@ public sealed class SecurityPassportEditorViewModelTests
     {
         // A workflow-backed submit returns the operations approval-workflow version, which must feed the
         // next ExpectedWorkflowVersion (so Approve matches) and must NOT overwrite the passport token.
-        var client = new Mock<IWorkstationSecurityMasterApiClient>();
-        client
-            .Setup(c => c.SubmitRevisionAsync(SecurityId, It.IsAny<SubmitSecurityMasterRevisionRequest>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(ApiResponse<SecurityMasterEditResultDto>.Ok(EditResult(SecurityMasterRevisionStateDto.Submitted, version: 42)));
+        var client = Substitute.For<IWorkstationSecurityMasterApiClient>();
+        client.SubmitRevisionAsync(SecurityId, Arg.Any<SubmitSecurityMasterRevisionRequest>(), Arg.Any<CancellationToken>())
+            .Returns(ApiResponse<SecurityMasterEditResultDto>.Ok(EditResult(SecurityMasterRevisionStateDto.Submitted, version: 42)));
 
-        var viewModel = new SecurityPassportEditorViewModel(client.Object)
+        var viewModel = new SecurityPassportEditorViewModel(client)
         {
             SecurityId = SecurityId,
             Version = 7,
@@ -167,7 +161,7 @@ public sealed class SecurityPassportEditorViewModelTests
     [Fact]
     public void ResolveConflictCommand_IsDisabledUntilConflictInputsArePresent()
     {
-        var viewModel = new SecurityPassportEditorViewModel(new Mock<IWorkstationSecurityMasterApiClient>().Object)
+        var viewModel = new SecurityPassportEditorViewModel(Substitute.For<IWorkstationSecurityMasterApiClient>())
         {
             SecurityId = SecurityId,
             Version = 7
@@ -188,20 +182,18 @@ public sealed class SecurityPassportEditorViewModelTests
     {
         var conflictId = Guid.Parse("22222222-2222-2222-2222-222222222222");
         ResolveSourceConflictRequest? captured = null;
-        var client = new Mock<IWorkstationSecurityMasterApiClient>();
-        client
-            .Setup(c => c.ResolveConflictAsync(SecurityId, It.IsAny<ResolveSourceConflictRequest>(), It.IsAny<CancellationToken>()))
-            .Callback<Guid, ResolveSourceConflictRequest, CancellationToken>((_, request, _) => captured = request)
-            .ReturnsAsync(ApiResponse<SecurityMasterConflictResolutionDto>.Ok(
+        var client = Substitute.For<IWorkstationSecurityMasterApiClient>();
+        client.ResolveConflictAsync(SecurityId, Arg.Any<ResolveSourceConflictRequest>(), Arg.Any<CancellationToken>())
+            .Returns(ApiResponse<SecurityMasterConflictResolutionDto>.Ok(
                 new SecurityMasterConflictResolutionDto(
                     ConflictId: conflictId,
                     PolicyWinnerSource: "ProviderA",
                     ChosenWinnerSource: "ProviderB",
                     IsPolicyDeviation: true,
                     Reason: "Vendor B confirmed the corporate action.",
-                    NewVersion: 9)));
+                    NewVersion: 9))).AndDoes(callInfo => { var request = callInfo.ArgAt<ResolveSourceConflictRequest>(1); captured = request; });
 
-        var viewModel = new SecurityPassportEditorViewModel(client.Object)
+        var viewModel = new SecurityPassportEditorViewModel(client)
         {
             SecurityId = SecurityId,
             Version = 7,
@@ -235,12 +227,11 @@ public sealed class SecurityPassportEditorViewModelTests
     [Fact]
     public async Task ResolveConflict_OnVersionConflict_RaisesReloadBanner()
     {
-        var client = new Mock<IWorkstationSecurityMasterApiClient>();
-        client
-            .Setup(c => c.ResolveConflictAsync(SecurityId, It.IsAny<ResolveSourceConflictRequest>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(ApiResponse<SecurityMasterConflictResolutionDto>.Fail("{\"error\":\"version-conflict\",\"currentVersion\":11}", 409));
+        var client = Substitute.For<IWorkstationSecurityMasterApiClient>();
+        client.ResolveConflictAsync(SecurityId, Arg.Any<ResolveSourceConflictRequest>(), Arg.Any<CancellationToken>())
+            .Returns(ApiResponse<SecurityMasterConflictResolutionDto>.Fail("{\"error\":\"version-conflict\",\"currentVersion\":11}", 409));
 
-        var viewModel = new SecurityPassportEditorViewModel(client.Object)
+        var viewModel = new SecurityPassportEditorViewModel(client)
         {
             SecurityId = SecurityId,
             Version = 7,
@@ -261,7 +252,7 @@ public sealed class SecurityPassportEditorViewModelTests
     {
         // Opened from shell navigation without a passport context: SecurityId is empty, so no governed
         // write may post against the all-zero security id even once field inputs are present.
-        var viewModel = new SecurityPassportEditorViewModel(new Mock<IWorkstationSecurityMasterApiClient>().Object)
+        var viewModel = new SecurityPassportEditorViewModel(Substitute.For<IWorkstationSecurityMasterApiClient>())
         {
             FieldPath = "EconomicDefinition.Coupon",
             Justification = "Vendor confirmation #4821."
@@ -279,7 +270,7 @@ public sealed class SecurityPassportEditorViewModelTests
     [Fact]
     public void Parameter_HydratesIdentityAndConcurrencyTokenFromNavigationContext()
     {
-        var viewModel = new SecurityPassportEditorViewModel(new Mock<IWorkstationSecurityMasterApiClient>().Object)
+        var viewModel = new SecurityPassportEditorViewModel(Substitute.For<IWorkstationSecurityMasterApiClient>())
         {
             Parameter = new SecurityPassportEditorParameter(
                 SecurityId: SecurityId,
@@ -304,7 +295,7 @@ public sealed class SecurityPassportEditorViewModelTests
         // The editor instance is reused across contextual launches, so hydrating a new passport must
         // clear the previous security's field-edit, conflict, and approval inputs — otherwise a stale
         // draft could post against the newly assigned security id.
-        var viewModel = new SecurityPassportEditorViewModel(new Mock<IWorkstationSecurityMasterApiClient>().Object)
+        var viewModel = new SecurityPassportEditorViewModel(Substitute.For<IWorkstationSecurityMasterApiClient>())
         {
             Parameter = new SecurityPassportEditorParameter(SecurityId, Version: 7),
             FieldPath = "EconomicDefinition.Coupon",
@@ -345,10 +336,9 @@ public sealed class SecurityPassportEditorViewModelTests
     [Fact]
     public async Task Publish_ClearsCompletedSession_SoItIsNotPreservedOnReuse()
     {
-        var client = new Mock<IWorkstationSecurityMasterApiClient>();
-        client
-            .Setup(c => c.PublishRevisionAsync(SecurityId, It.IsAny<PublishSecurityMasterRevisionRequest>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(ApiResponse<SecurityMasterPublishResultDto>.Ok(new SecurityMasterPublishResultDto(
+        var client = Substitute.For<IWorkstationSecurityMasterApiClient>();
+        client.PublishRevisionAsync(SecurityId, Arg.Any<PublishSecurityMasterRevisionRequest>(), Arg.Any<CancellationToken>())
+            .Returns(ApiResponse<SecurityMasterPublishResultDto>.Ok(new SecurityMasterPublishResultDto(
                 SecurityId: SecurityId,
                 RevisionId: Guid.NewGuid(),
                 NewVersion: 9,
@@ -356,7 +346,7 @@ public sealed class SecurityPassportEditorViewModelTests
                 RestatementCandidates: Array.Empty<RestatementCandidateDto>(),
                 InvalidatedProjections: Array.Empty<string>())));
 
-        var viewModel = new SecurityPassportEditorViewModel(client.Object)
+        var viewModel = new SecurityPassportEditorViewModel(client)
         {
             SecurityId = SecurityId,
             Version = 7,
@@ -382,13 +372,12 @@ public sealed class SecurityPassportEditorViewModelTests
     [Fact]
     public async Task HistoricalWindow_StagesADraftWithUtcDates_AndHandsItToSubmit()
     {
-        var client = new Mock<IWorkstationSecurityMasterApiClient>();
+        var client = Substitute.For<IWorkstationSecurityMasterApiClient>();
         ProposeHistoricalIdentifierWindowRequest? captured = null;
-        client
-            .Setup(c => c.ProposeHistoricalIdentifierWindowAsync(SecurityId, It.IsAny<ProposeHistoricalIdentifierWindowRequest>(), It.IsAny<CancellationToken>()))
-            .Callback<Guid, ProposeHistoricalIdentifierWindowRequest, CancellationToken>((_, request, _) => captured = request)
-            .ReturnsAsync(ApiResponse<SecurityMasterEditResultDto>.Ok(EditResult(SecurityMasterRevisionStateDto.Draft, 7)));
-        var viewModel = new SecurityPassportEditorViewModel(client.Object)
+        client.ProposeHistoricalIdentifierWindowAsync(SecurityId, Arg.Any<ProposeHistoricalIdentifierWindowRequest>(), Arg.Any<CancellationToken>())
+            .Returns(ApiResponse<SecurityMasterEditResultDto>.Ok(EditResult(SecurityMasterRevisionStateDto.Draft, 7)))
+            .AndDoes(call => { var request = call.ArgAt<ProposeHistoricalIdentifierWindowRequest>(1); captured = request; });
+        var viewModel = new SecurityPassportEditorViewModel(client)
         {
             SecurityId = SecurityId,
             Version = 7,
@@ -427,7 +416,7 @@ public sealed class SecurityPassportEditorViewModelTests
     [Fact]
     public void HistoricalWindow_UsesTheServerRules_ForProviderSymbolsAndFutureStarts()
     {
-        var viewModel = new SecurityPassportEditorViewModel(new Mock<IWorkstationSecurityMasterApiClient>().Object)
+        var viewModel = new SecurityPassportEditorViewModel(Substitute.For<IWorkstationSecurityMasterApiClient>())
         {
             SecurityId = SecurityId,
             Version = 7,
@@ -453,12 +442,10 @@ public sealed class SecurityPassportEditorViewModelTests
     [Fact]
     public async Task HistoricalWindow_RefusedProposal_ShowsTheServerReasonAndKeepsTheInput()
     {
-        var client = new Mock<IWorkstationSecurityMasterApiClient>();
-        client
-            .Setup(c => c.ProposeHistoricalIdentifierWindowAsync(SecurityId, It.IsAny<ProposeHistoricalIdentifierWindowRequest>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(ApiResponse<SecurityMasterEditResultDto>.Fail(
+        var client = Substitute.For<IWorkstationSecurityMasterApiClient>();
+        client.ProposeHistoricalIdentifierWindowAsync(SecurityId, Arg.Any<ProposeHistoricalIdentifierWindowRequest>(), Arg.Any<CancellationToken>()).Returns(ApiResponse<SecurityMasterEditResultDto>.Fail(
                 "{\"error\":\"unprocessable\",\"message\":\"Historical identifier window refused: duplicate.\"}", 422));
-        var viewModel = new SecurityPassportEditorViewModel(client.Object)
+        var viewModel = new SecurityPassportEditorViewModel(client)
         {
             SecurityId = SecurityId,
             Version = 7,
@@ -474,6 +461,112 @@ public sealed class SecurityPassportEditorViewModelTests
         viewModel.BannerText.Should().Contain("refused: duplicate");
         viewModel.WindowValue.Should().Be("FB");
         viewModel.RevisionState.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task SaveDraft_WhenFieldAlreadyStaged_NamesTheFirstStagerInTheBanner()
+    {
+        var client = Substitute.For<IWorkstationSecurityMasterApiClient>();
+        client.UpdateFieldAsync(SecurityId, Arg.Any<UpdateSecurityFieldRequest>(), Arg.Any<CancellationToken>()).Returns(ApiResponse<SecurityMasterEditResultDto>.Fail(
+                "{\"error\":\"field-already-staged\",\"message\":\"already staged\",\"fieldPath\":\"EconomicDefinition.Coupon\","
+                + "\"revisionId\":\"33333333-3333-3333-3333-333333333333\",\"stagedBy\":\"alice.ops\",\"state\":\"Draft\"}",
+                409));
+        var viewModel = new SecurityPassportEditorViewModel(client)
+        {
+            SecurityId = SecurityId,
+            Version = 7,
+            FieldPath = "EconomicDefinition.Coupon",
+            NewValue = "5.25",
+            Justification = "Prospectus supplement"
+        };
+
+        await viewModel.SaveDraftCommand.ExecuteAsync(null);
+
+        viewModel.BannerIsError.Should().BeTrue();
+        viewModel.BannerText.Should().Be(
+            "alice.ops already has an open revision on EconomicDefinition.Coupon. Publish or discard it before staging another value.");
+        viewModel.RevisionId.Should().BeNull("a refused stage creates no working revision");
+        viewModel.FieldPath.Should().Be("EconomicDefinition.Coupon", "the operator's input survives the refusal");
+    }
+
+    [Fact]
+    public async Task ResolveConflict_WithPendingRevision_AdoptsTheStagedDraftAsTheWorkingRevision()
+    {
+        var conflictId = Guid.Parse("22222222-2222-2222-2222-222222222222");
+        var pendingRevisionId = Guid.Parse("44444444-4444-4444-4444-444444444444");
+        var client = Substitute.For<IWorkstationSecurityMasterApiClient>();
+        client.ResolveConflictAsync(SecurityId, Arg.Any<ResolveSourceConflictRequest>(), Arg.Any<CancellationToken>()).Returns(ApiResponse<SecurityMasterConflictResolutionDto>.Ok(
+                new SecurityMasterConflictResolutionDto(conflictId, "ProviderA", "ProviderB", true, "Vendor B confirmed.", 7)
+                {
+                    PendingRevisionId = pendingRevisionId
+                }));
+        var viewModel = new SecurityPassportEditorViewModel(client)
+        {
+            SecurityId = SecurityId,
+            Version = 7,
+            ConflictId = conflictId,
+            ChosenWinnerSource = "ProviderB",
+            ConflictReason = "Vendor B confirmed.",
+            AcknowledgePolicyDeviation = true
+        };
+
+        await viewModel.ResolveConflictCommand.ExecuteAsync(null);
+
+        viewModel.RevisionId.Should().Be(pendingRevisionId);
+        viewModel.RevisionState.Should().Be(SecurityMasterRevisionStateDto.Draft);
+        viewModel.Version.Should().Be(7, "staging a draft does not advance the passport");
+        viewModel.StatusText.Should().Contain("ProviderB").And.Contain("approved and published");
+        viewModel.SubmitCommand.CanExecute(null).Should().BeTrue("the staged draft goes through the ordinary approval path");
+        viewModel.DiscardRevisionCommand.CanExecute(null).Should().BeTrue();
+        viewModel.ConflictId.Should().BeNull("the request is complete; re-sending it would stage a second draft");
+    }
+
+    [Fact]
+    public async Task DiscardRevision_PostsTheWorkingRevision_AndFreesTheField()
+    {
+        var revisionId = Guid.Parse("55555555-5555-5555-5555-555555555555");
+        DiscardSecurityMasterRevisionRequest? captured = null;
+        var client = Substitute.For<IWorkstationSecurityMasterApiClient>();
+        client.DiscardRevisionAsync(SecurityId, Arg.Any<DiscardSecurityMasterRevisionRequest>(), Arg.Any<CancellationToken>())
+            .Returns(ApiResponse<SecurityMasterEditResultDto>.Ok(
+                EditResult(SecurityMasterRevisionStateDto.Rejected, 7) with { RevisionId = revisionId }))
+            .AndDoes(call => { var request = call.ArgAt<DiscardSecurityMasterRevisionRequest>(1); captured = request; });
+        var viewModel = new SecurityPassportEditorViewModel(client)
+        {
+            SecurityId = SecurityId,
+            Version = 7,
+            RevisionId = revisionId,
+            RevisionState = SecurityMasterRevisionStateDto.Approved
+        };
+        viewModel.DiscardRevisionCommand.CanExecute(null).Should().BeFalse("an approved revision is published, not discarded");
+
+        viewModel.RevisionState = SecurityMasterRevisionStateDto.Submitted;
+        viewModel.DiscardRevisionCommand.CanExecute(null).Should().BeTrue();
+        await viewModel.DiscardRevisionCommand.ExecuteAsync(null);
+
+        captured.Should().NotBeNull();
+        captured!.RevisionId.Should().Be(revisionId);
+        captured.Actor.Should().BeEmpty("the server derives the actor from the session");
+        viewModel.RevisionId.Should().BeNull();
+        viewModel.RevisionState.Should().Be(SecurityMasterRevisionStateDto.Rejected);
+        viewModel.HasUnsavedWork.Should().BeFalse();
+        viewModel.StatusText.Should().Contain("discarded");
+    }
+
+    [Fact]
+    public void Parameter_WithRevision_OpensTheEditorOnThatRevision()
+    {
+        var revisionId = Guid.Parse("66666666-6666-6666-6666-666666666666");
+        var viewModel = new SecurityPassportEditorViewModel(Substitute.For<IWorkstationSecurityMasterApiClient>())
+        {
+            Parameter = new SecurityPassportEditorParameter(SecurityId, 12, "ACME", RevisionId: revisionId,
+                RevisionState: SecurityMasterRevisionStateDto.Approved)
+        };
+
+        viewModel.RevisionId.Should().Be(revisionId);
+        viewModel.RevisionState.Should().Be(SecurityMasterRevisionStateDto.Approved);
+        viewModel.PublishCommand.CanExecute(null).Should().BeTrue("a reviewer opening an approved revision can publish it");
+        viewModel.StatusText.Should().Contain(revisionId.ToString("D"));
     }
 
     private static SecurityMasterEditResultDto EditResult(SecurityMasterRevisionStateDto state, long version)

@@ -4,7 +4,8 @@ using Meridian.Storage.Maintenance;
 using Meridian.Storage.Services;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
-using Moq;
+using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 using Xunit;
 
 namespace Meridian.Tests.Storage.Maintenance;
@@ -20,8 +21,8 @@ public sealed partial class ScheduledArchiveMaintenanceServiceTests : IDisposabl
     private readonly string _tempRoot = Path.Combine(
         Path.GetTempPath(), "meridian-tests", $"archive-maintenance-{Guid.NewGuid():N}");
     private readonly string _storageRoot;
-    private readonly Mock<IFileMaintenanceService> _fileMaintenance = new();
-    private readonly Mock<ITierMigrationService> _tierMigration = new();
+    private readonly IFileMaintenanceService _fileMaintenance = Substitute.For<IFileMaintenanceService>();
+    private readonly ITierMigrationService _tierMigration = Substitute.For<ITierMigrationService>();
     private readonly ArchiveMaintenanceScheduleManager _scheduleManager;
     private readonly List<ScheduledArchiveMaintenanceService> _services = new();
 
@@ -65,7 +66,7 @@ public sealed partial class ScheduledArchiveMaintenanceServiceTests : IDisposabl
         execution.Status.Should().Be(MaintenanceExecutionStatus.CompletedWithWarnings);
         execution.Result!.Success.Should().BeFalse();
         execution.Result.Summary.Should().Contain("no supported repair strategy");
-        _fileMaintenance.Verify(service => service.RepairAsync(It.IsAny<RepairOptions>(), It.IsAny<CancellationToken>()), Times.Never);
+        _ = _fileMaintenance.DidNotReceive().RepairAsync(Arg.Any<RepairOptions>(), Arg.Any<CancellationToken>());
     }
 
     [Theory]
@@ -73,8 +74,8 @@ public sealed partial class ScheduledArchiveMaintenanceServiceTests : IDisposabl
     [InlineData(1)]
     public async Task ExecuteMaintenanceAsync_RepairWithUnresolvedFiles_CannotReportSuccessEvenWithoutErrors(int repaired)
     {
-        _fileMaintenance.Setup(service => service.RepairAsync(It.IsAny<RepairOptions>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new RepairResult(2, repaired, [], false, null));
+        _fileMaintenance.RepairAsync(Arg.Any<RepairOptions>(), Arg.Any<CancellationToken>())
+            .Returns(new RepairResult(2, repaired, [], false, null));
         var sut = CreateSut();
 
         var execution = await sut.ExecuteMaintenanceAsync(MaintenanceTaskType.Repair);
@@ -84,15 +85,15 @@ public sealed partial class ScheduledArchiveMaintenanceServiceTests : IDisposabl
         execution.Result.FilesFailed.Should().Be(2 - repaired);
         execution.Result.IssuesResolved.Should().Be(repaired);
         execution.Result.Summary.Should().Contain($"{2 - repaired} unresolved");
-        _fileMaintenance.Verify(service => service.RepairAsync(
-            It.Is<RepairOptions>(options => options.Strategy == RepairStrategy.TruncateCorrupted), It.IsAny<CancellationToken>()), Times.Once);
+        _ = _fileMaintenance.Received(1).RepairAsync(
+            Arg.Is<RepairOptions>(options => options.Strategy == RepairStrategy.TruncateCorrupted), Arg.Any<CancellationToken>());
     }
 
     [Fact]
     public async Task ExecuteMaintenanceAsync_RepairDryRun_ReportsPlanWithoutClaimingResolution()
     {
-        _fileMaintenance.Setup(service => service.RepairAsync(It.IsAny<RepairOptions>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new RepairResult(2, 0, [], true, ["TruncateCorrupted: a.jsonl", "TruncateCorrupted: b.jsonl"]));
+        _fileMaintenance.RepairAsync(Arg.Any<RepairOptions>(), Arg.Any<CancellationToken>())
+            .Returns(new RepairResult(2, 0, [], true, ["TruncateCorrupted: a.jsonl", "TruncateCorrupted: b.jsonl"]));
         var sut = CreateSut();
 
         var execution = await sut.ExecuteMaintenanceAsync(MaintenanceTaskType.Repair,
@@ -110,8 +111,8 @@ public sealed partial class ScheduledArchiveMaintenanceServiceTests : IDisposabl
     public async Task ExecuteMaintenanceAsync_RepairRetainsRecoveryPathsInExecutionHistory()
     {
         var backupPath = Path.Combine(_tempRoot, "recovery.bak");
-        _fileMaintenance.Setup(service => service.RepairAsync(It.IsAny<RepairOptions>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new RepairResult(1, 1, [], false, null) { RecoveryCopies = [backupPath] });
+        _fileMaintenance.RepairAsync(Arg.Any<RepairOptions>(), Arg.Any<CancellationToken>())
+            .Returns(new RepairResult(1, 1, [], false, null) { RecoveryCopies = [backupPath] });
         var sut = CreateSut();
 
         var execution = await sut.ExecuteMaintenanceAsync(MaintenanceTaskType.Repair);
@@ -124,9 +125,8 @@ public sealed partial class ScheduledArchiveMaintenanceServiceTests : IDisposabl
     [Fact]
     public async Task ExecuteMaintenanceAsync_HealthCheckHealthy_CompletesAndReportsEvidence()
     {
-        _fileMaintenance
-            .Setup(m => m.RunHealthCheckAsync(It.IsAny<HealthCheckOptions>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(CreateHealthyReport(totalFiles: 5, totalBytes: 1000));
+        _fileMaintenance.RunHealthCheckAsync(Arg.Any<HealthCheckOptions>(), Arg.Any<CancellationToken>())
+            .Returns(CreateHealthyReport(totalFiles: 5, totalBytes: 1000));
         var sut = CreateSut();
         var raisedEvents = new List<string>();
         sut.ExecutionStarted += (_, _) => raisedEvents.Add("started");
@@ -158,9 +158,8 @@ public sealed partial class ScheduledArchiveMaintenanceServiceTests : IDisposabl
             new HealthIssue(IssueSeverity.Critical, IssueType.TruncatedFile, "ticks/b.jsonl",
                 Details: null, RecommendedAction: "truncate")
         };
-        _fileMaintenance
-            .Setup(m => m.RunHealthCheckAsync(It.IsAny<HealthCheckOptions>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new HealthReport(
+        _fileMaintenance.RunHealthCheckAsync(Arg.Any<HealthCheckOptions>(), Arg.Any<CancellationToken>())
+            .Returns(new HealthReport(
                 "r-corrupt", DateTime.UtcNow, 25,
                 new HealthSummary(TotalFiles: 10, TotalBytes: 4096, HealthyFiles: 8, WarningFiles: 0, CorruptedFiles: 2, OrphanedFiles: 0),
                 issues,
@@ -184,8 +183,7 @@ public sealed partial class ScheduledArchiveMaintenanceServiceTests : IDisposabl
     [Fact]
     public async Task ExecuteMaintenanceAsync_TaskThrows_ReportsFailedWithoutThrowing()
     {
-        _fileMaintenance
-            .Setup(m => m.RunHealthCheckAsync(It.IsAny<HealthCheckOptions>(), It.IsAny<CancellationToken>()))
+        _fileMaintenance.RunHealthCheckAsync(Arg.Any<HealthCheckOptions>(), Arg.Any<CancellationToken>())
             .ThrowsAsync(new InvalidOperationException("disk offline"));
         var sut = CreateSut();
         var failedRaised = false;
@@ -215,18 +213,16 @@ public sealed partial class ScheduledArchiveMaintenanceServiceTests : IDisposabl
 
         execution.Status.Should().Be(MaintenanceExecutionStatus.Failed);
         execution.ErrorMessage.Should().Contain("not supported");
-        _fileMaintenance.VerifyNoOtherCalls();
-        _tierMigration.VerifyNoOtherCalls();
+        _fileMaintenance.ReceivedCalls().Should().BeEmpty();
+        _tierMigration.ReceivedCalls().Should().BeEmpty();
     }
 
     [Fact]
     public async Task ExecuteMaintenanceAsync_NullTargetPaths_UsesStorageRootPath()
     {
         HealthCheckOptions? captured = null;
-        _fileMaintenance
-            .Setup(m => m.RunHealthCheckAsync(It.IsAny<HealthCheckOptions>(), It.IsAny<CancellationToken>()))
-            .Callback<HealthCheckOptions, CancellationToken>((o, _) => captured = o)
-            .ReturnsAsync(CreateHealthyReport());
+        _fileMaintenance.RunHealthCheckAsync(Arg.Any<HealthCheckOptions>(), Arg.Any<CancellationToken>())
+            .Returns(CreateHealthyReport()).AndDoes(callInfo => { var o = callInfo.ArgAt<HealthCheckOptions>(0); captured = o; });
         var sut = CreateSut();
         var options = new MaintenanceTaskOptions { ParallelOperations = 2 };
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
@@ -423,9 +419,7 @@ public sealed partial class ScheduledArchiveMaintenanceServiceTests : IDisposabl
 
         execution.Status.Should().Be(MaintenanceExecutionStatus.Completed);
         execution.Result!.Summary.Should().Contain("No files eligible");
-        _tierMigration.Verify(
-            m => m.MigrateAsync(It.IsAny<string>(), It.IsAny<StorageTier>(), It.IsAny<MigrationOptions>(), It.IsAny<CancellationToken>()),
-            Times.Never);
+        _ = _tierMigration.DidNotReceive().MigrateAsync(Arg.Any<string>(), Arg.Any<StorageTier>(), Arg.Any<MigrationOptions>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -442,9 +436,7 @@ public sealed partial class ScheduledArchiveMaintenanceServiceTests : IDisposabl
 
         execution.Result!.FilesProcessed.Should().Be(2);
         execution.LogMessages.Should().Contain(m => m.StartsWith("[DRY RUN] Would migrate"));
-        _tierMigration.Verify(
-            m => m.MigrateAsync(It.IsAny<string>(), It.IsAny<StorageTier>(), It.IsAny<MigrationOptions>(), It.IsAny<CancellationToken>()),
-            Times.Never);
+        _ = _tierMigration.DidNotReceive().MigrateAsync(Arg.Any<string>(), Arg.Any<StorageTier>(), Arg.Any<MigrationOptions>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -521,9 +513,8 @@ public sealed partial class ScheduledArchiveMaintenanceServiceTests : IDisposabl
     public async Task ExecuteMaintenanceAsync_TierMigrationFailures_ReportCompletedWithWarningsAndLogErrors()
     {
         SetupMigrationPlan(CreateAction("a.jsonl", sizeBytes: 100, ageDays: 30));
-        _tierMigration
-            .Setup(m => m.MigrateAsync(It.IsAny<string>(), It.IsAny<StorageTier>(), It.IsAny<MigrationOptions>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new MigrationResult(
+        _tierMigration.MigrateAsync(Arg.Any<string>(), Arg.Any<StorageTier>(), Arg.Any<MigrationOptions>(), Arg.Any<CancellationToken>())
+            .Returns(new MigrationResult(
                 Success: false, FilesProcessed: 1, FilesFailed: 1, BytesProcessed: 100,
                 BytesSaved: 0, Duration: TimeSpan.Zero, Errors: new[] { "checksum mismatch" }));
         var sut = CreateSut();
@@ -582,16 +573,16 @@ public sealed partial class ScheduledArchiveMaintenanceServiceTests : IDisposabl
             CronExpression = "0 3 * * *",
             TaskType = MaintenanceTaskType.HealthCheck
         });
-        var logger = new Mock<ILogger<ScheduledArchiveMaintenanceService>>();
-        var sut = CreateSut(logger: logger.Object);
+        var logger = Substitute.For<ILogger<ScheduledArchiveMaintenanceService>>();
+        var sut = CreateSut(logger: logger);
 
         var execution = await sut.TriggerScheduleAsync(schedule.ScheduleId);
 
         execution.ScheduleId.Should().Be(scheduleId);
         execution.ScheduleName.Should().Be(name);
         _scheduleManager.ExecutionHistory.GetExecution(execution.ExecutionId)!.ScheduleId.Should().Be(scheduleId);
-        var messages = logger.Invocations.Where(call => call.Method.Name == "Log")
-            .Select(call => call.Arguments[2]?.ToString() ?? string.Empty).ToArray();
+        var messages = logger.ReceivedCalls().Where(call => call.GetMethodInfo().Name == "Log")
+            .Select(call => call.GetArguments()[2]?.ToString() ?? string.Empty).ToArray();
         messages.Should().Contain(message => message.Contains("Nightly__forged") && message.Contains("schedule__forged"));
         messages.Should().OnlyContain(message => !message.Contains('\r') && !message.Contains('\n'));
     }
@@ -752,15 +743,14 @@ public sealed partial class ScheduledArchiveMaintenanceServiceTests : IDisposabl
             .Should().Be(MaintenanceExecutionStatus.CompletedWithWarnings);
         _scheduleManager.GetSchedule(schedule.ScheduleId)!.LastExecutionStatus
             .Should().Be(MaintenanceExecutionStatus.CompletedWithWarnings);
-        _fileMaintenance.Verify(service => service.RepairAsync(It.IsAny<RepairOptions>(), It.IsAny<CancellationToken>()), Times.Never);
+        _ = _fileMaintenance.DidNotReceive().RepairAsync(Arg.Any<RepairOptions>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
     public async Task StartAsync_TriggeredSchedule_ExecutesAndUpdatesScheduleCounters()
     {
-        _fileMaintenance
-            .Setup(m => m.RunHealthCheckAsync(It.IsAny<HealthCheckOptions>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(CreateHealthyReport());
+        _fileMaintenance.RunHealthCheckAsync(Arg.Any<HealthCheckOptions>(), Arg.Any<CancellationToken>())
+            .Returns(CreateHealthyReport());
         var schedule = await CreateScheduleAsync(MaintenanceTaskType.HealthCheck);
         var barrierSchedule = await CreateScheduleAsync(MaintenanceTaskType.HealthCheck, s => s.Name = "barrier");
         var sut = CreateSut();
@@ -802,10 +792,10 @@ public sealed partial class ScheduledArchiveMaintenanceServiceTests : IDisposabl
     [Fact]
     public async Task StartAsync_ExecutorSurvivesFailedExecution_ProcessesNextQueuedExecution()
     {
-        _fileMaintenance
-            .SetupSequence(m => m.RunHealthCheckAsync(It.IsAny<HealthCheckOptions>(), It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new InvalidOperationException("first run exploded"))
-            .ReturnsAsync(CreateHealthyReport());
+        var healthy = CreateHealthyReport();
+        _fileMaintenance.RunHealthCheckAsync(Arg.Any<HealthCheckOptions>(), Arg.Any<CancellationToken>()).Returns(
+            _ => Task.FromException<HealthReport>(new InvalidOperationException("first run exploded")),
+            _ => Task.FromResult(healthy));
         var schedule = await CreateScheduleAsync(MaintenanceTaskType.HealthCheck);
         var sut = CreateSut();
         var failedTcs = new TaskCompletionSource<MaintenanceExecution>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -840,10 +830,10 @@ public sealed partial class ScheduledArchiveMaintenanceServiceTests : IDisposabl
     {
         var startedTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var blockTcs = new TaskCompletionSource<HealthReport>(TaskCreationOptions.RunContinuationsAsynchronously);
-        _fileMaintenance
-            .Setup(m => m.RunHealthCheckAsync(It.IsAny<HealthCheckOptions>(), It.IsAny<CancellationToken>()))
-            .Returns<HealthCheckOptions, CancellationToken>(async (_, token) =>
+        _fileMaintenance.RunHealthCheckAsync(Arg.Any<HealthCheckOptions>(), Arg.Any<CancellationToken>())
+            .Returns(async callInfo =>
             {
+                var token = callInfo.ArgAt<CancellationToken>(1);
                 startedTcs.TrySetResult();
                 return await blockTcs.Task.WaitAsync(token);
             });
@@ -872,12 +862,14 @@ public sealed partial class ScheduledArchiveMaintenanceServiceTests : IDisposabl
     {
         var blockTcs = new TaskCompletionSource<HealthReport>(TaskCreationOptions.RunContinuationsAsynchronously);
         var healthCheckCalls = 0;
-        _fileMaintenance
-            .Setup(m => m.RunHealthCheckAsync(It.IsAny<HealthCheckOptions>(), It.IsAny<CancellationToken>()))
-            .Returns<HealthCheckOptions, CancellationToken>(async (_, token) =>
-                Interlocked.Increment(ref healthCheckCalls) == 1
+        _fileMaintenance.RunHealthCheckAsync(Arg.Any<HealthCheckOptions>(), Arg.Any<CancellationToken>())
+            .Returns(async callInfo =>
+            {
+                var token = callInfo.ArgAt<CancellationToken>(1);
+                return Interlocked.Increment(ref healthCheckCalls) == 1
                     ? await blockTcs.Task.WaitAsync(token) // blocks until MaxDuration cancels the run
-                    : CreateHealthyReport());
+                    : CreateHealthyReport();
+            });
         var schedule = await CreateScheduleAsync(
             MaintenanceTaskType.HealthCheck,
             s => s.MaxDuration = TimeSpan.FromMilliseconds(100));
@@ -959,8 +951,8 @@ public sealed partial class ScheduledArchiveMaintenanceServiceTests : IDisposabl
         var service = new ScheduledArchiveMaintenanceService(
             logger ?? NullLogger<ScheduledArchiveMaintenanceService>.Instance,
             manager ?? _scheduleManager,
-            fileMaintenance ?? _fileMaintenance.Object,
-            _tierMigration.Object,
+            fileMaintenance ?? _fileMaintenance,
+            _tierMigration,
             new StorageOptions { RootPath = _storageRoot, RetentionDays = retentionDays });
         _services.Add(service);
         return service;
@@ -998,16 +990,14 @@ public sealed partial class ScheduledArchiveMaintenanceServiceTests : IDisposabl
 
     private void SetupOrphans(params OrphanedFile[] orphans)
     {
-        _fileMaintenance
-            .Setup(m => m.FindOrphansAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new OrphanReport(DateTime.UtcNow, orphans, orphans.Sum(o => o.SizeBytes)));
+        _fileMaintenance.FindOrphansAsync(Arg.Any<CancellationToken>())
+            .Returns(new OrphanReport(DateTime.UtcNow, orphans, orphans.Sum(o => o.SizeBytes)));
     }
 
     private void SetupMigrationPlan(params PlannedMigrationAction[] actions)
     {
-        _tierMigration
-            .Setup(m => m.PlanMigrationAsync(It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new MigrationPlan(
+        _tierMigration.PlanMigrationAsync(Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>())
+            .Returns(new MigrationPlan(
                 DateTimeOffset.UtcNow,
                 TimeSpan.FromDays(365),
                 actions,
@@ -1019,19 +1009,20 @@ public sealed partial class ScheduledArchiveMaintenanceServiceTests : IDisposabl
     {
         var captured = new List<(string, StorageTier, MigrationOptions)>();
         var gate = new object();
-        _tierMigration
-            .Setup(m => m.MigrateAsync(It.IsAny<string>(), It.IsAny<StorageTier>(), It.IsAny<MigrationOptions>(), It.IsAny<CancellationToken>()))
-            .Callback<string, StorageTier, MigrationOptions, CancellationToken>((path, tier, options, _) =>
-            {
-                lock (gate)
-                {
-                    captured.Add((path, tier, options));
-                }
-            })
-            .ReturnsAsync(new MigrationResult(
+        _tierMigration.MigrateAsync(Arg.Any<string>(), Arg.Any<StorageTier>(), Arg.Any<MigrationOptions>(), Arg.Any<CancellationToken>())
+            .Returns(new MigrationResult(
                 Success: success, FilesProcessed: 1, FilesFailed: success ? 0 : 1,
                 BytesProcessed: 100, BytesSaved: 50, Duration: TimeSpan.Zero,
-                Errors: Array.Empty<string>()));
+                Errors: Array.Empty<string>())).AndDoes(callInfo =>
+                {
+                    var path = callInfo.ArgAt<string>(0);
+                    var tier = callInfo.ArgAt<StorageTier>(1);
+                    var options = callInfo.ArgAt<MigrationOptions>(2);
+                    lock (gate)
+                    {
+                        captured.Add((path, tier, options));
+                    }
+                });
         return captured;
     }
 

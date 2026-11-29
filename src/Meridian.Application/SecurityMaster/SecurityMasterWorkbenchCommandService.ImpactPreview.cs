@@ -93,7 +93,7 @@ public sealed partial class SecurityMasterWorkbenchCommandService
         SecurityMasterDownstreamImpactDto impact, CancellationToken ct)
     {
         if (revision.ReviewedImpactReceiptId is null)
-            return await _affectedLedgerBookResolver.ResolveAsync(impact, ct).ConfigureAwait(false);
+            return await _affectedLedgerBookResolver.ResolveForSecurityAsync(revision.SecurityId, impact, ct).ConfigureAwait(false);
         var (service, scope) = RequiredImpactContext(revision.ReviewedImpactReceiptId);
         var receipt = await service.GetAsync(scope, revision.ReviewedImpactReceiptId, ct).ConfigureAwait(false)
             ?? throw new SecurityMasterImpactPreviewException("ImpactReceiptMissing", "The approved impact receipt is unavailable.");

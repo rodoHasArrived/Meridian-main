@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { axe } from "jest-axe";
 import { vi } from "vitest";
 import * as api from "@/lib/api";
+import * as authApi from "@/lib/api/auth.api";
 import * as templateApi from "@/lib/api/provider-connection-templates.api";
 import * as dataOpsApi from "@/lib/api/data-operations-assurance.api";
 import * as plaidLink from "@/lib/plaid-link";
@@ -901,6 +902,8 @@ describe("DataScreen", () => {
       requestId: "req-exchange"
     });
 
+    // The session label is a desk name, not the person: requests carry the signed-in username.
+    const signedIn = vi.spyOn(authApi, "getSignedInUsername").mockResolvedValue("avery.chen");
     const session: SessionInfo = {
       displayName: "Avery Chen",
       role: "Fund operations",
@@ -909,6 +912,7 @@ describe("DataScreen", () => {
       commandCount: 3
     };
     renderWithRouter(<DataScreen data={data} session={session} />, { initialEntries: ["/data/providers"] });
+    await waitFor(() => expect(signedIn).toHaveBeenCalled());
 
     await user.click(screen.getByRole("button", { name: /configure a new data provider/i }));
     await user.click(screen.getByRole("button", { name: "Configure manually" }));

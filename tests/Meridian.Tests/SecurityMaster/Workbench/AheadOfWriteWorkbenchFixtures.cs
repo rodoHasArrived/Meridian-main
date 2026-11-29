@@ -6,7 +6,7 @@ using Meridian.Contracts.SecurityMaster;
 using Meridian.ReferenceData.SecurityMaster;
 using Meridian.Storage.SecurityMaster;
 using Microsoft.Extensions.Logging.Abstractions;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Tests.SecurityMaster.Workbench;
 
@@ -19,30 +19,25 @@ namespace Meridian.Tests.SecurityMaster.Workbench;
 internal sealed class CanonicalAmendHarness
 {
     public CanonicalAmendHarness(
-        Mock<ISecurityMasterStore> projectionStore,
+        ISecurityMasterStore projectionStore,
         ISecurityAssetProfileCatalog? assetProfileCatalog = null,
         IGovernedTermAmendmentPolicy? governedTermAmendmentPolicy = null,
         ISecurityMasterRevisionStore? revisionStore = null)
     {
-        var eventStore = new Mock<ISecurityMasterEventStore>(MockBehavior.Loose);
-        eventStore
-            .Setup(e => e.LoadAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(Array.Empty<SecurityMasterEventEnvelope>());
-        eventStore
-            .Setup(e => e.AppendAsync(It.IsAny<Guid>(), It.IsAny<long>(), It.IsAny<IReadOnlyList<SecurityMasterEventEnvelope>>(), It.IsAny<CancellationToken>()))
-            .Callback<Guid, long, IReadOnlyList<SecurityMasterEventEnvelope>, CancellationToken>((_, _, events, _) => Appended.AddRange(events))
-            .Returns(Task.CompletedTask);
-        projectionStore
-            .Setup(s => s.UpsertProjectionAsync(It.IsAny<SecurityProjectionRecord>(), It.IsAny<CancellationToken>()))
-            .Callback<SecurityProjectionRecord, CancellationToken>((projection, _) => Upserted.Add(projection))
-            .Returns(Task.CompletedTask);
+        var eventStore = Substitute.For<ISecurityMasterEventStore>();
+        eventStore.LoadAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(Array.Empty<SecurityMasterEventEnvelope>());
+        eventStore.AppendAsync(Arg.Any<Guid>(), Arg.Any<long>(), Arg.Any<IReadOnlyList<SecurityMasterEventEnvelope>>(), Arg.Any<CancellationToken>())
+            .Returns(Task.CompletedTask).AndDoes(callInfo => { var events = callInfo.ArgAt<IReadOnlyList<SecurityMasterEventEnvelope>>(2); Appended.AddRange(events); });
+        projectionStore.UpsertProjectionAsync(Arg.Any<SecurityProjectionRecord>(), Arg.Any<CancellationToken>())
+            .Returns(Task.CompletedTask).AndDoes(callInfo => { var projection = callInfo.ArgAt<SecurityProjectionRecord>(0); Upserted.Add(projection); });
 
-        var snapshotStore = new Mock<ISecurityMasterSnapshotStore>(MockBehavior.Loose);
+        var snapshotStore = Substitute.For<ISecurityMasterSnapshotStore>();
         Service = new SecurityMasterService(
-            eventStore.Object,
-            snapshotStore.Object,
-            projectionStore.Object,
-            new SecurityMasterAggregateRebuilder(eventStore.Object, snapshotStore.Object),
+            eventStore,
+            snapshotStore,
+            projectionStore,
+            new SecurityMasterAggregateRebuilder(eventStore, snapshotStore),
             new SecurityMasterOptions
             {
                 SnapshotIntervalVersions = 50,

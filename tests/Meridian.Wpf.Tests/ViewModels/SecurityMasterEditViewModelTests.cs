@@ -6,7 +6,7 @@ using Meridian.Identity.Auth;
 using Meridian.Wpf.Services;
 using Meridian.Wpf.Tests.Support;
 using Meridian.Wpf.ViewModels;
-using Moq;
+using NSubstitute.ExceptionExtensions;
 using WpfServices = Meridian.Wpf.Services;
 
 namespace Meridian.Wpf.Tests.ViewModels;
@@ -85,7 +85,7 @@ public sealed class SecurityMasterEditViewModelTests
     {
         WpfTestThread.Run(async () =>
         {
-            var service = new Mock<ISecurityMasterService>(MockBehavior.Strict);
+            var service = Substitute.For<ISecurityMasterService>();
             var viewModel = CreateViewModel(service);
             viewModel.AssetClass = "Bond";
             viewModel.DisplayName = "Apple Senior Note";
@@ -98,9 +98,7 @@ public sealed class SecurityMasterEditViewModelTests
             viewModel.ValidationErrors.Should().ContainSingle();
             viewModel.ValidationErrors[0].Should().Contain("Bond");
             viewModel.StatusText.Should().Contain("Create blocked");
-            service.Verify(
-                mock => mock.CreateAsync(It.IsAny<CreateSecurityRequest>(), It.IsAny<CancellationToken>()),
-                Times.Never);
+            _ = service.DidNotReceive().CreateAsync(Arg.Any<CreateSecurityRequest>(), Arg.Any<CancellationToken>());
         });
     }
 
@@ -126,11 +124,9 @@ public sealed class SecurityMasterEditViewModelTests
                     schemaVersion = SecurityMasterSchemaVersions.LegacyAssetSpecificTerms,
                     classification = "Common"
                 });
-            var service = new Mock<ISecurityMasterService>(MockBehavior.Strict);
-            service
-                .Setup(mock => mock.AmendTermsAsync(It.IsAny<AmendSecurityTermsRequest>(), It.IsAny<CancellationToken>()))
-                .Callback<AmendSecurityTermsRequest, CancellationToken>((request, _) => capturedRequest = request)
-                .ReturnsAsync(detail);
+            var service = Substitute.For<ISecurityMasterService>();
+            service.AmendTermsAsync(Arg.Any<AmendSecurityTermsRequest>(), Arg.Any<CancellationToken>())
+                .Returns(detail).AndDoes(callInfo => { var request = callInfo.ArgAt<AmendSecurityTermsRequest>(0); capturedRequest = request; });
 
             var viewModel = CreateViewModel(service);
             viewModel.LoadForEdit(detail);
@@ -150,7 +146,7 @@ public sealed class SecurityMasterEditViewModelTests
             capturedRequest.AssetSpecificTermsPatch.Should().NotBeNull();
             capturedRequest.AssetSpecificTermsPatch!.Value.GetProperty("classification").GetString().Should().Be("Common");
             viewModel.StatusText.Should().Contain("saved successfully");
-            service.VerifyAll();
+            _ = service.Received().AmendTermsAsync(Arg.Any<AmendSecurityTermsRequest>(), Arg.Any<CancellationToken>());
         });
     }
 
@@ -165,11 +161,9 @@ public sealed class SecurityMasterEditViewModelTests
         {
             AmendSecurityTermsRequest? capturedRequest = null;
             var detail = CreateEquityDetail();
-            var service = new Mock<ISecurityMasterService>(MockBehavior.Strict);
-            service
-                .Setup(mock => mock.AmendTermsAsync(It.IsAny<AmendSecurityTermsRequest>(), It.IsAny<CancellationToken>()))
-                .Callback<AmendSecurityTermsRequest, CancellationToken>((request, _) => capturedRequest = request)
-                .ReturnsAsync(detail);
+            var service = Substitute.For<ISecurityMasterService>();
+            service.AmendTermsAsync(Arg.Any<AmendSecurityTermsRequest>(), Arg.Any<CancellationToken>())
+                .Returns(detail).AndDoes(callInfo => { var request = callInfo.ArgAt<AmendSecurityTermsRequest>(0); capturedRequest = request; });
 
             var viewModel = CreateViewModel(service, new StubAuthorizationSource("jordan.rivera"));
             viewModel.LoadForEdit(detail);
@@ -197,7 +191,7 @@ public sealed class SecurityMasterEditViewModelTests
             var detail = CreateEquityDetail();
 
             // Strict with no setup: any call to the service fails the test.
-            var service = new Mock<ISecurityMasterService>(MockBehavior.Strict);
+            var service = Substitute.For<ISecurityMasterService>();
 
             var viewModel = CreateViewModel(service, new StubAuthorizationSource(actor: null));
             viewModel.LoadForEdit(detail);
@@ -206,9 +200,7 @@ public sealed class SecurityMasterEditViewModelTests
             viewModel.SaveCommand.CanExecute(null).Should().BeFalse();
             await viewModel.SaveCommand.ExecuteAsync(null);
 
-            service.Verify(
-                mock => mock.AmendTermsAsync(It.IsAny<AmendSecurityTermsRequest>(), It.IsAny<CancellationToken>()),
-                Times.Never);
+            _ = service.DidNotReceive().AmendTermsAsync(Arg.Any<AmendSecurityTermsRequest>(), Arg.Any<CancellationToken>());
         });
     }
 
@@ -218,7 +210,7 @@ public sealed class SecurityMasterEditViewModelTests
         WpfTestThread.Run(async () =>
         {
             var detail = CreateEquityDetail();
-            var service = new Mock<ISecurityMasterService>(MockBehavior.Strict);
+            var service = Substitute.For<ISecurityMasterService>();
             var viewModel = CreateViewModel(
                 service,
                 new StubAuthorizationSource("desktop.viewer", hasModifyPermission: false));
@@ -227,9 +219,7 @@ public sealed class SecurityMasterEditViewModelTests
             viewModel.SaveCommand.CanExecute(null).Should().BeFalse();
             await viewModel.SaveCommand.ExecuteAsync(null);
 
-            service.Verify(
-                mock => mock.AmendTermsAsync(It.IsAny<AmendSecurityTermsRequest>(), It.IsAny<CancellationToken>()),
-                Times.Never);
+            _ = service.DidNotReceive().AmendTermsAsync(Arg.Any<AmendSecurityTermsRequest>(), Arg.Any<CancellationToken>());
         });
     }
 
@@ -263,7 +253,7 @@ public sealed class SecurityMasterEditViewModelTests
             var detail = CreateEquityDetail();
 
             // Strict with no setup: any call to the service fails the test.
-            var service = new Mock<ISecurityMasterService>(MockBehavior.Strict);
+            var service = Substitute.For<ISecurityMasterService>();
 
             var viewModel = CreateViewModel(
                 service,
@@ -274,7 +264,7 @@ public sealed class SecurityMasterEditViewModelTests
             await viewModel.SaveCommand.ExecuteAsync(null);
 
             viewModel.StatusText.Should().Contain("not permitted");
-            service.VerifyNoOtherCalls();
+            service.ReceivedCalls().Should().BeEmpty();
         });
     }
 
@@ -287,19 +277,19 @@ public sealed class SecurityMasterEditViewModelTests
     {
         WpfTestThread.Run(async () =>
         {
-            var service = new Mock<ISecurityMasterService>(MockBehavior.Strict);
+            var service = Substitute.For<ISecurityMasterService>();
 
             var viewModel = SecurityMasterEditViewModel.CreateNew(
                 WpfServices.LoggingService.Instance,
                 NotificationService.Instance,
-                service.Object);
+                service);
             viewModel.LoadForEdit(CreateEquityDetail());
             viewModel.DisplayName = "Apple Inc. Class A";
 
             await viewModel.SaveCommand.ExecuteAsync(null);
 
             viewModel.StatusText.Should().Contain("not permitted");
-            service.VerifyNoOtherCalls();
+            service.ReceivedCalls().Should().BeEmpty();
         });
     }
 
@@ -308,24 +298,24 @@ public sealed class SecurityMasterEditViewModelTests
     {
         WpfTestThread.Run(async () =>
         {
-            var service = new Mock<ISecurityMasterService>(MockBehavior.Strict);
-            var policy = new Mock<Meridian.Application.SecurityMaster.IGovernedTermAmendmentPolicy>();
-            policy.SetupGet(p => p.RefusalReason).Returns("Direct term amendments are disabled by governance policy.");
+            var service = Substitute.For<ISecurityMasterService>();
+            var policy = Substitute.For<Meridian.Application.SecurityMaster.IGovernedTermAmendmentPolicy>();
+            policy.RefusalReason.Returns("Direct term amendments are disabled by governance policy.");
 
             var viewModel = SecurityMasterEditViewModel.CreateNew(
                 WpfServices.LoggingService.Instance,
                 NotificationService.Instance,
-                service.Object,
+                service,
                 new StubAuthorizationSource("desktop.operator"),
                 new StubMutationAuthorization(granted: true),
-                policy.Object);
+                policy);
             viewModel.LoadForEdit(CreateEquityDetail());
             viewModel.DisplayName = "Apple Inc. Class A";
 
             await viewModel.SaveCommand.ExecuteAsync(null);
 
             viewModel.StatusText.Should().Contain("disabled by governance policy");
-            service.VerifyNoOtherCalls();
+            service.ReceivedCalls().Should().BeEmpty();
         });
     }
 
@@ -336,9 +326,8 @@ public sealed class SecurityMasterEditViewModelTests
         // RequireGovernedTermAmendments itself, and the editor reports its refusal.
         WpfTestThread.Run(async () =>
         {
-            var service = new Mock<ISecurityMasterService>(MockBehavior.Strict);
-            service
-                .Setup(s => s.AmendTermsAsync(It.IsAny<AmendSecurityTermsRequest>(), It.IsAny<CancellationToken>()))
+            var service = Substitute.For<ISecurityMasterService>();
+            service.AmendTermsAsync(Arg.Any<AmendSecurityTermsRequest>(), Arg.Any<CancellationToken>())
                 .ThrowsAsync(new Meridian.Application.SecurityMaster.GovernedTermAmendmentRequiredException());
 
             var viewModel = CreateViewModel(service);
@@ -352,13 +341,13 @@ public sealed class SecurityMasterEditViewModelTests
     }
 
     private static SecurityMasterEditViewModel CreateViewModel(
-        Mock<ISecurityMasterService>? service = null,
+        ISecurityMasterService? service = null,
         WpfServices.IDesktopAuthorizationSource? operatorContext = null,
         WpfServices.IDesktopMutationAuthorization? mutationAuthorization = null)
         => SecurityMasterEditViewModel.CreateNew(
             WpfServices.LoggingService.Instance,
             NotificationService.Instance,
-            (service ?? new Mock<ISecurityMasterService>(MockBehavior.Strict)).Object,
+            service ?? Substitute.For<ISecurityMasterService>(),
             operatorContext ?? new StubAuthorizationSource("desktop.operator"),
             mutationAuthorization ?? new StubMutationAuthorization(granted: true));
 

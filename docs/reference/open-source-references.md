@@ -430,12 +430,12 @@ This document catalogs publicly available codebases, libraries, and resources th
 - **Relevance**: Testing framework for .NET
 - **Recommended for**: Unit testing collectors, validators, and domain logic
 
-### 22. **Moq**
-- **Repository**: https://github.com/moq/moq4
+### 22. **NSubstitute**
+- **Repository**: https://github.com/nsubstitute/NSubstitute
 - **Language**: C#
 - **License**: BSD-3-Clause
-- **Relevance**: Mocking framework for .NET
-- **Recommended for**: Mocking IMarketDataClient, IMarketEventPublisher in tests
+- **Relevance**: Mocking framework for .NET (Meridian's only mocking library)
+- **Recommended for**: Substituting IMarketDataClient, IMarketEventPublisher in tests
 
 ### 23. **FluentAssertions**
 - **Repository**: https://github.com/fluentassertions/fluentassertions
@@ -624,7 +624,7 @@ Recent optimizations and patterns:
    - Implemented in `Application/Monitoring/PrometheusMetrics.cs`
 
 4. **✅ Comprehensive Test Suite**
-   - xUnit test infrastructure with Moq and FluentAssertions
+   - xUnit test infrastructure with NSubstitute and FluentAssertions
    - WebSocket resilience policy tests
    - Prometheus metrics integration tests
    - Configuration validation tests

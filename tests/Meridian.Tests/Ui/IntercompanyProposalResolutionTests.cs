@@ -18,7 +18,7 @@ using Meridian.Storage.FundStructure;
 using Meridian.Storage.Ledger;
 using Meridian.Tests.FinancialOperations.Intercompany;
 using Meridian.Ui.Shared.Services;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Tests.Ui;
 
@@ -96,12 +96,12 @@ public sealed class IntercompanyProposalResolutionTests
         fixture.SourceRecords.Add(secondSource);
         fixture.TargetRecords.Add(secondTarget);
         var second = fixture.Proposal with { Source = fixture.Proposal.Source with { ProposalId = Guid.NewGuid(), SourceJournalId = secondSource.Entry.JournalEntryId }, TargetJournalId = secondTarget.Entry.JournalEntryId };
-        fixture.Proposals.Setup(x => x.ListAsync("tenant-a", IntercompanyProposalTestData.BookA, It.IsAny<CancellationToken>())).ReturnsAsync([fixture.Proposal, second]);
+        fixture.Proposals.ListAsync("tenant-a", IntercompanyProposalTestData.BookA, Arg.Any<CancellationToken>()).Returns([fixture.Proposal, second]);
 
         Assert.Empty(await fixture.Service.BreaksAsync("tenant-a", "company-a", IntercompanyProposalTestData.BookA, new(2026, 6, 30)));
 
-        fixture.Journals.Verify(x => x.QueryAsync(It.Is<LedgerJournalEntryQuery>(query => query.LedgerBookId == IntercompanyProposalTestData.BookA), It.IsAny<CancellationToken>()), Times.Once);
-        fixture.Journals.Verify(x => x.QueryAsync(It.Is<LedgerJournalEntryQuery>(query => query.LedgerBookId == IntercompanyProposalTestData.BookB), It.IsAny<CancellationToken>()), Times.Once);
+        _ = fixture.Journals.Received(1).QueryAsync(Arg.Is<LedgerJournalEntryQuery>(query => query.LedgerBookId == IntercompanyProposalTestData.BookA), Arg.Any<CancellationToken>());
+        _ = fixture.Journals.Received(1).QueryAsync(Arg.Is<LedgerJournalEntryQuery>(query => query.LedgerBookId == IntercompanyProposalTestData.BookB), Arg.Any<CancellationToken>());
     }
 
     [Theory]
@@ -121,10 +121,9 @@ public sealed class IntercompanyProposalResolutionTests
         });
         await fixture.Drafts.SaveAsync(GeneratedDraft(fixture.Proposal, ManualJournalEntryStatusDto.Rejected));
         RejectedIntercompanyDraftEvidenceDto? retained = null;
-        fixture.Proposals.Setup(x => x.LinkRejectedDraftAsync("tenant-a", fixture.Proposal.Source.ProposalId,
-            It.IsAny<LinkIntercompanyCounterpartRequest>(), "reviewer", It.IsAny<RejectedIntercompanyDraftEvidenceDto>(), It.IsAny<CancellationToken>()))
-            .Callback<string, Guid, LinkIntercompanyCounterpartRequest, string, RejectedIntercompanyDraftEvidenceDto, CancellationToken>((_, _, _, _, evidence, _) => retained = evidence)
-            .Returns(Task.CompletedTask);
+        fixture.Proposals.LinkRejectedDraftAsync("tenant-a", fixture.Proposal.Source.ProposalId,
+            Arg.Any<LinkIntercompanyCounterpartRequest>(), "reviewer", Arg.Any<RejectedIntercompanyDraftEvidenceDto>(), Arg.Any<CancellationToken>())
+            .Returns(Task.CompletedTask).AndDoes(callInfo => { var evidence = callInfo.ArgAt<RejectedIntercompanyDraftEvidenceDto>(4); retained = evidence; });
 
         await fixture.Service.LinkAsync("tenant-a", fixture.Proposal.Source.ProposalId,
             new(Guid.NewGuid(), IntercompanyProposalTestData.BookB, manual.Entry.JournalEntryId, "Rejected generated draft; reviewed manual journal"), "reviewer");
@@ -146,8 +145,8 @@ public sealed class IntercompanyProposalResolutionTests
         await Assert.ThrowsAsync<InvalidOperationException>(() => fixture.Service.LinkAsync("tenant-a", fixture.Proposal.Source.ProposalId,
             new(Guid.NewGuid(), IntercompanyProposalTestData.BookB, Guid.NewGuid(), "Cannot replace an approved generated draft"), "reviewer"));
 
-        fixture.Proposals.Verify(x => x.LinkAsync(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<LinkIntercompanyCounterpartRequest>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
-        fixture.Proposals.Verify(x => x.LinkRejectedDraftAsync(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<LinkIntercompanyCounterpartRequest>(), It.IsAny<string>(), It.IsAny<RejectedIntercompanyDraftEvidenceDto>(), It.IsAny<CancellationToken>()), Times.Never);
+        _ = fixture.Proposals.DidNotReceive().LinkAsync(Arg.Any<string>(), Arg.Any<Guid>(), Arg.Any<LinkIntercompanyCounterpartRequest>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
+        _ = fixture.Proposals.DidNotReceive().LinkRejectedDraftAsync(Arg.Any<string>(), Arg.Any<Guid>(), Arg.Any<LinkIntercompanyCounterpartRequest>(), Arg.Any<string>(), Arg.Any<RejectedIntercompanyDraftEvidenceDto>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -177,9 +176,9 @@ public sealed class IntercompanyProposalResolutionTests
 
         await fixture.Service.LinkAsync("tenant-a", fixture.Proposal.Source.ProposalId,
             new(Guid.NewGuid(), IntercompanyProposalTestData.BookB, candidate.JournalEntryId, "Picked from the candidate list"), "reviewer");
-        fixture.Proposals.Verify(x => x.LinkAsync("tenant-a", fixture.Proposal.Source.ProposalId,
-            It.Is<LinkIntercompanyCounterpartRequest>(request => request.TargetJournalId == candidate.JournalEntryId), "reviewer",
-            It.IsAny<CancellationToken>()), Times.Once);
+        _ = fixture.Proposals.Received(1).LinkAsync("tenant-a", fixture.Proposal.Source.ProposalId,
+            Arg.Is<LinkIntercompanyCounterpartRequest>(request => request.TargetJournalId == candidate.JournalEntryId), "reviewer",
+            Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -208,19 +207,18 @@ public sealed class IntercompanyProposalResolutionTests
         fixture.SetProposal(fixture.Proposal with { Status = IntercompanyProposalStatusDto.Pending, TargetBookId = null, TargetJournalId = null });
         // A forged lookup in another tenant still finds the record; the book scope check must refuse it.
         if (sessionTenant != "tenant-a")
-            fixture.Proposals.Setup(x => x.GetAsync(sessionTenant, fixture.Proposal.Source.ProposalId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(fixture.Proposal);
+            fixture.Proposals.GetAsync(sessionTenant, fixture.Proposal.Source.ProposalId, Arg.Any<CancellationToken>())
+                .Returns(fixture.Proposal);
 
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = Environments.Development });
         builder.WebHost.UseTestServer();
         builder.Services.AddHttpContextAccessor();
         builder.Services.AddSingleton(fixture.Service);
-        builder.Services.AddSingleton(fixture.Proposals.Object);
-        builder.Services.AddSingleton(fixture.Journals.Object);
-        var owners = new Mock<IFundProfileTenancyRegistry>();
-        owners.Setup(x => x.ResolveAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).Returns((string fund, CancellationToken _) =>
-            Task.FromResult<FundProfileOwnership?>(new(fund, "tenant-a", "company-a")));
-        builder.Services.AddSingleton(owners.Object);
+        builder.Services.AddSingleton(fixture.Proposals);
+        builder.Services.AddSingleton(fixture.Journals);
+        var owners = Substitute.For<IFundProfileTenancyRegistry>();
+        owners.ResolveAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(callInfo => { var fund = callInfo.ArgAt<string>(0); return Task.FromResult<FundProfileOwnership?>(new(fund, "tenant-a", "company-a")); });
+        builder.Services.AddSingleton(owners);
         await using var app = builder.Build();
         app.Use(async (http, next) =>
         {
@@ -283,30 +281,27 @@ public sealed class IntercompanyProposalResolutionTests
         var initial = proposal;
         var sourceRecords = new List<LedgerJournalEntryRecord> { source };
         var targetRecords = new List<LedgerJournalEntryRecord> { target };
-        var journals = new Mock<ILedgerJournalStore>();
+        var journals = Substitute.For<ILedgerJournalStore>();
         var sourceBook = new LedgerBookRecord(IntercompanyProposalTestData.BookA, "source-fund", IntercompanyProposalTestData.EntityA,
             FundStructureNodeKindDto.Entity, "Source", "USD", IntercompanyProposalTestData.Now, IntercompanyProposalTestData.Now);
-        journals.Setup(x => x.GetLedgerBookAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).Returns((Guid book, CancellationToken _) =>
-            Task.FromResult<LedgerBookRecord?>(book == IntercompanyProposalTestData.BookA ? sourceBook : IntercompanyProposalTestData.TargetBook()));
-        journals.Setup(x => x.QueryAsync(It.IsAny<LedgerJournalEntryQuery>(), It.IsAny<CancellationToken>())).Returns((LedgerJournalEntryQuery query, CancellationToken _) =>
-            Task.FromResult<IReadOnlyList<LedgerJournalEntryRecord>>((query.LedgerBookId == IntercompanyProposalTestData.BookA ? sourceRecords : targetRecords).ToArray()));
-        var proposals = new Mock<IIntercompanyProposalStore>();
-        proposals.Setup(x => x.GetAsync("tenant-a", proposal.Source.ProposalId, It.IsAny<CancellationToken>())).ReturnsAsync(() => proposal);
-        proposals.Setup(x => x.ListAsync("tenant-a", IntercompanyProposalTestData.BookA, It.IsAny<CancellationToken>())).ReturnsAsync(() => new[] { proposal });
-        var agreementStore = new Mock<IIntercompanyAccountingArrangementStore>();
-        agreementStore.Setup(x => x.GetAsync("tenant-a", IntercompanyProposalTestData.AccountingArrangementId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new IntercompanyAccountingArrangementHistoryDto([new(Guid.NewGuid(), "synthetic", IntercompanyAccountingArrangementActionDto.Approve,
+        journals.GetLedgerBookAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(callInfo => { var book = callInfo.ArgAt<Guid>(0); return Task.FromResult<LedgerBookRecord?>(book == IntercompanyProposalTestData.BookA ? sourceBook : IntercompanyProposalTestData.TargetBook()); });
+        journals.QueryAsync(Arg.Any<LedgerJournalEntryQuery>(), Arg.Any<CancellationToken>()).Returns(callInfo => { var query = callInfo.ArgAt<LedgerJournalEntryQuery>(0); return Task.FromResult<IReadOnlyList<LedgerJournalEntryRecord>>((query.LedgerBookId == IntercompanyProposalTestData.BookA ? sourceRecords : targetRecords).ToArray()); });
+        var proposals = Substitute.For<IIntercompanyProposalStore>();
+        proposals.GetAsync("tenant-a", proposal.Source.ProposalId, Arg.Any<CancellationToken>()).Returns(_ => proposal);
+        proposals.ListAsync("tenant-a", IntercompanyProposalTestData.BookA, Arg.Any<CancellationToken>()).Returns(_ => new[] { proposal });
+        var agreementStore = Substitute.For<IIntercompanyAccountingArrangementStore>();
+        agreementStore.GetAsync("tenant-a", IntercompanyProposalTestData.AccountingArrangementId, Arg.Any<CancellationToken>())
+            .Returns(new IntercompanyAccountingArrangementHistoryDto([new(Guid.NewGuid(), "synthetic", IntercompanyAccountingArrangementActionDto.Approve,
                 "reviewer", IntercompanyProposalTestData.Now, "Approved synthetic source", IntercompanyProposalTestData.Agreement().Arrangement)]));
-        var agreements = IntercompanyArrangementTestData.Service(agreementStore.Object, IntercompanyProposalTestData.Agreement());
-        var owners = new Mock<IFundProfileTenancyRegistry>();
-        owners.Setup(x => x.ResolveAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).Returns((string fund, CancellationToken _) =>
-            Task.FromResult<FundProfileOwnership?>(new(fund, "tenant-a", "company-a")));
+        var agreements = IntercompanyArrangementTestData.Service(agreementStore, IntercompanyProposalTestData.Agreement());
+        var owners = Substitute.For<IFundProfileTenancyRegistry>();
+        owners.ResolveAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(callInfo => { var fund = callInfo.ArgAt<string>(0); return Task.FromResult<FundProfileOwnership?>(new(fund, "tenant-a", "company-a")); });
         var drafts = new InMemoryManualJournalEntryDraftStore();
-        var configuration = Mock.Of<IAccountingConfigurationService>();
+        var configuration = Substitute.For<IAccountingConfigurationService>();
         var recovery = new InMemoryManualJournalMutationRecoveryStore();
-        var workbench = new ManualJournalEntryWorkbenchService(drafts, configuration, new InMemoryAccountingActionAuditStore(), journalStore: journals.Object, mutationRecovery: recovery);
-        var service = new IntercompanyProposalDeliveryService(proposals.Object, agreements, journals.Object,
-            Mock.Of<IIntercompanyAccountBindingStore>(), configuration, drafts, workbench, owners.Object, Mock.Of<IConsolidationFxAuthority>(), new FixtureClock());
+        var workbench = new ManualJournalEntryWorkbenchService(drafts, configuration, new InMemoryAccountingActionAuditStore(), journalStore: journals, mutationRecovery: recovery);
+        var service = new IntercompanyProposalDeliveryService(proposals, agreements, journals,
+            Substitute.For<IIntercompanyAccountBindingStore>(), configuration, drafts, workbench, owners, Substitute.For<IConsolidationFxAuthority>(), new FixtureClock());
         return new(service, proposals, journals, drafts, workbench, recovery, sourceRecords, targetRecords, initial, value => proposal = value);
     }
 
@@ -334,8 +329,8 @@ public sealed class IntercompanyProposalResolutionTests
             SourceJournalEntryId: parent, PostingKind: parent is null ? LedgerPostingKindDto.Originating : LedgerPostingKindDto.Adjustment);
     }
 
-    private sealed record ResolutionFixture(IntercompanyProposalDeliveryService Service, Mock<IIntercompanyProposalStore> Proposals,
-        Mock<ILedgerJournalStore> Journals, InMemoryManualJournalEntryDraftStore Drafts, ManualJournalEntryWorkbenchService Workbench,
+    private sealed record ResolutionFixture(IntercompanyProposalDeliveryService Service, IIntercompanyProposalStore Proposals,
+        ILedgerJournalStore Journals, InMemoryManualJournalEntryDraftStore Drafts, ManualJournalEntryWorkbenchService Workbench,
         InMemoryManualJournalMutationRecoveryStore Recovery, List<LedgerJournalEntryRecord> SourceRecords,
         List<LedgerJournalEntryRecord> TargetRecords, IntercompanyProposalDto Proposal, Action<IntercompanyProposalDto> SetProposal);
     private sealed class FixtureClock : TimeProvider

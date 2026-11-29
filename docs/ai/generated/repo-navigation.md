@@ -1,6 +1,6 @@
 # Meridian AI Repo Navigation
 
-> Auto-generated on 2026-11-29T04:38:05Z by `build/scripts/docs/generate-ai-navigation.py`. Do not edit manually.
+> Auto-generated on 2026-11-29T15:53:39Z by `build/scripts/docs/generate-ai-navigation.py`. Do not edit manually.
 
 ## Quick Start
 
@@ -218,18 +218,18 @@ Recent source-file activity from the last 14 days.
 | File | Subsystem | Last commit | Touches |
 |---|---|---|---|
 | `src/Meridian.Ledger/LedgerSecurityKeyMigration.cs` | Domain, Ledger, and F# | `9cad07822` (2026-11-29T02:54:39+00:00) | 2 |
-| `src/Meridian.Storage/README.md` | Providers and Storage | `b45a4eccc` (2026-11-28T18:31:22-07:00) | 37 |
-| `src/Meridian.Ui.Shared/Services/WorkstationServiceCollectionExtensions.cs` | Desktop and UI Workflows | `b45a4eccc` (2026-11-28T18:31:22-07:00) | 28 |
-| `src/Meridian.Ui/dashboard/src/screens/accounting-screen.test.tsx` | Desktop and UI Workflows | `b45a4eccc` (2026-11-28T18:31:22-07:00) | 15 |
-| `src/Meridian.Execution.Sdk/Models.cs` | Execution, Risk, and Strategies | `b45a4eccc` (2026-11-28T18:31:22-07:00) | 13 |
-| `src/Meridian.Storage/Ledger/PostgresLedgerJournalStore.cs` | Providers and Storage | `b45a4eccc` (2026-11-28T18:31:22-07:00) | 11 |
-| `src/Meridian.Ui/dashboard/src/types/workstation-6.ts` | Desktop and UI Workflows | `b45a4eccc` (2026-11-28T18:31:22-07:00) | 11 |
-| `src/Meridian.Execution/PaperTradingGateway.cs` | Execution, Risk, and Strategies | `b45a4eccc` (2026-11-28T18:31:22-07:00) | 10 |
-| `src/Meridian.Backtesting/Portfolio/SimulatedPortfolio.cs` | Backtesting and Strategy Analytics | `b45a4eccc` (2026-11-28T18:31:22-07:00) | 9 |
-| `src/Meridian.Execution/OrderManagementSystem.cs` | Execution, Risk, and Strategies | `b45a4eccc` (2026-11-28T18:31:22-07:00) | 9 |
-| `src/Meridian.Ui/dashboard/src/types/workstation-5.ts` | Desktop and UI Workflows | `b45a4eccc` (2026-11-28T18:31:22-07:00) | 9 |
-| `src/Meridian.Execution/OrderManagement/OrderFillProcessor.cs` | Execution, Risk, and Strategies | `b45a4eccc` (2026-11-28T18:31:22-07:00) | 8 |
-| `src/Meridian.Execution/Services/PaperTradingPortfolio.cs` | Execution, Risk, and Strategies | `b45a4eccc` (2026-11-28T18:31:22-07:00) | 8 |
-| `src/Meridian.Contracts/Ledger/LedgerBookDtos.cs` | Host and Composition | `b45a4eccc` (2026-11-28T18:31:22-07:00) | 7 |
-| `src/Meridian.Execution/Events/AutomatedTradeFillAccountingService.cs` | Execution, Risk, and Strategies | `b45a4eccc` (2026-11-28T18:31:22-07:00) | 7 |
+| `src/Meridian.Ui.Shared/Endpoints/WorkstationTenantContext.cs` | Desktop and UI Workflows | `b4279ee6f` (2026-11-28T21:23:59-07:00) | 3 |
+| `src/Meridian.Ui.Shared/Meridian.Ui.Shared.csproj` | Desktop and UI Workflows | `b4279ee6f` (2026-11-28T21:23:59-07:00) | 3 |
+| `src/Meridian.Ui.Shared/WorkstationAbstractionsTypeForwarders.cs` | Desktop and UI Workflows | `b4279ee6f` (2026-11-28T21:23:59-07:00) | 1 |
+| `src/Meridian.Workstation.Abstractions/Contracts/CoveredCallContracts.cs` | Unmapped | `b4279ee6f` (2026-11-28T21:23:59-07:00) | 1 |
+| `src/Meridian.Workstation.Abstractions/Contracts/FamilyOfficeContracts.cs` | Unmapped | `b4279ee6f` (2026-11-28T21:23:59-07:00) | 1 |
+| `src/Meridian.Workstation.Abstractions/Contracts/Integrations/OmsIntegrationContracts.cs` | Unmapped | `b4279ee6f` (2026-11-28T21:23:59-07:00) | 1 |
+| `src/Meridian.Workstation.Abstractions/Contracts/Simulation/ExecutionSimulationContracts.cs` | Unmapped | `b4279ee6f` (2026-11-28T21:23:59-07:00) | 1 |
+| `src/Meridian.Workstation.Abstractions/Contracts/WorkstationOperationsContracts.cs` | Unmapped | `b4279ee6f` (2026-11-28T21:23:59-07:00) | 1 |
+| `src/Meridian.Workstation.Abstractions/Endpoints/WorkstationTenantContextSeam.cs` | Unmapped | `b4279ee6f` (2026-11-28T21:23:59-07:00) | 1 |
+| `src/Meridian.Workstation.Abstractions/Meridian.Workstation.Abstractions.csproj` | Unmapped | `b4279ee6f` (2026-11-28T21:23:59-07:00) | 1 |
+| `src/Meridian.Workstation.Abstractions/README.md` | Unmapped | `b4279ee6f` (2026-11-28T21:23:59-07:00) | 1 |
+| `src/Meridian.Workstation.Abstractions/Serialization/CoveredCallJsonContext.cs` | Unmapped | `b4279ee6f` (2026-11-28T21:23:59-07:00) | 1 |
+| `src/Meridian.Workstation.Abstractions/Serialization/DirectLendingJsonContext.cs` | Unmapped | `b4279ee6f` (2026-11-28T21:23:59-07:00) | 1 |
+| `src/Meridian.Workstation.Abstractions/Serialization/FamilyOfficeJsonContext.cs` | Unmapped | `b4279ee6f` (2026-11-28T21:23:59-07:00) | 1 |
 
