@@ -1,11 +1,11 @@
 {
-  "total_files": 1293,
-  "orphaned_count": 380,
+  "total_files": 1296,
+  "orphaned_count": 379,
   "no_heading_count": 231,
   "stale_count": 0,
-  "todo_count": 304,
+  "todo_count": 298,
   "health_score": 86,
-  "signal_digest": "sha256:98004e6eb1514d4eaf73fdc526c65386fc6f9ef5ac412f933ec69b2e57172a9d",
+  "signal_digest": "sha256:f1399ece9d62e26bcdabf362a968c60bf98e4ebc628cf8a80cda0e3a12596e3b",
   "orphaned_files": [
     ".agents/skills/meridian-blueprint/SKILL.md",
     ".agents/skills/meridian-brainstorm/SKILL.md",
@@ -347,7 +347,6 @@
     "docs/generated/interfaces.md",
     "docs/generated/project-dependencies.md",
     "docs/generated/provider-registry.md",
-    "docs/generated/repository-structure.md",
     "docs/product/adversarial-program-review-2026-08-25.md",
     "docs/roadmap/generated-doc-policy.md",
     "docs/roadmap/roadmap-governance.md",
@@ -2346,6 +2345,13 @@
       "stale": false
     },
     {
+      "path": "docs/domain/partnership-waterfall-allocation.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/domain/README.md",
       "has_heading": true,
       "todo_count": 1,
@@ -2368,6 +2374,13 @@
     },
     {
       "path": "docs/domain/security.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/domain/short-carry-charges.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
@@ -3221,13 +3234,6 @@
       "stale": false
     },
     {
-      "path": "docs/generated/repository-structure.md",
-      "has_heading": true,
-      "todo_count": 6,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
       "path": "docs/generated/workflow-command-reference.md",
       "has_heading": true,
       "todo_count": 0,
@@ -3502,6 +3508,13 @@
     },
     {
       "path": "docs/operators/security-master-normalized-identifier-migration.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/operators/security-master-repairs-and-evidence.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
@@ -4511,7 +4524,7 @@
     {
       "path": "docs/reference/source-api/meridian.contracts/page-051.md",
       "has_heading": true,
-      "todo_count": 0,
+      "todo_count": 1,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },
@@ -4727,6 +4740,13 @@
     },
     {
       "path": "docs/reference/source-api/meridian.contracts/page-082.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/reference/source-api/meridian.contracts/page-083.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
@@ -5897,7 +5917,7 @@
     {
       "path": "docs/roadmap/roadmap-governance.md",
       "has_heading": true,
-      "todo_count": 1,
+      "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },
