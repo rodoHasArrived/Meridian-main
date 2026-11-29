@@ -25,6 +25,11 @@ legacy data is explicitly Unknown. See the [migration notes](../../docs/developm
 
 Ledger migration `V_ledger_084__security_revision_workflow_scope.sql` replaces the open-workflow
 
+Security Master migration `070_rate_repair_governance.sql` stores immutable rate-repair batch
+manifests and versioned per-item progress. Triggers reject manifest UPDATE/DELETE/TRUNCATE and
+progress DELETE/TRUNCATE. The scoped schema-control waiver covers only the lexical TRUNCATE in those
+rejection triggers.
+
 Security Master migration `069_security_revision_review_context.sql` adds the governed revision's
 maker, first submitter, optional repair batch/evidence binding and reviewed impact-receipt binding,
 with checks and a trigger that keep them write-once. Legacy rows keep unknown maker/submitter.
@@ -33,7 +38,7 @@ over ledger dependency tables while a reviewed revision finalizes. `PostgresSecu
 lets canonical event/projection reads and writes join an active mutation transaction, records the
 canonical fence held by a reviewed publication and defers derived work until the outer commit.
 
-Ledger migration `V_ledger_083__security_revision_workflow_scope.sql` replaces the open-workflow
+Ledger migration `V_ledger_084__security_revision_workflow_scope.sql` replaces the open-workflow
 unique index in one transaction: a workflow whose `purpose` is absent or `Close` keeps account/period
 uniqueness, and each `SecurityMasterRevision` subject is unique by its revision UUID. A check refuses
 unknown or explicit-null purposes and incomplete subject authority, and a trigger keeps purpose,
@@ -97,6 +102,18 @@ compiled by `Meridian.Storage.Accounting`, keeping the primitives assembly indep
 The business adapters in the linked FundStructure and Ledger folders compile into
 `Meridian.Storage.Accounting`; generic storage primitives remain in `Meridian.Storage`.
 
+`Ledger/FileTradeFillLedgerJournalStore` is the file-backed journal for execution trade-fill postings
+when no Postgres ledger is configured (`Execution:TradeFillLedgerPosting:Store=File`). It holds
+journal entries in a hash-chained `FileLedgerJournalLog`, and each entry's posting envelope (aggregate,
+period, command, policy, rule and source identities) in a separate fsynced write-ahead log. Each
+envelope is bound to its entry by the SHA-256 of the entry's journal JSON. The envelope is written
+first, so a crash between the two writes leaves an orphan envelope that is ignored on load and
+superseded on replay. The store implements only the append, aggregate and period reads, and
+posting-identity collision lookup that `DurableLedgerPostingTarget` uses. Books, periods, tax lots
+and adjustment approvals throw `NotSupportedException`, and the store is never registered as the
+host `ILedgerJournalStore`. See
+[the reference](../../docs/reference/ledger-journal-store.md#file-backed-trade-fill-journal-no-postgres).
+
 The linked ledger adapter commits immutable native balance checkpoints with governed book
 hard-close events and their audited digests. Its as-of balance capability combines the retained
 prefix with a verified journal tail in one repeatable-read transaction, preserving reopened and
@@ -138,12 +155,29 @@ they permit no edits to posted journals. Unmapped historical periods retain expl
 
 `JsonlStorageSink.AppendAsync` acknowledges an event once it is buffered: a failed size-triggered
 flush is logged and left for `FlushAsync` or the periodic flush to retry and report, so a caller
-that retries failed appends cannot write the same event twice.
+that retries failed appends cannot write the same event twice. Every failed write (excluding
+cancellation) is counted in `mdc_sink_write_failures_total{sink="jsonl"}` and the sink's
+`WriteFailures`; `MeridianSinkWriteFailing` alerts on a sustained rise.
 
 JSONL and Parquet sinks retire empty partition buffers after successful flushes. Admission and
 retirement share the buffer lock, so a producer holding an evicted buffer retries admission to
 the current buffer. Failed flushes restore their batches and retain the buffer. Parquet filenames
-and policy directories both use the event's UTC date. `CompositeSink` in `FailOnAnyFailure` mode
+and policy directories both use the event's UTC date.
+
+`ParquetStorageSink` flushes append to an hourly part file beside the day file
+(`{day file}.h{HH}.{instance}-{seq}.parquet-part`), so each copy-on-write append copies at most an
+hour of rows; appending straight to the day file copied the whole day's file on every 5-second
+pipeline flush and left thousands of one-flush row groups. When the hour closes, or on disposal,
+each part is merged into the one-file-per-day `*.parquet` file as one row group by the same atomic
+copy-plus-rename, then deleted. The day file's footer lists merged part names under
+`meridian.compacted-parts`, so a crash between merge and delete never merges rows twice. Parts left
+by a stopped process are adopted once they are two hours old. The `.parquet-part` extension keeps
+query, export, retention, quota and tier services on day files only, so a day file trails the
+newest rows by up to about an hour; JSONL remains the real-time copy. Historical bars are backfill
+batches rather than a streaming flush, so they append to their day file directly, where the v2 bar
+schema's legacy-file handling applies.
+
+`CompositeSink` in `FailOnAnyFailure` mode
 retains per-child acknowledgements for the same in-process event admission, preventing retries
 from re-appending to successful children; this is not cross-process replay deduplication.
 `CatalogSyncSink` carries whole-file counts and ranges across flush windows and restarts, with
@@ -577,6 +611,19 @@ their recovery copies are retained in execution history. `FileMaintenanceService
 owns this operation and the backup helper shared with repair.
 
 Tier migration decodes compressed input with the production JSONL replay decoder before applying an explicitly requested output codec. An unspecified codec preserves source bytes; `None` emits uncompressed bytes with the compression suffix removed. Gzip rollover therefore produces one gzip layer. Deleting a source always requires equal logical-payload checksums through that decoder, including when optional copy verification is disabled; regression coverage also replays migrated events through `JsonlReplayer`.
+Migration writes JSONL only and compresses with Gzip only; parquet or Zstd tier targets are refused. The built-in `Archival` profile therefore tiers hot (JSONL) → warm, cold and archive (JSONL + Gzip).
+
+`PlanMigrationAsync` chains the tiers with `MaxAgeDays` in ascending age and then the tiers without one
+(the archive tier), so the last aged tier now migrates into archive. A tier whose name is not a
+`StorageTier` is skipped, not mapped to Warm. `horizon` is a look-ahead: the plan also lists files that
+reach their age limit within it, each with a `DueAt`. The maintenance scheduler and scheduled archive
+maintenance execute plans, so they plan with a zero horizon. The scheduler moves files
+(`DeleteSource`, which deletes only after the target checksum matches); copying left the source in
+place, so every run re-copied the same files.
+A migrated file keeps its path relative to the tier folder it came from (the most specific
+configured tier folder containing it), so `hot/AAPL/x` moves to `warm/AAPL/x`. It used to be taken
+relative to the storage root, which nested one more tier folder per migration (`warm/hot/...`, then
+`cold/warm/hot/...`). Files already migrated under the old layout keep it.
 
 `PostgresSecurityMasterPricingStore.ClosePrices` extends retained pricing receipts with immutable
 account/book/date price snapshots and separate independent-review records (Security Master
@@ -745,7 +792,7 @@ agreements, collateral agreements, netting sets, bilateral contracts) written by
 `(netting_set_id, as_of_date, version)`, and a trigger rejects update and delete),
 `otc_collateral_balances` and `otc_margin_calls` (partial unique indexes keep one open call per
 netting set, mover and movement kind, and one uncancelled call per snapshot movement); migration `055_security_governance_events_otc_collateral_stream.sql` admits
-the `OtcCollateral` governance stream. Migration `070_otc_decimal_precision.sql` removes the
+the `OtcCollateral` governance stream. Migration `071_otc_decimal_precision.sql` removes the
 `numeric(28,10)` typmod from the OTC amount, quantity and exposure columns, as 058 did for the
 schedule projections, so values are no longer rounded past ten decimals (a proposed
 `alter-column-type` waiver awaits owner review). `PostgresOtcCollateralStore` serializes computations and
@@ -1090,6 +1137,21 @@ packages, decisions and receipt observations. Approval atomically reserves a jou
 external destination and enqueues it. Worker leases fence receipt writes. Hard close checks
 required external-GL coverage under the existing period lock.
 
+Migration `V_ledger_085__security_id_account_keys.sql` adds a nullable `account_security_id` to
+`journal_legs`, `tax_lots`, `tax_lot_policies` and `ledger_balance_checkpoint_rows`, and
+`disposal_account_security_id` to `wash_sale_deferrals` (Security Master review F2). It is the
+account key of a per-security account (`LedgerAccount.SecurityId`); `symbol` is then display-only.
+It is named apart from the lot instrument column `tax_lots.security_id`, which legacy accounts also
+carry. Lot and policy uniqueness now key on `coalesce(account_security_id::text, symbol, '')`.
+Account predicates match SecurityId-keyed accounts on SecurityId and legacy accounts on ticker, and
+never match the two forms with each other. Balance reads aggregate a SecurityId-keyed account across
+ticker renames into one row, with `max(symbol)` as its display ticker. Existing rows are not
+rewritten, so existing journals keep their keys. Account-key columns are appended at the end of
+select lists and read by name, so existing ordinals keep their meaning. Null keys are omitted from
+checkpoint, fiscal-year-plan and atomic tax-lot fingerprint JSON, so retained digests still verify.
+`GovernedLedgerPostingTarget` compares a replay against a journal retained before F2 in its legacy
+(ticker) key form.
+
 `PostgresLedgerJournalStore.GetPeriodLockOwnerAsync` reads the retained close actor under the same
 tenant guard as the period. Recurring journal generation consumes the existing PostgreSQL period
 authority and this actor for blocked-occurrence evidence; its file-backed schedule store never
@@ -1412,7 +1474,8 @@ lookup paths, and evidence trails those layers rely on.
 - `FundAccounts/`, `Banking/`, and `FundStructure/` - fund accounts, balances, statements, banking
   records, and fund-structure persistence. Banking transaction persistence keeps bank-side evidence
   amounts, dates, external references, void posture, and retaining operator identity durable for
-  cash-reconciliation audit packages. `FundStructure` owns the local JSON and in-memory
+  cash-reconciliation audit packages. Banking migration `004_payment_book_binding.sql` adds nullable
+  `tenant_id`, `company_id` and `ledger_book_id` to pending payments (all set or all null). `FundStructure` owns the local JSON and in-memory
   fund-structure state stores, while PostgreSQL fund-structure service persistence stays in the
   storage-backed rows and migrations.
 - `Reporting/` - tenant-bound PostgreSQL storage for immutable report bytes and catalogs, governed

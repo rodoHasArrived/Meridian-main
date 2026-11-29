@@ -12,7 +12,7 @@ namespace Meridian.Tests.SecurityMaster;
 [Trait("Category", "Unit")]
 public sealed class OtcDecimalPrecisionMigrationTests
 {
-    private const string MigrationFile = "070_otc_decimal_precision.sql";
+    private const string MigrationFile = "071_otc_decimal_precision.sql";
     private static readonly string[] CreatingMigrations = ["050_otc_contracts.sql", "054_otc_exposure_and_collateral.sql"];
 
     private static readonly Regex TableHeader = new(@"create table if not exists __SCHEMA__\.(?<table>\w+)\s*\(", RegexOptions.Compiled);

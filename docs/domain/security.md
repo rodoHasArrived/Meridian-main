@@ -19,6 +19,7 @@ A Security represents a financial instrument, investable asset, or fund interest
 
 - A Security must have stable identity separate from provider-specific symbols.
 - Provider symbols, CUSIPs, ISINs, tickers, and local IDs are identifiers for matching, not the canonical security itself.
+- Per-security ledger accounts (holdings, short payables, dividend and interest receivables) are keyed by SecurityId; the ticker is a display attribute, so a ticker rename keeps one account history (decision 2026-11-25).
 - Security type drives required attributes, valuation rules, and reporting treatment.
 - Security master changes that affect accounting or reconciliation require retained evidence and review state.
 
@@ -261,3 +262,15 @@ An individual passport draft freezes an explicitly selected fund profile; server
 establishes tenant/company ownership. The browser requires the retained content-hash receipt for that
 security/revision/fund to be loaded and inspected before approve or publish. A displayed identifier
 alone does not establish inspection, and the server still rechecks canonical/dependency authority.
+
+## Governed rate-unit repairs
+
+Scalar rate-unit repair freezes exact security IDs/base versions, source field/schema, rate role,
+chosen unit and evidence applicability. Vendor/class/issuer filters help discovery but do not prove
+a common interpretation. The retained numeric scalar never changes. Every selected item receives
+its own governed revision and subject-addressed workflow; the authenticated maker, submitter and
+independent assigned reviewer remain distinct authority facts. Explicit publication and resumable
+per-item outcomes preserve conflicts instead of extending an approval to changed records. Bond's
+coupon structure still uses the full schedule migration path. Discovery is a bounded live scan;
+projection gaps and changed overlapping rows cannot become zero missing records or a complete catalog.
+See [operator repairs and evidence](../operators/security-master-repairs-and-evidence.md).
