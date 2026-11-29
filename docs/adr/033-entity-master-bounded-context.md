@@ -50,7 +50,7 @@ entity master.
 | Routes | `src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.EntityMaster.cs` | `/api/entity-master/...` |
 | Tests | `tests/Meridian.Tests/SecurityMaster/EntityMasterPostgresTests.cs` | Identity rules, valid-dated hierarchy and issuer links on both stores |
 | EDGAR issuer linking | `src/Meridian.Application/SecurityMaster/EdgarIngestOrchestrator.cs` | Issuers found or registered by CIK and linked; CIK no longer chooses between share classes |
-| Issuer concentration | `src/Meridian.Ui.Shared/Services/IssuerConcentrationService.cs`, `src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.PortfolioAggregation.cs` | Gross exposure by issuer on `GET /api/portfolio/exposure` |
+| Issuer concentration | `src/Meridian.Application/EntityMaster/IssuerConcentrationService.cs`, `src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.PortfolioAggregation.cs` | Gross exposure by issuer on `GET /api/portfolio/exposure` |
 | Consumer tests | `tests/Meridian.Tests/Application/SecurityMaster/EdgarIngestOrchestratorTests.cs`, `tests/Meridian.Tests/SecurityMaster/ValidTime/IssuerConcentrationServiceTests.cs` | Share-class safety, issuer linking, concentration grouping |
 | Adoption plan | `docs/engineering/plans/entity-master-adoption-plan.md` | Counterparty and fund-structure adoption against fund-structure entity lifecycles |
 

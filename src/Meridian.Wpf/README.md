@@ -1506,3 +1506,9 @@ the same shared running-balance route the browser workstation uses. A response f
 that is no longer selected is discarded, and reloading the trial balance clears the selection.
 The request carries the selected row's symbol, financial account and dimension set, so the postings
 and ending balance are those of that row only.
+
+## Security Master change history (PR #3757)
+
+The History grid on `SecurityMasterPage` adds Valid from and Valid to columns. `Models/SecurityMasterChangeHistoryRow`
+wraps the shared change-history item and formats valid time: an end date, "open", or "superseded by vN";
+entries with no valid time show a dash. Tests: `Models/SecurityMasterChangeHistoryRowTests`.

@@ -6,6 +6,27 @@
 
 Each entry retains source-declared members and XML summaries. See the index for lexical scope limitations.
 
+## ISecurityMasterHeldAmendmentStore
+
+Qualified name: <code>Meridian.Application.SecurityMaster.ISecurityMasterHeldAmendmentStore</code>. Kind: `interface`.
+
+Source: [src/Meridian.Application/SecurityMaster/SecurityMasterSourceAdmission.cs:113](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterSourceAdmission.cs#L113).
+
+Durable store for held amendments.
+
+```csharp
+public interface ISecurityMasterHeldAmendmentStore
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>Task AddAsync(SecurityMasterHeldAmendment amendment, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterSourceAdmission.cs:115](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterSourceAdmission.cs#L115) |  |
+| <code>Task&lt;IReadOnlyList&lt;SecurityMasterHeldAmendment&gt;&gt; ListAsync(Guid? securityId, string? status, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterSourceAdmission.cs:117](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterSourceAdmission.cs#L117) |  |
+| <code>Task&lt;SecurityMasterHeldAmendment?&gt; GetAsync(Guid heldAmendmentId, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterSourceAdmission.cs:119](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterSourceAdmission.cs#L119) |  |
+| <code>Task&lt;bool&gt; CloseAsync(Guid heldAmendmentId, string status, string closedBy, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterSourceAdmission.cs:122](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterSourceAdmission.cs#L122) | Closes a SecurityMasterHeldAmendmentStatus.Held row; false when it was not held. |
+
 ## ISecurityMasterImportService
 
 Qualified name: <code>Meridian.Application.SecurityMaster.ISecurityMasterImportService</code>. Kind: `interface`.
@@ -990,21 +1011,3 @@ Declared public members:
 | <code>public async Task&lt;SecurityAssetProfileGovernanceResultDto&gt; DraftProfileAsync(SecurityAssetProfileDraftRequestDto request, string actor, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/SecurityAssetProfileGovernanceService.cs:171](../../../../src/Meridian.Application/SecurityMaster/SecurityAssetProfileGovernanceService.cs#L171) |  |
 | <code>public async Task&lt;SecurityAssetProfileGovernanceResultDto&gt; ApproveProfileAsync(SecurityAssetProfileApprovalRequestDto request, string actor, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/SecurityAssetProfileGovernanceService.cs:243](../../../../src/Meridian.Application/SecurityMaster/SecurityAssetProfileGovernanceService.cs#L243) |  |
 | <code>public async Task&lt;SecurityAssetProfileGovernanceResultDto&gt; RollbackProfileAsync(SecurityAssetProfileRollbackRequestDto request, string actor, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/SecurityAssetProfileGovernanceService.cs:313](../../../../src/Meridian.Application/SecurityMaster/SecurityAssetProfileGovernanceService.cs#L313) |  |
-
-## SecurityAssetTermsFieldSnapshot
-
-Qualified name: <code>Meridian.Application.SecurityMaster.SecurityAssetTermsFieldSnapshot</code>. Kind: `class`.
-
-Source: [src/Meridian.Application/SecurityMaster/SecurityAssetTermsFieldSnapshot.cs:25](../../../../src/Meridian.Application/SecurityMaster/SecurityAssetTermsFieldSnapshot.cs#L25).
-
-A canonical snapshot of every stored key an approved assetSpecificTerms.* field edit would overwrite when ApprovedFieldEditCanonicalMergeHandler merges it. The snapshot is taken at staging and recorded on the revision as its base, then taken again at publish. If the two differ, the canonical field changed after the proposal was drafted, and publishing it would silently overwrite that newer value.
-
-```csharp
-public static class SecurityAssetTermsFieldSnapshot
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public static string? Capture(string assetClass, JsonElement assetSpecificTerms, string fieldPath);</code> | [src/Meridian.Application/SecurityMaster/SecurityAssetTermsFieldSnapshot.cs:34](../../../../src/Meridian.Application/SecurityMaster/SecurityAssetTermsFieldSnapshot.cs#L34) | Snapshots the keys fieldPath governs in assetSpecificTerms, or returns null when the path is not one the merge writes (outside the asset-terms namespace, nested deeper than the merge models, or terms that are not a JSON object). |

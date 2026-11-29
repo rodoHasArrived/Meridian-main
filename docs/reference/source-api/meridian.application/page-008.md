@@ -6,6 +6,24 @@
 
 Each entry retains source-declared members and XML summaries. See the index for lexical scope limitations.
 
+## CorporateActionCashDividendEligibilityResolver
+
+Qualified name: <code>Meridian.Application.SecurityMaster.CorporateActions.CorporateActionCashDividendEligibilityResolver</code>. Kind: `class`.
+
+Source: [src/Meridian.Application/SecurityMaster/CorporateActions/CorporateActionCashDividendEligibilityResolver.cs:18](../../../../src/Meridian.Application/SecurityMaster/CorporateActions/CorporateActionCashDividendEligibilityResolver.cs#L18).
+
+Resolves the owner&#x27;s bounded cash-dividend class from canonical whole-book holdings, not a processing-case quantity. This is eligibility composition over existing source/lot/rule authority, never a second accounting engine or an assertion of external completeness.
+
+```csharp
+public sealed class CorporateActionCashDividendEligibilityResolver(ILedgerSecurityEntitlementInventory? inventory, IInstrumentPositionProjectionStore? positions, ISecurityMasterStore? securities, ICorporateActionOperationsStore? operations, IAccountingConfigurationService? accountingConfiguration = null, ICorporateActionCashDividendReconciliationSupport? reconciliation = null, ISecurityCorporateActionsQueryService? corporateActions = null, ICorporateActionCashDividendAccountingStore? caseFacts = null, TimeProvider? timeProvider = null) : ICorporateActionCashDividendEligibilityResolver
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public async Task&lt;CorporateActionCashDividendEligibilityDto&gt; ResolveAsync(CorporateActionProcessingCaseDto processingCase, CorporateActionCaseAccountingProjectionDto projection, AssetAccountingEventSpineDto spine, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/CorporateActions/CorporateActionCashDividendEligibilityResolver.cs:31](../../../../src/Meridian.Application/SecurityMaster/CorporateActions/CorporateActionCashDividendEligibilityResolver.cs#L31) |  |
+
 ## CorporateActionCommandService
 
 Qualified name: <code>Meridian.Application.SecurityMaster.CorporateActions.CorporateActionCommandService</code>. Kind: `class`.
@@ -945,24 +963,3 @@ Declared public members:
 | Declaration | Source | Summary |
 | --- | --- | --- |
 | <code>SecurityMasterGovernanceSnapshot Current { get; }</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterGovernanceRequirements.cs:92](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterGovernanceRequirements.cs#L92) | The effective requirements now. Read at each decision so the Standard profile hot-reloads. |
-
-## ISecurityMasterHeldAmendmentStore
-
-Qualified name: <code>Meridian.Application.SecurityMaster.ISecurityMasterHeldAmendmentStore</code>. Kind: `interface`.
-
-Source: [src/Meridian.Application/SecurityMaster/SecurityMasterSourceAdmission.cs:113](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterSourceAdmission.cs#L113).
-
-Durable store for held amendments.
-
-```csharp
-public interface ISecurityMasterHeldAmendmentStore
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>Task AddAsync(SecurityMasterHeldAmendment amendment, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterSourceAdmission.cs:115](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterSourceAdmission.cs#L115) |  |
-| <code>Task&lt;IReadOnlyList&lt;SecurityMasterHeldAmendment&gt;&gt; ListAsync(Guid? securityId, string? status, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterSourceAdmission.cs:117](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterSourceAdmission.cs#L117) |  |
-| <code>Task&lt;SecurityMasterHeldAmendment?&gt; GetAsync(Guid heldAmendmentId, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterSourceAdmission.cs:119](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterSourceAdmission.cs#L119) |  |
-| <code>Task&lt;bool&gt; CloseAsync(Guid heldAmendmentId, string status, string closedBy, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterSourceAdmission.cs:122](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterSourceAdmission.cs#L122) | Closes a SecurityMasterHeldAmendmentStatus.Held row; false when it was not held. |

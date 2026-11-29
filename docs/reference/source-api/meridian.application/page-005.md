@@ -6,6 +6,24 @@
 
 Each entry retains source-declared members and XML summaries. See the index for lexical scope limitations.
 
+## IntercompanyAccrualPreviewService
+
+Qualified name: <code>Meridian.Application.FundStructure.IntercompanyAccrualPreviewService</code>. Kind: `class`.
+
+Source: [src/Meridian.Application/FundStructure/IntercompanyAccrualPreviewService.cs:22](../../../../src/Meridian.Application/FundStructure/IntercompanyAccrualPreviewService.cs#L22).
+
+Turns declared fixed- or floating-rate loan terms into an interest amount for a half-open accrual window. Pure: it never reads a ledger, fetches a fixing, creates a draft or authorizes a journal. Floating slices use only the approved fixings the server placed on the input (rule IntercompanyAccrualRules.FloatingRuleVersion).
+
+```csharp
+public sealed class IntercompanyAccrualPreviewService(IBusinessDayCalendarSource calendars) : IIntercompanyAccrualPreviewService
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public IntercompanyAccrualPreviewDto Preview(IntercompanyAccrualComputationInput input);</code> | [src/Meridian.Application/FundStructure/IntercompanyAccrualPreviewService.cs:25](../../../../src/Meridian.Application/FundStructure/IntercompanyAccrualPreviewService.cs#L25) |  |
+
 ## IntercompanyAgreementRules
 
 Qualified name: <code>Meridian.Application.FundStructure.IntercompanyAgreementRules</code>. Kind: `class`.
@@ -1004,19 +1022,3 @@ Declared public members:
 | Declaration | Source | Summary |
 | --- | --- | --- |
 | <code>public void RecordAttempt(string provider, bool success) =&gt; …;</code> | [src/Meridian.Application/Monitoring/PrometheusMetrics.cs:861](../../../../src/Meridian.Application/Monitoring/PrometheusMetrics.cs#L861) |  |
-
-## StatusSnapshot
-
-Qualified name: <code>Meridian.Application.Monitoring.StatusSnapshot</code>. Kind: `record`.
-
-Source: [src/Meridian.Application/Monitoring/StatusSnapshot.cs:9](../../../../src/Meridian.Application/Monitoring/StatusSnapshot.cs#L9).
-
-```csharp
-public sealed record StatusSnapshot(DateTimeOffset TimestampUtc, long Published, long Dropped, long Integrity, bool IbEnabled, int SymbolCount, IReadOnlyDictionary<string, int> DepthSubscriptions, IReadOnlyDictionary<string, int> TradeSubscriptions)
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public static StatusSnapshot FromRuntime(AppConfig cfg, IMarketDataClient ib, SubscriptionOrchestrator subs, IEventMetrics? metrics = null);</code> | [src/Meridian.Application/Monitoring/StatusSnapshot.cs:20](../../../../src/Meridian.Application/Monitoring/StatusSnapshot.cs#L20) |  |

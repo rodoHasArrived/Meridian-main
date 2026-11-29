@@ -997,6 +997,25 @@ Declared public members:
 | <code>public async Task&lt;LoanContractDetailDto?&gt; RestructureLoanAsync(Guid loanId, RestructureLoanRequest request, DirectLendingCommandMetadataDto? metadata = null, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Application/DirectLending/PostgresDirectLendingService.cs:192](../../../../src/Meridian.Application/DirectLending/PostgresDirectLendingService.cs#L192) |  |
 | <code>public async Task&lt;LoanServicingStateDto?&gt; AmortizeDiscountPremiumAsync(Guid loanId, AmortizeDiscountPremiumRequest request, DirectLendingCommandMetadataDto? metadata = null, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Application/DirectLending/PostgresDirectLendingService.cs:195](../../../../src/Meridian.Application/DirectLending/PostgresDirectLendingService.cs#L195) |  |
 
+## IssuerConcentrationService
+
+Qualified name: <code>Meridian.Application.EntityMaster.IssuerConcentrationService</code>. Kind: `class`.
+
+Source: [src/Meridian.Application/EntityMaster/IssuerConcentrationService.cs:12](../../../../src/Meridian.Application/EntityMaster/IssuerConcentrationService.cs#L12).
+
+ADR-033 consumer: groups per-symbol gross exposure by issuer through the entity master. A symbol is resolved to its security canonically (an ambiguous ticker resolves to no security), and the security to its issuer by the valid-dated issuer link as of the report date. Exposure that cannot be tied to an issuer is reported as unlinked, never dropped.
+
+```csharp
+public sealed class IssuerConcentrationService
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public IssuerConcentrationService(IEntityMasterStore? entityMaster, ISecurityResolver? resolver = null);</code> | [src/Meridian.Application/EntityMaster/IssuerConcentrationService.cs:19](../../../../src/Meridian.Application/EntityMaster/IssuerConcentrationService.cs#L19) |  |
+| <code>public async Task&lt;IssuerConcentrationReport?&gt; ComputeAsync(IReadOnlyList&lt;(string Symbol, decimal Gross)&gt; symbolGross, decimal totalGross, DateOnly asOf, CancellationToken ct = default);</code> | [src/Meridian.Application/EntityMaster/IssuerConcentrationService.cs:26](../../../../src/Meridian.Application/EntityMaster/IssuerConcentrationService.cs#L26) | The concentration, or null when the host has no entity master or canonical security resolver. |
+
 ## EntityLifecycleService
 
 Qualified name: <code>Meridian.Application.FundStructure.EntityLifecycleService</code>. Kind: `class`.
@@ -1305,21 +1324,3 @@ Declared public members:
 | <code>public async Task&lt;IntercompanyAgreementRevisionDto&gt; GetEffectiveRevisionAsync(string tenantId, IntercompanyCanonicalAgreementReferenceDto reference, DateOnly economicDate, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Application/FundStructure/IntercompanyAccountingArrangementLegalAuthority.cs:13](../../../../src/Meridian.Application/FundStructure/IntercompanyAccountingArrangementLegalAuthority.cs#L13) |  |
 | <code>public async Task&lt;IReadOnlyList&lt;IntercompanyAgreementRevisionDto&gt;&gt; ListEffectiveRevisionsAsync(string tenantId, Guid entityId, DateOnly economicDate, CancellationToken ct = default);</code> | [src/Meridian.Application/FundStructure/IntercompanyAccountingArrangementLegalAuthority.cs:16](../../../../src/Meridian.Application/FundStructure/IntercompanyAccountingArrangementLegalAuthority.cs#L16) |  |
 | <code>public async Task&lt;IIntercompanyAccountingArrangementLegalLease&gt; AcquireLeaseAsync(string tenantId, IReadOnlyList&lt;IntercompanyCanonicalAgreementReferenceDto&gt; references, LegalEntityReadAuthorityProof? structureAuthority = null, CancellationToken ct = default);</code> | [src/Meridian.Application/FundStructure/IntercompanyAccountingArrangementLegalAuthority.cs:32](../../../../src/Meridian.Application/FundStructure/IntercompanyAccountingArrangementLegalAuthority.cs#L32) |  |
-
-## IntercompanyAccrualPreviewService
-
-Qualified name: <code>Meridian.Application.FundStructure.IntercompanyAccrualPreviewService</code>. Kind: `class`.
-
-Source: [src/Meridian.Application/FundStructure/IntercompanyAccrualPreviewService.cs:22](../../../../src/Meridian.Application/FundStructure/IntercompanyAccrualPreviewService.cs#L22).
-
-Turns declared fixed- or floating-rate loan terms into an interest amount for a half-open accrual window. Pure: it never reads a ledger, fetches a fixing, creates a draft or authorizes a journal. Floating slices use only the approved fixings the server placed on the input (rule IntercompanyAccrualRules.FloatingRuleVersion).
-
-```csharp
-public sealed class IntercompanyAccrualPreviewService(IBusinessDayCalendarSource calendars) : IIntercompanyAccrualPreviewService
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public IntercompanyAccrualPreviewDto Preview(IntercompanyAccrualComputationInput input);</code> | [src/Meridian.Application/FundStructure/IntercompanyAccrualPreviewService.cs:25](../../../../src/Meridian.Application/FundStructure/IntercompanyAccrualPreviewService.cs#L25) |  |

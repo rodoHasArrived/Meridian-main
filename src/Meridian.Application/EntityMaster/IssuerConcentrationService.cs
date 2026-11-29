@@ -1,7 +1,7 @@
 using Meridian.Contracts.EntityMaster;
 using Meridian.Contracts.SecurityMaster;
 
-namespace Meridian.Ui.Shared.Services;
+namespace Meridian.Application.EntityMaster;
 
 /// <summary>
 /// ADR-033 consumer: groups per-symbol gross exposure by issuer through the entity master. A symbol is

@@ -2788,3 +2788,17 @@ External GL posting contracts retain the exact fund, book and period, provider d
 certified mapping, source checkpoint, journal and line identities, and exact decimal amounts.
 `ExternalGlPostingPackage` combines that immutable payload with certification, approval and
 receipt observations. Amounts and journal sequence values use JSON strings for exact review.
+
+## Valid-time and issuer-concentration contracts (PR #3757)
+
+Added by PR #3757 for the ADR-034 and ADR-033 consumers:
+
+- `SecurityMaster/SecurityTermsValidTime.cs`: `ISecurityTermsValidTimeReader`,
+  `SecurityTermsValidTimeSegment`, `SecurityValidTimeAssertion`, and the shared rule
+  (`ReadValidFrom`, `Assign`, `EconomicallyEqual`).
+- `StructuredCashFlowProjectionDto.TermsPeriods` with `StructuredCashFlowTermsPeriod`: the valid-time
+  periods a period-correct schedule used; null when the terms never changed in valid time.
+- `SecurityMasterChangeHistoryItemDto` gains `ValidFromUtc`, `ValidToUtc` and
+  `SupersededByStreamVersion` (omitted when null).
+- `EntityMaster`: `IssuerConcentrationDto` and `IssuerConcentrationReport`.
+- `EdgarIngestResult.IssuersLinked`.

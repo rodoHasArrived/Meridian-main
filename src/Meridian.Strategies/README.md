@@ -523,3 +523,13 @@ mixed or missing run history stays unavailable. Clearly attributed sibling-run h
 relabeled as this run. Legacy snapshots keep their missing receipt, and no ticker lookup repairs
 missing accounting identity. A variation-margin future without a journal position footprint keeps
 its ledger-side native measurement unavailable; these reads never invent memo or money journals.
+
+## Period-correct accrual (PR #3757)
+
+`SecurityMasterAccountingEventSourceAdapter` takes an optional `ISecurityTermsValidTimeReader` and
+reads the terms valid on the period's last day (`PeriodEnd` is exclusive). When those economics equal
+the latest recorded economics, it reads the projection row as before and only attaches
+`SecurityAccountingTermsValidity`. If different economics took effect inside the period,
+`SecurityMasterAccountingEventService` raises `SM_TERMS_CHANGED_IN_PERIOD` (Medium); the period is not
+split. `CrossStrategyExposureReport.IssuerConcentration` carries ADR-033 issuer concentration when the
+host composes it.

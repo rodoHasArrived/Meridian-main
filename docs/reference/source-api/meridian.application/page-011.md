@@ -6,6 +6,27 @@
 
 Each entry retains source-declared members and XML summaries. See the index for lexical scope limitations.
 
+## SecurityMasterProjectionService
+
+Qualified name: <code>Meridian.Application.SecurityMaster.SecurityMasterProjectionService</code>. Kind: `class`.
+
+Source: [src/Meridian.Application/SecurityMaster/SecurityMasterProjectionService.cs:10](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterProjectionService.cs#L10).
+
+Builds and refreshes Security Master projections and warms the projection cache.
+
+```csharp
+public sealed class SecurityMasterProjectionService
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public SecurityMasterProjectionService(ISecurityMasterStore store, SecurityMasterProjectionCache cache, SecurityMasterAggregateRebuilder rebuilder, ILogger&lt;SecurityMasterProjectionService&gt; logger);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterProjectionService.cs:17](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterProjectionService.cs#L17) |  |
+| <code>public async Task&lt;IReadOnlyList&lt;SecurityProjectionRecord&gt;&gt; BuildWarmSetAsync(CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterProjectionService.cs:29](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterProjectionService.cs#L29) |  |
+| <code>public async Task&lt;SecurityProjectionRefreshResult&gt; RefreshSecurityAsync(Guid securityId, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterProjectionService.cs:56](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterProjectionService.cs#L56) | Re-reads one security from the durable store, rebuilds it exactly as a warm would, and applies it to the cache through the version-guarded SecurityMasterProjectionCache.Upsert (so an older read never downgrades a newer cached record). A security the durable store no longer holds is evicted; deactivated securities stay cached with their inactive status, as a full warm leaves them. |
+| <code>public async Task WarmAsync(CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterProjectionService.cs:75](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterProjectionService.cs#L75) |  |
+
 ## SecurityMasterProjectionWarmupService
 
 Qualified name: <code>Meridian.Application.SecurityMaster.SecurityMasterProjectionWarmupService</code>. Kind: `class`.
@@ -1111,25 +1132,3 @@ Declared public members:
 | <code>public async Task&lt;WizardResult&gt; RunAsync(CancellationToken ct = default);</code> | [src/Meridian.Application/Services/ConfigurationWizard.cs:51](../../../../src/Meridian.Application/Services/ConfigurationWizard.cs#L51) | Runs the interactive configuration wizard using the step-graph coordinator. |
 | <code>public WizardResult RunQuickSetup();</code> | [src/Meridian.Application/Services/ConfigurationWizard.cs:83](../../../../src/Meridian.Application/Services/ConfigurationWizard.cs#L83) | Runs a quick auto-configuration without interactive prompts. |
 | <code>public async Task&lt;WizardResult&gt; RunQuickstartAsync(CancellationToken ct = default);</code> | [src/Meridian.Application/Services/ConfigurationWizard.cs:138](../../../../src/Meridian.Application/Services/ConfigurationWizard.cs#L138) | Runs a quickstart flow: auto-configures, validates, and returns a config ready to launch. |
-
-## ConnectivityProbeService
-
-Qualified name: <code>Meridian.Application.Services.ConnectivityProbeService</code>. Kind: `class`.
-
-Source: [src/Meridian.Application/Services/ConnectivityProbeService.cs:17](../../../../src/Meridian.Application/Services/ConnectivityProbeService.cs#L17).
-
-Sealed implementation that probes connectivity every 60 seconds using HTTP GET to Google&#x27;s connectivity check endpoint.
-
-```csharp
-public sealed class ConnectivityProbeService : IConnectivityProbeService, IDisposable
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public bool IsOnline { get; private set; }</code> | [src/Meridian.Application/Services/ConnectivityProbeService.cs:30](../../../../src/Meridian.Application/Services/ConnectivityProbeService.cs#L30) |  |
-| <code>public event EventHandler&lt;bool&gt;? ConnectivityChanged;</code> | [src/Meridian.Application/Services/ConnectivityProbeService.cs:43](../../../../src/Meridian.Application/Services/ConnectivityProbeService.cs#L43) |  |
-| <code>public ConnectivityProbeService(IHttpClientFactory httpClientFactory, ILogger? log = null);</code> | [src/Meridian.Application/Services/ConnectivityProbeService.cs:49](../../../../src/Meridian.Application/Services/ConnectivityProbeService.cs#L49) | Initializes ConnectivityProbeService using IHttpClientFactory for HTTP calls. Per ADR-010, HttpClient is never instantiated directly. |
-| <code>public void Start();</code> | [src/Meridian.Application/Services/ConnectivityProbeService.cs:63](../../../../src/Meridian.Application/Services/ConnectivityProbeService.cs#L63) | Starts the periodic connectivity probe. |
-| <code>public void Dispose();</code> | [src/Meridian.Application/Services/ConnectivityProbeService.cs:143](../../../../src/Meridian.Application/Services/ConnectivityProbeService.cs#L143) |  |

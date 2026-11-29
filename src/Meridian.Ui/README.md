@@ -456,3 +456,8 @@ Do not create mobile product surfaces here. Keep browser operator UI work under 
 - `docs/reference/accounting-report-packs.md`
 - `docs/operators/governed-reporting-operations.md`
 - `docs/source/generated/source-module-index.md`
+
+## Security Master change history (PR #3757)
+
+The browser workstation adds a Security Master change-history panel that shows each economic event's
+valid time (ADR-034). See `dashboard/README.md`.

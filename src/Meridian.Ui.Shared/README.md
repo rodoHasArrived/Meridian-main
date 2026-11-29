@@ -4531,3 +4531,14 @@ rescan for arrivals earlier than the retained watermark; no API page-token durab
 ## Whole-journal downloads
 
 `POST /api/ledger/periods/{periodId}/journal-export` preserves ledger-read, `ExportData`, authenticated tenant/company and retained book-ownership checks. Its existing CSV/Parquet request optionally accepts `from`, `to` and `journalEntryIds`; defaults select every journal retained in the period, including earlier-effective late postings. Supplying either date bound explicitly filters by effective date within the period and fills the missing bound from the period boundary. A single reporting capture supplies period state and every selected journal. Changed period versions require refresh, missing selected IDs reject the entire download, and response headers retain the source snapshot and exact artifact SHA-256. These neutral downloads grant no external-posting authority.
+
+## Valid-time and entity-master consumers (PR #3757)
+
+- **Change history:** `BuildChangeHistory` stamps `ValidFromUtc`, `ValidToUtc` and
+  `SupersededByStreamVersion` on each economic event using the shared ADR-034 rule.
+- **Restatement candidates:** `ReportPackRestatementCandidateResolver` implements the windowed overload
+  and drops packs whose period lies entirely on or after the window's end (fail-open).
+- **Portfolio exposure:** `GET /api/portfolio/exposure` adds `issuerConcentration` when the host composes
+  the entity master and a canonical security resolver. The service lives in
+  `Meridian.Application.EntityMaster`, not here, under the Ui.Shared decomposition ratchet.
+- **Composition:** the accounting source adapter receives the valid-time reader when one is registered.

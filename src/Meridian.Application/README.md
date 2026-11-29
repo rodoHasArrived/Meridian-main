@@ -2101,3 +2101,22 @@ and commitment-fee accrual use one-day kernel periods. Formula-version-one amoun
 remain unchanged. Automatic capitalization/reset policy and formula-version rollout remain separate
 work because payment cadence does not establish capitalization or reset dates; manual resets retain
 the requested effective date.
+
+## Valid-time consumers and entity-master adopters (PR #3757)
+
+ADR-034 and ADR-033 consumers added by PR #3757.
+
+- **Valid-time reader:** `SecurityMasterValidTimeQuery` implements `ISecurityTermsValidTimeReader`
+  (`GetValidAtAsync`, `GetTimelineAsync`). `StorageFeatureRegistration` registers it on the PostgreSQL
+  composition only, so other hosts keep latest-recorded reads.
+- **Cash flows:** `SecurityMasterCashFlowService.ValidTime.cs` composes a calculated schedule from the
+  valid-time periods; each row takes the terms valid at its accrual start. A blocked period, or a leg
+  set that differs between periods, blocks the projection with `ValidTimeCompositionUnsupported`.
+- **Restatement routing:** `PeriodAwareRestatementResolver` bounds a term change by the next later
+  valid-from and reports `GovernedFrom` and `GovernedUntil`. The workbench persists both on the
+  change-outbox decision.
+- **EDGAR ingest:** `EdgarIngestOrchestrator` matches securities by ticker. A CIK matches only a
+  CIK-only record with a single claimant. Issuers are found or registered by CIK in the entity master
+  and linked with a valid-dated issuer link.
+- **Issuer concentration:** `EntityMaster/IssuerConcentrationService` groups gross exposure by linked
+  issuer as of the report date and reports unlinked exposure separately.

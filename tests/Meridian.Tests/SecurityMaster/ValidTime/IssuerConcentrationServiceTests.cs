@@ -1,8 +1,8 @@
 using FluentAssertions;
+using Meridian.Application.EntityMaster;
 using Meridian.Contracts.EntityMaster;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Storage.EntityMaster;
-using Meridian.Ui.Shared.Services;
 
 namespace Meridian.Tests.SecurityMaster.ValidTime;
 

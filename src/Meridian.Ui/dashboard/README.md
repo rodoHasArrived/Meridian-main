@@ -4030,3 +4030,12 @@ the person. `hooks/use-signed-in-username.ts` reads the signed-in username once 
 - **Unverified actors:** Settings' advanced provider route has an "Unverified actors" panel
   (`screens/settings-provider-integration-actor-flags.tsx`). It lists and scans append-only flags on
   provider-integration records stored under a desk label.
+
+## Security Master change history (PR #3757)
+
+- `SecurityMasterTrustSnapshot.changeHistory` and the history item's `validFromUtc`, `validToUtc` and
+  `supersededByStreamVersion` fields mirror the server read model.
+- `buildSecurityChangeHistoryViewState` (presenters) maps the history newest recording first; valid to
+  reads an end date, "open", or "superseded by vN".
+- `SecurityChangeHistoryPanel` renders it read-only in the Security Master schedules tab, with loading,
+  error and empty states. Tests: `screens/security-master-change-history.test.tsx`.

@@ -1122,7 +1122,7 @@ public static class WorkstationServiceCollectionExtensions
         services.TryAddSingleton<IExternalStatementReconciliationSourceAdapter, ExternalStatementReconciliationSourceAdapter>();
         services.TryAddSingleton<ISecurityMasterAccountingEventService, SecurityMasterAccountingEventService>();
         // ADR-033: issuer-level concentration on the portfolio exposure report.
-        services.TryAddSingleton(sp => new IssuerConcentrationService(
+        services.TryAddSingleton(sp => new Meridian.Application.EntityMaster.IssuerConcentrationService(
             sp.GetService<Meridian.Contracts.EntityMaster.IEntityMasterStore>(),
             sp.GetService<Meridian.Contracts.SecurityMaster.ISecurityResolver>()));
         services.TryAddSingleton<ISecurityMasterAccountingEventSourceAdapter>(sp =>
