@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/lib/api-errors";
 import { SettingsScreen } from "@/screens/settings-screen";
+import * as authApi from "@/lib/api/auth.api";
 import { renderWithRouter } from "@/test/render";
 import { useState, type ReactNode } from "react";
 import { GlobalRefreshProvider } from "@/lib/global-refresh";
@@ -546,6 +547,8 @@ describe("SettingsScreen", () => {
   });
 
   beforeEach(() => {
+    // The signed-in operator, distinct from the session displayName (a desk label in these fixtures).
+    vi.spyOn(authApi, "getSignedInUsername").mockResolvedValue("fm.operator");
     apiMocks.approveSecurityAssetProfile.mockReset();
     apiMocks.connectAlpacaConnection.mockReset();
     apiMocks.createSecurityMasterEntry.mockReset();
@@ -730,7 +733,7 @@ describe("SettingsScreen", () => {
     expect(screen.getByText("Open positions").parentElement).not.toHaveTextContent("5");
   });
 
-  it("renders profile authentication posture with authority handoffs", () => {
+  it("renders profile authentication posture with authority handoffs", async () => {
     // The profile/system row is scoped to the Access view.
     renderWithRouter(
       <SettingsScreen
@@ -744,7 +747,9 @@ describe("SettingsScreen", () => {
     const profileRegion = screen.getByRole("region", { name: "Profile and authentication status" });
     expect(profileRegion).toHaveTextContent("Profile and access status");
     expect(profileRegion).toHaveTextContent("Access ready");
-    expect(profileRegion).toHaveTextContent("Andrew Rowden");
+    // The person is the signed-in username, not the session's desk label.
+    await waitFor(() => expect(profileRegion).toHaveTextContent("fm.operator"));
+    expect(profileRegion).not.toHaveTextContent("Andrew Rowden");
     expect(profileRegion).toHaveTextContent("Fund Manager");
     expect(profileRegion).toHaveTextContent("42 commands issued");
     expect(profileRegion).toHaveTextContent("Brokerage verified");

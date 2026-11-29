@@ -54,7 +54,7 @@ docs/
 │   ├── interfaces.md            # Extracted interface documentation
 │   ├── project-context.md       # Project context from code annotations
 │   ├── provider-registry.md     # Provider registry
-│   ├── repository-structure.md  # Repository structure
+│   ├── repository-structure.md  # Repository structure (CI-built; not committed)
 │   └── workflows-overview.md    # GitHub Actions workflow overview
 ├── integrations/                # External integration docs
 ├── operations/                  # Operator runbooks

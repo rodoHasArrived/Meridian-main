@@ -181,6 +181,9 @@ public sealed partial class SecurityMasterGovernedConcurrencyPostgresTests(Secur
                 callInfo.ArgAt<Guid>(0), callInfo.ArgAt<string>(1), callInfo.ArgAt<string>(2), callInfo.ArgAt<DateTimeOffset>(3),
                 callInfo.ArgAt<string>(4), callInfo.ArgAt<string?>(5), callInfo.ArgAt<SecurityMasterRevisionFieldValue?>(6),
                 callInfo.ArgAt<CancellationToken>(7)));
+        // The per-field staging guard (review P5/D1) reads open revisions before staging.
+        mock.ListBySecurityAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(Array.Empty<SecurityMasterRevisionRecord>());
         return mock;
     }
 
