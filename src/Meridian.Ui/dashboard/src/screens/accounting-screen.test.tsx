@@ -11,12 +11,14 @@ import * as ledgerReportsApi from "@/lib/ledger-reports-api";
 import * as markFreshnessApi from "@/lib/api/mark-freshness.api";
 import * as recurringJournalsApi from "@/lib/api/recurring-journals.api";
 import * as accrualSchedulesApi from "@/lib/api/accrual-schedules.api";
+import * as assetAccountingWorkflowApi from "@/lib/api/asset-accounting-workflow.api";
 import { AccountingScreen } from "@/screens/accounting-screen";
 import { bondLadderRowId } from "@/components/meridian/bond-reference-ladder-panel";
 import { resetSinceLastVisitCache } from "@/lib/since-last-visit";
 import { getOperatorSurfaceVisit, recordOperatorSurfaceVisit } from "@/lib/api/operator-workstation.api";
 import { TestMemoryRouter, renderWithRouter, waitForAsyncEffects } from "@/test/render";
 import { buildSuccessfulVerifiedOperationOutcome } from "@/test/verified-operation-outcome";
+import { backToBreakQueue, inspectReconciliationBreak } from "@/test/narrow-workbench";
 import type {
   AccountingSystemImportDetail,
   AccountingSystemProvider,
@@ -65,6 +67,16 @@ async function findAlertContaining(text: string): Promise<HTMLElement> {
 
   return match;
 }
+
+// The signed-in username, deliberately different from any session desk label. Null by default
+// so screens without a signed-in operator keep their existing behaviour.
+const signedInUsername = vi.hoisted(() => ({ value: null as string | null }));
+vi.mock("@/lib/api/auth.api", () => ({ getSignedInUsername: vi.fn(async () => signedInUsername.value) }));
+
+vi.mock("@/lib/api/asset-accounting-workflow.api", async () => {
+  const actual = await vi.importActual<typeof import("@/lib/api/asset-accounting-workflow.api")>("@/lib/api/asset-accounting-workflow.api");
+  return { ...actual, getAssetAccountingDraftCapabilities: vi.fn(actual.getAssetAccountingDraftCapabilities) };
+});
 
 vi.mock("@/lib/api/reconciliation-readiness.api", async () => {
   const actual = await vi.importActual<typeof import("@/lib/api/reconciliation-readiness.api")>("@/lib/api/reconciliation-readiness.api");
@@ -3743,6 +3755,35 @@ describe("AccountingScreen", () => {
     expect((await axe(container)).violations).toEqual([]);
   });
 
+  it("keys retained asset-accounting commands to the signed-in username, not the session desk label", async () => {
+    signedInUsername.value = "a.chen";
+    try {
+      window.sessionStorage.clear();
+      const session: SessionInfo = { displayName: "Meridian Operator", role: "Fund operations", environment: "paper", activeWorkspace: "accounting", commandCount: 3 };
+      const assetDraft = { ...manualJournalDraft, validationIssues: [], assetAccountingDraft: { spine: { eventId: "asset-event" }, candidate: {} } };
+      vi.mocked(api.getManualJournalEntryWorkbench).mockResolvedValueOnce({ ...manualJournalWorkbench, drafts: [assetDraft] });
+      // The server reports an unresolved post; the workflow retains it under its operator-scoped key.
+      vi.mocked(assetAccountingWorkflowApi.getAssetAccountingDraftCapabilities).mockResolvedValue({
+        protocolVersion: 1, authenticatedActor: "a.chen", journalEntryId: assetDraft.journalEntryId, fundProfileId: assetDraft.fundProfileId,
+        ledgerBookId: assetDraft.ledgerBookId!, periodId: assetDraft.periodId!, draftVersion: assetDraft.version, candidateFingerprint: "a".repeat(64),
+        canApprove: false, canPost: true, approveBlockedReason: null, postBlockedReason: null, approval: null, approvalDecision: null, hasPendingPost: true,
+        pendingPostCommand: { journalEntryId: assetDraft.journalEntryId, ledgerBookId: assetDraft.ledgerBookId, fundProfileId: assetDraft.fundProfileId,
+          version: assetDraft.version, action: "Post", actor: "a.chen", notes: "Retained post", correlationId: "11111111-1111-1111-1111-111111111111", evidenceLinks: [] },
+        postedJournal: null
+      });
+      renderWithRouter(<AccountingScreen data={data} session={session} />, { initialEntries: ["/accounting/journal-entries?fundProfileId=fund-alpha&ledgerBookId=book-alpha"] });
+      await waitForAsyncEffects();
+      const identity = JSON.stringify(["a.chen", "Fund operations", "paper"]);
+      await waitFor(() => expect(Object.keys(window.sessionStorage)).toContain(
+        `meridian.asset-accounting.command.v1:${JSON.stringify([identity, assetDraft.fundProfileId, assetDraft.ledgerBookId, assetDraft.periodId, assetDraft.journalEntryId])}`));
+      expect(Object.keys(window.sessionStorage).join()).not.toContain("Meridian Operator");
+    } finally {
+      signedInUsername.value = null;
+      vi.mocked(assetAccountingWorkflowApi.getAssetAccountingDraftCapabilities).mockReset();
+      window.sessionStorage.clear();
+    }
+  });
+
   it("renders the manual journal entry workbench with GL and Security Master line fields", async () => {
     vi.mocked(api.getManualJournalEntryWorkbench).mockResolvedValueOnce(manualJournalWorkbench);
 
@@ -4191,6 +4232,9 @@ describe("AccountingScreen", () => {
 
   it("rebooks a posted manual journal entry through the shared lifecycle endpoint", async () => {
     const user = userEvent.setup();
+    // Security Master review F2: a posted per-security line is keyed by SecurityId; the rebook must
+    // carry that account identity back unchanged.
+    const keyedSecurityId = "f2f2f2f2-0000-4000-8000-0000000000b1";
     const postedDraft: ManualJournalEntryDraft = {
       ...manualJournalDraft,
       status: "Posted",
@@ -4200,7 +4244,10 @@ describe("AccountingScreen", () => {
       approvedAtUtc: "2026-06-30T01:05:00Z",
       approvedBy: "browser-user",
       postedAtUtc: "2026-06-30T01:10:00Z",
-      postedBy: "browser-user"
+      postedBy: "browser-user",
+      lines: manualJournalDraft.lines.map((line, index) => index === 0
+        ? { ...line, securityId: keyedSecurityId, ledgerAccountSymbol: "META", ledgerAccountSecurityId: keyedSecurityId }
+        : line)
     };
     const rebookDraft: ManualJournalEntryDraft = {
       ...manualJournalDraft,
@@ -4269,6 +4316,11 @@ describe("AccountingScreen", () => {
       periodIsLocked: false,
       rebookLines: postedDraft.lines
     }));
+    const rebookRequest = vi.mocked(api.applyManualJournalEntryLifecycleAction).mock.calls.at(-1)![0];
+    expect(rebookRequest.rebookLines?.[0]).toMatchObject({
+      ledgerAccountSymbol: "META",
+      ledgerAccountSecurityId: keyedSecurityId
+    });
   });
 
   it("close-locks a posted manual journal entry through the shared lifecycle endpoint", async () => {
@@ -4828,6 +4880,7 @@ describe("AccountingScreen", () => {
   });
 
   it("renders operational exception workbench with queue, comment, audit, and workflow handoffs", async () => {
+    const user = userEvent.setup();
     vi.mocked(api.getReconciliationBreakQueue).mockResolvedValueOnce(data.breakQueue);
 
     await renderAccountingScreen(data, "/accounting/exceptions");
@@ -4848,7 +4901,8 @@ describe("AccountingScreen", () => {
     );
     expect(screen.getByRole("treegrid", { name: "Reconciliation break queue" })).toBeInTheDocument();
     expect(screen.getByRole("treegrid", { name: "Reconciliation break queue" })).not.toHaveTextContent("run-42:cash");
-    const inspector = screen.getByRole("region", { name: "Case inspector" });
+    // The test viewport is the constrained layout: the case inspector opens on request.
+    const inspector = await inspectReconciliationBreak(user);
     expect(inspector).toHaveTextContent("run-42:cash");
     expect(within(inspector).getByRole("region", { name: "Comparison" })).toBeInTheDocument();
   });
@@ -4968,8 +5022,11 @@ describe("AccountingScreen", () => {
 
     await renderAccountingScreen(data, "/accounting/reconciliation");
 
-    expect(await screen.findByRole("region", { name: "Case inspector" })).toHaveTextContent("Cash variance over tolerance.");
+    // The test viewport is the constrained layout: inspect the case, then return to the queue.
+    await screen.findByRole("treegrid", { name: "Reconciliation break queue" });
+    expect(await inspectReconciliationBreak(user)).toHaveTextContent("Cash variance over tolerance.");
     expect(screen.getByText("Review cash ledger entries before resolving.")).toBeInTheDocument();
+    await backToBreakQueue(user);
 
     const nextRun = screen.getByRole("row", { name: "Inspect reconciliation run Intraday Vol Carry" });
     expect(nextRun).not.toHaveAttribute("aria-selected");
@@ -5962,6 +6019,7 @@ describe("AccountingScreen", () => {
     vi.mocked(api.getReconciliationBreakDetail).mockResolvedValueOnce(initial).mockResolvedValue(updated);
     vi.mocked(api.assignReconciliationBreak).mockResolvedValueOnce(successfulReconciliationCaseworkOperation(updated));
     await renderAccountingScreen(data, "/accounting/reconciliation");
+    await inspectReconciliationBreak(user);
     await user.click(screen.getByText("Other decisions"));
     await user.click(screen.getByRole("button", { name: "Assign" }));
     await user.type(within(screen.getByRole("form", { name: "Assign case" })).getByRole("textbox", { name: "Assignee" }), "ops-user");
@@ -5981,12 +6039,42 @@ describe("AccountingScreen", () => {
     vi.mocked(api.assignReconciliationBreak).mockResolvedValueOnce(successfulReconciliationCaseworkOperation({ ...initial, version: 2, assignedTo: "ops-user" }));
     renderWithRouter(<AccountingScreen data={data} session={session} />, { initialEntries: ["/accounting/reconciliation"] });
     await waitForAsyncEffects();
+    await inspectReconciliationBreak(user);
     await user.click(screen.getByText("Other decisions"));
     await user.click(screen.getByRole("button", { name: "Assign" }));
     await user.type(within(screen.getByRole("form", { name: "Assign case" })).getByRole("textbox", { name: "Assignee" }), "ops-user");
     await user.type(screen.getByRole("textbox", { name: "Assign rationale" }), "Reviewed assignment");
     await user.click(screen.getByRole("button", { name: "Confirm assign" }));
     await waitFor(() => expect(api.assignReconciliationBreak).toHaveBeenCalledWith(expect.objectContaining({ actor: "", expectedVersion: 1 })));
+  });
+
+  it("keys decision recovery to the signed-in username, not the session desk label", async () => {
+    const user = userEvent.setup();
+    signedInUsername.value = "a.chen";
+    try {
+      window.sessionStorage.clear();
+      const session: SessionInfo = { displayName: "Meridian Operator", role: "Fund operations", environment: "paper", activeWorkspace: "accounting", commandCount: 3 };
+      const scoped = data.breakQueue.map((item) => ({ ...item, tenantId: "tenant-alpha", companyId: "company-alpha" }));
+      vi.mocked(api.getReconciliationBreakQueue).mockResolvedValueOnce(scoped);
+      // The command stays in flight so its recovery entry remains retained for inspection.
+      vi.mocked(api.assignReconciliationBreak).mockReturnValueOnce(new Promise(() => undefined));
+      renderWithRouter(<AccountingScreen data={{ ...data, breakQueue: scoped }} session={session} />, { initialEntries: ["/accounting/reconciliation"] });
+      await waitForAsyncEffects();
+      // The test viewport is the constrained layout: the case inspector opens on request.
+      await inspectReconciliationBreak(user);
+      await user.click(screen.getByText("Other decisions"));
+      await user.click(screen.getByRole("button", { name: "Assign" }));
+      await user.type(within(screen.getByRole("form", { name: "Assign case" })).getByRole("textbox", { name: "Assignee" }), "ops-user");
+      await user.type(screen.getByRole("textbox", { name: "Assign rationale" }), "Reviewed assignment");
+      await user.click(screen.getByRole("button", { name: "Confirm assign" }));
+      await waitFor(() => expect(api.assignReconciliationBreak).toHaveBeenCalled());
+      const keys = Object.keys(window.sessionStorage).filter((key) => key.startsWith("meridian:reconciliation:decision:"));
+      expect(keys).toEqual([`meridian:reconciliation:decision:${JSON.stringify(["a.chen", "tenant-alpha", "company-alpha", "run-42:cash"])}`]);
+      expect(keys.join()).not.toContain("Meridian Operator");
+    } finally {
+      signedInUsername.value = null;
+      window.sessionStorage.clear();
+    }
   });
 
   it("submits the reviewed version and rationale while the server supplies resolver identity", async () => {
@@ -5997,6 +6085,7 @@ describe("AccountingScreen", () => {
     vi.mocked(api.getReconciliationBreakDetail).mockResolvedValueOnce(initial).mockResolvedValue(resolved);
     vi.mocked(api.resolveReconciliationBreak).mockResolvedValueOnce(successfulReconciliationCaseworkOperation(resolved));
     await renderAccountingScreen(data, "/accounting/reconciliation");
+    await inspectReconciliationBreak(user);
     await user.click(screen.getByRole("button", { name: "Resolve" }));
     await user.selectOptions(screen.getByRole("combobox", { name: "Root cause code" }), "BrokerCashTiming");
     await user.selectOptions(screen.getByRole("combobox", { name: "Resolution code" }), "EvidenceAccepted");
@@ -6016,6 +6105,7 @@ describe("AccountingScreen", () => {
       { action: "Assign", enabled: false, disabledReason: "Requires an operations role." }
     ] });
     await renderAccountingScreen(data, "/accounting/reconciliation");
+    await inspectReconciliationBreak(user);
     await user.click(screen.getByText("Other decisions"));
     expect(screen.getByRole("button", { name: "Assign" })).toBeDisabled();
     expect(screen.getByText("Requires an operations role.")).toBeInTheDocument();
@@ -6043,6 +6133,7 @@ describe("AccountingScreen", () => {
     vi.mocked(api.getReconciliationBreakDetail).mockResolvedValueOnce(initial).mockResolvedValue({ ...initial, version: 2, assignedTo: "controller" });
     vi.mocked(api.resolveReconciliationBreak).mockRejectedValueOnce(new ApiError({ path: "/case", status: 409, detail: "Ledger write rejected" }));
     await renderAccountingScreen(data, "/accounting/reconciliation");
+    await inspectReconciliationBreak(user);
     await user.click(screen.getByRole("button", { name: "Resolve" }));
     await user.type(screen.getByRole("textbox", { name: "Resolve rationale" }), "Reviewed cash mismatch");
     await user.click(screen.getByRole("button", { name: "Confirm resolve" }));

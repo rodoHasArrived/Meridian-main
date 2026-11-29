@@ -154,6 +154,7 @@ public sealed partial class AutomatedJournalIntakeRunner
     private readonly IPrivateCapitalStore? _privateCapitalStore;
     private readonly Meridian.Contracts.Banking.IBankTransactionSource? _privateCapitalBankSource;
     private readonly Meridian.FinancialOperations.FundAdministration.IDistributionRegister? _distributionRegister;
+    private readonly Meridian.Storage.Ledger.ILedgerJournalStore? _ledgerJournalStore;
 
     public AutomatedJournalIntakeRunner(
         AutomatedJournalDraftIntakeService intake,
@@ -168,9 +169,11 @@ public sealed partial class AutomatedJournalIntakeRunner
         IManualJournalEntryWorkbenchService? manualJournalWorkbench = null,
         IPrivateCapitalStore? privateCapitalStore = null,
         Meridian.Contracts.Banking.IBankTransactionSource? bankTransactionSource = null,
-        Meridian.FinancialOperations.FundAdministration.IDistributionRegister? distributionRegister = null)
+        Meridian.FinancialOperations.FundAdministration.IDistributionRegister? distributionRegister = null,
+        Meridian.Storage.Ledger.ILedgerJournalStore? ledgerJournalStore = null)
     {
         _distributionRegister = distributionRegister;
+        _ledgerJournalStore = ledgerJournalStore;
         _intake = intake ?? throw new ArgumentNullException(nameof(intake));
         _feeProducer = feeProducer ?? throw new ArgumentNullException(nameof(feeProducer));
         _dividendProducer = dividendProducer;
@@ -429,10 +432,10 @@ public sealed partial class AutomatedJournalIntakeRunner
                     $"Trial balance account '{line.AccountName}' has unrecognized account type '{line.AccountType}'; closing entries cannot be projected safely.");
             }
 
-            var account = new LedgerAccount(line.AccountName, accountType, line.Symbol, line.FinancialAccountId);
+            var account = new LedgerAccount(line.AccountName, accountType, line.Symbol, line.FinancialAccountId, line.SecurityId);
             var dimensions = LedgerDimensionMapper.ToDomain(line.Dimensions);
             var key = FormattableString.Invariant(
-                $"{account.Name}|{account.AccountType}|{account.Symbol}|{account.FinancialAccountId}|{DimensionKey(dimensions)}");
+                $"{account.Name}|{account.AccountType}|{(account.SecurityId is { } securityId ? $"security:{securityId:D}" : account.Symbol)}|{account.FinancialAccountId}|{DimensionKey(dimensions)}");
 
             if (balances.TryGetValue(key, out var existing))
             {

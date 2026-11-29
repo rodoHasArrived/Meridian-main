@@ -6,101 +6,6 @@
 
 Each entry retains source-declared members and XML summaries. See the index for lexical scope limitations.
 
-## IIntercompanyAgreementBatchPostingAuthority
-
-Qualified name: <code>Meridian.Storage.Ledger.IIntercompanyAgreementBatchPostingAuthority</code>. Kind: `interface`.
-
-Source: [src/Meridian.Storage/Ledger/IIntercompanyAgreementPostingAuthority.cs:14](../../../../src/Meridian.Storage/Ledger/IIntercompanyAgreementPostingAuthority.cs#L14).
-
-Validates a transaction&#x27;s union of agreement IDs under one sorted retained lease.
-
-```csharp
-public interface IIntercompanyAgreementBatchPostingAuthority : IIntercompanyAgreementPostingAuthority
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>Task&lt;IAsyncDisposable&gt; AcquireValidatedBatchLeaseAsync(IReadOnlyList&lt;IntercompanyAgreementPostingRequest&gt; requests, CancellationToken ct = default);</code> | [src/Meridian.Storage/Ledger/IIntercompanyAgreementPostingAuthority.cs:16](../../../../src/Meridian.Storage/Ledger/IIntercompanyAgreementPostingAuthority.cs#L16) |  |
-
-## IIntercompanyAgreementJournalValidation
-
-Qualified name: <code>Meridian.Storage.Ledger.IIntercompanyAgreementJournalValidation</code>. Kind: `interface`.
-
-Source: [src/Meridian.Storage/Ledger/IIntercompanyAgreementPostingAuthority.cs:21](../../../../src/Meridian.Storage/Ledger/IIntercompanyAgreementPostingAuthority.cs#L21).
-
-Read-only preparation/review validation using the same authority as durable append.
-
-```csharp
-public interface IIntercompanyAgreementJournalValidation
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>Task ValidateIntercompanyAgreementReferencesAsync(LedgerJournalEntryWrite write, CancellationToken ct = default);</code> | [src/Meridian.Storage/Ledger/IIntercompanyAgreementPostingAuthority.cs:23](../../../../src/Meridian.Storage/Ledger/IIntercompanyAgreementPostingAuthority.cs#L23) |  |
-
-## IIntercompanyAgreementPostingAuthority
-
-Qualified name: <code>Meridian.Storage.Ledger.IIntercompanyAgreementPostingAuthority</code>. Kind: `interface`.
-
-Source: [src/Meridian.Storage/Ledger/IIntercompanyAgreementPostingAuthority.cs:6](../../../../src/Meridian.Storage/Ledger/IIntercompanyAgreementPostingAuthority.cs#L6).
-
-Checks approved agreement authority and retains exclusion against amendments through ledger commit.
-
-```csharp
-public interface IIntercompanyAgreementPostingAuthority
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>Task&lt;IAsyncDisposable&gt; AcquireValidatedLeaseAsync(IntercompanyAgreementPostingRequest request, CancellationToken ct = default);</code> | [src/Meridian.Storage/Ledger/IIntercompanyAgreementPostingAuthority.cs:8](../../../../src/Meridian.Storage/Ledger/IIntercompanyAgreementPostingAuthority.cs#L8) |  |
-
-## IIntercompanyProposalStore
-
-Qualified name: <code>Meridian.Storage.Ledger.IIntercompanyProposalStore</code>. Kind: `interface`.
-
-Source: [src/Meridian.Storage/Ledger/IIntercompanyProposalStore.cs:5](../../../../src/Meridian.Storage/Ledger/IIntercompanyProposalStore.cs#L5).
-
-```csharp
-public interface IIntercompanyProposalStore
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>Task&lt;IReadOnlyList&lt;IntercompanyProposalDto&gt;&gt; ListAsync(string tenantId, Guid sourceBookId, CancellationToken ct = default);</code> | [src/Meridian.Storage/Ledger/IIntercompanyProposalStore.cs:7](../../../../src/Meridian.Storage/Ledger/IIntercompanyProposalStore.cs#L7) |  |
-| <code>Task&lt;IntercompanyProposalDto?&gt; GetAsync(string tenantId, Guid proposalId, CancellationToken ct = default);</code> | [src/Meridian.Storage/Ledger/IIntercompanyProposalStore.cs:8](../../../../src/Meridian.Storage/Ledger/IIntercompanyProposalStore.cs#L8) |  |
-| <code>Task&lt;IReadOnlyList&lt;IntercompanyProposalDto&gt;&gt; ClaimAsync(string workerId, int limit, TimeSpan lease, CancellationToken ct = default);</code> | [src/Meridian.Storage/Ledger/IIntercompanyProposalStore.cs:10](../../../../src/Meridian.Storage/Ledger/IIntercompanyProposalStore.cs#L10) | Trusted background-only claim; tenant identity comes from the retained source row. |
-| <code>Task CompleteAsync(string tenantId, Guid proposalId, string claimToken, Guid targetBookId, Guid targetJournalId, CancellationToken ct = default);</code> | [src/Meridian.Storage/Ledger/IIntercompanyProposalStore.cs:11](../../../../src/Meridian.Storage/Ledger/IIntercompanyProposalStore.cs#L11) |  |
-| <code>Task FailAsync(string tenantId, Guid proposalId, string claimToken, string error, CancellationToken ct = default);</code> | [src/Meridian.Storage/Ledger/IIntercompanyProposalStore.cs:13](../../../../src/Meridian.Storage/Ledger/IIntercompanyProposalStore.cs#L13) |  |
-| <code>Task LinkAsync(string tenantId, Guid proposalId, LinkIntercompanyCounterpartRequest request, string actor, CancellationToken ct = default);</code> | [src/Meridian.Storage/Ledger/IIntercompanyProposalStore.cs:14](../../../../src/Meridian.Storage/Ledger/IIntercompanyProposalStore.cs#L14) |  |
-| <code>Task LinkRejectedDraftAsync(string tenantId, Guid proposalId, LinkIntercompanyCounterpartRequest request, string actor, RejectedIntercompanyDraftEvidenceDto rejectedDraft, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Storage/Ledger/IIntercompanyProposalStore.cs:16](../../../../src/Meridian.Storage/Ledger/IIntercompanyProposalStore.cs#L16) |  |
-| <code>Task RetryAsync(string tenantId, Guid proposalId, RetryIntercompanyProposalRequest request, string actor, CancellationToken ct = default);</code> | [src/Meridian.Storage/Ledger/IIntercompanyProposalStore.cs:19](../../../../src/Meridian.Storage/Ledger/IIntercompanyProposalStore.cs#L19) |  |
-
-## ILedgerBalanceSnapshotSource
-
-Qualified name: <code>Meridian.Storage.Ledger.ILedgerBalanceSnapshotSource</code>. Kind: `interface`.
-
-Source: [src/Meridian.Storage/Ledger/ILedgerBalanceSnapshotSource.cs:9](../../../../src/Meridian.Storage/Ledger/ILedgerBalanceSnapshotSource.cs#L9).
-
-Reads account balances from an authenticated immutable close checkpoint and the remaining journal population without materializing every historical journal.
-
-```csharp
-public interface ILedgerBalanceSnapshotSource
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>Task&lt;IReadOnlyDictionary&lt;LedgerAccount, decimal&gt;&gt; ReadTrialBalanceAsOfAsync(Guid ledgerBookId, DateTimeOffset asOfUtc, string? financialAccountId = null, LedgerLineDimensionSet? lineDimensions = null, CancellationToken ct = default);</code> | [src/Meridian.Storage/Ledger/ILedgerBalanceSnapshotSource.cs:11](../../../../src/Meridian.Storage/Ledger/ILedgerBalanceSnapshotSource.cs#L11) |  |
-
 ## ILedgerBookControlPreflight
 
 Qualified name: <code>Meridian.Storage.Ledger.ILedgerBookControlPreflight</code>. Kind: `interface`.
@@ -587,6 +492,59 @@ Declared public members:
 | --- | --- | --- |
 | <code>public string? MutationActor { get; init; }</code> | [src/Meridian.Storage/Ledger/ILedgerJournalStore.cs:378](../../../../src/Meridian.Storage/Ledger/ILedgerJournalStore.cs#L378) | Actual command actor for this mutation; absent legacy attribution remains explicit. |
 
+## LedgerAccountRekeyInstruction
+
+Qualified name: <code>Meridian.Storage.Ledger.LedgerAccountRekeyInstruction</code>. Kind: `record`.
+
+Source: [src/Meridian.Storage/Ledger/ILedgerJournalStore.cs:513](../../../../src/Meridian.Storage/Ledger/ILedgerJournalStore.cs#L513).
+
+The reviewed re-key of a legacy ticker-keyed per-security account onto its SecurityId-keyed account (Security Master review F2). LegacyBalance is the legacy account&#x27;s whole balance at review, which the reclass journal moves and the listed lots&#x27; open basis must equal.
+
+```csharp
+public sealed record LedgerAccountRekeyInstruction(LedgerAccount LegacyAccount, LedgerAccount TargetAccount, decimal LegacyBalance, IReadOnlyList<LedgerAccountRekeyLot> Lots);
+```
+
+## LedgerAccountRekeyLot
+
+Qualified name: <code>Meridian.Storage.Ledger.LedgerAccountRekeyLot</code>. Kind: `record`.
+
+Source: [src/Meridian.Storage/Ledger/ILedgerJournalStore.cs:496](../../../../src/Meridian.Storage/Ledger/ILedgerJournalStore.cs#L496).
+
+One open lot moved by an AtomicTaxLotMutationKind.AccountRekey batch, with its reviewed state.
+
+```csharp
+public sealed record LedgerAccountRekeyLot(Guid TaxLotRecordId, string LotId, long ExpectedVersion, decimal ExpectedOpenQuantity, decimal ExpectedCostBasis, Guid BookPositionId, [property : System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? TargetLotId = null);
+```
+
+## LedgerAccountRekeyRules
+
+Qualified name: <code>Meridian.Storage.Ledger.LedgerAccountRekeyRules</code>. Kind: `class`.
+
+Source: [src/Meridian.Storage/Ledger/LedgerAccountRekeyRules.cs:13](../../../../src/Meridian.Storage/Ledger/LedgerAccountRekeyRules.cs#L13).
+
+Pure (pre-lock) rules for an AtomicTaxLotMutationKind.AccountRekey batch: the governed reclass that moves a legacy ticker-keyed per-security account&#x27;s balance and every one of its open tax lots onto the SecurityId-keyed account (Security Master review F2). The store checks the locked lots, the complete open-lot population and the legacy balance under lock.
+
+```csharp
+public static class LedgerAccountRekeyRules
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public const string JournalTag = &quot;ledger.securityKeyRekey&quot;;</code> | [src/Meridian.Storage/Ledger/LedgerAccountRekeyRules.cs:16](../../../../src/Meridian.Storage/Ledger/LedgerAccountRekeyRules.cs#L16) | Journal metadata tag carrying the reviewed legacy account, for reconciliation readers. |
+| <code>public const string RelabelMarker = &quot;~rekey&quot;;</code> | [src/Meridian.Storage/Ledger/LedgerAccountRekeyRules.cs:19](../../../../src/Meridian.Storage/Ledger/LedgerAccountRekeyRules.cs#L19) | Suffix marking a lot label changed by a re-key because the original was taken on the target key. |
+| <code>public const int MaxRelabelAttempts = 8;</code> | [src/Meridian.Storage/Ledger/LedgerAccountRekeyRules.cs:22](../../../../src/Meridian.Storage/Ledger/LedgerAccountRekeyRules.cs#L22) | Most relabel attempts a planner tries before reporting the account as blocked. |
+| <code>public static string RelabelCandidate(string lotId, int attempt);</code> | [src/Meridian.Storage/Ledger/LedgerAccountRekeyRules.cs:28](../../../../src/Meridian.Storage/Ledger/LedgerAccountRekeyRules.cs#L28) | The deterministic relabel for lotId: {lotId}~rekey on the first attempt, then {lotId}~rekey2, {lotId}~rekey3 and so on. |
+| <code>public static string FinalLotId(LedgerAccountRekeyLot lot);</code> | [src/Meridian.Storage/Ledger/LedgerAccountRekeyRules.cs:36](../../../../src/Meridian.Storage/Ledger/LedgerAccountRekeyRules.cs#L36) | The label lot carries after the re-key. |
+| <code>public const string EvidenceSubjectType = &quot;LedgerSecurityKeyMapping&quot;;</code> | [src/Meridian.Storage/Ledger/LedgerAccountRekeyRules.cs:46](../../../../src/Meridian.Storage/Ledger/LedgerAccountRekeyRules.cs#L46) | Retained-evidence subject type for the mapping-report row that authorizes a re-key. |
+| <code>public static void Validate(AtomicTaxLotJournalCommand command);</code> | [src/Meridian.Storage/Ledger/LedgerAccountRekeyRules.cs:49](../../../../src/Meridian.Storage/Ledger/LedgerAccountRekeyRules.cs#L49) | Validates the instruction, governance and exact two-line reclass journal of command. |
+| <code>public static void ValidateInstruction(LedgerAccountRekeyInstruction instruction, OpenLotDirection direction);</code> | [src/Meridian.Storage/Ledger/LedgerAccountRekeyRules.cs:78](../../../../src/Meridian.Storage/Ledger/LedgerAccountRekeyRules.cs#L78) | The legacy/target identity, direction and lot-population rules. |
+| <code>public static void ValidateGovernance(LedgerJournalEntryWrite journal);</code> | [src/Meridian.Storage/Ledger/LedgerAccountRekeyRules.cs:115](../../../../src/Meridian.Storage/Ledger/LedgerAccountRekeyRules.cs#L115) | Requires an approved Adjustment posting with complete approval metadata. A re-key is never auto-approved: the approval must be supplied by the governed review that accepted the mapping. |
+| <code>public static IReadOnlyList&lt;(Guid BookPositionId, decimal Amount)&gt; PositionAmounts(LedgerAccountRekeyInstruction instruction);</code> | [src/Meridian.Storage/Ledger/LedgerAccountRekeyRules.cs:133](../../../../src/Meridian.Storage/Ledger/LedgerAccountRekeyRules.cs#L133) | The open basis each book position moves: the reclass journal carries one debit and one credit per position with non-zero basis, so position-level ledger views stay whole after the re-key. |
+| <code>public static void ValidateJournalShape(JournalEntry entry, LedgerAccountRekeyInstruction instruction);</code> | [src/Meridian.Storage/Ledger/LedgerAccountRekeyRules.cs:149](../../../../src/Meridian.Storage/Ledger/LedgerAccountRekeyRules.cs#L149) | The journal is exactly the balanced reclass of the legacy balance onto the target: for every book position, one debit and one credit of that position&#x27;s lot basis, dimensioned by the target SecurityId and the position. A single-position account is one debit and one credit. |
+| <code>public static decimal OpenBasis(LedgerTaxLotRecord lot);</code> | [src/Meridian.Storage/Ledger/LedgerAccountRekeyRules.cs:177](../../../../src/Meridian.Storage/Ledger/LedgerAccountRekeyRules.cs#L177) | The open functional basis a lot carries, as the re-key moves it. |
+
 ## LedgerAccountTaxLotPolicyRecord
 
 Qualified name: <code>Meridian.Storage.Ledger.LedgerAccountTaxLotPolicyRecord</code>. Kind: `record`.
@@ -835,6 +793,34 @@ Source: [src/Meridian.Storage/Ledger/ILedgerJournalStore.cs:306](../../../../src
 ```csharp
 public sealed record LedgerJournalEntryWrite(JournalEntry Entry, Guid AggregateId, Guid PeriodId, Guid? CommandId = null, Guid? CorrelationId = null, AccountingBasisKindDto AccountingBasis = AccountingBasisKindDto.Primary, string AccountingPolicyId = "legacy-v1", string AccountingPolicyVersion = "legacy-v1", string? RuleId = null, string? RuleVersion = null, Guid? SourceEventId = null, Guid? SourceJournalEntryId = null, LedgerPostingKindDto PostingKind = LedgerPostingKindDto.Originating, LedgerAdjustmentApprovalMetadataDto? AdjustmentApproval = null, AccountingPostingCommandDto? PostingCommand = null, Guid? LedgerBookId = null);
 ```
+
+## LedgerJournalExportCapture
+
+Qualified name: <code>Meridian.Storage.Ledger.LedgerJournalExportCapture</code>. Kind: `record`.
+
+Source: [src/Meridian.Storage/Ledger/LedgerJournalExportSelection.cs:8](../../../../src/Meridian.Storage/Ledger/LedgerJournalExportSelection.cs#L8).
+
+```csharp
+public sealed record LedgerJournalExportCapture(IReadOnlyList<LedgerJournalEntryRecord> Journals, string SnapshotSha256);
+```
+
+## LedgerJournalExportSelection
+
+Qualified name: <code>Meridian.Storage.Ledger.LedgerJournalExportSelection</code>. Kind: `class`.
+
+Source: [src/Meridian.Storage/Ledger/LedgerJournalExportSelection.cs:11](../../../../src/Meridian.Storage/Ledger/LedgerJournalExportSelection.cs#L11).
+
+Selects complete journals from one authorized, immutable period capture.
+
+```csharp
+public static class LedgerJournalExportSelection
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public static LedgerJournalExportCapture Select(LedgerReportingSnapshot snapshot, Guid bookId, Guid periodId, DateOnly? from = null, DateOnly? to = null, IReadOnlyList&lt;Guid&gt;? journalEntryIds = null);</code> | [src/Meridian.Storage/Ledger/LedgerJournalExportSelection.cs:13](../../../../src/Meridian.Storage/Ledger/LedgerJournalExportSelection.cs#L13) |  |
 
 ## LedgerJournalStoreHydrationExtensions
 

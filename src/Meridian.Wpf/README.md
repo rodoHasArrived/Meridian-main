@@ -6,10 +6,26 @@ module_id: SRC-WPF
 path: src/Meridian.Wpf
 status: active
 owner_lane: Workstation Shell and UX
-last_reviewed: 2026-11-17
+
+last_reviewed: 2026-11-23
 ---
 
 # src/Meridian.Wpf
+
+Posted Ledger offers a complete-period journal CSV download over the shared journal-export route.
+The returned bytes are saved without local accounting conversion, and superseded book/period reads
+cannot open a save dialog. Strategy run replay evidence shows retained data-quality warnings,
+affected-fill counts and source assessments; missing assessment coverage stays explicitly unknown.
+Strategy reconciliation queues and detail preserve typed quantity and cost-basis units, tolerances,
+as-of values and unavailable reasons. Run and fund monetary totals require comparable currency
+evidence; quantities and mixed currencies remain unavailable as monetary totals. Focused view-model/service tests cover
+these projections and stale downloads; native rendering and save dialogs require Windows.
+
+`IntercompanyAgreementWorkQueueControl` exposes the shared lifecycle queue in Fund Operations:
+explicitly track findings, assign owners, retain notes/evidence and update follow-up state against
+case/source versions. It shares `IntercompanyAgreementWorkQueueWorkspace` with the host API and
+shows guarantee caps separately from unavailable measured exposure. See
+[lifecycle casework](../../docs/operators/intercompany-entity-controls.md#tracking-agreement-lifecycle-work).
 
 Provider Accounting exposes host quota settings for Twelve Data and Alpha Vantage, adapter-managed
 FRED limits, and seven UTC days of retained throttling and rotation totals. Saved and running quotas
@@ -22,6 +38,21 @@ replacement files. Reviewed migration and purge of both generations precedes ret
 development keeps its existing invalid-configuration recovery behavior. Owned provider credentials
 remain in the protected vault. Windows persistence, refusal and purge/retry fixtures live in
 `DesktopConfigurationRecoveryServiceTests`.
+
+Desktop OAuth refresh initializes retained credential metadata at startup. It holds a per-provider
+file lease through the exchange and publishes the access token, refresh token, and expiry in one
+atomic DPAPI-encrypted vault generation. Legacy token pairs and sidecar metadata remain readable.
+A response can change credentials only if the vault still contains the pair and endpoint settings
+used for that request. Cancellation applies through response parsing. A validated rotation can finish
+its local commit during shutdown because the provider may already have revoked the former token.
+If the connection is interrupted before a rotating provider's reply arrives, the operator may need to
+reauthorize.
+
+The desktop permits refresh at the exact HTTPS TradeStation token endpoint for the public-client
+PKCE grant. Requests have a 10-second deadline, a 64 KiB response limit, and redirects disabled.
+Other destinations are refused before sending the credential. The Windows `CredentialServiceTests`
+use synthetic exchanges. Live TradeStation compatibility remains unverified.
+[TradeStation refresh token documentation](https://api.tradestation.com/docs/fundamentals/authentication/refresh-tokens/).
 
 The existing agreement and entity controls expose native structured terms, date previews,
 external-review attestations, advisory obligations and reviewed legacy coverage successors.
@@ -438,6 +469,13 @@ scope fails before any provider rows are read.
 
 ## Important workflows
 
+Time Series Alignment compares selected providers or discovers providers in the stored archive.
+Operators choose symbols, dates, frequency, archived record type, calendar, price basis, gaps and
+fields. Preview shows coverage and observed close differences. Run uses that preview's content
+hash when one is present and exports CSV, JSON Lines or Parquet locally under
+`Documents/Meridian/Alignments`. A changed result requires a fresh preview.
+
+
 Desktop diagnostic logging uses named placeholders and string tuple properties through the
 shared `LoggingServiceBase` formatter. `LogWritten.Message` remains rendered for the Activity Log,
 while structured properties and exception objects remain available to subscribers. The focused
@@ -710,10 +748,9 @@ Keep desktop support aligned with shared contracts and governance posture.
 Remote workstation calls should migrate through `IRemoteWorkstationClient`, which centralizes the
 configured service URL, host health checks, and typed API calls for deployable WPF clients instead
 of letting pages or services create their own HTTP clients or bind directly to the shared API
-singleton. Watchlist backend synchronization now uses that seam for the optional `/api/watchlists`
-probe while retaining local desktop persistence when the remote host does not provide a watchlist
-payload. Activity Log also loads `/api/logs` through that seam and keeps the local offline
-indicator path when the remote host is unavailable or returns a non-success response. Service
+singleton. Watchlists are persisted only to a local desktop file, which is their source of truth: the
+host maps no watchlist route, so `WatchlistService` has no backend sync. Activity Log makes no server request: the host maps no log feed, so the page shows the
+desktop's own `LoggingService` entries live, matching the browser's client-side activity log. Service
 Manager health checks also use the same seam for deployable desktop clients. Lifecycle status,
 readiness checks, latest receipts, restart, and shutdown use the typed `ILifecycleControlClient`;
 the WPF process neither stores a raw shutdown token nor infers backend process ownership.
@@ -1282,6 +1319,7 @@ when the desktop context catalog has one; it does not create contexts or change 
 ## Security Master governance controls (2026-11)
 
 - **Desktop honours governed term amendments.** The desktop binds the `SecurityMasterWorkbench` configuration section and calls `AddSecurityMasterGovernanceRequirements`, which registers the shared requirements seam, `IGovernedTermAmendmentPolicy` over it, and the startup guard that refuses a configuration contradicting the governance profile ahead of the shell. When governed term amendments are required (`RequireGovernedTermAmendments` on, `GovernanceProfile` set to `Institutional`, or a production composition of the desktop's own service collection; once Institutional, the desktop stays Institutional until it restarts), `SecurityMasterEditViewModel` refuses a direct amendment with the shared guidance instead of bypassing the gate the web API enforces. The service enforces the requirement too, and the editor reports that refusal, so a desktop composed without the policy still cannot write directly.
+- **Historical identifier window proposal.** The passport editor (`SecurityPassportEditorViewModel.HistoricalWindow.cs`, an expander in `SecurityPassportEditorView.xaml`) mirrors the browser's "Propose historical identifier" form. It pre-checks with the server's `SecurityMasterHistoricalIdentifierWindow.Validate`, posts through `IWorkstationSecurityMasterApiClient.ProposeHistoricalIdentifierWindowAsync` with dates pinned to UTC midnight and no client actor, and stages the Draft that the existing Submit, Approve and Publish commands govern. A new proposal waits while another revision is in progress; window inputs count as unsaved work. `SecurityPassportEditorViewModelTests` (Windows) covers staging, the shared rules and a refused proposal.
 - **Contract-multiplier requirement.** `SecurityMasterViewModel` uses `InstrumentTypeDescriptorCatalog.RequiresContractMultiplier` rather than matching "Option"/"Future"/"Derivative" in the asset-class name.
 
 See the [Security Master extensibility review](../../docs/architecture/security-master-extensibility-review.md) (D5–D8) for status and open decisions.
@@ -1296,8 +1334,9 @@ its state gate, and preloads the workspace file before taking it. A preload that
 was read before a change made in the meantime, is not applied: the load then reads behind the
 persistence gate, under the state gate, so a reload cannot roll back a concurrent change. **Live data routes.** Order book, ticker strip, quote float, live data
 viewer and corporate-action recording call routes built from `UiApiRoutes`;
-`DesktopClientRouteContractTests` fails on a desktop `/api/` literal the server does not map,
-apart from three listed exceptions (`/api/logs`, `/api/watchlists`, `/api/archive/health`).
+`DesktopClientRouteContractTests` fails on any desktop `/api/` literal the server does not map; its
+known-exception list is empty. Archive Health calculates its status locally from the configured data
+root and makes no server request, because the host maps no archive health route.
 
 ## One refresh control, plain shell copy (2026-11)
 
@@ -1447,3 +1486,7 @@ the same shared running-balance route the browser workstation uses. A response f
 that is no longer selected is discarded, and reloading the trial balance clears the selection.
 The request carries the selected row's symbol, financial account and dimension set, so the postings
 and ending balance are those of that row only.
+
+Fund Ledger, the trading workspace capital panel and the accounting workspace queue show financing
+as "Unavailable" when the shared summary reports it as `null` (any contributing run's financing
+coverage is unavailable), rather than a measured-looking $0.

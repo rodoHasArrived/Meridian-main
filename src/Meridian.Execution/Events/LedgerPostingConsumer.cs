@@ -758,6 +758,10 @@ public sealed class LedgerPostingConsumer : IScopedTradeEventPublisher, IRetaine
             throw new InvalidDataException($"Fill '{evt.FillId:D}' accounting evidence has a negative charge or collateral amount.");
         if (evidence.SettlesVariationMargin != evt.SettlesVariationMargin)
             throw new InvalidDataException($"Fill '{evt.FillId:D}' accounting evidence disagrees with its settlement model.");
+        if (evidence.QuantityUnit.HasValue != evidence.LotMultiplier.HasValue
+            || evidence.QuantityUnit is { } unit && !Enum.IsDefined(unit)
+            || evidence.LotMultiplier is <= 0m)
+            throw new InvalidDataException($"Fill '{evt.FillId:D}' has inconsistent native quantity evidence.");
 
         var journals = new List<JournalEntry>(2);
         if (evidence.SettlesVariationMargin)
@@ -815,10 +819,10 @@ public sealed class LedgerPostingConsumer : IScopedTradeEventPublisher, IRetaine
             var lines = new List<(LedgerAccount Account, decimal Debit, decimal Credit)>();
             if (closing is not null)
                 lines.AddRange(SecurityTradePostingProjector.Project(closing with { LoanRepaid = 0m },
-                    evt.Symbol, accountId, _chartOfAccounts));
+                    SecurityKey(evt, securityGate), accountId, _chartOfAccounts));
             if (opening is not null)
                 lines.AddRange(SecurityTradePostingProjector.Project(opening with { BorrowedAmount = 0m },
-                    evt.Symbol, accountId, _chartOfAccounts));
+                    SecurityKey(evt, securityGate), accountId, _chartOfAccounts));
             var description = FormattableString.Invariant(
                 $"{(evt.Side == Sdk.OrderSide.Buy ? "Buy" : "Sell")} {evt.FilledQuantity} {evt.Symbol} @ {evt.FillPrice:F4}");
             journals.Add(CreateJournal(evt, securityGate, TradeFillActivityType,
@@ -874,7 +878,7 @@ public sealed class LedgerPostingConsumer : IScopedTradeEventPublisher, IRetaine
 
         const string activityType = "trade-accrued-interest";
         var cashAccount = _chartOfAccounts.Resolve(LedgerAccountRole.Cash, accountId);
-        var receivable = LedgerAccounts.AccruedInterestReceivable(evt.Symbol, accountId);
+        var receivable = LedgerAccounts.AccruedInterestReceivable(SecurityKey(evt, securityGate), accountId);
         var lines = new List<(LedgerAccount Account, decimal Debit, decimal Credit)>();
         if (evt.Side == Sdk.OrderSide.Buy)
         {
@@ -944,7 +948,7 @@ public sealed class LedgerPostingConsumer : IScopedTradeEventPublisher, IRetaine
         };
         var accountId = NormalizeOptional(evt.FinancialAccountId);
         var cashAccount = _chartOfAccounts.Resolve(LedgerAccountRole.Cash, accountId);
-        var securitiesAccount = _chartOfAccounts.Resolve(LedgerAccountRole.Securities, accountId, evt.Symbol);
+        var securitiesAccount = _chartOfAccounts.Resolve(LedgerAccountRole.Securities, accountId, SecurityKey(evt, securityGate));
         var lines = new List<(LedgerAccount Account, decimal Debit, decimal Credit)>();
 
         if (evt.Side == Sdk.OrderSide.Buy && preCoverAccountingShape)
@@ -1065,6 +1069,13 @@ public sealed class LedgerPostingConsumer : IScopedTradeEventPublisher, IRetaine
                 description))
             .ToArray();
         var metadata = BuildPostingMetadata(evt, securityGate, activityType, lines);
+        if (activityType == TradeFillActivityType && evt.AccountingEvidence is
+            { QuantityUnit: { } unit, LotMultiplier: { } multiplier } evidence)
+        {
+            var postings = new[] { evidence.Closing, evidence.Opening }
+                .Where(static posting => posting is not null).Select(static posting => posting!).ToArray();
+            metadata = SecurityTradePositionEvidence.WithPostings(metadata, postings, unit, multiplier);
+        }
         var entry = new JournalEntry(journalId, evt.OccurredAt, description, lines, metadata);
         return activityType == TradeFillActivityType
             ? LedgerCashFlowAttribution.WithClassifiedActivity(entry, LedgerCashFlowCategory.Investing, "Security trade")
@@ -1218,6 +1229,12 @@ public sealed class LedgerPostingConsumer : IScopedTradeEventPublisher, IRetaine
         {
             tags[TradeFillCashFlowReplayCompatibility.StrategyRunIdTag] = runId;
         }
+        if (evt.GetValidatedAccountingRunId() is { } accountingRunId)
+            tags[LedgerQuery.AccountingRunIdTag] = accountingRunId;
+        foreach (var pair in Meridian.Contracts.Operations.MarketDataInputEvidenceTags.ToTags(evt.MarketDataEvidence))
+            tags[pair.Key] = pair.Value;
+        if (evt.MarketDataEvidence is { Count: > 0 } && evt.AccountingEvidence?.Closing is not null)
+            tags["marketData.coverage"] = "position-history-conservative";
 
         return new JournalEntryMetadata(
             ActivityType: activityType,
@@ -1338,7 +1355,7 @@ public sealed class LedgerPostingConsumer : IScopedTradeEventPublisher, IRetaine
                 if (expectedLine.EntryId != retainedLine.EntryId
                     || expectedLine.JournalEntryId != retainedLine.JournalEntryId
                     || expectedLine.Timestamp != retainedLine.Timestamp
-                    || expectedLine.Account != retainedLine.Account
+                    || !LedgerSecurityKeyMigration.IsRetainedEquivalent(expectedLine.Account, retainedLine.Account)
                     || expectedLine.Debit != retainedLine.Debit
                     || expectedLine.Credit != retainedLine.Credit
                     || !string.Equals(expectedLine.Description, retainedLine.Description, StringComparison.Ordinal)
@@ -1429,6 +1446,7 @@ public sealed class LedgerPostingConsumer : IScopedTradeEventPublisher, IRetaine
             ShortCollateralHeld = Number(evidence.ShortCollateralHeld),
             ShortCollateralReleased = Number(evidence.ShortCollateralReleased),
             VariationMarginPnl = Number(evidence.VariationMarginPnl),
+            LotMultiplier = evidence.LotMultiplier is { } multiplier ? Number(multiplier) : null,
             FinancialAccountId = NormalizeOptional(evidence.FinancialAccountId)?.ToUpperInvariant()
         };
         return JsonSerializer.Serialize(canonical, ExecutionJsonContext.Default.TradeFillAccountingEvidence);
@@ -1460,11 +1478,27 @@ public sealed class LedgerPostingConsumer : IScopedTradeEventPublisher, IRetaine
         AppendCanonical(canonical, evidence.SettlesVariationMargin ? "variation-margin" : "notional");
         AppendCanonical(canonical, FormatDecimal(evidence.VariationMarginPnl));
         AppendCanonical(canonical, NormalizeOptional(evidence.FinancialAccountId)?.ToUpperInvariant());
+        if (evidence.QuantityUnit.HasValue || evidence.LotMultiplier.HasValue)
+        {
+            AppendCanonical(canonical, "native-quantity-v1");
+            AppendCanonical(canonical, evidence.QuantityUnit?.ToString());
+            AppendCanonical(canonical, evidence.LotMultiplier is { } multiplier ? FormatDecimal(multiplier) : "absent");
+        }
         return Convert.ToHexString(Sha256Digest.ComputeBytesUtf8(canonical.ToString()));
     }
 
     private static string FormatDecimal(decimal value)
         => value.ToString("G29", CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// Per-security accounts are keyed by the Security Master identity the posting gate resolved
+    /// (Security Master review F2); the fill ticker is kept for display only.
+    /// </summary>
+    private static LedgerSecurityKey SecurityKey(TradeExecutedEvent evt, LedgerPostingSecurityGateResult securityGate)
+        => LedgerSecurityKey.Resolved(
+            securityGate.SecurityId
+                ?? throw new InvalidDataException($"Fill '{evt.FillId:D}' has no resolved Security Master identity."),
+            evt.Symbol);
 
     private sealed record LedgerPostingSecurityGateResult(
         bool CanPost,
