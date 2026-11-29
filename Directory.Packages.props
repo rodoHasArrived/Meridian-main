@@ -160,7 +160,7 @@
          Castle.Core 5.2.1, whose proxies cannot invoke interface default members
          (castleproject/Core#684), and every NSubstitute substitute shares that proxy graph.
          tests/scripts/test_central_package_versions.py keeps Moq out and Castle.Core below 5.2. -->
-    <PackageVersion Include="NSubstitute" Version="5.3.0" />
+    <PackageVersion Include="NSubstitute" Version="6.2.0" />
     <PackageVersion Include="coverlet.collector" Version="10.1.1" />
     <PackageVersion Include="FSharp.Core" Version="11.0.101" />
     <PackageVersion Include="FsUnit.xUnit" Version="7.1.1" />
