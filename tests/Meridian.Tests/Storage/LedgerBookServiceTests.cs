@@ -20,7 +20,7 @@ using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Tests.Storage;
 
@@ -1560,10 +1560,10 @@ public sealed class LedgerBookServiceTests
                 RateLimitPartition.GetNoLimiter("ledger-tests")));
         if (withRetainedOwnership)
         {
-            var tenancy = new Mock<IFundProfileTenancyRegistry>();
-            tenancy.Setup(registry => registry.ResolveAsync("alpha-fund", It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new FundProfileOwnership("alpha-fund", "ledger-test-tenant", "ledger-test-company"));
-            builder.Services.AddSingleton(tenancy.Object);
+            var tenancy = Substitute.For<IFundProfileTenancyRegistry>();
+            tenancy.ResolveAsync("alpha-fund", Arg.Any<CancellationToken>())
+                .Returns(new FundProfileOwnership("alpha-fund", "ledger-test-tenant", "ledger-test-company"));
+            builder.Services.AddSingleton(tenancy);
         }
         builder.Services.AddSingleton<IOperatorInboxService, InMemoryOperatorInboxService>();
         builder.Services.AddSingleton<ILedgerJournalStore, InMemoryLedgerJournalStore>();

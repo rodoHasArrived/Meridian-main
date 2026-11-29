@@ -49,15 +49,16 @@ coverage.
 CI and Maintenance concurrency separates event types. Scheduled/manual runs are not cancelled by
 ordinary pushes; manual runs have distinct run IDs. This avoids losing scheduled coverage while
 preserving cancellation of superseded PR/push validation. It does not establish additional runner
-capacity or alter release serialization.
+capacity or alter release serialization. Meridian CI additionally never cancels a running `main`
+push run (see the November 25 runner-saturation entry below).
 
 Meridian CI retains exactly its four canonical `scripts/ci.sh` lanes and the existing
 `quality-gate` aggregation. Its additional `service-backed-integrations` job calls the same
 `service-backed-integrations.yml` implementation used by Production Certification. The
 always-reported `integration-gate` companion requires success and fails for failed, cancelled
-or skipped integration execution, with one exception: a pull request that the `changes` job
-successfully classifies as documentation-only skips the integration job, as it already skips
-`verify-dotnet`, and the gate accepts exactly that skip. It uses no path filters; main pushes,
+or skipped integration execution, with one exception: a pull request that the integration job
+itself classifies as documentation-only skips the suite's steps, as `verify-dotnet` skips its
+.NET steps, and the gate accepts exactly that result when both lanes' decisions agree. It uses no path filters; main pushes,
 merge groups and manual/reusable calls always classify as requiring the tests.
 
 The shared implementation uses the certification `postgres:17` service, health checks and
@@ -434,6 +435,90 @@ that includes distinct subjects, refs and commits. This is not a durable FIFO qu
 who need every request executed must wait for completion before submitting the next.
 Production certification and release serialization retain their existing policies.
 
+### Runner saturation relief — November 25, 2026 (ci-health-013)
+
+On November 25 every one of 16 pushes to `main` was cancelled by the next merge before
+`quality-gate` ran, so `main` had no completed Meridian CI run after November 24 12:16Z.
+Hosted jobs waited 60–76 minutes for a runner while 23 open PRs created about 300 workflow
+runs in 85 minutes, and the median wall-clock of a successful run grew from 29–43 to 160
+minutes. Three changes reduce demand without changing any check identity:
+
+- *Main is always verified.* Meridian CI no longer cancels in-progress `push` runs. Each merge's
+  run completes; GitHub still replaces an older *pending* run in the group with the newest, so a
+  burst of merges cannot queue without bound. PR and merge-group runs still cancel superseded work.
+- *One fewer runner wait per run.* The `changes` job is gone. The reusable integration job
+  classifies the change in-job when Meridian CI passes `skip-when-docs-only: true`, using the same
+  detector as `verify-dotnet`; `integration-gate` requires the two decisions to agree, and
+  `evidence-gate` accepts a missing evidence artifact only for that opted-in docs-only decision.
+  The integration path drops from four serial runner waits to three. A docs-only PR now starts the
+  integration job (and its PostgreSQL service container) before its steps skip.
+- *Drafts skip high-volume workflows.* CodeQL, `Secret Scan`, Windows Desktop Build and Roadmap
+  Source Docs skip draft PRs at job level and run on `ready_for_review`. This deliberately accepts
+  what the step-level CodeQL skip below avoids for ready PRs: on a draft, the skipped matrix job
+  reports an unexpanded name, so the required `Analyze <language>` contexts stay expected until the
+  PR is marked ready. A draft cannot merge, so no merge can pass on a skipped scan. Meridian CI
+  and Generated Repair continue to run on drafts.
+
+Confirm with: a completed `quality-gate` for every merge to `main`, runner waits under five
+minutes, and successful-run wall-clock back in the 30–40 minute range.
+
+### Runner demand and hand-off cuts — November 26, 2026 (ci-health-013, -014, -019, -020, -021)
+
+The November 25 relief did not clear the queue. Every queued job waited 20 minutes to 3 hours,
+the two post-fix `main` runs took 7.2 h and 2.6 h for about 23 minutes of work, and 4 of 6 `main`
+merges went unchecked. The working hypothesis (medium confidence) is that PR fan-out saturates
+the account's concurrent-job limit: Generated Repair ran about 100 times in 9 hours and Meridian
+CI ran 341 PR runs on November 25. Each dependent-job hand-off adds a full queue wait.
+
+- *Generated Repair runs on request only (ci-health-013).* A PR update no longer starts it. It runs
+  for a ready PR labelled `generated-repair`, or when a PR's Meridian CI run fails because
+  `verify-docs` found stale generated files. The new `verify-docs` step
+  `Flag stale generated files for Generated Repair` fails only in that case, and Generated Repair's
+  `workflow_run` trigger reads it through the API. Drafts are skipped, extending #3781's draft skip.
+  The job condition is evaluated without a runner. The publisher ignores skipped runs and reapplies
+  the same rules (`generated_repair.relay_skip_reason`) before requesting a trusted dispatch, which
+  previously happened for every PR update. The main-advance refresh also skips drafts.
+- *One fewer integration hand-off (ci-health-013).* `integration-gate` verifies the fresh
+  integration job's completion (`fresh-succeeded`, set by a final implicit-success step, since
+  reusable-workflow outputs cannot expose a job result) and evidence outputs itself
+  (`caller-verifies-evidence: true`), so
+  `service-backed-integrations / require verified integration evidence` skips in Meridian CI.
+  The integration path goes from three serial runner waits to two. No check is renamed.
+- *`review_required` is neutral (ci-health-019).* About 35% of Generated Repair runs failed on the
+  sandbox's own `review_required` status, and every failure re-queued work. The sandbox now
+  reports it in the job summary and exits 0. The publisher records a `review-required` outcome and
+  publishes nothing. The cause was confirmed: a branch created before #3778 (9293ac60) keeps
+  reviewed hashes in `source-hash-manifest.json`, which the merger did not read. Such a branch
+  that refreshed a module's hash also hit a modify/delete conflict outside the per-module
+  directory. The merger now reads the legacy file as the same evidence and retires it when the
+  incoming branch has the per-module layout. A combination that matches neither reviewed parent
+  still requires review.
+- *Nightly secret scan covers `main` only (ci-health-014).* Scheduled runs use
+  `scan-commit-secrets.py` on the checked-out `main` tip
+  (`--log-opts=--full-history -m <sha>`) instead of the action's all-refs scan. The fixture
+  finding from an unmerged branch is addressed in its own PR (#3807).
+- *No single-package Microsoft.Extensions/AspNetCore majors (ci-health-020).* Every NuGet
+  Dependabot entry ignores `version-update:semver-major` for `Microsoft.Extensions.*` and
+  `Microsoft.AspNetCore.*` until the planned .NET 11 move.
+- *Testing-group update (ci-health-021).* #3795 bumps Moq 4.20.72 to 4.21.0. Moq 4.21 annotates
+  `IInvocation.Arguments` as nullable, so one test's `Arguments[2].ToString()!` became CS8602 and
+  the whole default roster failed to build (no test started). That line was made null-safe at the
+  source. The build error hid the real failure: Moq 4.21 also pulls Castle.Core 5.2.1, whose
+  proxies cannot invoke interface default members (castleproject/Core#684). With it,
+  `Meridian.Tests` failed 1,456 of 30,873 tests. 940 threw inside Castle's
+  `InheritanceInvocation`, and nearly all the rest were NSubstitute argument-matcher errors those
+  calls left behind. The mock setups were not wrong, and NSubstitute 6.2.0 does not avoid it.
+  5.2.1 is the newest Castle.Core. *Correction (2026-11-29):* this entry first described a
+  mock-setup fix. The resolution is to remove Moq: every test now uses NSubstitute, which depends
+  on Castle.Core 5.1.1. `tests/scripts/test_central_package_versions.py` keeps Moq out, and
+  `SubstituteProxyCompatibilityTests` fails if a dependency moves Castle.Core onto an affected
+  version. #3795 and #3802 are obsolete.
+
+Confirm with: `main` runs finishing in 30–40 minutes, job creation-to-start gaps under five
+minutes, a `quality-gate` for every `main` merge, a Generated Repair failure rate near 0% with
+`review_required` only in run summaries, a passing nightly `Secret Scan`, and no new
+single-package Microsoft.Extensions 11 PRs.
+
 ### Critical-path restructuring — November 25, 2026
 
 Job timings from pull-request run
@@ -663,9 +748,11 @@ administrator policy; the default-branch deployment restriction is required.
 Do not use a default `GITHUB_TOKEN` push as a fallback: its commits do not trigger the fresh checks
 required on repaired revisions. No App permission allows a workflow to bypass branch protections.
 
-`generated-repair.yml` accepts read-only requests on PR open, synchronize and reopen, including
-conflicted PRs. With the repository App variable configured, an eligible same-repository target
-event requests generation dispatched on the default branch. Forks and unconfigured requests
+`generated-repair.yml` accepts read-only requests from ready (non-draft) PRs labelled
+`generated-repair` on open, synchronize, reopen, ready-for-review and labelling, including
+conflicted PRs, and from completed Meridian CI PR runs whose `verify-docs` flagged stale generated
+files. With the repository App variable configured, an eligible same-repository request event
+requests generation dispatched on the default branch. Forks and unconfigured requests
 still produce artifact-only candidates. The publisher never publishes a target-event candidate.
 Only a default-branch dispatch whose server-owned execution SHA/repository/ref match the version 2
 run metadata and trusted workflow bytes can authorize publication. PR head/base inputs remain
@@ -742,6 +829,12 @@ packaging jobs through the read-only Actions API. Historical runner assignment i
 recent capability, not a reservation or proof of current spare capacity. Missing, stale or
 inaccessible evidence is `unknown`, not a success.
 
+The same read-only job also reports release blockers that fail outside a tag run: the newest
+scheduled or manual `main` result of Production Certification (with its failed job names), of the
+nightly `verify-full` job in `ci.yml`, and of a signed coordinator rehearsal. A failure is
+`blocked`; certification older than 14 days or nightly verification older than 3 days is
+`unknown`. No completed rehearsal is a `warning`, because rehearsals are opt-in.
+
 Set `MDC_SIGNING_CERT_WARNING_DAYS` to a value from 1 to 365 to change the default 30-day renewal
 warning. Invalid, expired or missing signing evidence blocks readiness; an approaching-expiry
 warning remains visible without failing otherwise valid prerequisites. No private key or password
@@ -755,8 +848,11 @@ diagnostic evidence, not a replacement for the existing promotion and package-di
 
 The release coordinator must bind CI, security, deterministic production certification and
 web-workstation/win-x64 installed-startup proof to the tag's exact commit. Publication depends
-on those checks plus packaging and native x64/ARM64 lifecycle evidence. Packages are promoted
-without rebuilding; family/runtime-qualified evidence names prevent release asset collisions.
+on those checks plus packaging and native x64/ARM64 lifecycle evidence. Signed MSIX and consumer
+packaging start once eligibility, secret scan, CodeQL, publish smoke and the Windows preflight
+pass; they do not wait for the coordinated Meridian CI run or production certification (including
+its owner recovery approval). Those packages stay run artifacts until `release`, which still needs
+every gate. Packages are promoted without rebuilding; family/runtime-qualified evidence names prevent release asset collisions.
 Evaluation prereleases remain separate and do not establish production certification.
 
 The coordinator is `desktop-installer-packaging.yml`. Same-repository reusable workflow

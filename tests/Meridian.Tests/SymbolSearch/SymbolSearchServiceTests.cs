@@ -3,7 +3,8 @@ using Meridian.Core.Subscriptions.Models;
 using Meridian.Application.Subscriptions.Services;
 using Meridian.Contracts.Domain;
 using Meridian.Infrastructure.Adapters.Core;
-using Moq;
+using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 using Xunit;
 
 namespace Meridian.Tests.SymbolSearch;
@@ -27,9 +28,9 @@ public class SymbolSearchServiceTests : IDisposable
     public async Task SearchAsync_WithEmptyQuery_ReturnsEmptyResults()
     {
         // Arrange
-        var mockProvider = new Mock<ISymbolSearchProvider>();
+        var mockProvider = Substitute.For<ISymbolSearchProvider>();
         _service = new SymbolSearchService(
-            new[] { mockProvider.Object },
+            new[] { mockProvider },
             null,
             new MetadataEnrichmentService());
 
@@ -48,20 +49,20 @@ public class SymbolSearchServiceTests : IDisposable
     public async Task SearchAsync_WithValidQuery_ReturnsResults()
     {
         // Arrange
-        var mockProvider = new Mock<ISymbolSearchProvider>();
-        mockProvider.Setup(p => p.Name).Returns("test");
-        mockProvider.Setup(p => p.DisplayName).Returns("Test Provider");
-        mockProvider.Setup(p => p.Priority).Returns(1);
-        mockProvider.Setup(p => p.IsAvailableAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(true);
-        mockProvider.Setup(p => p.SearchAsync("AAPL", It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new List<SymbolSearchResult>
+        var mockProvider = Substitute.For<ISymbolSearchProvider>();
+        mockProvider.Name.Returns("test");
+        mockProvider.DisplayName.Returns("Test Provider");
+        mockProvider.Priority.Returns(1);
+        mockProvider.IsAvailableAsync(Arg.Any<CancellationToken>())
+            .Returns(true);
+        mockProvider.SearchAsync("AAPL", Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(new List<SymbolSearchResult>
             {
                 new("AAPL", "Apple Inc.", "NASDAQ", "Stock", "US", "USD", "test", 100)
             });
 
         _service = new SymbolSearchService(
-            new[] { mockProvider.Object },
+            new[] { mockProvider },
             null,
             new MetadataEnrichmentService());
 
@@ -81,28 +82,28 @@ public class SymbolSearchServiceTests : IDisposable
     public async Task SearchAsync_DeduplicatesResultsFromMultipleProviders()
     {
         // Arrange
-        var mockProvider1 = new Mock<ISymbolSearchProvider>();
-        mockProvider1.Setup(p => p.Name).Returns("provider1");
-        mockProvider1.Setup(p => p.Priority).Returns(1);
-        mockProvider1.Setup(p => p.IsAvailableAsync(It.IsAny<CancellationToken>())).ReturnsAsync(true);
-        mockProvider1.Setup(p => p.SearchAsync("AAPL", It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new List<SymbolSearchResult>
+        var mockProvider1 = Substitute.For<ISymbolSearchProvider>();
+        mockProvider1.Name.Returns("provider1");
+        mockProvider1.Priority.Returns(1);
+        mockProvider1.IsAvailableAsync(Arg.Any<CancellationToken>()).Returns(true);
+        mockProvider1.SearchAsync("AAPL", Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(new List<SymbolSearchResult>
             {
                 new("AAPL", "Apple Inc.", "NASDAQ", "Stock", "US", "USD", "provider1", 100)
             });
 
-        var mockProvider2 = new Mock<ISymbolSearchProvider>();
-        mockProvider2.Setup(p => p.Name).Returns("provider2");
-        mockProvider2.Setup(p => p.Priority).Returns(2);
-        mockProvider2.Setup(p => p.IsAvailableAsync(It.IsAny<CancellationToken>())).ReturnsAsync(true);
-        mockProvider2.Setup(p => p.SearchAsync("AAPL", It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new List<SymbolSearchResult>
+        var mockProvider2 = Substitute.For<ISymbolSearchProvider>();
+        mockProvider2.Name.Returns("provider2");
+        mockProvider2.Priority.Returns(2);
+        mockProvider2.IsAvailableAsync(Arg.Any<CancellationToken>()).Returns(true);
+        mockProvider2.SearchAsync("AAPL", Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(new List<SymbolSearchResult>
             {
                 new("AAPL", "Apple", "NASDAQ", "Stock", "US", "USD", "provider2", 80)
             });
 
         _service = new SymbolSearchService(
-            new[] { mockProvider1.Object, mockProvider2.Object },
+            new[] { mockProvider1, mockProvider2 },
             null,
             new MetadataEnrichmentService());
 
@@ -119,26 +120,26 @@ public class SymbolSearchServiceTests : IDisposable
     [Fact]
     public async Task SearchAsync_DeduplicatesCaseAndWhitespaceVariants_ForStableProviderParity()
     {
-        var providerA = new Mock<ISymbolSearchProvider>();
-        providerA.Setup(p => p.Name).Returns("openfigi");
-        providerA.Setup(p => p.Priority).Returns(1);
-        providerA.Setup(p => p.IsAvailableAsync(It.IsAny<CancellationToken>())).ReturnsAsync(true);
-        providerA.Setup(p => p.SearchAsync("MSFT", It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([
+        var providerA = Substitute.For<ISymbolSearchProvider>();
+        providerA.Name.Returns("openfigi");
+        providerA.Priority.Returns(1);
+        providerA.IsAvailableAsync(Arg.Any<CancellationToken>()).Returns(true);
+        providerA.SearchAsync("MSFT", Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns([
                 new SymbolSearchResult("MSFT", "Microsoft Corp", "NASDAQ", "Equity", "US", "USD", "openfigi", 95)
             ]);
 
-        var providerB = new Mock<ISymbolSearchProvider>();
-        providerB.Setup(p => p.Name).Returns("finnhub");
-        providerB.Setup(p => p.Priority).Returns(2);
-        providerB.Setup(p => p.IsAvailableAsync(It.IsAny<CancellationToken>())).ReturnsAsync(true);
-        providerB.Setup(p => p.SearchAsync("MSFT", It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([
+        var providerB = Substitute.For<ISymbolSearchProvider>();
+        providerB.Name.Returns("finnhub");
+        providerB.Priority.Returns(2);
+        providerB.IsAvailableAsync(Arg.Any<CancellationToken>()).Returns(true);
+        providerB.SearchAsync("MSFT", Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns([
                 new SymbolSearchResult(" msft ", "Microsoft Corporation", "NASDAQ", "Stock", "US", "USD", "finnhub", 90)
             ]);
 
         _service = new SymbolSearchService(
-            [providerA.Object, providerB.Object],
+            [providerA, providerB],
             null,
             new MetadataEnrichmentService());
 
@@ -152,17 +153,17 @@ public class SymbolSearchServiceTests : IDisposable
     [Fact]
     public async Task SearchAsync_NormalizesWinningLowercaseResultSymbol()
     {
-        var provider = new Mock<ISymbolSearchProvider>();
-        provider.Setup(p => p.Name).Returns("finnhub");
-        provider.Setup(p => p.Priority).Returns(1);
-        provider.Setup(p => p.IsAvailableAsync(It.IsAny<CancellationToken>())).ReturnsAsync(true);
-        provider.Setup(p => p.SearchAsync("MSFT", It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([
+        var provider = Substitute.For<ISymbolSearchProvider>();
+        provider.Name.Returns("finnhub");
+        provider.Priority.Returns(1);
+        provider.IsAvailableAsync(Arg.Any<CancellationToken>()).Returns(true);
+        provider.SearchAsync("MSFT", Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns([
                 new SymbolSearchResult(" msft ", "Microsoft Corporation", "NASDAQ", "Stock", "US", "USD", "finnhub", 100)
             ]);
 
         _service = new SymbolSearchService(
-            [provider.Object],
+            [provider],
             null,
             new MetadataEnrichmentService());
 
@@ -175,27 +176,27 @@ public class SymbolSearchServiceTests : IDisposable
     [Fact]
     public async Task Scenario_ProviderSymbolSearchPayloadDrift_DropsMalformedRowsAndPreservesValidMatches()
     {
-        var driftingProvider = new Mock<ISymbolSearchProvider>();
-        driftingProvider.Setup(p => p.Name).Returns("openfigi");
-        driftingProvider.Setup(p => p.Priority).Returns(1);
-        driftingProvider.Setup(p => p.IsAvailableAsync(It.IsAny<CancellationToken>())).ReturnsAsync(true);
-        driftingProvider.Setup(p => p.SearchAsync("MSFT", It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([
+        var driftingProvider = Substitute.For<ISymbolSearchProvider>();
+        driftingProvider.Name.Returns("openfigi");
+        driftingProvider.Priority.Returns(1);
+        driftingProvider.IsAvailableAsync(Arg.Any<CancellationToken>()).Returns(true);
+        driftingProvider.SearchAsync("MSFT", Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns([
                 new SymbolSearchResult(null!, "Malformed mapping without ticker", "NASDAQ", "Stock", "US", "USD", "openfigi", 99),
                 new SymbolSearchResult("   ", "Blank symbol from upstream drift", "NASDAQ", "Stock", "US", "USD", "openfigi", 98)
             ]);
 
-        var stableProvider = new Mock<ISymbolSearchProvider>();
-        stableProvider.Setup(p => p.Name).Returns("finnhub");
-        stableProvider.Setup(p => p.Priority).Returns(2);
-        stableProvider.Setup(p => p.IsAvailableAsync(It.IsAny<CancellationToken>())).ReturnsAsync(true);
-        stableProvider.Setup(p => p.SearchAsync("MSFT", It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([
+        var stableProvider = Substitute.For<ISymbolSearchProvider>();
+        stableProvider.Name.Returns("finnhub");
+        stableProvider.Priority.Returns(2);
+        stableProvider.IsAvailableAsync(Arg.Any<CancellationToken>()).Returns(true);
+        stableProvider.SearchAsync("MSFT", Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns([
                 new SymbolSearchResult(" msft ", "Microsoft Corporation", "NASDAQ", "Stock", "US", "USD", "finnhub", 90)
             ]);
 
         _service = new SymbolSearchService(
-            [driftingProvider.Object, stableProvider.Object],
+            [driftingProvider, stableProvider],
             null,
             new MetadataEnrichmentService());
 
@@ -210,18 +211,18 @@ public class SymbolSearchServiceTests : IDisposable
     [Fact]
     public async Task SearchAsync_ExactSymbolMatchOutranksHigherScoredFuzzySecondaryResult()
     {
-        var secondaryProvider = new Mock<ISymbolSearchProvider>();
-        secondaryProvider.Setup(p => p.Name).Returns("tiingo");
-        secondaryProvider.Setup(p => p.Priority).Returns(7);
-        secondaryProvider.Setup(p => p.IsAvailableAsync(It.IsAny<CancellationToken>())).ReturnsAsync(true);
-        secondaryProvider.Setup(p => p.SearchAsync("MSFT", It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([
+        var secondaryProvider = Substitute.For<ISymbolSearchProvider>();
+        secondaryProvider.Name.Returns("tiingo");
+        secondaryProvider.Priority.Returns(7);
+        secondaryProvider.IsAvailableAsync(Arg.Any<CancellationToken>()).Returns(true);
+        secondaryProvider.SearchAsync("MSFT", Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns([
                 new SymbolSearchResult("MSFU", "Microsoft Ultra Fund", "NYSE", "ETF", "US", "USD", null, 100),
                 new SymbolSearchResult(" msft ", "Microsoft Corporation", "NASDAQ", "Stock", "US", "USD", null, 70)
             ]);
 
         _service = new SymbolSearchService(
-            [secondaryProvider.Object],
+            [secondaryProvider],
             null,
             new MetadataEnrichmentService());
 
@@ -235,35 +236,35 @@ public class SymbolSearchServiceTests : IDisposable
     [Fact]
     public async Task SearchAsync_UsesProviderConsensusAsTieBreakerForSecondaryAmbiguity()
     {
-        var firstProvider = new Mock<ISymbolSearchProvider>();
-        firstProvider.Setup(p => p.Name).Returns("alpha");
-        firstProvider.Setup(p => p.Priority).Returns(1);
-        firstProvider.Setup(p => p.IsAvailableAsync(It.IsAny<CancellationToken>())).ReturnsAsync(true);
-        firstProvider.Setup(p => p.SearchAsync("micro", It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([
+        var firstProvider = Substitute.For<ISymbolSearchProvider>();
+        firstProvider.Name.Returns("alpha");
+        firstProvider.Priority.Returns(1);
+        firstProvider.IsAvailableAsync(Arg.Any<CancellationToken>()).Returns(true);
+        firstProvider.SearchAsync("micro", Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns([
                 new SymbolSearchResult("MSH", "Micro Strategic Holdings", "NASDAQ", "Stock", "US", "USD", null, 75)
             ]);
 
-        var secondProvider = new Mock<ISymbolSearchProvider>();
-        secondProvider.Setup(p => p.Name).Returns("tiingo");
-        secondProvider.Setup(p => p.Priority).Returns(2);
-        secondProvider.Setup(p => p.IsAvailableAsync(It.IsAny<CancellationToken>())).ReturnsAsync(true);
-        secondProvider.Setup(p => p.SearchAsync("micro", It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([
+        var secondProvider = Substitute.For<ISymbolSearchProvider>();
+        secondProvider.Name.Returns("tiingo");
+        secondProvider.Priority.Returns(2);
+        secondProvider.IsAvailableAsync(Arg.Any<CancellationToken>()).Returns(true);
+        secondProvider.SearchAsync("micro", Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns([
                 new SymbolSearchResult("MSFT", "Microsoft Corporation", "NASDAQ", "Stock", "US", "USD", null, 75)
             ]);
 
-        var thirdProvider = new Mock<ISymbolSearchProvider>();
-        thirdProvider.Setup(p => p.Name).Returns("twelvedata");
-        thirdProvider.Setup(p => p.Priority).Returns(3);
-        thirdProvider.Setup(p => p.IsAvailableAsync(It.IsAny<CancellationToken>())).ReturnsAsync(true);
-        thirdProvider.Setup(p => p.SearchAsync("micro", It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([
+        var thirdProvider = Substitute.For<ISymbolSearchProvider>();
+        thirdProvider.Name.Returns("twelvedata");
+        thirdProvider.Priority.Returns(3);
+        thirdProvider.IsAvailableAsync(Arg.Any<CancellationToken>()).Returns(true);
+        thirdProvider.SearchAsync("micro", Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns([
                 new SymbolSearchResult(" msft ", "Microsoft Corp", "NASDAQ", "Equity", "US", "USD", null, 75)
             ]);
 
         _service = new SymbolSearchService(
-            [firstProvider.Object, secondProvider.Object, thirdProvider.Object],
+            [firstProvider, secondProvider, thirdProvider],
             null,
             new MetadataEnrichmentService());
 
@@ -279,22 +280,22 @@ public class SymbolSearchServiceTests : IDisposable
     public async Task SearchAsync_WithSpecificProvider_QueriesOnlyThatProvider()
     {
         // Arrange
-        var mockProvider1 = new Mock<ISymbolSearchProvider>();
-        mockProvider1.Setup(p => p.Name).Returns("provider1");
-        mockProvider1.Setup(p => p.Priority).Returns(1);
-        mockProvider1.Setup(p => p.IsAvailableAsync(It.IsAny<CancellationToken>())).ReturnsAsync(true);
-        mockProvider1.Setup(p => p.SearchAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new List<SymbolSearchResult>
+        var mockProvider1 = Substitute.For<ISymbolSearchProvider>();
+        mockProvider1.Name.Returns("provider1");
+        mockProvider1.Priority.Returns(1);
+        mockProvider1.IsAvailableAsync(Arg.Any<CancellationToken>()).Returns(true);
+        mockProvider1.SearchAsync(Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(new List<SymbolSearchResult>
             {
                 new("AAPL", "Apple", "NASDAQ", "Stock", "US", "USD", "provider1", 100)
             });
 
-        var mockProvider2 = new Mock<ISymbolSearchProvider>();
-        mockProvider2.Setup(p => p.Name).Returns("provider2");
-        mockProvider2.Setup(p => p.Priority).Returns(2);
+        var mockProvider2 = Substitute.For<ISymbolSearchProvider>();
+        mockProvider2.Name.Returns("provider2");
+        mockProvider2.Priority.Returns(2);
 
         _service = new SymbolSearchService(
-            new[] { mockProvider1.Object, mockProvider2.Object },
+            new[] { mockProvider1, mockProvider2 },
             null,
             new MetadataEnrichmentService());
 
@@ -305,23 +306,21 @@ public class SymbolSearchServiceTests : IDisposable
 
         // Assert
         result.Sources.Should().Contain("provider1");
-        mockProvider2.Verify(
-            p => p.SearchAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<CancellationToken>()),
-            Times.Never);
+        _ = mockProvider2.DidNotReceive().SearchAsync(Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
     public async Task SearchAsync_WithUnavailableProvider_SkipsProvider()
     {
         // Arrange
-        var mockProvider = new Mock<ISymbolSearchProvider>();
-        mockProvider.Setup(p => p.Name).Returns("unavailable");
-        mockProvider.Setup(p => p.Priority).Returns(1);
-        mockProvider.Setup(p => p.IsAvailableAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(false);
+        var mockProvider = Substitute.For<ISymbolSearchProvider>();
+        mockProvider.Name.Returns("unavailable");
+        mockProvider.Priority.Returns(1);
+        mockProvider.IsAvailableAsync(Arg.Any<CancellationToken>())
+            .Returns(false);
 
         _service = new SymbolSearchService(
-            new[] { mockProvider.Object },
+            new[] { mockProvider },
             null,
             new MetadataEnrichmentService());
 
@@ -332,9 +331,7 @@ public class SymbolSearchServiceTests : IDisposable
 
         // Assert
         result.Results.Should().BeEmpty();
-        mockProvider.Verify(
-            p => p.SearchAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<CancellationToken>()),
-            Times.Never);
+        _ = mockProvider.DidNotReceive().SearchAsync(Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>());
     }
 
     #endregion
@@ -345,12 +342,12 @@ public class SymbolSearchServiceTests : IDisposable
     public async Task GetDetailsAsync_WithValidSymbol_ReturnsDetails()
     {
         // Arrange
-        var mockProvider = new Mock<ISymbolSearchProvider>();
-        mockProvider.Setup(p => p.Name).Returns("test");
-        mockProvider.Setup(p => p.Priority).Returns(1);
-        mockProvider.Setup(p => p.IsAvailableAsync(It.IsAny<CancellationToken>())).ReturnsAsync(true);
-        mockProvider.Setup(p => p.GetDetailsAsync(new SymbolId("AAPL"), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new SymbolDetails(
+        var mockProvider = Substitute.For<ISymbolSearchProvider>();
+        mockProvider.Name.Returns("test");
+        mockProvider.Priority.Returns(1);
+        mockProvider.IsAvailableAsync(Arg.Any<CancellationToken>()).Returns(true);
+        mockProvider.GetDetailsAsync(new SymbolId("AAPL"), Arg.Any<CancellationToken>())
+            .Returns(new SymbolDetails(
                 Symbol: "AAPL",
                 Name: "Apple Inc.",
                 Exchange: "NASDAQ",
@@ -359,7 +356,7 @@ public class SymbolSearchServiceTests : IDisposable
                 Source: "test"));
 
         _service = new SymbolSearchService(
-            new[] { mockProvider.Object },
+            new[] { mockProvider },
             null,
             new MetadataEnrichmentService());
 
@@ -377,15 +374,15 @@ public class SymbolSearchServiceTests : IDisposable
     public async Task GetDetailsAsync_WithUnknownSymbol_ReturnsNull()
     {
         // Arrange
-        var mockProvider = new Mock<ISymbolSearchProvider>();
-        mockProvider.Setup(p => p.Name).Returns("test");
-        mockProvider.Setup(p => p.Priority).Returns(1);
-        mockProvider.Setup(p => p.IsAvailableAsync(It.IsAny<CancellationToken>())).ReturnsAsync(true);
-        mockProvider.Setup(p => p.GetDetailsAsync(It.IsAny<SymbolId>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((SymbolDetails?)null);
+        var mockProvider = Substitute.For<ISymbolSearchProvider>();
+        mockProvider.Name.Returns("test");
+        mockProvider.Priority.Returns(1);
+        mockProvider.IsAvailableAsync(Arg.Any<CancellationToken>()).Returns(true);
+        mockProvider.GetDetailsAsync(Arg.Any<SymbolId>(), Arg.Any<CancellationToken>())
+            .Returns((SymbolDetails?)null);
 
         _service = new SymbolSearchService(
-            new[] { mockProvider.Object },
+            new[] { mockProvider },
             null,
             new MetadataEnrichmentService());
 
@@ -402,24 +399,22 @@ public class SymbolSearchServiceTests : IDisposable
         // Arrange
         var callOrder = new List<string>();
 
-        var mockProvider1 = new Mock<ISymbolSearchProvider>();
-        mockProvider1.Setup(p => p.Name).Returns("high-priority");
-        mockProvider1.Setup(p => p.Priority).Returns(1);
-        mockProvider1.Setup(p => p.IsAvailableAsync(It.IsAny<CancellationToken>())).ReturnsAsync(true);
-        mockProvider1.Setup(p => p.GetDetailsAsync(It.IsAny<SymbolId>(), It.IsAny<CancellationToken>()))
-            .Callback(() => callOrder.Add("high-priority"))
-            .ReturnsAsync(new SymbolDetails("AAPL", "Apple Inc.", Source: "high-priority"));
+        var mockProvider1 = Substitute.For<ISymbolSearchProvider>();
+        mockProvider1.Name.Returns("high-priority");
+        mockProvider1.Priority.Returns(1);
+        mockProvider1.IsAvailableAsync(Arg.Any<CancellationToken>()).Returns(true);
+        mockProvider1.GetDetailsAsync(Arg.Any<SymbolId>(), Arg.Any<CancellationToken>())
+            .Returns(new SymbolDetails("AAPL", "Apple Inc.", Source: "high-priority")).AndDoes(_ => callOrder.Add("high-priority"));
 
-        var mockProvider2 = new Mock<ISymbolSearchProvider>();
-        mockProvider2.Setup(p => p.Name).Returns("low-priority");
-        mockProvider2.Setup(p => p.Priority).Returns(10);
-        mockProvider2.Setup(p => p.IsAvailableAsync(It.IsAny<CancellationToken>())).ReturnsAsync(true);
-        mockProvider2.Setup(p => p.GetDetailsAsync(It.IsAny<SymbolId>(), It.IsAny<CancellationToken>()))
-            .Callback(() => callOrder.Add("low-priority"))
-            .ReturnsAsync(new SymbolDetails("AAPL", "Apple", Source: "low-priority"));
+        var mockProvider2 = Substitute.For<ISymbolSearchProvider>();
+        mockProvider2.Name.Returns("low-priority");
+        mockProvider2.Priority.Returns(10);
+        mockProvider2.IsAvailableAsync(Arg.Any<CancellationToken>()).Returns(true);
+        mockProvider2.GetDetailsAsync(Arg.Any<SymbolId>(), Arg.Any<CancellationToken>())
+            .Returns(new SymbolDetails("AAPL", "Apple", Source: "low-priority")).AndDoes(_ => callOrder.Add("low-priority"));
 
         _service = new SymbolSearchService(
-            new[] { mockProvider2.Object, mockProvider1.Object }, // Added in wrong order
+            new[] { mockProvider2, mockProvider1 }, // Added in wrong order
             null,
             new MetadataEnrichmentService());
 
@@ -440,20 +435,20 @@ public class SymbolSearchServiceTests : IDisposable
     public async Task GetProvidersAsync_ReturnsAllProviderStatuses()
     {
         // Arrange
-        var mockProvider1 = new Mock<ISymbolSearchProvider>();
-        mockProvider1.Setup(p => p.Name).Returns("available");
-        mockProvider1.Setup(p => p.DisplayName).Returns("Available Provider");
-        mockProvider1.Setup(p => p.Priority).Returns(1);
-        mockProvider1.Setup(p => p.IsAvailableAsync(It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        var mockProvider1 = Substitute.For<ISymbolSearchProvider>();
+        mockProvider1.Name.Returns("available");
+        mockProvider1.DisplayName.Returns("Available Provider");
+        mockProvider1.Priority.Returns(1);
+        mockProvider1.IsAvailableAsync(Arg.Any<CancellationToken>()).Returns(true);
 
-        var mockProvider2 = new Mock<ISymbolSearchProvider>();
-        mockProvider2.Setup(p => p.Name).Returns("unavailable");
-        mockProvider2.Setup(p => p.DisplayName).Returns("Unavailable Provider");
-        mockProvider2.Setup(p => p.Priority).Returns(2);
-        mockProvider2.Setup(p => p.IsAvailableAsync(It.IsAny<CancellationToken>())).ReturnsAsync(false);
+        var mockProvider2 = Substitute.For<ISymbolSearchProvider>();
+        mockProvider2.Name.Returns("unavailable");
+        mockProvider2.DisplayName.Returns("Unavailable Provider");
+        mockProvider2.Priority.Returns(2);
+        mockProvider2.IsAvailableAsync(Arg.Any<CancellationToken>()).Returns(false);
 
         _service = new SymbolSearchService(
-            new[] { mockProvider1.Object, mockProvider2.Object },
+            new[] { mockProvider1, mockProvider2 },
             null,
             new MetadataEnrichmentService());
 
@@ -474,19 +469,18 @@ public class SymbolSearchServiceTests : IDisposable
     {
         // Arrange
         var callCount = 0;
-        var mockProvider = new Mock<ISymbolSearchProvider>();
-        mockProvider.Setup(p => p.Name).Returns("test");
-        mockProvider.Setup(p => p.Priority).Returns(1);
-        mockProvider.Setup(p => p.IsAvailableAsync(It.IsAny<CancellationToken>())).ReturnsAsync(true);
-        mockProvider.Setup(p => p.SearchAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .Callback(() => callCount++)
-            .ReturnsAsync(new List<SymbolSearchResult>
+        var mockProvider = Substitute.For<ISymbolSearchProvider>();
+        mockProvider.Name.Returns("test");
+        mockProvider.Priority.Returns(1);
+        mockProvider.IsAvailableAsync(Arg.Any<CancellationToken>()).Returns(true);
+        mockProvider.SearchAsync(Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(new List<SymbolSearchResult>
             {
                 new("AAPL", "Apple Inc.", Source: "test", MatchScore: 100)
-            });
+            }).AndDoes(_ => callCount++);
 
         _service = new SymbolSearchService(
-            new[] { mockProvider.Object },
+            new[] { mockProvider },
             null,
             new MetadataEnrichmentService());
 
@@ -504,9 +498,9 @@ public class SymbolSearchServiceTests : IDisposable
     public void ClearCache_ClearsSearchCache()
     {
         // Arrange
-        var mockProvider = new Mock<ISymbolSearchProvider>();
+        var mockProvider = Substitute.For<ISymbolSearchProvider>();
         _service = new SymbolSearchService(
-            new[] { mockProvider.Object },
+            new[] { mockProvider },
             null,
             new MetadataEnrichmentService());
 
@@ -524,12 +518,12 @@ public class SymbolSearchServiceTests : IDisposable
     public async Task Scenario_FreeTierLimitGuard_NonPositiveLimitDoesNotQueryProviders(int limit)
     {
         // Arrange
-        var mockProvider = new Mock<ISymbolSearchProvider>();
-        mockProvider.Setup(p => p.Name).Returns("finnhub");
-        mockProvider.Setup(p => p.Priority).Returns(1);
+        var mockProvider = Substitute.For<ISymbolSearchProvider>();
+        mockProvider.Name.Returns("finnhub");
+        mockProvider.Priority.Returns(1);
 
         _service = new SymbolSearchService(
-            new[] { mockProvider.Object },
+            new[] { mockProvider },
             null,
             new MetadataEnrichmentService());
 
@@ -543,20 +537,20 @@ public class SymbolSearchServiceTests : IDisposable
         result.TotalCount.Should().Be(0);
         result.Sources.Should().BeEmpty();
         result.Query.Should().Be("AAPL");
-        mockProvider.Verify(p => p.IsAvailableAsync(It.IsAny<CancellationToken>()), Times.Never);
-        mockProvider.Verify(p => p.SearchAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
+        _ = mockProvider.DidNotReceive().IsAvailableAsync(Arg.Any<CancellationToken>());
+        _ = mockProvider.DidNotReceive().SearchAsync(Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
     public async Task SearchAsync_RespectsLimit()
     {
         // Arrange
-        var mockProvider = new Mock<ISymbolSearchProvider>();
-        mockProvider.Setup(p => p.Name).Returns("test");
-        mockProvider.Setup(p => p.Priority).Returns(1);
-        mockProvider.Setup(p => p.IsAvailableAsync(It.IsAny<CancellationToken>())).ReturnsAsync(true);
-        mockProvider.Setup(p => p.SearchAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new List<SymbolSearchResult>
+        var mockProvider = Substitute.For<ISymbolSearchProvider>();
+        mockProvider.Name.Returns("test");
+        mockProvider.Priority.Returns(1);
+        mockProvider.IsAvailableAsync(Arg.Any<CancellationToken>()).Returns(true);
+        mockProvider.SearchAsync(Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(new List<SymbolSearchResult>
             {
                 new("AAPL", "Apple Inc.", MatchScore: 100),
                 new("APLE", "Apple Hospitality REIT", MatchScore: 90),
@@ -566,7 +560,7 @@ public class SymbolSearchServiceTests : IDisposable
             });
 
         _service = new SymbolSearchService(
-            new[] { mockProvider.Object },
+            new[] { mockProvider },
             null,
             new MetadataEnrichmentService());
 
@@ -587,25 +581,25 @@ public class SymbolSearchServiceTests : IDisposable
     public async Task SearchAsync_WithProviderException_ContinuesWithOtherProviders()
     {
         // Arrange
-        var mockProvider1 = new Mock<ISymbolSearchProvider>();
-        mockProvider1.Setup(p => p.Name).Returns("failing");
-        mockProvider1.Setup(p => p.Priority).Returns(1);
-        mockProvider1.Setup(p => p.IsAvailableAsync(It.IsAny<CancellationToken>())).ReturnsAsync(true);
-        mockProvider1.Setup(p => p.SearchAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+        var mockProvider1 = Substitute.For<ISymbolSearchProvider>();
+        mockProvider1.Name.Returns("failing");
+        mockProvider1.Priority.Returns(1);
+        mockProvider1.IsAvailableAsync(Arg.Any<CancellationToken>()).Returns(true);
+        mockProvider1.SearchAsync(Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
             .ThrowsAsync(new HttpRequestException("Network error"));
 
-        var mockProvider2 = new Mock<ISymbolSearchProvider>();
-        mockProvider2.Setup(p => p.Name).Returns("working");
-        mockProvider2.Setup(p => p.Priority).Returns(2);
-        mockProvider2.Setup(p => p.IsAvailableAsync(It.IsAny<CancellationToken>())).ReturnsAsync(true);
-        mockProvider2.Setup(p => p.SearchAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new List<SymbolSearchResult>
+        var mockProvider2 = Substitute.For<ISymbolSearchProvider>();
+        mockProvider2.Name.Returns("working");
+        mockProvider2.Priority.Returns(2);
+        mockProvider2.IsAvailableAsync(Arg.Any<CancellationToken>()).Returns(true);
+        mockProvider2.SearchAsync(Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(new List<SymbolSearchResult>
             {
                 new("AAPL", "Apple Inc.", Source: "working", MatchScore: 100)
             });
 
         _service = new SymbolSearchService(
-            new[] { mockProvider1.Object, mockProvider2.Object },
+            new[] { mockProvider1, mockProvider2 },
             null,
             new MetadataEnrichmentService());
 
@@ -627,9 +621,9 @@ public class SymbolSearchServiceTests : IDisposable
     public async Task SearchAsync_AfterDisposal_ThrowsObjectDisposedException()
     {
         // Arrange
-        var mockProvider = new Mock<ISymbolSearchProvider>();
+        var mockProvider = Substitute.For<ISymbolSearchProvider>();
         _service = new SymbolSearchService(
-            new[] { mockProvider.Object },
+            new[] { mockProvider },
             null,
             new MetadataEnrichmentService());
         _service.Dispose();
@@ -643,9 +637,9 @@ public class SymbolSearchServiceTests : IDisposable
     public async Task GetDetailsAsync_AfterDisposal_ThrowsObjectDisposedException()
     {
         // Arrange
-        var mockProvider = new Mock<ISymbolSearchProvider>();
+        var mockProvider = Substitute.For<ISymbolSearchProvider>();
         _service = new SymbolSearchService(
-            new[] { mockProvider.Object },
+            new[] { mockProvider },
             null,
             new MetadataEnrichmentService());
         _service.Dispose();
@@ -659,9 +653,9 @@ public class SymbolSearchServiceTests : IDisposable
     public void Dispose_CalledMultipleTimes_DoesNotThrow()
     {
         // Arrange
-        var mockProvider = new Mock<ISymbolSearchProvider>();
+        var mockProvider = Substitute.For<ISymbolSearchProvider>();
         _service = new SymbolSearchService(
-            new[] { mockProvider.Object },
+            new[] { mockProvider },
             null,
             new MetadataEnrichmentService());
 

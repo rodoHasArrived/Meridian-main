@@ -6,10 +6,20 @@ module_id: SRC-UI
 path: src/Meridian.Ui
 status: active
 owner_lane: Workstation Shell and UX
-last_reviewed: 2026-11-23
+last_reviewed: 2026-11-25
 ---
 
 # src/Meridian.Ui
+
+The existing Posted Ledger view downloads complete-period journal CSV files from the authorized
+shared snapshot route. Strategy run detail shows retained source-quality warnings, and reconciliation
+views retain quantity and monetary units separately. Missing comparison evidence remains unavailable.
+The dashboard and shared-service READMEs document the source and validation boundaries.
+
+The browser source now includes paged governed Security Master rate-unit repair and retained
+impact inspection on the existing Accounting Security Master route. Rebuild the served workstation
+assets after integration. See [repairs and evidence](../../docs/operators/security-master-repairs-and-evidence.md).
+These browser workflows add no WPF implementation.
 
 Trading → Risk now includes retained cancel-all incident history for the selected execution
 account. The browser reopens complete per-order observations, shows uncertainty and broker coverage,
@@ -47,6 +57,12 @@ The served Entity operations bundle adds a Rate fixings tab over
 
 The served Entity operations bundle adds a Balance confirmation tab over
 `/api/ledger/intercompany/confirmations`. See [reciprocal balance confirmation](../../docs/domain/intercompany-agreements-and-entity-lifecycle.md#reciprocal-balance-confirmation).
+
+The served Obligation monitor includes retained lifecycle cases and the guarantee register over
+`/api/ledger/intercompany/work-queue`. Tracking, ownership and case disposition use shared durable
+history and version checks; approved caps remain separate from unavailable measured exposure.
+See [lifecycle casework](../../docs/operators/intercompany-entity-controls.md#tracking-agreement-lifecycle-work)
+and rebuild the dashboard after source changes.
 
 The rebuilt bundle also includes explicit retained quote and observed-fixing selection, typed
 rates ingestion, provider identity-review evidence and shared chart accessibility. Dashboard reads
@@ -287,6 +303,10 @@ This folder owns browser workstation packaging and host-served assets. Active so
 
 ## Important workflows
 
+Workstation amounts follow the dashboard README's value-state rules: an amount is a value, a confirmed
+zero, "Not available", "n/a" or "No access", and is never rendered as 0 or `$` when the source did not
+supply it. The browser close cockpit refuses to send a report-package request with missing inputs.
+
 Use `dashboard/` for source changes and generated `wwwroot/workstation/` assets only when rebuilding the host-served workstation bundle is part of the task.
 Browser workflow target routing keeps desktop compatibility page tags aligned to the canonical operator lanes under `dashboard/`.
 The browser Data workspace exposes provider catalog/onboarding discovery through `/data/providers`
@@ -295,6 +315,9 @@ Fixed-income task aliases in command search open the existing Security Master, A
 cash-ladder, account-oversight, factor-paydown and cutover routes. Reference probes wait for the
 authoritative selected instrument's currency and identifiers, including ladder selections outside
 search results. The rebuilt host-served bundle carries the same routing and selection behavior.
+The host-served bundle includes Asset detail's Passport-tab form for proposing a governed historical
+identifier window (Security Master review F1); see the dashboard README for its rules and the
+`e2e:historical-window` end-to-end check.
 The browser app shell projects the design-document primary operator workflow
 (`Import`, `Validate`, `Reconcile`, `Investigate`, `Approve`, `Report`) from dashboard view-model
 state so host-served workstation assets retain the same financial-operations flow after rebuilds.
@@ -427,3 +450,6 @@ Do not create mobile product surfaces here. Keep browser operator UI work under 
 - `docs/reference/accounting-report-packs.md`
 - `docs/operators/governed-reporting-operations.md`
 - `docs/source/generated/source-module-index.md`
+
+Financing figures that the host reports as `null` (unmeasured run financing) render as
+"Unavailable" in the accounting cash-flow evidence rows, never as $0.

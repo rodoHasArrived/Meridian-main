@@ -6,10 +6,57 @@ module_id: SRC-UI-SHARED
 path: src/Meridian.Ui.Shared
 status: active
 owner_lane: Workstation Shell and UX
-last_reviewed: 2026-11-23
+last_reviewed: 2026-11-25
 ---
 
 # src/Meridian.Ui.Shared
+
+Trial-balance amount proof authorizes the retained tenant/company, fund, book and period before
+interpreting a caller-supplied proof subject. Malformed subjects never load the journal population.
+Binding and retrieval use the verified book snapshot for the population digest and currency;
+immutable journal-prefix and retained-source checks continue to govern the returned evidence.
+
+Strategy reconciliation endpoints pass trusted tenant/company scope through creation, result-ID,
+latest-result and history reads. Foreign or malformed scoped runs return not found before posted
+accounting sources are queried. Canonical run journals retain their explicit securities-role and
+chart-reference evidence for native comparisons; missing source coverage remains unavailable.
+Run-attributed postings cannot prove complete account cash or NAV: those comparisons carry scope
+coverage reasons rather than amount variances, while their supported position quantities and basis
+remain independently comparable. Account/book stock reconciliation uses the existing three-way lane.
+Run selection requires trusted execution attribution, not a caller-supplied strategy label. Retained
+legacy metrics can support audit display while their scoped reconciliation measurements stay unavailable.
+
+Guarded strategy-run evidence and vault reads require a resolvable retained run identity before
+selecting their account policy. A missing repository or unknown run fails closed. Versioned
+Designer runs retain the tenant/company and account `ViewTrades` checks; known unversioned run
+records keep their existing evidence policy, as do other evidence subject kinds.
+
+Reconciliation queues expose a monetary total only when every break supplies one comparable typed
+money measure in the same retained currency. Quantity-only, legacy, mixed-currency and unverified
+account rows retain counts and an unavailable explanation instead of a dollar total. The nullable
+`ComparableBreakAmountTotal`, `BreakAmountCurrency` and `BreakAmountUnavailableReason` fields carry
+this distinction; the legacy scalar is only a compatibility field. Ledger-impact previews are
+omitted when this comparison evidence is unavailable.
+
+Designer canonical replay requires `HistoricalPriceBasis.Raw` on every retained daily bar.
+Legacy `IsAdjusted=false` without precise basis is insufficient, so previously ambiguous stored prices
+cannot enter raw-price replay or receive a second corporate-action adjustment.
+
+Tenant-scoped `/api/security-master/rate-repairs` endpoints expose paged candidates, recent and
+single retained batches (View permission), and batch creation plus `stage`, `submit`, `approve` and
+`publish` commands (Modify permission). The actor, tenant and company come from the authenticated
+session; creation and commands fail closed unless durable fund ownership for the batch's fund
+profile is verified. `Endpoints/WorkstationRateRepairEvidenceResolver` resolves owned Evidence Vault documents
+and hashes their bytes on the server. `AddSecurityMasterOperatorWorkflows` registers the repair
+store, revision workflow authority and service only when PostgreSQL Security Master and ledger
+stores are present; otherwise the endpoints report the service unavailable.
+
+Tenant-scoped endpoints create a retained Security Master impact receipt for a draft or submitted
+revision (`POST /api/security-master/{securityId}/revisions/{revisionId}/impact-preview`, Modify
+permission) and read one back by content hash (`GET /api/security-master/impact-previews/{receiptId}`).
+The scope comes from the authenticated workstation tenant/company through
+`WorkstationImpactScopeAccessor`; refusals surface as typed `Impact*` problem responses. Receipts
+are stored under the workstation data directory, separated by scope.
 
 ## Cancel-all incident reads
 
@@ -92,6 +139,13 @@ External-review evidence verifies accepted immutable documents, separately from 
 operator. The close-readiness companion does not become a blocker. See
 [the intercompany procedure](../../docs/operators/intercompany-entity-controls.md).
 
+`IntercompanyAgreementWorkQueueEndpoints` serves read-only `GET /api/ledger/intercompany/work-queue`
+and explicit `POST /observe` and `/update` commands under that route. The host derives actor,
+tenant/company and fund from the owned book. Commands require management grants for the legal
+parties; read grants cannot authorize updates. Conflict responses require refreshing the case,
+while unavailable history is reported without exposing storage details. See
+[agreement lifecycle casework](../../docs/domain/intercompany-agreements-and-entity-lifecycle.md#agreement-lifecycle-work-queue).
+
 `IntercompanyAccrualDraftService` backs `/api/ledger/intercompany/accruals/preview` and `/drafts`
 (ADR-028). It resolves approved `LoanInterest` profile revisions, their pinned legal revisions and
 posted `Loan`-profile principal, calls the pure calculator, and retains a source-side journal draft
@@ -168,6 +222,16 @@ live coordinator in desktop mode.
 defaults, audit; `ModifyConfig`, rate-limited, reason required when loosening, atomic audit, live
 apply reported through the change status) and `POST /api/quality/cross-provider/preview` (one
 symbol, two non-simulated historical providers, at most 30 days, about two provider calls).
+Preview resolves the symbol's exchange-session calendar from retained Security Master identity and
+the operational trading calendar. Shared missing sessions appear as coverage gaps; unavailable calendar
+evidence is explicit and cannot be presented as a clean comparison. Focused coverage:
+`CrossProviderToleranceEndpointTests`.
+
+Preview uses the monitor's symbol-to-asset-class lookup and returns `resolvedAssetClass` with
+the effective tolerances. A missing class uses the base thresholds. The optional `assetClass`
+assertion returns a validation error before provider calls when it differs from the lookup.
+Omitting the draft policy uses the monitor's current policy, or the saved policy on a host
+without the monitor.
 Whole-document saves cannot change `DataQuality.CrossProvider` or its audit.
 Rule deletion requires a JSON body with an operator-supplied `reason` and retains the removed
 provider chain and thresholds atomically. Recreating the rule cannot erase that deletion evidence.
@@ -176,9 +240,11 @@ Configuration saves validate under the shared write lease before atomic persiste
 saves refuse tenant-posture changes, plaintext credential edits and live brokerage activation;
 changes to price adjustment or Canonical resolution require an explicit archive/series confirmation.
 `GET /api/config/changes` and configuration-save responses expose field names and `Live`,
-`ReconnectProvider` or `RestartHost` impact. Pending state lasts for the host lifetime; a saved
-change is never presented as an applied provider rebuild. Browser Settings and Data use the same
-status.
+`ReconnectProvider` or `RestartHost` impact. Managed provider, Alpaca feed and failover saves
+also return their own revision and any collector status for affected streaming settings. The shared
+read route includes application evidence only for the matching revision and active collector.
+Browser Settings and Data poll the same status and can inspect revision ID, hash, collector ID,
+application time, and affected paths. The remaining local pending status lasts for the host lifetime.
 
 Provider edits that require credential ownership validate a frozen snapshot before ordinary
 settings validation. Both data-source aliases return safe HTTP 400 errors for invalid settings.
@@ -437,6 +503,24 @@ contains the predecessor's inverse plus the reviewed replacement; unchanged term
 effect. Validation compares the materialized inverse accounts, amounts, native currency and
 dimensions with the immutable posted predecessor, so a later chart-mapping change blocks rather
 than redirecting the reversal. Serialized draft saves cannot replace that authority or lineage.
+
+Every workbench rebook, not only prior-period and opening ones, carries the predecessor's exact inverse
+(`rebook-inverse-N`) plus the replacement (`rebook-replacement-N`), so the original is never counted
+twice; a rebook with no replacement lines nets to zero. For an ordinary rebook whose source is a retained
+workbench draft, validation raises critical `manual-je.rebook-inverse-required` when the inverse lines no
+longer reproduce the source's posting economics.
+
+`AutomatedJournalIntakeRunner` also queues two lot- and close-bound drafts. `RunShortCarryIntakeAsync`
+(`POST /api/ledger/journal-automation/short-carry-intake`) proves a borrow-fee or payment-in-lieu
+instruction against the open short lot and queues an `Expense` draft. `RunPartnershipWaterfallIntakeAsync`
+(`POST /api/ledger/journal-automation/partnership-waterfall-intake`) allocates a soft-closed period's profit
+from the named retained earnings to partners' capital, capped at its posted balance, as an adjusting draft.
+See `docs/domain/short-carry-charges.md` and `docs/domain/partnership-waterfall-allocation.md`.
+
+Direct statement-run creation resolves its fund profile, ledger book and period through
+`IStatementReconciliationIntakeAuthority` (409 on refusal) and refuses to create a run without that
+server-resolved scope. Payment initiation binds an optional `LedgerBookId` only for a book the
+authenticated tenant and company own, recording the server's tenant and company with it.
 
 Focused coverage: `PeriodAdjustmentPreparationTests`, the governed mark-to-preparation case in
 `AccountingConfigurationServiceTests.PeriodAdjustmentPreparation`, and `LedgerPeriodCloseSnapshotTests`.
@@ -801,6 +885,12 @@ operands for an exact authorized account/book/period/cutoff. Its ledger source c
 full historical canonical lot basis in one database snapshot. The existing durable case queue and
 statement scheduler own casework and daily execution; stale or missing sources remain blockers.
 The browser reads the same protected service routes rather than supplying accounting snapshots.
+`ThreeWayFillMatcher` pairs retained broker fills with posted trade-fill journals (activity id,
+client order id, then economics) and classifies missing, quantity, price, fee and timing-only
+differences with broker activity and journal entry evidence ids. Fill checks are added only when a
+source captured fill evidence; incomplete coverage is recorded as `NotCompared`, never as clean.
+An optional `BrokerRefreshInterval` lets the schedule runner sync the broker before capture, and
+`ThreeWayReconciliationMetrics` publishes run, check and per-account health series to `/metrics`.
 
 `GET /api/ledger/books/{ledgerBookId}/periods/{periodId}/exports/general-ledger` downloads one
 `general-ledger.v1` ZIP from a consistent journal/disposal/open-lot snapshot. CSV, exact text-cell
@@ -823,7 +913,7 @@ evidence-backed automatic fills, commissions, and identified fees. Only syntheti
 is supported. Actor and tenant come from the session; assistant activation is refused. Nothing
 automatically activates a grant, and historical exact replay remains available after revocation.
 
-Portfolio cash-ladder composition supplies the configured business-day calendars to the shared Instruments scenario engine. Declared issuer-call and holder-put scenarios use retained projection terms and calendar hashes; floating shocks consume retained per-reset inputs. Scenario blockers remain visible through the existing decision-readiness response; no new approval or payment authority is introduced. The optional `engineVersion` query selects explicit `portfolio-cash-ladder-v1` replay; an unknown version returns a blocked ladder with no contributions that names the unsupported version rather than falling back silently.
+Portfolio cash-ladder composition supplies the configured business-day calendars to the shared Instruments scenario engine. Declared issuer-call and holder-put scenarios use retained projection terms and calendar hashes; floating shocks consume retained per-reset inputs. Scenario blockers remain visible through the existing decision-readiness response; no new approval or payment authority is introduced. The optional `engineVersion` query names the engine version the caller expects; any version other than the current one, including the retired `portfolio-cash-ladder-v1`, returns a blocked ladder with no contributions that names the unsupported version rather than falling back silently.
 
 Direct-lending `POST /api/loans/{loanId}/unapplied-cash/apply` and `/unapplied-cash/refund` (PRD-115) are
 governed like the other loan mutations: `ManageDirectLending`, the direct-lending mutation rate limit,
@@ -844,8 +934,7 @@ NetSuite, Plaid, IB Flex and module compatibility runtime composition uses the l
 guard; owned families cannot activate unassigned or options credentials after rollback. Explicit selected-connection verification
 continues through the scoped lifecycle. Accounting imports and Plaid item workflows still require a
 tenant-aware runtime before owned-provider rollout. Module tests refuse before provider configuration
-or probing, and unavailable owned credential metadata does not fall back to environment values. The
-compatibility sidecar importer validates the entire provider batch before atomic vault import.
+or probing, and unavailable owned credential metadata does not fall back to environment values.
 
 Source comparison requires a completed recovery checkpoint with matching run/import IDs, artifact hashes and counts, plus executed mapping proof shared by the import and match artifact. Failed or running recovery cannot clear observations. Named SLA calendars load once per host from DataRoot/reconciliation/sla-calendars.json; see the reconciliation operating procedure.
 An unfinished recovery refuses publication so the report workflow can retry after completion.
@@ -854,8 +943,10 @@ mapped activity, symbols and currencies remain comparison evidence rather than f
 
 Provider module status and connection tests select one complete credential record, matching runtime ownership. A retained partial or empty record cannot borrow mapped environment fields; only proven absence allows the separate mapped record. The compatibility vault adapter exposes record presence without exposing additional secrets.
 
-Alignment creation and preview return HTTP 501 until an alignment execution service is available;
-no queued job or output estimate is fabricated. The legacy replay start route performs an
+Alignment creation and preview share the same bounded, source-attributed OHLCV transformation.
+Preview returns coverage and differences with sample rows. Creation returns the complete aligned
+rows. The optional preview content hash binds creation to the observed transformation.
+The legacy replay start route performs an
 explicit `event_count` scan with `playbackSupported: false`. Timed playback, pause, resume, seek
 and speed changes return HTTP 501. Start and speed requests reject nonpositive or nonfinite
 multipliers. Scan history is bounded to 64 entries, evicts finished scans at capacity, and refuses
@@ -1217,12 +1308,9 @@ fund-structure stores refuse multiple companies in migration compatibility mode.
 enforcement, shared migration wrappers refuse every unpartitioned local read and mutation with an
 explicit retained-data migration message, while leaving server-backed capabilities available.
 
-The provider setup compatibility store passes a complete legacy sidecar snapshot to the
-Data Integration vault's atomic importer. It validates all entries before publication,
-preserves existing credentials and deletion markers on retries, and removes the plaintext
-sidecar only after both encrypted generations and the import audit are retained. Data Integration's
-shared migration helper owns the cross-process source lease and restartable rename/erasure sequence,
-so simultaneous setup adapters cannot race during cleanup.
+The provider setup compatibility store no longer imports a legacy plaintext sidecar. A retained
+`provider-credentials.json` is never read or erased; its Unix permissions are restricted to the
+owner on first access, and a failed restriction refuses the credential operation.
 
 Statement intake publishes durable run-over-run break observations from retained canonical rows
 and immutable match artifacts after exact accounting/access scope validation and case publication.
@@ -1385,7 +1473,7 @@ Journal automation exposes a read-only valuation freshness preview and retains d
 
 ## Credential migration recovery
 
-The provider-module compatibility adapter requires atomic legacy-import support from the credential vault. It removes the plaintext sidecar only after the complete import and audit succeed; retries preserve credentials already retained in the vault.
+The provider-module compatibility adapter does not import or remove a retained plaintext sidecar; it only restricts the file to its owner.
 ## Credential audit identity
 
 Canonical credential save, verify and delete routes accept `connectionId` as a query parameter.
@@ -2237,7 +2325,11 @@ authenticated workstation tenant before reading or writing stored manifests, con
 retained run evidence. Import, dry-run, and run-due commands require provider/configuration permissions
 because they create manifests or retain raw payload, staging, quarantine, and sync-run evidence.
 The activation command persists active manifest and connection state only after Application
-readiness passes with retained approval evidence. Richer setup-editing screens still need to bind
+readiness passes with retained approval evidence. Setup save, OpenAPI import, both dry runs,
+activation, run-due sync, schema-drift check, reconciliation handoff and quarantine resolve/replay
+record the authenticated session actor as `savedBy`/connection owner, `importedBy`, `requestedBy`,
+`approvedBy`, `checkedBy` or `reviewedBy`, overwriting any body value, and return 401 when no actor
+resolves. Richer setup-editing screens still need to bind
 draft editing, endpoint tests, mapping preview, and corrective mapping/data-rule actions through the
 shared workstation API.
 `BankFeedTransportService` reuses that same import boundary for scheduled local-file and SFTP
@@ -2416,7 +2508,7 @@ migration kind before the execution service can retain certified status.
 providers, uses QuickBooks Online when local OAuth client id, client secret, refresh token, and
 company realm id config are present, falls back to `quickbooks-fixture` otherwise, registers
 read-only `xero-fixture` and `netsuite-fixture` import mappings, exposes planned live Xero and
-NetSuite rows with posting disabled, retains the latest import in process by tenant/company/fund/book,
+NetSuite rows with posting disabled, persists the latest import by tenant/company/fund/book in the configured external-GL state directory,
 and compares external trial-balance evidence against Meridian-owned ledger truth when the ledger
 store is available. The reconciliation response carries provider-side refs, Meridian ledger refs,
 and package posture for external import, Meridian ledger support, and the GL tie-out. Import,
@@ -3075,7 +3167,7 @@ fields, metric source mappings, formula dependencies, and saved filter lineage s
 previews can display the same audit trace as retained exports. Template governance validation now
 blocks report-writer formulas that reference unknown metrics/formulas, unsupported `total(...)`
 fields, or self/forward/circular formula dependencies before those templates can enter review or
-approval, while recognizing supported helpers such as `safeDivide(...)`, `percent(...)`,
+approval, while recognizing supported helpers such as `median(...)`, `stdev(...)`, `safeDivide(...)`, `percent(...)`,
 `basisPoints(...)`, `round(...)`, and `if(...)` as functions instead of missing row fields.
 Draft formula validation reads hyphenated bare references with the same
 `ReportWriterFormulaReferences` rule as the grid engine, so `pnl-fees` between two known metrics
@@ -3322,6 +3414,10 @@ rather than accepting delivery-time restyling. Published report-pack delivery XL
 the delivery metadata sheet and add a dedicated `Branding` worksheet with the approved firm identity,
 palette, logo URI, footer, disclaimer, and built-in/custom flag so recipients can inspect the
 styling metadata in the delivered workbook itself.
+`FileReportPackDeliveryRecordStore` writes the delivery snapshot only after each content-addressed
+artifact blob's directory sync succeeds, including when it reuses an existing blob. Evidence export
+syncs the package and manifest strictly before moving the index, the publication boundary; on
+failure no index exists and recovery removes the attempt.
 `ReportPackRunReadService` derives `scheduleDeliveryPlans` from retained reporting schedules,
 distribution policies, and delivery attempts so browser and desktop clients can show retained
 target-mode intent without duplicating delivery-policy logic. The canonical release handoff maps
@@ -3868,7 +3964,9 @@ endpoint/read-model adapter; do not reintroduce session, profile, role-profile, 
 persistence state here. Scoped access grant and revoke endpoints preserve explicit action-origin
 metadata and return bad-request responses for assistant or automation-origin authority changes
 before the Identity service writes a new assignment, revokes an assignment, or advances an
-assignment version.
+assignment version. Role-profile, account and scoped-access writes record the session actor; a
+permission snapshot without a resolvable actor is refused with 401 rather than recorded under the
+body's `RequestedBy`.
 
 Secure Reporting distribution is server-owned under
 `/api/fund-structure/reporting/distribution`. The capability catalog separates configured transport
@@ -4273,6 +4371,7 @@ migration or inferred deadline is introduced.
 ## Security Master governance controls (2026-11)
 
 - **Stale field proposals.** The workbench publish route answers a `StaleFieldProposalException` with 409 `stale-field-proposal`, carrying the base and current versions. A successful publish carries `canonicalMerge`, which says whether the approved edit changed the golden record.
+- **Historical identifier window route.** `POST /api/security-master/{securityId}/workbench/historical-identifier-window` (`WorkstationEndpoints.SecurityMasterWorkbench.cs`) stages a governed historical identifier window through `ISecurityMasterWorkbenchCommandService.ProposeHistoricalIdentifierWindowAsync`. It requires `ModifySecurityMaster` and the workstation tenant scope; the path security id and the session actor replace the body's values, so the recorded proposer is always the caller; and it applies the field-edit route's fund-profile guard and ownership reservation. Failures use the shared workbench mapping (422 refused, 409 stale version or lifecycle). `AddWorkstationSharedServices` registers `ApprovedHistoricalIdentifierWindowHandler` (order 6) in the published-revision fan-out.
 - **Governed term-amendment refusal.** The Security Master endpoints build their HTTP 403 problem from `GovernedTermAmendmentPolicy.RefusalTitle` and `RefusalDetail`, so the API and the WPF editor show the same guidance when governed term amendments are required. The routes read the effective requirement from `ISecurityMasterGovernanceRequirements`, so they refuse when `RequireGovernedTermAmendments` is on or the Institutional governance profile is in force (declared by `SecurityMasterWorkbench:GovernanceProfile`, or implied by a production composition). Once the profile is in force on a running host it stays in force until restart. The direct write routes also answer the service's own `GovernedTermAmendmentRequiredException` with that same 403. `AddWorkstationSharedServices` binds the `SecurityMasterWorkbench` section and calls `AddSecurityMasterGovernanceRequirements`; a host that maps these routes must register that seam.
 
 See the [Security Master extensibility review](../../docs/architecture/security-master-extensibility-review.md) (D5–D8) for status and open decisions.
@@ -4287,6 +4386,14 @@ directory (the packages root, or a requested directory under it).
 ## Diagrams
 
 See `DIA-BROWSER-WORKSTATION` in `docs/source/data/diagram-index.yml`.
+
+## CertificateOfDeposit recurring accrual (2026-11-25)
+
+CD recurring calculations select the registered fixed-bullet profile, retain version-6 context and
+pin stable daily-lot claims before journal intake; the runner, manual-journal recovery and posting
+checks compare the draft's obligation digest with the occurrence claim. Bond/StructuredCredit
+version-5 evidence and the existing journal approval/posting path remain unchanged. See
+[recurring journal](../../docs/domain/recurring-journal.md#declared-certificateofdeposit-accrual-profile).
 
 ## Roadmap traceability
 
@@ -4420,3 +4527,11 @@ evidence prevents duplicates across retries and restart.
 Conflicting evidence under one ID or corrupted accepted records fails closed. Incomplete provider
 retrievals retain evidence without advancing the resume watermark. A caller can supply `Since` to
 rescan for arrivals earlier than the retained watermark; no API page-token durability is assumed.
+
+Fund cash-and-financing summaries and the accounting cash-flow endpoints report financing as
+`null` ("unavailable") when any contributing run's financing coverage is unavailable, instead of
+summing placeholder zeros into a total that reads as complete.
+
+## Whole-journal downloads
+
+`POST /api/ledger/periods/{periodId}/journal-export` preserves ledger-read, `ExportData`, authenticated tenant/company and retained book-ownership checks. Its existing CSV/Parquet request optionally accepts `from`, `to` and `journalEntryIds`; defaults select every journal retained in the period, including earlier-effective late postings. Supplying either date bound explicitly filters by effective date within the period and fills the missing bound from the period boundary. A single reporting capture supplies period state and every selected journal. Changed period versions require refresh, missing selected IDs reject the entire download, and response headers retain the source snapshot and exact artifact SHA-256. These neutral downloads grant no external-posting authority.

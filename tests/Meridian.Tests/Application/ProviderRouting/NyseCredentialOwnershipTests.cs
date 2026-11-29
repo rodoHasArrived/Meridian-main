@@ -20,7 +20,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Tests.Application.ProviderRouting;
 
@@ -49,10 +49,10 @@ public sealed class NyseCredentialOwnershipTests : IDisposable
     [InlineData("customer")]
     public async Task FinalHostPosture_RefusesEveryNyseSurfaceBeforeReadingCredentialsOrCreatingAClient(string posture)
     {
-        var configuration = new Mock<IConfiguration>(MockBehavior.Strict);
-        configuration.Setup(value => value[It.IsAny<string>()]).Returns((string _) => null);
-        var http = new Mock<IHttpClientFactory>(MockBehavior.Strict);
-        await using var provider = await CreateHostAsync(posture, configuration.Object, http.Object);
+        var configuration = Substitute.For<IConfiguration>();
+        configuration[Arg.Any<string>()].Returns(callInfo => null);
+        var http = Substitute.For<IHttpClientFactory>();
+        await using var provider = await CreateHostAsync(posture, configuration, http);
 
         Action options = () => provider.GetRequiredService<NYSEOptions>();
         var diagnostics = provider.GetServices<IDataSource>().Should().ContainSingle().Which;
@@ -68,8 +68,8 @@ public sealed class NyseCredentialOwnershipTests : IDisposable
         historical.Should().Throw<InvalidOperationException>().WithMessage("NYSE activation is unavailable*");
         realtime.Should().Throw<InvalidOperationException>().WithMessage("NYSE activation is unavailable*");
         streaming.Should().Throw<InvalidOperationException>().WithMessage("NYSE activation is unavailable*");
-        configuration.Verify(value => value.GetSection(It.IsAny<string>()), Times.Never);
-        http.VerifyNoOtherCalls();
+        configuration.DidNotReceive().GetSection(Arg.Any<string>());
+        http.ReceivedCalls().Should().BeEmpty();
     }
 
     [Theory]
@@ -84,48 +84,47 @@ public sealed class NyseCredentialOwnershipTests : IDisposable
     {
         Environment.SetEnvironmentVariable("ASPNETCORE_ENVIRONMENT", null);
         Environment.SetEnvironmentVariable(flag, value);
-        var configuration = new Mock<IConfiguration>(MockBehavior.Strict);
-        configuration.Setup(item => item[It.IsAny<string>()]).Returns((string _) => null);
-        var http = new Mock<IHttpClientFactory>(MockBehavior.Strict);
+        var configuration = Substitute.For<IConfiguration>();
+        configuration[Arg.Any<string>()].Returns(callInfo => null);
+        var http = Substitute.For<IHttpClientFactory>();
         var services = new ServiceCollection();
-        services.AddSingleton(http.Object);
-        services.AddNYSEDataSource(configuration.Object);
+        services.AddSingleton(http);
+        services.AddNYSEDataSource(configuration);
         // Supplying an options instance cannot bypass the direct-source admission check.
         services.AddSingleton(new NYSEOptions { ApiKey = "synthetic-unassigned-key", ApiSecret = "synthetic-unassigned-secret" });
         using var provider = services.BuildServiceProvider();
 
         var registered = provider.GetServices<IDataSource>().Should().ContainSingle().Which;
-        Action constructed = () => new NYSEDataSource(new NYSEOptions(), http.Object);
+        Action constructed = () => new NYSEDataSource(new NYSEOptions(), http);
         var publisher = new TestMarketEventPublisher();
         Action streaming = () => new NyseMarketDataClient(new TradeDataCollector(publisher, null),
-            new MarketDepthCollector(publisher, requireExplicitSubscription: false), new QuoteCollector(publisher), http.Object);
+            new MarketDepthCollector(publisher, requireExplicitSubscription: false), new QuoteCollector(publisher), http);
 
         registered.Status.Should().Be(DataSourceStatus.Unavailable);
         registered.RateLimitState.CanMakeRequest.Should().BeFalse();
         constructed.Should().Throw<InvalidOperationException>().WithMessage("NYSE activation is unavailable*");
         streaming.Should().Throw<InvalidOperationException>().WithMessage("NYSE activation is unavailable*");
-        configuration.Verify(item => item.GetSection(It.IsAny<string>()), Times.Never);
-        http.VerifyNoOtherCalls();
+        configuration.DidNotReceive().GetSection(Arg.Any<string>());
+        http.ReceivedCalls().Should().BeEmpty();
     }
 
     [Fact]
     public void PublicRegistration_ProductionConfigurationCannotBeOverriddenByADevelopmentPolicy()
     {
-        var configuration = new Mock<IConfiguration>(MockBehavior.Strict);
-        configuration.Setup(item => item[It.IsAny<string>()]).Returns((string name) =>
-            name == "ASPNETCORE_ENVIRONMENT" ? "Production" : null);
-        var http = new Mock<IHttpClientFactory>(MockBehavior.Strict);
+        var configuration = Substitute.For<IConfiguration>();
+        configuration[Arg.Any<string>()].Returns(callInfo => { var name = callInfo.ArgAt<string>(0); return name == "ASPNETCORE_ENVIRONMENT" ? "Production" : null; });
+        var http = Substitute.For<IHttpClientFactory>();
         var services = new ServiceCollection();
         services.AddSingleton(new NyseCredentialAccessPolicy(false));
-        services.AddSingleton(http.Object);
-        services.AddNYSEDataSource(configuration.Object);
+        services.AddSingleton(http);
+        services.AddNYSEDataSource(configuration);
         using var provider = services.BuildServiceProvider();
 
         Action resolve = () => provider.GetRequiredService<NYSEOptions>();
 
         resolve.Should().Throw<InvalidOperationException>().WithMessage("NYSE activation is unavailable*");
-        configuration.Verify(item => item.GetSection(It.IsAny<string>()), Times.Never);
-        http.VerifyNoOtherCalls();
+        configuration.DidNotReceive().GetSection(Arg.Any<string>());
+        http.ReceivedCalls().Should().BeEmpty();
     }
 
     [Fact]
@@ -136,14 +135,14 @@ public sealed class NyseCredentialOwnershipTests : IDisposable
             ["NYSE:ApiKey"] = "synthetic-development-key",
             ["NYSE:ApiSecret"] = "synthetic-development-secret"
         }).Build();
-        var http = new Mock<IHttpClientFactory>(MockBehavior.Strict);
-        await using var provider = await CreateHostAsync("development", configuration, http.Object);
+        var http = Substitute.For<IHttpClientFactory>();
+        await using var provider = await CreateHostAsync("development", configuration, http);
 
         provider.GetRequiredService<NYSEOptions>().ApiKey.Should().Be("synthetic-development-key");
         provider.GetServices<IDataSource>().Should().ContainSingle().Which.Should().BeOfType<NYSEDataSource>();
         await using var streaming = provider.GetRequiredService<ProviderFactory>().CreateNyseStreamingClient();
         streaming.Should().BeOfType<NyseMarketDataClient>();
-        http.VerifyNoOtherCalls();
+        http.ReceivedCalls().Should().BeEmpty();
     }
 
     [Theory]
@@ -158,8 +157,8 @@ public sealed class NyseCredentialOwnershipTests : IDisposable
             ["NYSE:ApiKey"] = "synthetic-development-key",
             ["NYSE:ApiSecret"] = "synthetic-development-secret"
         });
-        var http = new Mock<IHttpClientFactory>(MockBehavior.Strict);
-        foreach (var descriptor in await CreateHostServicesAsync(posture, builder.Configuration, http.Object))
+        var http = Substitute.For<IHttpClientFactory>();
+        foreach (var descriptor in await CreateHostServicesAsync(posture, builder.Configuration, http))
             builder.Services.Add(descriptor);
         var registry = new ProviderRegistry();
         registry.RegisterBackfill("synthetic", new SyntheticHistoricalDataProvider());
@@ -191,7 +190,7 @@ public sealed class NyseCredentialOwnershipTests : IDisposable
             nyse.GetProperty("requestsInWindow").ValueKind.Should().Be(JsonValueKind.Null);
         }
         body.Should().NotContain("synthetic-development-key").And.NotContain("synthetic-development-secret");
-        http.VerifyNoOtherCalls();
+        http.ReceivedCalls().Should().BeEmpty();
     }
 
     private async Task<ServiceProvider> CreateHostAsync(string posture, IConfiguration providerConfiguration, IHttpClientFactory http)
@@ -205,7 +204,7 @@ public sealed class NyseCredentialOwnershipTests : IDisposable
         var services = new ServiceCollection();
         services.AddSingleton(store);
         services.AddSingleton(new ConfigurationService(ibGatewayAvailabilityProbe: () => false));
-        services.AddSingleton<IProviderCredentialStore>(Mock.Of<IProviderCredentialStore>());
+        services.AddSingleton<IProviderCredentialStore>(Substitute.For<IProviderCredentialStore>());
         services.AddSingleton(providerConfiguration);
         services.AddSingleton(http);
         services.AddSingleton(new CompositionConfiguration(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>

@@ -71,7 +71,7 @@ name the new scenario before proceeding.
 4. Choose the correct test project and subdirectory.
 5. Use `MarketScenarioBuilder` to build realistic event sequences (never magic-constant prices).
 6. Cover happy path, error path, cancellation path, and disposal or cleanup where relevant.
-7. Use the mock library already used by the target project (Moq for `Meridian.Tests`; NSubstitute for `Meridian.Ui.Tests`).
+7. Use NSubstitute for test doubles; it is the only mocking library (Moq was removed, ci-health-021).
 8. Run the narrowest relevant `dotnet test` command and report it.
 
 ## Handoffs

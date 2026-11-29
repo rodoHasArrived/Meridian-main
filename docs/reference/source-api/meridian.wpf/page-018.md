@@ -6,6 +6,54 @@
 
 Each entry retains source-declared members and XML summaries. See the index for lexical scope limitations.
 
+## DataSamplingPage
+
+Qualified name: <code>Meridian.Wpf.Views.DataSamplingPage</code>. Kind: `class`.
+
+Source: [src/Meridian.Wpf/Views/DataSamplingPage.xaml.cs:10](../../../../src/Meridian.Wpf/Views/DataSamplingPage.xaml.cs#L10).
+
+Hosts market-data sample configuration, generation, and recent sample review.
+
+```csharp
+public partial class DataSamplingPage : Page
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public DataSamplingPage();</code> | [src/Meridian.Wpf/Views/DataSamplingPage.xaml.cs:14](../../../../src/Meridian.Wpf/Views/DataSamplingPage.xaml.cs#L14) |  |
+
+Source: [src/Meridian.Wpf/Views/Pages.cs:38](../../../../src/Meridian.Wpf/Views/Pages.cs#L38).
+
+```csharp
+public partial class DataSamplingPage : Page
+```
+
+## DataSourcesPage
+
+Qualified name: <code>Meridian.Wpf.Views.DataSourcesPage</code>. Kind: `class`.
+
+Source: [src/Meridian.Wpf/Views/DataSourcesPage.xaml.cs:13](../../../../src/Meridian.Wpf/Views/DataSourcesPage.xaml.cs#L13).
+
+Page for editing host data source settings and reviewing activation.
+
+```csharp
+public partial class DataSourcesPage : Page
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public DataSourcesPage(ProviderConfigurationApiClient client, WpfServices.FirstRunService firstRunService, ILogger&lt;DataSourcesViewModel&gt; logger);</code> | [src/Meridian.Wpf/Views/DataSourcesPage.xaml.cs:18](../../../../src/Meridian.Wpf/Views/DataSourcesPage.xaml.cs#L18) |  |
+
+Source: [src/Meridian.Wpf/Views/Pages.cs:12](../../../../src/Meridian.Wpf/Views/Pages.cs#L12).
+
+```csharp
+public partial class DataSourcesPage : Page
+```
+
 ## DataWorkspaceShellPageBase
 
 Qualified name: <code>Meridian.Wpf.Views.DataWorkspaceShellPageBase</code>. Kind: `class`.
@@ -483,6 +531,22 @@ Declared public members:
 | --- | --- | --- |
 | <code>public IntercompanyAgreementsControl() =&gt; …;</code> | [src/Meridian.Wpf/Views/IntercompanyAgreementsControl.xaml.cs:7](../../../../src/Meridian.Wpf/Views/IntercompanyAgreementsControl.xaml.cs#L7) |  |
 
+## IntercompanyAgreementWorkQueueControl
+
+Qualified name: <code>Meridian.Wpf.Views.IntercompanyAgreementWorkQueueControl</code>. Kind: `class`.
+
+Source: [src/Meridian.Wpf/Views/IntercompanyAgreementWorkQueueControl.xaml.cs:5](../../../../src/Meridian.Wpf/Views/IntercompanyAgreementWorkQueueControl.xaml.cs#L5).
+
+```csharp
+public partial class IntercompanyAgreementWorkQueueControl : UserControl
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public IntercompanyAgreementWorkQueueControl() =&gt; …;</code> | [src/Meridian.Wpf/Views/IntercompanyAgreementWorkQueueControl.xaml.cs:7](../../../../src/Meridian.Wpf/Views/IntercompanyAgreementWorkQueueControl.xaml.cs#L7) |  |
+
 ## IntercompanyBalanceConfirmationControl
 
 Qualified name: <code>Meridian.Wpf.Views.IntercompanyBalanceConfirmationControl</code>. Kind: `class`.
@@ -567,7 +631,7 @@ Declared public members:
 
 Qualified name: <code>Meridian.Wpf.Views.IssueDisplayItem</code>. Kind: `class`.
 
-Source: [src/Meridian.Wpf/Views/ArchiveHealthPage.xaml.cs:472](../../../../src/Meridian.Wpf/Views/ArchiveHealthPage.xaml.cs#L472).
+Source: [src/Meridian.Wpf/Views/ArchiveHealthPage.xaml.cs:476](../../../../src/Meridian.Wpf/Views/ArchiveHealthPage.xaml.cs#L476).
 
 Presents an archive issue&#x27;s severity, suggested action, and automatic-fix availability.
 
@@ -579,14 +643,14 @@ Declared public members:
 
 | Declaration | Source | Summary |
 | --- | --- | --- |
-| <code>public IssueDisplayItem(ArchiveIssue issue);</code> | [src/Meridian.Wpf/Views/ArchiveHealthPage.xaml.cs:476](../../../../src/Meridian.Wpf/Views/ArchiveHealthPage.xaml.cs#L476) |  |
-| <code>public string Id =&gt; …;</code> | [src/Meridian.Wpf/Views/ArchiveHealthPage.xaml.cs:481](../../../../src/Meridian.Wpf/Views/ArchiveHealthPage.xaml.cs#L481) |  |
-| <code>public string Message =&gt; …;</code> | [src/Meridian.Wpf/Views/ArchiveHealthPage.xaml.cs:482](../../../../src/Meridian.Wpf/Views/ArchiveHealthPage.xaml.cs#L482) |  |
-| <code>public string? SuggestedAction =&gt; …;</code> | [src/Meridian.Wpf/Views/ArchiveHealthPage.xaml.cs:483](../../../../src/Meridian.Wpf/Views/ArchiveHealthPage.xaml.cs#L483) |  |
-| <code>public string Severity =&gt; …;</code> | [src/Meridian.Wpf/Views/ArchiveHealthPage.xaml.cs:484](../../../../src/Meridian.Wpf/Views/ArchiveHealthPage.xaml.cs#L484) |  |
-| <code>public bool IsAutoFixable =&gt; …;</code> | [src/Meridian.Wpf/Views/ArchiveHealthPage.xaml.cs:485](../../../../src/Meridian.Wpf/Views/ArchiveHealthPage.xaml.cs#L485) |  |
-| <code>public Brush SeverityColor =&gt; …;</code> | [src/Meridian.Wpf/Views/ArchiveHealthPage.xaml.cs:487](../../../../src/Meridian.Wpf/Views/ArchiveHealthPage.xaml.cs#L487) |  |
-| <code>public Visibility IsAutoFixableVisibility =&gt; …;</code> | [src/Meridian.Wpf/Views/ArchiveHealthPage.xaml.cs:494](../../../../src/Meridian.Wpf/Views/ArchiveHealthPage.xaml.cs#L494) |  |
+| <code>public IssueDisplayItem(ArchiveIssue issue);</code> | [src/Meridian.Wpf/Views/ArchiveHealthPage.xaml.cs:480](../../../../src/Meridian.Wpf/Views/ArchiveHealthPage.xaml.cs#L480) |  |
+| <code>public string Id =&gt; …;</code> | [src/Meridian.Wpf/Views/ArchiveHealthPage.xaml.cs:485](../../../../src/Meridian.Wpf/Views/ArchiveHealthPage.xaml.cs#L485) |  |
+| <code>public string Message =&gt; …;</code> | [src/Meridian.Wpf/Views/ArchiveHealthPage.xaml.cs:486](../../../../src/Meridian.Wpf/Views/ArchiveHealthPage.xaml.cs#L486) |  |
+| <code>public string? SuggestedAction =&gt; …;</code> | [src/Meridian.Wpf/Views/ArchiveHealthPage.xaml.cs:487](../../../../src/Meridian.Wpf/Views/ArchiveHealthPage.xaml.cs#L487) |  |
+| <code>public string Severity =&gt; …;</code> | [src/Meridian.Wpf/Views/ArchiveHealthPage.xaml.cs:488](../../../../src/Meridian.Wpf/Views/ArchiveHealthPage.xaml.cs#L488) |  |
+| <code>public bool IsAutoFixable =&gt; …;</code> | [src/Meridian.Wpf/Views/ArchiveHealthPage.xaml.cs:489](../../../../src/Meridian.Wpf/Views/ArchiveHealthPage.xaml.cs#L489) |  |
+| <code>public Brush SeverityColor =&gt; …;</code> | [src/Meridian.Wpf/Views/ArchiveHealthPage.xaml.cs:491](../../../../src/Meridian.Wpf/Views/ArchiveHealthPage.xaml.cs#L491) |  |
+| <code>public Visibility IsAutoFixableVisibility =&gt; …;</code> | [src/Meridian.Wpf/Views/ArchiveHealthPage.xaml.cs:498](../../../../src/Meridian.Wpf/Views/ArchiveHealthPage.xaml.cs#L498) |  |
 
 ## IWorkspaceShellPageContextAware
 
@@ -966,69 +1030,3 @@ Source: [src/Meridian.Wpf/Views/Pages.cs:44](../../../../src/Meridian.Wpf/Views/
 ```csharp
 public partial class PackageManagerPage : Page
 ```
-
-## PageActionBarControl
-
-Qualified name: <code>Meridian.Wpf.Views.PageActionBarControl</code>. Kind: `class`.
-
-Source: [src/Meridian.Wpf/Views/PageActionBarControl.xaml.cs:7](../../../../src/Meridian.Wpf/Views/PageActionBarControl.xaml.cs#L7).
-
-Code-behind for PageActionBarControl. Minimal: only InitializeComponent() — no business logic.
-
-```csharp
-public partial class PageActionBarControl
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public PageActionBarControl();</code> | [src/Meridian.Wpf/Views/PageActionBarControl.xaml.cs:9](../../../../src/Meridian.Wpf/Views/PageActionBarControl.xaml.cs#L9) |  |
-
-## PluginManagementPage
-
-Qualified name: <code>Meridian.Wpf.Views.PluginManagementPage</code>. Kind: `class`.
-
-Source: [src/Meridian.Wpf/Views/Pages.cs:111](../../../../src/Meridian.Wpf/Views/Pages.cs#L111).
-
-```csharp
-public partial class PluginManagementPage : Page
-```
-
-Source: [src/Meridian.Wpf/Views/PluginManagementPage.xaml.cs:10](../../../../src/Meridian.Wpf/Views/PluginManagementPage.xaml.cs#L10).
-
-Code-behind for PluginManagementPage. Thin shell — all business logic is in PluginManagementViewModel.
-
-```csharp
-public partial class PluginManagementPage : Page
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public PluginManagementPage(PluginManagementViewModel viewModel);</code> | [src/Meridian.Wpf/Views/PluginManagementPage.xaml.cs:12](../../../../src/Meridian.Wpf/Views/PluginManagementPage.xaml.cs#L12) |  |
-
-## PortfolioImportPage
-
-Qualified name: <code>Meridian.Wpf.Views.PortfolioImportPage</code>. Kind: `class`.
-
-Source: [src/Meridian.Wpf/Views/Pages.cs:21](../../../../src/Meridian.Wpf/Views/Pages.cs#L21).
-
-```csharp
-public partial class PortfolioImportPage : Page
-```
-
-Source: [src/Meridian.Wpf/Views/PortfolioImportPage.xaml.cs:9](../../../../src/Meridian.Wpf/Views/PortfolioImportPage.xaml.cs#L9).
-
-Provides the desktop page to import external portfolio snapshots for reconciliation.
-
-```csharp
-public partial class PortfolioImportPage : Page
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public PortfolioImportPage();</code> | [src/Meridian.Wpf/Views/PortfolioImportPage.xaml.cs:13](../../../../src/Meridian.Wpf/Views/PortfolioImportPage.xaml.cs#L13) |  |

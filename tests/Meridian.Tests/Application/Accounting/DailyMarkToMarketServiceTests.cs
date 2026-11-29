@@ -1,10 +1,12 @@
 using FluentAssertions;
 using Meridian.Application.Accounting;
 using Meridian.Contracts.Domain.Models;
+using Meridian.Contracts.Integrity;
 using Meridian.Domain.Models;
 using Meridian.Infrastructure.Adapters.Core;
 using Meridian.Ledger;
-using Moq;
+using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 using Xunit;
 
 namespace Meridian.Tests.Application.Accounting;
@@ -33,12 +35,12 @@ public sealed class DailyMarkToMarketServiceTests
         var ledger = new Meridian.Ledger.Ledger();
         ledger.PostLines(AsOf.AddDays(-10), "Buy 100 AAPL @ 150",
         [
-            (LedgerAccounts.Securities("AAPL"), 15_000m, 0m),
+            (LedgerAccounts.Securities(LedgerSecurityKey.Resolved(AaplSecurityId, "AAPL")), 15_000m, 0m),
             (LedgerAccounts.Cash, 0m, 15_000m)
         ]);
         ledger.PostLines(AsOf.AddDays(-10), "Buy 50 MSFT @ 200",
         [
-            (LedgerAccounts.Securities("MSFT"), 10_000m, 0m),
+            (LedgerAccounts.Securities(LedgerSecurityKey.Resolved(MsftSecurityId, "MSFT")), 10_000m, 0m),
             (LedgerAccounts.Cash, 0m, 10_000m)
         ]);
 
@@ -77,9 +79,9 @@ public sealed class DailyMarkToMarketServiceTests
         posted.Should().OnlyContain(approval => approval.Status == AutomatedJournalApprovalStatus.Posted);
 
         // The books now carry market values — the substance of a true NAV.
-        ledger.GetBalance(LedgerAccounts.Securities("AAPL")).Should().Be(16_000m);
-        ledger.GetBalance(LedgerAccounts.Securities("MSFT")).Should().Be(9_500m);
-        (ledger.GetBalance(LedgerAccounts.Securities("AAPL")) + ledger.GetBalance(LedgerAccounts.Securities("MSFT")))
+        ledger.GetBalance(LedgerAccounts.Securities(LedgerSecurityKey.Resolved(AaplSecurityId, "AAPL"))).Should().Be(16_000m);
+        ledger.GetBalance(LedgerAccounts.Securities(LedgerSecurityKey.Resolved(MsftSecurityId, "MSFT"))).Should().Be(9_500m);
+        (ledger.GetBalance(LedgerAccounts.Securities(LedgerSecurityKey.Resolved(AaplSecurityId, "AAPL"))) + ledger.GetBalance(LedgerAccounts.Securities(LedgerSecurityKey.Resolved(MsftSecurityId, "MSFT"))))
             .Should().Be(run.Projection.TotalMarketValue);
     }
 
@@ -89,7 +91,7 @@ public sealed class DailyMarkToMarketServiceTests
         var ledger = new Meridian.Ledger.Ledger();
         ledger.PostLines(AsOf.AddDays(-10), "Buy 100 AAPL @ 150",
         [
-            (LedgerAccounts.Securities("AAPL", "broker-1"), 15_000m, 0m),
+            (LedgerAccounts.Securities(LedgerSecurityKey.Resolved(AaplSecurityId, "AAPL"), "broker-1"), 15_000m, 0m),
             (LedgerAccounts.CashAccount("broker-1"), 0m, 15_000m)
         ]);
         var prices = new MapPriceSource().Add("AAPL", 160m, new DateOnly(2026, 07, 03));
@@ -102,7 +104,7 @@ public sealed class DailyMarkToMarketServiceTests
         dayOne.Projection!.Lines.Should().ContainSingle()
             .Which.MarkAdjustment.Should().Be(1_000m);
         PostApprovals(dayOne.Approvals, ledger, AsOf);
-        ledger.GetBalance(LedgerAccounts.Securities("AAPL", "broker-1")).Should().Be(16_000m);
+        ledger.GetBalance(LedgerAccounts.Securities(LedgerSecurityKey.Resolved(AaplSecurityId, "AAPL"), "broker-1")).Should().Be(16_000m);
 
         prices.Add("AAPL", 160m, new DateOnly(2026, 07, 04));
         var dayTwo = await service.PrepareAsync(Request(AsOf.AddDays(1), position));
@@ -121,7 +123,7 @@ public sealed class DailyMarkToMarketServiceTests
         changed.MarkAdjustment.Should().Be(500m, "only the movement from the prior carrying value is posted");
         PostApprovals(dayThree.Approvals, ledger, AsOf.AddDays(2));
 
-        ledger.GetBalance(LedgerAccounts.Securities("AAPL", "broker-1")).Should().Be(16_500m);
+        ledger.GetBalance(LedgerAccounts.Securities(LedgerSecurityKey.Resolved(AaplSecurityId, "AAPL"), "broker-1")).Should().Be(16_500m);
         carryingValues.CallCount.Should().Be(3, "each run performs exactly one batch hydration");
         ledger.GetJournalEntries(new LedgerQuery(ActivityType: "fair-value-mark"))
             .Should().HaveCount(2, "the unchanged middle day creates no journal");
@@ -133,7 +135,7 @@ public sealed class DailyMarkToMarketServiceTests
         var ledger = new Meridian.Ledger.Ledger();
         ledger.PostLines(AsOf.AddDays(-10), "Buy 100 AAPL @ 150",
         [
-            (LedgerAccounts.Securities("AAPL", "broker-1"), 15_000m, 0m),
+            (LedgerAccounts.Securities(LedgerSecurityKey.Resolved(AaplSecurityId, "AAPL"), "broker-1"), 15_000m, 0m),
             (LedgerAccounts.CashAccount("broker-1"), 0m, 15_000m)
         ]);
         var prices = new MapPriceSource().Add(
@@ -151,7 +153,7 @@ public sealed class DailyMarkToMarketServiceTests
                 "an identical retry must resolve to the same durable idempotency identity");
 
         PostApprovals(first.Approvals, ledger, AsOf);
-        ledger.GetBalance(LedgerAccounts.Securities("AAPL", "broker-1")).Should().Be(16_000m);
+        ledger.GetBalance(LedgerAccounts.Securities(LedgerSecurityKey.Resolved(AaplSecurityId, "AAPL"), "broker-1")).Should().Be(16_000m);
 
         prices.Add(
             "AAPL", 161m, new DateOnly(2026, 07, 03), evidenceReference: "price://aapl/revision-2");
@@ -169,7 +171,7 @@ public sealed class DailyMarkToMarketServiceTests
             "the corrected revision posts only the movement beyond the first posted mark");
 
         PostApprovals(corrected.Approvals, ledger, AsOf);
-        ledger.GetBalance(LedgerAccounts.Securities("AAPL", "broker-1")).Should().Be(16_100m);
+        ledger.GetBalance(LedgerAccounts.Securities(LedgerSecurityKey.Resolved(AaplSecurityId, "AAPL"), "broker-1")).Should().Be(16_100m);
     }
 
     [Fact]
@@ -224,39 +226,36 @@ public sealed class DailyMarkToMarketServiceTests
     }
 
     [Fact]
-    public async Task HistoricalCloseMarkPriceSource_UsesLatestSessionOnOrBeforeAsOf()
+    public async Task HistoricalCloseMarkPriceSource_RetainsExplicitRawSessionOnOrBeforeAsOf()
     {
-        var friday = new DateOnly(2026, 07, 03);
+        var priorSession = new DateOnly(2026, 07, 02);
         var sunday = new DateOnly(2026, 07, 05);
-        IReadOnlyList<HistoricalBar> bars =
-        [
-            new HistoricalBar("AAPL", friday.AddDays(-1), 149m, 151m, 148m, 150.5m, 1_000L, "stooq", 0),
-            new HistoricalBar("AAPL", friday, 150m, 152m, 149m, 151.25m, 1_000L, "stooq", 1)
-        ];
-        var provider = new Mock<IHistoricalDataProvider>();
-        provider.Setup(p => p.Name).Returns("composite");
-        provider.Setup(p => p.GetDailyBarsAsync("AAPL", It.IsAny<DateOnly?>(), It.IsAny<DateOnly?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(bars);
+        var close = new AccountingClosePrice("AAPL", priorSession, 151.25m, "stooq", "daily",
+            AccountingClosePriceBasis.Raw, Sha256Digest.ComputeUtf8("synthetic raw close fixture"));
+        var provider = Substitute.For<IHistoricalDataProvider>();
+        provider.Name.Returns("composite");
+        provider.GetRawAccountingCloseAsync("AAPL", sunday.AddDays(-7), sunday, Arg.Any<CancellationToken>())
+            .Returns(close);
 
-        var source = new HistoricalCloseMarkPriceSource(provider.Object);
+        var source = new HistoricalCloseMarkPriceSource(provider);
 
         var quote = await source.GetMarkPriceAsync("AAPL", sunday);
 
         quote.Should().NotBeNull();
-        quote!.Price.Should().Be(151.25m, "the latest session on or before the valuation date wins");
+        quote!.Price.Should().Be(151.25m, "the provider returned the latest raw session within the requested window");
         quote.Source.Should().Be("stooq");
-        quote.EvidenceReference.Should().Contain("2026-07-03");
+        quote.EvidenceReference.Should().Contain("2026-07-02");
     }
 
     [Fact]
     public async Task HistoricalCloseMarkPriceSource_ProviderFailure_ReturnsNullInsteadOfThrowing()
     {
-        var provider = new Mock<IHistoricalDataProvider>();
-        provider.Setup(p => p.Name).Returns("composite");
-        provider.Setup(p => p.GetDailyBarsAsync("AAPL", It.IsAny<DateOnly?>(), It.IsAny<DateOnly?>(), It.IsAny<CancellationToken>()))
+        var provider = Substitute.For<IHistoricalDataProvider>();
+        provider.Name.Returns("composite");
+        provider.GetRawAccountingCloseAsync("AAPL", Arg.Any<DateOnly>(), Arg.Any<DateOnly>(), Arg.Any<CancellationToken>())
             .ThrowsAsync(new AggregateException("All providers failed for AAPL"));
 
-        var source = new HistoricalCloseMarkPriceSource(provider.Object);
+        var source = new HistoricalCloseMarkPriceSource(provider);
 
         var quote = await source.GetMarkPriceAsync("AAPL", new DateOnly(2026, 07, 03));
 
@@ -338,7 +337,7 @@ public sealed class DailyMarkToMarketServiceTests
                     MarkToMarketCarryingValueKey.FromPosition,
                     position =>
                     {
-                        var account = LedgerAccounts.Securities(position.Symbol, position.FinancialAccountId);
+                        var account = LedgerAccounts.Securities(LedgerSecurityKey.From(position.SecurityId, position.Symbol), position.FinancialAccountId);
                         var existsAsOf = _ledger.GetEntries(account).Any(entry => entry.Timestamp <= request.AsOf);
                         return new MarkToMarketCarryingValue(
                             existsAsOf ? _ledger.GetBalanceAsOf(account, request.AsOf) : null,

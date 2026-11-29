@@ -9,7 +9,7 @@ using Meridian.PortfolioRecords.FundAccounts;
 using Meridian.Ui.Shared.Services;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Moq;
+using NSubstitute;
 using CoreConfigStore = Meridian.Application.UI.ConfigStore;
 
 namespace Meridian.Tests.Application.ProviderRouting;
@@ -34,37 +34,39 @@ public sealed class ProviderPlaidRuntimeCredentialTests : IDisposable
         await commands.BindAsync("plaid", "owned", "tenant-a");
         if (rollback)
             await commands.TransferAsync("plaid", "owned", "tenant-a", "transfer", null, "operator", true);
-        var client = new Mock<IPlaidClient>(MockBehavior.Strict);
-        using var services = CreateServices(new FileProviderCredentialStore(_root, _ => null), client.Object);
+        var client = Substitute.For<IPlaidClient>();
+        using var services = CreateServices(new FileProviderCredentialStore(_root, _ => null), client);
         var service = services.GetRequiredService<PlaidWorkstationService>();
 
         Func<Task> search = () => service.SearchInstitutionsAsync("bank");
 
         await search.Should().ThrowAsync<InvalidOperationException>().WithMessage("*tenant-aware*");
-        client.VerifyNoOtherCalls();
+        client.ReceivedCalls().Should().BeEmpty();
     }
 
     [Fact]
     public async Task WorkstationPlaid_EntirelyLegacyCredentialsRemainUsableAndOwnershipChangesBlockExistingService()
     {
         var store = await SetupAsync();
-        var client = new Mock<IPlaidClient>(MockBehavior.Strict);
-        client.Setup(value => value.SearchInstitutionsAsync(
-                It.Is<PlaidClientCredentials>(credentials => credentials.ClientId == "synthetic-client" && credentials.Secret == "synthetic-secret"),
-                "bank", It.IsAny<IReadOnlyList<PlaidProductDto>>(), It.IsAny<IReadOnlyList<string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new PlaidInstitutionSearchResult("bank", [], "synthetic-request"));
-        using var services = CreateServices(store, client.Object);
+        var client = Substitute.For<IPlaidClient>();
+        client.SearchInstitutionsAsync(
+                Arg.Is<PlaidClientCredentials>(credentials => credentials.ClientId == "synthetic-client" && credentials.Secret == "synthetic-secret"),
+                "bank", Arg.Any<IReadOnlyList<PlaidProductDto>>(), Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>())
+            .Returns(new PlaidInstitutionSearchResult("bank", [], "synthetic-request"));
+        using var services = CreateServices(store, client);
         var service = services.GetRequiredService<PlaidWorkstationService>();
         (await service.SearchInstitutionsAsync("bank")).RequestId.Should().Be("synthetic-request");
-        client.VerifyAll();
-        client.Invocations.Clear();
+        _ = client.Received().SearchInstitutionsAsync(
+            Arg.Is<PlaidClientCredentials>(credentials => credentials.ClientId == "synthetic-client" && credentials.Secret == "synthetic-secret"),
+            "bank", Arg.Any<IReadOnlyList<PlaidProductDto>>(), Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>());
+        client.ClearReceivedCalls();
         await new ProviderConnectionService(Config).UpsertForTenantAsync(new CreateProviderConnectionRequest(
             "owned", "plaid", "Owned Plaid connection", ExternalAccountId: "account-a"), "tenant-a", "sandbox");
 
         Func<Task> search = () => service.SearchInstitutionsAsync("bank");
 
         await search.Should().ThrowAsync<InvalidOperationException>().WithMessage("*tenant-aware*");
-        client.VerifyNoOtherCalls();
+        client.ReceivedCalls().Should().BeEmpty();
     }
 
     private ServiceProvider CreateServices(IProviderCredentialStore store, IPlaidClient client)
@@ -73,9 +75,9 @@ public sealed class ProviderPlaidRuntimeCredentialTests : IDisposable
         services.AddSingleton(Config);
         services.AddSingleton(store);
         services.AddSingleton(client);
-        services.AddSingleton(new Mock<IPlaidConnectionRepository>(MockBehavior.Strict).Object);
-        services.AddSingleton(new Mock<IFundAccountService>(MockBehavior.Strict).Object);
-        services.AddSingleton(new Mock<IBankingService>(MockBehavior.Strict).Object);
+        services.AddSingleton(Substitute.For<IPlaidConnectionRepository>());
+        services.AddSingleton(Substitute.For<IFundAccountService>());
+        services.AddSingleton(Substitute.For<IBankingService>());
         services.AddSingleton(PlaidOptions.Default with { ClientId = "unselected-options-client", Secret = "unselected-options-secret" });
         services.AddWorkstationSharedServices(new ConfigurationBuilder().Build());
         return services.BuildServiceProvider();

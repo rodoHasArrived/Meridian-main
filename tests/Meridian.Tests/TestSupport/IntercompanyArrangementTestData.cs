@@ -1,7 +1,7 @@
 using Meridian.Contracts.FundStructure;
-using Moq;
 using Meridian.FinancialOperations.Intercompany;
 using Meridian.Storage.FundStructure;
+using NSubstitute;
 
 namespace Meridian.Tests.TestSupport;
 
@@ -36,17 +36,17 @@ internal static class IntercompanyArrangementTestData
         return new(arrangement, legal);
     }
 
-    public static Mock<IIntercompanyAccountingArrangementLegalAuthority> LegalAuthority(ResolvedIntercompanyAccountingArrangementDto resolved)
+    public static IIntercompanyAccountingArrangementLegalAuthority LegalAuthority(ResolvedIntercompanyAccountingArrangementDto resolved)
     {
-        var authority = new Mock<IIntercompanyAccountingArrangementLegalAuthority>();
-        authority.Setup(x => x.GetRevisionAsync(It.IsAny<string>(), resolved.Arrangement.CanonicalReference, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(resolved.LegalRevision);
-        authority.Setup(x => x.GetEffectiveRevisionAsync(It.IsAny<string>(), resolved.Arrangement.CanonicalReference,
-            It.IsAny<DateOnly>(), It.IsAny<CancellationToken>())).ReturnsAsync(resolved.LegalRevision);
+        var authority = Substitute.For<IIntercompanyAccountingArrangementLegalAuthority>();
+        authority.GetRevisionAsync(Arg.Any<string>(), resolved.Arrangement.CanonicalReference, Arg.Any<CancellationToken>())
+            .Returns(resolved.LegalRevision);
+        authority.GetEffectiveRevisionAsync(Arg.Any<string>(), resolved.Arrangement.CanonicalReference,
+            Arg.Any<DateOnly>(), Arg.Any<CancellationToken>()).Returns(resolved.LegalRevision);
         return authority;
     }
     public static IntercompanyAccountingArrangementService Service(IIntercompanyAccountingArrangementStore store,
         ResolvedIntercompanyAccountingArrangementDto resolved) => new(store,
-            Mock.Of<IIntercompanyAccountingArrangementScopeAuthority>(), LegalAuthority(resolved).Object);
+            Substitute.For<IIntercompanyAccountingArrangementScopeAuthority>(), LegalAuthority(resolved));
 
 }

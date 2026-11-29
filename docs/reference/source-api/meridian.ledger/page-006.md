@@ -6,6 +6,169 @@
 
 Each entry retains source-declared members and XML summaries. See the index for lexical scope limitations.
 
+## RecurringJournalSchedule
+
+Qualified name: <code>Meridian.Ledger.RecurringJournalSchedule</code>. Kind: `record`.
+
+Source: [src/Meridian.Ledger/RecurringJournalSchedule.cs:22](../../../../src/Meridian.Ledger/RecurringJournalSchedule.cs#L22).
+
+A schedule that materializes a JournalTemplate on a fixed cadence into a target ledger book. Unlike the fixed fee/dividend recurrence lanes elsewhere in the platform, this is a generic template-on-a-cadence primitive: any registered template can recur, carrying fixed per-run parameters and dimensional scope.
+
+```csharp
+public sealed record RecurringJournalSchedule
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public RecurringJournalSchedule(string scheduleId, string templateId, LedgerBookKey ledgerKey, RecurringJournalCadence cadence, DateOnly anchorDate, string createdBy, DateTimeOffset createdAtUtc, IReadOnlyDictionary&lt;string, decimal&gt;? parameters = null, TimeOnly? postingTime = null, DateOnly? endsOn = null, LedgerLineDimensionSet? dimensions = null, string? description = null);</code> | [src/Meridian.Ledger/RecurringJournalSchedule.cs:24](../../../../src/Meridian.Ledger/RecurringJournalSchedule.cs#L24) |  |
+| <code>public string ScheduleId { get; }</code> | [src/Meridian.Ledger/RecurringJournalSchedule.cs:64](../../../../src/Meridian.Ledger/RecurringJournalSchedule.cs#L64) |  |
+| <code>public string TemplateId { get; }</code> | [src/Meridian.Ledger/RecurringJournalSchedule.cs:66](../../../../src/Meridian.Ledger/RecurringJournalSchedule.cs#L66) |  |
+| <code>public LedgerBookKey LedgerKey { get; }</code> | [src/Meridian.Ledger/RecurringJournalSchedule.cs:68](../../../../src/Meridian.Ledger/RecurringJournalSchedule.cs#L68) |  |
+| <code>public RecurringJournalCadence Cadence { get; }</code> | [src/Meridian.Ledger/RecurringJournalSchedule.cs:70](../../../../src/Meridian.Ledger/RecurringJournalSchedule.cs#L70) |  |
+| <code>public DateOnly AnchorDate { get; }</code> | [src/Meridian.Ledger/RecurringJournalSchedule.cs:72](../../../../src/Meridian.Ledger/RecurringJournalSchedule.cs#L72) |  |
+| <code>public string CreatedBy { get; }</code> | [src/Meridian.Ledger/RecurringJournalSchedule.cs:74](../../../../src/Meridian.Ledger/RecurringJournalSchedule.cs#L74) |  |
+| <code>public DateTimeOffset CreatedAtUtc { get; }</code> | [src/Meridian.Ledger/RecurringJournalSchedule.cs:76](../../../../src/Meridian.Ledger/RecurringJournalSchedule.cs#L76) |  |
+| <code>public IReadOnlyDictionary&lt;string, decimal&gt; Parameters { get; }</code> | [src/Meridian.Ledger/RecurringJournalSchedule.cs:78](../../../../src/Meridian.Ledger/RecurringJournalSchedule.cs#L78) |  |
+| <code>public TimeOnly PostingTime { get; }</code> | [src/Meridian.Ledger/RecurringJournalSchedule.cs:80](../../../../src/Meridian.Ledger/RecurringJournalSchedule.cs#L80) |  |
+| <code>public DateOnly? EndsOn { get; }</code> | [src/Meridian.Ledger/RecurringJournalSchedule.cs:82](../../../../src/Meridian.Ledger/RecurringJournalSchedule.cs#L82) |  |
+| <code>public LedgerLineDimensionSet? Dimensions { get; }</code> | [src/Meridian.Ledger/RecurringJournalSchedule.cs:84](../../../../src/Meridian.Ledger/RecurringJournalSchedule.cs#L84) |  |
+| <code>public string? Description { get; }</code> | [src/Meridian.Ledger/RecurringJournalSchedule.cs:86](../../../../src/Meridian.Ledger/RecurringJournalSchedule.cs#L86) |  |
+| <code>public DateOnly EffectiveDateFor(int occurrenceIndex);</code> | [src/Meridian.Ledger/RecurringJournalSchedule.cs:89](../../../../src/Meridian.Ledger/RecurringJournalSchedule.cs#L89) | The effective date of the zero-based occurrence occurrenceIndex. |
+| <code>public DateTimeOffset EffectiveAtUtcFor(int occurrenceIndex) =&gt; …;</code> | [src/Meridian.Ledger/RecurringJournalSchedule.cs:107](../../../../src/Meridian.Ledger/RecurringJournalSchedule.cs#L107) | The UTC posting instant for the zero-based occurrence occurrenceIndex. |
+
+## ReopenedAccountingPeriod
+
+Qualified name: <code>Meridian.Ledger.ReopenedAccountingPeriod</code>. Kind: `record`.
+
+Source: [src/Meridian.Ledger/PeriodReopenEvidence.cs:53](../../../../src/Meridian.Ledger/PeriodReopenEvidence.cs#L53).
+
+Immutable audit record of a locked accounting period being reopened, capturing the period that was unlocked, who reopened it and when, and the supporting PeriodReopenEvidence.
+
+```csharp
+public sealed record ReopenedAccountingPeriod(LockedAccountingPeriod Period, DateTimeOffset ReopenedAtUtc, string ReopenedBy, PeriodReopenEvidence Evidence);
+```
+
+## SecurityTradePositionEffect
+
+Qualified name: <code>Meridian.Ledger.SecurityTradePositionEffect</code>. Kind: `record`.
+
+Source: [src/Meridian.Ledger/SecurityTradePositionEvidence.cs:7](../../../../src/Meridian.Ledger/SecurityTradePositionEvidence.cs#L7).
+
+Native-unit changes and exact monetary basis changes from the existing trade projector.
+
+```csharp
+public sealed record SecurityTradePositionEffect(decimal LongQuantityChange, decimal ShortQuantityChange, decimal LongBasisChange, decimal ShortBasisChange, SecurityLotUnitKind QuantityUnit, decimal Multiplier);
+```
+
+## SecurityTradePositionEvidence
+
+Qualified name: <code>Meridian.Ledger.SecurityTradePositionEvidence</code>. Kind: `class`.
+
+Source: [src/Meridian.Ledger/SecurityTradePositionEvidence.cs:11](../../../../src/Meridian.Ledger/SecurityTradePositionEvidence.cs#L11).
+
+Retains position facts alongside trade journals; fees and financing do not invent units.
+
+```csharp
+public static class SecurityTradePositionEvidence
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public const string VersionTag = &quot;positionEvidence.version&quot;;</code> | [src/Meridian.Ledger/SecurityTradePositionEvidence.cs:13](../../../../src/Meridian.Ledger/SecurityTradePositionEvidence.cs#L13) |  |
+| <code>public const string ReversalSignTag = &quot;positionEvidence.reversalSign&quot;;</code> | [src/Meridian.Ledger/SecurityTradePositionEvidence.cs:14](../../../../src/Meridian.Ledger/SecurityTradePositionEvidence.cs#L14) |  |
+| <code>public static JournalEntryMetadata WithPostings(JournalEntryMetadata metadata, IReadOnlyList&lt;SecurityTradePosting&gt; postings, SecurityLotUnitKind unit, decimal multiplier);</code> | [src/Meridian.Ledger/SecurityTradePositionEvidence.cs:17](../../../../src/Meridian.Ledger/SecurityTradePositionEvidence.cs#L17) |  |
+| <code>public static bool TryRead(JournalEntry journal, out SecurityTradePositionEffect? effect, out string? failure, IChartOfAccounts? chart = null);</code> | [src/Meridian.Ledger/SecurityTradePositionEvidence.cs:67](../../../../src/Meridian.Ledger/SecurityTradePositionEvidence.cs#L67) |  |
+
+## SecurityTradePosting
+
+Qualified name: <code>Meridian.Ledger.SecurityTradePosting</code>. Kind: `record`.
+
+Source: [src/Meridian.Ledger/SecurityTradePosting.cs:10](../../../../src/Meridian.Ledger/SecurityTradePosting.cs#L10).
+
+Exact monetary facts retained by the lot book for one opening or closing leg. Carrying value is relieved long basis or the original proceeds of a covered short. Opening legs carry zero; financing remains separate from securities basis.
+
+```csharp
+public sealed record SecurityTradePosting(SecurityTradePostingKind Kind, decimal Quantity, decimal GrossValue, decimal? CarryingValue = null, decimal BorrowedAmount = 0m, decimal LoanRepaid = 0m)
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>[JsonIgnore] public decimal RealizedPnl =&gt; …;</code> | [src/Meridian.Ledger/SecurityTradePosting.cs:19](../../../../src/Meridian.Ledger/SecurityTradePosting.cs#L19) |  |
+
+## SecurityTradePostingKind
+
+Qualified name: <code>Meridian.Ledger.SecurityTradePostingKind</code>. Kind: `enum`.
+
+Source: [src/Meridian.Ledger/SecurityTradePostingKind.cs:4](../../../../src/Meridian.Ledger/SecurityTradePostingKind.cs#L4).
+
+The economic leg of an execution, independent of its buy/sell order side.
+
+```csharp
+public enum SecurityTradePostingKind
+```
+
+Enum declarations:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>OpenLong</code> | [src/Meridian.Ledger/SecurityTradePostingKind.cs:6](../../../../src/Meridian.Ledger/SecurityTradePostingKind.cs#L6) |  |
+| <code>CloseLong</code> | [src/Meridian.Ledger/SecurityTradePostingKind.cs:7](../../../../src/Meridian.Ledger/SecurityTradePostingKind.cs#L7) |  |
+| <code>OpenShort</code> | [src/Meridian.Ledger/SecurityTradePostingKind.cs:8](../../../../src/Meridian.Ledger/SecurityTradePostingKind.cs#L8) |  |
+| <code>CoverShort</code> | [src/Meridian.Ledger/SecurityTradePostingKind.cs:9](../../../../src/Meridian.Ledger/SecurityTradePostingKind.cs#L9) |  |
+
+## SecurityTradePostingProjector
+
+Qualified name: <code>Meridian.Ledger.SecurityTradePostingProjector</code>. Kind: `class`.
+
+Source: [src/Meridian.Ledger/SecurityTradePostingProjector.cs:7](../../../../src/Meridian.Ledger/SecurityTradePostingProjector.cs#L7).
+
+Shared double-entry projection for simulated, paper, and durable execution fills. Callers supply retained lot economics; this service does not select lots or infer position direction.
+
+```csharp
+public static class SecurityTradePostingProjector
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public static IReadOnlyList&lt;(LedgerAccount Account, decimal Debit, decimal Credit)&gt; Project(SecurityTradePosting posting, LedgerSecurityKey security, string? financialAccountId = null, IChartOfAccounts? chart = null);</code> | [src/Meridian.Ledger/SecurityTradePostingProjector.cs:9](../../../../src/Meridian.Ledger/SecurityTradePostingProjector.cs#L9) |  |
+| <code>public static void Validate(SecurityTradePosting posting);</code> | [src/Meridian.Ledger/SecurityTradePostingProjector.cs:84](../../../../src/Meridian.Ledger/SecurityTradePostingProjector.cs#L84) | Validates exact trade facts without resolving or mutating any accounts. |
+| <code>public static IReadOnlyList&lt;(LedgerAccount Account, decimal Debit, decimal Credit)&gt; Commission(decimal amount, string? financialAccountId = null, IChartOfAccounts? chart = null);</code> | [src/Meridian.Ledger/SecurityTradePostingProjector.cs:110](../../../../src/Meridian.Ledger/SecurityTradePostingProjector.cs#L110) |  |
+| <code>public static IReadOnlyList&lt;(LedgerAccount Account, decimal Debit, decimal Credit)&gt; VariationMargin(string symbol, decimal amount, string? financialAccountId = null, IChartOfAccounts? chart = null);</code> | [src/Meridian.Ledger/SecurityTradePostingProjector.cs:127](../../../../src/Meridian.Ledger/SecurityTradePostingProjector.cs#L127) |  |
+| <code>public static IReadOnlyList&lt;(LedgerAccount Account, decimal Debit, decimal Credit)&gt; ShortCollateral(decimal amount, bool release, string? financialAccountId = null, IChartOfAccounts? chart = null);</code> | [src/Meridian.Ledger/SecurityTradePostingProjector.cs:143](../../../../src/Meridian.Ledger/SecurityTradePostingProjector.cs#L143) |  |
+| <code>public static IReadOnlyList&lt;(LedgerAccount Account, decimal Debit, decimal Credit)&gt; MarginFinancing(decimal borrowed, decimal repaid, string? financialAccountId = null, IChartOfAccounts? chart = null);</code> | [src/Meridian.Ledger/SecurityTradePostingProjector.cs:162](../../../../src/Meridian.Ledger/SecurityTradePostingProjector.cs#L162) | Projects the financing cash movement separately from the security trade for statement attribution. |
+
+## ShadowNavOverrideDraft
+
+Qualified name: <code>Meridian.Ledger.ShadowNavOverrideDraft</code>. Kind: `record`.
+
+Source: [src/Meridian.Ledger/ShadowNavOverrideDraft.cs:6](../../../../src/Meridian.Ledger/ShadowNavOverrideDraft.cs#L6).
+
+Governance handoff record for a material shadow-NAV variance that needs review.
+
+```csharp
+public sealed record ShadowNavOverrideDraft(Guid OverrideDraftId, DateTimeOffset CreatedAtUtc, string CreatedBy, string Reason, string PolicyId, string? ReviewerGroup, LedgerBookKey ActualLedgerKey, LedgerBookKey ShadowLedgerKey, DateTimeOffset AsOf, decimal ActualNav, decimal ShadowNav, decimal NavVariance, IReadOnlyList<ShadowNavValidationFinding> Findings);
+```
+
+## ShadowNavValidationFinding
+
+Qualified name: <code>Meridian.Ledger.ShadowNavValidationFinding</code>. Kind: `record`.
+
+Source: [src/Meridian.Ledger/ShadowNavValidationFinding.cs:6](../../../../src/Meridian.Ledger/ShadowNavValidationFinding.cs#L6).
+
+Account-level variance between the actual ledger and an independent shadow-NAV ledger.
+
+```csharp
+public sealed record ShadowNavValidationFinding(LedgerAccount Account, decimal ActualBalance, decimal ShadowBalance, decimal Variance, decimal AbsoluteVariance, bool RequiresOverride);
+```
+
 ## ShadowNavValidationPolicy
 
 Qualified name: <code>Meridian.Ledger.ShadowNavValidationPolicy</code>. Kind: `record`.
@@ -162,6 +325,27 @@ Declared public members:
 | <code>public const string RedemptionExceedsHoldingIssueCode = &quot;fund.share-class.redemption-exceeds-holding&quot;;</code> | [src/Meridian.Ledger/ShareClassUnitRegisterProjector.cs:57](../../../../src/Meridian.Ledger/ShareClassUnitRegisterProjector.cs#L57) |  |
 | <code>public static ShareClassUnitRegister Project(ShareClass shareClass, IReadOnlyList&lt;UnitTransaction&gt; transactions, DateOnly asOf, decimal? classNav = null);</code> | [src/Meridian.Ledger/ShareClassUnitRegisterProjector.cs:59](../../../../src/Meridian.Ledger/ShareClassUnitRegisterProjector.cs#L59) |  |
 
+## ShortCarryDraftBuilder
+
+Qualified name: <code>Meridian.Ledger.ShortCarryDraftBuilder</code>. Kind: `class`.
+
+Source: [src/Meridian.Ledger/ShortCarryDraftBuilder.cs:15](../../../../src/Meridian.Ledger/ShortCarryDraftBuilder.cs#L15).
+
+Converts a reviewed ShortCarryInstruction into a governed AutomatedJournalDraft (kind AutomatedJournalEventKind.ShortCarryCharged), so a borrow fee or payment in lieu reaches the ledger only through workbench review, approval and posting. The lines are ShortCarryProjector.Lines against the lot&#x27;s liability carrying account; the caller proves the instruction against the authoritative open short lot first.
+
+```csharp
+public static class ShortCarryDraftBuilder
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public const string ActivityType = &quot;short-carry&quot;;</code> | [src/Meridian.Ledger/ShortCarryDraftBuilder.cs:17](../../../../src/Meridian.Ledger/ShortCarryDraftBuilder.cs#L17) |  |
+| <code>public const string IdempotencyPrefix = &quot;short-carry&#124;&quot;;</code> | [src/Meridian.Ledger/ShortCarryDraftBuilder.cs:18](../../../../src/Meridian.Ledger/ShortCarryDraftBuilder.cs#L18) |  |
+| <code>public static AutomatedJournalDraft BuildDraft(ShortCarryInstruction instruction, LedgerAccount carryingAccount, Guid securityId, DateTimeOffset preparedAtUtc, string preparedBy);</code> | [src/Meridian.Ledger/ShortCarryDraftBuilder.cs:20](../../../../src/Meridian.Ledger/ShortCarryDraftBuilder.cs#L20) |  |
+| <code>public static string Fingerprint(ShortCarryInstruction instruction);</code> | [src/Meridian.Ledger/ShortCarryDraftBuilder.cs:82](../../../../src/Meridian.Ledger/ShortCarryDraftBuilder.cs#L82) | Digest of the retained instruction inputs, so a changed input is a different charge identity. |
+
 ## ShortCarryProjector
 
 Qualified name: <code>Meridian.Ledger.ShortCarryProjector</code>. Kind: `class`.
@@ -297,10 +481,12 @@ Declared public members:
 | <code>public static StandardChartOfAccounts Instance { get; } = new ();</code> | [src/Meridian.Ledger/StandardChartOfAccounts.cs:12](../../../../src/Meridian.Ledger/StandardChartOfAccounts.cs#L12) |  |
 | <code>public const string Revision = &quot;meridian-standard-chart-v1&quot;;</code> | [src/Meridian.Ledger/StandardChartOfAccounts.cs:13](../../../../src/Meridian.Ledger/StandardChartOfAccounts.cs#L13) |  |
 | <code>public LedgerAccount ResolveCode(string code, string? financialAccountId = null, string? symbol = null);</code> | [src/Meridian.Ledger/StandardChartOfAccounts.cs:69](../../../../src/Meridian.Ledger/StandardChartOfAccounts.cs#L69) | Resolves an explicitly registered posting code with the same scope rules as its role. |
-| <code>public LedgerAccountChartReference? GetPostingReference(LedgerAccount account) =&gt; …;</code> | [src/Meridian.Ledger/StandardChartOfAccounts.cs:79](../../../../src/Meridian.Ledger/StandardChartOfAccounts.cs#L79) |  |
-| <code>public LedgerAccount GetDefinition(LedgerAccountRole role);</code> | [src/Meridian.Ledger/StandardChartOfAccounts.cs:83](../../../../src/Meridian.Ledger/StandardChartOfAccounts.cs#L83) |  |
-| <code>public LedgerAccount Resolve(LedgerAccountRole role, string? financialAccountId = null, string? symbol = null);</code> | [src/Meridian.Ledger/StandardChartOfAccounts.cs:92](../../../../src/Meridian.Ledger/StandardChartOfAccounts.cs#L92) |  |
-| <code>public bool TryGetRegistered(LedgerAccount account, out LedgerAccountRole role);</code> | [src/Meridian.Ledger/StandardChartOfAccounts.cs:113](../../../../src/Meridian.Ledger/StandardChartOfAccounts.cs#L113) |  |
+| <code>public LedgerAccount ResolveCode(string code, string? financialAccountId, LedgerSecurityKey security);</code> | [src/Meridian.Ledger/StandardChartOfAccounts.cs:79](../../../../src/Meridian.Ledger/StandardChartOfAccounts.cs#L79) | Resolves a registered per-security posting code by LedgerSecurityKey. |
+| <code>public LedgerAccountChartReference? GetPostingReference(LedgerAccount account) =&gt; …;</code> | [src/Meridian.Ledger/StandardChartOfAccounts.cs:89](../../../../src/Meridian.Ledger/StandardChartOfAccounts.cs#L89) |  |
+| <code>public LedgerAccount GetDefinition(LedgerAccountRole role);</code> | [src/Meridian.Ledger/StandardChartOfAccounts.cs:93](../../../../src/Meridian.Ledger/StandardChartOfAccounts.cs#L93) |  |
+| <code>public LedgerAccount Resolve(LedgerAccountRole role, string? financialAccountId = null, string? symbol = null);</code> | [src/Meridian.Ledger/StandardChartOfAccounts.cs:102](../../../../src/Meridian.Ledger/StandardChartOfAccounts.cs#L102) |  |
+| <code>public LedgerAccount Resolve(LedgerAccountRole role, string? financialAccountId, LedgerSecurityKey security);</code> | [src/Meridian.Ledger/StandardChartOfAccounts.cs:127](../../../../src/Meridian.Ledger/StandardChartOfAccounts.cs#L127) |  |
+| <code>public bool TryGetRegistered(LedgerAccount account, out LedgerAccountRole role);</code> | [src/Meridian.Ledger/StandardChartOfAccounts.cs:152](../../../../src/Meridian.Ledger/StandardChartOfAccounts.cs#L152) |  |
 
 ## StructuredNoteAccountingTemplate
 
@@ -320,7 +506,7 @@ Declared public members:
 | --- | --- | --- |
 | <code>public const string TemplateId = &quot;structured-note-fvtpl-v1&quot;;</code> | [src/Meridian.Ledger/StructuredNoteAccountingTemplate.cs:11](../../../../src/Meridian.Ledger/StructuredNoteAccountingTemplate.cs#L11) |  |
 | <code>public static bool AppliesTo(string? assetClass) =&gt; …;</code> | [src/Meridian.Ledger/StructuredNoteAccountingTemplate.cs:13](../../../../src/Meridian.Ledger/StructuredNoteAccountingTemplate.cs#L13) |  |
-| <code>public static JournalTemplate Create(string symbol, string? financialAccountId, bool gain);</code> | [src/Meridian.Ledger/StructuredNoteAccountingTemplate.cs:31](../../../../src/Meridian.Ledger/StructuredNoteAccountingTemplate.cs#L31) | The reusable gain or loss template. Its amount is the absolute change in monetary carrying value, already converted from the class&#x27;s raw quote convention by the valuation projector. Generated instances remain subject to the existing governed valuation draft lifecycle. |
+| <code>public static JournalTemplate Create(string symbol, Guid securityId, string? financialAccountId, bool gain);</code> | [src/Meridian.Ledger/StructuredNoteAccountingTemplate.cs:31](../../../../src/Meridian.Ledger/StructuredNoteAccountingTemplate.cs#L31) | The reusable gain or loss template. Its amount is the absolute change in monetary carrying value, already converted from the class&#x27;s raw quote convention by the valuation projector. Generated instances remain subject to the existing governed valuation draft lifecycle. |
 
 ## TaxCharacter
 
@@ -364,7 +550,7 @@ Declared public members:
 
 Qualified name: <code>Meridian.Ledger.TradeFillAccountingEvidence</code>. Kind: `record`.
 
-Source: [src/Meridian.Ledger/TradeFillAccountingEvidence.cs:10](../../../../src/Meridian.Ledger/TradeFillAccountingEvidence.cs#L10).
+Source: [src/Meridian.Ledger/TradeFillAccountingEvidence.cs:11](../../../../src/Meridian.Ledger/TradeFillAccountingEvidence.cs#L11).
 
 Immutable per-fill accounting facts captured under the portfolio&#x27;s lot-book lock. A fill crossing zero retains both its closing and opening leg. No monetary basis is reconstructed from an average quote, order side, or realized result.
 
@@ -376,9 +562,11 @@ Declared public members:
 
 | Declaration | Source | Summary |
 | --- | --- | --- |
-| <code>[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public decimal AccruedInterest { get; init; }</code> | [src/Meridian.Ledger/TradeFillAccountingEvidence.cs:27](../../../../src/Meridian.Ledger/TradeFillAccountingEvidence.cs#L27) | Bond accrued interest that changed hands on this fill, always nonnegative: paid on a purchase, received on a sale. Zero for fills without an accrual (and on every historical record, which omits it). |
-| <code>[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public decimal AccruedInterestRelieved { get; init; }</code> | [src/Meridian.Ledger/TradeFillAccountingEvidence.cs:35](../../../../src/Meridian.Ledger/TradeFillAccountingEvidence.cs#L35) | On a sale, the purchased accrued interest receivable relieved for the face sold; the rest of AccruedInterest is coupon income earned while held (negative if the receivable exceeds what was received). Zero on purchases. |
-| <code>[JsonIgnore] public decimal RealizedPnl =&gt; …;</code> | [src/Meridian.Ledger/TradeFillAccountingEvidence.cs:38](../../../../src/Meridian.Ledger/TradeFillAccountingEvidence.cs#L38) |  |
+| <code>[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public SecurityLotUnitKind? QuantityUnit { get; init; }</code> | [src/Meridian.Ledger/TradeFillAccountingEvidence.cs:24](../../../../src/Meridian.Ledger/TradeFillAccountingEvidence.cs#L24) | Native quantity convention captured by the lot book; absent on older evidence. |
+| <code>[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public decimal? LotMultiplier { get; init; }</code> | [src/Meridian.Ledger/TradeFillAccountingEvidence.cs:27](../../../../src/Meridian.Ledger/TradeFillAccountingEvidence.cs#L27) |  |
+| <code>[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public decimal AccruedInterest { get; init; }</code> | [src/Meridian.Ledger/TradeFillAccountingEvidence.cs:35](../../../../src/Meridian.Ledger/TradeFillAccountingEvidence.cs#L35) | Bond accrued interest that changed hands on this fill, always nonnegative: paid on a purchase, received on a sale. Zero for fills without an accrual (and on every historical record, which omits it). |
+| <code>[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public decimal AccruedInterestRelieved { get; init; }</code> | [src/Meridian.Ledger/TradeFillAccountingEvidence.cs:43](../../../../src/Meridian.Ledger/TradeFillAccountingEvidence.cs#L43) | On a sale, the purchased accrued interest receivable relieved for the face sold; the rest of AccruedInterest is coupon income earned while held (negative if the receivable exceeds what was received). Zero on purchases. |
+| <code>[JsonIgnore] public decimal RealizedPnl =&gt; …;</code> | [src/Meridian.Ledger/TradeFillAccountingEvidence.cs:46](../../../../src/Meridian.Ledger/TradeFillAccountingEvidence.cs#L46) |  |
 
 ## UnitTransaction
 

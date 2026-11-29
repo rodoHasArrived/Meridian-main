@@ -7,7 +7,7 @@
 **Source evidence:** `6bcc7a0262ab0870cee32cb2cb344851e9da7e89` (slices 1–6);
 `fc848789e637f3e241698c84b5415a1a9e0ed32d` (slices 7–9 and the consolidation decision, 2026-11-09)
 
-This plan consumes the [October review consolidation](../../../archive/docs/architecture/security-master-extensibility-review.md#consolidated-october-review-and-dispositions--2026-10-28),
+This plan consumes the [October review consolidation](https://github.com/rodoHasArrived/Meridian-main/blob/9c0c9de471fb1adbff73321c7d1ccfa871eb669a/archive/docs/architecture/security-master-extensibility-review.md#consolidated-october-review-and-dispositions--2026-10-28),
 including the dated observations and corrected prescriptions from #3111, #3188, #3196, #3220,
 #3234, #3240, #3247 and #3263. It replaces #3240's unaccepted October 20 design as a current
 working input. The immutable original plan is linked in the review's coverage ledger.
@@ -76,7 +76,7 @@ review. The October 20 blanket `[0,1]` rule and all-fraction design are not acce
 
 **Implementation note (2026-11-04):** a local implementation adds `RateUnitNormalizer`,
 `SecurityRateFieldUnits` and explicit catalog accounting dispositions. See the
-[slice-4 disposition](../../../archive/docs/architecture/security-master-extensibility-review.md#slice-4-disposition--2026-11-04-d10).
+[slice-4 disposition](https://github.com/rodoHasArrived/Meridian-main/blob/9c0c9de471fb1adbff73321c7d1ccfa871eb669a/archive/docs/architecture/security-master-extensibility-review.md#slice-4-disposition--2026-11-04-d10).
 D3 decided 2026-11-05: undeclared non-zero rates block. Legacy fixed-income rows stop projecting
 until they declare a unit, Security Master engine swaps cannot declare per-leg units yet, and readers
 still treat negative rates differently. Canonical units and ranges, the repair path, the negative-rate
@@ -96,6 +96,35 @@ two may converge once canonical units are approved.
 conversions call it. Ranges, sign policy and error text stay per domain and still wait for the
 canonical-unit decision.
 
+**2026-11-19:** the Bond validator no longer refuses a negative `spreadBps`, which
+`SecurityRateFieldUnits` declares signed (a floating bond at index − 10bp now validates).
+`SecurityRateFieldUnitsValidatorParityTests` fails when a hand-written validator rule and the unit
+table disagree on a rate field's sign or fraction range. Four known disagreements are listed in that
+test, not fixed, pending the negative-rate ruling: `Deposit.interestRate`, `Repo.repoRate` and
+`CashSweep.yieldRate` are declared signed but validated as non-negative. A fourth waits on the
+canonical-range ruling: `StructuredNote.principalProtectionPct` is unbounded above in the unit table
+but capped at 1 by the validator.
+
+**2026-11-25 (review Priority 1, step 2):** DirectLoan and Swap gain economic consistency rules at
+Warning severity, so existing records can be counted before any rule is promoted to Error. Warnings do
+not block a write. DirectLoan: a spread with no reference index, principal-schedule dates that are not
+strictly increasing, a principal payment of zero or less, and a payment after maturity. Swap legs: a
+Floating leg with no index, a Fixed leg with no fixed rate, no day count or no payment frequency (unless
+the record declares one for the cash-flow fallback), and notional-schedule dates that are not strictly
+increasing. Leg currency and leg type were already required by the schema. The review's floor ≤ cap,
+commitment ≥ funded and schedule total ≤ principal checks are not possible: the DirectLoan schema has
+none of those fields. The write golden now records the two leg-convention warnings on its Swap fixture.
+
+**2026-11-25 (review Priority 1, step 3):** precision and currency cleanup.
+- `SM_CURRENCY_NOT_ISO4217` (Warning) reports record, pair, settlement, NAV and swap-leg currency
+  codes that are not ISO 4217 or an accepted market code (CNH, GBX); crypto pair tickers are skipped
+  through the catalog fact `PairCurrenciesAreAssetTickers`.
+- Migration 070 widens the OTC `numeric(28,10)` columns to unconstrained `numeric`, as 058 did for
+  the schedule projections. Ordinal 069 is left to open PR #3603, which must merge first or
+  renumber. Its `alter-column-type` waiver is proposed and awaits owner review. Other bounded
+  Security Master columns (for example the `numeric(12,6)` rate projections) are not changed.
+- Prepayment survival is decimal (`survival-cpr-smm-psa-v2`); v1 runs replay unchanged.
+
 ## Slice 5 — Audit evidence contracts before storage/serialization changes
 
 **Evidence:** D7. Classify each mutable row (cash-flow source, entitlement, field provenance and
@@ -111,7 +140,7 @@ schema/storage review remains a gate for migrations and destructive-operation wa
 
 **Progress (2026-11-04):** identifier recorded history (migration 062) and versioned governance
 payloads with captured version-1 fixtures are implemented; see the
-[D7 slice-5 disposition](../../../archive/docs/architecture/security-master-extensibility-review.md#d7--audit-history-and-serialization-distinguish-current-state-from-retained-evidence).
+[D7 slice-5 disposition](https://github.com/rodoHasArrived/Meridian-main/blob/9c0c9de471fb1adbff73321c7d1ccfa871eb669a/archive/docs/architecture/security-master-extensibility-review.md#d7--audit-history-and-serialization-distinguish-current-state-from-retained-evidence).
 Row classification, the WPF provenance composition and migration 062's independent review remain open.
 
 ## Slice 6 — Remaining catalog, identifier and consumer convergence
@@ -146,7 +175,7 @@ scheduled-review PR.
 
 ## Slice 7 — Term-form parity contract between the shared model and the browser mirror (2026-11-09)
 
-**Evidence:** D9; the [2026-11-09 verification pass](../../../archive/docs/architecture/security-master-extensibility-review.md#verification-pass--2026-11-09--dual-model-audit-reconciliation).
+**Evidence:** D9; the [2026-11-09 verification pass](https://github.com/rodoHasArrived/Meridian-main/blob/9c0c9de471fb1adbff73321c7d1ccfa871eb669a/archive/docs/architecture/security-master-extensibility-review.md#verification-pass--2026-11-09--dual-model-audit-reconciliation).
 The registry schema is already served (`/api/security-master/asset-classes[/{assetClass}]`) and
 the dashboard passport editor already builds its term fields from it; the original "serve the
 schema to the browser" scope was stale. What D9 still named open: the browser mirrors
@@ -192,10 +221,18 @@ domain-owner review; magnitude or class-name inference is not an accepted fallba
 exact-token routes over the produced evidence vocabulary, unresolved outside it; the catalog
 descriptor declares `QuoteConvention` (defaulting from the lot unit so no price changes), and
 `LotQuantity` gains the convention-aware overload plus `QuoteConventionFor`. See the
-[slice-8 disposition](../../../archive/docs/architecture/security-master-extensibility-review.md#slice-8-disposition--descriptor-owned-consumer-rules--2026-11-09).
+[slice-8 disposition](https://github.com/rodoHasArrived/Meridian-main/blob/9c0c9de471fb1adbff73321c7d1ccfa871eb669a/archive/docs/architecture/security-master-extensibility-review.md#slice-8-disposition--descriptor-owned-consumer-rules--2026-11-09).
 Open from this slice: moving class-aware pricing callers onto the convention overload when a
 class first declares a non-default convention, and the quote-convention vocabulary decision
 above.
+
+**2026-11-25:** the owner chose a `Balance` convention for Deposit and Repo: valued at outstanding
+balance plus accrued interest, never from a quote. `LotQuantity.ValueAtPrice(price, Balance)`
+returns the balance, both classes declare it, and the asset-position market-value service blocks
+them (`BalanceValuationUnavailable`) until a balance adapter exists. The class-aware callers that
+exist today (fixed-income accrual, the amortization bridge, the structured-note template) never
+receive Deposit or Repo; the unit-kind overload used by backtesting lots still prices any
+face-value lot as a percent of par.
 
 ## Slice 9 — Measure the ADR-024 retirement gate; drain through stamped writes (2026-11-09)
 
@@ -518,7 +555,7 @@ and S2-B4 (codec single-purpose) land. Planned increments:
 ## Close-out pass — 2026-11-10
 
 Recorded in the review's
-[close-out section](../../../archive/docs/architecture/security-master-extensibility-review.md#close-out-pass--2026-11-10).
+[close-out section](https://github.com/rodoHasArrived/Meridian-main/blob/9c0c9de471fb1adbff73321c7d1ccfa871eb669a/archive/docs/architecture/security-master-extensibility-review.md#close-out-pass--2026-11-10).
 It implements the typed blocked outcome and ADR-025 increment 8f, completes S3-D, decides the
 governance defaults (D5), closes the code-level parts of D6 and D8, moves conflict and profile
 routing onto class-owned keys (D9), and acts on an agent-run review of migration 062 (D7). Open
@@ -529,7 +566,7 @@ model, StructuredNote's accounting treatment).
 *2026-11-11 (owner decisions):* the owner authorized the migration 062 waiver, accepted the three
 D10 recommendations as the decisions, and sequenced the remaining code as follow-up pull requests
 after the close-out pull request merges. Recorded in the review's
-[owner decisions](../../../archive/docs/architecture/security-master-extensibility-review.md#owner-decisions--2026-11-11).
+[owner decisions](https://github.com/rodoHasArrived/Meridian-main/blob/9c0c9de471fb1adbff73321c7d1ccfa871eb669a/archive/docs/architecture/security-master-extensibility-review.md#owner-decisions--2026-11-11).
 At the time of the owner decision, the follow-up items were:
 
 - **S3-E record contraction**, one field group at a time, each with its own replay-compatibility
@@ -686,3 +723,78 @@ after corrections.
 Changed-file whitespace formatting passed. Maintained documentation generation converged; the
 repository inventory and test coverage report were refreshed. Hosted checks remain the merge
 authority. No migration or historical journal rewrite is introduced.
+
+## F2 — SecurityId-keyed ledger accounts (decision 2026-11-25)
+
+Review item F2 (2026-11-24) found that `LedgerAccounts.Securities(symbol, financialAccountId)` keyed
+accounts by normalized ticker, so a ticker rename split one holding's account history. On
+2026-11-25 the owner decided to key ledger security accounts by SecurityId everywhere.
+
+Implemented together, so no holding is split between a ticker key and a SecurityId key:
+
+- `LedgerAccount.SecurityId` and `LedgerSecurityKey`. Per-security factories and chart roles only
+  accept a key; the ticker is retained for display.
+- `ISecurityResolver.ResolveCanonicalAsync` is provider-less and returns typed
+  `Resolved`/`Ambiguous`/`NotFound`. It is backed by
+  `ISecurityMasterStore.FindSecurityIdsByIdentifierAsync`.
+- The pre-trade `SecurityMasterGate` now refuses an ambiguous ticker and returns the resolved
+  SecurityId. OMS admission stamps it onto the gateway-resolved order (`OrderRequest.SecurityId`)
+  and refuses a caller-supplied SecurityId that disagrees. The fill processor stamps it onto
+  execution reports that do not echo it, including child orders. The identity is retained on
+  `OrderState.SecurityId` in the brokerage order recovery snapshot, so fills for orders recovered
+  after a restart are stamped too. The dispatch-time Security Master recheck of attributed orders,
+  including amendment replacements, refuses the order (`SECURITY_IDENTITY_CHANGED_BEFORE_DISPATCH`)
+  when the ticker now resolves to a different SecurityId than the one admitted.
+- Posting sites converted:
+  - execution ledger consumer, automated fill accounting, posting candidates, operations posting;
+  - paper trading (`ExecutionReport.SecurityId`, with a position-pinned key), block allocation
+    (`AllocationResult.SecurityId`, required);
+  - portfolio openings (canonical resolution), amortization bridge, fixed-income accrual, daily
+    pricing and structured notes, automated journal drafts, book FX settlement;
+  - manual journals and paper-session persistence round-trip the key.
+- UI correction flows carry the account key. `ManualJournalEntryLineDto.LedgerAccountSecurityId`
+  is copied into server-built reversal, rebook and correction-inverse lines. The browser
+  (`ledgerAccountSecurityId`) and WPF rebook builders send posted lines back unchanged. Posting
+  refuses a line whose account SecurityId names a different instrument than the line, or no
+  instrument. Correction lines are never re-keyed automatically, so reversing an entry retained
+  before F2 still hits its ticker-keyed account.
+- `LedgerPeriodTrialBalanceLineDto.SecurityId` carries the account key on the period trial balance
+  (browser `securityId`; omitted when null). A SecurityId-keyed holding is one row across ticker
+  renames and never merges with a legacy ticker row; period-close projection and row-identity
+  hashes key SecurityId rows by SecurityId while legacy rows keep their identity.
+- Postgres migration `V_ledger_085` and SecurityId-aware account predicates.
+- Retained journals keep their keys. `LedgerSecurityKeyMigration` reports old ticker keys mapped
+  to SecurityId and proposes a governed reclass.
+- Backtest ledgers stay run-local and ticker-keyed (`SimulatedPortfolio.SimulationKey`).
+
+Tax-lot re-key (follow-through, 2026-11-25):
+
+- `LedgerSecurityKeyRekeyService` plans one proposal per lot-carrying legacy account from the
+  canonical mapping report and lists balance-only and blocked accounts.
+- A legacy account whose lots span several book positions of the same security is re-keyed in one
+  batch. The reclass journal has one debit and one credit per position, each dimensioned by the
+  SecurityId and position and moving that position's lot basis. Each lot is checked against the
+  position its instruction names. The batch row records the lowest position as its representative
+  scope.
+- A moved lot whose label already exists on the SecurityId-keyed account (open or closed) is
+  relabeled to its first free `{label}~rekey`, `{label}~rekey2`, … form (up to eight attempts; the
+  account is blocked after that). The instruction records the original and target labels for
+  review. The store re-checks label occupancy under lock and applies the label with the re-key, and
+  the `protect_tax_lot_account_key` trigger allows a label change only to the instruction's target.
+  The record id is unchanged; wash-sale deferrals keep the label they recorded.
+- Lots that predate canonical lot identity carry no Security Master or book-position identity;
+  the schema records the two together. The planner lists their accounts under `AwaitingBackfill`,
+  with the lot ids, instead of blocking them. Each lot is attributed through the governed open-lot
+  backfill: retained acquisition evidence, independent review, then a human-operator apply. The
+  next plan then re-keys the account, across however many book positions the backfill assigned.
+  The re-key never invents an identity for a lot.
+- An approved proposal posts one atomic `AccountRekey` batch: the reclass journal plus an in-place
+  re-key of every open lot. It also copies the relief-policy history to the target key.
+- Migration `V_ledger_086` adds the batch instruction column, widens the mutation-kind checks and
+  adds the `protect_tax_lot_account_key` trigger.
+- History, successor-ancestry and posted-ledger reconciliation readers accept the re-key.
+
+Known follow-ups:
+
+- A legacy account whose open lot names a different instrument than the resolved SecurityId is
+  still listed as blocked by `LedgerSecurityKeyRekeyService`.

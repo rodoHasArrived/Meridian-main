@@ -6,7 +6,7 @@ module_id: SRC-LEDGER
 path: src/Meridian.Ledger
 status: active
 owner_lane: Accounting and Ledger
-last_reviewed: 2026-11-13
+last_reviewed: 2026-11-25
 ---
 
 # src/Meridian.Ledger
@@ -29,6 +29,7 @@ from authority to approve or post journals.
 - `LedgerAccounts.cs` and `ChartOfAccounts.cs` define shared posting accounts and report hierarchies.
 - `LedgerFinancialStatementBuilder.cs` and `LedgerReportPackBuilder.cs` derive accounting reports and retained evidence.
 - `LedgerInventoryAccountRoleClassifier.cs` distinguishes source-backed non-lot assets from instrument inventory.
+- `LedgerRunAttribution.cs` requires retained typed execution ownership and its exact matching run label; historical strategy labels alone provide no ownership proof.
 
 ## Important workflows
 
@@ -106,9 +107,37 @@ the highest approved revision owns the cap; superseded and draft terms do not co
 dependency-free XLSX path for frozen accounting datasets. It retains all cells as text, preserving
 exact decimal digits and preventing source descriptions from becoming spreadsheet formulas.
 
+`ShortCarryDraftBuilder` and `PartnershipWaterfallDraftBuilder` wrap `ShortCarryProjector.Lines` and
+`PartnershipWaterfallProjector.Project` as governed `AutomatedJournalDraft`s (kinds `ShortCarryCharged` and
+`PartnershipProfitAllocated`) with deterministic input-digest idempotency keys; the Ui.Shared intake runner
+proves their inputs and queues them for review. The waterfall input names the retained-earnings account it
+draws on. `PartnershipInvestorAccountingProjector` is marked superseded: its fees duplicate
+`FundEconomicsJournalFactory` accruals and must not be posted alongside them. `MultiCurrencyJournalProjector`
+is also marked superseded: multi-currency journals post through workbench drafts whose lines carry the
+functional amount with transaction currency, amount and FX rate, which `LedgerEntry` checks per leg; the
+projector has no rounding line and drops dimensions. `JournalTemplateBook.Instantiate` is superseded for
+posting too: recurring journals instantiate the retained template version each occurrence was claimed against,
+whereas the registry resolves whichever template currently holds an id. `AutomatedJournalApproval.Approve`
+and `Reject` are superseded as well: production queues each submitted approval's draft in the manual journal
+workbench, which owns approval and posting, so approving and posting the aggregate too could post twice.
+
+`PeriodCloseProjector.Project` takes a dimension-scoped `PeriodCloseInput`; production closes build it
+from the retained period trial balance and post through `PeriodCloseDraftBuilder` and the workbench. There
+is no in-memory-ledger overload, because the in-memory trial balance is dimension-flat and would collapse
+entity and sleeve scopes into one retained-earnings line.
+
 ## Diagrams
 
 See `DIA-ASSURANCE-LOOP` in the [diagram index](../../docs/source/data/diagram-index.yml).
+
+## Recurring economic-obligation evidence (2026-11-25)
+
+Recurring provenance can retain an independent digest of the CD daily-lot economic-obligation claim.
+Recovery and lifecycle checks bind that digest to the existing occurrence; schedule/template/model
+version changes cannot create a new owner for the same economic day. The optional companion is
+omitted from historical evidence, preserving old Bond receipt bytes. This adds no automatic journal
+submission, posting, period reopen or reinterpretation of accounting template declarations. See
+[recurring journal](../../docs/domain/recurring-journal.md#declared-certificateofdeposit-accrual-profile).
 
 ## Roadmap traceability
 
@@ -152,3 +181,10 @@ classification or preparer attestation into approval or posting authority.
 - [Account and book scopes](../../docs/domain/account-and-book-scopes.md)
 - [Governed reporting operations](../../docs/operators/governed-reporting-operations.md)
 - [Module map](../../docs/architecture/module-map.md)
+
+`SecurityTradePositionEvidence` retains version-one native position deltas from the existing
+`SecurityTradePosting` legs. Long quantities and outstanding short quantities have separate deltas;
+exact basis changes must agree with the journal's registered carrying accounts. Native units and
+multipliers are retained facts, never calculated by dividing money by a quote. Reversals negate the
+retained effect sign while preserving currency and chart references. Fees and financing journals
+carry no invented position units, and legacy absent evidence remains explicitly unavailable.

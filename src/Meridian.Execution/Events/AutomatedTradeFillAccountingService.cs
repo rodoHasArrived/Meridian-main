@@ -234,7 +234,10 @@ public sealed class AutomatedTradeFillAccountingService(
             var node = await accounts.ResolveAsync(new ConfiguredLedgerAccountRequestDto(grant.TenantId, grant.CompanyId,
                 book.FundProfileId, book.LedgerBookId, path, type.ToString(), grant.MappingRevision,
                 instrument ? fill.Symbol : null, fill.FinancialAccountId), ct).ConfigureAwait(false);
-            var account = new LedgerAccount(node.AccountName, type, instrument ? fill.Symbol : null, fill.FinancialAccountId);
+            // Per-security accounts are keyed by the resolved SecurityId (Security Master review F2).
+            var account = LedgerAccounts.KeyedBySecurity(
+                new LedgerAccount(node.AccountName, type, instrument ? fill.Symbol : null, fill.FinancialAccountId),
+                instrument ? (Guid?)securityId : null);
             var reference = new LedgerAccountChartReference(node.NodeId, grant.MappingRevision, node.AccountCode);
             if (!chartAccounts.TryAdd(account, reference) && chartAccounts[account] != reference)
                 throw new InvalidOperationException($"Different chart nodes resolve to one fill posting account '{account}'.");
@@ -374,6 +377,13 @@ public sealed class AutomatedTradeFillAccountingService(
             ["securityMasterProvenance"] = $"security-master:{securityId:N};server-resolved:true;status:{security.Status};version:{security.Version}",
             ["securityMasterLineage"] = $"{fill.Symbol}:{securityId:N}:ledger-map:execution:{fill.Symbol}:{securityId:N}:book-position:{position.PositionId:N}:version:{position.Version}:chart-revision:{options.Grant!.MappingRevision}:sm-approval:security-master-active:{securityId:N}:security-status:{security.Status}"
         };
+        if (!string.IsNullOrWhiteSpace(fill.RunId))
+            tags[TradeFillCashFlowReplayCompatibility.StrategyRunIdTag] = fill.RunId.Trim();
+        if (fill.GetValidatedAccountingRunId() is { } accountingRunId)
+            tags[LedgerQuery.AccountingRunIdTag] = accountingRunId;
+        if (fill.MarketDataEvidence is not null)
+            foreach (var pair in MarketDataInputEvidenceTags.Create(fill.MarketDataEvidence))
+                tags[pair.Key] = pair.Value;
         if (source == "execution.trade-fill")
         {
             tags["execution.cash-account"] = amounts.Single(line => line.Account.Symbol is null && line.Account.AccountType == LedgerAccountType.Asset).Account.Name;
@@ -389,10 +399,21 @@ public sealed class AutomatedTradeFillAccountingService(
             tags["execution.fee.currency"] = "USD";
             tags["execution.fee.kind"] = fill.Fees!.Single(fee => fee.FeeId == activity[4..]).Kind;
         }
-        var entry = new JournalEntry(id, fill.OccurredAt, source, lines, new JournalEntryMetadata(ActivityType: source,
+        var metadata = new JournalEntryMetadata(ActivityType: source,
             Symbol: fill.Symbol, SecurityId: securityId, FillId: fill.FillId, FinancialAccountId: fill.FinancialAccountId,
             LedgerBook: book.LedgerBookId.ToString("D"), EffectiveDate: date, IdempotencyKey: key,
-            Tags: tags));
+            StrategyId: string.IsNullOrWhiteSpace(fill.StrategyId) ? null : fill.StrategyId.Trim(),
+            Tags: tags);
+        if (source == "execution.trade-fill")
+        {
+            var securities = amounts.Single(line => line.Account.Symbol is not null && line.Account.AccountType == LedgerAccountType.Asset);
+            var cash = amounts.Single(line => line.Account.Symbol is null && line.Account.AccountType == LedgerAccountType.Asset);
+            var posting = fill.Side == OrderSide.Buy
+                ? new SecurityTradePosting(SecurityTradePostingKind.OpenLong, fill.FilledQuantity, securities.Debit)
+                : new SecurityTradePosting(SecurityTradePostingKind.CloseLong, fill.FilledQuantity, cash.Debit, securities.Credit);
+            metadata = SecurityTradePositionEvidence.WithPostings(metadata, [posting], SecurityLotUnitKind.Shares, 1m);
+        }
+        var entry = new JournalEntry(id, fill.OccurredAt, source, lines, metadata);
         var command = new AccountingPostingCommandDto(commandId, context.AggregateId, context.PeriodId, date,
             fill.OccurredAt, key, SourceEventId: sourceId, CorrelationId: fill.FillId, ExpectedVersion: context.ExpectedPeriodVersion,
             SourceEventType: source, ApprovalState: AccountingPostingApprovalStateDto.NotRequired,
@@ -413,6 +434,7 @@ public sealed class AutomatedTradeFillAccountingService(
 
     private static void ValidateFill(TradeExecutedEvent fill, TradeFillLedgerPostingContext context)
     {
+        _ = fill.GetValidatedAccountingRunId();
         if (context.AccountingProtocolVersion != 2 || !context.ExpectedPeriodVersion.HasValue || fill.FillId == Guid.Empty
             || fill.SourceMode != "Synthetic" || string.IsNullOrWhiteSpace(fill.FinancialAccountId)
             || fill.UsesFaceValuePercentageOfPar || fill.ContractMultiplier != 1m || fill.SettlesVariationMargin
@@ -427,6 +449,10 @@ public sealed class AutomatedTradeFillAccountingService(
                 || accounting.Opening is { } opening && (opening.BorrowedAmount != 0m || opening.LoanRepaid != 0m)
                 || accounting.Closing is { } closing && (closing.BorrowedAmount != 0m || closing.LoanRepaid != 0m)))
             throw new InvalidOperationException("Canonical fill accounting does not support missing current evidence, short collateral, financing or variation margin.");
+        if (fill.AccountingEvidence is { } native &&
+            (native.QuantityUnit.HasValue != native.LotMultiplier.HasValue
+                || native.QuantityUnit is { } unit && (unit != SecurityLotUnitKind.Shares || native.LotMultiplier != 1m)))
+            throw new InvalidOperationException("Canonical fill accounting requires paired native share units and multiplier one.");
         var fees = fill.Fees ?? [];
         if (fees.Any(fee => string.IsNullOrWhiteSpace(fee.FeeId) || string.IsNullOrWhiteSpace(fee.Kind) || fee.Amount <= 0m || fee.Currency != "USD")
             || fees.Select(fee => fee.FeeId).Distinct(StringComparer.Ordinal).Count() != fees.Count)

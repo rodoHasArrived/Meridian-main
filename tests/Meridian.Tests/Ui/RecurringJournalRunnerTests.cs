@@ -6,8 +6,8 @@ using Meridian.FinancialOperations.FundAdministration;
 using Meridian.Ledger;
 using Meridian.Storage.Ledger;
 using Meridian.Ui.Shared.Services;
-using Moq;
 using Npgsql;
+using NSubstitute;
 using Xunit;
 
 namespace Meridian.Tests.Ui;
@@ -482,15 +482,15 @@ public sealed class RecurringJournalRunnerTests : IDisposable
         var audit = new FileAccountingConfigurationStore(Path.Combine(_root, "audit.json"));
         var configurationService = new AccountingConfigurationService(configuration, audit);
         var drafts = new FileManualJournalEntryDraftStore(Path.Combine(_root, "drafts.json"));
-        var ledger = new Mock<ILedgerJournalStore>(MockBehavior.Strict);
-        ledger.Setup(value => value.GetPeriodAsync(Guid.Parse(Period), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new LedgerAccountingPeriod(Guid.Parse(Period), Book, 2026, 7, "July 2026",
+        var ledger = Substitute.For<ILedgerJournalStore>();
+        ledger.GetPeriodAsync(Guid.Parse(Period), Arg.Any<CancellationToken>())
+            .Returns(new LedgerAccountingPeriod(Guid.Parse(Period), Book, 2026, 7, "July 2026",
                 Date, Date.AddMonths(1).AddDays(-1), "Open", Now, null, 1));
         if (includeCorrectionPeriod)
-            ledger.Setup(value => value.GetPeriodAsync(Guid.Parse(CorrectionPeriod), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new LedgerAccountingPeriod(Guid.Parse(CorrectionPeriod), Book, 2026, 8, "August 2026",
+            ledger.GetPeriodAsync(Guid.Parse(CorrectionPeriod), Arg.Any<CancellationToken>())
+                .Returns(new LedgerAccountingPeriod(Guid.Parse(CorrectionPeriod), Book, 2026, 8, "August 2026",
                     Date.AddMonths(1), Date.AddMonths(2).AddDays(-1), "Open", Now, null, 1));
-        var workbench = new ManualJournalEntryWorkbenchService(drafts, configurationService, audit, journalStore: ledger.Object,
+        var workbench = new ManualJournalEntryWorkbenchService(drafts, configurationService, audit, journalStore: ledger,
             recurringStore: store ?? new FileRecurringJournalStore(StateDirectory));
         var intake = new AutomatedJournalDraftIntakeService(workbench, drafts, configurationService);
         return new(new RecurringJournalRunner(store ?? new FileRecurringJournalStore(StateDirectory), intake, drafts,

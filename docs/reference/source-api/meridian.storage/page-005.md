@@ -6,112 +6,14 @@
 
 Each entry retains source-declared members and XML summaries. See the index for lexical scope limitations.
 
-## SourceType
-
-Qualified name: <code>Meridian.Storage.Interfaces.SourceType</code>. Kind: `enum`.
-
-Source: [src/Meridian.Storage/Interfaces/ISourceRegistry.cs:68](../../../../src/Meridian.Storage/Interfaces/ISourceRegistry.cs#L68).
-
-Type of data source.
-
-```csharp
-public enum SourceType : byte
-```
-
-Enum declarations:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>Live</code> | [src/Meridian.Storage/Interfaces/ISourceRegistry.cs:71](../../../../src/Meridian.Storage/Interfaces/ISourceRegistry.cs#L71) | Live real-time data source. |
-| <code>Historical</code> | [src/Meridian.Storage/Interfaces/ISourceRegistry.cs:73](../../../../src/Meridian.Storage/Interfaces/ISourceRegistry.cs#L73) | Historical backfill data source. |
-| <code>Consolidated</code> | [src/Meridian.Storage/Interfaces/ISourceRegistry.cs:75](../../../../src/Meridian.Storage/Interfaces/ISourceRegistry.cs#L75) | Consolidated/derived data source. |
-
-## SymbolInfo
-
-Qualified name: <code>Meridian.Storage.Interfaces.SymbolInfo</code>. Kind: `record`.
-
-Source: [src/Meridian.Storage/Interfaces/ISourceRegistry.cs:81](../../../../src/Meridian.Storage/Interfaces/ISourceRegistry.cs#L81).
-
-Information about a symbol.
-
-```csharp
-public sealed record SymbolInfo(string Symbol, string Canonical, string[]? Aliases = null, string? AssetClass = null, string? Exchange = null, string? Currency = null, string? Sedol = null, string? Isin = null, string? Figi = null, string? Sector = null, string? Industry = null, Dictionary<string, string>? Metadata = null);
-```
-
-## AccountingPostingCommandValidator
-
-Qualified name: <code>Meridian.Storage.Ledger.AccountingPostingCommandValidator</code>. Kind: `class`.
-
-Source: [src/Meridian.Storage/Ledger/AccountingPostingCommandValidator.cs:15](../../../../src/Meridian.Storage/Ledger/AccountingPostingCommandValidator.cs#L15).
-
-Normalizes ledger posting commands and validates their required identities and accounting context.
-
-```csharp
-public static class AccountingPostingCommandValidator
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public static LedgerJournalEntryWrite NormalizeAndValidate(LedgerJournalEntryWrite write, bool requirePostingCommand = false, bool requireExpectedVersion = false, bool allowPreparerAttestation = false);</code> | [src/Meridian.Storage/Ledger/AccountingPostingCommandValidator.cs:22](../../../../src/Meridian.Storage/Ledger/AccountingPostingCommandValidator.cs#L22) |  |
-| <code>public static string? ReadRetainedPostingActor(JournalEntryMetadata metadata);</code> | [src/Meridian.Storage/Ledger/AccountingPostingCommandValidator.cs:843](../../../../src/Meridian.Storage/Ledger/AccountingPostingCommandValidator.cs#L843) | Unversioned legacy metadata never supplies command actor attribution. |
-
-## AtomicLotReferenceVersions
-
-Qualified name: <code>Meridian.Storage.Ledger.AtomicLotReferenceVersions</code>. Kind: `record`.
-
-Source: [src/Meridian.Storage/Ledger/ILedgerJournalStore.cs:504](../../../../src/Meridian.Storage/Ledger/ILedgerJournalStore.cs#L504).
-
-Approved reference versions bound to a new acquisition or disposal command.
-
-```csharp
-public sealed record AtomicLotReferenceVersions(long SecurityMasterVersion, long BookPositionVersion);
-```
-
-## AtomicTaxLotJournalCommand
-
-Qualified name: <code>Meridian.Storage.Ledger.AtomicTaxLotJournalCommand</code>. Kind: `record`.
-
-Source: [src/Meridian.Storage/Ledger/ILedgerJournalStore.cs:506](../../../../src/Meridian.Storage/Ledger/ILedgerJournalStore.cs#L506).
-
-```csharp
-public sealed record AtomicTaxLotJournalCommand(Guid MutationBatchId, Guid LedgerBookId, LedgerJournalEntryWrite Journal, Guid SourceEventId, string IdempotencyKey, string CanonicalFingerprint, long ExpectedPeriodVersion, AtomicTaxLotMutationKind MutationKind, IReadOnlyList<RetainedEvidenceIdentityDto> RetainedEvidence, LedgerTaxLotRecord? AcquisitionLot = null, IReadOnlyList<LedgerTaxLotDisposalSelection>? DisposalSelections = null, Guid? CorrectsMutationBatchId = null, string? ReliefMethod = null, string? PolicyRevision = null, [property : JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] decimal? DisposalSalePrice = null, [property : JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Meridian.Contracts.Accounting.Lots.OpenLotAmortizationInstructionDto? Amortization = null, [property : JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Meridian.Contracts.Accounting.Lots.OpenLotSuccessorInstructionDto? CorporateAction = null, [property : JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Meridian.Contracts.Accounting.Lots.OpenLotCapitalReturnInstructionDto? CapitalReturn = null, [property : JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] OpenLotDirection Direction = OpenLotDirection.Long, [property : JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AtomicLotReferenceVersions? ReferenceVersions = null, [property : JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Meridian.Contracts.Accounting.Lots.OpenLotFactorPaydownInstructionDto? FactorPaydown = null)
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public static AtomicTaxLotJournalCommand Create(Guid mutationBatchId, Guid ledgerBookId, LedgerJournalEntryWrite journal, Guid sourceEventId, string idempotencyKey, long expectedPeriodVersion, AtomicTaxLotMutationKind mutationKind, IReadOnlyList&lt;RetainedEvidenceIdentityDto&gt; retainedEvidence, LedgerTaxLotRecord? acquisitionLot = null, IReadOnlyList&lt;LedgerTaxLotDisposalSelection&gt;? disposalSelections = null, Guid? correctsMutationBatchId = null, string? reliefMethod = null, string? policyRevision = null, decimal? disposalSalePrice = null, Meridian.Contracts.Accounting.Lots.OpenLotAmortizationInstructionDto? amortization = null, Meridian.Contracts.Accounting.Lots.OpenLotSuccessorInstructionDto? corporateAction = null, Meridian.Contracts.Accounting.Lots.OpenLotCapitalReturnInstructionDto? capitalReturn = null, OpenLotDirection direction = OpenLotDirection.Long, AtomicLotReferenceVersions? referenceVersions = null, Meridian.Contracts.Accounting.Lots.OpenLotFactorPaydownInstructionDto? factorPaydown = null);</code> | [src/Meridian.Storage/Ledger/ILedgerJournalStore.cs:536](../../../../src/Meridian.Storage/Ledger/ILedgerJournalStore.cs#L536) |  |
-| <code>public AtomicTaxLotJournalCommand WithComputedFingerprint() =&gt; …;</code> | [src/Meridian.Storage/Ledger/ILedgerJournalStore.cs:583](../../../../src/Meridian.Storage/Ledger/ILedgerJournalStore.cs#L583) |  |
-
-## AtomicTaxLotJournalFingerprint
-
-Qualified name: <code>Meridian.Storage.Ledger.AtomicTaxLotJournalFingerprint</code>. Kind: `class`.
-
-Source: [src/Meridian.Storage/Ledger/AtomicTaxLotJournalFingerprint.cs:16](../../../../src/Meridian.Storage/Ledger/AtomicTaxLotJournalFingerprint.cs#L16).
-
-Produces the stable identity for an atomic journal/tax-lot command. The supplied fingerprint is deliberately excluded, so AtomicTaxLotJournalCommand.WithComputedFingerprint can never recursively hash an already populated value.
-
-```csharp
-public static class AtomicTaxLotJournalFingerprint
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public static string Compute(AtomicTaxLotJournalCommand command);</code> | [src/Meridian.Storage/Ledger/AtomicTaxLotJournalFingerprint.cs:20](../../../../src/Meridian.Storage/Ledger/AtomicTaxLotJournalFingerprint.cs#L20) |  |
-
 ## AtomicTaxLotJournalResult
 
 Qualified name: <code>Meridian.Storage.Ledger.AtomicTaxLotJournalResult</code>. Kind: `record`.
 
-Source: [src/Meridian.Storage/Ledger/ILedgerJournalStore.cs:614](../../../../src/Meridian.Storage/Ledger/ILedgerJournalStore.cs#L614).
+Source: [src/Meridian.Storage/Ledger/ILedgerJournalStore.cs:646](../../../../src/Meridian.Storage/Ledger/ILedgerJournalStore.cs#L646).
 
 ```csharp
-public sealed record AtomicTaxLotJournalResult(Guid MutationBatchId, AtomicTaxLotMutationKind MutationKind, string CanonicalFingerprint, bool IsExactReplay, LedgerJournalEntryRecord Journal, IReadOnlyList<LedgerTaxLotRecord> MutatedLots, IReadOnlyList<LedgerTaxLotMutationRecord> Mutations, IReadOnlyList<RetainedEvidenceIdentityDto> RetainedEvidence, Guid? CorrectsMutationBatchId = null, string? ReliefMethod = null, string? PolicyRevision = null, [property : JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Meridian.Contracts.Accounting.Lots.OpenLotSuccessorInstructionDto? CorporateAction = null, [property : JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Meridian.Contracts.Accounting.Lots.OpenLotCapitalReturnInstructionDto? CapitalReturn = null, [property : JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Meridian.Contracts.Accounting.Lots.OpenLotFactorPaydownInstructionDto? FactorPaydown = null);
+public sealed record AtomicTaxLotJournalResult(Guid MutationBatchId, AtomicTaxLotMutationKind MutationKind, string CanonicalFingerprint, bool IsExactReplay, LedgerJournalEntryRecord Journal, IReadOnlyList<LedgerTaxLotRecord> MutatedLots, IReadOnlyList<LedgerTaxLotMutationRecord> Mutations, IReadOnlyList<RetainedEvidenceIdentityDto> RetainedEvidence, Guid? CorrectsMutationBatchId = null, string? ReliefMethod = null, string? PolicyRevision = null, [property : JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Meridian.Contracts.Accounting.Lots.OpenLotSuccessorInstructionDto? CorporateAction = null, [property : JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Meridian.Contracts.Accounting.Lots.OpenLotCapitalReturnInstructionDto? CapitalReturn = null, [property : JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Meridian.Contracts.Accounting.Lots.OpenLotFactorPaydownInstructionDto? FactorPaydown = null, [property : JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] LedgerAccountRekeyInstruction? AccountRekey = null);
 ```
 
 ## AtomicTaxLotMutationKind
@@ -135,6 +37,7 @@ Enum declarations:
 | <code>CorporateAction = 4</code> | [src/Meridian.Storage/Ledger/ILedgerJournalStore.cs:485](../../../../src/Meridian.Storage/Ledger/ILedgerJournalStore.cs#L485) |  |
 | <code>CapitalReturn = 5</code> | [src/Meridian.Storage/Ledger/ILedgerJournalStore.cs:486](../../../../src/Meridian.Storage/Ledger/ILedgerJournalStore.cs#L486) |  |
 | <code>FactorPaydown = 6</code> | [src/Meridian.Storage/Ledger/ILedgerJournalStore.cs:489](../../../../src/Meridian.Storage/Ledger/ILedgerJournalStore.cs#L489) |  |
+| <code>AccountRekey = 7</code> | [src/Meridian.Storage/Ledger/ILedgerJournalStore.cs:492](../../../../src/Meridian.Storage/Ledger/ILedgerJournalStore.cs#L492) |  |
 
 ## CanonicalDisposalHistoryProjector
 
@@ -623,6 +526,41 @@ Declared public members:
 | <code>public async Task&lt;LegacyIntercompanyAttributionDto&gt; AppendAsync(LegacyIntercompanyAttributionDto attribution, Guid? expectedPreviousAttributionId, CancellationToken ct = default);</code> | [src/Meridian.Storage/Ledger/FileLegacyIntercompanyAttributionStore.cs:26](../../../../src/Meridian.Storage/Ledger/FileLegacyIntercompanyAttributionStore.cs#L26) |  |
 | <code>public async Task&lt;IAsyncDisposable&gt; AcquireAuthorityLeaseAsync(CancellationToken ct = default);</code> | [src/Meridian.Storage/Ledger/FileLegacyIntercompanyAttributionStore.cs:51](../../../../src/Meridian.Storage/Ledger/FileLegacyIntercompanyAttributionStore.cs#L51) |  |
 
+## FileTradeFillLedgerJournalStore
+
+Qualified name: <code>Meridian.Storage.Ledger.FileTradeFillLedgerJournalStore</code>. Kind: `class`.
+
+Source: [src/Meridian.Storage/Ledger/FileTradeFillLedgerJournalStore.cs:33](../../../../src/Meridian.Storage/Ledger/FileTradeFillLedgerJournalStore.cs#L33).
+
+File-backed journal store for execution trade-fill postings when no Postgres ledger is configured. Journal entries live in a hash-chained FileLedgerJournalLog; the posting envelope that the governed posting path compares on replay (aggregate, period, command, policy, rule and source identities) lives in a separate fsynced write-ahead log.
+
+```csharp
+public sealed class FileTradeFillLedgerJournalStore : ILedgerJournalStore, ILedgerPostingIdentityCollisionLookup, IAsyncDisposable
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public FileTradeFillLedgerJournalStore(string directory, string scopeId, LedgerPolicy? policy);</code> | [src/Meridian.Storage/Ledger/FileTradeFillLedgerJournalStore.cs:57](../../../../src/Meridian.Storage/Ledger/FileTradeFillLedgerJournalStore.cs#L57) |  |
+| <code>public string RootDirectory { get; }</code> | [src/Meridian.Storage/Ledger/FileTradeFillLedgerJournalStore.cs:74](../../../../src/Meridian.Storage/Ledger/FileTradeFillLedgerJournalStore.cs#L74) | Directory that holds this scope&#x27;s envelope WAL and journal. |
+| <code>public string ScopeId { get; }</code> | [src/Meridian.Storage/Ledger/FileTradeFillLedgerJournalStore.cs:77](../../../../src/Meridian.Storage/Ledger/FileTradeFillLedgerJournalStore.cs#L77) | Posting scope the journal belongs to. |
+| <code>public static string DirectoryFor(string root, string scopeId);</code> | [src/Meridian.Storage/Ledger/FileTradeFillLedgerJournalStore.cs:83](../../../../src/Meridian.Storage/Ledger/FileTradeFillLedgerJournalStore.cs#L83) | Default directory for scopeId under root. Scopes are hashed so any scope id is a safe directory name and two scopes can never share a journal. |
+| <code>public async Task&lt;LedgerJournalChainVerification&gt; VerifyAsync(CancellationToken ct = default);</code> | [src/Meridian.Storage/Ledger/FileTradeFillLedgerJournalStore.cs:95](../../../../src/Meridian.Storage/Ledger/FileTradeFillLedgerJournalStore.cs#L95) | Loads and verifies the journal chain and its envelope bindings. Call before the host starts so a damaged ledger stops startup instead of surfacing on the first fill. |
+| <code>public async Task&lt;global::Meridian.Ledger.Ledger&gt; LoadLedgerAsync(CancellationToken ct = default);</code> | [src/Meridian.Storage/Ledger/FileTradeFillLedgerJournalStore.cs:114](../../../../src/Meridian.Storage/Ledger/FileTradeFillLedgerJournalStore.cs#L114) | Returns a fresh ledger rebuilt from every retained journal, in posting order. |
+| <code>public async Task&lt;IReadOnlyList&lt;LedgerJournalEntryRecord&gt;&gt; GetAllAsync(CancellationToken ct = default);</code> | [src/Meridian.Storage/Ledger/FileTradeFillLedgerJournalStore.cs:129](../../../../src/Meridian.Storage/Ledger/FileTradeFillLedgerJournalStore.cs#L129) | Every retained journal record, in posting order. |
+| <code>public async Task AppendAsync(LedgerJournalEntryWrite entry, CancellationToken ct = default);</code> | [src/Meridian.Storage/Ledger/FileTradeFillLedgerJournalStore.cs:144](../../../../src/Meridian.Storage/Ledger/FileTradeFillLedgerJournalStore.cs#L144) |  |
+| <code>public async Task&lt;IReadOnlyList&lt;LedgerJournalEntryRecord&gt;&gt; FindPostingIdentityCollisionsAsync(LedgerPostingIdentity identity, CancellationToken ct = default);</code> | [src/Meridian.Storage/Ledger/FileTradeFillLedgerJournalStore.cs:194](../../../../src/Meridian.Storage/Ledger/FileTradeFillLedgerJournalStore.cs#L194) |  |
+| <code>public async Task&lt;IReadOnlyList&lt;LedgerJournalEntryRecord&gt;&gt; GetByAggregateAsync(Guid aggregateId, CancellationToken ct = default);</code> | [src/Meridian.Storage/Ledger/FileTradeFillLedgerJournalStore.cs:214](../../../../src/Meridian.Storage/Ledger/FileTradeFillLedgerJournalStore.cs#L214) |  |
+| <code>public async Task&lt;IReadOnlyList&lt;LedgerJournalEntryRecord&gt;&gt; GetByPeriodAsync(Guid periodId, CancellationToken ct = default);</code> | [src/Meridian.Storage/Ledger/FileTradeFillLedgerJournalStore.cs:229](../../../../src/Meridian.Storage/Ledger/FileTradeFillLedgerJournalStore.cs#L229) |  |
+| <code>public Task&lt;LedgerAccountingPeriod?&gt; GetPeriodAsync(Guid periodId, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Storage/Ledger/FileTradeFillLedgerJournalStore.cs:244](../../../../src/Meridian.Storage/Ledger/FileTradeFillLedgerJournalStore.cs#L244) |  |
+| <code>public Task&lt;IReadOnlyList&lt;LedgerAccountingPeriod&gt;&gt; ListPeriodsAsync(Guid? ledgerBookId = null, string? status = null, string? fundProfileId = null, Guid? fundStructureNodeId = null, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Storage/Ledger/FileTradeFillLedgerJournalStore.cs:248](../../../../src/Meridian.Storage/Ledger/FileTradeFillLedgerJournalStore.cs#L248) |  |
+| <code>public Task&lt;LedgerAccountingPeriod&gt; SavePeriodAsync(LedgerAccountingPeriod period, long expectedVersion, PeriodCloseEventRecord? closeEvent = null, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Storage/Ledger/FileTradeFillLedgerJournalStore.cs:257](../../../../src/Meridian.Storage/Ledger/FileTradeFillLedgerJournalStore.cs#L257) |  |
+| <code>public Task&lt;LedgerBookRecord?&gt; GetLedgerBookAsync(Guid ledgerBookId, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Storage/Ledger/FileTradeFillLedgerJournalStore.cs:265](../../../../src/Meridian.Storage/Ledger/FileTradeFillLedgerJournalStore.cs#L265) |  |
+| <code>public Task&lt;IReadOnlyList&lt;LedgerBookRecord&gt;&gt; ListLedgerBooksAsync(string? fundProfileId = null, Guid? fundStructureNodeId = null, FundStructureNodeKindDto? fundStructureNodeKind = null, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Storage/Ledger/FileTradeFillLedgerJournalStore.cs:269](../../../../src/Meridian.Storage/Ledger/FileTradeFillLedgerJournalStore.cs#L269) |  |
+| <code>public Task&lt;LedgerBookRecord&gt; SaveLedgerBookAsync(LedgerBookRecord book, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Storage/Ledger/FileTradeFillLedgerJournalStore.cs:277](../../../../src/Meridian.Storage/Ledger/FileTradeFillLedgerJournalStore.cs#L277) |  |
+| <code>public async ValueTask DisposeAsync();</code> | [src/Meridian.Storage/Ledger/FileTradeFillLedgerJournalStore.cs:366](../../../../src/Meridian.Storage/Ledger/FileTradeFillLedgerJournalStore.cs#L366) |  |
+
 ## FiscalYearCloseProjection
 
 Qualified name: <code>Meridian.Storage.Ledger.FiscalYearCloseProjection</code>. Kind: `class`.
@@ -924,3 +862,98 @@ Declared public members:
 | Declaration | Source | Summary |
 | --- | --- | --- |
 | <code>Task&lt;GovernedLedgerPostingResult&gt; PostAsync(LedgerJournalEntryWrite write, CancellationToken ct = default);</code> | [src/Meridian.Storage/Ledger/GovernedLedgerPostingTarget.cs:15](../../../../src/Meridian.Storage/Ledger/GovernedLedgerPostingTarget.cs#L15) |  |
+
+## IImpactDependencyGuard
+
+Qualified name: <code>Meridian.Storage.Ledger.IImpactDependencyGuard</code>. Kind: `interface`.
+
+Source: [src/Meridian.Storage/Ledger/IImpactDependencyGuard.cs:4](../../../../src/Meridian.Storage/Ledger/IImpactDependencyGuard.cs#L4).
+
+Fences authoritative ledger mutations while a reference-data review transition commits.
+
+```csharp
+public interface IImpactDependencyGuard
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>Task&lt;IAsyncDisposable&gt; AcquireImpactDependencyLeaseAsync(string tenantId, string fundProfileId, CancellationToken ct = default);</code> | [src/Meridian.Storage/Ledger/IImpactDependencyGuard.cs:6](../../../../src/Meridian.Storage/Ledger/IImpactDependencyGuard.cs#L6) |  |
+
+## IIntercompanyAgreementBatchPostingAuthority
+
+Qualified name: <code>Meridian.Storage.Ledger.IIntercompanyAgreementBatchPostingAuthority</code>. Kind: `interface`.
+
+Source: [src/Meridian.Storage/Ledger/IIntercompanyAgreementPostingAuthority.cs:14](../../../../src/Meridian.Storage/Ledger/IIntercompanyAgreementPostingAuthority.cs#L14).
+
+Validates a transaction&#x27;s union of agreement IDs under one sorted retained lease.
+
+```csharp
+public interface IIntercompanyAgreementBatchPostingAuthority : IIntercompanyAgreementPostingAuthority
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>Task&lt;IAsyncDisposable&gt; AcquireValidatedBatchLeaseAsync(IReadOnlyList&lt;IntercompanyAgreementPostingRequest&gt; requests, CancellationToken ct = default);</code> | [src/Meridian.Storage/Ledger/IIntercompanyAgreementPostingAuthority.cs:16](../../../../src/Meridian.Storage/Ledger/IIntercompanyAgreementPostingAuthority.cs#L16) |  |
+
+## IIntercompanyAgreementJournalValidation
+
+Qualified name: <code>Meridian.Storage.Ledger.IIntercompanyAgreementJournalValidation</code>. Kind: `interface`.
+
+Source: [src/Meridian.Storage/Ledger/IIntercompanyAgreementPostingAuthority.cs:21](../../../../src/Meridian.Storage/Ledger/IIntercompanyAgreementPostingAuthority.cs#L21).
+
+Read-only preparation/review validation using the same authority as durable append.
+
+```csharp
+public interface IIntercompanyAgreementJournalValidation
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>Task ValidateIntercompanyAgreementReferencesAsync(LedgerJournalEntryWrite write, CancellationToken ct = default);</code> | [src/Meridian.Storage/Ledger/IIntercompanyAgreementPostingAuthority.cs:23](../../../../src/Meridian.Storage/Ledger/IIntercompanyAgreementPostingAuthority.cs#L23) |  |
+
+## IIntercompanyAgreementPostingAuthority
+
+Qualified name: <code>Meridian.Storage.Ledger.IIntercompanyAgreementPostingAuthority</code>. Kind: `interface`.
+
+Source: [src/Meridian.Storage/Ledger/IIntercompanyAgreementPostingAuthority.cs:6](../../../../src/Meridian.Storage/Ledger/IIntercompanyAgreementPostingAuthority.cs#L6).
+
+Checks approved agreement authority and retains exclusion against amendments through ledger commit.
+
+```csharp
+public interface IIntercompanyAgreementPostingAuthority
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>Task&lt;IAsyncDisposable&gt; AcquireValidatedLeaseAsync(IntercompanyAgreementPostingRequest request, CancellationToken ct = default);</code> | [src/Meridian.Storage/Ledger/IIntercompanyAgreementPostingAuthority.cs:8](../../../../src/Meridian.Storage/Ledger/IIntercompanyAgreementPostingAuthority.cs#L8) |  |
+
+## IIntercompanyProposalStore
+
+Qualified name: <code>Meridian.Storage.Ledger.IIntercompanyProposalStore</code>. Kind: `interface`.
+
+Source: [src/Meridian.Storage/Ledger/IIntercompanyProposalStore.cs:5](../../../../src/Meridian.Storage/Ledger/IIntercompanyProposalStore.cs#L5).
+
+```csharp
+public interface IIntercompanyProposalStore
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>Task&lt;IReadOnlyList&lt;IntercompanyProposalDto&gt;&gt; ListAsync(string tenantId, Guid sourceBookId, CancellationToken ct = default);</code> | [src/Meridian.Storage/Ledger/IIntercompanyProposalStore.cs:7](../../../../src/Meridian.Storage/Ledger/IIntercompanyProposalStore.cs#L7) |  |
+| <code>Task&lt;IntercompanyProposalDto?&gt; GetAsync(string tenantId, Guid proposalId, CancellationToken ct = default);</code> | [src/Meridian.Storage/Ledger/IIntercompanyProposalStore.cs:8](../../../../src/Meridian.Storage/Ledger/IIntercompanyProposalStore.cs#L8) |  |
+| <code>Task&lt;IReadOnlyList&lt;IntercompanyProposalDto&gt;&gt; ClaimAsync(string workerId, int limit, TimeSpan lease, CancellationToken ct = default);</code> | [src/Meridian.Storage/Ledger/IIntercompanyProposalStore.cs:10](../../../../src/Meridian.Storage/Ledger/IIntercompanyProposalStore.cs#L10) | Trusted background-only claim; tenant identity comes from the retained source row. |
+| <code>Task CompleteAsync(string tenantId, Guid proposalId, string claimToken, Guid targetBookId, Guid targetJournalId, CancellationToken ct = default);</code> | [src/Meridian.Storage/Ledger/IIntercompanyProposalStore.cs:11](../../../../src/Meridian.Storage/Ledger/IIntercompanyProposalStore.cs#L11) |  |
+| <code>Task FailAsync(string tenantId, Guid proposalId, string claimToken, string error, CancellationToken ct = default);</code> | [src/Meridian.Storage/Ledger/IIntercompanyProposalStore.cs:13](../../../../src/Meridian.Storage/Ledger/IIntercompanyProposalStore.cs#L13) |  |
+| <code>Task LinkAsync(string tenantId, Guid proposalId, LinkIntercompanyCounterpartRequest request, string actor, CancellationToken ct = default);</code> | [src/Meridian.Storage/Ledger/IIntercompanyProposalStore.cs:14](../../../../src/Meridian.Storage/Ledger/IIntercompanyProposalStore.cs#L14) |  |
+| <code>Task LinkRejectedDraftAsync(string tenantId, Guid proposalId, LinkIntercompanyCounterpartRequest request, string actor, RejectedIntercompanyDraftEvidenceDto rejectedDraft, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Storage/Ledger/IIntercompanyProposalStore.cs:16](../../../../src/Meridian.Storage/Ledger/IIntercompanyProposalStore.cs#L16) |  |
+| <code>Task RetryAsync(string tenantId, Guid proposalId, RetryIntercompanyProposalRequest request, string actor, CancellationToken ct = default);</code> | [src/Meridian.Storage/Ledger/IIntercompanyProposalStore.cs:19](../../../../src/Meridian.Storage/Ledger/IIntercompanyProposalStore.cs#L19) |  |

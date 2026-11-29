@@ -6,7 +6,7 @@ using Meridian.Contracts.Workstation;
 using Meridian.ReferenceData.SecurityMaster;
 using Meridian.Storage.SecurityMaster;
 using Microsoft.Extensions.Logging.Abstractions;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Tests.SecurityMaster.Workbench;
 
@@ -170,31 +170,27 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
         var revision = (await harness.Revisions.GetAsync(result.RevisionId))!;
         revision.FieldPath.Should().Be("assetSpecificTerms.issuerName");
         revision.FieldValue.Should().Be("ACME Holdings");
-        harness.Overrides.Verify(
-            o => o.PatchAsync(
+        _ = harness.Overrides.Received(1).PatchAsync(
                 SecurityId,
-                It.Is<OperatorOverridesPatchRequest>(p =>
+                Arg.Is<OperatorOverridesPatchRequest>(p =>
                     p.SetValues != null
                     && p.SetValues.Count == 1
                     && p.SetValues["assetSpecificTerms.issuerName"] == "ACME Holdings"),
                 "ops.analyst",
-                It.IsAny<CancellationToken>(),
-                It.IsAny<long?>()),
-            Times.Once);
-        harness.FieldProvenance.Verify(
-            p => p.UpsertAsync(
-                It.Is<SecurityFieldProvenanceRecord>(r => r.FieldPath == "assetSpecificTerms.issuerName"),
-                It.IsAny<CancellationToken>()),
-            Times.Once);
+                Arg.Any<CancellationToken>(),
+                Arg.Any<long?>());
+        _ = harness.FieldProvenance.Received(1).UpsertAsync(
+                Arg.Is<SecurityFieldProvenanceRecord>(r => r.FieldPath == "assetSpecificTerms.issuerName"),
+                Arg.Any<CancellationToken>());
     }
 
     [Theory]
     [InlineData(0)]
     [InlineData(1)]
-    public async Task UpdateSecurityField_SwapLegsReplacementPopulatingALegBlock_IsRefusedAtSubmission(int legIndex)
+    public async Task UpdateSecurityField_SwapLegsReplacementDeclaringOnlyOneLeg_IsRefusedAtSubmission(int legIndex)
     {
-        // New legs revisions carrying a block can no longer stage, so only revisions staged before the
-        // deploy reach the merge refusal (see the merge-handler tests and the publish drain below).
+        // The vanilla profile requires a complete declaration on both legs. A valid unit on only
+        // one leg cannot stage a partial upgrade of the legacy swap.
         var harness = new Harness(currentVersion: 3);
         harness.SetPassportAssetClass("Swap");
         harness.SetProjectionAssetTerms("Swap", AheadOfWriteFixtures.Parse(AheadOfWriteFixtures.SwapAtWriteVersion));
@@ -203,7 +199,7 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
             SecurityId: SecurityId,
             ExpectedVersion: 3,
             FieldPath: AheadOfWriteFixtures.LegsPath,
-            NewValue: AheadOfWriteFixtures.SwapLegsWith(legIndex, AheadOfWriteFixtures.PopulatedLegBlock),
+            NewValue: AheadOfWriteFixtures.SwapLegsWith(legIndex, """{"couponRateUnit":"Percent"}"""),
             EffectiveFrom: DateTimeOffset.UtcNow,
             Actor: "ops.analyst",
             Justification: "Leg schedule conventions from the confirmation.");
@@ -212,18 +208,16 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
             .Should().ThrowAsync<ArgumentException>();
 
         refused.Which.Message.Should().Be(
-            $"{AheadOfWriteFixtures.NotYetWritableReason("Swap", $"legs[{legIndex}].scheduleConventions", sinceVersion: 2, writes: 1)} (Parameter 'request')");
+            "Each leg requires its own declared schedule conventions and rate unit. (Parameter 'request')");
         await AssertNothingStagedAsync(harness);
     }
 
     [Fact]
-    public async Task Publish_InFlightLegsRevisionPopulatingALegBlock_FailsInTheMergeAndStaysApproved()
+    public async Task Publish_InFlightLegsRevisionDeclaringOnlyOneLeg_FailsInTheMergeAndStaysApproved()
     {
-        // The in-flight drain of the 4a deploy notes: a legs revision staged and approved before this
-        // node refused leg blocks cannot publish here. The merge's amendment is refused for the
-        // populated block, the publish fails naming the merge handler, nothing reaches the canonical
-        // record, and the revision stays Approved.
-        var publish = await ApprovedLegsRevisionPublishAsync(AheadOfWriteFixtures.PopulatedLegBlock);
+        // An old approved revision still passes through current canonical admission: one declared
+        // leg cannot silently activate a complete vanilla profile, and a failed merge stays Approved.
+        var publish = await ApprovedLegsRevisionPublishAsync("""{"couponRateUnit":"Percent"}""");
 
         var failed = await publish.Harness.Service.Invoking(s => s.PublishRevisionAsync(publish.Request))
             .Should().ThrowAsync<SecurityMasterPublishFailedException>();
@@ -232,7 +226,7 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
         publish.Amender.Failures.Should().ContainSingle("the merge reached the canonical amend seam exactly once")
             .Which.Should().BeOfType<SecurityMasterWriteRefusedException>()
             .Which.Message.Should().Be(
-                AheadOfWriteFixtures.NotYetWritableReason("Swap", "legs[1].scheduleConventions", sinceVersion: 2, writes: 1));
+                "Each leg requires its own declared schedule conventions and rate unit.");
         (await publish.Revisions.GetAsync(publish.Request.RevisionId))!.State.Should().Be(SecurityMasterRevisionStateDto.Approved);
         publish.Canonical.Appended.Should().BeEmpty();
         publish.Canonical.Upserted.Should().BeEmpty();
@@ -291,16 +285,16 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
         // root scheduleConventions included.
         var catalog = StaticSecurityAssetProfileCatalog.CreateDefault();
         var revisions = new InMemorySecurityMasterRevisionStore();
-        var mergeStore = new Mock<ISecurityMasterStore>(MockBehavior.Loose);
+        var mergeStore = Substitute.For<ISecurityMasterStore>();
         var canonical = new CanonicalAmendHarness(mergeStore, catalog);
         var merge = new ApprovedFieldEditCanonicalMergeHandler(
-            revisions, NullLogger<ApprovedFieldEditCanonicalMergeHandler>.Instance, mergeStore.Object, canonical.Service,
+            revisions, NullLogger<ApprovedFieldEditCanonicalMergeHandler>.Instance, mergeStore, canonical.Service,
             assetProfileCatalog: catalog);
         var harness = new Harness(currentVersion: 3, handlers: [merge], assetProfileCatalog: catalog, revisions: revisions);
         harness.SetPassportAssetClass("StructuredCredit");
         harness.SetProjectionAssetTerms("StructuredCredit", AheadOfWriteFixtures.Parse(ProfileBackedStructuredCreditEnvelope));
         // The pinned profile requires CUSIP coverage for the canonical write, so the stored record carries one.
-        var projection = (await harness.ProjectionStore.Object.GetProjectionAsync(SecurityId))! with
+        var projection = (await harness.ProjectionStore.GetProjectionAsync(SecurityId))! with
         {
             Identifiers =
             [
@@ -308,8 +302,8 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
                 new SecurityIdentifierDto(SecurityIdentifierKind.InternalCode, "CUST-1", true, DateTimeOffset.UtcNow.AddDays(-30))
             ]
         };
-        harness.ProjectionStore.Setup(s => s.GetProjectionAsync(SecurityId, It.IsAny<CancellationToken>())).ReturnsAsync(projection);
-        mergeStore.Setup(s => s.GetProjectionAsync(SecurityId, It.IsAny<CancellationToken>())).ReturnsAsync(projection);
+        harness.ProjectionStore.GetProjectionAsync(SecurityId, Arg.Any<CancellationToken>()).Returns(projection);
+        mergeStore.GetProjectionAsync(SecurityId, Arg.Any<CancellationToken>()).Returns(projection);
 
         const string fieldPath = "assetSpecificTerms.profileFields.scheduleConventions";
         var staged = await harness.Service.UpdateSecurityFieldAsync(ProfileFieldEdit(fieldPath, EditedProfileConventions));
@@ -346,17 +340,17 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
         envelope["putSchedule"] = JsonNode.Parse(ProfilePutSchedule);
         var catalog = StaticSecurityAssetProfileCatalog.CreateDefault();
         var revisions = new InMemorySecurityMasterRevisionStore();
-        var mergeStore = new Mock<ISecurityMasterStore>(MockBehavior.Loose);
+        var mergeStore = Substitute.For<ISecurityMasterStore>();
         var canonical = new CanonicalAmendHarness(mergeStore, catalog);
         var amender = new RecordingAmender(canonical.Service);
         var merge = new ApprovedFieldEditCanonicalMergeHandler(
-            revisions, NullLogger<ApprovedFieldEditCanonicalMergeHandler>.Instance, mergeStore.Object, amender,
+            revisions, NullLogger<ApprovedFieldEditCanonicalMergeHandler>.Instance, mergeStore, amender,
             assetProfileCatalog: catalog);
         var harness = new Harness(currentVersion: 3, handlers: [merge], assetProfileCatalog: catalog, revisions: revisions);
         harness.SetPassportAssetClass("StructuredCredit");
         harness.SetProjectionAssetTerms("StructuredCredit", AheadOfWriteFixtures.Parse(envelope.ToJsonString()));
         // The pinned profile requires CUSIP coverage for the canonical write, so the stored record carries one.
-        var projection = (await harness.ProjectionStore.Object.GetProjectionAsync(SecurityId))! with
+        var projection = (await harness.ProjectionStore.GetProjectionAsync(SecurityId))! with
         {
             Identifiers =
             [
@@ -364,8 +358,8 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
                 new SecurityIdentifierDto(SecurityIdentifierKind.InternalCode, "CUST-1", true, DateTimeOffset.UtcNow.AddDays(-30))
             ]
         };
-        harness.ProjectionStore.Setup(s => s.GetProjectionAsync(SecurityId, It.IsAny<CancellationToken>())).ReturnsAsync(projection);
-        mergeStore.Setup(s => s.GetProjectionAsync(SecurityId, It.IsAny<CancellationToken>())).ReturnsAsync(projection);
+        harness.ProjectionStore.GetProjectionAsync(SecurityId, Arg.Any<CancellationToken>()).Returns(projection);
+        mergeStore.GetProjectionAsync(SecurityId, Arg.Any<CancellationToken>()).Returns(projection);
 
         var staged = await harness.Service.UpdateSecurityFieldAsync(ProfileFieldEdit(fieldPath, newValue));
 
@@ -496,15 +490,15 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
     private static async Task<ApprovedLegsPublish> ApprovedLegsRevisionPublishAsync(string legBlock)
     {
         var revisions = new InMemorySecurityMasterRevisionStore();
-        var mergeStore = new Mock<ISecurityMasterStore>(MockBehavior.Loose);
+        var mergeStore = Substitute.For<ISecurityMasterStore>();
         var canonical = new CanonicalAmendHarness(mergeStore);
         var amender = new RecordingAmender(canonical.Service);
         var merge = new ApprovedFieldEditCanonicalMergeHandler(
-            revisions, NullLogger<ApprovedFieldEditCanonicalMergeHandler>.Instance, mergeStore.Object, amender);
+            revisions, NullLogger<ApprovedFieldEditCanonicalMergeHandler>.Instance, mergeStore, amender);
         var harness = new Harness(currentVersion: 3, handlers: [merge], revisions: revisions);
         harness.SetProjectionAssetTerms("Swap", AheadOfWriteFixtures.Parse(AheadOfWriteFixtures.SwapAtWriteVersion));
-        var projection = await harness.ProjectionStore.Object.GetProjectionAsync(SecurityId);
-        mergeStore.Setup(s => s.GetProjectionAsync(SecurityId, It.IsAny<CancellationToken>())).ReturnsAsync(projection);
+        var projection = await harness.ProjectionStore.GetProjectionAsync(SecurityId);
+        mergeStore.GetProjectionAsync(SecurityId, Arg.Any<CancellationToken>()).Returns(projection);
 
         var draft = await revisions.CreateDraftAsync(
             SecurityId, "ops.analyst", AheadOfWriteFixtures.LegsPath, DateTimeOffset.UtcNow,
@@ -530,18 +524,10 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
     /// <summary>A refused edit leaves no override, draft revision, provenance row or event behind.</summary>
     private static async Task AssertNothingStagedAsync(Harness harness)
     {
-        harness.Overrides.Verify(
-            o => o.PatchAsync(It.IsAny<Guid>(), It.IsAny<OperatorOverridesPatchRequest>(), It.IsAny<string>(), It.IsAny<CancellationToken>(), It.IsAny<long?>()),
-            Times.Never,
-            "a refused edit must not stage an override");
+        _ = harness.Overrides.DidNotReceive().PatchAsync(Arg.Any<Guid>(), Arg.Any<OperatorOverridesPatchRequest>(), Arg.Any<string>(), Arg.Any<CancellationToken>(), Arg.Any<long?>());
         (await harness.Revisions.ListBySecurityAsync(SecurityId)).Should().BeEmpty("a refused edit must not open a draft revision");
-        harness.FieldProvenance.Verify(
-            p => p.UpsertAsync(It.IsAny<SecurityFieldProvenanceRecord>(), It.IsAny<CancellationToken>()),
-            Times.Never,
-            "a refused edit must not record operator provenance");
-        harness.FieldProvenance.Verify(
-            p => p.RemoveAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DateTimeOffset>(), It.IsAny<long?>(), It.IsAny<CancellationToken>()),
-            Times.Never);
+        _ = harness.FieldProvenance.DidNotReceive().UpsertAsync(Arg.Any<SecurityFieldProvenanceRecord>(), Arg.Any<CancellationToken>());
+        _ = harness.FieldProvenance.DidNotReceive().RemoveAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<DateTimeOffset>(), Arg.Any<long?>(), Arg.Any<CancellationToken>());
         harness.EventStore.Appends.Should().BeEmpty("field edits never append to the economic event stream");
     }
 }

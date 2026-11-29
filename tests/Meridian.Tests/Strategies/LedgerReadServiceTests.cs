@@ -6,7 +6,7 @@ using Meridian.Contracts.Workstation;
 using Meridian.Ledger;
 using Meridian.Strategies.Models;
 using Meridian.Strategies.Services;
-using Moq;
+using NSubstitute;
 using Xunit;
 using LedgerAccount = Meridian.Ledger.LedgerAccount;
 using LedgerAccountType = Meridian.Ledger.LedgerAccountType;
@@ -151,12 +151,11 @@ public sealed class LedgerReadServiceTests
             Status: SecurityStatusDto.Active,
             PrimaryIdentifier: "AAPL");
 
-        var lookup = new Mock<ISecurityReferenceLookup>();
-        lookup
-            .Setup(l => l.GetBySymbolAsync("AAPL", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(reference);
+        var lookup = Substitute.For<ISecurityReferenceLookup>();
+        lookup.GetBySymbolAsync("AAPL", Arg.Any<CancellationToken>())
+            .Returns(reference);
 
-        var service = new LedgerReadService(lookup.Object);
+        var service = new LedgerReadService(lookup);
         var summary = await service.BuildSummaryAsync(entry);
 
         summary.Should().NotBeNull();
@@ -173,12 +172,11 @@ public sealed class LedgerReadServiceTests
     public async Task BuildSummaryAsync_WithLookup_MissingSymbol_SecurityIsNull()
     {
         var entry = BuildCompletedRun(symbol: "AAPL");
-        var lookup = new Mock<ISecurityReferenceLookup>();
-        lookup
-            .Setup(l => l.GetBySymbolAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((WorkstationSecurityReference?)null);
+        var lookup = Substitute.For<ISecurityReferenceLookup>();
+        lookup.GetBySymbolAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns((WorkstationSecurityReference?)null);
 
-        var service = new LedgerReadService(lookup.Object);
+        var service = new LedgerReadService(lookup);
         var summary = await service.BuildSummaryAsync(entry);
 
         summary.Should().NotBeNull();
@@ -197,12 +195,11 @@ public sealed class LedgerReadServiceTests
             Status: SecurityStatusDto.Active,
             PrimaryIdentifier: "AAPL");
 
-        var lookup = new Mock<ISecurityReferenceLookup>();
-        lookup
-            .Setup(l => l.GetBySymbolAsync("AAPL", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(reference);
+        var lookup = Substitute.For<ISecurityReferenceLookup>();
+        lookup.GetBySymbolAsync("AAPL", Arg.Any<CancellationToken>())
+            .Returns(reference);
 
-        var service = new LedgerReadService(lookup.Object);
+        var service = new LedgerReadService(lookup);
         var summary = await service.BuildSummaryAsync(entry);
 
         summary.Should().NotBeNull();
@@ -225,18 +222,17 @@ public sealed class LedgerReadServiceTests
             Status: SecurityStatusDto.Active,
             PrimaryIdentifier: "AAPL");
 
-        var lookup = new Mock<ISecurityReferenceLookup>();
-        lookup
-            .Setup(l => l.GetByCanonicalAsync(
-                It.Is<SecurityReferenceLookupRequest>(request =>
+        var lookup = Substitute.For<ISecurityReferenceLookup>();
+        lookup.GetByCanonicalAsync(
+                Arg.Is<SecurityReferenceLookupRequest>(request =>
                     request.Symbol == "AAPL"
                     && request.SecurityId == securityId
                     && request.Venue == "XNAS"
                     && request.Source == "ledger-journal-metadata"),
-                It.IsAny<CancellationToken>()))
-            .ReturnsAsync(resolved);
+                Arg.Any<CancellationToken>())
+            .Returns(resolved);
 
-        var service = new LedgerReadService(lookup.Object);
+        var service = new LedgerReadService(lookup);
         var summary = await service.BuildSummaryAsync(entry);
 
         summary.Should().NotBeNull();
@@ -258,18 +254,17 @@ public sealed class LedgerReadServiceTests
             Status: SecurityStatusDto.Active,
             PrimaryIdentifier: "AAPL");
 
-        var lookup = new Mock<ISecurityReferenceLookup>();
-        lookup
-            .Setup(l => l.GetByCanonicalAsync(
-                It.Is<SecurityReferenceLookupRequest>(request =>
+        var lookup = Substitute.For<ISecurityReferenceLookup>();
+        lookup.GetByCanonicalAsync(
+                Arg.Is<SecurityReferenceLookupRequest>(request =>
                     request.Symbol == "AAPL"
                     && request.Venue == "ALPACA"
                     && request.SecurityId == null
                     && request.Source == "ledger-trial-balance"),
-                It.IsAny<CancellationToken>()))
-            .ReturnsAsync(resolved);
+                Arg.Any<CancellationToken>())
+            .Returns(resolved);
 
-        var service = new LedgerReadService(lookup.Object);
+        var service = new LedgerReadService(lookup);
         var summary = await service.BuildSummaryAsync(entry);
 
         summary.Should().NotBeNull();

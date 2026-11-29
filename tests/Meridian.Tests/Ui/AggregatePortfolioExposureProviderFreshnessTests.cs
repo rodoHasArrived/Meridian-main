@@ -6,7 +6,7 @@ using Meridian.Execution.PaperMatching;
 using Meridian.Risk;
 using Meridian.Strategies.Services;
 using Meridian.Ui.Shared.Services;
-using Moq;
+using NSubstitute;
 using Xunit;
 using OrderSide = Meridian.Execution.Sdk.OrderSide;
 
@@ -23,8 +23,8 @@ public sealed class AggregatePortfolioExposureProviderFreshnessTests
     [Fact]
     public void TriggerReference_SharesTheWindow_SoItDropsThePrintTheMatcherDrops()
     {
-        var aggregate = new Mock<IAggregatePortfolioService>();
-        aggregate.Setup(a => a.GetAggregatedPositions(null)).Returns([]);
+        var aggregate = Substitute.For<IAggregatePortfolioService>();
+        aggregate.GetAggregatedPositions(null).Returns([]);
 
         var cache = new LiveMarketDataCache();
         cache.RecordTrade("AAPL", new Trade(
@@ -34,7 +34,7 @@ public sealed class AggregatePortfolioExposureProviderFreshnessTests
 
         IPortfolioExposureProvider Guard(PaperObservationFreshnessPolicy? freshness) =>
             new AggregatePortfolioExposureProvider(
-                aggregate.Object,
+                aggregate,
                 clock: () => Now,
                 liveFeedAccessor: () => cache,
                 paperMatchingIsAuthoritative: () => true,

@@ -12,7 +12,7 @@ using Meridian.Storage.FundStructure;
 using Meridian.Storage.Ledger;
 using Meridian.Tests.TestSupport;
 using Meridian.Ui.Shared.Services;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Tests.Storage;
 
@@ -284,15 +284,15 @@ public sealed class IntercompanyAccrualPostAndDeliverPostgresTests
             await arrangements.AppendAsync(Tenant, 2, new(Guid.NewGuid(), new string('c', 64),
                 IntercompanyAccountingArrangementActionDto.Approve, "mapping-reviewer", ProfileStart, null, approved));
         }
-        var profiles = new IntercompanyAccountingArrangementService(arrangements, Mock.Of<IIntercompanyAccountingArrangementScopeAuthority>(),
+        var profiles = new IntercompanyAccountingArrangementService(arrangements, Substitute.For<IIntercompanyAccountingArrangementScopeAuthority>(),
             new IntercompanyAccountingArrangementLegalAuthority(agreements));
 
         var intercompany = new IntercompanyLedgerPostingAuthority(arrangements, profiles, bindings, database.AccountingConfigurationStore, plain, owners);
         // No fund cash accounts take part in this loan; the organization graph is read from the durable store.
-        var accounts = new Mock<IFundAccountService>();
-        accounts.Setup(service => service.QueryAccountsAsync(It.IsAny<AccountStructureQuery>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(Array.Empty<AccountSummaryDto>());
-        var structures = new PostgresFundStructureService(graph, accounts.Object, new FundStructurePolicyService(),
+        var accounts = Substitute.For<IFundAccountService>();
+        accounts.QueryAccountsAsync(Arg.Any<AccountStructureQuery>(), Arg.Any<CancellationToken>())
+            .Returns(Array.Empty<AccountSummaryDto>());
+        var structures = new PostgresFundStructureService(graph, accounts, new FundStructurePolicyService(),
             tenantAccessor: tenants, entityLifecycleStore: lifecycle);
         var legalPosting = new PostgresIntercompanyAgreementPostingAuthority(agreements);
         PostgresLedgerJournalStore? journals = null;
@@ -308,17 +308,17 @@ public sealed class IntercompanyAccrualPostAndDeliverPostgresTests
         await Period(BorrowerBook, 5);
         var borrowerJune = await Period(BorrowerBook, 6);
 
-        var configuration = new Mock<IAccountingConfigurationService>();
-        configuration.Setup(service => service.GetWorkspaceAsync(LenderFund, LenderBook, It.IsAny<CancellationToken>(), Tenant, Company)).ReturnsAsync(lenderWorkspace);
-        configuration.Setup(service => service.GetWorkspaceAsync(BorrowerFund, BorrowerBook, It.IsAny<CancellationToken>(), Tenant, Company)).ReturnsAsync(borrowerWorkspace);
+        var configuration = Substitute.For<IAccountingConfigurationService>();
+        configuration.GetWorkspaceAsync(LenderFund, LenderBook, Arg.Any<CancellationToken>(), Tenant, Company).Returns(lenderWorkspace);
+        configuration.GetWorkspaceAsync(BorrowerFund, BorrowerBook, Arg.Any<CancellationToken>(), Tenant, Company).Returns(borrowerWorkspace);
         var drafts = new PostgresManualJournalEntryDraftStore(database.Options);
         var target = new DurableLedgerPostingTarget(journals);
-        var workbench = new ManualJournalEntryWorkbenchService(drafts, configuration.Object, new InMemoryAccountingActionAuditStore(),
+        var workbench = new ManualJournalEntryWorkbenchService(drafts, configuration, new InMemoryAccountingActionAuditStore(),
             journalStore: journals, postingTarget: target, intercompanyPostingAuthority: intercompany);
         var proposals = new PostgresIntercompanyProposalStore(database.Options);
-        var delivery = new IntercompanyProposalDeliveryService(proposals, profiles, journals, bindings, configuration.Object, drafts, workbench, owners,
-            new Mock<IConsolidationFxAuthority>(MockBehavior.Strict).Object);
-        var accrual = new IntercompanyAccrualDraftService(profiles, journals, bindings, configuration.Object, drafts, workbench,
+        var delivery = new IntercompanyProposalDeliveryService(proposals, profiles, journals, bindings, configuration, drafts, workbench, owners,
+            Substitute.For<IConsolidationFxAuthority>());
+        var accrual = new IntercompanyAccrualDraftService(profiles, journals, bindings, configuration, drafts, workbench,
             new IntercompanyAccrualPreviewService(new StaticBusinessDayCalendarSource([BusinessDayCalendars.WeekendsOnly])));
         return new(journals, proposals, drafts, workbench, delivery, accrual, target, lenderMay, lenderJune, borrowerJune, principal, bound["a-loan-recv"],
             legalRevision, lifecycle, structureOptions, draftPath);
