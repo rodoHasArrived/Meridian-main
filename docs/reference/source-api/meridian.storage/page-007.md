@@ -6,6 +6,90 @@
 
 Each entry retains source-declared members and XML summaries. See the index for lexical scope limitations.
 
+## LedgerJournalStoreHydrationExtensions
+
+Qualified name: <code>Meridian.Storage.Ledger.LedgerJournalStoreHydrationExtensions</code>. Kind: `class`.
+
+Source: [src/Meridian.Storage/Ledger/LedgerJournalStoreHydrationExtensions.cs:9](../../../../src/Meridian.Storage/Ledger/LedgerJournalStoreHydrationExtensions.cs#L9).
+
+Reconstructs a ledger from queried journal entries, including as-of and accounting period views.
+
+```csharp
+public static class LedgerJournalStoreHydrationExtensions
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public static async Task&lt;Meridian.Ledger.Ledger&gt; HydrateLedgerAsync(this ILedgerJournalStore store, LedgerJournalEntryQuery query, CancellationToken ct = default);</code> | [src/Meridian.Storage/Ledger/LedgerJournalStoreHydrationExtensions.cs:11](../../../../src/Meridian.Storage/Ledger/LedgerJournalStoreHydrationExtensions.cs#L11) |  |
+| <code>public static Task&lt;Meridian.Ledger.Ledger&gt; HydrateLedgerAsOfAsync(this ILedgerJournalStore store, Guid ledgerBookId, DateTimeOffset asOfUtc, LedgerLineDimensionSet? lineDimensions = null, CancellationToken ct = default);</code> | [src/Meridian.Storage/Ledger/LedgerJournalStoreHydrationExtensions.cs:23](../../../../src/Meridian.Storage/Ledger/LedgerJournalStoreHydrationExtensions.cs#L23) |  |
+| <code>public static Task&lt;Meridian.Ledger.Ledger&gt; HydrateLedgerPeriodAsync(this ILedgerJournalStore store, Guid ledgerBookId, Guid periodId, LedgerLineDimensionSet? lineDimensions = null, CancellationToken ct = default);</code> | [src/Meridian.Storage/Ledger/LedgerJournalStoreHydrationExtensions.cs:45](../../../../src/Meridian.Storage/Ledger/LedgerJournalStoreHydrationExtensions.cs#L45) |  |
+| <code>public static async Task&lt;Meridian.Ledger.Ledger&gt; HydrateFundLedgerAsOfAsync(this ILedgerJournalStore store, string fundProfileId, DateTimeOffset asOfUtc, AccountingBasisKindDto? accountingBasis = AccountingBasisKindDto.Primary, CancellationToken ct = default);</code> | [src/Meridian.Storage/Ledger/LedgerJournalStoreHydrationExtensions.cs:77](../../../../src/Meridian.Storage/Ledger/LedgerJournalStoreHydrationExtensions.cs#L77) | Rebuilds one fund-wide ledger projection from every durable ledger book on the requested accounting basis. Journal records retain durable global-sequence order when timestamps are equal, so statements, trial balance, and NAV share replay semantics. |
+
+## LedgerJournalStoreOptions
+
+Qualified name: <code>Meridian.Storage.Ledger.LedgerJournalStoreOptions</code>. Kind: `class`.
+
+Source: [src/Meridian.Storage/Ledger/LedgerJournalStoreOptions.cs:4](../../../../src/Meridian.Storage/Ledger/LedgerJournalStoreOptions.cs#L4).
+
+Configuration for the Postgres-backed ledger journal store.
+
+```csharp
+public sealed class LedgerJournalStoreOptions
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public string ConnectionString { get; set; } = string.Empty;</code> | [src/Meridian.Storage/Ledger/LedgerJournalStoreOptions.cs:7](../../../../src/Meridian.Storage/Ledger/LedgerJournalStoreOptions.cs#L7) | Postgres connection string used for journal and accounting-period persistence. |
+| <code>public string SchemaName { get; set; } = &quot;ledger&quot;;</code> | [src/Meridian.Storage/Ledger/LedgerJournalStoreOptions.cs:10](../../../../src/Meridian.Storage/Ledger/LedgerJournalStoreOptions.cs#L10) | Database schema that owns the ledger tables. |
+| <code>public string PrivateCapitalBankingSchema { get; set; } = &quot;banking&quot;;</code> | [src/Meridian.Storage/Ledger/LedgerJournalStoreOptions.cs:13](../../../../src/Meridian.Storage/Ledger/LedgerJournalStoreOptions.cs#L13) | Same-database banking authority required for atomic capital-call funding. |
+| <code>public bool EnablePeriodLocking { get; set; } = true;</code> | [src/Meridian.Storage/Ledger/LedgerJournalStoreOptions.cs:20](../../../../src/Meridian.Storage/Ledger/LedgerJournalStoreOptions.cs#L20) | Enables explicit row locking when period records are updated. Serializable transactions still protect writes; this flag controls whether the store also issues FOR UPDATE before applying the optimistic-version guard. |
+| <code>public bool RequireGovernedPostingCommand { get; set; }</code> | [src/Meridian.Storage/Ledger/LedgerJournalStoreOptions.cs:27](../../../../src/Meridian.Storage/Ledger/LedgerJournalStoreOptions.cs#L27) | Rejects every append that does not carry the typed accounting posting command and every standalone tax-lot save. Production lot mutations must use the atomic journal/lot boundary. Supported production composition enables this; isolated compatibility tests may leave it disabled. |
+| <code>public bool RequireExpectedVersion { get; set; }</code> | [src/Meridian.Storage/Ledger/LedgerJournalStoreOptions.cs:33](../../../../src/Meridian.Storage/Ledger/LedgerJournalStoreOptions.cs#L33) | Requires the typed posting command to carry the accounting-period version observed by the caller. The store compares it while holding the same transaction/row lock as the append. |
+
+## LedgerJournalStream
+
+Qualified name: <code>Meridian.Storage.Ledger.LedgerJournalStream</code>. Kind: `class`.
+
+Source: [src/Meridian.Storage/Ledger/LedgerJournalStream.cs:16](../../../../src/Meridian.Storage/Ledger/LedgerJournalStream.cs#L16).
+
+Streams every entry posted to a global::Meridian.Ledger.Ledger into an ILedgerJournalLog in posting order. Posting stays synchronous: entries are handed to a bounded channel and written by one background writer, so a run is not slowed by an fsync per entry until the channel fills, and then posting waits for the writer to catch up.
+
+```csharp
+public sealed class LedgerJournalStream : IAsyncDisposable
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public static LedgerJournalStream Attach(global::Meridian.Ledger.Ledger ledger, ILedgerJournalLog log, int capacity = 4096);</code> | [src/Meridian.Storage/Ledger/LedgerJournalStream.cs:41](../../../../src/Meridian.Storage/Ledger/LedgerJournalStream.cs#L41) | Starts streaming ledger into log. The ledger must be empty so the log holds its complete history. |
+| <code>public ILedgerJournalLog Log =&gt; …;</code> | [src/Meridian.Storage/Ledger/LedgerJournalStream.cs:55](../../../../src/Meridian.Storage/Ledger/LedgerJournalStream.cs#L55) | The journal log entries are written to. |
+| <code>public async Task CompleteAsync(CancellationToken ct = default);</code> | [src/Meridian.Storage/Ledger/LedgerJournalStream.cs:88](../../../../src/Meridian.Storage/Ledger/LedgerJournalStream.cs#L88) | Waits until every posted entry is durable, then stops accepting entries. |
+| <code>public async ValueTask DisposeAsync();</code> | [src/Meridian.Storage/Ledger/LedgerJournalStream.cs:99](../../../../src/Meridian.Storage/Ledger/LedgerJournalStream.cs#L99) | Stops the writer. Entries already written stay durable; entries still queued are not written, which matches a crash at the same point. Call CompleteAsync first for a clean finish. |
+
+## LedgerMigrationRunner
+
+Qualified name: <code>Meridian.Storage.Ledger.LedgerMigrationRunner</code>. Kind: `class`.
+
+Source: [src/Meridian.Storage/Ledger/LedgerMigrationRunner.cs:8](../../../../src/Meridian.Storage/Ledger/LedgerMigrationRunner.cs#L8).
+
+Applies the PostgreSQL migrations used by the ledger journal store.
+
+```csharp
+public sealed class LedgerMigrationRunner
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public LedgerMigrationRunner(LedgerJournalStoreOptions options);</code> | [src/Meridian.Storage/Ledger/LedgerMigrationRunner.cs:12](../../../../src/Meridian.Storage/Ledger/LedgerMigrationRunner.cs#L12) |  |
+| <code>public Task EnsureMigratedAsync(CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Storage/Ledger/LedgerMigrationRunner.cs:36](../../../../src/Meridian.Storage/Ledger/LedgerMigrationRunner.cs#L36) |  |
+
 ## LedgerOpenLotProjection
 
 Qualified name: <code>Meridian.Storage.Ledger.LedgerOpenLotProjection</code>. Kind: `class`.
@@ -123,7 +207,7 @@ Declared public members:
 
 Qualified name: <code>Meridian.Storage.Ledger.LedgerPostingIdentity</code>. Kind: `record`.
 
-Source: [src/Meridian.Storage/Ledger/ILedgerJournalStore.cs:226](../../../../src/Meridian.Storage/Ledger/ILedgerJournalStore.cs#L226).
+Source: [src/Meridian.Storage/Ledger/ILedgerJournalStore.cs:235](../../../../src/Meridian.Storage/Ledger/ILedgerJournalStore.cs#L235).
 
 ```csharp
 public sealed record LedgerPostingIdentity(Guid JournalEntryId, Guid AggregateId, Guid? CommandId, Guid? SourceEventId, string? IdempotencyKey)
@@ -133,13 +217,13 @@ Declared public members:
 
 | Declaration | Source | Summary |
 | --- | --- | --- |
-| <code>public static LedgerPostingIdentity FromWrite(LedgerJournalEntryWrite write);</code> | [src/Meridian.Storage/Ledger/ILedgerJournalStore.cs:233](../../../../src/Meridian.Storage/Ledger/ILedgerJournalStore.cs#L233) |  |
+| <code>public static LedgerPostingIdentity FromWrite(LedgerJournalEntryWrite write);</code> | [src/Meridian.Storage/Ledger/ILedgerJournalStore.cs:242](../../../../src/Meridian.Storage/Ledger/ILedgerJournalStore.cs#L242) |  |
 
 ## LedgerPostingIdentityCollisionLookupExtensions
 
 Qualified name: <code>Meridian.Storage.Ledger.LedgerPostingIdentityCollisionLookupExtensions</code>. Kind: `class`.
 
-Source: [src/Meridian.Storage/Ledger/ILedgerJournalStore.cs:253](../../../../src/Meridian.Storage/Ledger/ILedgerJournalStore.cs#L253).
+Source: [src/Meridian.Storage/Ledger/ILedgerJournalStore.cs:262](../../../../src/Meridian.Storage/Ledger/ILedgerJournalStore.cs#L262).
 
 Compatibility lookup for journal stores that predate the optimized collision contract. Aggregate reads still enforce all aggregate-scoped identities and any global identity retained by that aggregate. Durable stores should implement ILedgerPostingIdentityCollisionLookup so journal-entry and command identities are checked across every aggregate efficiently.
 
@@ -151,7 +235,7 @@ Declared public members:
 
 | Declaration | Source | Summary |
 | --- | --- | --- |
-| <code>public static async Task&lt;IReadOnlyList&lt;LedgerJournalEntryRecord&gt;&gt; FindPostingIdentityCollisionsAsync(this ILedgerJournalStore store, LedgerPostingIdentity identity, CancellationToken ct = default);</code> | [src/Meridian.Storage/Ledger/ILedgerJournalStore.cs:255](../../../../src/Meridian.Storage/Ledger/ILedgerJournalStore.cs#L255) |  |
+| <code>public static async Task&lt;IReadOnlyList&lt;LedgerJournalEntryRecord&gt;&gt; FindPostingIdentityCollisionsAsync(this ILedgerJournalStore store, LedgerPostingIdentity identity, CancellationToken ct = default);</code> | [src/Meridian.Storage/Ledger/ILedgerJournalStore.cs:264](../../../../src/Meridian.Storage/Ledger/ILedgerJournalStore.cs#L264) |  |
 
 ## LedgerReportingInventoryCoverageBlocker
 
@@ -256,7 +340,7 @@ public sealed record LedgerTaxLotDisposalRecipientEvidence(Guid ReplacementTaxLo
 
 Qualified name: <code>Meridian.Storage.Ledger.LedgerTaxLotDisposalSelection</code>. Kind: `record`.
 
-Source: [src/Meridian.Storage/Ledger/ILedgerJournalStore.cs:519](../../../../src/Meridian.Storage/Ledger/ILedgerJournalStore.cs#L519).
+Source: [src/Meridian.Storage/Ledger/ILedgerJournalStore.cs:528](../../../../src/Meridian.Storage/Ledger/ILedgerJournalStore.cs#L528).
 
 ```csharp
 public sealed record LedgerTaxLotDisposalSelection(Guid TaxLotRecordId, string LotId, long ExpectedVersion, decimal ExpectedOpenQuantity, decimal Quantity, int SelectionOrdinal, string SelectionEvidenceId, decimal ExpectedUnitCost = 0m, decimal ExpectedCostBasis = 0m);
@@ -286,7 +370,7 @@ Declared public members:
 
 Qualified name: <code>Meridian.Storage.Ledger.LedgerTaxLotMutationRecord</code>. Kind: `record`.
 
-Source: [src/Meridian.Storage/Ledger/ILedgerJournalStore.cs:619](../../../../src/Meridian.Storage/Ledger/ILedgerJournalStore.cs#L619).
+Source: [src/Meridian.Storage/Ledger/ILedgerJournalStore.cs:628](../../../../src/Meridian.Storage/Ledger/ILedgerJournalStore.cs#L628).
 
 ```csharp
 public sealed record LedgerTaxLotMutationRecord(Guid MutationRecordId, Guid MutationBatchId, AtomicTaxLotMutationKind MutationKind, Guid TaxLotRecordId, string LotId, int SelectionOrdinal, decimal QuantityBefore, decimal QuantityDelta, decimal QuantityAfter, decimal UnitCost, decimal CostBasis, long ExpectedVersion, long ResultVersion, string SelectionEvidenceId, Guid JournalEntryId, Guid SourceEventId, IReadOnlyList<RetainedEvidenceIdentityDto> RetainedEvidence, DateTimeOffset RecordedAt, LedgerTaxLotRecord? LotBefore, LedgerTaxLotRecord LotAfter, Guid? CorrectsMutationBatchId = null, string? ReliefMethod = null, string? PolicyRevision = null, Guid SecurityId = default, Guid BookPositionId = default);
@@ -296,7 +380,7 @@ public sealed record LedgerTaxLotMutationRecord(Guid MutationRecordId, Guid Muta
 
 Qualified name: <code>Meridian.Storage.Ledger.LedgerTaxLotRecord</code>. Kind: `record`.
 
-Source: [src/Meridian.Storage/Ledger/ILedgerJournalStore.cs:426](../../../../src/Meridian.Storage/Ledger/ILedgerJournalStore.cs#L426).
+Source: [src/Meridian.Storage/Ledger/ILedgerJournalStore.cs:435](../../../../src/Meridian.Storage/Ledger/ILedgerJournalStore.cs#L435).
 
 ```csharp
 public sealed record LedgerTaxLotRecord(Guid TaxLotRecordId, Guid LedgerBookId, LedgerAccount Account, string LotId, DateOnly AcquiredDate, decimal OriginalQuantity, decimal OpenQuantity, decimal UnitCost, string Currency, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, Guid? SourceJournalEntryId = null, string? EvidenceRef = null, long Version = 0, Guid? OriginatingMutationBatchId = null, Guid? LastMutationBatchId = null, Guid SecurityId = default, Guid BookPositionId = default, [property : JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] decimal? OriginalFace = null, [property : JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] decimal? BookedFactor = null, [property : JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] decimal? ParBasis = null, [property : JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Meridian.Contracts.Accounting.Lots.OpenLotAcquisitionDto? Acquisition = null, [property : JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Meridian.Contracts.Accounting.Lots.OpenLotBasisAdjustmentDto? BasisAdjustment = null, [property : JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] decimal? CurrentFactor = null)
@@ -306,7 +390,7 @@ Declared public members:
 
 | Declaration | Source | Summary |
 | --- | --- | --- |
-| <code>public bool HasFaceValueTerms =&gt; …;</code> | [src/Meridian.Storage/Ledger/ILedgerJournalStore.cs:474](../../../../src/Meridian.Storage/Ledger/ILedgerJournalStore.cs#L474) | True when the lot recorded the acquisition-time par conventions (OriginalFace, BookedFactor, ParBasis). They are persisted all-three-or-none, so a lot either states its face terms or states nothing and consumers fail closed rather than inheriting a price-per-100, factor-1 default. |
+| <code>public bool HasFaceValueTerms =&gt; …;</code> | [src/Meridian.Storage/Ledger/ILedgerJournalStore.cs:483](../../../../src/Meridian.Storage/Ledger/ILedgerJournalStore.cs#L483) | True when the lot recorded the acquisition-time par conventions (OriginalFace, BookedFactor, ParBasis). They are persisted all-three-or-none, so a lot either states its face terms or states nothing and consumers fail closed rather than inheriting a price-per-100, factor-1 default. |
 
 ## LegacyIntercompanyAttributionRules
 
@@ -369,7 +453,7 @@ Declared public members:
 
 Qualified name: <code>Meridian.Storage.Ledger.PeriodCloseEventRecord</code>. Kind: `record`.
 
-Source: [src/Meridian.Storage/Ledger/ILedgerJournalStore.cs:395](../../../../src/Meridian.Storage/Ledger/ILedgerJournalStore.cs#L395).
+Source: [src/Meridian.Storage/Ledger/ILedgerJournalStore.cs:404](../../../../src/Meridian.Storage/Ledger/ILedgerJournalStore.cs#L404).
 
 ```csharp
 public sealed record PeriodCloseEventRecord(Guid EventId, Guid PeriodId, string PriorStatus, string NewStatus, string ClosedBy, string Notes, DateTimeOffset RecordedAt);
@@ -1050,6 +1134,20 @@ Declared public members:
 | <code>public Task&lt;LedgerReportingSnapshot&gt; CaptureReportingSnapshotAsync(LedgerJournalEntryQuery query, Guid? accountingPeriodId = null, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Storage/Ledger/PostgresLedgerJournalStore.ReportingSnapshot.cs:10](../../../../src/Meridian.Storage/Ledger/PostgresLedgerJournalStore.ReportingSnapshot.cs#L10) |  |
 | <code>public Task&lt;LedgerReportingSnapshot&gt; CaptureOpenPositionReportingSnapshotAsync(LedgerJournalEntryQuery query, Guid accountingPeriodId, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Storage/Ledger/PostgresLedgerJournalStore.ReportingSnapshot.cs:16](../../../../src/Meridian.Storage/Ledger/PostgresLedgerJournalStore.ReportingSnapshot.cs#L16) |  |
 
+Source: [src/Meridian.Storage/Ledger/PostgresLedgerJournalStore.SecurityBooks.cs:7](../../../../src/Meridian.Storage/Ledger/PostgresLedgerJournalStore.SecurityBooks.cs#L7).
+
+Security Master review P4: the ledger books that have held a lot of a security, so an unscoped Security Master revision routes its restatement check to every book it could have touched.
+
+```csharp
+public sealed partial class PostgresLedgerJournalStore
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public async Task&lt;IReadOnlyList&lt;Guid&gt;&gt; ListLedgerBookIdsHoldingSecurityAsync(Guid securityId, CancellationToken ct = default);</code> | [src/Meridian.Storage/Ledger/PostgresLedgerJournalStore.SecurityBooks.cs:10](../../../../src/Meridian.Storage/Ledger/PostgresLedgerJournalStore.SecurityBooks.cs#L10) |  |
+
 Source: [src/Meridian.Storage/Ledger/PostgresLedgerJournalStore.SecurityEntitlementInventory.cs:9](../../../../src/Meridian.Storage/Ledger/PostgresLedgerJournalStore.SecurityEntitlementInventory.cs#L9).
 
 ```csharp
@@ -1457,119 +1555,3 @@ Declared public members:
 | <code>event EventHandler&lt;ArchiveMaintenanceSchedule&gt;? ScheduleCreated;</code> | [src/Meridian.Storage/Maintenance/IArchiveMaintenanceScheduleManager.cs:56](../../../../src/Meridian.Storage/Maintenance/IArchiveMaintenanceScheduleManager.cs#L56) | Event raised when a schedule is created. |
 | <code>event EventHandler&lt;ArchiveMaintenanceSchedule&gt;? ScheduleUpdated;</code> | [src/Meridian.Storage/Maintenance/IArchiveMaintenanceScheduleManager.cs:61](../../../../src/Meridian.Storage/Maintenance/IArchiveMaintenanceScheduleManager.cs#L61) | Event raised when a schedule is updated. |
 | <code>event EventHandler&lt;string&gt;? ScheduleDeleted;</code> | [src/Meridian.Storage/Maintenance/IArchiveMaintenanceScheduleManager.cs:66](../../../../src/Meridian.Storage/Maintenance/IArchiveMaintenanceScheduleManager.cs#L66) | Event raised when a schedule is deleted. |
-
-## IArchiveMaintenanceService
-
-Qualified name: <code>Meridian.Storage.Maintenance.IArchiveMaintenanceService</code>. Kind: `interface`.
-
-Source: [src/Meridian.Storage/Maintenance/IArchiveMaintenanceService.cs:6](../../../../src/Meridian.Storage/Maintenance/IArchiveMaintenanceService.cs#L6).
-
-Interface for archive maintenance service that orchestrates scheduled and on-demand maintenance operations.
-
-```csharp
-public interface IArchiveMaintenanceService
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>bool IsRunning { get; }</code> | [src/Meridian.Storage/Maintenance/IArchiveMaintenanceService.cs:11](../../../../src/Meridian.Storage/Maintenance/IArchiveMaintenanceService.cs#L11) | Whether the maintenance service is currently running. |
-| <code>int QueuedExecutions { get; }</code> | [src/Meridian.Storage/Maintenance/IArchiveMaintenanceService.cs:16](../../../../src/Meridian.Storage/Maintenance/IArchiveMaintenanceService.cs#L16) | Number of maintenance executions currently queued. |
-| <code>MaintenanceExecution? CurrentExecution { get; }</code> | [src/Meridian.Storage/Maintenance/IArchiveMaintenanceService.cs:21](../../../../src/Meridian.Storage/Maintenance/IArchiveMaintenanceService.cs#L21) | Currently running execution (if any). |
-| <code>Task&lt;MaintenanceExecution&gt; ExecuteMaintenanceAsync(MaintenanceTaskType taskType, MaintenanceTaskOptions? options = null, string[]? targetPaths = null, CancellationToken ct = default);</code> | [src/Meridian.Storage/Maintenance/IArchiveMaintenanceService.cs:31](../../../../src/Meridian.Storage/Maintenance/IArchiveMaintenanceService.cs#L31) | Execute a maintenance task immediately. |
-| <code>Task&lt;MaintenanceExecution&gt; TriggerScheduleAsync(string scheduleId, CancellationToken ct = default);</code> | [src/Meridian.Storage/Maintenance/IArchiveMaintenanceService.cs:43](../../../../src/Meridian.Storage/Maintenance/IArchiveMaintenanceService.cs#L43) | Trigger a scheduled maintenance to run immediately. |
-| <code>Task&lt;bool&gt; CancelExecutionAsync(string executionId);</code> | [src/Meridian.Storage/Maintenance/IArchiveMaintenanceService.cs:50](../../../../src/Meridian.Storage/Maintenance/IArchiveMaintenanceService.cs#L50) | Cancel a running or queued maintenance execution. |
-| <code>MaintenanceServiceStatus GetStatus();</code> | [src/Meridian.Storage/Maintenance/IArchiveMaintenanceService.cs:55](../../../../src/Meridian.Storage/Maintenance/IArchiveMaintenanceService.cs#L55) | Get the current status of the maintenance service. |
-| <code>event EventHandler&lt;MaintenanceExecution&gt;? ExecutionStarted;</code> | [src/Meridian.Storage/Maintenance/IArchiveMaintenanceService.cs:60](../../../../src/Meridian.Storage/Maintenance/IArchiveMaintenanceService.cs#L60) | Event raised when a maintenance execution starts. |
-| <code>event EventHandler&lt;MaintenanceExecution&gt;? ExecutionCompleted;</code> | [src/Meridian.Storage/Maintenance/IArchiveMaintenanceService.cs:65](../../../../src/Meridian.Storage/Maintenance/IArchiveMaintenanceService.cs#L65) | Event raised when a maintenance execution completes. |
-| <code>event EventHandler&lt;MaintenanceExecution&gt;? ExecutionFailed;</code> | [src/Meridian.Storage/Maintenance/IArchiveMaintenanceService.cs:70](../../../../src/Meridian.Storage/Maintenance/IArchiveMaintenanceService.cs#L70) | Event raised when a maintenance execution fails. |
-
-## IMaintenanceExecutionHistory
-
-Qualified name: <code>Meridian.Storage.Maintenance.IMaintenanceExecutionHistory</code>. Kind: `interface`.
-
-Source: [src/Meridian.Storage/Maintenance/IMaintenanceExecutionHistory.cs:6](../../../../src/Meridian.Storage/Maintenance/IMaintenanceExecutionHistory.cs#L6).
-
-Interface for tracking maintenance execution history.
-
-```csharp
-public interface IMaintenanceExecutionHistory
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>Task RecordExecutionAsync(MaintenanceExecution execution, CancellationToken ct = default);</code> | [src/Meridian.Storage/Maintenance/IMaintenanceExecutionHistory.cs:11](../../../../src/Meridian.Storage/Maintenance/IMaintenanceExecutionHistory.cs#L11) | Record a new execution. |
-| <code>Task UpdateExecutionAsync(MaintenanceExecution execution, CancellationToken ct = default);</code> | [src/Meridian.Storage/Maintenance/IMaintenanceExecutionHistory.cs:16](../../../../src/Meridian.Storage/Maintenance/IMaintenanceExecutionHistory.cs#L16) | Update an existing execution record. |
-| <code>MaintenanceExecution? GetExecution(string executionId);</code> | [src/Meridian.Storage/Maintenance/IMaintenanceExecutionHistory.cs:21](../../../../src/Meridian.Storage/Maintenance/IMaintenanceExecutionHistory.cs#L21) | Get a specific execution by ID. |
-| <code>IReadOnlyList&lt;MaintenanceExecution&gt; GetRecentExecutions(int limit = 50);</code> | [src/Meridian.Storage/Maintenance/IMaintenanceExecutionHistory.cs:26](../../../../src/Meridian.Storage/Maintenance/IMaintenanceExecutionHistory.cs#L26) | Get recent executions. |
-| <code>IReadOnlyList&lt;MaintenanceExecution&gt; GetExecutionsForSchedule(string scheduleId, int limit = 50);</code> | [src/Meridian.Storage/Maintenance/IMaintenanceExecutionHistory.cs:31](../../../../src/Meridian.Storage/Maintenance/IMaintenanceExecutionHistory.cs#L31) | Get executions for a specific schedule. |
-| <code>IReadOnlyList&lt;MaintenanceExecution&gt; GetFailedExecutions(int limit = 50);</code> | [src/Meridian.Storage/Maintenance/IMaintenanceExecutionHistory.cs:36](../../../../src/Meridian.Storage/Maintenance/IMaintenanceExecutionHistory.cs#L36) | Get failed executions. |
-| <code>IReadOnlyList&lt;MaintenanceExecution&gt; GetExecutionsByTimeRange(DateTimeOffset from, DateTimeOffset to);</code> | [src/Meridian.Storage/Maintenance/IMaintenanceExecutionHistory.cs:41](../../../../src/Meridian.Storage/Maintenance/IMaintenanceExecutionHistory.cs#L41) | Get executions within a time range. |
-| <code>ScheduleExecutionSummary GetScheduleSummary(string scheduleId, int recentCount = 10);</code> | [src/Meridian.Storage/Maintenance/IMaintenanceExecutionHistory.cs:46](../../../../src/Meridian.Storage/Maintenance/IMaintenanceExecutionHistory.cs#L46) | Get summary for a specific schedule. |
-| <code>MaintenanceStatistics GetStatistics(TimeSpan? period = null);</code> | [src/Meridian.Storage/Maintenance/IMaintenanceExecutionHistory.cs:51](../../../../src/Meridian.Storage/Maintenance/IMaintenanceExecutionHistory.cs#L51) | Get overall maintenance statistics. |
-| <code>Task&lt;int&gt; CleanupOldRecordsAsync(int maxAgeDays = 90, CancellationToken ct = default);</code> | [src/Meridian.Storage/Maintenance/IMaintenanceExecutionHistory.cs:56](../../../../src/Meridian.Storage/Maintenance/IMaintenanceExecutionHistory.cs#L56) | Clean up old execution records. |
-
-## MaintenanceExecution
-
-Qualified name: <code>Meridian.Storage.Maintenance.MaintenanceExecution</code>. Kind: `class`.
-
-Source: [src/Meridian.Storage/Maintenance/ArchiveMaintenanceModels.cs:335](../../../../src/Meridian.Storage/Maintenance/ArchiveMaintenanceModels.cs#L335).
-
-Record of a maintenance execution.
-
-```csharp
-public sealed class MaintenanceExecution
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public string ExecutionId { get; init; } = Guid.NewGuid().ToString(&quot;N&quot;)[..12];</code> | [src/Meridian.Storage/Maintenance/ArchiveMaintenanceModels.cs:340](../../../../src/Meridian.Storage/Maintenance/ArchiveMaintenanceModels.cs#L340) | Unique identifier for this execution. |
-| <code>public string? ScheduleId { get; init; }</code> | [src/Meridian.Storage/Maintenance/ArchiveMaintenanceModels.cs:345](../../../../src/Meridian.Storage/Maintenance/ArchiveMaintenanceModels.cs#L345) | ID of the schedule that triggered this execution (null for manual runs). |
-| <code>public string? ScheduleName { get; init; }</code> | [src/Meridian.Storage/Maintenance/ArchiveMaintenanceModels.cs:350](../../../../src/Meridian.Storage/Maintenance/ArchiveMaintenanceModels.cs#L350) | Name of the schedule (for display purposes). |
-| <code>public MaintenanceTaskType TaskType { get; init; }</code> | [src/Meridian.Storage/Maintenance/ArchiveMaintenanceModels.cs:355](../../../../src/Meridian.Storage/Maintenance/ArchiveMaintenanceModels.cs#L355) | Type of maintenance performed. |
-| <code>public MaintenanceExecutionStatus Status { get; set; } = MaintenanceExecutionStatus.Pending;</code> | [src/Meridian.Storage/Maintenance/ArchiveMaintenanceModels.cs:360](../../../../src/Meridian.Storage/Maintenance/ArchiveMaintenanceModels.cs#L360) | Current status of the execution. |
-| <code>public bool ManualTrigger { get; init; }</code> | [src/Meridian.Storage/Maintenance/ArchiveMaintenanceModels.cs:365](../../../../src/Meridian.Storage/Maintenance/ArchiveMaintenanceModels.cs#L365) | Whether this was a manual trigger (vs scheduled). |
-| <code>public DateTimeOffset StartedAt { get; init; } = DateTimeOffset.UtcNow;</code> | [src/Meridian.Storage/Maintenance/ArchiveMaintenanceModels.cs:370](../../../../src/Meridian.Storage/Maintenance/ArchiveMaintenanceModels.cs#L370) | When the execution started. |
-| <code>public DateTimeOffset? CompletedAt { get; set; }</code> | [src/Meridian.Storage/Maintenance/ArchiveMaintenanceModels.cs:375](../../../../src/Meridian.Storage/Maintenance/ArchiveMaintenanceModels.cs#L375) | When the execution completed. |
-| <code>public TimeSpan? Duration =&gt; …;</code> | [src/Meridian.Storage/Maintenance/ArchiveMaintenanceModels.cs:380](../../../../src/Meridian.Storage/Maintenance/ArchiveMaintenanceModels.cs#L380) | Duration of the execution. |
-| <code>public int FilesProcessed { get; set; }</code> | [src/Meridian.Storage/Maintenance/ArchiveMaintenanceModels.cs:385](../../../../src/Meridian.Storage/Maintenance/ArchiveMaintenanceModels.cs#L385) | Number of files processed. |
-| <code>public int IssuesFound { get; set; }</code> | [src/Meridian.Storage/Maintenance/ArchiveMaintenanceModels.cs:390](../../../../src/Meridian.Storage/Maintenance/ArchiveMaintenanceModels.cs#L390) | Number of files with issues found. |
-| <code>public int IssuesResolved { get; set; }</code> | [src/Meridian.Storage/Maintenance/ArchiveMaintenanceModels.cs:395](../../../../src/Meridian.Storage/Maintenance/ArchiveMaintenanceModels.cs#L395) | Number of issues resolved/repaired. |
-| <code>public long BytesProcessed { get; set; }</code> | [src/Meridian.Storage/Maintenance/ArchiveMaintenanceModels.cs:400](../../../../src/Meridian.Storage/Maintenance/ArchiveMaintenanceModels.cs#L400) | Bytes processed during this execution. |
-| <code>public long BytesSaved { get; set; }</code> | [src/Meridian.Storage/Maintenance/ArchiveMaintenanceModels.cs:405](../../../../src/Meridian.Storage/Maintenance/ArchiveMaintenanceModels.cs#L405) | Bytes saved (through compression, cleanup, etc.). |
-| <code>public string? ErrorMessage { get; set; }</code> | [src/Meridian.Storage/Maintenance/ArchiveMaintenanceModels.cs:410](../../../../src/Meridian.Storage/Maintenance/ArchiveMaintenanceModels.cs#L410) | Error message if execution failed. |
-| <code>public List&lt;string&gt; LogMessages { get; init; } = new ();</code> | [src/Meridian.Storage/Maintenance/ArchiveMaintenanceModels.cs:415](../../../../src/Meridian.Storage/Maintenance/ArchiveMaintenanceModels.cs#L415) | Detailed log messages from the execution. |
-| <code>public MaintenanceResult? Result { get; set; }</code> | [src/Meridian.Storage/Maintenance/ArchiveMaintenanceModels.cs:420](../../../../src/Meridian.Storage/Maintenance/ArchiveMaintenanceModels.cs#L420) | Summary result of the maintenance operation. |
-
-## MaintenanceExecutionHistory
-
-Qualified name: <code>Meridian.Storage.Maintenance.MaintenanceExecutionHistory</code>. Kind: `class`.
-
-Source: [src/Meridian.Storage/Maintenance/ArchiveMaintenanceScheduleManager.cs:1159](../../../../src/Meridian.Storage/Maintenance/ArchiveMaintenanceScheduleManager.cs#L1159).
-
-Tracks maintenance execution history with file-based persistence.
-
-```csharp
-public sealed class MaintenanceExecutionHistory : IMaintenanceExecutionHistory
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public MaintenanceExecutionHistory(string dataRoot);</code> | [src/Meridian.Storage/Maintenance/ArchiveMaintenanceScheduleManager.cs:1174](../../../../src/Meridian.Storage/Maintenance/ArchiveMaintenanceScheduleManager.cs#L1174) |  |
-| <code>public async Task RecordExecutionAsync(MaintenanceExecution execution, CancellationToken ct = default);</code> | [src/Meridian.Storage/Maintenance/ArchiveMaintenanceScheduleManager.cs:1182](../../../../src/Meridian.Storage/Maintenance/ArchiveMaintenanceScheduleManager.cs#L1182) |  |
-| <code>public async Task UpdateExecutionAsync(MaintenanceExecution execution, CancellationToken ct = default);</code> | [src/Meridian.Storage/Maintenance/ArchiveMaintenanceScheduleManager.cs:1203](../../../../src/Meridian.Storage/Maintenance/ArchiveMaintenanceScheduleManager.cs#L1203) |  |
-| <code>public MaintenanceExecution? GetExecution(string executionId);</code> | [src/Meridian.Storage/Maintenance/ArchiveMaintenanceScheduleManager.cs:1224](../../../../src/Meridian.Storage/Maintenance/ArchiveMaintenanceScheduleManager.cs#L1224) |  |
-| <code>public IReadOnlyList&lt;MaintenanceExecution&gt; GetRecentExecutions(int limit = 50);</code> | [src/Meridian.Storage/Maintenance/ArchiveMaintenanceScheduleManager.cs:1231](../../../../src/Meridian.Storage/Maintenance/ArchiveMaintenanceScheduleManager.cs#L1231) |  |
-| <code>public IReadOnlyList&lt;MaintenanceExecution&gt; GetExecutionsForSchedule(string scheduleId, int limit = 50);</code> | [src/Meridian.Storage/Maintenance/ArchiveMaintenanceScheduleManager.cs:1240](../../../../src/Meridian.Storage/Maintenance/ArchiveMaintenanceScheduleManager.cs#L1240) |  |
-| <code>public IReadOnlyList&lt;MaintenanceExecution&gt; GetFailedExecutions(int limit = 50);</code> | [src/Meridian.Storage/Maintenance/ArchiveMaintenanceScheduleManager.cs:1250](../../../../src/Meridian.Storage/Maintenance/ArchiveMaintenanceScheduleManager.cs#L1250) |  |
-| <code>public IReadOnlyList&lt;MaintenanceExecution&gt; GetExecutionsByTimeRange(DateTimeOffset from, DateTimeOffset to);</code> | [src/Meridian.Storage/Maintenance/ArchiveMaintenanceScheduleManager.cs:1261](../../../../src/Meridian.Storage/Maintenance/ArchiveMaintenanceScheduleManager.cs#L1261) |  |
-| <code>public ScheduleExecutionSummary GetScheduleSummary(string scheduleId, int recentCount = 10);</code> | [src/Meridian.Storage/Maintenance/ArchiveMaintenanceScheduleManager.cs:1270](../../../../src/Meridian.Storage/Maintenance/ArchiveMaintenanceScheduleManager.cs#L1270) |  |
-| <code>public MaintenanceStatistics GetStatistics(TimeSpan? period = null);</code> | [src/Meridian.Storage/Maintenance/ArchiveMaintenanceScheduleManager.cs:1308](../../../../src/Meridian.Storage/Maintenance/ArchiveMaintenanceScheduleManager.cs#L1308) |  |
-| <code>public async Task&lt;int&gt; CleanupOldRecordsAsync(int maxAgeDays = 90, CancellationToken ct = default);</code> | [src/Meridian.Storage/Maintenance/ArchiveMaintenanceScheduleManager.cs:1354](../../../../src/Meridian.Storage/Maintenance/ArchiveMaintenanceScheduleManager.cs#L1354) |  |
