@@ -1856,7 +1856,7 @@
     }
   ],
   "findings": [],
-  "fingerprint": "9dae23eda547ba45fe0413447f7c0a99b0469bc99e4600e46ae9742168a1a921",
+  "fingerprint": "1af65912dd2cb7de1acec483c921e3ac66c4719685c630ae9944918c6d02fa70",
   "format": "meridian.migration-manifest.v1",
   "migration_sets": [
     {
@@ -2554,7 +2554,7 @@
     {
       "category": "destructive_changes",
       "path": "src/Meridian.Storage/SecurityMaster/Migrations/071_otc_decimal_precision.sql",
-      "reason": "Proposed exception submitted for owner Security Master and schema/storage review; approval remains pending. Widens only the numeric(28,10) amount, quantity and exposure columns of otc_collateral_agreements, otc_contracts, otc_exposure_snapshots, otc_collateral_balances and otc_margin_calls to unconstrained numeric, the same change migration 058 made to the schedule projections. Every existing value is preserved and no row, column or retained document is removed; numeric(p,s) to numeric needs no table rewrite, so the append-only snapshot triggers do not fire. Apply through the transactional migration runner and advisory migration lock; failed-upgrade rollback remains transactional. Do not downgrade after higher-precision values have been accepted. Values already rounded on write are not reconstructed by this DDL.",
+      "reason": "Approved by the owner on 2026-11-29 after Security Master and schema/storage review. Widens only the numeric(28,10) amount, quantity and exposure columns of otc_collateral_agreements, otc_contracts, otc_exposure_snapshots, otc_collateral_balances and otc_margin_calls to unconstrained numeric, the same change migration 058 made to the schedule projections. Every existing value is preserved and no row, column or retained document is removed; numeric(p,s) to numeric needs no table rewrite, so the append-only snapshot triggers do not fire. Apply through the transactional migration runner and advisory migration lock; failed-upgrade rollback remains transactional. Do not downgrade after higher-precision values have been accepted. Values already rounded on write are not reconstructed by this DDL.",
       "review_after": "2027-05-31",
       "rule_id": "migration-alter-column-type"
     },
