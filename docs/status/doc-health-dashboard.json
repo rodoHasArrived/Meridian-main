@@ -1,11 +1,11 @@
 {
-  "total_files": 1297,
+  "total_files": 1298,
   "orphaned_count": 379,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 297,
   "health_score": 86,
-  "signal_digest": "sha256:e248b5f04810048b89ef822d8d0ff20ee18d0138a69cc5003345adfc1f808789",
+  "signal_digest": "sha256:3f0d6b0d43404971d85ead89cf32840fc717504a2081468e7b4b81d5d546874d",
   "orphaned_files": [
     ".agents/skills/meridian-blueprint/SKILL.md",
     ".agents/skills/meridian-brainstorm/SKILL.md",
@@ -3109,6 +3109,13 @@
     },
     {
       "path": "docs/generated/database/modules/banking.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/generated/database/modules/entity_master.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
