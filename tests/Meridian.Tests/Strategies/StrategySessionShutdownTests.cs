@@ -17,6 +17,7 @@ using Meridian.Strategies.Services;
 using Meridian.Strategies.Storage;
 using Meridian.Storage.Operations;
 using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
 using Xunit;
 using ExecutionSdk = Meridian.Execution.Sdk;
 
@@ -64,8 +65,8 @@ public sealed class StrategySessionShutdownTests
         var paused = await fixture.ReloadRunAsync(run.RunId);
         StrategyRunRepositoryOrdering.MapStatus(paused!).Should().Be(StrategyRunStatus.Paused);
 
-        var resumeContext = new Moq.Mock<IExecutionContext>(Moq.MockBehavior.Strict);
-        var resumedOutcome = await fixture.Manager.StartAsync(StrategyId, resumeContext.Object, RunType.Paper)
+        var resumeContext = Substitute.For<IExecutionContext>();
+        var resumedOutcome = await fixture.Manager.StartAsync(StrategyId, resumeContext, RunType.Paper)
             .WaitAsync(WaitBudget);
 
         AssertSuccess(resumedOutcome);
@@ -78,6 +79,7 @@ public sealed class StrategySessionShutdownTests
         fixture.Engine.ActiveRunIds.Should().Equal(run.RunId);
         strategy.CurrentExecutionContext.Should().BeSameAs(warmedContext);
         strategy.StartCount.Should().Be(1, "resuming must reuse the warmed strategy and its execution context");
+        resumeContext.ReceivedCalls().Should().BeEmpty("the offered execution context is never used on resume");
         var runs = await fixture.Store.QueryRunsAsync(new StrategyRunRepositoryQuery(StrategyId: StrategyId));
         runs.Should().ContainSingle().Which.RunId.Should().Be(run.RunId);
 

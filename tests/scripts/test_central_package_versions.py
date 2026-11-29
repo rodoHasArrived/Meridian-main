@@ -23,6 +23,33 @@ class CentralPackageVersionTests(unittest.TestCase):
             for item in root.findall(".//PackageVersion")
         }
 
+    def test_nsubstitute_is_the_only_mocking_library(self) -> None:
+        # ci-health-021: Moq 4.21 pulls Castle.Core 5.2.1, whose proxies cannot call interface
+        # default members, and every NSubstitute substitute shares that proxy graph. Keep Moq
+        # out entirely and never pin Castle.Core onto the affected line.
+        # SubstituteProxyCompatibilityTests checks the resolved Castle.Core at test time.
+        self.assertNotIn("Moq", self.versions)
+        self.assertIn("NSubstitute", self.versions)
+        castle = self.versions.get("Castle.Core")
+        if castle is not None:
+            major, minor = (int(part) for part in castle.split(".")[:2])
+            self.assertLess((major, minor), (5, 2), "Castle.Core 5.2.x breaks interface default members")
+        offenders = []
+        for directory in ("src", "tests", "benchmarks", "build"):
+            for path in (REPO_ROOT / directory).rglob("*"):
+                if "bin" in path.parts or "obj" in path.parts or "node_modules" in path.parts:
+                    continue
+                if path.suffix in {".csproj", ".fsproj", ".props", ".targets"}:
+                    root = ET.parse(path).getroot()
+                    if any(item.attrib.get("Include") == "Moq" for item in root.iter("PackageReference")):
+                        offenders.append(str(path.relative_to(REPO_ROOT)))
+                elif path.suffix in {".cs", ".fs"}:
+                    text = path.read_text(encoding="utf-8", errors="replace")
+                    if any(line.strip() in {"using Moq;", "global using Moq;", "using Moq.Protected;"}
+                           for line in text.splitlines()):
+                        offenders.append(str(path.relative_to(REPO_ROOT)))
+        self.assertEqual(offenders, [], "Use NSubstitute; Moq must not be referenced")
+
     def test_microsoft_extensions_pins_keep_reviewed_compatible_patch_overrides(self) -> None:
         # The Microsoft.Extensions family moves together on one reviewed patch line.
         # Mixing patch levels makes Hosting's dependency floors restore as NU1109

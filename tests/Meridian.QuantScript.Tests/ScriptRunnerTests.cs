@@ -6,7 +6,7 @@ using Meridian.QuantScript.Plotting;
 using Meridian.QuantScript.Runtime;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.QuantScript.Tests;
 
@@ -43,7 +43,7 @@ public sealed class ScriptRunnerTests
             Options.Create(new QuantScriptOptions()),
             NullLogger<RoslynScriptCompiler>.Instance);
 
-        dataContext ??= new Mock<IQuantDataContext>().Object;
+        dataContext ??= Substitute.For<IQuantDataContext>();
 
         // BacktestEngine is sealed; pass null since the unit tests don't exercise backtest paths.
         return new ScriptRunner(
@@ -426,8 +426,8 @@ public sealed class ScriptRunnerTests
     [Fact]
     public async Task RunAsync_HostRpcDateRangeQuotaRejectsBeforeProviderMaterialization()
     {
-        var dataContext = new Mock<IQuantDataContext>(MockBehavior.Strict);
-        var runner = BuildRunner(dataContext: dataContext.Object, maxHostRpcDateRangeDays: 5);
+        var dataContext = Substitute.For<IQuantDataContext>();
+        var runner = BuildRunner(dataContext: dataContext, maxHostRpcDateRangeDays: 5);
 
         var result = await runner.RunAsync(
             "Data.Prices(\"SPY\", new System.DateTime(2024,1,1), new System.DateTime(2024,2,1));",
@@ -436,24 +436,23 @@ public sealed class ScriptRunnerTests
         result.Success.Should().BeFalse();
         result.RuntimeError.Should().Be("Script exceeded configured host-data RPC limits.");
         result.RuntimeDiagnostics.Should().ContainSingle(item => item.Message.Contains("date-range quota"));
-        dataContext.VerifyNoOtherCalls();
+        dataContext.ReceivedCalls().Should().BeEmpty();
     }
 
     [Fact]
     public async Task RunAsync_HostRpcCallQuotaIsAggregateAndStopsFurtherProviderCalls()
     {
-        var dataContext = new Mock<IQuantDataContext>(MockBehavior.Strict);
-        dataContext
-            .Setup(context => context.PricesAsync(
+        var dataContext = Substitute.For<IQuantDataContext>();
+        dataContext.PricesAsync(
                 "SPY",
                 new DateOnly(2024, 1, 2),
                 new DateOnly(2024, 1, 2),
-                It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new PriceSeries(
+                Arg.Any<CancellationToken>())
+            .Returns(new PriceSeries(
                 "SPY",
                 [new PriceBar(new DateOnly(2024, 1, 2), 100, 101, 99, 100, 1_000)]));
         var runner = BuildRunner(
-            dataContext: dataContext.Object,
+            dataContext: dataContext,
             runTimeoutSeconds: 30,
             maxHostRpcCallsPerRun: 1);
         const string source = """
@@ -466,28 +465,27 @@ public sealed class ScriptRunnerTests
         result.Success.Should().BeFalse();
         result.RuntimeError.Should().Be("Script exceeded configured host-data RPC limits.");
         result.RuntimeDiagnostics.Should().ContainSingle(item => item.Message.Contains("call quota"));
-        dataContext.Verify(context => context.PricesAsync(
+        _ = dataContext.Received(1).PricesAsync(
             "SPY",
             new DateOnly(2024, 1, 2),
             new DateOnly(2024, 1, 2),
-            It.IsAny<CancellationToken>()), Times.Once);
+            Arg.Any<CancellationToken>());
     }
 
     [Fact]
     public async Task RunAsync_HostRpcDistinctSymbolQuotaStopsUnadmittedSymbolBeforeProviderCall()
     {
-        var dataContext = new Mock<IQuantDataContext>(MockBehavior.Strict);
-        dataContext
-            .Setup(context => context.PricesAsync(
+        var dataContext = Substitute.For<IQuantDataContext>();
+        dataContext.PricesAsync(
                 "SPY",
                 new DateOnly(2024, 1, 2),
                 new DateOnly(2024, 1, 2),
-                It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new PriceSeries(
+                Arg.Any<CancellationToken>())
+            .Returns(new PriceSeries(
                 "SPY",
                 [new PriceBar(new DateOnly(2024, 1, 2), 100, 101, 99, 100, 1_000)]));
         var runner = BuildRunner(
-            dataContext: dataContext.Object,
+            dataContext: dataContext,
             runTimeoutSeconds: 30,
             maxHostRpcSymbolsPerRun: 1);
         const string source = """
@@ -500,24 +498,23 @@ public sealed class ScriptRunnerTests
         result.Success.Should().BeFalse();
         result.RuntimeError.Should().Be("Script exceeded configured host-data RPC limits.");
         result.RuntimeDiagnostics.Should().ContainSingle(item => item.Message.Contains("distinct-symbol quota"));
-        dataContext.Verify(context => context.PricesAsync(
+        _ = dataContext.Received(1).PricesAsync(
             "SPY",
             new DateOnly(2024, 1, 2),
             new DateOnly(2024, 1, 2),
-            It.IsAny<CancellationToken>()), Times.Once);
-        dataContext.VerifyNoOtherCalls();
+            Arg.Any<CancellationToken>());
+        dataContext.ReceivedCalls().Should().HaveCount(1, "no calls beyond those verified above are expected");
     }
 
     [Fact]
     public async Task RunAsync_HostRpcRecordQuotaRejectsBeforeEnumeratingOversizedResponse()
     {
         var oversized = new NonEnumeratingTradeList(2);
-        var dataContext = new Mock<IQuantDataContext>(MockBehavior.Strict);
-        dataContext
-            .Setup(context => context.TradesAsync("SPY", new DateOnly(2024, 1, 2), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(oversized);
+        var dataContext = Substitute.For<IQuantDataContext>();
+        dataContext.TradesAsync("SPY", new DateOnly(2024, 1, 2), Arg.Any<CancellationToken>())
+            .Returns(oversized);
         var runner = BuildRunner(
-            dataContext: dataContext.Object,
+            dataContext: dataContext,
             runTimeoutSeconds: 30,
             maxHostRpcRecordsPerRun: 1);
 
@@ -543,16 +540,15 @@ public sealed class ScriptRunnerTests
                 100.5m + index,
                 1_000_000))
             .ToArray();
-        var dataContext = new Mock<IQuantDataContext>(MockBehavior.Strict);
-        dataContext
-            .Setup(context => context.PricesAsync(
+        var dataContext = Substitute.For<IQuantDataContext>();
+        dataContext.PricesAsync(
                 "SPY",
                 new DateOnly(2024, 1, 1),
                 new DateOnly(2024, 5, 7),
-                It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new PriceSeries("SPY", bars));
+                Arg.Any<CancellationToken>())
+            .Returns(new PriceSeries("SPY", bars));
         var runner = BuildRunner(
-            dataContext: dataContext.Object,
+            dataContext: dataContext,
             runTimeoutSeconds: 30,
             maxHostRpcResponseBytesPerRun: 1_024);
 
@@ -615,12 +611,12 @@ public sealed class ScriptRunnerTests
     [Fact]
     public async Task RunAsync_DataGetPrices_ReturnsNonEmptySeries()
     {
-        var mockCtx = new Mock<IQuantDataContext>();
-        mockCtx.Setup(c => c.PricesAsync(It.IsAny<string>(), It.IsAny<DateOnly>(), It.IsAny<DateOnly>(),
-                It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new PriceSeries("SPY", [new PriceBar(new DateOnly(2024, 1, 2), 480, 482, 479, 481, 1_000_000)]));
+        var mockCtx = Substitute.For<IQuantDataContext>();
+        mockCtx.PricesAsync(Arg.Any<string>(), Arg.Any<DateOnly>(), Arg.Any<DateOnly>(),
+                Arg.Any<CancellationToken>())
+            .Returns(new PriceSeries("SPY", [new PriceBar(new DateOnly(2024, 1, 2), 480, 482, 479, 481, 1_000_000)]));
 
-        var runner = BuildRunner(dataContext: mockCtx.Object);
+        var runner = BuildRunner(dataContext: mockCtx);
         const string source = """
             var prices = Data.Prices("SPY", new System.DateTime(2024,1,1), new System.DateTime(2024,2,1));
             Print($"Bars: {prices.Count}");
@@ -678,14 +674,14 @@ public sealed class ScriptRunnerTests
     {
         var from = new DateOnly(2026, 1, 1);
         var to = new DateOnly(2026, 1, 3);
-        var dataContext = new Mock<IQuantDataContext>(MockBehavior.Strict);
-        dataContext.Setup(context => context.PricesAsync("AAPL", from, to, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new PriceSeries("AAPL", [
+        var dataContext = Substitute.For<IQuantDataContext>();
+        dataContext.PricesAsync("AAPL", from, to, Arg.Any<CancellationToken>())
+            .Returns(new PriceSeries("AAPL", [
                 new PriceBar(from, 100, 100, 100, 100, 1_000),
                 new PriceBar(from.AddDays(1), 120, 120, 120, 120, 1_000),
                 new PriceBar(to, 90, 90, 90, 90, 1_000)
             ]));
-        var runner = BuildRunner(dataContext: dataContext.Object, runTimeoutSeconds: 30);
+        var runner = BuildRunner(dataContext: dataContext, runTimeoutSeconds: 30);
         // Object-valued HTTP parameters arrive as JsonElement strings, rather than DateOnly.
         var parameters = JsonSerializer.Deserialize<Dictionary<string, object?>>("""
             { "context.symbol": "AAPL", "context.from": "2026-01-01",
@@ -707,8 +703,8 @@ public sealed class ScriptRunnerTests
         cumulative.Series![^1].Value.Should().BeApproximately(-0.1, 1e-12);
         var drawdown = result.Plots.Should().ContainSingle(plot => plot.Type == PlotType.Drawdown).Which;
         drawdown.Series![^1].Value.Should().BeApproximately(-0.25, 1e-12);
-        dataContext.Verify(context => context.PricesAsync("AAPL", from, to, It.IsAny<CancellationToken>()), Times.Once);
-        dataContext.VerifyNoOtherCalls();
+        _ = dataContext.Received(1).PricesAsync("AAPL", from, to, Arg.Any<CancellationToken>());
+        dataContext.ReceivedCalls().Should().HaveCount(1, "no calls beyond those verified above are expected");
     }
 
     // ── Null-parameters coercion ──────────────────────────────────────────────

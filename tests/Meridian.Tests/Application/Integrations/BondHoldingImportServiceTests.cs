@@ -7,7 +7,7 @@ using Meridian.Contracts.SecurityMaster;
 using Meridian.PortfolioRecords.Accounts;
 using Meridian.PortfolioRecords.FundAccounts;
 using Meridian.Storage.Integrations;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Tests.Application.Integrations;
 
@@ -55,12 +55,12 @@ public sealed class BondHoldingImportServiceTests
             await Assert.ThrowsAsync<InvalidOperationException>(() => import.AcceptAsync(tenant, "operator", request));
             Assert.Null(await accounts.GetCustodianSnapshotAsync(accountId, request.AsOfDate));
 
-            var securities = new Mock<ISecurityMasterQueryService>();
-            securities.Setup(service => service.GetByIdentifierAsync(SecurityIdentifierKind.Cusip, "9128285M8", null,
-                It.IsAny<CancellationToken>())).ReturnsAsync(new SecurityDetailDto(securityId, "Bond", SecurityStatusDto.Active,
+            var securities = Substitute.For<ISecurityMasterQueryService>();
+            securities.GetByIdentifierAsync(SecurityIdentifierKind.Cusip, "9128285M8", null,
+                Arg.Any<CancellationToken>()).Returns(new SecurityDetailDto(securityId, "Bond", SecurityStatusDto.Active,
                     "Synthetic reviewed bond", "USD", JsonSerializer.SerializeToElement(new { }),
                     JsonSerializer.SerializeToElement(new { }), [], [], 1, now.AddDays(-1), null));
-            var identity = new ProviderIntegrationIdentityResolutionPreviewService(manifests, securities.Object);
+            var identity = new ProviderIntegrationIdentityResolutionPreviewService(manifests, securities);
             var handoff = await new ProviderIntegrationReconciliationHandoffService(manifests,
                 new ProviderIntegrationPromotionReadinessService(identity)).HandoffAsync(tenant,
                     new(connectionId, [staged.StagingRecordId], "reviewer", now.AddMinutes(1), "reviewed-csv-approval",
@@ -94,7 +94,7 @@ public sealed class BondHoldingImportServiceTests
         Assert.Equal(100m, holding.Bond.OriginalFace);
         Assert.Equal(79.2m, holding.MarketValue);
         Assert.Equal("synthetic-approval", holding.Bond.SourceEvidenceId);
-        fixture.Factory.Verify(f => f.ForTenant("tenant-alpha"), Times.Exactly(2));
+        fixture.Factory.Received(2).ForTenant("tenant-alpha");
     }
 
     [Theory]
@@ -234,10 +234,10 @@ public sealed class BondHoldingImportServiceTests
             var service = fixture.Import;
             if (substitutesRequestedAccount)
             {
-                var accountAuthority = new Mock<IAccountQueryService>();
-                accountAuthority.Setup(query => query.GetAccountAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-                    .ReturnsAsync(await fixture.Accounts.GetAccountAsync(fixture.AccountId));
-                service = new(fixture.Manifests, fixture.Accounts, accountAuthority.Object);
+                var accountAuthority = Substitute.For<IAccountQueryService>();
+                accountAuthority.GetAccountAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+                    .Returns(await fixture.Accounts.GetAccountAsync(fixture.AccountId));
+                service = new(fixture.Manifests, fixture.Accounts, accountAuthority);
             }
             var request = fixture.Request("unknown-other");
             await Assert.ThrowsAsync<InvalidOperationException>(() => service.AcceptAsync(CsvFixture.Tenant, "operator", request));
@@ -373,9 +373,9 @@ public sealed class BondHoldingImportServiceTests
         var securityId = Guid.NewGuid();
         await accounts.CreateAccountAsync(new(accountId, AccountTypeDto.Custody, "SYNTHETIC", "Synthetic bonds", "USD",
             DateTimeOffset.UtcNow.AddDays(-1), "synthetic"));
-        var source = new Mock<IProviderIntegrationManifestStore>();
-        var factory = source.As<IProviderIntegrationTenantManifestStoreFactory>();
-        factory.Setup(f => f.ForTenant("tenant-alpha")).Returns(source.Object);
+        var source = Substitute.For<IProviderIntegrationManifestStore, IProviderIntegrationTenantManifestStoreFactory>();
+        var factory = ((IProviderIntegrationTenantManifestStoreFactory)source);
+        factory.ForTenant("tenant-alpha").Returns(source);
         var now = DateTimeOffset.UtcNow;
         var economics = new BondHoldingEconomicsDto(100m, 80m, .8m, 1m, BondHoldingQuoteBasis.PercentOfCurrentFace,
             99m, false, 0m, InvoiceBasis: BondHoldingInvoiceBasis.Nominal);
@@ -388,29 +388,27 @@ public sealed class BondHoldingImportServiceTests
             bond = economics,
             marketValue = new { amount = 79.2m, currency = "USD" }
         }, new JsonSerializerOptions(JsonSerializerDefaults.Web));
-        source.Setup(s => s.GetConnectionAsync("connection", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new ProviderConnectionDto("connection", "synthetic", "manifest", "Synthetic", "offline", default,
+        source.GetConnectionAsync("connection", Arg.Any<CancellationToken>())
+            .Returns(new ProviderConnectionDto("connection", "synthetic", "manifest", "Synthetic", "offline", default,
                 "synthetic-no-secret", [ProviderCapabilityKindDto.Holdings], "synthetic", now, now, "synthetic-approval"));
-        source.Setup(s => s.GetSyncRunAsync("run", It.IsAny<CancellationToken>())).ReturnsAsync(
-            new ProviderIntegrationSyncRunDto("run", "manifest", "connection", "synthetic", ProviderCapabilityKindDto.Holdings,
+        source.GetSyncRunAsync("run", Arg.Any<CancellationToken>()).Returns(new ProviderIntegrationSyncRunDto("run", "manifest", "connection", "synthetic", ProviderCapabilityKindDto.Holdings,
                 "holdings", now, now, ProviderIntegrationProcessingStatusDto.Validated, 1, 1, 0, "raw", []));
-        source.Setup(s => s.ListQuarantinedRecordsAsync("run", It.IsAny<CancellationToken>())).ReturnsAsync([]);
-        source.Setup(s => s.ListStagingRecordsAsync("run", It.IsAny<CancellationToken>())).ReturnsAsync([
+        source.ListQuarantinedRecordsAsync("run", Arg.Any<CancellationToken>()).Returns([]);
+        source.ListStagingRecordsAsync("run", Arg.Any<CancellationToken>()).Returns([
             new("row", "run", "connection", ProviderCapabilityKindDto.Holdings, "raw", "source", "dedupe", mapped,
                 critical ? [new("bad", ProviderIntegrationIssueSeverityDto.Critical, "Review required", null, null)] : [],
                 ProviderIntegrationProcessingStatusDto.Loaded, now)]);
-        source.Setup(s => s.ListReconciliationHandoffRecordsAsync("connection", It.IsAny<CancellationToken>())).ReturnsAsync([
+        source.ListReconciliationHandoffRecordsAsync("connection", Arg.Any<CancellationToken>()).Returns([
             new("handoff", "connection", "run", "row", ProviderCapabilityKindDto.Holdings, "reconciliation-staging", "reviewer", now,
                 "synthetic-approval", null, null, accountId.ToString(), securityId.ToString(), null, [])]);
-        source.Setup(s => s.GetRawPayloadAsync("run", "raw", It.IsAny<CancellationToken>())).ReturnsAsync(
-            new RawIngestionPayloadDto("raw", "synthetic", "connection", ProviderCapabilityKindDto.Holdings, "holdings", "run", now,
+        source.GetRawPayloadAsync("run", "raw", Arg.Any<CancellationToken>()).Returns(new RawIngestionPayloadDto("raw", "synthetic", "connection", ProviderCapabilityKindDto.Holdings, "holdings", "run", now,
                 new Dictionary<string, string>(), mapped, "v2", ProviderIntegrationProcessingStatusDto.Loaded));
-        return new(new BondHoldingImportService(source.Object, accounts, accounts), accounts, factory,
+        return new(new BondHoldingImportService(source, accounts, accounts), accounts, factory,
             new("connection", "run", accountId, Guid.NewGuid(), new(2026, 11, 12)));
     }
 
     private sealed record ImportFixture(BondHoldingImportService Service, InMemoryFundAccountService Accounts,
-        Mock<IProviderIntegrationTenantManifestStoreFactory> Factory, BondHoldingImportRequest Request);
+        IProviderIntegrationTenantManifestStoreFactory Factory, BondHoldingImportRequest Request);
 
     private sealed record CsvFixture(string Root, FileProviderIntegrationManifestStore Manifests,
         IProviderIntegrationManifestStore Store, InMemoryFundAccountService Accounts, Guid AccountId,
@@ -480,14 +478,14 @@ public sealed class BondHoldingImportServiceTests
 
         public async Task<ProviderIntegrationReconciliationHandoffResultDto> HandoffResultAsync(string run, int? take = null)
         {
-            var securities = new Mock<ISecurityMasterQueryService>();
-            securities.Setup(service => service.GetByIdentifierAsync(SecurityIdentifierKind.Cusip, "9128285M8", null,
-                It.IsAny<CancellationToken>())).ReturnsAsync(new SecurityDetailDto(Guid.Parse("428f4a50-9674-4a9f-8b7f-8343c32ae6df"),
+            var securities = Substitute.For<ISecurityMasterQueryService>();
+            securities.GetByIdentifierAsync(SecurityIdentifierKind.Cusip, "9128285M8", null,
+                Arg.Any<CancellationToken>()).Returns(new SecurityDetailDto(Guid.Parse("428f4a50-9674-4a9f-8b7f-8343c32ae6df"),
                     "Bond", SecurityStatusDto.Active, "Synthetic reviewed bond", "USD", JsonSerializer.SerializeToElement(new { }),
                     JsonSerializer.SerializeToElement(new { }), [], [], 1, Now.AddDays(-1), null));
             var rows = await Store.ListStagingRecordsAsync(run);
             Assert.NotEmpty(rows);
-            var identity = new ProviderIntegrationIdentityResolutionPreviewService(Manifests, securities.Object);
+            var identity = new ProviderIntegrationIdentityResolutionPreviewService(Manifests, securities);
             return await new ProviderIntegrationReconciliationHandoffService(Manifests,
                 new ProviderIntegrationPromotionReadinessService(identity)).HandoffAsync(Tenant,
                     new(Connection, rows.Take(take ?? rows.Count).Select(row => row.StagingRecordId).ToArray(), "reviewer", Now.AddMinutes(1),

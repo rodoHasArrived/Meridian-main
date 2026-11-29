@@ -2,7 +2,7 @@ using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Ledger;
 using Meridian.Contracts.Tenancy;
 using Meridian.Storage.Ledger;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Tests.Storage;
 
@@ -133,14 +133,14 @@ public sealed class ConsolidationTransitionStoreTests : IDisposable
     private ConsolidationTransitionFileStore Store(ConsolidationTransitionPreviewDto preview, string tenant = "tenant-a",
         string company = "company-a", IReadOnlyList<ConsolidationTransitionPreviewDto>? previews = null, string? path = null)
     {
-        var journals = new Mock<ILedgerJournalStore>();
+        var journals = Substitute.For<ILedgerJournalStore>();
         foreach (var value in new[] { preview }.Concat(previews ?? []))
             foreach (var book in new[] { value.Request.PreviousEliminationBookId, value.Request.NewEliminationBookId })
-                journals.Setup(x => x.GetLedgerBookAsync(book, It.IsAny<CancellationToken>())).ReturnsAsync(new LedgerBookRecord(book, "fund",
+                journals.GetLedgerBookAsync(book, Arg.Any<CancellationToken>()).Returns(new LedgerBookRecord(book, "fund",
                     value.Request.OwnershipRootId, FundStructureNodeKindDto.Fund, "Elimination book", "USD", preview.PreparedAt, preview.PreparedAt));
-        var owners = new Mock<IFundProfileTenancyRegistry>();
-        owners.Setup(x => x.ResolveAsync("fund", It.IsAny<CancellationToken>())).ReturnsAsync(new FundProfileOwnership("fund", "tenant-a", company));
-        return new(path ?? Path.Combine(_directory, "transitions.json"), new TenantAccessor(tenant), journals.Object, owners.Object);
+        var owners = Substitute.For<IFundProfileTenancyRegistry>();
+        owners.ResolveAsync("fund", Arg.Any<CancellationToken>()).Returns(new FundProfileOwnership("fund", "tenant-a", company));
+        return new(path ?? Path.Combine(_directory, "transitions.json"), new TenantAccessor(tenant), journals, owners);
     }
     internal sealed class TenantAccessor(string tenant) : IFundScopeTenantAccessor { public string? ResolveCallerTenant() => tenant; }
     public void Dispose() { if (Directory.Exists(_directory)) Directory.Delete(_directory, true); }

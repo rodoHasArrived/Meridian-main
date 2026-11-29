@@ -12,8 +12,8 @@ using Meridian.DataIntegration.AccountingSystem.QuickBooks;
 using Meridian.FinancialOperations.AccountingSystem;
 using Meridian.Ledger;
 using Meridian.Storage.Ledger;
-using Moq;
 using Npgsql;
+using NSubstitute;
 
 namespace Meridian.Tests.Storage;
 
@@ -46,10 +46,10 @@ public sealed partial class ExternalGlPostingPostgresTests
         var adapter = Adapter(client);
         var accounting = new AccountingSystemIntegrationService([], store);
         var isBookOfRecord = true;
-        var bookGuard = new Mock<IBookOfRecordGuard>();
-        bookGuard.Setup(guard => guard.GetStatusAsync(Tenant, Company, scope.LedgerBookId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => new BookOfRecordStatusDto(scope.LedgerBookId, isBookOfRecord, null, null, "Book is in shadow mode."));
-        var service = new ExternalGlPostingService(store, accounting, [adapter], TimeProvider.System, bookGuard.Object);
+        var bookGuard = Substitute.For<IBookOfRecordGuard>();
+        bookGuard.GetStatusAsync(Tenant, Company, scope.LedgerBookId, Arg.Any<CancellationToken>())
+            .Returns(_ => new BookOfRecordStatusDto(scope.LedgerBookId, isBookOfRecord, null, null, "Book is in shadow mode."));
+        var service = new ExternalGlPostingService(store, accounting, [adapter], TimeProvider.System, bookGuard);
         await service.ConfigureBookAsync(scope.LedgerBookId, Tenant, Company, Fund, "quickbooks", Connection, false, ApproveActor, Human, ct);
         await store.RequireConfirmationAsync(scope.LedgerBookId, scope.PeriodId, ct);
         await service.ConfigureBookAsync(scope.LedgerBookId, Tenant, Company, Fund, "quickbooks", Connection, true, ApproveActor, Human, ct);
@@ -288,17 +288,16 @@ public sealed partial class ExternalGlPostingPostgresTests
 
     private static QuickBooksOnlinePostingProvider Adapter(HttpClient client)
     {
-        var resolver = new Mock<IQuickBooksPostingConnectionResolver>();
+        var resolver = Substitute.For<IQuickBooksPostingConnectionResolver>();
         var credential = new QuickBooksOnlineConnection("synthetic-client", "synthetic-secret", "synthetic-refresh", Destination.ExternalLedgerId,
             Destination.Environment, "Synthetic company");
-        var store = new Mock<IQuickBooksOnlineConnectionStore>();
-        store.Setup(row => row.ReadAsync(It.IsAny<CancellationToken>())).ReturnsAsync(credential);
-        store.Setup(row => row.GetMetadataAsync(It.IsAny<CancellationToken>())).ReturnsAsync(
-            new AccountingSystemConnectionMetadataDto("quickbooks", "sandbox", Destination.ExternalLedgerId, "Synthetic company",
+        var store = Substitute.For<IQuickBooksOnlineConnectionStore>();
+        store.ReadAsync(Arg.Any<CancellationToken>()).Returns(credential);
+        store.GetMetadataAsync(Arg.Any<CancellationToken>()).Returns(new AccountingSystemConnectionMetadataDto("quickbooks", "sandbox", Destination.ExternalLedgerId, "Synthetic company",
                 true, true, Now, "Verified", "", []));
-        store.Setup(row => row.SaveRefreshTokenAsync("synthetic-rotate", credential, CancellationToken.None)).ReturnsAsync("generation");
-        resolver.Setup(row => row.Resolve(Tenant, Connection)).Returns(new QuickBooksPostingConnection(Destination, store.Object));
-        return new QuickBooksOnlinePostingProvider(resolver.Object, new QuickBooksOnlineHttpClient(client), client);
+        store.SaveRefreshTokenAsync("synthetic-rotate", credential, CancellationToken.None).Returns("generation");
+        resolver.Resolve(Tenant, Connection).Returns(new QuickBooksPostingConnection(Destination, store));
+        return new QuickBooksOnlinePostingProvider(resolver, new QuickBooksOnlineHttpClient(client), client);
     }
 
     private sealed class AmbientTenantAccessor : IFundScopeTenantAccessor

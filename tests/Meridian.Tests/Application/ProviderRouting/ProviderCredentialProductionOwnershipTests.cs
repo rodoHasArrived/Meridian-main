@@ -15,7 +15,7 @@ using Meridian.Infrastructure.Adapters.Core;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
-using Moq;
+using NSubstitute;
 using Lifecycle = Meridian.Ui.Shared.Services.ProviderConnectionLifecycleService;
 using WorkstationConfigStore = Meridian.Ui.Shared.Services.ConfigStore;
 
@@ -67,24 +67,24 @@ public sealed class ProviderCredentialProductionOwnershipTests : IDisposable
     public async Task Production_UnownedSetupAndLegacyExecutionRefuseBeforeAnyVaultAccess()
     {
         await InitializeAsync();
-        var vault = new Mock<IScopedProviderCredentialStore>(MockBehavior.Strict);
-        var setup = new ProviderSetupService(Config, vault.Object, new ProviderSetupRegistry(DefaultProviderSetupHandlers.Create()), Required);
+        var vault = Substitute.For<IScopedProviderCredentialStore>();
+        var setup = new ProviderSetupService(Config, vault, new ProviderSetupRegistry(DefaultProviderSetupHandlers.Create()), Required);
         var result = await setup.ConfigureAsync(new("alpaca", "Unowned", "unassigned-key", "unassigned-secret", null,
             ["streaming"], "paper"));
         result.Success.Should().BeFalse();
         result.Error.Should().Contain("authorized connection");
-        var legacy = new LegacyProviderRuntimeCredentialStore(Config, vault.Object, Required);
+        var legacy = new LegacyProviderRuntimeCredentialStore(Config, vault, Required);
         var read = () => legacy.ReadForProviderAsync("alpaca");
         await read.Should().ThrowAsync<ProviderCredentialOwnershipRequiredException>();
-        var fallback = new Mock<IProviderCredentialResolver>(MockBehavior.Strict);
-        var resolver = new StoredProviderCredentialResolver(vault.Object, fallback.Object, Config, Required);
+        var fallback = Substitute.For<IProviderCredentialResolver>();
+        var resolver = new StoredProviderCredentialResolver(vault, fallback, Config, Required);
         var unavailable = resolver.CreateContext(typeof(AlpacaHistoricalDataProvider),
             new Dictionary<string, string?> { ["ALPACA_KEY_ID"] = "unassigned-config-key" });
         unavailable.IsAuthoritative.Should().BeTrue();
         unavailable.IsConfigured("ALPACA_KEY_ID").Should().BeFalse();
         unavailable.IsConfigured("ALPACA_SECRET_KEY").Should().BeFalse();
-        vault.VerifyNoOtherCalls();
-        fallback.VerifyNoOtherCalls();
+        vault.ReceivedCalls().Should().BeEmpty();
+        fallback.ReceivedCalls().Should().BeEmpty();
     }
 
     [Fact]
@@ -127,15 +127,15 @@ public sealed class ProviderCredentialProductionOwnershipTests : IDisposable
     [Fact]
     public async Task Production_UnscopedBackgroundOAuthCannotLoadOrRefreshUnassignedTokens()
     {
-        var vault = new Mock<IOAuthTokenVault>(MockBehavior.Strict);
-        await using var refresh = new OAuthTokenRefreshService(_root, vault: vault.Object, ownershipPolicy: Required);
+        var vault = Substitute.For<IOAuthTokenVault>();
+        await using var refresh = new OAuthTokenRefreshService(_root, vault: vault, ownershipPolicy: Required);
         var initialize = () => refresh.InitializeAsync();
         await initialize.Should().ThrowAsync<ProviderCredentialOwnershipRequiredException>();
         Action start = refresh.Start;
         start.Should().Throw<ProviderCredentialOwnershipRequiredException>();
         var exchange = () => refresh.RefreshTokenAsync("quickbooks");
         await exchange.Should().ThrowAsync<ProviderCredentialOwnershipRequiredException>();
-        vault.VerifyNoOtherCalls();
+        vault.ReceivedCalls().Should().BeEmpty();
     }
 
     [Fact]

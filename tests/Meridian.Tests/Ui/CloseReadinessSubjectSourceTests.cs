@@ -4,7 +4,7 @@ using Meridian.Contracts.Ledger;
 using Meridian.Contracts.Workstation;
 using Meridian.PortfolioRecords.Accounts;
 using Meridian.Ui.Shared.Services;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Tests.Ui;
 
@@ -59,11 +59,11 @@ public sealed class CloseReadinessSubjectSourceTests
             "Primary", "USD", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
         var scope = new CloseReadinessScopeDto(book.FundProfileId, book.LedgerBookId, retained.AccountId,
             retained.EntityId!.Value.ToString("D"), "2026-06");
-        var accounts = new Mock<IAccountQueryService>();
-        accounts.Setup(x => x.GetAccountAsync(retained.AccountId, It.IsAny<CancellationToken>())).ReturnsAsync(() => current);
-        var books = new Mock<ILedgerBookService>();
-        books.Setup(x => x.GetBookAsync(book.LedgerBookId, It.IsAny<CancellationToken>())).ReturnsAsync(() => book);
-        var service = new CloseReadinessSubjectSource(books.Object, accounts.Object);
+        var accounts = Substitute.For<IAccountQueryService>();
+        accounts.GetAccountAsync(retained.AccountId, Arg.Any<CancellationToken>()).Returns(_ => current);
+        var books = Substitute.For<ILedgerBookService>();
+        books.GetBookAsync(book.LedgerBookId, Arg.Any<CancellationToken>()).Returns(_ => book);
+        var service = new CloseReadinessSubjectSource(books, accounts);
 
         var blocked = await service.GetSubjectAsync(scope);
         blocked!.Status.Should().Be("ScopeMismatch");
@@ -88,11 +88,11 @@ public sealed class CloseReadinessSubjectSourceTests
     {
         var book = new LedgerBookDto(Guid.NewGuid(), "named-fund", nodeId, kind, "Primary", "USD",
             DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
-        var accounts = new Mock<IAccountQueryService>();
-        accounts.Setup(x => x.GetAccountAsync(account.AccountId, It.IsAny<CancellationToken>())).ReturnsAsync(account);
-        var books = new Mock<ILedgerBookService>();
-        books.Setup(x => x.GetBookAsync(book.LedgerBookId, It.IsAny<CancellationToken>())).ReturnsAsync(book);
-        return (new(books.Object, accounts.Object),
+        var accounts = Substitute.For<IAccountQueryService>();
+        accounts.GetAccountAsync(account.AccountId, Arg.Any<CancellationToken>()).Returns(account);
+        var books = Substitute.For<ILedgerBookService>();
+        books.GetBookAsync(book.LedgerBookId, Arg.Any<CancellationToken>()).Returns(book);
+        return (new(books, accounts),
             new(book.FundProfileId, book.LedgerBookId, account.AccountId, account.EntityId!.Value.ToString("D"), "2026-06"));
     }
 

@@ -9,7 +9,7 @@ using Meridian.Execution.Sdk;
 using Meridian.Strategies.Live;
 using Meridian.Strategies.Models;
 using Meridian.Strategies.Services;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Tests.Strategies;
 
@@ -59,7 +59,7 @@ public sealed class PaperStrategyAccountingSnapshotTests
         retained.SecurityId.Should().Be(expected.SecurityId);
         retained.Currency.Should().Be("USD");
         retained.EvidenceReferences.Should().Equal("retained:synthetic-fill");
-        source.As<IPositionAccountingEvidenceSource>().Verify(item => item.CapturePositionAccountingEvidence(), Times.Once);
+        ((IPositionAccountingEvidenceSource)source).Received(1).CapturePositionAccountingEvidence();
     }
 
     [Fact]
@@ -94,15 +94,14 @@ public sealed class PaperStrategyAccountingSnapshotTests
     [Fact]
     public void OneAtomicObservationScopesCashEquityPositionsAndAccountMetadataTogether()
     {
-        var source = new Mock<IPortfolioState>();
-        source.SetupGet(item => item.Cash).Returns(999999m);
-        source.SetupGet(item => item.PortfolioValue).Returns(999999m);
+        var source = Substitute.For<IPortfolioState, IPositionAccountingEvidenceSource>();
+        source.Cash.Returns(999999m);
+        source.PortfolioValue.Returns(999999m);
         var selected = AccountSnapshot(Account);
         var foreign = AccountSnapshot("foreign-account") with { Cash = 999999m, AccountingEquity = 999999m };
         var evidence = new PositionAccountingEvidenceSnapshot(Cutoff, [])
         { CoveredFinancialAccountIds = [Account, "foreign-account"], Accounts = [selected, foreign] };
-        source.As<IPositionAccountingEvidenceSource>().SetupSequence(item => item.CapturePositionAccountingEvidence())
-            .Returns(evidence).Throws(new InvalidOperationException("An observation must not re-query its native source."));
+        ((IPositionAccountingEvidenceSource)source).CapturePositionAccountingEvidence().Returns(_ => evidence, _ => throw new InvalidOperationException("An observation must not re-query its native source."));
 
         var observation = CreateContext(source).CapturePortfolioObservation();
 
@@ -117,7 +116,7 @@ public sealed class PaperStrategyAccountingSnapshotTests
         account.ShortMarketValue.Should().Be(-400m);
         account.Equity.Should().Be(810m);
         observation.AccountingEvidence!.Accounts.Should().ContainSingle();
-        source.As<IPositionAccountingEvidenceSource>().Verify(item => item.CapturePositionAccountingEvidence(), Times.Once);
+        ((IPositionAccountingEvidenceSource)source).Received(1).CapturePositionAccountingEvidence();
         var tracker = new LiveRunMetricsTracker(810m, Cutoff.AddDays(-1));
         tracker.RecordDayEnd(DateOnly.FromDateTime(Cutoff.UtcDateTime), observation.Cash, observation.Equity,
             observation.Positions, observation.Accounts, observation.AccountingEvidence);
@@ -135,11 +134,11 @@ public sealed class PaperStrategyAccountingSnapshotTests
     public void StrategyCallbacksReceiveTheSelectedAccountAndNeverTheAggregatePortfolio()
     {
         var source = CreateSource([]);
-        source.As<IPositionAccountingEvidenceSource>().Setup(item => item.CapturePositionAccountingEvidence())
+        ((IPositionAccountingEvidenceSource)source).CapturePositionAccountingEvidence()
             .Returns(new PositionAccountingEvidenceSnapshot(Cutoff, [])
             { CoveredFinancialAccountIds = [Account], Accounts = [AccountSnapshot(Account)] });
-        source.SetupGet(item => item.Cash).Returns(999999m);
-        source.SetupGet(item => item.PortfolioValue).Returns(999999m);
+        source.Cash.Returns(999999m);
+        source.PortfolioValue.Returns(999999m);
         var context = CreateContext(source);
 
         context.Cash.Should().Be(150m);
@@ -191,34 +190,34 @@ public sealed class PaperStrategyAccountingSnapshotTests
             [new("TEST", Account, retainedId, false, 10, 1000, "Shares", 1, "USD") { StrategyRunId = RunId }]));
         var result = tracker.Build("BrokerPaper", new HashSet<string> { "TEST" }, 1000m, new Meridian.Ledger.Ledger(), Cutoff);
         var entry = StrategyRunEntry.Start("synthetic", "Synthetic", RunType.Paper) with { RunId = RunId, Metrics = result };
-        var lookup = new Mock<ISecurityReferenceLookup>();
-        lookup.Setup(item => item.GetByCanonicalAsync(It.Is<SecurityReferenceLookupRequest>(request => request.SecurityId == retainedId),
-                It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new WorkstationSecurityReference(Guid.NewGuid(), "Current ticker owner", "Equity", "USD",
+        var lookup = Substitute.For<ISecurityReferenceLookup>();
+        lookup.GetByCanonicalAsync(Arg.Is<SecurityReferenceLookupRequest>(request => request.SecurityId == retainedId),
+                Arg.Any<CancellationToken>())
+            .Returns(new WorkstationSecurityReference(Guid.NewGuid(), "Current ticker owner", "Equity", "USD",
                 Meridian.Contracts.SecurityMaster.SecurityStatusDto.Active, "TEST"));
 
-        var summary = await new PortfolioReadService(lookup.Object).BuildSummaryAsync(entry);
+        var summary = await new PortfolioReadService(lookup).BuildSummaryAsync(entry);
 
         summary!.AccountingPositions.Should().ContainSingle().Which.SecurityId.Should().Be(retainedId);
         summary.SecurityResolvedCount.Should().Be(0);
         summary.SecurityMissingCount.Should().Be(1);
-        lookup.Verify(item => item.GetBySymbolAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
-        lookup.Verify(item => item.GetByCanonicalAsync(It.IsAny<SecurityReferenceLookupRequest>(), It.IsAny<CancellationToken>()),
-            hasRetainedIdentity ? Times.Once() : Times.Never());
+        _ = lookup.DidNotReceive().GetBySymbolAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
+        _ = (hasRetainedIdentity ? lookup.Received(1) : lookup.DidNotReceive())
+            .GetByCanonicalAsync(Arg.Any<SecurityReferenceLookupRequest>(), Arg.Any<CancellationToken>());
     }
 
-    private static Mock<IPortfolioState> CreateSource(IReadOnlyList<StrategyPositionAccountingEvidence> positions,
+    private static IPortfolioState CreateSource(IReadOnlyList<StrategyPositionAccountingEvidence> positions,
         IReadOnlyList<string>? coveredAccounts = null)
     {
-        var source = new Mock<IPortfolioState>();
-        source.As<IPositionAccountingEvidenceSource>().Setup(item => item.CapturePositionAccountingEvidence())
+        var source = Substitute.For<IPortfolioState, IPositionAccountingEvidenceSource>();
+        ((IPositionAccountingEvidenceSource)source).CapturePositionAccountingEvidence()
             .Returns(new PositionAccountingEvidenceSnapshot(Cutoff, positions)
             { CoveredFinancialAccountIds = coveredAccounts ?? [Account] });
         return source;
     }
 
-    private static LiveStrategyExecutionContext CreateContext(Mock<IPortfolioState> portfolio) => new(
-        new Mock<IOrderGateway>().Object, new LiveMarketDataCache(), portfolio.Object,
+    private static LiveStrategyExecutionContext CreateContext(IPortfolioState portfolio) => new(
+        Substitute.For<IOrderGateway>(), new LiveMarketDataCache(), portfolio,
         new HashSet<string> { "TEST" }, accountingFinancialAccountId: Account, accountingStrategyRunId: RunId);
 
     private static ExecutionAccountDetailSnapshot AccountSnapshot(string accountId) => new(accountId, "Synthetic account", AccountKind.Brokerage,

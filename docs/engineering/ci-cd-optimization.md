@@ -541,9 +541,17 @@ CI ran 341 PR runs on November 25. Each dependent-job hand-off adds a full queue
   `Microsoft.AspNetCore.*` until the planned .NET 11 move.
 - *Testing-group update (ci-health-021).* #3795 bumps Moq 4.20.72 to 4.21.0. Moq 4.21 annotates
   `IInvocation.Arguments` as nullable, so one test's `Arguments[2].ToString()!` became CS8602 and
-  the whole default roster failed to build (no test started). That line is now null-safe at the
-  source. Runtime results for the Castle.Core 5.2 proxy change are tracked on the PR; the
-  version is not pinned back.
+  the whole default roster failed to build (no test started). That line was made null-safe at the
+  source. The build error hid the real failure: Moq 4.21 also pulls Castle.Core 5.2.1, whose
+  proxies cannot invoke interface default members (castleproject/Core#684). With it,
+  `Meridian.Tests` failed 1,456 of 30,873 tests. 940 threw inside Castle's
+  `InheritanceInvocation`, and nearly all the rest were NSubstitute argument-matcher errors those
+  calls left behind. The mock setups were not wrong, and NSubstitute 6.2.0 does not avoid it.
+  5.2.1 is the newest Castle.Core. *Correction (2026-11-29):* this entry first described a
+  mock-setup fix. The resolution is to remove Moq: every test now uses NSubstitute, which depends
+  on Castle.Core 5.1.1. `tests/scripts/test_central_package_versions.py` keeps Moq out, and
+  `SubstituteProxyCompatibilityTests` fails if a dependency moves Castle.Core onto an affected
+  version. #3795 and #3802 are obsolete.
 
 Confirm with: `main` runs finishing in 30–40 minutes, job creation-to-start gaps under five
 minutes, a `quality-gate` for every `main` merge, a Generated Repair failure rate near 0% with

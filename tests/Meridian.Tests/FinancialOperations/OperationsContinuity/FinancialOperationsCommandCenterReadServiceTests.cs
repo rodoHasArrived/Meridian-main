@@ -1,10 +1,10 @@
 using FluentAssertions;
-using Moq;
 using Meridian.FinancialOperations.AccountingClose;
 using Meridian.Contracts.Ledger;
 using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Workstation;
 using Meridian.FinancialOperations.OperationsContinuity;
+using NSubstitute;
 
 namespace Meridian.Tests.FinancialOperations.OperationsContinuity;
 
@@ -976,10 +976,9 @@ public sealed partial class FinancialOperationsCommandCenterReadServiceTests
 
     private static ILedgerBookService CreateBookService()
     {
-        var mock = new Mock<ILedgerBookService>();
-        mock.Setup(x => x.GetBookAsync(BookId, It.IsAny<CancellationToken>())).ReturnsAsync(
-            new LedgerBookDto(BookId, "fund-alpha", Guid.NewGuid(), default, "Book", "USD", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow));
-        return mock.Object;
+        var mock = Substitute.For<ILedgerBookService>();
+        mock.GetBookAsync(BookId, Arg.Any<CancellationToken>()).Returns(new LedgerBookDto(BookId, "fund-alpha", Guid.NewGuid(), default, "Book", "USD", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow));
+        return mock;
     }
 
     private static FinancialOperationsCommandCenterReadService CreateService(

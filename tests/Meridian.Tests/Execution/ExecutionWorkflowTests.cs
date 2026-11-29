@@ -5,7 +5,7 @@ using Meridian.Execution.Services;
 using Meridian.Risk;
 using Meridian.Risk.Rules;
 using Microsoft.Extensions.Logging.Abstractions;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Tests.Execution;
 
@@ -19,7 +19,7 @@ public sealed class ExecutionWorkflowTests
     private static GatewayResolvedOrder Resolve(OrderRequest request)
     {
         ValidatedOrder.TryCreate(request, out var validated, out _).Should().BeTrue();
-        GatewayResolvedOrder.TryResolve(validated!, Mock.Of<IExecutionGateway>(), out var resolved, out _).Should().BeTrue();
+        GatewayResolvedOrder.TryResolve(validated!, Substitute.For<IExecutionGateway>(), out var resolved, out _).Should().BeTrue();
         return resolved!;
     }
 
@@ -47,21 +47,21 @@ public sealed class ExecutionWorkflowTests
     [Fact]
     public async Task Preview_CriticalFindingDoesNotTripControls_AndEscalationDoesNotPark()
     {
-        var trip = new Mock<ICircuitBreakerTripHandler>(MockBehavior.Strict);
-        var critical = new Mock<IRiskRule>();
-        critical.SetupGet(rule => rule.RuleName).Returns("Critical");
-        critical.SetupGet(rule => rule.Severity).Returns(RiskRuleSeverity.Critical);
-        critical.Setup(rule => rule.EvaluateAsync(It.IsAny<OrderRequest>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(RiskValidationResult.Rejected("Known critical breach"));
-        var validator = new CompositeRiskValidator([critical.Object], NullLogger<CompositeRiskValidator>.Instance, tripHandler: trip.Object);
+        var trip = Substitute.For<ICircuitBreakerTripHandler>();
+        var critical = Substitute.For<IRiskRule>();
+        critical.RuleName.Returns("Critical");
+        critical.Severity.Returns(RiskRuleSeverity.Critical);
+        critical.EvaluateAsync(Arg.Any<OrderRequest>(), Arg.Any<CancellationToken>())
+            .Returns(RiskValidationResult.Rejected("Known critical breach"));
+        var validator = new CompositeRiskValidator([critical], NullLogger<CompositeRiskValidator>.Instance, tripHandler: trip);
         (await validator.PreviewResolvedOrderAsync(Resolve(Request()))).IsApproved.Should().BeFalse();
-        trip.VerifyNoOtherCalls();
-        var escalation = new Mock<IRiskRule>();
-        escalation.SetupGet(rule => rule.RuleName).Returns("Approval");
-        escalation.SetupGet(rule => rule.Severity).Returns(RiskRuleSeverity.Escalate);
-        escalation.Setup(rule => rule.EvaluateAsync(It.IsAny<OrderRequest>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(RiskValidationResult.Rejected("Needs approval"));
-        var observing = new CompositeRiskValidator([escalation.Object], NullLogger<CompositeRiskValidator>.Instance);
+        trip.ReceivedCalls().Should().BeEmpty();
+        var escalation = Substitute.For<IRiskRule>();
+        escalation.RuleName.Returns("Approval");
+        escalation.Severity.Returns(RiskRuleSeverity.Escalate);
+        escalation.EvaluateAsync(Arg.Any<OrderRequest>(), Arg.Any<CancellationToken>())
+            .Returns(RiskValidationResult.Rejected("Needs approval"));
+        var observing = new CompositeRiskValidator([escalation], NullLogger<CompositeRiskValidator>.Instance);
         var result = await observing.PreviewResolvedOrderAsync(Resolve(Request()));
         result.RequiresApproval.Should().BeTrue();
         result.EscalationId.Should().BeNull();
@@ -295,23 +295,23 @@ public sealed class ExecutionWorkflowTests
     [Fact]
     public async Task PreviewService_ApprovalRemainsSubmittable_AndFreshQuoteIsMandatory()
     {
-        var rule = new Mock<IRiskRule>();
-        rule.SetupGet(value => value.RuleName).Returns("Approval");
-        rule.SetupGet(value => value.Severity).Returns(RiskRuleSeverity.Escalate);
-        rule.Setup(value => value.EvaluateAsync(It.IsAny<OrderRequest>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(RiskValidationResult.Rejected("Price requires approval"));
-        var risk = new CompositeRiskValidator([rule.Object], NullLogger<CompositeRiskValidator>.Instance);
-        var prices = new Mock<IOrderMarketReferenceSource>();
-        prices.Setup(source => source.GetReference("SPY", OrderSide.Buy)).Returns(new OrderMarketReference(100m, At, "test quote"));
-        var coverage = new Mock<IOrderInstrumentCoverageSource>();
-        coverage.Setup(source => source.IsUsdEquityAsync(It.IsAny<OrderRequest>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
-        var service = new OrderPreviewService(Mock.Of<IExecutionGateway>(), Mock.Of<IOrderManager>(), risk,
-            prices.Object, NullLogger<OrderPreviewService>.Instance, clock: new FrozenClock(At), coverage: coverage.Object);
+        var rule = Substitute.For<IRiskRule>();
+        rule.RuleName.Returns("Approval");
+        rule.Severity.Returns(RiskRuleSeverity.Escalate);
+        rule.EvaluateAsync(Arg.Any<OrderRequest>(), Arg.Any<CancellationToken>())
+            .Returns(RiskValidationResult.Rejected("Price requires approval"));
+        var risk = new CompositeRiskValidator([rule], NullLogger<CompositeRiskValidator>.Instance);
+        var prices = Substitute.For<IOrderMarketReferenceSource>();
+        prices.GetReference("SPY", OrderSide.Buy).Returns(new OrderMarketReference(100m, At, "test quote"));
+        var coverage = Substitute.For<IOrderInstrumentCoverageSource>();
+        coverage.IsUsdEquityAsync(Arg.Any<OrderRequest>(), Arg.Any<CancellationToken>()).Returns(true);
+        var service = new OrderPreviewService(Substitute.For<IExecutionGateway>(), Substitute.For<IOrderManager>(), risk,
+            prices, NullLogger<OrderPreviewService>.Instance, clock: new FrozenClock(At), coverage: coverage);
         var preview = await service.PreviewAsync(Request());
         preview.RequiresApproval.Should().BeTrue();
         preview.CanSubmit.Should().BeTrue();
         preview.ExpiresAt.Should().Be(At.AddSeconds(30));
-        prices.Setup(source => source.GetReference("SPY", OrderSide.Buy)).Returns(new OrderMarketReference(100m, At.AddMinutes(-1), "stale quote"));
+        prices.GetReference("SPY", OrderSide.Buy).Returns(new OrderMarketReference(100m, At.AddMinutes(-1), "stale quote"));
         (await service.PreviewAsync(Request())).CanSubmit.Should().BeFalse();
     }
 
@@ -319,12 +319,13 @@ public sealed class ExecutionWorkflowTests
     public async Task SynchronousAcknowledgement_StopsAdmissionWhenJournalRetentionFails()
     {
         var journal = new ExecutionJournal(Root());
-        var gateway = new Mock<IExecutionGateway>();
-        gateway.SetupGet(value => value.GatewayId).Returns("paper");
-        gateway.Setup(value => value.StreamExecutionReportsAsync(It.IsAny<CancellationToken>())).Returns(EmptyReports());
-        gateway.Setup(value => value.SubmitOrderAsync(It.IsAny<OrderRequest>(), It.IsAny<CancellationToken>()))
-            .Returns(async (OrderRequest request, CancellationToken _) =>
+        var gateway = Substitute.For<IExecutionGateway>();
+        gateway.GatewayId.Returns("paper");
+        gateway.StreamExecutionReportsAsync(Arg.Any<CancellationToken>()).Returns(EmptyReports());
+        gateway.SubmitOrderAsync(Arg.Any<OrderRequest>(), Arg.Any<CancellationToken>())
+            .Returns(async callInfo =>
             {
+                var request = callInfo.ArgAt<OrderRequest>(0);
                 await journal.DisposeAsync(); // Simulate loss of the retained-report sink after dispatch.
                 return new ExecutionReport
                 {
@@ -339,13 +340,13 @@ public sealed class ExecutionWorkflowTests
                     FillPrice = 100m
                 };
             });
-        var oms = new OrderManagementSystem(gateway.Object, NullLogger<OrderManagementSystem>.Instance, journal: journal);
+        var oms = new OrderManagementSystem(gateway, NullLogger<OrderManagementSystem>.Instance, journal: journal);
         await oms.StartAsync();
         var outcome = await oms.PlaceOrderAsync(Request());
         outcome.Success.Should().BeFalse();
         var retry = async () => await oms.PlaceOrderAsync(Request("next"));
         await retry.Should().ThrowAsync<InvalidOperationException>();
-        gateway.Verify(value => value.SubmitOrderAsync(It.IsAny<OrderRequest>(), It.IsAny<CancellationToken>()), Times.Once);
+        _ = gateway.Received(1).SubmitOrderAsync(Arg.Any<OrderRequest>(), Arg.Any<CancellationToken>());
         var shutdown = async () => await oms.DisposeAsync();
         await shutdown.Should().ThrowAsync<OrderManagementSystem.ExecutionReportDeliveryException>();
     }
@@ -355,34 +356,42 @@ public sealed class ExecutionWorkflowTests
     public async Task CancelAndCancelAll_ConfirmWorkingOrdersWhenJournalIsUnavailable()
     {
         var journal = new ExecutionJournal(Root());
-        var gateway = new Mock<IExecutionGateway>();
-        gateway.SetupGet(value => value.GatewayId).Returns("paper");
-        gateway.Setup(value => value.StreamExecutionReportsAsync(It.IsAny<CancellationToken>())).Returns(EmptyReports());
-        gateway.Setup(value => value.SubmitOrderAsync(It.IsAny<OrderRequest>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((OrderRequest request, CancellationToken _) => new ExecutionReport
+        var gateway = Substitute.For<IExecutionGateway>();
+        gateway.GatewayId.Returns("paper");
+        gateway.StreamExecutionReportsAsync(Arg.Any<CancellationToken>()).Returns(EmptyReports());
+        gateway.SubmitOrderAsync(Arg.Any<OrderRequest>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo =>
             {
-                OrderId = request.ClientOrderId!,
-                ClientOrderId = request.ClientOrderId,
-                Symbol = request.Symbol,
-                Side = request.Side,
-                ReportType = ExecutionReportType.New,
-                OrderStatus = OrderStatus.Accepted,
-                OrderQuantity = request.Quantity
+                var request = callInfo.ArgAt<OrderRequest>(0);
+                return new ExecutionReport
+                {
+                    OrderId = request.ClientOrderId!,
+                    ClientOrderId = request.ClientOrderId,
+                    Symbol = request.Symbol,
+                    Side = request.Side,
+                    ReportType = ExecutionReportType.New,
+                    OrderStatus = OrderStatus.Accepted,
+                    OrderQuantity = request.Quantity
+                };
             });
-        gateway.Setup(value => value.CancelOrderAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((string orderId, CancellationToken _) => new ExecutionReport
+        gateway.CancelOrderAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo =>
             {
-                OrderId = orderId,
-                ClientOrderId = orderId,
-                Symbol = "SPY",
-                Side = OrderSide.Buy,
-                ReportType = ExecutionReportType.Cancelled,
-                OrderStatus = OrderStatus.Cancelled,
-                OrderQuantity = 2m,
-                FilledQuantity = orderId == "manual-cancel" ? 1m : 0m,
-                FillPrice = orderId == "manual-cancel" ? 100m : null
+                var orderId = callInfo.ArgAt<string>(0);
+                return new ExecutionReport
+                {
+                    OrderId = orderId,
+                    ClientOrderId = orderId,
+                    Symbol = "SPY",
+                    Side = OrderSide.Buy,
+                    ReportType = ExecutionReportType.Cancelled,
+                    OrderStatus = OrderStatus.Cancelled,
+                    OrderQuantity = 2m,
+                    FilledQuantity = orderId == "manual-cancel" ? 1m : 0m,
+                    FillPrice = orderId == "manual-cancel" ? 100m : null
+                };
             });
-        var oms = new OrderManagementSystem(gateway.Object, NullLogger<OrderManagementSystem>.Instance, journal: journal);
+        var oms = new OrderManagementSystem(gateway, NullLogger<OrderManagementSystem>.Instance, journal: journal);
         await oms.StartAsync();
         (await oms.PlaceOrderAsync(Request("manual-cancel"))).Success.Should().BeTrue();
         (await oms.PlaceOrderAsync(Request("sweep-cancel"))).Success.Should().BeTrue();
@@ -397,8 +406,8 @@ public sealed class ExecutionWorkflowTests
         sweep.Outcome.Should().Be(KillSwitchSweepOutcome.Completed);
         sweep.Cancelled.Should().Be(1);
         sweep.StillWorking.Should().BeEmpty();
-        gateway.Verify(value => value.CancelOrderAsync("manual-cancel", It.IsAny<CancellationToken>()), Times.Once);
-        gateway.Verify(value => value.CancelOrderAsync("sweep-cancel", It.IsAny<CancellationToken>()), Times.Once);
+        _ = gateway.Received(1).CancelOrderAsync("manual-cancel", Arg.Any<CancellationToken>());
+        _ = gateway.Received(1).CancelOrderAsync("sweep-cancel", Arg.Any<CancellationToken>());
         var submit = async () => await oms.PlaceOrderAsync(Request("new-order"));
         await submit.Should().ThrowAsync<InvalidOperationException>();
         var shutdown = async () => await oms.DisposeAsync();
@@ -427,34 +436,38 @@ public sealed class ExecutionWorkflowTests
     [Fact]
     public async Task DirectAdmission_RechecksQuotesButAllowsQuantityReductionWithoutFreshQuote()
     {
-        var gateway = new Mock<IExecutionGateway>();
-        gateway.SetupGet(value => value.GatewayId).Returns("paper");
-        gateway.Setup(value => value.StreamExecutionReportsAsync(It.IsAny<CancellationToken>())).Returns(EmptyReports());
-        gateway.Setup(value => value.SubmitOrderAsync(It.IsAny<OrderRequest>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((OrderRequest request, CancellationToken _) => new ExecutionReport
+        var gateway = Substitute.For<IExecutionGateway>();
+        gateway.GatewayId.Returns("paper");
+        gateway.StreamExecutionReportsAsync(Arg.Any<CancellationToken>()).Returns(EmptyReports());
+        gateway.SubmitOrderAsync(Arg.Any<OrderRequest>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo =>
             {
-                OrderId = request.ClientOrderId!,
-                ClientOrderId = request.ClientOrderId,
-                Symbol = request.Symbol,
-                Side = request.Side,
-                ReportType = ExecutionReportType.New,
-                OrderStatus = OrderStatus.Accepted,
-                OrderQuantity = request.Quantity
+                var request = callInfo.ArgAt<OrderRequest>(0);
+                return new ExecutionReport
+                {
+                    OrderId = request.ClientOrderId!,
+                    ClientOrderId = request.ClientOrderId,
+                    Symbol = request.Symbol,
+                    Side = request.Side,
+                    ReportType = ExecutionReportType.New,
+                    OrderStatus = OrderStatus.Accepted,
+                    OrderQuantity = request.Quantity
+                };
             });
-        var coverage = new Mock<IOrderInstrumentCoverageSource>();
-        coverage.Setup(source => source.IsUsdEquityAsync(It.IsAny<OrderRequest>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
-        var prices = new Mock<IOrderMarketReferenceSource>();
-        prices.Setup(source => source.GetReference("SPY", OrderSide.Buy)).Returns(new OrderMarketReference(100m, DateTimeOffset.UtcNow.AddMinutes(-2), "stale"));
-        await using var oms = new OrderManagementSystem(gateway.Object, NullLogger<OrderManagementSystem>.Instance,
-            marketReferences: prices.Object, instrumentCoverage: coverage.Object);
+        var coverage = Substitute.For<IOrderInstrumentCoverageSource>();
+        coverage.IsUsdEquityAsync(Arg.Any<OrderRequest>(), Arg.Any<CancellationToken>()).Returns(true);
+        var prices = Substitute.For<IOrderMarketReferenceSource>();
+        prices.GetReference("SPY", OrderSide.Buy).Returns(new OrderMarketReference(100m, DateTimeOffset.UtcNow.AddMinutes(-2), "stale"));
+        await using var oms = new OrderManagementSystem(gateway, NullLogger<OrderManagementSystem>.Instance,
+            marketReferences: prices, instrumentCoverage: coverage);
         await oms.StartAsync();
         (await oms.PlaceOrderAsync(Request("stale"))).Success.Should().BeFalse();
-        gateway.Verify(value => value.SubmitOrderAsync(It.IsAny<OrderRequest>(), It.IsAny<CancellationToken>()), Times.Never);
-        prices.Setup(source => source.GetReference("SPY", OrderSide.Buy)).Returns(() => new OrderMarketReference(100m, DateTimeOffset.UtcNow.AddMilliseconds(-1), "fresh"));
+        _ = gateway.DidNotReceive().SubmitOrderAsync(Arg.Any<OrderRequest>(), Arg.Any<CancellationToken>());
+        prices.GetReference("SPY", OrderSide.Buy).Returns(_ => new OrderMarketReference(100m, DateTimeOffset.UtcNow.AddMilliseconds(-1), "fresh"));
         (await oms.PlaceOrderAsync(Request("fresh"))).Success.Should().BeTrue();
-        prices.Setup(source => source.GetReference("SPY", OrderSide.Buy)).Returns(new OrderMarketReference(100m, DateTimeOffset.UtcNow.AddMinutes(-2), "stale"));
-        gateway.Setup(value => value.ModifyOrderAsync("fresh", It.IsAny<OrderModification>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new ExecutionReport
+        prices.GetReference("SPY", OrderSide.Buy).Returns(new OrderMarketReference(100m, DateTimeOffset.UtcNow.AddMinutes(-2), "stale"));
+        gateway.ModifyOrderAsync("fresh", Arg.Any<OrderModification>(), Arg.Any<CancellationToken>())
+            .Returns(new ExecutionReport
             {
                 OrderId = "fresh",
                 Symbol = "SPY",
@@ -469,25 +482,24 @@ public sealed class ExecutionWorkflowTests
     [Fact]
     public async Task QuoteExpiringDuringAdmission_PreventsDispatchAndRollsBackCapacity()
     {
-        var gateway = new Mock<IExecutionGateway>();
-        gateway.SetupGet(value => value.GatewayId).Returns("paper");
-        gateway.Setup(value => value.StreamExecutionReportsAsync(It.IsAny<CancellationToken>())).Returns(EmptyReports());
-        var coverage = new Mock<IOrderInstrumentCoverageSource>();
-        coverage.Setup(source => source.IsUsdEquityAsync(It.IsAny<OrderRequest>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        var gateway = Substitute.For<IExecutionGateway>();
+        gateway.GatewayId.Returns("paper");
+        gateway.StreamExecutionReportsAsync(Arg.Any<CancellationToken>()).Returns(EmptyReports());
+        var coverage = Substitute.For<IOrderInstrumentCoverageSource>();
+        coverage.IsUsdEquityAsync(Arg.Any<OrderRequest>(), Arg.Any<CancellationToken>()).Returns(true);
         var observations = 0;
-        var prices = new Mock<IOrderMarketReferenceSource>();
-        prices.Setup(source => source.GetReference("SPY", OrderSide.Buy)).Returns(() =>
-            new OrderMarketReference(100m, DateTimeOffset.UtcNow.AddSeconds(++observations == 1 ? -1 : -31), "quote"));
+        var prices = Substitute.For<IOrderMarketReferenceSource>();
+        prices.GetReference("SPY", OrderSide.Buy).Returns(_ => new OrderMarketReference(100m, DateTimeOffset.UtcNow.AddSeconds(++observations == 1 ? -1 : -31), "quote"));
         var throttle = new OrderRateThrottle(1, NullLogger<OrderRateThrottle>.Instance);
         var risk = new CompositeRiskValidator([throttle], NullLogger<CompositeRiskValidator>.Instance);
-        await using var oms = new OrderManagementSystem(gateway.Object, NullLogger<OrderManagementSystem>.Instance,
-            riskValidator: risk, marketReferences: prices.Object, instrumentCoverage: coverage.Object);
+        await using var oms = new OrderManagementSystem(gateway, NullLogger<OrderManagementSystem>.Instance,
+            riskValidator: risk, marketReferences: prices, instrumentCoverage: coverage);
         await oms.StartAsync();
         var result = await oms.PlaceOrderAsync(Request());
         result.Success.Should().BeFalse();
         result.OrderState.Should().BeOfType<OrderState>().Which.Status.Should().Be(OrderStatus.Rejected);
         throttle.CurrentUsage.Should().Be(0);
-        gateway.Verify(value => value.SubmitOrderAsync(It.IsAny<OrderRequest>(), It.IsAny<CancellationToken>()), Times.Never);
+        _ = gateway.DidNotReceive().SubmitOrderAsync(Arg.Any<OrderRequest>(), Arg.Any<CancellationToken>());
     }
 
     private sealed class FrozenClock(DateTimeOffset now) : TimeProvider

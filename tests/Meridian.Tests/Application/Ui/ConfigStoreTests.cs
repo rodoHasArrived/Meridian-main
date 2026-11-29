@@ -1,4 +1,3 @@
-using Moq;
 using Meridian.ProviderSdk;
 using Meridian.Core.Config;
 using FluentAssertions;
@@ -7,6 +6,7 @@ using Meridian.Application.ProviderRouting;
 using Meridian.Contracts.Api;
 using Meridian.DataIntegration.Credentials;
 using System.Text.Json;
+using NSubstitute;
 
 namespace Meridian.Tests.Application.UI;
 
@@ -117,15 +117,15 @@ public sealed class ConfigStoreTests : IDisposable
         var connections = new ProviderConnectionService(store);
         var request = new CreateProviderConnectionRequest("owned", "alpaca", "Original", ExternalAccountId: "account-a");
         await connections.UpsertForTenantAsync(request, "tenant-a", "paper");
-        var adapter = Mock.Of<IProviderFamilyAdapter>();
-        var catalog = new Mock<IProviderFamilyCatalogService>();
-        catalog.Setup(value => value.GetFamily("alpaca")).Returns(adapter);
+        var adapter = Substitute.For<IProviderFamilyAdapter>();
+        var catalog = Substitute.For<IProviderFamilyCatalogService>();
+        catalog.GetFamily("alpaca").Returns(adapter);
         var completed = new TaskCompletionSource<ProviderCertificationRunResult>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var runner = new Mock<IProviderCertificationRunner>();
-        runner.Setup(value => value.RunAsync("owned", adapter, It.IsAny<CancellationToken>())).Returns(completed.Task);
-        var service = new ProviderCertificationService(store, catalog.Object, runner.Object);
+        var runner = Substitute.For<IProviderCertificationRunner>();
+        runner.RunAsync("owned", adapter, Arg.Any<CancellationToken>()).Returns(completed.Task);
+        var service = new ProviderCertificationService(store, catalog, runner);
         var pending = service.RunAsync("owned");
-        runner.Verify(value => value.RunAsync("owned", adapter, It.IsAny<CancellationToken>()), Times.Once);
+        _ = runner.Received(1).RunAsync("owned", adapter, Arg.Any<CancellationToken>());
         if (action == "delete")
             await connections.DeleteForTenantAsync("owned", "tenant-a");
         else if (action == "change")
