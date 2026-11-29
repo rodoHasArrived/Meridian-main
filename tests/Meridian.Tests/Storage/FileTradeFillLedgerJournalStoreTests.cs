@@ -18,6 +18,7 @@ public sealed class FileTradeFillLedgerJournalStoreTests : IAsyncLifetime
     private static readonly DateTimeOffset Start = new(2026, 3, 2, 14, 30, 0, TimeSpan.Zero);
     private static readonly Guid AggregateId = Guid.Parse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
     private static readonly Guid PeriodId = Guid.Parse("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
+    private static readonly LedgerSecurityKey Aapl = LedgerSecurityKey.Resolved(Guid.Parse("cccccccc-cccc-cccc-cccc-cccccccccccc"), "AAPL");
     private readonly string _root = Path.Combine(Path.GetTempPath(), "meridian-file-trade-fill-" + Guid.NewGuid().ToString("N"));
     private readonly IChartOfAccounts _chart = StandardChartOfAccounts.Instance;
 
@@ -234,7 +235,7 @@ public sealed class FileTradeFillLedgerJournalStoreTests : IAsyncLifetime
         var timestamp = at ?? Start;
         var journalId = Guid.NewGuid();
         return new JournalEntry(journalId, timestamp, "Buy AAPL", [
-            new LedgerEntry(Guid.NewGuid(), journalId, timestamp, _chart.Resolve(LedgerAccountRole.Securities, symbol: "AAPL"), amount, 0m,
+            new LedgerEntry(Guid.NewGuid(), journalId, timestamp, _chart.Resolve(LedgerAccountRole.Securities, null, Aapl), amount, 0m,
                 "Buy AAPL", currency: new LedgerEntryCurrency("USD", "USD", amount, 0m, 1m)),
             new LedgerEntry(Guid.NewGuid(), journalId, timestamp, _chart.Resolve(LedgerAccountRole.Cash), 0m, amount,
                 "Buy AAPL", currency: new LedgerEntryCurrency("USD", "USD", 0m, amount, 1m))

@@ -226,7 +226,7 @@ Declared public members:
 | <code>public Task&lt;ExecutionReport&gt; ModifyOrderAsync(string orderId, OrderModification modification, CancellationToken ct = default);</code> | [src/Meridian.Execution/PaperTradingGateway.cs:345](../../../../src/Meridian.Execution/PaperTradingGateway.cs#L345) |  |
 | <code>public async IAsyncEnumerable&lt;ExecutionReport&gt; StreamExecutionReportsAsync([EnumeratorCancellation] CancellationToken ct = default);</code> | [src/Meridian.Execution/PaperTradingGateway.cs:423](../../../../src/Meridian.Execution/PaperTradingGateway.cs#L423) |  |
 | <code>public void EvaluateSymbol(string symbol);</code> | [src/Meridian.Execution/PaperTradingGateway.cs:436](../../../../src/Meridian.Execution/PaperTradingGateway.cs#L436) |  |
-| <code>public async ValueTask DisposeAsync();</code> | [src/Meridian.Execution/PaperTradingGateway.cs:708](../../../../src/Meridian.Execution/PaperTradingGateway.cs#L708) |  |
+| <code>public async ValueTask DisposeAsync();</code> | [src/Meridian.Execution/PaperTradingGateway.cs:710](../../../../src/Meridian.Execution/PaperTradingGateway.cs#L710) |  |
 
 ## SecurityMasterGate
 
@@ -263,7 +263,7 @@ Declared public members:
 
 | Declaration | Source | Summary |
 | --- | --- | --- |
-| <code>[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public Guid? SecurityId { get; init; }</code> | [src/Meridian.Execution/ISecurityMasterGate.cs:12](../../../../src/Meridian.Execution/ISecurityMasterGate.cs#L12) | The stable identity resolved by this admission check, when available. |
+| <code>[System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] public Guid? SecurityId { get; init; }</code> | [src/Meridian.Execution/ISecurityMasterGate.cs:15](../../../../src/Meridian.Execution/ISecurityMasterGate.cs#L15) | Canonical Security Master identity of the approved symbol, when the gate resolved one. Carry it on the order (OrderRequest.SecurityId) so fills post to SecurityId-keyed ledger accounts. |
 
 ## PaperFinancingApiJsonContext
 
@@ -289,7 +289,7 @@ public sealed record PaperFinancingRequest(DateOnly AccrualDate, decimal Amount,
 
 Qualified name: <code>Meridian.Execution.Services.AccountDefinition</code>. Kind: `record`.
 
-Source: [src/Meridian.Execution/Services/PaperTradingPortfolio.cs:1443](../../../../src/Meridian.Execution/Services/PaperTradingPortfolio.cs#L1443).
+Source: [src/Meridian.Execution/Services/PaperTradingPortfolio.cs:1452](../../../../src/Meridian.Execution/Services/PaperTradingPortfolio.cs#L1452).
 
 Defines one account within a multi-account paper trading session.
 
