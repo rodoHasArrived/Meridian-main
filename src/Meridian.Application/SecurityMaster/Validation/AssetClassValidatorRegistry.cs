@@ -522,7 +522,14 @@ internal sealed record FieldRule(
         => new(fieldPath, SecurityFieldRuleKind.OptionalPositiveNumber, SecurityValidationSeverityDto.Error, code, title, message);
 
     public static FieldRule OptionalNonNegative(string fieldPath, string code, string title, string message)
-        => new(fieldPath, SecurityFieldRuleKind.OptionalNonNegativeNumber, SecurityValidationSeverityDto.Error, code, title, message);
+        => OptionalNonNegative(fieldPath, SecurityValidationSeverityDto.Error, code, title, message);
+
+    /// <summary>
+    /// A number that, when supplied, should be zero or greater, reported at <paramref name="severity"/>.
+    /// A Warning flags a legal but unusual negative value (such as a negative deposit rate) for review.
+    /// </summary>
+    public static FieldRule OptionalNonNegative(string fieldPath, SecurityValidationSeverityDto severity, string code, string title, string message)
+        => new(fieldPath, SecurityFieldRuleKind.OptionalNonNegativeNumber, severity, code, title, message);
 
     /// <summary>A string that, when supplied, must be one of <paramref name="allowedValues"/>; absent or null passes.</summary>
     public static FieldRule OptionalAllowedString(string fieldPath, IReadOnlyList<string> allowedValues, string code, string title, string message)
@@ -531,6 +538,13 @@ internal sealed record FieldRule(
     /// <summary>A number that, when supplied, must lie in [0, 1]; absent or null passes.</summary>
     public static FieldRule OptionalFraction(string fieldPath, string code, string title, string message)
         => new(fieldPath, SecurityFieldRuleKind.OptionalFraction, SecurityValidationSeverityDto.Error, code, title, message);
+
+    /// <summary>
+    /// A number that, when supplied, should be at most 1, reported at <paramref name="severity"/>; absent,
+    /// null or non-numeric passes (another rule reports a non-number).
+    /// </summary>
+    public static FieldRule OptionalAtMostOne(string fieldPath, SecurityValidationSeverityDto severity, string code, string title, string message)
+        => new(fieldPath, SecurityFieldRuleKind.OptionalAtMostOne, severity, code, title, message);
 
     /// <summary>A value that, when supplied, must parse as an ISO-8601 date; absent or null passes.</summary>
     public static FieldRule OptionalDate(string fieldPath, string code, string title, string message)
@@ -562,6 +576,7 @@ internal sealed record FieldRule(
             SecurityFieldRuleKind.OptionalNonNegativeNumber => JsonValidationReader.TryGetDecimal(property, out var value) && value >= 0m,
             SecurityFieldRuleKind.OptionalAllowedString => JsonValidationReader.HasAllowedString(property, AllowedValues ?? Array.Empty<string>()),
             SecurityFieldRuleKind.OptionalFraction => JsonValidationReader.TryGetDecimal(property, out var value) && value >= 0m && value <= 1m,
+            SecurityFieldRuleKind.OptionalAtMostOne => !JsonValidationReader.TryGetDecimal(property, out var value) || value <= 1m,
             SecurityFieldRuleKind.OptionalDate => JsonValidationReader.HasDate(property),
             SecurityFieldRuleKind.OptionalString => JsonValidationReader.HasNonBlankString(property),
             _ => true
@@ -1062,6 +1077,7 @@ internal enum SecurityFieldRuleKind
     OptionalNonNegativeNumber,
     OptionalAllowedString,
     OptionalFraction,
+    OptionalAtMostOne,
     OptionalDate,
     OptionalString
 }

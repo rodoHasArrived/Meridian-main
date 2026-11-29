@@ -12,6 +12,7 @@ internal static class DepositAssetValidationModule
         => new JsonAssetClassValidator(
             "Deposit",
             [
-                FieldRule.OptionalNonNegative("interestRate", "SM_DEPOSIT_INTEREST_RATE_INVALID", "Deposit interest rate is invalid", "Deposit interest rates must be zero or greater.")
+                // Negative deposit rates are legal (owner decision 2026-11-29); flag them for review.
+                FieldRule.OptionalNonNegative("interestRate", SecurityValidationSeverityDto.Warning, "SM_DEPOSIT_INTEREST_RATE_NEGATIVE", "Deposit interest rate is negative", "The deposit interest rate is negative. Negative rates are accepted; confirm the sign and the rate unit.")
             ]);
 }

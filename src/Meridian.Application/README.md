@@ -455,8 +455,11 @@ previews keep their existing signed model; explicit v1/v2 receipt replay retains
 
 Hand-written asset-class validators (the per-class modules under `SecurityMaster/Validation/Modules/`) must agree with the declared
 sign and fraction range of each rate field in `SecurityRateFieldUnits`;
-`SecurityRateFieldUnitsValidatorParityTests` enforces this and lists the disagreements still waiting
-on an owner ruling. A negative Bond `spreadBps` therefore validates, as the unit table declares.
+`SecurityRateFieldUnitsValidatorParityTests` enforces this for Error-severity rules. A negative Bond
+`spreadBps` therefore validates, as the unit table declares. Negative Deposit, Repo and CashSweep
+rates are legal and raise only a Warning (`SM_*_NEGATIVE`), and a StructuredNote principal
+protection above 1 raises only `SM_STRUCTURED_NOTE_PROTECTION_ABOVE_FULL` (owner decisions of
+2026-11-29).
 DirectLoan and Swap also carry Warning-level economic consistency rules (spread without an index,
 principal and notional schedule order, swap-leg index, fixed rate, day count and payment frequency);
 they surface issues for review without blocking a write. `SM_CURRENCY_NOT_ISO4217` is a Warning

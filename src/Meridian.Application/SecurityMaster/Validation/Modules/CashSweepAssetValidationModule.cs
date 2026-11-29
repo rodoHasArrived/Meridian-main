@@ -12,6 +12,7 @@ internal static class CashSweepAssetValidationModule
         => new JsonAssetClassValidator(
             "CashSweep",
             [
-                FieldRule.OptionalNonNegative("yieldRate", "SM_CASH_SWEEP_YIELD_RATE_INVALID", "Cash sweep yield is invalid", "Cash sweep yield rates must be zero or greater.")
+                // Negative rates are legal (owner decision 2026-11-29); flag them for review.
+                FieldRule.OptionalNonNegative("yieldRate", SecurityValidationSeverityDto.Warning, "SM_CASH_SWEEP_YIELD_RATE_NEGATIVE", "Cash sweep yield is negative", "The cash sweep yield rate is negative. Negative rates are accepted; confirm the sign and the rate unit.")
             ]);
 }
