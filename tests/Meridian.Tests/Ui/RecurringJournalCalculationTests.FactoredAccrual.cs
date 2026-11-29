@@ -10,7 +10,7 @@ using Meridian.Storage.Ledger;
 using Meridian.Storage.SecurityMaster;
 using Meridian.Ui.Shared.Services;
 using Microsoft.Extensions.Logging.Abstractions;
-using Moq;
+using NSubstitute;
 using Xunit;
 
 namespace Meridian.Tests.Ui;
@@ -75,18 +75,17 @@ public sealed partial class RecurringJournalCalculationTests
         });
         var security = new SecurityDetailDto(SecurityId, "StructuredCredit", SecurityStatusDto.Active, Ticker, "USD",
             JsonSerializer.SerializeToElement(new { }), terms, [], [], 1, Registered, null);
-        var query = new Mock<ISecurityMasterQueryService>(MockBehavior.Strict);
-        query.Setup(value => value.GetByIdAsync(SecurityId, It.IsAny<CancellationToken>())).ReturnsAsync(security);
-        query.Setup(value => value.GetByIdAsOfAsync(SecurityId, It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>())).ReturnsAsync(security);
-        var source = new Mock<ISecurityMasterCashFlowStore>(MockBehavior.Strict);
-        source.Setup(value => value.GetSourceAsync(SecurityId, It.IsAny<CancellationToken>())).ReturnsAsync(
-            new SecurityCashFlowSourceDto(SecurityId, StructuredCashFlowSourceKind.CalculatedBullet,
+        var query = Substitute.For<ISecurityMasterQueryService>();
+        query.GetByIdAsync(SecurityId, Arg.Any<CancellationToken>()).Returns(security);
+        query.GetByIdAsOfAsync(SecurityId, Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>()).Returns(security);
+        var source = Substitute.For<ISecurityMasterCashFlowStore>();
+        source.GetSourceAsync(SecurityId, Arg.Any<CancellationToken>()).Returns(new SecurityCashFlowSourceDto(SecurityId, StructuredCashFlowSourceKind.CalculatedBullet,
                 DateTimeOffset.UtcNow, false, null, null));
         var receiptStore = new FileSecurityCashFlowReceiptStore(Path.Combine(_root, "cash-flow-receipts"));
-        var cashFlows = new SecurityMasterCashFlowService(source.Object, [], query.Object,
+        var cashFlows = new SecurityMasterCashFlowService(source, [], query,
             NullLogger<SecurityMasterCashFlowService>.Instance, receiptStore: receiptStore);
         var fixture = await CreateFixtureAsync(cashFlows: cashFlows, assetClass: "StructuredCredit",
-            accrualHoldings: FactoredHoldings(), securities: query.Object);
+            accrualHoldings: FactoredHoldings(), securities: query);
 
         var result = (await fixture.Runner.RunDueAsync(Due(JanuaryEnd))).Should().ContainSingle().Subject;
 
@@ -108,8 +107,8 @@ public sealed partial class RecurringJournalCalculationTests
 
         // Restart with an unavailable source. The existing approved-input draft remains the
         // authoritative calculation; retry must not replace its receipt or reload the terms.
-        var unavailableFlows = new Mock<ISecurityMasterCashFlowService>(MockBehavior.Strict);
-        var restarted = await CreateFixtureAsync(cashFlows: unavailableFlows.Object, assetClass: "StructuredCredit", securities: query.Object);
+        var unavailableFlows = Substitute.For<ISecurityMasterCashFlowService>();
+        var restarted = await CreateFixtureAsync(cashFlows: unavailableFlows, assetClass: "StructuredCredit", securities: query);
         await restarted.Runner.RunDueAsync(Due(JanuaryEnd).AddHours(1));
         var restored = (await restarted.Drafts.ListAsync(Fund, Book)).Should().ContainSingle().Subject;
         restored.RecurringJournalEvidenceJson.Should().Be(draft.RecurringJournalEvidenceJson);
@@ -120,7 +119,7 @@ public sealed partial class RecurringJournalCalculationTests
         restarted.Posted.Should().ContainSingle();
         var postedEvidence = restarted.Posted[0].Entry.Metadata.Tags![RecurringJournalEvidenceGuard.EvidenceTag];
         postedEvidence.Should().Be(draft.RecurringJournalEvidenceJson);
-        unavailableFlows.VerifyNoOtherCalls();
+        unavailableFlows.ReceivedCalls().Should().BeEmpty();
     }
 
     [Fact]
@@ -266,15 +265,16 @@ public sealed partial class RecurringJournalCalculationTests
         var position = Guid.Parse(Position);
         var from = new DateOnly(2025, 12, 31);
         var expected = FactoredHoldings();
-        var store = new Mock<ILedgerJournalStore>(MockBehavior.Strict);
-        store.Setup(value => value.ListTaxLotAccrualSnapshotsAsync(Book, SecurityId, position, from, JanuaryEnd,
-                It.IsAny<CancellationToken>())).ReturnsAsync(expected);
+        var store = Substitute.For<ILedgerJournalStore>();
+        store.ListTaxLotAccrualSnapshotsAsync(Book, SecurityId, position, from, JanuaryEnd,
+                Arg.Any<CancellationToken>()).Returns(expected);
 
-        var result = await new LedgerRecurringJournalCalculationInputs(store.Object)
+        var result = await new LedgerRecurringJournalCalculationInputs(store)
             .ListAccrualHoldingsAsync(Scope, SecurityId, position, from, JanuaryEnd, default);
 
         result.Should().BeSameAs(expected);
-        store.VerifyAll();
+        _ = store.Received().ListTaxLotAccrualSnapshotsAsync(Book, SecurityId, position, from, JanuaryEnd,
+            Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -282,7 +282,7 @@ public sealed partial class RecurringJournalCalculationTests
     {
         var start = new DateOnly(2025, 12, 31);
         var februaryStart = new DateOnly(2026, 2, 1);
-        var inputs = new Mock<IRecurringJournalCalculationInputs>(MockBehavior.Strict);
+        var inputs = Substitute.For<IRecurringJournalCalculationInputs>();
         FaceValueAccrualHolding[] history =
         [
             new(new DateOnly(2026, 1, 1), new FaceValueLot("pool", SecurityId, start, 80_000m, 100m,
@@ -290,9 +290,9 @@ public sealed partial class RecurringJournalCalculationTests
             new(februaryStart, new FaceValueLot("pool", SecurityId, start, 80_000m, 100m,
                 bookedFactor: 0.8m), 1m, 0.8m, AmortizationMethod: BondAmortizationMethod.NoAmortization)
         ];
-        inputs.Setup(value => value.ListAccrualHoldingsAsync(Scope, SecurityId, Guid.Parse(Position), start, FebruaryEnd,
-            It.IsAny<CancellationToken>())).ReturnsAsync(history);
-        var flows = new Mock<ISecurityMasterCashFlowService>(MockBehavior.Strict);
+        inputs.ListAccrualHoldingsAsync(Scope, SecurityId, Guid.Parse(Position), start, FebruaryEnd,
+            Arg.Any<CancellationToken>()).Returns(history);
+        var flows = Substitute.For<ISecurityMasterCashFlowService>();
         var projectionAsOf = new DateTimeOffset(februaryStart.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
         var projection = new StructuredCashFlowProjectionDto(SecurityId, StructuredCashFlowSourceKind.CalculatedBullet,
             StructuredCashFlowScenario.Base, projectionAsOf,
@@ -305,18 +305,18 @@ public sealed partial class RecurringJournalCalculationTests
             }], StructuredCashFlowStaleness.Fresh, projectionAsOf,
             TermsUsed: StructuredCashFlowTerms.Empty with { PrincipalFace = 1_000_000m });
         projection = WithSyntheticReceipt(projection);
-        flows.Setup(value => value.GetProjectionAsOfAsync(SecurityId, StructuredCashFlowScenario.Base,
-            projectionAsOf, It.IsAny<CancellationToken>())).ReturnsAsync(projection);
-        flows.Setup(value => value.GetProjectionAsync(It.IsAny<SecurityDetailDto>(), StructuredCashFlowScenario.Base,
-            It.Is<BondCalculationContext>(capture => capture.AsOf == projectionAsOf && capture.SecurityVersion == 1),
-            It.IsAny<CancellationToken>())).ReturnsAsync(projection);
-        var bridge = new Mock<ISecurityMasterAmortizationLedgerBridge>(MockBehavior.Strict);
-        bridge.Setup(value => value.PostProjectedCashFlowsAsync(SecurityId, Ticker, It.IsAny<Meridian.Ledger.Ledger>(),
-                It.Is<AmortizationLedgerPostingContext>(posting => posting.OpenLots == null
+        flows.GetProjectionAsOfAsync(SecurityId, StructuredCashFlowScenario.Base,
+            projectionAsOf, Arg.Any<CancellationToken>()).Returns(projection);
+        flows.GetProjectionAsync(Arg.Any<SecurityDetailDto>(), StructuredCashFlowScenario.Base,
+            Arg.Is<BondCalculationContext>(capture => capture.AsOf == projectionAsOf && capture.SecurityVersion == 1),
+            Arg.Any<CancellationToken>()).Returns(projection);
+        var bridge = Substitute.For<ISecurityMasterAmortizationLedgerBridge>();
+        bridge.PostProjectedCashFlowsAsync(SecurityId, Ticker, Arg.Any<Meridian.Ledger.Ledger>(),
+                Arg.Is<AmortizationLedgerPostingContext>(posting => posting.OpenLots == null
                     && posting.AccrualHoldings == history && posting.AccrualWindow!.Start == februaryStart
                     && posting.RetainedProjection == projection),
-                It.IsAny<CancellationToken>())).ReturnsAsync(0);
-        var calculation = new FixedIncomeAccrualCalculation(inputs.Object, bridge.Object, flows.Object,
+                Arg.Any<CancellationToken>()).Returns(0);
+        var calculation = new FixedIncomeAccrualCalculation(inputs, bridge, flows,
             Securities("USD", "StructuredCredit"));
 
         var result = await calculation.CalculateAsync(new RecurringJournalCalculationContext(Scope, ScheduleId,
@@ -326,8 +326,13 @@ public sealed partial class RecurringJournalCalculationTests
             [Source()]), default);
 
         result.Draft.Should().BeNull();
-        inputs.VerifyAll();
-        bridge.VerifyAll();
+        _ = inputs.Received().ListAccrualHoldingsAsync(Scope, SecurityId, Guid.Parse(Position), start, FebruaryEnd,
+            Arg.Any<CancellationToken>());
+        _ = bridge.Received().PostProjectedCashFlowsAsync(SecurityId, Ticker, Arg.Any<Meridian.Ledger.Ledger>(),
+            Arg.Is<AmortizationLedgerPostingContext>(posting => posting.OpenLots == null
+            && posting.AccrualHoldings == history && posting.AccrualWindow!.Start == februaryStart
+            && posting.RetainedProjection == projection),
+            Arg.Any<CancellationToken>());
     }
 
     private static IReadOnlyList<FaceValueAccrualHolding> FactoredHoldings()
@@ -351,7 +356,7 @@ public sealed partial class RecurringJournalCalculationTests
 
     private static ISecurityMasterCashFlowService FactoredCouponCashFlows(bool fullPaydown = false, bool retainedEvidence = true)
     {
-        var service = new Mock<ISecurityMasterCashFlowService>(MockBehavior.Strict);
+        var service = Substitute.For<ISecurityMasterCashFlowService>();
         StructuredCashFlowProjectionDto Projection(Guid securityId, StructuredCashFlowScenario scenario, DateTimeOffset asOf)
         {
             var start = new DateOnly(2025, 12, 31);
@@ -391,16 +396,20 @@ public sealed partial class RecurringJournalCalculationTests
                     PrincipalFace = 1_000_000m
                 });
         }
-        service.Setup(value => value.GetProjectionAsOfAsync(SecurityId, StructuredCashFlowScenario.Base,
-                It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Guid securityId, StructuredCashFlowScenario scenario, DateTimeOffset asOf, CancellationToken _) =>
-                Projection(securityId, scenario, asOf));
-        service.Setup(value => value.GetProjectionAsync(It.IsAny<SecurityDetailDto>(), StructuredCashFlowScenario.Base,
-                It.IsAny<BondCalculationContext>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((SecurityDetailDto selected, StructuredCashFlowScenario scenario, BondCalculationContext context, CancellationToken _) =>
-                retainedEvidence ? WithSyntheticReceipt(Projection(selected.SecurityId, scenario, context.AsOf))
-                    : Projection(selected.SecurityId, scenario, context.AsOf));
-        return service.Object;
+        service.GetProjectionAsOfAsync(SecurityId, StructuredCashFlowScenario.Base,
+                Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo => { var securityId = callInfo.ArgAt<Guid>(0); var scenario = callInfo.ArgAt<StructuredCashFlowScenario>(1); var asOf = callInfo.ArgAt<DateTimeOffset>(2); return Projection(securityId, scenario, asOf); });
+        service.GetProjectionAsync(Arg.Any<SecurityDetailDto>(), StructuredCashFlowScenario.Base,
+                Arg.Any<BondCalculationContext>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo =>
+            {
+                var selected = callInfo.ArgAt<SecurityDetailDto>(0);
+                var scenario = callInfo.ArgAt<StructuredCashFlowScenario>(1);
+                var context = callInfo.ArgAt<BondCalculationContext>(2);
+                return retainedEvidence ? WithSyntheticReceipt(Projection(selected.SecurityId, scenario, context.AsOf))
+                    : Projection(selected.SecurityId, scenario, context.AsOf);
+            });
+        return service;
     }
 
     // Consumer tests deliberately substitute an already retained receipt; the real source test

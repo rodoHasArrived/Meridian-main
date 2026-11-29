@@ -11,7 +11,7 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
-using Moq;
+using NSubstitute;
 using Xunit;
 
 namespace Meridian.Tests.Ui;
@@ -67,9 +67,9 @@ public sealed class LoginRateLimitEndpointTests
         builder.Services.AddSingleton(new UserProfileRegistry(null, null, TenantScopeEnforcementOptions.FailClosed, authentication));
         builder.Services.AddSingleton<LoginSessionService>();
         // The account-administration routes mapped alongside login resolve these from DI.
-        builder.Services.AddSingleton(Mock.Of<IRolePermissionProfileStore>());
-        builder.Services.AddSingleton(Mock.Of<IUserAccountStore>());
-        builder.Services.AddSingleton(Mock.Of<IScopedAccessAssignmentService>());
+        builder.Services.AddSingleton(Substitute.For<IRolePermissionProfileStore>());
+        builder.Services.AddSingleton(Substitute.For<IUserAccountStore>());
+        builder.Services.AddSingleton(Substitute.For<IScopedAccessAssignmentService>());
         builder.Services.AddMutationRateLimiter(forceEnable: true, configuration: settings);
 
         var app = builder.Build();

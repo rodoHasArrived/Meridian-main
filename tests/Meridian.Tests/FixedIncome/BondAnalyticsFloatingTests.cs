@@ -7,7 +7,8 @@ using Meridian.Contracts.FixedIncome;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Instruments.FixedIncome;
 using Meridian.Tests.SecurityMaster;
-using Moq;
+using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 
 namespace Meridian.Tests.FixedIncome;
 
@@ -66,9 +67,9 @@ public sealed class BondAnalyticsFloatingTests
         var curves = new InMemorySecurityForwardCurveProvider();
         curves.Publish(new SecurityForwardCurve("SOFR", new DateOnly(2026, 1, 1),
             [new(new DateOnly(2026, 1, 1), 0.02m)], Source: "Synthetic forward curve"));
-        var query = new Mock<ISecurityMasterQueryService>(MockBehavior.Strict);
-        query.Setup(value => value.GetByIdAsync(SecurityId, It.IsAny<CancellationToken>())).ReturnsAsync(Floating());
-        var pricing = new Mock<ISecurityMasterPricingService>(MockBehavior.Strict);
+        var query = Substitute.For<ISecurityMasterQueryService>();
+        query.GetByIdAsync(SecurityId, Arg.Any<CancellationToken>()).Returns(Floating());
+        var pricing = Substitute.For<ISecurityMasterPricingService>();
         var receiptId = Guid.Parse("21bd9010-2de1-4b22-8ad5-1fe9c2932a14");
         var settlement = new DateOnly(2026, 2, 15);
         var observation = new SecurityPriceGoldenCopyDto(SecurityId,
@@ -80,11 +81,11 @@ public sealed class BondAnalyticsFloatingTests
             Quotation = new(basis, SecurityQuotationConvention.Per100Face, SecurityQuoteStatus.Bid,
                 settlement, "Same-day synthetic settlement")
         };
-        pricing.Setup(value => value.GetGoldenCopySelectionAsync(SecurityId, "account-a", receiptId,
-            It.IsAny<CancellationToken>())).ReturnsAsync(observation);
-        var service = new BondAnalyticsService(query.Object,
+        pricing.GetGoldenCopySelectionAsync(SecurityId, "account-a", receiptId,
+            Arg.Any<CancellationToken>()).Returns(observation);
+        var service = new BondAnalyticsService(query,
             new StaticBusinessDayCalendarSource([BusinessDayCalendars.WeekendsOnly]),
-            forwardCurves: curves, pricing: pricing.Object);
+            forwardCurves: curves, pricing: pricing);
         var explicitClean = (await service.CalculateAsync(Request(BondAnalyticsService.FloatingModelVersion,
             cleanPrice: 98.5m)))!;
         var retainedRequest = Request(BondAnalyticsService.FloatingModelVersion) with
@@ -114,8 +115,8 @@ public sealed class BondAnalyticsFloatingTests
         receipt.ContentSha256.Should().Be(Meridian.Contracts.Integrity.Sha256Digest.ComputeUtf8(
             JsonSerializer.Serialize(observation)), "the exact retained quote and its convention evidence identify the input");
         replay.Inputs.Should().Equal(retained.Inputs);
-        pricing.Verify(value => value.GetGoldenCopySelectionAsync(SecurityId, "account-a", receiptId,
-            It.IsAny<CancellationToken>()), Times.Exactly(2));
+        _ = pricing.Received(2).GetGoldenCopySelectionAsync(SecurityId, "account-a", receiptId,
+            Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -306,21 +307,21 @@ public sealed class BondAnalyticsFloatingTests
     [Fact]
     public async Task PinnedFixings_RefuseWrongSecurityVersionDuplicateDateAndExistingTermsSource()
     {
-        var store = new Mock<IBondObservedFixingStore>();
+        var store = Substitute.For<IBondObservedFixingStore>();
         var candidate = FixingCandidate();
         var first = new BondObservedFixingReceipt(Guid.NewGuid(), candidate, AsOf, new string('a', 64));
         var second = first with { ReceiptId = Guid.NewGuid() };
-        store.Setup(value => value.GetAsync(SecurityId, first.ReceiptId, It.IsAny<CancellationToken>())).ReturnsAsync(first);
-        store.Setup(value => value.GetAsync(SecurityId, second.ReceiptId, It.IsAny<CancellationToken>())).ReturnsAsync(second);
+        store.GetAsync(SecurityId, first.ReceiptId, Arg.Any<CancellationToken>()).Returns(first);
+        store.GetAsync(SecurityId, second.ReceiptId, Arg.Any<CancellationToken>()).Returns(second);
         var request = Request(BondAnalyticsService.FloatingModelVersion, yield: 0.03m) with
         { Context = new BondCalculationContext(AsOf) { ObservedFixingReceiptIds = [first.ReceiptId] } };
-        var existing = (await Service(Floating(), null, store.Object).CalculateAsync(request))!;
+        var existing = (await Service(Floating(), null, store).CalculateAsync(request))!;
         existing.Blockers.Should().ContainSingle().Which.Code.Should().Be("ObservedFixingSourceConflict");
-        var duplicate = (await Service(Floating(false), null, store.Object).CalculateAsync(request with
+        var duplicate = (await Service(Floating(false), null, store).CalculateAsync(request with
         { Context = request.Context with { ObservedFixingReceiptIds = [first.ReceiptId, second.ReceiptId] } }))!;
         duplicate.Blockers.Should().ContainSingle().Which.Code.Should().Be("ObservedFixingSourceConflict");
-        store.Setup(value => value.GetAsync(SecurityId, first.ReceiptId, It.IsAny<CancellationToken>())).ReturnsAsync(first with { Fixing = candidate with { SecurityVersion = 6 } });
-        (await Service(Floating(false), null, store.Object).CalculateAsync(request))!.Blockers.Should().ContainSingle().Which.Code.Should().Be("FixingReceiptContextMismatch");
+        store.GetAsync(SecurityId, first.ReceiptId, Arg.Any<CancellationToken>()).Returns(first with { Fixing = candidate with { SecurityVersion = 6 } });
+        (await Service(Floating(false), null, store).CalculateAsync(request))!.Blockers.Should().ContainSingle().Which.Code.Should().Be("FixingReceiptContextMismatch");
     }
 
     [Theory]
@@ -342,23 +343,23 @@ public sealed class BondAnalyticsFloatingTests
             }
         };
         var receipt = new BondObservedFixingReceipt(Guid.NewGuid(), candidate, futureFact == "recorded" ? cutoff.AddHours(1) : AsOf, new string('b', 64));
-        var store = new Mock<IBondObservedFixingStore>();
-        store.Setup(value => value.GetAsync(SecurityId, receipt.ReceiptId, It.IsAny<CancellationToken>())).ReturnsAsync(receipt);
+        var store = Substitute.For<IBondObservedFixingStore>();
+        store.GetAsync(SecurityId, receipt.ReceiptId, Arg.Any<CancellationToken>()).Returns(receipt);
         var request = Request(BondAnalyticsService.FloatingModelVersion, yield: 0.03m) with
         { Context = new BondCalculationContext(AsOf, KnownAt: cutoff) { ObservedFixingReceiptIds = [receipt.ReceiptId] } };
-        (await Service(Floating(false), null, store.Object).CalculateAsync(request))!.Blockers.Should().ContainSingle().Which.Code.Should().Be("FixingReceiptCutoffMismatch");
+        (await Service(Floating(false), null, store).CalculateAsync(request))!.Blockers.Should().ContainSingle().Which.Code.Should().Be("FixingReceiptCutoffMismatch");
     }
 
     [Fact]
     public async Task CorruptObservedFixingReceipt_ReturnsActionableBlockerWithoutMetrics()
     {
         var receiptId = Guid.NewGuid();
-        var store = new Mock<IBondObservedFixingStore>();
-        store.Setup(value => value.GetAsync(SecurityId, receiptId, It.IsAny<CancellationToken>()))
+        var store = Substitute.For<IBondObservedFixingStore>();
+        store.GetAsync(SecurityId, receiptId, Arg.Any<CancellationToken>())
             .ThrowsAsync(new InvalidDataException("Retained observed fixing content hash does not match"));
         var request = Request(BondAnalyticsService.FloatingModelVersion, yield: 0.03m) with
         { Context = new BondCalculationContext(AsOf) { ObservedFixingReceiptIds = [receiptId] } };
-        var result = (await Service(Floating(false), null, store.Object).CalculateAsync(request))!;
+        var result = (await Service(Floating(false), null, store).CalculateAsync(request))!;
         result.IsBlocked.Should().BeTrue();
         result.Blockers.Should().ContainSingle().Which.Code.Should().Be("FixingReceiptUnavailable");
         result.Blockers[0].Reason.Should().Contain("review its retained receipt");
@@ -380,13 +381,13 @@ public sealed class BondAnalyticsFloatingTests
             { VintageDate = DateOnly.FromDateTime(AsOf.AddDays(2).UtcDateTime), RetrievedAt = AsOf.AddDays(3) }
         };
         var receipt = new BondObservedFixingReceipt(Guid.NewGuid(), candidate, AsOf.AddDays(4), new string('c', 64));
-        var store = new Mock<IBondObservedFixingStore>();
-        store.Setup(value => value.GetAsync(SecurityId, receipt.ReceiptId, It.IsAny<CancellationToken>())).ReturnsAsync(receipt);
+        var store = Substitute.For<IBondObservedFixingStore>();
+        store.GetAsync(SecurityId, receipt.ReceiptId, Arg.Any<CancellationToken>()).Returns(receipt);
         var curves = new InMemorySecurityForwardCurveProvider();
         curves.Publish(new SecurityForwardCurve("SOFR", new DateOnly(2026, 1, 1), [new(new DateOnly(2026, 1, 1), 0.02m)]));
         var request = Request(BondAnalyticsService.FloatingModelVersion, yield: 0.03m) with
         { Context = new BondCalculationContext(AsOf, KnownAt: AsOf.AddDays(5)) { ObservedFixingReceiptIds = [receipt.ReceiptId] } };
-        var result = (await Service(Floating(false), curves, store.Object).CalculateAsync(request))!;
+        var result = (await Service(Floating(false), curves, store).CalculateAsync(request))!;
         result.IsBlocked.Should().BeFalse(string.Join(" ", result.Blockers.Select(blocker => blocker.Reason)));
         result.Inputs.Should().Contain(input => input.VersionId == receipt.ReceiptId && input.RecordedAt == receipt.RecordedAt);
         JsonSerializer.Serialize(new BondCalculationContext(AsOf), new JsonSerializerOptions(JsonSerializerDefaults.Web))
@@ -396,10 +397,10 @@ public sealed class BondAnalyticsFloatingTests
 
     private static BondAnalyticsService Service(SecurityDetailDto security, ISecurityForwardCurveProvider? curves, IBondObservedFixingStore? observedFixings = null)
     {
-        var query = new Mock<ISecurityMasterQueryService>(MockBehavior.Strict);
-        query.Setup(value => value.GetByIdAsync(SecurityId, It.IsAny<CancellationToken>())).ReturnsAsync(security);
-        query.Setup(value => value.GetRecordedByIdAsOfAsync(SecurityId, It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>())).ReturnsAsync(security);
-        return new BondAnalyticsService(query.Object, new StaticBusinessDayCalendarSource([BusinessDayCalendars.WeekendsOnly]), null, curves, observedFixings: observedFixings);
+        var query = Substitute.For<ISecurityMasterQueryService>();
+        query.GetByIdAsync(SecurityId, Arg.Any<CancellationToken>()).Returns(security);
+        query.GetRecordedByIdAsOfAsync(SecurityId, Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>()).Returns(security);
+        return new BondAnalyticsService(query, new StaticBusinessDayCalendarSource([BusinessDayCalendars.WeekendsOnly]), null, curves, observedFixings: observedFixings);
     }
 
     private static BondAnalyticsRequest Request(string version, decimal? yield = null, decimal? cleanPrice = null) =>

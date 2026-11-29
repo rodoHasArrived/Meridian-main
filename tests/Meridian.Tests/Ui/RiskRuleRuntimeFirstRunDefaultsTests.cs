@@ -1,7 +1,7 @@
 using FluentAssertions;
 using Meridian.Ui.Shared.Services;
 using Microsoft.Extensions.Logging.Abstractions;
-using Moq;
+using NSubstitute;
 using Xunit;
 
 namespace Meridian.Tests.Ui;
@@ -20,7 +20,7 @@ public sealed class RiskRuleRuntimeFirstRunDefaultsTests
         Path.GetTempPath(), "Meridian.Tests", Guid.NewGuid().ToString("N"), "risk-rules.json");
 
     private static RiskRuleRuntimeService BuildService(RiskRuleRuntimeOptions options) =>
-        new(Mock.Of<IServiceProvider>(), NullLogger<RiskRuleRuntimeService>.Instance, options);
+        new(Substitute.For<IServiceProvider>(), NullLogger<RiskRuleRuntimeService>.Instance, options);
 
     [Fact]
     public void FreshInstall_WithFirstRunDefaults_ArmsEveryPortfolioAwareRail()

@@ -102,6 +102,18 @@ compiled by `Meridian.Storage.Accounting`, keeping the primitives assembly indep
 The business adapters in the linked FundStructure and Ledger folders compile into
 `Meridian.Storage.Accounting`; generic storage primitives remain in `Meridian.Storage`.
 
+`Ledger/FileTradeFillLedgerJournalStore` is the file-backed journal for execution trade-fill postings
+when no Postgres ledger is configured (`Execution:TradeFillLedgerPosting:Store=File`). It holds
+journal entries in a hash-chained `FileLedgerJournalLog`, and each entry's posting envelope (aggregate,
+period, command, policy, rule and source identities) in a separate fsynced write-ahead log. Each
+envelope is bound to its entry by the SHA-256 of the entry's journal JSON. The envelope is written
+first, so a crash between the two writes leaves an orphan envelope that is ignored on load and
+superseded on replay. The store implements only the append, aggregate and period reads, and
+posting-identity collision lookup that `DurableLedgerPostingTarget` uses. Books, periods, tax lots
+and adjustment approvals throw `NotSupportedException`, and the store is never registered as the
+host `ILedgerJournalStore`. See
+[the reference](../../docs/reference/ledger-journal-store.md#file-backed-trade-fill-journal-no-postgres).
+
 The linked ledger adapter commits immutable native balance checkpoints with governed book
 hard-close events and their audited digests. Its as-of balance capability combines the retained
 prefix with a verified journal tail in one repeatable-read transaction, preserving reopened and
@@ -1820,7 +1832,12 @@ timestamp plus a book/period helper for close-period reporting, so restart, clos
 projections can hydrate from the stored spine before running ledger-owned trial-balance or statement
 logic. `DurableAutomatedJournalPoster` implements the ledger-owned
 `IAutomatedJournalPostingTarget` contract so approved automated projector output can use the same
-target shape as in-memory backtests while still appending to the governed journal store first.
+target shape as in-memory backtests while still appending to the governed journal store first. It
+is deliberately not registered in DI: `AddLedgerJournalStore` and the host storage composition do
+not bind `IAutomatedJournalPostingTarget`, because production automated journals (for example daily
+mark-to-market) flow from `AutomatedJournalIntakeRunner` into manual journal workbench drafts, and
+the workbench lifecycle owns approval and posting. Binding a second posting path could post the same
+journal twice. The type stays as a tested durable implementation for direct construction.
 `PostgresLedgerBookService` now uses that book/period hydration path before building period-close
 trial-balance summaries, keeping UI-facing close evidence tied to `ILedgerJournalStore.QueryAsync`
 and ledger-owned balance math.

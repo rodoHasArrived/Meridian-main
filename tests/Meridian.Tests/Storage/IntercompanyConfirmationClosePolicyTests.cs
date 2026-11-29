@@ -4,7 +4,8 @@ using Meridian.Contracts.Workstation;
 using Meridian.FinancialOperations.Intercompany;
 using Meridian.Storage.Ledger;
 using Meridian.Tests.TestSupport;
-using Moq;
+using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 
 namespace Meridian.Tests.Storage;
 
@@ -85,8 +86,8 @@ public sealed class IntercompanyConfirmationCloseGateTests
     {
         var proposed = IntercompanyConfirmationClosePolicyRules.Propose("tenant-a", "company-a", "maker",
             IntercompanyConfirmationClosePolicyRulesTests.Propose("disputed"), IntercompanyConfirmationClosePolicyRulesTests.At);
-        var summaries = new Mock<IIntercompanyBalanceConfirmationSummarySource>(MockBehavior.Strict);
-        var gate = new IntercompanyConfirmationCloseGate(Store(proposed), summaries.Object, Journals().Object);
+        var summaries = Substitute.For<IIntercompanyBalanceConfirmationSummarySource>();
+        var gate = new IntercompanyConfirmationCloseGate(Store(proposed), summaries, Journals());
 
         Assert.Null(await gate.EvaluateAsync(Scope, "tenant-a", "company-a"));
         Assert.Null(await gate.EvaluateAsync(Scope with { LedgerBookId = null }, "tenant-a", "company-a"));
@@ -96,12 +97,12 @@ public sealed class IntercompanyConfirmationCloseGateTests
     public async Task AnActivePolicyEvaluatesConfirmationAtTheSelectedPeriodEnd()
     {
         var policy = IntercompanyConfirmationClosePolicyRulesTests.Active("disputed");
-        var summaries = new Mock<IIntercompanyBalanceConfirmationSummarySource>();
-        summaries.Setup(x => x.SummaryAsync("tenant-a", "company-a", IntercompanyConfirmationClosePolicyRulesTests.Book, new DateOnly(2026, 10, 31), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new IntercompanyBalanceConfirmationSummaryDto(IntercompanyConfirmationClosePolicyRulesTests.Book, new(2026, 10, 31), [],
+        var summaries = Substitute.For<IIntercompanyBalanceConfirmationSummarySource>();
+        summaries.SummaryAsync("tenant-a", "company-a", IntercompanyConfirmationClosePolicyRulesTests.Book, new DateOnly(2026, 10, 31), Arg.Any<CancellationToken>())
+            .Returns(new IntercompanyBalanceConfirmationSummaryDto(IntercompanyConfirmationClosePolicyRulesTests.Book, new(2026, 10, 31), [],
                 [new("Disputed", "Disputed.", Guid.NewGuid(), Guid.NewGuid())]));
 
-        var result = await new IntercompanyConfirmationCloseGate(Store(policy), summaries.Object, Journals().Object).EvaluateAsync(Scope, "tenant-a", "company-a");
+        var result = await new IntercompanyConfirmationCloseGate(Store(policy), summaries, Journals()).EvaluateAsync(Scope, "tenant-a", "company-a");
 
         Assert.Equal(("Blocked", policy.PolicyId, 2L), (result!.Status, result.PolicyId, result.PolicyVersion));
     }
@@ -110,29 +111,29 @@ public sealed class IntercompanyConfirmationCloseGateTests
     public async Task AnActivePolicyFailsClosedWithoutAPeriodOrConfirmationService()
     {
         var policy = IntercompanyConfirmationClosePolicyRulesTests.Active("disputed");
-        var summaries = new Mock<IIntercompanyBalanceConfirmationSummarySource>();
-        summaries.Setup(x => x.SummaryAsync(It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<Guid>(), It.IsAny<DateOnly>(), It.IsAny<CancellationToken>()))
+        var summaries = Substitute.For<IIntercompanyBalanceConfirmationSummarySource>();
+        summaries.SummaryAsync(Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<Guid>(), Arg.Any<DateOnly>(), Arg.Any<CancellationToken>())
             .ThrowsAsync(new InvalidOperationException("store offline"));
 
-        Assert.Equal("Unavailable", (await new IntercompanyConfirmationCloseGate(Store(policy), summaries.Object, Journals().Object)
+        Assert.Equal("Unavailable", (await new IntercompanyConfirmationCloseGate(Store(policy), summaries, Journals())
             .EvaluateAsync(Scope with { PeriodId = null }, "tenant-a", "company-a"))!.Status);
-        Assert.Equal("Unavailable", (await new IntercompanyConfirmationCloseGate(Store(policy), null, Journals().Object)
+        Assert.Equal("Unavailable", (await new IntercompanyConfirmationCloseGate(Store(policy), null, Journals())
             .EvaluateAsync(Scope, "tenant-a", "company-a"))!.Status);
-        Assert.Equal("Unavailable", (await new IntercompanyConfirmationCloseGate(Store(policy), summaries.Object, Journals().Object)
+        Assert.Equal("Unavailable", (await new IntercompanyConfirmationCloseGate(Store(policy), summaries, Journals())
             .EvaluateAsync(Scope, "tenant-a", "company-a"))!.Status);
     }
 
     private static IIntercompanyConfirmationClosePolicyStore Store(params IntercompanyConfirmationClosePolicyDto[] policies)
     {
-        var store = new Mock<IIntercompanyConfirmationClosePolicyStore>();
-        store.Setup(x => x.ListAsync("tenant-a", IntercompanyConfirmationClosePolicyRulesTests.Book, It.IsAny<CancellationToken>())).ReturnsAsync(policies);
-        return store.Object;
+        var store = Substitute.For<IIntercompanyConfirmationClosePolicyStore>();
+        store.ListAsync("tenant-a", IntercompanyConfirmationClosePolicyRulesTests.Book, Arg.Any<CancellationToken>()).Returns(policies);
+        return store;
     }
 
-    private static Mock<ILedgerJournalStore> Journals()
+    private static ILedgerJournalStore Journals()
     {
-        var journals = new Mock<ILedgerJournalStore>();
-        journals.Setup(x => x.GetPeriodAsync(Period, It.IsAny<CancellationToken>())).ReturnsAsync(new LedgerAccountingPeriod(Period,
+        var journals = Substitute.For<ILedgerJournalStore>();
+        journals.GetPeriodAsync(Period, Arg.Any<CancellationToken>()).Returns(new LedgerAccountingPeriod(Period,
             IntercompanyConfirmationClosePolicyRulesTests.Book, 2026, 10, "2026-10", new(2026, 10, 1), new(2026, 10, 31), "Open",
             IntercompanyConfirmationClosePolicyRulesTests.At, null, 1));
         return journals;

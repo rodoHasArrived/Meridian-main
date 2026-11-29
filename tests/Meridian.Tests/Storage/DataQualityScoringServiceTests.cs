@@ -2,7 +2,7 @@ using FluentAssertions;
 using Meridian.Storage;
 using Meridian.Storage.Services;
 using Microsoft.Extensions.Logging;
-using Moq;
+using NSubstitute;
 using Xunit;
 
 namespace Meridian.Tests.Storage;
@@ -11,7 +11,7 @@ public sealed class DataQualityScoringServiceTests : IDisposable
 {
     private readonly string _tempDir;
     private readonly StorageOptions _options;
-    private readonly Mock<ILogger<DataQualityScoringService>> _loggerMock;
+    private readonly ILogger<DataQualityScoringService> _loggerMock;
     private readonly DataQualityScoringService _service;
 
     public DataQualityScoringServiceTests()
@@ -25,8 +25,8 @@ public sealed class DataQualityScoringServiceTests : IDisposable
             NamingConvention = FileNamingConvention.BySymbol
         };
 
-        _loggerMock = new Mock<ILogger<DataQualityScoringService>>();
-        _service = new DataQualityScoringService(_options, _loggerMock.Object);
+        _loggerMock = Substitute.For<ILogger<DataQualityScoringService>>();
+        _service = new DataQualityScoringService(_options, _loggerMock);
     }
 
     public void Dispose()
@@ -109,7 +109,7 @@ public sealed class DataQualityScoringServiceTests : IDisposable
             RootPath = _tempDir,
             NamingConvention = FileNamingConvention.BySource
         };
-        var service = new DataQualityScoringService(options, _loggerMock.Object);
+        var service = new DataQualityScoringService(options, _loggerMock);
 
         // Alpaca: 100 valid lines
         var alpacaLines = Enumerable.Range(1, 100)
@@ -163,7 +163,7 @@ public sealed class DataQualityScoringServiceTests : IDisposable
         ]);
 
         var metadata = new RecordingMetadataTagService();
-        var service = new DataQualityScoringService(_options, _loggerMock.Object, metadataService: metadata);
+        var service = new DataQualityScoringService(_options, _loggerMock, metadataService: metadata);
 
         var assessment = await service.ScoreFileAsync(filePath);
 
@@ -191,7 +191,7 @@ public sealed class DataQualityScoringServiceTests : IDisposable
         }
 
         var metadata = new RecordingMetadataTagService();
-        var service = new DataQualityScoringService(_options, _loggerMock.Object, metadataService: metadata);
+        var service = new DataQualityScoringService(_options, _loggerMock, metadataService: metadata);
 
         var report = await service.GenerateReportAsync();
 

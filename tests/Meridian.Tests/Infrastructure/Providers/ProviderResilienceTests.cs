@@ -9,7 +9,7 @@ using Meridian.Domain.Models;
 using Meridian.Infrastructure.Adapters.Failover;
 using Meridian.Storage.Interfaces;
 using Meridian.Storage.Sinks;
-using Moq;
+using NSubstitute;
 using Xunit;
 
 namespace Meridian.Tests.Infrastructure.Providers;
@@ -37,12 +37,12 @@ public sealed class CompositeSinkCircuitBreakerTests
         return MarketEvent.Trade(DateTimeOffset.UtcNow, symbol, trade, seq: 1, source: "TEST");
     }
 
-    private static Mock<IStorageSink> CreateFailingSink(int failAfterNth = 0)
+    private static IStorageSink CreateFailingSink(int failAfterNth = 0)
     {
-        var mock = new Mock<IStorageSink>();
+        var mock = Substitute.For<IStorageSink>();
         var calls = 0;
-        mock.Setup(s => s.AppendAsync(It.IsAny<MarketEvent>(), It.IsAny<CancellationToken>()))
-            .Returns<MarketEvent, CancellationToken>((_, _) =>
+        mock.AppendAsync(Arg.Any<MarketEvent>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo =>
             {
                 calls++;
                 if (calls > failAfterNth)
@@ -61,9 +61,9 @@ public sealed class CompositeSinkCircuitBreakerTests
     {
         // Arrange
         var failingSink = CreateFailingSink(failAfterNth: 0);
-        var healthySink = new Mock<IStorageSink>();
+        var healthySink = Substitute.For<IStorageSink>();
         var composite = new CompositeSink(
-            new[] { failingSink.Object, healthySink.Object },
+            new[] { failingSink, healthySink },
             maxConsecutiveFailures: 3);
         var evt = CreateEvent();
 
@@ -75,18 +75,18 @@ public sealed class CompositeSinkCircuitBreakerTests
         report[0].State.Should().Be(SinkHealthState.Degraded,
             "one failure is below the open threshold of 3");
         report[1].State.Should().Be(SinkHealthState.Healthy);
-        healthySink.Verify(s => s.AppendAsync(evt, It.IsAny<CancellationToken>()), Times.Once);
+        _ = healthySink.Received(1).AppendAsync(evt, Arg.Any<CancellationToken>());
     }
 
     [Fact]
     public async Task AppendAsync_RepeatedFailures_OpensCircuit()
     {
         // Arrange – threshold of 2 consecutive failures opens the circuit
-        var failingSink = new Mock<IStorageSink>();
-        failingSink.Setup(s => s.AppendAsync(It.IsAny<MarketEvent>(), It.IsAny<CancellationToken>()))
-                   .ThrowsAsync(new InvalidOperationException("persistent failure"));
+        var failingSink = Substitute.For<IStorageSink>();
+        failingSink.AppendAsync(Arg.Any<MarketEvent>(), Arg.Any<CancellationToken>())
+                   .Returns(_ => ValueTask.FromException(new InvalidOperationException("persistent failure")));
         var composite = new CompositeSink(
-            new[] { failingSink.Object },
+            new[] { failingSink },
             maxConsecutiveFailures: 2);
         var evt = CreateEvent();
 
@@ -107,12 +107,12 @@ public sealed class CompositeSinkCircuitBreakerTests
     public async Task AppendAsync_OpenCircuit_SkipsFailedSinkWithoutCallingIt()
     {
         // Arrange – open the circuit first
-        var failingSink = new Mock<IStorageSink>();
-        failingSink.Setup(s => s.AppendAsync(It.IsAny<MarketEvent>(), It.IsAny<CancellationToken>()))
-                   .ThrowsAsync(new InvalidOperationException("always fails"));
-        var healthySink = new Mock<IStorageSink>();
+        var failingSink = Substitute.For<IStorageSink>();
+        failingSink.AppendAsync(Arg.Any<MarketEvent>(), Arg.Any<CancellationToken>())
+                   .Returns(_ => ValueTask.FromException(new InvalidOperationException("always fails")));
+        var healthySink = Substitute.For<IStorageSink>();
         var composite = new CompositeSink(
-            new[] { failingSink.Object, healthySink.Object },
+            new[] { failingSink, healthySink },
             maxConsecutiveFailures: 2);
 
         var evt = CreateEvent();
@@ -122,21 +122,16 @@ public sealed class CompositeSinkCircuitBreakerTests
         await composite.AppendAsync(evt); // failure 2 → circuit opens
 
         // Reset interaction counts
-        failingSink.Invocations.Clear();
+        failingSink.ClearReceivedCalls();
 
         // Act – subsequent calls should skip the tripped sink
         await composite.AppendAsync(evt);
 
         // Assert – failed sink is never called while open
-        failingSink.Verify(
-            s => s.AppendAsync(It.IsAny<MarketEvent>(), It.IsAny<CancellationToken>()),
-            Times.Never,
-            "open circuit should not forward events to the failed sink");
+        _ = failingSink.DidNotReceive().AppendAsync(Arg.Any<MarketEvent>(), Arg.Any<CancellationToken>());
 
         // Healthy sink still receives the event
-        healthySink.Verify(
-            s => s.AppendAsync(evt, It.IsAny<CancellationToken>()),
-            Times.AtLeast(1));
+        _ = healthySink.Received().AppendAsync(evt, Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -144,9 +139,9 @@ public sealed class CompositeSinkCircuitBreakerTests
     {
         // Arrange – open the circuit, then let reset timeout expire so the sink enters half-open
         var callCount = 0;
-        var failingSink = new Mock<IStorageSink>();
-        failingSink.Setup(s => s.AppendAsync(It.IsAny<MarketEvent>(), It.IsAny<CancellationToken>()))
-                   .Returns<MarketEvent, CancellationToken>((_, _) =>
+        var failingSink = Substitute.For<IStorageSink>();
+        failingSink.AppendAsync(Arg.Any<MarketEvent>(), Arg.Any<CancellationToken>())
+                   .Returns(callInfo =>
                    {
                        callCount++;
                        if (callCount <= 2)
@@ -156,7 +151,7 @@ public sealed class CompositeSinkCircuitBreakerTests
 
         // Use a very short reset timeout so we can advance past it
         var composite = new CompositeSink(
-            new[] { failingSink.Object },
+            new[] { failingSink },
             maxConsecutiveFailures: 2,
             circuitResetTimeout: TimeSpan.FromMilliseconds(1));
 
@@ -184,12 +179,12 @@ public sealed class CompositeSinkCircuitBreakerTests
     public async Task AppendAsync_FailOnAnyPolicy_ThrowsOnFirstSinkFailure()
     {
         // Arrange
-        var failingSink = new Mock<IStorageSink>();
-        failingSink.Setup(s => s.AppendAsync(It.IsAny<MarketEvent>(), It.IsAny<CancellationToken>()))
-                   .ThrowsAsync(new InvalidOperationException("failure"));
-        var healthySink = new Mock<IStorageSink>();
+        var failingSink = Substitute.For<IStorageSink>();
+        failingSink.AppendAsync(Arg.Any<MarketEvent>(), Arg.Any<CancellationToken>())
+                   .Returns(_ => ValueTask.FromException(new InvalidOperationException("failure")));
+        var healthySink = Substitute.For<IStorageSink>();
         var composite = new CompositeSink(
-            new[] { failingSink.Object, healthySink.Object },
+            new[] { failingSink, healthySink },
             failurePolicy: FailurePolicy.FailOnAnyFailure);
 
         var evt = CreateEvent();
@@ -202,29 +197,28 @@ public sealed class CompositeSinkCircuitBreakerTests
     public async Task FlushAsync_OpenCircuitSink_SkipsFlush()
     {
         // Arrange – trip the circuit on the first sink
-        var failingSink = new Mock<IStorageSink>();
-        failingSink.Setup(s => s.AppendAsync(It.IsAny<MarketEvent>(), It.IsAny<CancellationToken>()))
-                   .ThrowsAsync(new InvalidOperationException("always fails"));
-        failingSink.Setup(s => s.FlushAsync(It.IsAny<CancellationToken>()))
+        var failingSink = Substitute.For<IStorageSink>();
+        failingSink.AppendAsync(Arg.Any<MarketEvent>(), Arg.Any<CancellationToken>())
+                   .Returns(_ => ValueTask.FromException(new InvalidOperationException("always fails")));
+        failingSink.FlushAsync(Arg.Any<CancellationToken>())
                    .Returns(Task.CompletedTask);
-        var healthySink = new Mock<IStorageSink>();
+        var healthySink = Substitute.For<IStorageSink>();
 
         var composite = new CompositeSink(
-            new[] { failingSink.Object, healthySink.Object },
+            new[] { failingSink, healthySink },
             maxConsecutiveFailures: 1);
 
         var evt = CreateEvent();
         await composite.AppendAsync(evt); // opens circuit on failing sink
 
-        failingSink.Invocations.Clear();
+        failingSink.ClearReceivedCalls();
 
         // Act – flush should skip the open-circuit sink
         await composite.FlushAsync();
 
         // Assert
-        failingSink.Verify(s => s.FlushAsync(It.IsAny<CancellationToken>()), Times.Never,
-            "flush should skip sinks with open circuit breaker");
-        healthySink.Verify(s => s.FlushAsync(It.IsAny<CancellationToken>()), Times.Once);
+        _ = failingSink.DidNotReceive().FlushAsync(Arg.Any<CancellationToken>());
+        _ = healthySink.Received(1).FlushAsync(Arg.Any<CancellationToken>());
     }
 }
 

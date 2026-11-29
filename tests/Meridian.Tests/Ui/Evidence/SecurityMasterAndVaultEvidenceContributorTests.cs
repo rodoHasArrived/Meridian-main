@@ -14,7 +14,7 @@ using Meridian.Ui.Shared.Services;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
-using Moq;
+using NSubstitute;
 using Xunit;
 
 namespace Meridian.Tests.Ui.Evidence;
@@ -247,11 +247,10 @@ public sealed class SecurityMasterAndVaultEvidenceContributorTests
     public async Task ContributeAsync_GuidSubject_LooksUpSingleConflict()
     {
         var resolved = MakeConflict("Resolved", DateTimeOffset.UtcNow.AddHours(-2));
-        var service = new Mock<ISecurityMasterConflictService>();
-        service
-            .Setup(s => s.GetConflictAsync(resolved.ConflictId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(resolved);
-        var contributor = new SecurityMasterConflictEvidenceContributor(Provider(service.Object));
+        var service = Substitute.For<ISecurityMasterConflictService>();
+        service.GetConflictAsync(resolved.ConflictId, Arg.Any<CancellationToken>())
+            .Returns(resolved);
+        var contributor = new SecurityMasterConflictEvidenceContributor(Provider(service));
         var subject = ConflictQueueSubject with { SubjectId = resolved.ConflictId.ToString("D") };
 
         var contribution = await contributor.ContributeAsync(Context(subject));
@@ -263,7 +262,7 @@ public sealed class SecurityMasterAndVaultEvidenceContributorTests
         var conflictNode = contribution.Nodes.Single(n => n.Kind == "security-master-conflict");
         conflictNode.Status.Should().Be(EvidenceStatusDto.Ready);
         conflictNode.RelatedWorkItemIds.Should().BeEmpty("resolved conflicts produce no casework items");
-        service.Verify(s => s.GetOpenConflictsAsync(It.IsAny<CancellationToken>()), Times.Never);
+        _ = service.DidNotReceive().GetOpenConflictsAsync(Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -298,31 +297,30 @@ public sealed class SecurityMasterAndVaultEvidenceContributorTests
     [Fact]
     public async Task ContributeAsync_VaultLookupSubject_ReturnsGuidanceWarningWithoutTouchingStore()
     {
-        var store = new Mock<IEvidenceArtifactStore>(MockBehavior.Strict);
+        var store = Substitute.For<IEvidenceArtifactStore>();
         var contributor = new EvidenceVaultEvidenceContributor(
-            ProviderWithScope(store.Object, "tenant-alpha", "company-alpha"));
+            ProviderWithScope(store, "tenant-alpha", "company-alpha"));
         var subject = new EvidenceSubjectDto("lookup", "evidence-vault", "Vault", "data", null, "evidence");
 
         var contribution = await contributor.ContributeAsync(Context(subject));
 
         contribution.Warnings.Should().ContainSingle()
             .Which.Should().Be("Open a specific vault id to inspect retained vault artifacts.");
-        store.VerifyNoOtherCalls();
+        store.ReceivedCalls().Should().BeEmpty();
     }
 
     [Fact]
     public async Task ContributeAsync_UnknownVaultId_ReturnsNotFoundWarning()
     {
-        var store = new Mock<IEvidenceArtifactStore>();
-        store
-            .Setup(s => s.TryGetVaultIdentityAsync(
+        var store = Substitute.For<IEvidenceArtifactStore>();
+        store.TryGetVaultIdentityAsync(
                 "vault-404",
                 "tenant-alpha",
                 "company-alpha",
-                It.IsAny<CancellationToken>()))
-            .ReturnsAsync((EvidenceVaultIdentityDto?)null);
+                Arg.Any<CancellationToken>())
+            .Returns((EvidenceVaultIdentityDto?)null);
         var contributor = new EvidenceVaultEvidenceContributor(
-            ProviderWithScope(store.Object, "tenant-alpha", "company-alpha"));
+            ProviderWithScope(store, "tenant-alpha", "company-alpha"));
         var subject = new EvidenceSubjectDto("vault-404", "evidence-vault", "Vault", "data", null, "evidence");
 
         var contribution = await contributor.ContributeAsync(Context(subject));
@@ -355,16 +353,15 @@ public sealed class SecurityMasterAndVaultEvidenceContributorTests
                 MakeVaultArtifact("A", retainedAt)
             ]
         };
-        var store = new Mock<IEvidenceArtifactStore>();
-        store
-            .Setup(s => s.TryGetVaultIdentityAsync(
+        var store = Substitute.For<IEvidenceArtifactStore>();
+        store.TryGetVaultIdentityAsync(
                 "vault-1",
                 "tenant-alpha",
                 "company-alpha",
-                It.IsAny<CancellationToken>()))
-            .ReturnsAsync(identity);
+                Arg.Any<CancellationToken>())
+            .Returns(identity);
         var contributor = new EvidenceVaultEvidenceContributor(
-            ProviderWithScope(store.Object, "tenant-alpha", "company-alpha"));
+            ProviderWithScope(store, "tenant-alpha", "company-alpha"));
         var subject = new EvidenceSubjectDto("vault-1", "evidence-vault", "Vault", "data", null, "evidence");
 
         var contribution = await contributor.ContributeAsync(Context(subject));
@@ -500,11 +497,10 @@ public sealed class SecurityMasterAndVaultEvidenceContributorTests
     private static SecurityMasterConflictEvidenceContributor CreateConflictContributor(
         IReadOnlyList<SecurityMasterConflict> openConflicts)
     {
-        var service = new Mock<ISecurityMasterConflictService>();
-        service
-            .Setup(s => s.GetOpenConflictsAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(openConflicts);
-        return new SecurityMasterConflictEvidenceContributor(Provider(service.Object));
+        var service = Substitute.For<ISecurityMasterConflictService>();
+        service.GetOpenConflictsAsync(Arg.Any<CancellationToken>())
+            .Returns(openConflicts);
+        return new SecurityMasterConflictEvidenceContributor(Provider(service));
     }
 
     private static SecurityMasterConflict MakeConflict(string status, DateTimeOffset detectedAt) => new(

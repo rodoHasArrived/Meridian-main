@@ -174,8 +174,7 @@ the owning test project determines which packages and runner it uses.
 | xunit | Test framework |
 | xunit.runner.visualstudio | Visual Studio test runner integration |
 | FluentAssertions | Assertion library |
-| Moq | Mocking |
-| NSubstitute | Mocking/substitution |
+| NSubstitute | Mocking/substitution (the only mocking library) |
 | coverlet.collector | Coverage collection |
 | FsUnit.xUnit | F# assertion helpers |
 | TngTech.ArchUnitNET | Architecture tests |

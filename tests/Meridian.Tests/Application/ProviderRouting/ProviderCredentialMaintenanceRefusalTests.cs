@@ -6,7 +6,7 @@ using Meridian.Contracts.Configuration;
 using Meridian.Core.Config;
 using Meridian.DataIntegration.Credentials;
 using Microsoft.Extensions.Logging.Abstractions;
-using Moq;
+using NSubstitute;
 using Lifecycle = Meridian.Ui.Shared.Services.ProviderConnectionLifecycleService;
 using WorkstationConfigStore = Meridian.Ui.Shared.Services.ConfigStore;
 
@@ -95,15 +95,16 @@ public sealed class ProviderCredentialMaintenanceRefusalTests : IDisposable
         var vault = await InitializeAsync();
         await BindBeforeStartupAsync(vault);
         var tracker = new ProviderRuntimeCredentialApplicationTracker();
-        var applier = new Mock<IProviderRuntimeCredentialApplier>(MockBehavior.Strict);
-        applier.Setup(value => value.StopAndDrainAsync(It.IsAny<ProviderRuntimeCredentialBinding>(), It.IsAny<CancellationToken>()))
-            .Returns((ProviderRuntimeCredentialBinding binding, CancellationToken _) =>
+        var applier = Substitute.For<IProviderRuntimeCredentialApplier>();
+        applier.StopAndDrainAsync(Arg.Any<ProviderRuntimeCredentialBinding>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo =>
             {
+                var binding = callInfo.ArgAt<ProviderRuntimeCredentialBinding>(0);
                 binding.ConnectionId.Should().Be(Scope.ConnectionId);
                 Config.LoadRequired().ProviderConnections!.Connections!.Single().Enabled.Should().BeTrue();
                 return Task.FromResult(true);
             });
-        var guard = new ProviderRuntimeCredentialMutationGuard(Config, Required, applier.Object, tracker);
+        var guard = new ProviderRuntimeCredentialMutationGuard(Config, Required, applier, tracker);
 
         var result = await new ProviderConnectionService(Config, Required, guard).UpsertForTenantAsync(
             new(" OWNED ", "alpaca", "Disabled", Enabled: false, ExternalAccountId: Scope.ExternalAccountId),
@@ -112,8 +113,8 @@ public sealed class ProviderCredentialMaintenanceRefusalTests : IDisposable
         result.ConnectionId.Should().Be(Scope.ConnectionId);
         Config.LoadRequired().ProviderConnections!.Connections!.Single().Enabled.Should().BeFalse();
         tracker.Get("alpaca").PendingRestart.Should().BeTrue();
-        applier.Verify(value => value.StopAndDrainAsync(It.IsAny<ProviderRuntimeCredentialBinding>(), It.IsAny<CancellationToken>()), Times.Once);
-        applier.VerifyNoOtherCalls();
+        _ = applier.Received(1).StopAndDrainAsync(Arg.Any<ProviderRuntimeCredentialBinding>(), Arg.Any<CancellationToken>());
+        applier.ReceivedCalls().Should().HaveCount(1, "no calls beyond those verified above are expected");
     }
 
     [Theory]

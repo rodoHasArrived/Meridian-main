@@ -11,8 +11,8 @@ using Meridian.Ledger;
 using Meridian.PortfolioRecords.FundAccounts;
 using Meridian.Storage.FundStructure;
 using Meridian.Storage.Ledger;
-using Moq;
 using Npgsql;
+using NSubstitute;
 using CoreFixture = Meridian.Tests.FinancialOperations.Consolidation.ConsolidationServiceTests.Fixture;
 
 namespace Meridian.Tests.Storage;
@@ -295,10 +295,10 @@ public sealed class ConsolidationAuthorityPostgresTests
                     await ownership.UpsertLegalEntityAsync(item, ct);
                 foreach (var item in graph.OwnershipLinks)
                     await ownership.UpsertOwnershipLinkAsync(item, ct);
-                var accounts = new Mock<IFundAccountService>();
-                accounts.Setup(service => service.QueryAccountsAsync(It.IsAny<AccountStructureQuery>(), It.IsAny<CancellationToken>()))
-                    .ReturnsAsync(Array.Empty<AccountSummaryDto>());
-                var structure = new PostgresFundStructureService(ownership, accounts.Object, new FundStructurePolicyService());
+                var accounts = Substitute.For<IFundAccountService>();
+                accounts.QueryAccountsAsync(Arg.Any<AccountStructureQuery>(), Arg.Any<CancellationToken>())
+                    .Returns(Array.Empty<AccountSummaryDto>());
+                var structure = new PostgresFundStructureService(ownership, accounts, new FundStructurePolicyService());
                 var books = new[]
                 {
                     Book(CoreFixture.FirstBookId, CoreFixture.FirstId, FundStructureNodeKindDto.Entity),

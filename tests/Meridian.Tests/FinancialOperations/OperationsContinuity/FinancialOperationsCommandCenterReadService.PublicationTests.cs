@@ -10,7 +10,7 @@ using Meridian.Tests.FinancialOperations.Intercompany;
 using Meridian.Tests.FinancialOperations.PrivateCapital;
 using Meridian.Ui.Shared.Endpoints;
 using Meridian.Ui.Shared.Services;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Tests.FinancialOperations.OperationsContinuity;
 
@@ -30,18 +30,18 @@ public sealed partial class FinancialOperationsCommandCenterReadServiceTests
     public async Task DirectClose_RechecksRealSharedEvidenceAndPublishesOnlyAfterRepair(string defect)
     {
         IFinancialOperationsCommandCenterReadService? authority = null;
-        var reportSupport = new Mock<IOperationsReportPackAuthority>(MockBehavior.Strict);
+        var reportSupport = Substitute.For<IOperationsReportPackAuthority>();
         var supportReady = true;
         var reportAuthorityAvailable = true;
         var reportChanged = false;
         var reportRevision = new OperationsEvidenceLinkDto("accounting-report-package-revision:fixture",
             "Retained report revision fixture", null, "accounting-report-package-revision", DateTimeOffset.UtcNow);
-        reportSupport.Setup(source => source.ResolveAsync(It.IsAny<OperationsContinuityWorkflowDto>(),
-                "report-pack-1", "tenant-alpha", "company-alpha", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => new OperationsReportPackReadinessDto(supportReady,
+        reportSupport.ResolveAsync(Arg.Any<OperationsContinuityWorkflowDto>(),
+                "report-pack-1", "tenant-alpha", "company-alpha", Arg.Any<CancellationToken>())
+            .Returns(_ => new OperationsReportPackReadinessDto(supportReady,
                 supportReady ? "report-pack-1" : null, supportReady ? null : "Retained report support is stale.", [reportChanged ? reportRevision with { EvidenceId = "accounting-report-package-revision:replacement" } : reportRevision]));
         var guard = new ClosePublicationReadinessGuard(() => authority, new PublicationTenantContext(),
-            () => reportAuthorityAvailable ? reportSupport.Object : null);
+            () => reportAuthorityAvailable ? reportSupport : null);
         var workflowService = OperationsContinuityWorkflowServiceTests.CreateGuardedService(guard, out var repository, out var audit);
         var activity = PrivateCapitalCloseCockpitServiceTests.BuildActivity() with { ProjectedAtUtc = DateTimeOffset.UtcNow };
         var submitted = await OperationsContinuityWorkflowServiceTests.CreateApprovalSubmittedWorkflowAsync(
@@ -75,26 +75,26 @@ public sealed partial class FinancialOperationsCommandCenterReadServiceTests
         // These are retained financial-source fixtures. Both the cockpit and command center
         // project the actual, still-open workflow, and the real publication guard authorizes it.
         var currentActivity = activity;
-        var journalWorkbench = new Mock<IManualJournalEntryWorkbenchService>();
-        journalWorkbench.Setup(x => x.GetPrivateCapitalActivityAsync("fund-alpha", activity.LedgerBookId,
-                It.IsAny<CancellationToken>(), It.IsAny<string?>(), It.IsAny<string?>()))
-            .ReturnsAsync(() => currentActivity);
+        var journalWorkbench = Substitute.For<IManualJournalEntryWorkbenchService>();
+        journalWorkbench.GetPrivateCapitalActivityAsync("fund-alpha", activity.LedgerBookId,
+                Arg.Any<CancellationToken>(), Arg.Any<string?>(), Arg.Any<string?>())
+            .Returns(_ => currentActivity);
         var intercompanySchedule = IntercompanyBalanceScheduleTests.ReadySchedule("fund-alpha",
             workflow.LedgerBookId!.Value, "tenant-alpha", "company-alpha");
-        var cockpitService = new PrivateCapitalCloseCockpitService(journalWorkbench.Object, workflowService,
+        var cockpitService = new PrivateCapitalCloseCockpitService(journalWorkbench, workflowService,
             intercompanyBalances: intercompanySchedule);
-        var planSource = new Mock<IAccountingCloseManagementService>();
+        var planSource = Substitute.For<IAccountingCloseManagementService>();
         ClosePeriodPlanDto? currentPlan = retained;
-        planSource.Setup(x => x.GetPeriodPlanScopedAsync(workflow.WorkflowId,
-                It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => currentPlan);
-        var bookSource = new Mock<ILedgerBookService>();
-        bookSource.Setup(x => x.GetBookAsync(workflow.LedgerBookId!.Value, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new LedgerBookDto(workflow.LedgerBookId!.Value, "fund-alpha", IntercompanyProposalTestData.EntityA,
+        planSource.GetPeriodPlanScopedAsync(workflow.WorkflowId,
+                Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+            .Returns(_ => currentPlan);
+        var bookSource = Substitute.For<ILedgerBookService>();
+        bookSource.GetBookAsync(workflow.LedgerBookId!.Value, Arg.Any<CancellationToken>())
+            .Returns(new LedgerBookDto(workflow.LedgerBookId!.Value, "fund-alpha", IntercompanyProposalTestData.EntityA,
                 default, "Close book", "USD", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow));
         authority = new FinancialOperationsCommandCenterReadService(workflowService,
-            new OperationsCloseCalendarService(workflowService), cockpitService, bookSource.Object,
-            planSource.Object, CreateSubjectSource());
+            new OperationsCloseCalendarService(workflowService), cockpitService, bookSource,
+            planSource, CreateSubjectSource());
 
         var before = await authority.GetCommandCenterAsync(scope.FundProfileId, scope.LedgerBookId,
             scope.FundAccountId, scope.PeriodId, scope.EntityId, tenantId: "tenant-alpha", companyId: "company-alpha");

@@ -12,7 +12,7 @@ using Meridian.FinancialOperations.Reconciliation.Connectors.IbFlex;
 using Meridian.Ui.Shared.Services;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Moq;
+using NSubstitute;
 using CoreConfigStore = Meridian.Application.UI.ConfigStore;
 
 namespace Meridian.Tests.Application.ProviderRouting;
@@ -50,14 +50,14 @@ public sealed class ProviderIbFlexRuntimeCredentialTests : IDisposable
         await commands.BindAsync("ib-flex", "owned", "tenant-a");
         if (rollback)
             await commands.TransferAsync("ib-flex", "owned", "tenant-a", "transfer", null, "operator", true);
-        var client = new Mock<IIbFlexWebServiceClient>(MockBehavior.Strict);
-        using var services = CreateServices(new FileProviderCredentialStore(_root, _ => null), client.Object, workstation);
+        var client = Substitute.For<IIbFlexWebServiceClient>();
+        using var services = CreateServices(new FileProviderCredentialStore(_root, _ => null), client, workstation);
         var connector = ResolveConnector(services);
 
         Func<Task> fetch = () => connector.FetchAsync(new("ib-flex", "U1234567"));
 
         await fetch.Should().ThrowAsync<InvalidOperationException>().WithMessage("*tenant-aware*");
-        client.VerifyNoOtherCalls();
+        client.ReceivedCalls().Should().BeEmpty();
         connector.Descriptor.SupportsFileImport.Should().BeTrue();
         (await connector.ParseAsync(SampleDocument())).HasErrors.Should().BeFalse();
     }
@@ -68,10 +68,10 @@ public sealed class ProviderIbFlexRuntimeCredentialTests : IDisposable
     public async Task HostedIbFlex_EntirelyLegacyFetchWorksAndExistingConnectorRechecksNewOwnership(bool workstation)
     {
         var store = await SetupAsync();
-        var client = new Mock<IIbFlexWebServiceClient>(MockBehavior.Strict);
-        client.Setup(value => value.FetchStatementAsync("synthetic-token", "1234", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new ReadOnlyMemory<byte>(Encoding.UTF8.GetBytes(SampleXml)));
-        using var services = CreateServices(store, client.Object, workstation);
+        var client = Substitute.For<IIbFlexWebServiceClient>();
+        client.FetchStatementAsync("synthetic-token", "1234", Arg.Any<CancellationToken>())
+            .Returns(new ReadOnlyMemory<byte>(Encoding.UTF8.GetBytes(SampleXml)));
+        using var services = CreateServices(store, client, workstation);
         var connector = ResolveConnector(services);
 
         var document = await connector.FetchAsync(new("ib-flex", "U1234567"));
@@ -79,22 +79,22 @@ public sealed class ProviderIbFlexRuntimeCredentialTests : IDisposable
         connector.Descriptor.SupportsRemoteFetch.Should().BeTrue();
         document.ExternalAccountId.Should().Be("U1234567");
         (await connector.ParseAsync(document)).Records.Should().ContainSingle();
-        client.VerifyAll();
-        client.Invocations.Clear();
+        _ = client.Received().FetchStatementAsync("synthetic-token", "1234", Arg.Any<CancellationToken>());
+        client.ClearReceivedCalls();
         await CreateOwnershipAsync();
 
         Func<Task> fetch = () => connector.FetchAsync(new("ib-flex", "U1234567"));
 
         await fetch.Should().ThrowAsync<InvalidOperationException>().WithMessage("*tenant-aware*");
-        client.VerifyNoOtherCalls();
+        client.ReceivedCalls().Should().BeEmpty();
     }
 
     [Fact]
     public async Task ReconciliationWithoutRuntimeGuard_DisablesRemoteFetchButKeepsFileParsing()
     {
         var store = await SetupAsync();
-        var client = new Mock<IIbFlexWebServiceClient>(MockBehavior.Strict);
-        using var services = CreateServices(store, client.Object, workstation: null);
+        var client = Substitute.For<IIbFlexWebServiceClient>();
+        using var services = CreateServices(store, client, workstation: null);
         var connector = ResolveConnector(services);
 
         connector.Descriptor.SupportsRemoteFetch.Should().BeFalse();
@@ -104,7 +104,7 @@ public sealed class ProviderIbFlexRuntimeCredentialTests : IDisposable
         parsed.Records.Should().ContainSingle();
         Func<Task> fetch = () => connector.FetchAsync(new("ib-flex", "U1234567"));
         await fetch.Should().ThrowAsync<NotSupportedException>();
-        client.VerifyNoOtherCalls();
+        client.ReceivedCalls().Should().BeEmpty();
     }
 
     [Theory]
@@ -115,8 +115,8 @@ public sealed class ProviderIbFlexRuntimeCredentialTests : IDisposable
     public async Task HostedIbFlex_MissingVaultOrConfigurationKeepsFileParsing(bool workstation, bool missingVault)
     {
         var store = await SetupAsync();
-        var client = new Mock<IIbFlexWebServiceClient>(MockBehavior.Strict);
-        using var services = CreateServices(missingVault ? null : store, client.Object, workstation,
+        var client = Substitute.For<IIbFlexWebServiceClient>();
+        using var services = CreateServices(missingVault ? null : store, client, workstation,
             registerConfiguration: missingVault);
         var connector = ResolveConnector(services);
 
@@ -125,7 +125,7 @@ public sealed class ProviderIbFlexRuntimeCredentialTests : IDisposable
         (await connector.ParseAsync(SampleDocument())).Records.Should().ContainSingle();
         Func<Task> fetch = () => connector.FetchAsync(new("ib-flex", "U1234567"));
         await fetch.Should().ThrowAsync<NotSupportedException>();
-        client.VerifyNoOtherCalls();
+        client.ReceivedCalls().Should().BeEmpty();
     }
 
     private ServiceProvider CreateServices(IProviderCredentialStore? store, IIbFlexWebServiceClient client, bool? workstation,

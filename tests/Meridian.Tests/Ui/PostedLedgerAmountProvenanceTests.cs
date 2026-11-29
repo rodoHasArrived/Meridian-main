@@ -18,7 +18,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Tests.Ui;
 
@@ -514,9 +514,9 @@ public sealed class PostedLedgerAmountProvenanceTests
         private readonly Guid _debitId = Guid.NewGuid();
         private readonly Guid _creditId = Guid.NewGuid();
         private readonly Guid _aggregateId = Guid.NewGuid();
-        private readonly Mock<ILedgerJournalStore> _journals = new();
-        private readonly Mock<ILedgerBookService> _books = new();
-        private readonly Mock<IFundProfileTenancyRegistry> _tenancy = new();
+        private readonly ILedgerJournalStore _journals = Substitute.For<ILedgerJournalStore>();
+        private readonly ILedgerBookService _books = Substitute.For<ILedgerBookService>();
+        private readonly IFundProfileTenancyRegistry _tenancy = Substitute.For<IFundProfileTenancyRegistry>();
         public LedgerAmountScopeDto Scope { get; } = new("tenant-alpha", "company-alpha", "fund-alpha", Guid.NewGuid(), Guid.NewGuid());
         public List<LedgerJournalEntryRecord> Records { get; } = [];
         public string SubjectId => $"{_journalId:D}:{_debitId:D}:debit";
@@ -537,21 +537,21 @@ public sealed class PostedLedgerAmountProvenanceTests
             Directory.CreateDirectory(_root);
             Artifacts = new FileEvidenceArtifactStore(_root, NullLogger<FileEvidenceArtifactStore>.Instance);
             var now = DateTimeOffset.UtcNow;
-            _tenancy.Setup(store => store.ResolveAsync(Scope.FundProfileId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new FundProfileOwnership(Scope.FundProfileId, Scope.TenantId, Scope.CompanyId));
-            _books.Setup(store => store.GetBookAsync(Scope.LedgerBookId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new LedgerBookDto(Scope.LedgerBookId, Scope.FundProfileId, _aggregateId,
+            _tenancy.ResolveAsync(Scope.FundProfileId, Arg.Any<CancellationToken>())
+                .Returns(new FundProfileOwnership(Scope.FundProfileId, Scope.TenantId, Scope.CompanyId));
+            _books.GetBookAsync(Scope.LedgerBookId, Arg.Any<CancellationToken>())
+                .Returns(new LedgerBookDto(Scope.LedgerBookId, Scope.FundProfileId, _aggregateId,
                     FundStructureNodeKindDto.Fund, "Same fund name", "USD", now, now));
-            _journals.Setup(store => store.GetPeriodAsync(Scope.PeriodId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new LedgerAccountingPeriod(Scope.PeriodId, Scope.LedgerBookId, 2026, 10, "October",
+            _journals.GetPeriodAsync(Scope.PeriodId, Arg.Any<CancellationToken>())
+                .Returns(new LedgerAccountingPeriod(Scope.PeriodId, Scope.LedgerBookId, 2026, 10, "October",
                     new DateOnly(2026, 10, 1), new DateOnly(2026, 10, 31), "Open", now, null, 1));
-            _journals.Setup(store => store.QueryAsync(It.Is<LedgerJournalEntryQuery>(query =>
-                    query.LedgerBookId == Scope.LedgerBookId && query.PeriodId == Scope.PeriodId), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(() => Records);
-            _journals.Setup(store => store.QueryAsync(It.Is<LedgerJournalEntryQuery>(query =>
-                    query.LedgerBookId == Scope.LedgerBookId && query.SourceJournalEntryId == _journalId), It.IsAny<CancellationToken>()))
-                .ReturnsAsync([]);
-            Service = new PostedLedgerAmountProvenanceService(_journals.Object, _books.Object, _tenancy.Object, Artifacts);
+            _journals.QueryAsync(Arg.Is<LedgerJournalEntryQuery>(query =>
+                    query.LedgerBookId == Scope.LedgerBookId && query.PeriodId == Scope.PeriodId), Arg.Any<CancellationToken>())
+                .Returns(_ => Records);
+            _journals.QueryAsync(Arg.Is<LedgerJournalEntryQuery>(query =>
+                    query.LedgerBookId == Scope.LedgerBookId && query.SourceJournalEntryId == _journalId), Arg.Any<CancellationToken>())
+                .Returns([]);
+            Service = new PostedLedgerAmountProvenanceService(_journals, _books, _tenancy, Artifacts);
             SetReferences();
         }
 
@@ -607,9 +607,9 @@ public sealed class PostedLedgerAmountProvenanceTests
         {
             var builder = WebApplication.CreateBuilder();
             builder.WebHost.UseTestServer();
-            builder.Services.AddSingleton(_journals.Object);
-            builder.Services.AddSingleton(_books.Object);
-            builder.Services.AddSingleton(_tenancy.Object);
+            builder.Services.AddSingleton(_journals);
+            builder.Services.AddSingleton(_books);
+            builder.Services.AddSingleton(_tenancy);
             builder.Services.AddSingleton<IEvidenceArtifactStore>(Artifacts);
             builder.Services.AddSingleton<IEvidenceContributor>(new UnrelatedContributor());
             builder.Services.AddEvidenceWorkflowFabric();

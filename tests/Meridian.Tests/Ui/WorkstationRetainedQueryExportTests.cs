@@ -10,7 +10,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
-using Moq;
+using NSubstitute;
 using Xunit;
 
 namespace Meridian.Tests.Ui;
@@ -25,9 +25,9 @@ public sealed class WorkstationRetainedQueryExportTests : IDisposable
     public async Task Export_UsesEveryRowFromOneExactExecutionBeyondPreviewAndDoesNotRerunSql()
     {
         Directory.CreateDirectory(Queryable);
-        var catalog = new Mock<IStorageCatalogService>();
-        catalog.Setup(value => value.SearchFiles(It.IsAny<CatalogSearchCriteria>())).Returns(Array.Empty<IndexedFileEntry>());
-        var service = new DuckDbQueryService(catalog.Object, new StorageOptions { RootPath = Queryable });
+        var catalog = Substitute.For<IStorageCatalogService>();
+        catalog.SearchFiles(Arg.Any<CatalogSearchCriteria>()).Returns(Array.Empty<IndexedFileEntry>());
+        var service = new DuckDbQueryService(catalog, new StorageOptions { RootPath = Queryable });
         var options = Options;
         using var services = Services(service, options);
         var context = Context(services);
@@ -45,7 +45,7 @@ public sealed class WorkstationRetainedQueryExportTests : IDisposable
         Assert.Equal(5, exported.RowCount);
         Assert.StartsWith("4,0.04000000,", exported.Csv.Split("\r\n")[1]);
         Assert.Contains("Context · Executed SQL SHA256", exported.Csv);
-        catalog.Verify(value => value.SearchFiles(It.IsAny<CatalogSearchCriteria>()), Times.Once, "export reads the retained execution, never the source or current SQL editor");
+        catalog.Received(1).SearchFiles(Arg.Any<CatalogSearchCriteria>());
         var editedSql = request with { Filters = new Dictionary<string, string> { ["executionId"] = query.ExecutionId!, ["sql"] = "SELECT 'edited'" } };
         Assert.Equal(400, Assert.IsAssignableFrom<IStatusCodeHttpResult>(await WorkstationEndpoints.TryExportRetainedDataQueryAsync(
             "data-query-results", editedSql, context, new(JsonSerializerDefaults.Web))).StatusCode);
@@ -61,7 +61,7 @@ public sealed class WorkstationRetainedQueryExportTests : IDisposable
         await sink.WriteRowAsync(["-123456789012345678901234567890.12345678", "=SUM(A1:A2) keep"], default);
         await sink.WriteRowAsync(["-2.00000000", "drop"], default);
         var receipt = await sink.CompleteAsync(2, default);
-        var service = new DuckDbQueryService(Mock.Of<IStorageCatalogService>(), new StorageOptions { RootPath = Queryable });
+        var service = new DuckDbQueryService(Substitute.For<IStorageCatalogService>(), new StorageOptions { RootPath = Queryable });
         using var services = Services(service, options);
         var request = new WorkstationTableExportRequest(["0:amount", "1:memo"], SearchText: "keep",
             Filters: new Dictionary<string, string> { ["executionId"] = receipt.ExecutionId });
@@ -76,9 +76,9 @@ public sealed class WorkstationRetainedQueryExportTests : IDisposable
     public async Task ExecuteRetained_PreservesWideDecimalDigitsWithoutSystemDecimalRounding()
     {
         Directory.CreateDirectory(Queryable);
-        var catalog = new Mock<IStorageCatalogService>();
-        catalog.Setup(value => value.SearchFiles(It.IsAny<CatalogSearchCriteria>())).Returns(Array.Empty<IndexedFileEntry>());
-        var service = new DuckDbQueryService(catalog.Object, new StorageOptions { RootPath = Queryable });
+        var catalog = Substitute.For<IStorageCatalogService>();
+        catalog.SearchFiles(Arg.Any<CatalogSearchCriteria>()).Returns(Array.Empty<IndexedFileEntry>());
+        var service = new DuckDbQueryService(catalog, new StorageOptions { RootPath = Queryable });
         var options = Options;
         using var services = Services(service, options);
         var result = await WorkstationEndpoints.ExecuteRetainedWorkstationQueryAsync(service,
@@ -93,9 +93,9 @@ public sealed class WorkstationRetainedQueryExportTests : IDisposable
     public async Task ExecuteRetained_RefusesNestedTypesInsteadOfExportingClrTypeNames()
     {
         Directory.CreateDirectory(Queryable);
-        var catalog = new Mock<IStorageCatalogService>();
-        catalog.Setup(value => value.SearchFiles(It.IsAny<CatalogSearchCriteria>())).Returns(Array.Empty<IndexedFileEntry>());
-        var service = new DuckDbQueryService(catalog.Object, new StorageOptions { RootPath = Queryable });
+        var catalog = Substitute.For<IStorageCatalogService>();
+        catalog.SearchFiles(Arg.Any<CatalogSearchCriteria>()).Returns(Array.Empty<IndexedFileEntry>());
+        var service = new DuckDbQueryService(catalog, new StorageOptions { RootPath = Queryable });
         var options = Options;
         using var services = Services(service, options);
         var result = await WorkstationEndpoints.ExecuteRetainedWorkstationQueryAsync(service,
@@ -110,9 +110,9 @@ public sealed class WorkstationRetainedQueryExportTests : IDisposable
     public async Task ExecuteRetained_RespectsUserLimitAndPreservesTimestampFractions()
     {
         Directory.CreateDirectory(Queryable);
-        var catalog = new Mock<IStorageCatalogService>();
-        catalog.Setup(value => value.SearchFiles(It.IsAny<CatalogSearchCriteria>())).Returns(Array.Empty<IndexedFileEntry>());
-        var service = new DuckDbQueryService(catalog.Object, new StorageOptions { RootPath = Queryable });
+        var catalog = Substitute.For<IStorageCatalogService>();
+        catalog.SearchFiles(Arg.Any<CatalogSearchCriteria>()).Returns(Array.Empty<IndexedFileEntry>());
+        var service = new DuckDbQueryService(catalog, new StorageOptions { RootPath = Queryable });
         var options = Options;
         using var services = Services(service, options);
         var result = await WorkstationEndpoints.ExecuteRetainedWorkstationQueryAsync(service,
@@ -133,7 +133,7 @@ public sealed class WorkstationRetainedQueryExportTests : IDisposable
         await sink.BeginAsync("SELECT 1", ["amount"], ["INTEGER"], default);
         await sink.WriteRowAsync(["1"], default);
         var receipt = await sink.CompleteAsync(1, default);
-        var service = new DuckDbQueryService(Mock.Of<IStorageCatalogService>(), new StorageOptions { RootPath = Queryable });
+        var service = new DuckDbQueryService(Substitute.For<IStorageCatalogService>(), new StorageOptions { RootPath = Queryable });
         using var services = Services(service, options);
         var request = new WorkstationTableExportRequest(["0:amount"], Filters: new Dictionary<string, string> { ["executionId"] = receipt.ExecutionId });
         var foreign = Context(services);
@@ -156,9 +156,9 @@ public sealed class WorkstationRetainedQueryExportTests : IDisposable
 
     private static ServiceProvider Services(DuckDbQueryService service, DataQueryOptions options)
     {
-        var monitor = new Mock<IOptionsMonitor<DataQueryOptions>>();
-        monitor.SetupGet(value => value.CurrentValue).Returns(options);
-        return new ServiceCollection().AddSingleton(service).AddSingleton(monitor.Object).BuildServiceProvider();
+        var monitor = Substitute.For<IOptionsMonitor<DataQueryOptions>>();
+        monitor.CurrentValue.Returns(options);
+        return new ServiceCollection().AddSingleton(service).AddSingleton(monitor).BuildServiceProvider();
     }
     private static DefaultHttpContext Context(IServiceProvider services)
     {

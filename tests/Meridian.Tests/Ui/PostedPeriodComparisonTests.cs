@@ -4,7 +4,7 @@ using Meridian.Contracts.Tenancy;
 using Meridian.Ledger;
 using Meridian.Storage.Ledger;
 using Meridian.Ui.Shared.Services;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Tests.Ui;
 
@@ -87,7 +87,7 @@ public sealed class PostedPeriodComparisonTests
         var fixture = new Fixture();
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => fixture.Service.GetAsync(tenant, company,
             BookId, fixture.Current.PeriodId, null, Cutoff, null, _ => []));
-        fixture.Journals.Verify(store => store.QueryAsync(It.IsAny<LedgerJournalEntryQuery>(), It.IsAny<CancellationToken>()), Times.Never);
+        _ = fixture.Journals.DidNotReceive().QueryAsync(Arg.Any<LedgerJournalEntryQuery>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -95,7 +95,7 @@ public sealed class PostedPeriodComparisonTests
     {
         var fixture = new Fixture();
         var foreign = Period(2, 28, "HardClosed") with { LedgerBookId = Guid.NewGuid() };
-        fixture.Journals.Setup(store => store.GetPeriodAsync(foreign.PeriodId, It.IsAny<CancellationToken>())).ReturnsAsync(foreign);
+        fixture.Journals.GetPeriodAsync(foreign.PeriodId, Arg.Any<CancellationToken>()).Returns(foreign);
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => fixture.Service.GetAsync("tenant", "company", BookId,
             fixture.Current.PeriodId, foreign.PeriodId, Cutoff, null, _ => []));
     }
@@ -108,19 +108,19 @@ public sealed class PostedPeriodComparisonTests
     {
         var fixture = new Fixture();
         var baseline = Period(2, 28, "HardClosed");
-        fixture.Journals.Setup(store => store.GetPeriodAsync(baseline.PeriodId, It.IsAny<CancellationToken>())).ReturnsAsync(baseline);
+        fixture.Journals.GetPeriodAsync(baseline.PeriodId, Arg.Any<CancellationToken>()).Returns(baseline);
         if (variation == "book")
-            fixture.Books.Setup(service => service.GetBookAsync(BookId, It.IsAny<CancellationToken>())).ReturnsAsync(new LedgerBookDto(
+            fixture.Books.GetBookAsync(BookId, Arg.Any<CancellationToken>()).Returns(new LedgerBookDto(
                 Guid.NewGuid(), "fund", Guid.NewGuid(), FundStructureNodeKindDto.Account, "Different owned book", "USD", Cutoff, Cutoff));
         else if (variation == "current")
-            fixture.Journals.Setup(store => store.GetPeriodAsync(fixture.Current.PeriodId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(fixture.Current with { PeriodId = Guid.NewGuid() });
+            fixture.Journals.GetPeriodAsync(fixture.Current.PeriodId, Arg.Any<CancellationToken>())
+                .Returns(fixture.Current with { PeriodId = Guid.NewGuid() });
         else
-            fixture.Journals.Setup(store => store.GetPeriodAsync(baseline.PeriodId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(baseline with { PeriodId = Guid.NewGuid() });
+            fixture.Journals.GetPeriodAsync(baseline.PeriodId, Arg.Any<CancellationToken>())
+                .Returns(baseline with { PeriodId = Guid.NewGuid() });
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => fixture.Service.GetAsync("tenant", "company", BookId,
             fixture.Current.PeriodId, baseline.PeriodId, Cutoff, null, _ => []));
-        fixture.Journals.Verify(store => store.QueryAsync(It.IsAny<LedgerJournalEntryQuery>(), It.IsAny<CancellationToken>()), Times.Never);
+        _ = fixture.Journals.DidNotReceive().QueryAsync(Arg.Any<LedgerJournalEntryQuery>(), Arg.Any<CancellationToken>());
     }
 
     [Theory]
@@ -130,8 +130,8 @@ public sealed class PostedPeriodComparisonTests
     {
         var fixture = new Fixture();
         var prior = Period(2, 28, "HardClosed");
-        fixture.Journals.Setup(store => store.GetPeriodAsync(prior.PeriodId, It.IsAny<CancellationToken>())).ReturnsAsync(prior);
-        fixture.Journals.Setup(store => store.ListPeriodsAsync(BookId, null, null, null, It.IsAny<CancellationToken>())).ReturnsAsync([fixture.Current, prior]);
+        fixture.Journals.GetPeriodAsync(prior.PeriodId, Arg.Any<CancellationToken>()).Returns(prior);
+        fixture.Journals.ListPeriodsAsync(BookId, null, null, null, Arg.Any<CancellationToken>()).Returns([fixture.Current, prior]);
         var journalId = Guid.NewGuid();
         var posted = Cutoff.AddDays(-1);
         var rawLines = new[]
@@ -144,8 +144,8 @@ public sealed class PostedPeriodComparisonTests
         var record = new LedgerJournalEntryRecord(new JournalEntry(journalId, posted, "Retained posting", rawLines),
             Guid.NewGuid(), fixture.Current.PeriodId, null, null, 1, posted,
             AccountingPolicyVersion: differentPolicy ? "different-v2" : "legacy-v1");
-        fixture.Journals.Setup(store => store.QueryAsync(It.IsAny<LedgerJournalEntryQuery>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((LedgerJournalEntryQuery query, CancellationToken _) => query.PeriodId == fixture.Current.PeriodId ? [record] : []);
+        fixture.Journals.QueryAsync(Arg.Any<LedgerJournalEntryQuery>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo => { var query = callInfo.ArgAt<LedgerJournalEntryQuery>(0); return query.PeriodId == fixture.Current.PeriodId ? [record] : []; });
         var projected = JournalDto() with
         {
             JournalEntryId = journalId,
@@ -164,12 +164,12 @@ public sealed class PostedPeriodComparisonTests
     {
         var fixture = new Fixture();
         var prior = Period(2, 28, "HardClosed");
-        fixture.Journals.Setup(store => store.GetPeriodAsync(prior.PeriodId, It.IsAny<CancellationToken>())).ReturnsAsync(prior);
-        fixture.Journals.Setup(store => store.ListPeriodsAsync(BookId, null, null, null, It.IsAny<CancellationToken>())).ReturnsAsync([fixture.Current, prior]);
+        fixture.Journals.GetPeriodAsync(prior.PeriodId, Arg.Any<CancellationToken>()).Returns(prior);
+        fixture.Journals.ListPeriodsAsync(BookId, null, null, null, Arg.Any<CancellationToken>()).Returns([fixture.Current, prior]);
         var currentRecords = new[] { Record(fixture.Current, 100m, AccountingBasisKindDto.Primary), Record(fixture.Current, 70m, AccountingBasisKindDto.Gaap) };
         var priorRecords = new[] { Record(prior, 40m, AccountingBasisKindDto.Primary), Record(prior, 50m, AccountingBasisKindDto.Gaap) };
-        fixture.Journals.Setup(store => store.QueryAsync(It.IsAny<LedgerJournalEntryQuery>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((LedgerJournalEntryQuery query, CancellationToken _) => query.PeriodId == fixture.Current.PeriodId ? currentRecords : priorRecords);
+        fixture.Journals.QueryAsync(Arg.Any<LedgerJournalEntryQuery>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo => { var query = callInfo.ArgAt<LedgerJournalEntryQuery>(0); return query.PeriodId == fixture.Current.PeriodId ? currentRecords : priorRecords; });
         foreach (var (basis, currentAmount, priorAmount) in new[]
                  {
                      (AccountingBasisKindDto.Primary, 100m, 40m), (AccountingBasisKindDto.Gaap, 70m, 50m)
@@ -205,12 +205,12 @@ public sealed class PostedPeriodComparisonTests
     {
         var fixture = new Fixture();
         var prior = Period(2, 28, "HardClosed");
-        fixture.Journals.Setup(store => store.GetPeriodAsync(prior.PeriodId, It.IsAny<CancellationToken>())).ReturnsAsync(prior);
-        fixture.Journals.Setup(store => store.ListPeriodsAsync(BookId, null, null, null, It.IsAny<CancellationToken>())).ReturnsAsync([fixture.Current, prior]);
+        fixture.Journals.GetPeriodAsync(prior.PeriodId, Arg.Any<CancellationToken>()).Returns(prior);
+        fixture.Journals.ListPeriodsAsync(BookId, null, null, null, Arg.Any<CancellationToken>()).Returns([fixture.Current, prior]);
         var current = Record(fixture.Current, 70m, AccountingBasisKindDto.Gaap);
         var priorPrimary = Record(prior, 40m, AccountingBasisKindDto.Primary);
-        fixture.Journals.Setup(store => store.QueryAsync(It.IsAny<LedgerJournalEntryQuery>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((LedgerJournalEntryQuery query, CancellationToken _) => query.PeriodId == fixture.Current.PeriodId ? [current] : [priorPrimary]);
+        fixture.Journals.QueryAsync(Arg.Any<LedgerJournalEntryQuery>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo => { var query = callInfo.ArgAt<LedgerJournalEntryQuery>(0); return query.PeriodId == fixture.Current.PeriodId ? [current] : [priorPrimary]; });
         var result = await fixture.Service.GetAsync("tenant", "company", BookId, fixture.Current.PeriodId, null,
             Cutoff, null, Project, accountingBasis: AccountingBasisKindDto.Gaap);
         Assert.Equal("Unavailable", result.Status);
@@ -310,13 +310,17 @@ public sealed class PostedPeriodComparisonTests
     {
         var records = new List<LedgerJournalEntryRecord>();
         foreach (var period in earlier)
-            fixture.Journals.Setup(store => store.GetPeriodAsync(period.PeriodId, It.IsAny<CancellationToken>())).ReturnsAsync(period);
-        fixture.Journals.Setup(store => store.ListPeriodsAsync(BookId, null, null, null, It.IsAny<CancellationToken>()))
-            .ReturnsAsync([fixture.Current, .. earlier]);
-        fixture.Journals.Setup(store => store.QueryAsync(It.IsAny<LedgerJournalEntryQuery>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((LedgerJournalEntryQuery query, CancellationToken _) => query.PeriodId is { } periodId
+            fixture.Journals.GetPeriodAsync(period.PeriodId, Arg.Any<CancellationToken>()).Returns(period);
+        fixture.Journals.ListPeriodsAsync(BookId, null, null, null, Arg.Any<CancellationToken>())
+            .Returns([fixture.Current, .. earlier]);
+        fixture.Journals.QueryAsync(Arg.Any<LedgerJournalEntryQuery>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo =>
+            {
+                var query = callInfo.ArgAt<LedgerJournalEntryQuery>(0);
+                return query.PeriodId is { } periodId
                 ? records.Where(record => record.PeriodId == periodId).ToArray()
-                : records.ToArray());
+                : records.ToArray();
+            });
         return records;
     }
 
@@ -370,19 +374,19 @@ public sealed class PostedPeriodComparisonTests
 
     private sealed class Fixture
     {
-        public Mock<ILedgerJournalStore> Journals { get; } = new();
-        public Mock<ILedgerBookService> Books { get; } = new();
+        public ILedgerJournalStore Journals { get; } = Substitute.For<ILedgerJournalStore>();
+        public ILedgerBookService Books { get; } = Substitute.For<ILedgerBookService>();
         public LedgerAccountingPeriod Current { get; } = Period(3, 31, "Open");
         public PostedPeriodComparisonService Service { get; }
         public Fixture()
         {
-            Books.Setup(service => service.GetBookAsync(BookId, It.IsAny<CancellationToken>())).ReturnsAsync(new LedgerBookDto(
+            Books.GetBookAsync(BookId, Arg.Any<CancellationToken>()).Returns(new LedgerBookDto(
                 BookId, "fund", Guid.NewGuid(), FundStructureNodeKindDto.Account, "Posted book", "USD", Cutoff, Cutoff));
-            var tenancy = new Mock<IFundProfileTenancyRegistry>();
-            tenancy.Setup(registry => registry.ResolveAsync("fund", It.IsAny<CancellationToken>())).ReturnsAsync(new FundProfileOwnership("fund", "tenant", "company"));
-            Journals.Setup(store => store.GetPeriodAsync(Current.PeriodId, It.IsAny<CancellationToken>())).ReturnsAsync(Current);
-            Journals.Setup(store => store.ListPeriodsAsync(BookId, null, null, null, It.IsAny<CancellationToken>())).ReturnsAsync([Current]);
-            Service = new(Journals.Object, Books.Object, tenancy.Object);
+            var tenancy = Substitute.For<IFundProfileTenancyRegistry>();
+            tenancy.ResolveAsync("fund", Arg.Any<CancellationToken>()).Returns(new FundProfileOwnership("fund", "tenant", "company"));
+            Journals.GetPeriodAsync(Current.PeriodId, Arg.Any<CancellationToken>()).Returns(Current);
+            Journals.ListPeriodsAsync(BookId, null, null, null, Arg.Any<CancellationToken>()).Returns([Current]);
+            Service = new(Journals, Books, tenancy);
         }
     }
 }

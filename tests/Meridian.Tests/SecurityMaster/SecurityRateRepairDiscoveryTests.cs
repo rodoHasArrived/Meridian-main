@@ -6,7 +6,7 @@ using Meridian.Contracts.Workstation;
 using Meridian.FinancialOperations.OperationsContinuity;
 using Meridian.Storage.Ledger;
 using Meridian.Storage.SecurityMaster;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Tests.SecurityMaster;
 
@@ -16,15 +16,19 @@ public sealed class SecurityRateRepairDiscoveryTests
     public async Task MoreThanFiveHundredRecords_HaveAnExplicitContinuationAndNoSilentLoss()
     {
         var records = Enumerable.Range(0, 501).Select(index => Record(index)).ToArray();
-        var query = new Mock<ISecurityMasterQueryService>();
-        query.Setup(service => service.SearchAsync(It.IsAny<SecuritySearchRequest>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((SecuritySearchRequest request, CancellationToken _) => records.Skip(request.Skip).Take(request.Take)
+        var query = Substitute.For<ISecurityMasterQueryService>();
+        query.SearchAsync(Arg.Any<SecuritySearchRequest>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo =>
+            {
+                var request = callInfo.ArgAt<SecuritySearchRequest>(0);
+                return records.Skip(request.Skip).Take(request.Take)
                 .Select(record => new SecuritySummaryDto(record.SecurityId, record.AssetClass, record.Status,
-                    record.DisplayName, record.PrimaryIdentifierValue, record.Currency, record.Version)).ToArray());
-        var canonical = new Mock<ISecurityMasterStore>();
-        canonical.Setup(store => store.GetProjectionAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Guid id, CancellationToken _) => records.SingleOrDefault(record => record.SecurityId == id));
-        var service = Service(query.Object, canonical.Object);
+                    record.DisplayName, record.PrimaryIdentifierValue, record.Currency, record.Version)).ToArray();
+            });
+        var canonical = Substitute.For<ISecurityMasterStore>();
+        canonical.GetProjectionAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo => { var id = callInfo.ArgAt<Guid>(0); return records.SingleOrDefault(record => record.SecurityId == id); });
+        var service = Service(query, canonical);
         var actor = new SecurityRateRepairActor("tenant", "company", "operator", true);
 
         var first = await service.DiscoverPageAsync(actor, 0, 500);
@@ -38,8 +42,8 @@ public sealed class SecurityRateRepairDiscoveryTests
         second.IsComplete.Should().BeTrue();
         first.Candidates.Concat(second.Candidates).Select(static row => row.SecurityId)
             .Should().HaveCount(501).And.OnlyHaveUniqueItems();
-        query.Verify(query => query.SearchAsync(It.Is<SecuritySearchRequest>(request => request.Skip == 500 && request.Take == 500),
-            It.IsAny<CancellationToken>()), Times.Once);
+        _ = query.Received(1).SearchAsync(Arg.Is<SecuritySearchRequest>(request => request.Skip == 500 && request.Take == 500),
+            Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -47,10 +51,10 @@ public sealed class SecurityRateRepairDiscoveryTests
     {
         var summary = new SecuritySummaryDto(Guid.NewGuid(), "CertificateOfDeposit", SecurityStatusDto.Active,
             "Unavailable CD", "SYNTHETIC", "USD", 7);
-        var query = new Mock<ISecurityMasterQueryService>();
-        query.Setup(query => query.SearchAsync(It.IsAny<SecuritySearchRequest>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([summary]);
-        var result = await Service(query.Object, Mock.Of<ISecurityMasterStore>())
+        var query = Substitute.For<ISecurityMasterQueryService>();
+        query.SearchAsync(Arg.Any<SecuritySearchRequest>(), Arg.Any<CancellationToken>())
+            .Returns([summary]);
+        var result = await Service(query, Substitute.For<ISecurityMasterStore>())
             .DiscoverPageAsync(new("tenant", "company", "operator", true), 0, 50);
         result.IsComplete.Should().BeFalse();
         result.NextSkip.Should().BeNull();
@@ -62,13 +66,13 @@ public sealed class SecurityRateRepairDiscoveryTests
     public async Task BondWithoutScalarUnit_IsExcludedWithItsFullScheduleMigrationReason()
     {
         var record = Record(0) with { AssetClass = SecurityAssetClassNames.Bond };
-        var query = new Mock<ISecurityMasterQueryService>();
-        query.Setup(query => query.SearchAsync(It.IsAny<SecuritySearchRequest>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([new(record.SecurityId, record.AssetClass, record.Status, record.DisplayName,
+        var query = Substitute.For<ISecurityMasterQueryService>();
+        query.SearchAsync(Arg.Any<SecuritySearchRequest>(), Arg.Any<CancellationToken>())
+            .Returns([new(record.SecurityId, record.AssetClass, record.Status, record.DisplayName,
                 record.PrimaryIdentifierValue, record.Currency, record.Version)]);
-        var canonical = new Mock<ISecurityMasterStore>();
-        canonical.Setup(store => store.GetProjectionAsync(record.SecurityId, It.IsAny<CancellationToken>())).ReturnsAsync(record);
-        var result = await Service(query.Object, canonical.Object).DiscoverAsync(new("tenant", "company", "operator", true));
+        var canonical = Substitute.For<ISecurityMasterStore>();
+        canonical.GetProjectionAsync(record.SecurityId, Arg.Any<CancellationToken>()).Returns(record);
+        var result = await Service(query, canonical).DiscoverAsync(new("tenant", "company", "operator", true));
         result.Candidates.Single().Eligible.Should().BeFalse();
         result.Candidates.Single().BlockerCode.Should().Be("FullScheduleMigrationRequired");
         result.Candidates.Single().FixPath.Should().Be($"/accounting/security-master?securityId={record.SecurityId:D}&tab=evidence&bondAction=migration");
@@ -88,7 +92,7 @@ public sealed class SecurityRateRepairDiscoveryTests
             7, DateTimeOffset.UtcNow, null, [], []);
 
     private static SecurityRateRepairService Service(ISecurityMasterQueryService query, ISecurityMasterStore canonical)
-        => new(Mock.Of<ISecurityRateRepairStore>(), query, canonical, Mock.Of<ISecurityMasterRevisionStore>(),
-            Mock.Of<ISecurityMasterWorkbenchCommandService>(), Mock.Of<IOperationsContinuityWorkflowService>(),
-            Mock.Of<ISecurityRateRepairEvidenceResolver>(), Mock.Of<ISecurityMasterImpactPreviewService>(), Mock.Of<ILedgerJournalStore>());
+        => new(Substitute.For<ISecurityRateRepairStore>(), query, canonical, Substitute.For<ISecurityMasterRevisionStore>(),
+            Substitute.For<ISecurityMasterWorkbenchCommandService>(), Substitute.For<IOperationsContinuityWorkflowService>(),
+            Substitute.For<ISecurityRateRepairEvidenceResolver>(), Substitute.For<ISecurityMasterImpactPreviewService>(), Substitute.For<ILedgerJournalStore>());
 }

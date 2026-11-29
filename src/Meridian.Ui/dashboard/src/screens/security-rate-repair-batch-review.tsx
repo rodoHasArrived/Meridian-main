@@ -5,6 +5,7 @@ import { SecurityImpactPreview } from "@/components/meridian/security-impact-pre
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
+import { VALUE_STATE_LABELS } from "@/lib/format";
 import { TimeText } from "@/components/ui/time-text";
 import type { RateRepairBatch, RateRepairCommand, RateRepairCommandName, RateRepairItem } from "@/lib/api/security-rate-repair.api";
 
@@ -45,7 +46,7 @@ function RetainedBatchReview({ batch, busy, needsRefresh, onCommand }: {
   }
   const columns: DenseDataTableColumn<RateRepairItem>[] = [
     { id: "security", label: "Security / base", rowHeader: true, render: item => <><Link className="font-medium underline" to={`/accounting/security-master?securityId=${encodeURIComponent(item.securityId)}&tab=evidence`}>{item.displayName}</Link><span className="block text-xs text-muted-foreground">{item.assetClass} · base {item.baseVersion}</span></> },
-    { id: "scalar", label: "Unchanged scalar", numeric: true, render: item => <span className="font-mono break-all">{item.rawValue ?? "Unavailable"}</span> },
+    { id: "scalar", label: "Unchanged scalar", numeric: true, render: item => <span className="font-mono break-all">{item.rawValue ?? VALUE_STATE_LABELS.unavailable}</span> },
     { id: "state", label: "Per-record outcome", render: item => <><strong>{item.state}</strong>{item.error ? <span className="block text-xs text-danger">{item.errorCode ? `${item.errorCode}: ` : ""}{item.error}</span> : null}</> },
     { id: "draft", label: "Draft / workflow", render: item => <span className="block max-w-64 break-all font-mono text-xs">{item.revisionId ?? "Not staged"}{item.workflowId ? <span className="mt-1 block">Workflow: {item.workflowId}</span> : null}</span> },
     { id: "impact", label: "Review impact", render: item => item.impactReceiptId ? <><Button size="sm" variant="outline" disabled={busy !== null} onClick={() => { setInspectionError(""); setReceiptId(item.impactReceiptId); }}>Inspect impact for {item.displayName}</Button><span className="mt-1 block text-xs">{item.state.toLowerCase() === "published" ? "Retained impact evidence" : inspected.includes(item.impactReceiptId) ? "Current retained impact inspected" : "Inspection required"}</span></> : "No impact receipt retained" },

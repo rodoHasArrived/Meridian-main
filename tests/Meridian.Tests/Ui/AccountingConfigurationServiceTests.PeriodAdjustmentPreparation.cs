@@ -3,7 +3,7 @@ using Meridian.Contracts.Ledger;
 using Meridian.Ledger;
 using Meridian.Storage.Ledger;
 using Meridian.Ui.Shared.Services;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Tests.Ui;
 
@@ -52,21 +52,21 @@ public sealed partial class AccountingConfigurationServiceTests
         journalStore.SetPeriodStatus("HardClosed");
         var closed = (await journalStore.GetPeriodAsync(ManualJournalPeriodId))!;
         var next = closed with { PeriodId = Guid.NewGuid(), StartDate = new(2026, 7, 1), EndDate = new(2026, 7, 31), Status = "Open", ClosedAt = null };
-        var reads = new Mock<ILedgerJournalStore>();
-        reads.Setup(x => x.GetLedgerBookAsync(ManualJournalLedgerBookId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(await journalStore.GetLedgerBookAsync(ManualJournalLedgerBookId));
-        reads.Setup(x => x.GetPeriodAsync(ManualJournalPeriodId, It.IsAny<CancellationToken>())).ReturnsAsync(closed);
-        reads.Setup(x => x.GetPeriodAsync(next.PeriodId, It.IsAny<CancellationToken>())).ReturnsAsync(next);
-        reads.Setup(x => x.QueryAsync(It.Is<LedgerJournalEntryQuery>(q => q.JournalEntryId == source.Entry.JournalEntryId), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new[] { source });
+        var reads = Substitute.For<ILedgerJournalStore>();
+        reads.GetLedgerBookAsync(ManualJournalLedgerBookId, Arg.Any<CancellationToken>())
+            .Returns(await journalStore.GetLedgerBookAsync(ManualJournalLedgerBookId));
+        reads.GetPeriodAsync(ManualJournalPeriodId, Arg.Any<CancellationToken>()).Returns(closed);
+        reads.GetPeriodAsync(next.PeriodId, Arg.Any<CancellationToken>()).Returns(next);
+        reads.QueryAsync(Arg.Is<LedgerJournalEntryQuery>(q => q.JournalEntryId == source.Entry.JournalEntryId), Arg.Any<CancellationToken>())
+            .Returns(new[] { source });
         var scopedConfigStore = new InMemoryAccountingConfigurationStore();
         await scopedConfigStore.SaveAsync((await configuration.GetWorkspaceAsync("fund-alpha")) with
         { LedgerBookId = null, TenantId = "synthetic-tenant", CompanyId = "synthetic-company" });
         var scopedConfig = new AccountingConfigurationService(scopedConfigStore, new InMemoryAccountingActionAuditStore());
         var nextDrafts = new InMemoryManualJournalEntryDraftStore();
         var nextWorkbench = new ManualJournalEntryWorkbenchService(nextDrafts, scopedConfig, new InMemoryAccountingActionAuditStore(),
-            new DailyValuationSecurityMasterQueryService(), reads.Object);
-        var preparation = new PeriodAdjustmentPreparationService(reads.Object,
+            new DailyValuationSecurityMasterQueryService(), reads);
+        var preparation = new PeriodAdjustmentPreparationService(reads,
             new AutomatedJournalDraftIntakeService(nextWorkbench, nextDrafts, scopedConfig));
         var reversal = await preparation.PrepareAsync(new(ManualJournalLedgerBookId, source.Entry.JournalEntryId,
             next.PeriodId, next.StartDate, "reverse-june-mark", "Explicit next-period reversal policy", true),
