@@ -6,6 +6,28 @@
 
 Each entry retains source-declared members and XML summaries. See the index for lexical scope limitations.
 
+## BondObservedFixingJsonContext
+
+Qualified name: <code>Meridian.Contracts.FixedIncome.BondObservedFixingJsonContext</code>. Kind: `class`.
+
+Source: [src/Meridian.Contracts/FixedIncome/BondObservedFixings.cs:28](../../../../src/Meridian.Contracts/FixedIncome/BondObservedFixings.cs#L28).
+
+```csharp
+public sealed partial class BondObservedFixingJsonContext : JsonSerializerContext;
+```
+
+## BondObservedFixingReceipt
+
+Qualified name: <code>Meridian.Contracts.FixedIncome.BondObservedFixingReceipt</code>. Kind: `record`.
+
+Source: [src/Meridian.Contracts/FixedIncome/BondObservedFixings.cs:12](../../../../src/Meridian.Contracts/FixedIncome/BondObservedFixings.cs#L12).
+
+Immutable observed-reset evidence. Calculations must explicitly select ReceiptId.
+
+```csharp
+public sealed record BondObservedFixingReceipt(Guid ReceiptId, BondObservedFixingCandidate Fixing, DateTimeOffset RecordedAt, string ContentSha256);
+```
+
 ## BondOperationCapability
 
 Qualified name: <code>Meridian.Contracts.FixedIncome.BondOperationCapability</code>. Kind: `record`.
@@ -663,36 +685,4 @@ Agency-specific notices and revisions; eligible call dates are distinct from iss
 
 ```csharp
 public sealed record BondWatchObservationDto(string ObservationId, Guid SecurityId, string Kind, DateOnly EffectiveDate, string Value, string? Agency, AccountCashProvenanceDto Provenance, string? SupersedesObservationId = null);
-```
-
-## BondWorkflowCashFlow
-
-Qualified name: <code>Meridian.Contracts.FixedIncome.BondWorkflowCashFlow</code>. Kind: `record`.
-
-Source: [src/Meridian.Contracts/FixedIncome/BondWorkflowDtos.cs:35](../../../../src/Meridian.Contracts/FixedIncome/BondWorkflowDtos.cs#L35).
-
-All cash is absolute transaction currency on the requested original face.
-
-```csharp
-public sealed record BondWorkflowCashFlow(DateOnly PaymentDate, DateOnly AccrualStart, DateOnly AccrualEnd, decimal Interest, decimal Principal, decimal OutstandingPrincipal, decimal IndexRatio, bool IsForecast, IReadOnlyList<BondWorkflowObservation> Observations)
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public decimal Total =&gt; …;</code> | [src/Meridian.Contracts/FixedIncome/BondWorkflowDtos.cs:39](../../../../src/Meridian.Contracts/FixedIncome/BondWorkflowDtos.cs#L39) |  |
-| <code>public decimal? AccrualFraction { get; init; }</code> | [src/Meridian.Contracts/FixedIncome/BondWorkflowDtos.cs:40](../../../../src/Meridian.Contracts/FixedIncome/BondWorkflowDtos.cs#L40) |  |
-| <code>public decimal? PeriodUnits { get; init; }</code> | [src/Meridian.Contracts/FixedIncome/BondWorkflowDtos.cs:41](../../../../src/Meridian.Contracts/FixedIncome/BondWorkflowDtos.cs#L41) |  |
-
-## BondWorkflowDiscountedFlow
-
-Qualified name: <code>Meridian.Contracts.FixedIncome.BondWorkflowDiscountedFlow</code>. Kind: `record`.
-
-Source: [src/Meridian.Contracts/FixedIncome/BondWorkflowPricing.cs:4](../../../../src/Meridian.Contracts/FixedIncome/BondWorkflowPricing.cs#L4).
-
-A signed future payment and its positive, settlement-rebased discount factor.
-
-```csharp
-public sealed record BondWorkflowDiscountedFlow(decimal Amount, decimal TimeInYears, decimal DiscountFactor);
 ```

@@ -6,6 +6,26 @@
 
 Each entry retains source-declared members and XML summaries. See the index for lexical scope limitations.
 
+## GovernanceCashFlowLadderDto
+
+Qualified name: <code>Meridian.Contracts.FundStructure.GovernanceCashFlowLadderDto</code>. Kind: `record`.
+
+Source: [src/Meridian.Contracts/FundStructure/FundStructureDtos.cs:586](../../../../src/Meridian.Contracts/FundStructure/FundStructureDtos.cs#L586).
+
+```csharp
+public sealed record GovernanceCashFlowLadderDto(DateTimeOffset AsOf, DateTimeOffset WindowEnd, string Currency, int BucketDays, decimal TotalProjectedInflows, decimal TotalProjectedOutflows, decimal NetPosition, IReadOnlyList<GovernanceCashFlowBucketDto> Buckets);
+```
+
+## GovernanceCashFlowQuery
+
+Qualified name: <code>Meridian.Contracts.FundStructure.GovernanceCashFlowQuery</code>. Kind: `record`.
+
+Source: [src/Meridian.Contracts/FundStructure/FundStructureQueries.cs:68](../../../../src/Meridian.Contracts/FundStructure/FundStructureQueries.cs#L68).
+
+```csharp
+public sealed record GovernanceCashFlowQuery(GovernanceCashFlowScopeKindDto ScopeKind, Guid? OrganizationId = null, Guid? BusinessId = null, Guid? ClientId = null, Guid? FundId = null, Guid? SleeveId = null, Guid? VehicleId = null, Guid? InvestmentPortfolioId = null, Guid? AccountId = null, LedgerGroupId? LedgerGroupId = null, bool ActiveOnly = true, DateTimeOffset? AsOf = null, string? Currency = null, int HistoricalDays = 7, int ForecastDays = 7, int BucketDays = 7);
+```
+
 ## GovernanceCashFlowScopeDto
 
 Qualified name: <code>Meridian.Contracts.FundStructure.GovernanceCashFlowScopeDto</code>. Kind: `record`.
@@ -723,31 +743,4 @@ Source: [src/Meridian.Contracts/FundStructure/IntercompanyAgreementJournalLineDt
 
 ```csharp
 public sealed record IntercompanyAgreementJournalLinesDto(Guid AgreementId, Guid LedgerBookId, DateOnly AsOf, string CoverageState, IReadOnlyList<IntercompanyAgreementJournalLineDto> Lines, string? NextCursor);
-```
-
-## IntercompanyAgreementListDto
-
-Qualified name: <code>Meridian.Contracts.FundStructure.IntercompanyAgreementListDto</code>. Kind: `record`.
-
-Source: [src/Meridian.Contracts/FundStructure/IntercompanyAgreementDtos.cs:107](../../../../src/Meridian.Contracts/FundStructure/IntercompanyAgreementDtos.cs#L107).
-
-```csharp
-public sealed record IntercompanyAgreementListDto(IReadOnlyList<IntercompanyAgreementDetailDto> Items, string? NextCursor)
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public bool CanCreate { get; init; }</code> | [src/Meridian.Contracts/FundStructure/IntercompanyAgreementDtos.cs:109](../../../../src/Meridian.Contracts/FundStructure/IntercompanyAgreementDtos.cs#L109) |  |
-| <code>public bool ReferencePostingSupported { get; init; }</code> | [src/Meridian.Contracts/FundStructure/IntercompanyAgreementDtos.cs:110](../../../../src/Meridian.Contracts/FundStructure/IntercompanyAgreementDtos.cs#L110) |  |
-
-## IntercompanyAgreementNotFoundException
-
-Qualified name: <code>Meridian.Contracts.FundStructure.IntercompanyAgreementNotFoundException</code>. Kind: `class`.
-
-Source: [src/Meridian.Contracts/FundStructure/IntercompanyAgreementDtos.cs:125](../../../../src/Meridian.Contracts/FundStructure/IntercompanyAgreementDtos.cs#L125).
-
-```csharp
-public sealed class IntercompanyAgreementNotFoundException() : IntercompanyAgreementValidationException("Agreement or party was not found.");
 ```

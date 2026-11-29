@@ -6,6 +6,30 @@
 
 Each entry retains source-declared members and XML summaries. See the index for lexical scope limitations.
 
+## SymbolStoragePage
+
+Qualified name: <code>Meridian.Wpf.Views.SymbolStoragePage</code>. Kind: `class`.
+
+Source: [src/Meridian.Wpf/Views/Pages.cs:18](../../../../src/Meridian.Wpf/Views/Pages.cs#L18).
+
+```csharp
+public partial class SymbolStoragePage : Page
+```
+
+Source: [src/Meridian.Wpf/Views/SymbolStoragePage.xaml.cs:11](../../../../src/Meridian.Wpf/Views/SymbolStoragePage.xaml.cs#L11).
+
+Symbol storage page showing per-symbol storage analytics, data type breakdown, file counts, and growth projections.
+
+```csharp
+public partial class SymbolStoragePage : Page
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public SymbolStoragePage() : this(new SymbolStorageViewModel());</code> | [src/Meridian.Wpf/Views/SymbolStoragePage.xaml.cs:15](../../../../src/Meridian.Wpf/Views/SymbolStoragePage.xaml.cs#L15) |  |
+
 ## SystemHealthPage
 
 Qualified name: <code>Meridian.Wpf.Views.SystemHealthPage</code>. Kind: `class`.
@@ -1109,16 +1133,4 @@ Provides a combo-box surface for selecting a provider.
 
 ```csharp
 public sealed class ProviderSelectorControl : ComboBox
-```
-
-## RoutingMatrixControl
-
-Qualified name: <code>Meridian.Wpf.Workstation.Diagnostics.RoutingMatrixControl</code>. Kind: `class`.
-
-Source: [src/Meridian.Wpf/Workstation/Diagnostics/WorkstationDiagnosticsControls.cs:33](../../../../src/Meridian.Wpf/Workstation/Diagnostics/WorkstationDiagnosticsControls.cs#L33).
-
-Provides a data-grid surface for workflow routing rows.
-
-```csharp
-public sealed class RoutingMatrixControl : DataGrid
 ```

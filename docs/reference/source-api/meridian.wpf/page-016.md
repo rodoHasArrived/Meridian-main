@@ -6,6 +6,27 @@
 
 Each entry retains source-declared members and XML summaries. See the index for lexical scope limitations.
 
+## SecurityMasterDeactivateViewModel
+
+Qualified name: <code>Meridian.Wpf.ViewModels.SecurityMasterDeactivateViewModel</code>. Kind: `class`.
+
+Source: [src/Meridian.Wpf/ViewModels/SecurityMasterDeactivateViewModel.cs:15](../../../../src/Meridian.Wpf/ViewModels/SecurityMasterDeactivateViewModel.cs#L15).
+
+ViewModel for deactivating a security in the Security Master. Uses ISecurityMasterService directly for in-process deactivation.
+
+```csharp
+public sealed partial class SecurityMasterDeactivateViewModel : BindableBase
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public IRelayCommand CancelCommand { get; }</code> | [src/Meridian.Wpf/ViewModels/SecurityMasterDeactivateViewModel.cs:34](../../../../src/Meridian.Wpf/ViewModels/SecurityMasterDeactivateViewModel.cs#L34) |  |
+| <code>public event Action? CancelRequested;</code> | [src/Meridian.Wpf/ViewModels/SecurityMasterDeactivateViewModel.cs:37](../../../../src/Meridian.Wpf/ViewModels/SecurityMasterDeactivateViewModel.cs#L37) |  |
+| <code>public event Action? DeactivateCompleted;</code> | [src/Meridian.Wpf/ViewModels/SecurityMasterDeactivateViewModel.cs:38](../../../../src/Meridian.Wpf/ViewModels/SecurityMasterDeactivateViewModel.cs#L38) |  |
+| <code>public SecurityMasterDeactivateViewModel(WpfServices.LoggingService loggingService, WpfServices.NotificationService notificationService, ISecurityMasterService service, WpfServices.IDesktopAuthorizationSource? operatorContext = null, WpfServices.IDesktopMutationAuthorization? mutationAuthorization = null);</code> | [src/Meridian.Wpf/ViewModels/SecurityMasterDeactivateViewModel.cs:41](../../../../src/Meridian.Wpf/ViewModels/SecurityMasterDeactivateViewModel.cs#L41) |  |
+
 ## SecurityMasterEditViewModel
 
 Qualified name: <code>Meridian.Wpf.ViewModels.SecurityMasterEditViewModel</code>. Kind: `class`.
@@ -100,7 +121,7 @@ Declared public members:
 | <code>public ObservableCollection&lt;SecurityMasterPresentationField&gt; CompanyCoverageFields =&gt; …;</code> | [src/Meridian.Wpf/ViewModels/SecurityMasterViewModel.cs:123](../../../../src/Meridian.Wpf/ViewModels/SecurityMasterViewModel.cs#L123) |  |
 | <code>public ObservableCollection&lt;SecurityMasterPresentationField&gt; InstrumentPassportFields =&gt; …;</code> | [src/Meridian.Wpf/ViewModels/SecurityMasterViewModel.cs:125](../../../../src/Meridian.Wpf/ViewModels/SecurityMasterViewModel.cs#L125) |  |
 | <code>public ObservableCollection&lt;SecurityValidationIssueDto&gt; ValidationIssues =&gt; …;</code> | [src/Meridian.Wpf/ViewModels/SecurityMasterViewModel.cs:127](../../../../src/Meridian.Wpf/ViewModels/SecurityMasterViewModel.cs#L127) |  |
-| <code>public ObservableCollection&lt;SecurityMasterChangeHistoryItemDto&gt; ChangeHistoryItems =&gt; …;</code> | [src/Meridian.Wpf/ViewModels/SecurityMasterViewModel.cs:129](../../../../src/Meridian.Wpf/ViewModels/SecurityMasterViewModel.cs#L129) |  |
+| <code>public ObservableCollection&lt;SecurityMasterChangeHistoryRow&gt; ChangeHistoryItems =&gt; …;</code> | [src/Meridian.Wpf/ViewModels/SecurityMasterViewModel.cs:129](../../../../src/Meridian.Wpf/ViewModels/SecurityMasterViewModel.cs#L129) |  |
 | <code>public ObservableCollection&lt;SecurityMasterPresentationField&gt; ScheduleBookFields =&gt; …;</code> | [src/Meridian.Wpf/ViewModels/SecurityMasterViewModel.cs:131](../../../../src/Meridian.Wpf/ViewModels/SecurityMasterViewModel.cs#L131) |  |
 | <code>public ObservableCollection&lt;SecurityMasterScheduleEventDto&gt; ScheduleBookEvents =&gt; …;</code> | [src/Meridian.Wpf/ViewModels/SecurityMasterViewModel.cs:133](../../../../src/Meridian.Wpf/ViewModels/SecurityMasterViewModel.cs#L133) |  |
 | <code>public ObservableCollection&lt;SecurityMasterFactorPointDto&gt; ScheduleBookFactorHistory =&gt; …;</code> | [src/Meridian.Wpf/ViewModels/SecurityMasterViewModel.cs:135](../../../../src/Meridian.Wpf/ViewModels/SecurityMasterViewModel.cs#L135) |  |
@@ -1972,28 +1993,3 @@ Declared public members:
 | <code>public string Message { get; set; } = string.Empty;</code> | [src/Meridian.Wpf/ViewModels/SystemHealthViewModel.cs:958](../../../../src/Meridian.Wpf/ViewModels/SystemHealthViewModel.cs#L958) |  |
 | <code>public Brush SeverityColor { get; set; } = Brushes.Gray;</code> | [src/Meridian.Wpf/ViewModels/SystemHealthViewModel.cs:959](../../../../src/Meridian.Wpf/ViewModels/SystemHealthViewModel.cs#L959) |  |
 | <code>public string TimeText { get; set; } = string.Empty;</code> | [src/Meridian.Wpf/ViewModels/SystemHealthViewModel.cs:960](../../../../src/Meridian.Wpf/ViewModels/SystemHealthViewModel.cs#L960) |  |
-
-## TickerItemViewModel
-
-Qualified name: <code>Meridian.Wpf.ViewModels.TickerItemViewModel</code>. Kind: `class`.
-
-Source: [src/Meridian.Wpf/ViewModels/TickerStripViewModel.cs:20](../../../../src/Meridian.Wpf/ViewModels/TickerStripViewModel.cs#L20).
-
-Represents a single ticker item in the always-on-top ticker strip. Tracks bid/ask/last price display and a brief flash on new trades.
-
-```csharp
-public sealed class TickerItemViewModel : BindableBase
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public TickerItemViewModel();</code> | [src/Meridian.Wpf/ViewModels/TickerStripViewModel.cs:45](../../../../src/Meridian.Wpf/ViewModels/TickerStripViewModel.cs#L45) |  |
-| <code>public string Symbol { get; set; }</code> | [src/Meridian.Wpf/ViewModels/TickerStripViewModel.cs:55](../../../../src/Meridian.Wpf/ViewModels/TickerStripViewModel.cs#L55) |  |
-| <code>public string BidText { get; set; }</code> | [src/Meridian.Wpf/ViewModels/TickerStripViewModel.cs:56](../../../../src/Meridian.Wpf/ViewModels/TickerStripViewModel.cs#L56) |  |
-| <code>public string AskText { get; set; }</code> | [src/Meridian.Wpf/ViewModels/TickerStripViewModel.cs:57](../../../../src/Meridian.Wpf/ViewModels/TickerStripViewModel.cs#L57) |  |
-| <code>public string LastText { get; set; }</code> | [src/Meridian.Wpf/ViewModels/TickerStripViewModel.cs:58](../../../../src/Meridian.Wpf/ViewModels/TickerStripViewModel.cs#L58) |  |
-| <code>public SolidColorBrush PriceColor { get; set; }</code> | [src/Meridian.Wpf/ViewModels/TickerStripViewModel.cs:59](../../../../src/Meridian.Wpf/ViewModels/TickerStripViewModel.cs#L59) |  |
-| <code>public bool IsFlashing { get; set; }</code> | [src/Meridian.Wpf/ViewModels/TickerStripViewModel.cs:62](../../../../src/Meridian.Wpf/ViewModels/TickerStripViewModel.cs#L62) | Briefly true on each new trade tick; auto-resets after 500 ms. |
-| <code>public void Update(decimal bid, decimal ask, decimal last, bool uptick);</code> | [src/Meridian.Wpf/ViewModels/TickerStripViewModel.cs:65](../../../../src/Meridian.Wpf/ViewModels/TickerStripViewModel.cs#L65) | Updates displayed prices and triggers a 500 ms flash. |

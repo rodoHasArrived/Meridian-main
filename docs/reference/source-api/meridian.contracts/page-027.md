@@ -6,6 +6,51 @@
 
 Each entry retains source-declared members and XML summaries. See the index for lexical scope limitations.
 
+## AccountOperationalStatusDto
+
+Qualified name: <code>Meridian.Contracts.FundStructure.AccountOperationalStatusDto</code>. Kind: `enum`.
+
+Source: [src/Meridian.Contracts/FundStructure/FundStructureDtos.cs:108](../../../../src/Meridian.Contracts/FundStructure/FundStructureDtos.cs#L108).
+
+```csharp
+public enum AccountOperationalStatusDto
+```
+
+Enum declarations:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>Active</code> | [src/Meridian.Contracts/FundStructure/FundStructureDtos.cs:110](../../../../src/Meridian.Contracts/FundStructure/FundStructureDtos.cs#L110) |  |
+| <code>Suspended</code> | [src/Meridian.Contracts/FundStructure/FundStructureDtos.cs:111](../../../../src/Meridian.Contracts/FundStructure/FundStructureDtos.cs#L111) |  |
+| <code>Closed</code> | [src/Meridian.Contracts/FundStructure/FundStructureDtos.cs:112](../../../../src/Meridian.Contracts/FundStructure/FundStructureDtos.cs#L112) |  |
+
+## AccountProviderLinkStatusDto
+
+Qualified name: <code>Meridian.Contracts.FundStructure.AccountProviderLinkStatusDto</code>. Kind: `enum`.
+
+Source: [src/Meridian.Contracts/FundStructure/AccountManagementDtos.cs:167](../../../../src/Meridian.Contracts/FundStructure/AccountManagementDtos.cs#L167).
+
+Provider account-link posture for account-scoped sync and readiness.
+
+```csharp
+public enum AccountProviderLinkStatusDto
+```
+
+Enum declarations:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>NotLinked = 0</code> | [src/Meridian.Contracts/FundStructure/AccountManagementDtos.cs:169](../../../../src/Meridian.Contracts/FundStructure/AccountManagementDtos.cs#L169) |  |
+| <code>Linked = 1</code> | [src/Meridian.Contracts/FundStructure/AccountManagementDtos.cs:170](../../../../src/Meridian.Contracts/FundStructure/AccountManagementDtos.cs#L170) |  |
+| <code>Verified = 2</code> | [src/Meridian.Contracts/FundStructure/AccountManagementDtos.cs:171](../../../../src/Meridian.Contracts/FundStructure/AccountManagementDtos.cs#L171) |  |
+| <code>Degraded = 3</code> | [src/Meridian.Contracts/FundStructure/AccountManagementDtos.cs:172](../../../../src/Meridian.Contracts/FundStructure/AccountManagementDtos.cs#L172) |  |
+| <code>Revoked = 4</code> | [src/Meridian.Contracts/FundStructure/AccountManagementDtos.cs:173](../../../../src/Meridian.Contracts/FundStructure/AccountManagementDtos.cs#L173) |  |
+| <code>Expired = 5</code> | [src/Meridian.Contracts/FundStructure/AccountManagementDtos.cs:174](../../../../src/Meridian.Contracts/FundStructure/AccountManagementDtos.cs#L174) |  |
+| <code>Unauthorized = 6</code> | [src/Meridian.Contracts/FundStructure/AccountManagementDtos.cs:175](../../../../src/Meridian.Contracts/FundStructure/AccountManagementDtos.cs#L175) |  |
+| <code>Unsupported = 7</code> | [src/Meridian.Contracts/FundStructure/AccountManagementDtos.cs:176](../../../../src/Meridian.Contracts/FundStructure/AccountManagementDtos.cs#L176) |  |
+| <code>SyncPending = 8</code> | [src/Meridian.Contracts/FundStructure/AccountManagementDtos.cs:177](../../../../src/Meridian.Contracts/FundStructure/AccountManagementDtos.cs#L177) |  |
+| <code>SyncFailed = 9</code> | [src/Meridian.Contracts/FundStructure/AccountManagementDtos.cs:178](../../../../src/Meridian.Contracts/FundStructure/AccountManagementDtos.cs#L178) |  |
+
 ## AccountReadinessIssueDto
 
 Qualified name: <code>Meridian.Contracts.FundStructure.AccountReadinessIssueDto</code>. Kind: `record`.
@@ -646,28 +691,4 @@ Source: [src/Meridian.Contracts/FundStructure/FundStructureCommands.cs:54](../..
 
 ```csharp
 public sealed record CreateVehicleRequest(Guid VehicleId, Guid FundId, Guid LegalEntityId, string Code, string Name, string BaseCurrency, DateTimeOffset EffectiveFrom, string CreatedBy, string? Description = null);
-```
-
-## CustodianAccountDetailsDto
-
-Qualified name: <code>Meridian.Contracts.FundStructure.CustodianAccountDetailsDto</code>. Kind: `record`.
-
-Source: [src/Meridian.Contracts/FundStructure/AccountManagementDtos.cs:485](../../../../src/Meridian.Contracts/FundStructure/AccountManagementDtos.cs#L485).
-
-Custodian-specific account details.
-
-```csharp
-public sealed record CustodianAccountDetailsDto(string? SubAccountNumber, string? DtcParticipantCode, string? CrestMemberCode, string? EuroclearAccountNumber, string? ClearstreamAccountNumber, string? PrimebrokerGiveupCode, string? SafekeepingLocation, string? ServiceAgreementReference);
-```
-
-## CustodianAccountDetailsEnvelopeDto
-
-Qualified name: <code>Meridian.Contracts.FundStructure.CustodianAccountDetailsEnvelopeDto</code>. Kind: `record`.
-
-Source: [src/Meridian.Contracts/FundStructure/AccountManagementDtos.cs:496](../../../../src/Meridian.Contracts/FundStructure/AccountManagementDtos.cs#L496).
-
-Polymorphic envelope for custodian account details.
-
-```csharp
-public sealed record CustodianAccountDetailsEnvelopeDto(CustodianAccountDetailsDto Details) : AccountDetailsDto;
 ```

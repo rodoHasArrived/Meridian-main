@@ -6160,6 +6160,18 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.EntityMaster.IssuerConcentrationDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.EntityMaster.IssuerConcentrationReport"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.EntityMaster.LegalEntityDto"
     },
     {
@@ -15058,6 +15070,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.ISecurityTermsValidTimeReader"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.ISecurityTradingParametersQueryService"
     },
     {
@@ -17110,6 +17128,18 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.SecurityTermsValidTime"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.SecurityTermsValidTimeSegment"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.SecurityUnderlyingGraphDto"
     },
     {
@@ -17135,6 +17165,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.SecurityUnderlyingRole"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.SecurityValidTimeAssertion"
     },
     {
       "kind": "contract-set-member",
@@ -17339,6 +17375,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.StructuredCashFlowTerms"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.StructuredCashFlowTermsPeriod"
     },
     {
       "kind": "contract-set-member",
@@ -33016,6 +33058,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:security-master-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.ISecurityTermsValidTimeReader"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:security-master-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.ISecurityTradingParametersQueryService"
     },
     {
@@ -35068,6 +35116,18 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:security-master-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.SecurityTermsValidTime"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:security-master-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.SecurityTermsValidTimeSegment"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:security-master-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.SecurityUnderlyingGraphDto"
     },
     {
@@ -35093,6 +35153,12 @@
       "label": "",
       "source": "contract-set:security-master-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.SecurityUnderlyingRole"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:security-master-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.SecurityValidTimeAssertion"
     },
     {
       "kind": "contract-set-member",
@@ -35297,6 +35363,12 @@
       "label": "",
       "source": "contract-set:security-master-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.StructuredCashFlowTerms"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:security-master-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.StructuredCashFlowTermsPeriod"
     },
     {
       "kind": "contract-set-member",
@@ -41255,6 +41327,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Domain.ProviderSymbol",
       "target": "contract:Meridian.Contracts.Domain.SymbolId"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.EntityMaster.IssuerConcentrationReport",
+      "target": "contract:Meridian.Contracts.EntityMaster.IssuerConcentrationDto"
     },
     {
       "kind": "contract-reference",
@@ -52419,6 +52497,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.SecurityMaster.SecurityTermsValidTimeSegment",
+      "target": "contract:Meridian.Contracts.SecurityMaster.SecurityEconomicDefinitionRecord"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.SecurityMaster.SecurityUnderlyingGraphDto",
       "target": "contract:Meridian.Contracts.SecurityMaster.SecurityUnderlyingLinkDto"
     },
@@ -52649,6 +52733,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.SecurityMaster.StructuredCashFlowProjectionDto",
       "target": "contract:Meridian.Contracts.SecurityMaster.StructuredCashFlowTerms"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.SecurityMaster.StructuredCashFlowProjectionDto",
+      "target": "contract:Meridian.Contracts.SecurityMaster.StructuredCashFlowTermsPeriod"
     },
     {
       "kind": "contract-reference",
@@ -73051,7 +73141,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "37b16ca3ffc9f5dfa4a3de9077e9b0d4cce0e9411623c876c0ac05d33f450c28",
+  "fingerprint": "9e47fe696dd49eb4b17d8b495e77c90bf5abf2ec6ba08915d0069a404dc9e5ab",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -79259,6 +79349,18 @@
       "id": "contract:Meridian.Contracts.EntityMaster.IEntityMasterStore",
       "kind": "contract-type",
       "label": "Meridian.Contracts.EntityMaster.IEntityMasterStore"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.EntityMaster.IssuerConcentrationDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.EntityMaster.IssuerConcentrationDto"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.EntityMaster.IssuerConcentrationReport",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.EntityMaster.IssuerConcentrationReport"
     },
     {
       "classification": "dto",
@@ -88160,6 +88262,12 @@
     },
     {
       "classification": "service_contract",
+      "id": "contract:Meridian.Contracts.SecurityMaster.ISecurityTermsValidTimeReader",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.SecurityMaster.ISecurityTermsValidTimeReader"
+    },
+    {
+      "classification": "service_contract",
       "id": "contract:Meridian.Contracts.SecurityMaster.ISecurityTradingParametersQueryService",
       "kind": "contract-type",
       "label": "Meridian.Contracts.SecurityMaster.ISecurityTradingParametersQueryService"
@@ -90211,6 +90319,18 @@
       "label": "Meridian.Contracts.SecurityMaster.SecurityTermsUpgradeKind"
     },
     {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.SecurityMaster.SecurityTermsValidTime",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.SecurityMaster.SecurityTermsValidTime"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.SecurityMaster.SecurityTermsValidTimeSegment",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.SecurityMaster.SecurityTermsValidTimeSegment"
+    },
+    {
       "classification": "dto",
       "id": "contract:Meridian.Contracts.SecurityMaster.SecurityUnderlyingGraphDto",
       "kind": "contract-type",
@@ -90239,6 +90359,12 @@
       "id": "contract:Meridian.Contracts.SecurityMaster.SecurityUnderlyingRole",
       "kind": "contract-type",
       "label": "Meridian.Contracts.SecurityMaster.SecurityUnderlyingRole"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.SecurityMaster.SecurityValidTimeAssertion",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.SecurityMaster.SecurityValidTimeAssertion"
     },
     {
       "classification": "dto",
@@ -90443,6 +90569,12 @@
       "id": "contract:Meridian.Contracts.SecurityMaster.StructuredCashFlowTerms",
       "kind": "contract-type",
       "label": "Meridian.Contracts.SecurityMaster.StructuredCashFlowTerms"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.SecurityMaster.StructuredCashFlowTermsPeriod",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.SecurityMaster.StructuredCashFlowTermsPeriod"
     },
     {
       "classification": "class",
@@ -107469,11 +107601,11 @@
     }
   ],
   "summary": {
-    "contract_references": 4451,
-    "contract_set_memberships": 5904,
-    "edges": 12135,
+    "contract_references": 4454,
+    "contract_set_memberships": 5916,
+    "edges": 12150,
     "foreign_keys": 224,
     "logical_references": 6,
-    "nodes": 5987
+    "nodes": 5994
   }
 }

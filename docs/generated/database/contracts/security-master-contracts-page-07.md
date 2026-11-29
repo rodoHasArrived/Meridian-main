@@ -2,11 +2,13 @@
 
 # `security-master-contracts` data objects - page 7 of 8
 
-Objects 481-560 of 621. References crossing pages remain available in the dependency manifest.
+Objects 481-560 of 626. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% security-master-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_SecurityMaster_SecurityMasterConflictFieldCategories["SecurityMasterConflictFieldCategories"] {
+    }
     class Meridian_Contracts_SecurityMaster_SecurityMasterConflictFieldCategory["SecurityMasterConflictFieldCategory"] {
     }
     class Meridian_Contracts_SecurityMaster_SecurityMasterConflictKinds["SecurityMasterConflictKinds"] {
@@ -391,10 +393,6 @@ classDiagram
     }
     class Meridian_Contracts_SecurityMaster_SecurityTermsProjectionReadJsonContext["SecurityTermsProjectionReadJsonContext"] {
     }
-    class Meridian_Contracts_SecurityMaster_SecurityTermsProjectionSatelliteRowDto["SecurityTermsProjectionSatelliteRowDto"] {
-        +IReadOnlyDictionary~string__JsonElement~? Row
-        +string TableName
-    }
     Meridian_Contracts_SecurityMaster_SecurityMasterCorporateActionAppendResultDto --> Meridian_Contracts_SecurityMaster_SecurityMasterCorporateActionAuditDto
     Meridian_Contracts_SecurityMaster_SecurityMasterCorporateActionAppendResultDto --> Meridian_Contracts_SecurityMaster_SecurityMasterCorporateActionRestatementDto
     Meridian_Contracts_SecurityMaster_SecurityMasterProfilePromotionCandidateDto --> Meridian_Contracts_SecurityMaster_SecurityMasterProfilePromotionBlockerDto
@@ -426,5 +424,4 @@ classDiagram
     Meridian_Contracts_SecurityMaster_SecuritySummaryDto --> Meridian_Contracts_SecurityMaster_SecurityStatusDto
     Meridian_Contracts_SecurityMaster_SecurityTermBinding --> Meridian_Contracts_SecurityMaster_SecurityTermRead
     Meridian_Contracts_SecurityMaster_SecurityTermsProjectionReadDto --> Meridian_Contracts_SecurityMaster_SecurityTermsProjectionChildRowsDto
-    Meridian_Contracts_SecurityMaster_SecurityTermsProjectionReadDto --> Meridian_Contracts_SecurityMaster_SecurityTermsProjectionSatelliteRowDto
 ```

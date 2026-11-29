@@ -6,6 +6,32 @@
 
 Each entry retains source-declared members and XML summaries. See the index for lexical scope limitations.
 
+## ProviderDataProjectionViewModel
+
+Qualified name: <code>Meridian.Wpf.ViewModels.ProviderDataProjectionViewModel</code>. Kind: `class`.
+
+Source: [src/Meridian.Wpf/ViewModels/ProviderDataProjectionViewModel.cs:7](../../../../src/Meridian.Wpf/ViewModels/ProviderDataProjectionViewModel.cs#L7).
+
+Desktop presentation shell over the provider-neutral shared projection.
+
+```csharp
+public sealed class ProviderDataProjectionViewModel : BindableBase
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public ProviderDataProjectionViewModel(ProviderDataReadModelService providerData);</code> | [src/Meridian.Wpf/ViewModels/ProviderDataProjectionViewModel.cs:12](../../../../src/Meridian.Wpf/ViewModels/ProviderDataProjectionViewModel.cs#L12) |  |
+| <code>public ObservableCollection&lt;ProviderNewsReadModel&gt; News { get; } = [];</code> | [src/Meridian.Wpf/ViewModels/ProviderDataProjectionViewModel.cs:17](../../../../src/Meridian.Wpf/ViewModels/ProviderDataProjectionViewModel.cs#L17) |  |
+| <code>public ObservableCollection&lt;ProviderScannerReadModel&gt; ScannerResults { get; } = [];</code> | [src/Meridian.Wpf/ViewModels/ProviderDataProjectionViewModel.cs:18](../../../../src/Meridian.Wpf/ViewModels/ProviderDataProjectionViewModel.cs#L18) |  |
+| <code>public ObservableCollection&lt;ProviderPnlReadModel&gt; PnlStreams { get; } = [];</code> | [src/Meridian.Wpf/ViewModels/ProviderDataProjectionViewModel.cs:19](../../../../src/Meridian.Wpf/ViewModels/ProviderDataProjectionViewModel.cs#L19) |  |
+| <code>public ObservableCollection&lt;ProviderCalendarReadModel&gt; Calendars { get; } = [];</code> | [src/Meridian.Wpf/ViewModels/ProviderDataProjectionViewModel.cs:20](../../../../src/Meridian.Wpf/ViewModels/ProviderDataProjectionViewModel.cs#L20) |  |
+| <code>public ObservableCollection&lt;ProviderMarketRuleReadModel&gt; MarketRules { get; } = [];</code> | [src/Meridian.Wpf/ViewModels/ProviderDataProjectionViewModel.cs:21](../../../../src/Meridian.Wpf/ViewModels/ProviderDataProjectionViewModel.cs#L21) |  |
+| <code>public ObservableCollection&lt;ProviderInstrumentDiscoveryReadModel&gt; Instruments { get; } = [];</code> | [src/Meridian.Wpf/ViewModels/ProviderDataProjectionViewModel.cs:22](../../../../src/Meridian.Wpf/ViewModels/ProviderDataProjectionViewModel.cs#L22) |  |
+| <code>public ProviderDataProjectionSnapshot? Projection { get; private set; }</code> | [src/Meridian.Wpf/ViewModels/ProviderDataProjectionViewModel.cs:23](../../../../src/Meridian.Wpf/ViewModels/ProviderDataProjectionViewModel.cs#L23) |  |
+| <code>public void Refresh(string tenantId, string companyId);</code> | [src/Meridian.Wpf/ViewModels/ProviderDataProjectionViewModel.cs:25](../../../../src/Meridian.Wpf/ViewModels/ProviderDataProjectionViewModel.cs#L25) |  |
+
 ## ProviderHealthViewModel
 
 Qualified name: <code>Meridian.Wpf.ViewModels.ProviderHealthViewModel</code>. Kind: `class`.
@@ -1382,24 +1408,3 @@ Declared public members:
 | <code>public bool HasError =&gt; …;</code> | [src/Meridian.Wpf/ViewModels/SecurityMaster/SecurityMasterReviewInboxViewModel.cs:86](../../../../src/Meridian.Wpf/ViewModels/SecurityMaster/SecurityMasterReviewInboxViewModel.cs#L86) |  |
 | <code>public Task RefreshAsync() =&gt; …;</code> | [src/Meridian.Wpf/ViewModels/SecurityMaster/SecurityMasterReviewInboxViewModel.cs:88](../../../../src/Meridian.Wpf/ViewModels/SecurityMaster/SecurityMasterReviewInboxViewModel.cs#L88) |  |
 | <code>public void Dispose();</code> | [src/Meridian.Wpf/ViewModels/SecurityMaster/SecurityMasterReviewInboxViewModel.cs:191](../../../../src/Meridian.Wpf/ViewModels/SecurityMaster/SecurityMasterReviewInboxViewModel.cs#L191) |  |
-
-## SecurityMasterDeactivateViewModel
-
-Qualified name: <code>Meridian.Wpf.ViewModels.SecurityMasterDeactivateViewModel</code>. Kind: `class`.
-
-Source: [src/Meridian.Wpf/ViewModels/SecurityMasterDeactivateViewModel.cs:15](../../../../src/Meridian.Wpf/ViewModels/SecurityMasterDeactivateViewModel.cs#L15).
-
-ViewModel for deactivating a security in the Security Master. Uses ISecurityMasterService directly for in-process deactivation.
-
-```csharp
-public sealed partial class SecurityMasterDeactivateViewModel : BindableBase
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public IRelayCommand CancelCommand { get; }</code> | [src/Meridian.Wpf/ViewModels/SecurityMasterDeactivateViewModel.cs:34](../../../../src/Meridian.Wpf/ViewModels/SecurityMasterDeactivateViewModel.cs#L34) |  |
-| <code>public event Action? CancelRequested;</code> | [src/Meridian.Wpf/ViewModels/SecurityMasterDeactivateViewModel.cs:37](../../../../src/Meridian.Wpf/ViewModels/SecurityMasterDeactivateViewModel.cs#L37) |  |
-| <code>public event Action? DeactivateCompleted;</code> | [src/Meridian.Wpf/ViewModels/SecurityMasterDeactivateViewModel.cs:38](../../../../src/Meridian.Wpf/ViewModels/SecurityMasterDeactivateViewModel.cs#L38) |  |
-| <code>public SecurityMasterDeactivateViewModel(WpfServices.LoggingService loggingService, WpfServices.NotificationService notificationService, ISecurityMasterService service, WpfServices.IDesktopAuthorizationSource? operatorContext = null, WpfServices.IDesktopMutationAuthorization? mutationAuthorization = null);</code> | [src/Meridian.Wpf/ViewModels/SecurityMasterDeactivateViewModel.cs:41](../../../../src/Meridian.Wpf/ViewModels/SecurityMasterDeactivateViewModel.cs#L41) |  |

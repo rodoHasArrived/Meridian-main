@@ -6,6 +6,33 @@
 
 Each entry retains source-declared members and XML summaries. See the index for lexical scope limitations.
 
+## IntercompanyAgreementListDto
+
+Qualified name: <code>Meridian.Contracts.FundStructure.IntercompanyAgreementListDto</code>. Kind: `record`.
+
+Source: [src/Meridian.Contracts/FundStructure/IntercompanyAgreementDtos.cs:107](../../../../src/Meridian.Contracts/FundStructure/IntercompanyAgreementDtos.cs#L107).
+
+```csharp
+public sealed record IntercompanyAgreementListDto(IReadOnlyList<IntercompanyAgreementDetailDto> Items, string? NextCursor)
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public bool CanCreate { get; init; }</code> | [src/Meridian.Contracts/FundStructure/IntercompanyAgreementDtos.cs:109](../../../../src/Meridian.Contracts/FundStructure/IntercompanyAgreementDtos.cs#L109) |  |
+| <code>public bool ReferencePostingSupported { get; init; }</code> | [src/Meridian.Contracts/FundStructure/IntercompanyAgreementDtos.cs:110](../../../../src/Meridian.Contracts/FundStructure/IntercompanyAgreementDtos.cs#L110) |  |
+
+## IntercompanyAgreementNotFoundException
+
+Qualified name: <code>Meridian.Contracts.FundStructure.IntercompanyAgreementNotFoundException</code>. Kind: `class`.
+
+Source: [src/Meridian.Contracts/FundStructure/IntercompanyAgreementDtos.cs:125](../../../../src/Meridian.Contracts/FundStructure/IntercompanyAgreementDtos.cs#L125).
+
+```csharp
+public sealed class IntercompanyAgreementNotFoundException() : IntercompanyAgreementValidationException("Agreement or party was not found.");
+```
+
 ## IntercompanyAgreementProposalDto
 
 Qualified name: <code>Meridian.Contracts.FundStructure.IntercompanyAgreementProposalDto</code>. Kind: `record`.
@@ -664,37 +691,4 @@ Source: [src/Meridian.Contracts/FundStructure/FundStructureDtos.cs:436](../../..
 
 ```csharp
 public sealed record LedgerMappingResolutionDto(LedgerGroupId LedgerGroupId, LedgerMappingSourceDto Source, Guid? SourceNodeId, FundStructureNodeKindDto? SourceNodeKind, string? SourceReference, bool RequiresUserMapping, IReadOnlyList<string> IssueCodes);
-```
-
-## LedgerMappingSourceDto
-
-Qualified name: <code>Meridian.Contracts.FundStructure.LedgerMappingSourceDto</code>. Kind: `enum`.
-
-Source: [src/Meridian.Contracts/FundStructure/FundStructureDtos.cs:424](../../../../src/Meridian.Contracts/FundStructure/FundStructureDtos.cs#L424).
-
-```csharp
-public enum LedgerMappingSourceDto
-```
-
-Enum declarations:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>AccountAssignment</code> | [src/Meridian.Contracts/FundStructure/FundStructureDtos.cs:426](../../../../src/Meridian.Contracts/FundStructure/FundStructureDtos.cs#L426) |  |
-| <code>InvestmentPortfolioAssignment</code> | [src/Meridian.Contracts/FundStructure/FundStructureDtos.cs:427](../../../../src/Meridian.Contracts/FundStructure/FundStructureDtos.cs#L427) |  |
-| <code>SleeveAssignment</code> | [src/Meridian.Contracts/FundStructure/FundStructureDtos.cs:428](../../../../src/Meridian.Contracts/FundStructure/FundStructureDtos.cs#L428) |  |
-| <code>VehicleAssignment</code> | [src/Meridian.Contracts/FundStructure/FundStructureDtos.cs:429](../../../../src/Meridian.Contracts/FundStructure/FundStructureDtos.cs#L429) |  |
-| <code>FundAssignment</code> | [src/Meridian.Contracts/FundStructure/FundStructureDtos.cs:430](../../../../src/Meridian.Contracts/FundStructure/FundStructureDtos.cs#L430) |  |
-| <code>EntityAssignment</code> | [src/Meridian.Contracts/FundStructure/FundStructureDtos.cs:431](../../../../src/Meridian.Contracts/FundStructure/FundStructureDtos.cs#L431) |  |
-| <code>AccountLedgerReference</code> | [src/Meridian.Contracts/FundStructure/FundStructureDtos.cs:432](../../../../src/Meridian.Contracts/FundStructure/FundStructureDtos.cs#L432) |  |
-| <code>Unassigned</code> | [src/Meridian.Contracts/FundStructure/FundStructureDtos.cs:433](../../../../src/Meridian.Contracts/FundStructure/FundStructureDtos.cs#L433) |  |
-
-## LedgerMappingWorkbenchDto
-
-Qualified name: <code>Meridian.Contracts.FundStructure.LedgerMappingWorkbenchDto</code>. Kind: `record`.
-
-Source: [src/Meridian.Contracts/FundStructure/FundStructureDtos.cs:462](../../../../src/Meridian.Contracts/FundStructure/FundStructureDtos.cs#L462).
-
-```csharp
-public sealed record LedgerMappingWorkbenchDto(DateTimeOffset AsOf, OrganizationSummaryDto? Organization, BusinessSummaryDto? Business, int AccountCount, int MappedAccountCount, int UnmappedAccountCount, IReadOnlyList<LedgerGroupSummaryDto> LedgerGroups, IReadOnlyList<LedgerMappingAccountDto> Accounts, FundStructureSharedDataAccessDto? SharedDataAccess = null);
 ```

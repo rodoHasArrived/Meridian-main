@@ -6,6 +6,30 @@
 
 Each entry retains source-declared members and XML summaries. See the index for lexical scope limitations.
 
+## CredentialManagementPage
+
+Qualified name: <code>Meridian.Wpf.Views.CredentialManagementPage</code>. Kind: `class`.
+
+Source: [src/Meridian.Wpf/Views/CredentialManagementPage.xaml.cs:12](../../../../src/Meridian.Wpf/Views/CredentialManagementPage.xaml.cs#L12).
+
+Credential Management page: lists all provider API credentials, supports add/edit/remove/test flows. All logic lives in CredentialManagementViewModel.
+
+```csharp
+public partial class CredentialManagementPage : Page
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public CredentialManagementPage(CredentialManagementViewModel viewModel, WpfServices.NavigationService navigationService);</code> | [src/Meridian.Wpf/Views/CredentialManagementPage.xaml.cs:17](../../../../src/Meridian.Wpf/Views/CredentialManagementPage.xaml.cs#L17) |  |
+
+Source: [src/Meridian.Wpf/Views/Pages.cs:102](../../../../src/Meridian.Wpf/Views/Pages.cs#L102).
+
+```csharp
+public partial class CredentialManagementPage : Page
+```
+
 ## DashboardPage
 
 Qualified name: <code>Meridian.Wpf.Views.DashboardPage</code>. Kind: `class`.
@@ -1023,21 +1047,3 @@ Declared public members:
 | Declaration | Source | Summary |
 | --- | --- | --- |
 | <code>public OperationsContinuityPage(OperationsContinuityViewModel viewModel);</code> | [src/Meridian.Wpf/Views/OperationsContinuityPage.xaml.cs:15](../../../../src/Meridian.Wpf/Views/OperationsContinuityPage.xaml.cs#L15) |  |
-
-## OperationsRecordReleasePage
-
-Qualified name: <code>Meridian.Wpf.Views.OperationsRecordReleasePage</code>. Kind: `class`.
-
-Source: [src/Meridian.Wpf/Views/OperationsRecordReleasePage.xaml.cs:11](../../../../src/Meridian.Wpf/Views/OperationsRecordReleasePage.xaml.cs#L11).
-
-Provides the desktop page to follow the release path from source data through accounting record to report pack.
-
-```csharp
-public partial class OperationsRecordReleasePage : Page
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public OperationsRecordReleasePage(OperationsRecordReleaseViewModel viewModel);</code> | [src/Meridian.Wpf/Views/OperationsRecordReleasePage.xaml.cs:15](../../../../src/Meridian.Wpf/Views/OperationsRecordReleasePage.xaml.cs#L15) |  |

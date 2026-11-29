@@ -6,6 +6,40 @@
 
 Each entry retains source-declared members and XML summaries. See the index for lexical scope limitations.
 
+## IntegrationStagingRecordDto
+
+Qualified name: <code>Meridian.Contracts.Integrations.IntegrationStagingRecordDto</code>. Kind: `record`.
+
+Source: [src/Meridian.Contracts/Integrations/ProviderIntegrationContracts.cs:411](../../../../src/Meridian.Contracts/Integrations/ProviderIntegrationContracts.cs#L411).
+
+```csharp
+public sealed record IntegrationStagingRecordDto(string StagingRecordId, string SyncRunId, string ConnectionId, ProviderCapabilityKindDto Capability, string RawPayloadId, string? SourceRecordId, string DedupeKey, JsonElement MappedRecord, IReadOnlyList<ValidationIssueDto> ValidationWarnings, ProviderIntegrationProcessingStatusDto Status, DateTimeOffset CreatedAt);
+```
+
+## IntegrationTypeDto
+
+Qualified name: <code>Meridian.Contracts.Integrations.IntegrationTypeDto</code>. Kind: `enum`.
+
+Source: [src/Meridian.Contracts/Integrations/ProviderIntegrationContracts.cs:7](../../../../src/Meridian.Contracts/Integrations/ProviderIntegrationContracts.cs#L7).
+
+```csharp
+public enum IntegrationTypeDto
+```
+
+Enum declarations:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>Rest = 0</code> | [src/Meridian.Contracts/Integrations/ProviderIntegrationContracts.cs:9](../../../../src/Meridian.Contracts/Integrations/ProviderIntegrationContracts.cs#L9) |  |
+| <code>OpenApiRest = 1</code> | [src/Meridian.Contracts/Integrations/ProviderIntegrationContracts.cs:10](../../../../src/Meridian.Contracts/Integrations/ProviderIntegrationContracts.cs#L10) |  |
+| <code>GraphQl = 2</code> | [src/Meridian.Contracts/Integrations/ProviderIntegrationContracts.cs:11](../../../../src/Meridian.Contracts/Integrations/ProviderIntegrationContracts.cs#L11) |  |
+| <code>Webhook = 3</code> | [src/Meridian.Contracts/Integrations/ProviderIntegrationContracts.cs:12](../../../../src/Meridian.Contracts/Integrations/ProviderIntegrationContracts.cs#L12) |  |
+| <code>SftpFile = 4</code> | [src/Meridian.Contracts/Integrations/ProviderIntegrationContracts.cs:13](../../../../src/Meridian.Contracts/Integrations/ProviderIntegrationContracts.cs#L13) |  |
+| <code>ManualUpload = 5</code> | [src/Meridian.Contracts/Integrations/ProviderIntegrationContracts.cs:14](../../../../src/Meridian.Contracts/Integrations/ProviderIntegrationContracts.cs#L14) |  |
+| <code>Hybrid = 6</code> | [src/Meridian.Contracts/Integrations/ProviderIntegrationContracts.cs:15](../../../../src/Meridian.Contracts/Integrations/ProviderIntegrationContracts.cs#L15) |  |
+| <code>StreamingTemplate = 7</code> | [src/Meridian.Contracts/Integrations/ProviderIntegrationContracts.cs:16](../../../../src/Meridian.Contracts/Integrations/ProviderIntegrationContracts.cs#L16) |  |
+| <code>CertifiedTradingAdapter = 8</code> | [src/Meridian.Contracts/Integrations/ProviderIntegrationContracts.cs:17](../../../../src/Meridian.Contracts/Integrations/ProviderIntegrationContracts.cs#L17) |  |
+
 ## IProviderIntegrationActorFlagStore
 
 Qualified name: <code>Meridian.Contracts.Integrations.IProviderIntegrationActorFlagStore</code>. Kind: `interface`.
@@ -742,24 +776,4 @@ Source: [src/Meridian.Contracts/Integrations/ProviderIntegrationContracts.cs:354
 
 ```csharp
 public sealed record ProviderIntegrationQuarantineReviewDto(string ConnectionId, IReadOnlyList<string> SyncRunIds, IReadOnlyList<QuarantinedRecordDto> Records, IReadOnlyList<ProviderIntegrationQuarantineIssueGroupDto> IssueGroups, IReadOnlyList<ProviderIntegrationQuarantineDecisionDto> Decisions, int TotalQuarantinedRecords, int CriticalIssueCount, int WarningIssueCount, int PendingReviewRecordCount, int DecisionedRecordCount, int ReplayRequestedRecordCount, int IgnoredRecordCount, int CashPositionCandidateCount);
-```
-
-## ProviderIntegrationReconciliationHandoffHistoryDto
-
-Qualified name: <code>Meridian.Contracts.Integrations.ProviderIntegrationReconciliationHandoffHistoryDto</code>. Kind: `record`.
-
-Source: [src/Meridian.Contracts/Integrations/ProviderIntegrationContracts.cs:540](../../../../src/Meridian.Contracts/Integrations/ProviderIntegrationContracts.cs#L540).
-
-```csharp
-public sealed record ProviderIntegrationReconciliationHandoffHistoryDto(string ConnectionId, IReadOnlyList<ProviderIntegrationReconciliationHandoffRecordDto> Records, int TotalRecords, int HandoffCount, DateTimeOffset? LastRequestedAt);
-```
-
-## ProviderIntegrationReconciliationHandoffRecordDto
-
-Qualified name: <code>Meridian.Contracts.Integrations.ProviderIntegrationReconciliationHandoffRecordDto</code>. Kind: `record`.
-
-Source: [src/Meridian.Contracts/Integrations/ProviderIntegrationContracts.cs:502](../../../../src/Meridian.Contracts/Integrations/ProviderIntegrationContracts.cs#L502).
-
-```csharp
-public sealed record ProviderIntegrationReconciliationHandoffRecordDto(string HandoffId, string ConnectionId, string SyncRunId, string StagingRecordId, ProviderCapabilityKindDto Capability, string PromotionTarget, string RequestedBy, DateTimeOffset RequestedAt, string ApprovalEvidenceId, string? Note, string? ProviderAccountId, string? InternalAccountId, string? InternalSecurityId, string? SecurityRoute, IReadOnlyList<ValidationIssueDto> Issues);
 ```

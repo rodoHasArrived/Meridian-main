@@ -1,11 +1,11 @@
 {
-  "total_files": 1296,
+  "total_files": 1297,
   "orphaned_count": 379,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 297,
   "health_score": 86,
-  "signal_digest": "sha256:00595fc1f82463f540711725d21728ea1760f2da391a92ac4e73b1146d259f63",
+  "signal_digest": "sha256:3ef51ce1d4ae2c356c87ea0de75c5af2e23f3d480f2a58cd2e9eefcb4229d2de",
   "orphaned_files": [
     ".agents/skills/meridian-blueprint/SKILL.md",
     ".agents/skills/meridian-brainstorm/SKILL.md",
@@ -2675,6 +2675,13 @@
     },
     {
       "path": "docs/engineering/plans/desktop-workstation-screen-blueprint.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/engineering/plans/entity-master-adoption-plan.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",

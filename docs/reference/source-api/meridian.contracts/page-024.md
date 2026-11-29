@@ -6,6 +6,34 @@
 
 Each entry retains source-declared members and XML summaries. See the index for lexical scope limitations.
 
+## BondComparisonSnapshotDto
+
+Qualified name: <code>Meridian.Contracts.FixedIncome.BondComparisonSnapshotDto</code>. Kind: `record`.
+
+Source: [src/Meridian.Contracts/FixedIncome/BondPortfolioWorkflowDtos.cs:9](../../../../src/Meridian.Contracts/FixedIncome/BondPortfolioWorkflowDtos.cs#L9).
+
+```csharp
+public sealed record BondComparisonSnapshotDto(BondComparisonRequest Request, BondComparisonResult Result);
+```
+
+## BondConnectionCapabilityDto
+
+Qualified name: <code>Meridian.Contracts.FixedIncome.BondConnectionCapabilityDto</code>. Kind: `record`.
+
+Source: [src/Meridian.Contracts/FixedIncome/BondMarketDataContracts.cs:98](../../../../src/Meridian.Contracts/FixedIncome/BondMarketDataContracts.cs#L98).
+
+Configured connectivity, contractual entitlement and proof are independent facts.
+
+```csharp
+public sealed record BondConnectionCapabilityDto(string ConnectionId, string ProviderId, string Capability, bool Implemented, bool Configured, bool? Entitled, BondProviderEvidenceStatus EvidenceStatus, DateTimeOffset? VerifiedAtUtc, string? VerificationEvidence, IReadOnlyList<string> Blockers)
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public bool Usable =&gt; …;</code> | [src/Meridian.Contracts/FixedIncome/BondMarketDataContracts.cs:110](../../../../src/Meridian.Contracts/FixedIncome/BondMarketDataContracts.cs#L110) |  |
+
 ## BondContractualEconomics
 
 Qualified name: <code>Meridian.Contracts.FixedIncome.BondContractualEconomics</code>. Kind: `class`.
@@ -693,26 +721,4 @@ A source observation deliberately bound to one bond&#x27;s contractual reset, se
 
 ```csharp
 public sealed record BondObservedFixingCandidate(Guid SecurityId, long SecurityVersion, string IndexName, DateOnly ResetDate, decimal RateFraction, SecurityRateObservationDto Observation, string RecordedBy, string Justification);
-```
-
-## BondObservedFixingJsonContext
-
-Qualified name: <code>Meridian.Contracts.FixedIncome.BondObservedFixingJsonContext</code>. Kind: `class`.
-
-Source: [src/Meridian.Contracts/FixedIncome/BondObservedFixings.cs:28](../../../../src/Meridian.Contracts/FixedIncome/BondObservedFixings.cs#L28).
-
-```csharp
-public sealed partial class BondObservedFixingJsonContext : JsonSerializerContext;
-```
-
-## BondObservedFixingReceipt
-
-Qualified name: <code>Meridian.Contracts.FixedIncome.BondObservedFixingReceipt</code>. Kind: `record`.
-
-Source: [src/Meridian.Contracts/FixedIncome/BondObservedFixings.cs:12](../../../../src/Meridian.Contracts/FixedIncome/BondObservedFixings.cs#L12).
-
-Immutable observed-reset evidence. Calculations must explicitly select ReceiptId.
-
-```csharp
-public sealed record BondObservedFixingReceipt(Guid ReceiptId, BondObservedFixingCandidate Fixing, DateTimeOffset RecordedAt, string ContentSha256);
 ```

@@ -6,6 +6,42 @@
 
 Each entry retains source-declared members and XML summaries. See the index for lexical scope limitations.
 
+## SecurityTermsProjectionReadDto
+
+Qualified name: <code>Meridian.Contracts.SecurityMaster.SecurityTermsProjectionReadDto</code>. Kind: `record`.
+
+Source: [src/Meridian.Contracts/SecurityMaster/SecurityTermsProjectionReadDtos.cs:18](../../../../src/Meridian.Contracts/SecurityMaster/SecurityTermsProjectionReadDtos.cs#L18).
+
+One security&#x27;s relational terms projection, read generically from the projection registry rather than through a per-class typed row. Served for any registry-projected asset class, including the classes that have no typed reader. Column names are the SQL column names; the column set and order are the registry descriptor&#x27;s, so the shape follows the table.
+
+```csharp
+public sealed record SecurityTermsProjectionReadDto(Guid SecurityId, string AssetClass, string TableName, IReadOnlyDictionary<string, JsonElement> Columns, IReadOnlyList<SecurityTermsProjectionChildRowsDto> ChildTables, IReadOnlyList<SecurityTermsProjectionSatelliteRowDto> SatelliteTables);
+```
+
+## SecurityTermsProjectionReadJsonContext
+
+Qualified name: <code>Meridian.Contracts.SecurityMaster.SecurityTermsProjectionReadJsonContext</code>. Kind: `class`.
+
+Source: [src/Meridian.Contracts/SecurityMaster/SecurityTermsProjectionReadDtos.cs:39](../../../../src/Meridian.Contracts/SecurityMaster/SecurityTermsProjectionReadDtos.cs#L39).
+
+Provides source-generated JSON metadata for the generic registry projection read.
+
+```csharp
+public sealed partial class SecurityTermsProjectionReadJsonContext : JsonSerializerContext;
+```
+
+## SecurityTermsProjectionSatelliteRowDto
+
+Qualified name: <code>Meridian.Contracts.SecurityMaster.SecurityTermsProjectionSatelliteRowDto</code>. Kind: `record`.
+
+Source: [src/Meridian.Contracts/SecurityMaster/SecurityTermsProjectionReadDtos.cs:32](../../../../src/Meridian.Contracts/SecurityMaster/SecurityTermsProjectionReadDtos.cs#L32).
+
+The row one satellite projection table holds for a security, or null when it holds none.
+
+```csharp
+public sealed record SecurityTermsProjectionSatelliteRowDto(string TableName, IReadOnlyDictionary<string, JsonElement>? Row);
+```
+
 ## SecurityTermsUpgradeKind
 
 Qualified name: <code>Meridian.Contracts.SecurityMaster.SecurityTermsUpgradeKind</code>. Kind: `enum`.
@@ -24,6 +60,44 @@ Enum declarations:
 | --- | --- | --- |
 | <code>Identity = 0</code> | [src/Meridian.Contracts/SecurityMaster/SecurityAssetClassTermsUpgrade.cs:10](../../../../src/Meridian.Contracts/SecurityMaster/SecurityAssetClassTermsUpgrade.cs#L10) | A version-n payload already reads correctly as version n+1; the reader keeps the stored element. |
 | <code>Transform = 1</code> | [src/Meridian.Contracts/SecurityMaster/SecurityAssetClassTermsUpgrade.cs:13](../../../../src/Meridian.Contracts/SecurityMaster/SecurityAssetClassTermsUpgrade.cs#L13) | The step rewrites the payload in memory (a rename, a retype, a new default) and ships in and out fixtures. |
+
+## SecurityTermsValidTime
+
+Qualified name: <code>Meridian.Contracts.SecurityMaster.SecurityTermsValidTime</code>. Kind: `class`.
+
+Source: [src/Meridian.Contracts/SecurityMaster/SecurityTermsValidTime.cs:60](../../../../src/Meridian.Contracts/SecurityMaster/SecurityTermsValidTime.cs#L60).
+
+The ADR-034 valid-time rule, shared by every reader so they cannot disagree.
+
+```csharp
+public static class SecurityTermsValidTime
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public static DateTimeOffset? ReadValidFrom(JsonElement metadata) =&gt; …;</code> | [src/Meridian.Contracts/SecurityMaster/SecurityTermsValidTime.cs:63](../../../../src/Meridian.Contracts/SecurityMaster/SecurityTermsValidTime.cs#L63) | The recorded valid-from in an event&#x27;s metadata, or null on events written before ADR-034. |
+| <code>public static bool EconomicallyEqual(SecurityEconomicDefinitionRecord left, SecurityEconomicDefinitionRecord right);</code> | [src/Meridian.Contracts/SecurityMaster/SecurityTermsValidTime.cs:76](../../../../src/Meridian.Contracts/SecurityMaster/SecurityTermsValidTime.cs#L76) | True when two states carry the same economics (asset class, currency, common, economic and retained asset-specific terms). An amendment that only changed identifiers or display data is economically equal to its predecessor, so it does not start a new economic period. |
+| <code>public static IReadOnlyList&lt;SecurityValidTimeAssertion&gt; Assign(IEnumerable&lt;(long StreamVersion, DateTimeOffset RecordedAt, DateTimeOffset ValidFrom)&gt; events);</code> | [src/Meridian.Contracts/SecurityMaster/SecurityTermsValidTime.cs:100](../../../../src/Meridian.Contracts/SecurityMaster/SecurityTermsValidTime.cs#L100) | Places each event on the valid-time axis. For each distinct valid-from, the latest recording (highest stream version) governs and earlier recordings at that valid-from are superseded by it. A governing assertion holds until the next later governing valid-from. |
+
+## SecurityTermsValidTimeSegment
+
+Qualified name: <code>Meridian.Contracts.SecurityMaster.SecurityTermsValidTimeSegment</code>. Kind: `record`.
+
+Source: [src/Meridian.Contracts/SecurityMaster/SecurityTermsValidTime.cs:26](../../../../src/Meridian.Contracts/SecurityMaster/SecurityTermsValidTime.cs#L26).
+
+One governing period of a security&#x27;s terms: the full economic state that applied over &#91;ValidFrom, ValidTo), as known at the time of the read.
+
+```csharp
+public sealed record SecurityTermsValidTimeSegment(Guid SecurityId, long StreamVersion, DateTimeOffset RecordedAt, DateTimeOffset ValidFrom, DateTimeOffset? ValidTo, SecurityEconomicDefinitionRecord Definition)
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public bool Covers(DateTimeOffset instant) =&gt; …;</code> | [src/Meridian.Contracts/SecurityMaster/SecurityTermsValidTime.cs:35](../../../../src/Meridian.Contracts/SecurityMaster/SecurityTermsValidTime.cs#L35) | True when instant falls inside &#91;ValidFrom, ValidTo). |
 
 ## SecurityUnderlyingGraphDto
 
@@ -207,6 +281,24 @@ Enum declarations:
 | <code>ReconciliationBreakIntake = 3</code> | [src/Meridian.Contracts/SecurityMaster/SecurityValidationDtos.cs:44](../../../../src/Meridian.Contracts/SecurityMaster/SecurityValidationDtos.cs#L44) |  |
 | <code>ReportPackEvidence = 4</code> | [src/Meridian.Contracts/SecurityMaster/SecurityValidationDtos.cs:45](../../../../src/Meridian.Contracts/SecurityMaster/SecurityValidationDtos.cs#L45) |  |
 | <code>OverrideApproval = 5</code> | [src/Meridian.Contracts/SecurityMaster/SecurityValidationDtos.cs:46](../../../../src/Meridian.Contracts/SecurityMaster/SecurityValidationDtos.cs#L46) |  |
+
+## SecurityValidTimeAssertion
+
+Qualified name: <code>Meridian.Contracts.SecurityMaster.SecurityValidTimeAssertion</code>. Kind: `record`.
+
+Source: [src/Meridian.Contracts/SecurityMaster/SecurityTermsValidTime.cs:11](../../../../src/Meridian.Contracts/SecurityMaster/SecurityTermsValidTime.cs#L11).
+
+One economic event&#x27;s place on the ADR-034 valid-time axis: it asserts the security&#x27;s full state over &#91;ValidFrom, ValidTo), or never governs when a later recording with the same valid-from replaced it (SupersededByStreamVersion).
+
+```csharp
+public sealed record SecurityValidTimeAssertion(long StreamVersion, DateTimeOffset RecordedAt, DateTimeOffset ValidFrom, DateTimeOffset? ValidTo, long? SupersededByStreamVersion)
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public bool Governs =&gt; …;</code> | [src/Meridian.Contracts/SecurityMaster/SecurityTermsValidTime.cs:19](../../../../src/Meridian.Contracts/SecurityMaster/SecurityTermsValidTime.cs#L19) | True when the assertion governs some period (no later recording replaced it). |
 
 ## SecurityValuationAccountingTreatment
 
@@ -539,6 +631,7 @@ Declared public members:
 | <code>[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public SecurityCashFlowBlockerDto? Blocker { get; init; }</code> | [src/Meridian.Contracts/SecurityMaster/SecurityMasterCashFlow.cs:372](../../../../src/Meridian.Contracts/SecurityMaster/SecurityMasterCashFlow.cs#L372) | Typed capability refusal; null on successful and older projections. |
 | <code>[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public StructuredCashFlowScheduleEvidence? ScheduleEvidence { get; init; }</code> | [src/Meridian.Contracts/SecurityMaster/SecurityMasterCashFlow.cs:376](../../../../src/Meridian.Contracts/SecurityMaster/SecurityMasterCashFlow.cs#L376) | Calendar and kernel evidence for a declared projection; absent on legacy projections. |
 | <code>[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public IReadOnlyList&lt;Meridian.Contracts.FixedIncome.BondCalculationInput&gt;? InputManifest { get; init; }</code> | [src/Meridian.Contracts/SecurityMaster/SecurityMasterCashFlow.cs:380](../../../../src/Meridian.Contracts/SecurityMaster/SecurityMasterCashFlow.cs#L380) | Exact dependencies selected by the context-aware calculation path. |
+| <code>[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public IReadOnlyList&lt;StructuredCashFlowTermsPeriod&gt;? TermsPeriods { get; init; }</code> | [src/Meridian.Contracts/SecurityMaster/SecurityMasterCashFlow.cs:388](../../../../src/Meridian.Contracts/SecurityMaster/SecurityMasterCashFlow.cs#L388) | ADR-034: the valid-time term periods a period-correct schedule was composed from, each row taking the terms valid at its accrual start. Null when the terms never changed in valid time, so the schedule was projected from one set of terms exactly as before. |
 
 ## StructuredCashFlowResetFixing
 
@@ -691,6 +784,18 @@ Declared public members:
 | <code>public bool HasStepCouponSchedule =&gt; …;</code> | [src/Meridian.Contracts/SecurityMaster/StructuredCashFlowTerms.cs:91](../../../../src/Meridian.Contracts/SecurityMaster/StructuredCashFlowTerms.cs#L91) | True when a dated step-coupon schedule was resolved from the terms. |
 | <code>public decimal? CouponRateAsOf(DateOnly asOf);</code> | [src/Meridian.Contracts/SecurityMaster/StructuredCashFlowTerms.cs:99](../../../../src/Meridian.Contracts/SecurityMaster/StructuredCashFlowTerms.cs#L99) | Returns the coupon rate payable on asOf — for step coupons the latest scheduled step effective on or before that day, otherwise the scalar CouponRate. This is what makes a step-rate bond computable instead of a classified-but-inert label: accrual and projection math can ask for the rate per period. |
 
+## StructuredCashFlowTermsPeriod
+
+Qualified name: <code>Meridian.Contracts.SecurityMaster.StructuredCashFlowTermsPeriod</code>. Kind: `record`.
+
+Source: [src/Meridian.Contracts/SecurityMaster/SecurityMasterCashFlow.cs:395](../../../../src/Meridian.Contracts/SecurityMaster/SecurityMasterCashFlow.cs#L395).
+
+One ADR-034 valid-time period a period-correct schedule used: the economic event (by stream version) whose full state applied over &#91;ValidFrom, ValidTo).
+
+```csharp
+public sealed record StructuredCashFlowTermsPeriod(long StreamVersion, DateTimeOffset ValidFrom, DateTimeOffset? ValidTo);
+```
+
 ## StructuredCashFlowTermsResolver
 
 Qualified name: <code>Meridian.Contracts.SecurityMaster.StructuredCashFlowTermsResolver</code>. Kind: `class`.
@@ -735,106 +840,3 @@ One legacy securitised row the report proposes to re-model as StructuredCredit. 
 ```csharp
 public sealed record StructuredCreditReclassificationCandidateDto(Guid SecurityId, string DisplayName, string PrimaryIdentifierKind, string PrimaryIdentifierValue, string SourceAssetClass, string SourceLabel, StructuredCreditReclassificationDisposition Disposition, string? ProposedKind, JsonElement DerivedAssetSpecificTerms, IReadOnlyList<StructuredCreditReclassificationBlockerDto> Blockers);
 ```
-
-## StructuredCreditReclassificationDisposition
-
-Qualified name: <code>Meridian.Contracts.SecurityMaster.StructuredCreditReclassificationDisposition</code>. Kind: `enum`.
-
-Source: [src/Meridian.Contracts/SecurityMaster/SecurityMasterStructuredCreditReclassification.cs:12](../../../../src/Meridian.Contracts/SecurityMaster/SecurityMasterStructuredCreditReclassification.cs#L12).
-
-Whether a legacy securitised row can be re-modelled as StructuredCredit from the terms it already carries (ADR-022). Blocked rows list what the operator still has to supply.
-
-```csharp
-public enum StructuredCreditReclassificationDisposition
-```
-
-Enum declarations:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>Ready</code> | [src/Meridian.Contracts/SecurityMaster/SecurityMasterStructuredCreditReclassification.cs:14](../../../../src/Meridian.Contracts/SecurityMaster/SecurityMasterStructuredCreditReclassification.cs#L14) |  |
-| <code>Blocked</code> | [src/Meridian.Contracts/SecurityMaster/SecurityMasterStructuredCreditReclassification.cs:15](../../../../src/Meridian.Contracts/SecurityMaster/SecurityMasterStructuredCreditReclassification.cs#L15) |  |
-
-## StructuredCreditReclassificationReportDto
-
-Qualified name: <code>Meridian.Contracts.SecurityMaster.StructuredCreditReclassificationReportDto</code>. Kind: `record`.
-
-Source: [src/Meridian.Contracts/SecurityMaster/SecurityMasterStructuredCreditReclassification.cs:47](../../../../src/Meridian.Contracts/SecurityMaster/SecurityMasterStructuredCreditReclassification.cs#L47).
-
-Report-first inventory of the active securitised rows still homed on Bond or CustomAsset (ADR-022). Building the report changes nothing; applying a proposal is a separate governed amendment.
-
-```csharp
-public sealed record StructuredCreditReclassificationReportDto(DateTimeOffset GeneratedAt, int SecuritiesScanned, int UnreadableCount, int CandidateCount, int ReadyCount, int BlockedCount, IReadOnlyList<StructuredCreditReclassificationCandidateDto> Candidates);
-```
-
-## StructuredFactorScheduleEntry
-
-Qualified name: <code>Meridian.Contracts.SecurityMaster.StructuredFactorScheduleEntry</code>. Kind: `record`.
-
-Source: [src/Meridian.Contracts/SecurityMaster/SecurityMasterCashFlow.cs:67](../../../../src/Meridian.Contracts/SecurityMaster/SecurityMasterCashFlow.cs#L67).
-
-A single typed factor-schedule point: the outstanding pool factor effective on AsOfDate. Replaces the free-text &quot;factor schedule&quot; term for structured (factor-based) instruments so amortization can be seeded from a dated schedule rather than a single scalar factor.
-
-```csharp
-public sealed record StructuredFactorScheduleEntry(DateOnly AsOfDate, decimal Factor);
-```
-
-## StructuredPrincipalScheduleEntry
-
-Qualified name: <code>Meridian.Contracts.SecurityMaster.StructuredPrincipalScheduleEntry</code>. Kind: `record`.
-
-Source: [src/Meridian.Contracts/SecurityMaster/SecurityMasterCashFlow.cs:72](../../../../src/Meridian.Contracts/SecurityMaster/SecurityMasterCashFlow.cs#L72).
-
-A contractual principal payment retained from the security&#x27;s economic terms.
-
-```csharp
-public sealed record StructuredPrincipalScheduleEntry(DateOnly PaymentDate, decimal Amount);
-```
-
-## StructuredStepCouponEntry
-
-Qualified name: <code>Meridian.Contracts.SecurityMaster.StructuredStepCouponEntry</code>. Kind: `record`.
-
-Source: [src/Meridian.Contracts/SecurityMaster/StructuredCashFlowTerms.cs:126](../../../../src/Meridian.Contracts/SecurityMaster/StructuredCashFlowTerms.cs#L126).
-
-One dated coupon-rate step resolved from a bond&#x27;s stepSchedule: the annual rate payable from EffectiveDate until the next entry&#x27;s effective date (or maturity).
-
-```csharp
-public sealed record StructuredStepCouponEntry(DateOnly EffectiveDate, decimal Rate);
-```
-
-## SubscriptionCorporateActionTerms
-
-Qualified name: <code>Meridian.Contracts.SecurityMaster.SubscriptionCorporateActionTerms</code>. Kind: `record`.
-
-Source: [src/Meridian.Contracts/SecurityMaster/CorporateActionTerms.cs:185](../../../../src/Meridian.Contracts/SecurityMaster/CorporateActionTerms.cs#L185).
-
-Holder pays to receive units (rights issue, rights exercise).
-
-```csharp
-public sealed record SubscriptionCorporateActionTerms(string EventType, decimal? PricePerUnit, decimal? RightsPerHeldUnit, Guid? RightsSecurityId, Guid? SuccessorSecurityId, decimal? UnitsPerRight) : CorporateActionTerms(EventType);
-```
-
-## TradingParametersDto
-
-Qualified name: <code>Meridian.Contracts.SecurityMaster.TradingParametersDto</code>. Kind: `record`.
-
-Source: [src/Meridian.Contracts/SecurityMaster/SecurityDtos.cs:152](../../../../src/Meridian.Contracts/SecurityMaster/SecurityDtos.cs#L152).
-
-Trading parameters for an instrument, used for order validation and fill-price rounding.
-
-```csharp
-public sealed record TradingParametersDto(Guid SecurityId, decimal? LotSize, decimal? TickSize, decimal? ContractMultiplier, decimal? MarginRequirementPct, string? TradingHoursUtc, decimal? CircuitBreakerThresholdPct, DateTimeOffset AsOf)
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public bool? IsMarginable { get; init; }</code> | [src/Meridian.Contracts/SecurityMaster/SecurityDtos.cs:162](../../../../src/Meridian.Contracts/SecurityMaster/SecurityDtos.cs#L162) |  |
-| <code>public bool? IsShortable { get; init; }</code> | [src/Meridian.Contracts/SecurityMaster/SecurityDtos.cs:163](../../../../src/Meridian.Contracts/SecurityMaster/SecurityDtos.cs#L163) |  |
-| <code>public bool? IsEasyToBorrow { get; init; }</code> | [src/Meridian.Contracts/SecurityMaster/SecurityDtos.cs:164](../../../../src/Meridian.Contracts/SecurityMaster/SecurityDtos.cs#L164) |  |
-| <code>public bool? IsFractionable { get; init; }</code> | [src/Meridian.Contracts/SecurityMaster/SecurityDtos.cs:165](../../../../src/Meridian.Contracts/SecurityMaster/SecurityDtos.cs#L165) |  |
-| <code>public decimal? MinimumOrderSize { get; init; }</code> | [src/Meridian.Contracts/SecurityMaster/SecurityDtos.cs:166](../../../../src/Meridian.Contracts/SecurityMaster/SecurityDtos.cs#L166) |  |
-| <code>public decimal? MinimumTradeIncrement { get; init; }</code> | [src/Meridian.Contracts/SecurityMaster/SecurityDtos.cs:167](../../../../src/Meridian.Contracts/SecurityMaster/SecurityDtos.cs#L167) |  |
-| <code>public decimal? PriceIncrement { get; init; }</code> | [src/Meridian.Contracts/SecurityMaster/SecurityDtos.cs:168](../../../../src/Meridian.Contracts/SecurityMaster/SecurityDtos.cs#L168) |  |

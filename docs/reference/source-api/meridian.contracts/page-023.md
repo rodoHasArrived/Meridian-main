@@ -6,6 +6,51 @@
 
 Each entry retains source-declared members and XML summaries. See the index for lexical scope limitations.
 
+## ExportPresetFormat
+
+Qualified name: <code>Meridian.Contracts.Export.ExportPresetFormat</code>. Kind: `enum`.
+
+Source: [src/Meridian.Contracts/Export/ExportPreset.cs:233](../../../../src/Meridian.Contracts/Export/ExportPreset.cs#L233).
+
+Supported export formats for presets.
+
+```csharp
+public enum ExportPresetFormat : byte
+```
+
+Enum declarations:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>Parquet</code> | [src/Meridian.Contracts/Export/ExportPreset.cs:236](../../../../src/Meridian.Contracts/Export/ExportPreset.cs#L236) | Apache Parquet columnar format. |
+| <code>Csv</code> | [src/Meridian.Contracts/Export/ExportPreset.cs:238](../../../../src/Meridian.Contracts/Export/ExportPreset.cs#L238) | Comma-separated values. |
+| <code>Jsonl</code> | [src/Meridian.Contracts/Export/ExportPreset.cs:240](../../../../src/Meridian.Contracts/Export/ExportPreset.cs#L240) | JSON Lines format. |
+| <code>Lean</code> | [src/Meridian.Contracts/Export/ExportPreset.cs:242](../../../../src/Meridian.Contracts/Export/ExportPreset.cs#L242) | QuantConnect Lean native format. |
+| <code>Xlsx</code> | [src/Meridian.Contracts/Export/ExportPreset.cs:244](../../../../src/Meridian.Contracts/Export/ExportPreset.cs#L244) | Microsoft Excel XLSX format. |
+| <code>Sql</code> | [src/Meridian.Contracts/Export/ExportPreset.cs:246](../../../../src/Meridian.Contracts/Export/ExportPreset.cs#L246) | SQL statements for database import. |
+| <code>Raw</code> | [src/Meridian.Contracts/Export/ExportPreset.cs:248](../../../../src/Meridian.Contracts/Export/ExportPreset.cs#L248) | Raw format (copy without conversion). |
+
+## ExportProgressEventArgs
+
+Qualified name: <code>Meridian.Contracts.Export.ExportProgressEventArgs</code>. Kind: `class`.
+
+Source: [src/Meridian.Contracts/Export/AnalysisExportModels.cs:9](../../../../src/Meridian.Contracts/Export/AnalysisExportModels.cs#L9).
+
+Reports export progress, the active symbol, processed rows, and elapsed time.
+
+```csharp
+public sealed class ExportProgressEventArgs : EventArgs
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public float Progress { get; set; }</code> | [src/Meridian.Contracts/Export/AnalysisExportModels.cs:11](../../../../src/Meridian.Contracts/Export/AnalysisExportModels.cs#L11) |  |
+| <code>public string? CurrentSymbol { get; set; }</code> | [src/Meridian.Contracts/Export/AnalysisExportModels.cs:12](../../../../src/Meridian.Contracts/Export/AnalysisExportModels.cs#L12) |  |
+| <code>public int RowsProcessed { get; set; }</code> | [src/Meridian.Contracts/Export/AnalysisExportModels.cs:13](../../../../src/Meridian.Contracts/Export/AnalysisExportModels.cs#L13) |  |
+| <code>public TimeSpan Elapsed { get; set; }</code> | [src/Meridian.Contracts/Export/AnalysisExportModels.cs:14](../../../../src/Meridian.Contracts/Export/AnalysisExportModels.cs#L14) |  |
+
 ## ExportTemplate
 
 Qualified name: <code>Meridian.Contracts.Export.ExportTemplate</code>. Kind: `class`.
@@ -794,31 +839,3 @@ Source: [src/Meridian.Contracts/FixedIncome/BondPortfolioWorkflowDtos.cs:7](../.
 ```csharp
 public sealed record BondComparisonResult(string RunId, string ModelVersion, BondCalculationContext Context, IReadOnlyList<BondWorkflowResult> Bonds, IReadOnlyList<string> Issues, bool IsComplete);
 ```
-
-## BondComparisonSnapshotDto
-
-Qualified name: <code>Meridian.Contracts.FixedIncome.BondComparisonSnapshotDto</code>. Kind: `record`.
-
-Source: [src/Meridian.Contracts/FixedIncome/BondPortfolioWorkflowDtos.cs:9](../../../../src/Meridian.Contracts/FixedIncome/BondPortfolioWorkflowDtos.cs#L9).
-
-```csharp
-public sealed record BondComparisonSnapshotDto(BondComparisonRequest Request, BondComparisonResult Result);
-```
-
-## BondConnectionCapabilityDto
-
-Qualified name: <code>Meridian.Contracts.FixedIncome.BondConnectionCapabilityDto</code>. Kind: `record`.
-
-Source: [src/Meridian.Contracts/FixedIncome/BondMarketDataContracts.cs:98](../../../../src/Meridian.Contracts/FixedIncome/BondMarketDataContracts.cs#L98).
-
-Configured connectivity, contractual entitlement and proof are independent facts.
-
-```csharp
-public sealed record BondConnectionCapabilityDto(string ConnectionId, string ProviderId, string Capability, bool Implemented, bool Configured, bool? Entitled, BondProviderEvidenceStatus EvidenceStatus, DateTimeOffset? VerifiedAtUtc, string? VerificationEvidence, IReadOnlyList<string> Blockers)
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public bool Usable =&gt; …;</code> | [src/Meridian.Contracts/FixedIncome/BondMarketDataContracts.cs:110](../../../../src/Meridian.Contracts/FixedIncome/BondMarketDataContracts.cs#L110) |  |

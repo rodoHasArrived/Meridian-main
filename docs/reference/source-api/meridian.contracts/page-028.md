@@ -6,6 +6,30 @@
 
 Each entry retains source-declared members and XML summaries. See the index for lexical scope limitations.
 
+## CustodianAccountDetailsDto
+
+Qualified name: <code>Meridian.Contracts.FundStructure.CustodianAccountDetailsDto</code>. Kind: `record`.
+
+Source: [src/Meridian.Contracts/FundStructure/AccountManagementDtos.cs:485](../../../../src/Meridian.Contracts/FundStructure/AccountManagementDtos.cs#L485).
+
+Custodian-specific account details.
+
+```csharp
+public sealed record CustodianAccountDetailsDto(string? SubAccountNumber, string? DtcParticipantCode, string? CrestMemberCode, string? EuroclearAccountNumber, string? ClearstreamAccountNumber, string? PrimebrokerGiveupCode, string? SafekeepingLocation, string? ServiceAgreementReference);
+```
+
+## CustodianAccountDetailsEnvelopeDto
+
+Qualified name: <code>Meridian.Contracts.FundStructure.CustodianAccountDetailsEnvelopeDto</code>. Kind: `record`.
+
+Source: [src/Meridian.Contracts/FundStructure/AccountManagementDtos.cs:496](../../../../src/Meridian.Contracts/FundStructure/AccountManagementDtos.cs#L496).
+
+Polymorphic envelope for custodian account details.
+
+```csharp
+public sealed record CustodianAccountDetailsEnvelopeDto(CustodianAccountDetailsDto Details) : AccountDetailsDto;
+```
+
 ## CustodianHoldingSnapshotDto
 
 Qualified name: <code>Meridian.Contracts.FundStructure.CustodianHoldingSnapshotDto</code>. Kind: `record`.
@@ -582,24 +606,4 @@ Source: [src/Meridian.Contracts/FundStructure/FundStructureDtos.cs:561](../../..
 
 ```csharp
 public sealed record GovernanceCashFlowEntryDto(DateTimeOffset EventDate, decimal Amount, string Currency, string EventKind, string SourceKind, Guid AccountId, string AccountDisplayName, string? LedgerReference, string? Description, bool IsProjected, Guid? SecurityId = null, string? SecurityDisplayName = null, string? SecurityTypeName = null);
-```
-
-## GovernanceCashFlowLadderDto
-
-Qualified name: <code>Meridian.Contracts.FundStructure.GovernanceCashFlowLadderDto</code>. Kind: `record`.
-
-Source: [src/Meridian.Contracts/FundStructure/FundStructureDtos.cs:586](../../../../src/Meridian.Contracts/FundStructure/FundStructureDtos.cs#L586).
-
-```csharp
-public sealed record GovernanceCashFlowLadderDto(DateTimeOffset AsOf, DateTimeOffset WindowEnd, string Currency, int BucketDays, decimal TotalProjectedInflows, decimal TotalProjectedOutflows, decimal NetPosition, IReadOnlyList<GovernanceCashFlowBucketDto> Buckets);
-```
-
-## GovernanceCashFlowQuery
-
-Qualified name: <code>Meridian.Contracts.FundStructure.GovernanceCashFlowQuery</code>. Kind: `record`.
-
-Source: [src/Meridian.Contracts/FundStructure/FundStructureQueries.cs:68](../../../../src/Meridian.Contracts/FundStructure/FundStructureQueries.cs#L68).
-
-```csharp
-public sealed record GovernanceCashFlowQuery(GovernanceCashFlowScopeKindDto ScopeKind, Guid? OrganizationId = null, Guid? BusinessId = null, Guid? ClientId = null, Guid? FundId = null, Guid? SleeveId = null, Guid? VehicleId = null, Guid? InvestmentPortfolioId = null, Guid? AccountId = null, LedgerGroupId? LedgerGroupId = null, bool ActiveOnly = true, DateTimeOffset? AsOf = null, string? Currency = null, int HistoricalDays = 7, int ForecastDays = 7, int BucketDays = 7);
 ```

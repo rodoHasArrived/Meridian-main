@@ -83,13 +83,20 @@ Declared public members:
 
 Qualified name: <code>Meridian.Application.SecurityMaster.SecurityMasterRestatementDecision</code>. Kind: `record`.
 
-Source: [src/Meridian.Application/SecurityMaster/IPeriodAwareRestatementResolver.cs:34](../../../../src/Meridian.Application/SecurityMaster/IPeriodAwareRestatementResolver.cs#L34).
+Source: [src/Meridian.Application/SecurityMaster/IPeriodAwareRestatementResolver.cs:35](../../../../src/Meridian.Application/SecurityMaster/IPeriodAwareRestatementResolver.cs#L35).
 
 The restatement outcome a publish reports to the operator: whether a closed-period edit requires restatement, and the report packs proposed for it (the operator approves each via the existing governed report-pack restatement path; the workbench only proposes).
 
 ```csharp
-public sealed record SecurityMasterRestatementDecision(bool RestatementRequired, IReadOnlyList<RestatementCandidateDto> Candidates);
+public sealed record SecurityMasterRestatementDecision(bool RestatementRequired, IReadOnlyList<RestatementCandidateDto> Candidates)
 ```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public DateOnly? GovernedFrom { get; init; }</code> | [src/Meridian.Application/SecurityMaster/IPeriodAwareRestatementResolver.cs:40](../../../../src/Meridian.Application/SecurityMaster/IPeriodAwareRestatementResolver.cs#L40) | The first day the routed change governs (the period-lock routing date). |
+| <code>public DateOnly? GovernedUntil { get; init; }</code> | [src/Meridian.Application/SecurityMaster/IPeriodAwareRestatementResolver.cs:47](../../../../src/Meridian.Application/SecurityMaster/IPeriodAwareRestatementResolver.cs#L47) | ADR-034: the first day the change no longer governs, because a later valid-from recorded in the security&#x27;s terms takes over. Null when the change governs from GovernedFrom onwards, or when it was not recorded as an economic event (corporate actions, overlay-only edits). |
 
 ## SecurityMasterRevisionFieldBase
 
@@ -289,20 +296,23 @@ Declared public members:
 
 Qualified name: <code>Meridian.Application.SecurityMaster.SecurityMasterValidTimeQuery</code>. Kind: `class`.
 
-Source: [src/Meridian.Application/SecurityMaster/SecurityMasterValidTimeQuery.cs:26](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterValidTimeQuery.cs#L26).
+Source: [src/Meridian.Application/SecurityMaster/SecurityMasterValidTimeQuery.cs:25](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterValidTimeQuery.cs#L25).
 
 ADR-034 bitemporal term reads (review E1 / #3662 Phase 7, owner decision 2026-11-25: full valid time). Every economic event is a full-state assertion that holds from its valid-from (the request&#x27;s intended effective date, or the state&#x27;s own effective-from on events written before ADR-034) until the next later valid-from. Recording time is the event timestamp. &quot;Terms valid at V as known at T&quot; is the event recorded by T with the latest valid-from not after V; equal valid-froms resolve to the later recording, so a back-dated correction recorded later wins for the dates it covers without rewriting history.
 
 ```csharp
-public sealed class SecurityMasterValidTimeQuery
+public sealed class SecurityMasterValidTimeQuery : ISecurityTermsValidTimeReader
 ```
 
 Declared public members:
 
 | Declaration | Source | Summary |
 | --- | --- | --- |
-| <code>public SecurityMasterValidTimeQuery(ISecurityMasterEventStore events);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterValidTimeQuery.cs:30](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterValidTimeQuery.cs#L30) |  |
-| <code>public async Task&lt;SecurityTermsAsOf?&gt; GetAsync(Guid securityId, DateTimeOffset validAt, DateTimeOffset? knownAt = null, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterValidTimeQuery.cs:35](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterValidTimeQuery.cs#L35) |  |
+| <code>public SecurityMasterValidTimeQuery(ISecurityMasterEventStore events);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterValidTimeQuery.cs:29](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterValidTimeQuery.cs#L29) |  |
+| <code>public async Task&lt;SecurityTermsAsOf?&gt; GetAsync(Guid securityId, DateTimeOffset validAt, DateTimeOffset? knownAt = null, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterValidTimeQuery.cs:34](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterValidTimeQuery.cs#L34) |  |
+| <code>public async Task&lt;SecurityTermsValidTimeSegment?&gt; GetValidAtAsync(Guid securityId, DateTimeOffset validAt, DateTimeOffset? knownAt = null, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterValidTimeQuery.cs:66](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterValidTimeQuery.cs#L66) |  |
+| <code>public async Task&lt;IReadOnlyList&lt;SecurityTermsValidTimeSegment&gt;&gt; GetTimelineAsync(Guid securityId, DateTimeOffset? knownAt = null, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterValidTimeQuery.cs:79](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterValidTimeQuery.cs#L79) |  |
+| <code>public static SecurityDetailDto ToDetail(SecurityEconomicDefinitionRecord definition) =&gt; …;</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterValidTimeQuery.cs:130](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterValidTimeQuery.cs#L130) | The economic definition of a valid-time segment as the detail shape cash-flow and accounting readers consume: the same conversion an as-of rebuild applies to a replayed event. |
 
 ## SecurityMasterWorkbenchCommandService
 
@@ -324,10 +334,10 @@ Declared public members:
 | <code>public async Task&lt;SecurityMasterEditResultDto&gt; UpdateSecurityFieldAsync(UpdateSecurityFieldRequest request, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterWorkbenchCommandService.cs:111](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterWorkbenchCommandService.cs#L111) |  |
 | <code>public async Task&lt;SecurityMasterConflictResolutionDto&gt; ResolveSourceConflictAtCurrentVersionAsync(ResolveSourceConflictRequest request, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterWorkbenchCommandService.cs:414](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterWorkbenchCommandService.cs#L414) |  |
 | <code>public async Task&lt;SecurityMasterConflictResolutionDto&gt; ResolveSourceConflictAsync(ResolveSourceConflictRequest request, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterWorkbenchCommandService.cs:422](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterWorkbenchCommandService.cs#L422) |  |
-| <code>public static bool TryReadConflictCandidate(string? justification, out Guid conflictId, out string source);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterWorkbenchCommandService.cs:604](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterWorkbenchCommandService.cs#L604) | Reads the &quot;Use B&quot; marker from a draft&#x27;s justification: the conflict the draft adopts a candidate for, and that candidate&#x27;s source. False for every other revision. Lets read surfaces link a pending draft to its conflict without each client parsing the justification text. |
-| <code>public async Task&lt;SecurityMasterEditResultDto&gt; SubmitForApprovalAsync(SubmitSecurityMasterRevisionRequest request, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterWorkbenchCommandService.cs:658](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterWorkbenchCommandService.cs#L658) |  |
-| <code>public async Task&lt;SecurityMasterEditResultDto&gt; ApproveRevisionAsync(ApproveSecurityMasterRevisionRequest request, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterWorkbenchCommandService.cs:801](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterWorkbenchCommandService.cs#L801) |  |
-| <code>public async Task&lt;SecurityMasterPublishResultDto&gt; PublishRevisionAsync(PublishSecurityMasterRevisionRequest request, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterWorkbenchCommandService.cs:914](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterWorkbenchCommandService.cs#L914) |  |
+| <code>public static bool TryReadConflictCandidate(string? justification, out Guid conflictId, out string source);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterWorkbenchCommandService.cs:610](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterWorkbenchCommandService.cs#L610) | Reads the &quot;Use B&quot; marker from a draft&#x27;s justification: the conflict the draft adopts a candidate for, and that candidate&#x27;s source. False for every other revision. Lets read surfaces link a pending draft to its conflict without each client parsing the justification text. |
+| <code>public async Task&lt;SecurityMasterEditResultDto&gt; SubmitForApprovalAsync(SubmitSecurityMasterRevisionRequest request, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterWorkbenchCommandService.cs:664](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterWorkbenchCommandService.cs#L664) |  |
+| <code>public async Task&lt;SecurityMasterEditResultDto&gt; ApproveRevisionAsync(ApproveSecurityMasterRevisionRequest request, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterWorkbenchCommandService.cs:807](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterWorkbenchCommandService.cs#L807) |  |
+| <code>public async Task&lt;SecurityMasterPublishResultDto&gt; PublishRevisionAsync(PublishSecurityMasterRevisionRequest request, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/SecurityMasterWorkbenchCommandService.cs:920](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterWorkbenchCommandService.cs#L920) |  |
 
 Source: [src/Meridian.Application/SecurityMaster/SecurityMasterWorkbenchCommandService.Discard.cs:14](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterWorkbenchCommandService.Discard.cs#L14).
 
@@ -528,7 +538,7 @@ Declared public members:
 
 Qualified name: <code>Meridian.Application.SecurityMaster.SecurityTermsAsOf</code>. Kind: `record`.
 
-Source: [src/Meridian.Application/SecurityMaster/SecurityMasterValidTimeQuery.cs:9](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterValidTimeQuery.cs#L9).
+Source: [src/Meridian.Application/SecurityMaster/SecurityMasterValidTimeQuery.cs:8](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterValidTimeQuery.cs#L8).
 
 A security&#x27;s full economic state as it applied at ValidAt, as known at KnownAt.
 

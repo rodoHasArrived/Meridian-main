@@ -6,6 +6,76 @@
 
 Each entry retains source-declared members and XML summaries. See the index for lexical scope limitations.
 
+## CredentialService
+
+Qualified name: <code>Meridian.Wpf.Services.CredentialService</code>. Kind: `class`.
+
+Source: [src/Meridian.Wpf/Services/CredentialService.cs:120](../../../../src/Meridian.Wpf/Services/CredentialService.cs#L120).
+
+Service for secure credential management using DPAPI-encrypted file storage. Enhanced with OAuth support, expiration tracking, and credential testing capabilities. Implements the shared ICredentialService seam so shared UI services can consume this host implementation instead of the no-op default.
+
+```csharp
+public sealed partial class CredentialService : ICredentialService, IDisposable
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public const string AlpacaCredentialResource = $&quot;{ResourcePrefix}.Alpaca&quot;;</code> | [src/Meridian.Wpf/Services/CredentialService.cs:128](../../../../src/Meridian.Wpf/Services/CredentialService.cs#L128) |  |
+| <code>public const string NasdaqApiKeyResource = $&quot;{ResourcePrefix}.NasdaqDataLink&quot;;</code> | [src/Meridian.Wpf/Services/CredentialService.cs:129](../../../../src/Meridian.Wpf/Services/CredentialService.cs#L129) |  |
+| <code>public const string OpenFigiApiKeyResource = $&quot;{ResourcePrefix}.OpenFigi&quot;;</code> | [src/Meridian.Wpf/Services/CredentialService.cs:130](../../../../src/Meridian.Wpf/Services/CredentialService.cs#L130) |  |
+| <code>public const string OAuthTokenResource = $&quot;{ResourcePrefix}.OAuth&quot;;</code> | [src/Meridian.Wpf/Services/CredentialService.cs:131](../../../../src/Meridian.Wpf/Services/CredentialService.cs#L131) |  |
+| <code>public event EventHandler&lt;CredentialMetadataEventArgs&gt;? MetadataUpdated;</code> | [src/Meridian.Wpf/Services/CredentialService.cs:157](../../../../src/Meridian.Wpf/Services/CredentialService.cs#L157) | Event raised when credential metadata is updated. |
+| <code>public event EventHandler&lt;CredentialExpirationEventArgs&gt;? CredentialExpiring;</code> | [src/Meridian.Wpf/Services/CredentialService.cs:162](../../../../src/Meridian.Wpf/Services/CredentialService.cs#L162) | Event raised when a credential is about to expire. |
+| <code>public event EventHandler&lt;CredentialErrorEventArgs&gt;? CredentialError;</code> | [src/Meridian.Wpf/Services/CredentialService.cs:167](../../../../src/Meridian.Wpf/Services/CredentialService.cs#L167) | Event raised when a credential operation fails. |
+| <code>public (int RetrievalFailures, int SaveFailures, int RemovalFailures, int VaultAccessFailures) GetTelemetryCounters() =&gt; …;</code> | [src/Meridian.Wpf/Services/CredentialService.cs:175](../../../../src/Meridian.Wpf/Services/CredentialService.cs#L175) |  |
+| <code>public CredentialService(string? storageDirectory = null) : this(storageDirectory, new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });</code> | [src/Meridian.Wpf/Services/CredentialService.cs:184](../../../../src/Meridian.Wpf/Services/CredentialService.cs#L184) |  |
+| <code>public async Task InitializeAsync(CancellationToken ct = default);</code> | [src/Meridian.Wpf/Services/CredentialService.cs:210](../../../../src/Meridian.Wpf/Services/CredentialService.cs#L210) | Initializes the credential service by loading metadata. |
+| <code>public void Dispose();</code> | [src/Meridian.Wpf/Services/CredentialService.cs:218](../../../../src/Meridian.Wpf/Services/CredentialService.cs#L218) |  |
+| <code>public void SaveCredential(string resource, string username, string password);</code> | [src/Meridian.Wpf/Services/CredentialService.cs:386](../../../../src/Meridian.Wpf/Services/CredentialService.cs#L386) | Saves username/password credentials to the encrypted credential vault. |
+| <code>public void SaveApiKey(string resource, string apiKey);</code> | [src/Meridian.Wpf/Services/CredentialService.cs:417](../../../../src/Meridian.Wpf/Services/CredentialService.cs#L417) | Saves an API key (single value) to the credential vault. |
+| <code>public (string Username, string Password)? GetCredential(string resource);</code> | [src/Meridian.Wpf/Services/CredentialService.cs:425](../../../../src/Meridian.Wpf/Services/CredentialService.cs#L425) | Retrieves credentials from the credential vault. |
+| <code>public string? GetApiKey(string resource);</code> | [src/Meridian.Wpf/Services/CredentialService.cs:450](../../../../src/Meridian.Wpf/Services/CredentialService.cs#L450) | Retrieves an API key from the credential vault. |
+| <code>public void RemoveCredential(string resource);</code> | [src/Meridian.Wpf/Services/CredentialService.cs:458](../../../../src/Meridian.Wpf/Services/CredentialService.cs#L458) | Removes a credential from the vault. |
+| <code>public bool HasCredential(string resource);</code> | [src/Meridian.Wpf/Services/CredentialService.cs:486](../../../../src/Meridian.Wpf/Services/CredentialService.cs#L486) | Checks if a credential exists in the vault. |
+| <code>public IReadOnlyList&lt;string&gt; GetAllStoredResources();</code> | [src/Meridian.Wpf/Services/CredentialService.cs:497](../../../../src/Meridian.Wpf/Services/CredentialService.cs#L497) | Gets all stored credential resource names for this application. |
+| <code>public void RemoveAllCredentials();</code> | [src/Meridian.Wpf/Services/CredentialService.cs:519](../../../../src/Meridian.Wpf/Services/CredentialService.cs#L519) | Removes all stored credentials for this application. |
+| <code>public (string KeyId, string SecretKey)? GetAlpacaCredentials();</code> | [src/Meridian.Wpf/Services/CredentialService.cs:533](../../../../src/Meridian.Wpf/Services/CredentialService.cs#L533) | Gets stored Alpaca credentials. |
+| <code>public void SaveAlpacaCredentials(string keyId, string secretKey);</code> | [src/Meridian.Wpf/Services/CredentialService.cs:542](../../../../src/Meridian.Wpf/Services/CredentialService.cs#L542) | Saves Alpaca credentials. |
+| <code>public bool HasAlpacaCredentials();</code> | [src/Meridian.Wpf/Services/CredentialService.cs:550](../../../../src/Meridian.Wpf/Services/CredentialService.cs#L550) | Checks if Alpaca credentials are stored. |
+| <code>public void RemoveAlpacaCredentials();</code> | [src/Meridian.Wpf/Services/CredentialService.cs:558](../../../../src/Meridian.Wpf/Services/CredentialService.cs#L558) | Removes stored Alpaca credentials. |
+| <code>public string? GetNasdaqApiKey() =&gt; …;</code> | [src/Meridian.Wpf/Services/CredentialService.cs:565](../../../../src/Meridian.Wpf/Services/CredentialService.cs#L565) |  |
+| <code>public void SaveNasdaqApiKey(string apiKey) =&gt; …;</code> | [src/Meridian.Wpf/Services/CredentialService.cs:566](../../../../src/Meridian.Wpf/Services/CredentialService.cs#L566) |  |
+| <code>public string? GetOpenFigiApiKey() =&gt; …;</code> | [src/Meridian.Wpf/Services/CredentialService.cs:570](../../../../src/Meridian.Wpf/Services/CredentialService.cs#L570) |  |
+| <code>public void SaveOpenFigiApiKey(string apiKey) =&gt; …;</code> | [src/Meridian.Wpf/Services/CredentialService.cs:571](../../../../src/Meridian.Wpf/Services/CredentialService.cs#L571) |  |
+| <code>public CredentialMetadata? GetMetadata(string resource);</code> | [src/Meridian.Wpf/Services/CredentialService.cs:632](../../../../src/Meridian.Wpf/Services/CredentialService.cs#L632) |  |
+| <code>public async Task UpdateMetadataAsync(string resource, Action&lt;CredentialMetadata&gt; update, CancellationToken ct = default);</code> | [src/Meridian.Wpf/Services/CredentialService.cs:647](../../../../src/Meridian.Wpf/Services/CredentialService.cs#L647) |  |
+| <code>public async Task RecordAuthenticationAsync(string resource, CancellationToken ct = default);</code> | [src/Meridian.Wpf/Services/CredentialService.cs:693](../../../../src/Meridian.Wpf/Services/CredentialService.cs#L693) |  |
+| <code>public List&lt;CredentialInfo&gt; GetAllCredentialsWithMetadata();</code> | [src/Meridian.Wpf/Services/CredentialService.cs:702](../../../../src/Meridian.Wpf/Services/CredentialService.cs#L702) |  |
+| <code>public List&lt;CredentialInfo&gt; GetExpiringCredentials(int withinDays = 7);</code> | [src/Meridian.Wpf/Services/CredentialService.cs:769](../../../../src/Meridian.Wpf/Services/CredentialService.cs#L769) |  |
+| <code>public async Task&lt;CredentialTestResult&gt; TestAlpacaCredentialsAsync(bool useSandbox = false, CancellationToken ct = default);</code> | [src/Meridian.Wpf/Services/CredentialService.cs:778](../../../../src/Meridian.Wpf/Services/CredentialService.cs#L778) |  |
+| <code>public async Task&lt;CredentialTestResult&gt; TestAlpacaCredentialsAsync(string keyId, string secretKey, bool useSandbox = false, CancellationToken ct = default);</code> | [src/Meridian.Wpf/Services/CredentialService.cs:787](../../../../src/Meridian.Wpf/Services/CredentialService.cs#L787) |  |
+| <code>public async Task&lt;CredentialTestResult&gt; TestNasdaqApiKeyAsync(CancellationToken ct = default);</code> | [src/Meridian.Wpf/Services/CredentialService.cs:853](../../../../src/Meridian.Wpf/Services/CredentialService.cs#L853) |  |
+| <code>public async Task&lt;CredentialTestResult&gt; TestOpenFigiApiKeyAsync(CancellationToken ct = default);</code> | [src/Meridian.Wpf/Services/CredentialService.cs:908](../../../../src/Meridian.Wpf/Services/CredentialService.cs#L908) |  |
+| <code>public async Task&lt;CredentialTestResult&gt; TestCredentialAsync(string resource, CancellationToken ct = default);</code> | [src/Meridian.Wpf/Services/CredentialService.cs:961](../../../../src/Meridian.Wpf/Services/CredentialService.cs#L961) |  |
+| <code>public async Task&lt;Dictionary&lt;string, CredentialTestResult&gt;&gt; TestAllCredentialsAsync(CancellationToken ct = default);</code> | [src/Meridian.Wpf/Services/CredentialService.cs:972](../../../../src/Meridian.Wpf/Services/CredentialService.cs#L972) |  |
+
+Source: [src/Meridian.Wpf/Services/CredentialService.OAuth.cs:15](../../../../src/Meridian.Wpf/Services/CredentialService.OAuth.cs#L15).
+
+```csharp
+public sealed partial class CredentialService
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public async Task SaveOAuthTokenAsync(string providerId, string accessToken, string? refreshToken, DateTime expiresAt, string? tokenEndpoint = null, string? clientId = null, CancellationToken ct = default);</code> | [src/Meridian.Wpf/Services/CredentialService.OAuth.cs:25](../../../../src/Meridian.Wpf/Services/CredentialService.OAuth.cs#L25) |  |
+| <code>public string? GetOAuthToken(string providerId);</code> | [src/Meridian.Wpf/Services/CredentialService.OAuth.cs:61](../../../../src/Meridian.Wpf/Services/CredentialService.OAuth.cs#L61) |  |
+| <code>public async Task&lt;bool&gt; RefreshOAuthTokenAsync(string providerId, CancellationToken ct = default);</code> | [src/Meridian.Wpf/Services/CredentialService.OAuth.cs:67](../../../../src/Meridian.Wpf/Services/CredentialService.OAuth.cs#L67) |  |
+| <code>public async Task&lt;bool&gt; EnsureTokenValidAsync(string providerId, int refreshThresholdMinutes = 5, CancellationToken ct = default);</code> | [src/Meridian.Wpf/Services/CredentialService.OAuth.cs:286](../../../../src/Meridian.Wpf/Services/CredentialService.OAuth.cs#L286) |  |
+
 ## DataHeroMetric
 
 Qualified name: <code>Meridian.Wpf.Services.DataHeroMetric</code>. Kind: `class`.
@@ -1115,31 +1185,3 @@ Declared public members:
 | <code>Task&lt;WorkstationReconciliationActionResult&gt; StartReviewAsync(FundReconciliationBreakQueueRow breakRow, string operatorName, string? note, CancellationToken ct = default);</code> | [src/Meridian.Wpf/Services/FundReconciliationWorkbenchService.cs:26](../../../../src/Meridian.Wpf/Services/FundReconciliationWorkbenchService.cs#L26) |  |
 | <code>Task&lt;WorkstationReconciliationActionResult&gt; ResolveAsync(FundReconciliationBreakQueueRow breakRow, string operatorName, string note, CancellationToken ct = default);</code> | [src/Meridian.Wpf/Services/FundReconciliationWorkbenchService.cs:32](../../../../src/Meridian.Wpf/Services/FundReconciliationWorkbenchService.cs#L32) |  |
 | <code>Task&lt;WorkstationReconciliationActionResult&gt; DismissAsync(FundReconciliationBreakQueueRow breakRow, string operatorName, string note, CancellationToken ct = default);</code> | [src/Meridian.Wpf/Services/FundReconciliationWorkbenchService.cs:38](../../../../src/Meridian.Wpf/Services/FundReconciliationWorkbenchService.cs#L38) |  |
-
-## ILedgerReportsApiClient
-
-Qualified name: <code>Meridian.Wpf.Services.ILedgerReportsApiClient</code>. Kind: `interface`.
-
-Source: [src/Meridian.Wpf/Services/LedgerReportsApiClient.cs:24](../../../../src/Meridian.Wpf/Services/LedgerReportsApiClient.cs#L24).
-
-Reads the governed ledger — the fund&#x27;s posted journal — over the shared workstation API. Returns the whole ApiResponse{T} rather than an unwrapped value because the status code is load-bearing here: the trial-balance and P&amp;L routes answer 404 when a period has no closed-period summary yet, which is an expected state for an open period and must reach the operator as a notice rather than an outage. HTTP is the only correct seam for this data in the desktop process: ILedgerBookService is registered exclusively by the server-side storage composition, so an in-process call would resolve null here.
-
-```csharp
-public interface ILedgerReportsApiClient
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>Task&lt;ApiResponse&lt;List&lt;LedgerBookDto&gt;&gt;&gt; GetBooksAsync(CancellationToken ct = default);</code> | [src/Meridian.Wpf/Services/LedgerReportsApiClient.cs:26](../../../../src/Meridian.Wpf/Services/LedgerReportsApiClient.cs#L26) |  |
-| <code>Task&lt;ApiResponse&lt;List&lt;LedgerPeriodDto&gt;&gt;&gt; GetPeriodsAsync(Guid? ledgerBookId, CancellationToken ct = default);</code> | [src/Meridian.Wpf/Services/LedgerReportsApiClient.cs:34](../../../../src/Meridian.Wpf/Services/LedgerReportsApiClient.cs#L34) | Periods for one ledger book. The book scope is not optional in practice: a deployment with more than one book returns every book&#x27;s periods from the unscoped route, and nothing in a period identifies its book to the operator, so an unscoped surface can present one fund&#x27;s closed period as another&#x27;s. |
-| <code>Task&lt;ApiResponse&lt;List&lt;LedgerPeriodTrialBalanceLineDto&gt;&gt;&gt; GetTrialBalanceAsync(Guid periodId, CancellationToken ct = default);</code> | [src/Meridian.Wpf/Services/LedgerReportsApiClient.cs:36](../../../../src/Meridian.Wpf/Services/LedgerReportsApiClient.cs#L36) |  |
-| <code>Task&lt;ApiResponse&lt;LedgerPeriodPnlSummaryDto&gt;&gt; GetPnlSummaryAsync(Guid periodId, CancellationToken ct = default);</code> | [src/Meridian.Wpf/Services/LedgerReportsApiClient.cs:38](../../../../src/Meridian.Wpf/Services/LedgerReportsApiClient.cs#L38) |  |
-| <code>Task&lt;ApiResponse&lt;List&lt;LedgerJournalEntryDto&gt;&gt;&gt; GetJournalEntriesAsync(Guid periodId, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Wpf/Services/LedgerReportsApiClient.cs:40](../../../../src/Meridian.Wpf/Services/LedgerReportsApiClient.cs#L40) |  |
-| <code>Task&lt;ApiResponse&lt;byte[]&gt;&gt; ExportJournalCsvAsync(Guid periodId, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Wpf/Services/LedgerReportsApiClient.cs:43](../../../../src/Meridian.Wpf/Services/LedgerReportsApiClient.cs#L43) |  |
-| <code>Task&lt;ApiResponse&lt;LedgerAccountRunningBalanceDto&gt;&gt; GetAccountRunningBalanceAsync(Guid periodId, string accountName, string? symbol, string? financialAccountId, LedgerDimensionSetDto? dimensions, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Wpf/Services/LedgerReportsApiClient.cs:47](../../../../src/Meridian.Wpf/Services/LedgerReportsApiClient.cs#L47) | Posting history and running balance for one account of a ledger period. |
-| <code>Task&lt;ApiResponse&lt;EvidencePacketDto&gt;&gt; GetAmountProofAsync(string subjectId, Guid ledgerBookId, Guid periodId, string fundProfileId, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Wpf/Services/LedgerReportsApiClient.cs:52](../../../../src/Meridian.Wpf/Services/LedgerReportsApiClient.cs#L52) |  |
-| <code>Task&lt;ApiResponse&lt;JsonDocument&gt;&gt; GetRetainedManifestAsync(string route, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Wpf/Services/LedgerReportsApiClient.cs:56](../../../../src/Meridian.Wpf/Services/LedgerReportsApiClient.cs#L56) |  |
-| <code>Task&lt;ApiResponse&lt;BookFxSettlementSetDto&gt;&gt; GetBookFxSettlementSetAsync(Guid setId, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Wpf/Services/LedgerReportsApiClient.cs:59](../../../../src/Meridian.Wpf/Services/LedgerReportsApiClient.cs#L59) |  |
-| <code>Task&lt;ApiResponse&lt;PrivateCapitalUnitRegisterPreviewDto&gt;&gt; PreviewUnitRegisterAsync(Guid bookId, PreviewPrivateCapitalUnitRegisterRequest request, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Wpf/Services/LedgerReportsApiClient.cs:62](../../../../src/Meridian.Wpf/Services/LedgerReportsApiClient.cs#L62) |  |

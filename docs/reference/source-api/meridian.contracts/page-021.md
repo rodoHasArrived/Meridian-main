@@ -563,6 +563,30 @@ Declared public members:
 | <code>Task&lt;SecurityIssuerLinkDto?&gt; GetIssuerAsync(Guid securityId, DateOnly asOf, CancellationToken ct = default);</code> | [src/Meridian.Contracts/EntityMaster/EntityMasterDtos.cs:63](../../../../src/Meridian.Contracts/EntityMaster/EntityMasterDtos.cs#L63) |  |
 | <code>async Task&lt;LegalEntityDto?&gt; GetUltimateParentAsync(Guid entityId, DateOnly asOf, CancellationToken ct = default);</code> | [src/Meridian.Contracts/EntityMaster/EntityMasterDtos.cs:66](../../../../src/Meridian.Contracts/EntityMaster/EntityMasterDtos.cs#L66) | Follows parent links as of asOf to the top of the hierarchy (bounded depth). |
 
+## IssuerConcentrationDto
+
+Qualified name: <code>Meridian.Contracts.EntityMaster.IssuerConcentrationDto</code>. Kind: `record`.
+
+Source: [src/Meridian.Contracts/EntityMaster/EntityMasterDtos.cs:117](../../../../src/Meridian.Contracts/EntityMaster/EntityMasterDtos.cs#L117).
+
+ADR-033 issuer-level concentration: gross exposure grouped by the issuer each security is linked to in the entity master, as of a date.
+
+```csharp
+public sealed record IssuerConcentrationDto(Guid IssuerEntityId, string LegalName, Guid? UltimateParentEntityId, decimal GrossExposure, decimal ShareOfGross, IReadOnlyList<string> Symbols);
+```
+
+## IssuerConcentrationReport
+
+Qualified name: <code>Meridian.Contracts.EntityMaster.IssuerConcentrationReport</code>. Kind: `record`.
+
+Source: [src/Meridian.Contracts/EntityMaster/EntityMasterDtos.cs:129](../../../../src/Meridian.Contracts/EntityMaster/EntityMasterDtos.cs#L129).
+
+Issuer concentration for one exposure report. Exposure whose security is unresolved or has no issuer link is reported as unlinked rather than dropped, so the linked share never overstates coverage.
+
+```csharp
+public sealed record IssuerConcentrationReport(DateOnly AsOf, IReadOnlyList<IssuerConcentrationDto> Issuers, decimal LinkedGrossExposure, decimal UnlinkedGrossExposure, IReadOnlyList<string> UnlinkedSymbols);
+```
+
 ## LegalEntityDto
 
 Qualified name: <code>Meridian.Contracts.EntityMaster.LegalEntityDto</code>. Kind: `record`.
@@ -826,24 +850,4 @@ Source: [src/Meridian.Contracts/EnvironmentDesign/EnvironmentDesignDtos.cs:172](
 
 ```csharp
 public sealed record PublishedEnvironmentNodeRuntimeDto(string NodeDefinitionId, Guid RuntimeNodeId, EnvironmentNodeKind NodeKind, string Name, string? ContextKey = null, string? LaneId = null);
-```
-
-## PublishedEnvironmentRuntimeDto
-
-Qualified name: <code>Meridian.Contracts.EnvironmentDesign.PublishedEnvironmentRuntimeDto</code>. Kind: `record`.
-
-Source: [src/Meridian.Contracts/EnvironmentDesign/EnvironmentDesignDtos.cs:202](../../../../src/Meridian.Contracts/EnvironmentDesign/EnvironmentDesignDtos.cs#L202).
-
-```csharp
-public sealed record PublishedEnvironmentRuntimeDto(Guid OrganizationId, string OrganizationName, string BaseCurrency, OrganizationStructureGraphDto OrganizationGraph, IReadOnlyList<EnvironmentLaneRuntimeDto> Lanes, IReadOnlyList<PublishedEnvironmentNodeRuntimeDto> Nodes, IReadOnlyList<EnvironmentContextMappingDto> ContextMappings, IReadOnlyList<EnvironmentLedgerGroupRuntimeDto> LedgerGroups);
-```
-
-## PublishedEnvironmentVersionDto
-
-Qualified name: <code>Meridian.Contracts.EnvironmentDesign.PublishedEnvironmentVersionDto</code>. Kind: `record`.
-
-Source: [src/Meridian.Contracts/EnvironmentDesign/EnvironmentDesignDtos.cs:212](../../../../src/Meridian.Contracts/EnvironmentDesign/EnvironmentDesignDtos.cs#L212).
-
-```csharp
-public sealed record PublishedEnvironmentVersionDto(Guid VersionId, Guid DraftId, Guid OrganizationId, string OrganizationName, string VersionLabel, DateTimeOffset PublishedAt, string PublishedBy, EnvironmentValidationResultDto Validation, PublishedEnvironmentRuntimeDto Runtime, IReadOnlyDictionary<string, Guid> RuntimeNodeMappings, string? Notes = null, bool IsCurrent = false);
 ```

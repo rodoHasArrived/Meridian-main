@@ -6,6 +6,31 @@
 
 Each entry retains source-declared members and XML summaries. See the index for lexical scope limitations.
 
+## TickerItemViewModel
+
+Qualified name: <code>Meridian.Wpf.ViewModels.TickerItemViewModel</code>. Kind: `class`.
+
+Source: [src/Meridian.Wpf/ViewModels/TickerStripViewModel.cs:20](../../../../src/Meridian.Wpf/ViewModels/TickerStripViewModel.cs#L20).
+
+Represents a single ticker item in the always-on-top ticker strip. Tracks bid/ask/last price display and a brief flash on new trades.
+
+```csharp
+public sealed class TickerItemViewModel : BindableBase
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public TickerItemViewModel();</code> | [src/Meridian.Wpf/ViewModels/TickerStripViewModel.cs:45](../../../../src/Meridian.Wpf/ViewModels/TickerStripViewModel.cs#L45) |  |
+| <code>public string Symbol { get; set; }</code> | [src/Meridian.Wpf/ViewModels/TickerStripViewModel.cs:55](../../../../src/Meridian.Wpf/ViewModels/TickerStripViewModel.cs#L55) |  |
+| <code>public string BidText { get; set; }</code> | [src/Meridian.Wpf/ViewModels/TickerStripViewModel.cs:56](../../../../src/Meridian.Wpf/ViewModels/TickerStripViewModel.cs#L56) |  |
+| <code>public string AskText { get; set; }</code> | [src/Meridian.Wpf/ViewModels/TickerStripViewModel.cs:57](../../../../src/Meridian.Wpf/ViewModels/TickerStripViewModel.cs#L57) |  |
+| <code>public string LastText { get; set; }</code> | [src/Meridian.Wpf/ViewModels/TickerStripViewModel.cs:58](../../../../src/Meridian.Wpf/ViewModels/TickerStripViewModel.cs#L58) |  |
+| <code>public SolidColorBrush PriceColor { get; set; }</code> | [src/Meridian.Wpf/ViewModels/TickerStripViewModel.cs:59](../../../../src/Meridian.Wpf/ViewModels/TickerStripViewModel.cs#L59) |  |
+| <code>public bool IsFlashing { get; set; }</code> | [src/Meridian.Wpf/ViewModels/TickerStripViewModel.cs:62](../../../../src/Meridian.Wpf/ViewModels/TickerStripViewModel.cs#L62) | Briefly true on each new trade tick; auto-resets after 500 ms. |
+| <code>public void Update(decimal bid, decimal ask, decimal last, bool uptick);</code> | [src/Meridian.Wpf/ViewModels/TickerStripViewModel.cs:65](../../../../src/Meridian.Wpf/ViewModels/TickerStripViewModel.cs#L65) | Updates displayed prices and triggers a 500 ms flash. |
+
 ## TickerStripViewModel
 
 Qualified name: <code>Meridian.Wpf.ViewModels.TickerStripViewModel</code>. Kind: `class`.
@@ -1297,27 +1322,3 @@ Declared public members:
 | <code>public string InitialSymbols =&gt; …;</code> | [src/Meridian.Wpf/Views/CreateWatchlistDialog.cs:17](../../../../src/Meridian.Wpf/Views/CreateWatchlistDialog.cs#L17) |  |
 | <code>public string? SelectedColor =&gt; …;</code> | [src/Meridian.Wpf/Views/CreateWatchlistDialog.cs:18](../../../../src/Meridian.Wpf/Views/CreateWatchlistDialog.cs#L18) |  |
 | <code>public CreateWatchlistDialog();</code> | [src/Meridian.Wpf/Views/CreateWatchlistDialog.cs:32](../../../../src/Meridian.Wpf/Views/CreateWatchlistDialog.cs#L32) |  |
-
-## CredentialManagementPage
-
-Qualified name: <code>Meridian.Wpf.Views.CredentialManagementPage</code>. Kind: `class`.
-
-Source: [src/Meridian.Wpf/Views/CredentialManagementPage.xaml.cs:12](../../../../src/Meridian.Wpf/Views/CredentialManagementPage.xaml.cs#L12).
-
-Credential Management page: lists all provider API credentials, supports add/edit/remove/test flows. All logic lives in CredentialManagementViewModel.
-
-```csharp
-public partial class CredentialManagementPage : Page
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public CredentialManagementPage(CredentialManagementViewModel viewModel, WpfServices.NavigationService navigationService);</code> | [src/Meridian.Wpf/Views/CredentialManagementPage.xaml.cs:17](../../../../src/Meridian.Wpf/Views/CredentialManagementPage.xaml.cs#L17) |  |
-
-Source: [src/Meridian.Wpf/Views/Pages.cs:102](../../../../src/Meridian.Wpf/Views/Pages.cs#L102).
-
-```csharp
-public partial class CredentialManagementPage : Page
-```

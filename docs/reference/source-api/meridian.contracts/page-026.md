@@ -6,6 +6,38 @@
 
 Each entry retains source-declared members and XML summaries. See the index for lexical scope limitations.
 
+## BondWorkflowCashFlow
+
+Qualified name: <code>Meridian.Contracts.FixedIncome.BondWorkflowCashFlow</code>. Kind: `record`.
+
+Source: [src/Meridian.Contracts/FixedIncome/BondWorkflowDtos.cs:35](../../../../src/Meridian.Contracts/FixedIncome/BondWorkflowDtos.cs#L35).
+
+All cash is absolute transaction currency on the requested original face.
+
+```csharp
+public sealed record BondWorkflowCashFlow(DateOnly PaymentDate, DateOnly AccrualStart, DateOnly AccrualEnd, decimal Interest, decimal Principal, decimal OutstandingPrincipal, decimal IndexRatio, bool IsForecast, IReadOnlyList<BondWorkflowObservation> Observations)
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public decimal Total =&gt; …;</code> | [src/Meridian.Contracts/FixedIncome/BondWorkflowDtos.cs:39](../../../../src/Meridian.Contracts/FixedIncome/BondWorkflowDtos.cs#L39) |  |
+| <code>public decimal? AccrualFraction { get; init; }</code> | [src/Meridian.Contracts/FixedIncome/BondWorkflowDtos.cs:40](../../../../src/Meridian.Contracts/FixedIncome/BondWorkflowDtos.cs#L40) |  |
+| <code>public decimal? PeriodUnits { get; init; }</code> | [src/Meridian.Contracts/FixedIncome/BondWorkflowDtos.cs:41](../../../../src/Meridian.Contracts/FixedIncome/BondWorkflowDtos.cs#L41) |  |
+
+## BondWorkflowDiscountedFlow
+
+Qualified name: <code>Meridian.Contracts.FixedIncome.BondWorkflowDiscountedFlow</code>. Kind: `record`.
+
+Source: [src/Meridian.Contracts/FixedIncome/BondWorkflowPricing.cs:4](../../../../src/Meridian.Contracts/FixedIncome/BondWorkflowPricing.cs#L4).
+
+A signed future payment and its positive, settlement-rebased discount factor.
+
+```csharp
+public sealed record BondWorkflowDiscountedFlow(decimal Amount, decimal TimeInYears, decimal DiscountFactor);
+```
+
 ## BondWorkflowExerciseResult
 
 Qualified name: <code>Meridian.Contracts.FixedIncome.BondWorkflowExerciseResult</code>. Kind: `record`.
@@ -781,48 +813,3 @@ Declared public members:
 | <code>public string Schema { get; set; } = &quot;fund_accounts&quot;;</code> | [src/Meridian.Contracts/FundStructure/AccountManagementOptions.cs:9](../../../../src/Meridian.Contracts/FundStructure/AccountManagementOptions.cs#L9) |  |
 | <code>public decimal ReconciliationAmountTolerance { get; set; } = 0.01m;</code> | [src/Meridian.Contracts/FundStructure/AccountManagementOptions.cs:12](../../../../src/Meridian.Contracts/FundStructure/AccountManagementOptions.cs#L12) |  |
 | <code>public int ReconciliationMaxAsOfDriftMinutes { get; set; } = 1440;</code> | [src/Meridian.Contracts/FundStructure/AccountManagementOptions.cs:16](../../../../src/Meridian.Contracts/FundStructure/AccountManagementOptions.cs#L16) |  |
-
-## AccountOperationalStatusDto
-
-Qualified name: <code>Meridian.Contracts.FundStructure.AccountOperationalStatusDto</code>. Kind: `enum`.
-
-Source: [src/Meridian.Contracts/FundStructure/FundStructureDtos.cs:108](../../../../src/Meridian.Contracts/FundStructure/FundStructureDtos.cs#L108).
-
-```csharp
-public enum AccountOperationalStatusDto
-```
-
-Enum declarations:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>Active</code> | [src/Meridian.Contracts/FundStructure/FundStructureDtos.cs:110](../../../../src/Meridian.Contracts/FundStructure/FundStructureDtos.cs#L110) |  |
-| <code>Suspended</code> | [src/Meridian.Contracts/FundStructure/FundStructureDtos.cs:111](../../../../src/Meridian.Contracts/FundStructure/FundStructureDtos.cs#L111) |  |
-| <code>Closed</code> | [src/Meridian.Contracts/FundStructure/FundStructureDtos.cs:112](../../../../src/Meridian.Contracts/FundStructure/FundStructureDtos.cs#L112) |  |
-
-## AccountProviderLinkStatusDto
-
-Qualified name: <code>Meridian.Contracts.FundStructure.AccountProviderLinkStatusDto</code>. Kind: `enum`.
-
-Source: [src/Meridian.Contracts/FundStructure/AccountManagementDtos.cs:167](../../../../src/Meridian.Contracts/FundStructure/AccountManagementDtos.cs#L167).
-
-Provider account-link posture for account-scoped sync and readiness.
-
-```csharp
-public enum AccountProviderLinkStatusDto
-```
-
-Enum declarations:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>NotLinked = 0</code> | [src/Meridian.Contracts/FundStructure/AccountManagementDtos.cs:169](../../../../src/Meridian.Contracts/FundStructure/AccountManagementDtos.cs#L169) |  |
-| <code>Linked = 1</code> | [src/Meridian.Contracts/FundStructure/AccountManagementDtos.cs:170](../../../../src/Meridian.Contracts/FundStructure/AccountManagementDtos.cs#L170) |  |
-| <code>Verified = 2</code> | [src/Meridian.Contracts/FundStructure/AccountManagementDtos.cs:171](../../../../src/Meridian.Contracts/FundStructure/AccountManagementDtos.cs#L171) |  |
-| <code>Degraded = 3</code> | [src/Meridian.Contracts/FundStructure/AccountManagementDtos.cs:172](../../../../src/Meridian.Contracts/FundStructure/AccountManagementDtos.cs#L172) |  |
-| <code>Revoked = 4</code> | [src/Meridian.Contracts/FundStructure/AccountManagementDtos.cs:173](../../../../src/Meridian.Contracts/FundStructure/AccountManagementDtos.cs#L173) |  |
-| <code>Expired = 5</code> | [src/Meridian.Contracts/FundStructure/AccountManagementDtos.cs:174](../../../../src/Meridian.Contracts/FundStructure/AccountManagementDtos.cs#L174) |  |
-| <code>Unauthorized = 6</code> | [src/Meridian.Contracts/FundStructure/AccountManagementDtos.cs:175](../../../../src/Meridian.Contracts/FundStructure/AccountManagementDtos.cs#L175) |  |
-| <code>Unsupported = 7</code> | [src/Meridian.Contracts/FundStructure/AccountManagementDtos.cs:176](../../../../src/Meridian.Contracts/FundStructure/AccountManagementDtos.cs#L176) |  |
-| <code>SyncPending = 8</code> | [src/Meridian.Contracts/FundStructure/AccountManagementDtos.cs:177](../../../../src/Meridian.Contracts/FundStructure/AccountManagementDtos.cs#L177) |  |
-| <code>SyncFailed = 9</code> | [src/Meridian.Contracts/FundStructure/AccountManagementDtos.cs:178](../../../../src/Meridian.Contracts/FundStructure/AccountManagementDtos.cs#L178) |  |
