@@ -6,7 +6,7 @@ module_id: SRC-UI
 path: src/Meridian.Ui
 status: active
 owner_lane: Workstation Shell and UX
-last_reviewed: 2026-11-23
+last_reviewed: 2026-11-25
 ---
 
 # src/Meridian.Ui
@@ -15,6 +15,11 @@ The existing Posted Ledger view downloads complete-period journal CSV files from
 shared snapshot route. Strategy run detail shows retained source-quality warnings, and reconciliation
 views retain quantity and monetary units separately. Missing comparison evidence remains unavailable.
 The dashboard and shared-service READMEs document the source and validation boundaries.
+
+The browser source now includes paged governed Security Master rate-unit repair and retained
+impact inspection on the existing Accounting Security Master route. Rebuild the served workstation
+assets after integration. See [repairs and evidence](../../docs/operators/security-master-repairs-and-evidence.md).
+These browser workflows add no WPF implementation.
 
 Trading → Risk now includes retained cancel-all incident history for the selected execution
 account. The browser reopens complete per-order observations, shows uncertainty and broker coverage,
@@ -310,6 +315,9 @@ Fixed-income task aliases in command search open the existing Security Master, A
 cash-ladder, account-oversight, factor-paydown and cutover routes. Reference probes wait for the
 authoritative selected instrument's currency and identifiers, including ladder selections outside
 search results. The rebuilt host-served bundle carries the same routing and selection behavior.
+The host-served bundle includes Asset detail's Passport-tab form for proposing a governed historical
+identifier window (Security Master review F1); see the dashboard README for its rules and the
+`e2e:historical-window` end-to-end check.
 The browser app shell projects the design-document primary operator workflow
 (`Import`, `Validate`, `Reconcile`, `Investigate`, `Approve`, `Report`) from dashboard view-model
 state so host-served workstation assets retain the same financial-operations flow after rebuilds.
@@ -442,3 +450,6 @@ Do not create mobile product surfaces here. Keep browser operator UI work under 
 - `docs/reference/accounting-report-packs.md`
 - `docs/operators/governed-reporting-operations.md`
 - `docs/source/generated/source-module-index.md`
+
+Financing figures that the host reports as `null` (unmeasured run financing) render as
+"Unavailable" in the accounting cash-flow evidence rows, never as $0.

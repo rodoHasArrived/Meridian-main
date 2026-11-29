@@ -1,5 +1,5 @@
 {
-  "database_fingerprint": "1da27b754b62f74b7c50aa0014d1ce9530e62f4083b7ba8a3f64d4193027b6da",
+  "database_fingerprint": "7c653b5901fcc30c3d64aeba81c89ef0c12842196f3619fa273c063723a9d1d3",
   "dependencies": [
     {
       "fingerprint": "e279d558691afb7877ace3a75b68e4c7ff3a0f0cf4d2f09daa2c58690a98e75d",
@@ -383,6 +383,42 @@
       "target": "banking.bank_transactions.pending_payment_id",
       "target_kind": "table column",
       "target_name": "bank_transactions",
+      "target_schema": "banking"
+    },
+    {
+      "fingerprint": "ec1901a264ebba44ab92b4a3c220143b118fafc880e77027a53b8e17a0cdea94",
+      "kind": "normal",
+      "source": "banking.ck_pending_payments_book_binding on banking.pending_payments",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "banking",
+      "target": "banking.pending_payments.company_id",
+      "target_kind": "table column",
+      "target_name": "pending_payments",
+      "target_schema": "banking"
+    },
+    {
+      "fingerprint": "ae7de30fd1d332c93c2dc8a6bfdd8a5cd93ed8afe62a26e767cb6625bd0b79d8",
+      "kind": "normal",
+      "source": "banking.ck_pending_payments_book_binding on banking.pending_payments",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "banking",
+      "target": "banking.pending_payments.ledger_book_id",
+      "target_kind": "table column",
+      "target_name": "pending_payments",
+      "target_schema": "banking"
+    },
+    {
+      "fingerprint": "d17576596167263f5b333b228ade51de7370dad12016e1595857520122c5a8f6",
+      "kind": "normal",
+      "source": "banking.ck_pending_payments_book_binding on banking.pending_payments",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "banking",
+      "target": "banking.pending_payments.tenant_id",
+      "target_kind": "table column",
+      "target_name": "pending_payments",
       "target_schema": "banking"
     },
     {
@@ -2306,6 +2342,30 @@
       "target_schema": "ledger"
     },
     {
+      "fingerprint": "b06cd251eb4f5c0e90728788d3560b3bf434530b6a23ba58e495b0070b21eb1f",
+      "kind": "normal",
+      "source": "ledger.ck_atomic_tax_lot_account_rekey_instruction on ledger.atomic_tax_lot_posting_batches",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "ledger",
+      "target": "ledger.atomic_tax_lot_posting_batches.account_rekey_instruction",
+      "target_kind": "table column",
+      "target_name": "atomic_tax_lot_posting_batches",
+      "target_schema": "ledger"
+    },
+    {
+      "fingerprint": "947f9637b3c885d69e9004951b8b3b7334b843f3c9e3f17785274cc8446835fc",
+      "kind": "normal",
+      "source": "ledger.ck_atomic_tax_lot_account_rekey_instruction on ledger.atomic_tax_lot_posting_batches",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "ledger",
+      "target": "ledger.atomic_tax_lot_posting_batches.mutation_kind",
+      "target_kind": "table column",
+      "target_name": "atomic_tax_lot_posting_batches",
+      "target_schema": "ledger"
+    },
+    {
       "fingerprint": "38818adb0f6fc3497778314e33be2e68ef687e730354a6d30c556cb3d232daa5",
       "kind": "normal",
       "source": "ledger.ck_atomic_tax_lot_batch_asset_scope on ledger.atomic_tax_lot_posting_batches",
@@ -2567,6 +2627,18 @@
       "target": "ledger.journal_leg_currency_affirmations.legs_repaired",
       "target_kind": "table column",
       "target_name": "journal_leg_currency_affirmations",
+      "target_schema": "ledger"
+    },
+    {
+      "fingerprint": "a27b6a90947c73cfeeb8da678ec58c540fca6065c5acd286da20a1a3df32add8",
+      "kind": "normal",
+      "source": "ledger.ck_journal_legs_account_security_id on ledger.journal_legs",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "ledger",
+      "target": "ledger.journal_legs.account_security_id",
+      "target_kind": "table column",
+      "target_name": "journal_legs",
       "target_schema": "ledger"
     },
     {
@@ -14006,6 +14078,54 @@
       "target_schema": "security_master"
     },
     {
+      "fingerprint": "1dd17d2457722f89a73c6ed298c085a8309ec56b756a72aac247d903d9242743",
+      "kind": "normal",
+      "source": "security_master.security_rate_repair_batches_command_sha256_check on security_master.security_rate_repair_batches",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "security_master",
+      "target": "security_master.security_rate_repair_batches.command_sha256",
+      "target_kind": "table column",
+      "target_name": "security_rate_repair_batches",
+      "target_schema": "security_master"
+    },
+    {
+      "fingerprint": "b90cb33b000ea24b5f4b3600e3d4765c7551b60f02798e035ac91ed7ae445232",
+      "kind": "normal",
+      "source": "security_master.security_rate_repair_state_batch_id_fkey on security_master.security_rate_repair_state",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "security_master",
+      "target": "security_master.security_rate_repair_batches.batch_id",
+      "target_kind": "table column",
+      "target_name": "security_rate_repair_batches",
+      "target_schema": "security_master"
+    },
+    {
+      "fingerprint": "d3f72182314c59656cbf587ea82630876021c5d3eaef4c5371a6d4fc4cbeeb56",
+      "kind": "normal",
+      "source": "security_master.security_rate_repair_state_batch_id_fkey on security_master.security_rate_repair_state",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "security_master",
+      "target": "security_master.security_rate_repair_batches_pkey",
+      "target_kind": "index",
+      "target_name": "security_rate_repair_batches_pkey",
+      "target_schema": "security_master"
+    },
+    {
+      "fingerprint": "07a0923ea010f91126034cc9cf76d9d2173c7a1eb8dd00a50ef6a89d9958d522",
+      "kind": "normal",
+      "source": "security_master.security_rate_repair_state_version_check on security_master.security_rate_repair_state",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "security_master",
+      "target": "security_master.security_rate_repair_state.version",
+      "target_kind": "table column",
+      "target_name": "security_rate_repair_state",
+      "target_schema": "security_master"
+    },
+    {
       "fingerprint": "a422474deabf1dd0d6b8a0fcc35fa970586ef71242a6584ab3a3f826277f6c26",
       "kind": "normal",
       "source": "security_master.security_raw_prices_security_id_fkey on security_master.security_raw_prices",
@@ -15303,6 +15423,10 @@
       "object": "column:banking.pending_payments.amount"
     },
     {
+      "fingerprint": "5eb3a7b8ae05bd764bd4f1e018529bdb4ce52e9c992c4794ec01ff54e8791dd9",
+      "object": "column:banking.pending_payments.company_id"
+    },
+    {
       "fingerprint": "cabbd8d175f6e479804edc6319eeae6525415f02760c7a4943dd552679f73ba7",
       "object": "column:banking.pending_payments.currency"
     },
@@ -15335,6 +15459,10 @@
       "object": "column:banking.pending_payments.initiated_at"
     },
     {
+      "fingerprint": "bacbf88be3e6ec701389564f2d4f24042b25208fc8ccc91eb67006020e91f068",
+      "object": "column:banking.pending_payments.ledger_book_id"
+    },
+    {
       "fingerprint": "d2e4b7fc20af4dd1082f2226fadafd8d09d9bc36efb869844ac20132d9894ba5",
       "object": "column:banking.pending_payments.notes"
     },
@@ -15357,6 +15485,10 @@
     {
       "fingerprint": "c739de1a25b26dc941d698a1b36f89b41be802b19099e9fe679e5ac243c67075",
       "object": "column:banking.pending_payments.status"
+    },
+    {
+      "fingerprint": "3f3f4f0d0cadce108f557ecccc69406a8dacb84df9f3c3416a7a58ade3b94ccf",
+      "object": "column:banking.pending_payments.tenant_id"
     },
     {
       "fingerprint": "29facb20b76133be943985242d7b19bcaa7d0cb23f86d5af8406b658c7d7426c",
@@ -17395,6 +17527,10 @@
       "object": "column:ledger.accounting_policies.source_event_id"
     },
     {
+      "fingerprint": "2b508b996cb4eed4540de75a0288478abea95d88abb12f4e19629883a604aa00",
+      "object": "column:ledger.atomic_tax_lot_posting_batches.account_rekey_instruction"
+    },
+    {
       "fingerprint": "bf79c0ef5ee278449cb6c7510146163efd2a3ce4c9a03e1dfb1845228d5beee8",
       "object": "column:ledger.atomic_tax_lot_posting_batches.book_position_id"
     },
@@ -18567,6 +18703,10 @@
       "object": "column:ledger.journal_legs.account_name"
     },
     {
+      "fingerprint": "3a9857c95262c1698b7c361b55aa622afb6428c7d814c63dbfe7a6bea0d7ab17",
+      "object": "column:ledger.journal_legs.account_security_id"
+    },
+    {
       "fingerprint": "47635497ed660f3e475e0785e0e1b0bd92a259907b678b697dd0163556d384c9",
       "object": "column:ledger.journal_legs.account_type"
     },
@@ -18693,6 +18833,10 @@
     {
       "fingerprint": "d148f2d7958fb9f249065ed85b6369c0a709c90d1d894a4e6873dfbbf6e679d3",
       "object": "column:ledger.ledger_balance_checkpoint_rows.account_name"
+    },
+    {
+      "fingerprint": "84100ef6eabf3586b0d3ecfeb80b7a6559483e086e58c82da6694e3a1c40875f",
+      "object": "column:ledger.ledger_balance_checkpoint_rows.account_security_id"
     },
     {
       "fingerprint": "9ad517380ee8cc0a7de3ec1aa3effa3f5103eccc997519086ff1f7df6e5388ef",
@@ -19735,6 +19879,10 @@
       "object": "column:ledger.tax_lot_policies.account_name"
     },
     {
+      "fingerprint": "2629e26ffe368192a0d857b14aee03996a24ac4993956ea5a733fc60f253c43c",
+      "object": "column:ledger.tax_lot_policies.account_security_id"
+    },
+    {
       "fingerprint": "9ad517380ee8cc0a7de3ec1aa3effa3f5103eccc997519086ff1f7df6e5388ef",
       "object": "column:ledger.tax_lot_policies.account_type"
     },
@@ -19797,6 +19945,10 @@
     {
       "fingerprint": "d148f2d7958fb9f249065ed85b6369c0a709c90d1d894a4e6873dfbbf6e679d3",
       "object": "column:ledger.tax_lots.account_name"
+    },
+    {
+      "fingerprint": "dbb66df0c548ee4fc1a78d559eaa238aabd925a8b7ad29c14d837182be0153c6",
+      "object": "column:ledger.tax_lots.account_security_id"
     },
     {
       "fingerprint": "9ad517380ee8cc0a7de3ec1aa3effa3f5103eccc997519086ff1f7df6e5388ef",
@@ -19913,6 +20065,10 @@
     {
       "fingerprint": "2fff168b13f0062898f0aefa515c1e9223aec8c08c9d8377c5e88a01b8e16e87",
       "object": "column:ledger.wash_sale_deferrals.disposal_account_name"
+    },
+    {
+      "fingerprint": "d06a92dd218df664b1d6bd7d14483245ea05fcbe041f0660d5f01ceca28a6c2d",
+      "object": "column:ledger.wash_sale_deferrals.disposal_account_security_id"
     },
     {
       "fingerprint": "c7907ec02567308a36a5696770aae95c8aa4ea879d2dd71caecd34651a80c397",
@@ -24179,7 +24335,7 @@
       "object": "column:security_master.otc_collateral_agreements.eligible_collateral"
     },
     {
-      "fingerprint": "f2b7d36c12fcea540ff13aa8d5dc80ea7983fa1fd499765e5c731905f4bbded3",
+      "fingerprint": "b8cdf27dd72d4e075cd623bebeb081fbb5397af32973a01de6404275a4385adf",
       "object": "column:security_master.otc_collateral_agreements.independent_amount"
     },
     {
@@ -24187,7 +24343,7 @@
       "object": "column:security_master.otc_collateral_agreements.master_agreement_id"
     },
     {
-      "fingerprint": "25f3ca51d15ad2cb7a2cf94afdee67e99e490d5d8d12dbb843f5fb3d21ba3119",
+      "fingerprint": "fdd34faf0ceb9430f83bd61984b715081bfdf3deddfdfa964ea0edc2381836a2",
       "object": "column:security_master.otc_collateral_agreements.minimum_transfer_amount"
     },
     {
@@ -24195,7 +24351,7 @@
       "object": "column:security_master.otc_collateral_agreements.notes"
     },
     {
-      "fingerprint": "a7121639844a218e0680f52e946b13f670d14f24aa878d369131ac1eb762918c",
+      "fingerprint": "518518d1638b59ae548b82e7372bc22072608e2cbe9b4e95c4d36e26413b0c64",
       "object": "column:security_master.otc_collateral_agreements.rounding_amount"
     },
     {
@@ -24203,11 +24359,11 @@
       "object": "column:security_master.otc_collateral_agreements.termination_date"
     },
     {
-      "fingerprint": "14969bf8aede362cc23046af29ce391a0b0b1debbcf91a43b5e271da9dfbc4a9",
+      "fingerprint": "4fee1e3d31ac1bf71f455a705b7920e066ecd45dc2d60a5d16c6985ef588aac7",
       "object": "column:security_master.otc_collateral_agreements.threshold_ours"
     },
     {
-      "fingerprint": "fe38cf487c0ddc9b3b0f312ac005a3095f9d54903f3ef7ea2ae81f7aee78566f",
+      "fingerprint": "e9e7e109a7042abc424cb5abce4e292a3a3208ab47ac092868b9bc2142c969be",
       "object": "column:security_master.otc_collateral_agreements.threshold_theirs"
     },
     {
@@ -24247,7 +24403,7 @@
       "object": "column:security_master.otc_collateral_balances.eligible_collateral_description"
     },
     {
-      "fingerprint": "fccbb4818c38c3e1c8d13bc4a5badba319b084e975ff0bf638f3f35566108698",
+      "fingerprint": "d8bdb1b7daa0e3cb61dd8849350eb9538ae4f04d72e7c6d08c98ce3ceb5690ba",
       "object": "column:security_master.otc_collateral_balances.haircut_percent"
     },
     {
@@ -24259,7 +24415,7 @@
       "object": "column:security_master.otc_collateral_balances.notes"
     },
     {
-      "fingerprint": "e435c9161a04a3f95f22a22b8c1847ec5002236a29d0c9b91eface32af41c8af",
+      "fingerprint": "60a7d8fd8bbb4b4d96de844f4cb67e22c292b0f60b073deb182de5a1402aa52d",
       "object": "column:security_master.otc_collateral_balances.quantity"
     },
     {
@@ -24271,7 +24427,7 @@
       "object": "column:security_master.otc_collateral_balances.security_id"
     },
     {
-      "fingerprint": "a0610939a63d6e42afefbf020d7dec2b3d60bec6d97abe668fad3f9af8c15be1",
+      "fingerprint": "c20dc77f750bd3f1890c429e801750d18a8905eb87fde9153bf672cb5d721f62",
       "object": "column:security_master.otc_collateral_balances.unit_value"
     },
     {
@@ -24283,7 +24439,7 @@
       "object": "column:security_master.otc_collateral_balances.updated_by"
     },
     {
-      "fingerprint": "e561848bdb15c1107e0b1c7351fa1cbca6a28257ffb57ff57d009946cff924d0",
+      "fingerprint": "d853d0164e33ad3b6ad3a96d88f5615216b3dc71d53f8509cbc48f815c5212ca",
       "object": "column:security_master.otc_collateral_balances.valued_amount"
     },
     {
@@ -24359,7 +24515,7 @@
       "object": "column:security_master.otc_contracts.notes"
     },
     {
-      "fingerprint": "69fe92f5d4980bceb2428034ab45a316b03fbec89664a0ff295139dcd71c72aa",
+      "fingerprint": "a58f9c1c1729c1a62856bd831f968ebde6bf7971a3b03e122f6ee7a53aa87218",
       "object": "column:security_master.otc_contracts.notional"
     },
     {
@@ -24415,15 +24571,15 @@
       "object": "column:security_master.otc_exposure_snapshots.currency"
     },
     {
-      "fingerprint": "05de88c23e5d69ee2b96df2c8c9b4e29afddc2d22678b51a796d18c98a552c2d",
+      "fingerprint": "cecac1aa04eb51f87ee3b75913d7ef1ca33a55602c5a9cc914ba3d8c67a8053f",
       "object": "column:security_master.otc_exposure_snapshots.gross_negative"
     },
     {
-      "fingerprint": "4761d91f7a6782e4b6f56342169ff8978df8c140c1ea312a26caa8f8fa5550b6",
+      "fingerprint": "f74827a531378042a6db133d4f9c4b8d8dbb6f521c0e83f622ba5484194c75f1",
       "object": "column:security_master.otc_exposure_snapshots.gross_positive"
     },
     {
-      "fingerprint": "198708d529f3b9e3c6651ced596265ece86ee6e4ece556aebf7ce477a504604c",
+      "fingerprint": "ffedbe6d78209e00fe46c8c3199790c643d32b0fbdd8a081b9d7757527538c21",
       "object": "column:security_master.otc_exposure_snapshots.net_exposure"
     },
     {
@@ -24467,11 +24623,11 @@
       "object": "column:security_master.otc_exposure_snapshots.version"
     },
     {
-      "fingerprint": "8e5f502d7baca7aebbe740516822c5d92e1c8e80d787fadd254e60816c18a2ed",
+      "fingerprint": "54c3c47714adc2bb070fab2c2c9c21df8fd8a02d5a15c6ff994d6e1ff66dcd86",
       "object": "column:security_master.otc_margin_calls.amount_agreed"
     },
     {
-      "fingerprint": "b5ce73293a81c418165dc1f9115ed3b785221a602ed48a9dc4eaf791cbe38437",
+      "fingerprint": "376c70f1b522aa297f4a8f7ae50cb9d52cedb80b9f1e07e03b6ef2b4a018e245",
       "object": "column:security_master.otc_margin_calls.amount_called"
     },
     {
@@ -24515,7 +24671,7 @@
       "object": "column:security_master.otc_margin_calls.notes"
     },
     {
-      "fingerprint": "e5271f6051e34da247787e3ff39deb589f7181f8f88381da5f897cd9d2a91567",
+      "fingerprint": "1cfbfd57f2558cbc0768f99bce34ecc42adeaf367b4a58e023fb591b128f9414",
       "object": "column:security_master.otc_margin_calls.settled_amount"
     },
     {
@@ -26151,6 +26307,46 @@
       "object": "column:security_master.security_pricing_hierarchy_history.updated_by"
     },
     {
+      "fingerprint": "5c45a5847ecbc50fb2ddbca89e005533a2cffb365f2f30b3343408dba69d7be5",
+      "object": "column:security_master.security_rate_repair_batches.batch_id"
+    },
+    {
+      "fingerprint": "968928dfd524e6a1d946f6c1a4edd91de9d6935066b441d1ac21bc4d63a1d879",
+      "object": "column:security_master.security_rate_repair_batches.command_sha256"
+    },
+    {
+      "fingerprint": "a097f3b4f51736d749e25bb881ea175248554a0ba8d80ce23c965ee7cfab2a29",
+      "object": "column:security_master.security_rate_repair_batches.company_id"
+    },
+    {
+      "fingerprint": "df3d9d1c5b05a7f9c69808583b5da5898d3746cc324b75b27e2524902bcd4c3c",
+      "object": "column:security_master.security_rate_repair_batches.created_at"
+    },
+    {
+      "fingerprint": "1d27aa0b1bc557266d2205a54c71ad27dea4b74180244b00a45c334ee2b906ff",
+      "object": "column:security_master.security_rate_repair_batches.created_by"
+    },
+    {
+      "fingerprint": "3b34e35de189f8ba21f5e71ce607f76d318e9f6dc4662acbc78031a7f7d94524",
+      "object": "column:security_master.security_rate_repair_batches.manifest_json"
+    },
+    {
+      "fingerprint": "85dbc0fc36597916d01510a1466660d6fc78a5b6a002d073648aba5018a31b2a",
+      "object": "column:security_master.security_rate_repair_batches.tenant_id"
+    },
+    {
+      "fingerprint": "5c45a5847ecbc50fb2ddbca89e005533a2cffb365f2f30b3343408dba69d7be5",
+      "object": "column:security_master.security_rate_repair_state.batch_id"
+    },
+    {
+      "fingerprint": "1b960e446ff7f0ad9807c2f3665dc923f11b2b5c85554a51e7ab42398ef059bb",
+      "object": "column:security_master.security_rate_repair_state.state_json"
+    },
+    {
+      "fingerprint": "80d93d5d46995c55b204733af221fcfa619955aaaca0cb34d576a8c01c36fe1b",
+      "object": "column:security_master.security_rate_repair_state.version"
+    },
+    {
       "fingerprint": "a0c4600e33d3572a0fb7b9c2ce8ee67a3fd1dc66564440fab27e313b4dbd6fad",
       "object": "column:security_master.security_raw_prices.price"
     },
@@ -27155,6 +27351,26 @@
       "object": "column:security_master.warrant_projection.warrant_type"
     },
     {
+      "fingerprint": "6ff5cb2bccc2dd101fc9ac83d8174f3d1d06e3c0dcbcf0fc502de427ba1886bf",
+      "object": "comment:column:ledger.journal_legs.account_security_id"
+    },
+    {
+      "fingerprint": "5b4ec3523505ef8df628328dec77157cbdacbca69f08a72475d3998014b5265f",
+      "object": "comment:column:ledger.ledger_balance_checkpoint_rows.account_security_id"
+    },
+    {
+      "fingerprint": "13f670112e54bd88eea237ee4db85ea4155d2c36700662c85d40497304e5d767",
+      "object": "comment:column:ledger.tax_lot_policies.account_security_id"
+    },
+    {
+      "fingerprint": "efe9d2319e45d88981d8d5a3ff6b46cdc36677c37cc1548c6beb6384aa44f889",
+      "object": "comment:column:ledger.tax_lots.account_security_id"
+    },
+    {
+      "fingerprint": "64b7d4d5f2b654d2899ec8e8b039704b6b776d789f6cb6a789fad8d170479bd1",
+      "object": "comment:column:ledger.wash_sale_deferrals.disposal_account_security_id"
+    },
+    {
       "fingerprint": "d0a593e3bdd7e57d384d4d2b53d925745939a94b492a291ed56ea52ab74764f1",
       "object": "comment:column:security_master.security_alias_revisions.history_available_from"
     },
@@ -27431,6 +27647,14 @@
       "object": "comment:table:security_master.security_pricing_hierarchy_history"
     },
     {
+      "fingerprint": "0e328246c75ebc5048ca97d096203b263ddf45e14a8b85607ff3b2b09b157f30",
+      "object": "comment:table:security_master.security_rate_repair_batches"
+    },
+    {
+      "fingerprint": "1284cb5c666ce6af9230bc0d77f9764cfa18841a7ffd65723a60eada06d07118",
+      "object": "comment:table:security_master.security_rate_repair_state"
+    },
+    {
       "fingerprint": "3196bcd5b9acc9893b0be578b9c52d921151071f0927fa05999ef599d30c6d7f",
       "object": "comment:table:security_master.security_underlying_links"
     },
@@ -27593,6 +27817,10 @@
     {
       "fingerprint": "1cfc9d644417e54c299006727681c14515f40e2fde455537ecb07dc6315130e8",
       "object": "constraint:banking.bank_transactions.fk_bank_transactions_pending_payment"
+    },
+    {
+      "fingerprint": "d610daa8c264580b303ec2304993f99f15a6fe093f07b1c4c5a9e126e311f43f",
+      "object": "constraint:banking.pending_payments.ck_pending_payments_book_binding"
     },
     {
       "fingerprint": "0f0895bdbd9ad16d1df3beb494f13ab8331eedc4b2c1148061986618ed78dd9c",
@@ -28063,6 +28291,10 @@
       "object": "constraint:ledger.atomic_tax_lot_posting_batches.atomic_tax_lot_posting_batches_pkey"
     },
     {
+      "fingerprint": "fbed5cfcdd1e2bc70dc9b0c6d42d6661b689a02f3add476e16e8b04e0db25958",
+      "object": "constraint:ledger.atomic_tax_lot_posting_batches.ck_atomic_tax_lot_account_rekey_instruction"
+    },
+    {
       "fingerprint": "bc71401eddac2564d074a692638d2b027cd61cfcdece149009ea77661f452e7c",
       "object": "constraint:ledger.atomic_tax_lot_posting_batches.ck_atomic_tax_lot_batch_asset_scope"
     },
@@ -28079,7 +28311,7 @@
       "object": "constraint:ledger.atomic_tax_lot_posting_batches.ck_atomic_tax_lot_batch_idempotency"
     },
     {
-      "fingerprint": "8e467357a8b541b3245a8c4665902446f33ba3a4ee0a09fc82eb6db06cb012bd",
+      "fingerprint": "2f52ecea49665389e00664ff3439ea4e51d3283bd67ffed79363cf955f181488",
       "object": "constraint:ledger.atomic_tax_lot_posting_batches.ck_atomic_tax_lot_batch_kind"
     },
     {
@@ -28655,6 +28887,10 @@
       "object": "constraint:ledger.journal_leg_currency_affirmations.journal_leg_currency_affirmations_pkey"
     },
     {
+      "fingerprint": "1fb8269f593cccbe1b9e42f18accf15a6eec91628dd1ed9368ac115052f2764c",
+      "object": "constraint:ledger.journal_legs.ck_journal_legs_account_security_id"
+    },
+    {
       "fingerprint": "da0762c28c0275b81f861fc1c3c1be0211c349695748255feafa24e1437d1b50",
       "object": "constraint:ledger.journal_legs.ck_journal_legs_adjustment_approval_metadata"
     },
@@ -29183,7 +29419,7 @@
       "object": "constraint:ledger.tax_lot_mutations.ck_tax_lot_mutations_asset_scope"
     },
     {
-      "fingerprint": "f10ad2d8059a364869c5e8f483784399f7f090f6c343d507b6a98ebe0c702773",
+      "fingerprint": "2bbc46a9652a191149afd95d6f83a177c6f3a21497d0d0636dc973b573a7c39f",
       "object": "constraint:ledger.tax_lot_mutations.ck_tax_lot_mutations_cost"
     },
     {
@@ -29191,7 +29427,7 @@
       "object": "constraint:ledger.tax_lot_mutations.ck_tax_lot_mutations_evidence"
     },
     {
-      "fingerprint": "9ac8d4b42326b002917a0a0d1930b92667bee2c77e3f736247ad2e1046b17b88",
+      "fingerprint": "bc9262a26f24bdd0162f58befc400bd2d74843d1eeb1f118ca51e11c5e8baeee",
       "object": "constraint:ledger.tax_lot_mutations.ck_tax_lot_mutations_kind"
     },
     {
@@ -29199,7 +29435,7 @@
       "object": "constraint:ledger.tax_lot_mutations.ck_tax_lot_mutations_ordinal"
     },
     {
-      "fingerprint": "468126d6bad3a60a3797f290c253b5cb5ebe440ec72ea2e495bb56aabae42498",
+      "fingerprint": "ce873a7dcb901bff9276c8ebfad0efade88e130b6159cfd0bdeea55ac4ee940b",
       "object": "constraint:ledger.tax_lot_mutations.ck_tax_lot_mutations_quantities"
     },
     {
@@ -31439,6 +31675,26 @@
       "object": "constraint:security_master.security_pricing_hierarchy_history.security_pricing_hierarchy_history_security_id_fkey"
     },
     {
+      "fingerprint": "e0022dcb65500389b3e4fc0696b3d295f97a397731c71e4ae76c3d98eb58bfb7",
+      "object": "constraint:security_master.security_rate_repair_batches.security_rate_repair_batches_command_sha256_check"
+    },
+    {
+      "fingerprint": "8c907ae69aa1dbe33537da01dfce80d91445853f9c4bdb8c72a217809d9a1ffd",
+      "object": "constraint:security_master.security_rate_repair_batches.security_rate_repair_batches_pkey"
+    },
+    {
+      "fingerprint": "fc7ffb03b119184fa24e0ba525a0fb6ec013f1251337b76c68ad1ebe3fc7ccb0",
+      "object": "constraint:security_master.security_rate_repair_state.security_rate_repair_state_batch_id_fkey"
+    },
+    {
+      "fingerprint": "c8a5f8a875940c329d9237436d2291d39802cc6976b947b22ae6868386c1b9f3",
+      "object": "constraint:security_master.security_rate_repair_state.security_rate_repair_state_pkey"
+    },
+    {
+      "fingerprint": "ee9d92193961b5d2a862c5c336eaf163970655b64ae0a5910b784cd72d18cbd6",
+      "object": "constraint:security_master.security_rate_repair_state.security_rate_repair_state_version_check"
+    },
+    {
       "fingerprint": "9c6301c712828862ab58a9dfb10a7c4f4c256b85441d529a58ea3993a14e0419",
       "object": "constraint:security_master.security_raw_prices.security_raw_prices_pkey"
     },
@@ -31721,6 +31977,18 @@
     {
       "fingerprint": "ac967e1192d98a8525ce94bcaf3adbb4abef001af56d7e7468ea61d68c06121f",
       "object": "dependency:banking.ck_bank_transactions_payment_evidence on banking.bank_transactions->banking.bank_transactions.pending_payment_id:normal"
+    },
+    {
+      "fingerprint": "ec1901a264ebba44ab92b4a3c220143b118fafc880e77027a53b8e17a0cdea94",
+      "object": "dependency:banking.ck_pending_payments_book_binding on banking.pending_payments->banking.pending_payments.company_id:normal"
+    },
+    {
+      "fingerprint": "ae7de30fd1d332c93c2dc8a6bfdd8a5cd93ed8afe62a26e767cb6625bd0b79d8",
+      "object": "dependency:banking.ck_pending_payments_book_binding on banking.pending_payments->banking.pending_payments.ledger_book_id:normal"
+    },
+    {
+      "fingerprint": "d17576596167263f5b333b228ade51de7370dad12016e1595857520122c5a8f6",
+      "object": "dependency:banking.ck_pending_payments_book_binding on banking.pending_payments->banking.pending_payments.tenant_id:normal"
     },
     {
       "fingerprint": "384fa8323142aad546a80c041af685071d595d6b8ed663d3bfdb08cc15c9f03b",
@@ -32363,6 +32631,14 @@
       "object": "dependency:ledger.ck_accounting_periods_status on ledger.accounting_periods->ledger.accounting_periods.status:normal"
     },
     {
+      "fingerprint": "b06cd251eb4f5c0e90728788d3560b3bf434530b6a23ba58e495b0070b21eb1f",
+      "object": "dependency:ledger.ck_atomic_tax_lot_account_rekey_instruction on ledger.atomic_tax_lot_posting_batches->ledger.atomic_tax_lot_posting_batches.account_rekey_instruction:normal"
+    },
+    {
+      "fingerprint": "947f9637b3c885d69e9004951b8b3b7334b843f3c9e3f17785274cc8446835fc",
+      "object": "dependency:ledger.ck_atomic_tax_lot_account_rekey_instruction on ledger.atomic_tax_lot_posting_batches->ledger.atomic_tax_lot_posting_batches.mutation_kind:normal"
+    },
+    {
       "fingerprint": "38818adb0f6fc3497778314e33be2e68ef687e730354a6d30c556cb3d232daa5",
       "object": "dependency:ledger.ck_atomic_tax_lot_batch_asset_scope on ledger.atomic_tax_lot_posting_batches->ledger.atomic_tax_lot_posting_batches.book_position_id:normal"
     },
@@ -32449,6 +32725,10 @@
     {
       "fingerprint": "3c58708c712c3cb5daec653a7ab7c801d957087c7814efa5f10e16271800dd75",
       "object": "dependency:ledger.ck_journal_leg_currency_affirmations_legs on ledger.journal_leg_currency_affirmations->ledger.journal_leg_currency_affirmations.legs_repaired:normal"
+    },
+    {
+      "fingerprint": "a27b6a90947c73cfeeb8da678ec58c540fca6065c5acd286da20a1a3df32add8",
+      "object": "dependency:ledger.ck_journal_legs_account_security_id on ledger.journal_legs->ledger.journal_legs.account_security_id:normal"
     },
     {
       "fingerprint": "2c8b7f79234360cb4f38ebcd94f86dfc77a73e77ecdddadf042ac7100a1f6f31",
@@ -36263,6 +36543,22 @@
       "object": "dependency:security_master.security_pricing_hierarchy_security_id_fkey on security_master.security_pricing_hierarchy->security_master.securities_pkey:normal"
     },
     {
+      "fingerprint": "1dd17d2457722f89a73c6ed298c085a8309ec56b756a72aac247d903d9242743",
+      "object": "dependency:security_master.security_rate_repair_batches_command_sha256_check on security_master.security_rate_repair_batches->security_master.security_rate_repair_batches.command_sha256:normal"
+    },
+    {
+      "fingerprint": "b90cb33b000ea24b5f4b3600e3d4765c7551b60f02798e035ac91ed7ae445232",
+      "object": "dependency:security_master.security_rate_repair_state_batch_id_fkey on security_master.security_rate_repair_state->security_master.security_rate_repair_batches.batch_id:normal"
+    },
+    {
+      "fingerprint": "d3f72182314c59656cbf587ea82630876021c5d3eaef4c5371a6d4fc4cbeeb56",
+      "object": "dependency:security_master.security_rate_repair_state_batch_id_fkey on security_master.security_rate_repair_state->security_master.security_rate_repair_batches_pkey:normal"
+    },
+    {
+      "fingerprint": "07a0923ea010f91126034cc9cf76d9d2173c7a1eb8dd00a50ef6a89d9958d522",
+      "object": "dependency:security_master.security_rate_repair_state_version_check on security_master.security_rate_repair_state->security_master.security_rate_repair_state.version:normal"
+    },
+    {
       "fingerprint": "a422474deabf1dd0d6b8a0fcc35fa970586ef71242a6584ab3a3f826277f6c26",
       "object": "dependency:security_master.security_raw_prices_security_id_fkey on security_master.security_raw_prices->security_master.securities.security_id:normal"
     },
@@ -36531,6 +36827,10 @@
       "object": "function:ledger.protect_private_capital_authority()"
     },
     {
+      "fingerprint": "a305bd8111d73c60630025e7780007b906955840d73a86d2d36ab10c16c95ad3",
+      "object": "function:ledger.protect_tax_lot_account_key()"
+    },
+    {
       "fingerprint": "936419cbfaefcefccc774453c3b8ac66366cc7a9e1314b60c9d4c5595a37287c",
       "object": "function:ledger.refuse_completed_manual_journal_receipt_rewrite()"
     },
@@ -36717,6 +37017,10 @@
     {
       "fingerprint": "f777ee25f8f726fe4227a6c78201b81c5a6f3d4b20b0929b06df46362c3597b4",
       "object": "function:security_master.reject_price_selection_receipt_mutation()"
+    },
+    {
+      "fingerprint": "6e7c9b3f2fb40944a45d83cb6f790f18e76e13a5f55db7124ffa8b803aac4864",
+      "object": "function:security_master.reject_rate_repair_manifest_mutation()"
     },
     {
       "fingerprint": "c8bfe15453fd4fcf28194d328cd6b1289fc0eff883844fbef44f4b2b3d14bb4b",
@@ -36945,6 +37249,10 @@
     {
       "fingerprint": "d8ff81c37f99ca31dd2b439a9a2785b04dbbc7f573c99cadcab11c9d8d9062a1",
       "object": "index:banking.ix_pending_payments_entity_id"
+    },
+    {
+      "fingerprint": "45b5cc10174d6f0c313c8af6fad648110cb5f9350aac0fa7fe70ba564e9a9d60",
+      "object": "index:banking.ix_pending_payments_ledger_book_id"
     },
     {
       "fingerprint": "cdff6b1f17644d97dfdf99283a9a06ed6c62da30fd1009cfc4cf8691245caee4",
@@ -37651,6 +37959,10 @@
       "object": "index:ledger.ix_journal_leg_currency_affirmations_book"
     },
     {
+      "fingerprint": "1ff1f035796715269d0ef980ff243d35ffebd8dd3414e70bbbcec8be9bc07bbe",
+      "object": "index:ledger.ix_journal_legs_account_security"
+    },
+    {
       "fingerprint": "a4c77e66d4db2ff249bdb4db32b81331ab7a81d308f604e004ac25363799e6f3",
       "object": "index:ledger.ix_journal_legs_aggregate"
     },
@@ -37795,8 +38107,8 @@
       "object": "index:ledger.ix_tax_lots_asset_scope_open"
     },
     {
-      "fingerprint": "4bd3c7c2cc8f99b8dabe74a4d37a6e3721c71f8a17ee41b41ab053c0ba0812ff",
-      "object": "index:ledger.ix_tax_lots_book_account_open"
+      "fingerprint": "1c3b93da7f9a2c4a2943ce361fc0325a06e31363171be2872f92d2d2cdbb3c96",
+      "object": "index:ledger.ix_tax_lots_book_account_instrument_open"
     },
     {
       "fingerprint": "0fbf608943b76f599f6a8cf7b4ce4f6626a230ee3eac2de4b6a52ac4688caef8",
@@ -38119,12 +38431,12 @@
       "object": "index:ledger.ux_tax_lot_mutations_batch_ordinal"
     },
     {
-      "fingerprint": "04270fc7b289c6d288903a0ff7a442bd2e51208f41d1caa7a12e49fc531b386d",
-      "object": "index:ledger.ux_tax_lot_policies_book_account_effective"
+      "fingerprint": "6f74c8ef0b2c8341f74478777dde2e33b3591af7f1c47a7098f49fec57dd936e",
+      "object": "index:ledger.ux_tax_lot_policies_book_account_instrument_effective"
     },
     {
-      "fingerprint": "ca85da81e39fe9170cb771bb2c496d2ee5d315fd070074e736264cd0b4e2b895",
-      "object": "index:ledger.ux_tax_lots_book_account_lot"
+      "fingerprint": "b9056ef56fa164a3d241d9171736f585c2a0c69da3fd9c9c14ff8f88d6b46a5e",
+      "object": "index:ledger.ux_tax_lots_book_account_instrument_lot"
     },
     {
       "fingerprint": "4af441df0cf8476c60fb3813f89aa621fe632b6eed34ee1a769a37954c7f0284",
@@ -39007,6 +39319,10 @@
       "object": "index:security_master.ix_security_pricing_hierarchy_security_id"
     },
     {
+      "fingerprint": "00a3dc6b2288220272121d21e3afe0709c39be654897e53624548b6d3934bfea",
+      "object": "index:security_master.ix_security_rate_repair_batches_tenant"
+    },
+    {
       "fingerprint": "97097c37a3967bbb4ac8a5b547649bcd71635601d09ae2ae44ba68b9cd5ce4f6",
       "object": "index:security_master.ix_security_raw_prices_security_id"
     },
@@ -39421,6 +39737,14 @@
     {
       "fingerprint": "d3c1ba9d8fb7942be729f252ead95c3a78308f99cbb8d85378ec1b0405a80192",
       "object": "index:security_master.security_pricing_hierarchy_pkey"
+    },
+    {
+      "fingerprint": "6b2094566b3bea7fa670e192fc94e114f594a8832cd188847ad576542a962402",
+      "object": "index:security_master.security_rate_repair_batches_pkey"
+    },
+    {
+      "fingerprint": "dff210bf31555485188f4756c86f92a973b9da517c3ca248869a43f4f1197a04",
+      "object": "index:security_master.security_rate_repair_state_pkey"
     },
     {
       "fingerprint": "331735b12ffe3863cd4e488be8eeae9e2a45269d678407f432a43129ddaae1cb",
@@ -40751,6 +41075,14 @@
       "object": "rls:security_master.security_pricing_hierarchy_history"
     },
     {
+      "fingerprint": "f26aeca565487b6ecf95c15e66d81acc468499e53ce2941e99fb9a79c083994a",
+      "object": "rls:security_master.security_rate_repair_batches"
+    },
+    {
+      "fingerprint": "0528306f048c258aea739e409e3b7b01076840e13d610fcb2556eb642527244d",
+      "object": "rls:security_master.security_rate_repair_state"
+    },
+    {
       "fingerprint": "1fef4fff6c9df14a52480cf1db7946ad79ef983991ebc829000bed047970b4af",
       "object": "rls:security_master.security_raw_prices"
     },
@@ -40839,7 +41171,7 @@
       "object": "schema:asset_operations"
     },
     {
-      "fingerprint": "13eb851755849f99d829e419847342c0ee8065d83fcb48e16b188c7c1ea89b90",
+      "fingerprint": "36c365cb3d7d06cc3abeed4d4441755d5df11b587277ba8041a2a765d1b339c3",
       "object": "schema:banking"
     },
     {
@@ -40855,7 +41187,7 @@
       "object": "schema:identity_access"
     },
     {
-      "fingerprint": "c28a2c135ad88f1fef218522d68104969783aa83e843ebb3f37ce720a7ec473a",
+      "fingerprint": "ebd43508dfcd4e8b9862a2e0b80bb0986cc95dfe1d53a7e1334c02f89589248a",
       "object": "schema:ledger"
     },
     {
@@ -40875,7 +41207,7 @@
       "object": "schema:reporting"
     },
     {
-      "fingerprint": "89a45b169b8ce11676012834f4be987b1f63517ca5f9eeb9d4b6e1ef3dfdc296",
+      "fingerprint": "eb5146106b6948fb96e711ee58dd91cf63712546e609a20ea23be1ade3137c22",
       "object": "schema:security_master"
     },
     {
@@ -40991,7 +41323,7 @@
       "object": "table:banking.bank_transactions"
     },
     {
-      "fingerprint": "2ee6d7539cb127fd3267b26c497c546db925bab9a55a503e32d095eda995a103",
+      "fingerprint": "ae6e1d36217b5a19d2f1ccfbface2d0c12b57ebfb803193a0c8a0ba6b4163721",
       "object": "table:banking.pending_payments"
     },
     {
@@ -41191,7 +41523,7 @@
       "object": "table:ledger.accounting_policies"
     },
     {
-      "fingerprint": "09898a8c6063ededd39cd5721be1f25c6a13613d01f4709ed119f3569f5555f7",
+      "fingerprint": "e2f6c0e8c7219f1d0294a35ce608c09d42b89c8b91d9898a9726bff27fa554ed",
       "object": "table:ledger.atomic_tax_lot_posting_batches"
     },
     {
@@ -41315,11 +41647,11 @@
       "object": "table:ledger.journal_leg_currency_affirmations"
     },
     {
-      "fingerprint": "461ec8746a42a1dbded084323e2569e38dc2d1717eb8b12d9ead490488fc6959",
+      "fingerprint": "6af1f629a4a845690a5332f0314c15192c9be8158de0274fb1b5fb42ec46834c",
       "object": "table:ledger.journal_legs"
     },
     {
-      "fingerprint": "e247796db49ad0d90df44a19530b9331d4c06e096712b1e53bed539b4492d471",
+      "fingerprint": "968db248be38c86af02b543a98a32e9802506e2c8983d8b91be683e357cef1ac",
       "object": "table:ledger.ledger_balance_checkpoint_rows"
     },
     {
@@ -41419,19 +41751,19 @@
       "object": "table:ledger.recurring_journal_state"
     },
     {
-      "fingerprint": "31a264810b0ab9c5e7ea9f500709a2992df9c68e644b322539db713ba79b722e",
+      "fingerprint": "bfe9429ad20e363c4eb7cfe0fc35cba14666cbbe4d73ffb18c2dc55430fddc26",
       "object": "table:ledger.tax_lot_mutations"
     },
     {
-      "fingerprint": "4d492accdc3cb6948f54503fb4b616e56cbd0b79f5d4c936a40b292a88af1c03",
+      "fingerprint": "2a664da7bc5f981907a39abe0a447fbcb43dc0a71ef63b6cef4b79890987f899",
       "object": "table:ledger.tax_lot_policies"
     },
     {
-      "fingerprint": "f0a79a745ff079c9ca0e16dbc2e0800a68746d5e4a09fa8ce91af26031509578",
+      "fingerprint": "dd6b01770c848f44f535d53ec3b4727c7ee41b482810a2ccf9b3ca921f919a00",
       "object": "table:ledger.tax_lots"
     },
     {
-      "fingerprint": "ece8a127ef211f9c7789a92ba534380d96627ffa362100a56527594f38d9abd9",
+      "fingerprint": "1d8175f82ae854fd6e88ebae6cd625226f7dc5e1b35f9e7d642459140b263454",
       "object": "table:ledger.wash_sale_deferrals"
     },
     {
@@ -41807,11 +42139,11 @@
       "object": "table:security_master.option_series_projection"
     },
     {
-      "fingerprint": "8799f73bf8f2c7b5cf0da73a90389f3533599c523cd7af22337e25e5fc0be452",
+      "fingerprint": "0d178525d83cfabb5406a603c7f50928a0fe6fa5159d046f39f1d4a3a58dd992",
       "object": "table:security_master.otc_collateral_agreements"
     },
     {
-      "fingerprint": "b458f3bb1db166eb48ce09d13456e6e92b66854315d7c30cc48d1bae8da502ea",
+      "fingerprint": "c9b1f57a3dec6886b558ac7527175e95254b8e9554d33ed4aa5eac929941b899",
       "object": "table:security_master.otc_collateral_balances"
     },
     {
@@ -41819,15 +42151,15 @@
       "object": "table:security_master.otc_contract_lifecycle_events"
     },
     {
-      "fingerprint": "e4d1cb31dacbde6ac06dab448ddb84bfad2a088c56a2275d94a4a71063dbeec5",
+      "fingerprint": "bceb7fae6a7da3b672220ce611acbf50de835019343d2fe26424c55b084a5ff1",
       "object": "table:security_master.otc_contracts"
     },
     {
-      "fingerprint": "7215e60bada604e105c5a99ed21de880282e678bbb8db482f73b0d696c1961c5",
+      "fingerprint": "8e665d106d55deedfafe7a75f933e2115b1b76a6033289c25362064435d9b2a3",
       "object": "table:security_master.otc_exposure_snapshots"
     },
     {
-      "fingerprint": "a6c136bf019b0b1f66e63d0ffeab382fbc22aedd5ee0b7bd3fa9a80f16516207",
+      "fingerprint": "c05aefe01a0938879da899bc3a028b1684e271c7b7314c9cf38b9416aa871f4e",
       "object": "table:security_master.otc_margin_calls"
     },
     {
@@ -41981,6 +42313,14 @@
     {
       "fingerprint": "b0fd8a0c12c9d6066f378db454b2b60be4769b4eca5905d06ad0e051b7765be7",
       "object": "table:security_master.security_pricing_hierarchy_history"
+    },
+    {
+      "fingerprint": "9e94af06386fd89926077fdc05d29166f34a0a400c08fd65eeabb9a6c39b7160",
+      "object": "table:security_master.security_rate_repair_batches"
+    },
+    {
+      "fingerprint": "fc5140ec14b9f8c234d6a9638186ec623b6d8907ce54ea5d2413b9278e3e5e54",
+      "object": "table:security_master.security_rate_repair_state"
     },
     {
       "fingerprint": "509ce79a2944e6b5a5d1fab4047485af61485acdb2b418a3f57a9fafd6008d83",
@@ -42499,6 +42839,10 @@
       "object": "trigger:ledger.tax_lots.protect_open_lot_current_factor"
     },
     {
+      "fingerprint": "35aa9963e1bed398d657c24411eb19eb9b5a9eab4c860d7c42446defda633a28",
+      "object": "trigger:ledger.tax_lots.protect_tax_lot_account_key"
+    },
+    {
       "fingerprint": "d61d65d76a3235aa359fecf4538018beeedd6be16ebb40a1a3b77b14c887b21c",
       "object": "trigger:reporting.reporting_access_grants.trg_reporting_access_grants_guard_pre012_retired"
     },
@@ -42733,6 +43077,22 @@
     {
       "fingerprint": "fb2dba0553e318e59c1181eb84ecdddb39a0d636a3bcde0e010db43f320e3695",
       "object": "trigger:security_master.security_price_selection_receipts.security_price_selection_receipts_no_truncate"
+    },
+    {
+      "fingerprint": "11c391f05aef5decb8acc4174894400f06cd415af6e496c08dc3404de9f13123",
+      "object": "trigger:security_master.security_rate_repair_batches.rate_repair_manifest_immutable"
+    },
+    {
+      "fingerprint": "5d53207f779144792a2d87f9a277031c8cda6abfaa9910066d69af8700befa3f",
+      "object": "trigger:security_master.security_rate_repair_batches.rate_repair_manifest_no_truncate"
+    },
+    {
+      "fingerprint": "99a84451e0ba375c67f7798669c7186e02d553a4c3ade0628d4c0e05f78580dd",
+      "object": "trigger:security_master.security_rate_repair_state.rate_repair_progress_no_delete"
+    },
+    {
+      "fingerprint": "96eb4ec8939df83f5b368f4bbe5ad53d3feba8d04946ced509ad9e015d43cc7a",
+      "object": "trigger:security_master.security_rate_repair_state.rate_repair_progress_no_truncate"
     },
     {
       "fingerprint": "402b646c629b7bed3913e77e709369a665e635909584022436ba812d3b25d95e",
@@ -54832,6 +55192,42 @@
           "target_schema": "banking"
         },
         {
+          "fingerprint": "ec1901a264ebba44ab92b4a3c220143b118fafc880e77027a53b8e17a0cdea94",
+          "kind": "normal",
+          "source": "banking.ck_pending_payments_book_binding on banking.pending_payments",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "banking",
+          "target": "banking.pending_payments.company_id",
+          "target_kind": "table column",
+          "target_name": "pending_payments",
+          "target_schema": "banking"
+        },
+        {
+          "fingerprint": "ae7de30fd1d332c93c2dc8a6bfdd8a5cd93ed8afe62a26e767cb6625bd0b79d8",
+          "kind": "normal",
+          "source": "banking.ck_pending_payments_book_binding on banking.pending_payments",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "banking",
+          "target": "banking.pending_payments.ledger_book_id",
+          "target_kind": "table column",
+          "target_name": "pending_payments",
+          "target_schema": "banking"
+        },
+        {
+          "fingerprint": "d17576596167263f5b333b228ade51de7370dad12016e1595857520122c5a8f6",
+          "kind": "normal",
+          "source": "banking.ck_pending_payments_book_binding on banking.pending_payments",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "banking",
+          "target": "banking.pending_payments.tenant_id",
+          "target_kind": "table column",
+          "target_name": "pending_payments",
+          "target_schema": "banking"
+        },
+        {
           "fingerprint": "384fa8323142aad546a80c041af685071d595d6b8ed663d3bfdb08cc15c9f03b",
           "kind": "normal",
           "source": "banking.ck_pending_payments_currency on banking.pending_payments",
@@ -54920,7 +55316,7 @@
       "enums": [],
       "exists": true,
       "extensions": [],
-      "fingerprint": "13eb851755849f99d829e419847342c0ee8065d83fcb48e16b188c7c1ea89b90",
+      "fingerprint": "36c365cb3d7d06cc3abeed4d4441755d5df11b587277ba8041a2a765d1b339c3",
       "foreign_tables": [],
       "functions": [],
       "logical_modules": [
@@ -55725,10 +56121,80 @@
               "security_labels": [],
               "type_name": "timestamptz",
               "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "3f3f4f0d0cadce108f557ecccc69406a8dacb84df9f3c3416a7a58ade3b94ccf",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "tenant_id",
+              "nullable": true,
+              "ordinal_position": 16,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "5eb3a7b8ae05bd764bd4f1e018529bdb4ce52e9c992c4794ec01ff54e8791dd9",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "company_id",
+              "nullable": true,
+              "ordinal_position": 17,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "uuid",
+              "default": null,
+              "fingerprint": "bacbf88be3e6ec701389564f2d4f24042b25208fc8ccc91eb67006020e91f068",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "ledger_book_id",
+              "nullable": true,
+              "ordinal_position": 18,
+              "security_labels": [],
+              "type_name": "uuid",
+              "type_schema": "pg_catalog"
             }
           ],
           "comment": null,
           "constraints": [
+            {
+              "columns": [
+                "tenant_id",
+                "company_id",
+                "ledger_book_id"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (tenant_id IS NULL AND company_id IS NULL AND ledger_book_id IS NULL OR tenant_id IS NOT NULL AND btrim(tenant_id) <> ''::text AND company_id IS NOT NULL AND btrim(company_id) <> ''::text AND ledger_book_id IS NOT NULL) NOT VALID",
+              "delete_action": null,
+              "fingerprint": "d610daa8c264580b303ec2304993f99f15a6fe093f07b1c4c5a9e126e311f43f",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "ck_pending_payments_book_binding",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": false
+            },
             {
               "columns": [
                 "currency"
@@ -55795,7 +56261,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "2ee6d7539cb127fd3267b26c497c546db925bab9a55a503e32d095eda995a103",
+          "fingerprint": "ae6e1d36217b5a19d2f1ccfbface2d0c12b57ebfb803193a0c8a0ba6b4163721",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -55815,6 +56281,28 @@
               "options": [],
               "owner": "meridian",
               "predicate": null,
+              "primary": false,
+              "ready": true,
+              "security_labels": [],
+              "unique": false,
+              "valid": true
+            },
+            {
+              "comment": null,
+              "definition": "CREATE INDEX ix_pending_payments_ledger_book_id ON banking.pending_payments USING btree (ledger_book_id) WHERE (ledger_book_id IS NOT NULL)",
+              "expression": null,
+              "fingerprint": "45b5cc10174d6f0c313c8af6fad648110cb5f9350aac0fa7fe70ba564e9a9d60",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "ledger_book_id"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "ix_pending_payments_ledger_book_id",
+              "options": [],
+              "owner": "meridian",
+              "predicate": "ledger_book_id IS NOT NULL",
               "primary": false,
               "ready": true,
               "security_labels": [],
@@ -56865,10 +57353,80 @@
               "security_labels": [],
               "type_name": "timestamptz",
               "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "3f3f4f0d0cadce108f557ecccc69406a8dacb84df9f3c3416a7a58ade3b94ccf",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "tenant_id",
+              "nullable": true,
+              "ordinal_position": 16,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "5eb3a7b8ae05bd764bd4f1e018529bdb4ce52e9c992c4794ec01ff54e8791dd9",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "company_id",
+              "nullable": true,
+              "ordinal_position": 17,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "uuid",
+              "default": null,
+              "fingerprint": "bacbf88be3e6ec701389564f2d4f24042b25208fc8ccc91eb67006020e91f068",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "ledger_book_id",
+              "nullable": true,
+              "ordinal_position": 18,
+              "security_labels": [],
+              "type_name": "uuid",
+              "type_schema": "pg_catalog"
             }
           ],
           "comment": null,
           "constraints": [
+            {
+              "columns": [
+                "tenant_id",
+                "company_id",
+                "ledger_book_id"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (tenant_id IS NULL AND company_id IS NULL AND ledger_book_id IS NULL OR tenant_id IS NOT NULL AND btrim(tenant_id) <> ''::text AND company_id IS NOT NULL AND btrim(company_id) <> ''::text AND ledger_book_id IS NOT NULL) NOT VALID",
+              "delete_action": null,
+              "fingerprint": "d610daa8c264580b303ec2304993f99f15a6fe093f07b1c4c5a9e126e311f43f",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "ck_pending_payments_book_binding",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": false
+            },
             {
               "columns": [
                 "currency"
@@ -56935,7 +57493,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "2ee6d7539cb127fd3267b26c497c546db925bab9a55a503e32d095eda995a103",
+          "fingerprint": "ae6e1d36217b5a19d2f1ccfbface2d0c12b57ebfb803193a0c8a0ba6b4163721",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -56955,6 +57513,28 @@
               "options": [],
               "owner": "meridian",
               "predicate": null,
+              "primary": false,
+              "ready": true,
+              "security_labels": [],
+              "unique": false,
+              "valid": true
+            },
+            {
+              "comment": null,
+              "definition": "CREATE INDEX ix_pending_payments_ledger_book_id ON banking.pending_payments USING btree (ledger_book_id) WHERE (ledger_book_id IS NOT NULL)",
+              "expression": null,
+              "fingerprint": "45b5cc10174d6f0c313c8af6fad648110cb5f9350aac0fa7fe70ba564e9a9d60",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "ledger_book_id"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "ix_pending_payments_ledger_book_id",
+              "options": [],
+              "owner": "meridian",
+              "predicate": "ledger_book_id IS NOT NULL",
               "primary": false,
               "ready": true,
               "security_labels": [],
@@ -85229,6 +85809,36 @@
       "comment": null,
       "comments": [
         {
+          "comment": "Security Master identity keying a per-security account. When present, symbol is display-only and does not participate in account identity.",
+          "fingerprint": "6ff5cb2bccc2dd101fc9ac83d8174f3d1d06e3c0dcbcf0fc502de427ba1886bf",
+          "object": "ledger.journal_legs.account_security_id",
+          "object_type": "column"
+        },
+        {
+          "comment": "Account key of a per-security checkpoint row; symbol is the retained display ticker.",
+          "fingerprint": "5b4ec3523505ef8df628328dec77157cbdacbca69f08a72475d3998014b5265f",
+          "object": "ledger.ledger_balance_checkpoint_rows.account_security_id",
+          "object_type": "column"
+        },
+        {
+          "comment": "Account key of the per-security account this relief policy governs.",
+          "fingerprint": "13f670112e54bd88eea237ee4db85ea4155d2c36700662c85d40497304e5d767",
+          "object": "ledger.tax_lot_policies.account_security_id",
+          "object_type": "column"
+        },
+        {
+          "comment": "Account key of the lot's owning per-security account (distinct from the lot instrument security_id).",
+          "fingerprint": "efe9d2319e45d88981d8d5a3ff6b46cdc36677c37cc1548c6beb6384aa44f889",
+          "object": "ledger.tax_lots.account_security_id",
+          "object_type": "column"
+        },
+        {
+          "comment": "Account key of the disposing per-security account.",
+          "fingerprint": "64b7d4d5f2b654d2899ec8e8b039704b6b776d789f6cb6a789fad8d170479bd1",
+          "object": "ledger.wash_sale_deferrals.disposal_account_security_id",
+          "object_type": "column"
+        },
+        {
           "comment": "Single-row head of the accounting-action audit hash chain: the next sequence, the last entry hash, and the declared genesis boundary separating chained events from the pre-chain history that was appended before V_ledger_032 and which nothing ever protected. Locked FOR UPDATE and advanced inside the append transaction so concurrent writers cannot fork the chain.",
           "fingerprint": "2559e9695ea90341f1cd97f7f81d9851a9d587bec525d982fecbe6b33bb2b332",
           "object": "ledger.accounting_action_audit_chain_head",
@@ -86276,6 +86886,30 @@
           "target_schema": "ledger"
         },
         {
+          "fingerprint": "b06cd251eb4f5c0e90728788d3560b3bf434530b6a23ba58e495b0070b21eb1f",
+          "kind": "normal",
+          "source": "ledger.ck_atomic_tax_lot_account_rekey_instruction on ledger.atomic_tax_lot_posting_batches",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "ledger",
+          "target": "ledger.atomic_tax_lot_posting_batches.account_rekey_instruction",
+          "target_kind": "table column",
+          "target_name": "atomic_tax_lot_posting_batches",
+          "target_schema": "ledger"
+        },
+        {
+          "fingerprint": "947f9637b3c885d69e9004951b8b3b7334b843f3c9e3f17785274cc8446835fc",
+          "kind": "normal",
+          "source": "ledger.ck_atomic_tax_lot_account_rekey_instruction on ledger.atomic_tax_lot_posting_batches",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "ledger",
+          "target": "ledger.atomic_tax_lot_posting_batches.mutation_kind",
+          "target_kind": "table column",
+          "target_name": "atomic_tax_lot_posting_batches",
+          "target_schema": "ledger"
+        },
+        {
           "fingerprint": "38818adb0f6fc3497778314e33be2e68ef687e730354a6d30c556cb3d232daa5",
           "kind": "normal",
           "source": "ledger.ck_atomic_tax_lot_batch_asset_scope on ledger.atomic_tax_lot_posting_batches",
@@ -86537,6 +87171,18 @@
           "target": "ledger.journal_leg_currency_affirmations.legs_repaired",
           "target_kind": "table column",
           "target_name": "journal_leg_currency_affirmations",
+          "target_schema": "ledger"
+        },
+        {
+          "fingerprint": "a27b6a90947c73cfeeb8da678ec58c540fca6065c5acd286da20a1a3df32add8",
+          "kind": "normal",
+          "source": "ledger.ck_journal_legs_account_security_id on ledger.journal_legs",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "ledger",
+          "target": "ledger.journal_legs.account_security_id",
+          "target_kind": "table column",
+          "target_name": "journal_legs",
           "target_schema": "ledger"
         },
         {
@@ -90888,7 +91534,7 @@
       "enums": [],
       "exists": true,
       "extensions": [],
-      "fingerprint": "c28a2c135ad88f1fef218522d68104969783aa83e843ebb3f37ce720a7ec473a",
+      "fingerprint": "ebd43508dfcd4e8b9862a2e0b80bb0986cc95dfe1d53a7e1334c02f89589248a",
       "foreign_tables": [],
       "functions": [
         {
@@ -91446,6 +92092,37 @@
           "security_definer": false,
           "security_labels": [],
           "signature": "protect_private_capital_authority()",
+          "strict": false,
+          "volatility": "volatile"
+        },
+        {
+          "acl": [
+            {
+              "grantable": false,
+              "grantee": "PUBLIC",
+              "grantor": "meridian",
+              "privilege": "execute"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "execute"
+            }
+          ],
+          "comment": null,
+          "definition_hash": "24df697e5626de6401108eed4d2110ba48ddd60abbae3f39e984479003df7fed",
+          "fingerprint": "a305bd8111d73c60630025e7780007b906955840d73a86d2d36ab10c16c95ad3",
+          "kind": "function",
+          "language": "plpgsql",
+          "name": "protect_tax_lot_account_key",
+          "owner": "meridian",
+          "parallel_safety": "unsafe",
+          "result_type": "trigger",
+          "schema": "ledger",
+          "security_definer": false,
+          "security_labels": [],
+          "signature": "protect_tax_lot_account_key()",
           "strict": false,
           "volatility": "volatile"
         },
@@ -96023,10 +96700,47 @@
               "security_labels": [],
               "type_name": "jsonb",
               "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "jsonb",
+              "default": null,
+              "fingerprint": "2b508b996cb4eed4540de75a0288478abea95d88abb12f4e19629883a604aa00",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "account_rekey_instruction",
+              "nullable": true,
+              "ordinal_position": 22,
+              "security_labels": [],
+              "type_name": "jsonb",
+              "type_schema": "pg_catalog"
             }
           ],
           "comment": null,
           "constraints": [
+            {
+              "columns": [
+                "mutation_kind",
+                "account_rekey_instruction"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (mutation_kind = 'AccountRekey'::text AND account_rekey_instruction IS NOT NULL AND jsonb_typeof(account_rekey_instruction) = 'object'::text OR mutation_kind <> 'AccountRekey'::text AND account_rekey_instruction IS NULL)",
+              "delete_action": null,
+              "fingerprint": "fbed5cfcdd1e2bc70dc9b0c6d42d6661b689a02f3add476e16e8b04e0db25958",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "ck_atomic_tax_lot_account_rekey_instruction",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
             {
               "columns": [
                 "security_id",
@@ -96114,9 +96828,9 @@
               ],
               "comment": null,
               "deferrable": false,
-              "definition": "CHECK (mutation_kind = ANY (ARRAY['Acquisition'::text, 'Disposal'::text, 'Amortization'::text, 'CorporateAction'::text, 'CapitalReturn'::text, 'FactorPaydown'::text]))",
+              "definition": "CHECK (mutation_kind = ANY (ARRAY['Acquisition'::text, 'Disposal'::text, 'Amortization'::text, 'CorporateAction'::text, 'CapitalReturn'::text, 'FactorPaydown'::text, 'AccountRekey'::text]))",
               "delete_action": null,
-              "fingerprint": "8e467357a8b541b3245a8c4665902446f33ba3a4ee0a09fc82eb6db06cb012bd",
+              "fingerprint": "2f52ecea49665389e00664ff3439ea4e51d3283bd67ffed79363cf955f181488",
               "initially_deferred": false,
               "match_type": null,
               "name": "ck_atomic_tax_lot_batch_kind",
@@ -96344,7 +97058,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "09898a8c6063ededd39cd5721be1f25c6a13613d01f4709ed119f3569f5555f7",
+          "fingerprint": "e2f6c0e8c7219f1d0294a35ce608c09d42b89c8b91d9898a9726bff27fa554ed",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -109621,10 +110335,46 @@
               "security_labels": [],
               "type_name": "jsonb",
               "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": "Security Master identity keying a per-security account. When present, symbol is display-only and does not participate in account identity.",
+              "data_type": "uuid",
+              "default": null,
+              "fingerprint": "3a9857c95262c1698b7c361b55aa622afb6428c7d814c63dbfe7a6bea0d7ab17",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "account_security_id",
+              "nullable": true,
+              "ordinal_position": 33,
+              "security_labels": [],
+              "type_name": "uuid",
+              "type_schema": "pg_catalog"
             }
           ],
           "comment": null,
           "constraints": [
+            {
+              "columns": [
+                "account_security_id"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (account_security_id IS NULL OR account_security_id <> '00000000-0000-0000-0000-000000000000'::uuid)",
+              "delete_action": null,
+              "fingerprint": "1fb8269f593cccbe1b9e42f18accf15a6eec91628dd1ed9368ac115052f2764c",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "ck_journal_legs_account_security_id",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
             {
               "columns": [
                 "posting_kind",
@@ -109798,10 +110548,32 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "461ec8746a42a1dbded084323e2569e38dc2d1717eb8b12d9ead490488fc6959",
+          "fingerprint": "6af1f629a4a845690a5332f0314c15192c9be8158de0274fb1b5fb42ec46834c",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
+            {
+              "comment": null,
+              "definition": "CREATE INDEX ix_journal_legs_account_security ON ledger.journal_legs USING btree (account_security_id) WHERE (account_security_id IS NOT NULL)",
+              "expression": null,
+              "fingerprint": "1ff1f035796715269d0ef980ff243d35ffebd8dd3414e70bbbcec8be9bc07bbe",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "account_security_id"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "ix_journal_legs_account_security",
+              "options": [],
+              "owner": "meridian",
+              "predicate": "account_security_id IS NOT NULL",
+              "primary": false,
+              "ready": true,
+              "security_labels": [],
+              "unique": false,
+              "valid": true
+            },
             {
               "comment": null,
               "definition": "CREATE INDEX ix_journal_legs_aggregate ON ledger.journal_legs USING btree (aggregate_id, occurred_at)",
@@ -110298,6 +111070,22 @@
               "security_labels": [],
               "type_name": "int8",
               "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": "Account key of a per-security checkpoint row; symbol is the retained display ticker.",
+              "data_type": "uuid",
+              "default": null,
+              "fingerprint": "84100ef6eabf3586b0d3ecfeb80b7a6559483e086e58c82da6694e3a1c40875f",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "account_security_id",
+              "nullable": true,
+              "ordinal_position": 11,
+              "security_labels": [],
+              "type_name": "uuid",
+              "type_schema": "pg_catalog"
             }
           ],
           "comment": "Exact account and line-dimension debit/credit totals in one immutable hard-close balance checkpoint, including known zero balances.",
@@ -110468,7 +111256,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "e247796db49ad0d90df44a19530b9331d4c06e096712b1e53bed539b4492d471",
+          "fingerprint": "968db248be38c86af02b543a98a32e9802506e2c8983d8b91be683e357cef1ac",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -120715,9 +121503,9 @@
               ],
               "comment": null,
               "deferrable": false,
-              "definition": "CHECK (unit_cost >= 0::numeric AND cost_basis >= 0::numeric AND (cost_basis = (abs(quantity_delta) * unit_cost) OR lower(COALESCE(relief_method, ''::text)) = 'averagecost'::text OR (mutation_kind = ANY (ARRAY['Amortization'::text, 'CorporateAction'::text, 'CapitalReturn'::text])) AND cost_basis > 0::numeric OR mutation_kind = 'FactorPaydown'::text OR mutation_kind = 'Disposal'::text AND (lower(COALESCE(relief_method, ''::text)) = ANY (ARRAY['fifo'::text, 'lifo'::text, 'hifo'::text, 'specificid'::text])) AND COALESCE(jsonb_typeof(lot_snapshot_before -> 'acquisition'::text) = 'object'::text, false) AND COALESCE(jsonb_typeof(lot_snapshot_before -> 'basisAdjustment'::text) = 'object'::text, false)))",
+              "definition": "CHECK (unit_cost >= 0::numeric AND cost_basis >= 0::numeric AND (cost_basis = (abs(quantity_delta) * unit_cost) OR lower(COALESCE(relief_method, ''::text)) = 'averagecost'::text OR (mutation_kind = ANY (ARRAY['Amortization'::text, 'CorporateAction'::text, 'CapitalReturn'::text])) AND cost_basis > 0::numeric OR (mutation_kind = ANY (ARRAY['FactorPaydown'::text, 'AccountRekey'::text])) OR mutation_kind = 'Disposal'::text AND (lower(COALESCE(relief_method, ''::text)) = ANY (ARRAY['fifo'::text, 'lifo'::text, 'hifo'::text, 'specificid'::text])) AND COALESCE(jsonb_typeof(lot_snapshot_before -> 'acquisition'::text) = 'object'::text, false) AND COALESCE(jsonb_typeof(lot_snapshot_before -> 'basisAdjustment'::text) = 'object'::text, false)))",
               "delete_action": null,
-              "fingerprint": "f10ad2d8059a364869c5e8f483784399f7f090f6c343d507b6a98ebe0c702773",
+              "fingerprint": "2bbc46a9652a191149afd95d6f83a177c6f3a21497d0d0636dc973b573a7c39f",
               "initially_deferred": false,
               "match_type": null,
               "name": "ck_tax_lot_mutations_cost",
@@ -120756,9 +121544,9 @@
               ],
               "comment": null,
               "deferrable": false,
-              "definition": "CHECK (mutation_kind = ANY (ARRAY['Acquisition'::text, 'Disposal'::text, 'BasisRedistribution'::text, 'Amortization'::text, 'CorporateAction'::text, 'CapitalReturn'::text, 'FactorPaydown'::text]))",
+              "definition": "CHECK (mutation_kind = ANY (ARRAY['Acquisition'::text, 'Disposal'::text, 'BasisRedistribution'::text, 'Amortization'::text, 'CorporateAction'::text, 'CapitalReturn'::text, 'FactorPaydown'::text, 'AccountRekey'::text]))",
               "delete_action": null,
-              "fingerprint": "9ac8d4b42326b002917a0a0d1930b92667bee2c77e3f736247ad2e1046b17b88",
+              "fingerprint": "bc9262a26f24bdd0162f58befc400bd2d74843d1eeb1f118ca51e11c5e8baeee",
               "initially_deferred": false,
               "match_type": null,
               "name": "ck_tax_lot_mutations_kind",
@@ -120802,9 +121590,9 @@
               ],
               "comment": null,
               "deferrable": false,
-              "definition": "CHECK (quantity_before >= 0::numeric AND quantity_after >= 0::numeric AND quantity_after = (quantity_before + quantity_delta) AND (mutation_kind = 'Acquisition'::text AND quantity_before = 0::numeric AND quantity_delta > 0::numeric OR mutation_kind = 'Disposal'::text AND quantity_delta < 0::numeric OR mutation_kind = 'BasisRedistribution'::text AND quantity_delta = 0::numeric AND quantity_before > 0::numeric AND lower(COALESCE(relief_method, ''::text)) = 'averagecost'::text OR (mutation_kind = ANY (ARRAY['Amortization'::text, 'CapitalReturn'::text])) AND quantity_delta = 0::numeric AND quantity_before > 0::numeric AND relief_method IS NULL AND policy_revision IS NULL OR mutation_kind = 'FactorPaydown'::text AND quantity_before > 0::numeric AND relief_method IS NULL AND policy_revision IS NULL AND lot_snapshot_before IS NOT NULL AND (quantity_delta = 0::numeric OR quantity_after = 0::numeric) OR mutation_kind = 'CorporateAction'::text AND relief_method IS NULL AND policy_revision IS NULL AND (quantity_before > 0::numeric AND quantity_after = 0::numeric AND lot_snapshot_before IS NOT NULL OR quantity_before = 0::numeric AND quantity_after > 0::numeric AND lot_snapshot_before IS NULL)))",
+              "definition": "CHECK (quantity_before >= 0::numeric AND quantity_after >= 0::numeric AND quantity_after = (quantity_before + quantity_delta) AND (mutation_kind = 'Acquisition'::text AND quantity_before = 0::numeric AND quantity_delta > 0::numeric OR mutation_kind = 'Disposal'::text AND quantity_delta < 0::numeric OR mutation_kind = 'BasisRedistribution'::text AND quantity_delta = 0::numeric AND quantity_before > 0::numeric AND lower(COALESCE(relief_method, ''::text)) = 'averagecost'::text OR (mutation_kind = ANY (ARRAY['Amortization'::text, 'CapitalReturn'::text])) AND quantity_delta = 0::numeric AND quantity_before > 0::numeric AND relief_method IS NULL AND policy_revision IS NULL OR mutation_kind = 'FactorPaydown'::text AND quantity_before > 0::numeric AND relief_method IS NULL AND policy_revision IS NULL AND lot_snapshot_before IS NOT NULL AND (quantity_delta = 0::numeric OR quantity_after = 0::numeric) OR mutation_kind = 'AccountRekey'::text AND quantity_delta = 0::numeric AND quantity_before > 0::numeric AND relief_method IS NULL AND policy_revision IS NULL AND lot_snapshot_before IS NOT NULL OR mutation_kind = 'CorporateAction'::text AND relief_method IS NULL AND policy_revision IS NULL AND (quantity_before > 0::numeric AND quantity_after = 0::numeric AND lot_snapshot_before IS NOT NULL OR quantity_before = 0::numeric AND quantity_after > 0::numeric AND lot_snapshot_before IS NULL)))",
               "delete_action": null,
-              "fingerprint": "468126d6bad3a60a3797f290c253b5cb5ebe440ec72ea2e495bb56aabae42498",
+              "fingerprint": "ce873a7dcb901bff9276c8ebfad0efade88e130b6159cfd0bdeea55ac4ee940b",
               "initially_deferred": false,
               "match_type": null,
               "name": "ck_tax_lot_mutations_quantities",
@@ -120969,7 +121757,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "31a264810b0ab9c5e7ea9f500709a2992df9c68e644b322539db713ba79b722e",
+          "fingerprint": "bfe9429ad20e363c4eb7cfe0fc35cba14666cbbe4d73ffb18c2dc55430fddc26",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -121422,6 +122210,22 @@
               "security_labels": [],
               "type_name": "date",
               "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": "Account key of the per-security account this relief policy governs.",
+              "data_type": "uuid",
+              "default": null,
+              "fingerprint": "2629e26ffe368192a0d857b14aee03996a24ac4993956ea5a733fc60f253c43c",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "account_security_id",
+              "nullable": true,
+              "ordinal_position": 17,
+              "security_labels": [],
+              "type_name": "uuid",
+              "type_schema": "pg_catalog"
             }
           ],
           "comment": null,
@@ -121512,7 +122316,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "4d492accdc3cb6948f54503fb4b616e56cbd0b79f5d4c936a40b292a88af1c03",
+          "fingerprint": "2a664da7bc5f981907a39abe0a447fbcb43dc0a71ef63b6cef4b79890987f899",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -121564,22 +122368,22 @@
             },
             {
               "comment": null,
-              "definition": "CREATE UNIQUE INDEX ux_tax_lot_policies_book_account_effective ON ledger.tax_lot_policies USING btree (ledger_book_id, account_name, account_type, COALESCE(symbol, ''::text), lower(COALESCE(financial_account_id, ''::text)), effective_date)",
-              "expression": "COALESCE(symbol, ''::text), lower(COALESCE(financial_account_id, ''::text))",
-              "fingerprint": "04270fc7b289c6d288903a0ff7a442bd2e51208f41d1caa7a12e49fc531b386d",
+              "definition": "CREATE UNIQUE INDEX ux_tax_lot_policies_book_account_instrument_effective ON ledger.tax_lot_policies USING btree (ledger_book_id, account_name, account_type, COALESCE((account_security_id)::text, symbol, ''::text), lower(COALESCE(financial_account_id, ''::text)), effective_date)",
+              "expression": "COALESCE(account_security_id::text, symbol, ''::text), lower(COALESCE(financial_account_id, ''::text))",
+              "fingerprint": "6f74c8ef0b2c8341f74478777dde2e33b3591af7f1c47a7098f49fec57dd936e",
               "included_columns": [],
               "is_replica_identity": false,
               "key_columns": [
                 "ledger_book_id",
                 "account_name",
                 "account_type",
-                "COALESCE(symbol, ''::text)",
+                "COALESCE(account_security_id::text, symbol, ''::text)",
                 "lower(COALESCE(financial_account_id, ''::text))",
                 "effective_date"
               ],
               "live": true,
               "method": "btree",
-              "name": "ux_tax_lot_policies_book_account_effective",
+              "name": "ux_tax_lot_policies_book_account_instrument_effective",
               "options": [],
               "owner": "meridian",
               "predicate": null,
@@ -122082,6 +122886,22 @@
               "security_labels": [],
               "type_name": "numeric",
               "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": "Account key of the lot's owning per-security account (distinct from the lot instrument security_id).",
+              "data_type": "uuid",
+              "default": null,
+              "fingerprint": "dbb66df0c548ee4fc1a78d559eaa238aabd925a8b7ad29c14d837182be0153c6",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "account_security_id",
+              "nullable": true,
+              "ordinal_position": 28,
+              "security_labels": [],
+              "type_name": "uuid",
+              "type_schema": "pg_catalog"
             }
           ],
           "comment": null,
@@ -122410,7 +123230,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "f0a79a745ff079c9ca0e16dbc2e0800a68746d5e4a09fa8ce91af26031509578",
+          "fingerprint": "dd6b01770c848f44f535d53ec3b4727c7ee41b482810a2ccf9b3ca921f919a00",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -122442,23 +123262,23 @@
             },
             {
               "comment": null,
-              "definition": "CREATE INDEX ix_tax_lots_book_account_open ON ledger.tax_lots USING btree (ledger_book_id, account_name, account_type, COALESCE(symbol, ''::text), lower(COALESCE(financial_account_id, ''::text)), acquired_date, lot_id) WHERE (open_quantity > (0)::numeric)",
-              "expression": "COALESCE(symbol, ''::text), lower(COALESCE(financial_account_id, ''::text))",
-              "fingerprint": "4bd3c7c2cc8f99b8dabe74a4d37a6e3721c71f8a17ee41b41ab053c0ba0812ff",
+              "definition": "CREATE INDEX ix_tax_lots_book_account_instrument_open ON ledger.tax_lots USING btree (ledger_book_id, account_name, account_type, COALESCE((account_security_id)::text, symbol, ''::text), lower(COALESCE(financial_account_id, ''::text)), acquired_date, lot_id) WHERE (open_quantity > (0)::numeric)",
+              "expression": "COALESCE(account_security_id::text, symbol, ''::text), lower(COALESCE(financial_account_id, ''::text))",
+              "fingerprint": "1c3b93da7f9a2c4a2943ce361fc0325a06e31363171be2872f92d2d2cdbb3c96",
               "included_columns": [],
               "is_replica_identity": false,
               "key_columns": [
                 "ledger_book_id",
                 "account_name",
                 "account_type",
-                "COALESCE(symbol, ''::text)",
+                "COALESCE(account_security_id::text, symbol, ''::text)",
                 "lower(COALESCE(financial_account_id, ''::text))",
                 "acquired_date",
                 "lot_id"
               ],
               "live": true,
               "method": "btree",
-              "name": "ix_tax_lots_book_account_open",
+              "name": "ix_tax_lots_book_account_instrument_open",
               "options": [],
               "owner": "meridian",
               "predicate": "open_quantity > 0::numeric",
@@ -122583,22 +123403,22 @@
             },
             {
               "comment": null,
-              "definition": "CREATE UNIQUE INDEX ux_tax_lots_book_account_lot ON ledger.tax_lots USING btree (ledger_book_id, account_name, account_type, COALESCE(symbol, ''::text), lower(COALESCE(financial_account_id, ''::text)), lot_id)",
-              "expression": "COALESCE(symbol, ''::text), lower(COALESCE(financial_account_id, ''::text))",
-              "fingerprint": "ca85da81e39fe9170cb771bb2c496d2ee5d315fd070074e736264cd0b4e2b895",
+              "definition": "CREATE UNIQUE INDEX ux_tax_lots_book_account_instrument_lot ON ledger.tax_lots USING btree (ledger_book_id, account_name, account_type, COALESCE((account_security_id)::text, symbol, ''::text), lower(COALESCE(financial_account_id, ''::text)), lot_id)",
+              "expression": "COALESCE(account_security_id::text, symbol, ''::text), lower(COALESCE(financial_account_id, ''::text))",
+              "fingerprint": "b9056ef56fa164a3d241d9171736f585c2a0c69da3fd9c9c14ff8f88d6b46a5e",
               "included_columns": [],
               "is_replica_identity": false,
               "key_columns": [
                 "ledger_book_id",
                 "account_name",
                 "account_type",
-                "COALESCE(symbol, ''::text)",
+                "COALESCE(account_security_id::text, symbol, ''::text)",
                 "lower(COALESCE(financial_account_id, ''::text))",
                 "lot_id"
               ],
               "live": true,
               "method": "btree",
-              "name": "ux_tax_lots_book_account_lot",
+              "name": "ux_tax_lots_book_account_instrument_lot",
               "options": [],
               "owner": "meridian",
               "predicate": null,
@@ -122671,6 +123491,23 @@
               "function_signature": "protect_open_lot_current_factor()",
               "level": "row",
               "name": "protect_open_lot_current_factor",
+              "relation": "tax_lots",
+              "schema": "ledger",
+              "timing": "before"
+            },
+            {
+              "comment": null,
+              "definition": "CREATE TRIGGER protect_tax_lot_account_key BEFORE UPDATE ON ledger.tax_lots FOR EACH ROW EXECUTE FUNCTION ledger.protect_tax_lot_account_key()",
+              "definition_hash": "41cc2437b671a214eeddd04c59f48fb4203dc61d1ea8e3f3f226fb6ca5940422",
+              "enabled": "origin",
+              "events": [
+                "update"
+              ],
+              "fingerprint": "35aa9963e1bed398d657c24411eb19eb9b5a9eab4c860d7c42446defda633a28",
+              "function_schema": "ledger",
+              "function_signature": "protect_tax_lot_account_key()",
+              "level": "row",
+              "name": "protect_tax_lot_account_key",
               "relation": "tax_lots",
               "schema": "ledger",
               "timing": "before"
@@ -123010,6 +123847,22 @@
               "security_labels": [],
               "type_name": "timestamptz",
               "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": "Account key of the disposing per-security account.",
+              "data_type": "uuid",
+              "default": null,
+              "fingerprint": "d06a92dd218df664b1d6bd7d14483245ea05fcbe041f0660d5f01ceca28a6c2d",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "disposal_account_security_id",
+              "nullable": true,
+              "ordinal_position": 19,
+              "security_labels": [],
+              "type_name": "uuid",
+              "type_schema": "pg_catalog"
             }
           ],
           "comment": null,
@@ -123223,7 +124076,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "ece8a127ef211f9c7789a92ba534380d96627ffa362100a56527594f38d9abd9",
+          "fingerprint": "1d8175f82ae854fd6e88ebae6cd625226f7dc5e1b35f9e7d642459140b263454",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -127972,10 +128825,47 @@
               "security_labels": [],
               "type_name": "jsonb",
               "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "jsonb",
+              "default": null,
+              "fingerprint": "2b508b996cb4eed4540de75a0288478abea95d88abb12f4e19629883a604aa00",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "account_rekey_instruction",
+              "nullable": true,
+              "ordinal_position": 22,
+              "security_labels": [],
+              "type_name": "jsonb",
+              "type_schema": "pg_catalog"
             }
           ],
           "comment": null,
           "constraints": [
+            {
+              "columns": [
+                "mutation_kind",
+                "account_rekey_instruction"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (mutation_kind = 'AccountRekey'::text AND account_rekey_instruction IS NOT NULL AND jsonb_typeof(account_rekey_instruction) = 'object'::text OR mutation_kind <> 'AccountRekey'::text AND account_rekey_instruction IS NULL)",
+              "delete_action": null,
+              "fingerprint": "fbed5cfcdd1e2bc70dc9b0c6d42d6661b689a02f3add476e16e8b04e0db25958",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "ck_atomic_tax_lot_account_rekey_instruction",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
             {
               "columns": [
                 "security_id",
@@ -128063,9 +128953,9 @@
               ],
               "comment": null,
               "deferrable": false,
-              "definition": "CHECK (mutation_kind = ANY (ARRAY['Acquisition'::text, 'Disposal'::text, 'Amortization'::text, 'CorporateAction'::text, 'CapitalReturn'::text, 'FactorPaydown'::text]))",
+              "definition": "CHECK (mutation_kind = ANY (ARRAY['Acquisition'::text, 'Disposal'::text, 'Amortization'::text, 'CorporateAction'::text, 'CapitalReturn'::text, 'FactorPaydown'::text, 'AccountRekey'::text]))",
               "delete_action": null,
-              "fingerprint": "8e467357a8b541b3245a8c4665902446f33ba3a4ee0a09fc82eb6db06cb012bd",
+              "fingerprint": "2f52ecea49665389e00664ff3439ea4e51d3283bd67ffed79363cf955f181488",
               "initially_deferred": false,
               "match_type": null,
               "name": "ck_atomic_tax_lot_batch_kind",
@@ -128293,7 +129183,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "09898a8c6063ededd39cd5721be1f25c6a13613d01f4709ed119f3569f5555f7",
+          "fingerprint": "e2f6c0e8c7219f1d0294a35ce608c09d42b89c8b91d9898a9726bff27fa554ed",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -141213,10 +142103,46 @@
               "security_labels": [],
               "type_name": "jsonb",
               "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": "Security Master identity keying a per-security account. When present, symbol is display-only and does not participate in account identity.",
+              "data_type": "uuid",
+              "default": null,
+              "fingerprint": "3a9857c95262c1698b7c361b55aa622afb6428c7d814c63dbfe7a6bea0d7ab17",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "account_security_id",
+              "nullable": true,
+              "ordinal_position": 33,
+              "security_labels": [],
+              "type_name": "uuid",
+              "type_schema": "pg_catalog"
             }
           ],
           "comment": null,
           "constraints": [
+            {
+              "columns": [
+                "account_security_id"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (account_security_id IS NULL OR account_security_id <> '00000000-0000-0000-0000-000000000000'::uuid)",
+              "delete_action": null,
+              "fingerprint": "1fb8269f593cccbe1b9e42f18accf15a6eec91628dd1ed9368ac115052f2764c",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "ck_journal_legs_account_security_id",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
             {
               "columns": [
                 "posting_kind",
@@ -141390,10 +142316,32 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "461ec8746a42a1dbded084323e2569e38dc2d1717eb8b12d9ead490488fc6959",
+          "fingerprint": "6af1f629a4a845690a5332f0314c15192c9be8158de0274fb1b5fb42ec46834c",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
+            {
+              "comment": null,
+              "definition": "CREATE INDEX ix_journal_legs_account_security ON ledger.journal_legs USING btree (account_security_id) WHERE (account_security_id IS NOT NULL)",
+              "expression": null,
+              "fingerprint": "1ff1f035796715269d0ef980ff243d35ffebd8dd3414e70bbbcec8be9bc07bbe",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "account_security_id"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "ix_journal_legs_account_security",
+              "options": [],
+              "owner": "meridian",
+              "predicate": "account_security_id IS NOT NULL",
+              "primary": false,
+              "ready": true,
+              "security_labels": [],
+              "unique": false,
+              "valid": true
+            },
             {
               "comment": null,
               "definition": "CREATE INDEX ix_journal_legs_aggregate ON ledger.journal_legs USING btree (aggregate_id, occurred_at)",
@@ -141890,6 +142838,22 @@
               "security_labels": [],
               "type_name": "int8",
               "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": "Account key of a per-security checkpoint row; symbol is the retained display ticker.",
+              "data_type": "uuid",
+              "default": null,
+              "fingerprint": "84100ef6eabf3586b0d3ecfeb80b7a6559483e086e58c82da6694e3a1c40875f",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "account_security_id",
+              "nullable": true,
+              "ordinal_position": 11,
+              "security_labels": [],
+              "type_name": "uuid",
+              "type_schema": "pg_catalog"
             }
           ],
           "comment": "Exact account and line-dimension debit/credit totals in one immutable hard-close balance checkpoint, including known zero balances.",
@@ -142060,7 +143024,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "e247796db49ad0d90df44a19530b9331d4c06e096712b1e53bed539b4492d471",
+          "fingerprint": "968db248be38c86af02b543a98a32e9802506e2c8983d8b91be683e357cef1ac",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -152307,9 +153271,9 @@
               ],
               "comment": null,
               "deferrable": false,
-              "definition": "CHECK (unit_cost >= 0::numeric AND cost_basis >= 0::numeric AND (cost_basis = (abs(quantity_delta) * unit_cost) OR lower(COALESCE(relief_method, ''::text)) = 'averagecost'::text OR (mutation_kind = ANY (ARRAY['Amortization'::text, 'CorporateAction'::text, 'CapitalReturn'::text])) AND cost_basis > 0::numeric OR mutation_kind = 'FactorPaydown'::text OR mutation_kind = 'Disposal'::text AND (lower(COALESCE(relief_method, ''::text)) = ANY (ARRAY['fifo'::text, 'lifo'::text, 'hifo'::text, 'specificid'::text])) AND COALESCE(jsonb_typeof(lot_snapshot_before -> 'acquisition'::text) = 'object'::text, false) AND COALESCE(jsonb_typeof(lot_snapshot_before -> 'basisAdjustment'::text) = 'object'::text, false)))",
+              "definition": "CHECK (unit_cost >= 0::numeric AND cost_basis >= 0::numeric AND (cost_basis = (abs(quantity_delta) * unit_cost) OR lower(COALESCE(relief_method, ''::text)) = 'averagecost'::text OR (mutation_kind = ANY (ARRAY['Amortization'::text, 'CorporateAction'::text, 'CapitalReturn'::text])) AND cost_basis > 0::numeric OR (mutation_kind = ANY (ARRAY['FactorPaydown'::text, 'AccountRekey'::text])) OR mutation_kind = 'Disposal'::text AND (lower(COALESCE(relief_method, ''::text)) = ANY (ARRAY['fifo'::text, 'lifo'::text, 'hifo'::text, 'specificid'::text])) AND COALESCE(jsonb_typeof(lot_snapshot_before -> 'acquisition'::text) = 'object'::text, false) AND COALESCE(jsonb_typeof(lot_snapshot_before -> 'basisAdjustment'::text) = 'object'::text, false)))",
               "delete_action": null,
-              "fingerprint": "f10ad2d8059a364869c5e8f483784399f7f090f6c343d507b6a98ebe0c702773",
+              "fingerprint": "2bbc46a9652a191149afd95d6f83a177c6f3a21497d0d0636dc973b573a7c39f",
               "initially_deferred": false,
               "match_type": null,
               "name": "ck_tax_lot_mutations_cost",
@@ -152348,9 +153312,9 @@
               ],
               "comment": null,
               "deferrable": false,
-              "definition": "CHECK (mutation_kind = ANY (ARRAY['Acquisition'::text, 'Disposal'::text, 'BasisRedistribution'::text, 'Amortization'::text, 'CorporateAction'::text, 'CapitalReturn'::text, 'FactorPaydown'::text]))",
+              "definition": "CHECK (mutation_kind = ANY (ARRAY['Acquisition'::text, 'Disposal'::text, 'BasisRedistribution'::text, 'Amortization'::text, 'CorporateAction'::text, 'CapitalReturn'::text, 'FactorPaydown'::text, 'AccountRekey'::text]))",
               "delete_action": null,
-              "fingerprint": "9ac8d4b42326b002917a0a0d1930b92667bee2c77e3f736247ad2e1046b17b88",
+              "fingerprint": "bc9262a26f24bdd0162f58befc400bd2d74843d1eeb1f118ca51e11c5e8baeee",
               "initially_deferred": false,
               "match_type": null,
               "name": "ck_tax_lot_mutations_kind",
@@ -152394,9 +153358,9 @@
               ],
               "comment": null,
               "deferrable": false,
-              "definition": "CHECK (quantity_before >= 0::numeric AND quantity_after >= 0::numeric AND quantity_after = (quantity_before + quantity_delta) AND (mutation_kind = 'Acquisition'::text AND quantity_before = 0::numeric AND quantity_delta > 0::numeric OR mutation_kind = 'Disposal'::text AND quantity_delta < 0::numeric OR mutation_kind = 'BasisRedistribution'::text AND quantity_delta = 0::numeric AND quantity_before > 0::numeric AND lower(COALESCE(relief_method, ''::text)) = 'averagecost'::text OR (mutation_kind = ANY (ARRAY['Amortization'::text, 'CapitalReturn'::text])) AND quantity_delta = 0::numeric AND quantity_before > 0::numeric AND relief_method IS NULL AND policy_revision IS NULL OR mutation_kind = 'FactorPaydown'::text AND quantity_before > 0::numeric AND relief_method IS NULL AND policy_revision IS NULL AND lot_snapshot_before IS NOT NULL AND (quantity_delta = 0::numeric OR quantity_after = 0::numeric) OR mutation_kind = 'CorporateAction'::text AND relief_method IS NULL AND policy_revision IS NULL AND (quantity_before > 0::numeric AND quantity_after = 0::numeric AND lot_snapshot_before IS NOT NULL OR quantity_before = 0::numeric AND quantity_after > 0::numeric AND lot_snapshot_before IS NULL)))",
+              "definition": "CHECK (quantity_before >= 0::numeric AND quantity_after >= 0::numeric AND quantity_after = (quantity_before + quantity_delta) AND (mutation_kind = 'Acquisition'::text AND quantity_before = 0::numeric AND quantity_delta > 0::numeric OR mutation_kind = 'Disposal'::text AND quantity_delta < 0::numeric OR mutation_kind = 'BasisRedistribution'::text AND quantity_delta = 0::numeric AND quantity_before > 0::numeric AND lower(COALESCE(relief_method, ''::text)) = 'averagecost'::text OR (mutation_kind = ANY (ARRAY['Amortization'::text, 'CapitalReturn'::text])) AND quantity_delta = 0::numeric AND quantity_before > 0::numeric AND relief_method IS NULL AND policy_revision IS NULL OR mutation_kind = 'FactorPaydown'::text AND quantity_before > 0::numeric AND relief_method IS NULL AND policy_revision IS NULL AND lot_snapshot_before IS NOT NULL AND (quantity_delta = 0::numeric OR quantity_after = 0::numeric) OR mutation_kind = 'AccountRekey'::text AND quantity_delta = 0::numeric AND quantity_before > 0::numeric AND relief_method IS NULL AND policy_revision IS NULL AND lot_snapshot_before IS NOT NULL OR mutation_kind = 'CorporateAction'::text AND relief_method IS NULL AND policy_revision IS NULL AND (quantity_before > 0::numeric AND quantity_after = 0::numeric AND lot_snapshot_before IS NOT NULL OR quantity_before = 0::numeric AND quantity_after > 0::numeric AND lot_snapshot_before IS NULL)))",
               "delete_action": null,
-              "fingerprint": "468126d6bad3a60a3797f290c253b5cb5ebe440ec72ea2e495bb56aabae42498",
+              "fingerprint": "ce873a7dcb901bff9276c8ebfad0efade88e130b6159cfd0bdeea55ac4ee940b",
               "initially_deferred": false,
               "match_type": null,
               "name": "ck_tax_lot_mutations_quantities",
@@ -152561,7 +153525,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "31a264810b0ab9c5e7ea9f500709a2992df9c68e644b322539db713ba79b722e",
+          "fingerprint": "bfe9429ad20e363c4eb7cfe0fc35cba14666cbbe4d73ffb18c2dc55430fddc26",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -153014,6 +153978,22 @@
               "security_labels": [],
               "type_name": "date",
               "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": "Account key of the per-security account this relief policy governs.",
+              "data_type": "uuid",
+              "default": null,
+              "fingerprint": "2629e26ffe368192a0d857b14aee03996a24ac4993956ea5a733fc60f253c43c",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "account_security_id",
+              "nullable": true,
+              "ordinal_position": 17,
+              "security_labels": [],
+              "type_name": "uuid",
+              "type_schema": "pg_catalog"
             }
           ],
           "comment": null,
@@ -153104,7 +154084,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "4d492accdc3cb6948f54503fb4b616e56cbd0b79f5d4c936a40b292a88af1c03",
+          "fingerprint": "2a664da7bc5f981907a39abe0a447fbcb43dc0a71ef63b6cef4b79890987f899",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -153156,22 +154136,22 @@
             },
             {
               "comment": null,
-              "definition": "CREATE UNIQUE INDEX ux_tax_lot_policies_book_account_effective ON ledger.tax_lot_policies USING btree (ledger_book_id, account_name, account_type, COALESCE(symbol, ''::text), lower(COALESCE(financial_account_id, ''::text)), effective_date)",
-              "expression": "COALESCE(symbol, ''::text), lower(COALESCE(financial_account_id, ''::text))",
-              "fingerprint": "04270fc7b289c6d288903a0ff7a442bd2e51208f41d1caa7a12e49fc531b386d",
+              "definition": "CREATE UNIQUE INDEX ux_tax_lot_policies_book_account_instrument_effective ON ledger.tax_lot_policies USING btree (ledger_book_id, account_name, account_type, COALESCE((account_security_id)::text, symbol, ''::text), lower(COALESCE(financial_account_id, ''::text)), effective_date)",
+              "expression": "COALESCE(account_security_id::text, symbol, ''::text), lower(COALESCE(financial_account_id, ''::text))",
+              "fingerprint": "6f74c8ef0b2c8341f74478777dde2e33b3591af7f1c47a7098f49fec57dd936e",
               "included_columns": [],
               "is_replica_identity": false,
               "key_columns": [
                 "ledger_book_id",
                 "account_name",
                 "account_type",
-                "COALESCE(symbol, ''::text)",
+                "COALESCE(account_security_id::text, symbol, ''::text)",
                 "lower(COALESCE(financial_account_id, ''::text))",
                 "effective_date"
               ],
               "live": true,
               "method": "btree",
-              "name": "ux_tax_lot_policies_book_account_effective",
+              "name": "ux_tax_lot_policies_book_account_instrument_effective",
               "options": [],
               "owner": "meridian",
               "predicate": null,
@@ -153674,6 +154654,22 @@
               "security_labels": [],
               "type_name": "numeric",
               "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": "Account key of the lot's owning per-security account (distinct from the lot instrument security_id).",
+              "data_type": "uuid",
+              "default": null,
+              "fingerprint": "dbb66df0c548ee4fc1a78d559eaa238aabd925a8b7ad29c14d837182be0153c6",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "account_security_id",
+              "nullable": true,
+              "ordinal_position": 28,
+              "security_labels": [],
+              "type_name": "uuid",
+              "type_schema": "pg_catalog"
             }
           ],
           "comment": null,
@@ -154002,7 +154998,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "f0a79a745ff079c9ca0e16dbc2e0800a68746d5e4a09fa8ce91af26031509578",
+          "fingerprint": "dd6b01770c848f44f535d53ec3b4727c7ee41b482810a2ccf9b3ca921f919a00",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -154034,23 +155030,23 @@
             },
             {
               "comment": null,
-              "definition": "CREATE INDEX ix_tax_lots_book_account_open ON ledger.tax_lots USING btree (ledger_book_id, account_name, account_type, COALESCE(symbol, ''::text), lower(COALESCE(financial_account_id, ''::text)), acquired_date, lot_id) WHERE (open_quantity > (0)::numeric)",
-              "expression": "COALESCE(symbol, ''::text), lower(COALESCE(financial_account_id, ''::text))",
-              "fingerprint": "4bd3c7c2cc8f99b8dabe74a4d37a6e3721c71f8a17ee41b41ab053c0ba0812ff",
+              "definition": "CREATE INDEX ix_tax_lots_book_account_instrument_open ON ledger.tax_lots USING btree (ledger_book_id, account_name, account_type, COALESCE((account_security_id)::text, symbol, ''::text), lower(COALESCE(financial_account_id, ''::text)), acquired_date, lot_id) WHERE (open_quantity > (0)::numeric)",
+              "expression": "COALESCE(account_security_id::text, symbol, ''::text), lower(COALESCE(financial_account_id, ''::text))",
+              "fingerprint": "1c3b93da7f9a2c4a2943ce361fc0325a06e31363171be2872f92d2d2cdbb3c96",
               "included_columns": [],
               "is_replica_identity": false,
               "key_columns": [
                 "ledger_book_id",
                 "account_name",
                 "account_type",
-                "COALESCE(symbol, ''::text)",
+                "COALESCE(account_security_id::text, symbol, ''::text)",
                 "lower(COALESCE(financial_account_id, ''::text))",
                 "acquired_date",
                 "lot_id"
               ],
               "live": true,
               "method": "btree",
-              "name": "ix_tax_lots_book_account_open",
+              "name": "ix_tax_lots_book_account_instrument_open",
               "options": [],
               "owner": "meridian",
               "predicate": "open_quantity > 0::numeric",
@@ -154175,22 +155171,22 @@
             },
             {
               "comment": null,
-              "definition": "CREATE UNIQUE INDEX ux_tax_lots_book_account_lot ON ledger.tax_lots USING btree (ledger_book_id, account_name, account_type, COALESCE(symbol, ''::text), lower(COALESCE(financial_account_id, ''::text)), lot_id)",
-              "expression": "COALESCE(symbol, ''::text), lower(COALESCE(financial_account_id, ''::text))",
-              "fingerprint": "ca85da81e39fe9170cb771bb2c496d2ee5d315fd070074e736264cd0b4e2b895",
+              "definition": "CREATE UNIQUE INDEX ux_tax_lots_book_account_instrument_lot ON ledger.tax_lots USING btree (ledger_book_id, account_name, account_type, COALESCE((account_security_id)::text, symbol, ''::text), lower(COALESCE(financial_account_id, ''::text)), lot_id)",
+              "expression": "COALESCE(account_security_id::text, symbol, ''::text), lower(COALESCE(financial_account_id, ''::text))",
+              "fingerprint": "b9056ef56fa164a3d241d9171736f585c2a0c69da3fd9c9c14ff8f88d6b46a5e",
               "included_columns": [],
               "is_replica_identity": false,
               "key_columns": [
                 "ledger_book_id",
                 "account_name",
                 "account_type",
-                "COALESCE(symbol, ''::text)",
+                "COALESCE(account_security_id::text, symbol, ''::text)",
                 "lower(COALESCE(financial_account_id, ''::text))",
                 "lot_id"
               ],
               "live": true,
               "method": "btree",
-              "name": "ux_tax_lots_book_account_lot",
+              "name": "ux_tax_lots_book_account_instrument_lot",
               "options": [],
               "owner": "meridian",
               "predicate": null,
@@ -154263,6 +155259,23 @@
               "function_signature": "protect_open_lot_current_factor()",
               "level": "row",
               "name": "protect_open_lot_current_factor",
+              "relation": "tax_lots",
+              "schema": "ledger",
+              "timing": "before"
+            },
+            {
+              "comment": null,
+              "definition": "CREATE TRIGGER protect_tax_lot_account_key BEFORE UPDATE ON ledger.tax_lots FOR EACH ROW EXECUTE FUNCTION ledger.protect_tax_lot_account_key()",
+              "definition_hash": "41cc2437b671a214eeddd04c59f48fb4203dc61d1ea8e3f3f226fb6ca5940422",
+              "enabled": "origin",
+              "events": [
+                "update"
+              ],
+              "fingerprint": "35aa9963e1bed398d657c24411eb19eb9b5a9eab4c860d7c42446defda633a28",
+              "function_schema": "ledger",
+              "function_signature": "protect_tax_lot_account_key()",
+              "level": "row",
+              "name": "protect_tax_lot_account_key",
               "relation": "tax_lots",
               "schema": "ledger",
               "timing": "before"
@@ -154602,6 +155615,22 @@
               "security_labels": [],
               "type_name": "timestamptz",
               "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": "Account key of the disposing per-security account.",
+              "data_type": "uuid",
+              "default": null,
+              "fingerprint": "d06a92dd218df664b1d6bd7d14483245ea05fcbe041f0660d5f01ceca28a6c2d",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "disposal_account_security_id",
+              "nullable": true,
+              "ordinal_position": 19,
+              "security_labels": [],
+              "type_name": "uuid",
+              "type_schema": "pg_catalog"
             }
           ],
           "comment": null,
@@ -154815,7 +155844,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "ece8a127ef211f9c7789a92ba534380d96627ffa362100a56527594f38d9abd9",
+          "fingerprint": "1d8175f82ae854fd6e88ebae6cd625226f7dc5e1b35f9e7d642459140b263454",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -156378,6 +157407,23 @@
           "function_signature": "protect_open_lot_current_factor()",
           "level": "row",
           "name": "protect_open_lot_current_factor",
+          "relation": "tax_lots",
+          "schema": "ledger",
+          "timing": "before"
+        },
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER protect_tax_lot_account_key BEFORE UPDATE ON ledger.tax_lots FOR EACH ROW EXECUTE FUNCTION ledger.protect_tax_lot_account_key()",
+          "definition_hash": "41cc2437b671a214eeddd04c59f48fb4203dc61d1ea8e3f3f226fb6ca5940422",
+          "enabled": "origin",
+          "events": [
+            "update"
+          ],
+          "fingerprint": "35aa9963e1bed398d657c24411eb19eb9b5a9eab4c860d7c42446defda633a28",
+          "function_schema": "ledger",
+          "function_signature": "protect_tax_lot_account_key()",
+          "level": "row",
+          "name": "protect_tax_lot_account_key",
           "relation": "tax_lots",
           "schema": "ledger",
           "timing": "before"
@@ -183293,6 +184339,18 @@
           "object_type": "table"
         },
         {
+          "comment": "Immutable rate-unit repair manifest retaining the exact selected roster, base versions, declared interpretation and evidence scope for an authenticated batch.",
+          "fingerprint": "0e328246c75ebc5048ca97d096203b263ddf45e14a8b85607ff3b2b09b157f30",
+          "object": "security_master.security_rate_repair_batches",
+          "object_type": "table"
+        },
+        {
+          "comment": "Versioned compare-and-swap progress for a frozen repair batch, retaining each record draft, workflow, impact receipt and explicit item outcome while manifest authority remains immutable.",
+          "fingerprint": "1284cb5c666ce6af9230bc0d77f9764cfa18841a7ffd65723a60eada06d07118",
+          "object": "security_master.security_rate_repair_state",
+          "object_type": "table"
+        },
+        {
           "comment": "The underlying graph: one edge per row from an instrument to the security or named reference it depends on, in a stated role, with its validity window. Derived rows follow the terms; declared rows are governed through the graph API.",
           "fingerprint": "3196bcd5b9acc9893b0be578b9c52d921151071f0927fa05999ef599d30c6d7f",
           "object": "security_master.security_underlying_links",
@@ -187730,6 +188788,54 @@
           "target_schema": "security_master"
         },
         {
+          "fingerprint": "1dd17d2457722f89a73c6ed298c085a8309ec56b756a72aac247d903d9242743",
+          "kind": "normal",
+          "source": "security_master.security_rate_repair_batches_command_sha256_check on security_master.security_rate_repair_batches",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "security_master",
+          "target": "security_master.security_rate_repair_batches.command_sha256",
+          "target_kind": "table column",
+          "target_name": "security_rate_repair_batches",
+          "target_schema": "security_master"
+        },
+        {
+          "fingerprint": "b90cb33b000ea24b5f4b3600e3d4765c7551b60f02798e035ac91ed7ae445232",
+          "kind": "normal",
+          "source": "security_master.security_rate_repair_state_batch_id_fkey on security_master.security_rate_repair_state",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "security_master",
+          "target": "security_master.security_rate_repair_batches.batch_id",
+          "target_kind": "table column",
+          "target_name": "security_rate_repair_batches",
+          "target_schema": "security_master"
+        },
+        {
+          "fingerprint": "d3f72182314c59656cbf587ea82630876021c5d3eaef4c5371a6d4fc4cbeeb56",
+          "kind": "normal",
+          "source": "security_master.security_rate_repair_state_batch_id_fkey on security_master.security_rate_repair_state",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "security_master",
+          "target": "security_master.security_rate_repair_batches_pkey",
+          "target_kind": "index",
+          "target_name": "security_rate_repair_batches_pkey",
+          "target_schema": "security_master"
+        },
+        {
+          "fingerprint": "07a0923ea010f91126034cc9cf76d9d2173c7a1eb8dd00a50ef6a89d9958d522",
+          "kind": "normal",
+          "source": "security_master.security_rate_repair_state_version_check on security_master.security_rate_repair_state",
+          "source_kind": "table constraint",
+          "source_name": null,
+          "source_schema": "security_master",
+          "target": "security_master.security_rate_repair_state.version",
+          "target_kind": "table column",
+          "target_name": "security_rate_repair_state",
+          "target_schema": "security_master"
+        },
+        {
           "fingerprint": "a422474deabf1dd0d6b8a0fcc35fa970586ef71242a6584ab3a3f826277f6c26",
           "kind": "normal",
           "source": "security_master.security_raw_prices_security_id_fkey on security_master.security_raw_prices",
@@ -188226,7 +189332,7 @@
       "enums": [],
       "exists": true,
       "extensions": [],
-      "fingerprint": "89a45b169b8ce11676012834f4be987b1f63517ca5f9eeb9d4b6e1ef3dfdc296",
+      "fingerprint": "eb5146106b6948fb96e711ee58dd91cf63712546e609a20ea23be1ade3137c22",
       "foreign_tables": [],
       "functions": [
         {
@@ -188474,6 +189580,37 @@
           "security_definer": false,
           "security_labels": [],
           "signature": "reject_price_selection_receipt_mutation()",
+          "strict": false,
+          "volatility": "volatile"
+        },
+        {
+          "acl": [
+            {
+              "grantable": false,
+              "grantee": "PUBLIC",
+              "grantor": "meridian",
+              "privilege": "execute"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "execute"
+            }
+          ],
+          "comment": null,
+          "definition_hash": "27f946f65326f42290085c5651fb35e98b04772c2f6cdf18ff1f2c56e451417a",
+          "fingerprint": "6e7c9b3f2fb40944a45d83cb6f790f18e76e13a5f55db7124ffa8b803aac4864",
+          "kind": "function",
+          "language": "plpgsql",
+          "name": "reject_rate_repair_manifest_mutation",
+          "owner": "meridian",
+          "parallel_safety": "unsafe",
+          "result_type": "trigger",
+          "schema": "security_master",
+          "security_definer": false,
+          "security_labels": [],
+          "signature": "reject_rate_repair_manifest_mutation()",
           "strict": false,
           "volatility": "volatile"
         },
@@ -215034,9 +216171,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(28,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "14969bf8aede362cc23046af29ce391a0b0b1debbcf91a43b5e271da9dfbc4a9",
+              "fingerprint": "4fee1e3d31ac1bf71f455a705b7920e066ecd45dc2d60a5d16c6985ef588aac7",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -215050,9 +216187,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(28,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "fe38cf487c0ddc9b3b0f312ac005a3095f9d54903f3ef7ea2ae81f7aee78566f",
+              "fingerprint": "e9e7e109a7042abc424cb5abce4e292a3a3208ab47ac092868b9bc2142c969be",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -215066,9 +216203,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(28,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "25f3ca51d15ad2cb7a2cf94afdee67e99e490d5d8d12dbb843f5fb3d21ba3119",
+              "fingerprint": "fdd34faf0ceb9430f83bd61984b715081bfdf3deddfdfa964ea0edc2381836a2",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -215082,9 +216219,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(28,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "f2b7d36c12fcea540ff13aa8d5dc80ea7983fa1fd499765e5c731905f4bbded3",
+              "fingerprint": "b8cdf27dd72d4e075cd623bebeb081fbb5397af32973a01de6404275a4385adf",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -215098,9 +216235,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(28,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "a7121639844a218e0680f52e946b13f670d14f24aa878d369131ac1eb762918c",
+              "fingerprint": "518518d1638b59ae548b82e7372bc22072608e2cbe9b4e95c4d36e26413b0c64",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -215330,7 +216467,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "8799f73bf8f2c7b5cf0da73a90389f3533599c523cd7af22337e25e5fc0be452",
+          "fingerprint": "0d178525d83cfabb5406a603c7f50928a0fe6fa5159d046f39f1d4a3a58dd992",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -215555,9 +216692,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(28,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "e435c9161a04a3f95f22a22b8c1847ec5002236a29d0c9b91eface32af41c8af",
+              "fingerprint": "60a7d8fd8bbb4b4d96de844f4cb67e22c292b0f60b073deb182de5a1402aa52d",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -215571,9 +216708,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(28,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "a0610939a63d6e42afefbf020d7dec2b3d60bec6d97abe668fad3f9af8c15be1",
+              "fingerprint": "c20dc77f750bd3f1890c429e801750d18a8905eb87fde9153bf672cb5d721f62",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -215587,9 +216724,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(28,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "e561848bdb15c1107e0b1c7351fa1cbca6a28257ffb57ff57d009946cff924d0",
+              "fingerprint": "d853d0164e33ad3b6ad3a96d88f5615216b3dc71d53f8509cbc48f815c5212ca",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -215603,9 +216740,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(28,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "fccbb4818c38c3e1c8d13bc4a5badba319b084e975ff0bf638f3f35566108698",
+              "fingerprint": "d8bdb1b7daa0e3cb61dd8849350eb9538ae4f04d72e7c6d08c98ce3ceb5690ba",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -215864,7 +217001,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "b458f3bb1db166eb48ce09d13456e6e92b66854315d7c30cc48d1bae8da502ea",
+          "fingerprint": "c9b1f57a3dec6886b558ac7527175e95254b8e9554d33ed4aa5eac929941b899",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -216539,9 +217676,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(28,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "69fe92f5d4980bceb2428034ab45a316b03fbec89664a0ff295139dcd71c72aa",
+              "fingerprint": "a58f9c1c1729c1a62856bd831f968ebde6bf7971a3b03e122f6ee7a53aa87218",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -216864,7 +218001,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "e4d1cb31dacbde6ac06dab448ddb84bfad2a088c56a2275d94a4a71063dbeec5",
+          "fingerprint": "bceb7fae6a7da3b672220ce611acbf50de835019343d2fe26424c55b084a5ff1",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -217199,9 +218336,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(28,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "198708d529f3b9e3c6651ced596265ece86ee6e4ece556aebf7ce477a504604c",
+              "fingerprint": "ffedbe6d78209e00fe46c8c3199790c643d32b0fbdd8a081b9d7757527538c21",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -217215,9 +218352,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(28,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "4761d91f7a6782e4b6f56342169ff8978df8c140c1ea312a26caa8f8fa5550b6",
+              "fingerprint": "f74827a531378042a6db133d4f9c4b8d8dbb6f521c0e83f622ba5484194c75f1",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -217231,9 +218368,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(28,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "05de88c23e5d69ee2b96df2c8c9b4e29afddc2d22678b51a796d18c98a552c2d",
+              "fingerprint": "cecac1aa04eb51f87ee3b75913d7ef1ca33a55602c5a9cc914ba3d8c67a8053f",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -217476,7 +218613,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "7215e60bada604e105c5a99ed21de880282e678bbb8db482f73b0d696c1961c5",
+          "fingerprint": "8e665d106d55deedfafe7a75f933e2115b1b76a6033289c25362064435d9b2a3",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -217746,9 +218883,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(28,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "b5ce73293a81c418165dc1f9115ed3b785221a602ed48a9dc4eaf791cbe38437",
+              "fingerprint": "376c70f1b522aa297f4a8f7ae50cb9d52cedb80b9f1e07e03b6ef2b4a018e245",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -217762,9 +218899,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(28,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "8e5f502d7baca7aebbe740516822c5d92e1c8e80d787fadd254e60816c18a2ed",
+              "fingerprint": "54c3c47714adc2bb070fab2c2c9c21df8fd8a02d5a15c6ff994d6e1ff66dcd86",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -217858,9 +218995,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(28,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "e5271f6051e34da247787e3ff39deb589f7181f8f88381da5f897cd9d2a91567",
+              "fingerprint": "1cfbfd57f2558cbc0768f99bce34ecc42adeaf367b4a58e023fb591b128f9414",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -218173,7 +219310,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "a6c136bf019b0b1f66e63d0ffeab382fbc22aedd5ee0b7bd3fa9a80f16516207",
+          "fingerprint": "c05aefe01a0938879da899bc3a028b1684e271c7b7314c9cf38b9416aa871f4e",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -232307,6 +233444,550 @@
               "comment": null,
               "data_type": "uuid",
               "default": null,
+              "fingerprint": "5c45a5847ecbc50fb2ddbca89e005533a2cffb365f2f30b3343408dba69d7be5",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "batch_id",
+              "nullable": false,
+              "ordinal_position": 1,
+              "security_labels": [],
+              "type_name": "uuid",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "85dbc0fc36597916d01510a1466660d6fc78a5b6a002d073648aba5018a31b2a",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "tenant_id",
+              "nullable": false,
+              "ordinal_position": 2,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "a097f3b4f51736d749e25bb881ea175248554a0ba8d80ce23c965ee7cfab2a29",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "company_id",
+              "nullable": true,
+              "ordinal_position": 3,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "968928dfd524e6a1d946f6c1a4edd91de9d6935066b441d1ac21bc4d63a1d879",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "command_sha256",
+              "nullable": false,
+              "ordinal_position": 4,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "1d27aa0b1bc557266d2205a54c71ad27dea4b74180244b00a45c334ee2b906ff",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "created_by",
+              "nullable": false,
+              "ordinal_position": 5,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "timestamp with time zone",
+              "default": null,
+              "fingerprint": "df3d9d1c5b05a7f9c69808583b5da5898d3746cc324b75b27e2524902bcd4c3c",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "created_at",
+              "nullable": false,
+              "ordinal_position": 6,
+              "security_labels": [],
+              "type_name": "timestamptz",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "jsonb",
+              "default": null,
+              "fingerprint": "3b34e35de189f8ba21f5e71ce607f76d318e9f6dc4662acbc78031a7f7d94524",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "manifest_json",
+              "nullable": false,
+              "ordinal_position": 7,
+              "security_labels": [],
+              "type_name": "jsonb",
+              "type_schema": "pg_catalog"
+            }
+          ],
+          "comment": "Immutable rate-unit repair manifest retaining the exact selected roster, base versions, declared interpretation and evidence scope for an authenticated batch.",
+          "constraints": [
+            {
+              "columns": [
+                "command_sha256"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (command_sha256 ~ '^[a-f0-9]{64}$'::text)",
+              "delete_action": null,
+              "fingerprint": "e0022dcb65500389b3e4fc0696b3d295f97a397731c71e4ae76c3d98eb58bfb7",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "security_rate_repair_batches_command_sha256_check",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
+                "batch_id"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "PRIMARY KEY (batch_id)",
+              "delete_action": null,
+              "fingerprint": "8c907ae69aa1dbe33537da01dfce80d91445853f9c4bdb8c72a217809d9a1ffd",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "security_rate_repair_batches_pkey",
+              "no_inherit": true,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "primary_key",
+              "update_action": null,
+              "validated": true
+            }
+          ],
+          "definition": null,
+          "definition_hash": null,
+          "fingerprint": "9e94af06386fd89926077fdc05d29166f34a0a400c08fd65eeabb9a6c39b7160",
+          "foreign_options": [],
+          "foreign_server": null,
+          "indexes": [
+            {
+              "comment": null,
+              "definition": "CREATE INDEX ix_security_rate_repair_batches_tenant ON security_master.security_rate_repair_batches USING btree (tenant_id, created_at DESC)",
+              "expression": null,
+              "fingerprint": "00a3dc6b2288220272121d21e3afe0709c39be654897e53624548b6d3934bfea",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "tenant_id",
+                "created_at"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "ix_security_rate_repair_batches_tenant",
+              "options": [],
+              "owner": "meridian",
+              "predicate": null,
+              "primary": false,
+              "ready": true,
+              "security_labels": [],
+              "unique": false,
+              "valid": true
+            },
+            {
+              "comment": null,
+              "definition": "CREATE UNIQUE INDEX security_rate_repair_batches_pkey ON security_master.security_rate_repair_batches USING btree (batch_id)",
+              "expression": null,
+              "fingerprint": "6b2094566b3bea7fa670e192fc94e114f594a8832cd188847ad576542a962402",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "batch_id"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "security_rate_repair_batches_pkey",
+              "options": [],
+              "owner": "meridian",
+              "predicate": null,
+              "primary": true,
+              "ready": true,
+              "security_labels": [],
+              "unique": true,
+              "valid": true
+            }
+          ],
+          "is_partition": false,
+          "kind": "table",
+          "name": "security_rate_repair_batches",
+          "options": [],
+          "owner": "meridian",
+          "persistence": "permanent",
+          "policies": [],
+          "replica_identity": "default",
+          "rls_enabled": false,
+          "rls_forced": false,
+          "schema": "security_master",
+          "security_labels": [],
+          "sequence": null,
+          "triggers": [
+            {
+              "comment": null,
+              "definition": "CREATE TRIGGER rate_repair_manifest_immutable BEFORE DELETE OR UPDATE ON security_master.security_rate_repair_batches FOR EACH ROW EXECUTE FUNCTION security_master.reject_rate_repair_manifest_mutation()",
+              "definition_hash": "2fa6126d3c2695fda0ff0c63e0f517a8a52a776dead1d65a535dd7222c61f8c8",
+              "enabled": "origin",
+              "events": [
+                "delete",
+                "update"
+              ],
+              "fingerprint": "11c391f05aef5decb8acc4174894400f06cd415af6e496c08dc3404de9f13123",
+              "function_schema": "security_master",
+              "function_signature": "reject_rate_repair_manifest_mutation()",
+              "level": "row",
+              "name": "rate_repair_manifest_immutable",
+              "relation": "security_rate_repair_batches",
+              "schema": "security_master",
+              "timing": "before"
+            },
+            {
+              "comment": null,
+              "definition": "CREATE TRIGGER rate_repair_manifest_no_truncate BEFORE TRUNCATE ON security_master.security_rate_repair_batches FOR EACH STATEMENT EXECUTE FUNCTION security_master.reject_rate_repair_manifest_mutation()",
+              "definition_hash": "a7bb0813b1355b7a2afff5596f839447f4b722fb4989cc043a38d60fb63d9772",
+              "enabled": "origin",
+              "events": [
+                "truncate"
+              ],
+              "fingerprint": "5d53207f779144792a2d87f9a277031c8cda6abfaa9910066d69af8700befa3f",
+              "function_schema": "security_master",
+              "function_signature": "reject_rate_repair_manifest_mutation()",
+              "level": "statement",
+              "name": "rate_repair_manifest_no_truncate",
+              "relation": "security_rate_repair_batches",
+              "schema": "security_master",
+              "timing": "before"
+            }
+          ]
+        },
+        {
+          "acl": [
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "delete"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "insert"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "references"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "select"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "trigger"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "truncate"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "update"
+            }
+          ],
+          "columns": [
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "uuid",
+              "default": null,
+              "fingerprint": "5c45a5847ecbc50fb2ddbca89e005533a2cffb365f2f30b3343408dba69d7be5",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "batch_id",
+              "nullable": false,
+              "ordinal_position": 1,
+              "security_labels": [],
+              "type_name": "uuid",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "bigint",
+              "default": null,
+              "fingerprint": "80d93d5d46995c55b204733af221fcfa619955aaaca0cb34d576a8c01c36fe1b",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "version",
+              "nullable": false,
+              "ordinal_position": 2,
+              "security_labels": [],
+              "type_name": "int8",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "jsonb",
+              "default": null,
+              "fingerprint": "1b960e446ff7f0ad9807c2f3665dc923f11b2b5c85554a51e7ab42398ef059bb",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "state_json",
+              "nullable": false,
+              "ordinal_position": 3,
+              "security_labels": [],
+              "type_name": "jsonb",
+              "type_schema": "pg_catalog"
+            }
+          ],
+          "comment": "Versioned compare-and-swap progress for a frozen repair batch, retaining each record draft, workflow, impact receipt and explicit item outcome while manifest authority remains immutable.",
+          "constraints": [
+            {
+              "columns": [
+                "version"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (version >= 1)",
+              "delete_action": null,
+              "fingerprint": "ee9d92193961b5d2a862c5c336eaf163970655b64ae0a5910b784cd72d18cbd6",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "security_rate_repair_state_version_check",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
+                "batch_id"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "FOREIGN KEY (batch_id) REFERENCES security_master.security_rate_repair_batches(batch_id)",
+              "delete_action": "no_action",
+              "fingerprint": "fc7ffb03b119184fa24e0ba525a0fb6ec013f1251337b76c68ad1ebe3fc7ccb0",
+              "initially_deferred": false,
+              "match_type": "simple",
+              "name": "security_rate_repair_state_batch_id_fkey",
+              "no_inherit": true,
+              "referenced_columns": [
+                "batch_id"
+              ],
+              "referenced_schema": "security_master",
+              "referenced_table": "security_rate_repair_batches",
+              "type": "foreign_key",
+              "update_action": "no_action",
+              "validated": true
+            },
+            {
+              "columns": [
+                "batch_id"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "PRIMARY KEY (batch_id)",
+              "delete_action": null,
+              "fingerprint": "c8a5f8a875940c329d9237436d2291d39802cc6976b947b22ae6868386c1b9f3",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "security_rate_repair_state_pkey",
+              "no_inherit": true,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "primary_key",
+              "update_action": null,
+              "validated": true
+            }
+          ],
+          "definition": null,
+          "definition_hash": null,
+          "fingerprint": "fc5140ec14b9f8c234d6a9638186ec623b6d8907ce54ea5d2413b9278e3e5e54",
+          "foreign_options": [],
+          "foreign_server": null,
+          "indexes": [
+            {
+              "comment": null,
+              "definition": "CREATE UNIQUE INDEX security_rate_repair_state_pkey ON security_master.security_rate_repair_state USING btree (batch_id)",
+              "expression": null,
+              "fingerprint": "dff210bf31555485188f4756c86f92a973b9da517c3ca248869a43f4f1197a04",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "batch_id"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "security_rate_repair_state_pkey",
+              "options": [],
+              "owner": "meridian",
+              "predicate": null,
+              "primary": true,
+              "ready": true,
+              "security_labels": [],
+              "unique": true,
+              "valid": true
+            }
+          ],
+          "is_partition": false,
+          "kind": "table",
+          "name": "security_rate_repair_state",
+          "options": [],
+          "owner": "meridian",
+          "persistence": "permanent",
+          "policies": [],
+          "replica_identity": "default",
+          "rls_enabled": false,
+          "rls_forced": false,
+          "schema": "security_master",
+          "security_labels": [],
+          "sequence": null,
+          "triggers": [
+            {
+              "comment": null,
+              "definition": "CREATE TRIGGER rate_repair_progress_no_delete BEFORE DELETE ON security_master.security_rate_repair_state FOR EACH ROW EXECUTE FUNCTION security_master.reject_rate_repair_manifest_mutation()",
+              "definition_hash": "82116ee45afefa94badcbf6849eb98f72f48c7abec1b7c8a6327335823f069b5",
+              "enabled": "origin",
+              "events": [
+                "delete"
+              ],
+              "fingerprint": "99a84451e0ba375c67f7798669c7186e02d553a4c3ade0628d4c0e05f78580dd",
+              "function_schema": "security_master",
+              "function_signature": "reject_rate_repair_manifest_mutation()",
+              "level": "row",
+              "name": "rate_repair_progress_no_delete",
+              "relation": "security_rate_repair_state",
+              "schema": "security_master",
+              "timing": "before"
+            },
+            {
+              "comment": null,
+              "definition": "CREATE TRIGGER rate_repair_progress_no_truncate BEFORE TRUNCATE ON security_master.security_rate_repair_state FOR EACH STATEMENT EXECUTE FUNCTION security_master.reject_rate_repair_manifest_mutation()",
+              "definition_hash": "28d8d3dd168cc3af440a327ea8f75d7152e3dea80425714bd656f9ec846370c8",
+              "enabled": "origin",
+              "events": [
+                "truncate"
+              ],
+              "fingerprint": "96eb4ec8939df83f5b368f4bbe5ad53d3feba8d04946ced509ad9e015d43cc7a",
+              "function_schema": "security_master",
+              "function_signature": "reject_rate_repair_manifest_mutation()",
+              "level": "statement",
+              "name": "rate_repair_progress_no_truncate",
+              "relation": "security_rate_repair_state",
+              "schema": "security_master",
+              "timing": "before"
+            }
+          ]
+        },
+        {
+          "acl": [
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "delete"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "insert"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "references"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "select"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "trigger"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "truncate"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "update"
+            }
+          ],
+          "columns": [
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "uuid",
+              "default": null,
               "fingerprint": "a74106ddec0227854c36263cdd550195c383d7bc6296e7615863c79655a0ebfd",
               "generated": null,
               "generated_expression": null,
@@ -240503,6 +242184,22 @@
           "forced": false,
           "policies": [],
           "relation": "security_pricing_hierarchy_history",
+          "schema": "security_master"
+        },
+        {
+          "enabled": false,
+          "fingerprint": "f26aeca565487b6ecf95c15e66d81acc468499e53ce2941e99fb9a79c083994a",
+          "forced": false,
+          "policies": [],
+          "relation": "security_rate_repair_batches",
+          "schema": "security_master"
+        },
+        {
+          "enabled": false,
+          "fingerprint": "0528306f048c258aea739e409e3b7b01076840e13d610fcb2556eb642527244d",
+          "forced": false,
+          "policies": [],
+          "relation": "security_rate_repair_state",
           "schema": "security_master"
         },
         {
@@ -267134,9 +268831,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(28,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "14969bf8aede362cc23046af29ce391a0b0b1debbcf91a43b5e271da9dfbc4a9",
+              "fingerprint": "4fee1e3d31ac1bf71f455a705b7920e066ecd45dc2d60a5d16c6985ef588aac7",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -267150,9 +268847,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(28,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "fe38cf487c0ddc9b3b0f312ac005a3095f9d54903f3ef7ea2ae81f7aee78566f",
+              "fingerprint": "e9e7e109a7042abc424cb5abce4e292a3a3208ab47ac092868b9bc2142c969be",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -267166,9 +268863,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(28,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "25f3ca51d15ad2cb7a2cf94afdee67e99e490d5d8d12dbb843f5fb3d21ba3119",
+              "fingerprint": "fdd34faf0ceb9430f83bd61984b715081bfdf3deddfdfa964ea0edc2381836a2",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -267182,9 +268879,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(28,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "f2b7d36c12fcea540ff13aa8d5dc80ea7983fa1fd499765e5c731905f4bbded3",
+              "fingerprint": "b8cdf27dd72d4e075cd623bebeb081fbb5397af32973a01de6404275a4385adf",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -267198,9 +268895,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(28,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "a7121639844a218e0680f52e946b13f670d14f24aa878d369131ac1eb762918c",
+              "fingerprint": "518518d1638b59ae548b82e7372bc22072608e2cbe9b4e95c4d36e26413b0c64",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -267430,7 +269127,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "8799f73bf8f2c7b5cf0da73a90389f3533599c523cd7af22337e25e5fc0be452",
+          "fingerprint": "0d178525d83cfabb5406a603c7f50928a0fe6fa5159d046f39f1d4a3a58dd992",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -267655,9 +269352,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(28,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "e435c9161a04a3f95f22a22b8c1847ec5002236a29d0c9b91eface32af41c8af",
+              "fingerprint": "60a7d8fd8bbb4b4d96de844f4cb67e22c292b0f60b073deb182de5a1402aa52d",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -267671,9 +269368,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(28,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "a0610939a63d6e42afefbf020d7dec2b3d60bec6d97abe668fad3f9af8c15be1",
+              "fingerprint": "c20dc77f750bd3f1890c429e801750d18a8905eb87fde9153bf672cb5d721f62",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -267687,9 +269384,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(28,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "e561848bdb15c1107e0b1c7351fa1cbca6a28257ffb57ff57d009946cff924d0",
+              "fingerprint": "d853d0164e33ad3b6ad3a96d88f5615216b3dc71d53f8509cbc48f815c5212ca",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -267703,9 +269400,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(28,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "fccbb4818c38c3e1c8d13bc4a5badba319b084e975ff0bf638f3f35566108698",
+              "fingerprint": "d8bdb1b7daa0e3cb61dd8849350eb9538ae4f04d72e7c6d08c98ce3ceb5690ba",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -267964,7 +269661,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "b458f3bb1db166eb48ce09d13456e6e92b66854315d7c30cc48d1bae8da502ea",
+          "fingerprint": "c9b1f57a3dec6886b558ac7527175e95254b8e9554d33ed4aa5eac929941b899",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -268639,9 +270336,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(28,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "69fe92f5d4980bceb2428034ab45a316b03fbec89664a0ff295139dcd71c72aa",
+              "fingerprint": "a58f9c1c1729c1a62856bd831f968ebde6bf7971a3b03e122f6ee7a53aa87218",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -268964,7 +270661,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "e4d1cb31dacbde6ac06dab448ddb84bfad2a088c56a2275d94a4a71063dbeec5",
+          "fingerprint": "bceb7fae6a7da3b672220ce611acbf50de835019343d2fe26424c55b084a5ff1",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -269299,9 +270996,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(28,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "198708d529f3b9e3c6651ced596265ece86ee6e4ece556aebf7ce477a504604c",
+              "fingerprint": "ffedbe6d78209e00fe46c8c3199790c643d32b0fbdd8a081b9d7757527538c21",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -269315,9 +271012,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(28,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "4761d91f7a6782e4b6f56342169ff8978df8c140c1ea312a26caa8f8fa5550b6",
+              "fingerprint": "f74827a531378042a6db133d4f9c4b8d8dbb6f521c0e83f622ba5484194c75f1",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -269331,9 +271028,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(28,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "05de88c23e5d69ee2b96df2c8c9b4e29afddc2d22678b51a796d18c98a552c2d",
+              "fingerprint": "cecac1aa04eb51f87ee3b75913d7ef1ca33a55602c5a9cc914ba3d8c67a8053f",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -269576,7 +271273,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "7215e60bada604e105c5a99ed21de880282e678bbb8db482f73b0d696c1961c5",
+          "fingerprint": "8e665d106d55deedfafe7a75f933e2115b1b76a6033289c25362064435d9b2a3",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -269846,9 +271543,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(28,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "b5ce73293a81c418165dc1f9115ed3b785221a602ed48a9dc4eaf791cbe38437",
+              "fingerprint": "376c70f1b522aa297f4a8f7ae50cb9d52cedb80b9f1e07e03b6ef2b4a018e245",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -269862,9 +271559,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(28,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "8e5f502d7baca7aebbe740516822c5d92e1c8e80d787fadd254e60816c18a2ed",
+              "fingerprint": "54c3c47714adc2bb070fab2c2c9c21df8fd8a02d5a15c6ff994d6e1ff66dcd86",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -269958,9 +271655,9 @@
             {
               "collation": null,
               "comment": null,
-              "data_type": "numeric(28,10)",
+              "data_type": "numeric",
               "default": null,
-              "fingerprint": "e5271f6051e34da247787e3ff39deb589f7181f8f88381da5f897cd9d2a91567",
+              "fingerprint": "1cfbfd57f2558cbc0768f99bce34ecc42adeaf367b4a58e023fb591b128f9414",
               "generated": null,
               "generated_expression": null,
               "identity": null,
@@ -270273,7 +271970,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "a6c136bf019b0b1f66e63d0ffeab382fbc22aedd5ee0b7bd3fa9a80f16516207",
+          "fingerprint": "c05aefe01a0938879da899bc3a028b1684e271c7b7314c9cf38b9416aa871f4e",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -284248,6 +285945,550 @@
               "comment": null,
               "data_type": "uuid",
               "default": null,
+              "fingerprint": "5c45a5847ecbc50fb2ddbca89e005533a2cffb365f2f30b3343408dba69d7be5",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "batch_id",
+              "nullable": false,
+              "ordinal_position": 1,
+              "security_labels": [],
+              "type_name": "uuid",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "85dbc0fc36597916d01510a1466660d6fc78a5b6a002d073648aba5018a31b2a",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "tenant_id",
+              "nullable": false,
+              "ordinal_position": 2,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "a097f3b4f51736d749e25bb881ea175248554a0ba8d80ce23c965ee7cfab2a29",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "company_id",
+              "nullable": true,
+              "ordinal_position": 3,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "968928dfd524e6a1d946f6c1a4edd91de9d6935066b441d1ac21bc4d63a1d879",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "command_sha256",
+              "nullable": false,
+              "ordinal_position": 4,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "1d27aa0b1bc557266d2205a54c71ad27dea4b74180244b00a45c334ee2b906ff",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "created_by",
+              "nullable": false,
+              "ordinal_position": 5,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "timestamp with time zone",
+              "default": null,
+              "fingerprint": "df3d9d1c5b05a7f9c69808583b5da5898d3746cc324b75b27e2524902bcd4c3c",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "created_at",
+              "nullable": false,
+              "ordinal_position": 6,
+              "security_labels": [],
+              "type_name": "timestamptz",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "jsonb",
+              "default": null,
+              "fingerprint": "3b34e35de189f8ba21f5e71ce607f76d318e9f6dc4662acbc78031a7f7d94524",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "manifest_json",
+              "nullable": false,
+              "ordinal_position": 7,
+              "security_labels": [],
+              "type_name": "jsonb",
+              "type_schema": "pg_catalog"
+            }
+          ],
+          "comment": "Immutable rate-unit repair manifest retaining the exact selected roster, base versions, declared interpretation and evidence scope for an authenticated batch.",
+          "constraints": [
+            {
+              "columns": [
+                "command_sha256"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (command_sha256 ~ '^[a-f0-9]{64}$'::text)",
+              "delete_action": null,
+              "fingerprint": "e0022dcb65500389b3e4fc0696b3d295f97a397731c71e4ae76c3d98eb58bfb7",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "security_rate_repair_batches_command_sha256_check",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
+                "batch_id"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "PRIMARY KEY (batch_id)",
+              "delete_action": null,
+              "fingerprint": "8c907ae69aa1dbe33537da01dfce80d91445853f9c4bdb8c72a217809d9a1ffd",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "security_rate_repair_batches_pkey",
+              "no_inherit": true,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "primary_key",
+              "update_action": null,
+              "validated": true
+            }
+          ],
+          "definition": null,
+          "definition_hash": null,
+          "fingerprint": "9e94af06386fd89926077fdc05d29166f34a0a400c08fd65eeabb9a6c39b7160",
+          "foreign_options": [],
+          "foreign_server": null,
+          "indexes": [
+            {
+              "comment": null,
+              "definition": "CREATE INDEX ix_security_rate_repair_batches_tenant ON security_master.security_rate_repair_batches USING btree (tenant_id, created_at DESC)",
+              "expression": null,
+              "fingerprint": "00a3dc6b2288220272121d21e3afe0709c39be654897e53624548b6d3934bfea",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "tenant_id",
+                "created_at"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "ix_security_rate_repair_batches_tenant",
+              "options": [],
+              "owner": "meridian",
+              "predicate": null,
+              "primary": false,
+              "ready": true,
+              "security_labels": [],
+              "unique": false,
+              "valid": true
+            },
+            {
+              "comment": null,
+              "definition": "CREATE UNIQUE INDEX security_rate_repair_batches_pkey ON security_master.security_rate_repair_batches USING btree (batch_id)",
+              "expression": null,
+              "fingerprint": "6b2094566b3bea7fa670e192fc94e114f594a8832cd188847ad576542a962402",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "batch_id"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "security_rate_repair_batches_pkey",
+              "options": [],
+              "owner": "meridian",
+              "predicate": null,
+              "primary": true,
+              "ready": true,
+              "security_labels": [],
+              "unique": true,
+              "valid": true
+            }
+          ],
+          "is_partition": false,
+          "kind": "table",
+          "name": "security_rate_repair_batches",
+          "options": [],
+          "owner": "meridian",
+          "persistence": "permanent",
+          "policies": [],
+          "replica_identity": "default",
+          "rls_enabled": false,
+          "rls_forced": false,
+          "schema": "security_master",
+          "security_labels": [],
+          "sequence": null,
+          "triggers": [
+            {
+              "comment": null,
+              "definition": "CREATE TRIGGER rate_repair_manifest_immutable BEFORE DELETE OR UPDATE ON security_master.security_rate_repair_batches FOR EACH ROW EXECUTE FUNCTION security_master.reject_rate_repair_manifest_mutation()",
+              "definition_hash": "2fa6126d3c2695fda0ff0c63e0f517a8a52a776dead1d65a535dd7222c61f8c8",
+              "enabled": "origin",
+              "events": [
+                "delete",
+                "update"
+              ],
+              "fingerprint": "11c391f05aef5decb8acc4174894400f06cd415af6e496c08dc3404de9f13123",
+              "function_schema": "security_master",
+              "function_signature": "reject_rate_repair_manifest_mutation()",
+              "level": "row",
+              "name": "rate_repair_manifest_immutable",
+              "relation": "security_rate_repair_batches",
+              "schema": "security_master",
+              "timing": "before"
+            },
+            {
+              "comment": null,
+              "definition": "CREATE TRIGGER rate_repair_manifest_no_truncate BEFORE TRUNCATE ON security_master.security_rate_repair_batches FOR EACH STATEMENT EXECUTE FUNCTION security_master.reject_rate_repair_manifest_mutation()",
+              "definition_hash": "a7bb0813b1355b7a2afff5596f839447f4b722fb4989cc043a38d60fb63d9772",
+              "enabled": "origin",
+              "events": [
+                "truncate"
+              ],
+              "fingerprint": "5d53207f779144792a2d87f9a277031c8cda6abfaa9910066d69af8700befa3f",
+              "function_schema": "security_master",
+              "function_signature": "reject_rate_repair_manifest_mutation()",
+              "level": "statement",
+              "name": "rate_repair_manifest_no_truncate",
+              "relation": "security_rate_repair_batches",
+              "schema": "security_master",
+              "timing": "before"
+            }
+          ]
+        },
+        {
+          "acl": [
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "delete"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "insert"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "references"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "select"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "trigger"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "truncate"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "update"
+            }
+          ],
+          "columns": [
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "uuid",
+              "default": null,
+              "fingerprint": "5c45a5847ecbc50fb2ddbca89e005533a2cffb365f2f30b3343408dba69d7be5",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "batch_id",
+              "nullable": false,
+              "ordinal_position": 1,
+              "security_labels": [],
+              "type_name": "uuid",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "bigint",
+              "default": null,
+              "fingerprint": "80d93d5d46995c55b204733af221fcfa619955aaaca0cb34d576a8c01c36fe1b",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "version",
+              "nullable": false,
+              "ordinal_position": 2,
+              "security_labels": [],
+              "type_name": "int8",
+              "type_schema": "pg_catalog"
+            },
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "jsonb",
+              "default": null,
+              "fingerprint": "1b960e446ff7f0ad9807c2f3665dc923f11b2b5c85554a51e7ab42398ef059bb",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "state_json",
+              "nullable": false,
+              "ordinal_position": 3,
+              "security_labels": [],
+              "type_name": "jsonb",
+              "type_schema": "pg_catalog"
+            }
+          ],
+          "comment": "Versioned compare-and-swap progress for a frozen repair batch, retaining each record draft, workflow, impact receipt and explicit item outcome while manifest authority remains immutable.",
+          "constraints": [
+            {
+              "columns": [
+                "version"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "CHECK (version >= 1)",
+              "delete_action": null,
+              "fingerprint": "ee9d92193961b5d2a862c5c336eaf163970655b64ae0a5910b784cd72d18cbd6",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "security_rate_repair_state_version_check",
+              "no_inherit": false,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "check",
+              "update_action": null,
+              "validated": true
+            },
+            {
+              "columns": [
+                "batch_id"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "FOREIGN KEY (batch_id) REFERENCES security_master.security_rate_repair_batches(batch_id)",
+              "delete_action": "no_action",
+              "fingerprint": "fc7ffb03b119184fa24e0ba525a0fb6ec013f1251337b76c68ad1ebe3fc7ccb0",
+              "initially_deferred": false,
+              "match_type": "simple",
+              "name": "security_rate_repair_state_batch_id_fkey",
+              "no_inherit": true,
+              "referenced_columns": [
+                "batch_id"
+              ],
+              "referenced_schema": "security_master",
+              "referenced_table": "security_rate_repair_batches",
+              "type": "foreign_key",
+              "update_action": "no_action",
+              "validated": true
+            },
+            {
+              "columns": [
+                "batch_id"
+              ],
+              "comment": null,
+              "deferrable": false,
+              "definition": "PRIMARY KEY (batch_id)",
+              "delete_action": null,
+              "fingerprint": "c8a5f8a875940c329d9237436d2291d39802cc6976b947b22ae6868386c1b9f3",
+              "initially_deferred": false,
+              "match_type": null,
+              "name": "security_rate_repair_state_pkey",
+              "no_inherit": true,
+              "referenced_columns": [],
+              "referenced_schema": null,
+              "referenced_table": null,
+              "type": "primary_key",
+              "update_action": null,
+              "validated": true
+            }
+          ],
+          "definition": null,
+          "definition_hash": null,
+          "fingerprint": "fc5140ec14b9f8c234d6a9638186ec623b6d8907ce54ea5d2413b9278e3e5e54",
+          "foreign_options": [],
+          "foreign_server": null,
+          "indexes": [
+            {
+              "comment": null,
+              "definition": "CREATE UNIQUE INDEX security_rate_repair_state_pkey ON security_master.security_rate_repair_state USING btree (batch_id)",
+              "expression": null,
+              "fingerprint": "dff210bf31555485188f4756c86f92a973b9da517c3ca248869a43f4f1197a04",
+              "included_columns": [],
+              "is_replica_identity": false,
+              "key_columns": [
+                "batch_id"
+              ],
+              "live": true,
+              "method": "btree",
+              "name": "security_rate_repair_state_pkey",
+              "options": [],
+              "owner": "meridian",
+              "predicate": null,
+              "primary": true,
+              "ready": true,
+              "security_labels": [],
+              "unique": true,
+              "valid": true
+            }
+          ],
+          "is_partition": false,
+          "kind": "table",
+          "name": "security_rate_repair_state",
+          "options": [],
+          "owner": "meridian",
+          "persistence": "permanent",
+          "policies": [],
+          "replica_identity": "default",
+          "rls_enabled": false,
+          "rls_forced": false,
+          "schema": "security_master",
+          "security_labels": [],
+          "sequence": null,
+          "triggers": [
+            {
+              "comment": null,
+              "definition": "CREATE TRIGGER rate_repair_progress_no_delete BEFORE DELETE ON security_master.security_rate_repair_state FOR EACH ROW EXECUTE FUNCTION security_master.reject_rate_repair_manifest_mutation()",
+              "definition_hash": "82116ee45afefa94badcbf6849eb98f72f48c7abec1b7c8a6327335823f069b5",
+              "enabled": "origin",
+              "events": [
+                "delete"
+              ],
+              "fingerprint": "99a84451e0ba375c67f7798669c7186e02d553a4c3ade0628d4c0e05f78580dd",
+              "function_schema": "security_master",
+              "function_signature": "reject_rate_repair_manifest_mutation()",
+              "level": "row",
+              "name": "rate_repair_progress_no_delete",
+              "relation": "security_rate_repair_state",
+              "schema": "security_master",
+              "timing": "before"
+            },
+            {
+              "comment": null,
+              "definition": "CREATE TRIGGER rate_repair_progress_no_truncate BEFORE TRUNCATE ON security_master.security_rate_repair_state FOR EACH STATEMENT EXECUTE FUNCTION security_master.reject_rate_repair_manifest_mutation()",
+              "definition_hash": "28d8d3dd168cc3af440a327ea8f75d7152e3dea80425714bd656f9ec846370c8",
+              "enabled": "origin",
+              "events": [
+                "truncate"
+              ],
+              "fingerprint": "96eb4ec8939df83f5b368f4bbe5ad53d3feba8d04946ced509ad9e015d43cc7a",
+              "function_schema": "security_master",
+              "function_signature": "reject_rate_repair_manifest_mutation()",
+              "level": "statement",
+              "name": "rate_repair_progress_no_truncate",
+              "relation": "security_rate_repair_state",
+              "schema": "security_master",
+              "timing": "before"
+            }
+          ]
+        },
+        {
+          "acl": [
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "delete"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "insert"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "references"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "select"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "trigger"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "truncate"
+            },
+            {
+              "grantable": false,
+              "grantee": "meridian",
+              "grantor": "meridian",
+              "privilege": "update"
+            }
+          ],
+          "columns": [
+            {
+              "collation": null,
+              "comment": null,
+              "data_type": "uuid",
+              "default": null,
               "fingerprint": "a74106ddec0227854c36263cdd550195c383d7bc6296e7615863c79655a0ebfd",
               "generated": null,
               "generated_expression": null,
@@ -292212,6 +294453,75 @@
           "level": "statement",
           "name": "security_price_selection_receipts_no_truncate",
           "relation": "security_price_selection_receipts",
+          "schema": "security_master",
+          "timing": "before"
+        },
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER rate_repair_manifest_immutable BEFORE DELETE OR UPDATE ON security_master.security_rate_repair_batches FOR EACH ROW EXECUTE FUNCTION security_master.reject_rate_repair_manifest_mutation()",
+          "definition_hash": "2fa6126d3c2695fda0ff0c63e0f517a8a52a776dead1d65a535dd7222c61f8c8",
+          "enabled": "origin",
+          "events": [
+            "delete",
+            "update"
+          ],
+          "fingerprint": "11c391f05aef5decb8acc4174894400f06cd415af6e496c08dc3404de9f13123",
+          "function_schema": "security_master",
+          "function_signature": "reject_rate_repair_manifest_mutation()",
+          "level": "row",
+          "name": "rate_repair_manifest_immutable",
+          "relation": "security_rate_repair_batches",
+          "schema": "security_master",
+          "timing": "before"
+        },
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER rate_repair_manifest_no_truncate BEFORE TRUNCATE ON security_master.security_rate_repair_batches FOR EACH STATEMENT EXECUTE FUNCTION security_master.reject_rate_repair_manifest_mutation()",
+          "definition_hash": "a7bb0813b1355b7a2afff5596f839447f4b722fb4989cc043a38d60fb63d9772",
+          "enabled": "origin",
+          "events": [
+            "truncate"
+          ],
+          "fingerprint": "5d53207f779144792a2d87f9a277031c8cda6abfaa9910066d69af8700befa3f",
+          "function_schema": "security_master",
+          "function_signature": "reject_rate_repair_manifest_mutation()",
+          "level": "statement",
+          "name": "rate_repair_manifest_no_truncate",
+          "relation": "security_rate_repair_batches",
+          "schema": "security_master",
+          "timing": "before"
+        },
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER rate_repair_progress_no_delete BEFORE DELETE ON security_master.security_rate_repair_state FOR EACH ROW EXECUTE FUNCTION security_master.reject_rate_repair_manifest_mutation()",
+          "definition_hash": "82116ee45afefa94badcbf6849eb98f72f48c7abec1b7c8a6327335823f069b5",
+          "enabled": "origin",
+          "events": [
+            "delete"
+          ],
+          "fingerprint": "99a84451e0ba375c67f7798669c7186e02d553a4c3ade0628d4c0e05f78580dd",
+          "function_schema": "security_master",
+          "function_signature": "reject_rate_repair_manifest_mutation()",
+          "level": "row",
+          "name": "rate_repair_progress_no_delete",
+          "relation": "security_rate_repair_state",
+          "schema": "security_master",
+          "timing": "before"
+        },
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER rate_repair_progress_no_truncate BEFORE TRUNCATE ON security_master.security_rate_repair_state FOR EACH STATEMENT EXECUTE FUNCTION security_master.reject_rate_repair_manifest_mutation()",
+          "definition_hash": "28d8d3dd168cc3af440a327ea8f75d7152e3dea80425714bd656f9ec846370c8",
+          "enabled": "origin",
+          "events": [
+            "truncate"
+          ],
+          "fingerprint": "96eb4ec8939df83f5b368f4bbe5ad53d3feba8d04946ced509ad9e015d43cc7a",
+          "function_schema": "security_master",
+          "function_signature": "reject_rate_repair_manifest_mutation()",
+          "level": "statement",
+          "name": "rate_repair_progress_no_truncate",
+          "relation": "security_rate_repair_state",
           "schema": "security_master",
           "timing": "before"
         }
