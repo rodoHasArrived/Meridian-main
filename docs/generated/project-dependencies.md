@@ -1,14 +1,14 @@
 # Project Dependency Graph
 
-> Generated: 2026-11-13 22:25:48 UTC
+> Generated: 2026-11-29 11:14:33 UTC
 
 ## Summary
 
 | Metric | Value |
 |--------|-------|
-| Total Projects | 66 |
+| Total Projects | 67 |
 | Foundation Projects | 11 |
-| Runtime Projects | 28 |
+| Runtime Projects | 29 |
 | UI/Host Projects | 5 |
 | Test Projects | 19 |
 | Build/Benchmark Projects | 3 |
@@ -24,7 +24,7 @@
 flowchart LR
     BuildTools["Build Tools<br/><br/>DocGenerator<br/>FSharpInteropGenerator"]
     Foundation["Foundation<br/><br/>Meridian.Contracts<br/>Meridian.Core<br/>Meridian.Domain<br/>Meridian.Execution.Sdk<br/>Meridian.FSharp<br/>Meridian.FSharp.DirectLending.Aggregates<br/>Meridian.FSharp.Ledger<br/>Meridian.FSharp.Trading<br/>Meridian.IbApi.SmokeStub<br/>Meridian.Ledger<br/>Meridian.ProviderSdk"]
-    Runtime["Runtime<br/><br/>Meridian.Application<br/>Meridian.Audit<br/>Meridian.Backtesting<br/>Meridian.Backtesting.Sdk<br/>Meridian.DataIntegration<br/>Meridian.Documents<br/>Meridian.Entities<br/>Meridian.Execution<br/>Meridian.FinancialOperations<br/>Meridian.Identity<br/>Meridian.Infrastructure<br/>Meridian.Instruments<br/>Meridian.Launcher<br/>Meridian.LifecycleSupervisor<br/>Meridian.Platform<br/>Meridian.PortfolioRecords<br/>Meridian.ProcessIsolation<br/>Meridian.QuantScript<br/>Meridian.QuantScript.Worker<br/>Meridian.ReferenceData<br/>Meridian.Reporting<br/>Meridian.Reporting.ReadModels<br/>Meridian.Risk<br/>Meridian.Setup<br/>Meridian.Storage<br/>Meridian.Storage.Accounting<br/>Meridian.Strategies<br/>Meridian.Workflow"]
+    Runtime["Runtime<br/><br/>Meridian.Application<br/>Meridian.Audit<br/>Meridian.Backtesting<br/>Meridian.Backtesting.Sdk<br/>Meridian.DataIntegration<br/>Meridian.Documents<br/>Meridian.Entities<br/>Meridian.Execution<br/>Meridian.FinancialOperations<br/>Meridian.Identity<br/>Meridian.Infrastructure<br/>Meridian.Instruments<br/>Meridian.Launcher<br/>Meridian.LifecycleSupervisor<br/>Meridian.Platform<br/>Meridian.PortfolioRecords<br/>Meridian.ProcessIsolation<br/>Meridian.QuantScript<br/>Meridian.QuantScript.Worker<br/>Meridian.ReferenceData<br/>Meridian.Reporting<br/>Meridian.Reporting.ReadModels<br/>Meridian.Risk<br/>Meridian.Setup<br/>Meridian.Storage<br/>Meridian.Storage.Accounting<br/>Meridian.Strategies<br/>Meridian.Workflow<br/>Meridian.Workstation.Abstractions"]
     UIShared["UI Shared<br/><br/>Meridian.Ui.Services<br/>Meridian.Ui.Shared"]
     Hosts["Hosts<br/><br/>Meridian<br/>Meridian.Mcp<br/>Meridian.Wpf"]
     Benchmarks["Benchmarks<br/><br/>Meridian.Benchmarks"]
@@ -92,6 +92,7 @@ graph LR
     Meridian_Ui_Services[Meridian.Ui.Services]
     Meridian_Ui_Shared[Meridian.Ui.Shared]
     Meridian_Workflow[Meridian.Workflow]
+    Meridian_Workstation_Abstractions[Meridian.Workstation.Abstractions]
     Meridian_Wpf[Meridian.Wpf]
     Meridian[Meridian] --> Meridian_Storage_Accounting[Meridian.Storage.Accounting]
     Meridian[Meridian] --> Meridian_Application[Meridian.Application]
@@ -132,6 +133,7 @@ graph LR
     Meridian_Audit[Meridian.Audit] --> Meridian_Storage[Meridian.Storage]
     Meridian_Backtesting[Meridian.Backtesting] --> Meridian_Backtesting_Sdk[Meridian.Backtesting.Sdk]
     Meridian_Backtesting[Meridian.Backtesting] --> Meridian_Contracts[Meridian.Contracts]
+    Meridian_Backtesting[Meridian.Backtesting] --> Meridian_Platform[Meridian.Platform]
     Meridian_Backtesting[Meridian.Backtesting] --> Meridian_Storage[Meridian.Storage]
     Meridian_Backtesting[Meridian.Backtesting] --> Meridian_Instruments[Meridian.Instruments]
     Meridian_Backtesting[Meridian.Backtesting] --> Meridian_Strategies[Meridian.Strategies]
@@ -269,9 +271,13 @@ graph LR
     Meridian_Ui_Shared[Meridian.Ui.Shared] --> Meridian_Storage[Meridian.Storage]
     Meridian_Ui_Shared[Meridian.Ui.Shared] --> Meridian_ProviderSdk[Meridian.ProviderSdk]
     Meridian_Ui_Shared[Meridian.Ui.Shared] --> Meridian_Strategies[Meridian.Strategies]
+    Meridian_Ui_Shared[Meridian.Ui.Shared] --> Meridian_Workstation_Abstractions[Meridian.Workstation.Abstractions]
     Meridian_Workflow[Meridian.Workflow] --> Meridian_Contracts[Meridian.Contracts]
     Meridian_Workflow[Meridian.Workflow] --> Meridian_Entities[Meridian.Entities]
     Meridian_Workflow[Meridian.Workflow] --> Meridian_Storage[Meridian.Storage]
+    Meridian_Workstation_Abstractions[Meridian.Workstation.Abstractions] --> Meridian_Contracts[Meridian.Contracts]
+    Meridian_Workstation_Abstractions[Meridian.Workstation.Abstractions] --> Meridian_Identity[Meridian.Identity]
+    Meridian_Workstation_Abstractions[Meridian.Workstation.Abstractions] --> Meridian_ProviderSdk[Meridian.ProviderSdk]
     Meridian_Wpf[Meridian.Wpf] --> Meridian_Storage_Accounting[Meridian.Storage.Accounting]
     Meridian_Wpf[Meridian.Wpf] --> Meridian_Contracts[Meridian.Contracts]
     Meridian_Wpf[Meridian.Wpf] --> Meridian_Ui_Services[Meridian.Ui.Services]
@@ -318,7 +324,7 @@ These projects are not referenced by other projects:
   - NuGet Packages: 7
 - **Meridian.Execution.Tests**
   - Dependencies: 14
-  - NuGet Packages: 9
+  - NuGet Packages: 8
 - **Meridian.FSharp.Tests**
   - Dependencies: 9
   - NuGet Packages: 7
@@ -342,13 +348,13 @@ These projects are not referenced by other projects:
   - NuGet Packages: 7
 - **Meridian.Tests**
   - Dependencies: 31
-  - NuGet Packages: 16
+  - NuGet Packages: 15
 - **Meridian.Ui.Tests**
   - Dependencies: 1
   - NuGet Packages: 6
 - **Meridian.Wpf.Tests**
   - Dependencies: 3
-  - NuGet Packages: 7
+  - NuGet Packages: 6
 
 ## Most Complex Projects
 
@@ -356,15 +362,15 @@ Projects with the most dependencies:
 
 | Project | Project Deps | Package Deps | Total |
 |---------|--------------|--------------|-------|
-| Meridian.Tests | 31 | 16 | 47 |
+| Meridian.Tests | 31 | 15 | 46 |
 | Meridian.Application | 20 | 13 | 33 |
-| Meridian.Ui.Shared | 25 | 3 | 28 |
+| Meridian.Ui.Shared | 26 | 3 | 29 |
 | Meridian.Wpf | 14 | 14 | 28 |
 | Meridian | 15 | 8 | 23 |
-| Meridian.Execution.Tests | 14 | 9 | 23 |
+| Meridian.Execution.Tests | 14 | 8 | 22 |
 | Meridian.Infrastructure | 6 | 12 | 18 |
-| Meridian.DesignModules.Tests | 12 | 4 | 16 |
 | Meridian.FSharp.Tests | 9 | 7 | 16 |
+| Meridian.DesignModules.Tests | 12 | 4 | 16 |
 | Meridian.Storage | 4 | 11 | 15 |
 
 ## Full Dependency Graph
@@ -435,6 +441,7 @@ graph LR
     Meridian_Ui_Shared[Meridian.Ui.Shared]
     Meridian_Ui_Tests[Meridian.Ui.Tests]
     Meridian_Workflow[Meridian.Workflow]
+    Meridian_Workstation_Abstractions[Meridian.Workstation.Abstractions]
     Meridian_Wpf[Meridian.Wpf]
     Meridian_Wpf_Tests[Meridian.Wpf.Tests]
     Meridian[Meridian] --> Meridian_Storage_Accounting[Meridian.Storage.Accounting]
@@ -476,6 +483,7 @@ graph LR
     Meridian_Audit[Meridian.Audit] --> Meridian_Storage[Meridian.Storage]
     Meridian_Backtesting[Meridian.Backtesting] --> Meridian_Backtesting_Sdk[Meridian.Backtesting.Sdk]
     Meridian_Backtesting[Meridian.Backtesting] --> Meridian_Contracts[Meridian.Contracts]
+    Meridian_Backtesting[Meridian.Backtesting] --> Meridian_Platform[Meridian.Platform]
     Meridian_Backtesting[Meridian.Backtesting] --> Meridian_Storage[Meridian.Storage]
     Meridian_Backtesting[Meridian.Backtesting] --> Meridian_Instruments[Meridian.Instruments]
     Meridian_Backtesting[Meridian.Backtesting] --> Meridian_Strategies[Meridian.Strategies]
@@ -722,10 +730,14 @@ graph LR
     Meridian_Ui_Shared[Meridian.Ui.Shared] --> Meridian_Storage[Meridian.Storage]
     Meridian_Ui_Shared[Meridian.Ui.Shared] --> Meridian_ProviderSdk[Meridian.ProviderSdk]
     Meridian_Ui_Shared[Meridian.Ui.Shared] --> Meridian_Strategies[Meridian.Strategies]
+    Meridian_Ui_Shared[Meridian.Ui.Shared] --> Meridian_Workstation_Abstractions[Meridian.Workstation.Abstractions]
     Meridian_Ui_Tests[Meridian.Ui.Tests] --> Meridian_Ui_Services[Meridian.Ui.Services]
     Meridian_Workflow[Meridian.Workflow] --> Meridian_Contracts[Meridian.Contracts]
     Meridian_Workflow[Meridian.Workflow] --> Meridian_Entities[Meridian.Entities]
     Meridian_Workflow[Meridian.Workflow] --> Meridian_Storage[Meridian.Storage]
+    Meridian_Workstation_Abstractions[Meridian.Workstation.Abstractions] --> Meridian_Contracts[Meridian.Contracts]
+    Meridian_Workstation_Abstractions[Meridian.Workstation.Abstractions] --> Meridian_Identity[Meridian.Identity]
+    Meridian_Workstation_Abstractions[Meridian.Workstation.Abstractions] --> Meridian_ProviderSdk[Meridian.ProviderSdk]
     Meridian_Wpf[Meridian.Wpf] --> Meridian_Storage_Accounting[Meridian.Storage.Accounting]
     Meridian_Wpf[Meridian.Wpf] --> Meridian_Contracts[Meridian.Contracts]
     Meridian_Wpf[Meridian.Wpf] --> Meridian_Ui_Services[Meridian.Ui.Services]
@@ -866,6 +878,7 @@ graph LR
 - Meridian.Backtesting.Sdk
 - Meridian.Contracts
 - Meridian.Instruments
+- Meridian.Platform
 - Meridian.Storage
 - Meridian.Strategies
 
@@ -977,6 +990,7 @@ graph LR
 - Meridian.Ui.Services
 - Meridian.Ui.Shared
 - Meridian.Workflow
+- Meridian.Workstation.Abstractions
 - Meridian.Wpf
 
 ### Meridian.Contracts.UnitTests
@@ -1253,12 +1267,11 @@ graph LR
 - Meridian.Storage
 - Meridian.Storage.Accounting
 
-**NuGet Packages (9):**
+**NuGet Packages (8):**
 - FluentAssertions
 - FsCheck.Xunit
 - Microsoft.AspNetCore.Mvc.Testing
 - Microsoft.NET.Test.Sdk
-- Moq
 - NSubstitute
 - coverlet.collector
 - xunit
@@ -1425,6 +1438,7 @@ graph LR
 - Meridian.FinancialOperations
 - Meridian.Tests
 - Meridian.Ui.Shared
+- Meridian.Workstation.Abstractions
 - Meridian.Wpf
 
 **NuGet Packages (2):**
@@ -1593,6 +1607,7 @@ graph LR
 
 **Referenced By:**
 - Meridian.Application
+- Meridian.Backtesting
 - Meridian.DesignModules.Tests
 - Meridian.Tests
 - Meridian.Ui.Services
@@ -1665,6 +1680,7 @@ graph LR
 - Meridian.Storage
 - Meridian.Strategies
 - Meridian.Ui.Shared
+- Meridian.Workstation.Abstractions
 
 **NuGet Packages (2):**
 - Microsoft.Extensions.DependencyInjection.Abstractions
@@ -1711,7 +1727,7 @@ graph LR
 - Microsoft.Extensions.Logging.Abstractions
 - Microsoft.Extensions.Options
 - Microsoft.NET.Test.Sdk
-- Moq
+- NSubstitute
 - coverlet.collector
 - xunit
 - xunit.runner.visualstudio
@@ -1906,7 +1922,7 @@ graph LR
 - FluentAssertions
 - FsCheck.Xunit
 - Microsoft.NET.Test.Sdk
-- Moq
+- NSubstitute
 - coverlet.collector
 - xunit
 - xunit.runner.visualstudio
@@ -1988,18 +2004,18 @@ graph LR
 - Meridian.Ui.Shared
 - Meridian.Workflow
 
-**NuGet Packages (16):**
+**NuGet Packages (15):**
 - Bogus
 - FluentAssertions
 - FsCheck.Xunit
 - Microsoft.AspNetCore.Mvc.Testing
 - Microsoft.Extensions.TimeProvider.Testing
 - Microsoft.NET.Test.Sdk
-- Moq
 - NSubstitute
 - Npgsql
 - System.Reactive
-- ... and 6 more
+- Testcontainers.PostgreSql
+- ... and 5 more
 
 ### Meridian.Ui.Services
 
@@ -2056,6 +2072,7 @@ graph LR
 - Meridian.Storage
 - Meridian.Storage.Accounting
 - Meridian.Strategies
+- Meridian.Workstation.Abstractions
 
 **Referenced By:**
 - Meridian
@@ -2079,7 +2096,7 @@ graph LR
 **NuGet Packages (6):**
 - FluentAssertions
 - Microsoft.NET.Test.Sdk
-- Moq
+- NSubstitute
 - coverlet.collector
 - xunit
 - xunit.runner.visualstudio
@@ -2099,6 +2116,18 @@ graph LR
 - Meridian.FundStructure.Tests
 - Meridian.Tests
 - Meridian.Wpf
+
+### Meridian.Workstation.Abstractions
+
+**Path:** `src/Meridian.Workstation.Abstractions/Meridian.Workstation.Abstractions.csproj`
+
+**Project References:**
+- Meridian.Contracts
+- Meridian.Identity
+- Meridian.ProviderSdk
+
+**Referenced By:**
+- Meridian.Ui.Shared
 
 ### Meridian.Wpf
 
@@ -2145,10 +2174,9 @@ graph LR
 - Meridian.Ui.Services
 - Meridian.Wpf
 
-**NuGet Packages (7):**
+**NuGet Packages (6):**
 - FluentAssertions
 - Microsoft.NET.Test.Sdk
-- Moq
 - NSubstitute
 - coverlet.collector
 - xunit

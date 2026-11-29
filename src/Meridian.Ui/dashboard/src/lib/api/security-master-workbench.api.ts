@@ -8,11 +8,13 @@
  * authoritative, so it is passed as an argument rather than trusted from the body.
  */
 
-import { apiPostJson } from "@/lib/api";
+import { apiGetJson, apiPostJson } from "@/lib/api";
 import { isApiError } from "@/lib/api-errors";
 import {
   securityMasterWorkbenchApproveEndpoint,
+  securityMasterWorkbenchDiscardEndpoint,
   securityMasterWorkbenchFieldEndpoint,
+  securityMasterWorkbenchPendingRevisionsEndpoint,
   securityMasterWorkbenchHistoricalIdentifierWindowEndpoint,
   securityMasterWorkbenchPublishEndpoint,
   securityMasterWorkbenchResolveConflictEndpoint,
@@ -20,6 +22,32 @@ import {
 } from "@/lib/workstation-endpoints";
 
 export type SecurityMasterRevisionState = "Draft" | "Submitted" | "Approved" | "Published" | "Rejected";
+
+/** One governed revision awaiting action, across securities (review inbox). */
+export interface SecurityMasterPendingRevision {
+  revisionId: string;
+  securityId: string;
+  state: SecurityMasterRevisionState;
+  actor: string;
+  createdAt: string;
+  updatedAt: string;
+  fieldPath: string | null;
+  fieldValue: string | null;
+  justification: string | null;
+  fundProfileId: string | null;
+  baseVersion: number | null;
+  ageHours: number;
+  /** Set on a review D3 "Use B" draft: the conflict it adopts a candidate for (open until it publishes). */
+  conflictId?: string | null;
+  /** The source whose value a "Use B" draft adopts. */
+  conflictCandidateSource?: string | null;
+}
+
+/** Withdraws an abandoned Draft or gate-rejected Submitted revision. `actor` is server-derived. */
+export interface DiscardSecurityMasterRevisionInput {
+  revisionId: string;
+  reason?: string | null;
+}
 
 export interface SecurityMasterChangeHistoryItem {
   changeId: string;
@@ -35,6 +63,12 @@ export interface SecurityMasterChangeHistoryItem {
   summary: string;
   changedFields: string[];
   changedFieldsSummary: string;
+  /** ADR-034 valid time: instant the event's full state applies from; absent for non-economic entries. */
+  validFromUtc?: string | null;
+  /** Exclusive end of the governed period as known now; absent when open-ended or never governing. */
+  validToUtc?: string | null;
+  /** Later same-valid-from recording that replaced this event for its whole period (a correction). */
+  supersededByStreamVersion?: number | null;
 }
 
 export interface SecurityMasterEditResult {
@@ -52,6 +86,8 @@ export interface SecurityMasterConflictResolution {
   isPolicyDeviation: boolean;
   reason: string;
   newVersion: number;
+  /** Set when choosing a non-current value staged a governed draft instead of resolving immediately. */
+  pendingRevisionId?: string | null;
 }
 
 export interface RestatementCandidate {
@@ -218,6 +254,7 @@ export function publishSecurityMasterRevision(
 export type WorkbenchWriteError =
   | { kind: "version-conflict"; currentVersion: number | null }
   | { kind: "revision-state-conflict"; message: string | null }
+  | { kind: "field-already-staged"; stagedBy: string | null; revisionId: string | null; message: string | null }
   | { kind: "impact-review"; code: string; message: string | null }
   | { kind: "workflow-required" }
   | { kind: "unprocessable"; message: string | null }
@@ -231,6 +268,8 @@ interface WorkbenchErrorBody {
   detail?: unknown;
   currentVersion?: unknown;
   message?: unknown;
+  stagedBy?: unknown;
+  revisionId?: unknown;
 }
 
 function parseErrorBody(responseBody: string | null): WorkbenchErrorBody {
@@ -243,6 +282,27 @@ function parseErrorBody(responseBody: string | null): WorkbenchErrorBody {
   } catch {
     return {};
   }
+}
+
+/**
+ * Lists revisions awaiting action, oldest first (default: Submitted and Approved): across every security,
+ * or only `securityId`'s when given.
+ */
+export function listPendingSecurityMasterRevisions(
+  states: readonly SecurityMasterRevisionState[] = ["Submitted", "Approved"],
+  signal?: AbortSignal,
+  securityId?: string | null
+): Promise<SecurityMasterPendingRevision[]> {
+  return apiGetJson<SecurityMasterPendingRevision[]>(securityMasterWorkbenchPendingRevisionsEndpoint(states, securityId), { signal });
+}
+
+/** Discards a revision so its staged overlay value no longer blocks the security's other edits. */
+export function discardSecurityMasterRevision(
+  securityId: string,
+  input: DiscardSecurityMasterRevisionInput,
+  signal?: AbortSignal
+): Promise<SecurityMasterEditResult> {
+  return apiPostJson<SecurityMasterEditResult>(securityMasterWorkbenchDiscardEndpoint(securityId), input, { signal });
 }
 
 /**
@@ -265,6 +325,14 @@ export function classifyWorkbenchWriteError(error: unknown): WorkbenchWriteError
     case 403:
       return { kind: "forbidden" };
     case 409:
+      if (code === "field-already-staged") {
+        return {
+          kind: "field-already-staged",
+          stagedBy: typeof body.stagedBy === "string" ? body.stagedBy : null,
+          revisionId: typeof body.revisionId === "string" ? body.revisionId : null,
+          message
+        };
+      }
       if (code === "version-conflict") {
         return {
           kind: "version-conflict",
