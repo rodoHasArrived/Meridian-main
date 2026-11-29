@@ -6,8 +6,8 @@ run-name: "generated-repair-v2 pr=${{ github.event.pull_request.number || github
 # Runner demand (ci-health-013): a pull request update no longer starts a repair by itself.
 # A pull request is repaired when
 #   - it carries the generated-repair label (pull_request_target), or
-#   - its Meridian CI run failed because verify-docs found stale generated files
-#     (workflow_run; the verify-docs step "Flag stale generated files for Generated Repair"),
+#   - its Meridian CI run failed because the docs lane found stale generated files
+#     (workflow_run; the verify-docs-workflows step "Flag stale generated files for Generated Repair"),
 # and never while it is a draft. Default-branch dispatches (publisher retries, main-advance
 # refresh, manual runs) are unchanged. The job condition below is evaluated without a
 # runner; the trusted publisher applies the same rules before it requests any dispatch.
