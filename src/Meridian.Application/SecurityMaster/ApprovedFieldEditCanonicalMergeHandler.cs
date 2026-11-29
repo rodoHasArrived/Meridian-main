@@ -281,7 +281,9 @@ public sealed class ApprovedFieldEditCanonicalMergeHandler : ISecurityMasterRevi
                 ? JsonNode.Parse(value.Trim())
                 : TryParseJsonNode(value.Trim()) ?? JsonValue.Create(value);
         if (field?.Type is SecurityAssetTermFieldType.Object or SecurityAssetTermFieldType.Array
-            || field?.Key == SecurityRecordRateUnit.FieldKey)
+            || field?.Key == SecurityRecordRateUnit.FieldKey
+            || SecurityAssetTermsCodecBindings.ByAssetClass.TryGetValue(assetClass, out var codec)
+                && codec.VersionedOptionalScalarKeys.Contains(canonicalKey, StringComparer.Ordinal))
         {
             // The approved whole-container edit explicitly authors this declaration. Match the
             // staging preflight's stamp promotion so repairing an old row's stray container does
@@ -376,14 +378,11 @@ public sealed class ApprovedFieldEditCanonicalMergeHandler : ISecurityMasterRevi
     private async Task TryResolveAdoptedCandidateConflictAsync(SecurityMasterRevisionPublishedEvent evt, SecurityMasterRevisionRecord revision)
     {
         if (_conflictService is null
-            || revision.FieldJustification is not { } justification
-            || SecurityMasterWorkbenchCommandService.ConflictCandidateMarkerPattern.Match(justification) is not { Success: true } match
-            || !Guid.TryParse(match.Groups["id"].Value, out var conflictId))
+            || !SecurityMasterWorkbenchCommandService.TryReadConflictCandidate(revision.FieldJustification, out var conflictId, out var source))
         {
             return;
         }
 
-        var source = match.Groups["source"].Value.Trim();
         try
         {
             await _conflictService.ResolveAsync(

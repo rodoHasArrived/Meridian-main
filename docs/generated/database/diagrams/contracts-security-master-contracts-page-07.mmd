@@ -1,5 +1,9 @@
 classDiagram
     %% security-master-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_SecurityMaster_SecurityMasterConflictFieldCategory["SecurityMasterConflictFieldCategory"] {
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityMasterConflictKinds["SecurityMasterConflictKinds"] {
+    }
     class Meridian_Contracts_SecurityMaster_SecurityMasterConflictRouting["SecurityMasterConflictRouting"] {
         +IReadOnlySet~string~ ProviderEvidenceSegments
         +IReadOnlySet~string~ TermContainers
@@ -269,6 +273,17 @@ classDiagram
     }
     class Meridian_Contracts_SecurityMaster_SecurityRecordRateUnit["SecurityRecordRateUnit"] {
     }
+    class Meridian_Contracts_SecurityMaster_SecurityRecurringAccrualPolicies["SecurityRecurringAccrualPolicies"] {
+        +IReadOnlyList~SecurityRecurringAccrualPolicy~ All
+        +SecurityRecurringAccrualPolicy ExistingFixedIncome
+        +SecurityRecurringAccrualPolicy FixedBulletActual365
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityRecurringAccrualPolicy["SecurityRecurringAccrualPolicy"] {
+        +string Id
+        +SecurityRecurringAccrualProfile Profile
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityRecurringAccrualProfile["SecurityRecurringAccrualProfile"] {
+    }
     class Meridian_Contracts_SecurityMaster_SecurityResolutionStatus["SecurityResolutionStatus"] {
     }
     class Meridian_Contracts_SecurityMaster_SecurityScheduleDecimal["SecurityScheduleDecimal"] {
@@ -373,27 +388,6 @@ classDiagram
         +IReadOnlyDictionary~string__JsonElement~? Row
         +string TableName
     }
-    class Meridian_Contracts_SecurityMaster_SecurityTermsUpgradeKind["SecurityTermsUpgradeKind"] {
-    }
-    class Meridian_Contracts_SecurityMaster_SecurityTermsValidTime["SecurityTermsValidTime"] {
-    }
-    class Meridian_Contracts_SecurityMaster_SecurityTermsValidTimeSegment["SecurityTermsValidTimeSegment"] {
-        +SecurityEconomicDefinitionRecord Definition
-        +DateTimeOffset RecordedAt
-        +Guid SecurityId
-        +long StreamVersion
-        +DateTimeOffset ValidFrom
-        +DateTimeOffset? ValidTo
-    }
-    class Meridian_Contracts_SecurityMaster_SecurityUnderlyingGraphDto["SecurityUnderlyingGraphDto"] {
-        +DateTimeOffset AsOfUtc
-        +IReadOnlyList~SecurityUnderlyingLinkDto~ Dependents
-        +IReadOnlyList~string~ Gaps
-        +Guid SecurityId
-        +IReadOnlyList~SecurityUnderlyingLinkDto~ Underlyings
-    }
-    class Meridian_Contracts_SecurityMaster_SecurityUnderlyingLinkDeriver["SecurityUnderlyingLinkDeriver"] {
-    }
     Meridian_Contracts_SecurityMaster_SecurityMasterCorporateActionAppendResultDto --> Meridian_Contracts_SecurityMaster_SecurityMasterCorporateActionAuditDto
     Meridian_Contracts_SecurityMaster_SecurityMasterCorporateActionAppendResultDto --> Meridian_Contracts_SecurityMaster_SecurityMasterCorporateActionRestatementDto
     Meridian_Contracts_SecurityMaster_SecurityMasterProfilePromotionCandidateDto --> Meridian_Contracts_SecurityMaster_SecurityMasterProfilePromotionBlockerDto
@@ -417,6 +411,8 @@ classDiagram
     Meridian_Contracts_SecurityMaster_SecurityRatePointEvidenceDto --> Meridian_Contracts_SecurityMaster_SecurityRateObservationDto
     Meridian_Contracts_SecurityMaster_SecurityRawPriceDto --> Meridian_Contracts_SecurityMaster_SecurityPriceQuotationEvidence
     Meridian_Contracts_SecurityMaster_SecurityRawPriceDto --> Meridian_Contracts_SecurityMaster_SecurityPriceUnit
+    Meridian_Contracts_SecurityMaster_SecurityRecurringAccrualPolicies --> Meridian_Contracts_SecurityMaster_SecurityRecurringAccrualPolicy
+    Meridian_Contracts_SecurityMaster_SecurityRecurringAccrualPolicy --> Meridian_Contracts_SecurityMaster_SecurityRecurringAccrualProfile
     Meridian_Contracts_SecurityMaster_SecurityScheduleParseResult --> Meridian_Contracts_SecurityMaster_SecurityScheduleDiagnostic
     Meridian_Contracts_SecurityMaster_SecurityScheduleParseResult --> Meridian_Contracts_SecurityMaster_SecuritySchedulePresence
     Meridian_Contracts_SecurityMaster_SecurityScheduleValidationException --> Meridian_Contracts_SecurityMaster_SecurityScheduleDiagnostic

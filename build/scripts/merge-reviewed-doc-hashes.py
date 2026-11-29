@@ -15,7 +15,11 @@ import subprocess
 import sys
 from pathlib import Path, PurePosixPath
 
-MANIFEST = "docs/source/generated/source-hash-manifest.json"
+# One reviewed fingerprint file per module plus a shared header file.
+MANIFEST = "docs/source/generated/source-hashes"
+# Before #3778 (9293ac60) the same logical manifest lived in this one file. Branches and
+# merge bases from before the split still carry it; they are read as the same evidence.
+LEGACY_MANIFEST = "docs/source/generated/source-hash-manifest.json"
 REGISTRY = "docs/source/data/source-modules.yml"
 SCHEMA = {"id": "meridian.source-doc-hashes", "version": "1.0.0"}
 GENERATOR = {"name": "build/scripts/docs/validate-doc-hashes.py", "version": "1.1.0"}
@@ -52,11 +56,16 @@ def safe_path(value):
     return value
 
 
-def parse_manifest(content: bytes | None, label: str) -> dict | None:
-    if content is None:
+def strict_json(content: bytes):
+    return json.loads(content, object_pairs_hook=unique_object)
+
+
+def parse_manifest(files: dict[str, bytes] | None, label: str) -> dict | None:
+    """Assemble and validate the per-module files from one revision."""
+    if files is None:
         return None
     try:
-        manifest = json.loads(content, object_pairs_hook=unique_object)
+        manifest = load_validator().assemble_manifest(files, strict_json)
         if not isinstance(manifest, dict) or set(manifest) != {"schema", "generator", "contract", "modules"}:
             raise ValueError("Expected schema, generator, contract and modules only")
         load_validator().manifest_version(manifest)
@@ -64,7 +73,7 @@ def parse_manifest(content: bytes | None, label: str) -> dict | None:
             raise ValueError("Missing hash contract")
         module_map(manifest)
         return manifest
-    except (ValueError, TypeError, KeyError, UnicodeError) as exc:
+    except (ValueError, TypeError, KeyError, AttributeError, UnicodeError) as exc:
         raise ValueError(f"Invalid {label} reviewed manifest: {exc}") from exc
 
 
@@ -180,12 +189,49 @@ def git(root: Path, *args: str) -> bytes:
     return subprocess.check_output(["git", "--literal-pathspecs", *args], cwd=root, stderr=subprocess.PIPE)
 
 
-def manifest_at(root: Path, revision: str) -> dict | None:
-    # ls-tree distinguishes a deliberately absent manifest from invalid refs or
-    # inaccessible Git objects; never turn a Git failure into a deletion.
-    if not git(root, "ls-tree", "-z", revision, "--", MANIFEST):
+def legacy_manifest_at(root: Path, revision: str) -> dict | None:
+    """The pre-#3778 single-file manifest: the same logical content, one blob."""
+    listing = git(root, "ls-tree", "-z", revision, "--", LEGACY_MANIFEST)
+    if not listing:
         return None
-    return parse_manifest(git(root, "show", f"{revision}:{MANIFEST}"), revision)
+    metadata = listing.split(b"\t", 1)[0].split()
+    if metadata[0] != b"100644" or metadata[1] != b"blob":
+        raise ValueError(f"Invalid {revision} legacy reviewed manifest entry")
+    try:
+        manifest = strict_json(git(root, "show", f"{revision}:{LEGACY_MANIFEST}"))
+        if not isinstance(manifest, dict) or set(manifest) != {"schema", "generator", "contract", "modules"}:
+            raise ValueError("Expected schema, generator, contract and modules only")
+        load_validator().manifest_version(manifest)
+        if not isinstance(manifest["contract"], str) or not manifest["contract"]:
+            raise ValueError("Missing hash contract")
+        module_map(manifest)
+        return manifest
+    except (ValueError, TypeError, KeyError, AttributeError, UnicodeError) as exc:
+        raise ValueError(f"Invalid {revision} legacy reviewed manifest: {exc}") from exc
+
+
+def uses_directory_layout(root: Path, revision: str) -> bool:
+    return bool(git(root, "ls-tree", "-z", revision, "--", MANIFEST))
+
+
+def manifest_at(root: Path, revision: str) -> dict | None:
+    # ls-tree distinguishes a deliberately absent baseline from invalid refs or
+    # inaccessible Git objects; never turn a Git failure into a deletion.
+    listing = git(root, "ls-tree", "-z", f"{revision}:{MANIFEST}") if uses_directory_layout(root, revision) else None
+    if listing is None:
+        # A revision from before the per-module split keeps its reviews in the legacy file.
+        return legacy_manifest_at(root, revision)
+    files = {}
+    for record in listing.split(b"\0"):
+        if not record:
+            continue
+        metadata, name = record.split(b"\t", 1)
+        mode, kind, _ = metadata.split()
+        name = name.decode("utf-8")
+        if kind != b"blob" or mode != b"100644" or "/" in name:
+            raise ValueError(f"Invalid {revision} reviewed fingerprint entry: {name}")
+        files[name] = git(root, "show", f"{revision}:{MANIFEST}/{name}")
+    return parse_manifest(files, revision)
 
 
 def merge_checkout(root: Path, ancestor: str, head: str, base: str, *, apply: bool = False) -> dict:
@@ -200,12 +246,24 @@ def merge_checkout(root: Path, ancestor: str, head: str, base: str, *, apply: bo
     actual = actual_manifest(root, next(iter(versions), "1.0.0"))
     merged, report = merge_manifests(*values, actual)
     if report["successful"] and apply:
+        if uses_directory_layout(root, base):
+            # The incoming branch has the per-module layout, so the merged result is written
+            # there and the legacy file (still modified by a pre-#3778 head) is retired. This
+            # also resolves that file's modify/delete conflict.
+            legacy = contained_path(root, LEGACY_MANIFEST)
+            git(root, "rm", "--force", "--quiet", "--ignore-unmatch", "--", LEGACY_MANIFEST)
+            if legacy.is_file():
+                legacy.unlink()
         path = contained_path(root, MANIFEST)
         if merged is None:
-            path.unlink(missing_ok=True)
+            if path.exists():
+                for child in path.iterdir():
+                    if child.is_symlink() or not child.is_file():
+                        raise ValueError(f"Unexpected reviewed fingerprint entry: {child.name}")
+                    child.unlink()
+                path.rmdir()
         else:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(json.dumps(merged, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+            load_validator().write_manifest_directory(path, merged)
         if path.exists() or git(root, "ls-files", "--", MANIFEST):
             git(root, "add", "-A", "--", MANIFEST)
     return report

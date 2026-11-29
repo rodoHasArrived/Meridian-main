@@ -6,26 +6,6 @@
 
 Each entry retains source-declared members and XML summaries. See the index for lexical scope limitations.
 
-## EndpointAuthorizationMetadata
-
-Qualified name: <code>Meridian.Ui.Shared.Endpoints.EndpointAuthorizationMetadata</code>. Kind: `class`.
-
-Source: [src/Meridian.Ui.Shared/Endpoints/EndpointAuthorization.cs:16](../../../../src/Meridian.Ui.Shared/Endpoints/EndpointAuthorization.cs#L16).
-
-Marker metadata recorded on endpoints that attach a permission gate through EndpointAuthorization.RequirePermission{TBuilder} or EndpointAuthorization.RequireAllPermissions{TBuilder} or EndpointAuthorization.RequireAnyPermission{TBuilder}. Coverage tests inspect this metadata to prove every mapped route declares an explicit authorization requirement.
-
-```csharp
-public sealed class EndpointAuthorizationMetadata
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public EndpointAuthorizationMetadata(IReadOnlyList&lt;UserPermission&gt; permissions, bool requireAll);</code> | [src/Meridian.Ui.Shared/Endpoints/EndpointAuthorization.cs:18](../../../../src/Meridian.Ui.Shared/Endpoints/EndpointAuthorization.cs#L18) |  |
-| <code>public IReadOnlyList&lt;UserPermission&gt; Permissions { get; }</code> | [src/Meridian.Ui.Shared/Endpoints/EndpointAuthorization.cs:25](../../../../src/Meridian.Ui.Shared/Endpoints/EndpointAuthorization.cs#L25) | The permission flags evaluated by the attached authorization filter. |
-| <code>public bool RequireAll { get; }</code> | [src/Meridian.Ui.Shared/Endpoints/EndpointAuthorization.cs:31](../../../../src/Meridian.Ui.Shared/Endpoints/EndpointAuthorization.cs#L31) | true when every permission in Permissions is required; false when any single permission grants access. |
-
 ## EndpointIndependentAuthenticationMetadata
 
 Qualified name: <code>Meridian.Ui.Shared.Endpoints.EndpointIndependentAuthenticationMetadata</code>. Kind: `class`.
@@ -661,7 +641,7 @@ Declared public members:
 
 Qualified name: <code>Meridian.Ui.Shared.Endpoints.HistoricalEndpoints</code>. Kind: `class`.
 
-Source: [src/Meridian.Ui.Shared/Endpoints/HistoricalEndpoints.cs:14](../../../../src/Meridian.Ui.Shared/Endpoints/HistoricalEndpoints.cs#L14).
+Source: [src/Meridian.Ui.Shared/Endpoints/HistoricalEndpoints.cs:17](../../../../src/Meridian.Ui.Shared/Endpoints/HistoricalEndpoints.cs#L17).
 
 Extension methods for registering historical data query API endpoints. Shared between web dashboard and desktop application hosts.
 
@@ -673,8 +653,8 @@ Declared public members:
 
 | Declaration | Source | Summary |
 | --- | --- | --- |
-| <code>public static void MapHistoricalEndpoints(this WebApplication app, JsonSerializerOptions jsonOptions);</code> | [src/Meridian.Ui.Shared/Endpoints/HistoricalEndpoints.cs:19](../../../../src/Meridian.Ui.Shared/Endpoints/HistoricalEndpoints.cs#L19) | Maps all historical data query API endpoints. |
-| <code>public static void MapAlignmentEndpoints(this WebApplication app, JsonSerializerOptions jsonOptions);</code> | [src/Meridian.Ui.Shared/Endpoints/HistoricalEndpoints.cs:172](../../../../src/Meridian.Ui.Shared/Endpoints/HistoricalEndpoints.cs#L172) | Maps the /api/alignment endpoints for time series alignment operations. |
+| <code>public static void MapHistoricalEndpoints(this WebApplication app, JsonSerializerOptions jsonOptions);</code> | [src/Meridian.Ui.Shared/Endpoints/HistoricalEndpoints.cs:22](../../../../src/Meridian.Ui.Shared/Endpoints/HistoricalEndpoints.cs#L22) | Maps all historical data query API endpoints. |
+| <code>public static void MapAlignmentEndpoints(this WebApplication app, JsonSerializerOptions jsonOptions);</code> | [src/Meridian.Ui.Shared/Endpoints/HistoricalEndpoints.cs:175](../../../../src/Meridian.Ui.Shared/Endpoints/HistoricalEndpoints.cs#L175) | Maps the /api/alignment endpoints for time series alignment operations. |
 
 ## HttpContextWorkstationTenantContextAccessor
 
@@ -834,6 +814,24 @@ Declared public members:
 | Declaration | Source | Summary |
 | --- | --- | --- |
 | <code>public static void MapIntercompanyAgreementEndpoints(this WebApplication app, JsonSerializerOptions jsonOptions);</code> | [src/Meridian.Ui.Shared/Endpoints/IntercompanyAgreementEndpoints.cs:21](../../../../src/Meridian.Ui.Shared/Endpoints/IntercompanyAgreementEndpoints.cs#L21) |  |
+
+## IntercompanyAgreementWorkQueueEndpoints
+
+Qualified name: <code>Meridian.Ui.Shared.Endpoints.IntercompanyAgreementWorkQueueEndpoints</code>. Kind: `class`.
+
+Source: [src/Meridian.Ui.Shared/Endpoints/IntercompanyAgreementWorkQueueEndpoints.cs:15](../../../../src/Meridian.Ui.Shared/Endpoints/IntercompanyAgreementWorkQueueEndpoints.cs#L15).
+
+Scoped operator casework. These commands grant no legal, close or posting authority.
+
+```csharp
+public static class IntercompanyAgreementWorkQueueEndpoints
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public static void MapIntercompanyAgreementWorkQueueEndpoints(this WebApplication app, JsonSerializerOptions options);</code> | [src/Meridian.Ui.Shared/Endpoints/IntercompanyAgreementWorkQueueEndpoints.cs:17](../../../../src/Meridian.Ui.Shared/Endpoints/IntercompanyAgreementWorkQueueEndpoints.cs#L17) |  |
 
 ## IntercompanyBalanceConfirmationEndpoints
 
@@ -1108,7 +1106,7 @@ Declared public members:
 | --- | --- | --- |
 | <code>public static void MapEntityControlEndpoints(this WebApplication app, JsonSerializerOptions options);</code> | [src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.EntityControls.cs:17](../../../../src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.EntityControls.cs#L17) |  |
 
-Source: [src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.Export.cs:14](../../../../src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.Export.cs#L14).
+Source: [src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.Export.cs:16](../../../../src/Meridian.Ui.Shared/Endpoints/LedgerEndpoints.Export.cs#L16).
 
 ```csharp
 public static partial class LedgerEndpoints

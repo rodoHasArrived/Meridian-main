@@ -6,78 +6,6 @@
 
 Each entry retains source-declared members and XML summaries. See the index for lexical scope limitations.
 
-## JsonlStoragePolicy
-
-Qualified name: <code>Meridian.Storage.Policies.JsonlStoragePolicy</code>. Kind: `class`.
-
-Source: [src/Meridian.Storage/Policies/JsonlStoragePolicy.cs:12](../../../../src/Meridian.Storage/Policies/JsonlStoragePolicy.cs#L12).
-
-Storage policy that generates file paths based on configurable naming conventions. Supports multiple directory structures and date partitioning strategies.
-
-```csharp
-public sealed class JsonlStoragePolicy : IStoragePolicy
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public JsonlStoragePolicy(StorageOptions options, ISourceRegistry? sourceRegistry = null);</code> | [src/Meridian.Storage/Policies/JsonlStoragePolicy.cs:18](../../../../src/Meridian.Storage/Policies/JsonlStoragePolicy.cs#L18) |  |
-| <code>public string GetPath(MarketEvent evt);</code> | [src/Meridian.Storage/Policies/JsonlStoragePolicy.cs:28](../../../../src/Meridian.Storage/Policies/JsonlStoragePolicy.cs#L28) | Generates the file path for a market event based on configured naming convention. |
-| <code>public string GetPathPreview();</code> | [src/Meridian.Storage/Policies/JsonlStoragePolicy.cs:59](../../../../src/Meridian.Storage/Policies/JsonlStoragePolicy.cs#L59) | Gets a preview of the file path pattern for display purposes. |
-| <code>public ParsedPathMetadata? TryParsePath(string filePath);</code> | [src/Meridian.Storage/Policies/JsonlStoragePolicy.cs:231](../../../../src/Meridian.Storage/Policies/JsonlStoragePolicy.cs#L231) | Attempts to parse metadata from a file path based on the configured naming convention. This is the inverse of GetPath() and provides a centralized parser for storage search/indexing. |
-
-## ParsedPathMetadata
-
-Qualified name: <code>Meridian.Storage.Policies.ParsedPathMetadata</code>. Kind: `record`.
-
-Source: [src/Meridian.Storage/Policies/JsonlStoragePolicy.cs:559](../../../../src/Meridian.Storage/Policies/JsonlStoragePolicy.cs#L559).
-
-Metadata extracted from a storage file path.
-
-```csharp
-public sealed record ParsedPathMetadata(string Symbol, string EventType, string Source, DateTimeOffset? Date);
-```
-
-## DataQueryOptions
-
-Qualified name: <code>Meridian.Storage.Query.DataQueryOptions</code>. Kind: `class`.
-
-Source: [src/Meridian.Storage/Query/DuckDbQueryService.cs:302](../../../../src/Meridian.Storage/Query/DuckDbQueryService.cs#L302).
-
-Limits for the data query workbench, bound from the DataQuery configuration section.
-
-```csharp
-public sealed class DataQueryOptions
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public const string SectionName = &quot;DataQuery&quot;;</code> | [src/Meridian.Storage/Query/DuckDbQueryService.cs:304](../../../../src/Meridian.Storage/Query/DuckDbQueryService.cs#L304) |  |
-| <code>public bool Enabled { get; set; } = true;</code> | [src/Meridian.Storage/Query/DuckDbQueryService.cs:306](../../../../src/Meridian.Storage/Query/DuckDbQueryService.cs#L306) |  |
-| <code>public int MaxRows { get; set; } = 10_000;</code> | [src/Meridian.Storage/Query/DuckDbQueryService.cs:309](../../../../src/Meridian.Storage/Query/DuckDbQueryService.cs#L309) | Maximum rows returned to the client; additional rows set Truncated. |
-| <code>public int TimeoutSeconds { get; set; } = 30;</code> | [src/Meridian.Storage/Query/DuckDbQueryService.cs:312](../../../../src/Meridian.Storage/Query/DuckDbQueryService.cs#L312) | Wall-clock limit for a single query. |
-| <code>public int MemoryLimitMb { get; set; } = 512;</code> | [src/Meridian.Storage/Query/DuckDbQueryService.cs:315](../../../../src/Meridian.Storage/Query/DuckDbQueryService.cs#L315) | DuckDB session memory limit. |
-| <code>public int MaxThreads { get; set; } = 2;</code> | [src/Meridian.Storage/Query/DuckDbQueryService.cs:318](../../../../src/Meridian.Storage/Query/DuckDbQueryService.cs#L318) | DuckDB session thread cap, keeping analytics off the ingestion cores. |
-| <code>public int MaxSqlLength { get; set; } = 20_000;</code> | [src/Meridian.Storage/Query/DuckDbQueryService.cs:320](../../../../src/Meridian.Storage/Query/DuckDbQueryService.cs#L320) |  |
-| <code>public string? RetainedResultsRoot { get; set; }</code> | [src/Meridian.Storage/Query/DuckDbQueryService.cs:323](../../../../src/Meridian.Storage/Query/DuckDbQueryService.cs#L323) | Private retention must remain outside RootPath, which SQL readers may access. |
-| <code>public long MaxRetainedResultBytes { get; set; } = 32L * 1024 * 1024;</code> | [src/Meridian.Storage/Query/DuckDbQueryService.cs:324](../../../../src/Meridian.Storage/Query/DuckDbQueryService.cs#L324) |  |
-| <code>public long MaxRetainedTotalBytes { get; set; } = 128L * 1024 * 1024;</code> | [src/Meridian.Storage/Query/DuckDbQueryService.cs:325](../../../../src/Meridian.Storage/Query/DuckDbQueryService.cs#L325) |  |
-| <code>public int MaxRetainedRows { get; set; } = 250_000;</code> | [src/Meridian.Storage/Query/DuckDbQueryService.cs:326](../../../../src/Meridian.Storage/Query/DuckDbQueryService.cs#L326) |  |
-| <code>public int RetainedResultMinutes { get; set; } = 30;</code> | [src/Meridian.Storage/Query/DuckDbQueryService.cs:327](../../../../src/Meridian.Storage/Query/DuckDbQueryService.cs#L327) |  |
-
-## DataQueryOwner
-
-Qualified name: <code>Meridian.Storage.Query.DataQueryOwner</code>. Kind: `record`.
-
-Source: [src/Meridian.Storage/Query/RetainedDataQueryStore.cs:11](../../../../src/Meridian.Storage/Query/RetainedDataQueryStore.cs#L11).
-
-```csharp
-public sealed record DataQueryOwner(string TenantId, string CompanyId, string OperatorId);
-```
-
 ## DataQueryRequest
 
 Qualified name: <code>Meridian.Storage.Query.DataQueryRequest</code>. Kind: `record`.
@@ -538,7 +466,7 @@ Declared public members:
 
 Qualified name: <code>Meridian.Storage.Reporting.PostgresReportingGovernanceRepository</code>. Kind: `class`.
 
-Source: [src/Meridian.Storage/Reporting/PostgresReportingGovernanceRepository.cs:19](../../../../src/Meridian.Storage/Reporting/PostgresReportingGovernanceRepository.cs#L19).
+Source: [src/Meridian.Storage/Reporting/PostgresReportingGovernanceRepository.cs:17](../../../../src/Meridian.Storage/Reporting/PostgresReportingGovernanceRepository.cs#L17).
 
 PostgreSQL implementation of the governed-reporting transaction boundary. Current aggregate state is versioned optimistically while audit events are appended to a separately protected hash chain in the same database transaction.
 
@@ -550,8 +478,8 @@ Declared public members:
 
 | Declaration | Source | Summary |
 | --- | --- | --- |
-| <code>public PostgresReportingGovernanceRepository(ReportingArtifactStoreOptions options);</code> | [src/Meridian.Storage/Reporting/PostgresReportingGovernanceRepository.cs:26](../../../../src/Meridian.Storage/Reporting/PostgresReportingGovernanceRepository.cs#L26) |  |
-| <code>public async ValueTask&lt;TResult&gt; ExecuteTransactionAsync&lt;TResult&gt;(Func&lt;IReportingGovernanceTransaction, CancellationToken, ValueTask&lt;TResult&gt;&gt; operation, CancellationToken cancellationToken = default);</code> | [src/Meridian.Storage/Reporting/PostgresReportingGovernanceRepository.cs:38](../../../../src/Meridian.Storage/Reporting/PostgresReportingGovernanceRepository.cs#L38) |  |
+| <code>public PostgresReportingGovernanceRepository(ReportingArtifactStoreOptions options);</code> | [src/Meridian.Storage/Reporting/PostgresReportingGovernanceRepository.cs:24](../../../../src/Meridian.Storage/Reporting/PostgresReportingGovernanceRepository.cs#L24) |  |
+| <code>public async ValueTask&lt;TResult&gt; ExecuteTransactionAsync&lt;TResult&gt;(Func&lt;IReportingGovernanceTransaction, CancellationToken, ValueTask&lt;TResult&gt;&gt; operation, CancellationToken cancellationToken = default);</code> | [src/Meridian.Storage/Reporting/PostgresReportingGovernanceRepository.cs:36](../../../../src/Meridian.Storage/Reporting/PostgresReportingGovernanceRepository.cs#L36) |  |
 
 Source: [src/Meridian.Storage/Reporting/PostgresReportingGovernanceRepository.RunBatches.cs:7](../../../../src/Meridian.Storage/Reporting/PostgresReportingGovernanceRepository.RunBatches.cs#L7).
 
@@ -756,30 +684,11 @@ Declared public members:
 | <code>public string EntityType { get; }</code> | [src/Meridian.Storage/Reporting/ReportingDistributionStateCorruptionException.cs:27](../../../../src/Meridian.Storage/Reporting/ReportingDistributionStateCorruptionException.cs#L27) |  |
 | <code>public string EntityId { get; }</code> | [src/Meridian.Storage/Reporting/ReportingDistributionStateCorruptionException.cs:29](../../../../src/Meridian.Storage/Reporting/ReportingDistributionStateCorruptionException.cs#L29) |  |
 
-## ReportingGovernanceLegacyAggregateException
-
-Qualified name: <code>Meridian.Storage.Reporting.ReportingGovernanceLegacyAggregateException</code>. Kind: `class`.
-
-Source: [src/Meridian.Storage/Reporting/PostgresReportingGovernanceRepository.cs:2025](../../../../src/Meridian.Storage/Reporting/PostgresReportingGovernanceRepository.cs#L2025).
-
-Raised after a v1 aggregate and its original audit chain have been verified successfully. The aggregate remains read-only because current typed access and certification facts cannot be reconstructed from the committed v1 payload without inference.
-
-```csharp
-public sealed class ReportingGovernanceLegacyAggregateException : ReportingGovernanceException
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public ReportingGovernanceLegacyAggregateException(ReportingGovernancePersistenceStatus status) : base($&quot;Retained {status.AggregateKind} &#x27;{status.AggregateId}&#x27; is verified legacy governance format v1 and is read-only; export its immutable history and create a freshly certified v2 run.&quot;);</code> | [src/Meridian.Storage/Reporting/PostgresReportingGovernanceRepository.cs:2027](../../../../src/Meridian.Storage/Reporting/PostgresReportingGovernanceRepository.cs#L2027) |  |
-| <code>public ReportingGovernancePersistenceStatus Status { get; }</code> | [src/Meridian.Storage/Reporting/PostgresReportingGovernanceRepository.cs:2034](../../../../src/Meridian.Storage/Reporting/PostgresReportingGovernanceRepository.cs#L2034) |  |
-
 ## ReportingGovernancePersistenceException
 
 Qualified name: <code>Meridian.Storage.Reporting.ReportingGovernancePersistenceException</code>. Kind: `class`.
 
-Source: [src/Meridian.Storage/Reporting/PostgresReportingGovernanceRepository.cs:2008](../../../../src/Meridian.Storage/Reporting/PostgresReportingGovernanceRepository.cs#L2008).
+Source: [src/Meridian.Storage/Reporting/PostgresReportingGovernanceRepository.cs:1579](../../../../src/Meridian.Storage/Reporting/PostgresReportingGovernanceRepository.cs#L1579).
 
 Raised when retained reporting governance state or audit evidence cannot be trusted.
 
@@ -791,7 +700,7 @@ Declared public members:
 
 | Declaration | Source | Summary |
 | --- | --- | --- |
-| <code>public ReportingGovernancePersistenceException(string message, Exception? innerException = null) : base(message);</code> | [src/Meridian.Storage/Reporting/PostgresReportingGovernanceRepository.cs:2010](../../../../src/Meridian.Storage/Reporting/PostgresReportingGovernanceRepository.cs#L2010) |  |
+| <code>public ReportingGovernancePersistenceException(string message, Exception? innerException = null) : base(message);</code> | [src/Meridian.Storage/Reporting/PostgresReportingGovernanceRepository.cs:1581](../../../../src/Meridian.Storage/Reporting/PostgresReportingGovernanceRepository.cs#L1581) |  |
 
 ## ReportingMigrationRunner
 
@@ -955,3 +864,79 @@ Source: [src/Meridian.Storage/SecurityMaster/IBondReferenceProjectionStore.cs:27
 ```csharp
 public sealed record BondProjectionRow(Guid SecurityId, string DisplayName, string Currency, string PrimaryIdentifierValue, string? IssuerName, string? Seniority, DateOnly? MaturityDate, string? LifecycleStat, DateOnly? IssueDate, DateOnly? CallDate, bool? IsCallable, string? DayCountConvention, int? SettlementCycleDays, string? HolidayCalendarId, string? CouponKind, decimal? FixedCouponRate, string? FloatingRateIndex, decimal? FloatingSpreadBps, long Version, string? Subclass = null, decimal? Par = null, string? PaymentFrequency = null, DateOnly? LegalFinalMaturity = null, DateOnly? PreRefundDate = null, DateOnly? MandatoryPutDate = null, JsonElement? CanonicalTerms = null, DateOnly? EffectiveTo = null);
 ```
+
+## CertificateOfDepositProjectionRow
+
+Qualified name: <code>Meridian.Storage.SecurityMaster.CertificateOfDepositProjectionRow</code>. Kind: `record`.
+
+Source: [src/Meridian.Storage/SecurityMaster/ICertificateOfDepositReferenceProjectionStore.cs:13](../../../../src/Meridian.Storage/SecurityMaster/ICertificateOfDepositReferenceProjectionStore.cs#L13).
+
+```csharp
+public sealed record CertificateOfDepositProjectionRow(Guid SecurityId, string DisplayName, string Currency, string IssuerName, DateOnly Maturity, decimal? CouponRate, DateOnly? CallableDate, string? DayCount, string PrimaryIdentifierValue, long Version);
+```
+
+## CommodityProjectionRow
+
+Qualified name: <code>Meridian.Storage.SecurityMaster.CommodityProjectionRow</code>. Kind: `record`.
+
+Source: [src/Meridian.Storage/SecurityMaster/ICommodityReferenceProjectionStore.cs:13](../../../../src/Meridian.Storage/SecurityMaster/ICommodityReferenceProjectionStore.cs#L13).
+
+```csharp
+public sealed record CommodityProjectionRow(Guid SecurityId, string DisplayName, string Currency, string CommodityType, string? Denomination, decimal? ContractSize, string? ExchangeCode, string? DeliveryCountry, string PrimaryIdentifierValue, long Version);
+```
+
+## ConnectionLease
+
+Qualified name: <code>Meridian.Storage.SecurityMaster.ConnectionLease</code>. Kind: `class`.
+
+Source: [src/Meridian.Storage/SecurityMaster/PostgresSecurityMasterMutation.cs:213](../../../../src/Meridian.Storage/SecurityMaster/PostgresSecurityMasterMutation.cs#L213).
+
+Holds a mutation connection and optional transaction, releasing its gate and any owned connection on disposal.
+
+```csharp
+public sealed class ConnectionLease(NpgsqlConnection connection, bool ownsConnection, NpgsqlTransaction? transaction = null, SemaphoreSlim? gate = null) : IAsyncDisposable
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public NpgsqlConnection Connection { get; } = connection;</code> | [src/Meridian.Storage/SecurityMaster/PostgresSecurityMasterMutation.cs:216](../../../../src/Meridian.Storage/SecurityMaster/PostgresSecurityMasterMutation.cs#L216) |  |
+| <code>public NpgsqlTransaction? Transaction { get; } = transaction;</code> | [src/Meridian.Storage/SecurityMaster/PostgresSecurityMasterMutation.cs:217](../../../../src/Meridian.Storage/SecurityMaster/PostgresSecurityMasterMutation.cs#L217) |  |
+| <code>public ValueTask DisposeAsync();</code> | [src/Meridian.Storage/SecurityMaster/PostgresSecurityMasterMutation.cs:218](../../../../src/Meridian.Storage/SecurityMaster/PostgresSecurityMasterMutation.cs#L218) |  |
+
+## CorporateActionCalendarReadSet
+
+Qualified name: <code>Meridian.Storage.SecurityMaster.CorporateActionCalendarReadSet</code>. Kind: `record`.
+
+Source: [src/Meridian.Storage/SecurityMaster/PostgresCorporateActionOperationsStore.Calendar.cs:8](../../../../src/Meridian.Storage/SecurityMaster/PostgresCorporateActionOperationsStore.Calendar.cs#L8).
+
+```csharp
+public sealed record CorporateActionCalendarReadSet(IReadOnlyList<CorporateActionSourceProposalDto> Proposals, IReadOnlyList<CorporateActionProcessingCaseDto> Cases, IReadOnlyList<CorporateActionEvidenceDto> Evidence);
+```
+
+## CorporateActionCashDividendPostingLease
+
+Qualified name: <code>Meridian.Storage.SecurityMaster.CorporateActionCashDividendPostingLease</code>. Kind: `class`.
+
+Source: [src/Meridian.Storage/SecurityMaster/CorporateActionCashDividendPostingLease.cs:13](../../../../src/Meridian.Storage/SecurityMaster/CorporateActionCashDividendPostingLease.cs#L13).
+
+Server-created, invocation-bound authority for one exact native candidate. Its internal constructor and sealed type prevent HTTP inputs from manufacturing a posting capability.
+
+```csharp
+public sealed class CorporateActionCashDividendPostingLease
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public CorporateActionCashDividendAttestationDto Attestation { get; }</code> | [src/Meridian.Storage/SecurityMaster/CorporateActionCashDividendPostingLease.cs:44](../../../../src/Meridian.Storage/SecurityMaster/CorporateActionCashDividendPostingLease.cs#L44) |  |
+| <code>public CorporateActionCaseAccountingProjectionDto Projection { get; }</code> | [src/Meridian.Storage/SecurityMaster/CorporateActionCashDividendPostingLease.cs:45](../../../../src/Meridian.Storage/SecurityMaster/CorporateActionCashDividendPostingLease.cs#L45) |  |
+| <code>public CashDividendAttestationDeclarationDto Declaration { get; }</code> | [src/Meridian.Storage/SecurityMaster/CorporateActionCashDividendPostingLease.cs:46](../../../../src/Meridian.Storage/SecurityMaster/CorporateActionCashDividendPostingLease.cs#L46) |  |
+| <code>public async Task EnsureCurrentAsync(string actor, Guid ledgerBookId, Guid periodId, string draftedCandidateFingerprint, string postingIntentHash, CancellationToken ct = default);</code> | [src/Meridian.Storage/SecurityMaster/CorporateActionCashDividendPostingLease.cs:50](../../../../src/Meridian.Storage/SecurityMaster/CorporateActionCashDividendPostingLease.cs#L50) | Checks the exact candidate and rereads native authority within the held transaction. |
+| <code>public Task EnsureCanonicalInstrumentAsync(string? symbol, Guid securityId, long expectedSecurityVersion, DateTimeOffset accountingTimestamp, CancellationToken ct = default);</code> | [src/Meridian.Storage/SecurityMaster/CorporateActionCashDividendPostingLease.cs:80](../../../../src/Meridian.Storage/SecurityMaster/CorporateActionCashDividendPostingLease.cs#L80) |  |
+| <code>public async Task AppendJournalAsync(ITransactionalLedgerJournalStore store, LedgerJournalEntryWrite entry, CancellationToken ct = default);</code> | [src/Meridian.Storage/SecurityMaster/CorporateActionCashDividendPostingLease.cs:92](../../../../src/Meridian.Storage/SecurityMaster/CorporateActionCashDividendPostingLease.cs#L92) |  |
+| <code>public async Task&lt;LedgerJournalEntryRecord?&gt; GetJournalAsync(ITransactionalLedgerJournalStore store, Guid journalEntryId, CancellationToken ct = default);</code> | [src/Meridian.Storage/SecurityMaster/CorporateActionCashDividendPostingLease.cs:101](../../../../src/Meridian.Storage/SecurityMaster/CorporateActionCashDividendPostingLease.cs#L101) |  |
+| <code>public async Task&lt;AssetAccountingEventAppendResult&gt; AppendSpineAsync(ITransactionalAssetAccountingEventProjectionStore store, AssetAccountingEventSpineDto projection, long expectedSpineVersion, long expectedPositionVersion, CancellationToken ct = default);</code> | [src/Meridian.Storage/SecurityMaster/CorporateActionCashDividendPostingLease.cs:113](../../../../src/Meridian.Storage/SecurityMaster/CorporateActionCashDividendPostingLease.cs#L113) |  |
+| <code>public Task&lt;AssetAccountingEventProjectionRecord?&gt; GetLatestSpineAsync(ITransactionalAssetAccountingEventProjectionStore store, Guid eventId, long eventVersion, CancellationToken ct = default);</code> | [src/Meridian.Storage/SecurityMaster/CorporateActionCashDividendPostingLease.cs:126](../../../../src/Meridian.Storage/SecurityMaster/CorporateActionCashDividendPostingLease.cs#L126) |  |

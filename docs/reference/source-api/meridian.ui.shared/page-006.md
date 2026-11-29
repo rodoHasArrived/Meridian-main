@@ -46,7 +46,7 @@ public sealed record QuantTradeDto(string Timestamp, string Symbol, string Side,
 
 Qualified name: <code>Meridian.Ui.Shared.Endpoints.RecordFactorObservationRequest</code>. Kind: `record`.
 
-Source: [src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.ExceptionCases.cs:17](../../../../src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.ExceptionCases.cs#L17).
+Source: [src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.ExceptionCases.cs:18](../../../../src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.ExceptionCases.cs#L18).
 
 An observed pool factor for an effective date.
 
@@ -395,13 +395,13 @@ Source: [src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.EntityMaster.c
 public static partial class SecurityMasterEndpoints
 ```
 
-Source: [src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.ExceptionCases.cs:22](../../../../src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.ExceptionCases.cs#L22).
+Source: [src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.ExceptionCases.cs:20](../../../../src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.ExceptionCases.cs#L20).
 
 ```csharp
 public static partial class SecurityMasterEndpoints
 ```
 
-Source: [src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.HeldAmendments.cs:12](../../../../src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.HeldAmendments.cs#L12).
+Source: [src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.HeldAmendments.cs:13](../../../../src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.HeldAmendments.cs#L13).
 
 ```csharp
 public static partial class SecurityMasterEndpoints
@@ -460,6 +460,25 @@ Source: [src/Meridian.Ui.Shared/Endpoints/SecurityMasterEndpoints.WriteRefusals.
 ```csharp
 public static partial class SecurityMasterEndpoints
 ```
+
+## SecurityMasterReviewQueueProjection
+
+Qualified name: <code>Meridian.Ui.Shared.Endpoints.SecurityMasterReviewQueueProjection</code>. Kind: `class`.
+
+Source: [src/Meridian.Ui.Shared/Endpoints/SecurityMasterReviewQueueProjection.cs:11](../../../../src/Meridian.Ui.Shared/Endpoints/SecurityMasterReviewQueueProjection.cs#L11).
+
+Maps Security Master review-queue rows (held amendments, exception cases) to the shared contract DTOs both workstations read, so neither client deserializes an Application or Storage type.
+
+```csharp
+public static class SecurityMasterReviewQueueProjection
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public static SecurityMasterHeldAmendmentDto ToDto(AppSecurityMaster.SecurityMasterHeldAmendment row);</code> | [src/Meridian.Ui.Shared/Endpoints/SecurityMasterReviewQueueProjection.cs:13](../../../../src/Meridian.Ui.Shared/Endpoints/SecurityMasterReviewQueueProjection.cs#L13) |  |
+| <code>public static SecurityMasterExceptionCaseQueueItemDto ToQueueItem(SecurityMasterExceptionCase row, DateTimeOffset asOf);</code> | [src/Meridian.Ui.Shared/Endpoints/SecurityMasterReviewQueueProjection.cs:31](../../../../src/Meridian.Ui.Shared/Endpoints/SecurityMasterReviewQueueProjection.cs#L31) | The queue row with the SLA verdict and age (hours, one decimal) computed at asOf. |
 
 ## SetEntityParentRequest
 
@@ -1227,22 +1246,3 @@ Source: [src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.BookReceipts.cs:1
 ```csharp
 public sealed record BookReceiptRunRequest(Guid LedgerBookId, DateOnly AsOfDate);
 ```
-
-## WorkstationFundScopeTenantAccessor
-
-Qualified name: <code>Meridian.Ui.Shared.Endpoints.WorkstationFundScopeTenantAccessor</code>. Kind: `class`.
-
-Source: [src/Meridian.Ui.Shared/Endpoints/WorkstationTenantContext.cs:106](../../../../src/Meridian.Ui.Shared/Endpoints/WorkstationTenantContext.cs#L106).
-
-SEC-005 slice 4c-ii: supplies the storage layer (which must not depend on ASP.NET Core) with the caller&#x27;s server-resolved tenant for the current request, so the Postgres ledger store can apply tenant read predicates without threading a caller-tenant argument through every read method. Depends only on the singleton-safe IHttpContextAccessor (AsyncLocal-backed), so it is safe to inject into the singleton ledger store without a captive scoped dependency. Returns null when the request has no concrete tenant; strict stores reject that unresolved authority.
-
-```csharp
-public sealed class WorkstationFundScopeTenantAccessor : IFundScopeTenantAccessor
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public WorkstationFundScopeTenantAccessor(IHttpContextAccessor httpContextAccessor);</code> | [src/Meridian.Ui.Shared/Endpoints/WorkstationTenantContext.cs:110](../../../../src/Meridian.Ui.Shared/Endpoints/WorkstationTenantContext.cs#L110) |  |
-| <code>public string? ResolveCallerTenant();</code> | [src/Meridian.Ui.Shared/Endpoints/WorkstationTenantContext.cs:116](../../../../src/Meridian.Ui.Shared/Endpoints/WorkstationTenantContext.cs#L116) |  |

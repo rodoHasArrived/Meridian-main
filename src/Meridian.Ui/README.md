@@ -11,6 +11,11 @@ last_reviewed: 2026-11-23
 
 # src/Meridian.Ui
 
+The existing Posted Ledger view downloads complete-period journal CSV files from the authorized
+shared snapshot route. Strategy run detail shows retained source-quality warnings, and reconciliation
+views retain quantity and monetary units separately. Missing comparison evidence remains unavailable.
+The dashboard and shared-service READMEs document the source and validation boundaries.
+
 Trading → Risk now includes retained cancel-all incident history for the selected execution
 account. The browser reopens complete per-order observations, shows uncertainty and broker coverage,
 and preserves exact quantity text. Its account-authorized shared endpoints and public audit
@@ -47,6 +52,12 @@ The served Entity operations bundle adds a Rate fixings tab over
 
 The served Entity operations bundle adds a Balance confirmation tab over
 `/api/ledger/intercompany/confirmations`. See [reciprocal balance confirmation](../../docs/domain/intercompany-agreements-and-entity-lifecycle.md#reciprocal-balance-confirmation).
+
+The served Obligation monitor includes retained lifecycle cases and the guarantee register over
+`/api/ledger/intercompany/work-queue`. Tracking, ownership and case disposition use shared durable
+history and version checks; approved caps remain separate from unavailable measured exposure.
+See [lifecycle casework](../../docs/operators/intercompany-entity-controls.md#tracking-agreement-lifecycle-work)
+and rebuild the dashboard after source changes.
 
 The rebuilt bundle also includes explicit retained quote and observed-fixing selection, typed
 rates ingestion, provider identity-review evidence and shared chart accessibility. Dashboard reads
@@ -339,7 +350,20 @@ Security Master routes.
 The Accounting screen hosts the Security Master review inbox (`security-master-review-inbox.tsx`),
 which lists pending workbench revisions from the shared `GET /api/security-master/workbench/revisions`
 route and discards a revision through the governed workbench API. A `field-already-staged` refusal
-names who already staged the field.
+names who already staged the field. Below the inbox, the held-amendments panel
+(`security-master-held-amendments.tsx`) and the exception-queue panel
+(`security-master-exception-queue.tsx`) read `GET /api/security-master/held-amendments` and
+`GET /api/security-master/exception-cases`. The exception queue pre-fills its assignee with the
+signed-in username from `/api/auth/me`.
+
+The passport editor shows its security's open conflicts from the trust snapshot. A conflict that
+already has a staged "Use B" draft is marked "Awaiting draft …", and **Continue draft** opens that
+draft. Settings' advanced provider route has an "Unverified actors" panel over
+`/api/workstation/provider-integrations/actor-flags`.
+
+The shell, Settings, and the Accounting and Data screens name the operator by the signed-in
+username, read once through `useSignedInUsername()`. The session `displayName` is a desk label and is
+shown only as the desk.
 
 The host-served bundle includes Trading's governed approvals panel showing each parked order's
 economic terms from the shared escalation contract. Rebuild it from `dashboard/` after source changes.

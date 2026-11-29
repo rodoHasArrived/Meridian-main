@@ -6,68 +6,6 @@
 
 Each entry retains source-declared members and XML summaries. See the index for lexical scope limitations.
 
-## TierInfo
-
-Qualified name: <code>Meridian.Storage.Services.TierInfo</code>. Kind: `record`.
-
-Source: [src/Meridian.Storage/Services/TierMigrationService.cs:645](../../../../src/Meridian.Storage/Services/TierMigrationService.cs#L645).
-
-```csharp
-public sealed record TierInfo(int FileCount, long TotalBytes, DateTime? OldestFile, DateTime? NewestFile);
-```
-
-## TierMigrationService
-
-Qualified name: <code>Meridian.Storage.Services.TierMigrationService</code>. Kind: `class`.
-
-Source: [src/Meridian.Storage/Services/TierMigrationService.cs:14](../../../../src/Meridian.Storage/Services/TierMigrationService.cs#L14).
-
-Service for managing data migration between storage tiers.
-
-```csharp
-public sealed class TierMigrationService : ITierMigrationService
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public TierMigrationService(StorageOptions options, ISourceRegistry? sourceRegistry = null);</code> | [src/Meridian.Storage/Services/TierMigrationService.cs:33](../../../../src/Meridian.Storage/Services/TierMigrationService.cs#L33) |  |
-| <code>public async Task&lt;MigrationResult&gt; MigrateAsync(string sourcePath, StorageTier targetTier, MigrationOptions options, CancellationToken ct = default);</code> | [src/Meridian.Storage/Services/TierMigrationService.cs:40](../../../../src/Meridian.Storage/Services/TierMigrationService.cs#L40) |  |
-| <code>public Task&lt;MigrationPlan&gt; PlanMigrationAsync(TimeSpan horizon, CancellationToken ct = default);</code> | [src/Meridian.Storage/Services/TierMigrationService.cs:155](../../../../src/Meridian.Storage/Services/TierMigrationService.cs#L155) |  |
-| <code>public StorageTier DetermineTargetTier(string filePath);</code> | [src/Meridian.Storage/Services/TierMigrationService.cs:217](../../../../src/Meridian.Storage/Services/TierMigrationService.cs#L217) |  |
-| <code>public Task&lt;TierStatistics&gt; GetTierStatisticsAsync(CancellationToken ct = default);</code> | [src/Meridian.Storage/Services/TierMigrationService.cs:236](../../../../src/Meridian.Storage/Services/TierMigrationService.cs#L236) |  |
-
-## TierStatistics
-
-Qualified name: <code>Meridian.Storage.Services.TierStatistics</code>. Kind: `record`.
-
-Source: [src/Meridian.Storage/Services/TierMigrationService.cs:640](../../../../src/Meridian.Storage/Services/TierMigrationService.cs#L640).
-
-```csharp
-public sealed record TierStatistics(DateTimeOffset GeneratedAt, Dictionary<StorageTier, TierInfo> TierInfo);
-```
-
-## TradingSession
-
-Qualified name: <code>Meridian.Storage.Services.TradingSession</code>. Kind: `record`.
-
-Source: [src/Meridian.Storage/Services/MaintenanceScheduler.cs:1562](../../../../src/Meridian.Storage/Services/MaintenanceScheduler.cs#L1562).
-
-```csharp
-public sealed record TradingSession(string Name, DayOfWeek[] ActiveDays, TimeSpan PreMarketStart, TimeSpan RegularStart, TimeSpan RegularEnd, TimeSpan AfterHoursEnd, bool IncludesPreMarket = true, bool IncludesAfterHours = true);
-```
-
-## TransformationRecord
-
-Qualified name: <code>Meridian.Storage.Services.TransformationRecord</code>. Kind: `record`.
-
-Source: [src/Meridian.Storage/Services/DataLineageService.cs:449](../../../../src/Meridian.Storage/Services/DataLineageService.cs#L449).
-
-```csharp
-public sealed record TransformationRecord(DateTime TimestampUtc, string Type, string Description, string? Algorithm = null, IReadOnlyDictionary<string, string>? Parameters = null);
-```
-
 ## CatalogSyncSink
 
 Qualified name: <code>Meridian.Storage.Sinks.CatalogSyncSink</code>. Kind: `class`.
@@ -195,7 +133,7 @@ Declared public members:
 
 Qualified name: <code>Meridian.Storage.Sinks.JsonlStorageSinkStatistics</code>. Kind: `record`.
 
-Source: [src/Meridian.Storage/Sinks/JsonlStorageSink.cs:1219](../../../../src/Meridian.Storage/Sinks/JsonlStorageSink.cs#L1219).
+Source: [src/Meridian.Storage/Sinks/JsonlStorageSink.cs:1221](../../../../src/Meridian.Storage/Sinks/JsonlStorageSink.cs#L1221).
 
 ```csharp
 public sealed record JsonlStorageSinkStatistics(bool IsBatchingEnabled, int BatchSize, TimeSpan FlushInterval, long EventsBuffered, long EventsWritten, long BatchesWritten, int WriterCount, int BufferCount, DateTimeOffset Timestamp, long FsyncCount = 0, int OpenWriterHandles = 0);
@@ -224,7 +162,7 @@ Enum declarations:
 
 Qualified name: <code>Meridian.Storage.Sinks.ParquetStorageOptions</code>. Kind: `class`.
 
-Source: [src/Meridian.Storage/Sinks/ParquetStorageSink.cs:732](../../../../src/Meridian.Storage/Sinks/ParquetStorageSink.cs#L732).
+Source: [src/Meridian.Storage/Sinks/ParquetStorageSink.cs:743](../../../../src/Meridian.Storage/Sinks/ParquetStorageSink.cs#L743).
 
 Configuration options for Parquet storage.
 
@@ -236,12 +174,12 @@ Declared public members:
 
 | Declaration | Source | Summary |
 | --- | --- | --- |
-| <code>public int BufferSize { get; init; } = 10000;</code> | [src/Meridian.Storage/Sinks/ParquetStorageSink.cs:737](../../../../src/Meridian.Storage/Sinks/ParquetStorageSink.cs#L737) | Number of events to buffer before writing to disk. |
-| <code>public TimeSpan FlushInterval { get; init; } = TimeSpan.FromSeconds(30);</code> | [src/Meridian.Storage/Sinks/ParquetStorageSink.cs:742](../../../../src/Meridian.Storage/Sinks/ParquetStorageSink.cs#L742) | Maximum time between flushes. |
-| <code>public CompressionMethod CompressionMethod { get; init; } = CompressionMethod.Snappy;</code> | [src/Meridian.Storage/Sinks/ParquetStorageSink.cs:747](../../../../src/Meridian.Storage/Sinks/ParquetStorageSink.cs#L747) | Compression method for Parquet files. |
-| <code>public static ParquetStorageOptions Default =&gt; …;</code> | [src/Meridian.Storage/Sinks/ParquetStorageSink.cs:749](../../../../src/Meridian.Storage/Sinks/ParquetStorageSink.cs#L749) |  |
-| <code>public static ParquetStorageOptions HighCompression =&gt; …;</code> | [src/Meridian.Storage/Sinks/ParquetStorageSink.cs:751](../../../../src/Meridian.Storage/Sinks/ParquetStorageSink.cs#L751) |  |
-| <code>public static ParquetStorageOptions LowLatency =&gt; …;</code> | [src/Meridian.Storage/Sinks/ParquetStorageSink.cs:757](../../../../src/Meridian.Storage/Sinks/ParquetStorageSink.cs#L757) |  |
+| <code>public int BufferSize { get; init; } = 10000;</code> | [src/Meridian.Storage/Sinks/ParquetStorageSink.cs:748](../../../../src/Meridian.Storage/Sinks/ParquetStorageSink.cs#L748) | Number of events to buffer before writing to disk. |
+| <code>public TimeSpan FlushInterval { get; init; } = TimeSpan.FromSeconds(30);</code> | [src/Meridian.Storage/Sinks/ParquetStorageSink.cs:753](../../../../src/Meridian.Storage/Sinks/ParquetStorageSink.cs#L753) | Maximum time between flushes. |
+| <code>public CompressionMethod CompressionMethod { get; init; } = CompressionMethod.Snappy;</code> | [src/Meridian.Storage/Sinks/ParquetStorageSink.cs:758](../../../../src/Meridian.Storage/Sinks/ParquetStorageSink.cs#L758) | Compression method for Parquet files. |
+| <code>public static ParquetStorageOptions Default =&gt; …;</code> | [src/Meridian.Storage/Sinks/ParquetStorageSink.cs:760](../../../../src/Meridian.Storage/Sinks/ParquetStorageSink.cs#L760) |  |
+| <code>public static ParquetStorageOptions HighCompression =&gt; …;</code> | [src/Meridian.Storage/Sinks/ParquetStorageSink.cs:762](../../../../src/Meridian.Storage/Sinks/ParquetStorageSink.cs#L762) |  |
+| <code>public static ParquetStorageOptions LowLatency =&gt; …;</code> | [src/Meridian.Storage/Sinks/ParquetStorageSink.cs:768](../../../../src/Meridian.Storage/Sinks/ParquetStorageSink.cs#L768) |  |
 
 ## ParquetStorageSink
 
@@ -259,10 +197,10 @@ Declared public members:
 
 | Declaration | Source | Summary |
 | --- | --- | --- |
-| <code>public ParquetStorageSink(StorageOptions options, ParquetStorageOptions? parquetOptions = null, IStoragePolicy? policy = null) : this(options, parquetOptions, WriteAtomicallyAsync, policy);</code> | [src/Meridian.Storage/Sinks/ParquetStorageSink.cs:106](../../../../src/Meridian.Storage/Sinks/ParquetStorageSink.cs#L106) |  |
-| <code>public async ValueTask AppendAsync(MarketEvent evt, CancellationToken ct = default);</code> | [src/Meridian.Storage/Sinks/ParquetStorageSink.cs:134](../../../../src/Meridian.Storage/Sinks/ParquetStorageSink.cs#L134) |  |
-| <code>public async Task FlushAsync(CancellationToken ct = default);</code> | [src/Meridian.Storage/Sinks/ParquetStorageSink.cs:156](../../../../src/Meridian.Storage/Sinks/ParquetStorageSink.cs#L156) |  |
-| <code>public async ValueTask DisposeAsync();</code> | [src/Meridian.Storage/Sinks/ParquetStorageSink.cs:686](../../../../src/Meridian.Storage/Sinks/ParquetStorageSink.cs#L686) |  |
+| <code>public ParquetStorageSink(StorageOptions options, ParquetStorageOptions? parquetOptions = null, IStoragePolicy? policy = null) : this(options, parquetOptions, WriteAtomicallyAsync, policy);</code> | [src/Meridian.Storage/Sinks/ParquetStorageSink.cs:109](../../../../src/Meridian.Storage/Sinks/ParquetStorageSink.cs#L109) |  |
+| <code>public async ValueTask AppendAsync(MarketEvent evt, CancellationToken ct = default);</code> | [src/Meridian.Storage/Sinks/ParquetStorageSink.cs:137](../../../../src/Meridian.Storage/Sinks/ParquetStorageSink.cs#L137) |  |
+| <code>public async Task FlushAsync(CancellationToken ct = default);</code> | [src/Meridian.Storage/Sinks/ParquetStorageSink.cs:159](../../../../src/Meridian.Storage/Sinks/ParquetStorageSink.cs#L159) |  |
+| <code>public async ValueTask DisposeAsync();</code> | [src/Meridian.Storage/Sinks/ParquetStorageSink.cs:697](../../../../src/Meridian.Storage/Sinks/ParquetStorageSink.cs#L697) |  |
 
 ## SinkHealth
 
@@ -621,12 +559,24 @@ public abstract class JsonFileSnapshotStore<TSnapshot> where TSnapshot : class
 
 Qualified name: <code>Meridian.Storage.Store.JsonlMarketDataStore</code>. Kind: `class`.
 
+Source: [src/Meridian.Storage/Store/JsonlMarketDataStore.Alignment.cs:17](../../../../src/Meridian.Storage/Store/JsonlMarketDataStore.Alignment.cs#L17).
+
+```csharp
+public sealed partial class JsonlMarketDataStore
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public async IAsyncEnumerable&lt;RetainedMarketEvent&gt; ReadAlignmentEventsAsync(IReadOnlySet&lt;string&gt; symbols, IReadOnlySet&lt;MarketEventType&gt; eventTypes, StorageOptions storageOptions, DateTimeOffset from, DateTimeOffset toExclusive, [EnumeratorCancellation] CancellationToken ct = default);</code> | [src/Meridian.Storage/Store/JsonlMarketDataStore.Alignment.cs:29](../../../../src/Meridian.Storage/Store/JsonlMarketDataStore.Alignment.cs#L29) | Strict, bounded archive read for deterministic transforms. An incomplete read fails the transformation rather than substituting gaps for unreadable records. |
+
 Source: [src/Meridian.Storage/Store/JsonlMarketDataStore.cs:27](../../../../src/Meridian.Storage/Store/JsonlMarketDataStore.cs#L27).
 
 IMarketDataStore implementation backed by JSONL (optionally compressed) files. Enumerates all *.jsonl files under the configured root — including any compression suffix the storage policy can emit (.gz/.gzip/.zst/.lz4/.br) — deserialises each line, and applies the MarketDataQuery predicate in-process. Concurrency posture: read-only. This type never writes, appends, or deletes — it opens each file with FileAccess.Read and shares write and delete so a concurrent writer or an archival replace does not fault the read. Writes to this JSONL tree are owned by the storage sink, so there is no mutation posture to declare here (#2697).
 
 ```csharp
-public sealed class JsonlMarketDataStore : IMarketDataStore
+public sealed partial class JsonlMarketDataStore : IMarketDataStore
 ```
 
 Declared public members:
@@ -637,6 +587,18 @@ Declared public members:
 | <code>public long MalformedLinesSkipped =&gt; …;</code> | [src/Meridian.Storage/Store/JsonlMarketDataStore.cs:58](../../../../src/Meridian.Storage/Store/JsonlMarketDataStore.cs#L58) | Number of malformed JSONL lines this store instance has skipped while reading. A non-zero value means query results are incomplete relative to the bytes on disk. |
 | <code>public long TruncatedTailsDetected =&gt; …;</code> | [src/Meridian.Storage/Store/JsonlMarketDataStore.cs:65](../../../../src/Meridian.Storage/Store/JsonlMarketDataStore.cs#L65) | Number of truncated compressed file tails this store instance has stopped at while reading. Each one means a file&#x27;s final block was torn (e.g. by a crash mid-append) and events past the tear were unrecoverable. |
 | <code>public async IAsyncEnumerable&lt;MarketEvent&gt; QueryAsync(MarketDataQuery query, [EnumeratorCancellation] CancellationToken ct = default);</code> | [src/Meridian.Storage/Store/JsonlMarketDataStore.cs:68](../../../../src/Meridian.Storage/Store/JsonlMarketDataStore.cs#L68) |  |
+
+## RetainedMarketEvent
+
+Qualified name: <code>Meridian.Storage.Store.RetainedMarketEvent</code>. Kind: `record`.
+
+Source: [src/Meridian.Storage/Store/JsonlMarketDataStore.Alignment.cs:15](../../../../src/Meridian.Storage/Store/JsonlMarketDataStore.Alignment.cs#L15).
+
+A market event with the logical archive path, line and line digest encoded in its ID.
+
+```csharp
+public sealed record RetainedMarketEvent(MarketEvent Event, string SourceId);
+```
 
 ## PostgresTenantCutoverInspector
 

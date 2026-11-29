@@ -6,71 +6,6 @@
 
 Each entry retains source-declared members and XML summaries. See the index for lexical scope limitations.
 
-## ParquetConversionService
-
-Qualified name: <code>Meridian.Storage.Services.ParquetConversionService</code>. Kind: `class`.
-
-Source: [src/Meridian.Storage/Services/ParquetConversionService.cs:17](../../../../src/Meridian.Storage/Services/ParquetConversionService.cs#L17).
-
-Background service that detects completed trading days&#x27; JSONL files and converts them to Parquet format for optimized analytics queries. Only converts files from prior trading days (never the current day&#x27;s live data).
-
-```csharp
-public sealed class ParquetConversionService
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public ParquetConversionService(StorageOptions options);</code> | [src/Meridian.Storage/Services/ParquetConversionService.cs:32](../../../../src/Meridian.Storage/Services/ParquetConversionService.cs#L32) |  |
-| <code>public async Task&lt;ConversionSummary&gt; ConvertCompletedDaysAsync(int maxAgeDays = 30, CancellationToken ct = default);</code> | [src/Meridian.Storage/Services/ParquetConversionService.cs:44](../../../../src/Meridian.Storage/Services/ParquetConversionService.cs#L44) | Scan for JSONL files from completed trading days and convert them to Parquet. |
-
-## PlannedMigrationAction
-
-Qualified name: <code>Meridian.Storage.Services.PlannedMigrationAction</code>. Kind: `record`.
-
-Source: [src/Meridian.Storage/Services/TierMigrationService.cs:624](../../../../src/Meridian.Storage/Services/TierMigrationService.cs#L624).
-
-```csharp
-public sealed record PlannedMigrationAction(string SourcePath, StorageTier TargetTier, string Reason, long SizeBytes, TimeSpan FileAge, long EstimatedSavings);
-```
-
-## QualityAlert
-
-Qualified name: <code>Meridian.Storage.Services.QualityAlert</code>. Kind: `record`.
-
-Source: [src/Meridian.Storage/Services/DataQualityService.cs:1230](../../../../src/Meridian.Storage/Services/DataQualityService.cs#L1230).
-
-```csharp
-public sealed record QualityAlert(string Symbol, string Issue, double CurrentScore, double Threshold, string Recommendation);
-```
-
-## QualityAssessment
-
-Qualified name: <code>Meridian.Storage.Services.QualityAssessment</code>. Kind: `record`.
-
-Source: [src/Meridian.Storage/Services/DataQualityScoringService.cs:452](../../../../src/Meridian.Storage/Services/DataQualityScoringService.cs#L452).
-
-```csharp
-public sealed record QualityAssessment(string FilePath, string Symbol, string Source, string EventType, double CompositeScore, IReadOnlyDictionary<string, double> Dimensions, DateTime AssessedAtUtc, long FileSize, IReadOnlyList<QualityIssue> Issues)
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public static QualityAssessment Empty(string filePath) =&gt; …;</code> | [src/Meridian.Storage/Services/DataQualityScoringService.cs:463](../../../../src/Meridian.Storage/Services/DataQualityScoringService.cs#L463) |  |
-
-## QualityAssessmentMetadataUpdate
-
-Qualified name: <code>Meridian.Storage.Services.QualityAssessmentMetadataUpdate</code>. Kind: `record`.
-
-Source: [src/Meridian.Storage/Services/MetadataTagService.cs:568](../../../../src/Meridian.Storage/Services/MetadataTagService.cs#L568).
-
-```csharp
-public sealed record QualityAssessmentMetadataUpdate(string FilePath, double Score, DataInsight Insight, string? ScoredBy = null, string InsightKey = "quality_assessment");
-```
-
 ## QualityDimension
 
 Qualified name: <code>Meridian.Storage.Services.QualityDimension</code>. Kind: `record`.
@@ -316,7 +251,7 @@ public sealed record RebuildOptions(int ParallelIndexers = 4);
 
 Qualified name: <code>Meridian.Storage.Services.RepairOptions</code>. Kind: `record`.
 
-Source: [src/Meridian.Storage/Services/FileMaintenanceService.cs:908](../../../../src/Meridian.Storage/Services/FileMaintenanceService.cs#L908).
+Source: [src/Meridian.Storage/Services/FileMaintenanceService.cs:910](../../../../src/Meridian.Storage/Services/FileMaintenanceService.cs#L910).
 
 ```csharp
 public sealed record RepairOptions(RepairStrategy Strategy, bool DryRun = false, bool BackupBeforeRepair = true, string? BackupPath = null, RepairScope Scope = RepairScope.All, string? ScopeTarget = null);
@@ -326,7 +261,7 @@ public sealed record RepairOptions(RepairStrategy Strategy, bool DryRun = false,
 
 Qualified name: <code>Meridian.Storage.Services.RepairResult</code>. Kind: `record`.
 
-Source: [src/Meridian.Storage/Services/FileMaintenanceService.cs:929](../../../../src/Meridian.Storage/Services/FileMaintenanceService.cs#L929).
+Source: [src/Meridian.Storage/Services/FileMaintenanceService.cs:931](../../../../src/Meridian.Storage/Services/FileMaintenanceService.cs#L931).
 
 ```csharp
 public sealed record RepairResult(int FilesProcessed, int FilesRepaired, IReadOnlyList<string> Errors, bool DryRun, IReadOnlyList<string>? PlannedActions)
@@ -336,15 +271,15 @@ Declared public members:
 
 | Declaration | Source | Summary |
 | --- | --- | --- |
-| <code>public IReadOnlyList&lt;string&gt; RecoveryCopies { get; init; } = [];</code> | [src/Meridian.Storage/Services/FileMaintenanceService.cs:937](../../../../src/Meridian.Storage/Services/FileMaintenanceService.cs#L937) |  |
-| <code>public int FilesChanged { get; init; }</code> | [src/Meridian.Storage/Services/FileMaintenanceService.cs:938](../../../../src/Meridian.Storage/Services/FileMaintenanceService.cs#L938) |  |
-| <code>public int FilesUnresolved =&gt; …;</code> | [src/Meridian.Storage/Services/FileMaintenanceService.cs:939](../../../../src/Meridian.Storage/Services/FileMaintenanceService.cs#L939) |  |
+| <code>public IReadOnlyList&lt;string&gt; RecoveryCopies { get; init; } = [];</code> | [src/Meridian.Storage/Services/FileMaintenanceService.cs:939](../../../../src/Meridian.Storage/Services/FileMaintenanceService.cs#L939) |  |
+| <code>public int FilesChanged { get; init; }</code> | [src/Meridian.Storage/Services/FileMaintenanceService.cs:940](../../../../src/Meridian.Storage/Services/FileMaintenanceService.cs#L940) |  |
+| <code>public int FilesUnresolved =&gt; …;</code> | [src/Meridian.Storage/Services/FileMaintenanceService.cs:941](../../../../src/Meridian.Storage/Services/FileMaintenanceService.cs#L941) |  |
 
 ## RepairScope
 
 Qualified name: <code>Meridian.Storage.Services.RepairScope</code>. Kind: `enum`.
 
-Source: [src/Meridian.Storage/Services/FileMaintenanceService.cs:927](../../../../src/Meridian.Storage/Services/FileMaintenanceService.cs#L927).
+Source: [src/Meridian.Storage/Services/FileMaintenanceService.cs:929](../../../../src/Meridian.Storage/Services/FileMaintenanceService.cs#L929).
 
 ```csharp
 public enum RepairScope : byte
@@ -354,18 +289,18 @@ Enum declarations:
 
 | Declaration | Source | Summary |
 | --- | --- | --- |
-| <code>SingleFile</code> | [src/Meridian.Storage/Services/FileMaintenanceService.cs:927](../../../../src/Meridian.Storage/Services/FileMaintenanceService.cs#L927) |  |
-| <code>Directory</code> | [src/Meridian.Storage/Services/FileMaintenanceService.cs:927](../../../../src/Meridian.Storage/Services/FileMaintenanceService.cs#L927) |  |
-| <code>Symbol</code> | [src/Meridian.Storage/Services/FileMaintenanceService.cs:927](../../../../src/Meridian.Storage/Services/FileMaintenanceService.cs#L927) |  |
-| <code>DateRange</code> | [src/Meridian.Storage/Services/FileMaintenanceService.cs:927](../../../../src/Meridian.Storage/Services/FileMaintenanceService.cs#L927) |  |
-| <code>EventType</code> | [src/Meridian.Storage/Services/FileMaintenanceService.cs:927](../../../../src/Meridian.Storage/Services/FileMaintenanceService.cs#L927) |  |
-| <code>All</code> | [src/Meridian.Storage/Services/FileMaintenanceService.cs:927](../../../../src/Meridian.Storage/Services/FileMaintenanceService.cs#L927) |  |
+| <code>SingleFile</code> | [src/Meridian.Storage/Services/FileMaintenanceService.cs:929](../../../../src/Meridian.Storage/Services/FileMaintenanceService.cs#L929) |  |
+| <code>Directory</code> | [src/Meridian.Storage/Services/FileMaintenanceService.cs:929](../../../../src/Meridian.Storage/Services/FileMaintenanceService.cs#L929) |  |
+| <code>Symbol</code> | [src/Meridian.Storage/Services/FileMaintenanceService.cs:929](../../../../src/Meridian.Storage/Services/FileMaintenanceService.cs#L929) |  |
+| <code>DateRange</code> | [src/Meridian.Storage/Services/FileMaintenanceService.cs:929](../../../../src/Meridian.Storage/Services/FileMaintenanceService.cs#L929) |  |
+| <code>EventType</code> | [src/Meridian.Storage/Services/FileMaintenanceService.cs:929](../../../../src/Meridian.Storage/Services/FileMaintenanceService.cs#L929) |  |
+| <code>All</code> | [src/Meridian.Storage/Services/FileMaintenanceService.cs:929](../../../../src/Meridian.Storage/Services/FileMaintenanceService.cs#L929) |  |
 
 ## RepairStrategy
 
 Qualified name: <code>Meridian.Storage.Services.RepairStrategy</code>. Kind: `enum`.
 
-Source: [src/Meridian.Storage/Services/FileMaintenanceService.cs:917](../../../../src/Meridian.Storage/Services/FileMaintenanceService.cs#L917).
+Source: [src/Meridian.Storage/Services/FileMaintenanceService.cs:919](../../../../src/Meridian.Storage/Services/FileMaintenanceService.cs#L919).
 
 ```csharp
 public enum RepairStrategy : byte
@@ -375,12 +310,12 @@ Enum declarations:
 
 | Declaration | Source | Summary |
 | --- | --- | --- |
-| <code>RestoreFromBackup</code> | [src/Meridian.Storage/Services/FileMaintenanceService.cs:919](../../../../src/Meridian.Storage/Services/FileMaintenanceService.cs#L919) |  |
-| <code>BackfillFromSource</code> | [src/Meridian.Storage/Services/FileMaintenanceService.cs:920](../../../../src/Meridian.Storage/Services/FileMaintenanceService.cs#L920) |  |
-| <code>TruncateCorrupted</code> | [src/Meridian.Storage/Services/FileMaintenanceService.cs:921](../../../../src/Meridian.Storage/Services/FileMaintenanceService.cs#L921) |  |
-| <code>RebuildIndex</code> | [src/Meridian.Storage/Services/FileMaintenanceService.cs:922](../../../../src/Meridian.Storage/Services/FileMaintenanceService.cs#L922) |  |
-| <code>MergeFragments</code> | [src/Meridian.Storage/Services/FileMaintenanceService.cs:923](../../../../src/Meridian.Storage/Services/FileMaintenanceService.cs#L923) |  |
-| <code>RecompressOptimal</code> | [src/Meridian.Storage/Services/FileMaintenanceService.cs:924](../../../../src/Meridian.Storage/Services/FileMaintenanceService.cs#L924) |  |
+| <code>RestoreFromBackup</code> | [src/Meridian.Storage/Services/FileMaintenanceService.cs:921](../../../../src/Meridian.Storage/Services/FileMaintenanceService.cs#L921) |  |
+| <code>BackfillFromSource</code> | [src/Meridian.Storage/Services/FileMaintenanceService.cs:922](../../../../src/Meridian.Storage/Services/FileMaintenanceService.cs#L922) |  |
+| <code>TruncateCorrupted</code> | [src/Meridian.Storage/Services/FileMaintenanceService.cs:923](../../../../src/Meridian.Storage/Services/FileMaintenanceService.cs#L923) |  |
+| <code>RebuildIndex</code> | [src/Meridian.Storage/Services/FileMaintenanceService.cs:924](../../../../src/Meridian.Storage/Services/FileMaintenanceService.cs#L924) |  |
+| <code>MergeFragments</code> | [src/Meridian.Storage/Services/FileMaintenanceService.cs:925](../../../../src/Meridian.Storage/Services/FileMaintenanceService.cs#L925) |  |
+| <code>RecompressOptimal</code> | [src/Meridian.Storage/Services/FileMaintenanceService.cs:926](../../../../src/Meridian.Storage/Services/FileMaintenanceService.cs#L926) |  |
 
 ## ResourceLimits
 
@@ -617,7 +552,7 @@ Enum declarations:
 
 Qualified name: <code>Meridian.Storage.Services.StorageCatalogService</code>. Kind: `class`.
 
-Source: [src/Meridian.Storage/Services/StorageCatalogService.cs:19](../../../../src/Meridian.Storage/Services/StorageCatalogService.cs#L19).
+Source: [src/Meridian.Storage/Services/StorageCatalogService.cs:20](../../../../src/Meridian.Storage/Services/StorageCatalogService.cs#L20).
 
 Service for managing the storage catalog and manifest system. Provides comprehensive indexing, integrity verification, and metadata management.
 
@@ -629,22 +564,22 @@ Declared public members:
 
 | Declaration | Source | Summary |
 | --- | --- | --- |
-| <code>public StorageCatalogService(string rootPath, StorageOptions options) : this(rootPath, options, static (path, content, ct) =&gt; AtomicFileWriter.WriteAsync(path, content, ct));</code> | [src/Meridian.Storage/Services/StorageCatalogService.cs:38](../../../../src/Meridian.Storage/Services/StorageCatalogService.cs#L38) |  |
-| <code>public StorageCatalog GetCatalog() =&gt; …;</code> | [src/Meridian.Storage/Services/StorageCatalogService.cs:52](../../../../src/Meridian.Storage/Services/StorageCatalogService.cs#L52) |  |
-| <code>public async Task InitializeAsync(CancellationToken ct = default);</code> | [src/Meridian.Storage/Services/StorageCatalogService.cs:54](../../../../src/Meridian.Storage/Services/StorageCatalogService.cs#L54) |  |
-| <code>public async Task&lt;CatalogRebuildResult&gt; RebuildCatalogAsync(CatalogRebuildOptions? options = null, IProgress&lt;CatalogRebuildProgress&gt;? progress = null, CancellationToken ct = default);</code> | [src/Meridian.Storage/Services/StorageCatalogService.cs:96](../../../../src/Meridian.Storage/Services/StorageCatalogService.cs#L96) |  |
-| <code>public Task UpdateFileEntryAsync(IndexedFileEntry entry, CancellationToken ct = default);</code> | [src/Meridian.Storage/Services/StorageCatalogService.cs:275](../../../../src/Meridian.Storage/Services/StorageCatalogService.cs#L275) |  |
-| <code>public Task RemoveFileEntryAsync(string relativePath, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Storage/Services/StorageCatalogService.cs:291](../../../../src/Meridian.Storage/Services/StorageCatalogService.cs#L291) |  |
-| <code>public Task&lt;DirectoryIndex?&gt; GetDirectoryIndexAsync(string relativePath, CancellationToken ct = default);</code> | [src/Meridian.Storage/Services/StorageCatalogService.cs:305](../../../../src/Meridian.Storage/Services/StorageCatalogService.cs#L305) |  |
-| <code>public Task UpdateDirectoryIndexAsync(DirectoryIndex index, CancellationToken ct = default);</code> | [src/Meridian.Storage/Services/StorageCatalogService.cs:312](../../../../src/Meridian.Storage/Services/StorageCatalogService.cs#L312) |  |
-| <code>public async Task&lt;DirectoryScanResult&gt; ScanDirectoryAsync(string path, bool recursive = false, CancellationToken ct = default);</code> | [src/Meridian.Storage/Services/StorageCatalogService.cs:322](../../../../src/Meridian.Storage/Services/StorageCatalogService.cs#L322) |  |
-| <code>public CatalogStatistics GetStatistics() =&gt; …;</code> | [src/Meridian.Storage/Services/StorageCatalogService.cs:422](../../../../src/Meridian.Storage/Services/StorageCatalogService.cs#L422) |  |
-| <code>public async Task&lt;CatalogVerificationResult&gt; VerifyIntegrityAsync(CatalogVerificationOptions? options = null, IProgress&lt;CatalogVerificationProgress&gt;? progress = null, CancellationToken ct = default);</code> | [src/Meridian.Storage/Services/StorageCatalogService.cs:424](../../../../src/Meridian.Storage/Services/StorageCatalogService.cs#L424) |  |
-| <code>public IEnumerable&lt;IndexedFileEntry&gt; GetFilesForSymbol(string symbol);</code> | [src/Meridian.Storage/Services/StorageCatalogService.cs:540](../../../../src/Meridian.Storage/Services/StorageCatalogService.cs#L540) |  |
-| <code>public IEnumerable&lt;IndexedFileEntry&gt; GetFilesForDateRange(DateTime start, DateTime end);</code> | [src/Meridian.Storage/Services/StorageCatalogService.cs:546](../../../../src/Meridian.Storage/Services/StorageCatalogService.cs#L546) |  |
-| <code>public IEnumerable&lt;IndexedFileEntry&gt; GetFilesForEventType(string eventType);</code> | [src/Meridian.Storage/Services/StorageCatalogService.cs:552](../../../../src/Meridian.Storage/Services/StorageCatalogService.cs#L552) |  |
-| <code>public IEnumerable&lt;IndexedFileEntry&gt; SearchFiles(CatalogSearchCriteria criteria);</code> | [src/Meridian.Storage/Services/StorageCatalogService.cs:558](../../../../src/Meridian.Storage/Services/StorageCatalogService.cs#L558) |  |
-| <code>public async Task ExportCatalogAsync(string outputPath, CatalogExportFormat format = CatalogExportFormat.Json, CancellationToken ct = default);</code> | [src/Meridian.Storage/Services/StorageCatalogService.cs:608](../../../../src/Meridian.Storage/Services/StorageCatalogService.cs#L608) |  |
+| <code>public StorageCatalogService(string rootPath, StorageOptions options) : this(rootPath, options, static (path, content, ct) =&gt; AtomicFileWriter.WriteAsync(path, content, ct));</code> | [src/Meridian.Storage/Services/StorageCatalogService.cs:39](../../../../src/Meridian.Storage/Services/StorageCatalogService.cs#L39) |  |
+| <code>public StorageCatalog GetCatalog() =&gt; …;</code> | [src/Meridian.Storage/Services/StorageCatalogService.cs:53](../../../../src/Meridian.Storage/Services/StorageCatalogService.cs#L53) |  |
+| <code>public async Task InitializeAsync(CancellationToken ct = default);</code> | [src/Meridian.Storage/Services/StorageCatalogService.cs:55](../../../../src/Meridian.Storage/Services/StorageCatalogService.cs#L55) |  |
+| <code>public async Task&lt;CatalogRebuildResult&gt; RebuildCatalogAsync(CatalogRebuildOptions? options = null, IProgress&lt;CatalogRebuildProgress&gt;? progress = null, CancellationToken ct = default);</code> | [src/Meridian.Storage/Services/StorageCatalogService.cs:97](../../../../src/Meridian.Storage/Services/StorageCatalogService.cs#L97) |  |
+| <code>public Task UpdateFileEntryAsync(IndexedFileEntry entry, CancellationToken ct = default);</code> | [src/Meridian.Storage/Services/StorageCatalogService.cs:276](../../../../src/Meridian.Storage/Services/StorageCatalogService.cs#L276) |  |
+| <code>public Task RemoveFileEntryAsync(string relativePath, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Storage/Services/StorageCatalogService.cs:292](../../../../src/Meridian.Storage/Services/StorageCatalogService.cs#L292) |  |
+| <code>public Task&lt;DirectoryIndex?&gt; GetDirectoryIndexAsync(string relativePath, CancellationToken ct = default);</code> | [src/Meridian.Storage/Services/StorageCatalogService.cs:306](../../../../src/Meridian.Storage/Services/StorageCatalogService.cs#L306) |  |
+| <code>public Task UpdateDirectoryIndexAsync(DirectoryIndex index, CancellationToken ct = default);</code> | [src/Meridian.Storage/Services/StorageCatalogService.cs:313](../../../../src/Meridian.Storage/Services/StorageCatalogService.cs#L313) |  |
+| <code>public async Task&lt;DirectoryScanResult&gt; ScanDirectoryAsync(string path, bool recursive = false, CancellationToken ct = default);</code> | [src/Meridian.Storage/Services/StorageCatalogService.cs:323](../../../../src/Meridian.Storage/Services/StorageCatalogService.cs#L323) |  |
+| <code>public CatalogStatistics GetStatistics() =&gt; …;</code> | [src/Meridian.Storage/Services/StorageCatalogService.cs:423](../../../../src/Meridian.Storage/Services/StorageCatalogService.cs#L423) |  |
+| <code>public async Task&lt;CatalogVerificationResult&gt; VerifyIntegrityAsync(CatalogVerificationOptions? options = null, IProgress&lt;CatalogVerificationProgress&gt;? progress = null, CancellationToken ct = default);</code> | [src/Meridian.Storage/Services/StorageCatalogService.cs:425](../../../../src/Meridian.Storage/Services/StorageCatalogService.cs#L425) |  |
+| <code>public IEnumerable&lt;IndexedFileEntry&gt; GetFilesForSymbol(string symbol);</code> | [src/Meridian.Storage/Services/StorageCatalogService.cs:541](../../../../src/Meridian.Storage/Services/StorageCatalogService.cs#L541) |  |
+| <code>public IEnumerable&lt;IndexedFileEntry&gt; GetFilesForDateRange(DateTime start, DateTime end);</code> | [src/Meridian.Storage/Services/StorageCatalogService.cs:547](../../../../src/Meridian.Storage/Services/StorageCatalogService.cs#L547) |  |
+| <code>public IEnumerable&lt;IndexedFileEntry&gt; GetFilesForEventType(string eventType);</code> | [src/Meridian.Storage/Services/StorageCatalogService.cs:553](../../../../src/Meridian.Storage/Services/StorageCatalogService.cs#L553) |  |
+| <code>public IEnumerable&lt;IndexedFileEntry&gt; SearchFiles(CatalogSearchCriteria criteria);</code> | [src/Meridian.Storage/Services/StorageCatalogService.cs:559](../../../../src/Meridian.Storage/Services/StorageCatalogService.cs#L559) |  |
+| <code>public async Task ExportCatalogAsync(string outputPath, CatalogExportFormat format = CatalogExportFormat.Json, CancellationToken ct = default);</code> | [src/Meridian.Storage/Services/StorageCatalogService.cs:609](../../../../src/Meridian.Storage/Services/StorageCatalogService.cs#L609) |  |
 
 Source: [src/Meridian.Storage/Services/StorageCatalogService.Persistence.cs:12](../../../../src/Meridian.Storage/Services/StorageCatalogService.Persistence.cs#L12).
 
@@ -801,20 +736,6 @@ Declared public members:
 | <code>public async Task&lt;int&gt; ImportSymbolsAsync(IEnumerable&lt;SymbolRegistryEntry&gt; symbols, bool merge = true, CancellationToken ct = default);</code> | [src/Meridian.Storage/Services/SymbolRegistryService.cs:440](../../../../src/Meridian.Storage/Services/SymbolRegistryService.cs#L440) |  |
 | <code>public async Task&lt;int&gt; ApplyMigrationAsync(string migrationId, string fingerprint, IEnumerable&lt;SymbolRegistryEntry&gt; symbols, CancellationToken ct = default);</code> | [src/Meridian.Storage/Services/SymbolRegistryService.cs:472](../../../../src/Meridian.Storage/Services/SymbolRegistryService.cs#L472) |  |
 
-Source: [src/Meridian.Storage/Services/SymbolRegistryService.LegacyIdentifierCleanup.cs:9](../../../../src/Meridian.Storage/Services/SymbolRegistryService.LegacyIdentifierCleanup.cs#L9).
-
-```csharp
-public sealed partial class SymbolRegistryService : ISecurityMasterLegacyIdentifierCleanupWriter
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public async Task&lt;string&gt; GetLegacyIdentifierCleanupFingerprintAsync(CancellationToken ct = default);</code> | [src/Meridian.Storage/Services/SymbolRegistryService.LegacyIdentifierCleanup.cs:12](../../../../src/Meridian.Storage/Services/SymbolRegistryService.LegacyIdentifierCleanup.cs#L12) |  |
-| <code>public async Task&lt;SecurityMasterLegacyIdentifierCleanupValidation&gt; ValidateLegacyIdentifierCleanupAsync(SecurityMasterLegacyIdentifierCleanupManifest manifest, CancellationToken ct = default);</code> | [src/Meridian.Storage/Services/SymbolRegistryService.LegacyIdentifierCleanup.cs:26](../../../../src/Meridian.Storage/Services/SymbolRegistryService.LegacyIdentifierCleanup.cs#L26) |  |
-| <code>public async Task&lt;SecurityMasterLegacyIdentifierCleanupReceipt&gt; ApplyLegacyIdentifierCleanupAsync(SecurityMasterLegacyIdentifierCleanupValidation validation, CancellationToken ct = default);</code> | [src/Meridian.Storage/Services/SymbolRegistryService.LegacyIdentifierCleanup.cs:51](../../../../src/Meridian.Storage/Services/SymbolRegistryService.LegacyIdentifierCleanup.cs#L51) |  |
-
 Source: [src/Meridian.Storage/Services/SymbolRegistryService.OperatorMappings.cs:7](../../../../src/Meridian.Storage/Services/SymbolRegistryService.OperatorMappings.cs#L7).
 
 ```csharp
@@ -832,3 +753,65 @@ Declared public members:
 | Declaration | Source | Summary |
 | --- | --- | --- |
 | <code>public async Task&lt;int&gt; ReconcileSecurityMasterAsync(IReadOnlyCollection&lt;Guid&gt; securityIds, IEnumerable&lt;SymbolRegistryEntry&gt; symbols, CancellationToken ct = default);</code> | [src/Meridian.Storage/Services/SymbolRegistryService.SecurityMaster.cs:13](../../../../src/Meridian.Storage/Services/SymbolRegistryService.SecurityMaster.cs#L13) | Reconciles a bounded Security Master snapshot without replacing operator/provider authority. Builds and persists a private candidate before publishing any changed resolver state. |
+
+## TierInfo
+
+Qualified name: <code>Meridian.Storage.Services.TierInfo</code>. Kind: `record`.
+
+Source: [src/Meridian.Storage/Services/TierMigrationService.cs:646](../../../../src/Meridian.Storage/Services/TierMigrationService.cs#L646).
+
+```csharp
+public sealed record TierInfo(int FileCount, long TotalBytes, DateTime? OldestFile, DateTime? NewestFile);
+```
+
+## TierMigrationService
+
+Qualified name: <code>Meridian.Storage.Services.TierMigrationService</code>. Kind: `class`.
+
+Source: [src/Meridian.Storage/Services/TierMigrationService.cs:14](../../../../src/Meridian.Storage/Services/TierMigrationService.cs#L14).
+
+Service for managing data migration between storage tiers.
+
+```csharp
+public sealed class TierMigrationService : ITierMigrationService
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public TierMigrationService(StorageOptions options, ISourceRegistry? sourceRegistry = null);</code> | [src/Meridian.Storage/Services/TierMigrationService.cs:33](../../../../src/Meridian.Storage/Services/TierMigrationService.cs#L33) |  |
+| <code>public async Task&lt;MigrationResult&gt; MigrateAsync(string sourcePath, StorageTier targetTier, MigrationOptions options, CancellationToken ct = default);</code> | [src/Meridian.Storage/Services/TierMigrationService.cs:40](../../../../src/Meridian.Storage/Services/TierMigrationService.cs#L40) |  |
+| <code>public Task&lt;MigrationPlan&gt; PlanMigrationAsync(TimeSpan horizon, CancellationToken ct = default);</code> | [src/Meridian.Storage/Services/TierMigrationService.cs:155](../../../../src/Meridian.Storage/Services/TierMigrationService.cs#L155) |  |
+| <code>public StorageTier DetermineTargetTier(string filePath);</code> | [src/Meridian.Storage/Services/TierMigrationService.cs:217](../../../../src/Meridian.Storage/Services/TierMigrationService.cs#L217) |  |
+| <code>public Task&lt;TierStatistics&gt; GetTierStatisticsAsync(CancellationToken ct = default);</code> | [src/Meridian.Storage/Services/TierMigrationService.cs:236](../../../../src/Meridian.Storage/Services/TierMigrationService.cs#L236) |  |
+
+## TierStatistics
+
+Qualified name: <code>Meridian.Storage.Services.TierStatistics</code>. Kind: `record`.
+
+Source: [src/Meridian.Storage/Services/TierMigrationService.cs:641](../../../../src/Meridian.Storage/Services/TierMigrationService.cs#L641).
+
+```csharp
+public sealed record TierStatistics(DateTimeOffset GeneratedAt, Dictionary<StorageTier, TierInfo> TierInfo);
+```
+
+## TradingSession
+
+Qualified name: <code>Meridian.Storage.Services.TradingSession</code>. Kind: `record`.
+
+Source: [src/Meridian.Storage/Services/MaintenanceScheduler.cs:1562](../../../../src/Meridian.Storage/Services/MaintenanceScheduler.cs#L1562).
+
+```csharp
+public sealed record TradingSession(string Name, DayOfWeek[] ActiveDays, TimeSpan PreMarketStart, TimeSpan RegularStart, TimeSpan RegularEnd, TimeSpan AfterHoursEnd, bool IncludesPreMarket = true, bool IncludesAfterHours = true);
+```
+
+## TransformationRecord
+
+Qualified name: <code>Meridian.Storage.Services.TransformationRecord</code>. Kind: `record`.
+
+Source: [src/Meridian.Storage/Services/DataLineageService.cs:449](../../../../src/Meridian.Storage/Services/DataLineageService.cs#L449).
+
+```csharp
+public sealed record TransformationRecord(DateTime TimestampUtc, string Type, string Description, string? Algorithm = null, IReadOnlyDictionary<string, string>? Parameters = null);
+```

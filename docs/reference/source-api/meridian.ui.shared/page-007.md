@@ -6,6 +6,25 @@
 
 Each entry retains source-declared members and XML summaries. See the index for lexical scope limitations.
 
+## WorkstationFundScopeTenantAccessor
+
+Qualified name: <code>Meridian.Ui.Shared.Endpoints.WorkstationFundScopeTenantAccessor</code>. Kind: `class`.
+
+Source: [src/Meridian.Ui.Shared/Endpoints/WorkstationTenantContext.cs:106](../../../../src/Meridian.Ui.Shared/Endpoints/WorkstationTenantContext.cs#L106).
+
+SEC-005 slice 4c-ii: supplies the storage layer (which must not depend on ASP.NET Core) with the caller&#x27;s server-resolved tenant for the current request, so the Postgres ledger store can apply tenant read predicates without threading a caller-tenant argument through every read method. Depends only on the singleton-safe IHttpContextAccessor (AsyncLocal-backed), so it is safe to inject into the singleton ledger store without a captive scoped dependency. Returns null when the request has no concrete tenant; strict stores reject that unresolved authority.
+
+```csharp
+public sealed class WorkstationFundScopeTenantAccessor : IFundScopeTenantAccessor
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public WorkstationFundScopeTenantAccessor(IHttpContextAccessor httpContextAccessor);</code> | [src/Meridian.Ui.Shared/Endpoints/WorkstationTenantContext.cs:110](../../../../src/Meridian.Ui.Shared/Endpoints/WorkstationTenantContext.cs#L110) |  |
+| <code>public string? ResolveCallerTenant();</code> | [src/Meridian.Ui.Shared/Endpoints/WorkstationTenantContext.cs:116](../../../../src/Meridian.Ui.Shared/Endpoints/WorkstationTenantContext.cs#L116) |  |
+
 ## WorkstationTenantCompanyScopeEndpointFilters
 
 Qualified name: <code>Meridian.Ui.Shared.Endpoints.WorkstationTenantCompanyScopeEndpointFilters</code>. Kind: `class`.
@@ -935,19 +954,3 @@ Server-derived authority; this type is never bound from an HTTP request body.
 ```csharp
 public sealed record SinglePrincipalAttestationAuthority(string Actor, OperationsActionOriginDto Origin, bool CanRead, bool CanAdministerDeclaration = false, bool CanAttest = false, bool CanRevoke = false, bool CanModifyTarget = false, bool CanModifyDraftTarget = false);
 ```
-
-## SinglePrincipalAttestationException
-
-Qualified name: <code>Meridian.Ui.Shared.Evidence.SinglePrincipalAttestationException</code>. Kind: `class`.
-
-Source: [src/Meridian.Ui.Shared/Evidence/SinglePrincipalAttestationStore.cs:19](../../../../src/Meridian.Ui.Shared/Evidence/SinglePrincipalAttestationStore.cs#L19).
-
-```csharp
-public sealed class SinglePrincipalAttestationException(string code, string message) : InvalidOperationException(message)
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public string Code { get; } = code;</code> | [src/Meridian.Ui.Shared/Evidence/SinglePrincipalAttestationStore.cs:22](../../../../src/Meridian.Ui.Shared/Evidence/SinglePrincipalAttestationStore.cs#L22) |  |

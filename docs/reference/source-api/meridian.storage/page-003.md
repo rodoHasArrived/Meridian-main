@@ -6,6 +6,65 @@
 
 Each entry retains source-declared members and XML summaries. See the index for lexical scope limitations.
 
+## ExportQualitySummary
+
+Qualified name: <code>Meridian.Storage.Export.ExportQualitySummary</code>. Kind: `class`.
+
+Source: [src/Meridian.Storage/Export/ExportResult.cs:204](../../../../src/Meridian.Storage/Export/ExportResult.cs#L204).
+
+Quality summary for exported data.
+
+```csharp
+public sealed class ExportQualitySummary
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>[JsonPropertyName(&quot;overallScore&quot;)] public double OverallScore { get; set; }</code> | [src/Meridian.Storage/Export/ExportResult.cs:207](../../../../src/Meridian.Storage/Export/ExportResult.cs#L207) |  |
+| <code>[JsonPropertyName(&quot;completenessScore&quot;)] public double CompletenessScore { get; set; }</code> | [src/Meridian.Storage/Export/ExportResult.cs:210](../../../../src/Meridian.Storage/Export/ExportResult.cs#L210) |  |
+| <code>[JsonPropertyName(&quot;totalExpectedRecords&quot;)] public long TotalExpectedRecords { get; set; }</code> | [src/Meridian.Storage/Export/ExportResult.cs:213](../../../../src/Meridian.Storage/Export/ExportResult.cs#L213) |  |
+| <code>[JsonPropertyName(&quot;totalActualRecords&quot;)] public long TotalActualRecords { get; set; }</code> | [src/Meridian.Storage/Export/ExportResult.cs:216](../../../../src/Meridian.Storage/Export/ExportResult.cs#L216) |  |
+| <code>[JsonPropertyName(&quot;gapsDetected&quot;)] public int GapsDetected { get; set; }</code> | [src/Meridian.Storage/Export/ExportResult.cs:219](../../../../src/Meridian.Storage/Export/ExportResult.cs#L219) |  |
+| <code>[JsonPropertyName(&quot;gapsFilled&quot;)] public int GapsFilled { get; set; }</code> | [src/Meridian.Storage/Export/ExportResult.cs:222](../../../../src/Meridian.Storage/Export/ExportResult.cs#L222) |  |
+| <code>[JsonPropertyName(&quot;outliersDetected&quot;)] public int OutliersDetected { get; set; }</code> | [src/Meridian.Storage/Export/ExportResult.cs:225](../../../../src/Meridian.Storage/Export/ExportResult.cs#L225) |  |
+| <code>[JsonPropertyName(&quot;outlierHandling&quot;)] public string OutlierHandling { get; set; } = &quot;None&quot;;</code> | [src/Meridian.Storage/Export/ExportResult.cs:228](../../../../src/Meridian.Storage/Export/ExportResult.cs#L228) |  |
+| <code>[JsonPropertyName(&quot;missingDates&quot;)] public string[]? MissingDates { get; set; }</code> | [src/Meridian.Storage/Export/ExportResult.cs:231](../../../../src/Meridian.Storage/Export/ExportResult.cs#L231) |  |
+| <code>[JsonPropertyName(&quot;issueDetails&quot;)] public string[]? IssueDetails { get; set; }</code> | [src/Meridian.Storage/Export/ExportResult.cs:234](../../../../src/Meridian.Storage/Export/ExportResult.cs#L234) |  |
+
+## ExportRequest
+
+Qualified name: <code>Meridian.Storage.Export.ExportRequest</code>. Kind: `class`.
+
+Source: [src/Meridian.Storage/Export/ExportRequest.cs:8](../../../../src/Meridian.Storage/Export/ExportRequest.cs#L8).
+
+Request model for export operations.
+
+```csharp
+public sealed class ExportRequest
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>[JsonPropertyName(&quot;profileId&quot;)] public string ProfileId { get; set; } = &quot;python-pandas&quot;;</code> | [src/Meridian.Storage/Export/ExportRequest.cs:14](../../../../src/Meridian.Storage/Export/ExportRequest.cs#L14) | Export profile to use. |
+| <code>[JsonPropertyName(&quot;customProfile&quot;)] public ExportProfile? CustomProfile { get; set; }</code> | [src/Meridian.Storage/Export/ExportRequest.cs:20](../../../../src/Meridian.Storage/Export/ExportRequest.cs#L20) | Custom profile (overrides profileId if provided). |
+| <code>[JsonPropertyName(&quot;symbols&quot;)] public string[]? Symbols { get; set; }</code> | [src/Meridian.Storage/Export/ExportRequest.cs:26](../../../../src/Meridian.Storage/Export/ExportRequest.cs#L26) | Symbols to export (null = all symbols). |
+| <code>[JsonPropertyName(&quot;eventTypes&quot;)] public string[] EventTypes { get; set; } = new[] { &quot;Trade&quot;, &quot;BboQuote&quot; };</code> | [src/Meridian.Storage/Export/ExportRequest.cs:32](../../../../src/Meridian.Storage/Export/ExportRequest.cs#L32) | Event types to export (Trade, Quote, Depth, Bar). |
+| <code>[JsonPropertyName(&quot;startDate&quot;)] public DateTime StartDate { get; set; } = DateTime.UtcNow.AddDays(- 7);</code> | [src/Meridian.Storage/Export/ExportRequest.cs:38](../../../../src/Meridian.Storage/Export/ExportRequest.cs#L38) | Start date for export range. |
+| <code>[JsonPropertyName(&quot;endDate&quot;)] public DateTime EndDate { get; set; } = DateTime.UtcNow;</code> | [src/Meridian.Storage/Export/ExportRequest.cs:44](../../../../src/Meridian.Storage/Export/ExportRequest.cs#L44) | End date for export range. |
+| <code>[JsonPropertyName(&quot;outputDirectory&quot;)] public string OutputDirectory { get; set; } = string.Empty;</code> | [src/Meridian.Storage/Export/ExportRequest.cs:50](../../../../src/Meridian.Storage/Export/ExportRequest.cs#L50) | Output directory path. |
+| <code>[JsonPropertyName(&quot;overwriteExisting&quot;)] public bool OverwriteExisting { get; set; }</code> | [src/Meridian.Storage/Export/ExportRequest.cs:56](../../../../src/Meridian.Storage/Export/ExportRequest.cs#L56) | Whether to overwrite existing files. |
+| <code>[JsonPropertyName(&quot;validateBeforeExport&quot;)] public bool ValidateBeforeExport { get; set; } = true;</code> | [src/Meridian.Storage/Export/ExportRequest.cs:62](../../../../src/Meridian.Storage/Export/ExportRequest.cs#L62) | Whether to validate data before export. |
+| <code>[JsonPropertyName(&quot;includeManifest&quot;)] public bool IncludeManifest { get; set; } = true;</code> | [src/Meridian.Storage/Export/ExportRequest.cs:70](../../../../src/Meridian.Storage/Export/ExportRequest.cs#L70) | Whether to include a manifest file (lineage_manifest.json) with the export. Defaults to true; the manifest documents which files were exported, their checksums, record counts, and data-quality metrics. |
+| <code>[JsonPropertyName(&quot;validationRules&quot;)] public ExportValidationRulesRequest? ValidationRules { get; set; }</code> | [src/Meridian.Storage/Export/ExportRequest.cs:77](../../../../src/Meridian.Storage/Export/ExportRequest.cs#L77) | Overrides the validation rules used for pre-export checks. When null the default rules apply (20 % disk headroom, warn on CSV + nested types). |
+| <code>[JsonPropertyName(&quot;aggregation&quot;)] public AggregationSettings? Aggregation { get; set; }</code> | [src/Meridian.Storage/Export/ExportRequest.cs:83](../../../../src/Meridian.Storage/Export/ExportRequest.cs#L83) | Time series aggregation settings (null = export raw data). |
+| <code>[JsonPropertyName(&quot;features&quot;)] public FeatureSettings? Features { get; set; }</code> | [src/Meridian.Storage/Export/ExportRequest.cs:89](../../../../src/Meridian.Storage/Export/ExportRequest.cs#L89) | Feature engineering settings. |
+| <code>[JsonPropertyName(&quot;minQualityScore&quot;)] public double? MinQualityScore { get; set; }</code> | [src/Meridian.Storage/Export/ExportRequest.cs:95](../../../../src/Meridian.Storage/Export/ExportRequest.cs#L95) | Quality threshold (0-1). Exclude data below this quality score. |
+| <code>[JsonPropertyName(&quot;sessionFilter&quot;)] public SessionFilter SessionFilter { get; set; } = SessionFilter.All;</code> | [src/Meridian.Storage/Export/ExportRequest.cs:101](../../../../src/Meridian.Storage/Export/ExportRequest.cs#L101) | Session filter (include only regular market hours, etc.) |
+
 ## ExportResult
 
 Qualified name: <code>Meridian.Storage.Export.ExportResult</code>. Kind: `class`.
@@ -332,7 +391,7 @@ Enum declarations:
 
 Qualified name: <code>Meridian.Storage.Export.LedgerJournalExporter</code>. Kind: `class`.
 
-Source: [src/Meridian.Storage/Export/LedgerJournalExporter.cs:17](../../../../src/Meridian.Storage/Export/LedgerJournalExporter.cs#L17).
+Source: [src/Meridian.Storage/Export/LedgerJournalExporter.cs:18](../../../../src/Meridian.Storage/Export/LedgerJournalExporter.cs#L18).
 
 Exports one row per immutable journal line, retaining the full audit envelopes. Decimal amounts are invariant decimal text in both formats so Parquet readers cannot truncate monetary precision. Mapping changes only the external account column and never the source journal.
 
@@ -344,10 +403,10 @@ Declared public members:
 
 | Declaration | Source | Summary |
 | --- | --- | --- |
-| <code>public static byte[] ExportCsv(IReadOnlyLedger ledger, IReadOnlyDictionary&lt;string, string&gt;? accountMapping = null, LedgerQuery? query = null, IReadOnlyDictionary&lt;Guid, string&gt;? postingMetadata = null);</code> | [src/Meridian.Storage/Export/LedgerJournalExporter.cs:27](../../../../src/Meridian.Storage/Export/LedgerJournalExporter.cs#L27) |  |
-| <code>public static async Task&lt;byte[]&gt; ExportParquetAsync(IReadOnlyLedger ledger, IReadOnlyDictionary&lt;string, string&gt;? accountMapping = null, LedgerQuery? query = null, CancellationToken ct = default, IReadOnlyDictionary&lt;Guid, string&gt;? postingMetadata = null);</code> | [src/Meridian.Storage/Export/LedgerJournalExporter.cs:41](../../../../src/Meridian.Storage/Export/LedgerJournalExporter.cs#L41) |  |
-| <code>public static byte[] ExportCsv(IReadOnlyList&lt;LedgerJournalEntryRecord&gt; records, IReadOnlyDictionary&lt;string, string&gt;? accountMapping = null, Guid? ledgerBookId = null);</code> | [src/Meridian.Storage/Export/LedgerJournalExporter.cs:69](../../../../src/Meridian.Storage/Export/LedgerJournalExporter.cs#L69) | Preserves governed posting metadata (book, period, source event, rules and approval). |
-| <code>public static Task&lt;byte[]&gt; ExportParquetAsync(IReadOnlyList&lt;LedgerJournalEntryRecord&gt; records, IReadOnlyDictionary&lt;string, string&gt;? accountMapping = null, CancellationToken ct = default, Guid? ledgerBookId = null);</code> | [src/Meridian.Storage/Export/LedgerJournalExporter.cs:75](../../../../src/Meridian.Storage/Export/LedgerJournalExporter.cs#L75) |  |
+| <code>public static byte[] ExportCsv(IReadOnlyLedger ledger, IReadOnlyDictionary&lt;string, string&gt;? accountMapping = null, LedgerQuery? query = null, IReadOnlyDictionary&lt;Guid, string&gt;? postingMetadata = null);</code> | [src/Meridian.Storage/Export/LedgerJournalExporter.cs:28](../../../../src/Meridian.Storage/Export/LedgerJournalExporter.cs#L28) |  |
+| <code>public static async Task&lt;byte[]&gt; ExportParquetAsync(IReadOnlyLedger ledger, IReadOnlyDictionary&lt;string, string&gt;? accountMapping = null, LedgerQuery? query = null, CancellationToken ct = default, IReadOnlyDictionary&lt;Guid, string&gt;? postingMetadata = null);</code> | [src/Meridian.Storage/Export/LedgerJournalExporter.cs:42](../../../../src/Meridian.Storage/Export/LedgerJournalExporter.cs#L42) |  |
+| <code>public static byte[] ExportCsv(IReadOnlyList&lt;LedgerJournalEntryRecord&gt; records, IReadOnlyDictionary&lt;string, string&gt;? accountMapping = null, Guid? ledgerBookId = null);</code> | [src/Meridian.Storage/Export/LedgerJournalExporter.cs:70](../../../../src/Meridian.Storage/Export/LedgerJournalExporter.cs#L70) | Preserves governed posting metadata (book, period, source event, rules and approval). |
+| <code>public static Task&lt;byte[]&gt; ExportParquetAsync(IReadOnlyList&lt;LedgerJournalEntryRecord&gt; records, IReadOnlyDictionary&lt;string, string&gt;? accountMapping = null, CancellationToken ct = default, Guid? ledgerBookId = null);</code> | [src/Meridian.Storage/Export/LedgerJournalExporter.cs:76](../../../../src/Meridian.Storage/Export/LedgerJournalExporter.cs#L76) |  |
 
 ## NormalizationType
 
@@ -531,7 +590,7 @@ Declared public members:
 
 Qualified name: <code>Meridian.Storage.Export.TimestampFormat</code>. Kind: `enum`.
 
-Source: [src/Meridian.Storage/Export/ExportProfile.cs:337](../../../../src/Meridian.Storage/Export/ExportProfile.cs#L337).
+Source: [src/Meridian.Storage/Export/ExportProfile.cs:340](../../../../src/Meridian.Storage/Export/ExportProfile.cs#L340).
 
 Supported timestamp formats.
 
@@ -543,17 +602,17 @@ Enum declarations:
 
 | Declaration | Source | Summary |
 | --- | --- | --- |
-| <code>Iso8601</code> | [src/Meridian.Storage/Export/ExportProfile.cs:340](../../../../src/Meridian.Storage/Export/ExportProfile.cs#L340) | ISO 8601 string format. |
-| <code>UnixSeconds</code> | [src/Meridian.Storage/Export/ExportProfile.cs:342](../../../../src/Meridian.Storage/Export/ExportProfile.cs#L342) | Unix timestamp in seconds. |
-| <code>UnixMilliseconds</code> | [src/Meridian.Storage/Export/ExportProfile.cs:344](../../../../src/Meridian.Storage/Export/ExportProfile.cs#L344) | Unix timestamp in milliseconds. |
-| <code>UnixNanoseconds</code> | [src/Meridian.Storage/Export/ExportProfile.cs:346](../../../../src/Meridian.Storage/Export/ExportProfile.cs#L346) | Unix timestamp in nanoseconds (for pandas datetime64&#91;ns&#93;). |
-| <code>ExcelSerial</code> | [src/Meridian.Storage/Export/ExportProfile.cs:348](../../../../src/Meridian.Storage/Export/ExportProfile.cs#L348) | Excel serial date format. |
+| <code>Iso8601</code> | [src/Meridian.Storage/Export/ExportProfile.cs:343](../../../../src/Meridian.Storage/Export/ExportProfile.cs#L343) | ISO 8601 string format. |
+| <code>UnixSeconds</code> | [src/Meridian.Storage/Export/ExportProfile.cs:345](../../../../src/Meridian.Storage/Export/ExportProfile.cs#L345) | Unix timestamp in seconds. |
+| <code>UnixMilliseconds</code> | [src/Meridian.Storage/Export/ExportProfile.cs:347](../../../../src/Meridian.Storage/Export/ExportProfile.cs#L347) | Unix timestamp in milliseconds. |
+| <code>UnixNanoseconds</code> | [src/Meridian.Storage/Export/ExportProfile.cs:349](../../../../src/Meridian.Storage/Export/ExportProfile.cs#L349) | Unix timestamp in nanoseconds (for pandas datetime64&#91;ns&#93;). |
+| <code>ExcelSerial</code> | [src/Meridian.Storage/Export/ExportProfile.cs:351](../../../../src/Meridian.Storage/Export/ExportProfile.cs#L351) | Excel serial date format. |
 
 ## TimestampSettings
 
 Qualified name: <code>Meridian.Storage.Export.TimestampSettings</code>. Kind: `class`.
 
-Source: [src/Meridian.Storage/Export/ExportProfile.cs:322](../../../../src/Meridian.Storage/Export/ExportProfile.cs#L322).
+Source: [src/Meridian.Storage/Export/ExportProfile.cs:325](../../../../src/Meridian.Storage/Export/ExportProfile.cs#L325).
 
 Timestamp handling settings.
 
@@ -565,9 +624,9 @@ Declared public members:
 
 | Declaration | Source | Summary |
 | --- | --- | --- |
-| <code>[JsonPropertyName(&quot;format&quot;)] public TimestampFormat Format { get; set; } = TimestampFormat.Iso8601;</code> | [src/Meridian.Storage/Export/ExportProfile.cs:325](../../../../src/Meridian.Storage/Export/ExportProfile.cs#L325) |  |
-| <code>[JsonPropertyName(&quot;timezone&quot;)] public string Timezone { get; set; } = &quot;UTC&quot;;</code> | [src/Meridian.Storage/Export/ExportProfile.cs:328](../../../../src/Meridian.Storage/Export/ExportProfile.cs#L328) |  |
-| <code>[JsonPropertyName(&quot;includeNanoseconds&quot;)] public bool IncludeNanoseconds { get; set; } = true;</code> | [src/Meridian.Storage/Export/ExportProfile.cs:331](../../../../src/Meridian.Storage/Export/ExportProfile.cs#L331) |  |
+| <code>[JsonPropertyName(&quot;format&quot;)] public TimestampFormat Format { get; set; } = TimestampFormat.Iso8601;</code> | [src/Meridian.Storage/Export/ExportProfile.cs:328](../../../../src/Meridian.Storage/Export/ExportProfile.cs#L328) |  |
+| <code>[JsonPropertyName(&quot;timezone&quot;)] public string Timezone { get; set; } = &quot;UTC&quot;;</code> | [src/Meridian.Storage/Export/ExportProfile.cs:331](../../../../src/Meridian.Storage/Export/ExportProfile.cs#L331) |  |
+| <code>[JsonPropertyName(&quot;includeNanoseconds&quot;)] public bool IncludeNanoseconds { get; set; } = true;</code> | [src/Meridian.Storage/Export/ExportProfile.cs:334](../../../../src/Meridian.Storage/Export/ExportProfile.cs#L334) |  |
 
 ## TimeStats
 
@@ -760,74 +819,6 @@ Declared public members:
 | <code>public async Task&lt;IReadOnlyList&lt;PrivateCapitalStoredRecord&gt;&gt; ReadAsync(PrivateCapitalScope scope, CancellationToken ct = default);</code> | [src/Meridian.Storage/FundAccounts/FilePrivateCapitalRecordStore.cs:23](../../../../src/Meridian.Storage/FundAccounts/FilePrivateCapitalRecordStore.cs#L23) |  |
 | <code>public async Task AppendAsync(PrivateCapitalScope scope, Func&lt;IReadOnlyList&lt;PrivateCapitalStoredRecord&gt;, IReadOnlyList&lt;PrivateCapitalStoredRecord&gt;&gt; prepare, CancellationToken ct = default);</code> | [src/Meridian.Storage/FundAccounts/FilePrivateCapitalRecordStore.cs:35](../../../../src/Meridian.Storage/FundAccounts/FilePrivateCapitalRecordStore.cs#L35) |  |
 
-## FundAccountLegacyBankStatement
-
-Qualified name: <code>Meridian.Storage.FundAccounts.FundAccountLegacyBankStatement</code>. Kind: `record`.
-
-Source: [src/Meridian.Storage/FundAccounts/IFundAccountStore.cs:115](../../../../src/Meridian.Storage/FundAccounts/IFundAccountStore.cs#L115).
-
-```csharp
-public sealed record FundAccountLegacyBankStatement(BankStatementBatchDto Batch, IReadOnlyList<BankStatementLineDto> Lines);
-```
-
-## FundAccountLegacyCustodianStatement
-
-Qualified name: <code>Meridian.Storage.FundAccounts.FundAccountLegacyCustodianStatement</code>. Kind: `record`.
-
-Source: [src/Meridian.Storage/FundAccounts/IFundAccountStore.cs:111](../../../../src/Meridian.Storage/FundAccounts/IFundAccountStore.cs#L111).
-
-```csharp
-public sealed record FundAccountLegacyCustodianStatement(CustodianStatementBatchDto Batch, IReadOnlyList<CustodianPositionLineDto> Lines);
-```
-
-## FundAccountLegacyImportAccount
-
-Qualified name: <code>Meridian.Storage.FundAccounts.FundAccountLegacyImportAccount</code>. Kind: `record`.
-
-Source: [src/Meridian.Storage/FundAccounts/IFundAccountStore.cs:102](../../../../src/Meridian.Storage/FundAccounts/IFundAccountStore.cs#L102).
-
-```csharp
-public sealed record FundAccountLegacyImportAccount(AccountSummaryDto Account, IReadOnlyList<AccountBalanceSnapshotDto> BalanceSnapshots, IReadOnlyList<FundAccountLegacyCustodianStatement> CustodianStatements, IReadOnlyList<FundAccountLegacyBankStatement> BankStatements, IReadOnlyList<FundAccountLegacyReconciliationRun> ReconciliationRuns, IReadOnlyList<AccountSyncHistoryEntryDto> SyncHistory, IReadOnlyList<MarginSnapshotDto> MarginSnapshots);
-```
-
-## FundAccountLegacyImportRequest
-
-Qualified name: <code>Meridian.Storage.FundAccounts.FundAccountLegacyImportRequest</code>. Kind: `record`.
-
-Source: [src/Meridian.Storage/FundAccounts/IFundAccountStore.cs:98](../../../../src/Meridian.Storage/FundAccounts/IFundAccountStore.cs#L98).
-
-```csharp
-public sealed record FundAccountLegacyImportRequest(string SourceHash, IReadOnlyList<FundAccountLegacyImportAccount> Accounts);
-```
-
-## FundAccountLegacyImportResult
-
-Qualified name: <code>Meridian.Storage.FundAccounts.FundAccountLegacyImportResult</code>. Kind: `enum`.
-
-Source: [src/Meridian.Storage/FundAccounts/IFundAccountStore.cs:123](../../../../src/Meridian.Storage/FundAccounts/IFundAccountStore.cs#L123).
-
-```csharp
-public enum FundAccountLegacyImportResult : byte
-```
-
-Enum declarations:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>Imported = 0</code> | [src/Meridian.Storage/FundAccounts/IFundAccountStore.cs:125](../../../../src/Meridian.Storage/FundAccounts/IFundAccountStore.cs#L125) |  |
-| <code>AlreadyImported = 1</code> | [src/Meridian.Storage/FundAccounts/IFundAccountStore.cs:126](../../../../src/Meridian.Storage/FundAccounts/IFundAccountStore.cs#L126) |  |
-| <code>StoreNotEmpty = 2</code> | [src/Meridian.Storage/FundAccounts/IFundAccountStore.cs:127](../../../../src/Meridian.Storage/FundAccounts/IFundAccountStore.cs#L127) |  |
-
-## FundAccountLegacyReconciliationRun
-
-Qualified name: <code>Meridian.Storage.FundAccounts.FundAccountLegacyReconciliationRun</code>. Kind: `record`.
-
-Source: [src/Meridian.Storage/FundAccounts/IFundAccountStore.cs:119](../../../../src/Meridian.Storage/FundAccounts/IFundAccountStore.cs#L119).
-
-```csharp
-public sealed record FundAccountLegacyReconciliationRun(AccountReconciliationRunDto Run, IReadOnlyList<AccountReconciliationResultDto> Results);
-```
-
 ## FundAccountMigrationRunner
 
 Qualified name: <code>Meridian.Storage.FundAccounts.FundAccountMigrationRunner</code>. Kind: `class`.
@@ -904,8 +895,6 @@ Declared public members:
 | <code>Task&lt;IReadOnlyList&lt;AccountSyncHistoryEntryDto&gt;&gt; GetSyncHistoryAsync(Guid accountId, string? capability, CancellationToken ct = default);</code> | [src/Meridian.Storage/FundAccounts/IFundAccountStore.cs:77](../../../../src/Meridian.Storage/FundAccounts/IFundAccountStore.cs#L77) |  |
 | <code>Task UpsertMarginSnapshotAsync(MarginSnapshotDto snapshot, CancellationToken ct = default);</code> | [src/Meridian.Storage/FundAccounts/IFundAccountStore.cs:80](../../../../src/Meridian.Storage/FundAccounts/IFundAccountStore.cs#L80) |  |
 | <code>Task&lt;IReadOnlyList&lt;MarginSnapshotDto&gt;&gt; GetMarginSnapshotsAsync(Guid accountId, CancellationToken ct = default);</code> | [src/Meridian.Storage/FundAccounts/IFundAccountStore.cs:81](../../../../src/Meridian.Storage/FundAccounts/IFundAccountStore.cs#L81) |  |
-| <code>Task&lt;bool&gt; IsEmptyAsync(CancellationToken ct = default);</code> | [src/Meridian.Storage/FundAccounts/IFundAccountStore.cs:84](../../../../src/Meridian.Storage/FundAccounts/IFundAccountStore.cs#L84) |  |
-| <code>Task&lt;FundAccountLegacyImportResult&gt; ImportLegacySnapshotIfEmptyAsync(FundAccountLegacyImportRequest request, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Storage/FundAccounts/IFundAccountStore.cs:91](../../../../src/Meridian.Storage/FundAccounts/IFundAccountStore.cs#L91) | Imports one legacy JSON snapshot as a single database transaction when the store is empty. The source hash is committed in the same transaction so startup can safely recover a process failure between database commit and source-file archival. |
 
 ## IPrivateCapitalRecordStore
 
@@ -963,8 +952,6 @@ Declared public members:
 | <code>public async Task&lt;IReadOnlyList&lt;AccountSyncHistoryEntryDto&gt;&gt; GetSyncHistoryAsync(Guid accountId, string? capability, CancellationToken ct = default);</code> | [src/Meridian.Storage/FundAccounts/PostgresFundAccountStore.cs:1313](../../../../src/Meridian.Storage/FundAccounts/PostgresFundAccountStore.cs#L1313) |  |
 | <code>public async Task UpsertMarginSnapshotAsync(MarginSnapshotDto snapshot, CancellationToken ct = default);</code> | [src/Meridian.Storage/FundAccounts/PostgresFundAccountStore.cs:1373](../../../../src/Meridian.Storage/FundAccounts/PostgresFundAccountStore.cs#L1373) |  |
 | <code>public async Task&lt;IReadOnlyList&lt;MarginSnapshotDto&gt;&gt; GetMarginSnapshotsAsync(Guid accountId, CancellationToken ct = default);</code> | [src/Meridian.Storage/FundAccounts/PostgresFundAccountStore.cs:1496](../../../../src/Meridian.Storage/FundAccounts/PostgresFundAccountStore.cs#L1496) |  |
-| <code>public async Task&lt;FundAccountLegacyImportResult&gt; ImportLegacySnapshotIfEmptyAsync(FundAccountLegacyImportRequest request, CancellationToken ct = default);</code> | [src/Meridian.Storage/FundAccounts/PostgresFundAccountStore.cs:1571](../../../../src/Meridian.Storage/FundAccounts/PostgresFundAccountStore.cs#L1571) |  |
-| <code>public async Task&lt;bool&gt; IsEmptyAsync(CancellationToken ct = default);</code> | [src/Meridian.Storage/FundAccounts/PostgresFundAccountStore.cs:1708](../../../../src/Meridian.Storage/FundAccounts/PostgresFundAccountStore.cs#L1708) |  |
 
 ## PostgresPrivateCapitalRecordStore
 
@@ -1013,3 +1000,86 @@ An immutable retained record; command receipts share the financial transaction.
 ```csharp
 public sealed record PrivateCapitalStoredRecord(string Kind, Guid Id, string Payload);
 ```
+
+## FileEntityLifecycleStore
+
+Qualified name: <code>Meridian.Storage.FundStructure.FileEntityLifecycleStore</code>. Kind: `class`.
+
+Source: [src/Meridian.Storage/FundStructure/FileEntityLifecycleStore.cs:8](../../../../src/Meridian.Storage/FundStructure/FileEntityLifecycleStore.cs#L8).
+
+Local immutable revision files published by rename after fsync; never rewrites history.
+
+```csharp
+public sealed class FileEntityLifecycleStore(string directory) : IEntityLifecycleStore
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public async Task&lt;IReadOnlyList&lt;EntityLifecycleRevisionDto&gt;&gt; GetHistoryAsync(string tenantId, Guid entityId, CancellationToken ct = default);</code> | [src/Meridian.Storage/FundStructure/FileEntityLifecycleStore.cs:16](../../../../src/Meridian.Storage/FundStructure/FileEntityLifecycleStore.cs#L16) |  |
+| <code>public async Task&lt;EntityLifecycleRevisionDto?&gt; GetLatestAsync(string tenantId, Guid entityId, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Storage/FundStructure/FileEntityLifecycleStore.cs:34](../../../../src/Meridian.Storage/FundStructure/FileEntityLifecycleStore.cs#L34) |  |
+| <code>public async Task&lt;EntityLifecycleRevisionDto?&gt; GetRevisionAsync(string tenantId, Guid entityId, long revision, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Storage/FundStructure/FileEntityLifecycleStore.cs:37](../../../../src/Meridian.Storage/FundStructure/FileEntityLifecycleStore.cs#L37) |  |
+| <code>public async Task&lt;EntityLifecycleRevisionDto&gt; AppendAsync(EntityLifecycleRevisionDto revision, long expectedRevision, CancellationToken ct = default);</code> | [src/Meridian.Storage/FundStructure/FileEntityLifecycleStore.cs:40](../../../../src/Meridian.Storage/FundStructure/FileEntityLifecycleStore.cs#L40) |  |
+| <code>public async Task&lt;IAsyncDisposable&gt; AcquireReadLeaseAsync(string tenantId, IReadOnlyList&lt;Guid&gt; entityIds, CancellationToken ct = default);</code> | [src/Meridian.Storage/FundStructure/FileEntityLifecycleStore.cs:67](../../../../src/Meridian.Storage/FundStructure/FileEntityLifecycleStore.cs#L67) |  |
+
+## FileIntercompanyAccountingArrangementStore
+
+Qualified name: <code>Meridian.Storage.FundStructure.FileIntercompanyAccountingArrangementStore</code>. Kind: `class`.
+
+Source: [src/Meridian.Storage/FundStructure/FileIntercompanyAccountingArrangementStore.cs:8](../../../../src/Meridian.Storage/FundStructure/FileIntercompanyAccountingArrangementStore.cs#L8).
+
+Local durable agreement history. Writers share a bounded cross-process lease and publish atomically.
+
+```csharp
+public sealed class FileIntercompanyAccountingArrangementStore(string rootDirectory) : IIntercompanyAccountingArrangementStore
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public async Task&lt;IAsyncDisposable&gt; AcquireAuthorityLeaseAsync(CancellationToken ct = default);</code> | [src/Meridian.Storage/FundStructure/FileIntercompanyAccountingArrangementStore.cs:12](../../../../src/Meridian.Storage/FundStructure/FileIntercompanyAccountingArrangementStore.cs#L12) |  |
+| <code>public async Task&lt;IntercompanyAccountingArrangementHistoryDto?&gt; GetAsync(string tenantId, Guid agreementId, CancellationToken ct = default);</code> | [src/Meridian.Storage/FundStructure/FileIntercompanyAccountingArrangementStore.cs:21](../../../../src/Meridian.Storage/FundStructure/FileIntercompanyAccountingArrangementStore.cs#L21) |  |
+| <code>public async Task&lt;IReadOnlyList&lt;IntercompanyAccountingArrangementDto&gt;&gt; ListAsync(string tenantId, Guid? organizationId = null, CancellationToken ct = default);</code> | [src/Meridian.Storage/FundStructure/FileIntercompanyAccountingArrangementStore.cs:32](../../../../src/Meridian.Storage/FundStructure/FileIntercompanyAccountingArrangementStore.cs#L32) |  |
+| <code>public Task&lt;IntercompanyAccountingArrangementDto&gt; AppendAsync(string tenantId, long expectedVersion, IntercompanyAccountingArrangementEventDto item, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Storage/FundStructure/FileIntercompanyAccountingArrangementStore.cs:50](../../../../src/Meridian.Storage/FundStructure/FileIntercompanyAccountingArrangementStore.cs#L50) |  |
+| <code>public async Task&lt;IntercompanyAccountingArrangementDto&gt; MutateAsync(string tenantId, Guid agreementId, Guid requestId, string requestDigest, Func&lt;IntercompanyAccountingArrangementHistoryDto?, CancellationToken, Task&lt;IntercompanyAccountingArrangementEventDto&gt;&gt; build, CancellationToken ct = default);</code> | [src/Meridian.Storage/FundStructure/FileIntercompanyAccountingArrangementStore.cs:58](../../../../src/Meridian.Storage/FundStructure/FileIntercompanyAccountingArrangementStore.cs#L58) |  |
+
+## FileIntercompanyRateFixingStore
+
+Qualified name: <code>Meridian.Storage.FundStructure.FileIntercompanyRateFixingStore</code>. Kind: `class`.
+
+Source: [src/Meridian.Storage/FundStructure/FileIntercompanyRateFixingStore.cs:9](../../../../src/Meridian.Storage/FundStructure/FileIntercompanyRateFixingStore.cs#L9).
+
+Local durable fixing history: every version of every fixing, published atomically per tenant.
+
+```csharp
+public sealed class FileIntercompanyRateFixingStore(string rootDirectory, IFundScopeTenantAccessor tenants) : IIntercompanyRateFixingStore
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public async Task&lt;IntercompanyRateFixingDto?&gt; GetAsync(string tenantId, Guid fixingId, CancellationToken ct = default);</code> | [src/Meridian.Storage/FundStructure/FileIntercompanyRateFixingStore.cs:16](../../../../src/Meridian.Storage/FundStructure/FileIntercompanyRateFixingStore.cs#L16) |  |
+| <code>public async Task&lt;IReadOnlyList&lt;IntercompanyRateFixingDto&gt;&gt; ListAsync(string tenantId, string indexReference, DateOnly from, DateOnly to, CancellationToken ct = default);</code> | [src/Meridian.Storage/FundStructure/FileIntercompanyRateFixingStore.cs:22](../../../../src/Meridian.Storage/FundStructure/FileIntercompanyRateFixingStore.cs#L22) |  |
+| <code>public async Task&lt;IntercompanyRateFixingDto&gt; AppendAsync(IntercompanyRateFixingDto next, long expectedVersion, CancellationToken ct = default);</code> | [src/Meridian.Storage/FundStructure/FileIntercompanyRateFixingStore.cs:31](../../../../src/Meridian.Storage/FundStructure/FileIntercompanyRateFixingStore.cs#L31) |  |
+
+## FundStructureMigrationRunner
+
+Qualified name: <code>Meridian.Storage.FundStructure.FundStructureMigrationRunner</code>. Kind: `class`.
+
+Source: [src/Meridian.Storage/FundStructure/FundStructureMigrationRunner.cs:8](../../../../src/Meridian.Storage/FundStructure/FundStructureMigrationRunner.cs#L8).
+
+Applies the PostgreSQL migrations used by fund structure persistence.
+
+```csharp
+public sealed class FundStructureMigrationRunner
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public FundStructureMigrationRunner(FundStructureStoreOptions options);</code> | [src/Meridian.Storage/FundStructure/FundStructureMigrationRunner.cs:12](../../../../src/Meridian.Storage/FundStructure/FundStructureMigrationRunner.cs#L12) |  |
+| <code>public Task EnsureMigratedAsync(CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Storage/FundStructure/FundStructureMigrationRunner.cs:30](../../../../src/Meridian.Storage/FundStructure/FundStructureMigrationRunner.cs#L30) |  |

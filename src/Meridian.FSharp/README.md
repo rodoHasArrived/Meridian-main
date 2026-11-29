@@ -6,7 +6,7 @@ module_id: SRC-FSHARP
 path: src/Meridian.FSharp
 status: active
 owner_lane: Strategy Analytics
-last_reviewed: 2026-11-12
+last_reviewed: 2026-11-25
 ---
 
 # src/Meridian.FSharp
@@ -125,6 +125,11 @@ Use this module for deterministic business-rule kernels shared by strategy, trad
   InvestmentFund is `Fund` / `PooledFund`. Every class except OtherSecurity declares a family.
   Classification is derived on read, so a revision of this table changes current projections
   without rewriting retained events (ADR-022 amendment 2026-11-18).
+  Its classification rows and `keyOf` arms, the `SecurityKind` cases and the
+  `Interop.SecurityMaster` flat-writer dispatch sit between `<generated:id>` markers and are
+  generated from the C# `SecurityAssetClassDeclarations` (W11-PACK-002). Edit the declaration and
+  regenerate with `SecurityClassPlumbingGenerationTests`; see
+  [Adding a Security Master asset class](../../docs/engineering/security-master-adding-an-asset-class.md).
 - `SecurityMasterLegacyUpgrade.proposeStructuredCreditReclassification` builds the report-first
   StructuredCredit proposal for a legacy securitised row (ADR-022): a Bond in a securitised
   subclass, a CustomAsset whose `category` names a securitised product, or an envelope-less legacy
@@ -176,6 +181,16 @@ See the [Security Master extensibility review](../../docs/architecture/security-
 ## Diagrams
 
 See `DIA-ASSURANCE-LOOP` in `docs/source/data/diagram-index.yml`.
+
+## Bounded CD terms compatibility (2026-11-25)
+
+The SecurityKind union cases remain unchanged. CD version 6 carries optional issue date, principal and
+payment frequency through the existing economic modules, generated flat writer and legacy upgrade
+path; `CertificateOfDepositTerms` gains a `Notional` module for the principal. Their introduction
+stamps prevent older residue from activating in an unrelated amendment.
+Existing event/module replay and absent-field serialization remain compatibility authorities; the
+new recurring calculation profile belongs to the shared C# policy/kernel consumers. See
+[CD accrual boundary](../../docs/domain/recurring-journal.md#declared-certificateofdeposit-accrual-profile).
 
 ## Roadmap traceability
 

@@ -5261,7 +5261,7 @@
   "enums": [],
   "exists": true,
   "extensions": [],
-  "fingerprint": "1a655ce9113b84e2e1a959de099a04fed22ddaa3cd24af90cd2bf21b7c387b9a",
+  "fingerprint": "1dfd076814bc216d35308f52b7e8923b644db5184e8e7cd1b36e1ec580cfe64d",
   "foreign_tables": [],
   "functions": [
     {
@@ -40009,6 +40009,22 @@
           "security_labels": [],
           "type_name": "uuid",
           "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "jsonb",
+          "default": null,
+          "fingerprint": "7a0a91bf66e0e9940a5516ad9e9728d83d5d6ff90ac3978f60039eacec2df07d",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "evidence_json",
+          "nullable": true,
+          "ordinal_position": 17,
+          "security_labels": [],
+          "type_name": "jsonb",
+          "type_schema": "pg_catalog"
         }
       ],
       "comment": null,
@@ -40124,7 +40140,7 @@
       ],
       "definition": null,
       "definition_hash": null,
-      "fingerprint": "53ff7040b61aa83c6e47e7577bcfd943c9532ab53730e491c5ac9045ad41358c",
+      "fingerprint": "9192a81abbe0f3bf088f4215b8e30828b0038cacd7940b6563ce1e112bd2c589",
       "foreign_options": [],
       "foreign_server": null,
       "indexes": [
@@ -40348,6 +40364,22 @@
           "security_labels": [],
           "type_name": "text",
           "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "jsonb",
+          "default": null,
+          "fingerprint": "531e1fd7257c27984b51a10d40c6006dd931707f7a5160e28e1cf307153151f8",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "evidence_json",
+          "nullable": true,
+          "ordinal_position": 7,
+          "security_labels": [],
+          "type_name": "jsonb",
+          "type_schema": "pg_catalog"
         }
       ],
       "comment": null,
@@ -40419,7 +40451,7 @@
       ],
       "definition": null,
       "definition_hash": null,
-      "fingerprint": "0fb5fefb5ec56cbdad1886ce6cbc92fa9fc90ebf2a626cf8a600599ce43d73dc",
+      "fingerprint": "a00c895faeb6acdf3215a2476bc57eeb869a0329d2bd4174d3b34fea97f1e06f",
       "foreign_options": [],
       "foreign_server": null,
       "indexes": [
@@ -93721,6 +93753,22 @@
           "security_labels": [],
           "type_name": "uuid",
           "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "jsonb",
+          "default": null,
+          "fingerprint": "7a0a91bf66e0e9940a5516ad9e9728d83d5d6ff90ac3978f60039eacec2df07d",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "evidence_json",
+          "nullable": true,
+          "ordinal_position": 17,
+          "security_labels": [],
+          "type_name": "jsonb",
+          "type_schema": "pg_catalog"
         }
       ],
       "comment": null,
@@ -93836,7 +93884,7 @@
       ],
       "definition": null,
       "definition_hash": null,
-      "fingerprint": "53ff7040b61aa83c6e47e7577bcfd943c9532ab53730e491c5ac9045ad41358c",
+      "fingerprint": "9192a81abbe0f3bf088f4215b8e30828b0038cacd7940b6563ce1e112bd2c589",
       "foreign_options": [],
       "foreign_server": null,
       "indexes": [
@@ -94060,6 +94108,22 @@
           "security_labels": [],
           "type_name": "text",
           "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "jsonb",
+          "default": null,
+          "fingerprint": "531e1fd7257c27984b51a10d40c6006dd931707f7a5160e28e1cf307153151f8",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "evidence_json",
+          "nullable": true,
+          "ordinal_position": 7,
+          "security_labels": [],
+          "type_name": "jsonb",
+          "type_schema": "pg_catalog"
         }
       ],
       "comment": null,
@@ -94131,7 +94195,7 @@
       ],
       "definition": null,
       "definition_hash": null,
-      "fingerprint": "0fb5fefb5ec56cbdad1886ce6cbc92fa9fc90ebf2a626cf8a600599ce43d73dc",
+      "fingerprint": "a00c895faeb6acdf3215a2476bc57eeb869a0329d2bd4174d3b34fea97f1e06f",
       "foreign_options": [],
       "foreign_server": null,
       "indexes": [
