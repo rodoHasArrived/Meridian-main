@@ -381,6 +381,45 @@ Request DTO for report export.
 public record ReportExportRequest(string? Date, string? Format);
 ```
 
+## RequestTimingMiddleware
+
+Qualified name: <code>Meridian.Ui.Shared.Endpoints.RequestTimingMiddleware</code>. Kind: `class`.
+
+Source: [src/Meridian.Ui.Shared/Endpoints/RequestTimingMiddleware.cs:24](../../../../src/Meridian.Ui.Shared/Endpoints/RequestTimingMiddleware.cs#L24).
+
+Times every HTTP request into mdc_http_request_duration_seconds and logs requests that exceed a threshold, so slow workstation reports and API calls are measurable without enabling OpenTelemetry tracing.
+
+```csharp
+public sealed class RequestTimingMiddleware
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public const string UnmatchedRoute = &quot;unmatched&quot;;</code> | [src/Meridian.Ui.Shared/Endpoints/RequestTimingMiddleware.cs:27](../../../../src/Meridian.Ui.Shared/Endpoints/RequestTimingMiddleware.cs#L27) | The route label for requests that matched no endpoint. |
+| <code>public RequestTimingMiddleware(RequestDelegate next, TimeSpan slowRequestThreshold, ILogger&lt;RequestTimingMiddleware&gt;? logger = null);</code> | [src/Meridian.Ui.Shared/Endpoints/RequestTimingMiddleware.cs:46](../../../../src/Meridian.Ui.Shared/Endpoints/RequestTimingMiddleware.cs#L46) | Creates the middleware. |
+| <code>public async Task InvokeAsync(HttpContext context);</code> | [src/Meridian.Ui.Shared/Endpoints/RequestTimingMiddleware.cs:54](../../../../src/Meridian.Ui.Shared/Endpoints/RequestTimingMiddleware.cs#L54) | Times the request. |
+| <code>public const string OtherMethod = &quot;OTHER&quot;;</code> | [src/Meridian.Ui.Shared/Endpoints/RequestTimingMiddleware.cs:92](../../../../src/Meridian.Ui.Shared/Endpoints/RequestTimingMiddleware.cs#L92) | The method label for methods outside the standard set. |
+
+## RequestTimingMiddlewareExtensions
+
+Qualified name: <code>Meridian.Ui.Shared.Endpoints.RequestTimingMiddlewareExtensions</code>. Kind: `class`.
+
+Source: [src/Meridian.Ui.Shared/Endpoints/RequestTimingMiddleware.cs:116](../../../../src/Meridian.Ui.Shared/Endpoints/RequestTimingMiddleware.cs#L116).
+
+Registration for RequestTimingMiddleware.
+
+```csharp
+public static class RequestTimingMiddlewareExtensions
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public static IApplicationBuilder UseRequestTiming(this IApplicationBuilder app, TimeSpan slowRequestThreshold);</code> | [src/Meridian.Ui.Shared/Endpoints/RequestTimingMiddleware.cs:122](../../../../src/Meridian.Ui.Shared/Endpoints/RequestTimingMiddleware.cs#L122) | Adds request timing. Place it early, after the exception handler, so the measured duration covers authentication, rate limiting and the endpoint itself. |
+
 ## ResilienceEndpoints
 
 Qualified name: <code>Meridian.Ui.Shared.Endpoints.ResilienceEndpoints</code>. Kind: `class`.
@@ -770,33 +809,3 @@ Declared public members:
 | --- | --- | --- |
 | <code>public static void MapStorageQualityEndpoints(this WebApplication app, JsonSerializerOptions jsonOptions);</code> | [src/Meridian.Ui.Shared/Endpoints/StorageQualityEndpoints.cs:20](../../../../src/Meridian.Ui.Shared/Endpoints/StorageQualityEndpoints.cs#L20) |  |
 | <code>public static void MapQualityDropsEndpoints(this WebApplication app, DroppedEventAuditTrail? auditTrail, JsonSerializerOptions jsonOptions);</code> | [src/Meridian.Ui.Shared/Endpoints/StorageQualityEndpoints.cs:285](../../../../src/Meridian.Ui.Shared/Endpoints/StorageQualityEndpoints.cs#L285) | Maps the /api/quality/drops endpoints exposing dropped event statistics from the pipeline&#x27;s audit trail. |
-
-## StrategyActionResult
-
-Qualified name: <code>Meridian.Ui.Shared.Endpoints.StrategyActionResult</code>. Kind: `record`.
-
-Source: [src/Meridian.Ui.Shared/Endpoints/StrategyLifecycleEndpoints.cs:522](../../../../src/Meridian.Ui.Shared/Endpoints/StrategyLifecycleEndpoints.cs#L522).
-
-Result of a lifecycle control action (pause/stop).
-
-```csharp
-public sealed record StrategyActionResult(string StrategyId, string Action, bool Success, string? Reason);
-```
-
-## StrategyLifecycleEndpoints
-
-Qualified name: <code>Meridian.Ui.Shared.Endpoints.StrategyLifecycleEndpoints</code>. Kind: `class`.
-
-Source: [src/Meridian.Ui.Shared/Endpoints/StrategyLifecycleEndpoints.cs:22](../../../../src/Meridian.Ui.Shared/Endpoints/StrategyLifecycleEndpoints.cs#L22).
-
-REST endpoints for querying and controlling the lifecycle of registered live strategies. Exposes pause, explicit resume, stop, and status operations. Resume uses the engine&#x27;s retained execution context and does not accept replacement execution settings.
-
-```csharp
-public static class StrategyLifecycleEndpoints
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public static void MapStrategyLifecycleEndpoints(this WebApplication app, JsonSerializerOptions jsonOptions);</code> | [src/Meridian.Ui.Shared/Endpoints/StrategyLifecycleEndpoints.cs:24](../../../../src/Meridian.Ui.Shared/Endpoints/StrategyLifecycleEndpoints.cs#L24) |  |

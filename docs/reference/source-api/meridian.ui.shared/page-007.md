@@ -6,6 +6,44 @@
 
 Each entry retains source-declared members and XML summaries. See the index for lexical scope limitations.
 
+## AccountingAuditIntegrityService
+
+Qualified name: <code>Meridian.Ui.Shared.Services.AccountingAuditIntegrityService</code>. Kind: `class`.
+
+Source: [src/Meridian.Ui.Shared/Services/AccountingAuditIntegrityService.cs:20](../../../../src/Meridian.Ui.Shared/Services/AccountingAuditIntegrityService.cs#L20).
+
+Read-only verification tooling over every hash-chained accounting and ledger audit log the composition retains (W9-GOV-008 criterion three). Shared by the browser endpoint and available to the desktop shell so neither client derives its own integrity answer.
+
+```csharp
+public sealed class AccountingAuditIntegrityService(IAccountingActionAuditStore? accountingAuditStore, ILedgerEventAuditVerifier? ledgerEventAuditVerifier, TimeProvider? timeProvider = null)
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public async Task&lt;AccountingAuditIntegrityReportDto&gt; VerifyAsync(CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/AccountingAuditIntegrityService.cs:27](../../../../src/Meridian.Ui.Shared/Services/AccountingAuditIntegrityService.cs#L27) |  |
+
+## AccountingCertificationEvidenceResolutionRequest
+
+Qualified name: <code>Meridian.Ui.Shared.Services.AccountingCertificationEvidenceResolutionRequest</code>. Kind: `record`.
+
+Source: [src/Meridian.Ui.Shared/Services/AccountingProductionCertificationCommandService.cs:41](../../../../src/Meridian.Ui.Shared/Services/AccountingProductionCertificationCommandService.cs#L41).
+
+```csharp
+public sealed record AccountingCertificationEvidenceResolutionRequest(string TenantId, string CompanyId, string FundProfileId, Guid LedgerBookId, IReadOnlyList<string> EvidenceReferences);
+```
+
+## AccountingCertificationEvidenceSource
+
+Qualified name: <code>Meridian.Ui.Shared.Services.AccountingCertificationEvidenceSource</code>. Kind: `record`.
+
+Source: [src/Meridian.Ui.Shared/Services/AccountingProductionCertificationCommandService.cs:48](../../../../src/Meridian.Ui.Shared/Services/AccountingProductionCertificationCommandService.cs#L48).
+
+```csharp
+public sealed record AccountingCertificationEvidenceSource(string AuthorityReference, RetainedEvidenceIdentityDto Evidence, IReadOnlyList<AccountingWorkflowCertificationLaneKindDto> WorkflowLanes, IReadOnlyList<AccountingDimensionalCertificationLaneKindDto> DimensionalLanes, IReadOnlyList<AccountingTenantAdminCertificationLaneKindDto> TenantAdministrationLanes);
+```
+
 ## AccountingClosePostingWorkbenchBridge
 
 Qualified name: <code>Meridian.Ui.Shared.Services.AccountingClosePostingWorkbenchBridge</code>. Kind: `class`.
@@ -531,15 +569,27 @@ Declared public members:
 
 | Declaration | Source | Summary |
 | --- | --- | --- |
-| <code>public AutomatedJournalIntakeRunner(AutomatedJournalDraftIntakeService intake, FeeScheduleAccrualEventProducer feeProducer, CorporateActionDividendEventProducer? dividendProducer = null, ILedgerBookService? ledgerBookService = null, DailyMarkToMarketService? dailyMarkToMarketService = null, DailyValuationPositionService? dailyValuationPositionService = null, AutomatedJournalEvidencePolicy? evidencePolicy = null, IAutomatedJournalCapitalAccountReconciliationResolver? capitalAccountReconciliationResolver = null, TimeProvider? timeProvider = null, IManualJournalEntryWorkbenchService? manualJournalWorkbench = null, IPrivateCapitalStore? privateCapitalStore = null, Meridian.Contracts.Banking.IBankTransactionSource? bankTransactionSource = null, Meridian.FinancialOperations.FundAdministration.IDistributionRegister? distributionRegister = null);</code> | [src/Meridian.Ui.Shared/Services/AutomatedJournalIntakeRunner.cs:158](../../../../src/Meridian.Ui.Shared/Services/AutomatedJournalIntakeRunner.cs#L158) |  |
-| <code>public bool CanRunDailyMarkToMarket =&gt; …;</code> | [src/Meridian.Ui.Shared/Services/AutomatedJournalIntakeRunner.cs:189](../../../../src/Meridian.Ui.Shared/Services/AutomatedJournalIntakeRunner.cs#L189) | Whether this process can execute the provider-backed daily valuation lane. |
-| <code>public async Task&lt;AutomatedJournalIntakeRunResult&gt; RunDividendIntakeAsync(RunDividendDraftIntakeRequest request, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/AutomatedJournalIntakeRunner.cs:192](../../../../src/Meridian.Ui.Shared/Services/AutomatedJournalIntakeRunner.cs#L192) |  |
-| <code>public async Task&lt;DailyMarkToMarketIntakeRunResult&gt; RunDailyMarkToMarketIntakeAsync(RunDailyMarkToMarketDraftIntakeRequest request, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/AutomatedJournalIntakeRunner.cs:239](../../../../src/Meridian.Ui.Shared/Services/AutomatedJournalIntakeRunner.cs#L239) | Resolves policy-qualified closing marks and admits the resulting fair-value draft into the existing human approval queue. Posting remains exclusively available via the workbench lifecycle and its governed durable posting target. |
-| <code>public async Task&lt;ValuationFreshnessPreviewDto&gt; PreviewDailyMarkToMarketAsync(RunDailyMarkToMarketDraftIntakeRequest request, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/AutomatedJournalIntakeRunner.cs:314](../../../../src/Meridian.Ui.Shared/Services/AutomatedJournalIntakeRunner.cs#L314) |  |
-| <code>public async Task&lt;AutomatedJournalIntakeRunResult&gt; RunPeriodCloseIntakeAsync(RunPeriodCloseDraftIntakeRequest request, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/AutomatedJournalIntakeRunner.cs:346](../../../../src/Meridian.Ui.Shared/Services/AutomatedJournalIntakeRunner.cs#L346) | Projects closing entries from a closed period&#x27;s trial balance and admits the resulting draft into the workbench queue. Mutating intake is allowed only while the period is soft-closed; hard-closed periods remain available through the read-only preview path but cannot acquire new drafts. A period with no temporary-account balances returns an empty intake — a correct outcome, not a gap. |
-| <code>public Task&lt;AutomatedJournalIntakeRunResult&gt; RunFeeAccrualIntakeAsync(RunFeeAccrualDraftIntakeRequest request, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Ui.Shared/Services/AutomatedJournalIntakeRunner.cs:478](../../../../src/Meridian.Ui.Shared/Services/AutomatedJournalIntakeRunner.cs#L478) |  |
-| <code>public async Task&lt;AutomatedJournalIntakeRunResult&gt; RunCapitalCallIssuanceIntakeAsync(RunCapitalCallIssuanceDraftIntakeRequest request, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/AutomatedJournalIntakeRunner.cs:590](../../../../src/Meridian.Ui.Shared/Services/AutomatedJournalIntakeRunner.cs#L590) | Plans a fund-level capital call over approved commitment authority and admits the per-LP issuance drafts into the human approval queue. The called-to-date basis is recomputed server-side from exact commitment posting receipts before planning; runs whose evidence or capacity cannot be corroborated return Blocked with reasons instead of drafts. Posting remains exclusively available via the governed workbench lifecycle. |
-| <code>public async Task&lt;AutomatedJournalIntakeRunResult&gt; RunCapitalCallFundingIntakeAsync(RunCapitalCallFundingDraftIntakeRequest request, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/AutomatedJournalIntakeRunner.cs:689](../../../../src/Meridian.Ui.Shared/Services/AutomatedJournalIntakeRunner.cs#L689) | Records LP cash receipts against an issued capital call and admits the per-LP funding drafts (Dr Cash / Cr Capital Call Receivable) into the human approval queue. The fundable ceiling is recomputed server-side from the call&#x27;s posted ledger activity — issuance debits minus funding credits on each LP&#x27;s receivable — before drafting; runs that name an unissued call, exceed the open receivable, or carry no retained funding evidence return Blocked with reasons instead of drafts. Partial funding drafts the funded portion and leaves the receivable balance open. Posting remains exclusively available via the governed workbench lifecycle. |
+| <code>public AutomatedJournalIntakeRunner(AutomatedJournalDraftIntakeService intake, FeeScheduleAccrualEventProducer feeProducer, CorporateActionDividendEventProducer? dividendProducer = null, ILedgerBookService? ledgerBookService = null, DailyMarkToMarketService? dailyMarkToMarketService = null, DailyValuationPositionService? dailyValuationPositionService = null, AutomatedJournalEvidencePolicy? evidencePolicy = null, IAutomatedJournalCapitalAccountReconciliationResolver? capitalAccountReconciliationResolver = null, TimeProvider? timeProvider = null, IManualJournalEntryWorkbenchService? manualJournalWorkbench = null, IPrivateCapitalStore? privateCapitalStore = null, Meridian.Contracts.Banking.IBankTransactionSource? bankTransactionSource = null, Meridian.FinancialOperations.FundAdministration.IDistributionRegister? distributionRegister = null, Meridian.Storage.Ledger.ILedgerJournalStore? ledgerJournalStore = null);</code> | [src/Meridian.Ui.Shared/Services/AutomatedJournalIntakeRunner.cs:159](../../../../src/Meridian.Ui.Shared/Services/AutomatedJournalIntakeRunner.cs#L159) |  |
+| <code>public bool CanRunDailyMarkToMarket =&gt; …;</code> | [src/Meridian.Ui.Shared/Services/AutomatedJournalIntakeRunner.cs:192](../../../../src/Meridian.Ui.Shared/Services/AutomatedJournalIntakeRunner.cs#L192) | Whether this process can execute the provider-backed daily valuation lane. |
+| <code>public async Task&lt;AutomatedJournalIntakeRunResult&gt; RunDividendIntakeAsync(RunDividendDraftIntakeRequest request, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/AutomatedJournalIntakeRunner.cs:195](../../../../src/Meridian.Ui.Shared/Services/AutomatedJournalIntakeRunner.cs#L195) |  |
+| <code>public async Task&lt;DailyMarkToMarketIntakeRunResult&gt; RunDailyMarkToMarketIntakeAsync(RunDailyMarkToMarketDraftIntakeRequest request, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/AutomatedJournalIntakeRunner.cs:242](../../../../src/Meridian.Ui.Shared/Services/AutomatedJournalIntakeRunner.cs#L242) | Resolves policy-qualified closing marks and admits the resulting fair-value draft into the existing human approval queue. Posting remains exclusively available via the workbench lifecycle and its governed durable posting target. |
+| <code>public async Task&lt;ValuationFreshnessPreviewDto&gt; PreviewDailyMarkToMarketAsync(RunDailyMarkToMarketDraftIntakeRequest request, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/AutomatedJournalIntakeRunner.cs:317](../../../../src/Meridian.Ui.Shared/Services/AutomatedJournalIntakeRunner.cs#L317) |  |
+| <code>public async Task&lt;AutomatedJournalIntakeRunResult&gt; RunPeriodCloseIntakeAsync(RunPeriodCloseDraftIntakeRequest request, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/AutomatedJournalIntakeRunner.cs:349](../../../../src/Meridian.Ui.Shared/Services/AutomatedJournalIntakeRunner.cs#L349) | Projects closing entries from a closed period&#x27;s trial balance and admits the resulting draft into the workbench queue. Mutating intake is allowed only while the period is soft-closed; hard-closed periods remain available through the read-only preview path but cannot acquire new drafts. A period with no temporary-account balances returns an empty intake — a correct outcome, not a gap. |
+| <code>public Task&lt;AutomatedJournalIntakeRunResult&gt; RunFeeAccrualIntakeAsync(RunFeeAccrualDraftIntakeRequest request, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Ui.Shared/Services/AutomatedJournalIntakeRunner.cs:481](../../../../src/Meridian.Ui.Shared/Services/AutomatedJournalIntakeRunner.cs#L481) |  |
+| <code>public async Task&lt;AutomatedJournalIntakeRunResult&gt; RunCapitalCallIssuanceIntakeAsync(RunCapitalCallIssuanceDraftIntakeRequest request, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/AutomatedJournalIntakeRunner.cs:593](../../../../src/Meridian.Ui.Shared/Services/AutomatedJournalIntakeRunner.cs#L593) | Plans a fund-level capital call over approved commitment authority and admits the per-LP issuance drafts into the human approval queue. The called-to-date basis is recomputed server-side from exact commitment posting receipts before planning; runs whose evidence or capacity cannot be corroborated return Blocked with reasons instead of drafts. Posting remains exclusively available via the governed workbench lifecycle. |
+| <code>public async Task&lt;AutomatedJournalIntakeRunResult&gt; RunCapitalCallFundingIntakeAsync(RunCapitalCallFundingDraftIntakeRequest request, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/AutomatedJournalIntakeRunner.cs:692](../../../../src/Meridian.Ui.Shared/Services/AutomatedJournalIntakeRunner.cs#L692) | Records LP cash receipts against an issued capital call and admits the per-LP funding drafts (Dr Cash / Cr Capital Call Receivable) into the human approval queue. The fundable ceiling is recomputed server-side from the call&#x27;s posted ledger activity — issuance debits minus funding credits on each LP&#x27;s receivable — before drafting; runs that name an unissued call, exceed the open receivable, or carry no retained funding evidence return Blocked with reasons instead of drafts. Partial funding drafts the funded portion and leaves the receivable balance open. Posting remains exclusively available via the governed workbench lifecycle. |
+
+Source: [src/Meridian.Ui.Shared/Services/AutomatedJournalIntakeRunner.PartnershipWaterfall.cs:38](../../../../src/Meridian.Ui.Shared/Services/AutomatedJournalIntakeRunner.PartnershipWaterfall.cs#L38).
+
+```csharp
+public sealed partial class AutomatedJournalIntakeRunner
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public async Task&lt;AutomatedJournalIntakeRunResult&gt; RunPartnershipWaterfallIntakeAsync(RunPartnershipWaterfallDraftIntakeRequest request, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/AutomatedJournalIntakeRunner.PartnershipWaterfall.cs:45](../../../../src/Meridian.Ui.Shared/Services/AutomatedJournalIntakeRunner.PartnershipWaterfall.cs#L45) | Projects the tiered allocation for a soft-closed period, refuses any allocation larger than the posted retained earnings it draws on, and queues the debit-retained-earnings / credit-partners&#x27;-capital draft as an adjusting entry for review, approval and posting. Nothing posts here. |
 
 Source: [src/Meridian.Ui.Shared/Services/AutomatedJournalIntakeRunner.PrivateCapital.cs:7](../../../../src/Meridian.Ui.Shared/Services/AutomatedJournalIntakeRunner.PrivateCapital.cs#L7).
 
@@ -559,6 +609,18 @@ Declared public members:
 | --- | --- | --- |
 | <code>public async Task&lt;AutomatedJournalIntakeRunResult&gt; RunCapitalCallDefaultInterestIntakeAsync(RunCapitalCallDefaultInterestDraftIntakeRequest request, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/AutomatedJournalIntakeRunner.PrivateCapitalEvents.cs:15](../../../../src/Meridian.Ui.Shared/Services/AutomatedJournalIntakeRunner.PrivateCapitalEvents.cs#L15) | Admits default-interest drafts for the unfunded part of a posted capital call into the approval queue. Nothing is posted; a blocked run admits nothing. |
 | <code>public async Task&lt;AutomatedJournalIntakeRunResult&gt; RunDistributionDeclarationIntakeAsync(RunDistributionDeclarationDraftIntakeRequest request, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/AutomatedJournalIntakeRunner.PrivateCapitalEvents.cs:49](../../../../src/Meridian.Ui.Shared/Services/AutomatedJournalIntakeRunner.PrivateCapitalEvents.cs#L49) | Admits one distribution draft per investor into the approval queue and retains each declaration&#x27;s waterfall tiers so the investor&#x27;s next distribution continues from them. |
+
+Source: [src/Meridian.Ui.Shared/Services/AutomatedJournalIntakeRunner.ShortCarry.cs:23](../../../../src/Meridian.Ui.Shared/Services/AutomatedJournalIntakeRunner.ShortCarry.cs#L23).
+
+```csharp
+public sealed partial class AutomatedJournalIntakeRunner
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public async Task&lt;AutomatedJournalIntakeRunResult&gt; RunShortCarryIntakeAsync(RunShortCarryDraftIntakeRequest request, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/AutomatedJournalIntakeRunner.ShortCarry.cs:30](../../../../src/Meridian.Ui.Shared/Services/AutomatedJournalIntakeRunner.ShortCarry.cs#L30) | Proves the instruction against the authoritative open short lot in the requested book, projects the borrow-fee or payment-in-lieu journal from it, and queues that draft for review, approval and posting. Nothing posts here; the draft carries the lot, period and evidence identities as tags. |
 
 ## AutomatedJournalIntakeRunResult
 
@@ -900,63 +962,3 @@ Declared public members:
 | <code>public BankFeedTransportService(IFundAccountService fundAccountService, IEnumerable&lt;IEtlSourceReader&gt; sourceReaders, IPlaidIngestionService? plaidIngestionService = null);</code> | [src/Meridian.Ui.Shared/Services/BankFeedTransportService.cs:72](../../../../src/Meridian.Ui.Shared/Services/BankFeedTransportService.cs#L72) |  |
 | <code>public bool IsDue(BankFeedScheduleDefinition schedule, DateTimeOffset nowUtc);</code> | [src/Meridian.Ui.Shared/Services/BankFeedTransportService.cs:82](../../../../src/Meridian.Ui.Shared/Services/BankFeedTransportService.cs#L82) |  |
 | <code>public async Task&lt;BankFeedTransportRunResult&gt; RunIfDueAsync(BankFeedScheduleDefinition schedule, DateTimeOffset nowUtc, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/BankFeedTransportService.cs:93](../../../../src/Meridian.Ui.Shared/Services/BankFeedTransportService.cs#L93) |  |
-
-## BondCollectionCaseworkProjection
-
-Qualified name: <code>Meridian.Ui.Shared.Services.BondCollectionCaseworkProjection</code>. Kind: `class`.
-
-Source: [src/Meridian.Ui.Shared/Services/BondCollectionCaseworkProjection.cs:16](../../../../src/Meridian.Ui.Shared/Services/BondCollectionCaseworkProjection.cs#L16).
-
-Projects retained collection observations into the existing scoped reconciliation queue. Source clearing is evidence; governed resolution, signoff and reopening remain queue operations.
-
-```csharp
-public sealed class BondCollectionCaseworkProjection(IReconciliationBreakQueueRepository queue, IBondMonitoringService monitoring)
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public async Task&lt;IReadOnlyList&lt;string&gt;&gt; ProjectAsync(BondMonitoringSnapshotDto captured, string actor, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/BondCollectionCaseworkProjection.cs:21](../../../../src/Meridian.Ui.Shared/Services/BondCollectionCaseworkProjection.cs#L21) |  |
-
-## BondCouponIncomeCalculation
-
-Qualified name: <code>Meridian.Ui.Shared.Services.BondCouponIncomeCalculation</code>. Kind: `class`.
-
-Source: [src/Meridian.Ui.Shared/Services/BondCouponIncomeCalculation.cs:25](../../../../src/Meridian.Ui.Shared/Services/BondCouponIncomeCalculation.cs#L25).
-
-Recurring coupon income for one governed bond tax lot (W10-JRNL-001, W10-BOND-001). Each occurrence runs the existing IBondCouponRecognitionService (and, when the template asks for it, IBondIncomePreparationService for premium/discount income) through the governed accounting-event spine. The resulting candidate waits in accounting review; this calculation never approves or posts, and it returns no manual-journal draft because the spine candidate is the posting vehicle. Inputs: accountId, taxLotRecordId, optional includeAmortization (true/false).
-
-```csharp
-public sealed class BondCouponIncomeCalculation(IBondCouponRecognitionService? coupons = null, IAssetAccountingEventSpineService? spine = null, BondWorkspaceSnapshotStore? snapshots = null, IBondCouponRecognitionStore? receipts = null, IBondIncomeService? income = null, IBondIncomePreparationService? incomePreparation = null, ILogger<BondCouponIncomeCalculation>? logger = null) : IRecurringJournalCalculation
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public const string CalculationKind = &quot;bond-coupon-income&quot;;</code> | [src/Meridian.Ui.Shared/Services/BondCouponIncomeCalculation.cs:34](../../../../src/Meridian.Ui.Shared/Services/BondCouponIncomeCalculation.cs#L34) |  |
-| <code>public string Kind =&gt; …;</code> | [src/Meridian.Ui.Shared/Services/BondCouponIncomeCalculation.cs:39](../../../../src/Meridian.Ui.Shared/Services/BondCouponIncomeCalculation.cs#L39) |  |
-| <code>public bool DependsOnPostedHistory =&gt; …;</code> | [src/Meridian.Ui.Shared/Services/BondCouponIncomeCalculation.cs:43](../../../../src/Meridian.Ui.Shared/Services/BondCouponIncomeCalculation.cs#L43) |  |
-| <code>public bool ReadsClosingState =&gt; …;</code> | [src/Meridian.Ui.Shared/Services/BondCouponIncomeCalculation.cs:45](../../../../src/Meridian.Ui.Shared/Services/BondCouponIncomeCalculation.cs#L45) |  |
-| <code>public IReadOnlyList&lt;string&gt; RequiredInputs =&gt; …;</code> | [src/Meridian.Ui.Shared/Services/BondCouponIncomeCalculation.cs:47](../../../../src/Meridian.Ui.Shared/Services/BondCouponIncomeCalculation.cs#L47) |  |
-| <code>public async Task&lt;RecurringJournalCalculationResult&gt; CalculateAsync(RecurringJournalCalculationContext context, CancellationToken ct);</code> | [src/Meridian.Ui.Shared/Services/BondCouponIncomeCalculation.cs:49](../../../../src/Meridian.Ui.Shared/Services/BondCouponIncomeCalculation.cs#L49) |  |
-
-## BondExerciseNoticeReadService
-
-Qualified name: <code>Meridian.Ui.Shared.Services.BondExerciseNoticeReadService</code>. Kind: `class`.
-
-Source: [src/Meridian.Ui.Shared/Services/BondExerciseNoticeReadService.cs:12](../../../../src/Meridian.Ui.Shared/Services/BondExerciseNoticeReadService.cs#L12).
-
-Workstation read model for upcoming exercise notice windows on one retained Bond row. It loads the security as analytics does (current, or recorded as of an explicit knowledge cutoff) and delegates to BondExerciseNoticeWatch, after the retained IBondCalculationPolicy cutover gate. Read-only: no terms are written and no notice is recorded.
-
-```csharp
-public sealed class BondExerciseNoticeReadService
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public BondExerciseNoticeReadService(ISecurityMasterQueryService query, IBusinessDayCalendarSource? calendars = null, IBondCalculationPolicy? policy = null);</code> | [src/Meridian.Ui.Shared/Services/BondExerciseNoticeReadService.cs:18](../../../../src/Meridian.Ui.Shared/Services/BondExerciseNoticeReadService.cs#L18) |  |
-| <code>public async Task&lt;BondExerciseNoticeWatchResult?&gt; GetAsync(Guid securityId, DateTimeOffset asOf, int horizonDays, DateTimeOffset? knownAt = null, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/BondExerciseNoticeReadService.cs:27](../../../../src/Meridian.Ui.Shared/Services/BondExerciseNoticeReadService.cs#L27) | Returns null when no security is retained under the id (or none is eligible at knownAt and none exists now). |

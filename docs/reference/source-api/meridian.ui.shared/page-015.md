@@ -6,6 +6,102 @@
 
 Each entry retains source-declared members and XML summaries. See the index for lexical scope limitations.
 
+## RecurringJournalPeriodState
+
+Qualified name: <code>Meridian.Ui.Shared.Services.RecurringJournalPeriodState</code>. Kind: `record`.
+
+Source: [src/Meridian.Ui.Shared/Services/RecurringJournalPeriodAuthority.cs:8](../../../../src/Meridian.Ui.Shared/Services/RecurringJournalPeriodAuthority.cs#L8).
+
+```csharp
+public sealed record RecurringJournalPeriodState(string PeriodId, long Version, bool IsOpen, string? LockOwner, string? ReopenPath, string? Blocker, DateOnly? StartDate = null, DateOnly? EndDate = null);
+```
+
+## RecurringJournalRunner
+
+Qualified name: <code>Meridian.Ui.Shared.Services.RecurringJournalRunner</code>. Kind: `class`.
+
+Source: [src/Meridian.Ui.Shared/Services/RecurringJournalRunner.cs:13](../../../../src/Meridian.Ui.Shared/Services/RecurringJournalRunner.cs#L13).
+
+Runs under the existing scheduled worker and admits only retained human-review drafts.
+
+```csharp
+public sealed class RecurringJournalRunner(IRecurringJournalStore store, AutomatedJournalDraftIntakeService intake, IManualJournalEntryDraftStore drafts, IRecurringJournalPeriodAuthority periods, IEnumerable<IRecurringJournalCalculation>? calculations = null) : IRecurringJournalQueueSource
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public bool SupportsCalculation(string kind) =&gt; …;</code> | [src/Meridian.Ui.Shared/Services/RecurringJournalRunner.cs:24](../../../../src/Meridian.Ui.Shared/Services/RecurringJournalRunner.cs#L24) | Whether a calculated template of this kind can be run by this host. |
+| <code>public IReadOnlyList&lt;string&gt; MissingCalculationInputs(JournalTemplateCalculation calculation) =&gt; …;</code> | [src/Meridian.Ui.Shared/Services/RecurringJournalRunner.cs:27](../../../../src/Meridian.Ui.Shared/Services/RecurringJournalRunner.cs#L27) | The inputs a calculated template of this kind must state and does not. |
+| <code>public async Task&lt;IReadOnlyList&lt;AutomatedJournalScheduledRunResult&gt;&gt; RunDueAsync(DateTimeOffset now, string? tenant = null, string? company = null, bool scopeSpecified = false, CancellationToken ct = default, string? scheduleId = null, RecurringJournalScope? exactScope = null, int? expectedScheduleVersion = null);</code> | [src/Meridian.Ui.Shared/Services/RecurringJournalRunner.cs:32](../../../../src/Meridian.Ui.Shared/Services/RecurringJournalRunner.cs#L32) |  |
+| <code>public async Task&lt;RecurringJournalQueueDto&gt; GetQueueAsync(string fundProfileId, Guid ledgerBookId, string entityId, CancellationToken ct = default, string? tenantId = null, string? companyId = null);</code> | [src/Meridian.Ui.Shared/Services/RecurringJournalRunner.cs:379](../../../../src/Meridian.Ui.Shared/Services/RecurringJournalRunner.cs#L379) |  |
+
+## RecurringJournalSubjectAuthority
+
+Qualified name: <code>Meridian.Ui.Shared.Services.RecurringJournalSubjectAuthority</code>. Kind: `class`.
+
+Source: [src/Meridian.Ui.Shared/Services/RecurringJournalSubjectAuthority.cs:18](../../../../src/Meridian.Ui.Shared/Services/RecurringJournalSubjectAuthority.cs#L18).
+
+Resolves entity/account membership from retained structure rather than caller labels.
+
+```csharp
+public sealed class RecurringJournalSubjectAuthority(IFundStructureStore? structure = null, IFundAccountStore? accounts = null, TimeProvider? clock = null) : IRecurringJournalSubjectAuthority
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public async Task VerifyAsync(RecurringJournalScope scope, LedgerBookRecord book, DateOnly date, CancellationToken ct);</code> | [src/Meridian.Ui.Shared/Services/RecurringJournalSubjectAuthority.cs:23](../../../../src/Meridian.Ui.Shared/Services/RecurringJournalSubjectAuthority.cs#L23) |  |
+
+## RegionalSyncWindow
+
+Qualified name: <code>Meridian.Ui.Shared.Services.RegionalSyncWindow</code>. Kind: `record`.
+
+Source: [src/Meridian.Ui.Shared/Services/CashSyncOrchestrationService.cs:5](../../../../src/Meridian.Ui.Shared/Services/CashSyncOrchestrationService.cs#L5).
+
+```csharp
+public sealed record RegionalSyncWindow(string Region, string TimeZoneId, TimeOnly SyncStartLocal, TimeOnly SyncEndLocal, IReadOnlyList<SourceAvailabilityWindow> Sources);
+```
+
+## RejectingReportingProviderReceiptAuthenticator
+
+Qualified name: <code>Meridian.Ui.Shared.Services.RejectingReportingProviderReceiptAuthenticator</code>. Kind: `class`.
+
+Source: [src/Meridian.Ui.Shared/Services/ReportingSecureDistributionProviderReceipts.cs:28](../../../../src/Meridian.Ui.Shared/Services/ReportingSecureDistributionProviderReceipts.cs#L28).
+
+Default fail-closed authenticator used when no provider receipt secret is configured.
+
+```csharp
+public sealed class RejectingReportingProviderReceiptAuthenticator : IReportingProviderReceiptAuthenticator
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public ValueTask&lt;bool&gt; AuthenticateAsync(ReportingProviderReceiptAuthenticationRequest request, CancellationToken cancellationToken = default);</code> | [src/Meridian.Ui.Shared/Services/ReportingSecureDistributionProviderReceipts.cs:30](../../../../src/Meridian.Ui.Shared/Services/ReportingSecureDistributionProviderReceipts.cs#L30) |  |
+
+## RejectingReportingRecipientDestinationResolver
+
+Qualified name: <code>Meridian.Ui.Shared.Services.RejectingReportingRecipientDestinationResolver</code>. Kind: `class`.
+
+Source: [src/Meridian.Ui.Shared/Services/ReportingSecureDistributionApplicationService.cs:164](../../../../src/Meridian.Ui.Shared/Services/ReportingSecureDistributionApplicationService.cs#L164).
+
+Refuses recipient destination resolution when no configured resolver is available.
+
+```csharp
+public sealed class RejectingReportingRecipientDestinationResolver : IReportingRecipientDestinationResolver
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public bool IsConfigured =&gt; …;</code> | [src/Meridian.Ui.Shared/Services/ReportingSecureDistributionApplicationService.cs:166](../../../../src/Meridian.Ui.Shared/Services/ReportingSecureDistributionApplicationService.cs#L166) |  |
+| <code>public ValueTask&lt;string?&gt; ResolveDestinationAsync(ReportingRecipientDestinationRequest request, CancellationToken cancellationToken = default);</code> | [src/Meridian.Ui.Shared/Services/ReportingSecureDistributionApplicationService.cs:168](../../../../src/Meridian.Ui.Shared/Services/ReportingSecureDistributionApplicationService.cs#L168) |  |
+
 ## ReportingAccessGrantService
 
 Qualified name: <code>Meridian.Ui.Shared.Services.ReportingAccessGrantService</code>. Kind: `class`.
@@ -712,106 +808,3 @@ Exact rendered bytes supplied by the reporting renderer. The vault clones these 
 ```csharp
 public sealed record ReportingRenderedArtifact(string ArtifactId, string FileName, string ContentType, ReadOnlyMemory<byte> Content);
 ```
-
-## ReportingRestatementCertificationInput
-
-Qualified name: <code>Meridian.Ui.Shared.Services.ReportingRestatementCertificationInput</code>. Kind: `record`.
-
-Source: [src/Meridian.Ui.Shared/Services/ReportingGovernanceCoordinatorService.cs:168](../../../../src/Meridian.Ui.Shared/Services/ReportingGovernanceCoordinatorService.cs#L168).
-
-Inputs from server-owned read models used to certify a replacement snapshot. Dataset rows, source identity, template metadata, and access context must not be populated from an HTTP body.
-
-```csharp
-public sealed record ReportingRestatementCertificationInput(ReportingTemplateMetadata Template, ReportingRunReadinessDto Readiness, ReportAccessQueryContext AccessContext);
-```
-
-## ReportingRetainedManifestArtifactDescriptor
-
-Qualified name: <code>Meridian.Ui.Shared.Services.ReportingRetainedManifestArtifactDescriptor</code>. Kind: `record`.
-
-Source: [src/Meridian.Ui.Shared/Services/ReportingCertifiedArtifactProducer.cs:22](../../../../src/Meridian.Ui.Shared/Services/ReportingCertifiedArtifactProducer.cs#L22).
-
-Hash and byte-length declaration embedded in the retained manifest. The manifest entry itself intentionally has no hash/length to avoid a circular self-hash; its exact hash and length are authoritatively carried by the immutable package catalog.
-
-```csharp
-public sealed record ReportingRetainedManifestArtifactDescriptor(string ArtifactId, string FileName, string ContentType, long? ByteLength, string? ContentHashSha256);
-```
-
-## ReportingRetainedManifestDocument
-
-Qualified name: <code>Meridian.Ui.Shared.Services.ReportingRetainedManifestDocument</code>. Kind: `record`.
-
-Source: [src/Meridian.Ui.Shared/Services/ReportingCertifiedArtifactProducer.cs:33](../../../../src/Meridian.Ui.Shared/Services/ReportingCertifiedArtifactProducer.cs#L33).
-
-Canonical manifest bytes retained alongside every governed reporting package. This document is deliberately sufficient to validate release without consulting the mutable orchestration store.
-
-```csharp
-public sealed record ReportingRetainedManifestDocument(string SchemaVersion, string RunId, string SeriesId, string TemplateId, VersionedReportTemplateIdDto ResolvedTemplate, DateOnly AsOfDate, string ParametersCanonicalJson, string ParametersHash, ReportingOperationalScope Scope, ReportingAccessScope Access, ReportingCertifiedSnapshotScope Snapshot, ReportingAuthoritativeSourceCheckpoint AuthoritativeSource, ReportingRunReadinessDto Readiness, ImmutableArray<ReportingSectionManifest> Sections, int CertifiedDatasetRowCount, string CertifiedDatasetHashSha256, ImmutableArray<ReportingRetainedManifestArtifactDescriptor> Artifacts);
-```
-
-## ReportingRunCertificationService
-
-Qualified name: <code>Meridian.Ui.Shared.Services.ReportingRunCertificationService</code>. Kind: `class`.
-
-Source: [src/Meridian.Ui.Shared/Services/ReportingRunCertificationService.cs:24](../../../../src/Meridian.Ui.Shared/Services/ReportingRunCertificationService.cs#L24).
-
-Freezes the exact durable source rows, normalized parameters, readiness evidence, and authority scope before orchestration. Caller/workflow rows are never accepted as certification input.
-
-```csharp
-public sealed class ReportingRunCertificationService
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public ReportingRunCertificationService(IReportingAuthoritativeSource? authoritativeSource = null, IReportingReconciliationEvidenceSource? reconciliationEvidenceSource = null);</code> | [src/Meridian.Ui.Shared/Services/ReportingRunCertificationService.cs:29](../../../../src/Meridian.Ui.Shared/Services/ReportingRunCertificationService.cs#L29) |  |
-| <code>public async ValueTask&lt;CertifiedReportingRunContext&gt; CertifyAsync(ReportingTemplateMetadata template, ReportingRunReadinessDto readiness, ReportAccessQueryContext accessContext, CancellationToken cancellationToken = default);</code> | [src/Meridian.Ui.Shared/Services/ReportingRunCertificationService.cs:37](../../../../src/Meridian.Ui.Shared/Services/ReportingRunCertificationService.cs#L37) |  |
-| <code>public async ValueTask RevalidateForReleaseAsync(ReportingRunParametersDto parameters, string templateId, ReportingAuthoritativeSourceCheckpoint certifiedSource, ReportingCertifiedSnapshotScope certifiedSnapshot, ReportAccessQueryContext accessContext, CancellationToken cancellationToken = default);</code> | [src/Meridian.Ui.Shared/Services/ReportingRunCertificationService.cs:278](../../../../src/Meridian.Ui.Shared/Services/ReportingRunCertificationService.cs#L278) | Rechecks the exact authoritative source and canonical reconciliation queue immediately before final release. Approval of a frozen snapshot must not allow a later queue mutation or ledger change to pass on stale certification. |
-| <code>public ReportingReadinessReceipt BuildGovernanceReadiness(string runId, CertifiedReportingRunContext certified, ReportingRunReadinessDto readiness);</code> | [src/Meridian.Ui.Shared/Services/ReportingRunCertificationService.cs:420](../../../../src/Meridian.Ui.Shared/Services/ReportingRunCertificationService.cs#L420) |  |
-
-## ReportingRunCommandService
-
-Qualified name: <code>Meridian.Ui.Shared.Services.ReportingRunCommandService</code>. Kind: `class`.
-
-Source: [src/Meridian.Ui.Shared/Services/ReportingRunCommandService.cs:11](../../../../src/Meridian.Ui.Shared/Services/ReportingRunCommandService.cs#L11).
-
-Runs reporting requests after readiness checks and retains their output and audit evidence.
-
-```csharp
-public sealed partial class ReportingRunCommandService
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public ReportingRunCommandService(IReportingOrchestrationService orchestrationService, IReportingTemplateCatalog templateCatalog, GovernedReportingTemplateCatalog? governedTemplateCatalog = null, ReportWriterDatasetSourceService? datasetSourceService = null, ReportingRunReadinessService? readinessService = null, ReportingRunCertificationService? certificationService = null, IReportingGovernanceEndpointCoordinator? governanceCoordinator = null, IReportingDeploymentReadinessService? deploymentReadinessService = null, IReportingRunStore? runStore = null);</code> | [src/Meridian.Ui.Shared/Services/ReportingRunCommandService.cs:23](../../../../src/Meridian.Ui.Shared/Services/ReportingRunCommandService.cs#L23) |  |
-| <code>public Task&lt;ReportingRunResultDto&gt; RunAsync(ReportingRunRequestDto request, string fallbackActor, CancellationToken cancellationToken = default) =&gt; …;</code> | [src/Meridian.Ui.Shared/Services/ReportingRunCommandService.cs:47](../../../../src/Meridian.Ui.Shared/Services/ReportingRunCommandService.cs#L47) |  |
-| <code>public Task&lt;ReportingRunResultDto&gt; RunAsync(ReportingRunRequestDto request, string fallbackActor, ReportAccessQueryContext? accessContext, CancellationToken cancellationToken = default) =&gt; …;</code> | [src/Meridian.Ui.Shared/Services/ReportingRunCommandService.cs:53](../../../../src/Meridian.Ui.Shared/Services/ReportingRunCommandService.cs#L53) |  |
-| <code>public Task&lt;ReportingRunResultDto&gt; RunAsync(ReportingRunRequestDto request, string fallbackActor, ReportAccessQueryContext? accessContext, ReportingGovernanceCallerContext? governanceCaller, CancellationToken cancellationToken = default) =&gt; …;</code> | [src/Meridian.Ui.Shared/Services/ReportingRunCommandService.cs:70](../../../../src/Meridian.Ui.Shared/Services/ReportingRunCommandService.cs#L70) | Executes and immediately reconciles a tenant-bound run into the canonical governed Draft. The method does not return a successful strict-mode result until exact artifacts have been retained and the governance aggregate is Succeeded/Draft. |
-
-Source: [src/Meridian.Ui.Shared/Services/ReportingRunCommandService.Operations.cs:18](../../../../src/Meridian.Ui.Shared/Services/ReportingRunCommandService.Operations.cs#L18).
-
-```csharp
-public sealed partial class ReportingRunCommandService
-```
-
-## ReportingRunDeploymentNotReadyException
-
-Qualified name: <code>Meridian.Ui.Shared.Services.ReportingRunDeploymentNotReadyException</code>. Kind: `class`.
-
-Source: [src/Meridian.Ui.Shared/Services/ReportingRunCommandService.cs:629](../../../../src/Meridian.Ui.Shared/Services/ReportingRunCommandService.cs#L629).
-
-Indicates that reporting deployment capability is unavailable for the requested run.
-
-```csharp
-public sealed class ReportingRunDeploymentNotReadyException : InvalidOperationException
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public ReportingRunDeploymentNotReadyException(string message, ReportingDeploymentCapabilityDto? capability, Exception? innerException = null) : base(message, innerException);</code> | [src/Meridian.Ui.Shared/Services/ReportingRunCommandService.cs:631](../../../../src/Meridian.Ui.Shared/Services/ReportingRunCommandService.cs#L631) |  |
-| <code>public ReportingDeploymentCapabilityDto? Capability { get; }</code> | [src/Meridian.Ui.Shared/Services/ReportingRunCommandService.cs:640](../../../../src/Meridian.Ui.Shared/Services/ReportingRunCommandService.cs#L640) |  |

@@ -6,6 +6,78 @@
 
 Each entry retains source-declared members and XML summaries. See the index for lexical scope limitations.
 
+## RunCapitalCallDefaultInterestDraftIntakeRequest
+
+Qualified name: <code>Meridian.Ui.Shared.Services.RunCapitalCallDefaultInterestDraftIntakeRequest</code>. Kind: `record`.
+
+Source: [src/Meridian.Ui.Shared/Services/PrivateCapitalEventIntakes.cs:28](../../../../src/Meridian.Ui.Shared/Services/PrivateCapitalEventIntakes.cs#L28).
+
+Accrue default interest on the unfunded part of a posted capital call through a date.
+
+```csharp
+public sealed record RunCapitalCallDefaultInterestDraftIntakeRequest(string FundProfileId, string Currency, string Actor, string CallId, DateOnly AccrueThrough, IReadOnlyList<CapitalCallDefaultTermsInput> Defaults, Guid? LedgerBookId = null, string? PeriodId = null, string? EntityId = null, string? TenantId = null, string? CompanyId = null, DateTimeOffset? AsOf = null);
+```
+
+## RunCapitalCallFundingDraftIntakeRequest
+
+Qualified name: <code>Meridian.Ui.Shared.Services.RunCapitalCallFundingDraftIntakeRequest</code>. Kind: `record`.
+
+Source: [src/Meridian.Ui.Shared/Services/CapitalCallFundingIntake.cs:30](../../../../src/Meridian.Ui.Shared/Services/CapitalCallFundingIntake.cs#L30).
+
+Request to record LP cash receipts against an issued capital call and land the per-LP funding drafts (Dr Cash / Cr Capital Call Receivable) in the manual journal workbench queue. Drafts flow through the same governed submit → approve → post lifecycle as every other automated intake lane; this run never posts anything, and partial funding leaves the receivable open.
+
+```csharp
+public sealed record RunCapitalCallFundingDraftIntakeRequest(string FundProfileId, string Currency, string Actor, string CallId, DateOnly ReceivedDate, IReadOnlyList<CapitalCallFundingInput> Fundings, Guid? LedgerBookId = null, string? PeriodId = null, string? EntityId = null, string? TenantId = null, string? CompanyId = null, DateTimeOffset? AsOf = null);
+```
+
+## RunCapitalCallIssuanceDraftIntakeRequest
+
+Qualified name: <code>Meridian.Ui.Shared.Services.RunCapitalCallIssuanceDraftIntakeRequest</code>. Kind: `record`.
+
+Source: [src/Meridian.Ui.Shared/Services/CapitalCallIssuanceIntake.cs:32](../../../../src/Meridian.Ui.Shared/Services/CapitalCallIssuanceIntake.cs#L32).
+
+Request to plan a fund-level capital call over the supplied commitment register and land the per-LP issuance drafts in the manual journal workbench queue. Drafts flow through the same governed submit → approve → post lifecycle as every other automated intake lane; this run never posts anything.
+
+```csharp
+public sealed record RunCapitalCallIssuanceDraftIntakeRequest(string FundProfileId, string Currency, string Actor, string CallId, decimal AmountToCall, DateOnly NoticeDate, DateOnly DueDate, IReadOnlyList<CapitalCallCommitmentInput> Commitments, CapitalCallAllocationBasis AllocationBasis = CapitalCallAllocationBasis.ProRataByUncalled, string? Purpose = null, Guid? LedgerBookId = null, string? PeriodId = null, string? EntityId = null, string? TenantId = null, string? CompanyId = null, DateTimeOffset? AsOf = null);
+```
+
+## RunDailyMarkToMarketDraftIntakeRequest
+
+Qualified name: <code>Meridian.Ui.Shared.Services.RunDailyMarkToMarketDraftIntakeRequest</code>. Kind: `record`.
+
+Source: [src/Meridian.Ui.Shared/Services/AutomatedJournalIntakeRunner.cs:74](../../../../src/Meridian.Ui.Shared/Services/AutomatedJournalIntakeRunner.cs#L74).
+
+Explicitly governed end-of-day valuation request. Prices are resolved server-side from the registered historical provider chain; callers provide positions and policy, never the closing prices that enter the books.
+
+```csharp
+public sealed record RunDailyMarkToMarketDraftIntakeRequest(string FundProfileId, string Currency, string Actor, Guid LedgerBookId, Guid PeriodId, DateTimeOffset AsOf, IReadOnlyList<MarkToMarketPosition> Positions, string PolicyId, string PolicyName, string ValuationMethod, string PolicyApprovedBy, DateTimeOffset PolicyApprovedAtUtc, string Reason, int MaximumMarkAgeDays = 3, DailyPortfolioPriceConfidence MinimumConfidence = DailyPortfolioPriceConfidence.Medium, bool RequireCompleteCoverage = true, string? EntityId = null, string? TenantId = null, string? CompanyId = null, string? BatchCorrelationId = null, string? ScheduleId = null);
+```
+
+## RunDistributionDeclarationDraftIntakeRequest
+
+Qualified name: <code>Meridian.Ui.Shared.Services.RunDistributionDeclarationDraftIntakeRequest</code>. Kind: `record`.
+
+Source: [src/Meridian.Ui.Shared/Services/PrivateCapitalEventIntakes.cs:55](../../../../src/Meridian.Ui.Shared/Services/PrivateCapitalEventIntakes.cs#L55).
+
+Declare a distribution and split it through the European waterfall for each investor.
+
+```csharp
+public sealed record RunDistributionDeclarationDraftIntakeRequest(string FundProfileId, string Currency, string Actor, string DistributionId, DateOnly EffectiveDate, decimal CarryRate, decimal CatchUpRate, IReadOnlyList<DistributionInvestorInput> Investors, Guid? LedgerBookId = null, string? PeriodId = null, string? EntityId = null, string? TenantId = null, string? CompanyId = null, DateTimeOffset? AsOf = null);
+```
+
+## RunDividendDraftIntakeRequest
+
+Qualified name: <code>Meridian.Ui.Shared.Services.RunDividendDraftIntakeRequest</code>. Kind: `record`.
+
+Source: [src/Meridian.Ui.Shared/Services/AutomatedJournalIntakeRunner.cs:14](../../../../src/Meridian.Ui.Shared/Services/AutomatedJournalIntakeRunner.cs#L14).
+
+Request to produce dividend events from Security Master corporate actions and land them in the manual journal workbench queue for the fund profile.
+
+```csharp
+public sealed record RunDividendDraftIntakeRequest(string FundProfileId, string Currency, string Actor, IReadOnlyList<DividendAccrualPosition> Positions, DateOnly WindowStart, DateOnly WindowEnd, Guid? LedgerBookId = null, string? PeriodId = null, string? EntityId = null, string? TenantId = null, string? CompanyId = null, decimal WithholdingTaxRate = 0m, DateTimeOffset? AsOf = null, decimal MinimumEvidenceConfidence = 0.75m, int MaximumPositionAgeDays = 7);
+```
+
 ## RunFeeAccrualDraftIntakeRequest
 
 Qualified name: <code>Meridian.Ui.Shared.Services.RunFeeAccrualDraftIntakeRequest</code>. Kind: `record`.
@@ -18,6 +90,18 @@ Request to accrue period fees from fund fee terms and land the drafts in the man
 public sealed record RunFeeAccrualDraftIntakeRequest(string FundProfileId, string Currency, string Actor, string PeriodId, decimal BeginningNav, decimal EndingNavBeforeFees, decimal HighWaterMark, decimal ManagementFeeRate, decimal PerformanceFeeRate, Guid? LedgerBookId = null, string? EntityId = null, string? TenantId = null, string? CompanyId = null, DateTimeOffset? AsOf = null, IReadOnlyList<string>? EvidenceLinks = null, DateTimeOffset? EvidenceRetainedAtUtc = null, AutomatedJournalCapitalAccountReconciliationDto? CapitalAccountReconciliation = null, decimal MinimumCapitalAccountConfidence = 0.90m);
 ```
 
+## RunPartnershipWaterfallDraftIntakeRequest
+
+Qualified name: <code>Meridian.Ui.Shared.Services.RunPartnershipWaterfallDraftIntakeRequest</code>. Kind: `record`.
+
+Source: [src/Meridian.Ui.Shared/Services/AutomatedJournalIntakeRunner.PartnershipWaterfall.cs:24](../../../../src/Meridian.Ui.Shared/Services/AutomatedJournalIntakeRunner.PartnershipWaterfall.cs#L24).
+
+Request to allocate a soft-closed period&#x27;s distributable profit from retained earnings to partners&#x27; capital through ordered waterfall tiers. The allocation is projected server-side and may not exceed the retained earnings the period&#x27;s close left in the named account.
+
+```csharp
+public sealed record RunPartnershipWaterfallDraftIntakeRequest(string FundProfileId, Guid PeriodId, string Actor, decimal DistributableProfit, IReadOnlyList<PartnershipWaterfallInvestorRequest> Investors, IReadOnlyList<PartnershipWaterfallTierRequest> Tiers, string? RetainedEarningsFinancialAccountId = null, Guid? LedgerBookId = null, string? Description = null, string? EntityId = null, string? TenantId = null, string? CompanyId = null);
+```
+
 ## RunPeriodCloseDraftIntakeRequest
 
 Qualified name: <code>Meridian.Ui.Shared.Services.RunPeriodCloseDraftIntakeRequest</code>. Kind: `record`.
@@ -28,6 +112,18 @@ Request to project period-close closing entries from a closed ledger period&#x27
 
 ```csharp
 public sealed record RunPeriodCloseDraftIntakeRequest(string FundProfileId, string Currency, string Actor, Guid PeriodId, Guid? LedgerBookId = null, string? EntityId = null, string? TenantId = null, string? CompanyId = null);
+```
+
+## RunShortCarryDraftIntakeRequest
+
+Qualified name: <code>Meridian.Ui.Shared.Services.RunShortCarryDraftIntakeRequest</code>. Kind: `record`.
+
+Source: [src/Meridian.Ui.Shared/Services/AutomatedJournalIntakeRunner.ShortCarry.cs:13](../../../../src/Meridian.Ui.Shared/Services/AutomatedJournalIntakeRunner.ShortCarry.cs#L13).
+
+Request to queue one reviewed short carrying charge (stock borrow fee or payment in lieu) as a governed workbench draft. The charge is calculated server-side from the retained instruction; callers never supply the journal amount or lines.
+
+```csharp
+public sealed record RunShortCarryDraftIntakeRequest(string FundProfileId, Guid LedgerBookId, string Actor, ShortCarryInstruction Instruction, string? PeriodId = null, string? EntityId = null, string? TenantId = null, string? CompanyId = null);
 ```
 
 ## SecurePortalReportingDeliveryTransport
@@ -751,149 +847,3 @@ Declared public members:
 | Declaration | Source | Summary |
 | --- | --- | --- |
 | <code>public async Task&lt;ManualJournalEntryDraftDto&gt; PrepareAsync(Guid accountId, ReconciliationBreakQueueScope access, PrepareThreeWayAdjustmentRequestDto request, string actor, IReadOnlyList&lt;string&gt;? principalIds = null, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/ThreeWayAdjustmentDraftService.cs:24](../../../../src/Meridian.Ui.Shared/Services/ThreeWayAdjustmentDraftService.cs#L24) |  |
-
-## ThreeWayAdjustmentProposalBuilder
-
-Qualified name: <code>Meridian.Ui.Shared.Services.ThreeWayAdjustmentProposalBuilder</code>. Kind: `class`.
-
-Source: [src/Meridian.Ui.Shared/Services/ThreeWayAdjustmentProposalBuilder.cs:8](../../../../src/Meridian.Ui.Shared/Services/ThreeWayAdjustmentProposalBuilder.cs#L8).
-
-Evidence-backed suggestions only; an unexplained cash residual never creates a journal.
-
-```csharp
-public static class ThreeWayAdjustmentProposalBuilder
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public static IReadOnlyList&lt;ThreeWayAdjustmentProposalDto&gt; Build(IReadOnlyList&lt;ThreeWaySourceSnapshotDto&gt; sources, IReadOnlyList&lt;ThreeWayReconciliationCheckDto&gt; checks, DateTimeOffset cutoff);</code> | [src/Meridian.Ui.Shared/Services/ThreeWayAdjustmentProposalBuilder.cs:10](../../../../src/Meridian.Ui.Shared/Services/ThreeWayAdjustmentProposalBuilder.cs#L10) |  |
-
-## ThreeWayReconciliationComparer
-
-Qualified name: <code>Meridian.Ui.Shared.Services.ThreeWayReconciliationComparer</code>. Kind: `class`.
-
-Source: [src/Meridian.Ui.Shared/Services/ThreeWayReconciliationComparer.cs:6](../../../../src/Meridian.Ui.Shared/Services/ThreeWayReconciliationComparer.cs#L6).
-
-Compares independent retained operands; coverage and comparability are not zero balances.
-
-```csharp
-public static class ThreeWayReconciliationComparer
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public static IReadOnlyList&lt;ThreeWayReconciliationCheckDto&gt; Compare(IReadOnlyList&lt;ThreeWaySourceSnapshotDto&gt; sources, DateTimeOffset cutoffUtc, TimeSpan maximumAge, TimeSpan maximumDrift);</code> | [src/Meridian.Ui.Shared/Services/ThreeWayReconciliationComparer.cs:8](../../../../src/Meridian.Ui.Shared/Services/ThreeWayReconciliationComparer.cs#L8) |  |
-
-## ThreeWayReconciliationOptions
-
-Qualified name: <code>Meridian.Ui.Shared.Services.ThreeWayReconciliationOptions</code>. Kind: `class`.
-
-Source: [src/Meridian.Ui.Shared/Services/ThreeWayReconciliationOptions.cs:14](../../../../src/Meridian.Ui.Shared/Services/ThreeWayReconciliationOptions.cs#L14).
-
-```csharp
-public sealed class ThreeWayReconciliationOptions
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public const string SectionKey = &quot;Reconciliation:ThreeWay&quot;;</code> | [src/Meridian.Ui.Shared/Services/ThreeWayReconciliationOptions.cs:16](../../../../src/Meridian.Ui.Shared/Services/ThreeWayReconciliationOptions.cs#L16) |  |
-| <code>public const string SupportedBasisConvention = &quot;GrossTradeValueFeesExpensed&quot;;</code> | [src/Meridian.Ui.Shared/Services/ThreeWayReconciliationOptions.cs:17](../../../../src/Meridian.Ui.Shared/Services/ThreeWayReconciliationOptions.cs#L17) |  |
-| <code>public string RootDirectory { get; set; } = string.Empty;</code> | [src/Meridian.Ui.Shared/Services/ThreeWayReconciliationOptions.cs:18](../../../../src/Meridian.Ui.Shared/Services/ThreeWayReconciliationOptions.cs#L18) |  |
-| <code>public TimeSpan MaximumSourceAge { get; set; } = TimeSpan.FromMinutes(30);</code> | [src/Meridian.Ui.Shared/Services/ThreeWayReconciliationOptions.cs:19](../../../../src/Meridian.Ui.Shared/Services/ThreeWayReconciliationOptions.cs#L19) |  |
-| <code>public TimeSpan MaximumSourceDrift { get; set; } = TimeSpan.FromMinutes(5);</code> | [src/Meridian.Ui.Shared/Services/ThreeWayReconciliationOptions.cs:20](../../../../src/Meridian.Ui.Shared/Services/ThreeWayReconciliationOptions.cs#L20) |  |
-| <code>public string BrokerCostBasisConvention { get; set; } = &quot;Unknown&quot;;</code> | [src/Meridian.Ui.Shared/Services/ThreeWayReconciliationOptions.cs:22](../../../../src/Meridian.Ui.Shared/Services/ThreeWayReconciliationOptions.cs#L22) |  |
-| <code>public string CashAccountPath { get; set; } = string.Empty;</code> | [src/Meridian.Ui.Shared/Services/ThreeWayReconciliationOptions.cs:23](../../../../src/Meridian.Ui.Shared/Services/ThreeWayReconciliationOptions.cs#L23) |  |
-| <code>public string FeeExpenseAccountPath { get; set; } = string.Empty;</code> | [src/Meridian.Ui.Shared/Services/ThreeWayReconciliationOptions.cs:24](../../../../src/Meridian.Ui.Shared/Services/ThreeWayReconciliationOptions.cs#L24) |  |
-| <code>public TimeOnly DailyRunAfterUtc { get; set; } = new (0, 15);</code> | [src/Meridian.Ui.Shared/Services/ThreeWayReconciliationOptions.cs:25](../../../../src/Meridian.Ui.Shared/Services/ThreeWayReconciliationOptions.cs#L25) |  |
-| <code>public IReadOnlyList&lt;ThreeWayReconciliationSchedule&gt; Schedules { get; set; } = [];</code> | [src/Meridian.Ui.Shared/Services/ThreeWayReconciliationOptions.cs:26](../../../../src/Meridian.Ui.Shared/Services/ThreeWayReconciliationOptions.cs#L26) |  |
-
-## ThreeWayReconciliationSchedule
-
-Qualified name: <code>Meridian.Ui.Shared.Services.ThreeWayReconciliationSchedule</code>. Kind: `record`.
-
-Source: [src/Meridian.Ui.Shared/Services/ThreeWayReconciliationOptions.cs:6](../../../../src/Meridian.Ui.Shared/Services/ThreeWayReconciliationOptions.cs#L6).
-
-Explicit daily scope configuration; no account or authority is discovered implicitly.
-
-```csharp
-public sealed record ThreeWayReconciliationSchedule(string TenantId, string CompanyId, Guid FinancialAccountId, Guid LedgerBookId, Guid AccountingPeriodId, bool Enabled = false);
-```
-
-## ThreeWayReconciliationScheduleRunner
-
-Qualified name: <code>Meridian.Ui.Shared.Services.ThreeWayReconciliationScheduleRunner</code>. Kind: `class`.
-
-Source: [src/Meridian.Ui.Shared/Services/ThreeWayReconciliationServiceRegistration.cs:35](../../../../src/Meridian.Ui.Shared/Services/ThreeWayReconciliationServiceRegistration.cs#L35).
-
-Uses the existing shared scheduler tick; retains one operation per configured scope/day.
-
-```csharp
-public sealed class ThreeWayReconciliationScheduleRunner(IThreeWayReconciliationSourceReader sources, ThreeWayReconciliationService reconciliation, ThreeWayReconciliationOptions options, ILogger<ThreeWayReconciliationScheduleRunner> logger)
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public async Task&lt;int&gt; RunDueAsync(DateTimeOffset nowUtc, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/ThreeWayReconciliationServiceRegistration.cs:41](../../../../src/Meridian.Ui.Shared/Services/ThreeWayReconciliationServiceRegistration.cs#L41) |  |
-
-## ThreeWayReconciliationService
-
-Qualified name: <code>Meridian.Ui.Shared.Services.ThreeWayReconciliationService</code>. Kind: `class`.
-
-Source: [src/Meridian.Ui.Shared/Services/ThreeWayReconciliationService.cs:10](../../../../src/Meridian.Ui.Shared/Services/ThreeWayReconciliationService.cs#L10).
-
-Retains source operands and routes discrepancies into existing governed casework.
-
-```csharp
-public sealed class ThreeWayReconciliationService(IThreeWayReconciliationSourceReader sources, FileThreeWayReconciliationEvidenceStore store, IReconciliationBreakQueueRepository queue, ThreeWayReconciliationOptions options, TimeProvider? timeProvider = null)
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public async Task&lt;ThreeWayReconciliationResultDto&gt; RunAsync(Guid accountId, ReconciliationBreakQueueScope access, ThreeWayReconciliationRequestDto request, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/ThreeWayReconciliationService.cs:19](../../../../src/Meridian.Ui.Shared/Services/ThreeWayReconciliationService.cs#L19) |  |
-| <code>public async Task&lt;ThreeWayReconciliationResultDto?&gt; GetLatestAsync(Guid accountId, ReconciliationBreakQueueScope access, Guid bookId, Guid periodId, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/ThreeWayReconciliationService.cs:69](../../../../src/Meridian.Ui.Shared/Services/ThreeWayReconciliationService.cs#L69) |  |
-
-## ThreeWayReconciliationServiceRegistration
-
-Qualified name: <code>Meridian.Ui.Shared.Services.ThreeWayReconciliationServiceRegistration</code>. Kind: `class`.
-
-Source: [src/Meridian.Ui.Shared/Services/ThreeWayReconciliationServiceRegistration.cs:10](../../../../src/Meridian.Ui.Shared/Services/ThreeWayReconciliationServiceRegistration.cs#L10).
-
-```csharp
-public static class ThreeWayReconciliationServiceRegistration
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public static IServiceCollection AddThreeWayReconciliationServices(this IServiceCollection services, IConfiguration? configuration, Func&lt;IServiceProvider, string&gt; rootDirectory);</code> | [src/Meridian.Ui.Shared/Services/ThreeWayReconciliationServiceRegistration.cs:12](../../../../src/Meridian.Ui.Shared/Services/ThreeWayReconciliationServiceRegistration.cs#L12) |  |
-
-## ThreeWayReconciliationSourceReader
-
-Qualified name: <code>Meridian.Ui.Shared.Services.ThreeWayReconciliationSourceReader</code>. Kind: `class`.
-
-Source: [src/Meridian.Ui.Shared/Services/ThreeWayReconciliationSourceReader.cs:20](../../../../src/Meridian.Ui.Shared/Services/ThreeWayReconciliationSourceReader.cs#L20).
-
-Reads posted journal/lot truth, independent paper-OMS snapshots and retained broker observations. The broker-backed legacy IPortfolioState is deliberately not an OMS source.
-
-```csharp
-public sealed class ThreeWayReconciliationSourceReader(BrokeragePortfolioSyncService brokerage, FileThreeWayReconciliationEvidenceStore evidence, ThreeWayReconciliationOptions options, IAccountQueryService? accounts = null, ILedgerJournalStore? ledger = null, IFundProfileTenancyRegistry? tenancy = null, PaperTradingPortfolio? oms = null, ISecurityResolver? securities = null, TimeProvider? timeProvider = null) : IThreeWayReconciliationSourceReader
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public async Task&lt;ThreeWayReconciliationScopeDto&gt; AuthorizeAsync(Guid accountId, ReconciliationBreakQueueScope accessScope, Guid ledgerBookId, Guid periodId, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/ThreeWayReconciliationSourceReader.cs:33](../../../../src/Meridian.Ui.Shared/Services/ThreeWayReconciliationSourceReader.cs#L33) |  |
-| <code>public async Task CaptureAsync(ThreeWayReconciliationScopeDto scope, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/ThreeWayReconciliationSourceReader.cs:58](../../../../src/Meridian.Ui.Shared/Services/ThreeWayReconciliationSourceReader.cs#L58) |  |
-| <code>public async Task&lt;IReadOnlyList&lt;ThreeWaySourceSnapshotDto&gt;&gt; ReadAsync(ThreeWayReconciliationScopeDto scope, DateTimeOffset cutoffUtc, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/ThreeWayReconciliationSourceReader.cs:116](../../../../src/Meridian.Ui.Shared/Services/ThreeWayReconciliationSourceReader.cs#L116) |  |

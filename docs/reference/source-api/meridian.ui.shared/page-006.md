@@ -6,6 +6,73 @@
 
 Each entry retains source-declared members and XML summaries. See the index for lexical scope limitations.
 
+## IEvidenceArtifactStore
+
+Qualified name: <code>Meridian.Ui.Shared.Evidence.IEvidenceArtifactStore</code>. Kind: `interface`.
+
+Source: [src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.cs:16](../../../../src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.cs#L16).
+
+Stores and retrieves retained evidence artifacts, scoped documents, and their review history.
+
+```csharp
+public interface IEvidenceArtifactStore
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>Task&lt;EvidencePacketExportResponse&gt; WriteManifestAsync(EvidencePacketDto packet, EvidencePacketExportRequest request, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.cs:18](../../../../src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.cs#L18) |  |
+| <code>Task&lt;EvidenceVaultIntakeResponseDto&gt; WriteIntakeArtifactAsync(EvidenceVaultIntakeRequestDto request, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.cs:22](../../../../src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.cs#L22) |  |
+| <code>Task&lt;EvidenceManifestFile?&gt; TryOpenManifestAsync(string subjectKind, string subjectId, string fileName, string tenantId, string scope, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.cs:26](../../../../src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.cs#L26) |  |
+| <code>Task&lt;EvidenceManifestFile?&gt; TryOpenManifestByVaultIdAsync(string vaultId, string tenantId, string scope, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.cs:35](../../../../src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.cs#L35) |  |
+| <code>Task&lt;EvidenceVaultIdentityDto?&gt; TryGetVaultIdentityAsync(string vaultId, string tenantId, string scope, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.cs:42](../../../../src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.cs#L42) |  |
+| <code>Task&lt;bool&gt; VerifyRetainedContentAsync(string vaultId, string tenantId, string scope, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.cs:50](../../../../src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.cs#L50) | Verifies the retained source bytes, not just the manifest or index identity. |
+| <code>Task&lt;EvidenceManifestFile?&gt; TryOpenDocumentContentAsync(string vaultId, string documentId, string tenantId, string scope, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.cs:54](../../../../src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.cs#L54) | Opens the exact scoped document bytes after manifest, document and content verification. |
+| <code>Task&lt;bool&gt; VerifyDocumentContentAsync(string vaultId, string documentId, string artifactId, string contentHashSha256, string tenantId, string scope, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.cs:58](../../../../src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.cs#L58) | Streams and verifies one exact pinned artifact within the vault&#x27;s configured document limits. |
+| <code>Task&lt;IReadOnlyList&lt;EvidenceVaultIdentityDto&gt;&gt; FindByLinkageAsync(EvidenceVaultLookupRequestDto request, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.cs:61](../../../../src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.cs#L61) |  |
+| <code>Task&lt;IReadOnlyList&lt;EvidenceVaultRequestListEntryDto&gt;&gt; ListRequestListsAsync(EvidenceVaultRequestListQueryDto query, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.cs:65](../../../../src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.cs#L65) |  |
+| <code>Task&lt;IReadOnlyList&lt;EvidenceVaultDocumentEntryDto&gt;&gt; ListDocumentsAsync(EvidenceVaultDocumentQueryDto query, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.cs:69](../../../../src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.cs#L69) |  |
+| <code>Task&lt;EvidenceVaultDocumentReviewResponseDto?&gt; ReviewDocumentAsync(string vaultId, string documentId, string tenantId, string scope, EvidenceVaultDocumentReviewRequestDto request, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.cs:73](../../../../src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.cs#L73) |  |
+
+## IEvidenceContributor
+
+Qualified name: <code>Meridian.Ui.Shared.Evidence.IEvidenceContributor</code>. Kind: `interface`.
+
+Source: [src/Meridian.Ui.Shared/Evidence/EvidenceContribution.cs:19](../../../../src/Meridian.Ui.Shared/Evidence/EvidenceContribution.cs#L19).
+
+Contributes evidence nodes and relationships for supported workflow subjects.
+
+```csharp
+public interface IEvidenceContributor
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>string ContributorId { get; }</code> | [src/Meridian.Ui.Shared/Evidence/EvidenceContribution.cs:21](../../../../src/Meridian.Ui.Shared/Evidence/EvidenceContribution.cs#L21) |  |
+| <code>bool Supports(EvidenceSubjectDto subject);</code> | [src/Meridian.Ui.Shared/Evidence/EvidenceContribution.cs:23](../../../../src/Meridian.Ui.Shared/Evidence/EvidenceContribution.cs#L23) |  |
+| <code>Task&lt;EvidenceContribution&gt; ContributeAsync(EvidenceContributionContext context);</code> | [src/Meridian.Ui.Shared/Evidence/EvidenceContribution.cs:25](../../../../src/Meridian.Ui.Shared/Evidence/EvidenceContribution.cs#L25) |  |
+
+## IEvidenceDocumentExtractor
+
+Qualified name: <code>Meridian.Ui.Shared.Evidence.IEvidenceDocumentExtractor</code>. Kind: `interface`.
+
+Source: [src/Meridian.Ui.Shared/Evidence/EvidenceDocumentExtraction.cs:8](../../../../src/Meridian.Ui.Shared/Evidence/EvidenceDocumentExtraction.cs#L8).
+
+Extracts reviewable fields and metadata from an Evidence Vault document.
+
+```csharp
+public interface IEvidenceDocumentExtractor
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>Task&lt;EvidenceDocumentExtractionResultDto&gt; ExtractAsync(EvidenceDocumentExtractionRequestDto request, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Evidence/EvidenceDocumentExtraction.cs:10](../../../../src/Meridian.Ui.Shared/Evidence/EvidenceDocumentExtraction.cs#L10) |  |
+
 ## IStatementImportEvidenceRetainer
 
 Qualified name: <code>Meridian.Ui.Shared.Evidence.IStatementImportEvidenceRetainer</code>. Kind: `interface`.
@@ -998,41 +1065,3 @@ Declared public members:
 | <code>public AccountingAuditChainAnchorException(string message, bool isIntegrityFailure = false, bool isUnsupportedSchemaVersion = false) : base(message);</code> | [src/Meridian.Ui.Shared/Services/AccountingAuditChainAnchor.cs:14](../../../../src/Meridian.Ui.Shared/Services/AccountingAuditChainAnchor.cs#L14) |  |
 | <code>public bool IsUnsupportedSchemaVersion { get; }</code> | [src/Meridian.Ui.Shared/Services/AccountingAuditChainAnchor.cs:28](../../../../src/Meridian.Ui.Shared/Services/AccountingAuditChainAnchor.cs#L28) | True when a journal line was written under a schema version this build does not implement, the expected state during a rolling upgrade or downgrade rather than evidence of tampering. |
 | <code>public bool IsIntegrityFailure { get; }</code> | [src/Meridian.Ui.Shared/Services/AccountingAuditChainAnchor.cs:34](../../../../src/Meridian.Ui.Shared/Services/AccountingAuditChainAnchor.cs#L34) | True when a readable journal line failed its own hash or predecessor binding: proven tampering with the head journal, as opposed to a line this build cannot read. |
-
-## AccountingAuditIntegrityService
-
-Qualified name: <code>Meridian.Ui.Shared.Services.AccountingAuditIntegrityService</code>. Kind: `class`.
-
-Source: [src/Meridian.Ui.Shared/Services/AccountingAuditIntegrityService.cs:20](../../../../src/Meridian.Ui.Shared/Services/AccountingAuditIntegrityService.cs#L20).
-
-Read-only verification tooling over every hash-chained accounting and ledger audit log the composition retains (W9-GOV-008 criterion three). Shared by the browser endpoint and available to the desktop shell so neither client derives its own integrity answer.
-
-```csharp
-public sealed class AccountingAuditIntegrityService(IAccountingActionAuditStore? accountingAuditStore, ILedgerEventAuditVerifier? ledgerEventAuditVerifier, TimeProvider? timeProvider = null)
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public async Task&lt;AccountingAuditIntegrityReportDto&gt; VerifyAsync(CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/AccountingAuditIntegrityService.cs:27](../../../../src/Meridian.Ui.Shared/Services/AccountingAuditIntegrityService.cs#L27) |  |
-
-## AccountingCertificationEvidenceResolutionRequest
-
-Qualified name: <code>Meridian.Ui.Shared.Services.AccountingCertificationEvidenceResolutionRequest</code>. Kind: `record`.
-
-Source: [src/Meridian.Ui.Shared/Services/AccountingProductionCertificationCommandService.cs:41](../../../../src/Meridian.Ui.Shared/Services/AccountingProductionCertificationCommandService.cs#L41).
-
-```csharp
-public sealed record AccountingCertificationEvidenceResolutionRequest(string TenantId, string CompanyId, string FundProfileId, Guid LedgerBookId, IReadOnlyList<string> EvidenceReferences);
-```
-
-## AccountingCertificationEvidenceSource
-
-Qualified name: <code>Meridian.Ui.Shared.Services.AccountingCertificationEvidenceSource</code>. Kind: `record`.
-
-Source: [src/Meridian.Ui.Shared/Services/AccountingProductionCertificationCommandService.cs:48](../../../../src/Meridian.Ui.Shared/Services/AccountingProductionCertificationCommandService.cs#L48).
-
-```csharp
-public sealed record AccountingCertificationEvidenceSource(string AuthorityReference, RetainedEvidenceIdentityDto Evidence, IReadOnlyList<AccountingWorkflowCertificationLaneKindDto> WorkflowLanes, IReadOnlyList<AccountingDimensionalCertificationLaneKindDto> DimensionalLanes, IReadOnlyList<AccountingTenantAdminCertificationLaneKindDto> TenantAdministrationLanes);
-```

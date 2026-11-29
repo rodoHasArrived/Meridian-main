@@ -6,6 +6,78 @@
 
 Each entry retains source-declared members and XML summaries. See the index for lexical scope limitations.
 
+## FileAccountingAuditChainAnchor
+
+Qualified name: <code>Meridian.Ui.Shared.Services.FileAccountingAuditChainAnchor</code>. Kind: `class`.
+
+Source: [src/Meridian.Ui.Shared/Services/AccountingAuditChainAnchor.cs:60](../../../../src/Meridian.Ui.Shared/Services/AccountingAuditChainAnchor.cs#L60).
+
+The monotonic head of a file-backed accounting audit chain, retained outside the snapshot it protects.
+
+```csharp
+public sealed class FileAccountingAuditChainAnchor
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public const int CurrentSchemaVersion = 2;</code> | [src/Meridian.Ui.Shared/Services/AccountingAuditChainAnchor.cs:70](../../../../src/Meridian.Ui.Shared/Services/AccountingAuditChainAnchor.cs#L70) | Anchor journal format version. |
+| <code>public FileAccountingAuditChainAnchor(string anchorPath);</code> | [src/Meridian.Ui.Shared/Services/AccountingAuditChainAnchor.cs:83](../../../../src/Meridian.Ui.Shared/Services/AccountingAuditChainAnchor.cs#L83) |  |
+| <code>public string AnchorPath { get; }</code> | [src/Meridian.Ui.Shared/Services/AccountingAuditChainAnchor.cs:90](../../../../src/Meridian.Ui.Shared/Services/AccountingAuditChainAnchor.cs#L90) | Full path of the head journal. |
+| <code>public static string AnchorPathFor(string snapshotPath);</code> | [src/Meridian.Ui.Shared/Services/AccountingAuditChainAnchor.cs:93](../../../../src/Meridian.Ui.Shared/Services/AccountingAuditChainAnchor.cs#L93) | The conventional journal path for a snapshot file. |
+| <code>public async Task&lt;AccountingAuditChainAnchorRecord?&gt; ReadHeadAsync(CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/AccountingAuditChainAnchor.cs:103](../../../../src/Meridian.Ui.Shared/Services/AccountingAuditChainAnchor.cs#L103) | Reads the current head, verifying the journal&#x27;s own hash chain first so a forged or edited line is rejected rather than trusted. Returns null when no append has ever been anchored. |
+| <code>public Task&lt;AccountingAuditChainAnchorRecord&gt; DeclareAsync(long sequence, string entryHash, long genesisSequence, int preChainEventCount, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Ui.Shared/Services/AccountingAuditChainAnchor.cs:113](../../../../src/Meridian.Ui.Shared/Services/AccountingAuditChainAnchor.cs#L113) | Records the intent to append sequence. Refuses a sequence that does not advance the journal, so a replayed or rewound append cannot quietly reuse a position. |
+| <code>public Task&lt;AccountingAuditChainAnchorRecord&gt; CommitAsync(long sequence, string entryHash, long genesisSequence, int preChainEventCount, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Ui.Shared/Services/AccountingAuditChainAnchor.cs:124](../../../../src/Meridian.Ui.Shared/Services/AccountingAuditChainAnchor.cs#L124) | Confirms that the snapshot carrying sequence was written. |
+
+## FileAccountingAuditPendingMarkerStore
+
+Qualified name: <code>Meridian.Ui.Shared.Services.FileAccountingAuditPendingMarkerStore</code>. Kind: `class`.
+
+Source: [src/Meridian.Ui.Shared/Services/FileAccountingAuditPendingMarkerStore.cs:20](../../../../src/Meridian.Ui.Shared/Services/FileAccountingAuditPendingMarkerStore.cs#L20).
+
+File-backed IAccountingAuditPendingMarkerStore: a small sidecar written atomically beside the accounting configuration snapshot.
+
+```csharp
+public sealed class FileAccountingAuditPendingMarkerStore : IAccountingAuditPendingMarkerStore
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public FileAccountingAuditPendingMarkerStore(string markerPath);</code> | [src/Meridian.Ui.Shared/Services/FileAccountingAuditPendingMarkerStore.cs:29](../../../../src/Meridian.Ui.Shared/Services/FileAccountingAuditPendingMarkerStore.cs#L29) |  |
+| <code>public string MarkerPath { get; }</code> | [src/Meridian.Ui.Shared/Services/FileAccountingAuditPendingMarkerStore.cs:36](../../../../src/Meridian.Ui.Shared/Services/FileAccountingAuditPendingMarkerStore.cs#L36) | Full path of the marker file. |
+| <code>public static string MarkerPathFor(string snapshotPath);</code> | [src/Meridian.Ui.Shared/Services/FileAccountingAuditPendingMarkerStore.cs:39](../../../../src/Meridian.Ui.Shared/Services/FileAccountingAuditPendingMarkerStore.cs#L39) | The conventional marker path for an accounting configuration snapshot. |
+| <code>public async Task&lt;AccountingAuditPendingMarker?&gt; ReadAsync(CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/FileAccountingAuditPendingMarkerStore.cs:45](../../../../src/Meridian.Ui.Shared/Services/FileAccountingAuditPendingMarkerStore.cs#L45) |  |
+| <code>public async Task WriteAsync(AccountingAuditPendingMarker marker, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/FileAccountingAuditPendingMarkerStore.cs:58](../../../../src/Meridian.Ui.Shared/Services/FileAccountingAuditPendingMarkerStore.cs#L58) |  |
+| <code>public async Task ClearAsync(Guid auditEventId, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/FileAccountingAuditPendingMarkerStore.cs:75](../../../../src/Meridian.Ui.Shared/Services/FileAccountingAuditPendingMarkerStore.cs#L75) |  |
+
+## FileAccountingConfigurationStore
+
+Qualified name: <code>Meridian.Ui.Shared.Services.FileAccountingConfigurationStore</code>. Kind: `class`.
+
+Source: [src/Meridian.Ui.Shared/Services/AccountingConfigurationStores.cs:132](../../../../src/Meridian.Ui.Shared/Services/AccountingConfigurationStores.cs#L132).
+
+Persists accounting workspaces and audit history with audit-chain verification.
+
+```csharp
+public sealed class FileAccountingConfigurationStore : JsonFileSnapshotStore<FileAccountingConfigurationStore.AccountingConfigurationSnapshot>, IAccountingConfigurationStore, IAccountingActionAuditStore, IAccountingAuditChainVerifier
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public FileAccountingConfigurationStore(string snapshotPath) : this(snapshotPath, anchorPath : null);</code> | [src/Meridian.Ui.Shared/Services/AccountingConfigurationStores.cs:169](../../../../src/Meridian.Ui.Shared/Services/AccountingConfigurationStores.cs#L169) |  |
+| <code>public FileAccountingConfigurationStore(string snapshotPath, string? anchorPath) : base(string.IsNullOrWhiteSpace(snapshotPath)? throw new ArgumentException(&quot;Accounting configuration snapshot path is required.&quot;, nameof(snapshotPath)) : snapshotPath, JsonOptions);</code> | [src/Meridian.Ui.Shared/Services/AccountingConfigurationStores.cs:179](../../../../src/Meridian.Ui.Shared/Services/AccountingConfigurationStores.cs#L179) |  |
+| <code>public string AuditChainAnchorPath =&gt; …;</code> | [src/Meridian.Ui.Shared/Services/AccountingConfigurationStores.cs:194](../../../../src/Meridian.Ui.Shared/Services/AccountingConfigurationStores.cs#L194) | Path of the head journal that anchors this store&#x27;s audit chain. |
+| <code>public async Task&lt;AccountingConfigurationWorkspaceDto?&gt; GetAsync(string fundProfileId, Guid? ledgerBookId = null, CancellationToken ct = default, string? tenantId = null, string? companyId = null);</code> | [src/Meridian.Ui.Shared/Services/AccountingConfigurationStores.cs:199](../../../../src/Meridian.Ui.Shared/Services/AccountingConfigurationStores.cs#L199) |  |
+| <code>public async Task SaveAsync(AccountingConfigurationWorkspaceDto workspace, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/AccountingConfigurationStores.cs:226](../../../../src/Meridian.Ui.Shared/Services/AccountingConfigurationStores.cs#L226) |  |
+| <code>public async Task AppendAsync(AccountingActionAuditEventDto auditEvent, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/AccountingConfigurationStores.cs:290](../../../../src/Meridian.Ui.Shared/Services/AccountingConfigurationStores.cs#L290) | Appends an audit event and extends the tamper-evident chain over it. |
+| <code>public async Task&lt;AccountingAuditChainVerification&gt; VerifyAuditChainAsync(CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/AccountingConfigurationStores.cs:421](../../../../src/Meridian.Ui.Shared/Services/AccountingConfigurationStores.cs#L421) | Verifies the retained audit chain against its events and its external head. |
+| <code>public async Task&lt;IReadOnlyList&lt;AccountingActionAuditEventDto&gt;&gt; ListAsync(string? fundProfileId = null, Guid? ledgerBookId = null, CancellationToken ct = default, string? tenantId = null, string? companyId = null);</code> | [src/Meridian.Ui.Shared/Services/AccountingConfigurationStores.cs:437](../../../../src/Meridian.Ui.Shared/Services/AccountingConfigurationStores.cs#L437) |  |
+
 ## AccountingConfigurationSnapshot
 
 Qualified name: <code>Meridian.Ui.Shared.Services.FileAccountingConfigurationStore.AccountingConfigurationSnapshot</code>. Kind: `record`.
@@ -1071,54 +1143,4 @@ Source: [src/Meridian.Ui.Shared/Services/CashSyncOrchestrationService.cs:25](../
 
 ```csharp
 public sealed record FxConversionReference(string BaseCurrency, string QuoteCurrency, decimal Rate, DateTimeOffset AsOf);
-```
-
-## FxRevaluationCalculation
-
-Qualified name: <code>Meridian.Ui.Shared.Services.FxRevaluationCalculation</code>. Kind: `class`.
-
-Source: [src/Meridian.Ui.Shared/Services/RecurringJournalCalculations.cs:373](../../../../src/Meridian.Ui.Shared/Services/RecurringJournalCalculations.cs#L373).
-
-Unrealized FX revaluation of foreign-currency asset and liability accounts without a security symbol at the effective date. The foreign balance is the sum of the legs recorded in that currency. Its carrying value combines the book-currency amounts on those legs with earlier revaluations, so each occurrence drafts only the change since the last one. The rate must come with its evidence (quote date, derivation and table revision) and be no older than the schedule term maxRateAgeDays; a missing, undated or stale rate blocks the draft. The memo records the evidence of every rate used.
-
-```csharp
-public sealed class FxRevaluationCalculation(IRecurringJournalCalculationInputs inputs, IReconciliationFxRateProvider? rates = null) : IRecurringJournalCalculation
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public const string CalculationKind = &quot;fx-revaluation&quot;;</code> | [src/Meridian.Ui.Shared/Services/RecurringJournalCalculations.cs:377](../../../../src/Meridian.Ui.Shared/Services/RecurringJournalCalculations.cs#L377) |  |
-| <code>public string Kind =&gt; …;</code> | [src/Meridian.Ui.Shared/Services/RecurringJournalCalculations.cs:379](../../../../src/Meridian.Ui.Shared/Services/RecurringJournalCalculations.cs#L379) |  |
-| <code>public bool DependsOnPostedHistory =&gt; …;</code> | [src/Meridian.Ui.Shared/Services/RecurringJournalCalculations.cs:381](../../../../src/Meridian.Ui.Shared/Services/RecurringJournalCalculations.cs#L381) |  |
-| <code>public async Task&lt;RecurringJournalCalculationResult&gt; CalculateAsync(RecurringJournalCalculationContext context, CancellationToken ct);</code> | [src/Meridian.Ui.Shared/Services/RecurringJournalCalculations.cs:383](../../../../src/Meridian.Ui.Shared/Services/RecurringJournalCalculations.cs#L383) |  |
-
-## GovernanceReportingReleaseAuthorizationVerifier
-
-Qualified name: <code>Meridian.Ui.Shared.Services.GovernanceReportingReleaseAuthorizationVerifier</code>. Kind: `class`.
-
-Source: [src/Meridian.Ui.Shared/Services/ReportingGovernanceReleaseAuthorizationVerifier.cs:160](../../../../src/Meridian.Ui.Shared/Services/ReportingGovernanceReleaseAuthorizationVerifier.cs#L160).
-
-Verifies a queued delivery authorization against current immutable governed state instead of trusting the serialized authorization retained on the outbox job.
-
-```csharp
-public sealed class GovernanceReportingReleaseAuthorizationVerifier : IReportingReleaseAuthorizationVerifier
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public GovernanceReportingReleaseAuthorizationVerifier(IReportingGovernanceRepository repository, ReportingReleasedArtifactIntegrityGate artifactIntegrityGate);</code> | [src/Meridian.Ui.Shared/Services/ReportingGovernanceReleaseAuthorizationVerifier.cs:165](../../../../src/Meridian.Ui.Shared/Services/ReportingGovernanceReleaseAuthorizationVerifier.cs#L165) |  |
-| <code>public async Task&lt;ReportingReleaseAuthorizationResult&gt; VerifyAsync(ReportingDeliveryReleaseAuthorization authorization, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/ReportingGovernanceReleaseAuthorizationVerifier.cs:174](../../../../src/Meridian.Ui.Shared/Services/ReportingGovernanceReleaseAuthorizationVerifier.cs#L174) |  |
-
-## GovernanceReportPackArtifactContent
-
-Qualified name: <code>Meridian.Ui.Shared.Services.GovernanceReportPackArtifactContent</code>. Kind: `record`.
-
-Source: [src/Meridian.Ui.Shared/Services/GovernanceReportPackRepository.cs:36](../../../../src/Meridian.Ui.Shared/Services/GovernanceReportPackRepository.cs#L36).
-
-```csharp
-public sealed record GovernanceReportPackArtifactContent(string ArtifactKind, GovernanceReportArtifactFormatDto Format, string FileName, byte[] Content);
 ```

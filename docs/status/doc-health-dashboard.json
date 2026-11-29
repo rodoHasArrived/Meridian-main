@@ -1,11 +1,11 @@
 {
-  "total_files": 1294,
+  "total_files": 1298,
   "orphaned_count": 379,
   "no_heading_count": 231,
   "stale_count": 0,
-  "todo_count": 297,
+  "todo_count": 298,
   "health_score": 86,
-  "signal_digest": "sha256:00af34970bbc15e491578a3031fddc5188af5f6af972ecc96e87b398dccd08e7",
+  "signal_digest": "sha256:cef98f2c45f6dd81087aa746bf1632b609e01710314348c7642a2cd1ad2b1b76",
   "orphaned_files": [
     ".agents/skills/meridian-blueprint/SKILL.md",
     ".agents/skills/meridian-brainstorm/SKILL.md",
@@ -2345,6 +2345,13 @@
       "stale": false
     },
     {
+      "path": "docs/domain/partnership-waterfall-allocation.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/domain/README.md",
       "has_heading": true,
       "todo_count": 1,
@@ -2367,6 +2374,13 @@
     },
     {
       "path": "docs/domain/security.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/domain/short-carry-charges.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
@@ -3500,6 +3514,13 @@
       "stale": false
     },
     {
+      "path": "docs/operators/security-master-repairs-and-evidence.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/operators/security-master-terms-contract-rollout.md",
       "has_heading": true,
       "todo_count": 0,
@@ -4503,7 +4524,7 @@
     {
       "path": "docs/reference/source-api/meridian.contracts/page-051.md",
       "has_heading": true,
-      "todo_count": 0,
+      "todo_count": 1,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },
@@ -4719,6 +4740,13 @@
     },
     {
       "path": "docs/reference/source-api/meridian.contracts/page-082.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/reference/source-api/meridian.contracts/page-083.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",

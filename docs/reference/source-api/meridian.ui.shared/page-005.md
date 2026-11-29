@@ -6,6 +6,36 @@
 
 Each entry retains source-declared members and XML summaries. See the index for lexical scope limitations.
 
+## StrategyActionResult
+
+Qualified name: <code>Meridian.Ui.Shared.Endpoints.StrategyActionResult</code>. Kind: `record`.
+
+Source: [src/Meridian.Ui.Shared/Endpoints/StrategyLifecycleEndpoints.cs:522](../../../../src/Meridian.Ui.Shared/Endpoints/StrategyLifecycleEndpoints.cs#L522).
+
+Result of a lifecycle control action (pause/stop).
+
+```csharp
+public sealed record StrategyActionResult(string StrategyId, string Action, bool Success, string? Reason);
+```
+
+## StrategyLifecycleEndpoints
+
+Qualified name: <code>Meridian.Ui.Shared.Endpoints.StrategyLifecycleEndpoints</code>. Kind: `class`.
+
+Source: [src/Meridian.Ui.Shared/Endpoints/StrategyLifecycleEndpoints.cs:22](../../../../src/Meridian.Ui.Shared/Endpoints/StrategyLifecycleEndpoints.cs#L22).
+
+REST endpoints for querying and controlling the lifecycle of registered live strategies. Exposes pause, explicit resume, stop, and status operations. Resume uses the engine&#x27;s retained execution context and does not accept replacement execution settings.
+
+```csharp
+public static class StrategyLifecycleEndpoints
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public static void MapStrategyLifecycleEndpoints(this WebApplication app, JsonSerializerOptions jsonOptions);</code> | [src/Meridian.Ui.Shared/Endpoints/StrategyLifecycleEndpoints.cs:24](../../../../src/Meridian.Ui.Shared/Endpoints/StrategyLifecycleEndpoints.cs#L24) |  |
+
 ## StrategyRunComparisonService
 
 Qualified name: <code>Meridian.Ui.Shared.Endpoints.StrategyRunComparisonService</code>. Kind: `class`.
@@ -480,7 +510,7 @@ Source: [src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.QueryExecutions.c
 public static partial class WorkstationEndpoints
 ```
 
-Source: [src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.Reconciliation.cs:20](../../../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.Reconciliation.cs#L20).
+Source: [src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.Reconciliation.cs:21](../../../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.Reconciliation.cs#L21).
 
 ```csharp
 public static partial class WorkstationEndpoints
@@ -548,6 +578,12 @@ Security Master coverage helpers for the workstation API surface: builds coverag
 public static partial class WorkstationEndpoints
 ```
 
+Source: [src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityMasterImpact.cs:11](../../../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityMasterImpact.cs#L11).
+
+```csharp
+public static partial class WorkstationEndpoints
+```
+
 Source: [src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityMasterMapping.cs:13](../../../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityMasterMapping.cs#L13).
 
 Security Master DTO mapping helpers for the workstation API surface: maps security summary/detail records to workstation DTOs, identity drill-in, and economic-definition summaries, plus asset-class sub-type derivation. Split out of the WorkstationEndpoints core partial.
@@ -557,6 +593,12 @@ public static partial class WorkstationEndpoints
 ```
 
 Source: [src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityMasterWorkbench.cs:16](../../../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityMasterWorkbench.cs#L16).
+
+```csharp
+public static partial class WorkstationEndpoints
+```
+
+Source: [src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityRateRepairs.cs:13](../../../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityRateRepairs.cs#L13).
 
 ```csharp
 public static partial class WorkstationEndpoints
@@ -694,6 +736,24 @@ Declared public members:
 | --- | --- | --- |
 | <code>public WorkstationFundScopeTenantAccessor(IHttpContextAccessor httpContextAccessor);</code> | [src/Meridian.Ui.Shared/Endpoints/WorkstationTenantContext.cs:87](../../../../src/Meridian.Ui.Shared/Endpoints/WorkstationTenantContext.cs#L87) |  |
 | <code>public string? ResolveCallerTenant();</code> | [src/Meridian.Ui.Shared/Endpoints/WorkstationTenantContext.cs:93](../../../../src/Meridian.Ui.Shared/Endpoints/WorkstationTenantContext.cs#L93) |  |
+
+## WorkstationRateRepairEvidenceResolver
+
+Qualified name: <code>Meridian.Ui.Shared.Endpoints.WorkstationRateRepairEvidenceResolver</code>. Kind: `class`.
+
+Source: [src/Meridian.Ui.Shared/Endpoints/WorkstationRateRepairEvidenceResolver.cs:10](../../../../src/Meridian.Ui.Shared/Endpoints/WorkstationRateRepairEvidenceResolver.cs#L10).
+
+HTTP tenant-scoped adapter: resolves owned retained document bytes and derives their repair evidence identity on the server.
+
+```csharp
+public sealed class WorkstationRateRepairEvidenceResolver(IEvidenceArtifactStore artifacts, IWorkstationTenantContextAccessor contextAccessor) : ISecurityRateRepairEvidenceResolver
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public async Task&lt;SecurityRateRepairEvidence&gt; ResolveAsync(string evidenceId, string tenantId, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Endpoints/WorkstationRateRepairEvidenceResolver.cs:13](../../../../src/Meridian.Ui.Shared/Endpoints/WorkstationRateRepairEvidenceResolver.cs#L13) |  |
 
 ## WorkstationTenantCompanyScopeEndpointFilters
 
@@ -1231,70 +1291,3 @@ Declared public members:
 | <code>public async ValueTask&lt;StatementReconciliationReportAuthorityDocument&gt; WriteDocumentAsync(StatementReconciliationReportAuthorityScope scope, string documentKey, ReadOnlyMemory&lt;byte&gt; content, bool isImmutable, CancellationToken cancellationToken = default);</code> | [src/Meridian.Ui.Shared/Evidence/FileStatementReconciliationReportAuthorityStore.cs:166](../../../../src/Meridian.Ui.Shared/Evidence/FileStatementReconciliationReportAuthorityStore.cs#L166) |  |
 | <code>public ValueTask&lt;IReadOnlyList&lt;string&gt;&gt; ListDocumentKeysAsync(StatementReconciliationReportAuthorityScope scope, string documentKeyPrefix, CancellationToken cancellationToken = default);</code> | [src/Meridian.Ui.Shared/Evidence/FileStatementReconciliationReportAuthorityStore.cs:242](../../../../src/Meridian.Ui.Shared/Evidence/FileStatementReconciliationReportAuthorityStore.cs#L242) |  |
 | <code>public ValueTask ProbeAsync(CancellationToken cancellationToken = default);</code> | [src/Meridian.Ui.Shared/Evidence/FileStatementReconciliationReportAuthorityStore.cs:267](../../../../src/Meridian.Ui.Shared/Evidence/FileStatementReconciliationReportAuthorityStore.cs#L267) |  |
-
-## IEvidenceArtifactStore
-
-Qualified name: <code>Meridian.Ui.Shared.Evidence.IEvidenceArtifactStore</code>. Kind: `interface`.
-
-Source: [src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.cs:16](../../../../src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.cs#L16).
-
-Stores and retrieves retained evidence artifacts, scoped documents, and their review history.
-
-```csharp
-public interface IEvidenceArtifactStore
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>Task&lt;EvidencePacketExportResponse&gt; WriteManifestAsync(EvidencePacketDto packet, EvidencePacketExportRequest request, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.cs:18](../../../../src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.cs#L18) |  |
-| <code>Task&lt;EvidenceVaultIntakeResponseDto&gt; WriteIntakeArtifactAsync(EvidenceVaultIntakeRequestDto request, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.cs:22](../../../../src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.cs#L22) |  |
-| <code>Task&lt;EvidenceManifestFile?&gt; TryOpenManifestAsync(string subjectKind, string subjectId, string fileName, string tenantId, string scope, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.cs:26](../../../../src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.cs#L26) |  |
-| <code>Task&lt;EvidenceManifestFile?&gt; TryOpenManifestByVaultIdAsync(string vaultId, string tenantId, string scope, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.cs:35](../../../../src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.cs#L35) |  |
-| <code>Task&lt;EvidenceVaultIdentityDto?&gt; TryGetVaultIdentityAsync(string vaultId, string tenantId, string scope, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.cs:42](../../../../src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.cs#L42) |  |
-| <code>Task&lt;bool&gt; VerifyRetainedContentAsync(string vaultId, string tenantId, string scope, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.cs:50](../../../../src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.cs#L50) | Verifies the retained source bytes, not just the manifest or index identity. |
-| <code>Task&lt;EvidenceManifestFile?&gt; TryOpenDocumentContentAsync(string vaultId, string documentId, string tenantId, string scope, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.cs:54](../../../../src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.cs#L54) | Opens the exact scoped document bytes after manifest, document and content verification. |
-| <code>Task&lt;bool&gt; VerifyDocumentContentAsync(string vaultId, string documentId, string artifactId, string contentHashSha256, string tenantId, string scope, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.cs:58](../../../../src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.cs#L58) | Streams and verifies one exact pinned artifact within the vault&#x27;s configured document limits. |
-| <code>Task&lt;IReadOnlyList&lt;EvidenceVaultIdentityDto&gt;&gt; FindByLinkageAsync(EvidenceVaultLookupRequestDto request, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.cs:61](../../../../src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.cs#L61) |  |
-| <code>Task&lt;IReadOnlyList&lt;EvidenceVaultRequestListEntryDto&gt;&gt; ListRequestListsAsync(EvidenceVaultRequestListQueryDto query, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.cs:65](../../../../src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.cs#L65) |  |
-| <code>Task&lt;IReadOnlyList&lt;EvidenceVaultDocumentEntryDto&gt;&gt; ListDocumentsAsync(EvidenceVaultDocumentQueryDto query, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.cs:69](../../../../src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.cs#L69) |  |
-| <code>Task&lt;EvidenceVaultDocumentReviewResponseDto?&gt; ReviewDocumentAsync(string vaultId, string documentId, string tenantId, string scope, EvidenceVaultDocumentReviewRequestDto request, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.cs:73](../../../../src/Meridian.Ui.Shared/Evidence/FileEvidenceArtifactStore.cs#L73) |  |
-
-## IEvidenceContributor
-
-Qualified name: <code>Meridian.Ui.Shared.Evidence.IEvidenceContributor</code>. Kind: `interface`.
-
-Source: [src/Meridian.Ui.Shared/Evidence/EvidenceContribution.cs:19](../../../../src/Meridian.Ui.Shared/Evidence/EvidenceContribution.cs#L19).
-
-Contributes evidence nodes and relationships for supported workflow subjects.
-
-```csharp
-public interface IEvidenceContributor
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>string ContributorId { get; }</code> | [src/Meridian.Ui.Shared/Evidence/EvidenceContribution.cs:21](../../../../src/Meridian.Ui.Shared/Evidence/EvidenceContribution.cs#L21) |  |
-| <code>bool Supports(EvidenceSubjectDto subject);</code> | [src/Meridian.Ui.Shared/Evidence/EvidenceContribution.cs:23](../../../../src/Meridian.Ui.Shared/Evidence/EvidenceContribution.cs#L23) |  |
-| <code>Task&lt;EvidenceContribution&gt; ContributeAsync(EvidenceContributionContext context);</code> | [src/Meridian.Ui.Shared/Evidence/EvidenceContribution.cs:25](../../../../src/Meridian.Ui.Shared/Evidence/EvidenceContribution.cs#L25) |  |
-
-## IEvidenceDocumentExtractor
-
-Qualified name: <code>Meridian.Ui.Shared.Evidence.IEvidenceDocumentExtractor</code>. Kind: `interface`.
-
-Source: [src/Meridian.Ui.Shared/Evidence/EvidenceDocumentExtraction.cs:8](../../../../src/Meridian.Ui.Shared/Evidence/EvidenceDocumentExtraction.cs#L8).
-
-Extracts reviewable fields and metadata from an Evidence Vault document.
-
-```csharp
-public interface IEvidenceDocumentExtractor
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>Task&lt;EvidenceDocumentExtractionResultDto&gt; ExtractAsync(EvidenceDocumentExtractionRequestDto request, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Evidence/EvidenceDocumentExtraction.cs:10](../../../../src/Meridian.Ui.Shared/Evidence/EvidenceDocumentExtraction.cs#L10) |  |

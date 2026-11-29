@@ -6,6 +6,63 @@
 
 Each entry retains source-declared members and XML summaries. See the index for lexical scope limitations.
 
+## InMemoryManualJournalMutationRecoveryStore
+
+Qualified name: <code>Meridian.Ui.Shared.Services.InMemoryManualJournalMutationRecoveryStore</code>. Kind: `class`.
+
+Source: [src/Meridian.Ui.Shared/Services/ManualJournalMutationRecoveryStore.cs:319](../../../../src/Meridian.Ui.Shared/Services/ManualJournalMutationRecoveryStore.cs#L319).
+
+Non-production recovery store for in-memory workbenches and focused tests.
+
+```csharp
+public sealed class InMemoryManualJournalMutationRecoveryStore : IManualJournalMutationRecoveryStore, Meridian.Application.Composition.INonProductionOnlyService
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public async Task&lt;IManualJournalMutationSession&gt; OpenSessionAsync(CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/ManualJournalMutationRecoveryStore.cs:325](../../../../src/Meridian.Ui.Shared/Services/ManualJournalMutationRecoveryStore.cs#L325) |  |
+
+## InMemoryOperatorInboxService
+
+Qualified name: <code>Meridian.Ui.Shared.Services.InMemoryOperatorInboxService</code>. Kind: `class`.
+
+Source: [src/Meridian.Ui.Shared/Services/InMemoryOperatorInboxService.cs:10](../../../../src/Meridian.Ui.Shared/Services/InMemoryOperatorInboxService.cs#L10).
+
+Stores and queries operator inbox work items in process memory.
+
+```csharp
+public sealed class InMemoryOperatorInboxService : INonProductionOnlyService, IOperatorInboxService
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public Task&lt;IReadOnlyList&lt;OperatorWorkItemDto&gt;&gt; GetItemsAsync(CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/InMemoryOperatorInboxService.cs:15](../../../../src/Meridian.Ui.Shared/Services/InMemoryOperatorInboxService.cs#L15) |  |
+| <code>public Task UpsertItemAsync(OperatorWorkItemDto item, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/InMemoryOperatorInboxService.cs:27](../../../../src/Meridian.Ui.Shared/Services/InMemoryOperatorInboxService.cs#L27) |  |
+| <code>public Task RemoveItemAsync(string workItemId, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/InMemoryOperatorInboxService.cs:37](../../../../src/Meridian.Ui.Shared/Services/InMemoryOperatorInboxService.cs#L37) |  |
+
+## InMemoryReportingReconciliationEvidenceStore
+
+Qualified name: <code>Meridian.Ui.Shared.Services.InMemoryReportingReconciliationEvidenceStore</code>. Kind: `class`.
+
+Source: [src/Meridian.Ui.Shared/Services/ReportingReconciliationEvidenceStore.cs:651](../../../../src/Meridian.Ui.Shared/Services/ReportingReconciliationEvidenceStore.cs#L651).
+
+Stores exact reporting reconciliation evidence receipts in process memory.
+
+```csharp
+public sealed class InMemoryReportingReconciliationEvidenceStore : IReportingReconciliationEvidenceRetentionStore, Meridian.Application.Composition.INonProductionOnlyService
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public ValueTask&lt;ReportingReconciliationEvidenceReceipt?&gt; GetExactAsync(string tenantId, string organizationId, string? companyId, string fundId, string ledgerBookId, string accountingPeriodId, string accountingBasis, DateOnly asOfDate, string sourceCheckpointId, string sourceCheckpointHash, CancellationToken cancellationToken = default);</code> | [src/Meridian.Ui.Shared/Services/ReportingReconciliationEvidenceStore.cs:658](../../../../src/Meridian.Ui.Shared/Services/ReportingReconciliationEvidenceStore.cs#L658) |  |
+| <code>public ValueTask&lt;bool&gt; RetainAsync(ReportingReconciliationEvidenceReceipt receipt, CancellationToken cancellationToken = default);</code> | [src/Meridian.Ui.Shared/Services/ReportingReconciliationEvidenceStore.cs:690](../../../../src/Meridian.Ui.Shared/Services/ReportingReconciliationEvidenceStore.cs#L690) |  |
+
 ## InMemoryReportPackSecurityLineIndex
 
 Qualified name: <code>Meridian.Ui.Shared.Services.InMemoryReportPackSecurityLineIndex</code>. Kind: `class`.
@@ -481,7 +538,7 @@ Declared public members:
 
 Qualified name: <code>Meridian.Ui.Shared.Services.IReportingMigrationStartup</code>. Kind: `interface`.
 
-Source: [src/Meridian.Ui.Shared/Services/WorkstationServiceCollectionExtensions.cs:1724](../../../../src/Meridian.Ui.Shared/Services/WorkstationServiceCollectionExtensions.cs#L1724).
+Source: [src/Meridian.Ui.Shared/Services/WorkstationServiceCollectionExtensions.cs:1745](../../../../src/Meridian.Ui.Shared/Services/WorkstationServiceCollectionExtensions.cs#L1745).
 
 Completes the existing checksummed reporting migration workflow before services that query the reporting authority are constructed.
 
@@ -493,7 +550,7 @@ Declared public members:
 
 | Declaration | Source | Summary |
 | --- | --- | --- |
-| <code>Task EnsureReadyAsync(CancellationToken cancellationToken = default);</code> | [src/Meridian.Ui.Shared/Services/WorkstationServiceCollectionExtensions.cs:1726](../../../../src/Meridian.Ui.Shared/Services/WorkstationServiceCollectionExtensions.cs#L1726) |  |
+| <code>Task EnsureReadyAsync(CancellationToken cancellationToken = default);</code> | [src/Meridian.Ui.Shared/Services/WorkstationServiceCollectionExtensions.cs:1747](../../../../src/Meridian.Ui.Shared/Services/WorkstationServiceCollectionExtensions.cs#L1747) |  |
 
 ## IReportingPrimaryDocumentRenderer
 
@@ -836,7 +893,7 @@ Declared public members:
 
 Qualified name: <code>Meridian.Ui.Shared.Services.IThreeWayReconciliationSourceReader</code>. Kind: `interface`.
 
-Source: [src/Meridian.Ui.Shared/Services/ThreeWayReconciliationOptions.cs:29](../../../../src/Meridian.Ui.Shared/Services/ThreeWayReconciliationOptions.cs#L29).
+Source: [src/Meridian.Ui.Shared/Services/ThreeWayReconciliationOptions.cs:42](../../../../src/Meridian.Ui.Shared/Services/ThreeWayReconciliationOptions.cs#L42).
 
 ```csharp
 public interface IThreeWayReconciliationSourceReader
@@ -846,9 +903,9 @@ Declared public members:
 
 | Declaration | Source | Summary |
 | --- | --- | --- |
-| <code>Task&lt;ThreeWayReconciliationScopeDto&gt; AuthorizeAsync(Guid accountId, ReconciliationBreakQueueScope accessScope, Guid ledgerBookId, Guid periodId, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/ThreeWayReconciliationOptions.cs:31](../../../../src/Meridian.Ui.Shared/Services/ThreeWayReconciliationOptions.cs#L31) |  |
-| <code>Task CaptureAsync(ThreeWayReconciliationScopeDto scope, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/ThreeWayReconciliationOptions.cs:33](../../../../src/Meridian.Ui.Shared/Services/ThreeWayReconciliationOptions.cs#L33) |  |
-| <code>Task&lt;IReadOnlyList&lt;ThreeWaySourceSnapshotDto&gt;&gt; ReadAsync(ThreeWayReconciliationScopeDto scope, DateTimeOffset cutoffUtc, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/ThreeWayReconciliationOptions.cs:34](../../../../src/Meridian.Ui.Shared/Services/ThreeWayReconciliationOptions.cs#L34) |  |
+| <code>Task&lt;ThreeWayReconciliationScopeDto&gt; AuthorizeAsync(Guid accountId, ReconciliationBreakQueueScope accessScope, Guid ledgerBookId, Guid periodId, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/ThreeWayReconciliationOptions.cs:44](../../../../src/Meridian.Ui.Shared/Services/ThreeWayReconciliationOptions.cs#L44) |  |
+| <code>Task CaptureAsync(ThreeWayReconciliationScopeDto scope, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/ThreeWayReconciliationOptions.cs:46](../../../../src/Meridian.Ui.Shared/Services/ThreeWayReconciliationOptions.cs#L46) |  |
+| <code>Task&lt;IReadOnlyList&lt;ThreeWaySourceSnapshotDto&gt;&gt; ReadAsync(ThreeWayReconciliationScopeDto scope, DateTimeOffset cutoffUtc, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/ThreeWayReconciliationOptions.cs:47](../../../../src/Meridian.Ui.Shared/Services/ThreeWayReconciliationOptions.cs#L47) |  |
 
 ## ITradingOperatorReadinessProvider
 
@@ -889,54 +946,3 @@ Source: [src/Meridian.Ui.Shared/Services/LedgerAccountingCompletenessReadService
 ```csharp
 public sealed record LedgerAccountingCompletenessReadResult(LedgerAccountingCompletenessQuery Scope, LedgerAccountingCompletenessReport Report, IReadOnlyList<LedgerAccountingSourceCoverage> Coverage);
 ```
-
-## LedgerAccountingCompletenessReadService
-
-Qualified name: <code>Meridian.Ui.Shared.Services.LedgerAccountingCompletenessReadService</code>. Kind: `class`.
-
-Source: [src/Meridian.Ui.Shared/Services/LedgerAccountingCompletenessReadService.cs:59](../../../../src/Meridian.Ui.Shared/Services/LedgerAccountingCompletenessReadService.cs#L59).
-
-Read-only control over durable sources and the authoritative journal; grants no posting authority.
-
-```csharp
-public sealed class LedgerAccountingCompletenessReadService
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public LedgerAccountingCompletenessReadService(ILedgerJournalStore journalStore, IDirectLendingStateStore? lending = null, IEnumerable&lt;ILedgerAccountingSourceReader&gt;? readers = null, IPaperSessionStore? sessions = null, IAssetAccountingEventProjectionStore? assets = null, PaperFinancingPostingService? financing = null);</code> | [src/Meridian.Ui.Shared/Services/LedgerAccountingCompletenessReadService.cs:66](../../../../src/Meridian.Ui.Shared/Services/LedgerAccountingCompletenessReadService.cs#L66) |  |
-| <code>public async Task&lt;LedgerAccountingCompletenessReadResult&gt; ReadAsync(LedgerAccountingCompletenessQuery query, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/LedgerAccountingCompletenessReadService.cs:85](../../../../src/Meridian.Ui.Shared/Services/LedgerAccountingCompletenessReadService.cs#L85) |  |
-
-## LedgerAccountingSourceCoverage
-
-Qualified name: <code>Meridian.Ui.Shared.Services.LedgerAccountingSourceCoverage</code>. Kind: `record`.
-
-Source: [src/Meridian.Ui.Shared/Services/LedgerAccountingCompletenessReadService.cs:24](../../../../src/Meridian.Ui.Shared/Services/LedgerAccountingCompletenessReadService.cs#L24).
-
-```csharp
-public sealed record LedgerAccountingSourceCoverage(LedgerAccountingSourceKind SourceKind, bool IsComplete, string? Limitation)
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public IReadOnlyList&lt;string&gt; CoveredSessionIds { get; init; } = [];</code> | [src/Meridian.Ui.Shared/Services/LedgerAccountingCompletenessReadService.cs:29](../../../../src/Meridian.Ui.Shared/Services/LedgerAccountingCompletenessReadService.cs#L29) |  |
-
-## LedgerAccountingSourcePopulation
-
-Qualified name: <code>Meridian.Ui.Shared.Services.LedgerAccountingSourcePopulation</code>. Kind: `record`.
-
-Source: [src/Meridian.Ui.Shared/Services/LedgerAccountingCompletenessReadService.cs:32](../../../../src/Meridian.Ui.Shared/Services/LedgerAccountingCompletenessReadService.cs#L32).
-
-```csharp
-public sealed record LedgerAccountingSourcePopulation(IReadOnlyList<LedgerAccountingExpectation> Expectations, bool IsComplete, string? Limitation = null)
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public IReadOnlyList&lt;string&gt; CoveredSessionIds { get; init; } = [];</code> | [src/Meridian.Ui.Shared/Services/LedgerAccountingCompletenessReadService.cs:37](../../../../src/Meridian.Ui.Shared/Services/LedgerAccountingCompletenessReadService.cs#L37) |  |

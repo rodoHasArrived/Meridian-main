@@ -6,6 +6,59 @@
 
 Each entry retains source-declared members and XML summaries. See the index for lexical scope limitations.
 
+## Start
+
+Qualified name: <code>Meridian.Ui.Shared.Services.CoveredCall.CoveredCallBacktestService.CoveredCallCommand.Start</code>. Kind: `record`.
+
+Source: [src/Meridian.Ui.Shared/Services/CoveredCall/CoveredCallBacktestService.cs:1182](../../../../src/Meridian.Ui.Shared/Services/CoveredCall/CoveredCallBacktestService.cs#L1182).
+
+```csharp
+public sealed record Start(string RunId) : CoveredCallCommand(RunId);
+```
+
+## CoveredCallChainPreviewResult
+
+Qualified name: <code>Meridian.Ui.Shared.Services.CoveredCall.CoveredCallChainPreviewResult</code>. Kind: `record`.
+
+Source: [src/Meridian.Ui.Shared/Services/CoveredCall/ICoveredCallChainProviderFactory.cs:40](../../../../src/Meridian.Ui.Shared/Services/CoveredCall/ICoveredCallChainProviderFactory.cs#L40).
+
+Result returned by ICoveredCallChainProviderFactory.PreviewAsync.
+
+```csharp
+public sealed record CoveredCallChainPreviewResult(decimal UnderlyingPrice, IReadOnlyList<OptionCandidateInfo> Candidates)
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public bool CoverageKnown { get; init; }</code> | [src/Meridian.Ui.Shared/Services/CoveredCall/ICoveredCallChainProviderFactory.cs:44](../../../../src/Meridian.Ui.Shared/Services/CoveredCall/ICoveredCallChainProviderFactory.cs#L44) |  |
+| <code>public IReadOnlyList&lt;DateOnly&gt; RequestedExpirations { get; init; } = [];</code> | [src/Meridian.Ui.Shared/Services/CoveredCall/ICoveredCallChainProviderFactory.cs:45](../../../../src/Meridian.Ui.Shared/Services/CoveredCall/ICoveredCallChainProviderFactory.cs#L45) |  |
+| <code>public IReadOnlyList&lt;DateOnly&gt; LoadedExpirations { get; init; } = [];</code> | [src/Meridian.Ui.Shared/Services/CoveredCall/ICoveredCallChainProviderFactory.cs:46](../../../../src/Meridian.Ui.Shared/Services/CoveredCall/ICoveredCallChainProviderFactory.cs#L46) |  |
+| <code>public IReadOnlyList&lt;DateTimeOffset&gt; SnapshotTimes { get; init; } = [];</code> | [src/Meridian.Ui.Shared/Services/CoveredCall/ICoveredCallChainProviderFactory.cs:47](../../../../src/Meridian.Ui.Shared/Services/CoveredCall/ICoveredCallChainProviderFactory.cs#L47) |  |
+| <code>public int? MaxStrikesPerExpiration { get; init; }</code> | [src/Meridian.Ui.Shared/Services/CoveredCall/ICoveredCallChainProviderFactory.cs:48](../../../../src/Meridian.Ui.Shared/Services/CoveredCall/ICoveredCallChainProviderFactory.cs#L48) |  |
+
+## CoveredCallChainProviderAdapter
+
+Qualified name: <code>Meridian.Ui.Shared.Services.CoveredCall.CoveredCallChainProviderAdapter</code>. Kind: `class`.
+
+Source: [src/Meridian.Ui.Shared/Services/CoveredCall/CoveredCallChainProviderAdapter.cs:14](../../../../src/Meridian.Ui.Shared/Services/CoveredCall/CoveredCallChainProviderAdapter.cs#L14).
+
+Adapts an eagerly-materialised set of option chain snapshots into the synchronous IOptionChainProvider contract that CoveredCallOverwriteStrategy expects. One instance per backtest run.
+
+```csharp
+public sealed class CoveredCallChainProviderAdapter : IOptionChainProvider
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public int TotalCandidates { get; }</code> | [src/Meridian.Ui.Shared/Services/CoveredCall/CoveredCallChainProviderAdapter.cs:20](../../../../src/Meridian.Ui.Shared/Services/CoveredCall/CoveredCallChainProviderAdapter.cs#L20) | Total candidates across all snapshot dates (for diagnostics). |
+| <code>public IReadOnlyCollection&lt;DateOnly&gt; KnownDates =&gt; …;</code> | [src/Meridian.Ui.Shared/Services/CoveredCall/CoveredCallChainProviderAdapter.cs:24](../../../../src/Meridian.Ui.Shared/Services/CoveredCall/CoveredCallChainProviderAdapter.cs#L24) | Snapshot dates the adapter knows about. |
+| <code>public CoveredCallChainProviderAdapter(IReadOnlyDictionary&lt;DateOnly, IReadOnlyList&lt;OptionCandidateInfo&gt;&gt; snapshotsByDate, ILogger&lt;CoveredCallChainProviderAdapter&gt; logger);</code> | [src/Meridian.Ui.Shared/Services/CoveredCall/CoveredCallChainProviderAdapter.cs:27](../../../../src/Meridian.Ui.Shared/Services/CoveredCall/CoveredCallChainProviderAdapter.cs#L27) | Creates a new adapter from a pre-built map of scan-date → call candidates. |
+| <code>public IReadOnlyList&lt;OptionCandidateInfo&gt; GetCalls(string underlyingSymbol, DateOnly asOf, decimal underlyingPrice);</code> | [src/Meridian.Ui.Shared/Services/CoveredCall/CoveredCallChainProviderAdapter.cs:38](../../../../src/Meridian.Ui.Shared/Services/CoveredCall/CoveredCallChainProviderAdapter.cs#L38) |  |
+
 ## CoveredCallChainProviderFactory
 
 Qualified name: <code>Meridian.Ui.Shared.Services.CoveredCall.CoveredCallChainProviderFactory</code>. Kind: `class`.
@@ -857,75 +910,3 @@ Request to produce period fee accruals from fund fee terms. Amount conventions m
 ```csharp
 public sealed record FeeScheduleAccrualRequest(string FundId, string PeriodId, DateTimeOffset AsOf, decimal BeginningNav, decimal EndingNavBeforeFees, decimal HighWaterMark, decimal ManagementFeeRate, decimal PerformanceFeeRate);
 ```
-
-## FileAccountingAuditChainAnchor
-
-Qualified name: <code>Meridian.Ui.Shared.Services.FileAccountingAuditChainAnchor</code>. Kind: `class`.
-
-Source: [src/Meridian.Ui.Shared/Services/AccountingAuditChainAnchor.cs:60](../../../../src/Meridian.Ui.Shared/Services/AccountingAuditChainAnchor.cs#L60).
-
-The monotonic head of a file-backed accounting audit chain, retained outside the snapshot it protects.
-
-```csharp
-public sealed class FileAccountingAuditChainAnchor
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public const int CurrentSchemaVersion = 2;</code> | [src/Meridian.Ui.Shared/Services/AccountingAuditChainAnchor.cs:70](../../../../src/Meridian.Ui.Shared/Services/AccountingAuditChainAnchor.cs#L70) | Anchor journal format version. |
-| <code>public FileAccountingAuditChainAnchor(string anchorPath);</code> | [src/Meridian.Ui.Shared/Services/AccountingAuditChainAnchor.cs:83](../../../../src/Meridian.Ui.Shared/Services/AccountingAuditChainAnchor.cs#L83) |  |
-| <code>public string AnchorPath { get; }</code> | [src/Meridian.Ui.Shared/Services/AccountingAuditChainAnchor.cs:90](../../../../src/Meridian.Ui.Shared/Services/AccountingAuditChainAnchor.cs#L90) | Full path of the head journal. |
-| <code>public static string AnchorPathFor(string snapshotPath);</code> | [src/Meridian.Ui.Shared/Services/AccountingAuditChainAnchor.cs:93](../../../../src/Meridian.Ui.Shared/Services/AccountingAuditChainAnchor.cs#L93) | The conventional journal path for a snapshot file. |
-| <code>public async Task&lt;AccountingAuditChainAnchorRecord?&gt; ReadHeadAsync(CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/AccountingAuditChainAnchor.cs:103](../../../../src/Meridian.Ui.Shared/Services/AccountingAuditChainAnchor.cs#L103) | Reads the current head, verifying the journal&#x27;s own hash chain first so a forged or edited line is rejected rather than trusted. Returns null when no append has ever been anchored. |
-| <code>public Task&lt;AccountingAuditChainAnchorRecord&gt; DeclareAsync(long sequence, string entryHash, long genesisSequence, int preChainEventCount, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Ui.Shared/Services/AccountingAuditChainAnchor.cs:113](../../../../src/Meridian.Ui.Shared/Services/AccountingAuditChainAnchor.cs#L113) | Records the intent to append sequence. Refuses a sequence that does not advance the journal, so a replayed or rewound append cannot quietly reuse a position. |
-| <code>public Task&lt;AccountingAuditChainAnchorRecord&gt; CommitAsync(long sequence, string entryHash, long genesisSequence, int preChainEventCount, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Ui.Shared/Services/AccountingAuditChainAnchor.cs:124](../../../../src/Meridian.Ui.Shared/Services/AccountingAuditChainAnchor.cs#L124) | Confirms that the snapshot carrying sequence was written. |
-
-## FileAccountingAuditPendingMarkerStore
-
-Qualified name: <code>Meridian.Ui.Shared.Services.FileAccountingAuditPendingMarkerStore</code>. Kind: `class`.
-
-Source: [src/Meridian.Ui.Shared/Services/FileAccountingAuditPendingMarkerStore.cs:20](../../../../src/Meridian.Ui.Shared/Services/FileAccountingAuditPendingMarkerStore.cs#L20).
-
-File-backed IAccountingAuditPendingMarkerStore: a small sidecar written atomically beside the accounting configuration snapshot.
-
-```csharp
-public sealed class FileAccountingAuditPendingMarkerStore : IAccountingAuditPendingMarkerStore
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public FileAccountingAuditPendingMarkerStore(string markerPath);</code> | [src/Meridian.Ui.Shared/Services/FileAccountingAuditPendingMarkerStore.cs:29](../../../../src/Meridian.Ui.Shared/Services/FileAccountingAuditPendingMarkerStore.cs#L29) |  |
-| <code>public string MarkerPath { get; }</code> | [src/Meridian.Ui.Shared/Services/FileAccountingAuditPendingMarkerStore.cs:36](../../../../src/Meridian.Ui.Shared/Services/FileAccountingAuditPendingMarkerStore.cs#L36) | Full path of the marker file. |
-| <code>public static string MarkerPathFor(string snapshotPath);</code> | [src/Meridian.Ui.Shared/Services/FileAccountingAuditPendingMarkerStore.cs:39](../../../../src/Meridian.Ui.Shared/Services/FileAccountingAuditPendingMarkerStore.cs#L39) | The conventional marker path for an accounting configuration snapshot. |
-| <code>public async Task&lt;AccountingAuditPendingMarker?&gt; ReadAsync(CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/FileAccountingAuditPendingMarkerStore.cs:45](../../../../src/Meridian.Ui.Shared/Services/FileAccountingAuditPendingMarkerStore.cs#L45) |  |
-| <code>public async Task WriteAsync(AccountingAuditPendingMarker marker, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/FileAccountingAuditPendingMarkerStore.cs:58](../../../../src/Meridian.Ui.Shared/Services/FileAccountingAuditPendingMarkerStore.cs#L58) |  |
-| <code>public async Task ClearAsync(Guid auditEventId, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/FileAccountingAuditPendingMarkerStore.cs:75](../../../../src/Meridian.Ui.Shared/Services/FileAccountingAuditPendingMarkerStore.cs#L75) |  |
-
-## FileAccountingConfigurationStore
-
-Qualified name: <code>Meridian.Ui.Shared.Services.FileAccountingConfigurationStore</code>. Kind: `class`.
-
-Source: [src/Meridian.Ui.Shared/Services/AccountingConfigurationStores.cs:132](../../../../src/Meridian.Ui.Shared/Services/AccountingConfigurationStores.cs#L132).
-
-Persists accounting workspaces and audit history with audit-chain verification.
-
-```csharp
-public sealed class FileAccountingConfigurationStore : JsonFileSnapshotStore<FileAccountingConfigurationStore.AccountingConfigurationSnapshot>, IAccountingConfigurationStore, IAccountingActionAuditStore, IAccountingAuditChainVerifier
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public FileAccountingConfigurationStore(string snapshotPath) : this(snapshotPath, anchorPath : null);</code> | [src/Meridian.Ui.Shared/Services/AccountingConfigurationStores.cs:169](../../../../src/Meridian.Ui.Shared/Services/AccountingConfigurationStores.cs#L169) |  |
-| <code>public FileAccountingConfigurationStore(string snapshotPath, string? anchorPath) : base(string.IsNullOrWhiteSpace(snapshotPath)? throw new ArgumentException(&quot;Accounting configuration snapshot path is required.&quot;, nameof(snapshotPath)) : snapshotPath, JsonOptions);</code> | [src/Meridian.Ui.Shared/Services/AccountingConfigurationStores.cs:179](../../../../src/Meridian.Ui.Shared/Services/AccountingConfigurationStores.cs#L179) |  |
-| <code>public string AuditChainAnchorPath =&gt; …;</code> | [src/Meridian.Ui.Shared/Services/AccountingConfigurationStores.cs:194](../../../../src/Meridian.Ui.Shared/Services/AccountingConfigurationStores.cs#L194) | Path of the head journal that anchors this store&#x27;s audit chain. |
-| <code>public async Task&lt;AccountingConfigurationWorkspaceDto?&gt; GetAsync(string fundProfileId, Guid? ledgerBookId = null, CancellationToken ct = default, string? tenantId = null, string? companyId = null);</code> | [src/Meridian.Ui.Shared/Services/AccountingConfigurationStores.cs:199](../../../../src/Meridian.Ui.Shared/Services/AccountingConfigurationStores.cs#L199) |  |
-| <code>public async Task SaveAsync(AccountingConfigurationWorkspaceDto workspace, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/AccountingConfigurationStores.cs:226](../../../../src/Meridian.Ui.Shared/Services/AccountingConfigurationStores.cs#L226) |  |
-| <code>public async Task AppendAsync(AccountingActionAuditEventDto auditEvent, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/AccountingConfigurationStores.cs:290](../../../../src/Meridian.Ui.Shared/Services/AccountingConfigurationStores.cs#L290) | Appends an audit event and extends the tamper-evident chain over it. |
-| <code>public async Task&lt;AccountingAuditChainVerification&gt; VerifyAuditChainAsync(CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/AccountingConfigurationStores.cs:421](../../../../src/Meridian.Ui.Shared/Services/AccountingConfigurationStores.cs#L421) | Verifies the retained audit chain against its events and its external head. |
-| <code>public async Task&lt;IReadOnlyList&lt;AccountingActionAuditEventDto&gt;&gt; ListAsync(string? fundProfileId = null, Guid? ledgerBookId = null, CancellationToken ct = default, string? tenantId = null, string? companyId = null);</code> | [src/Meridian.Ui.Shared/Services/AccountingConfigurationStores.cs:437](../../../../src/Meridian.Ui.Shared/Services/AccountingConfigurationStores.cs#L437) |  |

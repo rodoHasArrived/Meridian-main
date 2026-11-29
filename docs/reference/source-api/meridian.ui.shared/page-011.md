@@ -6,6 +6,56 @@
 
 Each entry retains source-declared members and XML summaries. See the index for lexical scope limitations.
 
+## FxRevaluationCalculation
+
+Qualified name: <code>Meridian.Ui.Shared.Services.FxRevaluationCalculation</code>. Kind: `class`.
+
+Source: [src/Meridian.Ui.Shared/Services/RecurringJournalCalculations.cs:373](../../../../src/Meridian.Ui.Shared/Services/RecurringJournalCalculations.cs#L373).
+
+Unrealized FX revaluation of foreign-currency asset and liability accounts without a security symbol at the effective date. The foreign balance is the sum of the legs recorded in that currency. Its carrying value combines the book-currency amounts on those legs with earlier revaluations, so each occurrence drafts only the change since the last one. The rate must come with its evidence (quote date, derivation and table revision) and be no older than the schedule term maxRateAgeDays; a missing, undated or stale rate blocks the draft. The memo records the evidence of every rate used.
+
+```csharp
+public sealed class FxRevaluationCalculation(IRecurringJournalCalculationInputs inputs, IReconciliationFxRateProvider? rates = null) : IRecurringJournalCalculation
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public const string CalculationKind = &quot;fx-revaluation&quot;;</code> | [src/Meridian.Ui.Shared/Services/RecurringJournalCalculations.cs:377](../../../../src/Meridian.Ui.Shared/Services/RecurringJournalCalculations.cs#L377) |  |
+| <code>public string Kind =&gt; …;</code> | [src/Meridian.Ui.Shared/Services/RecurringJournalCalculations.cs:379](../../../../src/Meridian.Ui.Shared/Services/RecurringJournalCalculations.cs#L379) |  |
+| <code>public bool DependsOnPostedHistory =&gt; …;</code> | [src/Meridian.Ui.Shared/Services/RecurringJournalCalculations.cs:381](../../../../src/Meridian.Ui.Shared/Services/RecurringJournalCalculations.cs#L381) |  |
+| <code>public async Task&lt;RecurringJournalCalculationResult&gt; CalculateAsync(RecurringJournalCalculationContext context, CancellationToken ct);</code> | [src/Meridian.Ui.Shared/Services/RecurringJournalCalculations.cs:383](../../../../src/Meridian.Ui.Shared/Services/RecurringJournalCalculations.cs#L383) |  |
+
+## GovernanceReportingReleaseAuthorizationVerifier
+
+Qualified name: <code>Meridian.Ui.Shared.Services.GovernanceReportingReleaseAuthorizationVerifier</code>. Kind: `class`.
+
+Source: [src/Meridian.Ui.Shared/Services/ReportingGovernanceReleaseAuthorizationVerifier.cs:160](../../../../src/Meridian.Ui.Shared/Services/ReportingGovernanceReleaseAuthorizationVerifier.cs#L160).
+
+Verifies a queued delivery authorization against current immutable governed state instead of trusting the serialized authorization retained on the outbox job.
+
+```csharp
+public sealed class GovernanceReportingReleaseAuthorizationVerifier : IReportingReleaseAuthorizationVerifier
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public GovernanceReportingReleaseAuthorizationVerifier(IReportingGovernanceRepository repository, ReportingReleasedArtifactIntegrityGate artifactIntegrityGate);</code> | [src/Meridian.Ui.Shared/Services/ReportingGovernanceReleaseAuthorizationVerifier.cs:165](../../../../src/Meridian.Ui.Shared/Services/ReportingGovernanceReleaseAuthorizationVerifier.cs#L165) |  |
+| <code>public async Task&lt;ReportingReleaseAuthorizationResult&gt; VerifyAsync(ReportingDeliveryReleaseAuthorization authorization, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/ReportingGovernanceReleaseAuthorizationVerifier.cs:174](../../../../src/Meridian.Ui.Shared/Services/ReportingGovernanceReleaseAuthorizationVerifier.cs#L174) |  |
+
+## GovernanceReportPackArtifactContent
+
+Qualified name: <code>Meridian.Ui.Shared.Services.GovernanceReportPackArtifactContent</code>. Kind: `record`.
+
+Source: [src/Meridian.Ui.Shared/Services/GovernanceReportPackRepository.cs:36](../../../../src/Meridian.Ui.Shared/Services/GovernanceReportPackRepository.cs#L36).
+
+```csharp
+public sealed record GovernanceReportPackArtifactContent(string ArtifactKind, GovernanceReportArtifactFormatDto Format, string FileName, byte[] Content);
+```
+
 ## GovernedReportingRestatementCertificationInputProvider
 
 Qualified name: <code>Meridian.Ui.Shared.Services.GovernedReportingRestatementCertificationInputProvider</code>. Kind: `class`.
@@ -906,60 +956,3 @@ Declared public members:
 | <code>public Task&lt;ManualJournalEntryDraftDto?&gt; GetAsync(string fundProfileId, Guid journalEntryId, CancellationToken ct = default, string? tenantId = null, string? companyId = null);</code> | [src/Meridian.Ui.Shared/Services/ManualJournalEntryDraftStores.cs:69](../../../../src/Meridian.Ui.Shared/Services/ManualJournalEntryDraftStores.cs#L69) |  |
 | <code>public Task SaveAsync(ManualJournalEntryDraftDto draft, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Ui.Shared/Services/ManualJournalEntryDraftStores.cs:92](../../../../src/Meridian.Ui.Shared/Services/ManualJournalEntryDraftStores.cs#L92) |  |
 | <code>public Task SaveBatchAsync(IReadOnlyList&lt;ManualJournalEntryDraftDto&gt; drafts, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/ManualJournalEntryDraftStores.cs:95](../../../../src/Meridian.Ui.Shared/Services/ManualJournalEntryDraftStores.cs#L95) |  |
-
-## InMemoryManualJournalMutationRecoveryStore
-
-Qualified name: <code>Meridian.Ui.Shared.Services.InMemoryManualJournalMutationRecoveryStore</code>. Kind: `class`.
-
-Source: [src/Meridian.Ui.Shared/Services/ManualJournalMutationRecoveryStore.cs:319](../../../../src/Meridian.Ui.Shared/Services/ManualJournalMutationRecoveryStore.cs#L319).
-
-Non-production recovery store for in-memory workbenches and focused tests.
-
-```csharp
-public sealed class InMemoryManualJournalMutationRecoveryStore : IManualJournalMutationRecoveryStore, Meridian.Application.Composition.INonProductionOnlyService
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public async Task&lt;IManualJournalMutationSession&gt; OpenSessionAsync(CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/ManualJournalMutationRecoveryStore.cs:325](../../../../src/Meridian.Ui.Shared/Services/ManualJournalMutationRecoveryStore.cs#L325) |  |
-
-## InMemoryOperatorInboxService
-
-Qualified name: <code>Meridian.Ui.Shared.Services.InMemoryOperatorInboxService</code>. Kind: `class`.
-
-Source: [src/Meridian.Ui.Shared/Services/InMemoryOperatorInboxService.cs:10](../../../../src/Meridian.Ui.Shared/Services/InMemoryOperatorInboxService.cs#L10).
-
-Stores and queries operator inbox work items in process memory.
-
-```csharp
-public sealed class InMemoryOperatorInboxService : INonProductionOnlyService, IOperatorInboxService
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public Task&lt;IReadOnlyList&lt;OperatorWorkItemDto&gt;&gt; GetItemsAsync(CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/InMemoryOperatorInboxService.cs:15](../../../../src/Meridian.Ui.Shared/Services/InMemoryOperatorInboxService.cs#L15) |  |
-| <code>public Task UpsertItemAsync(OperatorWorkItemDto item, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/InMemoryOperatorInboxService.cs:27](../../../../src/Meridian.Ui.Shared/Services/InMemoryOperatorInboxService.cs#L27) |  |
-| <code>public Task RemoveItemAsync(string workItemId, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/InMemoryOperatorInboxService.cs:37](../../../../src/Meridian.Ui.Shared/Services/InMemoryOperatorInboxService.cs#L37) |  |
-
-## InMemoryReportingReconciliationEvidenceStore
-
-Qualified name: <code>Meridian.Ui.Shared.Services.InMemoryReportingReconciliationEvidenceStore</code>. Kind: `class`.
-
-Source: [src/Meridian.Ui.Shared/Services/ReportingReconciliationEvidenceStore.cs:651](../../../../src/Meridian.Ui.Shared/Services/ReportingReconciliationEvidenceStore.cs#L651).
-
-Stores exact reporting reconciliation evidence receipts in process memory.
-
-```csharp
-public sealed class InMemoryReportingReconciliationEvidenceStore : IReportingReconciliationEvidenceRetentionStore, Meridian.Application.Composition.INonProductionOnlyService
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public ValueTask&lt;ReportingReconciliationEvidenceReceipt?&gt; GetExactAsync(string tenantId, string organizationId, string? companyId, string fundId, string ledgerBookId, string accountingPeriodId, string accountingBasis, DateOnly asOfDate, string sourceCheckpointId, string sourceCheckpointHash, CancellationToken cancellationToken = default);</code> | [src/Meridian.Ui.Shared/Services/ReportingReconciliationEvidenceStore.cs:658](../../../../src/Meridian.Ui.Shared/Services/ReportingReconciliationEvidenceStore.cs#L658) |  |
-| <code>public ValueTask&lt;bool&gt; RetainAsync(ReportingReconciliationEvidenceReceipt receipt, CancellationToken cancellationToken = default);</code> | [src/Meridian.Ui.Shared/Services/ReportingReconciliationEvidenceStore.cs:690](../../../../src/Meridian.Ui.Shared/Services/ReportingReconciliationEvidenceStore.cs#L690) |  |

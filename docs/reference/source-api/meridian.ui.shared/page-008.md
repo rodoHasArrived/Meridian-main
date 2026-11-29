@@ -6,6 +6,66 @@
 
 Each entry retains source-declared members and XML summaries. See the index for lexical scope limitations.
 
+## BondCollectionCaseworkProjection
+
+Qualified name: <code>Meridian.Ui.Shared.Services.BondCollectionCaseworkProjection</code>. Kind: `class`.
+
+Source: [src/Meridian.Ui.Shared/Services/BondCollectionCaseworkProjection.cs:16](../../../../src/Meridian.Ui.Shared/Services/BondCollectionCaseworkProjection.cs#L16).
+
+Projects retained collection observations into the existing scoped reconciliation queue. Source clearing is evidence; governed resolution, signoff and reopening remain queue operations.
+
+```csharp
+public sealed class BondCollectionCaseworkProjection(IReconciliationBreakQueueRepository queue, IBondMonitoringService monitoring)
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public async Task&lt;IReadOnlyList&lt;string&gt;&gt; ProjectAsync(BondMonitoringSnapshotDto captured, string actor, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/BondCollectionCaseworkProjection.cs:21](../../../../src/Meridian.Ui.Shared/Services/BondCollectionCaseworkProjection.cs#L21) |  |
+
+## BondCouponIncomeCalculation
+
+Qualified name: <code>Meridian.Ui.Shared.Services.BondCouponIncomeCalculation</code>. Kind: `class`.
+
+Source: [src/Meridian.Ui.Shared/Services/BondCouponIncomeCalculation.cs:25](../../../../src/Meridian.Ui.Shared/Services/BondCouponIncomeCalculation.cs#L25).
+
+Recurring coupon income for one governed bond tax lot (W10-JRNL-001, W10-BOND-001). Each occurrence runs the existing IBondCouponRecognitionService (and, when the template asks for it, IBondIncomePreparationService for premium/discount income) through the governed accounting-event spine. The resulting candidate waits in accounting review; this calculation never approves or posts, and it returns no manual-journal draft because the spine candidate is the posting vehicle. Inputs: accountId, taxLotRecordId, optional includeAmortization (true/false).
+
+```csharp
+public sealed class BondCouponIncomeCalculation(IBondCouponRecognitionService? coupons = null, IAssetAccountingEventSpineService? spine = null, BondWorkspaceSnapshotStore? snapshots = null, IBondCouponRecognitionStore? receipts = null, IBondIncomeService? income = null, IBondIncomePreparationService? incomePreparation = null, ILogger<BondCouponIncomeCalculation>? logger = null) : IRecurringJournalCalculation
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public const string CalculationKind = &quot;bond-coupon-income&quot;;</code> | [src/Meridian.Ui.Shared/Services/BondCouponIncomeCalculation.cs:34](../../../../src/Meridian.Ui.Shared/Services/BondCouponIncomeCalculation.cs#L34) |  |
+| <code>public string Kind =&gt; …;</code> | [src/Meridian.Ui.Shared/Services/BondCouponIncomeCalculation.cs:39](../../../../src/Meridian.Ui.Shared/Services/BondCouponIncomeCalculation.cs#L39) |  |
+| <code>public bool DependsOnPostedHistory =&gt; …;</code> | [src/Meridian.Ui.Shared/Services/BondCouponIncomeCalculation.cs:43](../../../../src/Meridian.Ui.Shared/Services/BondCouponIncomeCalculation.cs#L43) |  |
+| <code>public bool ReadsClosingState =&gt; …;</code> | [src/Meridian.Ui.Shared/Services/BondCouponIncomeCalculation.cs:45](../../../../src/Meridian.Ui.Shared/Services/BondCouponIncomeCalculation.cs#L45) |  |
+| <code>public IReadOnlyList&lt;string&gt; RequiredInputs =&gt; …;</code> | [src/Meridian.Ui.Shared/Services/BondCouponIncomeCalculation.cs:47](../../../../src/Meridian.Ui.Shared/Services/BondCouponIncomeCalculation.cs#L47) |  |
+| <code>public async Task&lt;RecurringJournalCalculationResult&gt; CalculateAsync(RecurringJournalCalculationContext context, CancellationToken ct);</code> | [src/Meridian.Ui.Shared/Services/BondCouponIncomeCalculation.cs:49](../../../../src/Meridian.Ui.Shared/Services/BondCouponIncomeCalculation.cs#L49) |  |
+
+## BondExerciseNoticeReadService
+
+Qualified name: <code>Meridian.Ui.Shared.Services.BondExerciseNoticeReadService</code>. Kind: `class`.
+
+Source: [src/Meridian.Ui.Shared/Services/BondExerciseNoticeReadService.cs:12](../../../../src/Meridian.Ui.Shared/Services/BondExerciseNoticeReadService.cs#L12).
+
+Workstation read model for upcoming exercise notice windows on one retained Bond row. It loads the security as analytics does (current, or recorded as of an explicit knowledge cutoff) and delegates to BondExerciseNoticeWatch, after the retained IBondCalculationPolicy cutover gate. Read-only: no terms are written and no notice is recorded.
+
+```csharp
+public sealed class BondExerciseNoticeReadService
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public BondExerciseNoticeReadService(ISecurityMasterQueryService query, IBusinessDayCalendarSource? calendars = null, IBondCalculationPolicy? policy = null);</code> | [src/Meridian.Ui.Shared/Services/BondExerciseNoticeReadService.cs:18](../../../../src/Meridian.Ui.Shared/Services/BondExerciseNoticeReadService.cs#L18) |  |
+| <code>public async Task&lt;BondExerciseNoticeWatchResult?&gt; GetAsync(Guid securityId, DateTimeOffset asOf, int horizonDays, DateTimeOffset? knownAt = null, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/BondExerciseNoticeReadService.cs:27](../../../../src/Meridian.Ui.Shared/Services/BondExerciseNoticeReadService.cs#L27) | Returns null when no security is retained under the id (or none is eligible at knownAt and none exists now). |
+
 ## BondPerformanceSourceVerifier
 
 Qualified name: <code>Meridian.Ui.Shared.Services.BondPerformanceSourceVerifier</code>. Kind: `class`.
@@ -949,56 +1009,3 @@ Declared public members:
 | <code>public async ValueTask&lt;IReadOnlyList&lt;CoveredCallRunSummary&gt;&gt; ListRunsAsync(CoveredCallRunScope scope, int limit = 50, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/CoveredCall/CoveredCallBacktestService.cs:412](../../../../src/Meridian.Ui.Shared/Services/CoveredCall/CoveredCallBacktestService.cs#L412) |  |
 | <code>public ValueTask CancelAsync(string runId, CoveredCallRunScope scope, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/CoveredCall/CoveredCallBacktestService.cs:494](../../../../src/Meridian.Ui.Shared/Services/CoveredCall/CoveredCallBacktestService.cs#L494) |  |
 | <code>public async ValueTask&lt;CoveredCallChainPreview&gt; PreviewChainAsync(CoveredCallChainPreviewRequest request, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Services/CoveredCall/CoveredCallBacktestService.cs:518](../../../../src/Meridian.Ui.Shared/Services/CoveredCall/CoveredCallBacktestService.cs#L518) |  |
-
-## Start
-
-Qualified name: <code>Meridian.Ui.Shared.Services.CoveredCall.CoveredCallBacktestService.CoveredCallCommand.Start</code>. Kind: `record`.
-
-Source: [src/Meridian.Ui.Shared/Services/CoveredCall/CoveredCallBacktestService.cs:1182](../../../../src/Meridian.Ui.Shared/Services/CoveredCall/CoveredCallBacktestService.cs#L1182).
-
-```csharp
-public sealed record Start(string RunId) : CoveredCallCommand(RunId);
-```
-
-## CoveredCallChainPreviewResult
-
-Qualified name: <code>Meridian.Ui.Shared.Services.CoveredCall.CoveredCallChainPreviewResult</code>. Kind: `record`.
-
-Source: [src/Meridian.Ui.Shared/Services/CoveredCall/ICoveredCallChainProviderFactory.cs:40](../../../../src/Meridian.Ui.Shared/Services/CoveredCall/ICoveredCallChainProviderFactory.cs#L40).
-
-Result returned by ICoveredCallChainProviderFactory.PreviewAsync.
-
-```csharp
-public sealed record CoveredCallChainPreviewResult(decimal UnderlyingPrice, IReadOnlyList<OptionCandidateInfo> Candidates)
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public bool CoverageKnown { get; init; }</code> | [src/Meridian.Ui.Shared/Services/CoveredCall/ICoveredCallChainProviderFactory.cs:44](../../../../src/Meridian.Ui.Shared/Services/CoveredCall/ICoveredCallChainProviderFactory.cs#L44) |  |
-| <code>public IReadOnlyList&lt;DateOnly&gt; RequestedExpirations { get; init; } = [];</code> | [src/Meridian.Ui.Shared/Services/CoveredCall/ICoveredCallChainProviderFactory.cs:45](../../../../src/Meridian.Ui.Shared/Services/CoveredCall/ICoveredCallChainProviderFactory.cs#L45) |  |
-| <code>public IReadOnlyList&lt;DateOnly&gt; LoadedExpirations { get; init; } = [];</code> | [src/Meridian.Ui.Shared/Services/CoveredCall/ICoveredCallChainProviderFactory.cs:46](../../../../src/Meridian.Ui.Shared/Services/CoveredCall/ICoveredCallChainProviderFactory.cs#L46) |  |
-| <code>public IReadOnlyList&lt;DateTimeOffset&gt; SnapshotTimes { get; init; } = [];</code> | [src/Meridian.Ui.Shared/Services/CoveredCall/ICoveredCallChainProviderFactory.cs:47](../../../../src/Meridian.Ui.Shared/Services/CoveredCall/ICoveredCallChainProviderFactory.cs#L47) |  |
-| <code>public int? MaxStrikesPerExpiration { get; init; }</code> | [src/Meridian.Ui.Shared/Services/CoveredCall/ICoveredCallChainProviderFactory.cs:48](../../../../src/Meridian.Ui.Shared/Services/CoveredCall/ICoveredCallChainProviderFactory.cs#L48) |  |
-
-## CoveredCallChainProviderAdapter
-
-Qualified name: <code>Meridian.Ui.Shared.Services.CoveredCall.CoveredCallChainProviderAdapter</code>. Kind: `class`.
-
-Source: [src/Meridian.Ui.Shared/Services/CoveredCall/CoveredCallChainProviderAdapter.cs:14](../../../../src/Meridian.Ui.Shared/Services/CoveredCall/CoveredCallChainProviderAdapter.cs#L14).
-
-Adapts an eagerly-materialised set of option chain snapshots into the synchronous IOptionChainProvider contract that CoveredCallOverwriteStrategy expects. One instance per backtest run.
-
-```csharp
-public sealed class CoveredCallChainProviderAdapter : IOptionChainProvider
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public int TotalCandidates { get; }</code> | [src/Meridian.Ui.Shared/Services/CoveredCall/CoveredCallChainProviderAdapter.cs:20](../../../../src/Meridian.Ui.Shared/Services/CoveredCall/CoveredCallChainProviderAdapter.cs#L20) | Total candidates across all snapshot dates (for diagnostics). |
-| <code>public IReadOnlyCollection&lt;DateOnly&gt; KnownDates =&gt; …;</code> | [src/Meridian.Ui.Shared/Services/CoveredCall/CoveredCallChainProviderAdapter.cs:24](../../../../src/Meridian.Ui.Shared/Services/CoveredCall/CoveredCallChainProviderAdapter.cs#L24) | Snapshot dates the adapter knows about. |
-| <code>public CoveredCallChainProviderAdapter(IReadOnlyDictionary&lt;DateOnly, IReadOnlyList&lt;OptionCandidateInfo&gt;&gt; snapshotsByDate, ILogger&lt;CoveredCallChainProviderAdapter&gt; logger);</code> | [src/Meridian.Ui.Shared/Services/CoveredCall/CoveredCallChainProviderAdapter.cs:27](../../../../src/Meridian.Ui.Shared/Services/CoveredCall/CoveredCallChainProviderAdapter.cs#L27) | Creates a new adapter from a pre-built map of scan-date → call candidates. |
-| <code>public IReadOnlyList&lt;OptionCandidateInfo&gt; GetCalls(string underlyingSymbol, DateOnly asOf, decimal underlyingPrice);</code> | [src/Meridian.Ui.Shared/Services/CoveredCall/CoveredCallChainProviderAdapter.cs:38](../../../../src/Meridian.Ui.Shared/Services/CoveredCall/CoveredCallChainProviderAdapter.cs#L38) |  |
