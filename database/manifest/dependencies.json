@@ -62485,6 +62485,24 @@
     {
       "kind": "normal",
       "label": "",
+      "source": "database:banking.ck_pending_payments_book_binding on banking.pending_payments",
+      "target": "database:banking.pending_payments.company_id"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:banking.ck_pending_payments_book_binding on banking.pending_payments",
+      "target": "database:banking.pending_payments.ledger_book_id"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:banking.ck_pending_payments_book_binding on banking.pending_payments",
+      "target": "database:banking.pending_payments.tenant_id"
+    },
+    {
+      "kind": "normal",
+      "label": "",
       "source": "database:banking.ck_pending_payments_currency on banking.pending_payments",
       "target": "database:banking.pending_payments.currency"
     },
@@ -73085,7 +73103,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "14395f8af61567d2cf41c4da6e54ca8086d1235bded71724b148cc99fedc37f2",
+  "fingerprint": "52734843ca794a505d4c967f607fca2804d11fbbc099f65476dc3da30e305d6e",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -98509,6 +98527,11 @@
       "label": "banking.ck_bank_transactions_payment_evidence on banking.bank_transactions"
     },
     {
+      "id": "database:banking.ck_pending_payments_book_binding on banking.pending_payments",
+      "kind": "database-object",
+      "label": "banking.ck_pending_payments_book_binding on banking.pending_payments"
+    },
+    {
       "id": "database:banking.ck_pending_payments_currency on banking.pending_payments",
       "kind": "database-object",
       "label": "banking.ck_pending_payments_currency on banking.pending_payments"
@@ -98528,6 +98551,11 @@
       "kind": "database-table",
       "label": "banking.pending_payments",
       "schema": "banking"
+    },
+    {
+      "id": "database:banking.pending_payments.company_id",
+      "kind": "database-object",
+      "label": "banking.pending_payments.company_id"
     },
     {
       "id": "database:banking.pending_payments.currency",
@@ -98550,9 +98578,19 @@
       "label": "banking.pending_payments.currency_remediation_reason"
     },
     {
+      "id": "database:banking.pending_payments.ledger_book_id",
+      "kind": "database-object",
+      "label": "banking.pending_payments.ledger_book_id"
+    },
+    {
       "id": "database:banking.pending_payments.pending_payment_id",
       "kind": "database-object",
       "label": "banking.pending_payments.pending_payment_id"
+    },
+    {
+      "id": "database:banking.pending_payments.tenant_id",
+      "kind": "database-object",
+      "label": "banking.pending_payments.tenant_id"
     },
     {
       "id": "database:banking.pending_payments_pkey",
@@ -107413,9 +107451,9 @@
   "summary": {
     "contract_references": 4474,
     "contract_set_memberships": 5903,
-    "edges": 12141,
+    "edges": 12144,
     "foreign_keys": 222,
     "logical_references": 6,
-    "nodes": 5970
+    "nodes": 5974
   }
 }
