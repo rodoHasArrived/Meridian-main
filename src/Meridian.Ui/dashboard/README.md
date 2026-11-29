@@ -11,6 +11,13 @@ last_reviewed: 2026-11-25
 
 # src/Meridian.Ui/dashboard
 
+The Security Master passport editor requires an explicit fund profile before staging a draft and
+freezes it with the draft. It can create a retained impact receipt for the working revision and
+shows its books, periods, before/after projections and typed gaps. Approve and Publish stay disabled
+until the receipt matching that security, revision and fund has been loaded and inspected. A
+displayed identifier does not establish inspection, and the server rechecks canonical and dependency
+authority. Server `Impact*` refusals render as an impact-review banner.
+
 ## Cancel-all incident history
 
 Trading → Risk includes account-scoped retained cancel-all history, with recent incident selection
@@ -1357,6 +1364,12 @@ durations and stable test identity digests support the manual CI concurrency ben
 test-file roster and of how files are dealt to shards, and `scripts/merge-vitest-shards.mjs`
 is the lane's verdict: it rejects a run unless the shard(s) together ran every test file in the
 checkout exactly once with no failure.
+
+Tests run under jsdom by default. A test file that needs no DOM (view models, API clients,
+formatters, and other pure modules) starts with `// @vitest-environment node`, which skips
+building a jsdom window for that file; 181 files carry the marker, and the full suite fell from
+550 to 486 seconds locally with the same 7,219 tests passing. Remove the marker when a file starts
+to render components or read `window`, `document`, or browser storage.
 
 `AmountPassportTrigger` opens the shared Amount passport rail from Ledger Explorer, posted journal
 detail, retained brokerage positions, and retained trial-balance amounts in governed reports. Each

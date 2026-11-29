@@ -68,6 +68,23 @@ source requires an explicit Raw basis and records `basis=Raw` in new evidence re
 or unknown latest observations produce an unavailable mark rather than an older raw substitution.
 This guard does not supply the dedicated raw accounting-close capability or expand its provider
 coverage. Legacy `IsAdjusted=false` alone cannot qualify an accounting mark.
+
+`SecurityMasterImpactPreviewService` retains an immutable, content-addressed impact receipt for a
+governed Security Master draft: full previous and proposed terms (built by the shared
+`SecurityMasterProposedTermsBuilder` that publication also uses), typed before/after cash-flow
+projections where calculable, conservative candidate ledger books for the draft's fund, known
+accounting periods and an explicit `LotImpactUnverified` issue. Unavailable evidence stays
+unavailable; it is never reported as zero impact. No released-report lineage query is registered
+in this increment, so the receipt records report impact as `Unavailable`. Approval binds the
+reviewed receipt to the revision once, and approval and publication revalidate canonical terms and
+the dependency fingerprint. A stale approved receipt requires a fresh draft and workflow. A receipt
+is required under the Institutional governance profile, for a revision that carries repair context,
+or whenever the caller supplies one. Finalization then requires PostgreSQL revision, canonical and
+cash-flow source stores on one database plus the ledger dependency guard; canonical publication
+joins the ambient mutation transaction and derived cache/conflict work runs after commit. Revisions
+retain their immutable maker (`DraftedBy`), first submitter and optional repair batch/evidence
+context, and a repair revision's reviewer must differ from both maker and submitter.
+
 Security Master validation composes one built-in contribution for each of the 32 asset classes
 through `SecurityAssetValidationModules` (`SecurityMaster/Validation/Modules/`). Each class-owned
 factory keeps the rules the class had in `AssetClassValidatorRegistry`; the registry keeps shared
@@ -390,6 +407,20 @@ Historical backfill enforces its adaptive concurrency: after a provider rate lim
 Backfill resume depends on verified date coverage: `HistoricalBackfillService` skips only dates recorded as written by the same provider and feed, fetches every uncovered part of the requested range (before, inside and after that coverage), and ignores date-only checkpoints when deciding what to skip. Corporate-action ingest calls `FetchWithOutcomeAsync` and records an unavailable or incomplete provider fetch in its `Errors` instead of treating it as no actions; staged observations keep the provider's release status (`ReviewOnly` for Alpaca).
 
 Backfill resume checkpoints are written only after the final pipeline flush succeeds, and a flush failure fails the run, so a crash or flush error can no longer skip dates on resume that never reached disk. `PersistentDedupLedger` rolls its cache entry back when the ledger write fails or is cancelled (a retry is no longer dropped as a duplicate) and fsyncs compacted ledgers before the rename. Scheduled catch-up skips an empty window instead of queueing From > To.
+
+`PersistentDedupLedger.CommitDurableAsync` fsyncs committed (version-2) lines before publishing
+them, and syncs the ledger directory on first commit and after each compaction rename, because WAL
+recovery trusts those lines to suppress replay. A failed fsync or directory sync fails the commit
+and leaves the claims pending, so the caller retries instead of publishing unconfirmed entries.
+`BackfillScheduleManager.DeleteScheduleAsync` acknowledges a deletion only once the tombstone rename
+is synced; on a sync failure it renames the schedule back and rethrows, so a retry starts clean.
+Pipeline durability state is split per `PipelineWorkload`: `CompositionOptions.PipelineWorkload` (`Collector` by default, `Backfill` for
+`CompositionOptions.BackfillOnly`) selects `_wal/{collector|backfill}` and
+`_dedup/{collector|backfill}` through `PipelineDurabilityPaths`, so a collector and a backfill can
+share a data root while a second instance of the same workload is refused by the WAL owner lock.
+The collector adopts segments and the ledger left in the legacy shared `_wal/` and `_dedup/`
+locations. `--wal-repair` visits every workload directory (`--workload` selects one) and refuses a
+directory a running process owns.
 
 Backfill runs publish into an `EventPipeline` with `BoundedChannelFullMode.Wait`, so a
 provider that outpaces the JSONL sink is back-pressured instead of silently evicting queued bars.

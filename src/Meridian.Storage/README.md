@@ -24,6 +24,16 @@ both filename generations. Structured research exports retain basis companions w
 legacy data is explicitly Unknown. See the [migration notes](../../docs/development/provider-implementation.md#historical-price-bases).
 
 Ledger migration `V_ledger_084__security_revision_workflow_scope.sql` replaces the open-workflow
+
+Security Master migration `069_security_revision_review_context.sql` adds the governed revision's
+maker, first submitter, optional repair batch/evidence binding and reviewed impact-receipt binding,
+with checks and a trigger that keep them write-once. Legacy rows keep unknown maker/submitter.
+`IImpactDependencyGuard` on `PostgresLedgerJournalStore` takes a short, tenant-checked share lock
+over ledger dependency tables while a reviewed revision finalizes. `PostgresSecurityMasterMutation`
+lets canonical event/projection reads and writes join an active mutation transaction, records the
+canonical fence held by a reviewed publication and defers derived work until the outer commit.
+
+Ledger migration `V_ledger_083__security_revision_workflow_scope.sql` replaces the open-workflow
 unique index in one transaction: a workflow whose `purpose` is absent or `Close` keeps account/period
 uniqueness, and each `SecurityMasterRevision` subject is unique by its revision UUID. A check refuses
 unknown or explicit-null purposes and incomplete subject authority, and a trigger keeps purpose,
@@ -380,9 +390,29 @@ of directories created for it, at the first durability barrier.
 
 WAL record types containing `|` or a line break, and payloads containing a raw line break, are
 refused before they are written, because recovery could not parse them back. `RepairAsync` holds
-the truncate lock, and every segment listing sorts ordinally. `AtomicFileWriter.AppendAsync`
+the truncate lock, and every segment listing sorts ordinally. A WAL directory has one live owner:
+`InitializeAsync` and `RepairAsync` take an exclusive `.owner.lock` in the directory and throw
+`WalDirectoryInUseException` when another process, or another instance in the same process, holds
+it; constructing a WAL takes no lock, and a crashed owner releases with its handles.
+`WalOptions.LegacySegmentDirectory` moves `*.wal` segments left in an older shared directory into
+the owned one, under that directory's lock, before recovery. `AtomicFileWriter.AppendAsync`
 serializes appends to one path within the process, so concurrent copy-on-write appends keep
 every line.
+
+`AtomicFileWriter.SyncDirectoryAsync` is best effort for operations that have already committed:
+a failed directory open or fsync is retried once for `EINTR`/`EMFILE`/`ENFILE`, then logged at Error
+and counted in `mdc_storage_directory_fsync_failures_total` (label `operation`), but not thrown.
+`SyncDirectoryOrThrowAsync` throws `DirectorySyncException` instead and guards steps that
+acknowledge data or delete the only other copy: WAL segment creation, archiving before truncation
+and legacy adoption, `JsonlStorageSink` flushes of new files, dedup-ledger commits, tier migration
+and JSONL archiving before deleting the source. Maintenance also uses it before mutating a source:
+each compression or repair backup, the published or resumed compression archive and its checksum
+sidecar before the source is deleted, and a repair's `.corrupt-lines` quarantine before the
+rewrite. Package import syncs moved and identical destination files before reporting success, and
+backfill receipts sync before `WriteAsync` records the run. `JsonlAppendWriter` and ETL
+audit/reject appends stay best effort, because a retry would append the lines twice. Filesystems
+that cannot fsync a directory at all (`EINVAL`, `EBADF`, `ENOTSUP`) are counted as
+`fsync_unsupported` and never thrown.
 
 `JsonlAppendWriter` appends lines to an append-only JSONL log in place and fsyncs them, truncating a
 torn final line first; `JsonlStorageSink` uses the same torn-tail repair for its day files. Use it

@@ -42,6 +42,13 @@ Designer canonical replay requires `HistoricalPriceBasis.Raw` on every retained 
 Legacy `IsAdjusted=false` without precise basis is insufficient, so previously ambiguous stored prices
 cannot enter raw-price replay or receive a second corporate-action adjustment.
 
+Tenant-scoped endpoints create a retained Security Master impact receipt for a draft or submitted
+revision (`POST /api/security-master/{securityId}/revisions/{revisionId}/impact-preview`, Modify
+permission) and read one back by content hash (`GET /api/security-master/impact-previews/{receiptId}`).
+The scope comes from the authenticated workstation tenant/company through
+`WorkstationImpactScopeAccessor`; refusals surface as typed `Impact*` problem responses. Receipts
+are stored under the workstation data directory, separated by scope.
+
 ## Cancel-all incident reads
 
 `GET /api/execution/cancel-incidents?fundAccountId=...` lists recent retained incident summaries;
@@ -3370,6 +3377,10 @@ rather than accepting delivery-time restyling. Published report-pack delivery XL
 the delivery metadata sheet and add a dedicated `Branding` worksheet with the approved firm identity,
 palette, logo URI, footer, disclaimer, and built-in/custom flag so recipients can inspect the
 styling metadata in the delivered workbook itself.
+`FileReportPackDeliveryRecordStore` writes the delivery snapshot only after each content-addressed
+artifact blob's directory sync succeeds, including when it reuses an existing blob. Evidence export
+syncs the package and manifest strictly before moving the index, the publication boundary; on
+failure no index exists and recovery removes the attempt.
 `ReportPackRunReadService` derives `scheduleDeliveryPlans` from retained reporting schedules,
 distribution policies, and delivery attempts so browser and desktop clients can show retained
 target-mode intent without duplicating delivery-policy logic. The canonical release handoff maps
