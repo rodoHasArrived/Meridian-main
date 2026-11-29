@@ -18,6 +18,7 @@ internal sealed class LiveRunMetricsTracker
     private readonly decimal _initialEquity;
     private readonly DateTimeOffset _startedAt;
     private readonly List<PortfolioSnapshot> _snapshots = [];
+    private bool _hasNativeAccountObservation;
     private readonly List<CashFlowEntry> _cashFlows = [];
     private readonly List<FillEvent> _fills = [];
     private readonly List<CashFlowEntry> _currentDayCashFlows = [];
@@ -55,9 +56,7 @@ internal sealed class LiveRunMetricsTracker
         // Amount alone carries the economic cash impact, matching SimulatedPortfolio.
         // Otherwise the quoted price is scaled by the contract multiplier, the same money terms
         // the paper book uses: one option contract at 2.50 with multiplier 100 is a $250 outflow.
-        var effectivePrice = usesFaceValuePercentageOfPar
-            ? fill.FillPrice / 100m
-            : fill.FillPrice * (contractMultiplier > 0m ? contractMultiplier : 1m);
+        var effectivePrice = fill.FillPrice * ValueFactor(usesFaceValuePercentageOfPar, contractMultiplier);
         var tradeCashFlow = new TradeCashFlow(
             Timestamp: timestamp,
             Amount: -(fill.FilledQuantity * effectivePrice),
@@ -82,13 +81,33 @@ internal sealed class LiveRunMetricsTracker
         }
     }
 
+    /// <summary>
+    /// Money per unit of quantity per unit of price for a fill: 1/100 for a face-value fill
+    /// quoted as a percentage of par, otherwise the contract multiplier (1 when absent).
+    /// </summary>
+    internal static decimal ValueFactor(bool usesFaceValuePercentageOfPar, decimal contractMultiplier)
+        => usesFaceValuePercentageOfPar ? 0.01m : contractMultiplier > 0m ? contractMultiplier : 1m;
+
+    /// <summary>
+    /// Records a financing charge paid from the run's cash (positive amount = cost), as a margin
+    /// interest cash flow. The assessment carries no rate or loan balance, so both are zero.
+    /// </summary>
+    public void RecordFinancingCharge(DateTimeOffset timestamp, decimal amount, string? accountId)
+    {
+        var cashFlow = new MarginInterestCashFlow(timestamp, -amount, MarginBalance: 0m, AnnualRate: 0d, accountId);
+        _cashFlows.Add(cashFlow);
+        _currentDayCashFlows.Add(cashFlow);
+    }
+
     public void RecordDayEnd(
         DateOnly date,
         decimal cash,
         decimal equity,
         IReadOnlyDictionary<string, Position> positions,
-        IReadOnlyDictionary<string, FinancialAccountSnapshot> accounts)
+        IReadOnlyDictionary<string, FinancialAccountSnapshot> accounts,
+        Meridian.Execution.Interfaces.PositionAccountingEvidenceSnapshot? accountingEvidence = null)
     {
+        _hasNativeAccountObservation |= accountingEvidence is not null;
         var dailyReturn = _previousEquity > 0m ? (equity - _previousEquity) / _previousEquity : 0m;
 
         if (equity > _peakEquity)
@@ -103,18 +122,45 @@ internal sealed class LiveRunMetricsTracker
         var drawdownFraction = _peakEquity > 0m ? drawdown / _peakEquity : 0m;
         _maxDrawdownFraction = Math.Max(_maxDrawdownFraction, drawdownFraction);
 
+        // Long and short exposure come from the account snapshots, the same way the backtest
+        // engine sums them, so a long $100k / short $60k book reports $100k and -$60k (gross
+        // $160k). Equity minus cash nets the two, which reported $40k long and no short. With
+        // no account snapshot there is nothing to split the book by, so the net figure remains.
+        decimal longMarketValue, shortMarketValue, marginBalance;
+        if (accounts.Count > 0)
+        {
+            longMarketValue = accounts.Values.Sum(static account => account.LongMarketValue);
+            shortMarketValue = accounts.Values.Sum(static account => account.ShortMarketValue);
+            marginBalance = accounts.Values.Sum(static account => account.MarginBalance);
+        }
+        else
+        {
+            longMarketValue = Math.Max(0m, equity - cash);
+            shortMarketValue = Math.Min(0m, equity - cash);
+            marginBalance = 0m;
+        }
+
         _snapshots.Add(new PortfolioSnapshot(
-            Timestamp: new DateTimeOffset(date.ToDateTime(TimeOnly.MaxValue), TimeSpan.Zero),
+            Timestamp: accountingEvidence?.AsOf ?? new DateTimeOffset(date.ToDateTime(TimeOnly.MaxValue), TimeSpan.Zero),
             Date: date,
             Cash: cash,
-            MarginBalance: 0m,
-            LongMarketValue: Math.Max(0m, equity - cash),
-            ShortMarketValue: Math.Min(0m, equity - cash),
+            MarginBalance: marginBalance,
+            LongMarketValue: longMarketValue,
+            ShortMarketValue: shortMarketValue,
             TotalEquity: equity,
             DailyReturn: dailyReturn,
             Positions: positions,
             Accounts: accounts,
-            DayCashFlows: _currentDayCashFlows.ToArray()));
+            DayCashFlows: _currentDayCashFlows.ToArray())
+        {
+            FunctionalCurrency = accountingEvidence is not null && accounts.Values.Select(static account => account.FunctionalCurrency)
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToArray() is [var currency] ? currency : null,
+            AccountingPositions = accountingEvidence is null ? null : Array.AsReadOnly(accountingEvidence.Positions
+                .Select(position => position with
+                {
+                    EvidenceReferences = position.EvidenceReferences is null ? null : Array.AsReadOnly(position.EvidenceReferences.ToArray())
+                }).ToArray())
+        });
         _currentDayCashFlows.Clear();
         _previousEquity = equity;
     }
@@ -207,6 +253,9 @@ internal sealed class LiveRunMetricsTracker
                 CoverageWarnings:
                 [
                     "Win-rate, profit-factor, drawdown-recovery, and XIRR require closed-trade accounting not yet tracked by the live engine.",
+                    .. (_hasNativeAccountObservation
+                        ? new[] { "Cash and equity describe the captured financial account; allocation to this strategy run is unavailable." }
+                        : Array.Empty<string>()),
                     .. (runAttributedMarginInterest.HasValue ? Array.Empty<string>() : new[] { FinancingUnavailableWarning })
                 ])
             {

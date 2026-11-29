@@ -11,6 +11,13 @@ last_reviewed: 2026-11-17
 
 # src/Meridian
 
+The live market-event tap snapshots the cached data-quality assessment when updating each trade,
+quote or historical-bar observation used by paper matching. Provider/event identity, assessment
+window, calculation time and threshold follow that observation; posting never retrieves a newer
+assessment. Out-of-window or missing assessments remain unassessed. Historical live observations
+retain their backfill revision reference without claiming repair status from a receipt that may
+still await publication. This metadata does not expand execution or posting authority.
+
 Enabled trade-fill ledger composition also supplies the scope-bound paper financing source
 outbox and governed posting target. The human administrator assessment route uses that same
 book/period authority; absent scope binding or unresolved source delivery fails closed.
@@ -62,6 +69,13 @@ and process-host concerns isolated from domain and application logic.
 `appsettings.demo.json` when reopening a seeded workspace.
 
 The browser host passes the shared equity session policy, operational journal, quote source and instrument coverage source into its OMS. This is the same admission/retention path used by the execution service registrations. `UiServer` composes the OMS through `OrderManagementSystemFactory` (`HostedWorkstation`), which requires the risk validator, portfolio state and OMS options and wires paper-session persistence and the strategy-run authority source. Read-only shared-host compositions leave execution workers dormant when no gateway is registered. See [execution workflows](../../docs/engineering/execution-workflows.md).
+
+Versioned Designer paper composition resolves the retained scoped design and exact promotion
+review through `DesignerPaperExecution`, then routes typed OMS intents into that run's prepared
+durable session. Strategy observations read only that session's native account receipt and
+defensive marked portfolio; final metrics are captured after fill draining and before verified
+session closure. The host's aggregate paper book does not supply the run's cash or holdings.
+Retained simulated handoffs do not become canonical postings through this bounded execution path.
 
 `UiServer` invokes Application's shared `DatabaseStartupPlan` before its existing optional reporting
 migration gate and before starting hosted services. It retains its successful-readiness cache,
@@ -124,7 +138,12 @@ cleaned up, startup/stop/disposal operations cannot dispose the service graph un
 another, and concurrent disposal callers await one idempotent cleanup operation. A failure after
 application start begins triggers bounded stop cleanup without replacing the original failure; that
 single-start instance then rejects unsafe retries and must be disposed. Shared operational endpoints use
-the registered RFC 7807 exception handler before authentication and other middleware, and an
+the registered RFC 7807 exception handler before authentication and other middleware (request
+timing, `mdc_http_request_duration_seconds` and the `ApiHost:SlowRequestThresholdMs` warning, runs
+directly after it; `/api/backpressure` and `/api/providers/latency` are served by
+`BackpressureAlertService` and the sampled `ProviderLatencyService`; `/api/connections`
+reads the in-process collector's monitor from `ConnectionHealthRegistry` and reports "not
+configured" while no collector streams in the process), and an
 API-only status-code fallback converts otherwise empty 4xx/5xx results to the same Problem Details
 contract. Browser routes and static assets remain outside that fallback, while missing runtime
 services and safe server failures return typed errors instead of successful placeholder payloads
@@ -170,6 +189,6 @@ Route orchestration changes through `src/Meridian.Application` and shared contra
 
 ## Related docs
 
-- `docs/developer/build-test-run.md`
+- `docs/start/README.md`
 - `docs/architecture/module-map.md`
 - `docs/source/generated/source-module-index.md`

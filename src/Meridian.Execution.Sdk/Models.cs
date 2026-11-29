@@ -100,6 +100,13 @@ public sealed record OrderRequest
     public Guid? IntentId { get; init; }
     public string? StrategyId { get; init; }
     public Guid? FundAccountId { get; init; }
+
+    /// <summary>
+    /// Security Master identity resolved at order admission, when known. Gateways stamp it onto
+    /// execution reports so fills post to SecurityId-keyed ledger accounts.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? SecurityId { get; init; }
     public PositionIntent? PositionIntent { get; init; }
     public OptionContractIdentity? OptionContract { get; init; }
     public IReadOnlyList<OrderLeg>? Legs { get; init; }
@@ -150,6 +157,25 @@ public sealed record OrderModification
 /// <summary>Report from the execution gateway about an order event.</summary>
 public sealed record ExecutionReport
 {
+    /// <summary>
+    /// Canonical OMS fill identity passed to authoritative subscribers after the accounting handoff.
+    /// It is recreated by the OMS on replay and is never part of a broker-report fingerprint.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Guid? AccountingFillId { get; init; }
+
+    /// <summary>Canonical identity retained from the accepted order admission; absent on older reports.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? AccountingSecurityId { get; init; }
+
+    /// <summary>Server-owned run identity retained with the fill for native position accounting.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? AccountingRunId { get; init; }
+
+    /// <summary>Source and quality snapshot of the observations used to produce this fill.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<Meridian.Contracts.Operations.MarketDataInputEvidence>? MarketDataEvidence { get; init; }
+
     public required string OrderId { get; init; }
     public required ExecutionReportType ReportType { get; init; }
     public required string Symbol { get; init; }
@@ -175,6 +201,18 @@ public sealed record ExecutionReport
     public decimal? LastFillQuantity { get; init; }
 
     /// <summary>
+    /// The broker's own identifier for the single execution this report describes (Interactive
+    /// Brokers' <c>execId</c>), when the gateway reports one. When present it is the fill's
+    /// canonical identity, so two executions with identical economics stay distinct and a
+    /// re-delivered execution resolves to the fill already recorded. Null for reports that do not
+    /// describe one execution (status updates, snapshots), and omitted from serialized payloads so
+    /// existing durable fill records keep their canonical content hash and FillId.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(
+        Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? ExecutionId { get; init; }
+
+    /// <summary>
     /// The broker's asset class for the filled instrument, in the broker's own vocabulary (for
     /// Alpaca: <c>us_equity</c>, <c>us_option</c>, <c>crypto</c>, and the fixed-income classes),
     /// when the gateway reports it. Read only when a fill arrives for an order this process does
@@ -186,6 +224,14 @@ public sealed record ExecutionReport
     [System.Text.Json.Serialization.JsonIgnore(
         Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? AssetClass { get; init; }
+
+    /// <summary>
+    /// Security Master identity of the filled instrument, carried from order admission (or the
+    /// gateway's security definition). Per-security ledger accounts are keyed by it (Security Master
+    /// review F2). Omitted from serialized payloads when null so existing durable records are unaffected.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? SecurityId { get; init; }
 
     /// <summary>Security-definition lot denomination retained for paper fill replay; absent on legacy reports.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
@@ -366,6 +412,14 @@ public sealed record OrderResult
 /// <summary>Current state of an order tracked by the OMS.</summary>
 public sealed record OrderState
 {
+    /// <summary>Canonical identity captured by the successful admission gate, before routing.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? AccountingSecurityId { get; init; }
+
+    /// <summary>Run captured only from new, successfully authorized typed strategy-run admission.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? AccountingRunId { get; init; }
+
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? StrategyArtifactId { get; init; }
 
@@ -435,6 +489,14 @@ public sealed record OrderState
     /// a hundredth of what 100 contracts will actually execute.
     /// </summary>
     public decimal ContractMultiplier { get; init; } = 1m;
+
+    /// <summary>
+    /// Security Master identity resolved at order admission. Retained with the order so fills that
+    /// arrive after a restart are still stamped with it and post to SecurityId-keyed ledger accounts
+    /// (Security Master review F2). Omitted when null so orders retained before it are unchanged.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? SecurityId { get; init; }
 
     /// <summary>
     /// Derivative identity of the working order, retained so its exposure reserve and any

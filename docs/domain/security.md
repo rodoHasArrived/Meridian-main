@@ -2,7 +2,7 @@
 
 **Status:** active guidance  
 **Owner:** core-team  
-**Reviewed:** 2026-10-30
+**Reviewed:** 2026-11-25
 
 ## Definition
 
@@ -19,6 +19,7 @@ A Security represents a financial instrument, investable asset, or fund interest
 
 - A Security must have stable identity separate from provider-specific symbols.
 - Provider symbols, CUSIPs, ISINs, tickers, and local IDs are identifiers for matching, not the canonical security itself.
+- Per-security ledger accounts (holdings, short payables, dividend and interest receivables) are keyed by SecurityId; the ticker is a display attribute, so a ticker rename keeps one account history (decision 2026-11-25).
 - Security type drives required attributes, valuation rules, and reporting treatment.
 - Security master changes that affect accounting or reconciliation require retained evidence and review state.
 
@@ -230,3 +231,46 @@ lifecycle remain authoritative. The draft retains its template version and treat
 use the same mark fingerprint and corrected marks produce a new reviewable draft. Missing or
 stale marks cannot produce a draft. StructuredNote remains outside the coupon/accrual accounting
 event slice, so its FixedIncome taxonomy cannot authorize bond accruals or amortization.
+
+## CertificateOfDeposit reviewed accrual anchors and retained terms
+
+CertificateOfDeposit terms version 6 adds optional `issueDate`, `principal` and `paymentFrequency`.
+They are versioned scalars: a record stamped below 6 neither decodes nor writes them, an unrelated
+amendment cannot activate older-stamp residue, and a reviewed replacement stamped at 6 (or an
+explicit clear) is the only activation path. The class's module registers the
+`fixed-bullet-actual365-v1` recurring accrual policy; Bond and StructuredCredit keep their existing
+policy and version-5 calculation evidence. See
+[recurring journals](recurring-journal.md#declared-certificateofdeposit-accrual-profile).
+
+Calculation replay uses an explicit frozen retained-terms reader for historical packets that predate
+format declarations. It classifies only the verified retained view and preserves original receipt
+bytes and hashes. Current-state reads and new captures require the declared format; malformed or
+unsupported declarations remain refusals, retained as blocked receipts with no cash events.
+
+## Retained review impact
+
+Impact previews bind a draft's exact base and proposed terms to typed before/after calculation
+evidence, conservative candidate books and known periods. Unavailable evidence remains unavailable.
+`LotImpactUnverified` explicitly prevents exact live-lot or cross-fund impact claims, and released
+report dependencies are recorded as unavailable until a report-lineage query is supplied. Approval
+and publication recheck the retained dependency fingerprint; stale approved evidence requires a
+fresh draft and workflow. PostgreSQL participants share a short, broad dependency guard and
+canonical publication joins the ambient mutation. Dispatch occurs after commit. This bounded path
+does not make every historical downstream handler transactional.
+
+An individual passport draft freezes an explicitly selected fund profile; server authorization
+establishes tenant/company ownership. The browser requires the retained content-hash receipt for that
+security/revision/fund to be loaded and inspected before approve or publish. A displayed identifier
+alone does not establish inspection, and the server still rechecks canonical/dependency authority.
+
+## Governed rate-unit repairs
+
+Scalar rate-unit repair freezes exact security IDs/base versions, source field/schema, rate role,
+chosen unit and evidence applicability. Vendor/class/issuer filters help discovery but do not prove
+a common interpretation. The retained numeric scalar never changes. Every selected item receives
+its own governed revision and subject-addressed workflow; the authenticated maker, submitter and
+independent assigned reviewer remain distinct authority facts. Explicit publication and resumable
+per-item outcomes preserve conflicts instead of extending an approval to changed records. Bond's
+coupon structure still uses the full schedule migration path. Discovery is a bounded live scan;
+projection gaps and changed overlapping rows cannot become zero missing records or a complete catalog.
+See [operator repairs and evidence](../operators/security-master-repairs-and-evidence.md).
