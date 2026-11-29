@@ -9,7 +9,7 @@ using Meridian.Storage.Ledger;
 using Meridian.Tests.FinancialOperations.Intercompany;
 using Meridian.Tests.TestSupport;
 using Meridian.Ui.Shared.Services;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Tests.Ui;
 
@@ -33,7 +33,7 @@ public sealed class IntercompanyProposalDestinationAuthorityTests
 
         await fixture.Service.LinkAsync("tenant-a", fixture.ProposalId, request, "reviewer");
 
-        fixture.Proposals.Verify(store => store.LinkAsync("tenant-a", fixture.ProposalId, request, "reviewer", It.IsAny<CancellationToken>()), Times.Once);
+        _ = fixture.Proposals.Received(1).LinkAsync("tenant-a", fixture.ProposalId, request, "reviewer", Arg.Any<CancellationToken>());
     }
 
     [Theory]
@@ -80,7 +80,7 @@ public sealed class IntercompanyProposalDestinationAuthorityTests
         // A same-currency loan needs no repricing; reaching this rule shows the caller was accepted as the owner.
         await preview.Should().ThrowAsync<InvalidOperationException>().WithMessage("*requires no foreign-currency repricing*");
         await refresh.Should().ThrowAsync<InvalidOperationException>().WithMessage("*requires no foreign-currency repricing*");
-        fixture.Fx.Verify(authority => authority.AcquireAuthorityLeaseAsync(It.IsAny<CancellationToken>()), Times.Once);
+        _ = fixture.Fx.Received(1).AcquireAuthorityLeaseAsync(Arg.Any<CancellationToken>());
         (await fixture.StoredDraftsAsync()).Should().ContainSingle().Which.Should().BeEquivalentTo(delivered);
     }
 
@@ -105,8 +105,8 @@ public sealed class IntercompanyProposalDestinationAuthorityTests
 
         await preview.Should().ThrowAsync<UnauthorizedAccessException>().WithMessage("*destination is outside the current tenant or company*");
         await refresh.Should().ThrowAsync<UnauthorizedAccessException>().WithMessage("*destination book is unavailable*");
-        fixture.Fx.Verify(authority => authority.AcquireAuthorityLeaseAsync(It.IsAny<CancellationToken>()), Times.Never);
-        fixture.Fx.Verify(authority => authority.ResolveAsync(It.IsAny<Guid>(), It.IsAny<DateOnly>(), It.IsAny<CancellationToken>()), Times.Never);
+        _ = fixture.Fx.DidNotReceive().AcquireAuthorityLeaseAsync(Arg.Any<CancellationToken>());
+        _ = fixture.Fx.DidNotReceive().ResolveAsync(Arg.Any<Guid>(), Arg.Any<DateOnly>(), Arg.Any<CancellationToken>());
         (await fixture.StoredDraftsAsync()).Should().ContainSingle().Which.Should().BeEquivalentTo(delivered);
     }
 
@@ -128,7 +128,7 @@ public sealed class IntercompanyProposalDestinationAuthorityTests
         var breaks = () => fixture.Service.BreaksAsync("tenant-a", callerCompany, IntercompanyProposalTestData.BookA, AsOf);
 
         await breaks.Should().ThrowAsync<UnauthorizedAccessException>().WithMessage("*source book is outside the current tenant or company*");
-        fixture.Proposals.Verify(store => store.ListAsync(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+        _ = fixture.Proposals.DidNotReceive().ListAsync(Arg.Any<string>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -143,7 +143,7 @@ public sealed class IntercompanyProposalDestinationAuthorityTests
         var breaks = await fixture.Service.BreaksAsync("tenant-a", "company-b", IntercompanyProposalTestData.BookA, AsOf);
 
         breaks.Should().NotBeNull();
-        fixture.Proposals.Verify(store => store.ListAsync("tenant-a", IntercompanyProposalTestData.BookA, It.IsAny<CancellationToken>()), Times.Once);
+        _ = fixture.Proposals.Received(1).ListAsync("tenant-a", IntercompanyProposalTestData.BookA, Arg.Any<CancellationToken>());
     }
 
     [Theory]
@@ -198,38 +198,41 @@ public sealed class IntercompanyProposalDestinationAuthorityTests
             var proposal = IntercompanyProposalTestData.Proposal();
             _proposal = proposal with { Source = proposal.Source with { SourceJournalId = source.Entry.JournalEntryId } };
 
-            Proposals.Setup(store => store.GetAsync("tenant-a", ProposalId, It.IsAny<CancellationToken>())).ReturnsAsync(() => _proposal);
-            Proposals.Setup(store => store.ListAsync("tenant-a", IntercompanyProposalTestData.BookA, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(() => [_proposal]);
+            Proposals.GetAsync("tenant-a", ProposalId, Arg.Any<CancellationToken>()).Returns(_ => _proposal);
+            Proposals.ListAsync("tenant-a", IntercompanyProposalTestData.BookA, Arg.Any<CancellationToken>())
+                .Returns(_ => [_proposal]);
             var sourceBook = new LedgerBookRecord(IntercompanyProposalTestData.BookA, "source-fund", IntercompanyProposalTestData.EntityA,
                 FundStructureNodeKindDto.Entity, "Source", "USD", IntercompanyProposalTestData.Now, IntercompanyProposalTestData.Now);
-            var journals = new Mock<ILedgerJournalStore>();
-            journals.Setup(store => store.GetLedgerBookAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync((Guid book, CancellationToken _) => book == IntercompanyProposalTestData.BookA ? sourceBook
-                    : book == IntercompanyProposalTestData.BookB ? IntercompanyProposalTestData.TargetBook() : null);
-            journals.Setup(store => store.QueryAsync(It.IsAny<LedgerJournalEntryQuery>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync((LedgerJournalEntryQuery query, CancellationToken _) =>
-                    (query.LedgerBookId == IntercompanyProposalTestData.BookA ? _source : _target).ToArray());
-            var arrangements = new Mock<IIntercompanyAccountingArrangementStore>();
-            arrangements.Setup(store => store.GetAsync("tenant-a", IntercompanyProposalTestData.AccountingArrangementId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new IntercompanyAccountingArrangementHistoryDto([new(Guid.NewGuid(), "synthetic", IntercompanyAccountingArrangementActionDto.Approve,
+            var journals = Substitute.For<ILedgerJournalStore>();
+            journals.GetLedgerBookAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+                .Returns(callInfo =>
+                {
+                    var book = callInfo.ArgAt<Guid>(0);
+                    return book == IntercompanyProposalTestData.BookA ? sourceBook
+                    : book == IntercompanyProposalTestData.BookB ? IntercompanyProposalTestData.TargetBook() : null;
+                });
+            journals.QueryAsync(Arg.Any<LedgerJournalEntryQuery>(), Arg.Any<CancellationToken>())
+                .Returns(callInfo => { var query = callInfo.ArgAt<LedgerJournalEntryQuery>(0); return (query.LedgerBookId == IntercompanyProposalTestData.BookA ? _source : _target).ToArray(); });
+            var arrangements = Substitute.For<IIntercompanyAccountingArrangementStore>();
+            arrangements.GetAsync("tenant-a", IntercompanyProposalTestData.AccountingArrangementId, Arg.Any<CancellationToken>())
+                .Returns(new IntercompanyAccountingArrangementHistoryDto([new(Guid.NewGuid(), "synthetic", IntercompanyAccountingArrangementActionDto.Approve,
                     "reviewer", IntercompanyProposalTestData.Now, "Approved synthetic source", _agreement.Arrangement)]));
-            var owners = new Mock<IFundProfileTenancyRegistry>();
-            owners.Setup(registry => registry.ResolveAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync((string fund, CancellationToken _) => Owners.GetValueOrDefault(fund));
-            Fx.Setup(authority => authority.AcquireAuthorityLeaseAsync(It.IsAny<CancellationToken>()))
-                .ReturnsAsync(EmptyLedgerAuthorityLease.Instance);
-            var configuration = Mock.Of<IAccountingConfigurationService>();
+            var owners = Substitute.For<IFundProfileTenancyRegistry>();
+            owners.ResolveAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+                .Returns(callInfo => { var fund = callInfo.ArgAt<string>(0); return Owners.GetValueOrDefault(fund); });
+            Fx.AcquireAuthorityLeaseAsync(Arg.Any<CancellationToken>())
+                .Returns(EmptyLedgerAuthorityLease.Instance);
+            var configuration = Substitute.For<IAccountingConfigurationService>();
             var workbench = new ManualJournalEntryWorkbenchService(Drafts, configuration, new InMemoryAccountingActionAuditStore(),
-                journalStore: journals.Object, mutationRecovery: new InMemoryManualJournalMutationRecoveryStore());
-            Service = new IntercompanyProposalDeliveryService(Proposals.Object,
-                IntercompanyArrangementTestData.Service(arrangements.Object, _agreement), journals.Object,
-                Mock.Of<IIntercompanyAccountBindingStore>(), configuration, Drafts, workbench, owners.Object, Fx.Object, new FixtureClock());
+                journalStore: journals, mutationRecovery: new InMemoryManualJournalMutationRecoveryStore());
+            Service = new IntercompanyProposalDeliveryService(Proposals,
+                IntercompanyArrangementTestData.Service(arrangements, _agreement), journals,
+                Substitute.For<IIntercompanyAccountBindingStore>(), configuration, Drafts, workbench, owners, Fx, new FixtureClock());
         }
 
         internal IntercompanyProposalDeliveryService Service { get; }
-        internal Mock<IIntercompanyProposalStore> Proposals { get; } = new();
-        internal Mock<IConsolidationFxAuthority> Fx { get; } = new();
+        internal IIntercompanyProposalStore Proposals { get; } = Substitute.For<IIntercompanyProposalStore>();
+        internal IConsolidationFxAuthority Fx { get; } = Substitute.For<IConsolidationFxAuthority>();
         internal InMemoryManualJournalEntryDraftStore Drafts { get; } = new();
         internal Guid ProposalId => _proposal.Source.ProposalId;
         /// <summary>The retained owner of each fund profile; a null value is a book with no registered owner.</summary>
@@ -276,10 +279,10 @@ public sealed class IntercompanyProposalDestinationAuthorityTests
 
         internal void VerifyNothingLinked()
         {
-            Proposals.Verify(store => store.LinkAsync(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<LinkIntercompanyCounterpartRequest>(),
-                It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
-            Proposals.Verify(store => store.LinkRejectedDraftAsync(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<LinkIntercompanyCounterpartRequest>(),
-                It.IsAny<string>(), It.IsAny<RejectedIntercompanyDraftEvidenceDto>(), It.IsAny<CancellationToken>()), Times.Never);
+            _ = Proposals.DidNotReceive().LinkAsync(Arg.Any<string>(), Arg.Any<Guid>(), Arg.Any<LinkIntercompanyCounterpartRequest>(),
+                Arg.Any<string>(), Arg.Any<CancellationToken>());
+            _ = Proposals.DidNotReceive().LinkRejectedDraftAsync(Arg.Any<string>(), Arg.Any<Guid>(), Arg.Any<LinkIntercompanyCounterpartRequest>(),
+                Arg.Any<string>(), Arg.Any<RejectedIntercompanyDraftEvidenceDto>(), Arg.Any<CancellationToken>());
         }
 
         private LedgerJournalEntryRecord Record(Guid book, decimal signed)

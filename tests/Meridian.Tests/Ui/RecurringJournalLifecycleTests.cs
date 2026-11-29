@@ -4,7 +4,7 @@ using Meridian.FinancialOperations.FundAdministration;
 using Meridian.Ledger;
 using Meridian.Storage.Ledger;
 using Meridian.Ui.Shared.Services;
-using Moq;
+using NSubstitute;
 using Xunit;
 
 namespace Meridian.Tests.Ui;
@@ -115,8 +115,8 @@ public sealed class RecurringJournalLifecycleTests : IDisposable
         var fixture = await CreateFixtureAsync(JournalEntryLifecycleActionDto.Submit);
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        fixture.Ledger.Setup(value => value.GetPeriodAsync(Period, It.IsAny<CancellationToken>()))
-            .Returns(async () => { entered.TrySetResult(); await release.Task; return OpenPeriod(); });
+        fixture.Ledger.GetPeriodAsync(Period, Arg.Any<CancellationToken>())
+            .Returns(async _ => { entered.TrySetResult(); await release.Task; return OpenPeriod(); });
         var submission = fixture.Workbench.SubmitApprovalAsync(Submit(fixture.Draft));
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
@@ -148,10 +148,10 @@ public sealed class RecurringJournalLifecycleTests : IDisposable
         var audit = new FileAccountingConfigurationStore(Path.Combine(_root, "audit.json"));
         var configurationService = new AccountingConfigurationService(configuration, audit);
         var drafts = new FileManualJournalEntryDraftStore(Path.Combine(_root, "drafts.json"));
-        var ledger = new Mock<ILedgerJournalStore>(MockBehavior.Strict);
-        ledger.Setup(value => value.GetPeriodAsync(Period, It.IsAny<CancellationToken>())).ReturnsAsync(OpenPeriod());
+        var ledger = Substitute.For<ILedgerJournalStore>();
+        ledger.GetPeriodAsync(Period, Arg.Any<CancellationToken>()).Returns(OpenPeriod());
         var workbench = new ManualJournalEntryWorkbenchService(drafts, configurationService, audit,
-            journalStore: ledger.Object, recurringStore: omitRegistry ? null : registry);
+            journalStore: ledger, recurringStore: omitRegistry ? null : registry);
         var intake = new AutomatedJournalDraftIntakeService(workbench, drafts, configurationService);
         await new RecurringJournalRunner(registry, intake, drafts, new PeriodAuthority()).RunDueAsync(Now);
         var draft = (await drafts.ListAsync(Fund, Book)).Single();
@@ -172,7 +172,7 @@ public sealed class RecurringJournalLifecycleTests : IDisposable
     {
         (await fixture.Drafts.ListAsync(Fund, Book)).Should().ContainSingle().Which.Should().BeEquivalentTo(fixture.Draft);
         (await fixture.Audit.ListAsync(Fund, Book)).Should().ContainSingle().Which.Action.Should().Be("manual-je.save-draft");
-        fixture.Ledger.Verify(value => value.AppendAsync(It.IsAny<LedgerJournalEntryWrite>(), It.IsAny<CancellationToken>()), Times.Never);
+        _ = fixture.Ledger.DidNotReceive().AppendAsync(Arg.Any<LedgerJournalEntryWrite>(), Arg.Any<CancellationToken>());
     }
 
     private static JournalEntryLifecycleActionRequestDto Request(ManualJournalEntryDraftDto draft, JournalEntryLifecycleActionDto action)
@@ -199,7 +199,7 @@ public sealed class RecurringJournalLifecycleTests : IDisposable
     }
     private sealed record Fixture(FileRecurringJournalStore Registry, FileManualJournalEntryDraftStore Drafts,
         FileAccountingConfigurationStore Audit, ManualJournalEntryWorkbenchService Workbench,
-        Mock<ILedgerJournalStore> Ledger, ManualJournalEntryDraftDto Draft);
+        ILedgerJournalStore Ledger, ManualJournalEntryDraftDto Draft);
     public void Dispose()
     {
         if (Directory.Exists(_root))

@@ -1,3 +1,4 @@
+using FluentAssertions;
 using Meridian.Application.FundStructure;
 using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Services;
@@ -6,7 +7,7 @@ using Meridian.Storage.FundStructure;
 using Meridian.Storage.Ledger;
 using Meridian.Tests.TestSupport;
 using Meridian.Ui.Shared.Services;
-using Moq;
+using NSubstitute;
 using Fixture = Meridian.Tests.FinancialOperations.Consolidation.ConsolidationServiceTests.Fixture;
 
 namespace Meridian.Tests.Ui;
@@ -16,13 +17,13 @@ public sealed class EntityTimelineServiceTests
     [Fact]
     public async Task MissingSelectedEntityGrant_RejectsBeforeReadingAnyBusinessState()
     {
-        var structures = new Mock<IFundStructureService>(MockBehavior.Strict);
-        var service = new EntityTimelineService(structures.Object, Mock.Of<IEntityLifecycleStore>(),
-            IntercompanyArrangementTestData.Service(Mock.Of<IIntercompanyAccountingArrangementStore>(), Profile()),
-            Mock.Of<ILedgerJournalStore>(), Mock.Of<IIntercompanyAgreementService>(), Mock.Of<IEntityTimelineAccessAuthority>());
+        var structures = Substitute.For<IFundStructureService>();
+        var service = new EntityTimelineService(structures, Substitute.For<IEntityLifecycleStore>(),
+            IntercompanyArrangementTestData.Service(Substitute.For<IIntercompanyAccountingArrangementStore>(), Profile()),
+            Substitute.For<ILedgerJournalStore>(), Substitute.For<IIntercompanyAgreementService>(), Substitute.For<IEntityTimelineAccessAuthority>());
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.GetAsync("tenant", Fixture.OrganizationId,
             Fixture.FirstId, Fixture.Time, actor: "reader"));
-        structures.VerifyNoOtherCalls();
+        structures.ReceivedCalls().Should().BeEmpty();
     }
 
     [Theory]
@@ -32,26 +33,26 @@ public sealed class EntityTimelineServiceTests
     {
         var fixture = new Fixture();
         var profile = Profile();
-        var store = new Mock<IIntercompanyAccountingArrangementStore>();
-        store.Setup(x => x.ListAsync("tenant", Fixture.OrganizationId, It.IsAny<CancellationToken>())).ReturnsAsync([profile.Arrangement]);
-        var lifecycle = new Mock<IEntityLifecycleStore>();
-        lifecycle.Setup(x => x.GetHistoryAsync("tenant", Fixture.FirstId, It.IsAny<CancellationToken>())).ReturnsAsync([]);
-        fixture.Store.Setup(x => x.ListLedgerBooksAsync(null, Fixture.FirstId, FundStructureNodeKindDto.Entity,
-            It.IsAny<CancellationToken>())).ReturnsAsync([]);
-        var legal = new Mock<IIntercompanyAgreementService>();
-        legal.Setup(x => x.ListAsync(new("tenant", "reader"), It.IsAny<IntercompanyAgreementQueryDto>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new IntercompanyAgreementListDto([], null));
-        var access = new Mock<IEntityTimelineAccessAuthority>();
-        access.Setup(x => x.CanAccessEntitiesAsync(new("tenant", "reader"), It.IsAny<IReadOnlyList<Guid>>(), It.IsAny<CancellationToken>()))
-            .Returns((IntercompanyAgreementCallContext _, IReadOnlyList<Guid> ids, CancellationToken _) => Task.FromResult(ids.Count == 1 || bothParties));
-        var service = new EntityTimelineService(fixture.Structure.Object, lifecycle.Object,
-            IntercompanyArrangementTestData.Service(store.Object, profile), fixture.Store.Object, legal.Object, access.Object);
+        var store = Substitute.For<IIntercompanyAccountingArrangementStore>();
+        store.ListAsync("tenant", Fixture.OrganizationId, Arg.Any<CancellationToken>()).Returns([profile.Arrangement]);
+        var lifecycle = Substitute.For<IEntityLifecycleStore>();
+        lifecycle.GetHistoryAsync("tenant", Fixture.FirstId, Arg.Any<CancellationToken>()).Returns([]);
+        fixture.Store.ListLedgerBooksAsync(null, Fixture.FirstId, FundStructureNodeKindDto.Entity,
+            Arg.Any<CancellationToken>()).Returns([]);
+        var legal = Substitute.For<IIntercompanyAgreementService>();
+        legal.ListAsync(new("tenant", "reader"), Arg.Any<IntercompanyAgreementQueryDto>(), Arg.Any<CancellationToken>())
+            .Returns(new IntercompanyAgreementListDto([], null));
+        var access = Substitute.For<IEntityTimelineAccessAuthority>();
+        access.CanAccessEntitiesAsync(new("tenant", "reader"), Arg.Any<IReadOnlyList<Guid>>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo => { var ids = callInfo.ArgAt<IReadOnlyList<Guid>>(1); return Task.FromResult(ids.Count == 1 || bothParties); });
+        var service = new EntityTimelineService(fixture.Structure, lifecycle,
+            IntercompanyArrangementTestData.Service(store, profile), fixture.Store, legal, access);
         var result = await service.GetAsync("tenant", Fixture.OrganizationId, Fixture.FirstId, Fixture.Time, actor: "reader");
         Assert.Empty(result.Agreements);
         Assert.Equal(bothParties ? 1 : 0, result.AccountingArrangements.Count);
-        access.Verify(x => x.CanAccessEntitiesAsync(new("tenant", "reader"),
-            It.Is<IReadOnlyList<Guid>>(ids => ids.Count == 2 && ids.Contains(Fixture.FirstId) && ids.Contains(Fixture.SecondId)),
-            It.IsAny<CancellationToken>()), Times.Once);
+        _ = access.Received(1).CanAccessEntitiesAsync(new("tenant", "reader"),
+            Arg.Is<IReadOnlyList<Guid>>(ids => ids.Count == 2 && ids.Contains(Fixture.FirstId) && ids.Contains(Fixture.SecondId)),
+            Arg.Any<CancellationToken>());
     }
 
     /// <summary>
@@ -90,21 +91,21 @@ public sealed class EntityTimelineServiceTests
             "legacy" => [first],
             _ => [first, merged]
         };
-        var store = new Mock<IIntercompanyAccountingArrangementStore>();
-        store.Setup(x => x.ListAsync("tenant", Fixture.OrganizationId, It.IsAny<CancellationToken>())).ReturnsAsync([profile.Arrangement]);
-        var lifecycle = new Mock<IEntityLifecycleStore>();
-        lifecycle.Setup(x => x.GetHistoryAsync("tenant", Fixture.FirstId, It.IsAny<CancellationToken>())).ReturnsAsync(retained);
-        fixture.Store.Setup(x => x.ListLedgerBooksAsync(null, Fixture.FirstId, FundStructureNodeKindDto.Entity, It.IsAny<CancellationToken>()))
-            .ReturnsAsync([new LedgerBookRecord(Fixture.FirstBookId, Fixture.Profile, Fixture.FirstId, FundStructureNodeKindDto.Entity,
+        var store = Substitute.For<IIntercompanyAccountingArrangementStore>();
+        store.ListAsync("tenant", Fixture.OrganizationId, Arg.Any<CancellationToken>()).Returns([profile.Arrangement]);
+        var lifecycle = Substitute.For<IEntityLifecycleStore>();
+        lifecycle.GetHistoryAsync("tenant", Fixture.FirstId, Arg.Any<CancellationToken>()).Returns(retained);
+        fixture.Store.ListLedgerBooksAsync(null, Fixture.FirstId, FundStructureNodeKindDto.Entity, Arg.Any<CancellationToken>())
+            .Returns([new LedgerBookRecord(Fixture.FirstBookId, Fixture.Profile, Fixture.FirstId, FundStructureNodeKindDto.Entity,
                 "Residual entity book", "USD", Fixture.Time, Fixture.Time)]);
-        var legal = new Mock<IIntercompanyAgreementService>();
-        legal.Setup(x => x.ListAsync(new("tenant", "reader"), It.IsAny<IntercompanyAgreementQueryDto>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new IntercompanyAgreementListDto([], null));
-        var access = new Mock<IEntityTimelineAccessAuthority>();
-        access.Setup(x => x.CanAccessEntitiesAsync(new("tenant", "reader"), It.IsAny<IReadOnlyList<Guid>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(true);
-        var service = new EntityTimelineService(fixture.Structure.Object, lifecycle.Object,
-            IntercompanyArrangementTestData.Service(store.Object, profile), fixture.Store.Object, legal.Object, access.Object);
+        var legal = Substitute.For<IIntercompanyAgreementService>();
+        legal.ListAsync(new("tenant", "reader"), Arg.Any<IntercompanyAgreementQueryDto>(), Arg.Any<CancellationToken>())
+            .Returns(new IntercompanyAgreementListDto([], null));
+        var access = Substitute.For<IEntityTimelineAccessAuthority>();
+        access.CanAccessEntitiesAsync(new("tenant", "reader"), Arg.Any<IReadOnlyList<Guid>>(), Arg.Any<CancellationToken>())
+            .Returns(true);
+        var service = new EntityTimelineService(fixture.Structure, lifecycle,
+            IntercompanyArrangementTestData.Service(store, profile), fixture.Store, legal, access);
 
         var result = await service.GetAsync("tenant", Fixture.OrganizationId, Fixture.FirstId, Fixture.Time, actor: "reader");
 
@@ -178,26 +179,26 @@ public sealed class EntityTimelineServiceTests
             ApprovedAtUtc = mergedAt
         };
         var unrelated = LegalRevision("IC-UNRELATED", Fixture.SecondId, serviceProvider, IntercompanyAgreementTypeDto.Loan, formed);
-        var registry = new Mock<IIntercompanyAgreementStore>(MockBehavior.Strict);
-        registry.Setup(x => x.ListAsync("tenant", It.IsAny<CancellationToken>())).ReturnsAsync([
+        var registry = Substitute.For<IIntercompanyAgreementStore>();
+        registry.ListAsync("tenant", Arg.Any<CancellationToken>()).Returns([
             new IntercompanyAgreementStoreState(loan.AgreementId, 1, [], [loan], [], []),
             new IntercompanyAgreementStoreState(services.AgreementId, 2, [], [services, servicesTermination], [], []),
             new IntercompanyAgreementStoreState(unrelated.AgreementId, 1, [], [unrelated], [], [])]);
-        var legalAccess = new Mock<IIntercompanyAgreementAccessAuthority>();
-        legalAccess.Setup(x => x.CanAccessEntitiesAsync(new("tenant", "reader"), It.IsAny<IReadOnlyList<Guid>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(true);
-        var legal = new IntercompanyAgreementService(registry.Object, legalAccess.Object, Mock.Of<IIntercompanyAgreementEvidenceAuthority>());
-        var store = new Mock<IIntercompanyAccountingArrangementStore>();
-        store.Setup(x => x.ListAsync("tenant", Fixture.OrganizationId, It.IsAny<CancellationToken>())).ReturnsAsync([profile.Arrangement]);
-        var lifecycle = new Mock<IEntityLifecycleStore>();
-        lifecycle.Setup(x => x.GetHistoryAsync("tenant", Fixture.FirstId, It.IsAny<CancellationToken>())).ReturnsAsync([first, merged]);
-        fixture.Store.Setup(x => x.ListLedgerBooksAsync(null, Fixture.FirstId, FundStructureNodeKindDto.Entity, It.IsAny<CancellationToken>()))
-            .ReturnsAsync([]);
-        var access = new Mock<IEntityTimelineAccessAuthority>();
-        access.Setup(x => x.CanAccessEntitiesAsync(new("tenant", "reader"), It.IsAny<IReadOnlyList<Guid>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(true);
-        var service = new EntityTimelineService(fixture.Structure.Object, lifecycle.Object,
-            IntercompanyArrangementTestData.Service(store.Object, profile), fixture.Store.Object, legal, access.Object);
+        var legalAccess = Substitute.For<IIntercompanyAgreementAccessAuthority>();
+        legalAccess.CanAccessEntitiesAsync(new("tenant", "reader"), Arg.Any<IReadOnlyList<Guid>>(), Arg.Any<CancellationToken>())
+            .Returns(true);
+        var legal = new IntercompanyAgreementService(registry, legalAccess, Substitute.For<IIntercompanyAgreementEvidenceAuthority>());
+        var store = Substitute.For<IIntercompanyAccountingArrangementStore>();
+        store.ListAsync("tenant", Fixture.OrganizationId, Arg.Any<CancellationToken>()).Returns([profile.Arrangement]);
+        var lifecycle = Substitute.For<IEntityLifecycleStore>();
+        lifecycle.GetHistoryAsync("tenant", Fixture.FirstId, Arg.Any<CancellationToken>()).Returns([first, merged]);
+        fixture.Store.ListLedgerBooksAsync(null, Fixture.FirstId, FundStructureNodeKindDto.Entity, Arg.Any<CancellationToken>())
+            .Returns([]);
+        var access = Substitute.For<IEntityTimelineAccessAuthority>();
+        access.CanAccessEntitiesAsync(new("tenant", "reader"), Arg.Any<IReadOnlyList<Guid>>(), Arg.Any<CancellationToken>())
+            .Returns(true);
+        var service = new EntityTimelineService(fixture.Structure, lifecycle,
+            IntercompanyArrangementTestData.Service(store, profile), fixture.Store, legal, access);
 
         var result = await service.GetAsync("tenant", Fixture.OrganizationId, Fixture.FirstId, Fixture.Time, actor: "reader");
 
@@ -224,7 +225,7 @@ public sealed class EntityTimelineServiceTests
         Assert.Equal(IntercompanyAgreementActionDto.Terminate, retainedServices.Revisions[^1].Action);
         Assert.Equal(DateOnly.FromDateTime(mergedAt.UtcDateTime), retainedServices.Revisions[^1].Terms.TerminationEffectiveDate);
         Assert.Empty(result.Warnings);
-        registry.Verify(x => x.ListAsync("tenant", It.IsAny<CancellationToken>()), Times.Once);
+        _ = registry.Received(1).ListAsync("tenant", Arg.Any<CancellationToken>());
     }
 
     private static IntercompanyAgreementRevisionDto LegalRevision(string code, Guid partyOne, Guid partyTwo,

@@ -2,7 +2,8 @@ using Meridian.Contracts.Coordination;
 using Meridian.Core.Config;
 using Meridian.Platform.Coordination;
 using Meridian.Storage.Coordination;
-using Moq;
+using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 
 namespace Meridian.Tests.Platform.Coordination;
 
@@ -107,30 +108,40 @@ public sealed class ExecutionLeaseTests : IDisposable
     public async Task DisposeAsync_ReleaseStoreFails_PreservesCommittedResultAndRejectsFurtherActions()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var store = new Mock<ICoordinationStore>();
-        store.Setup(s => s.TryAcquireLeaseAsync(It.IsAny<string>(), It.IsAny<string>(),
-                It.IsAny<TimeSpan>(), It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((string resource, string owner, TimeSpan ttl, TimeSpan delay, CancellationToken ct) =>
-                new LeaseAcquireResult(true, false,
-                    new LeaseRecord(resource, owner, 1, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow + ttl, DateTimeOffset.UtcNow),
-                    null, null, null));
-        store.Setup(s => s.ExecuteUnderLeaseAsync(It.IsAny<LeaseRecord>(),
-                It.IsAny<Func<CancellationToken, Task>>(), It.IsAny<CancellationToken>()))
-            .Returns(async (LeaseRecord lease, Func<CancellationToken, Task> action, CancellationToken ct) =>
+        var store = Substitute.For<ICoordinationStore>();
+        store.TryAcquireLeaseAsync(Arg.Any<string>(), Arg.Any<string>(),
+                Arg.Any<TimeSpan>(), Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo =>
             {
+                var resource = callInfo.ArgAt<string>(0);
+                var owner = callInfo.ArgAt<string>(1);
+                var ttl = callInfo.ArgAt<TimeSpan>(2);
+                var delay = callInfo.ArgAt<TimeSpan>(3);
+                var ct = callInfo.ArgAt<CancellationToken>(4);
+                return new LeaseAcquireResult(true, false,
+                    new LeaseRecord(resource, owner, 1, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow + ttl, DateTimeOffset.UtcNow),
+                    null, null, null);
+            });
+        store.ExecuteUnderLeaseAsync(Arg.Any<LeaseRecord>(),
+                Arg.Any<Func<CancellationToken, Task>>(), Arg.Any<CancellationToken>())
+            .Returns(async callInfo =>
+            {
+                var lease = callInfo.ArgAt<LeaseRecord>(0);
+                var action = callInfo.ArgAt<Func<CancellationToken, Task>>(1);
+                var ct = callInfo.ArgAt<CancellationToken>(2);
                 await action(ct);
                 return true;
             });
-        store.Setup(s => s.ReleaseLeaseAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+        store.ReleaseLeaseAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
             .ThrowsAsync(new IOException("lease volume unavailable after commit"));
-        await using var manager = new LeaseManager(Config(true), store.Object);
+        await using var manager = new LeaseManager(Config(true), store);
         var acquired = await manager.TryAcquireExecutionAsync("jobs/etl/import", timeout.Token);
         var lease = Assert.IsAssignableFrom<IExecutionLease>(acquired.Lease);
         var committed = await lease.ExecuteAsync(_ => Task.FromResult("retained-success"), timeout.Token);
         await lease.DisposeAsync();
         Assert.Equal("retained-success", committed);
         await Assert.ThrowsAsync<ObjectDisposedException>(() => lease.ExecuteAsync(_ => Task.CompletedTask, timeout.Token));
-        store.Verify(s => s.ReleaseLeaseAsync(lease.ResourceId, It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
+        _ = store.Received(1).ReleaseLeaseAsync(lease.ResourceId, Arg.Any<string>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -163,26 +174,31 @@ public sealed class ExecutionLeaseTests : IDisposable
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var grant = new TaskCompletionSource<LeaseAcquireResult>(TaskCreationOptions.RunContinuationsAsynchronously);
         LeaseRecord? granted = null;
-        var store = new Mock<ICoordinationStore>();
-        store.Setup(s => s.TryAcquireLeaseAsync(It.IsAny<string>(), It.IsAny<string>(),
-                It.IsAny<TimeSpan>(), It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()))
-            .Returns((string resource, string owner, TimeSpan ttl, TimeSpan delay, CancellationToken ct) =>
+        var store = Substitute.For<ICoordinationStore>();
+        store.TryAcquireLeaseAsync(Arg.Any<string>(), Arg.Any<string>(),
+                Arg.Any<TimeSpan>(), Arg.Any<TimeSpan>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo =>
             {
+                var resource = callInfo.ArgAt<string>(0);
+                var owner = callInfo.ArgAt<string>(1);
+                var ttl = callInfo.ArgAt<TimeSpan>(2);
+                var delay = callInfo.ArgAt<TimeSpan>(3);
+                var ct = callInfo.ArgAt<CancellationToken>(4);
                 granted = new LeaseRecord(resource, owner, 1, DateTimeOffset.UtcNow,
                     DateTimeOffset.UtcNow + ttl, DateTimeOffset.UtcNow);
                 entered.SetResult();
                 return grant.Task;
             });
-        store.Setup(s => s.ReleaseLeaseAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(true);
-        await using var manager = new LeaseManager(Config(true), store.Object);
+        store.ReleaseLeaseAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(true);
+        await using var manager = new LeaseManager(Config(true), store);
         var acquisition = manager.TryAcquireExecutionAsync("jobs/etl/import", timeout.Token);
         await entered.Task.WaitAsync(timeout.Token);
         await manager.DisposeAsync();
         grant.SetResult(new LeaseAcquireResult(true, false, granted, null, null, null));
         await Assert.ThrowsAsync<ObjectDisposedException>(() => acquisition);
-        store.Verify(s => s.ReleaseLeaseAsync(granted!.ResourceId, granted.InstanceId,
-            It.IsAny<CancellationToken>()), Times.Once);
+        _ = store.Received(1).ReleaseLeaseAsync(granted!.ResourceId, granted.InstanceId,
+            Arg.Any<CancellationToken>());
     }
 
     private CoordinationConfig Config(bool shared) => new(

@@ -17,7 +17,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Tests.Ui;
 
@@ -272,9 +272,9 @@ public sealed class OnboardingEndpointTests
     {
         using var fixture = new Fixture();
         var workspace = await fixture.SeedComparedWorkspaceAsync();
-        fixture.Evidence.Setup(store => store.VerifyRetainedContentAsync("foreign-evidence", Fixture.Tenant, Fixture.Company,
-                It.IsAny<CancellationToken>()))
-            .ReturnsAsync(false);
+        fixture.Evidence.VerifyRetainedContentAsync("foreign-evidence", Fixture.Tenant, Fixture.Company,
+                Arg.Any<CancellationToken>())
+            .Returns(false);
         await using var app = await fixture.CreateAppAsync(actor: mutation == "review" ? Fixture.Reviewer : Fixture.Owner);
         var (route, original) = Mutation(workspace, mutation, workspace.Version);
         object request = original switch
@@ -286,8 +286,8 @@ public sealed class OnboardingEndpointTests
 
         (await app.GetTestClient().PostAsJsonAsync(route, request)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
 
-        fixture.Evidence.Verify(store => store.VerifyRetainedContentAsync("foreign-evidence", Fixture.Tenant, Fixture.Company,
-            It.IsAny<CancellationToken>()), Times.Once);
+        _ = fixture.Evidence.Received(1).VerifyRetainedContentAsync("foreign-evidence", Fixture.Tenant, Fixture.Company,
+            Arg.Any<CancellationToken>());
         (await fixture.Store.GetAsync(Fixture.Tenant, Fixture.Company, workspace.WorkspaceId))!.Version.Should().Be(workspace.Version);
     }
 
@@ -464,7 +464,7 @@ public sealed class OnboardingEndpointTests
         public RecordingSource Source { get; } = new();
         public SubjectSource Subjects { get; } = new();
         public TenancyRegistry Tenancy { get; } = new();
-        public Mock<IEvidenceArtifactStore> Evidence { get; } = new(MockBehavior.Strict);
+        public IEvidenceArtifactStore Evidence { get; } = Substitute.For<IEvidenceArtifactStore>();
         public CreateOnboardingWorkspaceRequestDto Request { get; } = new("Selected account onboarding",
             new(Tenant, Company, "ba7467d1-26e0-4f3b-9baa-528063de6774", Fund,
                 Guid.Parse("c0749249-2738-44be-b336-fb586f5b200b"), [Account], Date, Date),
@@ -486,7 +486,7 @@ public sealed class OnboardingEndpointTests
             builder.Services.AddSingleton(Service);
             builder.Services.AddSingleton<ICloseReadinessSubjectSource>(Subjects);
             builder.Services.AddSingleton<IFundProfileTenancyRegistry>(Tenancy);
-            builder.Services.AddSingleton(Evidence.Object);
+            builder.Services.AddSingleton(Evidence);
             builder.Services.AddSingleton<IBookOfRecordGuard>(new OnboardingBookOfRecordGuard(Store));
             builder.Services.AddSingleton<OnboardingComparisonSource>(_ =>
                 throw new NotSupportedException("Source selection is outside these endpoint authorization tests."));

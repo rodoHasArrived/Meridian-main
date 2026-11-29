@@ -10,7 +10,7 @@ using Meridian.Ui.Shared.Endpoints;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.Extensions.DependencyInjection;
-using Moq;
+using NSubstitute;
 using Xunit;
 
 namespace Meridian.Tests.Ui;
@@ -22,10 +22,10 @@ public sealed class WorkstationDataSourceExportTests
     {
         var proposals = Enumerable.Range(0, 510).Select(_ => Proposal()).ToArray();
         var processingCase = Case(Proposal(), "tenant-a", "company-a");
-        var store = new Mock<ICorporateActionOperationsStore>();
-        store.Setup(value => value.ReadInboxExportSourceAsync("tenant-a", "company-a", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new CorporateActionInboxExportSource(proposals, [processingCase]));
-        using var services = new ServiceCollection().AddSingleton(store.Object).BuildServiceProvider();
+        var store = Substitute.For<ICorporateActionOperationsStore>();
+        store.ReadInboxExportSourceAsync("tenant-a", "company-a", Arg.Any<CancellationToken>())
+            .Returns(new CorporateActionInboxExportSource(proposals, [processingCase]));
+        using var services = new ServiceCollection().AddSingleton(store).BuildServiceProvider();
         var result = await WorkstationEndpoints.ExportCorporateActionInboxAsync(new(["event", "value", "case"]),
             Context(services, UserPermission.ViewCorporateActions), new(JsonSerializerDefaults.Web));
         var exported = result.Should().BeOfType<JsonHttpResult<WorkstationTableExportDto>>().Which.Value!;
@@ -40,10 +40,10 @@ public sealed class WorkstationDataSourceExportTests
         var first = Proposal() with { DisplayMetadata = new("ALPHA", "public-source", ["public-source"], []) };
         var second = Proposal() with { DisplayMetadata = new("ZETA", "public-source", ["public-source"], []) };
         var legacyCase = Case(Proposal(), "tenant-a", "company-a") with { SourceSnapshot = null };
-        var store = new Mock<ICorporateActionOperationsStore>();
-        store.Setup(value => value.ReadInboxExportSourceAsync("tenant-a", "company-a", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new CorporateActionInboxExportSource([second, first], [legacyCase]));
-        using var services = new ServiceCollection().AddSingleton(store.Object).BuildServiceProvider();
+        var store = Substitute.For<ICorporateActionOperationsStore>();
+        store.ReadInboxExportSourceAsync("tenant-a", "company-a", Arg.Any<CancellationToken>())
+            .Returns(new CorporateActionInboxExportSource([second, first], [legacyCase]));
+        using var services = new ServiceCollection().AddSingleton(store).BuildServiceProvider();
         var result = await WorkstationEndpoints.ExportCorporateActionInboxAsync(new(["event"]),
             Context(services, UserPermission.ViewCorporateActions), new(JsonSerializerDefaults.Web));
         var exported = result.Should().BeOfType<JsonHttpResult<WorkstationTableExportDto>>().Which.Value!;
@@ -54,15 +54,15 @@ public sealed class WorkstationDataSourceExportTests
     [Fact]
     public async Task CorporateActionExport_RefusesForeignCasesAndMissingAuthority()
     {
-        var store = new Mock<ICorporateActionOperationsStore>();
-        store.Setup(value => value.ReadInboxExportSourceAsync("tenant-a", "company-a", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new CorporateActionInboxExportSource([], [Case(Proposal(), "tenant-b", "company-b")]));
-        using var services = new ServiceCollection().AddSingleton(store.Object).BuildServiceProvider();
+        var store = Substitute.For<ICorporateActionOperationsStore>();
+        store.ReadInboxExportSourceAsync("tenant-a", "company-a", Arg.Any<CancellationToken>())
+            .Returns(new CorporateActionInboxExportSource([], [Case(Proposal(), "tenant-b", "company-b")]));
+        using var services = new ServiceCollection().AddSingleton(store).BuildServiceProvider();
         var request = new WorkstationTableExportRequest(["event"]);
         var denied = await WorkstationEndpoints.ExportCorporateActionInboxAsync(request,
             Context(services, UserPermission.ViewDiagnostics), new(JsonSerializerDefaults.Web));
         denied.Should().BeAssignableTo<IStatusCodeHttpResult>().Which.StatusCode.Should().Be(403);
-        store.Verify(value => value.ReadInboxExportSourceAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        _ = store.DidNotReceive().ReadInboxExportSourceAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
         var foreign = await WorkstationEndpoints.ExportCorporateActionInboxAsync(request,
             Context(services, UserPermission.ViewCorporateActions), new(JsonSerializerDefaults.Web));
         foreign.Should().BeAssignableTo<IStatusCodeHttpResult>().Which.StatusCode.Should().Be(503);

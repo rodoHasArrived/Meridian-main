@@ -2,18 +2,18 @@ using FluentAssertions;
 using Meridian.Contracts.Coordination;
 using Meridian.Platform.Coordination;
 using Microsoft.Extensions.Logging.Abstractions;
-using Moq;
+using NSubstitute;
 using Xunit;
 
 namespace Meridian.Tests.Platform.Coordination;
 
 public sealed class ClusterCoordinatorServiceTests
 {
-    private static Mock<ILeaseManager> MakeManager(string instanceId = "inst-a", bool enabled = true)
+    private static ILeaseManager MakeManager(string instanceId = "inst-a", bool enabled = true)
     {
-        var mock = new Mock<ILeaseManager>(MockBehavior.Strict);
-        mock.Setup(m => m.Enabled).Returns(enabled);
-        mock.Setup(m => m.InstanceId).Returns(instanceId);
+        var mock = Substitute.For<ILeaseManager>();
+        mock.Enabled.Returns(enabled);
+        mock.InstanceId.Returns(instanceId);
         return mock;
     }
 
@@ -21,7 +21,7 @@ public sealed class ClusterCoordinatorServiceTests
     public async Task TryBecomeLeaderAsync_WhenDisabled_ReturnsFalse()
     {
         var manager = MakeManager(enabled: false);
-        var svc = new ClusterCoordinatorService(manager.Object, NullLogger<ClusterCoordinatorService>.Instance);
+        var svc = new ClusterCoordinatorService(manager, NullLogger<ClusterCoordinatorService>.Instance);
 
         var result = await svc.TryBecomeLeaderAsync();
 
@@ -33,10 +33,10 @@ public sealed class ClusterCoordinatorServiceTests
     public async Task TryBecomeLeaderAsync_WhenLeaseAcquired_BecomesLeader()
     {
         var manager = MakeManager("inst-a");
-        manager.Setup(m => m.HoldsLease(ClusterCoordinatorService.CoordinatorLeaseId)).Returns(false);
-        manager.Setup(m => m.TryAcquireAsync(
-                ClusterCoordinatorService.CoordinatorLeaseId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new LeaseAcquireResult(
+        manager.HoldsLease(ClusterCoordinatorService.CoordinatorLeaseId).Returns(false);
+        manager.TryAcquireAsync(
+                ClusterCoordinatorService.CoordinatorLeaseId, Arg.Any<CancellationToken>())
+            .Returns(new LeaseAcquireResult(
                 Acquired: true,
                 TakenOver: false,
                 Lease: new LeaseRecord(
@@ -49,7 +49,7 @@ public sealed class ClusterCoordinatorServiceTests
                 CurrentExpiryUtc: null,
                 Reason: null));
 
-        var svc = new ClusterCoordinatorService(manager.Object, NullLogger<ClusterCoordinatorService>.Instance);
+        var svc = new ClusterCoordinatorService(manager, NullLogger<ClusterCoordinatorService>.Instance);
 
         var result = await svc.TryBecomeLeaderAsync();
 
@@ -61,10 +61,10 @@ public sealed class ClusterCoordinatorServiceTests
     public async Task TryBecomeLeaderAsync_WhenLeaseConflict_RemainsFollower()
     {
         var manager = MakeManager("inst-a");
-        manager.Setup(m => m.HoldsLease(ClusterCoordinatorService.CoordinatorLeaseId)).Returns(false);
-        manager.Setup(m => m.TryAcquireAsync(
-                ClusterCoordinatorService.CoordinatorLeaseId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new LeaseAcquireResult(
+        manager.HoldsLease(ClusterCoordinatorService.CoordinatorLeaseId).Returns(false);
+        manager.TryAcquireAsync(
+                ClusterCoordinatorService.CoordinatorLeaseId, Arg.Any<CancellationToken>())
+            .Returns(new LeaseAcquireResult(
                 Acquired: false,
                 TakenOver: false,
                 Lease: null,
@@ -72,7 +72,7 @@ public sealed class ClusterCoordinatorServiceTests
                 CurrentExpiryUtc: DateTimeOffset.UtcNow.AddSeconds(25),
                 Reason: "Held by another instance"));
 
-        var svc = new ClusterCoordinatorService(manager.Object, NullLogger<ClusterCoordinatorService>.Instance);
+        var svc = new ClusterCoordinatorService(manager, NullLogger<ClusterCoordinatorService>.Instance);
 
         var result = await svc.TryBecomeLeaderAsync();
 
@@ -84,18 +84,16 @@ public sealed class ClusterCoordinatorServiceTests
     public async Task TryBecomeLeaderAsync_WhenAlreadyHoldsLease_SkipsAcquireCall()
     {
         var manager = MakeManager("inst-a");
-        manager.Setup(m => m.HoldsLease(ClusterCoordinatorService.CoordinatorLeaseId)).Returns(true);
+        manager.HoldsLease(ClusterCoordinatorService.CoordinatorLeaseId).Returns(true);
         // TryAcquireAsync should NOT be called when the lease is already held.
 
-        var svc = new ClusterCoordinatorService(manager.Object, NullLogger<ClusterCoordinatorService>.Instance);
+        var svc = new ClusterCoordinatorService(manager, NullLogger<ClusterCoordinatorService>.Instance);
 
         var result = await svc.TryBecomeLeaderAsync();
 
         result.Should().BeTrue();
         svc.IsLeader.Should().BeTrue();
-        manager.Verify(
-            m => m.TryAcquireAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()),
-            Times.Never);
+        _ = manager.DidNotReceive().TryAcquireAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -103,11 +101,11 @@ public sealed class ClusterCoordinatorServiceTests
     {
         var manager = MakeManager("inst-a");
         // First acquire the lease.
-        manager.Setup(m => m.HoldsLease(ClusterCoordinatorService.CoordinatorLeaseId))
+        manager.HoldsLease(ClusterCoordinatorService.CoordinatorLeaseId)
             .Returns(false);
-        manager.Setup(m => m.TryAcquireAsync(
-                ClusterCoordinatorService.CoordinatorLeaseId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new LeaseAcquireResult(
+        manager.TryAcquireAsync(
+                ClusterCoordinatorService.CoordinatorLeaseId, Arg.Any<CancellationToken>())
+            .Returns(new LeaseAcquireResult(
                 Acquired: true, TakenOver: false,
                 Lease: new LeaseRecord(
                     ClusterCoordinatorService.CoordinatorLeaseId,
@@ -116,34 +114,32 @@ public sealed class ClusterCoordinatorServiceTests
                     DateTimeOffset.UtcNow.AddSeconds(30),
                     DateTimeOffset.UtcNow),
                 CurrentOwner: null, CurrentExpiryUtc: null, Reason: null));
-        manager.Setup(m => m.ReleaseAsync(
-                ClusterCoordinatorService.CoordinatorLeaseId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(true);
+        manager.ReleaseAsync(
+                ClusterCoordinatorService.CoordinatorLeaseId, Arg.Any<CancellationToken>())
+            .Returns(true);
 
-        var svc = new ClusterCoordinatorService(manager.Object, NullLogger<ClusterCoordinatorService>.Instance);
+        var svc = new ClusterCoordinatorService(manager, NullLogger<ClusterCoordinatorService>.Instance);
         await svc.TryBecomeLeaderAsync();
         svc.IsLeader.Should().BeTrue();
 
         // Re-setup HoldsLease for the StepDown path.
-        manager.Setup(m => m.HoldsLease(ClusterCoordinatorService.CoordinatorLeaseId)).Returns(true);
+        manager.HoldsLease(ClusterCoordinatorService.CoordinatorLeaseId).Returns(true);
 
         await svc.StepDownAsync();
 
         svc.IsLeader.Should().BeFalse();
-        manager.Verify(
-            m => m.ReleaseAsync(
-                ClusterCoordinatorService.CoordinatorLeaseId, It.IsAny<CancellationToken>()),
-            Times.Once);
+        _ = manager.Received(1).ReleaseAsync(
+                ClusterCoordinatorService.CoordinatorLeaseId, Arg.Any<CancellationToken>());
     }
 
     [Fact]
     public async Task LeadershipChanged_Event_FiresOnTransition()
     {
         var manager = MakeManager("inst-a");
-        manager.Setup(m => m.HoldsLease(ClusterCoordinatorService.CoordinatorLeaseId)).Returns(false);
-        manager.Setup(m => m.TryAcquireAsync(
-                ClusterCoordinatorService.CoordinatorLeaseId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new LeaseAcquireResult(
+        manager.HoldsLease(ClusterCoordinatorService.CoordinatorLeaseId).Returns(false);
+        manager.TryAcquireAsync(
+                ClusterCoordinatorService.CoordinatorLeaseId, Arg.Any<CancellationToken>())
+            .Returns(new LeaseAcquireResult(
                 Acquired: true, TakenOver: false,
                 Lease: new LeaseRecord(
                     ClusterCoordinatorService.CoordinatorLeaseId,
@@ -153,7 +149,7 @@ public sealed class ClusterCoordinatorServiceTests
                     DateTimeOffset.UtcNow),
                 CurrentOwner: null, CurrentExpiryUtc: null, Reason: null));
 
-        var svc = new ClusterCoordinatorService(manager.Object, NullLogger<ClusterCoordinatorService>.Instance);
+        var svc = new ClusterCoordinatorService(manager, NullLogger<ClusterCoordinatorService>.Instance);
 
         LeadershipChangedEventArgs? captured = null;
         svc.LeadershipChanged += (_, args) => captured = args;
@@ -169,7 +165,7 @@ public sealed class ClusterCoordinatorServiceTests
     public void InstanceId_DelegatestoLeaseManager()
     {
         var manager = MakeManager("my-node-42");
-        var svc = new ClusterCoordinatorService(manager.Object, NullLogger<ClusterCoordinatorService>.Instance);
+        var svc = new ClusterCoordinatorService(manager, NullLogger<ClusterCoordinatorService>.Instance);
 
         svc.InstanceId.Should().Be("my-node-42");
     }

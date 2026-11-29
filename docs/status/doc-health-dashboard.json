@@ -1,11 +1,11 @@
 {
-  "total_files": 1296,
+  "total_files": 1298,
   "orphaned_count": 379,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 298,
   "health_score": 86,
-  "signal_digest": "sha256:f1399ece9d62e26bcdabf362a968c60bf98e4ebc628cf8a80cda0e3a12596e3b",
+  "signal_digest": "sha256:cef98f2c45f6dd81087aa746bf1632b609e01710314348c7642a2cd1ad2b1b76",
   "orphaned_files": [
     ".agents/skills/meridian-blueprint/SKILL.md",
     ".agents/skills/meridian-brainstorm/SKILL.md",
@@ -5663,14 +5663,21 @@
       "stale": false
     },
     {
-      "path": "docs/reference/source-api/meridian.ui.shared/page-020.md",
+      "path": "docs/reference/source-api/meridian.workflow/page-001.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },
     {
-      "path": "docs/reference/source-api/meridian.workflow/page-001.md",
+      "path": "docs/reference/source-api/meridian.workstation.abstractions/page-001.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/reference/source-api/meridian.workstation.abstractions/page-002.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
@@ -9544,6 +9551,13 @@
       "path": "src/Meridian.Workflow/README.md",
       "has_heading": true,
       "todo_count": 1,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "src/Meridian.Workstation.Abstractions/README.md",
+      "has_heading": true,
+      "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },

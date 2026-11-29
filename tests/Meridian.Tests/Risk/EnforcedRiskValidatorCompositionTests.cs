@@ -5,7 +5,7 @@ using Meridian.Risk;
 using Meridian.Risk.Rules;
 using Meridian.Ui.Shared.Services;
 using Microsoft.Extensions.Logging.Abstractions;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Tests.Risk;
 
@@ -29,17 +29,16 @@ public sealed class EnforcedRiskValidatorCompositionTests
         decimal realisedPnl,
         decimal unrealisedPnl)
     {
-        var portfolio = new Mock<IPortfolioState>();
-        portfolio.SetupGet(p => p.PortfolioValue).Returns(portfolioValue);
-        portfolio.SetupGet(p => p.RealisedPnl).Returns(realisedPnl);
-        portfolio.SetupGet(p => p.UnrealisedPnl).Returns(unrealisedPnl);
+        var portfolio = Substitute.For<IPortfolioState>();
+        portfolio.PortfolioValue.Returns(portfolioValue);
+        portfolio.RealisedPnl.Returns(realisedPnl);
+        portfolio.UnrealisedPnl.Returns(unrealisedPnl);
         // Status builders read the position book; an unstubbed member would return null.
-        portfolio.SetupGet(p => p.Positions).Returns(
-            new Dictionary<string, Meridian.Execution.Sdk.IPosition>(StringComparer.OrdinalIgnoreCase));
+        portfolio.Positions.Returns(new Dictionary<string, Meridian.Execution.Sdk.IPosition>(StringComparer.OrdinalIgnoreCase));
 
-        var services = new Mock<IServiceProvider>();
-        services.Setup(s => s.GetService(typeof(IPortfolioState))).Returns(portfolio.Object);
-        return services.Object;
+        var services = Substitute.For<IServiceProvider>();
+        services.GetService(typeof(IPortfolioState)).Returns(portfolio);
+        return services;
     }
 
     private static RiskRuleRuntimeService CreateRuntime(IServiceProvider services)
@@ -119,14 +118,14 @@ public sealed class EnforcedRiskValidatorCompositionTests
     [Fact]
     public async Task PositionLimitRule_WithNoConfiguredLimit_Approves()
     {
-        var tracker = new Mock<IPositionTracker>();
-        tracker.Setup(t => t.GetPosition(It.IsAny<string>())).Returns(new PositionState
+        var tracker = Substitute.For<IPositionTracker>();
+        tracker.GetPosition(Arg.Any<string>()).Returns(new PositionState
         {
             Symbol = "AAPL",
             Quantity = 1_000_000m,
         });
         var rule = new PositionLimitRule(
-            tracker.Object,
+            tracker,
             () => null,
             NullLogger<PositionLimitRule>.Instance);
 
@@ -138,14 +137,14 @@ public sealed class EnforcedRiskValidatorCompositionTests
     [Fact]
     public async Task PositionLimitRule_WithOperatorLimitExceeded_Rejects()
     {
-        var tracker = new Mock<IPositionTracker>();
-        tracker.Setup(t => t.GetPosition("AAPL")).Returns(new PositionState
+        var tracker = Substitute.For<IPositionTracker>();
+        tracker.GetPosition("AAPL").Returns(new PositionState
         {
             Symbol = "AAPL",
             Quantity = 95m,
         });
         var rule = new PositionLimitRule(
-            tracker.Object,
+            tracker,
             () => 100m,
             NullLogger<PositionLimitRule>.Instance);
 
@@ -158,15 +157,14 @@ public sealed class EnforcedRiskValidatorCompositionTests
     public async Task ValidateOrderAsync_WithExtraRule_ComposesHostContributedRules()
     {
         var runtime = CreateRuntime(ServicesWithPortfolio(100_000m, 2_000m, 0m));
-        var extraRule = new Mock<IRiskRule>();
-        extraRule.SetupGet(r => r.RuleName).Returns("HostRule");
+        var extraRule = Substitute.For<IRiskRule>();
+        extraRule.RuleName.Returns("HostRule");
         // Moq returns the enum default (Info, flag-only) for unstubbed members; a blocking
         // host rule declares Error severity like the IRiskRule interface default.
-        extraRule.SetupGet(r => r.Severity).Returns(RiskRuleSeverity.Error);
-        extraRule
-            .Setup(r => r.EvaluateAsync(It.IsAny<OrderRequest>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(Meridian.Execution.RiskValidationResult.Rejected("host rule rejected"));
-        var validator = CreateEnforcedValidator(runtime, extraRule.Object);
+        extraRule.Severity.Returns(RiskRuleSeverity.Error);
+        extraRule.EvaluateAsync(Arg.Any<OrderRequest>(), Arg.Any<CancellationToken>())
+            .Returns(Meridian.Execution.RiskValidationResult.Rejected("host rule rejected"));
+        var validator = CreateEnforcedValidator(runtime, extraRule);
 
         var result = await validator.ValidateOrderAsync(CreateBuyOrder());
 
@@ -248,10 +246,10 @@ public sealed class EnforcedRiskValidatorCompositionTests
             CorrelationId: null,
             Message: "Gross exposure limit: projected 150000.00 exceeds 100000.00 ceiling"));
 
-        var services = new Mock<IServiceProvider>();
-        services.Setup(s => s.GetService(typeof(Meridian.Execution.Services.ExecutionAuditTrailService)))
+        var services = Substitute.For<IServiceProvider>();
+        services.GetService(typeof(Meridian.Execution.Services.ExecutionAuditTrailService))
             .Returns(auditTrail);
-        var runtime = CreateRuntime(services.Object);
+        var runtime = CreateRuntime(services);
 
         var statuses = await runtime.GetAllStatusesAsync();
         var gross = statuses.Single(status => status.RuleName == "GrossExposure");
@@ -284,10 +282,10 @@ public sealed class EnforcedRiskValidatorCompositionTests
             CorrelationId: null,
             Message: "Gross exposure limit: projected 150000.00 exceeds 100000.00 ceiling"));
 
-        var services = new Mock<IServiceProvider>();
-        services.Setup(s => s.GetService(typeof(Meridian.Execution.Services.ExecutionAuditTrailService)))
+        var services = Substitute.For<IServiceProvider>();
+        services.GetService(typeof(Meridian.Execution.Services.ExecutionAuditTrailService))
             .Returns(auditTrail);
-        var runtime = CreateRuntime(services.Object);
+        var runtime = CreateRuntime(services);
 
         var gross = (await runtime.GetAllStatusesAsync()).Single(status => status.RuleName == "GrossExposure");
 

@@ -2,7 +2,7 @@ using FluentAssertions;
 using Meridian.Storage;
 using Meridian.Storage.Services;
 using Microsoft.Extensions.Logging;
-using Moq;
+using NSubstitute;
 using Xunit;
 
 namespace Meridian.Tests.Storage;
@@ -11,9 +11,9 @@ public sealed class LifecyclePolicyEngineTests : IDisposable
 {
     private readonly string _tempDir;
     private readonly StorageOptions _options;
-    private readonly Mock<ITierMigrationService> _tierMigrationMock;
-    private readonly Mock<IFileMaintenanceService> _maintenanceMock;
-    private readonly Mock<ILogger<LifecyclePolicyEngine>> _loggerMock;
+    private readonly ITierMigrationService _tierMigrationMock;
+    private readonly IFileMaintenanceService _maintenanceMock;
+    private readonly ILogger<LifecyclePolicyEngine> _loggerMock;
     private readonly LifecyclePolicyEngine _engine;
 
     public LifecyclePolicyEngineTests()
@@ -44,15 +44,15 @@ public sealed class LifecyclePolicyEngineTests : IDisposable
             }
         };
 
-        _tierMigrationMock = new Mock<ITierMigrationService>();
-        _maintenanceMock = new Mock<IFileMaintenanceService>();
-        _loggerMock = new Mock<ILogger<LifecyclePolicyEngine>>();
+        _tierMigrationMock = Substitute.For<ITierMigrationService>();
+        _maintenanceMock = Substitute.For<IFileMaintenanceService>();
+        _loggerMock = Substitute.For<ILogger<LifecyclePolicyEngine>>();
 
         _engine = new LifecyclePolicyEngine(
             _options,
-            _tierMigrationMock.Object,
-            _maintenanceMock.Object,
-            _loggerMock.Object);
+            _tierMigrationMock,
+            _maintenanceMock,
+            _loggerMock);
     }
 
     public void Dispose()
@@ -118,9 +118,9 @@ public sealed class LifecyclePolicyEngineTests : IDisposable
     {
         var engine = new LifecyclePolicyEngine(
             new StorageOptions { RootPath = "/nonexistent" },
-            _tierMigrationMock.Object,
-            _maintenanceMock.Object,
-            _loggerMock.Object);
+            _tierMigrationMock,
+            _maintenanceMock,
+            _loggerMock);
 
         var result = await engine.EvaluateAsync();
 
@@ -146,9 +146,7 @@ public sealed class LifecyclePolicyEngineTests : IDisposable
 
         result.DryRun.Should().BeTrue();
         result.ActionsExecuted.Should().Be(1);
-        _tierMigrationMock.Verify(
-            m => m.MigrateAsync(It.IsAny<string>(), It.IsAny<StorageTier>(), It.IsAny<MigrationOptions>(), It.IsAny<CancellationToken>()),
-            Times.Never);
+        _ = _tierMigrationMock.DidNotReceive().MigrateAsync(Arg.Any<string>(), Arg.Any<StorageTier>(), Arg.Any<MigrationOptions>(), Arg.Any<CancellationToken>());
     }
 
     [Theory]
@@ -158,9 +156,8 @@ public sealed class LifecyclePolicyEngineTests : IDisposable
     {
         // MigrateAsync reports per-file failures in its result instead of throwing. Counting such a
         // result as executed told operators the data had moved when the source was still in place.
-        _tierMigrationMock
-            .Setup(m => m.MigrateAsync(It.IsAny<string>(), It.IsAny<StorageTier>(), It.IsAny<MigrationOptions>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new MigrationResult(
+        _tierMigrationMock.MigrateAsync(Arg.Any<string>(), Arg.Any<StorageTier>(), Arg.Any<MigrationOptions>(), Arg.Any<CancellationToken>())
+            .Returns(new MigrationResult(
                 Success: false, FilesProcessed: 0, FilesFailed: 1, BytesProcessed: 0, BytesSaved: 0,
                 Duration: TimeSpan.Zero, Errors: ["test.jsonl: Refusing to migrate and delete a file that is open for writing"]));
         var actions = new List<LifecycleAction>
@@ -185,9 +182,8 @@ public sealed class LifecyclePolicyEngineTests : IDisposable
     [Fact]
     public async Task ExecuteAsync_SuccessfulMigration_IsCountedAsExecuted()
     {
-        _tierMigrationMock
-            .Setup(m => m.MigrateAsync(It.IsAny<string>(), It.IsAny<StorageTier>(), It.IsAny<MigrationOptions>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new MigrationResult(true, 1, 0, 1000, 0, TimeSpan.Zero, []));
+        _tierMigrationMock.MigrateAsync(Arg.Any<string>(), Arg.Any<StorageTier>(), Arg.Any<MigrationOptions>(), Arg.Any<CancellationToken>())
+            .Returns(new MigrationResult(true, 1, 0, 1000, 0, TimeSpan.Zero, []));
         var actions = new List<LifecycleAction>
         {
             new(Path.Combine(_tempDir, "test.jsonl"), LifecycleActionType.TierMigration, StorageTier.Hot, StorageTier.Warm, "test", 1000)

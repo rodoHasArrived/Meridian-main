@@ -10,7 +10,7 @@ using Meridian.Storage.Ledger;
 using Meridian.Strategies.Services;
 using Meridian.Ui.Shared.Services;
 using Microsoft.Extensions.Logging.Abstractions;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Tests.Ui;
 
@@ -76,7 +76,7 @@ public sealed class StatementReconciliationCaseworkHandoffTests : IDisposable
             caseStore,
             new StaticStatementRunWorkflowService(import),
             operations,
-            journalStore.Object,
+            journalStore,
             firstCommitStore,
             new ThrowOnceSourceCommitFaultInjector(faultPoint));
 
@@ -90,7 +90,7 @@ public sealed class StatementReconciliationCaseworkHandoffTests : IDisposable
             caseStore,
             new StaticStatementRunWorkflowService(import),
             operations,
-            journalStore.Object,
+            journalStore,
             restartedCommitStore);
         await restartedService.ApplyAsync(QueueScope, command, timeout.Token);
 
@@ -144,7 +144,7 @@ public sealed class StatementReconciliationCaseworkHandoffTests : IDisposable
             caseStore,
             new StaticStatementRunWorkflowService(import),
             operations,
-            journalStore.Object,
+            journalStore,
             firstCommitStore,
             new ThrowOnceSourceCommitFaultInjector(StatementCaseworkCommitFaultPoint.BreakAuditProjected));
 
@@ -176,7 +176,7 @@ public sealed class StatementReconciliationCaseworkHandoffTests : IDisposable
             caseStore,
             new StaticStatementRunWorkflowService(import),
             operations,
-            journalStore.Object,
+            journalStore,
             restartedCommitStore);
         var replay = await restartedService.ApplyAsync(QueueScope, command, timeout.Token);
 
@@ -235,7 +235,7 @@ public sealed class StatementReconciliationCaseworkHandoffTests : IDisposable
             caseStore,
             new StaticStatementRunWorkflowService(import),
             operations,
-            journalStore.Object,
+            journalStore,
             new FileStatementCaseworkCommitStore(_root, new AtomicFileWriterAdapter()));
 
         var first = await service.ApplyAsync(QueueScope, command);
@@ -308,7 +308,7 @@ public sealed class StatementReconciliationCaseworkHandoffTests : IDisposable
             caseStore,
             new StaticStatementRunWorkflowService(import),
             operations,
-            journalStore.Object,
+            journalStore,
             new FileStatementCaseworkCommitStore(_root, new AtomicFileWriterAdapter()));
 
         await service.ApplyAsync(QueueScope, command);
@@ -352,13 +352,13 @@ public sealed class StatementReconciliationCaseworkHandoffTests : IDisposable
             caseStore,
             new StaticStatementRunWorkflowService(import),
             operations,
-            journalStore.Object,
+            journalStore,
             new FileStatementCaseworkCommitStore(_root, new AtomicFileWriterAdapter()));
 
         var first = () => service.ApplyAsync(QueueScope, command);
         var failure = await first.Should().ThrowAsync<StatementReconciliationCaseworkHandoffException>();
         failure.Which.Code.Should().Be("OPERATIONS_WORKFLOW_REQUIRED");
-        journalStore.Invocations.Should().BeEmpty(
+        journalStore.ReceivedCalls().Should().BeEmpty(
             "missing workflow detection must remain ahead of ledger authority resolution");
         (await breakStore.GetAsync(sourceBreak.BreakId))!.Status.Should().Be("Resolved");
         (await caseStore.GetAsync(sourceCase.CaseId))!.AuditEvents
@@ -416,7 +416,7 @@ public sealed class StatementReconciliationCaseworkHandoffTests : IDisposable
             caseStore,
             new StaticStatementRunWorkflowService(import),
             operations,
-            journalStore.Object,
+            journalStore,
             new FileStatementCaseworkCommitStore(_root, new AtomicFileWriterAdapter()));
 
         await service.ApplyAsync(QueueScope, BuildCommand(item, ReconciliationCaseworkAction.Resolve));
@@ -429,14 +429,10 @@ public sealed class StatementReconciliationCaseworkHandoffTests : IDisposable
         (await operations.GetTimelineAsync(workflow.WorkflowId))
             .SelectMany(entry => entry.References)
             .Should().ContainSingle(reference => reference.Source == "statement-reconciliation-casework");
-        journalStore.Verify(
-            store => store.GetLedgerBookAsync(
+        _ = journalStore.Received(1).GetLedgerBookAsync(
                 import.AccountingScope!.LedgerBookId,
-                It.IsAny<CancellationToken>()),
-            Times.Once);
-        journalStore.Verify(
-            store => store.GetPeriodAsync(periodId, It.IsAny<CancellationToken>()),
-            Times.Once);
+                Arg.Any<CancellationToken>());
+        _ = journalStore.Received(1).GetPeriodAsync(periodId, Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -474,7 +470,7 @@ public sealed class StatementReconciliationCaseworkHandoffTests : IDisposable
             caseStore,
             new StaticStatementRunWorkflowService(import),
             operations,
-            journalStore.Object,
+            journalStore,
             new FileStatementCaseworkCommitStore(_root, new AtomicFileWriterAdapter()));
 
         var apply = () => service.ApplyAsync(
@@ -485,7 +481,7 @@ public sealed class StatementReconciliationCaseworkHandoffTests : IDisposable
             .Should()
             .ThrowAsync<StatementReconciliationCaseworkHandoffException>();
         failure.Which.Code.Should().Be("OPERATIONS_WORKFLOW_REQUIRED");
-        journalStore.Invocations.Should().BeEmpty(
+        journalStore.ReceivedCalls().Should().BeEmpty(
             "a differently scoped workflow must be rejected before ledger authority resolution");
         var retained = await queue.GetByIdAsync(item.BreakId);
         retained.Should().NotBeNull();
@@ -534,7 +530,7 @@ public sealed class StatementReconciliationCaseworkHandoffTests : IDisposable
             caseStore,
             new StaticStatementRunWorkflowService(import),
             operations,
-            journalStore.Object,
+            journalStore,
             new FileStatementCaseworkCommitStore(_root, new AtomicFileWriterAdapter()));
 
         var apply = () => service.ApplyAsync(
@@ -545,7 +541,7 @@ public sealed class StatementReconciliationCaseworkHandoffTests : IDisposable
             .Should()
             .ThrowAsync<StatementReconciliationCaseworkHandoffException>();
         failure.Which.Code.Should().Be("OPERATIONS_WORKFLOW_REQUIRED");
-        journalStore.Invocations.Should().BeEmpty(
+        journalStore.ReceivedCalls().Should().BeEmpty(
             "a differently scoped workflow must be rejected before ledger authority resolution");
         var retained = await queue.GetByIdAsync(item.BreakId);
         retained.Should().NotBeNull();
@@ -596,7 +592,7 @@ public sealed class StatementReconciliationCaseworkHandoffTests : IDisposable
             caseStore,
             new StaticStatementRunWorkflowService(import),
             operations,
-            journalStore.Object,
+            journalStore,
             new FileStatementCaseworkCommitStore(_root, new AtomicFileWriterAdapter()));
         var request = new ReconciliationBulkCaseworkRequest(
             BreakIds: [initial.BreakId],
@@ -714,14 +710,14 @@ public sealed class StatementReconciliationCaseworkHandoffTests : IDisposable
             caseStore,
             new StaticStatementRunWorkflowService(import),
             operations,
-            journalStore.Object,
+            journalStore,
             new FileStatementCaseworkCommitStore(_root, new AtomicFileWriterAdapter()));
 
         var first = () => service.ApplyAsync(QueueScope, command);
         var failure = await first.Should().ThrowAsync<StatementReconciliationCaseworkHandoffException>();
 
         failure.Which.Code.Should().Be("OPERATIONS_WORKFLOW_REQUIRED");
-        journalStore.Invocations.Should().BeEmpty(
+        journalStore.ReceivedCalls().Should().BeEmpty(
             "missing workflow detection must remain ahead of ledger authority resolution");
         var pending = await queue.GetByIdAsync(initial.BreakId);
         pending.Should().NotBeNull();
@@ -811,7 +807,7 @@ public sealed class StatementReconciliationCaseworkHandoffTests : IDisposable
             caseStore,
             new StaticStatementRunWorkflowService(import),
             operations,
-            journalStore.Object,
+            journalStore,
             new FileStatementCaseworkCommitStore(_root, new AtomicFileWriterAdapter()));
 
         var replay = await restartedService.ApplyAsync(QueueScope, command);
@@ -924,17 +920,16 @@ public sealed class StatementReconciliationCaseworkHandoffTests : IDisposable
         };
     }
 
-    private static Mock<ILedgerJournalStore> CreateStrictJournalStore(
+    private static ILedgerJournalStore CreateStrictJournalStore(
         CanonicalStatementImport import)
     {
         var scope = import.AccountingScope
             ?? throw new InvalidOperationException("The test statement import must carry accounting scope.");
-        var journalStore = new Mock<ILedgerJournalStore>(MockBehavior.Strict);
-        journalStore
-            .Setup(store => store.GetLedgerBookAsync(
+        var journalStore = Substitute.For<ILedgerJournalStore>();
+        journalStore.GetLedgerBookAsync(
                 scope.LedgerBookId,
-                It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new LedgerBookRecord(
+                Arg.Any<CancellationToken>())
+            .Returns(new LedgerBookRecord(
                 scope.LedgerBookId,
                 scope.FundProfileId,
                 DefaultFundStructureNodeId,
@@ -943,11 +938,10 @@ public sealed class StatementReconciliationCaseworkHandoffTests : IDisposable
                 "USD",
                 import.ImportedAtUtc.AddYears(-1),
                 import.ImportedAtUtc));
-        journalStore
-            .Setup(store => store.GetPeriodAsync(
+        journalStore.GetPeriodAsync(
                 scope.AccountingPeriodId,
-                It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new LedgerAccountingPeriod(
+                Arg.Any<CancellationToken>())
+            .Returns(new LedgerAccountingPeriod(
                 scope.AccountingPeriodId,
                 scope.LedgerBookId,
                 2026,

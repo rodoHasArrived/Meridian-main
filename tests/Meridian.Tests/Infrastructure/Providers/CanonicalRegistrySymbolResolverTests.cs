@@ -1,7 +1,8 @@
 using FluentAssertions;
 using Meridian.Contracts.Catalog;
 using Meridian.Infrastructure.Adapters.Core.SymbolResolution;
-using Moq;
+using Meridian.Tests.TestHelpers;
+using NSubstitute;
 using Xunit;
 
 namespace Meridian.Tests.Infrastructure.Providers;
@@ -15,14 +16,14 @@ public sealed class CanonicalRegistrySymbolResolverTests
     [Fact]
     public async Task MapSymbolAsync_ProviderRollout_ChangesOnlySelectedOutboundProvider()
     {
-        var registry = new Mock<ICanonicalSymbolRegistry>();
-        registry.Setup(r => r.TryResolveWithProvider("BRK.B", "canonical")).Returns("BRK.B");
-        registry.Setup(r => r.GetProviderSymbol("BRK.B", "yahoo")).Returns("BRK-B");
-        registry.Setup(r => r.GetProviderSymbol("BRK.B", "alpaca")).Returns("BRK.B");
-        var inner = new Mock<ISymbolResolver>();
-        inner.Setup(i => i.MapSymbolAsync("BRK.B", "canonical", It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync("legacy-value");
-        using var resolver = new CanonicalRegistrySymbolResolver(registry.Object, inner.Object,
+        var registry = CanonicalSymbolRegistrySubstitutes.Unresolved();
+        registry.TryResolveWithProvider("BRK.B", "canonical").Returns("BRK.B");
+        registry.GetProviderSymbol("BRK.B", "yahoo").Returns("BRK-B");
+        registry.GetProviderSymbol("BRK.B", "alpaca").Returns("BRK.B");
+        var inner = Substitute.For<ISymbolResolver>();
+        inner.MapSymbolAsync("BRK.B", "canonical", Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns("legacy-value");
+        using var resolver = new CanonicalRegistrySymbolResolver(registry, inner,
             mode: SymbolResolutionMode.Compare,
             providerModes: new Dictionary<string, SymbolResolutionMode> { ["yahoo"] = SymbolResolutionMode.Canonical });
 
@@ -35,7 +36,7 @@ public sealed class CanonicalRegistrySymbolResolverTests
     public void ProviderRollout_RecognizesIbAliases_AndCopiesStartupModes()
     {
         var modes = new Dictionary<string, SymbolResolutionMode> { ["ib"] = SymbolResolutionMode.Canonical };
-        using var resolver = new CanonicalRegistrySymbolResolver(new Mock<ICanonicalSymbolRegistry>().Object,
+        using var resolver = new CanonicalRegistrySymbolResolver(CanonicalSymbolRegistrySubstitutes.Unresolved(),
             mode: SymbolResolutionMode.Compare, providerModes: modes);
         modes["ib"] = SymbolResolutionMode.Legacy;
 
@@ -46,31 +47,30 @@ public sealed class CanonicalRegistrySymbolResolverTests
     [Fact]
     public async Task MapSymbolAsync_RegistryHit_AnswersWithoutInnerResolver()
     {
-        var registry = new Mock<ICanonicalSymbolRegistry>();
-        registry.Setup(r => r.TryResolveWithProvider("aapl.us", "stooq")).Returns("AAPL");
-        var inner = new Mock<ISymbolResolver>(MockBehavior.Strict);
-        var resolver = new CanonicalRegistrySymbolResolver(registry.Object, inner.Object);
+        var registry = CanonicalSymbolRegistrySubstitutes.Unresolved();
+        registry.TryResolveWithProvider("aapl.us", "stooq").Returns("AAPL");
+        var inner = Substitute.For<ISymbolResolver>();
+        var resolver = new CanonicalRegistrySymbolResolver(registry, inner);
 
         var mapped = await resolver.MapSymbolAsync("aapl.us", "stooq", "polygon");
 
         mapped.Should().Be("AAPL");
-        inner.VerifyNoOtherCalls();
+        inner.ReceivedCalls().Should().BeEmpty();
     }
 
     [Fact]
     public async Task ResolveAsync_RegistryMiss_DelegatesAndLearnsIntoRegistry()
     {
-        var registry = new Mock<ICanonicalSymbolRegistry>();
-        registry.Setup(r => r.GetDefinition(It.IsAny<string>())).Returns((CanonicalSymbolDefinition?)null);
+        var registry = CanonicalSymbolRegistrySubstitutes.Unresolved();
+        registry.GetDefinition(Arg.Any<string>()).Returns((CanonicalSymbolDefinition?)null);
         CanonicalSymbolDefinition? learned = null;
-        registry.Setup(r => r.RegisterAsync(It.IsAny<CanonicalSymbolDefinition>(), It.IsAny<CancellationToken>()))
-            .Callback<CanonicalSymbolDefinition, CancellationToken>((definition, _) => learned = definition)
-            .Returns(Task.CompletedTask);
+        registry.RegisterAsync(Arg.Any<CanonicalSymbolDefinition>(), Arg.Any<CancellationToken>())
+            .Returns(Task.CompletedTask).AndDoes(callInfo => { var definition = callInfo.ArgAt<CanonicalSymbolDefinition>(0); learned = definition; });
 
-        var inner = new Mock<ISymbolResolver>();
-        inner.Setup(i => i.ResolveAsync("AAPL", null, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new SymbolResolution("AAPL", Figi: "BBG000B9XRY4", Isin: "US0378331005", Exchange: "NASDAQ", Currency: "USD"));
-        var resolver = new CanonicalRegistrySymbolResolver(registry.Object, inner.Object);
+        var inner = Substitute.For<ISymbolResolver>();
+        inner.ResolveAsync("AAPL", null, Arg.Any<CancellationToken>())
+            .Returns(new SymbolResolution("AAPL", Figi: "BBG000B9XRY4", Isin: "US0378331005", Exchange: "NASDAQ", Currency: "USD"));
+        var resolver = new CanonicalRegistrySymbolResolver(registry, inner);
 
         var resolution = await resolver.ResolveAsync("AAPL");
 
@@ -84,8 +84,8 @@ public sealed class CanonicalRegistrySymbolResolverTests
     [Fact]
     public async Task ResolveAsync_RegistryHit_ReturnsDefinitionWithoutInner()
     {
-        var registry = new Mock<ICanonicalSymbolRegistry>();
-        registry.Setup(r => r.GetDefinition("AAPL")).Returns(new CanonicalSymbolDefinition
+        var registry = CanonicalSymbolRegistrySubstitutes.Unresolved();
+        registry.GetDefinition("AAPL").Returns(new CanonicalSymbolDefinition
         {
             Canonical = "AAPL",
             DisplayName = "Apple Inc.",
@@ -93,22 +93,22 @@ public sealed class CanonicalRegistrySymbolResolverTests
             Exchange = "NASDAQ",
             Currency = "USD"
         });
-        var inner = new Mock<ISymbolResolver>(MockBehavior.Strict);
-        var resolver = new CanonicalRegistrySymbolResolver(registry.Object, inner.Object);
+        var inner = Substitute.For<ISymbolResolver>();
+        var resolver = new CanonicalRegistrySymbolResolver(registry, inner);
 
         var resolution = await resolver.ResolveAsync("AAPL");
 
         resolution.Should().NotBeNull();
         resolution!.Ticker.Should().Be("AAPL");
         resolution.Figi.Should().Be("BBG000B9XRY4");
-        inner.VerifyNoOtherCalls();
+        inner.ReceivedCalls().Should().BeEmpty();
     }
 
     [Fact]
     public async Task MapSymbolAsync_MissWithoutInner_ReturnsNullInsteadOfGuessing()
     {
-        var registry = new Mock<ICanonicalSymbolRegistry>();
-        var resolver = new CanonicalRegistrySymbolResolver(registry.Object);
+        var registry = CanonicalSymbolRegistrySubstitutes.Unresolved();
+        var resolver = new CanonicalRegistrySymbolResolver(registry);
 
         var mapped = await resolver.MapSymbolAsync("UNKNOWN", "stooq", "polygon");
 
@@ -118,33 +118,32 @@ public sealed class CanonicalRegistrySymbolResolverTests
     [Fact]
     public async Task MapSymbolAsync_RegistryHit_ReturnsTargetProviderSymbol()
     {
-        var registry = new Mock<ICanonicalSymbolRegistry>();
-        registry.Setup(r => r.TryResolveWithProvider("BRK-B", "yahoo")).Returns("BRK.B");
-        registry.Setup(r => r.GetProviderSymbol("BRK.B", "stooq")).Returns("brk-b.us");
-        var inner = new Mock<ISymbolResolver>(MockBehavior.Strict);
-        using var resolver = new CanonicalRegistrySymbolResolver(registry.Object, inner.Object);
+        var registry = CanonicalSymbolRegistrySubstitutes.Unresolved();
+        registry.TryResolveWithProvider("BRK-B", "yahoo").Returns("BRK.B");
+        registry.GetProviderSymbol("BRK.B", "stooq").Returns("brk-b.us");
+        var inner = Substitute.For<ISymbolResolver>();
+        using var resolver = new CanonicalRegistrySymbolResolver(registry, inner);
 
         var mapped = await resolver.MapSymbolAsync("BRK-B", "yahoo", "stooq");
 
         mapped.Should().Be("brk-b.us");
-        inner.VerifyNoOtherCalls();
+        inner.ReceivedCalls().Should().BeEmpty();
     }
 
     [Fact]
     public async Task ResolveAsync_InnerProviderSymbols_AreLearnedWithProviderScope()
     {
-        var registry = new Mock<ICanonicalSymbolRegistry>();
-        registry.Setup(r => r.GetDefinition("BRK.B")).Returns((CanonicalSymbolDefinition?)null);
+        var registry = CanonicalSymbolRegistrySubstitutes.Unresolved();
+        registry.GetDefinition("BRK.B").Returns((CanonicalSymbolDefinition?)null);
         CanonicalSymbolDefinition? learned = null;
-        registry.Setup(r => r.RegisterAsync(It.IsAny<CanonicalSymbolDefinition>(), It.IsAny<CancellationToken>()))
-            .Callback<CanonicalSymbolDefinition, CancellationToken>((definition, _) => learned = definition)
-            .Returns(Task.CompletedTask);
+        registry.RegisterAsync(Arg.Any<CanonicalSymbolDefinition>(), Arg.Any<CancellationToken>())
+            .Returns(Task.CompletedTask).AndDoes(callInfo => { var definition = callInfo.ArgAt<CanonicalSymbolDefinition>(0); learned = definition; });
         var resolution = new SymbolResolution("BRK.B");
         resolution.ProviderSymbols["yahoo"] = "BRK-B";
         resolution.ProviderSymbols["stooq"] = "brk-b.us";
-        var inner = new Mock<ISymbolResolver>();
-        inner.Setup(r => r.ResolveAsync("BRK.B", null, It.IsAny<CancellationToken>())).ReturnsAsync(resolution);
-        using var resolver = new CanonicalRegistrySymbolResolver(registry.Object, inner.Object);
+        var inner = Substitute.For<ISymbolResolver>();
+        inner.ResolveAsync("BRK.B", null, Arg.Any<CancellationToken>()).Returns(resolution);
+        using var resolver = new CanonicalRegistrySymbolResolver(registry, inner);
 
         await resolver.ResolveAsync("BRK.B");
 
@@ -158,21 +157,21 @@ public sealed class CanonicalRegistrySymbolResolverTests
     public async Task MapSymbolAsync_CompareMode_ReportsMismatchAndReturnsLegacyResult()
     {
         var securityId = Guid.NewGuid();
-        var registry = new Mock<ICanonicalSymbolRegistry>();
-        registry.Setup(r => r.TryResolveWithProvider("BRK-B", "yahoo")).Returns("BRK.B");
-        registry.Setup(r => r.GetProviderSymbol("BRK.B", "stooq")).Returns("brk-b.us");
-        registry.Setup(r => r.GetDefinition("BRK-B")).Returns(new CanonicalSymbolDefinition
+        var registry = CanonicalSymbolRegistrySubstitutes.Unresolved();
+        registry.TryResolveWithProvider("BRK-B", "yahoo").Returns("BRK.B");
+        registry.GetProviderSymbol("BRK.B", "stooq").Returns("brk-b.us");
+        registry.GetDefinition("BRK-B").Returns(new CanonicalSymbolDefinition
         {
             Canonical = "BRK.B",
             SecurityId = securityId
         });
-        var inner = new Mock<ISymbolResolver>();
-        inner.Setup(r => r.MapSymbolAsync("BRK-B", "yahoo", "stooq", It.IsAny<CancellationToken>()))
-            .ReturnsAsync("legacy-brk.us");
+        var inner = Substitute.For<ISymbolResolver>();
+        inner.MapSymbolAsync("BRK-B", "yahoo", "stooq", Arg.Any<CancellationToken>())
+            .Returns("legacy-brk.us");
         SymbolResolutionMismatch? mismatch = null;
         using var resolver = new CanonicalRegistrySymbolResolver(
-            registry.Object,
-            inner.Object,
+            registry,
+            inner,
             mode: SymbolResolutionMode.Compare,
             mismatchObserver: observed => mismatch = observed);
 

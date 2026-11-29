@@ -17,7 +17,7 @@ public sealed partial class GovernedLedgerPostingTargetTests
         var retainedWrite = normalized with { Entry = CloneEntry(normalized.Entry, normalized.Entry.Metadata with { Tags = tags }) };
         var retained = new List<LedgerJournalEntryRecord> { ToRecord(retainedWrite) };
         var store = BuildStore(retained, _ => throw new InvalidOperationException("Exact replay cannot append again."));
-        using var target = new DurableLedgerPostingTarget(store.Object);
+        using var target = new DurableLedgerPostingTarget(store);
 
         var result = await target.PostAsync(write);
 

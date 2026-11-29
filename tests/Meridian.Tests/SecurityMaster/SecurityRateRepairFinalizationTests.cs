@@ -6,7 +6,7 @@ using Meridian.Contracts.Workstation;
 using Meridian.FinancialOperations.OperationsContinuity;
 using Meridian.Storage.Ledger;
 using Meridian.Storage.SecurityMaster;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Tests.SecurityMaster;
 
@@ -40,14 +40,15 @@ public sealed class SecurityRateRepairFinalizationTests
             "checker", now, now, workflowId)
         { DraftedBy = "maker", RepairBatchId = batchId };
         var held = false;
-        var store = new Mock<ISecurityRateRepairStore>();
-        store.Setup(s => s.GetAsync(batchId, "tenant", It.IsAny<CancellationToken>())).ReturnsAsync(() => batch);
-        store.Setup(s => s.AcquireCommandLeaseAsync(batchId, "tenant", 1, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new Lease(() => { }));
-        store.Setup(s => s.ExecuteItemAsync(batchId, "tenant", securityId,
-                It.IsAny<Func<SecurityRateRepairProgress, Task<SecurityRateRepairProgress>>>(), It.IsAny<CancellationToken>()))
-            .Returns(async (Guid _, string _, Guid _, Func<SecurityRateRepairProgress, Task<SecurityRateRepairProgress>> operation, CancellationToken _) =>
+        var store = Substitute.For<ISecurityRateRepairStore>();
+        store.GetAsync(batchId, "tenant", Arg.Any<CancellationToken>()).Returns(_ => batch);
+        store.AcquireCommandLeaseAsync(batchId, "tenant", 1, Arg.Any<CancellationToken>())
+            .Returns(new Lease(() => { }));
+        store.ExecuteItemAsync(batchId, "tenant", securityId,
+                Arg.Any<Func<SecurityRateRepairProgress, Task<SecurityRateRepairProgress>>>(), Arg.Any<CancellationToken>())
+            .Returns(async callInfo =>
             {
+                var operation = callInfo.ArgAt<Func<SecurityRateRepairProgress, Task<SecurityRateRepairProgress>>>(3);
                 held.Should().BeTrue("ledger authority must precede the Security Master mutation");
                 events.Add("item-begin");
                 var prior = progress;
@@ -58,37 +59,35 @@ public sealed class SecurityRateRepairFinalizationTests
                     batch = batch with { Version = 2, Items = [progress] };
                 events.Add("item-committed");
             });
-        var impacts = new Mock<ISecurityMasterImpactPreviewService>();
-        impacts.Setup(i => i.AcquireFinalizationLeaseAsync(It.IsAny<SecurityMasterRevisionRecord>(),
-                It.IsAny<SecurityMasterImpactScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() =>
+        var impacts = Substitute.For<ISecurityMasterImpactPreviewService>();
+        impacts.AcquireFinalizationLeaseAsync(Arg.Any<SecurityMasterRevisionRecord>(),
+                Arg.Any<SecurityMasterImpactScope>(), Arg.Any<CancellationToken>())
+            .Returns(_ =>
             {
                 held = true;
                 events.Add("ledger-acquired");
                 return new Lease(() => { held = false; events.Add("ledger-released"); });
             });
-        var revisions = new Mock<ISecurityMasterRevisionStore>();
-        revisions.Setup(s => s.GetAsync(revisionId, It.IsAny<CancellationToken>())).ReturnsAsync(() => revision);
-        var workbench = new Mock<ISecurityMasterWorkbenchCommandService>();
-        workbench.Setup(w => w.PublishRevisionAsync(It.IsAny<PublishSecurityMasterRevisionRequest>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() =>
+        var revisions = Substitute.For<ISecurityMasterRevisionStore>();
+        revisions.GetAsync(revisionId, Arg.Any<CancellationToken>()).Returns(_ => revision);
+        var workbench = Substitute.For<ISecurityMasterWorkbenchCommandService>();
+        workbench.PublishRevisionAsync(Arg.Any<PublishSecurityMasterRevisionRequest>(), Arg.Any<CancellationToken>())
+            .Returns(_ =>
             {
                 held.Should().BeTrue();
                 events.Add("published");
                 revision = revision with { State = SecurityMasterRevisionStateDto.Published };
                 return new SecurityMasterPublishResultDto(securityId, revisionId, 8, false, [], []);
             });
-        var evidence = new Mock<ISecurityRateRepairEvidenceResolver>();
-        evidence.Setup(e => e.ResolveAsync(request.EvidenceId, "tenant", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new SecurityRateRepairEvidence(request.EvidenceId, manifest.EvidenceSha256));
-        var ledger = new Mock<ILedgerJournalStore>();
-        ledger.Setup(l => l.GetLedgerBookAsync(bookId, It.IsAny<CancellationToken>())).ReturnsAsync(
-            new LedgerBookRecord(bookId, "fund", Guid.NewGuid(), (FundStructureNodeKindDto)0, "Book", "USD", now, now));
-        ledger.Setup(l => l.GetPeriodAsync(periodId, It.IsAny<CancellationToken>())).ReturnsAsync(
-            new LedgerAccountingPeriod(periodId, bookId, 2026, 11, "November", new(2026, 11, 1), new(2026, 11, 30), "Open", now, null, 1));
-        var service = new SecurityRateRepairService(store.Object, Mock.Of<ISecurityMasterQueryService>(),
-            Mock.Of<ISecurityMasterStore>(), revisions.Object, workbench.Object, Mock.Of<IOperationsContinuityWorkflowService>(),
-            evidence.Object, impacts.Object, ledger.Object);
+        var evidence = Substitute.For<ISecurityRateRepairEvidenceResolver>();
+        evidence.ResolveAsync(request.EvidenceId, "tenant", Arg.Any<CancellationToken>())
+            .Returns(new SecurityRateRepairEvidence(request.EvidenceId, manifest.EvidenceSha256));
+        var ledger = Substitute.For<ILedgerJournalStore>();
+        ledger.GetLedgerBookAsync(bookId, Arg.Any<CancellationToken>()).Returns(new LedgerBookRecord(bookId, "fund", Guid.NewGuid(), (FundStructureNodeKindDto)0, "Book", "USD", now, now));
+        ledger.GetPeriodAsync(periodId, Arg.Any<CancellationToken>()).Returns(new LedgerAccountingPeriod(periodId, bookId, 2026, 11, "November", new(2026, 11, 1), new(2026, 11, 30), "Open", now, null, 1));
+        var service = new SecurityRateRepairService(store, Substitute.For<ISecurityMasterQueryService>(),
+            Substitute.For<ISecurityMasterStore>(), revisions, workbench, Substitute.For<IOperationsContinuityWorkflowService>(),
+            evidence, impacts, ledger);
 
         var result = await service.ExecuteAsync(batchId, "Publish", new(1), new("tenant", "company", "publisher", true));
 
@@ -101,8 +100,8 @@ public sealed class SecurityRateRepairFinalizationTests
         else
         {
             events.Should().Equal("ledger-acquired", "item-begin", "item-committed", "ledger-released");
-            workbench.Verify(workbench => workbench.PublishRevisionAsync(It.IsAny<PublishSecurityMasterRevisionRequest>(),
-                It.IsAny<CancellationToken>()), Times.Never);
+            _ = workbench.DidNotReceive().PublishRevisionAsync(Arg.Any<PublishSecurityMasterRevisionRequest>(),
+                Arg.Any<CancellationToken>());
         }
         held.Should().BeFalse();
     }

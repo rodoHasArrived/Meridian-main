@@ -8,7 +8,7 @@ using Meridian.FinancialOperations.Ledger;
 using Meridian.Ledger;
 using Meridian.Storage.Ledger;
 using Meridian.Ui.Shared.Services;
-using Moq;
+using NSubstitute;
 using Fixture = Meridian.Tests.FinancialOperations.Consolidation.ConsolidationServiceTests.Fixture;
 
 namespace Meridian.Tests.FinancialOperations.Consolidation;
@@ -34,11 +34,11 @@ public sealed class ConsolidationGovernedServiceTests
                     { OwnershipLinkId = Guid.NewGuid(), ChildNodeId = third }]
             };
             fixture.Records[thirdBook] = [];
-            fixture.Store.Setup(x => x.ListLedgerBooksAsync(Fixture.Profile, third, FundStructureNodeKindDto.Entity, It.IsAny<CancellationToken>()))
-                .ReturnsAsync([new LedgerBookRecord(thirdBook, Fixture.Profile, third, FundStructureNodeKindDto.Entity, "Additional", "USD", Fixture.Time, Fixture.Time)]);
+            fixture.Store.ListLedgerBooksAsync(Fixture.Profile, third, FundStructureNodeKindDto.Entity, Arg.Any<CancellationToken>())
+                .Returns([new LedgerBookRecord(thirdBook, Fixture.Profile, third, FundStructureNodeKindDto.Entity, "Additional", "USD", Fixture.Time, Fixture.Time)]);
         }
-        fixture.Structure.Setup(x => x.GetOrganizationStructureAsync(It.IsAny<Meridian.Contracts.FundStructure.OrganizationStructureQuery>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(graph);
+        fixture.Structure.GetOrganizationStructureAsync(Arg.Any<Meridian.Contracts.FundStructure.OrganizationStructureQuery>(), Arg.Any<CancellationToken>())
+            .Returns(graph);
         var result = await service.CalculateAsync(Request());
         Assert.Equal(entityCount, result.Perimeter.Entities.Count);
         Assert.Equal(entityCount + 1, result.Evidence.BookVersions.Count);
@@ -82,7 +82,7 @@ public sealed class ConsolidationGovernedServiceTests
     public async Task V2_NoAccountAuthorityFailsClosed()
     {
         var (fixture, _, _) = await Governed();
-        var service = new ConsolidationService(new(fixture.Structure.Object), fixture.Store.Object, fixture.Policies,
+        var service = new ConsolidationService(new(fixture.Structure), fixture.Store, fixture.Policies,
             new AccountingJournalDraftService(fixture.Policies, new AccountingBasisProjectionService(fixture.Policies)));
         await Assert.ThrowsAsync<InvalidOperationException>(() => service.CalculateAsync(Request()));
     }
@@ -133,19 +133,19 @@ public sealed class ConsolidationGovernedServiceTests
         var fixture = new Fixture();
         fixture.Post(await fixture.Draft(await fixture.Calculate()), 3);
         var facts = new List<LegacyIntercompanyAttributionDto>();
-        var attributionStore = new Mock<ILegacyIntercompanyAttributionStore>(MockBehavior.Strict);
-        attributionStore.Setup(x => x.ListAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Guid book, CancellationToken _) => (IReadOnlyList<LegacyIntercompanyAttributionDto>)facts.Where(x => x.LedgerBookId == book).ToArray());
+        var attributionStore = Substitute.For<ILegacyIntercompanyAttributionStore>();
+        attributionStore.ListAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo => { var book = callInfo.ArgAt<Guid>(0); return (IReadOnlyList<LegacyIntercompanyAttributionDto>)facts.Where(x => x.LedgerBookId == book).ToArray(); });
         var arrangement = IntercompanyArrangementTestData.Create(Guid.NewGuid(), Fixture.OrganizationId,
             IntercompanyAccountingTemplateKindDto.Loan, Fixture.FirstId, Fixture.SecondId, "USD",
             [new(Fixture.FirstId, Fixture.FirstBookId, "Receivable", "Payable"), new(Fixture.SecondId, Fixture.SecondBookId, "Receivable", "Payable")],
             Guid.NewGuid(), Fixture.Time.AddYears(-1));
-        var arrangementStore = new Mock<IIntercompanyAccountingArrangementStore>();
-        arrangementStore.Setup(x => x.GetAsync("tenant-test", arrangement.ArrangementId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new IntercompanyAccountingArrangementHistoryDto([new(Guid.NewGuid(), "approval", IntercompanyAccountingArrangementActionDto.Approve,
+        var arrangementStore = Substitute.For<IIntercompanyAccountingArrangementStore>();
+        arrangementStore.GetAsync("tenant-test", arrangement.ArrangementId, Arg.Any<CancellationToken>())
+            .Returns(new IntercompanyAccountingArrangementHistoryDto([new(Guid.NewGuid(), "approval", IntercompanyAccountingArrangementActionDto.Approve,
                 "reviewer", Fixture.Time, "Reviewed", arrangement.Arrangement)]));
-        var (_, service, bindings) = await Governed(fixture, legacyStore: attributionStore.Object,
-            arrangements: IntercompanyArrangementTestData.Service(arrangementStore.Object, arrangement));
+        var (_, service, bindings) = await Governed(fixture, legacyStore: attributionStore,
+            arrangements: IntercompanyArrangementTestData.Service(arrangementStore, arrangement));
         var agreement = arrangement.ArrangementId;
         foreach (var bookId in new[] { Fixture.FirstBookId, Fixture.SecondBookId })
         {
@@ -183,9 +183,9 @@ public sealed class ConsolidationGovernedServiceTests
             IntercompanyAccountingArrangementService? arrangements = null)
     {
         var fixture = existing ?? new Fixture();
-        var book = (await fixture.Store.Object.GetLedgerBookAsync(Fixture.OverlayBookId))! with
+        var book = (await fixture.Store.GetLedgerBookAsync(Fixture.OverlayBookId))! with
         { AccountingPolicyId = "governed-test", AccountingPolicyVersion = version };
-        fixture.Store.Setup(x => x.GetLedgerBookAsync(Fixture.OverlayBookId, It.IsAny<CancellationToken>())).ReturnsAsync(book);
+        fixture.Store.GetLedgerBookAsync(Fixture.OverlayBookId, Arg.Any<CancellationToken>()).Returns(book);
         var rules = new List<AccountingPolicyRuleDto>
         {
             new(ConsolidationService.RuleId, AccountingTreatmentKindDto.ConsolidationElimination, version,
@@ -203,13 +203,13 @@ public sealed class ConsolidationGovernedServiceTests
             Binding(Fixture.OverlayBookId, IntercompanyAccountRoleDto.Receivable, "Assets:Related Due From", "Asset", ConsolidationService.ReceivableAccount),
             Binding(Fixture.OverlayBookId, IntercompanyAccountRoleDto.Payable, "Liabilities:Related Due To", "Liability", ConsolidationService.PayableAccount)
         };
-        var authority = new Mock<IIntercompanyAccountBindingStore>(MockBehavior.Strict);
-        authority.Setup(x => x.ListAsync(It.IsAny<Guid>(), It.IsAny<DateOnly>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Guid id, DateOnly _, CancellationToken _) => (IReadOnlyList<IntercompanyAccountBindingDto>)bindings.Where(x => x.LedgerBookId == id).ToArray());
-        authority.Setup(x => x.HistoryAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Guid id, CancellationToken _) => (IReadOnlyList<IntercompanyAccountBindingDto>)bindings.Where(x => x.LedgerBookId == id).ToArray());
-        var service = new ConsolidationService(new(fixture.Structure.Object), fixture.Store.Object, fixture.Policies,
-            new AccountingJournalDraftService(fixture.Policies, new AccountingBasisProjectionService(fixture.Policies)), authority.Object, fxAuthority,
+        var authority = Substitute.For<IIntercompanyAccountBindingStore>();
+        authority.ListAsync(Arg.Any<Guid>(), Arg.Any<DateOnly>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo => { var id = callInfo.ArgAt<Guid>(0); return (IReadOnlyList<IntercompanyAccountBindingDto>)bindings.Where(x => x.LedgerBookId == id).ToArray(); });
+        authority.HistoryAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo => { var id = callInfo.ArgAt<Guid>(0); return (IReadOnlyList<IntercompanyAccountBindingDto>)bindings.Where(x => x.LedgerBookId == id).ToArray(); });
+        var service = new ConsolidationService(new(fixture.Structure), fixture.Store, fixture.Policies,
+            new AccountingJournalDraftService(fixture.Policies, new AccountingBasisProjectionService(fixture.Policies)), authority, fxAuthority,
             legacyAttributions: legacyStore, arrangements: arrangements);
         return (fixture, service, bindings);
     }
