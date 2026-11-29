@@ -48,6 +48,45 @@ Request DTO for report export.
 public record ReportExportRequest(string? Date, string? Format);
 ```
 
+## RequestTimingMiddleware
+
+Qualified name: <code>Meridian.Ui.Shared.Endpoints.RequestTimingMiddleware</code>. Kind: `class`.
+
+Source: [src/Meridian.Ui.Shared/Endpoints/RequestTimingMiddleware.cs:24](../../../../src/Meridian.Ui.Shared/Endpoints/RequestTimingMiddleware.cs#L24).
+
+Times every HTTP request into mdc_http_request_duration_seconds and logs requests that exceed a threshold, so slow workstation reports and API calls are measurable without enabling OpenTelemetry tracing.
+
+```csharp
+public sealed class RequestTimingMiddleware
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public const string UnmatchedRoute = &quot;unmatched&quot;;</code> | [src/Meridian.Ui.Shared/Endpoints/RequestTimingMiddleware.cs:27](../../../../src/Meridian.Ui.Shared/Endpoints/RequestTimingMiddleware.cs#L27) | The route label for requests that matched no endpoint. |
+| <code>public RequestTimingMiddleware(RequestDelegate next, TimeSpan slowRequestThreshold, ILogger&lt;RequestTimingMiddleware&gt;? logger = null);</code> | [src/Meridian.Ui.Shared/Endpoints/RequestTimingMiddleware.cs:46](../../../../src/Meridian.Ui.Shared/Endpoints/RequestTimingMiddleware.cs#L46) | Creates the middleware. |
+| <code>public async Task InvokeAsync(HttpContext context);</code> | [src/Meridian.Ui.Shared/Endpoints/RequestTimingMiddleware.cs:54](../../../../src/Meridian.Ui.Shared/Endpoints/RequestTimingMiddleware.cs#L54) | Times the request. |
+| <code>public const string OtherMethod = &quot;OTHER&quot;;</code> | [src/Meridian.Ui.Shared/Endpoints/RequestTimingMiddleware.cs:92](../../../../src/Meridian.Ui.Shared/Endpoints/RequestTimingMiddleware.cs#L92) | The method label for methods outside the standard set. |
+
+## RequestTimingMiddlewareExtensions
+
+Qualified name: <code>Meridian.Ui.Shared.Endpoints.RequestTimingMiddlewareExtensions</code>. Kind: `class`.
+
+Source: [src/Meridian.Ui.Shared/Endpoints/RequestTimingMiddleware.cs:116](../../../../src/Meridian.Ui.Shared/Endpoints/RequestTimingMiddleware.cs#L116).
+
+Registration for RequestTimingMiddleware.
+
+```csharp
+public static class RequestTimingMiddlewareExtensions
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public static IApplicationBuilder UseRequestTiming(this IApplicationBuilder app, TimeSpan slowRequestThreshold);</code> | [src/Meridian.Ui.Shared/Endpoints/RequestTimingMiddleware.cs:122](../../../../src/Meridian.Ui.Shared/Endpoints/RequestTimingMiddleware.cs#L122) | Adds request timing. Place it early, after the exception handler, so the measured duration covers authentication, rate limiting and the endpoint itself. |
+
 ## ResilienceEndpoints
 
 Qualified name: <code>Meridian.Ui.Shared.Endpoints.ResilienceEndpoints</code>. Kind: `class`.
@@ -942,7 +981,7 @@ Source: [src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.QueryExecutions.c
 public static partial class WorkstationEndpoints
 ```
 
-Source: [src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.Reconciliation.cs:20](../../../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.Reconciliation.cs#L20).
+Source: [src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.Reconciliation.cs:21](../../../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.Reconciliation.cs#L21).
 
 ```csharp
 public static partial class WorkstationEndpoints
@@ -1222,34 +1261,3 @@ Declared public members:
 | Declaration | Source | Summary |
 | --- | --- | --- |
 | <code>public bool HasTenantScope =&gt; …;</code> | [src/Meridian.Ui.Shared/Endpoints/WorkstationTenantContext.cs:21](../../../../src/Meridian.Ui.Shared/Endpoints/WorkstationTenantContext.cs#L21) |  |
-
-## WorkstationTenantScopeEndpointFilters
-
-Qualified name: <code>Meridian.Ui.Shared.Endpoints.WorkstationTenantScopeEndpointFilters</code>. Kind: `class`.
-
-Source: [src/Meridian.Ui.Shared/Endpoints/WorkstationTenantContext.cs:142](../../../../src/Meridian.Ui.Shared/Endpoints/WorkstationTenantContext.cs#L142).
-
-Adds tenant-scope metadata and request filters to route groups and individual endpoints.
-
-```csharp
-public static class WorkstationTenantScopeEndpointFilters
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public static RouteGroupBuilder RequireWorkstationTenantScope(this RouteGroupBuilder group);</code> | [src/Meridian.Ui.Shared/Endpoints/WorkstationTenantContext.cs:146](../../../../src/Meridian.Ui.Shared/Endpoints/WorkstationTenantContext.cs#L146) |  |
-| <code>public static RouteHandlerBuilder RequireWorkstationTenantScope(this RouteHandlerBuilder builder);</code> | [src/Meridian.Ui.Shared/Endpoints/WorkstationTenantContext.cs:153](../../../../src/Meridian.Ui.Shared/Endpoints/WorkstationTenantContext.cs#L153) |  |
-
-## WorkstationTenantScopeMetadata
-
-Qualified name: <code>Meridian.Ui.Shared.Endpoints.WorkstationTenantScopeMetadata</code>. Kind: `class`.
-
-Source: [src/Meridian.Ui.Shared/Endpoints/WorkstationTenantContext.cs:137](../../../../src/Meridian.Ui.Shared/Endpoints/WorkstationTenantContext.cs#L137).
-
-Marks endpoints that require an authenticated workstation tenant scope.
-
-```csharp
-public sealed class WorkstationTenantScopeMetadata;
-```
