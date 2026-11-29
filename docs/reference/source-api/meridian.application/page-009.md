@@ -185,6 +185,46 @@ Declared public members:
 | <code>Task&lt;SecurityMasterOperatingModelDto?&gt; GetOperatingModelAsync(Guid securityId, string? fundProfileId, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/ISecurityMasterWorkbenchQueryService.cs:21](../../../../src/Meridian.Application/SecurityMaster/ISecurityMasterWorkbenchQueryService.cs#L21) |  |
 | <code>Task&lt;BulkResolveSecurityMasterConflictsResult&gt; BulkResolveConflictsAsync(BulkResolveSecurityMasterConflictsRequest request, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/ISecurityMasterWorkbenchQueryService.cs:26](../../../../src/Meridian.Application/SecurityMaster/ISecurityMasterWorkbenchQueryService.cs#L26) |  |
 
+## ISecurityRateRepairEvidenceResolver
+
+Qualified name: <code>Meridian.Application.SecurityMaster.ISecurityRateRepairEvidenceResolver</code>. Kind: `interface`.
+
+Source: [src/Meridian.Application/SecurityMaster/ISecurityRateRepairStore.cs:31](../../../../src/Meridian.Application/SecurityMaster/ISecurityRateRepairStore.cs#L31).
+
+Resolves owned retained bytes and hashes them on the server; client hashes are never authoritative.
+
+```csharp
+public interface ISecurityRateRepairEvidenceResolver
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>Task&lt;SecurityRateRepairEvidence&gt; ResolveAsync(string evidenceId, string tenantId, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/ISecurityRateRepairStore.cs:33](../../../../src/Meridian.Application/SecurityMaster/ISecurityRateRepairStore.cs#L33) |  |
+
+## ISecurityRateRepairStore
+
+Qualified name: <code>Meridian.Application.SecurityMaster.ISecurityRateRepairStore</code>. Kind: `interface`.
+
+Source: [src/Meridian.Application/SecurityMaster/ISecurityRateRepairStore.cs:18](../../../../src/Meridian.Application/SecurityMaster/ISecurityRateRepairStore.cs#L18).
+
+Durable immutable roster and separately mutable, resumable per-record outcomes.
+
+```csharp
+public interface ISecurityRateRepairStore
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>Task&lt;SecurityRateRepairRetainedBatch&gt; CreateAsync(SecurityRateRepairManifest manifest, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/ISecurityRateRepairStore.cs:20](../../../../src/Meridian.Application/SecurityMaster/ISecurityRateRepairStore.cs#L20) |  |
+| <code>Task&lt;SecurityRateRepairRetainedBatch?&gt; GetAsync(Guid batchId, string tenantId, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/ISecurityRateRepairStore.cs:21](../../../../src/Meridian.Application/SecurityMaster/ISecurityRateRepairStore.cs#L21) |  |
+| <code>Task&lt;IReadOnlyList&lt;SecurityRateRepairRetainedBatch&gt;&gt; ListAsync(string tenantId, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/ISecurityRateRepairStore.cs:22](../../../../src/Meridian.Application/SecurityMaster/ISecurityRateRepairStore.cs#L22) |  |
+| <code>Task&lt;IAsyncDisposable&gt; AcquireCommandLeaseAsync(Guid batchId, string tenantId, long expectedVersion, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/ISecurityRateRepairStore.cs:23](../../../../src/Meridian.Application/SecurityMaster/ISecurityRateRepairStore.cs#L23) |  |
+| <code>Task ExecuteItemAsync(Guid batchId, string tenantId, Guid securityId, Func&lt;SecurityRateRepairProgress, Task&lt;SecurityRateRepairProgress&gt;&gt; operation, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/ISecurityRateRepairStore.cs:24](../../../../src/Meridian.Application/SecurityMaster/ISecurityRateRepairStore.cs#L24) |  |
+
 ## Releaser
 
 Qualified name: <code>Meridian.Application.SecurityMaster.KeyedGatePool.Releaser</code>. Kind: `struct`.
@@ -723,6 +763,26 @@ Declared public members:
 | --- | --- | --- |
 | <code>public Task&lt;SecurityMasterRevisionRecord&gt; BindImpactPreviewAsync(Guid revisionId, Guid securityId, SecurityMasterRevisionStateDto expectedState, string receiptId, long canonicalVersion, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Application/SecurityMaster/PostgresSecurityMasterRevisionStore.Impact.cs:8](../../../../src/Meridian.Application/SecurityMaster/PostgresSecurityMasterRevisionStore.Impact.cs#L8) |  |
 
+## PostgresSecurityRateRepairStore
+
+Qualified name: <code>Meridian.Application.SecurityMaster.PostgresSecurityRateRepairStore</code>. Kind: `class`.
+
+Source: [src/Meridian.Application/SecurityMaster/PostgresSecurityRateRepairStore.cs:11](../../../../src/Meridian.Application/SecurityMaster/PostgresSecurityRateRepairStore.cs#L11).
+
+```csharp
+public sealed class PostgresSecurityRateRepairStore(SecurityMasterOptions options) : ISecurityRateRepairStore
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public async Task&lt;SecurityRateRepairRetainedBatch&gt; CreateAsync(SecurityRateRepairManifest manifest, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/PostgresSecurityRateRepairStore.cs:16](../../../../src/Meridian.Application/SecurityMaster/PostgresSecurityRateRepairStore.cs#L16) |  |
+| <code>public async Task&lt;SecurityRateRepairRetainedBatch?&gt; GetAsync(Guid batchId, string tenantId, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/PostgresSecurityRateRepairStore.cs:53](../../../../src/Meridian.Application/SecurityMaster/PostgresSecurityRateRepairStore.cs#L53) |  |
+| <code>public async Task&lt;IReadOnlyList&lt;SecurityRateRepairRetainedBatch&gt;&gt; ListAsync(string tenantId, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/PostgresSecurityRateRepairStore.cs:68](../../../../src/Meridian.Application/SecurityMaster/PostgresSecurityRateRepairStore.cs#L68) |  |
+| <code>public async Task&lt;IAsyncDisposable&gt; AcquireCommandLeaseAsync(Guid batchId, string tenantId, long expectedVersion, CancellationToken ct = default);</code> | [src/Meridian.Application/SecurityMaster/PostgresSecurityRateRepairStore.cs:86](../../../../src/Meridian.Application/SecurityMaster/PostgresSecurityRateRepairStore.cs#L86) |  |
+| <code>public Task ExecuteItemAsync(Guid batchId, string tenantId, Guid securityId, Func&lt;SecurityRateRepairProgress, Task&lt;SecurityRateRepairProgress&gt;&gt; operation, CancellationToken ct = default) =&gt; …;</code> | [src/Meridian.Application/SecurityMaster/PostgresSecurityRateRepairStore.cs:118](../../../../src/Meridian.Application/SecurityMaster/PostgresSecurityRateRepairStore.cs#L118) |  |
+
 ## ISecurityMasterSnapshotRegenerationService
 
 Qualified name: <code>Meridian.Application.SecurityMaster.Rebuild.ISecurityMasterSnapshotRegenerationService</code>. Kind: `interface`.
@@ -973,47 +1033,3 @@ Declared public members:
 | Declaration | Source | Summary |
 | --- | --- | --- |
 | <code>public static string? Capture(string assetClass, JsonElement assetSpecificTerms, string fieldPath);</code> | [src/Meridian.Application/SecurityMaster/SecurityAssetTermsFieldSnapshot.cs:34](../../../../src/Meridian.Application/SecurityMaster/SecurityAssetTermsFieldSnapshot.cs#L34) | Snapshots the keys fieldPath governs in assetSpecificTerms, or returns null when the path is not one the merge writes (outside the asset-terms namespace, nested deeper than the merge models, or terms that are not a JSON object). |
-
-## SecurityClassificationTaxonomy
-
-Qualified name: <code>Meridian.Application.SecurityMaster.SecurityClassificationTaxonomy</code>. Kind: `class`.
-
-Source: [src/Meridian.Application/SecurityMaster/SecurityClassificationTaxonomy.cs:15](../../../../src/Meridian.Application/SecurityMaster/SecurityClassificationTaxonomy.cs#L15).
-
-Reads the structural classification the current F# AssetClassRegistry derives for an asset class, and compares retained labels with it. Only the asset class and family are compared. Sub-types are refined from instrument data for some classes (demand vs. time deposits, free-text OtherSecurity sub-types), so a sub-type difference is not evidence of a taxonomy change.
-
-```csharp
-public static class SecurityClassificationTaxonomy
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public static Labels? Current(string? typeName);</code> | [src/Meridian.Application/SecurityMaster/SecurityClassificationTaxonomy.cs:24](../../../../src/Meridian.Application/SecurityMaster/SecurityClassificationTaxonomy.cs#L24) | The labels the current taxonomy derives for typeName (a canonical name or catalog alias), or null when the name is not a modelled asset class. |
-| <code>public static bool MatchesCurrent(string? typeName, string? assetClass, string? assetFamily) =&gt; …;</code> | [src/Meridian.Application/SecurityMaster/SecurityClassificationTaxonomy.cs:43](../../../../src/Meridian.Application/SecurityMaster/SecurityClassificationTaxonomy.cs#L43) | Whether retained labels equal the labels the current taxonomy derives for the class. Labels are decoded first, so a retired F# rendering of the same label still matches. |
-| <code>public static bool IsTaxonomyRevision(SecurityEconomicDefinitionRecord previous, SecurityEconomicDefinitionRecord current);</code> | [src/Meridian.Application/SecurityMaster/SecurityClassificationTaxonomy.cs:54](../../../../src/Meridian.Application/SecurityMaster/SecurityClassificationTaxonomy.cs#L54) | Whether the classification change between two retained versions of the same security is a taxonomy revision: the asset class name is unchanged, the earlier version&#x27;s labels no longer match the taxonomy, and the later version&#x27;s labels do. Such a change comes from a revision of the asset-class table, not from an operator edit. |
-
-## Labels
-
-Qualified name: <code>Meridian.Application.SecurityMaster.SecurityClassificationTaxonomy.Labels</code>. Kind: `record`.
-
-Source: [src/Meridian.Application/SecurityMaster/SecurityClassificationTaxonomy.cs:18](../../../../src/Meridian.Application/SecurityMaster/SecurityClassificationTaxonomy.cs#L18).
-
-The asset-class and family labels the current taxonomy derives for a class.
-
-```csharp
-public sealed record Labels(string AssetClass, string? AssetFamily);
-```
-
-## SecurityMasterActiveImportStatus
-
-Qualified name: <code>Meridian.Application.SecurityMaster.SecurityMasterActiveImportStatus</code>. Kind: `record`.
-
-Source: [src/Meridian.Application/SecurityMaster/SecurityMasterIngestStatusService.cs:13](../../../../src/Meridian.Application/SecurityMaster/SecurityMasterIngestStatusService.cs#L13).
-
-Active Security Master ingest progress.
-
-```csharp
-public sealed record SecurityMasterActiveImportStatus(string FileExtension, int Total, int Processed, int Imported, int Skipped, int Failed, DateTimeOffset StartedAtUtc, DateTimeOffset UpdatedAtUtc);
-```

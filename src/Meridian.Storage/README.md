@@ -25,6 +25,11 @@ legacy data is explicitly Unknown. See the [migration notes](../../docs/developm
 
 Ledger migration `V_ledger_084__security_revision_workflow_scope.sql` replaces the open-workflow
 
+Security Master migration `070_rate_repair_governance.sql` stores immutable rate-repair batch
+manifests and versioned per-item progress. Triggers reject manifest UPDATE/DELETE/TRUNCATE and
+progress DELETE/TRUNCATE. The scoped schema-control waiver covers only the lexical TRUNCATE in those
+rejection triggers.
+
 Security Master migration `069_security_revision_review_context.sql` adds the governed revision's
 maker, first submitter, optional repair batch/evidence binding and reviewed impact-receipt binding,
 with checks and a trigger that keep them write-once. Legacy rows keep unknown maker/submitter.
@@ -33,7 +38,7 @@ over ledger dependency tables while a reviewed revision finalizes. `PostgresSecu
 lets canonical event/projection reads and writes join an active mutation transaction, records the
 canonical fence held by a reviewed publication and defers derived work until the outer commit.
 
-Ledger migration `V_ledger_083__security_revision_workflow_scope.sql` replaces the open-workflow
+Ledger migration `V_ledger_084__security_revision_workflow_scope.sql` replaces the open-workflow
 unique index in one transaction: a workflow whose `purpose` is absent or `Close` keeps account/period
 uniqueness, and each `SecurityMasterRevision` subject is unique by its revision UUID. A check refuses
 unknown or explicit-null purposes and incomplete subject authority, and a trigger keeps purpose,
@@ -775,7 +780,7 @@ agreements, collateral agreements, netting sets, bilateral contracts) written by
 `(netting_set_id, as_of_date, version)`, and a trigger rejects update and delete),
 `otc_collateral_balances` and `otc_margin_calls` (partial unique indexes keep one open call per
 netting set, mover and movement kind, and one uncancelled call per snapshot movement); migration `055_security_governance_events_otc_collateral_stream.sql` admits
-the `OtcCollateral` governance stream. Migration `070_otc_decimal_precision.sql` removes the
+the `OtcCollateral` governance stream. Migration `071_otc_decimal_precision.sql` removes the
 `numeric(28,10)` typmod from the OTC amount, quantity and exposure columns, as 058 did for the
 schedule projections, so values are no longer rounded past ten decimals (a proposed
 `alter-column-type` waiver awaits owner review). `PostgresOtcCollateralStore` serializes computations and

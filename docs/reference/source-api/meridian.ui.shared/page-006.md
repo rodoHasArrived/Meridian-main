@@ -1069,6 +1069,12 @@ Source: [src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityMasterWor
 public static partial class WorkstationEndpoints
 ```
 
+Source: [src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityRateRepairs.cs:13](../../../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityRateRepairs.cs#L13).
+
+```csharp
+public static partial class WorkstationEndpoints
+```
+
 Source: [src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityReadRegistration.cs:48](../../../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityReadRegistration.cs#L48).
 
 ```csharp
@@ -1202,6 +1208,24 @@ Declared public members:
 | <code>public WorkstationFundScopeTenantAccessor(IHttpContextAccessor httpContextAccessor);</code> | [src/Meridian.Ui.Shared/Endpoints/WorkstationTenantContext.cs:110](../../../../src/Meridian.Ui.Shared/Endpoints/WorkstationTenantContext.cs#L110) |  |
 | <code>public string? ResolveCallerTenant();</code> | [src/Meridian.Ui.Shared/Endpoints/WorkstationTenantContext.cs:116](../../../../src/Meridian.Ui.Shared/Endpoints/WorkstationTenantContext.cs#L116) |  |
 
+## WorkstationRateRepairEvidenceResolver
+
+Qualified name: <code>Meridian.Ui.Shared.Endpoints.WorkstationRateRepairEvidenceResolver</code>. Kind: `class`.
+
+Source: [src/Meridian.Ui.Shared/Endpoints/WorkstationRateRepairEvidenceResolver.cs:10](../../../../src/Meridian.Ui.Shared/Endpoints/WorkstationRateRepairEvidenceResolver.cs#L10).
+
+HTTP tenant-scoped adapter: resolves owned retained document bytes and derives their repair evidence identity on the server.
+
+```csharp
+public sealed class WorkstationRateRepairEvidenceResolver(IEvidenceArtifactStore artifacts, IWorkstationTenantContextAccessor contextAccessor) : ISecurityRateRepairEvidenceResolver
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public async Task&lt;SecurityRateRepairEvidence&gt; ResolveAsync(string evidenceId, string tenantId, CancellationToken ct = default);</code> | [src/Meridian.Ui.Shared/Endpoints/WorkstationRateRepairEvidenceResolver.cs:13](../../../../src/Meridian.Ui.Shared/Endpoints/WorkstationRateRepairEvidenceResolver.cs#L13) |  |
+
 ## WorkstationTenantCompanyScopeEndpointFilters
 
 Qualified name: <code>Meridian.Ui.Shared.Endpoints.WorkstationTenantCompanyScopeEndpointFilters</code>. Kind: `class`.
@@ -1237,22 +1261,3 @@ Declared public members:
 | Declaration | Source | Summary |
 | --- | --- | --- |
 | <code>public bool HasTenantScope =&gt; …;</code> | [src/Meridian.Ui.Shared/Endpoints/WorkstationTenantContext.cs:21](../../../../src/Meridian.Ui.Shared/Endpoints/WorkstationTenantContext.cs#L21) |  |
-
-## WorkstationTenantScopeEndpointFilters
-
-Qualified name: <code>Meridian.Ui.Shared.Endpoints.WorkstationTenantScopeEndpointFilters</code>. Kind: `class`.
-
-Source: [src/Meridian.Ui.Shared/Endpoints/WorkstationTenantContext.cs:142](../../../../src/Meridian.Ui.Shared/Endpoints/WorkstationTenantContext.cs#L142).
-
-Adds tenant-scope metadata and request filters to route groups and individual endpoints.
-
-```csharp
-public static class WorkstationTenantScopeEndpointFilters
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public static RouteGroupBuilder RequireWorkstationTenantScope(this RouteGroupBuilder group);</code> | [src/Meridian.Ui.Shared/Endpoints/WorkstationTenantContext.cs:146](../../../../src/Meridian.Ui.Shared/Endpoints/WorkstationTenantContext.cs#L146) |  |
-| <code>public static RouteHandlerBuilder RequireWorkstationTenantScope(this RouteHandlerBuilder builder);</code> | [src/Meridian.Ui.Shared/Endpoints/WorkstationTenantContext.cs:153](../../../../src/Meridian.Ui.Shared/Endpoints/WorkstationTenantContext.cs#L153) |  |

@@ -501,6 +501,16 @@ Source: [src/Meridian.Contracts/Workstation/SecurityMasterImpactPreviewDtos.cs:1
 public sealed record CreateSecurityMasterImpactPreviewRequest(DateTimeOffset AsOf);
 ```
 
+## CreateSecurityRateRepairBatchRequest
+
+Qualified name: <code>Meridian.Contracts.Workstation.CreateSecurityRateRepairBatchRequest</code>. Kind: `record`.
+
+Source: [src/Meridian.Contracts/Workstation/SecurityRateRepairDtos.cs:37](../../../../src/Meridian.Contracts/Workstation/SecurityRateRepairDtos.cs#L37).
+
+```csharp
+public sealed record CreateSecurityRateRepairBatchRequest(Guid RequestId, SecurityRateRepairScopeDto Scope, SecurityRateRepairCohortDto Cohort, IReadOnlyList<SecurityRateRepairSelectionDto> Items, string Unit, DateTimeOffset EffectiveFrom, string EvidenceId, string Justification, bool EvidenceAppliesToAllRecords);
+```
+
 ## CrossFundReportingConsolidationDto
 
 Qualified name: <code>Meridian.Contracts.Workstation.CrossFundReportingConsolidationDto</code>. Kind: `record`.
@@ -609,15 +619,3 @@ Declared public members:
 | Declaration | Source | Summary |
 | --- | --- | --- |
 | <code>public IReadOnlyList&lt;Guid&gt; JournalEntryIds { get; init; } = JournalEntryIds??[];</code> | [src/Meridian.Contracts/Workstation/DailyValuationScheduleDtos.cs:46](../../../../src/Meridian.Contracts/Workstation/DailyValuationScheduleDtos.cs#L46) | Every governed draft in the latest valuation batch. JournalEntryId remains the first-entry compatibility alias for older clients. |
-
-## DataUploadPreviewResultDto
-
-Qualified name: <code>Meridian.Contracts.Workstation.DataUploadPreviewResultDto</code>. Kind: `record`.
-
-Source: [src/Meridian.Contracts/Workstation/DataUploadDtos.cs:53](../../../../src/Meridian.Contracts/Workstation/DataUploadDtos.cs#L53).
-
-Bounded upload preview result. The result retains evidence and validation output only.
-
-```csharp
-public sealed record DataUploadPreviewResultDto(string UploadId, string TemplateId, string TemplateLabel, string FileName, long FileSizeBytes, string ContentType, string UploadedBy, DateTimeOffset UploadedAtUtc, string RetainedPath, int ParsedRowCount, int PreviewRowCount, IReadOnlyList<string> Headers, IReadOnlyList<IReadOnlyDictionary<string, string>> PreviewRows, IReadOnlyList<DataUploadValidationIssueDto> Issues, string Status, string NextAction);
-```

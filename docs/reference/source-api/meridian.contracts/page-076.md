@@ -6,6 +6,16 @@
 
 Each entry retains source-declared members and XML summaries. See the index for lexical scope limitations.
 
+## SecurityMasterImpactLinkDto
+
+Qualified name: <code>Meridian.Contracts.Workstation.SecurityMasterImpactLinkDto</code>. Kind: `record`.
+
+Source: [src/Meridian.Contracts/Workstation/SecurityMasterTrustWorkbenchDtos.cs:419](../../../../src/Meridian.Contracts/Workstation/SecurityMasterTrustWorkbenchDtos.cs#L419).
+
+```csharp
+public sealed record SecurityMasterImpactLinkDto(string Target, string Label, string Summary, SecurityMasterImpactSeverity Severity, bool IsActive);
+```
+
 ## SecurityMasterImpactPreviewReceipt
 
 Qualified name: <code>Meridian.Contracts.Workstation.SecurityMasterImpactPreviewReceipt</code>. Kind: `record`.
@@ -372,6 +382,128 @@ Workstation-facing Security Master row used by Data, Accounting, and search surf
 public sealed record SecurityMasterWorkstationDto(Guid SecurityId, string DisplayName, SecurityStatusDto Status, SecurityClassificationSummaryDto Classification, SecurityEconomicDefinitionSummaryDto EconomicDefinition);
 ```
 
+## SecurityRateRepairActionDto
+
+Qualified name: <code>Meridian.Contracts.Workstation.SecurityRateRepairActionDto</code>. Kind: `record`.
+
+Source: [src/Meridian.Contracts/Workstation/SecurityRateRepairDtos.cs:18](../../../../src/Meridian.Contracts/Workstation/SecurityRateRepairDtos.cs#L18).
+
+```csharp
+public sealed record SecurityRateRepairActionDto(string Command, bool Enabled, string? DisabledReason);
+```
+
+## SecurityRateRepairBatchCommandRequest
+
+Qualified name: <code>Meridian.Contracts.Workstation.SecurityRateRepairBatchCommandRequest</code>. Kind: `record`.
+
+Source: [src/Meridian.Contracts/Workstation/SecurityRateRepairDtos.cs:42](../../../../src/Meridian.Contracts/Workstation/SecurityRateRepairDtos.cs#L42).
+
+```csharp
+public sealed record SecurityRateRepairBatchCommandRequest(long ExpectedVersion, string? Reviewer = null, string? Rationale = null);
+```
+
+## SecurityRateRepairBatchDto
+
+Qualified name: <code>Meridian.Contracts.Workstation.SecurityRateRepairBatchDto</code>. Kind: `record`.
+
+Source: [src/Meridian.Contracts/Workstation/SecurityRateRepairDtos.cs:50](../../../../src/Meridian.Contracts/Workstation/SecurityRateRepairDtos.cs#L50).
+
+```csharp
+public sealed record SecurityRateRepairBatchDto(Guid BatchId, long Version, DateTimeOffset CreatedAtUtc, string CreatedBy, SecurityRateRepairScopeDto Scope, SecurityRateRepairCohortDto Cohort, string Unit, DateTimeOffset EffectiveFrom, string EvidenceId, string EvidenceSha256, string Justification, IReadOnlyList<SecurityRateRepairItemDto> Items, IReadOnlyList<SecurityRateRepairActionDto> Actions);
+```
+
+## SecurityRateRepairCandidateDto
+
+Qualified name: <code>Meridian.Contracts.Workstation.SecurityRateRepairCandidateDto</code>. Kind: `record`.
+
+Source: [src/Meridian.Contracts/Workstation/SecurityRateRepairDtos.cs:9](../../../../src/Meridian.Contracts/Workstation/SecurityRateRepairDtos.cs#L9).
+
+```csharp
+public sealed record SecurityRateRepairCandidateDto(Guid SecurityId, string DisplayName, string AssetClass, long Version, string SourceSystem, string SourceField, string? SourceSchemaVersion, string? Issuer, string? RawValue, string? CurrentUnit, IReadOnlyList<string> AllowedUnits, bool Eligible, string? BlockerCode, string? BlockerReason, string FixPath)
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public string RateRole { get; init; } = &quot;AnnualRate&quot;;</code> | [src/Meridian.Contracts/Workstation/SecurityRateRepairDtos.cs:15](../../../../src/Meridian.Contracts/Workstation/SecurityRateRepairDtos.cs#L15) |  |
+
+## SecurityRateRepairCohortDto
+
+Qualified name: <code>Meridian.Contracts.Workstation.SecurityRateRepairCohortDto</code>. Kind: `record`.
+
+Source: [src/Meridian.Contracts/Workstation/SecurityRateRepairDtos.cs:7](../../../../src/Meridian.Contracts/Workstation/SecurityRateRepairDtos.cs#L7).
+
+Evidence applicability, rather than value magnitude, defines a repair cohort.
+
+```csharp
+public sealed record SecurityRateRepairCohortDto(string SourceSystem, string SourceField, string SourceSchemaVersion, string RateRole);
+```
+
+## SecurityRateRepairDiscoveryDto
+
+Qualified name: <code>Meridian.Contracts.Workstation.SecurityRateRepairDiscoveryDto</code>. Kind: `record`.
+
+Source: [src/Meridian.Contracts/Workstation/SecurityRateRepairDtos.cs:20](../../../../src/Meridian.Contracts/Workstation/SecurityRateRepairDtos.cs#L20).
+
+```csharp
+public sealed record SecurityRateRepairDiscoveryDto(DateTimeOffset AsOfUtc, IReadOnlyList<SecurityRateRepairCandidateDto> Candidates, IReadOnlyList<SecurityRateRepairActionDto> Actions)
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public int Skip { get; init; }</code> | [src/Meridian.Contracts/Workstation/SecurityRateRepairDtos.cs:24](../../../../src/Meridian.Contracts/Workstation/SecurityRateRepairDtos.cs#L24) |  |
+| <code>public int PageSize { get; init; }</code> | [src/Meridian.Contracts/Workstation/SecurityRateRepairDtos.cs:25](../../../../src/Meridian.Contracts/Workstation/SecurityRateRepairDtos.cs#L25) |  |
+| <code>public int ScannedCount { get; init; }</code> | [src/Meridian.Contracts/Workstation/SecurityRateRepairDtos.cs:26](../../../../src/Meridian.Contracts/Workstation/SecurityRateRepairDtos.cs#L26) |  |
+| <code>public int? NextSkip { get; init; }</code> | [src/Meridian.Contracts/Workstation/SecurityRateRepairDtos.cs:27](../../../../src/Meridian.Contracts/Workstation/SecurityRateRepairDtos.cs#L27) |  |
+| <code>public bool IsComplete { get; init; }</code> | [src/Meridian.Contracts/Workstation/SecurityRateRepairDtos.cs:28](../../../../src/Meridian.Contracts/Workstation/SecurityRateRepairDtos.cs#L28) |  |
+| <code>public string ScopeLabel { get; init; } = &quot;Authenticated deployment Security Master; ordered by display name and security identity.&quot;;</code> | [src/Meridian.Contracts/Workstation/SecurityRateRepairDtos.cs:29](../../../../src/Meridian.Contracts/Workstation/SecurityRateRepairDtos.cs#L29) |  |
+| <code>public IReadOnlyList&lt;SecurityRateRepairScanIssueDto&gt; Issues { get; init; } = [];</code> | [src/Meridian.Contracts/Workstation/SecurityRateRepairDtos.cs:30](../../../../src/Meridian.Contracts/Workstation/SecurityRateRepairDtos.cs#L30) |  |
+
+## SecurityRateRepairItemDto
+
+Qualified name: <code>Meridian.Contracts.Workstation.SecurityRateRepairItemDto</code>. Kind: `record`.
+
+Source: [src/Meridian.Contracts/Workstation/SecurityRateRepairDtos.cs:45](../../../../src/Meridian.Contracts/Workstation/SecurityRateRepairDtos.cs#L45).
+
+```csharp
+public sealed record SecurityRateRepairItemDto(Guid SecurityId, long BaseVersion, string DisplayName, string AssetClass, string? RawValue, string State, Guid? RevisionId, Guid? WorkflowId, string? ImpactReceiptId, string? ApprovalReceiptId, string? ErrorCode, string? Error);
+```
+
+## SecurityRateRepairScanIssueDto
+
+Qualified name: <code>Meridian.Contracts.Workstation.SecurityRateRepairScanIssueDto</code>. Kind: `record`.
+
+Source: [src/Meridian.Contracts/Workstation/SecurityRateRepairDtos.cs:33](../../../../src/Meridian.Contracts/Workstation/SecurityRateRepairDtos.cs#L33).
+
+```csharp
+public sealed record SecurityRateRepairScanIssueDto(Guid? SecurityId, string Code, string Message);
+```
+
+## SecurityRateRepairScopeDto
+
+Qualified name: <code>Meridian.Contracts.Workstation.SecurityRateRepairScopeDto</code>. Kind: `record`.
+
+Source: [src/Meridian.Contracts/Workstation/SecurityRateRepairDtos.cs:4](../../../../src/Meridian.Contracts/Workstation/SecurityRateRepairDtos.cs#L4).
+
+Real accounting scope retained by a governed rate repair; period IDs are never synthesized.
+
+```csharp
+public sealed record SecurityRateRepairScopeDto(Guid FundAccountId, Guid LedgerBookId, string FundProfileId, string PeriodId);
+```
+
+## SecurityRateRepairSelectionDto
+
+Qualified name: <code>Meridian.Contracts.Workstation.SecurityRateRepairSelectionDto</code>. Kind: `record`.
+
+Source: [src/Meridian.Contracts/Workstation/SecurityRateRepairDtos.cs:35](../../../../src/Meridian.Contracts/Workstation/SecurityRateRepairDtos.cs#L35).
+
+```csharp
+public sealed record SecurityRateRepairSelectionDto(Guid SecurityId, long ExpectedVersion);
+```
+
 ## SecurityReleasedReportImpact
 
 Qualified name: <code>Meridian.Contracts.Workstation.SecurityReleasedReportImpact</code>. Kind: `record`.
@@ -500,156 +632,4 @@ Source: [src/Meridian.Contracts/Workstation/SinglePrincipalAttestationDtos.cs:50
 
 ```csharp
 public sealed record SinglePrincipalDeclarationDto(Guid DeclarationId, long Revision, SinglePrincipalAttestationScopeDto Scope, bool Enabled, string PrincipalId, string PolicyVersion, string PolicyHash, string ChangedBy, DateTimeOffset RecordedAt, string Reason);
-```
-
-## StarterWorkspaceDto
-
-Qualified name: <code>Meridian.Contracts.Workstation.StarterWorkspaceDto</code>. Kind: `record`.
-
-Source: [src/Meridian.Contracts/Workstation/FirstRunDtos.cs:70](../../../../src/Meridian.Contracts/Workstation/FirstRunDtos.cs#L70).
-
-```csharp
-public sealed record StarterWorkspaceDto(string Id, string Name, string Goal, string Description, string DefaultRoute);
-```
-
-## StartWorkflow
-
-Qualified name: <code>Meridian.Contracts.Workstation.StartWorkflow</code>. Kind: `record`.
-
-Source: [src/Meridian.Contracts/Workstation/FundWorkflowCommands.cs:18](../../../../src/Meridian.Contracts/Workstation/FundWorkflowCommands.cs#L18).
-
-```csharp
-public sealed record StartWorkflow(Guid WorkflowId, FundWorkflowCommandMetadata Metadata);
-```
-
-## StatementAccountSnapshotPreviewDto
-
-Qualified name: <code>Meridian.Contracts.Workstation.StatementAccountSnapshotPreviewDto</code>. Kind: `record`.
-
-Source: [src/Meridian.Contracts/Workstation/StatementConnectorDtos.cs:116](../../../../src/Meridian.Contracts/Workstation/StatementConnectorDtos.cs#L116).
-
-Provider-reported margin and restriction evidence shown before import.
-
-```csharp
-public sealed record StatementAccountSnapshotPreviewDto(string ProviderId = default !, string AccountId = default !, DateTimeOffset AsOf = default, string Currency = default !, string Status = default !, string MarginRegime = default !, decimal Cash = default, decimal Equity = default, decimal BuyingPower = default, decimal? InitialMargin = null, decimal? MaintenanceMargin = null, decimal? ExcessLiquidity = null, decimal? MarginLoan = null, decimal? Multiplier = null, bool TradingBlocked = default, bool TransfersBlocked = default, bool AccountBlocked = default, bool ShortingEnabled = default, int? OptionsApprovedLevel = null, int? OptionsTradingLevel = null, IReadOnlyList<string> Restrictions = default !);
-```
-
-## StatementActivityCompletenessDto
-
-Qualified name: <code>Meridian.Contracts.Workstation.StatementActivityCompletenessDto</code>. Kind: `record`.
-
-Source: [src/Meridian.Contracts/Workstation/StatementConnectorDtos.cs:144](../../../../src/Meridian.Contracts/Workstation/StatementConnectorDtos.cs#L144).
-
-```csharp
-public sealed record StatementActivityCompletenessDto(string? LastEventId = null, DateTimeOffset? HighWatermark = null, int PageCount = default, int SourceRecordCount = default, bool IsComplete = default);
-```
-
-## StatementActivitySubtypeSummaryDto
-
-Qualified name: <code>Meridian.Contracts.Workstation.StatementActivitySubtypeSummaryDto</code>. Kind: `record`.
-
-Source: [src/Meridian.Contracts/Workstation/StatementConnectorDtos.cs:139](../../../../src/Meridian.Contracts/Workstation/StatementConnectorDtos.cs#L139).
-
-```csharp
-public sealed record StatementActivitySubtypeSummaryDto(string Category = default !, string Subtype = default !, int RecordCount = default);
-```
-
-## StatementBreakDto
-
-Qualified name: <code>Meridian.Contracts.Workstation.StatementBreakDto</code>. Kind: `record`.
-
-Source: [src/Meridian.Contracts/Workstation/StatementReconciliationDtos.cs:175](../../../../src/Meridian.Contracts/Workstation/StatementReconciliationDtos.cs#L175).
-
-Open or resolved variance between normalized statement data and Meridian books/activity.
-
-```csharp
-public sealed record StatementBreakDto(string? BreakId, StatementBreakType? BreakType, StatementValidationSeverity? Severity, StatementMatchTier? MatchTier, string? StatementReference, string? Description, decimal? StatementAmount, decimal? BookAmount, decimal? Delta, decimal? Tolerance, string? Currency, DateTimeOffset? CreatedAtUtc, string? Status, string? InternalReference = null, string? Owner = null, DateTimeOffset? LastObservedAtUtc = null, string? RecommendedAction = null, string? EvidenceLink = null, DateTimeOffset? SlaDueAtUtc = null, DateTimeOffset? SlaWarningAtUtc = null, DateTimeOffset? SlaBreachedAtUtc = null, string? SlaState = null, string? EscalationLabel = null, string? EscalationReason = null, IReadOnlyList<ReconciliationBreakMeasureDto>? Measures = null, string? Classification = null);
-```
-
-## StatementBreakType
-
-Qualified name: <code>Meridian.Contracts.Workstation.StatementBreakType</code>. Kind: `enum`.
-
-Source: [src/Meridian.Contracts/Workstation/StatementReconciliationDtos.cs:53](../../../../src/Meridian.Contracts/Workstation/StatementReconciliationDtos.cs#L53).
-
-Canonical category for a statement reconciliation break.
-
-```csharp
-public enum StatementBreakType : byte
-```
-
-Enum declarations:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>Unknown = 0</code> | [src/Meridian.Contracts/Workstation/StatementReconciliationDtos.cs:55](../../../../src/Meridian.Contracts/Workstation/StatementReconciliationDtos.cs#L55) |  |
-| <code>MissingStatementPosition = 1</code> | [src/Meridian.Contracts/Workstation/StatementReconciliationDtos.cs:56](../../../../src/Meridian.Contracts/Workstation/StatementReconciliationDtos.cs#L56) |  |
-| <code>MissingBookPosition = 2</code> | [src/Meridian.Contracts/Workstation/StatementReconciliationDtos.cs:57](../../../../src/Meridian.Contracts/Workstation/StatementReconciliationDtos.cs#L57) |  |
-| <code>PositionQuantityMismatch = 3</code> | [src/Meridian.Contracts/Workstation/StatementReconciliationDtos.cs:58](../../../../src/Meridian.Contracts/Workstation/StatementReconciliationDtos.cs#L58) |  |
-| <code>PositionMarketValueMismatch = 4</code> | [src/Meridian.Contracts/Workstation/StatementReconciliationDtos.cs:59](../../../../src/Meridian.Contracts/Workstation/StatementReconciliationDtos.cs#L59) |  |
-| <code>MissingStatementCash = 5</code> | [src/Meridian.Contracts/Workstation/StatementReconciliationDtos.cs:60](../../../../src/Meridian.Contracts/Workstation/StatementReconciliationDtos.cs#L60) |  |
-| <code>MissingBookCash = 6</code> | [src/Meridian.Contracts/Workstation/StatementReconciliationDtos.cs:61](../../../../src/Meridian.Contracts/Workstation/StatementReconciliationDtos.cs#L61) |  |
-| <code>CashBalanceMismatch = 7</code> | [src/Meridian.Contracts/Workstation/StatementReconciliationDtos.cs:62](../../../../src/Meridian.Contracts/Workstation/StatementReconciliationDtos.cs#L62) |  |
-| <code>MissingStatementTransaction = 8</code> | [src/Meridian.Contracts/Workstation/StatementReconciliationDtos.cs:63](../../../../src/Meridian.Contracts/Workstation/StatementReconciliationDtos.cs#L63) |  |
-| <code>MissingBookTransaction = 9</code> | [src/Meridian.Contracts/Workstation/StatementReconciliationDtos.cs:64](../../../../src/Meridian.Contracts/Workstation/StatementReconciliationDtos.cs#L64) |  |
-| <code>TransactionAmountMismatch = 10</code> | [src/Meridian.Contracts/Workstation/StatementReconciliationDtos.cs:65](../../../../src/Meridian.Contracts/Workstation/StatementReconciliationDtos.cs#L65) |  |
-| <code>SecurityIdentifierMismatch = 11</code> | [src/Meridian.Contracts/Workstation/StatementReconciliationDtos.cs:66](../../../../src/Meridian.Contracts/Workstation/StatementReconciliationDtos.cs#L66) |  |
-| <code>TimingMismatch = 12</code> | [src/Meridian.Contracts/Workstation/StatementReconciliationDtos.cs:67](../../../../src/Meridian.Contracts/Workstation/StatementReconciliationDtos.cs#L67) |  |
-| <code>ClassificationMismatch = 13</code> | [src/Meridian.Contracts/Workstation/StatementReconciliationDtos.cs:68](../../../../src/Meridian.Contracts/Workstation/StatementReconciliationDtos.cs#L68) |  |
-| <code>DuplicateStatementItem = 14</code> | [src/Meridian.Contracts/Workstation/StatementReconciliationDtos.cs:69](../../../../src/Meridian.Contracts/Workstation/StatementReconciliationDtos.cs#L69) |  |
-| <code>ValidationFailure = 15</code> | [src/Meridian.Contracts/Workstation/StatementReconciliationDtos.cs:70](../../../../src/Meridian.Contracts/Workstation/StatementReconciliationDtos.cs#L70) |  |
-
-## StatementColumnConfidenceDto
-
-Qualified name: <code>Meridian.Contracts.Workstation.StatementColumnConfidenceDto</code>. Kind: `enum`.
-
-Source: [src/Meridian.Contracts/Workstation/StatementConnectorDtos.cs:50](../../../../src/Meridian.Contracts/Workstation/StatementConnectorDtos.cs#L50).
-
-Confidence tier for one detected source column in the import preview.
-
-```csharp
-public enum StatementColumnConfidenceDto : byte
-```
-
-Enum declarations:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>Exact = 0</code> | [src/Meridian.Contracts/Workstation/StatementConnectorDtos.cs:52](../../../../src/Meridian.Contracts/Workstation/StatementConnectorDtos.cs#L52) |  |
-| <code>Alias = 1</code> | [src/Meridian.Contracts/Workstation/StatementConnectorDtos.cs:53](../../../../src/Meridian.Contracts/Workstation/StatementConnectorDtos.cs#L53) |  |
-| <code>Fuzzy = 2</code> | [src/Meridian.Contracts/Workstation/StatementConnectorDtos.cs:54](../../../../src/Meridian.Contracts/Workstation/StatementConnectorDtos.cs#L54) |  |
-| <code>Unmapped = 3</code> | [src/Meridian.Contracts/Workstation/StatementConnectorDtos.cs:55](../../../../src/Meridian.Contracts/Workstation/StatementConnectorDtos.cs#L55) |  |
-
-## StatementColumnMappingDto
-
-Qualified name: <code>Meridian.Contracts.Workstation.StatementColumnMappingDto</code>. Kind: `record`.
-
-Source: [src/Meridian.Contracts/Workstation/StatementConnectorDtos.cs:58](../../../../src/Meridian.Contracts/Workstation/StatementConnectorDtos.cs#L58).
-
-```csharp
-public sealed record StatementColumnMappingDto(string SourceColumn, string? CanonicalField, StatementColumnConfidenceDto Confidence, decimal Score, string Rationale);
-```
-
-## StatementConnectorDescriptorDto
-
-Qualified name: <code>Meridian.Contracts.Workstation.StatementConnectorDescriptorDto</code>. Kind: `record`.
-
-Source: [src/Meridian.Contracts/Workstation/StatementConnectorDtos.cs:9](../../../../src/Meridian.Contracts/Workstation/StatementConnectorDtos.cs#L9).
-
-Describes an available custodian/broker statement connector so workstation clients can offer file import and remote fetch entry points.
-
-```csharp
-public sealed record StatementConnectorDescriptorDto(string ConnectorId, string DisplayName, IReadOnlyList<string> FileExtensions, bool SupportsFileImport, bool SupportsRemoteFetch, bool RequiresMappingProfile, string? DefaultProfileId);
-```
-
-## StatementFetchScheduleDto
-
-Qualified name: <code>Meridian.Contracts.Workstation.StatementFetchScheduleDto</code>. Kind: `record`.
-
-Source: [src/Meridian.Contracts/Workstation/StatementConnectorDtos.cs:341](../../../../src/Meridian.Contracts/Workstation/StatementConnectorDtos.cs#L341).
-
-A persisted scheduled-fetch configuration for a fetch-capable connector.
-
-```csharp
-public sealed record StatementFetchScheduleDto(string ScheduleId, string ConnectorId, string ExternalAccountId, string FundAccountId, string SourceInstitution, string? MappingProfileId, string ToleranceProfileId, int CadenceHours, bool Enabled, DateTimeOffset? LastRunAtUtc, string? LastRunStatus, DateTimeOffset? NextDueAtUtc, string SourceKind, DateOnly? PeriodStart = null, DateOnly? PeriodEnd = null, StatementReconciliationAccountingScopeDto? AccountingScope = null);
 ```

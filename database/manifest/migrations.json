@@ -604,11 +604,20 @@
       "sha256": "1ffd0947e38c3e2a594a899667852af30e6a187a28c617e9dc8f8b002e658de6"
     },
     {
-      "filename": "070_otc_decimal_precision.sql",
+      "filename": "070_rate_repair_governance.sql",
       "immutable": true,
       "migration_set_id": "security-master",
       "ordinal": 70,
-      "path": "src/Meridian.Storage/SecurityMaster/Migrations/070_otc_decimal_precision.sql",
+      "path": "src/Meridian.Storage/SecurityMaster/Migrations/070_rate_repair_governance.sql",
+      "schema": "security_master",
+      "sha256": "84e2f3bd803420c98dbf6d2ef1317121e4841e01b5e49ae213535d6adb357872"
+    },
+    {
+      "filename": "071_otc_decimal_precision.sql",
+      "immutable": true,
+      "migration_set_id": "security-master",
+      "ordinal": 71,
+      "path": "src/Meridian.Storage/SecurityMaster/Migrations/071_otc_decimal_precision.sql",
       "schema": "security_master",
       "sha256": "22f2709179404dddeba75da4c29eeae65202b91ebb6054bd99eac9b7e2721c4c"
     },
@@ -1829,7 +1838,7 @@
     }
   ],
   "findings": [],
-  "fingerprint": "98054bb16468efd70490d5c3b78c0103956e0ad02d1d9feb5b59d5c609e32ff5",
+  "fingerprint": "9b7874c00f04232e870b67fa3ba5eeea3d977d1ec707f10502c29b1767eddade",
   "format": "meridian.migration-manifest.v1",
   "migration_sets": [
     {
@@ -2091,9 +2100,9 @@
   ],
   "summary": {
     "errors": 0,
-    "files": 203,
+    "files": 204,
     "migration_sets": 11,
-    "waivers": 60,
+    "waivers": 61,
     "warnings": 0
   },
   "waivers": [
@@ -2505,7 +2514,14 @@
     },
     {
       "category": "destructive_changes",
-      "path": "src/Meridian.Storage/SecurityMaster/Migrations/070_otc_decimal_precision.sql",
+      "path": "src/Meridian.Storage/SecurityMaster/Migrations/070_rate_repair_governance.sql",
+      "reason": "The lexical TRUNCATE matches declare only BEFORE TRUNCATE rejection triggers protecting the frozen rate-repair manifests and retained execution progress. No TRUNCATE command or data removal is executed. Preserve these guards; this exception authorizes neither truncation nor a history-removing downgrade. These statements were authored inside 069_rate_repair_governance.sql in the unmerged security-pack change, whose 2026-11-14 AI schema/storage review applied to that text; they were moved unchanged into this file when the revision review-context columns were split into 069. On 2026-11-26 this file was applied through the migration runner to a disposable local PostgreSQL 16 database and exercised by the repository's rate-repair PostgreSQL tests. Full migration-catalog verification and repository-owner merge authority remain separate.",
+      "review_after": "2027-05-25",
+      "rule_id": "migration-truncate"
+    },
+    {
+      "category": "destructive_changes",
+      "path": "src/Meridian.Storage/SecurityMaster/Migrations/071_otc_decimal_precision.sql",
       "reason": "Proposed exception submitted for owner Security Master and schema/storage review; approval remains pending. Widens only the numeric(28,10) amount, quantity and exposure columns of otc_collateral_agreements, otc_contracts, otc_exposure_snapshots, otc_collateral_balances and otc_margin_calls to unconstrained numeric, the same change migration 058 made to the schedule projections. Every existing value is preserved and no row, column or retained document is removed; numeric(p,s) to numeric needs no table rewrite, so the append-only snapshot triggers do not fire. Apply through the transactional migration runner and advisory migration lock; failed-upgrade rollback remains transactional. Do not downgrade after higher-precision values have been accepted. Values already rounded on write are not reconstructed by this DDL.",
       "review_after": "2027-05-31",
       "rule_id": "migration-alter-column-type"
