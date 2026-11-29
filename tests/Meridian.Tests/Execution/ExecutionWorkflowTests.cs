@@ -323,7 +323,8 @@ public sealed class ExecutionWorkflowTests
         gateway.GatewayId.Returns("paper");
         gateway.StreamExecutionReportsAsync(Arg.Any<CancellationToken>()).Returns(EmptyReports());
         gateway.SubmitOrderAsync(Arg.Any<OrderRequest>(), Arg.Any<CancellationToken>())
-            .Returns(async callInfo => {
+            .Returns(async callInfo =>
+            {
                 var request = callInfo.ArgAt<OrderRequest>(0);
                 await journal.DisposeAsync(); // Simulate loss of the retained-report sink after dispatch.
                 return new ExecutionReport
@@ -359,29 +360,37 @@ public sealed class ExecutionWorkflowTests
         gateway.GatewayId.Returns("paper");
         gateway.StreamExecutionReportsAsync(Arg.Any<CancellationToken>()).Returns(EmptyReports());
         gateway.SubmitOrderAsync(Arg.Any<OrderRequest>(), Arg.Any<CancellationToken>())
-            .Returns(callInfo => { var request = callInfo.ArgAt<OrderRequest>(0); return new ExecutionReport
+            .Returns(callInfo =>
             {
-                OrderId = request.ClientOrderId!,
-                ClientOrderId = request.ClientOrderId,
-                Symbol = request.Symbol,
-                Side = request.Side,
-                ReportType = ExecutionReportType.New,
-                OrderStatus = OrderStatus.Accepted,
-                OrderQuantity = request.Quantity
-            }; });
+                var request = callInfo.ArgAt<OrderRequest>(0);
+                return new ExecutionReport
+                {
+                    OrderId = request.ClientOrderId!,
+                    ClientOrderId = request.ClientOrderId,
+                    Symbol = request.Symbol,
+                    Side = request.Side,
+                    ReportType = ExecutionReportType.New,
+                    OrderStatus = OrderStatus.Accepted,
+                    OrderQuantity = request.Quantity
+                };
+            });
         gateway.CancelOrderAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(callInfo => { var orderId = callInfo.ArgAt<string>(0); return new ExecutionReport
+            .Returns(callInfo =>
             {
-                OrderId = orderId,
-                ClientOrderId = orderId,
-                Symbol = "SPY",
-                Side = OrderSide.Buy,
-                ReportType = ExecutionReportType.Cancelled,
-                OrderStatus = OrderStatus.Cancelled,
-                OrderQuantity = 2m,
-                FilledQuantity = orderId == "manual-cancel" ? 1m : 0m,
-                FillPrice = orderId == "manual-cancel" ? 100m : null
-            }; });
+                var orderId = callInfo.ArgAt<string>(0);
+                return new ExecutionReport
+                {
+                    OrderId = orderId,
+                    ClientOrderId = orderId,
+                    Symbol = "SPY",
+                    Side = OrderSide.Buy,
+                    ReportType = ExecutionReportType.Cancelled,
+                    OrderStatus = OrderStatus.Cancelled,
+                    OrderQuantity = 2m,
+                    FilledQuantity = orderId == "manual-cancel" ? 1m : 0m,
+                    FillPrice = orderId == "manual-cancel" ? 100m : null
+                };
+            });
         var oms = new OrderManagementSystem(gateway, NullLogger<OrderManagementSystem>.Instance, journal: journal);
         await oms.StartAsync();
         (await oms.PlaceOrderAsync(Request("manual-cancel"))).Success.Should().BeTrue();
@@ -431,16 +440,20 @@ public sealed class ExecutionWorkflowTests
         gateway.GatewayId.Returns("paper");
         gateway.StreamExecutionReportsAsync(Arg.Any<CancellationToken>()).Returns(EmptyReports());
         gateway.SubmitOrderAsync(Arg.Any<OrderRequest>(), Arg.Any<CancellationToken>())
-            .Returns(callInfo => { var request = callInfo.ArgAt<OrderRequest>(0); return new ExecutionReport
+            .Returns(callInfo =>
             {
-                OrderId = request.ClientOrderId!,
-                ClientOrderId = request.ClientOrderId,
-                Symbol = request.Symbol,
-                Side = request.Side,
-                ReportType = ExecutionReportType.New,
-                OrderStatus = OrderStatus.Accepted,
-                OrderQuantity = request.Quantity
-            }; });
+                var request = callInfo.ArgAt<OrderRequest>(0);
+                return new ExecutionReport
+                {
+                    OrderId = request.ClientOrderId!,
+                    ClientOrderId = request.ClientOrderId,
+                    Symbol = request.Symbol,
+                    Side = request.Side,
+                    ReportType = ExecutionReportType.New,
+                    OrderStatus = OrderStatus.Accepted,
+                    OrderQuantity = request.Quantity
+                };
+            });
         var coverage = Substitute.For<IOrderInstrumentCoverageSource>();
         coverage.IsUsdEquityAsync(Arg.Any<OrderRequest>(), Arg.Any<CancellationToken>()).Returns(true);
         var prices = Substitute.For<IOrderMarketReferenceSource>();

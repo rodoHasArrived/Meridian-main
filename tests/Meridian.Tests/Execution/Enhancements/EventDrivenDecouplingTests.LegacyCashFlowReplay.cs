@@ -189,10 +189,15 @@ public sealed partial class EventDrivenDecouplingTests
         var store = Substitute.For<ILedgerJournalStore, ILedgerPostingIdentityCollisionLookup>();
         ((ILedgerPostingIdentityCollisionLookup)store).FindPostingIdentityCollisionsAsync(
                 Arg.Any<LedgerPostingIdentity>(), Arg.Any<CancellationToken>())
-            .Returns(callInfo => { var identity = callInfo.ArgAt<LedgerPostingIdentity>(0); return Task.FromResult<IReadOnlyList<LedgerJournalEntryRecord>>(
-                retained.Where(record => LedgerPostingIdentityCollisionLookupExtensions.IsCollision(record, identity)).ToArray()); });
+            .Returns(callInfo =>
+            {
+                var identity = callInfo.ArgAt<LedgerPostingIdentity>(0);
+                return Task.FromResult<IReadOnlyList<LedgerJournalEntryRecord>>(
+                retained.Where(record => LedgerPostingIdentityCollisionLookupExtensions.IsCollision(record, identity)).ToArray());
+            });
         store.AppendAsync(Arg.Any<LedgerJournalEntryWrite>(), Arg.Any<CancellationToken>())
-            .Returns(callInfo => {
+            .Returns(callInfo =>
+            {
                 var write = callInfo.ArgAt<LedgerJournalEntryWrite>(0);
                 if (!allowAppend)
                     throw new InvalidOperationException("No append is permitted during retained replay.");

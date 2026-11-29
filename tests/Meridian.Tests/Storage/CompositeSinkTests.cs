@@ -229,7 +229,7 @@ public sealed class CompositeSinkTests
         await composite.AppendAsync(CreateTestEvent());
 
         _ = failingSink.DidNotReceive().AppendAsync(Arg.Any<MarketEvent>(), Arg.Any<CancellationToken>());
-        _ = healthySink.Received(maxFailures+1).AppendAsync(Arg.Any<MarketEvent>(), Arg.Any<CancellationToken>());
+        _ = healthySink.Received(maxFailures + 1).AppendAsync(Arg.Any<MarketEvent>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -275,7 +275,8 @@ public sealed class CompositeSinkTests
         var callCount = 0;
         var sink = Substitute.For<IStorageSink>();
         sink.AppendAsync(Arg.Any<MarketEvent>(), Arg.Any<CancellationToken>())
-            .Returns(callInfo => {
+            .Returns(callInfo =>
+            {
                 callCount++;
                 if (callCount <= maxFailures)
                     throw new InvalidOperationException("Temporary failure");
@@ -633,7 +634,8 @@ public sealed class CompositeSinkTests
         var sink = Substitute.For<IStorageSink>();
         // Fail first two calls, then succeed
         sink.AppendAsync(Arg.Any<MarketEvent>(), Arg.Any<CancellationToken>())
-            .Returns(callInfo => {
+            .Returns(callInfo =>
+            {
                 callCount++;
                 if (callCount <= 2)
                     throw new InvalidOperationException("Transient failure");

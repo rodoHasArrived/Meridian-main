@@ -831,7 +831,8 @@ public sealed partial class ScheduledArchiveMaintenanceServiceTests : IDisposabl
         var startedTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var blockTcs = new TaskCompletionSource<HealthReport>(TaskCreationOptions.RunContinuationsAsynchronously);
         _fileMaintenance.RunHealthCheckAsync(Arg.Any<HealthCheckOptions>(), Arg.Any<CancellationToken>())
-            .Returns(async callInfo => {
+            .Returns(async callInfo =>
+            {
                 var token = callInfo.ArgAt<CancellationToken>(1);
                 startedTcs.TrySetResult();
                 return await blockTcs.Task.WaitAsync(token);
@@ -862,9 +863,13 @@ public sealed partial class ScheduledArchiveMaintenanceServiceTests : IDisposabl
         var blockTcs = new TaskCompletionSource<HealthReport>(TaskCreationOptions.RunContinuationsAsynchronously);
         var healthCheckCalls = 0;
         _fileMaintenance.RunHealthCheckAsync(Arg.Any<HealthCheckOptions>(), Arg.Any<CancellationToken>())
-            .Returns(async callInfo => { var token = callInfo.ArgAt<CancellationToken>(1); return Interlocked.Increment(ref healthCheckCalls) == 1
+            .Returns(async callInfo =>
+            {
+                var token = callInfo.ArgAt<CancellationToken>(1);
+                return Interlocked.Increment(ref healthCheckCalls) == 1
                     ? await blockTcs.Task.WaitAsync(token) // blocks until MaxDuration cancels the run
-                    : CreateHealthyReport(); });
+                    : CreateHealthyReport();
+            });
         var schedule = await CreateScheduleAsync(
             MaintenanceTaskType.HealthCheck,
             s => s.MaxDuration = TimeSpan.FromMilliseconds(100));
@@ -1008,15 +1013,16 @@ public sealed partial class ScheduledArchiveMaintenanceServiceTests : IDisposabl
             .Returns(new MigrationResult(
                 Success: success, FilesProcessed: 1, FilesFailed: success ? 0 : 1,
                 BytesProcessed: 100, BytesSaved: 50, Duration: TimeSpan.Zero,
-                Errors: Array.Empty<string>())).AndDoes(callInfo => {
-                var path = callInfo.ArgAt<string>(0);
-                var tier = callInfo.ArgAt<StorageTier>(1);
-                var options = callInfo.ArgAt<MigrationOptions>(2);
-                lock (gate)
+                Errors: Array.Empty<string>())).AndDoes(callInfo =>
                 {
-                    captured.Add((path, tier, options));
-                }
-            });
+                    var path = callInfo.ArgAt<string>(0);
+                    var tier = callInfo.ArgAt<StorageTier>(1);
+                    var options = callInfo.ArgAt<MigrationOptions>(2);
+                    lock (gate)
+                    {
+                        captured.Add((path, tier, options));
+                    }
+                });
         return captured;
     }
 

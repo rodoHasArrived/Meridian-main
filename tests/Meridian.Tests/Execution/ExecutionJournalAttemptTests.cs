@@ -84,16 +84,20 @@ public sealed class ExecutionJournalAttemptTests
         gateway.StreamExecutionReportsAsync(Arg.Any<CancellationToken>())
             .Returns(callInfo => { var ct = callInfo.ArgAt<CancellationToken>(0); return ReadReports(ct); });
         gateway.SubmitOrderAsync(Arg.Any<OrderRequest>(), Arg.Any<CancellationToken>())
-            .Returns(callInfo => { var submitted = callInfo.ArgAt<OrderRequest>(0); return submitted.Symbol == "SPY" ? oldFill : new ExecutionReport
+            .Returns(callInfo =>
             {
-                OrderId = submitted.ClientOrderId!,
-                ClientOrderId = submitted.ClientOrderId,
-                Symbol = submitted.Symbol,
-                Side = submitted.Side,
-                ReportType = ExecutionReportType.New,
-                OrderStatus = OrderStatus.Accepted,
-                OrderQuantity = submitted.Quantity
-            }; });
+                var submitted = callInfo.ArgAt<OrderRequest>(0);
+                return submitted.Symbol == "SPY" ? oldFill : new ExecutionReport
+                {
+                    OrderId = submitted.ClientOrderId!,
+                    ClientOrderId = submitted.ClientOrderId,
+                    Symbol = submitted.Symbol,
+                    Side = submitted.Side,
+                    ReportType = ExecutionReportType.New,
+                    OrderStatus = OrderStatus.Accepted,
+                    OrderQuantity = submitted.Quantity
+                };
+            });
         await using var oms = new OrderManagementSystem(gateway, NullLogger<OrderManagementSystem>.Instance, journal: journal);
         await oms.StartAsync();
         (await oms.PlaceOrderAsync(request)).Success.Should().BeTrue();
