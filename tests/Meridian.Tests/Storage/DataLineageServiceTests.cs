@@ -1,7 +1,7 @@
 using FluentAssertions;
 using Meridian.Storage.Services;
 using Microsoft.Extensions.Logging;
-using Moq;
+using NSubstitute;
 using Xunit;
 
 namespace Meridian.Tests.Storage;
@@ -17,8 +17,8 @@ public sealed partial class DataLineageServiceTests : IDisposable
         _tempDir = Path.Combine(Path.GetTempPath(), $"mdc_test_{Guid.NewGuid():N}");
         Directory.CreateDirectory(_tempDir);
         _lineagePath = Path.Combine(_tempDir, "_catalog", "lineage.json");
-        var loggerMock = new Mock<ILogger<DataLineageService>>();
-        _service = new DataLineageService(_lineagePath, loggerMock.Object);
+        var loggerMock = Substitute.For<ILogger<DataLineageService>>();
+        _service = new DataLineageService(_lineagePath, loggerMock);
     }
 
     public void Dispose()
@@ -165,8 +165,8 @@ public sealed partial class DataLineageServiceTests : IDisposable
         File.Exists(_lineagePath).Should().BeTrue();
 
         // Reload
-        var loggerMock = new Mock<ILogger<DataLineageService>>();
-        var newService = new DataLineageService(_lineagePath, loggerMock.Object);
+        var loggerMock = Substitute.For<ILogger<DataLineageService>>();
+        var newService = new DataLineageService(_lineagePath, loggerMock);
         var graph = newService.GetLineageGraph("/data/test.jsonl");
 
         graph.Should().NotBeNull();
@@ -190,8 +190,8 @@ public sealed partial class DataLineageServiceTests : IDisposable
     public void RecordIngestion_WhenPersistenceWriteFails_Throws()
     {
         var brokenPath = Path.Combine(_tempDir, "broken-lineage.json");
-        var loggerMock = new Mock<ILogger<DataLineageService>>();
-        var service = new DataLineageService(brokenPath, loggerMock.Object);
+        var loggerMock = Substitute.For<ILogger<DataLineageService>>();
+        var service = new DataLineageService(brokenPath, loggerMock);
         service.SaveAsync().GetAwaiter().GetResult();
         File.Delete(brokenPath);
         Directory.CreateDirectory(brokenPath);
@@ -207,10 +207,10 @@ public sealed partial class DataLineageServiceTests : IDisposable
     public void RecordIngestion_WhenAtomicWriteFails_DoesNotPublishOrSmuggleFailedCandidateAfterRestart()
     {
         using var writer = new AtomicSnapshotTestWriter();
-        var logger = new Mock<ILogger<DataLineageService>>();
+        var logger = Substitute.For<ILogger<DataLineageService>>();
         var service = new DataLineageService(
             _lineagePath,
-            logger.Object,
+            logger,
             writer.Write,
             writer.WriteAsync);
         service.RecordIngestion(
@@ -245,7 +245,7 @@ public sealed partial class DataLineageServiceTests : IDisposable
                 "Trade",
                 20));
 
-        var restarted = new DataLineageService(_lineagePath, logger.Object);
+        var restarted = new DataLineageService(_lineagePath, logger);
         restarted.GetLineageGraph("/data/baseline.jsonl").Should().NotBeNull();
         restarted.GetLineageGraph("/data/failed.jsonl").Should().BeNull();
         restarted.GetLineageGraph("/data/committed.jsonl").Should().NotBeNull();
@@ -255,10 +255,10 @@ public sealed partial class DataLineageServiceTests : IDisposable
     public async Task RecordTransformation_WhileAtomicWriteIsBlocked_PublishesBothSidesTogetherAfterCommit()
     {
         using var writer = new AtomicSnapshotTestWriter();
-        var logger = new Mock<ILogger<DataLineageService>>();
+        var logger = Substitute.For<ILogger<DataLineageService>>();
         var service = new DataLineageService(
             _lineagePath,
-            logger.Object,
+            logger,
             writer.Write,
             writer.WriteAsync);
         var block = writer.BlockNextWrite();
@@ -289,7 +289,7 @@ public sealed partial class DataLineageServiceTests : IDisposable
         service.GetLineageGraph("/data/target.parquet")!.Upstream
             .Should().ContainSingle("/data/source.jsonl");
 
-        var restarted = new DataLineageService(_lineagePath, logger.Object);
+        var restarted = new DataLineageService(_lineagePath, logger);
         restarted.GetLineageGraph("/data/source.jsonl")!.Downstream
             .Should().ContainSingle("/data/target.parquet");
         restarted.GetLineageGraph("/data/target.parquet")!.Upstream
@@ -326,8 +326,8 @@ public sealed partial class DataLineageServiceTests : IDisposable
         retained.Ingestions.Should().ContainSingle();
         retained.Ingestions[0].Parameters.Should().Contain("channel", "sip");
 
-        var logger = new Mock<ILogger<DataLineageService>>();
-        var restarted = new DataLineageService(_lineagePath, logger.Object);
+        var logger = Substitute.For<ILogger<DataLineageService>>();
+        var restarted = new DataLineageService(_lineagePath, logger);
         restarted.GetLineageGraph(filePath)!.Ingestions[0].Parameters
             .Should().Contain("channel", "sip");
     }

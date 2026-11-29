@@ -67,11 +67,10 @@ the real code path."
 |------|---------|
 | **xUnit** | Test runner — all test projects |
 | **FluentAssertions** | Assertion library — preferred over `Assert.*` |
-| **Moq** | Mocking — `Meridian.Tests`, `Meridian.Wpf.Tests` |
-| **NSubstitute** | Mocking — `Meridian.Ui.Tests` (check `.csproj` first) |
+| **NSubstitute** | Mocking — every test project (Moq was removed; see the quick reference below) |
 | **coverlet** | Code coverage — `dotnet test --collect:"XPlat Code Coverage"` |
 
-Always check the target test project's `.csproj` for the mock library in use before writing mocks.
+Do not add Moq: `tests/scripts/test_central_package_versions.py` fails if it returns.
 
 ---
 
@@ -82,7 +81,7 @@ Before writing any code, identify the component type. The component type determi
 1. Which test project to target
 2. Which subdirectory to use
 3. Which pattern (A–I) to follow
-4. Whether to use Moq or NSubstitute
+4. Which test doubles to substitute (NSubstitute) and which to build as stubs
 5. Whether `IDisposable` / `IAsyncDisposable` cleanup is needed
 
 | Component | Pattern | Target Project | Key Concerns |
@@ -92,7 +91,7 @@ Before writing any code, identify the component type. The component type determi
 | `IStorageSink` / WAL | C | `Meridian.Tests` | Temp dir, FlushAsync, DisposeAsync, line count |
 | `EventPipeline` | D | `Meridian.Tests` | FlushAsync before assert, DisposeAsync flushes |
 | Application service (pure) | E | `Meridian.Tests` | `[Theory]` + `[InlineData]` for inputs |
-| Ui.Services | F | `Meridian.Ui.Tests` | API mock (Moq or NSubstitute), null on error |
+| Ui.Services | F | `Meridian.Ui.Tests` | API substitute (NSubstitute), null on error |
 | F# modules | G | `Meridian.FSharp.Tests` | F# module style, `Result` type assertions |
 | Endpoint integration | H | `Meridian.Tests` | `WebApplicationFactory`, JSON snapshots |
 | **Market scenario (multi-layer)** | **I** | **`Meridian.Tests`** | **Named scenario, ≥2 layers, realistic data** |
@@ -696,39 +695,46 @@ result.Should().NotBeNull();
 condition.Should().BeTrue("because ...");
 ```
 
-## Quick Reference: Moq Setups
+## Quick Reference: Common Mock Setups (NSubstitute)
+
+NSubstitute is the only mocking library in Meridian. Moq was removed (ci-health-021): its 4.21
+release pulls Castle.Core 5.2.1, whose proxies cannot call interface default members.
 
 ```csharp
-// Return value
-mock.Setup(m => m.GetAsync(It.IsAny<CancellationToken>())).ReturnsAsync(value);
+// Create (interfaces, or classes with virtual members)
+var store = Substitute.For<IFundAccountStore>();
+var both = Substitute.For<IPrimaryService, IOptionalCapability>();   // also implements the capability
+((IOptionalCapability)both).IsEnabled.Returns(true);                   // add it only where the test needs it
 
-// Throw exception
-mock.Setup(m => m.GetAsync(It.IsAny<CancellationToken>()))
-    .ThrowsAsync(new HttpRequestException("error"));
+// Return value (Task<T>/ValueTask<T> overloads unwrap the value)
+sub.GetAsync(Arg.Any<CancellationToken>()).Returns(expectedValue);
+sub.GetAsync(Arg.Any<CancellationToken>()).Returns(_ => current);          // lazily evaluated
+sub.GetAsync(Arg.Any<CancellationToken>()).Returns(first, second);         // sequence; the last repeats
 
-// Capture argument
-mock.Setup(m => m.WriteAsync(It.IsAny<MarketEvent>(), It.IsAny<CancellationToken>()))
-    .Callback<MarketEvent, CancellationToken>((evt, _) => captured.Add(evt))
-    .Returns(ValueTask.CompletedTask);
+// Arguments
+sub.FindAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+    .Returns(callInfo => Lookup(callInfo.ArgAt<Guid>(0)));
 
-// Verify calls
-mock.Verify(m => m.FlushAsync(It.IsAny<CancellationToken>()), Times.Once);
-mock.VerifyNoOtherCalls();
-```
+// Exceptions (using NSubstitute.ExceptionExtensions)
+sub.GetAsync(Arg.Any<CancellationToken>()).ThrowsAsync(new HttpRequestException("error")); // faulted Task
+sink.AppendAsync(Arg.Any<MarketEvent>(), Arg.Any<CancellationToken>())
+    .Returns(_ => ValueTask.FromException(new IOException("disk full")));                // faulted ValueTask
+sub.When(s => s.Put("boom")).Do(_ => throw new InvalidOperationException());              // void member
 
-## Quick Reference: NSubstitute Setups
-
-```csharp
-// Return value
-sub.GetAsync(Arg.Any<CancellationToken>()).Returns(value);
-
-// Throw exception
-sub.GetAsync(Arg.Any<CancellationToken>()).Throws(new HttpRequestException("error"));
+// Capture arguments
+sink.WriteAsync(Arg.Any<MarketEvent>(), Arg.Any<CancellationToken>())
+    .Returns(ValueTask.CompletedTask)
+    .AndDoes(callInfo => captured.Add(callInfo.ArgAt<MarketEvent>(0)));
 
 // Verify
-sub.Received(1).FlushAsync(Arg.Any<CancellationToken>());
-sub.DidNotReceive().FlushAsync(Arg.Any<CancellationToken>());
+_ = sub.Received(1).FlushAsync(Arg.Any<CancellationToken>());
+_ = sub.DidNotReceive().FlushAsync(Arg.Any<CancellationToken>());
+// "No other calls": verify each expected call exactly, then the total.
+sub.ReceivedCalls().Should().HaveCount(1, "no calls beyond those verified above are expected");
 ```
+
+For `HttpClient` tests, use a stub handler (`Meridian.Tests.TestHelpers.StubHttpMessageHandler`)
+rather than substituting `HttpMessageHandler`, whose `SendAsync` is protected.
 
 ---
 

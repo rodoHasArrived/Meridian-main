@@ -144,6 +144,6 @@ public sealed partial class ApprovedFieldEditCanonicalMergeHandlerTests
         => new(
             _revisions,
             NullLogger<ApprovedFieldEditCanonicalMergeHandler>.Instance,
-            _projectionStore.Object,
+            _projectionStore,
             amender);
 }

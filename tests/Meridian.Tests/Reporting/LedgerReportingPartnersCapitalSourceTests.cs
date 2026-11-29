@@ -3,7 +3,7 @@ using Meridian.Contracts.Workstation;
 using Meridian.Ledger;
 using Meridian.Storage.Ledger;
 using Meridian.Ui.Shared.Services;
-using Moq;
+using NSubstitute;
 using Xunit;
 
 namespace Meridian.Tests.Reporting;
@@ -30,7 +30,7 @@ public sealed class LedgerReportingPartnersCapitalSourceTests
     [InlineData("b0000000-0000-0000-0000-000000000002")]
     public async Task CaptureAsync_RollsCapitalForwardForTheMatchedPeriod(string periodId)
     {
-        var source = new LedgerReportingPartnersCapitalSource(Store().Object);
+        var source = new LedgerReportingPartnersCapitalSource(Store());
 
         var projection = await source.CaptureAsync(Parameters(periodId));
 
@@ -51,11 +51,11 @@ public sealed class LedgerReportingPartnersCapitalSourceTests
 
         (await new LedgerReportingPartnersCapitalSource(null).CaptureAsync(Parameters("2026-06"))).Should().BeNull(
             "no journal store means no certified source");
-        (await new LedgerReportingPartnersCapitalSource(store.Object).CaptureAsync(Parameters("2026-07"))).Should().BeNull(
+        (await new LedgerReportingPartnersCapitalSource(store).CaptureAsync(Parameters("2026-07"))).Should().BeNull(
             "an unknown period must not certify a statement for some other period");
-        (await new LedgerReportingPartnersCapitalSource(store.Object).CaptureAsync(Parameters("2026-06", withBook: false))).Should().BeNull(
+        (await new LedgerReportingPartnersCapitalSource(store).CaptureAsync(Parameters("2026-06", withBook: false))).Should().BeNull(
             "a run with no ledger book id cannot be scoped to one book");
-        (await new LedgerReportingPartnersCapitalSource(store.Object).CaptureAsync(Parameters("  "))).Should().BeNull();
+        (await new LedgerReportingPartnersCapitalSource(store).CaptureAsync(Parameters("  "))).Should().BeNull();
     }
 
     private static ReportingRunParametersDto Parameters(string periodId, bool withBook = true) => new(
@@ -71,7 +71,7 @@ public sealed class LedgerReportingPartnersCapitalSourceTests
         IncludeSupportingSchedules: false,
         IncludeEvidenceAppendix: false);
 
-    private static Mock<ILedgerJournalStore> Store()
+    private static ILedgerJournalStore Store()
     {
         var dimensions = new LedgerLineDimensionSet(FundId: Fund, BookId: Book.ToString("D"));
         var lp1 = LedgerAccounts.InvestorCapitalFor("lp-1");
@@ -86,14 +86,18 @@ public sealed class LedgerReportingPartnersCapitalSourceTests
                 (LedgerAccounts.Cash, 50_000m, 0m), (LedgerAccounts.CashInterestIncome, 0m, 50_000m)),
         };
 
-        var store = new Mock<ILedgerJournalStore>();
-        store.Setup(item => item.ListPeriodsAsync(Book, It.IsAny<string?>(), Fund, It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([June]);
-        store.Setup(item => item.QueryAsync(It.IsAny<LedgerJournalEntryQuery>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((LedgerJournalEntryQuery query, CancellationToken _) => records
+        var store = Substitute.For<ILedgerJournalStore>();
+        store.ListPeriodsAsync(Book, Arg.Any<string?>(), Fund, Arg.Any<Guid?>(), Arg.Any<CancellationToken>())
+            .Returns([June]);
+        store.QueryAsync(Arg.Any<LedgerJournalEntryQuery>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo =>
+            {
+                var query = callInfo.ArgAt<LedgerJournalEntryQuery>(0);
+                return records
                 .Where(record => record.AggregateId == query.LedgerBookId
                     && (query.OccurredTo is not { } to || record.Entry.Timestamp <= to))
-                .ToArray());
+                .ToArray();
+            });
         return store;
     }
 

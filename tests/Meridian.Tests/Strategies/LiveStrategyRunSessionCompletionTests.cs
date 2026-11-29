@@ -17,7 +17,7 @@ using Meridian.Strategies.Models;
 using Meridian.Strategies.Services;
 using Meridian.Strategies.Storage;
 using Microsoft.Extensions.Logging.Abstractions;
-using Moq;
+using NSubstitute;
 using Xunit;
 using ExecutionSdk = Meridian.Execution.Sdk;
 
@@ -428,12 +428,12 @@ public sealed class LiveStrategyRunSessionCompletionTests
                 commitWarningBeforeThrow, concurrentStopIntent, suspensionFailures, commitSuspensionBeforeThrow,
                 finalizationGate, () => strategy.Status == StrategyStatus.Stopped);
             Repository = repository;
-            var gateway = new Mock<IOrderGateway>();
-            gateway.SetupGet(item => item.BrokerName).Returns("Paper");
-            var context = new LiveStrategyExecutionContext(gateway.Object, new LiveMarketDataCache(),
+            var gateway = Substitute.For<IOrderGateway>();
+            gateway.BrokerName.Returns("Paper");
+            var context = new LiveStrategyExecutionContext(gateway, new LiveMarketDataCache(),
                 new PaperTradingPortfolio(100_000m), new HashSet<string> { "AAPL" });
             Session = new LiveStrategyRunSession(_run, strategy, context, new OneEventFeed(),
-                Mock.Of<ExecutionSdk.IOrderManager>(), repository, auditTrail: null,
+                Substitute.For<ExecutionSdk.IOrderManager>(), repository, auditTrail: null,
                 NullLogger.Instance, useSynchronousFillFallback: false, fillReportQueueCapacity: 2);
         }
 

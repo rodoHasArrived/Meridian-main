@@ -12,7 +12,7 @@ using Meridian.Ui.Shared.Endpoints;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Tests.Ui;
 
@@ -21,10 +21,10 @@ public sealed partial class WorkstationEndpointsTests
     [Fact]
     public async Task AutomatedGrant_AdminApiKeyCannotClaimDefaultHumanActivationOrRevocation()
     {
-        var grants = new Mock<IAutomatedPostingGrantStore>(MockBehavior.Strict);
+        var grants = Substitute.For<IAutomatedPostingGrantStore>();
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Development" });
         builder.WebHost.UseTestServer();
-        builder.Services.AddSingleton(grants.Object);
+        builder.Services.AddSingleton(grants);
         await using var app = builder.Build();
         app.Use(async (context, next) =>
         {
@@ -43,7 +43,7 @@ public sealed partial class WorkstationEndpointsTests
             new RevokeAutomatedPostingGrantRequest(1));
         activate.StatusCode.Should().Be(HttpStatusCode.Forbidden);
         revoke.StatusCode.Should().Be(HttpStatusCode.Forbidden);
-        grants.VerifyNoOtherCalls();
+        grants.ReceivedCalls().Should().BeEmpty();
     }
 
     [Theory]
@@ -51,8 +51,8 @@ public sealed partial class WorkstationEndpointsTests
     [InlineData(OperationsActionOriginDto.AuthorizedSystem)]
     public async Task AutomatedGrant_PrivilegedNonHumanActivationRefusesBeforeAnyStoreCall(OperationsActionOriginDto origin)
     {
-        var grants = new Mock<IAutomatedPostingGrantStore>(MockBehavior.Strict);
-        await using var app = await CreateAppAsync(services => services.AddSingleton(grants.Object),
+        var grants = Substitute.For<IAutomatedPostingGrantStore>();
+        await using var app = await CreateAppAsync(services => services.AddSingleton(grants),
             currentUserPermissions: UserPermission.AdminMaintenance, currentUserName: "operator",
             currentUserTenantId: "tenant-alpha", currentUserCompanyId: "company-alpha", mapLedgerApi: true);
         using var response = await app.GetTestClient().PostAsJsonAsync("/api/ledger/automation/grants",
@@ -62,14 +62,14 @@ public sealed partial class WorkstationEndpointsTests
             new RevokeAutomatedPostingGrantRequest(1, origin));
         response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
         revoke.StatusCode.Should().Be(HttpStatusCode.Forbidden);
-        grants.VerifyNoOtherCalls();
+        grants.ReceivedCalls().Should().BeEmpty();
     }
 
     [Fact]
     public async Task AutomatedGrant_ReaderCannotActivateOrRevoke()
     {
-        var grants = new Mock<IAutomatedPostingGrantStore>(MockBehavior.Strict);
-        await using var app = await CreateAppAsync(services => services.AddSingleton(grants.Object),
+        var grants = Substitute.For<IAutomatedPostingGrantStore>();
+        await using var app = await CreateAppAsync(services => services.AddSingleton(grants),
             currentUserPermissions: UserPermission.ViewLedgerReports, currentUserName: "reader",
             currentUserTenantId: "tenant-alpha", currentUserCompanyId: "company-alpha", mapLedgerApi: true);
         using var activate = await app.GetTestClient().PostAsJsonAsync("/api/ledger/automation/grants",
@@ -78,7 +78,7 @@ public sealed partial class WorkstationEndpointsTests
             new RevokeAutomatedPostingGrantRequest(1));
         activate.StatusCode.Should().Be(HttpStatusCode.Forbidden);
         revoke.StatusCode.Should().Be(HttpStatusCode.Forbidden);
-        grants.VerifyNoOtherCalls();
+        grants.ReceivedCalls().Should().BeEmpty();
     }
 
     [Fact]
@@ -103,22 +103,22 @@ public sealed partial class WorkstationEndpointsTests
         var expectedRequest = new ActivateAutomatedPostingGrantRequest(grantId, "account", book.LedgerBookId,
             period.PeriodId, "policy", "v1", "mapping", CompanyId: "company-alpha");
         var retainedGrant = grant with { PolicySnapshot = policy };
-        var journals = new Mock<ILedgerJournalStore>(MockBehavior.Strict);
-        journals.Setup(store => store.GetPeriodAsync(period.PeriodId, It.IsAny<CancellationToken>())).ReturnsAsync(period);
-        journals.Setup(store => store.GetLedgerBookAsync(book.LedgerBookId, It.IsAny<CancellationToken>())).ReturnsAsync(book);
-        var policies = new Mock<IAccountingPolicyService>(MockBehavior.Strict);
-        policies.Setup(service => service.AcquireConsolidationAuthorityLeaseAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new GrantPolicyLease());
-        policies.Setup(service => service.ResolvePolicyAsync(expectedPolicyQuery, It.IsAny<CancellationToken>())).ReturnsAsync(policy);
-        var grants = new Mock<IAutomatedPostingGrantStore>(MockBehavior.Strict);
-        grants.Setup(store => store.ActivateWithPolicyAsync(expectedRequest, policy,
-                "authenticated-admin", "tenant-alpha", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(retainedGrant);
+        var journals = Substitute.For<ILedgerJournalStore>();
+        journals.GetPeriodAsync(period.PeriodId, Arg.Any<CancellationToken>()).Returns(period);
+        journals.GetLedgerBookAsync(book.LedgerBookId, Arg.Any<CancellationToken>()).Returns(book);
+        var policies = Substitute.For<IAccountingPolicyService>();
+        policies.AcquireConsolidationAuthorityLeaseAsync(Arg.Any<CancellationToken>())
+            .Returns(new GrantPolicyLease());
+        policies.ResolvePolicyAsync(expectedPolicyQuery, Arg.Any<CancellationToken>()).Returns(policy);
+        var grants = Substitute.For<IAutomatedPostingGrantStore>();
+        grants.ActivateWithPolicyAsync(expectedRequest, policy,
+                "authenticated-admin", "tenant-alpha", Arg.Any<CancellationToken>())
+            .Returns(retainedGrant);
         await using var app = await CreateAppAsync(services =>
         {
-            services.AddSingleton(journals.Object);
-            services.AddSingleton(policies.Object);
-            services.AddSingleton(grants.Object);
+            services.AddSingleton(journals);
+            services.AddSingleton(policies);
+            services.AddSingleton(grants);
         }, currentUserPermissions: UserPermission.AdminMaintenance, currentUserName: "authenticated-admin",
             currentUserTenantId: "tenant-alpha", currentUserCompanyId: "company-alpha", mapLedgerApi: true);
         using var response = await app.GetTestClient().PostAsJsonAsync("/api/ledger/automation/grants", new
@@ -142,15 +142,15 @@ public sealed partial class WorkstationEndpointsTests
         created.Reference.TenantId.Should().Be("tenant-alpha");
         created.Reference.CompanyId.Should().Be("company-alpha");
         created.PolicySnapshot.Should().BeEquivalentTo(policy);
-        grants.Verify(store => store.ActivateWithPolicyAsync(expectedRequest, policy,
-            "authenticated-admin", "tenant-alpha", It.IsAny<CancellationToken>()), Times.Once);
-        grants.VerifyNoOtherCalls();
-        policies.Verify(service => service.AcquireConsolidationAuthorityLeaseAsync(It.IsAny<CancellationToken>()), Times.Once);
-        policies.Verify(service => service.ResolvePolicyAsync(expectedPolicyQuery, It.IsAny<CancellationToken>()), Times.Once);
-        policies.VerifyNoOtherCalls();
-        journals.Verify(store => store.GetPeriodAsync(period.PeriodId, It.IsAny<CancellationToken>()), Times.Once);
-        journals.Verify(store => store.GetLedgerBookAsync(book.LedgerBookId, It.IsAny<CancellationToken>()), Times.Once);
-        journals.VerifyNoOtherCalls();
+        _ = grants.Received(1).ActivateWithPolicyAsync(expectedRequest, policy,
+            "authenticated-admin", "tenant-alpha", Arg.Any<CancellationToken>());
+        grants.ReceivedCalls().Should().HaveCount(1, "no calls beyond those verified above are expected");
+        _ = policies.Received(1).AcquireConsolidationAuthorityLeaseAsync(Arg.Any<CancellationToken>());
+        _ = policies.Received(1).ResolvePolicyAsync(expectedPolicyQuery, Arg.Any<CancellationToken>());
+        policies.ReceivedCalls().Should().HaveCount(1 + 1, "no calls beyond those verified above are expected");
+        _ = journals.Received(1).GetPeriodAsync(period.PeriodId, Arg.Any<CancellationToken>());
+        _ = journals.Received(1).GetLedgerBookAsync(book.LedgerBookId, Arg.Any<CancellationToken>());
+        journals.ReceivedCalls().Should().HaveCount(1 + 1, "no calls beyond those verified above are expected");
     }
 
     private sealed class GrantPolicyLease : IAsyncDisposable

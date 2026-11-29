@@ -5,7 +5,7 @@ using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Workstation;
 using Meridian.Storage.SecurityMaster;
 using Microsoft.Extensions.Logging.Abstractions;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Tests.SecurityMaster.Workbench;
 
@@ -153,7 +153,7 @@ public sealed partial class ApprovedFieldEditCanonicalMergeHandlerTests
 
     private async Task<Guid> SeedApprovedRevisionWithBaseAsync(string fieldPath, string value, long baseVersion)
     {
-        var projection = await _projectionStore.Object.GetProjectionAsync(SecurityId);
+        var projection = await _projectionStore.GetProjectionAsync(SecurityId);
         var snapshot = SecurityAssetTermsFieldSnapshot.Capture(projection!.AssetClass, projection.AssetSpecificTerms, fieldPath)!;
         var draft = await _revisions.CreateDraftAsync(
             SecurityId, "ops.analyst", fieldPath, new DateTimeOffset(2026, 03, 15, 0, 0, 0, TimeSpan.Zero),
@@ -194,9 +194,8 @@ public sealed partial class ApprovedFieldEditCanonicalMergeHandlerTests
                 new SecurityIdentifierDto(SecurityIdentifierKind.InternalCode, "MRG-1", true, DateTimeOffset.UtcNow.AddDays(-30))
             ],
             Aliases: Array.Empty<SecurityAliasDto>());
-        _projectionStore
-            .Setup(s => s.GetProjectionAsync(SecurityId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(projection);
+        _projectionStore.GetProjectionAsync(SecurityId, Arg.Any<CancellationToken>())
+            .Returns(projection);
     }
 
     private static object BondTerms(decimal? par, decimal couponRate)

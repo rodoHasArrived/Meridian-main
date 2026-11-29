@@ -7,7 +7,7 @@ using Meridian.Core.Serialization;
 using Meridian.FinancialOperations.OperationsContinuity;
 using Meridian.Storage.SecurityMaster;
 using Microsoft.Extensions.Logging.Abstractions;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Tests.SecurityMaster.Workbench;
 
@@ -197,9 +197,8 @@ public sealed class HistoricalIdentifierWindowGovernanceTests
         await harness.Workbench.DiscardRevisionAsync(new DiscardSecurityMasterRevisionRequest(SecurityId, proposed.RevisionId, Proposer));
 
         (await harness.Revisions.GetAsync(proposed.RevisionId))!.State.Should().Be(SecurityMasterRevisionStateDto.Rejected);
-        harness.Overrides.Verify(
-            o => o.PatchAsync(It.IsAny<Guid>(), It.IsAny<OperatorOverridesPatchRequest>(), It.IsAny<string>(), It.IsAny<CancellationToken>(), It.IsAny<long?>()),
-            Times.Never);
+        await harness.Overrides.DidNotReceive().PatchAsync(
+            Arg.Any<Guid>(), Arg.Any<OperatorOverridesPatchRequest>(), Arg.Any<string>(), Arg.Any<CancellationToken>(), Arg.Any<long?>());
     }
 
     [Fact]
@@ -269,8 +268,8 @@ public sealed class HistoricalIdentifierWindowGovernanceTests
 
     private sealed class Harness
     {
-        private readonly Mock<ISecurityMasterStore> _store = new(MockBehavior.Loose);
-        private readonly Mock<IOperationsContinuityWorkflowService> _workflow = new(MockBehavior.Loose);
+        private readonly ISecurityMasterStore _store = Substitute.For<ISecurityMasterStore>();
+        private readonly IOperationsContinuityWorkflowService _workflow = Substitute.For<IOperationsContinuityWorkflowService>();
         private readonly Guid _workflowId = Guid.NewGuid();
 
         public Harness()
@@ -282,69 +281,71 @@ public sealed class HistoricalIdentifierWindowGovernanceTests
                 governedTermAmendmentPolicy: new GovernedTermAmendmentPolicy(GovernanceRequirementsFor.NonProduction(options)),
                 revisionStore: Revisions);
 
-            _store.Setup(s => s.GetProjectionAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync((Guid id, CancellationToken _) => Canonical.Upserted.LastOrDefault(p => p.SecurityId == id));
-            _store.Setup(s => s.GetByIdentifierAsync(
-                    It.IsAny<SecurityIdentifierKind>(), It.IsAny<string>(), It.IsAny<string?>(),
-                    It.IsAny<DateTimeOffset>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync((SecurityIdentifierKind kind, string value, string? provider, DateTimeOffset asOf, bool _, CancellationToken _) =>
-                    FindByIdentifier(kind, value, provider, asOf));
+            _store.GetProjectionAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+                .Returns(call => Canonical.Upserted.LastOrDefault(p => p.SecurityId == call.ArgAt<Guid>(0)));
+            _store.GetByIdentifierAsync(
+                    Arg.Any<SecurityIdentifierKind>(), Arg.Any<string>(), Arg.Any<string?>(),
+                    Arg.Any<DateTimeOffset>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
+                .Returns(call => FindByIdentifier(
+                    call.ArgAt<SecurityIdentifierKind>(0), call.ArgAt<string>(1), call.ArgAt<string?>(2), call.ArgAt<DateTimeOffset>(3)));
             // The resolver's canonical path reads identity claims (review P1); answer it from the same lookup.
-            _store.Setup(s => s.FindIdentityClaimsAsync(
-                    It.IsAny<SecurityIdentifierKind>(), It.IsAny<string>(), It.IsAny<string?>(),
-                    It.IsAny<DateTimeOffset>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync((SecurityIdentifierKind kind, string value, string? provider, DateTimeOffset asOf, bool _, CancellationToken _) =>
-                    FindByIdentifier(kind, value, provider, asOf) is { } record
-                        ? [new SecurityIdentityClaim(record.SecurityId, record.Status == SecurityStatusDto.Active)]
-                        : Array.Empty<SecurityIdentityClaim>());
+            _store.FindIdentityClaimsAsync(
+                    Arg.Any<SecurityIdentifierKind>(), Arg.Any<string>(), Arg.Any<string?>(),
+                    Arg.Any<DateTimeOffset>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
+                .Returns(call => FindByIdentifier(
+                        call.ArgAt<SecurityIdentifierKind>(0), call.ArgAt<string>(1), call.ArgAt<string?>(2), call.ArgAt<DateTimeOffset>(3)) is { } record
+                    ? (IReadOnlyList<SecurityIdentityClaim>)[new SecurityIdentityClaim(record.SecurityId, record.Status == SecurityStatusDto.Active)]
+                    : Array.Empty<SecurityIdentityClaim>());
 
-            var workbenchEvents = new Mock<ISecurityMasterEventStore>(MockBehavior.Loose);
-            workbenchEvents.Setup(e => e.LoadAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(() => Canonical.Upserted.Count == 0
+            var workbenchEvents = Substitute.For<ISecurityMasterEventStore>();
+            workbenchEvents.LoadAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+                .Returns(_ => Canonical.Upserted.Count == 0
                     ? Array.Empty<SecurityMasterEventEnvelope>()
-                    : [new SecurityMasterEventEnvelope(CurrentVersion, SecurityId, CurrentVersion, "seed",
+                    : (IReadOnlyList<SecurityMasterEventEnvelope>)[new SecurityMasterEventEnvelope(CurrentVersion, SecurityId, CurrentVersion, "seed",
                         DateTimeOffset.UnixEpoch, "seed", null, null, default, default)]);
 
-            _workflow.Setup(w => w.SubmitForApprovalAsync(_workflowId, It.IsAny<OperationsSubmitApprovalRequestDto>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new OperationsTransitionResultDto(true, null, null, null, [], [], 1));
-            _workflow.Setup(w => w.ApproveWorkflowAsync(_workflowId, It.IsAny<OperationsApprovalDecisionRequestDto>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new OperationsTransitionResultDto(true, null, null, null, [], [], 2));
+            _workflow.SubmitForApprovalAsync(_workflowId, Arg.Any<OperationsSubmitApprovalRequestDto>(), Arg.Any<CancellationToken>())
+                .Returns(new OperationsTransitionResultDto(true, null, null, null, [], [], 1));
+            _workflow.ApproveWorkflowAsync(_workflowId, Arg.Any<OperationsApprovalDecisionRequestDto>(), Arg.Any<CancellationToken>())
+                .Returns(new OperationsTransitionResultDto(true, null, null, null, [], [], 2));
 
-            var restatement = new Mock<IPeriodAwareRestatementResolver>();
-            restatement.Setup(r => r.ResolveAsync(It.IsAny<SecurityMasterRevisionPublishedEvent>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new SecurityMasterRestatementDecision(RestatementRequired: false, Candidates: []));
-            var affectedBooks = new Mock<IAffectedLedgerBookResolver>();
-            affectedBooks.Setup(r => r.ResolveAsync(It.IsAny<SecurityMasterDownstreamImpactDto>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync((IReadOnlyList<Guid>)[]);
+            var restatement = Substitute.For<IPeriodAwareRestatementResolver>();
+            restatement.ResolveAsync(Arg.Any<SecurityMasterRevisionPublishedEvent>(), Arg.Any<CancellationToken>())
+                .Returns(new SecurityMasterRestatementDecision(RestatementRequired: false, Candidates: []));
+            var affectedBooks = Substitute.For<IAffectedLedgerBookResolver>();
+            affectedBooks.ResolveAsync(Arg.Any<SecurityMasterDownstreamImpactDto>(), Arg.Any<CancellationToken>())
+                .Returns((IReadOnlyList<Guid>)[]);
+            affectedBooks.ResolveForSecurityAsync(Arg.Any<Guid>(), Arg.Any<SecurityMasterDownstreamImpactDto>(), Arg.Any<CancellationToken>())
+                .Returns((IReadOnlyList<Guid>)[]);
 
             WindowHandler = new ApprovedHistoricalIdentifierWindowHandler(
-                Revisions, NullLogger<ApprovedHistoricalIdentifierWindowHandler>.Instance, _store.Object, Canonical.Service);
+                Revisions, NullLogger<ApprovedHistoricalIdentifierWindowHandler>.Instance, _store, Canonical.Service);
             var mergeHandler = new ApprovedFieldEditCanonicalMergeHandler(
-                Revisions, NullLogger<ApprovedFieldEditCanonicalMergeHandler>.Instance, _store.Object, Canonical.Service);
+                Revisions, NullLogger<ApprovedFieldEditCanonicalMergeHandler>.Instance, _store, Canonical.Service);
 
             Workbench = new SecurityMasterWorkbenchCommandService(
-                workbenchEvents.Object,
-                Overrides.Object,
-                Mock.Of<ISecurityMasterConflictAuthorityPolicy>(),
-                Mock.Of<ISecurityMasterConflictService>(),
-                Mock.Of<ISecurityMasterWorkbenchQueryService>(),
-                _workflow.Object,
+                workbenchEvents,
+                Overrides,
+                Substitute.For<ISecurityMasterConflictAuthorityPolicy>(),
+                Substitute.For<ISecurityMasterConflictService>(),
+                Substitute.For<ISecurityMasterWorkbenchQueryService>(),
+                _workflow,
                 Revisions,
-                restatement.Object,
-                affectedBooks.Object,
+                restatement,
+                affectedBooks,
                 [mergeHandler, WindowHandler],
                 NullLogger<SecurityMasterWorkbenchCommandService>.Instance,
-                projectionStore: _store.Object);
+                projectionStore: _store);
 
-            var resolver = new SecurityResolver(_store.Object);
+            var resolver = new SecurityResolver(_store);
             Resolver = resolver;
             Timeline = new SecurityMasterHistoricalSymbolTimelineResolver(
-                resolver, _store.Object, NullLogger<SecurityMasterHistoricalSymbolTimelineResolver>.Instance);
+                resolver, _store, NullLogger<SecurityMasterHistoricalSymbolTimelineResolver>.Instance);
         }
 
         public InMemorySecurityMasterRevisionStore Revisions { get; } = new();
 
-        public Mock<IOperatorOverridesStore> Overrides { get; } = new(MockBehavior.Loose);
+        public IOperatorOverridesStore Overrides { get; } = Substitute.For<IOperatorOverridesStore>();
 
         public CanonicalAmendHarness Canonical { get; }
 

@@ -12,7 +12,7 @@ using Meridian.Storage.Ledger;
 using Meridian.Ledger;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Tests.Ui;
 
@@ -20,15 +20,15 @@ public sealed partial class WorkstationEndpointsTests
 {
     private static void RegisterRetainedReportBook(IServiceCollection services, Guid bookId, Guid accountId)
     {
-        var books = new Mock<ILedgerBookService>(MockBehavior.Strict);
-        books.Setup(service => service.GetBookAsync(bookId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new LedgerBookDto(bookId, "test-fund-profile", accountId,
+        var books = Substitute.For<ILedgerBookService>();
+        books.GetBookAsync(bookId, Arg.Any<CancellationToken>())
+            .Returns(new LedgerBookDto(bookId, "test-fund-profile", accountId,
                 FundStructureNodeKindDto.Account, "Primary", "USD", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow));
-        books.Setup(service => service.ListPeriodsAsync(It.IsAny<LedgerPeriodQuery>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([new LedgerPeriodDto(Guid.NewGuid(), bookId, 2026, 5, "2026-05",
+        books.ListPeriodsAsync(Arg.Any<LedgerPeriodQuery>(), Arg.Any<CancellationToken>())
+            .Returns([new LedgerPeriodDto(Guid.NewGuid(), bookId, 2026, 5, "2026-05",
                 new DateOnly(2026, 5, 1), new DateOnly(2026, 5, 31), LedgerPeriodStatusDto.Open,
                 DateTimeOffset.UtcNow, null, 1)]);
-        services.AddSingleton(books.Object);
+        services.AddSingleton(books);
     }
 
     private static async Task<string> RetainPreCloseReportAsync(IServiceProvider services, Guid bookId)
@@ -130,13 +130,13 @@ public sealed partial class WorkstationEndpointsTests
         var books = app.Services.GetRequiredService<ILedgerBookService>();
         var periodId = (await books.ListPeriodsAsync(new LedgerPeriodQuery(LedgerBookId: bookId))).Single().PeriodId;
         IReadOnlyList<LedgerJournalEntryRecord> records = [];
-        var journals = new Mock<ILedgerJournalStore>(MockBehavior.Strict);
-        journals.Setup(store => store.QueryAsync(It.Is<LedgerJournalEntryQuery>(query =>
-                query.LedgerBookId == bookId && query.PeriodId == periodId), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => records);
+        var journals = Substitute.For<ILedgerJournalStore>();
+        journals.QueryAsync(Arg.Is<LedgerJournalEntryQuery>(query =>
+                query.LedgerBookId == bookId && query.PeriodId == periodId), Arg.Any<CancellationToken>())
+            .Returns(_ => records);
         var authority = new OperationsReportPackAuthority(
             app.Services.GetRequiredService<IAccountingReportPackageService>(), books,
-            app.Services.GetRequiredService<IFundProfileTenancyRegistry>(), journals.Object);
+            app.Services.GetRequiredService<IFundProfileTenancyRegistry>(), journals);
         var packageId = await RetainPreCloseReportAsync(app.Services, bookId);
         var reviewed = await authority.ResolveAsync(workflow, packageId, "tenant-test", "tenant-test");
         reviewed.IsReady.Should().BeTrue();

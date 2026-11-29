@@ -5,7 +5,7 @@ using Meridian.Contracts.Services;
 using Meridian.Ledger;
 using Meridian.Storage.FundStructure;
 using Meridian.Storage.Ledger;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Tests.Storage;
 
@@ -37,10 +37,10 @@ public sealed class EntityPostingReviewPostgresTests
             var graph = new OrganizationStructureGraphDto([], [], [], [], [], [],
                 [new(book.FundStructureNodeId, LegalEntityTypeDto.Fund, "E", "Closing entity", "US", "USD", true, start, null)], [], [],
                 [new(book.FundStructureNodeId, FundStructureNodeKindDto.Entity, "E", "Closing entity", null, true, start, null)], [], []);
-            var structures = new Mock<IFundStructureService>();
-            structures.Setup(item => item.GetOrganizationStructureAsync(It.IsAny<OrganizationStructureQuery>(), It.IsAny<CancellationToken>())).ReturnsAsync(graph);
+            var structures = Substitute.For<IFundStructureService>();
+            structures.GetOrganizationStructureAsync(Arg.Any<OrganizationStructureQuery>(), Arg.Any<CancellationToken>()).Returns(graph);
             PostgresLedgerJournalStore? store = null;
-            var lifecycle = new LifecycleLedgerPostingAuthority(structures.Object, history, () => store,
+            var lifecycle = new LifecycleLedgerPostingAuthority(structures, history, () => store,
                 graphStore.AcquireConsolidationAuthorityLeaseAsync);
             store = new PostgresLedgerJournalStore(database.Options, new ConsolidationTransitionStoreTests.TenantAccessor("tenant-a"),
                 postingAuthorities: () => new ILedgerPostingAuthority[] { lifecycle }

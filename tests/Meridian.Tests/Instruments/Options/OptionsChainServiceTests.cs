@@ -10,7 +10,8 @@ using Meridian.Tests.TestHelpers;
 using FsCheck.Xunit;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
-using Moq;
+using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 using Xunit;
 
 namespace Meridian.Tests.Instruments.Options;
@@ -23,24 +24,23 @@ public sealed class OptionsChainServiceTests
 {
     private readonly TestMarketEventPublisher _publisher = new();
     private readonly OptionDataCollector _collector;
-    private readonly Mock<IOptionsChainProvider> _providerMock;
+    private readonly IOptionsChainProvider _providerMock;
     private readonly ILogger<OptionsChainService> _logger;
-    private readonly Mock<IProviderConnectionHealthSource> _healthSourceMock;
+    private readonly IProviderConnectionHealthSource _healthSourceMock;
 
     public OptionsChainServiceTests()
     {
         _collector = new OptionDataCollector(_publisher);
-        _providerMock = new Mock<IOptionsChainProvider>();
+        _providerMock = Substitute.For<IOptionsChainProvider>();
         _logger = NullLogger<OptionsChainService>.Instance;
-        _healthSourceMock = new Mock<IProviderConnectionHealthSource>();
-        _healthSourceMock.Setup(h => h.GetHealthAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((string connectionId, string providerId, CancellationToken _) =>
-                new ProviderConnectionHealthSnapshot(connectionId, providerId, IsHealthy: true, Status: "healthy"));
+        _healthSourceMock = Substitute.For<IProviderConnectionHealthSource>();
+        _healthSourceMock.GetHealthAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo => { var connectionId = callInfo.ArgAt<string>(0); var providerId = callInfo.ArgAt<string>(1); return new ProviderConnectionHealthSnapshot(connectionId, providerId, IsHealthy: true, Status: "healthy"); });
     }
 
     private OptionsChainService CreateService(IOptionsChainProvider? provider = null)
     {
-        return new OptionsChainService(_collector, _logger, _healthSourceMock.Object, provider is null ? Array.Empty<IOptionsChainProvider>() : new[] { provider });
+        return new OptionsChainService(_collector, _logger, _healthSourceMock, provider is null ? Array.Empty<IOptionsChainProvider>() : new[] { provider });
     }
 
     #region Constructor Tests
@@ -69,7 +69,7 @@ public sealed class OptionsChainServiceTests
     [Fact]
     public void IsProviderAvailable_WhenProviderPresent_ReturnsTrue()
     {
-        var sut = CreateService(_providerMock.Object);
+        var sut = CreateService(_providerMock);
         sut.IsProviderAvailable.Should().BeTrue();
     }
 
@@ -125,7 +125,7 @@ public sealed class OptionsChainServiceTests
     [InlineData("   ")]
     public async Task GetExpirationsAsync_WithInvalidSymbol_ThrowsArgumentException(string? symbol)
     {
-        var sut = CreateService(_providerMock.Object);
+        var sut = CreateService(_providerMock);
         var act = () => sut.GetExpirationsAsync(symbol!);
         await act.Should().ThrowAsync<ArgumentException>();
     }
@@ -136,7 +136,7 @@ public sealed class OptionsChainServiceTests
     [InlineData("   ")]
     public async Task GetStrikesAsync_WithInvalidSymbol_ThrowsArgumentException(string? symbol)
     {
-        var sut = CreateService(_providerMock.Object);
+        var sut = CreateService(_providerMock);
         var act = () => sut.GetStrikesAsync(symbol!, new DateOnly(2026, 3, 21));
         await act.Should().ThrowAsync<ArgumentException>();
     }
@@ -147,7 +147,7 @@ public sealed class OptionsChainServiceTests
     [InlineData("   ")]
     public async Task FetchChainSnapshotAsync_WithInvalidSymbol_ThrowsArgumentException(string? symbol)
     {
-        var sut = CreateService(_providerMock.Object);
+        var sut = CreateService(_providerMock);
         var act = () => sut.FetchChainSnapshotAsync(symbol!, new DateOnly(2026, 3, 21));
         await act.Should().ThrowAsync<ArgumentException>();
     }
@@ -155,7 +155,7 @@ public sealed class OptionsChainServiceTests
     [Fact]
     public async Task FetchOptionQuoteAsync_WithNullContract_ThrowsArgumentNullException()
     {
-        var sut = CreateService(_providerMock.Object);
+        var sut = CreateService(_providerMock);
         var act = () => sut.FetchOptionQuoteAsync(null!);
         await act.Should().ThrowAsync<ArgumentNullException>();
     }
@@ -166,7 +166,7 @@ public sealed class OptionsChainServiceTests
     [InlineData("   ")]
     public void GetCachedChain_WithInvalidSymbol_ThrowsArgumentException(string? symbol)
     {
-        var sut = CreateService(_providerMock.Object);
+        var sut = CreateService(_providerMock);
         var act = () => sut.GetCachedChain(symbol!, new DateOnly(2026, 3, 21));
         act.Should().Throw<ArgumentException>();
     }
@@ -177,7 +177,7 @@ public sealed class OptionsChainServiceTests
     [InlineData("   ")]
     public void GetCachedChainsForUnderlying_WithInvalidSymbol_ThrowsArgumentException(string? symbol)
     {
-        var sut = CreateService(_providerMock.Object);
+        var sut = CreateService(_providerMock);
         var act = () => sut.GetCachedChainsForUnderlying(symbol!);
         act.Should().Throw<ArgumentException>();
     }
@@ -188,7 +188,7 @@ public sealed class OptionsChainServiceTests
     [InlineData("   ")]
     public void GetQuotesForUnderlying_WithInvalidSymbol_ThrowsArgumentException(string? symbol)
     {
-        var sut = CreateService(_providerMock.Object);
+        var sut = CreateService(_providerMock);
         var act = () => sut.GetQuotesForUnderlying(symbol!);
         act.Should().Throw<ArgumentException>();
     }
@@ -211,10 +211,10 @@ public sealed class OptionsChainServiceTests
     public async Task GetExpirationsAsync_WithProvider_ReturnsExpirations()
     {
         var expirations = new[] { new DateOnly(2026, 3, 21), new DateOnly(2026, 4, 18) };
-        _providerMock.Setup(p => p.GetExpirationsAsync("AAPL", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(expirations);
+        _providerMock.GetExpirationsAsync("AAPL", Arg.Any<CancellationToken>())
+            .Returns(expirations);
 
-        var sut = CreateService(_providerMock.Object);
+        var sut = CreateService(_providerMock);
         var result = await sut.GetExpirationsAsync("AAPL");
 
         result.Should().HaveCount(2);
@@ -235,7 +235,7 @@ public sealed class OptionsChainServiceTests
             priority: 200,
             expirations: fallbackExpirations);
 
-        var sut = new OptionsChainService(_collector, _logger, _healthSourceMock.Object, new IOptionsChainProvider[] { fallback, primary });
+        var sut = new OptionsChainService(_collector, _logger, _healthSourceMock, new IOptionsChainProvider[] { fallback, primary });
 
         var result = await sut.GetExpirationsAsync("AAPL");
 
@@ -245,9 +245,9 @@ public sealed class OptionsChainServiceTests
     [Fact]
     public async Task DiscoverExpirationsAsync_PreservesFailedDiscoveryWithoutChangingListCompatibility()
     {
-        _providerMock.Setup(provider => provider.GetExpirationsAsync("AAPL", It.IsAny<CancellationToken>()))
+        _providerMock.GetExpirationsAsync("AAPL", Arg.Any<CancellationToken>())
             .ThrowsAsync(new TimeoutException("Synthetic provider timeout"));
-        var sut = CreateService(_providerMock.Object);
+        var sut = CreateService(_providerMock);
 
         var discovery = await sut.DiscoverExpirationsAsync("AAPL");
 
@@ -262,7 +262,7 @@ public sealed class OptionsChainServiceTests
         var primary = new StubOptionsChainProvider("primary", "Primary", priority: 1);
         var expirations = new[] { new DateOnly(2027, 1, 15) };
         var fallback = new StubOptionsChainProvider("fallback", "Fallback", priority: 2, expirations: expirations);
-        var sut = new OptionsChainService(_collector, _logger, _healthSourceMock.Object, [primary, fallback]);
+        var sut = new OptionsChainService(_collector, _logger, _healthSourceMock, [primary, fallback]);
 
         var discovery = await sut.DiscoverExpirationsAsync("AAPL");
 
@@ -288,10 +288,10 @@ public sealed class OptionsChainServiceTests
     public async Task GetStrikesAsync_WithProvider_ReturnsStrikes()
     {
         var strikes = new[] { 145m, 150m, 155m, 160m };
-        _providerMock.Setup(p => p.GetStrikesAsync("AAPL", new DateOnly(2026, 3, 21), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(strikes);
+        _providerMock.GetStrikesAsync("AAPL", new DateOnly(2026, 3, 21), Arg.Any<CancellationToken>())
+            .Returns(strikes);
 
-        var sut = CreateService(_providerMock.Object);
+        var sut = CreateService(_providerMock);
         var result = await sut.GetStrikesAsync("AAPL", new DateOnly(2026, 3, 21));
 
         result.Should().HaveCount(4);
@@ -315,10 +315,10 @@ public sealed class OptionsChainServiceTests
     public async Task FetchChainSnapshotAsync_WithProvider_ReturnsChainAndCaches()
     {
         var chain = CreateChainSnapshot("AAPL", new DateOnly(2026, 3, 21));
-        _providerMock.Setup(p => p.GetChainSnapshotAsync("AAPL", new DateOnly(2026, 3, 21), null, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(chain);
+        _providerMock.GetChainSnapshotAsync("AAPL", new DateOnly(2026, 3, 21), null, Arg.Any<CancellationToken>())
+            .Returns(chain);
 
-        var sut = CreateService(_providerMock.Object);
+        var sut = CreateService(_providerMock);
         var result = await sut.FetchChainSnapshotAsync("AAPL", new DateOnly(2026, 3, 21));
 
         result.Should().NotBeNull();
@@ -333,13 +333,13 @@ public sealed class OptionsChainServiceTests
     public async Task FetchChainSnapshotAsync_PassesStrikeRange()
     {
         var chain = CreateChainSnapshot("AAPL", new DateOnly(2026, 3, 21));
-        _providerMock.Setup(p => p.GetChainSnapshotAsync("AAPL", new DateOnly(2026, 3, 21), 10, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(chain);
+        _providerMock.GetChainSnapshotAsync("AAPL", new DateOnly(2026, 3, 21), 10, Arg.Any<CancellationToken>())
+            .Returns(chain);
 
-        var sut = CreateService(_providerMock.Object);
+        var sut = CreateService(_providerMock);
         await sut.FetchChainSnapshotAsync("AAPL", new DateOnly(2026, 3, 21), strikeRange: 10);
 
-        _providerMock.Verify(p => p.GetChainSnapshotAsync("AAPL", new DateOnly(2026, 3, 21), 10, It.IsAny<CancellationToken>()), Times.Once);
+        _ = _providerMock.Received(1).GetChainSnapshotAsync("AAPL", new DateOnly(2026, 3, 21), 10, Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -358,7 +358,7 @@ public sealed class OptionsChainServiceTests
             priority: 200,
             chain: fallbackChain);
 
-        var sut = new OptionsChainService(_collector, _logger, _healthSourceMock.Object, new IOptionsChainProvider[] { fallback, primary });
+        var sut = new OptionsChainService(_collector, _logger, _healthSourceMock, new IOptionsChainProvider[] { fallback, primary });
 
         var result = await sut.FetchChainSnapshotAsync("AAPL", expiry);
 
@@ -379,14 +379,14 @@ public sealed class OptionsChainServiceTests
         var fallback = new StubOptionsChainProvider("fallback", "Fallback", priority: 2, chain: fallbackChain);
         var logger = new RecordingLogger<OptionsChainService>();
         var sut = new OptionsChainService(
-            _collector, logger, _healthSourceMock.Object, new IOptionsChainProvider[] { primary, fallback });
+            _collector, logger, _healthSourceMock, new IOptionsChainProvider[] { primary, fallback });
 
         var result = await sut.FetchChainSnapshotAsync(symbol, expiry);
 
         result.Should().BeSameAs(fallbackChain);
         sut.GetCachedChain(symbol, expiry).Should().BeSameAs(fallbackChain);
-        _healthSourceMock.Verify(health => health.GetHealthAsync(
-            providerId, providerId, It.IsAny<CancellationToken>()), Times.Once);
+        _ = _healthSourceMock.Received(1).GetHealthAsync(
+            providerId, providerId, Arg.Any<CancellationToken>());
         logger.Entries.Should().NotBeEmpty();
         logger.Entries.Should().Contain(entry => entry.Message.Contains("fallback", StringComparison.Ordinal));
         logger.Entries.Should().OnlyContain(entry =>
@@ -407,11 +407,10 @@ public sealed class OptionsChainServiceTests
         var fallbackChain = CreateChainSnapshot("AAPL", expiry);
         var primary = new StubOptionsChainProvider("alpaca-options", "Alpaca Options", priority: 1, chain: CreateChainSnapshot("AAPL", expiry));
         var fallback = new StubOptionsChainProvider("synthetic", "Synthetic Options", priority: 200, chain: fallbackChain);
-        _healthSourceMock
-            .Setup(h => h.GetHealthAsync("alpaca-options", "alpaca-options", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new ProviderConnectionHealthSnapshot("alpaca-options", "alpaca-options", IsHealthy: false, Status: "degraded"));
+        _healthSourceMock.GetHealthAsync("alpaca-options", "alpaca-options", Arg.Any<CancellationToken>())
+            .Returns(new ProviderConnectionHealthSnapshot("alpaca-options", "alpaca-options", IsHealthy: false, Status: "degraded"));
 
-        var sut = new OptionsChainService(_collector, _logger, _healthSourceMock.Object, new IOptionsChainProvider[] { primary, fallback });
+        var sut = new OptionsChainService(_collector, _logger, _healthSourceMock, new IOptionsChainProvider[] { primary, fallback });
         var result = await sut.FetchChainSnapshotAsync("AAPL", expiry);
         result.Should().BeSameAs(fallbackChain);
     }
@@ -427,20 +426,15 @@ public sealed class OptionsChainServiceTests
         var primary = new StubOptionsChainProvider(primaryProviderId, "Alpaca Options", priority: 1, chain: primaryChain);
         var fallback = new StubOptionsChainProvider(fallbackProviderId, "Synthetic Options", priority: 200, chain: fallbackChain);
 
-        _healthSourceMock
-            .Setup(h => h.GetHealthAsync("alpaca-options", "alpaca-options", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new ProviderConnectionHealthSnapshot("alpaca-options", "alpaca-options", IsHealthy: false, Status: "degraded"));
+        _healthSourceMock.GetHealthAsync("alpaca-options", "alpaca-options", Arg.Any<CancellationToken>())
+            .Returns(new ProviderConnectionHealthSnapshot("alpaca-options", "alpaca-options", IsHealthy: false, Status: "degraded"));
 
-        var sut = new OptionsChainService(_collector, _logger, _healthSourceMock.Object, new IOptionsChainProvider[] { primary, fallback });
+        var sut = new OptionsChainService(_collector, _logger, _healthSourceMock, new IOptionsChainProvider[] { primary, fallback });
         var result = sut.FetchChainSnapshotAsync("AAPL", expiry).GetAwaiter().GetResult();
 
         result.Should().BeSameAs(fallbackChain);
-        _healthSourceMock.Verify(
-            h => h.GetHealthAsync("alpaca-options", "alpaca-options", It.IsAny<CancellationToken>()),
-            Times.AtLeastOnce);
-        _healthSourceMock.Verify(
-            h => h.GetHealthAsync("synthetic", "synthetic", It.IsAny<CancellationToken>()),
-            Times.AtLeastOnce);
+        _ = _healthSourceMock.Received().GetHealthAsync("alpaca-options", "alpaca-options", Arg.Any<CancellationToken>());
+        _ = _healthSourceMock.Received().GetHealthAsync("synthetic", "synthetic", Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -449,7 +443,7 @@ public sealed class OptionsChainServiceTests
         var expiry = new DateOnly(2026, 3, 21);
         var primary = new StubOptionsChainProvider("alpaca-options", "Alpaca Options", priority: 1, chainException: new TimeoutException("timeout"));
         var secondary = new StubOptionsChainProvider("polygon-options", "Polygon Options", priority: 2, chainException: new HttpRequestException("bad gateway"));
-        var sut = new OptionsChainService(_collector, _logger, _healthSourceMock.Object, new IOptionsChainProvider[] { primary, secondary });
+        var sut = new OptionsChainService(_collector, _logger, _healthSourceMock, new IOptionsChainProvider[] { primary, secondary });
         var result = await sut.FetchChainSnapshotAsync("AAPL", expiry);
         result.Should().BeNull();
     }
@@ -472,7 +466,7 @@ public sealed class OptionsChainServiceTests
         var sut = new OptionsChainService(
             _collector,
             _logger,
-            _healthSourceMock.Object,
+            _healthSourceMock,
             new IOptionsChainProvider[] { primary, fallback });
 
         var result = await sut.FetchChainSnapshotAsync("AAPL", expiry);
@@ -510,7 +504,7 @@ public sealed class OptionsChainServiceTests
         var sut = new OptionsChainService(
             _collector,
             logger,
-            _healthSourceMock.Object,
+            _healthSourceMock,
             new IOptionsChainProvider[] { primary, fallback });
 
         var run = sut.FetchChainSnapshotAsync("AAPL", expiry, ct: cancellation.Token);
@@ -547,10 +541,10 @@ public sealed class OptionsChainServiceTests
         var contract = CreateContract("AAPL", 150m, OptionRight.Call);
         var quote = CreateOptionQuote(contract);
 
-        _providerMock.Setup(p => p.GetOptionQuoteAsync(contract, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(quote);
+        _providerMock.GetOptionQuoteAsync(contract, Arg.Any<CancellationToken>())
+            .Returns(quote);
 
-        var sut = CreateService(_providerMock.Object);
+        var sut = CreateService(_providerMock);
         var result = await sut.FetchOptionQuoteAsync(contract);
 
         result.Should().NotBeNull();
@@ -575,7 +569,7 @@ public sealed class OptionsChainServiceTests
             priority: 200,
             quote: fallbackQuote);
 
-        var sut = new OptionsChainService(_collector, _logger, _healthSourceMock.Object, new IOptionsChainProvider[] { fallback, primary });
+        var sut = new OptionsChainService(_collector, _logger, _healthSourceMock, new IOptionsChainProvider[] { fallback, primary });
 
         var result = await sut.FetchOptionQuoteAsync(contract);
 
@@ -591,7 +585,7 @@ public sealed class OptionsChainServiceTests
     public async Task FetchConfiguredChainsAsync_WhenDisabled_ReturnsEmpty()
     {
         var config = new DerivativesConfig(Enabled: false);
-        var sut = CreateService(_providerMock.Object);
+        var sut = CreateService(_providerMock);
 
         var result = await sut.FetchConfiguredChainsAsync(config);
 
@@ -601,7 +595,7 @@ public sealed class OptionsChainServiceTests
     [Fact]
     public async Task FetchConfiguredChainsAsync_WithNullConfig_ThrowsArgumentNullException()
     {
-        var sut = CreateService(_providerMock.Object);
+        var sut = CreateService(_providerMock);
 
         var act = () => sut.FetchConfiguredChainsAsync(null!);
 
@@ -619,15 +613,15 @@ public sealed class OptionsChainServiceTests
             Underlyings: new[] { "AAPL", "SPY" },
             MaxDaysToExpiration: 90);
 
-        _providerMock.Setup(p => p.GetExpirationsAsync("AAPL", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new[] { expiry });
-        _providerMock.Setup(p => p.GetExpirationsAsync("SPY", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new[] { expiry });
+        _providerMock.GetExpirationsAsync("AAPL", Arg.Any<CancellationToken>())
+            .Returns(new[] { expiry });
+        _providerMock.GetExpirationsAsync("SPY", Arg.Any<CancellationToken>())
+            .Returns(new[] { expiry });
 
-        _providerMock.Setup(p => p.GetChainSnapshotAsync(It.IsAny<string>(), expiry, It.IsAny<int?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((string sym, DateOnly exp, int? sr, CancellationToken _) => CreateChainSnapshot(sym, exp));
+        _providerMock.GetChainSnapshotAsync(Arg.Any<string>(), expiry, Arg.Any<int?>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo => { var sym = callInfo.ArgAt<string>(0); var exp = callInfo.ArgAt<DateOnly>(1); var sr = callInfo.ArgAt<int?>(2); return CreateChainSnapshot(sym, exp); });
 
-        var sut = CreateService(_providerMock.Object);
+        var sut = CreateService(_providerMock);
         var result = await sut.FetchConfiguredChainsAsync(config);
 
         result.Should().HaveCount(2);
@@ -645,13 +639,13 @@ public sealed class OptionsChainServiceTests
             Underlyings: new[] { "AAPL" },
             MaxDaysToExpiration: 90);
 
-        _providerMock.Setup(p => p.GetExpirationsAsync("AAPL", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new[] { pastExpiry, futureExpiry });
+        _providerMock.GetExpirationsAsync("AAPL", Arg.Any<CancellationToken>())
+            .Returns(new[] { pastExpiry, futureExpiry });
 
-        _providerMock.Setup(p => p.GetChainSnapshotAsync("AAPL", futureExpiry, It.IsAny<int?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(CreateChainSnapshot("AAPL", futureExpiry));
+        _providerMock.GetChainSnapshotAsync("AAPL", futureExpiry, Arg.Any<int?>(), Arg.Any<CancellationToken>())
+            .Returns(CreateChainSnapshot("AAPL", futureExpiry));
 
-        var sut = CreateService(_providerMock.Object);
+        var sut = CreateService(_providerMock);
         var result = await sut.FetchConfiguredChainsAsync(config);
 
         result.Should().HaveCount(1);
@@ -665,7 +659,7 @@ public sealed class OptionsChainServiceTests
     [Fact]
     public void GetCachedChainsForUnderlying_ReturnsAllCachedChains()
     {
-        var sut = CreateService(_providerMock.Object);
+        var sut = CreateService(_providerMock);
 
         // Directly add via collector
         _collector.OnChainSnapshot(CreateChainSnapshot("AAPL", new DateOnly(2026, 3, 21)));
@@ -678,7 +672,7 @@ public sealed class OptionsChainServiceTests
     [Fact]
     public void GetQuotesForUnderlying_ReturnsAllQuotes()
     {
-        var sut = CreateService(_providerMock.Object);
+        var sut = CreateService(_providerMock);
 
         _collector.OnOptionQuote(CreateOptionQuote("AAPL", 150m, OptionRight.Call));
         _collector.OnOptionQuote(CreateOptionQuote("AAPL", 155m, OptionRight.Put));
@@ -690,7 +684,7 @@ public sealed class OptionsChainServiceTests
     [Fact]
     public void GetSummary_ReturnsAccurateSummary()
     {
-        var sut = CreateService(_providerMock.Object);
+        var sut = CreateService(_providerMock);
 
         _collector.OnOptionQuote(CreateOptionQuote("AAPL", 150m, OptionRight.Call));
         _collector.OnChainSnapshot(CreateChainSnapshot("AAPL", new DateOnly(2026, 3, 21)));
@@ -703,7 +697,7 @@ public sealed class OptionsChainServiceTests
     [Fact]
     public void GetTrackedUnderlyings_ReturnsAllUnderlyings()
     {
-        var sut = CreateService(_providerMock.Object);
+        var sut = CreateService(_providerMock);
 
         _collector.OnOptionQuote(CreateOptionQuote("AAPL", 150m, OptionRight.Call));
         _collector.OnChainSnapshot(CreateChainSnapshot("SPY", new DateOnly(2026, 3, 21)));
