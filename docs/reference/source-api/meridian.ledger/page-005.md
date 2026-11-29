@@ -6,6 +6,94 @@
 
 Each entry retains source-declared members and XML summaries. See the index for lexical scope limitations.
 
+## PartnersCapitalStatementLayout
+
+Qualified name: <code>Meridian.Ledger.PartnersCapitalStatementLayout</code>. Kind: `record`.
+
+Source: [src/Meridian.Ledger/PartnersCapitalStatementLayout.cs:55](../../../../src/Meridian.Ledger/PartnersCapitalStatementLayout.cs#L55).
+
+A bespoke, client-grade layout of the statement of changes in partners&#x27; capital. Unlike the generic LedgerReportTable projection, this model keeps money typed, classifies each account by partner role, computes each partner&#x27;s ownership percentage of ending capital, and anchors the statement to the fund&#x27;s ledger-backed net asset value (the unitized NAV base) with an explicit reconciliation flag. It is a pure projection over a LedgerPartnersCapitalStatement — it introduces no new ledger fact.
+
+```csharp
+public sealed record PartnersCapitalStatementLayout(string FundId, string PeriodId, string BaseCurrency, DateTimeOffset PeriodStart, DateTimeOffset AsOf, decimal NetAssetValue, bool TiesToNetAssets, IReadOnlyList<PartnersCapitalStatementLine> Lines, PartnersCapitalStatementLine Total)
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public decimal NetAssetVariance =&gt; …;</code> | [src/Meridian.Ledger/PartnersCapitalStatementLayout.cs:67](../../../../src/Meridian.Ledger/PartnersCapitalStatementLayout.cs#L67) | Reconciliation gap between ending partners&#x27; capital and the fund&#x27;s net asset value. |
+
+## PartnersCapitalStatementLayoutBuilder
+
+Qualified name: <code>Meridian.Ledger.PartnersCapitalStatementLayoutBuilder</code>. Kind: `class`.
+
+Source: [src/Meridian.Ledger/PartnersCapitalStatementLayout.cs:74](../../../../src/Meridian.Ledger/PartnersCapitalStatementLayout.cs#L74).
+
+Builds a PartnersCapitalStatementLayout from ledger-backed statements. The layout is a deterministic function of its inputs so it renders to byte-stable governed artifacts.
+
+```csharp
+public static class PartnersCapitalStatementLayoutBuilder
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public static PartnersCapitalStatementLayout Build(LedgerFinancialReportPack pack);</code> | [src/Meridian.Ledger/PartnersCapitalStatementLayout.cs:84](../../../../src/Meridian.Ledger/PartnersCapitalStatementLayout.cs#L84) | Projects the partners&#x27; capital statement inside pack, anchored to the same pack&#x27;s ledger-backed net assets (ending equity = total assets − total liabilities), which is the unitized NAV base the statement reconciles to. |
+| <code>public static PartnersCapitalStatementLayout Build(LedgerPartnersCapitalStatement statement, string fundId, string periodId, string baseCurrency, decimal netAssetValue);</code> | [src/Meridian.Ledger/PartnersCapitalStatementLayout.cs:104](../../../../src/Meridian.Ledger/PartnersCapitalStatementLayout.cs#L104) | Projects statement into the bespoke layout, expressing each partner&#x27;s ownership share and anchoring the whole statement to netAssetValue (the fund&#x27;s ledger-backed net asset value / NAV base). |
+
+## PartnersCapitalStatementLine
+
+Qualified name: <code>Meridian.Ledger.PartnersCapitalStatementLine</code>. Kind: `record`.
+
+Source: [src/Meridian.Ledger/PartnersCapitalStatementLayout.cs:33](../../../../src/Meridian.Ledger/PartnersCapitalStatementLayout.cs#L33).
+
+One bespoke-layout line of the statement of changes in partners&#x27; capital: a partner-oriented roll-forward carrying the income/expense/fee breakout plus the partner&#x27;s ownership share of ending capital. Money fields stay typed (not pre-formatted) so a renderer can emit computable numeric cells rather than a text dump.
+
+```csharp
+public sealed record PartnersCapitalStatementLine(string PartnerLabel, PartnersCapitalPartnerRole Role, decimal BeginningCapital, decimal Contributions, decimal Distributions, decimal IncomeGainAllocations, decimal ExpenseAllocations, decimal FeeAllocations, decimal AllocatedResult, decimal OtherMovements, decimal EndingCapital, decimal OwnershipPercent);
+```
+
+## PartnershipInvestor
+
+Qualified name: <code>Meridian.Ledger.PartnershipInvestor</code>. Kind: `record`.
+
+Source: [src/Meridian.Ledger/PartnershipInvestor.cs:6](../../../../src/Meridian.Ledger/PartnershipInvestor.cs#L6).
+
+Investor or feeder/SPV participant in a partnership allocation run.
+
+```csharp
+public sealed record PartnershipInvestor
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public PartnershipInvestor(string investorId, string displayName, decimal allocationPercent);</code> | [src/Meridian.Ledger/PartnershipInvestor.cs:8](../../../../src/Meridian.Ledger/PartnershipInvestor.cs#L8) |  |
+| <code>public string InvestorId { get; }</code> | [src/Meridian.Ledger/PartnershipInvestor.cs:22](../../../../src/Meridian.Ledger/PartnershipInvestor.cs#L22) |  |
+| <code>public string DisplayName { get; }</code> | [src/Meridian.Ledger/PartnershipInvestor.cs:24](../../../../src/Meridian.Ledger/PartnershipInvestor.cs#L24) |  |
+| <code>public decimal AllocationPercent { get; }</code> | [src/Meridian.Ledger/PartnershipInvestor.cs:26](../../../../src/Meridian.Ledger/PartnershipInvestor.cs#L26) |  |
+
+## PartnershipInvestorAccountingProjector
+
+Qualified name: <code>Meridian.Ledger.PartnershipInvestorAccountingProjector</code>. Kind: `class`.
+
+Source: [src/Meridian.Ledger/PartnershipInvestorAccountingProjector.cs:13](../../../../src/Meridian.Ledger/PartnershipInvestorAccountingProjector.cs#L13).
+
+Projects management fees, performance fees, high-water marks, and investor capital allocations.
+
+```csharp
+public static class PartnershipInvestorAccountingProjector
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>[PostingCalculationNotYetConnected(&quot;Superseded, do not connect: management and performance fees post through the recurring fee-accrual journals (FundEconomicsJournalFactory), which also handle hurdle, crystallization and already-accrued deltas, and investor allocations post through the partnership waterfall intake; posting these lines as well would double-count fees on the same expense and payable accounts.&quot;)] public static PartnershipInvestorAllocationProjection Project(PartnershipInvestorAllocationInput input);</code> | [src/Meridian.Ledger/PartnershipInvestorAccountingProjector.cs:18](../../../../src/Meridian.Ledger/PartnershipInvestorAccountingProjector.cs#L18) |  |
+
 ## PartnershipInvestorAllocation
 
 Qualified name: <code>Meridian.Ledger.PartnershipInvestorAllocation</code>. Kind: `record`.
@@ -847,98 +935,3 @@ Declared public members:
 | <code>public static IReadOnlyList&lt;RecurringJournalOccurrence&gt; Plan(RecurringJournalSchedule schedule, JournalTemplate template, int count);</code> | [src/Meridian.Ledger/RecurringJournalSchedule.cs:132](../../../../src/Meridian.Ledger/RecurringJournalSchedule.cs#L132) | Projects the next count occurrences from the schedule anchor. |
 | <code>public static IReadOnlyList&lt;RecurringJournalOccurrence&gt; PlanThrough(RecurringJournalSchedule schedule, JournalTemplate template, DateOnly throughDate);</code> | [src/Meridian.Ledger/RecurringJournalSchedule.cs:156](../../../../src/Meridian.Ledger/RecurringJournalSchedule.cs#L156) | Projects every occurrence with an effective date on or before throughDate. |
 | <code>public static IReadOnlyList&lt;RecurringJournalOccurrence&gt; ApplyLocks(IReadOnlyList&lt;RecurringJournalOccurrence&gt; occurrences, LockedAccountingPeriodBook lockedBook);</code> | [src/Meridian.Ledger/RecurringJournalSchedule.cs:182](../../../../src/Meridian.Ledger/RecurringJournalSchedule.cs#L182) | Returns the occurrences annotated with whether each is currently blocked by a locked period in lockedBook, so callers can post the free ones and route the blocked ones. |
-
-## RecurringJournalSchedule
-
-Qualified name: <code>Meridian.Ledger.RecurringJournalSchedule</code>. Kind: `record`.
-
-Source: [src/Meridian.Ledger/RecurringJournalSchedule.cs:22](../../../../src/Meridian.Ledger/RecurringJournalSchedule.cs#L22).
-
-A schedule that materializes a JournalTemplate on a fixed cadence into a target ledger book. Unlike the fixed fee/dividend recurrence lanes elsewhere in the platform, this is a generic template-on-a-cadence primitive: any registered template can recur, carrying fixed per-run parameters and dimensional scope.
-
-```csharp
-public sealed record RecurringJournalSchedule
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public RecurringJournalSchedule(string scheduleId, string templateId, LedgerBookKey ledgerKey, RecurringJournalCadence cadence, DateOnly anchorDate, string createdBy, DateTimeOffset createdAtUtc, IReadOnlyDictionary&lt;string, decimal&gt;? parameters = null, TimeOnly? postingTime = null, DateOnly? endsOn = null, LedgerLineDimensionSet? dimensions = null, string? description = null);</code> | [src/Meridian.Ledger/RecurringJournalSchedule.cs:24](../../../../src/Meridian.Ledger/RecurringJournalSchedule.cs#L24) |  |
-| <code>public string ScheduleId { get; }</code> | [src/Meridian.Ledger/RecurringJournalSchedule.cs:64](../../../../src/Meridian.Ledger/RecurringJournalSchedule.cs#L64) |  |
-| <code>public string TemplateId { get; }</code> | [src/Meridian.Ledger/RecurringJournalSchedule.cs:66](../../../../src/Meridian.Ledger/RecurringJournalSchedule.cs#L66) |  |
-| <code>public LedgerBookKey LedgerKey { get; }</code> | [src/Meridian.Ledger/RecurringJournalSchedule.cs:68](../../../../src/Meridian.Ledger/RecurringJournalSchedule.cs#L68) |  |
-| <code>public RecurringJournalCadence Cadence { get; }</code> | [src/Meridian.Ledger/RecurringJournalSchedule.cs:70](../../../../src/Meridian.Ledger/RecurringJournalSchedule.cs#L70) |  |
-| <code>public DateOnly AnchorDate { get; }</code> | [src/Meridian.Ledger/RecurringJournalSchedule.cs:72](../../../../src/Meridian.Ledger/RecurringJournalSchedule.cs#L72) |  |
-| <code>public string CreatedBy { get; }</code> | [src/Meridian.Ledger/RecurringJournalSchedule.cs:74](../../../../src/Meridian.Ledger/RecurringJournalSchedule.cs#L74) |  |
-| <code>public DateTimeOffset CreatedAtUtc { get; }</code> | [src/Meridian.Ledger/RecurringJournalSchedule.cs:76](../../../../src/Meridian.Ledger/RecurringJournalSchedule.cs#L76) |  |
-| <code>public IReadOnlyDictionary&lt;string, decimal&gt; Parameters { get; }</code> | [src/Meridian.Ledger/RecurringJournalSchedule.cs:78](../../../../src/Meridian.Ledger/RecurringJournalSchedule.cs#L78) |  |
-| <code>public TimeOnly PostingTime { get; }</code> | [src/Meridian.Ledger/RecurringJournalSchedule.cs:80](../../../../src/Meridian.Ledger/RecurringJournalSchedule.cs#L80) |  |
-| <code>public DateOnly? EndsOn { get; }</code> | [src/Meridian.Ledger/RecurringJournalSchedule.cs:82](../../../../src/Meridian.Ledger/RecurringJournalSchedule.cs#L82) |  |
-| <code>public LedgerLineDimensionSet? Dimensions { get; }</code> | [src/Meridian.Ledger/RecurringJournalSchedule.cs:84](../../../../src/Meridian.Ledger/RecurringJournalSchedule.cs#L84) |  |
-| <code>public string? Description { get; }</code> | [src/Meridian.Ledger/RecurringJournalSchedule.cs:86](../../../../src/Meridian.Ledger/RecurringJournalSchedule.cs#L86) |  |
-| <code>public DateOnly EffectiveDateFor(int occurrenceIndex);</code> | [src/Meridian.Ledger/RecurringJournalSchedule.cs:89](../../../../src/Meridian.Ledger/RecurringJournalSchedule.cs#L89) | The effective date of the zero-based occurrence occurrenceIndex. |
-| <code>public DateTimeOffset EffectiveAtUtcFor(int occurrenceIndex) =&gt; …;</code> | [src/Meridian.Ledger/RecurringJournalSchedule.cs:107](../../../../src/Meridian.Ledger/RecurringJournalSchedule.cs#L107) | The UTC posting instant for the zero-based occurrence occurrenceIndex. |
-
-## ReopenedAccountingPeriod
-
-Qualified name: <code>Meridian.Ledger.ReopenedAccountingPeriod</code>. Kind: `record`.
-
-Source: [src/Meridian.Ledger/PeriodReopenEvidence.cs:53](../../../../src/Meridian.Ledger/PeriodReopenEvidence.cs#L53).
-
-Immutable audit record of a locked accounting period being reopened, capturing the period that was unlocked, who reopened it and when, and the supporting PeriodReopenEvidence.
-
-```csharp
-public sealed record ReopenedAccountingPeriod(LockedAccountingPeriod Period, DateTimeOffset ReopenedAtUtc, string ReopenedBy, PeriodReopenEvidence Evidence);
-```
-
-## SecurityTradePositionEffect
-
-Qualified name: <code>Meridian.Ledger.SecurityTradePositionEffect</code>. Kind: `record`.
-
-Source: [src/Meridian.Ledger/SecurityTradePositionEvidence.cs:7](../../../../src/Meridian.Ledger/SecurityTradePositionEvidence.cs#L7).
-
-Native-unit changes and exact monetary basis changes from the existing trade projector.
-
-```csharp
-public sealed record SecurityTradePositionEffect(decimal LongQuantityChange, decimal ShortQuantityChange, decimal LongBasisChange, decimal ShortBasisChange, SecurityLotUnitKind QuantityUnit, decimal Multiplier);
-```
-
-## SecurityTradePositionEvidence
-
-Qualified name: <code>Meridian.Ledger.SecurityTradePositionEvidence</code>. Kind: `class`.
-
-Source: [src/Meridian.Ledger/SecurityTradePositionEvidence.cs:11](../../../../src/Meridian.Ledger/SecurityTradePositionEvidence.cs#L11).
-
-Retains position facts alongside trade journals; fees and financing do not invent units.
-
-```csharp
-public static class SecurityTradePositionEvidence
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public const string VersionTag = &quot;positionEvidence.version&quot;;</code> | [src/Meridian.Ledger/SecurityTradePositionEvidence.cs:13](../../../../src/Meridian.Ledger/SecurityTradePositionEvidence.cs#L13) |  |
-| <code>public const string ReversalSignTag = &quot;positionEvidence.reversalSign&quot;;</code> | [src/Meridian.Ledger/SecurityTradePositionEvidence.cs:14](../../../../src/Meridian.Ledger/SecurityTradePositionEvidence.cs#L14) |  |
-| <code>public static JournalEntryMetadata WithPostings(JournalEntryMetadata metadata, IReadOnlyList&lt;SecurityTradePosting&gt; postings, SecurityLotUnitKind unit, decimal multiplier);</code> | [src/Meridian.Ledger/SecurityTradePositionEvidence.cs:17](../../../../src/Meridian.Ledger/SecurityTradePositionEvidence.cs#L17) |  |
-| <code>public static bool TryRead(JournalEntry journal, out SecurityTradePositionEffect? effect, out string? failure, IChartOfAccounts? chart = null);</code> | [src/Meridian.Ledger/SecurityTradePositionEvidence.cs:67](../../../../src/Meridian.Ledger/SecurityTradePositionEvidence.cs#L67) |  |
-
-## SecurityTradePosting
-
-Qualified name: <code>Meridian.Ledger.SecurityTradePosting</code>. Kind: `record`.
-
-Source: [src/Meridian.Ledger/SecurityTradePosting.cs:10](../../../../src/Meridian.Ledger/SecurityTradePosting.cs#L10).
-
-Exact monetary facts retained by the lot book for one opening or closing leg. Carrying value is relieved long basis or the original proceeds of a covered short. Opening legs carry zero; financing remains separate from securities basis.
-
-```csharp
-public sealed record SecurityTradePosting(SecurityTradePostingKind Kind, decimal Quantity, decimal GrossValue, decimal? CarryingValue = null, decimal BorrowedAmount = 0m, decimal LoanRepaid = 0m)
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>[JsonIgnore] public decimal RealizedPnl =&gt; …;</code> | [src/Meridian.Ledger/SecurityTradePosting.cs:19](../../../../src/Meridian.Ledger/SecurityTradePosting.cs#L19) |  |

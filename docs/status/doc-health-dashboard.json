@@ -1,11 +1,11 @@
 {
-  "total_files": 1296,
+  "total_files": 1294,
   "orphaned_count": 379,
   "no_heading_count": 231,
   "stale_count": 0,
-  "todo_count": 298,
+  "todo_count": 297,
   "health_score": 86,
-  "signal_digest": "sha256:f1399ece9d62e26bcdabf362a968c60bf98e4ebc628cf8a80cda0e3a12596e3b",
+  "signal_digest": "sha256:0ccebfe7e86b5882bbc7cab14476376851d1e312190882aa5a69340a0825b8dc",
   "orphaned_files": [
     ".agents/skills/meridian-blueprint/SKILL.md",
     ".agents/skills/meridian-brainstorm/SKILL.md",
@@ -2345,13 +2345,6 @@
       "stale": false
     },
     {
-      "path": "docs/domain/partnership-waterfall-allocation.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
       "path": "docs/domain/README.md",
       "has_heading": true,
       "todo_count": 1,
@@ -2374,13 +2367,6 @@
     },
     {
       "path": "docs/domain/security.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
-      "path": "docs/domain/short-carry-charges.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
@@ -4524,7 +4510,7 @@
     {
       "path": "docs/reference/source-api/meridian.contracts/page-051.md",
       "has_heading": true,
-      "todo_count": 1,
+      "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },
