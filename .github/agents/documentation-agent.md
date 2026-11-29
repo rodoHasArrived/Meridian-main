@@ -70,7 +70,8 @@ Do not embed the generated repository tree in `CLAUDE.md`. Use these maintained 
 
 - `docs/ai/navigation/README.md` for the generated repo-navigation workflow.
 - `docs/ai/generated/repo-navigation.md` for subsystem routing and entrypoints.
-- `docs/generated/repository-structure.md` for the full generated repository tree.
+- `docs/generated/repository-structure.md` for the full generated repository tree (CI-built; not committed. Run
+  `python build/python/cli/buildctl.py regen --fix --docs-only` to create it locally).
 - `docs/ai/agents/README.md` for agent catalogs.
 - `docs/ai/skills/README.md` for skill catalogs and validation commands.
 
@@ -710,7 +711,7 @@ Controls the size of the in-memory buffer before flushing to disk.
 **When adding a new component:**
 
 1. Update `docs/architecture/overview.md` - Add component description
-2. Update `docs/diagrams/c4-level2-containers.dot` - Add container node
+2. Update `docs/diagrams/architecture/c4/c4-level2-containers.dot` - Add container node
 3. Regenerate diagram: `dot -Tpng c4-level2-containers.dot -o c4-level2-containers.png`
 4. Update `docs/architecture/c4-diagrams.md` - Reference new component
 5. Document in `docs/architecture/why-this-architecture.md` if significant design decision
