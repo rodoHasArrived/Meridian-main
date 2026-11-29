@@ -554,7 +554,7 @@ public sealed class PostgresSecurityMasterEventStore : ISecurityMasterEventStore
         }
 
         await using var transaction = await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
-        // Migration 071 makes corporate_actions append-only. This maintenance transaction is the one
+        // Migration 073 makes corporate_actions append-only. This maintenance transaction is the one
         // sanctioned exception: the switch lets it change ONLY event_type and economic_fingerprint.
         await using (var enable = connection.CreateCommand())
         {

@@ -1,11 +1,11 @@
 {
-  "total_files": 1294,
+  "total_files": 1297,
   "orphaned_count": 379,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 297,
   "health_score": 86,
-  "signal_digest": "sha256:0ccebfe7e86b5882bbc7cab14476376851d1e312190882aa5a69340a0825b8dc",
+  "signal_digest": "sha256:e248b5f04810048b89ef822d8d0ff20ee18d0138a69cc5003345adfc1f808789",
   "orphaned_files": [
     ".agents/skills/meridian-blueprint/SKILL.md",
     ".agents/skills/meridian-brainstorm/SKILL.md",
@@ -1212,6 +1212,20 @@
     },
     {
       "path": "docs/adr/032-intercompany-confirmation-close-policy.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/adr/033-entity-master-bounded-context.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/adr/034-bitemporal-security-master-terms.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
@@ -4117,6 +4131,13 @@
     },
     {
       "path": "docs/reference/source-api/meridian.application/page-013.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/reference/source-api/meridian.application/page-014.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",

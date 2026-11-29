@@ -52,7 +52,16 @@ describe("SecurityPassportEditorLauncher", () => {
     });
     const approve = vi.fn().mockResolvedValue({ securityId: SECURITY_ID, revisionId: "rev-staged-1", newVersion: 2, state: "Approved", changeEntry: {} });
 
-    render(<SecurityPassportEditorLauncher securityId={SECURITY_ID} symbol="ACME" loadPassport={loadPassport} service={{ approve }} />);
+    const receipt: SecurityImpactPreviewReceipt = {
+      contentSha256: "d".repeat(64), dependencyFingerprint: "e".repeat(64), securityId: SECURITY_ID, revisionId: "rev-staged-1", canonicalVersion: 7,
+      fundProfileId: "reviewed-fund", asOf: "2026-11-14T00:00:00Z", capturedAt: "2026-11-14T00:00:00Z",
+      books: { completeness: "Partial", bookIds: [], basis: "Conservative reviewed fund books", issues: [] }, periods: [],
+      reports: { completeness: "Unavailable", runIds: [], issues: [] }, before: null, after: null, issues: []
+    };
+    vi.mocked(createSecurityImpactPreview).mockResolvedValue(receipt);
+    vi.mocked(getSecurityImpactPreview).mockResolvedValue(receipt);
+
+    render(<SecurityPassportEditorLauncher securityId={SECURITY_ID} symbol="ACME" fundProfileId="reviewed-fund" loadPassport={loadPassport} service={{ approve }} />);
 
     expect(await screen.findByText("Awaiting draft rev-staged-1 — resolves when it is published")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /^accept$/i })).toBeDisabled();
@@ -60,9 +69,13 @@ describe("SecurityPassportEditorLauncher", () => {
 
     await user.click(screen.getByRole("button", { name: "Continue draft" }));
     expect(screen.queryByRole("button", { name: "Continue draft" })).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: /^approve$/i }));
+    // Approval of the continued draft goes through main's retained impact review (#3806).
+    await user.click(screen.getByRole("button", { name: "Refresh impact preview" }));
+    expect(createSecurityImpactPreview).toHaveBeenCalledWith(SECURITY_ID, "rev-staged-1", expect.any(String), "reviewed-fund");
+    await waitFor(() => expect(screen.getByRole("button", { name: /^approve/i })).toBeEnabled());
+    await user.click(screen.getByRole("button", { name: /^approve/i }));
     await waitFor(() => expect(approve).toHaveBeenCalledTimes(1));
-    expect(approve.mock.calls[0][1]).toMatchObject({ revisionId: "rev-staged-1" });
+    expect(approve.mock.calls[0][1]).toMatchObject({ revisionId: "rev-staged-1", impactReceiptId: receipt.contentSha256 });
   });
 
   describe("defaultLoadPassport", () => {

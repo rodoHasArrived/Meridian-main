@@ -2072,19 +2072,19 @@ digest-verified.
 
 ## Security Master and entity master persistence (2026-11-25)
 
-Security Master migrations 069–075 (PR #3736). Each has an in-memory store alongside its PostgreSQL
+Security Master migrations 071–077 (PR #3736; renumbered after main took 069 and 070). Each has an in-memory store alongside its PostgreSQL
 store.
 
-- **069:** persisted conflict policy decisions.
-- **070:** held amendments (`PostgresSecurityMasterHeldAmendmentStore`).
-- **071:** an append-only guard on corporate actions. It allows the null-fingerprint backfill, and
+- **071:** persisted conflict policy decisions.
+- **072:** held amendments (`PostgresSecurityMasterHeldAmendmentStore`).
+- **073:** an append-only guard on corporate actions. It allows the null-fingerprint backfill, and
   rewrites of `event_type` and `fingerprint` only while `meridian.corporate_action_normalization` is
   `on`.
-- **072:** the change outbox. Rows are written in the same transaction as the event append and
+- **074:** the change outbox. Rows are written in the same transaction as the event append and
   claimed with `SKIP LOCKED`.
-- **073:** merge redirects. Survivors resolve with a bounded depth of 8.
-- **074:** exception cases.
-- **075:** factor observations, append-only.
+- **075:** merge redirects. Survivors resolve with a bounded depth of 8.
+- **076:** exception cases.
+- **077:** factor observations, append-only.
 
 `EntityMaster/EntityMasterStores.cs` holds the entity-master stores. Its migration set
 (`EntityMaster/Migrations/001_entity_master.sql`, schema `entity_master`) is applied on first use and

@@ -339,7 +339,7 @@ export function SecurityPassportEditor({
         setOverrideConflictId(null);
         if (outcome.kind === "draft-staged") {
           // The conflict stays open; the staged draft goes through the ordinary submit/approve/publish path.
-          setRevision({ revisionId: outcome.pendingRevisionId, state: "Draft", version: outcome.newVersion });
+          setRevision({ revisionId: outcome.pendingRevisionId, state: "Draft", version: outcome.newVersion, fundProfileId: draftFundProfileId });
           setPendingDraftByConflict((drafts) => ({ ...drafts, [conflictId]: outcome.pendingRevisionId }));
           setBanner(outcome.banner);
           return;
@@ -570,7 +570,8 @@ export function SecurityPassportEditor({
                             setRevision({
                               revisionId: row.pendingRevisionId as string,
                               state: row.pendingRevisionState ?? "Draft",
-                              version: expectedVersion
+                              version: expectedVersion,
+                              fundProfileId: draftFundProfileId
                             })
                           }
                         >

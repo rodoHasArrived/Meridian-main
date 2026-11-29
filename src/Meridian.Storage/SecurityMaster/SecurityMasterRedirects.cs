@@ -12,7 +12,7 @@ public sealed record SecurityMasterRedirect(
     string MergedBy,
     string Reason);
 
-/// <summary>Durable survivorship redirects (migration 073).</summary>
+/// <summary>Durable survivorship redirects (migration 075).</summary>
 public interface ISecurityMasterRedirectStore
 {
     /// <summary>Records a redirect; idempotent for the same pair, refused for a different survivor.</summary>
@@ -62,7 +62,7 @@ public sealed class InMemorySecurityMasterRedirectStore : ISecurityMasterRedirec
         => Task.FromResult(_redirects.TryGetValue(retiredSecurityId, out var redirect) ? redirect : null);
 }
 
-/// <summary>PostgreSQL redirects (migration 073).</summary>
+/// <summary>PostgreSQL redirects (migration 075).</summary>
 public sealed class PostgresSecurityMasterRedirectStore : ISecurityMasterRedirectStore
 {
     private readonly SecurityMasterOptions _options;

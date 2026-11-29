@@ -229,6 +229,7 @@ describe("SecurityPassportEditor", () => {
         securityId={SECURITY_ID}
         symbol="ACME"
         version={7}
+        fundProfileId="reviewed-fund"
         service={{ resolveConflict, submit }}
         conflicts={[{ conflictId: "k1", fieldLabel: "Coupon", policyWinnerSource: "golden-copy", challengerSource: "vendor-a", severity: "High" }]}
       />
@@ -246,11 +247,12 @@ describe("SecurityPassportEditor", () => {
     expect(screen.getByRole("button", { name: /^accept$/i })).toBeDisabled();
     expect(screen.getByRole("button", { name: /override/i })).toBeDisabled();
 
-    // The staged draft is the working revision, so it submits through the ordinary approval path.
+    // The staged draft is the working revision, so it submits through the ordinary approval path
+    // under the selected fund profile (#3806 requires one for governed review).
     await user.type(screen.getByLabelText(/approval workflow id/i), "wf-1");
     await user.click(screen.getByRole("button", { name: "Submit for approval" }));
     await waitFor(() => expect(submit).toHaveBeenCalledTimes(1));
-    expect(submit.mock.calls[0][1]).toMatchObject({ revisionId: "rev-staged-1", workflowId: "wf-1" });
+    expect(submit.mock.calls[0][1]).toMatchObject({ revisionId: "rev-staged-1", workflowId: "wf-1", fundProfileId: "reviewed-fund" });
   });
 });
 
