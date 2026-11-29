@@ -2,11 +2,18 @@
 
 # `security-master-contracts` data objects - page 5 of 8
 
-Objects 321-400 of 619. References crossing pages remain available in the dependency manifest.
+Objects 321-400 of 620. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% security-master-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_SecurityMaster_ResolveConflictRequest["ResolveConflictRequest"] {
+        +string? ChosenWinnerSource
+        +Guid ConflictId
+        +string? Reason
+        +string Resolution
+        +string ResolvedBy
+    }
     class Meridian_Contracts_SecurityMaster_ResolveCorporateActionConflictRequestDto["ResolveCorporateActionConflictRequestDto"] {
         +string Actor
         +Guid CaseId
@@ -452,8 +459,6 @@ classDiagram
     class Meridian_Contracts_SecurityMaster_SecurityCanonicalAssetHomes["SecurityCanonicalAssetHomes"] {
         +IReadOnlyList~string~ SecuritizedLabels
     }
-    class Meridian_Contracts_SecurityMaster_SecurityCashFlowBehavior["SecurityCashFlowBehavior"] {
-    }
     Meridian_Contracts_SecurityMaster_Schedules_ScheduleCalendarUsage --> Meridian_Contracts_SecurityMaster_Schedules_ScheduleCalendarPurpose
     Meridian_Contracts_SecurityMaster_Schedules_ScheduleDiagnostic --> Meridian_Contracts_SecurityMaster_Schedules_ScheduleDiagnosticCode
     Meridian_Contracts_SecurityMaster_Schedules_ScheduleFailure --> Meridian_Contracts_SecurityMaster_Schedules_ScheduleFailureCode
@@ -475,9 +480,7 @@ classDiagram
     Meridian_Contracts_SecurityMaster_SecurityAssetClassDefinition --> Meridian_Contracts_SecurityMaster_SecurityAssetTermField
     Meridian_Contracts_SecurityMaster_SecurityAssetClassDefinition --> Meridian_Contracts_SecurityMaster_SecurityAssetTermUiHint
     Meridian_Contracts_SecurityMaster_SecurityAssetClassDefinitionDto --> Meridian_Contracts_SecurityMaster_SecurityAssetTermFieldDefinitionDto
-    Meridian_Contracts_SecurityMaster_SecurityAssetClassDefinitionDto --> Meridian_Contracts_SecurityMaster_SecurityCashFlowBehavior
     Meridian_Contracts_SecurityMaster_SecurityAssetClassDescriptor --> Meridian_Contracts_SecurityMaster_SecurityAssetClassTermsUpgrade
-    Meridian_Contracts_SecurityMaster_SecurityAssetClassDescriptor --> Meridian_Contracts_SecurityMaster_SecurityCashFlowBehavior
     Meridian_Contracts_SecurityMaster_SecurityAssetClassModule --> Meridian_Contracts_SecurityMaster_SecurityAssetClassDescriptor
     Meridian_Contracts_SecurityMaster_SecurityAssetClassModule --> Meridian_Contracts_SecurityMaster_SecurityAssetElementShape
     Meridian_Contracts_SecurityMaster_SecurityAssetClassModule --> Meridian_Contracts_SecurityMaster_SecurityAssetTermField

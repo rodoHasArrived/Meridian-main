@@ -80,7 +80,7 @@ Declared public members:
 
 Qualified name: <code>Meridian.Ledger.PartnershipInvestorAccountingProjector</code>. Kind: `class`.
 
-Source: [src/Meridian.Ledger/PartnershipInvestorAccountingProjector.cs:9](../../../../src/Meridian.Ledger/PartnershipInvestorAccountingProjector.cs#L9).
+Source: [src/Meridian.Ledger/PartnershipInvestorAccountingProjector.cs:13](../../../../src/Meridian.Ledger/PartnershipInvestorAccountingProjector.cs#L13).
 
 Projects management fees, performance fees, high-water marks, and investor capital allocations.
 
@@ -92,7 +92,7 @@ Declared public members:
 
 | Declaration | Source | Summary |
 | --- | --- | --- |
-| <code>public static PartnershipInvestorAllocationProjection Project(PartnershipInvestorAllocationInput input);</code> | [src/Meridian.Ledger/PartnershipInvestorAccountingProjector.cs:13](../../../../src/Meridian.Ledger/PartnershipInvestorAccountingProjector.cs#L13) |  |
+| <code>[PostingCalculationNotYetConnected(&quot;Superseded, do not connect: management and performance fees post through the recurring fee-accrual journals (FundEconomicsJournalFactory), which also handle hurdle, crystallization and already-accrued deltas, and investor allocations post through the partnership waterfall intake; posting these lines as well would double-count fees on the same expense and payable accounts.&quot;)] public static PartnershipInvestorAllocationProjection Project(PartnershipInvestorAllocationInput input);</code> | [src/Meridian.Ledger/PartnershipInvestorAccountingProjector.cs:18](../../../../src/Meridian.Ledger/PartnershipInvestorAccountingProjector.cs#L18) |  |
 
 ## PartnershipInvestorAllocation
 
@@ -178,6 +178,7 @@ Declared public members:
 | <code>public IReadOnlyList&lt;PartnershipInvestor&gt; Investors { get; }</code> | [src/Meridian.Ledger/PartnershipWaterfallAllocationInput.cs:47](../../../../src/Meridian.Ledger/PartnershipWaterfallAllocationInput.cs#L47) |  |
 | <code>public IReadOnlyList&lt;PartnershipWaterfallTier&gt; Tiers { get; }</code> | [src/Meridian.Ledger/PartnershipWaterfallAllocationInput.cs:49](../../../../src/Meridian.Ledger/PartnershipWaterfallAllocationInput.cs#L49) |  |
 | <code>public string? Description { get; }</code> | [src/Meridian.Ledger/PartnershipWaterfallAllocationInput.cs:51](../../../../src/Meridian.Ledger/PartnershipWaterfallAllocationInput.cs#L51) |  |
+| <code>public LedgerAccount? RetainedEarningsAccount { get; init; }</code> | [src/Meridian.Ledger/PartnershipWaterfallAllocationInput.cs:58](../../../../src/Meridian.Ledger/PartnershipWaterfallAllocationInput.cs#L58) | The retained-earnings account the allocated profit is taken from. Defaults to the fund-scoped retained earnings for FundId; a governed caller sets the account the book&#x27;s period close actually credits, so the allocation draws on the profit that close moved into equity. |
 
 ## PartnershipWaterfallAllocationProjection
 
@@ -219,6 +220,27 @@ Declared public members:
 | <code>public PartnershipWaterfallAllocationRule(string investorId, decimal allocationPercent);</code> | [src/Meridian.Ledger/PartnershipWaterfallAllocationRule.cs:8](../../../../src/Meridian.Ledger/PartnershipWaterfallAllocationRule.cs#L8) |  |
 | <code>public string InvestorId { get; }</code> | [src/Meridian.Ledger/PartnershipWaterfallAllocationRule.cs:19](../../../../src/Meridian.Ledger/PartnershipWaterfallAllocationRule.cs#L19) |  |
 | <code>public decimal AllocationPercent { get; }</code> | [src/Meridian.Ledger/PartnershipWaterfallAllocationRule.cs:21](../../../../src/Meridian.Ledger/PartnershipWaterfallAllocationRule.cs#L21) |  |
+
+## PartnershipWaterfallDraftBuilder
+
+Qualified name: <code>Meridian.Ledger.PartnershipWaterfallDraftBuilder</code>. Kind: `class`.
+
+Source: [src/Meridian.Ledger/PartnershipWaterfallDraftBuilder.cs:14](../../../../src/Meridian.Ledger/PartnershipWaterfallDraftBuilder.cs#L14).
+
+Converts a PartnershipWaterfallAllocationProjection into a governed AutomatedJournalDraft (kind AutomatedJournalEventKind.PartnershipProfitAllocated), so tiered profit allocations reach partners&#x27; capital only through workbench review, approval and posting. The journal debits retained earnings and credits each investor&#x27;s capital account; the partners&#x27; capital statement reports those credits as each investor&#x27;s allocated result.
+
+```csharp
+public static class PartnershipWaterfallDraftBuilder
+```
+
+Declared public members:
+
+| Declaration | Source | Summary |
+| --- | --- | --- |
+| <code>public const string ActivityType = &quot;partnership-waterfall-allocation&quot;;</code> | [src/Meridian.Ledger/PartnershipWaterfallDraftBuilder.cs:16](../../../../src/Meridian.Ledger/PartnershipWaterfallDraftBuilder.cs#L16) |  |
+| <code>public const string IdempotencyPrefix = &quot;partnership-waterfall&#124;&quot;;</code> | [src/Meridian.Ledger/PartnershipWaterfallDraftBuilder.cs:17](../../../../src/Meridian.Ledger/PartnershipWaterfallDraftBuilder.cs#L17) |  |
+| <code>public static AutomatedJournalDraft BuildDraft(PartnershipWaterfallAllocationProjection projection, DateOnly effectiveDate, DateTimeOffset preparedAtUtc, string preparedBy);</code> | [src/Meridian.Ledger/PartnershipWaterfallDraftBuilder.cs:19](../../../../src/Meridian.Ledger/PartnershipWaterfallDraftBuilder.cs#L19) |  |
+| <code>public static string Fingerprint(PartnershipWaterfallAllocationInput input);</code> | [src/Meridian.Ledger/PartnershipWaterfallDraftBuilder.cs:79](../../../../src/Meridian.Ledger/PartnershipWaterfallDraftBuilder.cs#L79) | Digest of the waterfall inputs, so a changed term or amount is a different allocation identity. |
 
 ## PartnershipWaterfallProjector
 
@@ -395,7 +417,6 @@ Declared public members:
 | Declaration | Source | Summary |
 | --- | --- | --- |
 | <code>public static PeriodCloseProjection Project(PeriodCloseInput input);</code> | [src/Meridian.Ledger/PeriodCloseProjector.cs:11](../../../../src/Meridian.Ledger/PeriodCloseProjector.cs#L11) |  |
-| <code>public static PeriodCloseProjection ProjectFrom(Ledger ledger, string periodId, DateTimeOffset closedAtUtc, string closedBy);</code> | [src/Meridian.Ledger/PeriodCloseProjector.cs:89](../../../../src/Meridian.Ledger/PeriodCloseProjector.cs#L89) | Convenience overload that snapshots the ledger&#x27;s trial balance as of the close time. The in-memory trial balance is dimension-flat, so the projected closing entries carry no dimensional scope. |
 
 ## PeriodReopenEvidence
 
@@ -914,35 +935,3 @@ Declared public members:
 | <code>public static IReadOnlyList&lt;RecurringJournalOccurrence&gt; Plan(RecurringJournalSchedule schedule, JournalTemplate template, int count);</code> | [src/Meridian.Ledger/RecurringJournalSchedule.cs:132](../../../../src/Meridian.Ledger/RecurringJournalSchedule.cs#L132) | Projects the next count occurrences from the schedule anchor. |
 | <code>public static IReadOnlyList&lt;RecurringJournalOccurrence&gt; PlanThrough(RecurringJournalSchedule schedule, JournalTemplate template, DateOnly throughDate);</code> | [src/Meridian.Ledger/RecurringJournalSchedule.cs:156](../../../../src/Meridian.Ledger/RecurringJournalSchedule.cs#L156) | Projects every occurrence with an effective date on or before throughDate. |
 | <code>public static IReadOnlyList&lt;RecurringJournalOccurrence&gt; ApplyLocks(IReadOnlyList&lt;RecurringJournalOccurrence&gt; occurrences, LockedAccountingPeriodBook lockedBook);</code> | [src/Meridian.Ledger/RecurringJournalSchedule.cs:182](../../../../src/Meridian.Ledger/RecurringJournalSchedule.cs#L182) | Returns the occurrences annotated with whether each is currently blocked by a locked period in lockedBook, so callers can post the free ones and route the blocked ones. |
-
-## RecurringJournalSchedule
-
-Qualified name: <code>Meridian.Ledger.RecurringJournalSchedule</code>. Kind: `record`.
-
-Source: [src/Meridian.Ledger/RecurringJournalSchedule.cs:22](../../../../src/Meridian.Ledger/RecurringJournalSchedule.cs#L22).
-
-A schedule that materializes a JournalTemplate on a fixed cadence into a target ledger book. Unlike the fixed fee/dividend recurrence lanes elsewhere in the platform, this is a generic template-on-a-cadence primitive: any registered template can recur, carrying fixed per-run parameters and dimensional scope.
-
-```csharp
-public sealed record RecurringJournalSchedule
-```
-
-Declared public members:
-
-| Declaration | Source | Summary |
-| --- | --- | --- |
-| <code>public RecurringJournalSchedule(string scheduleId, string templateId, LedgerBookKey ledgerKey, RecurringJournalCadence cadence, DateOnly anchorDate, string createdBy, DateTimeOffset createdAtUtc, IReadOnlyDictionary&lt;string, decimal&gt;? parameters = null, TimeOnly? postingTime = null, DateOnly? endsOn = null, LedgerLineDimensionSet? dimensions = null, string? description = null);</code> | [src/Meridian.Ledger/RecurringJournalSchedule.cs:24](../../../../src/Meridian.Ledger/RecurringJournalSchedule.cs#L24) |  |
-| <code>public string ScheduleId { get; }</code> | [src/Meridian.Ledger/RecurringJournalSchedule.cs:64](../../../../src/Meridian.Ledger/RecurringJournalSchedule.cs#L64) |  |
-| <code>public string TemplateId { get; }</code> | [src/Meridian.Ledger/RecurringJournalSchedule.cs:66](../../../../src/Meridian.Ledger/RecurringJournalSchedule.cs#L66) |  |
-| <code>public LedgerBookKey LedgerKey { get; }</code> | [src/Meridian.Ledger/RecurringJournalSchedule.cs:68](../../../../src/Meridian.Ledger/RecurringJournalSchedule.cs#L68) |  |
-| <code>public RecurringJournalCadence Cadence { get; }</code> | [src/Meridian.Ledger/RecurringJournalSchedule.cs:70](../../../../src/Meridian.Ledger/RecurringJournalSchedule.cs#L70) |  |
-| <code>public DateOnly AnchorDate { get; }</code> | [src/Meridian.Ledger/RecurringJournalSchedule.cs:72](../../../../src/Meridian.Ledger/RecurringJournalSchedule.cs#L72) |  |
-| <code>public string CreatedBy { get; }</code> | [src/Meridian.Ledger/RecurringJournalSchedule.cs:74](../../../../src/Meridian.Ledger/RecurringJournalSchedule.cs#L74) |  |
-| <code>public DateTimeOffset CreatedAtUtc { get; }</code> | [src/Meridian.Ledger/RecurringJournalSchedule.cs:76](../../../../src/Meridian.Ledger/RecurringJournalSchedule.cs#L76) |  |
-| <code>public IReadOnlyDictionary&lt;string, decimal&gt; Parameters { get; }</code> | [src/Meridian.Ledger/RecurringJournalSchedule.cs:78](../../../../src/Meridian.Ledger/RecurringJournalSchedule.cs#L78) |  |
-| <code>public TimeOnly PostingTime { get; }</code> | [src/Meridian.Ledger/RecurringJournalSchedule.cs:80](../../../../src/Meridian.Ledger/RecurringJournalSchedule.cs#L80) |  |
-| <code>public DateOnly? EndsOn { get; }</code> | [src/Meridian.Ledger/RecurringJournalSchedule.cs:82](../../../../src/Meridian.Ledger/RecurringJournalSchedule.cs#L82) |  |
-| <code>public LedgerLineDimensionSet? Dimensions { get; }</code> | [src/Meridian.Ledger/RecurringJournalSchedule.cs:84](../../../../src/Meridian.Ledger/RecurringJournalSchedule.cs#L84) |  |
-| <code>public string? Description { get; }</code> | [src/Meridian.Ledger/RecurringJournalSchedule.cs:86](../../../../src/Meridian.Ledger/RecurringJournalSchedule.cs#L86) |  |
-| <code>public DateOnly EffectiveDateFor(int occurrenceIndex);</code> | [src/Meridian.Ledger/RecurringJournalSchedule.cs:89](../../../../src/Meridian.Ledger/RecurringJournalSchedule.cs#L89) | The effective date of the zero-based occurrence occurrenceIndex. |
-| <code>public DateTimeOffset EffectiveAtUtcFor(int occurrenceIndex) =&gt; …;</code> | [src/Meridian.Ledger/RecurringJournalSchedule.cs:107](../../../../src/Meridian.Ledger/RecurringJournalSchedule.cs#L107) | The UTC posting instant for the zero-based occurrence occurrenceIndex. |
