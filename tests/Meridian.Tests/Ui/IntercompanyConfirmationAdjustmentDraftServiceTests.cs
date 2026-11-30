@@ -1,6 +1,7 @@
 using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Ledger;
 using Meridian.Contracts.Tenancy;
+using Meridian.FinancialOperations.Intercompany;
 using Meridian.Storage.Ledger;
 using Meridian.Tests.TestSupport;
 using Meridian.Ui.Shared.Services;
@@ -11,7 +12,8 @@ namespace Meridian.Tests.Ui;
 
 /// <summary>
 /// After the lender disputes June's pinned loan balance and a reviewer resolves it, the lender's controller pre-fills
-/// a correction in the ordinary journal workbench (DEC-IC-CONFIRM-003). The draft is never submitted or posted here.
+/// a correction in the ordinary journal workbench (DEC-IC-CONFIRM-003). FinancialOperations prepares the draft and the
+/// workbench saves it, as the endpoint does. The draft is never submitted or posted here.
 /// Synthetic fixture only.
 /// </summary>
 public sealed class IntercompanyConfirmationAdjustmentDraftServiceTests
@@ -106,7 +108,20 @@ public sealed class IntercompanyConfirmationAdjustmentDraftServiceTests
         => new(Guid.NewGuid(), IntercompanyBalanceConfirmationPartyDto.PartyOne, current.Version, current.BalanceDigest,
             IntercompanyAccountRoleDto.Receivable, amount, "a-suspense", MonthEnd);
 
-    private static (IntercompanyConfirmationAdjustmentDraftService Service, InMemoryManualJournalEntryDraftStore Drafts) Adjustments(
+    /// <summary>Prepares in FinancialOperations and saves through the workbench, exactly as the endpoint adapter does.</summary>
+    private sealed class Adjuster(IntercompanyConfirmationAdjustmentDraftService service, ManualJournalEntryWorkbenchService workbench)
+    {
+        public async Task<ManualJournalEntryDraftDto> CreateDraftAsync(string tenant, string? company, string actor, Guid confirmationId,
+            CreateIntercompanyConfirmationAdjustmentDraftRequest request)
+        {
+            var (draft, retained) = await service.PrepareAsync(tenant, company, actor, confirmationId, request);
+            return retained ? draft : await workbench.SaveAutomatedDraftAsync(new(draft, actor,
+                IntercompanyConfirmationAdjustmentDraftService.SourcePrefix + draft.JournalEntryId.ToString("D"),
+                LedgerBookId: draft.LedgerBookId, TenantId: tenant, CompanyId: company), default);
+        }
+    }
+
+    private static (Adjuster Service, InMemoryManualJournalEntryDraftStore Drafts) Adjustments(
         IntercompanyBalanceConfirmationFixture fixture)
     {
         IReadOnlyList<LedgerAccountingPeriod> periods = [new LedgerAccountingPeriod(Guid.NewGuid(), LenderBook, 2026, 6, "June", new(2026, 6, 1), MonthEnd, "Open", At, null, 1)];
@@ -130,7 +145,7 @@ public sealed class IntercompanyConfirmationAdjustmentDraftServiceTests
             .Returns(new AccountingConfigurationWorkspaceDto("lender-fund", LenderBook, default, "v1", At, [], chart, [], [], [], []));
         var drafts = new InMemoryManualJournalEntryDraftStore();
         var workbench = new ManualJournalEntryWorkbenchService(drafts, configuration, new InMemoryAccountingActionAuditStore());
-        return (new IntercompanyConfirmationAdjustmentDraftService(fixture.Service, fixture.Journals, bindings,
-            configuration, drafts, workbench), drafts);
+        return (new Adjuster(new IntercompanyConfirmationAdjustmentDraftService(fixture.Service, fixture.Journals, bindings,
+            configuration, drafts), workbench), drafts);
     }
 }

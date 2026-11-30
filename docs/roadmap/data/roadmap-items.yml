@@ -3679,7 +3679,7 @@ items:
       - type: source
         path: src/Meridian.Storage/Ledger/Migrations/V_ledger_087__intercompany_confirmation_party_companies.sql
       - type: source
-        path: src/Meridian.Ui.Shared/Services/IntercompanyConfirmationAdjustmentDraftService.cs
+        path: src/Meridian.FinancialOperations/Intercompany/IntercompanyConfirmationAdjustmentDraftService.cs
       - type: test
         path: tests/Meridian.Tests/FinancialOperations/Intercompany/IntercompanyBalanceConfirmationCrossCompanyTests.cs
       - type: test

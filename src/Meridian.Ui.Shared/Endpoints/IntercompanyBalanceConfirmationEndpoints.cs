@@ -63,7 +63,8 @@ public static class IntercompanyBalanceConfirmationEndpoints
         app.MapPost(Route + "/{confirmationId:guid}/adjustment-drafts", async (Guid confirmationId, HttpContext context) =>
         {
             var service = context.RequestServices.GetService<IntercompanyConfirmationAdjustmentDraftService>();
-            if (service is null)
+            var workbench = context.RequestServices.GetService<ManualJournalEntryWorkbenchService>();
+            if (service is null || workbench is null)
                 return Results.Problem("Intercompany adjustment drafting is unavailable.", statusCode: 503);
             if (!EndpointAuthorization.TryResolveActor(context, out var actor))
                 return Results.Unauthorized();
@@ -72,8 +73,15 @@ public static class IntercompanyBalanceConfirmationEndpoints
             {
                 var request = await context.Request.ReadFromJsonAsync<CreateIntercompanyConfirmationAdjustmentDraftRequest>(options,
                     context.RequestAborted).ConfigureAwait(false) ?? throw new ArgumentException("An adjustment request is required.");
-                return Results.Json(await service.CreateDraftAsync(scope.TenantId!, scope.CompanyId, actor, confirmationId, request,
-                    context.RequestAborted).ConfigureAwait(false), options);
+                // FinancialOperations prepares the draft; this adapter only saves it through the journal workbench.
+                var (draft, retained) = await service.PrepareAsync(scope.TenantId!, scope.CompanyId, actor, confirmationId, request,
+                    context.RequestAborted).ConfigureAwait(false);
+                if (!retained)
+                    draft = await workbench.SaveAutomatedDraftAsync(new(draft, actor,
+                        IntercompanyConfirmationAdjustmentDraftService.SourcePrefix + draft.JournalEntryId.ToString("D"),
+                        LedgerBookId: draft.LedgerBookId, TenantId: scope.TenantId, CompanyId: scope.CompanyId),
+                        context.RequestAborted).ConfigureAwait(false);
+                return Results.Json(draft, options);
             }
             catch (Exception error) when (error is UnauthorizedAccessException or Meridian.Contracts.Tenancy.TenantScopeRejectedException)
             { return EndpointHelpers.Forbidden(); }

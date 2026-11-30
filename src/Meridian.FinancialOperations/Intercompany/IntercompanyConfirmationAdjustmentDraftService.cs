@@ -2,29 +2,34 @@ using System.Globalization;
 using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Ledger;
-using Meridian.FinancialOperations.Intercompany;
 using Meridian.Storage.Ledger;
 
-namespace Meridian.Ui.Shared.Services;
+namespace Meridian.FinancialOperations.Intercompany;
 
 /// <summary>
 /// Pre-fills an ordinary journal-workbench draft that corrects one side of a reciprocal balance after its dispute was
 /// resolved (DEC-IC-CONFIRM-003). The intercompany leg carries the approved profile's exact agreement, mapping and
 /// transaction identities so the posting authority accepts it and the balance schedule attributes it to the pair; the
-/// offset is an operator-chosen non-intercompany account. Nothing is submitted, approved or posted here: the draft
-/// enters the side's ordinary maker-checker review, and once it posts the balances are proposed again.
+/// offset is an operator-chosen non-intercompany account. This type only prepares the draft; the host saves it through
+/// the ordinary journal workbench, and nothing is submitted, approved or posted here. The draft enters the side's
+/// maker-checker review, and once it posts the balances are proposed again.
 /// </summary>
 public sealed class IntercompanyConfirmationAdjustmentDraftService(IntercompanyBalanceConfirmationService confirmations,
     ILedgerJournalStore journals, IIntercompanyAccountBindingStore bindings, IAccountingConfigurationService configuration,
-    IManualJournalEntryDraftStore drafts, ManualJournalEntryWorkbenchService workbench, TimeProvider? time = null)
+    IManualJournalEntryDraftStore drafts, TimeProvider? time = null)
 {
     /// <summary>The retry-stable idempotency prefix that marks a draft as prepared from a resolved confirmation dispute.</summary>
     public const string SourcePrefix = "intercompany-confirmation-adjustment:";
 
     private readonly TimeProvider _clock = time ?? TimeProvider.System;
 
-    public async Task<ManualJournalEntryDraftDto> CreateDraftAsync(string tenantId, string? companyId, string actor, Guid confirmationId,
-        CreateIntercompanyConfirmationAdjustmentDraftRequest request, CancellationToken ct = default)
+    /// <summary>
+    /// Validates the request against the resolved confirmation and returns the draft to save. When the deterministic
+    /// draft for this side and resolution is already retained, it is returned with <c>AlreadyRetained</c> set and must
+    /// not be saved again: reviewer edits, decisions and posting are never overwritten.
+    /// </summary>
+    public async Task<(ManualJournalEntryDraftDto Draft, bool AlreadyRetained)> PrepareAsync(string tenantId, string? companyId,
+        string actor, Guid confirmationId, CreateIntercompanyConfirmationAdjustmentDraftRequest request, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
         if (string.IsNullOrWhiteSpace(actor))
@@ -58,7 +63,7 @@ public sealed class IntercompanyConfirmationAdjustmentDraftService(IntercompanyB
             if (existing.LedgerBookId != book.LedgerBookId || existing.TreasuryContext?.IdempotencyKey?.StartsWith(SourcePrefix, StringComparison.Ordinal) != true)
                 throw new InvalidOperationException("The deterministic adjustment identity already retains a different journal.");
             // One adjustment per side per resolution; reviewer edits, decisions and posting are never overwritten.
-            return existing;
+            return (existing, true);
         }
 
         var profile = await confirmations.EffectiveProfileAsync(tenantId, current.AccountingArrangementId, request.AccountingDate, ct).ConfigureAwait(false)
@@ -125,8 +130,7 @@ public sealed class IntercompanyConfirmationAdjustmentDraftService(IntercompanyB
             book.BaseCurrency, memo, actor, now, now, 1, lines, links, [],
             TreasuryContext: new(request.AccountingDate, SourcePrefix + draftId.ToString("D")),
             TenantId: tenantId, CompanyId: companyId);
-        return await workbench.SaveAutomatedDraftAsync(new(draft, actor, SourcePrefix + draftId.ToString("D"),
-            LedgerBookId: book.LedgerBookId, TenantId: tenantId, CompanyId: companyId), ct).ConfigureAwait(false);
+        return (draft, false);
     }
 
     /// <summary>One adjustment identity per confirmation, side and resolution.</summary>

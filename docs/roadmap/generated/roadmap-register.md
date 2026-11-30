@@ -3060,7 +3060,7 @@ W12-ICCONFIRM-001: accepted; health green; evidence complete. Accepted by the re
 - Evidence: [src/Meridian.Wpf/Views/IntercompanyBalanceConfirmationControl.xaml](../../../src/Meridian.Wpf/Views/IntercompanyBalanceConfirmationControl.xaml)
 - Evidence: [docs/adr/035-intercompany-confirmation-cross-company-and-adjustments.md](../../adr/035-intercompany-confirmation-cross-company-and-adjustments.md)
 - Evidence: [src/Meridian.Storage/Ledger/Migrations/V_ledger_087__intercompany_confirmation_party_companies.sql](../../../src/Meridian.Storage/Ledger/Migrations/V_ledger_087__intercompany_confirmation_party_companies.sql)
-- Evidence: [src/Meridian.Ui.Shared/Services/IntercompanyConfirmationAdjustmentDraftService.cs](../../../src/Meridian.Ui.Shared/Services/IntercompanyConfirmationAdjustmentDraftService.cs)
+- Evidence: [src/Meridian.FinancialOperations/Intercompany/IntercompanyConfirmationAdjustmentDraftService.cs](../../../src/Meridian.FinancialOperations/Intercompany/IntercompanyConfirmationAdjustmentDraftService.cs)
 - Evidence: [tests/Meridian.Tests/FinancialOperations/Intercompany/IntercompanyBalanceConfirmationCrossCompanyTests.cs](../../../tests/Meridian.Tests/FinancialOperations/Intercompany/IntercompanyBalanceConfirmationCrossCompanyTests.cs)
 - Evidence: [tests/Meridian.Tests/Ui/IntercompanyConfirmationAdjustmentDraftServiceTests.cs](../../../tests/Meridian.Tests/Ui/IntercompanyConfirmationAdjustmentDraftServiceTests.cs)
 - Evidence: [tests/Meridian.Ui.Tests/Services/IntercompanyBalanceConfirmationWorkspaceTests.cs](../../../tests/Meridian.Ui.Tests/Services/IntercompanyBalanceConfirmationWorkspaceTests.cs)
