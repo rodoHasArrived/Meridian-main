@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-30T21:24:59Z",
+  "generatedAt": "2026-11-30T22:04:27Z",
   "generatorVersion": "1.1",
   "repositoryRoot": "Meridian-main",
   "subsystems": [
@@ -3646,10 +3646,138 @@
     {
       "path": "src/Meridian.Ui.Shared/Services/WorkstationServiceCollectionExtensions.cs",
       "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-11-30T13:01:32-07:00",
-      "lastCommit": "86f13a48",
-      "lastSummary": "Strategy version comparison beside the promotion checklist; map 15 strategy/OMS/execution proposals to slices (#3840)",
-      "touches": 24
+      "lastModified": "2026-11-30T14:50:38-07:00",
+      "lastCommit": "d57b6ccd",
+      "lastSummary": "Intercompany confirmation: cross-company pairs and adjustment drafts from resolved disputes (#3765)",
+      "touches": 25
+    },
+    {
+      "path": "src/Meridian.FinancialOperations/Intercompany/IntercompanyBalanceConfirmationService.cs",
+      "subsystem": "Unmapped",
+      "lastModified": "2026-11-30T14:50:38-07:00",
+      "lastCommit": "d57b6ccd",
+      "lastSummary": "Intercompany confirmation: cross-company pairs and adjustment drafts from resolved disputes (#3765)",
+      "touches": 12
+    },
+    {
+      "path": "src/Meridian.Ui.Services/Services/Accounting/IntercompanyBalanceConfirmationWorkspace.cs",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-11-30T14:50:38-07:00",
+      "lastCommit": "d57b6ccd",
+      "lastSummary": "Intercompany confirmation: cross-company pairs and adjustment drafts from resolved disputes (#3765)",
+      "touches": 12
+    },
+    {
+      "path": "src/Meridian.Ui/dashboard/src/lib/api/entity-operations.api.ts",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-11-30T14:50:38-07:00",
+      "lastCommit": "d57b6ccd",
+      "lastSummary": "Intercompany confirmation: cross-company pairs and adjustment drafts from resolved disputes (#3765)",
+      "touches": 12
+    },
+    {
+      "path": "src/Meridian.Ui/dashboard/src/screens/accounting-screen.entity-confirmations.test.tsx",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-11-30T14:50:38-07:00",
+      "lastCommit": "d57b6ccd",
+      "lastSummary": "Intercompany confirmation: cross-company pairs and adjustment drafts from resolved disputes (#3765)",
+      "touches": 12
+    },
+    {
+      "path": "src/Meridian.Ui/dashboard/src/screens/accounting-screen.entity-confirmations.tsx",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-11-30T14:50:38-07:00",
+      "lastCommit": "d57b6ccd",
+      "lastSummary": "Intercompany confirmation: cross-company pairs and adjustment drafts from resolved disputes (#3765)",
+      "touches": 12
+    },
+    {
+      "path": "src/Meridian.Ui/dashboard/src/types/intercompany-confirmations.ts",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-11-30T14:50:38-07:00",
+      "lastCommit": "d57b6ccd",
+      "lastSummary": "Intercompany confirmation: cross-company pairs and adjustment drafts from resolved disputes (#3765)",
+      "touches": 12
+    },
+    {
+      "path": "src/Meridian.Wpf/Views/IntercompanyBalanceConfirmationControl.xaml",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-11-30T14:50:38-07:00",
+      "lastCommit": "d57b6ccd",
+      "lastSummary": "Intercompany confirmation: cross-company pairs and adjustment drafts from resolved disputes (#3765)",
+      "touches": 12
+    },
+    {
+      "path": "src/Meridian.Contracts/Ledger/IntercompanyBalanceConfirmationDtos.cs",
+      "subsystem": "Host and Composition",
+      "lastModified": "2026-11-30T14:50:38-07:00",
+      "lastCommit": "d57b6ccd",
+      "lastSummary": "Intercompany confirmation: cross-company pairs and adjustment drafts from resolved disputes (#3765)",
+      "touches": 11
+    },
+    {
+      "path": "src/Meridian.FinancialOperations/Intercompany/IntercompanyBalanceConfirmationRules.cs",
+      "subsystem": "Unmapped",
+      "lastModified": "2026-11-30T14:50:38-07:00",
+      "lastCommit": "d57b6ccd",
+      "lastSummary": "Intercompany confirmation: cross-company pairs and adjustment drafts from resolved disputes (#3765)",
+      "touches": 11
+    },
+    {
+      "path": "src/Meridian.Storage/Ledger/FileIntercompanyBalanceConfirmationStore.cs",
+      "subsystem": "Providers and Storage",
+      "lastModified": "2026-11-30T14:50:38-07:00",
+      "lastCommit": "d57b6ccd",
+      "lastSummary": "Intercompany confirmation: cross-company pairs and adjustment drafts from resolved disputes (#3765)",
+      "touches": 11
+    },
+    {
+      "path": "src/Meridian.Storage/Ledger/PostgresIntercompanyBalanceConfirmationStore.cs",
+      "subsystem": "Providers and Storage",
+      "lastModified": "2026-11-30T14:50:38-07:00",
+      "lastCommit": "d57b6ccd",
+      "lastSummary": "Intercompany confirmation: cross-company pairs and adjustment drafts from resolved disputes (#3765)",
+      "touches": 11
+    },
+    {
+      "path": "src/Meridian.Ui.Shared/Endpoints/IntercompanyBalanceConfirmationEndpoints.cs",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-11-30T14:50:38-07:00",
+      "lastCommit": "d57b6ccd",
+      "lastSummary": "Intercompany confirmation: cross-company pairs and adjustment drafts from resolved disputes (#3765)",
+      "touches": 11
+    },
+    {
+      "path": "src/Meridian.FinancialOperations/Intercompany/IntercompanyConfirmationAdjustmentDraftService.cs",
+      "subsystem": "Unmapped",
+      "lastModified": "2026-11-30T14:50:38-07:00",
+      "lastCommit": "d57b6ccd",
+      "lastSummary": "Intercompany confirmation: cross-company pairs and adjustment drafts from resolved disputes (#3765)",
+      "touches": 1
+    },
+    {
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_087__intercompany_confirmation_party_companies.sql",
+      "subsystem": "Providers and Storage",
+      "lastModified": "2026-11-30T14:50:38-07:00",
+      "lastCommit": "d57b6ccd",
+      "lastSummary": "Intercompany confirmation: cross-company pairs and adjustment drafts from resolved disputes (#3765)",
+      "touches": 1
+    },
+    {
+      "path": "src/Meridian.Ui.Services/Services/Accounting/IntercompanyBalanceConfirmationWorkspace.Adjustments.cs",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-11-30T14:50:38-07:00",
+      "lastCommit": "d57b6ccd",
+      "lastSummary": "Intercompany confirmation: cross-company pairs and adjustment drafts from resolved disputes (#3765)",
+      "touches": 1
+    },
+    {
+      "path": "src/Meridian.Ui.Services/Services/Accounting/WorkstationIntercompanyAgreementApiClient.ConfirmationAdjustments.cs",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-11-30T14:50:38-07:00",
+      "lastCommit": "d57b6ccd",
+      "lastSummary": "Intercompany confirmation: cross-company pairs and adjustment drafts from resolved disputes (#3765)",
+      "touches": 1
     },
     {
       "path": "src/Meridian.Contracts/Api/UiApiRoutes.cs",
@@ -3682,134 +3810,6 @@
       "lastCommit": "86f13a48",
       "lastSummary": "Strategy version comparison beside the promotion checklist; map 15 strategy/OMS/execution proposals to slices (#3840)",
       "touches": 13
-    },
-    {
-      "path": "src/Meridian.Contracts/Workstation/StrategyVersionDiffDtos.cs",
-      "subsystem": "Host and Composition",
-      "lastModified": "2026-11-30T13:01:32-07:00",
-      "lastCommit": "86f13a48",
-      "lastSummary": "Strategy version comparison beside the promotion checklist; map 15 strategy/OMS/execution proposals to slices (#3840)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Strategies/Artifacts/StrategyArtifactDiff.cs",
-      "subsystem": "Execution, Risk, and Strategies",
-      "lastModified": "2026-11-30T13:01:32-07:00",
-      "lastCommit": "86f13a48",
-      "lastSummary": "Strategy version comparison beside the promotion checklist; map 15 strategy/OMS/execution proposals to slices (#3840)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Strategies/Services/StrategyVersionDiffService.cs",
-      "subsystem": "Execution, Risk, and Strategies",
-      "lastModified": "2026-11-30T13:01:32-07:00",
-      "lastCommit": "86f13a48",
-      "lastSummary": "Strategy version comparison beside the promotion checklist; map 15 strategy/OMS/execution proposals to slices (#3840)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/src/screens/strategy-screen.version-diff.test.tsx",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-11-30T13:01:32-07:00",
-      "lastCommit": "86f13a48",
-      "lastSummary": "Strategy version comparison beside the promotion checklist; map 15 strategy/OMS/execution proposals to slices (#3840)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/src/screens/strategy-screen.version-diff.tsx",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-11-30T13:01:32-07:00",
-      "lastCommit": "86f13a48",
-      "lastSummary": "Strategy version comparison beside the promotion checklist; map 15 strategy/OMS/execution proposals to slices (#3840)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Application/SecurityMaster/SecurityMasterCashFlowService.Context.cs",
-      "subsystem": "Host and Composition",
-      "lastModified": "2026-11-30T12:11:29-07:00",
-      "lastCommit": "a3a0e618",
-      "lastSummary": "Security Master: refuse mixed-currency legs on the legacy cash-flow projection (#3841)",
-      "touches": 14
-    },
-    {
-      "path": "src/Meridian.Application/SecurityMaster/SecurityMasterCashFlowService.cs",
-      "subsystem": "Host and Composition",
-      "lastModified": "2026-11-30T12:11:29-07:00",
-      "lastCommit": "a3a0e618",
-      "lastSummary": "Security Master: refuse mixed-currency legs on the legacy cash-flow projection (#3841)",
-      "touches": 14
-    },
-    {
-      "path": "src/Meridian.Contracts/SecurityMaster/SecurityMasterCashFlow.cs",
-      "subsystem": "Host and Composition",
-      "lastModified": "2026-11-30T12:11:29-07:00",
-      "lastCommit": "a3a0e618",
-      "lastSummary": "Security Master: refuse mixed-currency legs on the legacy cash-flow projection (#3841)",
-      "touches": 12
-    },
-    {
-      "path": "src/Meridian.Contracts/SecurityMaster/SecurityInterestSupport.cs",
-      "subsystem": "Host and Composition",
-      "lastModified": "2026-11-30T12:11:29-07:00",
-      "lastCommit": "a3a0e618",
-      "lastSummary": "Security Master: refuse mixed-currency legs on the legacy cash-flow projection (#3841)",
-      "touches": 11
-    },
-    {
-      "path": "src/Meridian.Contracts/SecurityMaster/StructuredCashFlowTermsResolver.cs",
-      "subsystem": "Host and Composition",
-      "lastModified": "2026-11-30T12:11:29-07:00",
-      "lastCommit": "a3a0e618",
-      "lastSummary": "Security Master: refuse mixed-currency legs on the legacy cash-flow projection (#3841)",
-      "touches": 11
-    },
-    {
-      "path": "src/Meridian.Contracts/Workstation/StrategyRunReadModels.cs",
-      "subsystem": "Host and Composition",
-      "lastModified": "2026-11-30T11:13:35-07:00",
-      "lastCommit": "af45d0f0",
-      "lastSummary": "Make settings and run assumptions truthful; effective configuration in browser and WPF (#3836)",
-      "touches": 12
-    },
-    {
-      "path": "src/Meridian.Strategies/Services/StrategyRunReadService.cs",
-      "subsystem": "Execution, Risk, and Strategies",
-      "lastModified": "2026-11-30T11:13:35-07:00",
-      "lastCommit": "af45d0f0",
-      "lastSummary": "Make settings and run assumptions truthful; effective configuration in browser and WPF (#3836)",
-      "touches": 12
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/src/screens/settings-route-state.ts",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-11-30T11:13:35-07:00",
-      "lastCommit": "af45d0f0",
-      "lastSummary": "Make settings and run assumptions truthful; effective configuration in browser and WPF (#3836)",
-      "touches": 12
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/src/screens/settings-screen.tsx",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-11-30T11:13:35-07:00",
-      "lastCommit": "af45d0f0",
-      "lastSummary": "Make settings and run assumptions truthful; effective configuration in browser and WPF (#3836)",
-      "touches": 12
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/src/screens/strategy-screen.view-model.test.ts",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-11-30T11:13:35-07:00",
-      "lastCommit": "af45d0f0",
-      "lastSummary": "Make settings and run assumptions truthful; effective configuration in browser and WPF (#3836)",
-      "touches": 12
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/src/screens/strategy-screen.view-model.ts",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-11-30T11:13:35-07:00",
-      "lastCommit": "af45d0f0",
-      "lastSummary": "Make settings and run assumptions truthful; effective configuration in browser and WPF (#3836)",
-      "touches": 12
     }
   ],
   "recentChangesWindowDays": 14,
