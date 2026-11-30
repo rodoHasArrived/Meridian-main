@@ -119,7 +119,7 @@ if [[ ${#regen_refs[@]} -gt 0 ]]; then
     stamp_file="artifacts/maintained-generation/stamp.json"
     stamped_tree=""
     if [[ -f "$stamp_file" ]]; then
-      stamped_tree="$(sed -n 's/.*"tree": *"\([0-9a-f]*\)".*/\1/p' "$stamp_file" | head -n 1)"
+      stamped_tree="$(sed -n '/"tree"/{s/.*"tree": *"\([0-9a-f]*\)".*/\1/p;q;}' "$stamp_file")"
     fi
     for entry in "${regen_refs[@]}"; do
       ref="${entry% *}"
