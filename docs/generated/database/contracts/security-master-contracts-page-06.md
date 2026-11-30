@@ -2,7 +2,7 @@
 
 # `security-master-contracts` data objects - page 6 of 8
 
-Objects 401-480 of 631. References crossing pages remain available in the dependency manifest.
+Objects 401-480 of 632. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
@@ -421,16 +421,13 @@ classDiagram
     class Meridian_Contracts_SecurityMaster_SecurityInterestSupport["SecurityInterestSupport"] {
         +SecurityCashFlowBlockerDto NegativeInterestBlocker
     }
+    class Meridian_Contracts_SecurityMaster_SecurityLegCurrencySupport["SecurityLegCurrencySupport"] {
+    }
     class Meridian_Contracts_SecurityMaster_SecurityListItemBinding["SecurityListItemBinding"] {
         +string Key
         +string Member
     }
     class Meridian_Contracts_SecurityMaster_SecurityListingIdentity["SecurityListingIdentity"] {
-    }
-    class Meridian_Contracts_SecurityMaster_SecurityListingIdentityFinding["SecurityListingIdentityFinding"] {
-        +string Code
-        +string FieldPath
-        +string Message
     }
     Meridian_Contracts_SecurityMaster_SecurityCashFlowCalculationReceipt --> Meridian_Contracts_SecurityMaster_SecurityCashFlowSourceDto
     Meridian_Contracts_SecurityMaster_SecurityCashFlowCalculationReceipt --> Meridian_Contracts_SecurityMaster_SecurityDetailDto

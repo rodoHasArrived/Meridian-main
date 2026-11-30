@@ -106,7 +106,8 @@ dotnet run --project src/Meridian/Meridian.csproj -- --show-config
 `--validate-config` runs the `AppConfig` validator after configuration normalization and
 environment overrides. It does not start provider sessions, connect to PostgreSQL, validate every
 host service, or prove startup viability. For a running desktop API, `GET /api/config/effective`
-returns selected settings and recognized environment-source annotations; use the actual host URL
+returns selected settings as the host resolves them (file, environment overlay file, and recognized
+`MDC_*` overrides), with each value's source and any replaced value; use the actual host URL
 and the authentication described in [API Reference](api-reference.md#authentication). It is not an
 inventory of every host configuration value. Use the [operator preflight](../operators/preflight-checklist.md)
 for runtime and persistence checks.

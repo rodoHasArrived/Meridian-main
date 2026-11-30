@@ -867,6 +867,103 @@ public sealed partial class SecurityMasterCashFlowServiceTests
         ShouldBeBlockedOnAnUndeclaredLegRate(projection!, "fixedRate = 0.041");
     }
 
+    [Fact]
+    public async Task GetProjectionAsync_SwapLegsInDifferentCurrencies_AreBlockedInsteadOfNetted()
+    {
+        // Receive 4% on USD 1,000,000 and pay 2% on EUR 900,000, semi-annual 30/360, principal
+        // exchanged. Netting the amounts as plain numbers gives 20,000 - 9,000 = 11,000 of interest and
+        // 100,000 of principal in no currency at all; a USD amount minus a EUR amount needs an FX rate.
+        var securityId = Guid.Parse("aaaaaaaa-1111-2222-3333-aaaaaaaaaaaa");
+        var effectiveDate = WholePeriodIssueDate();
+        var service = BuildService(
+            StoreWith(securityId, StructuredCashFlowSourceKind.CalculatedBullet),
+            SwapQueryWith(securityId, CrossCurrencySwapTerms(effectiveDate, payCurrency: "EUR")));
+
+        var projection = await service.GetProjectionAsync(securityId, StructuredCashFlowScenario.Base);
+
+        projection.Should().NotBeNull();
+        projection!.Blocker.Should().NotBeNull();
+        projection.Blocker!.Code.Should().Be(SecurityLegCurrencySupport.MixedCurrencyLegs);
+        projection.BlockedReason.Should().Be(projection.Blocker.Reason)
+            .And.Contain("'receive-usd' is in USD").And.Contain("'pay-eur' is in EUR");
+        projection.Schedule.Should().BeEmpty();
+        projection.LegSchedules.Should().BeNull();
+        StructuredCashFlowLedgerGate.EvaluateBlockReason(projection).Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task GetProjectionAsync_SwapLegsInOneCurrency_StillNetReceiveMinusPay()
+    {
+        // The same structure with both legs in USD is unaffected: 20,000 - 9,000 of interest per half
+        // year, and 1,000,000 - 900,000 of principal at maturity.
+        var securityId = Guid.Parse("aaaaaaaa-1111-2222-3333-bbbbbbbbbbbb");
+        var effectiveDate = WholePeriodIssueDate();
+        var service = BuildService(
+            StoreWith(securityId, StructuredCashFlowSourceKind.CalculatedBullet),
+            SwapQueryWith(securityId, CrossCurrencySwapTerms(effectiveDate, payCurrency: "usd")));
+
+        var projection = await service.GetProjectionAsync(securityId, StructuredCashFlowScenario.Base);
+
+        projection.Should().NotBeNull();
+        projection!.BlockedReason.Should().BeNull();
+        projection.Blocker.Should().BeNull();
+        projection.LegSchedules.Should().HaveCount(2);
+        projection.Schedule.Select(static row => row.InterestAmount).Should().Equal(11_000m, 11_000m);
+        projection.Schedule.Select(static row => row.PrincipalAmount).Should().Equal(0m, 100_000m);
+    }
+
+    [Fact]
+    public async Task CapturedReceiptOfMixedCurrencyLegs_RetainsTheRefusalAndReplaysIt()
+    {
+        var securityId = Guid.Parse("aaaaaaaa-1111-2222-3333-cccccccccccc");
+        var service = BuildService(
+            StoreWith(securityId, StructuredCashFlowSourceKind.CalculatedBullet),
+            SwapQueryWith(securityId, CrossCurrencySwapTerms(WholePeriodIssueDate(), payCurrency: "EUR")));
+
+        var receipt = await service.CaptureProjectionAsync(
+            securityId, StructuredCashFlowScenario.Base, new Meridian.Contracts.FixedIncome.BondCalculationContext(DateTimeOffset.UtcNow));
+
+        receipt.Should().NotBeNull();
+        receipt!.Projection.Blocker!.Code.Should().Be(SecurityLegCurrencySupport.MixedCurrencyLegs);
+        receipt.Projection.Schedule.Should().BeEmpty();
+        var replay = await service.ReplayProjectionAsync(receipt);
+        replay.Blocker.Should().Be(receipt.Projection.Blocker);
+        replay.Schedule.Should().BeEmpty();
+    }
+
+    private static JsonElement CrossCurrencySwapTerms(DateOnly effectiveDate, string payCurrency)
+        => JsonSerializer.SerializeToElement(new
+        {
+            // Terms version 4 with a declared record unit, so the leg rates resolve and the walk reaches netting.
+            // A declared flat family, as the receipt capture path requires of live terms.
+            termsFormat = "flat",
+            assetClassTermsVersion = 4,
+            rateUnit = "Fraction",
+            effectiveDate,
+            maturityDate = effectiveDate.AddYears(1),
+            legs = new object[]
+            {
+                new
+                {
+                    legId = "receive-usd", legType = "Fixed", currency = "USD", direction = "Receive", fixedRate = 0.04m,
+                    notional = 1_000_000m, paymentFrequency = "SemiAnnual", dayCount = "30/360", exchangesPrincipal = true
+                },
+                new
+                {
+                    legId = "pay-eur", legType = "Fixed", currency = payCurrency, direction = "Pay", fixedRate = 0.02m,
+                    notional = 900_000m, paymentFrequency = "SemiAnnual", dayCount = "30/360", exchangesPrincipal = true
+                }
+            }
+        });
+
+    private static SecurityMasterQueryContract SwapQueryWith(Guid securityId, JsonElement assetSpecificTerms)
+    {
+        var query = Substitute.For<SecurityMasterQueryContract>();
+        query.GetByIdAsync(securityId, Arg.Any<CancellationToken>())
+            .Returns(BuildSecurity(securityId, assetSpecificTerms) with { AssetClass = "Swap" });
+        return query;
+    }
+
     // The exact D3 block for an undeclared leg rate on these Bond rows.
     private static void ShouldBeBlockedOnAnUndeclaredLegRate(StructuredCashFlowProjectionDto projection, string field)
     {
