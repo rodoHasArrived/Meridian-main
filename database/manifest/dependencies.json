@@ -18958,6 +18958,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.ExecutionAssumptionChange"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.ExpectedAccountingEventDto"
     },
     {
@@ -61048,6 +61054,12 @@
       "kind": "contract-reference",
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.StrategyRunDiff",
+      "target": "contract:Meridian.Contracts.Workstation.ExecutionAssumptionChange"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategyRunDiff",
       "target": "contract:Meridian.Contracts.Workstation.MetricsDiff"
     },
     {
@@ -73796,7 +73808,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "ad4ece7a215a033be44590c4c4f72787131bf7b7cd25e7b48703d94349caa53b",
+  "fingerprint": "d79d8c84464e7a47670f89aca7bcb23e5f77e5acc5cd5b52fe23c371fb3daed8",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -92804,6 +92816,12 @@
       "label": "Meridian.Contracts.Workstation.EvidenceVaultRequestListQueryDto"
     },
     {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Workstation.ExecutionAssumptionChange",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.ExecutionAssumptionChange"
+    },
+    {
       "classification": "dto",
       "id": "contract:Meridian.Contracts.Workstation.ExpectedAccountingEventDto",
       "kind": "contract-type",
@@ -108637,11 +108655,11 @@
     }
   ],
   "summary": {
-    "contract_references": 4494,
-    "contract_set_memberships": 5962,
-    "edges": 12259,
+    "contract_references": 4495,
+    "contract_set_memberships": 5963,
+    "edges": 12261,
     "foreign_keys": 225,
     "logical_references": 6,
-    "nodes": 6062
+    "nodes": 6063
   }
 }
