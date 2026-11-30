@@ -73,7 +73,7 @@ public sealed class EffectiveConfigurationProjectionTests
         entries["pipeline.finalFlushTimeoutSeconds"].Value.Should().Be("90");
         entries["pipeline.finalFlushTimeoutSeconds"].Source.Should().Be("overlay:appsettings.Staging.json");
         entries["pipeline.finalFlushTimeoutSeconds"].OverriddenValue.Should().Be("30");
-        entries["backfill.enabled"].Source.Should().Be("default", "unchanged settings keep their file or default source");
+        entries["symbols.count"].Source.Should().Be("default", "unchanged settings keep their file or default source");
     }
 
     [Fact]
