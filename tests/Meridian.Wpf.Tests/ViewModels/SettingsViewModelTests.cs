@@ -1,9 +1,12 @@
+using System.Globalization;
 using Meridian.Contracts.Configuration;
 using Meridian.Wpf.Services;
 using Meridian.Wpf.Tests.Support;
 using Meridian.Wpf.ViewModels;
 using CredentialState = Meridian.Ui.Services.Services.CredentialState;
 using ProviderCredentialStatus = Meridian.Ui.Services.Services.ProviderCredentialStatus;
+using SimpleStatus = Meridian.Ui.Services.Services.SimpleStatus;
+using StatusProviderInfo = Meridian.Ui.Services.Services.StatusProviderInfo;
 
 namespace Meridian.Wpf.Tests.ViewModels;
 
@@ -109,6 +112,60 @@ public sealed class SettingsViewModelTests
         summary.Text.Should().Be("Unavailable");
         summary.Tone.Should().Be(SettingsViewModel.CredentialSummaryTone.Unknown);
         summary.LastVerifiedAt.Should().BeNull();
+    }
+
+    [Fact]
+    public void SystemStatus_DoesNotHardCodeCollectorOrSyncTime()
+    {
+        var viewModelSource = File.ReadAllText(RunMatUiAutomationFacade.GetRepoFilePath(@"src\Meridian.Wpf\ViewModels\SettingsViewModel.cs"));
+
+        viewModelSource.Should().NotContain("\"2 min ago\"");
+        viewModelSource.Should().NotContain("CollectorStatusText = \"Running\"");
+    }
+
+    [Fact]
+    public void DescribeCollectorStatus_UnreachableHost_IsNeverReportedAsRunning()
+    {
+        var description = SettingsViewModel.DescribeCollectorStatus(null);
+
+        description.CollectorText.Should().Be("Host unreachable");
+        description.Tone.Should().Be(SettingsViewModel.SystemStatusTone.Failed);
+        description.LastSyncText.Should().Be("Unknown");
+    }
+
+    [Fact]
+    public void DescribeCollectorStatus_ConnectedProvider_ReportsProviderAndLastMessageTime()
+    {
+        var receivedAt = new DateTimeOffset(2026, 11, 30, 18, 5, 0, TimeSpan.Zero);
+        var description = SettingsViewModel.DescribeCollectorStatus(new SimpleStatus
+        {
+            Provider = new StatusProviderInfo { ActiveProvider = "Alpaca", IsConnected = true, LastMessageReceivedAt = receivedAt }
+        });
+
+        description.CollectorText.Should().Be("Running · Alpaca");
+        description.Tone.Should().Be(SettingsViewModel.SystemStatusTone.Healthy);
+        description.LastSyncText.Should().Be(receivedAt.ToLocalTime().ToString("g", CultureInfo.CurrentCulture));
+    }
+
+    [Fact]
+    public void DescribeCollectorStatus_DisconnectedOrReconnecting_NeedsAttentionAndNeverInventsASyncTime()
+    {
+        var disconnected = SettingsViewModel.DescribeCollectorStatus(new SimpleStatus
+        {
+            Provider = new StatusProviderInfo { ActiveProvider = "Polygon", IsConnected = false }
+        });
+        var reconnecting = SettingsViewModel.DescribeCollectorStatus(new SimpleStatus
+        {
+            Provider = new StatusProviderInfo { IsConnected = false, IsReconnecting = true }
+        });
+        var noProvider = SettingsViewModel.DescribeCollectorStatus(new SimpleStatus());
+
+        disconnected.CollectorText.Should().Be("Disconnected · Polygon");
+        disconnected.Tone.Should().Be(SettingsViewModel.SystemStatusTone.Attention);
+        disconnected.LastSyncText.Should().Be("Not reported");
+        reconnecting.CollectorText.Should().Be("Reconnecting");
+        noProvider.CollectorText.Should().Be("Provider status unavailable");
+        noProvider.Tone.Should().Be(SettingsViewModel.SystemStatusTone.Unknown);
     }
 
     private static ProviderCredentialStatus Status(
