@@ -17,7 +17,6 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Options;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 
@@ -115,7 +114,7 @@ public sealed class IntercompanyAgreementOverviewEndpointTests
     {
         var fixture = new Fixture();
         await using var app = await fixture.CreateAppAsync(Principal.Admin,
-            services => services.AddSingleton(Options.Create(new IntercompanyAgreementOverviewOptions { MaxBooks = 1 })));
+            services => services.AddSingleton(Microsoft.Extensions.Options.Options.Create(new IntercompanyAgreementOverviewOptions { MaxBooks = 1 })));
 
         var overview = await GetOverviewAsync(app, fixture.OverviewUrl());
 
@@ -134,7 +133,7 @@ public sealed class IntercompanyAgreementOverviewEndpointTests
                 return (IReadOnlyList<IntercompanyProposalDto>)[];
             });
         await using var app = await fixture.CreateAppAsync(Principal.Admin,
-            services => services.AddSingleton(Options.Create(new IntercompanyAgreementOverviewOptions { OverviewTimeout = TimeSpan.FromMilliseconds(200) })));
+            services => services.AddSingleton(Microsoft.Extensions.Options.Options.Create(new IntercompanyAgreementOverviewOptions { OverviewTimeout = TimeSpan.FromMilliseconds(200) })));
 
         var overview = await GetOverviewAsync(app, fixture.OverviewUrl($"&ledgerBookId={fixture.BookA.LedgerBookId}"));
 
