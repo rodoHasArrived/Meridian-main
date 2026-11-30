@@ -516,15 +516,21 @@ This keeps parity tracking for `W8-WPF-PARITY-001` up to date.
 - [x] Add `IntercompanyAgreementOverviewComposer`.
 - [x] Add `IntercompanyAgreementOverviewEndpoints`, mapped from `MapIntercompanyAgreementEndpoints`
       inside the agreement route group so it shares the group filter.
-- [ ] Add the route constant. Run `python build/python/cli/buildctl.py regen --fix` to refresh
-      generated routes and the endpoint reference.
-- [ ] Write the composer, endpoint and parity tests.
+- [x] Add the route constant as a string literal (the TypeScript route mirror reads literals only).
+      Run `python build/python/cli/buildctl.py regen --fix` to refresh generated routes and the endpoint reference.
+- [x] Write the composer, endpoint and parity tests. The parity theory covers seven sections and
+      six principals; sections backed by sealed concrete services are compared for their refusal and
+      unavailable outcomes only.
 
 ### Phase 3: Shared client and browser (PR 3)
 
-- [ ] Add `GetAgreementOverviewAsync` to the client interface and implementation, and update the fakes.
-- [ ] Add the API function, types and the `IntercompanyAgreementOverview` component, and mount it.
-- [ ] Write the browser tests. Run `npm --prefix src/Meridian.Ui/dashboard run test` and `run build`.
+- [x] Add `GetAgreementOverviewAsync` to the client interface and implementation. It is a default
+      interface method, so existing fakes need no change.
+- [x] Add the API function, types and the `IntercompanyAgreementOverview` component
+      (`components/accounting/intercompany-agreement-overview.tsx`), and mount it.
+      Deep links to source tabs wait on open question 3; each section names its source route.
+- [x] Write the browser tests. Targeted vitest suites, `typecheck:strict` and eslint pass; the full
+      `run test` and `run build` are left to CI `verify-browser`.
 
 ### Phase 4: WPF (PR 4)
 
