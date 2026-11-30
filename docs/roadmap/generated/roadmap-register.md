@@ -1518,23 +1518,30 @@ W9-CORPACT-011: accepted; health green; evidence complete. Unsupported branches 
 | Field | Value |
 | --- | --- |
 | Wave | W9 |
-| Status | planned |
+| Status | in_progress |
 | Health | green |
 | Priority | high |
 | Owner lane | Platform Security and Governance |
-| Evidence posture | planned_evidence |
+| Evidence posture | in_progress |
 | Last reviewed | 2026-11-30 |
 
 ### Current Summary
 
-W9-REHEARSAL-012: planned; health green; evidence planned_evidence. Registered 2026-11-30 to anchor the acceptance rehearsal runner design. Planned; no implementation is claimed. A rehearsal would supply synthetic evidence for an owner's acceptance decision; it changes no other row and certifies no release.
+W9-REHEARSAL-012: in_progress; health green; evidence in_progress. Phase 1 implemented on PR 3859: runner, PostgreSQL host and one intercompany scenario (149 steps, 42 checkpoints) verified locally; hosted integration-gate evidence is pending. Synthetic evidence only; it changes no other row. Phases 2 and 3 are design only.
 
 ### Status References
 
 - Decisions: none recorded
-- PR references (not inferred acceptance): none recorded
+- PR references (not inferred acceptance): [#3859](https://github.com/rodoHasArrived/Meridian-main/pull/3859)
 - Evidence: [docs/engineering/blueprints/acceptance-rehearsal-runner-blueprint.md](../../engineering/blueprints/acceptance-rehearsal-runner-blueprint.md)
 - Evidence: [tests/Meridian.Tests/Integration/EndpointTests/PilotAcceptanceHarnessTests.cs](../../../tests/Meridian.Tests/Integration/EndpointTests/PilotAcceptanceHarnessTests.cs)
+- Evidence: [tests/Meridian.Rehearsal.Tests/Runner/RehearsalRunner.cs](../../../tests/Meridian.Rehearsal.Tests/Runner/RehearsalRunner.cs)
+- Evidence: [tests/Meridian.Rehearsal.Tests/Hosting/RehearsalHost.cs](../../../tests/Meridian.Rehearsal.Tests/Hosting/RehearsalHost.cs)
+- Evidence: [tests/Meridian.Rehearsal.Tests/Evidence/RehearsalEvidenceBundleWriter.cs](../../../tests/Meridian.Rehearsal.Tests/Evidence/RehearsalEvidenceBundleWriter.cs)
+- Evidence: [tests/Meridian.Rehearsal.Tests/AcceptanceRehearsalScenarioTests.cs](../../../tests/Meridian.Rehearsal.Tests/AcceptanceRehearsalScenarioTests.cs)
+- Evidence: [tests/Meridian.Rehearsal.Tests/RoadmapCoverageTests.cs](../../../tests/Meridian.Rehearsal.Tests/RoadmapCoverageTests.cs)
+- Evidence: [tests/fixtures/acceptance-rehearsal/scenarios/ic-two-entity-month.json](../../../tests/fixtures/acceptance-rehearsal/scenarios/ic-two-entity-month.json)
+- Evidence: [tests/fixtures/acceptance-rehearsal/README.md](../../../tests/fixtures/acceptance-rehearsal/README.md)
 
 
 ### Exit Criteria
@@ -2953,6 +2960,8 @@ W12-ICACCRUAL-001: ready_for_acceptance; health green; evidence complete. Ready 
 - Evidence: [src/Meridian.Wpf/Views/IntercompanyInterestAccrualControl.xaml](../../../src/Meridian.Wpf/Views/IntercompanyInterestAccrualControl.xaml)
 - Evidence: [tests/Meridian.Ui.Tests/Services/IntercompanyInterestAccrualWorkspaceTests.cs](../../../tests/Meridian.Ui.Tests/Services/IntercompanyInterestAccrualWorkspaceTests.cs)
 - Evidence: [tests/Meridian.Tests/Storage/IntercompanyAccrualPostAndDeliverPostgresTests.cs](../../../tests/Meridian.Tests/Storage/IntercompanyAccrualPostAndDeliverPostgresTests.cs)
+- Evidence: [tests/fixtures/acceptance-rehearsal/scenarios/ic-two-entity-month.json](../../../tests/fixtures/acceptance-rehearsal/scenarios/ic-two-entity-month.json)
+- Evidence: [tests/Meridian.Rehearsal.Tests/AcceptanceRehearsalScenarioTests.cs](../../../tests/Meridian.Rehearsal.Tests/AcceptanceRehearsalScenarioTests.cs)
 
 
 ### Exit Criteria
@@ -3048,6 +3057,8 @@ W12-ICCOMPOUND-001: ready_for_acceptance; health green; evidence complete. Ready
 - Evidence: [tests/Meridian.FundStructure.Tests/IntercompanyCompoundingAccrualPreviewTests.cs](../../../tests/Meridian.FundStructure.Tests/IntercompanyCompoundingAccrualPreviewTests.cs)
 - Evidence: [tests/Meridian.Tests/FinancialOperations/Intercompany/IntercompanyCompoundingSourceTests.cs](../../../tests/Meridian.Tests/FinancialOperations/Intercompany/IntercompanyCompoundingSourceTests.cs)
 - Evidence: [tests/Meridian.Tests/Ui/IntercompanyAccrualDraftServiceTests.Compounding.cs](../../../tests/Meridian.Tests/Ui/IntercompanyAccrualDraftServiceTests.Compounding.cs)
+- Evidence: [tests/fixtures/acceptance-rehearsal/scenarios/ic-two-entity-month.json](../../../tests/fixtures/acceptance-rehearsal/scenarios/ic-two-entity-month.json)
+- Evidence: [tests/Meridian.Rehearsal.Tests/AcceptanceRehearsalScenarioTests.cs](../../../tests/Meridian.Rehearsal.Tests/AcceptanceRehearsalScenarioTests.cs)
 
 
 ### Exit Criteria
@@ -3157,6 +3168,8 @@ W12-ICFEE-001: ready_for_acceptance; health green; evidence complete. Ready for 
 - Evidence: [tests/Meridian.Tests/FinancialOperations/Intercompany/IntercompanyFeeAccrualSourceBuilderTests.cs](../../../tests/Meridian.Tests/FinancialOperations/Intercompany/IntercompanyFeeAccrualSourceBuilderTests.cs)
 - Evidence: [src/Meridian.Wpf/Views/IntercompanyManagementFeeControl.xaml](../../../src/Meridian.Wpf/Views/IntercompanyManagementFeeControl.xaml)
 - Evidence: [tests/Meridian.Ui.Tests/Services/IntercompanyManagementFeeWorkspaceTests.cs](../../../tests/Meridian.Ui.Tests/Services/IntercompanyManagementFeeWorkspaceTests.cs)
+- Evidence: [tests/fixtures/acceptance-rehearsal/scenarios/ic-two-entity-month.json](../../../tests/fixtures/acceptance-rehearsal/scenarios/ic-two-entity-month.json)
+- Evidence: [tests/Meridian.Rehearsal.Tests/AcceptanceRehearsalScenarioTests.cs](../../../tests/Meridian.Rehearsal.Tests/AcceptanceRehearsalScenarioTests.cs)
 
 
 ### Exit Criteria
@@ -3210,6 +3223,8 @@ W12-ICFLOAT-001: ready_for_acceptance; health green; evidence complete. Ready fo
 - Evidence: [tests/Meridian.Tests/Ui/IntercompanyRateFixingEndpointTests.cs](../../../tests/Meridian.Tests/Ui/IntercompanyRateFixingEndpointTests.cs)
 - Evidence: [src/Meridian.Wpf/Views/IntercompanyRateFixingsControl.xaml](../../../src/Meridian.Wpf/Views/IntercompanyRateFixingsControl.xaml)
 - Evidence: [tests/Meridian.Ui.Tests/Services/IntercompanyRateFixingWorkspaceTests.cs](../../../tests/Meridian.Ui.Tests/Services/IntercompanyRateFixingWorkspaceTests.cs)
+- Evidence: [tests/fixtures/acceptance-rehearsal/scenarios/ic-two-entity-month.json](../../../tests/fixtures/acceptance-rehearsal/scenarios/ic-two-entity-month.json)
+- Evidence: [tests/Meridian.Rehearsal.Tests/AcceptanceRehearsalScenarioTests.cs](../../../tests/Meridian.Rehearsal.Tests/AcceptanceRehearsalScenarioTests.cs)
 
 
 ### Exit Criteria
@@ -3352,6 +3367,8 @@ W12-ICSCHEDULE-001: ready_for_acceptance; health green; evidence complete. Ready
 - Evidence: [tests/Meridian.Tests/Storage/IntercompanyAccrualScheduleStoreTests.cs](../../../tests/Meridian.Tests/Storage/IntercompanyAccrualScheduleStoreTests.cs)
 - Evidence: [tests/Meridian.Tests/Ui/IntercompanyAccrualScheduleServiceTests.cs](../../../tests/Meridian.Tests/Ui/IntercompanyAccrualScheduleServiceTests.cs)
 - Evidence: [tests/Meridian.Tests/Ui/IntercompanyAccrualScheduleEndpointTests.cs](../../../tests/Meridian.Tests/Ui/IntercompanyAccrualScheduleEndpointTests.cs)
+- Evidence: [tests/fixtures/acceptance-rehearsal/scenarios/ic-two-entity-month.json](../../../tests/fixtures/acceptance-rehearsal/scenarios/ic-two-entity-month.json)
+- Evidence: [tests/Meridian.Rehearsal.Tests/AcceptanceRehearsalScenarioTests.cs](../../../tests/Meridian.Rehearsal.Tests/AcceptanceRehearsalScenarioTests.cs)
 
 
 ### Exit Criteria

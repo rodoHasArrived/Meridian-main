@@ -38,7 +38,8 @@ public sealed record RehearsalCheckpointResult(
 public sealed record RehearsalRunResult(
     RehearsalScenario Scenario,
     IReadOnlyList<RehearsalStepResult> Steps,
-    IReadOnlyList<RehearsalCheckpointResult> Checkpoints)
+    IReadOnlyList<RehearsalCheckpointResult> Checkpoints,
+    IReadOnlyList<RehearsalRetainedArtifact> RetainedArtifacts)
 {
     public bool Passed
         => Steps.All(static s => s.Outcome == RehearsalOutcome.Passed) && Checkpoints.All(static c => c.Outcome == RehearsalOutcome.Passed);

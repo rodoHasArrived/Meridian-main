@@ -1,6 +1,6 @@
 # Blueprint — Acceptance Rehearsal Runner (Acceptance-as-Code)
 
-**Status:** draft
+**Status:** phase 1 implemented on source branch; phases 2 and 3 are design only
 **Owner:** Platform Security and Governance lane
 **Reviewed:** 2026-11-30
 **Depth mode:** full
@@ -11,9 +11,46 @@ evidence bundles). Covers all of its exit criteria.
 (`tests/Meridian.Tests/Integration/EndpointTests/PilotAcceptanceHarnessTests.cs`) and the seeded demo
 (`W9-DEMO-002`).
 
-> This document is a design. It grants no roadmap acceptance, changes no other roadmap row, and is not
-> production certification. `W9-REHEARSAL-012` stays `planned` until the implementation lands with
-> evidence. File and line references were checked against source on 2026-11-30.
+> This document grants no roadmap acceptance, changes no other roadmap row's status, and is not
+> production certification. File and line references in "Current state" were checked against source on
+> 2026-11-30, before implementation. [Phase 1 as built](#phase-1-as-built) records what shipped and
+> where it departs from the design below.
+
+---
+
+## Phase 1 as built
+
+Code is in `tests/Meridian.Rehearsal.Tests`; the scenario and its hand-checked amounts are in
+`tests/fixtures/acceptance-rehearsal/`. Nothing under `src/` changed.
+
+**What runs.** `ic-two-entity-month` takes two legal entities from an empty database through 149 steps
+and 42 checkpoints: structure, books, periods, chart and account bindings; three agreements with
+evidence-vault documents; five accounting profiles; two principal drawdowns; a reviewed rate fixing;
+floating interest, a per-annum management fee, and two scheduled months of compounding interest, each
+posted at the lender and then at the borrower. Two runs give identical checkpoint results, and the
+ledger audit chains verify at the end.
+
+**Departures from the design below.**
+
+| Design | As built | Why |
+|---|---|---|
+| Service steps arrive in phase 3 | A `service` step kind exists now, with a closed list of two operations: `tenancy.bindFundProfile` and `intercompany.deliverProposals` | The product has no route for either. Seven of 149 steps use them; the bundle marks each as `SERVICE` |
+| Checker holds `ApproveReporting` | Both actors hold the same permissions, including `AdminMaintenance` | Journal approval and posting require `AdminMaintenance`. Maker-checker is enforced by actor name, and the scenario asserts four refused self-approvals |
+| Ledger and fund-structure schemas | Ledger, fund-structure and fund-account schemas | File-backed fund accounts are refused under strict tenant enforcement |
+| Background workers left running | Every hosted service is removed from the rehearsal host | The accrual schedule runner follows the scenario clock and the proposal worker a real timer; both would race the steps |
+| `matchesSha256Of` assertion | Not built; assertions are `equals`, `count`, `exists`, `absent` | Nothing needed it |
+| Determinism compares response hashes after removing `volatileFields` | Determinism compares checkpoint results: path, expectation, observed value, outcome | Server-generated ids differ between runs, so response hashes always differ |
+| `RehearsalDatabaseFact` | `RehearsalDatabaseTheory` | Scenarios run as a theory over scenario ids |
+| Vault artifacts found by linkage lookup | A step declares `retains` with the artifact id and content hash it captured | Simpler, and the reference is tied to the step that retained it |
+| A `{{name}}` resolves in routes and bodies | It also resolves in capture paths, assertion paths and expected values; a filter may use a dotted name | Needed to find a record by an id captured earlier |
+
+**Not built in phase 1.** `coverage.md` (the bundle's `summary.md` carries the same table per run), and
+the `docs/development/` page is `docs/development/acceptance-rehearsal.md`.
+
+**What the scenario does not show** is listed in `tests/fixtures/acceptance-rehearsal/README.md`. In
+short: no browser or WPF surface, no rate reset, cross-currency or simple fixed-rate loan, and no
+refusal paths beyond self-approval, a duplicate schedule, a repeated fee window and compounding before
+earlier days are posted.
 
 ---
 
@@ -275,18 +312,19 @@ The first four groups need no database and run in `verify-dotnet`. The last two 
 
 ### Phase 1: Foundation and the intercompany scenario
 
-- [ ] Create `tests/Meridian.Rehearsal.Tests` (central package versions; references `Meridian.TestSupport`).
-- [ ] Scenario records, `RehearsalScenarioLoader`, and loader tests.
-- [ ] `RehearsalHost`, `RehearsalDatabaseFact`, permissioned clients, `FakeTimeProvider` registration.
-- [ ] `HttpStepHandler`, `AdvanceClockStepHandler`, checkpoint evaluator, `RehearsalRunner`.
-- [ ] `RehearsalEvidenceBundleWriter` and its tests.
-- [ ] `RoadmapCoverageTests` and `coverage.md`.
-- [ ] Scenario `ic-two-entity-month`: agreement, reviewed rate fixings, floating accrual, compounding,
+- [x] Create `tests/Meridian.Rehearsal.Tests` (central package versions; references `Meridian.TestSupport`).
+- [x] Scenario records, `RehearsalScenarioLoader`, and loader tests.
+- [x] `RehearsalHost`, `RehearsalDatabaseFact`, permissioned clients, `FakeTimeProvider` registration.
+- [x] `HttpStepHandler`, `AdvanceClockStepHandler`, checkpoint evaluator, `RehearsalRunner`.
+- [x] `RehearsalEvidenceBundleWriter` and its tests.
+- [x] `RoadmapCoverageTests`. `coverage.md` was not built; each bundle's `summary.md` has the table.
+- [x] Scenario `ic-two-entity-month`: agreement, reviewed rate fixings, floating accrual, compounding,
       an accrual schedule, a fixed management fee, maker-checker posting, counterpart proposal. It
       covers `W12-ICACCRUAL-001`, `W12-ICFLOAT-001`, `W12-ICCOMPOUND-001`, `W12-ICSCHEDULE-001`, and
       `W12-ICFEE-001`. Expected amounts are hand-checked in a README beside the fixture.
-- [ ] Add the project to the `meridian-integrations` suite in `build/scripts/ci/integration_evidence.py`
-      and upload the bundle. This is a CI governance change and needs human review.
+- [x] Register a `rehearsal-integrations` suite in `build/scripts/ci/integration_evidence.py` and the
+      `service-backed-integrations` action, with bundles written inside the suite's results directory.
+      This is a CI governance change and needs human review.
 
 ### Phase 2: Period-close scenarios
 
@@ -307,10 +345,10 @@ The first four groups need no database and run in `verify-dotnet`. The last two 
 
 ### Wrap-up (each phase)
 
-- [ ] Update `W9-REHEARSAL-012` status and evidence; add `fixture` and `test` evidence entries to the
+- [x] (phase 1) Update `W9-REHEARSAL-012` status and evidence; add `fixture` and `test` evidence entries to the
       items a scenario covers, without changing their status.
-- [ ] Update this blueprint's status line and the register row.
-- [ ] Document the local run command in `docs/development/`.
+- [x] (phase 1) Update this blueprint's status line and the register row.
+- [x] (phase 1) Document the local run command in `docs/development/acceptance-rehearsal.md`.
 
 ## Open Questions
 

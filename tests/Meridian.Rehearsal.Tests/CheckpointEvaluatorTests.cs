@@ -14,7 +14,7 @@ public sealed class CheckpointEvaluatorTests
           "posted": true,
           "nothing": null,
           "lines": [
-            { "account": "1300", "debit": "100.00" },
+            { "account": "1300", "debit": "100.00", "source": { "kind": "loan" } },
             { "account": "4100", "credit": "100.00" }
           ]
         }
@@ -46,6 +46,7 @@ public sealed class CheckpointEvaluatorTests
         Evaluate(
             new RehearsalAssertion("$.lines[1].credit", EqualTo: "100.00"),
             new RehearsalAssertion("$.lines[?account=='1300'].debit", EqualTo: "100.00"),
+            new RehearsalAssertion("$.lines[?source.kind=='loan'].account", EqualTo: "1300"),
             new RehearsalAssertion("$.lines", Count: 2),
             new RehearsalAssertion("$.total", Exists: true),
             new RehearsalAssertion("$.nothing", Absent: true),

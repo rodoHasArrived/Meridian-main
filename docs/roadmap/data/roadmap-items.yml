@@ -1622,13 +1622,14 @@ items:
       - Accounting
       - Reporting
     owner_lane: Platform Security and Governance
-    status: planned
+    status: in_progress
     health: green
     priority: high
-    evidence_posture: planned_evidence
-    status_note: "Registered 2026-11-30 to anchor the acceptance rehearsal runner design. Planned; no implementation is claimed. A rehearsal would supply synthetic evidence for an owner's acceptance decision; it changes no other row and certifies no release."
+    evidence_posture: in_progress
+    status_note: "Phase 1 implemented on PR 3859: runner, PostgreSQL host and one intercompany scenario (149 steps, 42 checkpoints) verified locally; hosted integration-gate evidence is pending. Synthetic evidence only; it changes no other row. Phases 2 and 3 are design only."
     decision_ids: []
-    pr_references: []
+    pr_references:
+    - 3859
     exit_criteria:
       - A scenario is a reviewed declarative fixture of ordered steps and named checkpoints, and each checkpoint names the roadmap items and exit criteria it covers; a scenario that cites an unknown item or criterion fails validation.
       - Scenarios run against PostgreSQL-backed stores through the same shared routes the browser and WPF workstations use, with governed actions performed by explicit synthetic maker and checker steps and no approval bypass.
@@ -1649,6 +1650,20 @@ items:
         path: docs/engineering/blueprints/acceptance-rehearsal-runner-blueprint.md
       - type: reference
         path: tests/Meridian.Tests/Integration/EndpointTests/PilotAcceptanceHarnessTests.cs
+      - type: source
+        path: tests/Meridian.Rehearsal.Tests/Runner/RehearsalRunner.cs
+      - type: source
+        path: tests/Meridian.Rehearsal.Tests/Hosting/RehearsalHost.cs
+      - type: source
+        path: tests/Meridian.Rehearsal.Tests/Evidence/RehearsalEvidenceBundleWriter.cs
+      - type: test
+        path: tests/Meridian.Rehearsal.Tests/AcceptanceRehearsalScenarioTests.cs
+      - type: test
+        path: tests/Meridian.Rehearsal.Tests/RoadmapCoverageTests.cs
+      - type: fixture
+        path: tests/fixtures/acceptance-rehearsal/scenarios/ic-two-entity-month.json
+      - type: doc
+        path: tests/fixtures/acceptance-rehearsal/README.md
     last_reviewed: 2026-11-30
 
   - id: W10-MARK-001
@@ -3659,6 +3674,10 @@ items:
         path: tests/Meridian.Ui.Tests/Services/IntercompanyInterestAccrualWorkspaceTests.cs
       - type: test
         path: tests/Meridian.Tests/Storage/IntercompanyAccrualPostAndDeliverPostgresTests.cs
+      - type: fixture
+        path: tests/fixtures/acceptance-rehearsal/scenarios/ic-two-entity-month.json
+      - type: test
+        path: tests/Meridian.Rehearsal.Tests/AcceptanceRehearsalScenarioTests.cs
     last_reviewed: 2026-11-19
   - id: W12-ICCONFIRM-001
     title: Reciprocal intercompany balance confirmation, advisory
@@ -3797,6 +3816,10 @@ items:
         path: src/Meridian.Wpf/Views/IntercompanyRateFixingsControl.xaml
       - type: test
         path: tests/Meridian.Ui.Tests/Services/IntercompanyRateFixingWorkspaceTests.cs
+      - type: fixture
+        path: tests/fixtures/acceptance-rehearsal/scenarios/ic-two-entity-month.json
+      - type: test
+        path: tests/Meridian.Rehearsal.Tests/AcceptanceRehearsalScenarioTests.cs
     last_reviewed: 2026-11-19
   - id: W12-ICFEE-001
     title: Governed fixed intercompany management fees from declared terms
@@ -3852,6 +3875,10 @@ items:
         path: src/Meridian.Wpf/Views/IntercompanyManagementFeeControl.xaml
       - type: test
         path: tests/Meridian.Ui.Tests/Services/IntercompanyManagementFeeWorkspaceTests.cs
+      - type: fixture
+        path: tests/fixtures/acceptance-rehearsal/scenarios/ic-two-entity-month.json
+      - type: test
+        path: tests/Meridian.Rehearsal.Tests/AcceptanceRehearsalScenarioTests.cs
     last_reviewed: 2026-11-19
   - id: W12-ICCOMPOUND-001
     title: Periodic compounding of governed intercompany interest on posted accruals
@@ -3902,6 +3929,10 @@ items:
         path: tests/Meridian.Tests/FinancialOperations/Intercompany/IntercompanyCompoundingSourceTests.cs
       - type: test
         path: tests/Meridian.Tests/Ui/IntercompanyAccrualDraftServiceTests.Compounding.cs
+      - type: fixture
+        path: tests/fixtures/acceptance-rehearsal/scenarios/ic-two-entity-month.json
+      - type: test
+        path: tests/Meridian.Rehearsal.Tests/AcceptanceRehearsalScenarioTests.cs
     last_reviewed: 2026-11-19
   - id: W12-ICSCHEDULE-001
     title: Opt-in, reviewed intercompany accrual schedules
@@ -3951,6 +3982,10 @@ items:
         path: tests/Meridian.Tests/Ui/IntercompanyAccrualScheduleServiceTests.cs
       - type: test
         path: tests/Meridian.Tests/Ui/IntercompanyAccrualScheduleEndpointTests.cs
+      - type: fixture
+        path: tests/fixtures/acceptance-rehearsal/scenarios/ic-two-entity-month.json
+      - type: test
+        path: tests/Meridian.Rehearsal.Tests/AcceptanceRehearsalScenarioTests.cs
     last_reviewed: 2026-11-17
 
   - id: W12-EXTGL-001

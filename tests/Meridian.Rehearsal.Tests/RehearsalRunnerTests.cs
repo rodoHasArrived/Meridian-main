@@ -20,7 +20,8 @@ public sealed class RehearsalRunnerTests
           "steps": [
             { "id": "create", "kind": "http", "actor": "maker",
               "request": { "method": "POST", "route": "/api/ledger/things", "body": { "name": "loan" } },
-              "capture": { "thingId": "$.id" }, "checkpoints": ["created"] },
+              "capture": { "thingId": "$.id" }, "retains": { "artifactId": "doc-{{thingId}}", "contentHashSha256": "abc123" },
+              "checkpoints": ["created"] },
             { "id": "month-end", "kind": "advance-clock", "to": "2026-02-01T00:00:00Z" },
             { "id": "read", "kind": "http", "actor": "checker",
               "request": { "method": "GET", "route": "/api/ledger/things/{{thingId}}" },
@@ -32,7 +33,7 @@ public sealed class RehearsalRunnerTests
             { "id": "amount", "covers": [ { "item": "W9-REHEARSAL-012", "criteria": [2, 4] } ],
               "assert": [ { "path": "$.total", "equals": "12.50" } ] },
             { "id": "identity", "covers": [ { "item": "W9-REHEARSAL-012", "criteria": [2] } ],
-              "assert": [ { "path": "$.id", "equals": "{{thingId}}" } ] }
+              "assert": [ { "path": "$.id", "equals": "{{thingId}}" }, { "path": "$.items[?id=='{{thingId}}'].total", "equals": "12.50" } ] }
           ]
         }
         """;
@@ -53,7 +54,8 @@ public sealed class RehearsalRunnerTests
         result.Passed.Should().BeTrue(string.Join("; ", result.Failures));
         api.Calls.Should().Equal("maker POST /api/ledger/things", "checker GET /api/ledger/things/thing-1");
         context.Clock.GetUtcNow().Should().Be(DateTimeOffset.Parse("2026-02-01T00:00:00Z"));
-        result.Checkpoints.Single(c => c.CheckpointId == "identity").Assertions.Single().Actual.Should().Be(CheckpointEvaluator.MatchesCapture);
+        result.RetainedArtifacts.Should().Equal(new RehearsalRetainedArtifact("doc-thing-1", "abc123"));
+        result.Checkpoints.Single(c => c.CheckpointId == "identity").Assertions[0].Actual.Should().Be(CheckpointEvaluator.MatchesCapture);
     }
 
     [Fact]
@@ -87,10 +89,11 @@ public sealed class RehearsalRunnerTests
     public async Task AnExpectedRefusalIsAPassingStep()
     {
         var scenario = RehearsalScenarioLoader.Parse(
-            ThreeSteps.Replace("\"capture\": { \"thingId\": \"$.id\" }, \"checkpoints\": [\"created\"] }", "\"expectStatus\": 409, \"checkpoints\": [\"created\"] }", StringComparison.Ordinal)
+            ThreeSteps.Replace("\"capture\": { \"thingId\": \"$.id\" }, \"retains\": { \"artifactId\": \"doc-{{thingId}}\", \"contentHashSha256\": \"abc123\" },", "\"expectStatus\": 409,", StringComparison.Ordinal)
                 .Replace("{ \"id\": \"read\"", "{ \"id\": \"read\", \"expectStatus\": 404", StringComparison.Ordinal)
                 .Replace("/api/ledger/things/{{thingId}}", "/api/ledger/things/none", StringComparison.Ordinal)
-                .Replace("\"equals\": \"{{thingId}}\"", "\"equals\": \"thing-1\"", StringComparison.Ordinal),
+                .Replace(", { \"path\": \"$.items[?id=='{{thingId}}'].total\", \"equals\": \"12.50\" }", string.Empty, StringComparison.Ordinal)
+                .Replace("{{thingId}}", "thing-1", StringComparison.Ordinal),
             "/tmp/three-steps.json");
         var api = new StubApi { CreateStatus = HttpStatusCode.Conflict };
 
@@ -146,7 +149,7 @@ public sealed class RehearsalRunnerTests
                     ? (api.CreateStatus, $$"""{ "id": "{{api.Id}}" }""")
                     : request.RequestUri!.AbsolutePath.EndsWith("/none", StringComparison.Ordinal)
                         ? (HttpStatusCode.NotFound, """{ "id": "thing-1", "total": "12.50" }""")
-                        : (HttpStatusCode.OK, $$"""{ "id": "{{api.Id}}", "total": "{{api.Total}}" }""");
+                        : (HttpStatusCode.OK, $$"""{ "id": "{{api.Id}}", "total": "{{api.Total}}", "items": [ { "id": "other", "total": "0.00" }, { "id": "{{api.Id}}", "total": "12.50" } ] }""");
                 return Task.FromResult(new HttpResponseMessage(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") });
             }
         }

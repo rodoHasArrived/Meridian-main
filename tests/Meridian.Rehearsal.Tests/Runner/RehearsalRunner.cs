@@ -20,6 +20,7 @@ public sealed class RehearsalRunner(IEnumerable<IRehearsalStepHandler> handlers)
         var checkpointsById = scenario.Checkpoints.ToDictionary(static c => c.Id, StringComparer.Ordinal);
         var steps = new List<RehearsalStepResult>(scenario.Steps.Count);
         var checkpoints = new List<RehearsalCheckpointResult>(scenario.Checkpoints.Count);
+        var retained = new List<RehearsalRetainedArtifact>();
         var stopped = false;
 
         foreach (var step in scenario.Steps)
@@ -52,6 +53,9 @@ public sealed class RehearsalRunner(IEnumerable<IRehearsalStepHandler> handlers)
                 continue;
             }
 
+            if (step.Retains is { } retains)
+                retained.Add(new(context.Resolve(retains.ArtifactId), context.Resolve(retains.ContentHashSha256)));
+
             if (step.Checkpoints is not { Count: > 0 })
                 continue;
 
@@ -73,7 +77,7 @@ public sealed class RehearsalRunner(IEnumerable<IRehearsalStepHandler> handlers)
                 checkpoints.Add(CheckpointEvaluator.Evaluate(checkpointsById[checkpointId], step.Id, response, context.Resolve));
         }
 
-        return new(scenario, steps, checkpoints);
+        return new(scenario, steps, checkpoints, retained);
 
         void AddNotReached(RehearsalStep step)
         {

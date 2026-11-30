@@ -172,6 +172,13 @@ public static class RehearsalScenarioLoader
                 if (step.Actor is null || !scenario.Actors.ContainsKey(step.Actor))
                     Fail($"step '{step.Id}' names actor '{step.Actor}', which the scenario does not declare.");
             }
+            else if (step.Kind == RehearsalStepKinds.Service)
+            {
+                if (string.IsNullOrWhiteSpace(step.Operation))
+                    Fail($"step '{step.Id}' is a service step and needs an operation.");
+                if (step.Request is not null)
+                    Fail($"step '{step.Id}' is a service step and cannot carry a request.");
+            }
             else
             {
                 if (step.To is not { } to)
@@ -183,6 +190,9 @@ public static class RehearsalScenarioLoader
                 if (step.Checkpoints is { Count: > 0 })
                     Fail($"step '{step.Id}' is a clock step and cannot carry checkpoints.");
             }
+
+            if (step.Retains is { } retains && (string.IsNullOrWhiteSpace(retains.ArtifactId) || string.IsNullOrWhiteSpace(retains.ContentHashSha256)))
+                Fail($"step '{step.Id}' retains an artifact without an id or a content hash.");
 
             foreach (var checkpointId in step.Checkpoints ?? [])
             {

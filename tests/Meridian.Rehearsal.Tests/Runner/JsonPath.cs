@@ -5,6 +5,7 @@ namespace Meridian.Rehearsal.Tests.Runner;
 /// <summary>
 /// The small JSON path dialect scenarios use: <c>$</c>, <c>.name</c>, <c>[n]</c> and
 /// <c>[?name=='value']</c>, which selects the first array element whose property equals the value.
+/// The filter name may be a dotted path into the element, as in <c>[?source.transactionId=='x']</c>.
 /// </summary>
 public static class JsonPath
 {
@@ -47,7 +48,7 @@ public static class JsonPath
                     var found = false;
                     foreach (var element in value.EnumerateArray())
                     {
-                        if (element.ValueKind == JsonValueKind.Object && element.TryGetProperty(name, out var candidate)
+                        if (TrySelect(element, "$." + name, out var candidate)
                             && string.Equals(Text(candidate), expected, StringComparison.Ordinal))
                         {
                             value = element;

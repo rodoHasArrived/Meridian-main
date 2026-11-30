@@ -19,7 +19,8 @@ public static class CheckpointEvaluator
         var results = new List<RehearsalAssertionResult>(checkpoint.Assert.Count);
         foreach (var assertion in checkpoint.Assert)
         {
-            var found = JsonPath.TrySelect(response, assertion.Path, out var value);
+            // The recorded path stays as written; only the lookup uses run-specific values.
+            var found = JsonPath.TrySelect(response, resolve is null ? assertion.Path : resolve(assertion.Path), out var value);
             if (assertion.EqualTo is { } expected)
             {
                 var actual = found ? JsonPath.Text(value) : null;

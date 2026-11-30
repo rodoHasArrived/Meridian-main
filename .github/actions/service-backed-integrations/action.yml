@@ -1,6 +1,6 @@
 name: Run service-backed integration tests and bind their evidence
 description: >-
-  Run the Meridian, Direct Lending and Demo integration suites against the caller's disposable
+  Run the Meridian, Direct Lending, Demo and acceptance-rehearsal integration suites against the caller's disposable
   PostgreSQL service, validate every TRX, capture schema evidence, and bind a receipt to this
   commit and run attempt. Shared by Meridian CI's integration-gate job and Production
   Certification (through service-backed-integrations.yml), so both run the same commands.
@@ -64,6 +64,12 @@ runs:
       shell: bash
       run: dotnet restore tests/Meridian.Demo.Tests/Meridian.Demo.Tests.csproj
 
+    - name: Restore acceptance rehearsal project
+      id: restore-rehearsal
+      if: ${{ !cancelled() && steps.dotnet.outcome == 'success' }}
+      shell: bash
+      run: dotnet restore tests/Meridian.Rehearsal.Tests/Meridian.Rehearsal.Tests.csproj
+
     # One xUnit class (AtomicTaxLotJournalStoreTests) runs serially for about a third of
     # this suite's test time. The suite therefore runs as the two complementary processes
     # declared in integration_evidence.MERIDIAN_PROCESSES: that class against its own
@@ -122,6 +128,25 @@ runs:
           --logger "trx;LogFilePrefix=demo-integrations" \
           --filter "Category=Integration&Category!=LiveProvider"
 
+    # Each scenario writes a hash-bound evidence bundle. Keeping the bundles inside this
+    # suite's results directory uploads them with the other evidence and lets the receipt's
+    # file inventory bind them to this commit and run attempt.
+    - name: Run acceptance rehearsal scenarios
+      id: test-rehearsal
+      if: ${{ !cancelled() && steps.dotnet.outcome == 'success' }}
+      env:
+        MERIDIAN_REHEARSAL_OUTPUT: artifacts/test-results/production-certification/rehearsal-integrations/acceptance-rehearsal
+      shell: bash
+      run: |
+        dotnet test tests/Meridian.Rehearsal.Tests/Meridian.Rehearsal.Tests.csproj \
+          -c Release \
+          --no-restore \
+          --collect:"XPlat Code Coverage" \
+          --settings tests/coverlet.runsettings \
+          --results-directory artifacts/test-results/production-certification/rehearsal-integrations \
+          --logger "trx;LogFilePrefix=rehearsal-integrations" \
+          --filter "Category=Integration"
+
     - name: Reject missing, failed, skipped or empty deterministic test evidence
       if: always()
       shell: bash
@@ -134,6 +159,7 @@ runs:
         --require-trx-prefix meridian-integrations-remainder
         --require-trx-prefix direct-lending-integrations
         --require-trx-prefix demo-integrations
+        --require-trx-prefix rehearsal-integrations
 
     # The runner image ships PostgreSQL 16 client tools and pg_dump refuses to dump the
     # newer postgres:17 service, so this job used to apt-install postgresql-client-17 from

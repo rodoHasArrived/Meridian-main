@@ -37,7 +37,16 @@ public sealed record RehearsalStep(
     int? ExpectStatus = null,
     IReadOnlyDictionary<string, string>? Capture = null,
     IReadOnlyList<string>? Checkpoints = null,
-    DateTimeOffset? To = null);
+    DateTimeOffset? To = null,
+    string? Operation = null,
+    IReadOnlyDictionary<string, string>? Arguments = null,
+    RehearsalRetainedArtifact? Retains = null);
+
+/// <summary>
+/// Evidence the product retained during a step, named by its own identifier and content hash.
+/// Both values are usually captures. The bundle lists the reference; it never copies the content.
+/// </summary>
+public sealed record RehearsalRetainedArtifact(string ArtifactId, string ContentHashSha256);
 
 /// <summary>An HTTP request. <see cref="Body"/> and <see cref="BodyFile"/> are mutually exclusive.</summary>
 public sealed record RehearsalRequest(
@@ -67,5 +76,8 @@ public static class RehearsalStepKinds
     public const string Http = "http";
     public const string AdvanceClock = "advance-clock";
 
-    public static readonly IReadOnlySet<string> All = new HashSet<string>(StringComparer.Ordinal) { Http, AdvanceClock };
+    /// <summary>A named host operation for work that has no route. The bundle records it as such.</summary>
+    public const string Service = "service";
+
+    public static readonly IReadOnlySet<string> All = new HashSet<string>(StringComparer.Ordinal) { Http, AdvanceClock, Service };
 }

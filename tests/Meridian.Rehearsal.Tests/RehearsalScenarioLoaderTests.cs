@@ -68,6 +68,20 @@ public sealed class RehearsalScenarioLoaderTests
     }
 
     [Fact]
+    public void AServiceStepNeedsAnOperationAndCarriesNoRequest()
+    {
+        const string steps = "\"steps\": [";
+        var valid = Valid.Replace(steps, steps + " { \"id\": \"bind\", \"kind\": \"service\", \"operation\": \"tenancy.bindFundProfile\", \"arguments\": { \"fundProfileId\": \"p\" } },", StringComparison.Ordinal);
+        RehearsalScenarioLoader.Parse(valid, "/tmp/sample.json").Steps[0].Operation.Should().Be("tenancy.bindFundProfile");
+
+        var noOperation = () => RehearsalScenarioLoader.Parse(valid.Replace("\"operation\": \"tenancy.bindFundProfile\", ", string.Empty, StringComparison.Ordinal), "/tmp/sample.json");
+        noOperation.Should().Throw<InvalidOperationException>().WithMessage("*needs an operation*");
+
+        var withRequest = () => RehearsalScenarioLoader.Parse(valid.Replace("\"kind\": \"service\",", "\"kind\": \"service\", \"request\": { \"method\": \"GET\", \"route\": \"/api/x\" },", StringComparison.Ordinal), "/tmp/sample.json");
+        withRequest.Should().Throw<InvalidOperationException>().WithMessage("*cannot carry a request*");
+    }
+
+    [Fact]
     public void LoadDirectoryReadsEveryJsonFile()
     {
         var directory = Directory.CreateTempSubdirectory("rehearsal-loader").FullName;

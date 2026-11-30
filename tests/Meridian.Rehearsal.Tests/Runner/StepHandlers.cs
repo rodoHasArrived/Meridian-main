@@ -52,7 +52,7 @@ public sealed class HttpStepHandler : IRehearsalStepHandler
 
             foreach (var (name, path) in step.Capture)
             {
-                if (!JsonPath.TrySelect(root, path, out var value) || value.ValueKind == JsonValueKind.Null)
+                if (!JsonPath.TrySelect(root, context.Resolve(path), out var value) || value.ValueKind == JsonValueKind.Null)
                     return Result(RehearsalOutcome.Failed, $"capture '{name}' found nothing at '{path}'. Body: {Truncate(responseBody)}");
                 context.Capture(name, JsonPath.Text(value));
             }
