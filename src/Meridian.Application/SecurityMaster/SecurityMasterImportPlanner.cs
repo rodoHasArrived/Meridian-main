@@ -191,7 +191,8 @@ public sealed class SecurityMasterImportPlanner
             .ToArray();
         return blocking.Length > 0
             ? new(index, primary.Value, SecurityMasterImportRowDisposition.Refused, null, [], [],
-                string.Join("; ", blocking.Select(static issue => $"[{issue.Code}] {issue.Message}"))) { Issues = issues }
+                string.Join("; ", blocking.Select(static issue => $"[{issue.Code}] {issue.Message}")))
+            { Issues = issues }
             : new(index, primary.Value, SecurityMasterImportRowDisposition.Create, null, [], [], null) { Issues = issues };
     }
 

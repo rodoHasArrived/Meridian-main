@@ -94,8 +94,8 @@ public sealed class ApprovedSecurityCreationHandler : ISecurityMasterRevisionPub
         }, ct).ConfigureAwait(false);
 
         _logger.LogInformation(
-            "Created approved {AssetClass} security {SecurityId} from revision {RevisionId}",
-            detail.AssetClass, evt.SecurityId, evt.RevisionId);
+            "Created approved security {SecurityId} from revision {RevisionId}",
+            detail.SecurityId, evt.RevisionId);
         Record(evt, SecurityMasterCanonicalMergeOutcomeKind.Merged,
             $"The approved security was created at version {detail.Version}.", detail.Version);
     }

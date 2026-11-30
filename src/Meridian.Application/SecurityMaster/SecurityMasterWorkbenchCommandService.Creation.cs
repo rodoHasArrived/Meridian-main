@@ -91,10 +91,10 @@ public sealed partial class SecurityMasterWorkbenchCommandService
             gate.Dispose();
         }
 
-        // The proposer is recorded on the revision; it is not repeated in the log.
+        // Only store-issued ids are logged; the proposed terms and proposer are recorded on the revision.
         _logger.LogInformation(
-            "Security creation {AssetClass} proposed for {SecurityId} as draft revision {RevisionId}",
-            security.AssetClass, securityId, revision.RevisionId);
+            "Security creation proposed for {SecurityId} as draft revision {RevisionId}",
+            revision.SecurityId, revision.RevisionId);
 
         var changeEntry = BuildChangeEntry(
             0,
