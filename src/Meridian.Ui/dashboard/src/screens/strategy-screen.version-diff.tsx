@@ -1,4 +1,5 @@
 import { useEffect, useId, useState } from "react";
+import { Select } from "@/components/ui/select";
 import { apiGetJson } from "@/lib/api";
 import { workstationRunStrategyVersionDiffEndpoint } from "@/lib/workstation-endpoints";
 
@@ -51,7 +52,7 @@ const CATEGORY_LABELS: Record<StrategyVersionChangeCategory, string> = {
 const STATE_LABELS: Record<StrategyVersionDiffSection["state"], string> = {
   changed: "Changed",
   unchanged: "Unchanged",
-  "not-recorded": "Not recorded"
+  "not-recorded": "No value recorded"
 };
 
 const CURRENT_DESIGN = "";
@@ -83,14 +84,13 @@ export function StrategyVersionDiffPanel({ runId, otherRuns = [] }: { runId: str
             An approval covers one exact strategy version. This comparison shows which inputs differ; it does not approve anything.
           </p>
         </div>
-        <label htmlFor={selectId} className="text-xs text-muted-foreground">
-          Compare with
-          <select id={selectId} value={againstRunId} onChange={(event) => setAgainstRunId(event.target.value)}
-            className="ml-2 max-w-[16rem] rounded border border-border bg-background px-2 py-1 text-xs text-foreground">
+        <div className="flex items-center gap-2 text-xs text-muted-foreground">
+          <label htmlFor={selectId}>Compare with</label>
+          <Select id={selectId} value={againstRunId} onChange={(event) => setAgainstRunId(event.target.value)} className="max-w-[16rem]">
             <option value={CURRENT_DESIGN}>Current saved design</option>
             {otherRuns.map((run) => <option key={run.id} value={run.id}>{run.label}</option>)}
-          </select>
-        </label>
+          </Select>
+        </div>
       </div>
 
       {error ? <p role="status" aria-live="polite" className="mt-3 text-sm text-muted-foreground">{error}</p>
