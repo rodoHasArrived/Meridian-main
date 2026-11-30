@@ -618,6 +618,34 @@ describe("strategy-screen view model", () => {
     expect(detail.technicalRows).toContainEqual({ id: "run-id", label: "Run ID", value: "run-1" });
     expect(detail.notesText).toBe("No operator notes were recorded for this run.");
     expect(detail.closeButtonAriaLabel).toBe("Close Mean Reversion FX run detail");
+    expect(detail.executionAssumptions).toBeNull();
+  });
+
+  it("carries the review packet's execution assumptions into run detail", () => {
+    const assumptions = {
+      origin: "Recorded" as const,
+      executionModel: "Auto",
+      fillTiming: "NextBar",
+      fillConservatism: "Conservative",
+      commissionKind: "Free",
+      commissionRate: 0,
+      commissionMinimum: 0,
+      commissionMaximum: null,
+      slippageBasisPoints: 0,
+      maxParticipationRate: 0,
+      marketImpactCoefficient: 0.1,
+      adjustForCorporateActions: true,
+      delistingPolicy: "LiquidateAtLastPrice",
+      delistingHaircutPercent: 0,
+      delistingGraceDays: 5,
+      riskFreeRate: 0.04,
+      annualMarginRate: 0,
+      annualShortRebateRate: 0
+    };
+
+    const detail = buildRunDetail(runs[0], null, "ready", [], null, assumptions);
+
+    expect(detail.executionAssumptions).toBe(assumptions);
   });
 
   it("derives accessible diff rows for position and parameter changes", () => {

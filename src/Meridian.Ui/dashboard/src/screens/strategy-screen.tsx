@@ -8,6 +8,7 @@ import { StrategyRunParityPanel } from "./strategy-screen.parity";
 import { StrategyVersionDiffPanel } from "./strategy-screen.version-diff";
 import { StrategyReplayProvenance } from "./strategy-screen.replay-provenance";
 import { BiasDisclosurePanel } from "@/components/meridian/bias-disclosure-panel";
+import { RunExecutionAssumptionsPanel } from "@/components/meridian/run-execution-assumptions-panel";
 import { DetailFields } from "@/components/meridian/detail-pane";
 import { DetailRail } from "@/components/meridian/detail-rail";
 import { EntityLink } from "@/components/meridian/entity-inspector";
@@ -1274,6 +1275,12 @@ function StrategyScreenContent({ data, fundAccountId }: StrategyScreenProps) {
               <div className={eyebrowClassName(vm.selectedRunDetail.notesLabel)}>{vm.selectedRunDetail.notesLabel}</div>
               <p className="mt-2 text-sm leading-6 text-muted-foreground">{vm.selectedRunDetail.notesText}</p>
             </section>
+
+            <RunExecutionAssumptionsPanel
+              assumptions={vm.selectedRunDetail.executionAssumptions}
+              loading={vm.selectedRunDetail.replayEvidenceLoading}
+              className="mt-4"
+            />
 
             <BiasDisclosurePanel disclosure={vm.selectedRunDetail.biasDisclosure} className="mt-4" />
           </DialogContent>

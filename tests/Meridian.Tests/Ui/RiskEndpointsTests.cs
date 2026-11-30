@@ -217,6 +217,19 @@ public sealed class RiskEndpointsTests
             await escalationsResponse.Content.ReadAsStringAsync(), JsonOptions());
         escalations.Should().ContainSingle(entry => entry.Status == "PendingApproval");
         var escalationId = escalations![0].EscalationId;
+        var submitter = escalations[0].SubmittedBy;
+        submitter.Should().NotBeNullOrWhiteSpace("the approver has to see who asked for the exception");
+        escalations[0].ApproverSeparation.Should().NotBeNull();
+        escalations[0].ApproverSeparation!.CanApprove.Should().BeFalse(
+            "the listing caller submitted this order, so the server states the separation refusal up front");
+        escalations[0].ApproverSeparation!.Reason.Should().Contain("distinct approver");
+
+        var supervisorList = new HttpRequestMessage(HttpMethod.Get, "/api/risk/escalations");
+        supervisorList.Headers.Add("X-Test-User", "risk-desk-supervisor");
+        var supervisorView = JsonSerializer.Deserialize<RiskEscalationDto[]>(
+            await (await client.SendAsync(supervisorList)).Content.ReadAsStringAsync(), JsonOptions());
+        supervisorView!.Single(entry => entry.EscalationId == escalationId).ApproverSeparation.Should()
+            .BeEquivalentTo(new RiskEscalationApproverSeparationDto(true, null, "risk-desk-supervisor"));
 
         // Segregation of duties: the submitting operator cannot approve their own escalation.
         var selfApprove = await client.PostAsync(
@@ -235,6 +248,8 @@ public sealed class RiskEndpointsTests
         var approval = JsonSerializer.Deserialize<RiskEscalationApprovalResponse>(
             await approveResponse.Content.ReadAsStringAsync(), JsonOptions());
         approval!.Escalation.Status.Should().Be("Released");
+        approval.Escalation.ResolvedBy.Should().Be("risk-desk-supervisor");
+        approval.Escalation.SubmittedBy.Should().Be(submitter, "the receipt keeps the submitter beside the approver");
         approval.ReleaseResult.Should().NotBeNull();
         approval.ReleaseResult!.Success.Should().BeTrue("the consumed approval releases the order past the escalation band");
 

@@ -495,6 +495,13 @@ public sealed record StrategyRunDetail(
     public Meridian.Contracts.Operations.ProviderProvenanceReceipt? ProviderProvenance { get; init; }
 
     /// <summary>
+    /// Cost, fill, and corporate-action assumptions the run's numbers depend on. Null for runs with
+    /// no recorded or derivable backtest request (for example paper and live sessions).
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StrategyRunExecutionAssumptionsDto? ExecutionAssumptions { get; init; }
+
+    /// <summary>
     /// Read-only canonical promotion requirements and their durable decision posture. Kept outside
     /// the primary constructor so established CLR constructor and deconstruction signatures remain
     /// compatible.
@@ -505,6 +512,44 @@ public sealed record StrategyRunDetail(
         init => _acceptanceChecklist = value ?? [];
     }
 }
+
+/// <summary>Where a run's execution assumptions were read from.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<StrategyRunExecutionAssumptionsOrigin>))]
+public enum StrategyRunExecutionAssumptionsOrigin
+{
+    /// <summary>The realism descriptor stored with the run when it was recorded.</summary>
+    Recorded,
+
+    /// <summary>Derived from the backtest request retained with the run's result.</summary>
+    DerivedFromRequest
+}
+
+/// <summary>
+/// Read-only projection of the execution-realism settings that determine a backtest's numbers.
+/// Enum-valued settings are carried as their names so this contract does not depend on the
+/// backtesting SDK. Commission rate units depend on <see cref="CommissionKind"/>: dollars per share
+/// for <c>PerShare</c>, basis points of notional for <c>Percentage</c>, and unused for <c>Free</c>.
+/// <see cref="CommissionMaximum"/> is null when the commission is uncapped.
+/// </summary>
+public sealed record StrategyRunExecutionAssumptionsDto(
+    StrategyRunExecutionAssumptionsOrigin Origin,
+    string ExecutionModel,
+    string FillTiming,
+    string FillConservatism,
+    string CommissionKind,
+    decimal CommissionRate,
+    decimal CommissionMinimum,
+    decimal? CommissionMaximum,
+    decimal SlippageBasisPoints,
+    decimal MaxParticipationRate,
+    decimal MarketImpactCoefficient,
+    bool AdjustForCorporateActions,
+    string DelistingPolicy,
+    decimal DelistingHaircutPercent,
+    int DelistingGraceDays,
+    double RiskFreeRate,
+    double AnnualMarginRate,
+    double AnnualShortRebateRate);
 
 public sealed record StrategyRunReplayProvenanceDto(
     IReadOnlyList<StrategyRunReplaySourceCountDto> SourceMix,

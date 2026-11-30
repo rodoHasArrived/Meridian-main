@@ -31,6 +31,7 @@ import type {
   StrategyRunAcceptanceChecklistItem,
   StrategyRunEvidenceLoop,
   StrategyRunRecord,
+  StrategyRunExecutionAssumptions,
   StrategyRunReplayProvenance,
   StrategyRunReviewPacket,
   StrategyPlotToolPayload,
@@ -311,6 +312,7 @@ export interface StrategyRunDetailState {
   closeButtonAriaLabel: string;
   biasDisclosure: import("@/types/workstation-6").BiasDisclosure | null;
   replayProvenance: StrategyRunReplayProvenance | null;
+  executionAssumptions: StrategyRunExecutionAssumptions | null;
   replayEvidenceLoading: boolean;
   acceptanceCriteriaLabel: string;
   acceptanceCriteria: string[];
@@ -746,6 +748,7 @@ export function useStrategyRunLibraryViewModel(
   const [selectedRun, setSelectedRun] = useState<StrategyRunRecord | null>(null);
   const [selectedRunEvidenceLoop, setSelectedRunEvidenceLoop] = useState<StrategyRunEvidenceLoop | null>(null);
   const [selectedRunReplayProvenance, setSelectedRunReplayProvenance] = useState<StrategyRunReplayProvenance | null>(null);
+  const [selectedRunExecutionAssumptions, setSelectedRunExecutionAssumptions] = useState<StrategyRunExecutionAssumptions | null>(null);
   const [selectedRunProvenance, setSelectedRunProvenance] = useState<ProviderProvenanceReceipt | null>(null);
   const [selectedRunAcceptanceChecklist, setSelectedRunAcceptanceChecklist] = useState<StrategyRunAcceptanceChecklistItem[]>([]);
   const [selectedRunEvidenceStatus, setSelectedRunEvidenceStatus] = useState<StrategyRunEvidenceLoadStatus>("idle");
@@ -794,6 +797,7 @@ export function useStrategyRunLibraryViewModel(
       selectedRun,
       selectedRunEvidenceLoop,
       selectedRunReplayProvenance,
+      selectedRunExecutionAssumptions,
       selectedRunAcceptanceChecklist,
       selectedRunEvidenceStatus,
       comparison,
@@ -837,6 +841,7 @@ export function useStrategyRunLibraryViewModel(
       selectedRun,
       selectedRunEvidenceLoop,
       selectedRunReplayProvenance,
+      selectedRunExecutionAssumptions,
       selectedRunAcceptanceChecklist,
       selectedRunEvidenceStatus,
       activePlotToolView,
@@ -886,6 +891,7 @@ export function useStrategyRunLibraryViewModel(
     setSelectedRunProvenance(null);
     setSelectedRunEvidenceLoop(null);
     setSelectedRunReplayProvenance(null);
+    setSelectedRunExecutionAssumptions(null);
     setSelectedRunAcceptanceChecklist([]);
     setSelectedRunEvidenceStatus("loading");
 
@@ -899,6 +905,7 @@ export function useStrategyRunLibraryViewModel(
         setSelectedRunProvenance(packet.run.providerProvenance ?? null);
         setSelectedRunEvidenceLoop(evidenceLoop);
         setSelectedRunReplayProvenance(packet.run.replayProvenance ?? null);
+        setSelectedRunExecutionAssumptions(packet.run.executionAssumptions ?? null);
         setSelectedRunAcceptanceChecklist(packet.run.acceptanceChecklist ?? []);
         setSelectedRunEvidenceStatus("ready");
       })
@@ -930,6 +937,7 @@ export function useStrategyRunLibraryViewModel(
     setSelectedRunProvenance(null);
     setSelectedRunEvidenceLoop(null);
     setSelectedRunReplayProvenance(null);
+    setSelectedRunExecutionAssumptions(null);
     setSelectedRunAcceptanceChecklist([]);
     setSelectedRunEvidenceStatus("idle");
   }, []);
@@ -1207,6 +1215,7 @@ export function buildStrategyRunLibraryState({
   selectedRun,
   selectedRunEvidenceLoop = null,
   selectedRunReplayProvenance = null,
+  selectedRunExecutionAssumptions = null,
   selectedRunAcceptanceChecklist = [],
   selectedRunEvidenceStatus = "idle",
   comparison,
@@ -1237,6 +1246,7 @@ export function buildStrategyRunLibraryState({
   selectedRun: StrategyRunRecord | null;
   selectedRunEvidenceLoop?: StrategyRunEvidenceLoop | null;
   selectedRunReplayProvenance?: StrategyRunReplayProvenance | null;
+  selectedRunExecutionAssumptions?: StrategyRunExecutionAssumptions | null;
   selectedRunAcceptanceChecklist?: StrategyRunAcceptanceChecklistItem[];
   selectedRunEvidenceStatus?: StrategyRunEvidenceLoadStatus;
   comparison: RunComparisonRow[];
@@ -1355,7 +1365,8 @@ export function buildStrategyRunLibraryState({
           selectedRunEvidenceLoop,
           selectedRunEvidenceStatus,
           selectedRunAcceptanceChecklist,
-          selectedRunReplayProvenance)
+          selectedRunReplayProvenance,
+          selectedRunExecutionAssumptions)
       : null,
     comparison,
     comparisonTable,
@@ -2794,7 +2805,8 @@ export function buildRunDetail(
   evidenceLoop: StrategyRunEvidenceLoop | null = null,
   evidenceStatus: StrategyRunEvidenceLoadStatus = "idle",
   acceptanceChecklist: StrategyRunAcceptanceChecklistItem[] = [],
-  replayProvenance: StrategyRunReplayProvenance | null = null
+  replayProvenance: StrategyRunReplayProvenance | null = null,
+  executionAssumptions: StrategyRunExecutionAssumptions | null = null
 ): StrategyRunDetailState {
   const title = formatText(run.strategyName);
   const modeLabel = formatText(run.mode).toUpperCase();
@@ -2846,6 +2858,7 @@ export function buildRunDetail(
     closeButtonAriaLabel: `Close ${title} run detail`,
     biasDisclosure: run.biasDisclosure ?? null,
     replayProvenance,
+    executionAssumptions,
     replayEvidenceLoading: evidenceStatus === "loading",
     acceptanceCriteriaLabel: "Operator acceptance requirements",
     acceptanceCriteria,

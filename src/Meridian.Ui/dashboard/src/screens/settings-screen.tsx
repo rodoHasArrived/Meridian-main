@@ -5,6 +5,7 @@ import { ExecutionAlertSettingsPanel } from "./settings-screen.execution-alerts"
 import { ProviderSetupPanel } from "@/components/data/provider-setup-panel";
 import { LifecycleControlPanel } from "@/components/meridian/lifecycle-control-panel";
 import { SettingsChangeImpactBanner } from "@/screens/settings-change-impact";
+import { SettingsEffectiveConfigurationSection } from "@/screens/settings-effective-configuration";
 import { listScopedAccessAssignments } from "@/lib/api";
 import { describeApiError, type ApiErrorDisplay } from "@/lib/api-errors";
 import { selectSharedProviderHealth } from "@/lib/cross-screen-counts";
@@ -739,6 +740,7 @@ function SettingsScreenContent({
       {showDiagnosticsSection ? (
       <SettingsDiagnosticsSection vm={vm} overview={overview} recentEventsVm={recentEventsVm} showAdvancedDiagnosticsSection={showAdvancedDiagnosticsSection} visibleDiagnosticLinks={visibleDiagnosticLinks} />
       ) : null}
+      {showAdvancedDiagnosticsSection ? <SettingsEffectiveConfigurationSection /> : null}
       {showRuntimeSection ? <LifecycleControlPanel /> : null}
       {showRuntimeSection ? (
       <SettingsRuntimeCapabilitiesSection vm={vm} onFeatureCapabilityToggle={onFeatureCapabilityToggle} setMutationConfirmation={setMutationConfirmation} />
