@@ -12,7 +12,7 @@ namespace Meridian.Ui.Shared.Services;
 /// Binds a trial-balance row to a content-addressed prefix of immutable posted journals.
 /// Reopening or appending does not replace the population the operator actually inspected.
 /// </summary>
-public sealed class TrialBalanceAmountProvenanceService(
+public sealed partial class TrialBalanceAmountProvenanceService(
     ILedgerJournalStore? journals,
     ILedgerBookService? books,
     IFundProfileTenancyRegistry? tenancy,

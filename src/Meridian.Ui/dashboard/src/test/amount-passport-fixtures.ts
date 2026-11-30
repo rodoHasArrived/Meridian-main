@@ -19,6 +19,7 @@ export function createAmountPassport(identity = passportIdentity(), label = "Cas
   const evidenceQuery = new URLSearchParams({ ledgerAmountSubjectId: identity.subjectId, ledgerBookId: identity.scope.ledgerBookId ?? "",
     periodId: identity.scope.periodId ?? "", fundProfileId: identity.scope.fundProfileId ?? "", expectedContentHash: "a".repeat(64) });
   return {
+    schemaVersion: 1, evidenceStatus: "Ready",
     reference, label, exactValue, status: "complete", effectiveDate: "2026-07-31",
     calculation: "Retained server calculation.", exchangeRateRule: "Read in functional currency.",
     freshness: { status: "current", evaluatedAt: "2026-08-01T12:00:00Z", policy: "Retained evidence review", detail: "Verified." },
@@ -29,6 +30,8 @@ export function createAmountPassport(identity = passportIdentity(), label = "Cas
     evidence: [{ kind: "source-document", id: "retained-source", label: "Retained journal line",
       href: `/workstation/evidence/vault/retained-source?${evidenceQuery}`, contentHash: "a".repeat(64) }],
     history: [{ kind: "original", id: "journal", label: "Original journal" }],
-    gaps: []
+    gaps: [],
+    approvals: [],
+    reconciliations: []
   };
 }
