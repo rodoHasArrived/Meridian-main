@@ -4,9 +4,6 @@
 
 | ID | Title | Files | First seen | Last seen | Status | Evidence |
 |---|---|---|---|---|---|---|
-| ai-tooling-004 | Known-errors status field uses free text | docs/ai/ai-known-errors.md (feeds src/Meridian.Mcp/Tools/KnownErrorTools.cs) | 2026-11-25 | 2026-11-30 | open (fix in draft PR #3849) | #3775 normalized statuses on main (21 fixed, 5 mitigated, 1 open). Draft PR #3849 (unmerged) adds fixed to the entry template and a known-error-status check in build/scripts/docs/check-ai-inventory.py requiring exactly one Status of open, mitigated, fixed or closed per entry; all 27 entries pass. Resolve when #3849 merges |
-| ai-tooling-005 | apply_repo_edit mutates files over MCP with no visible approval gate | src/Meridian.Mcp/Tools/RepoEditTools.cs:47-68 | 2026-11-25 | 2026-11-30 | open (fix in draft PR #3849) | Draft PR #3849 commit c5cee760 (unmerged) adds src/Meridian.Mcp/Services/RepoEditPlanRegistry.cs: preview_repo_edit records each plan's SHA-256; apply_repo_edit refuses, before running the CLI, a plan no preview in this server session wrote, a plan edited after preview, and a second apply. In-memory only; does not cover a file swap between the check and the CLI read. Resolve when #3849 merges |
-| ai-tooling-009 | Claude side lacks accounting and WPF routing | .claude/skills/, .claude/agents/ | 2026-11-25 | 2026-11-30 | open (WPF half in draft PR #3849) | Accounting half resolved by #3775. WPF half: draft PR #3849 commit aa3f8f37 (unmerged) adds .claude/skills/meridian-wpf-workstation (mirrored to .agents), the meridian-wpf-workstation agent, README registrations, and points the wpf-workflow nav route at the new skill. Resolve when #3849 merges |
 
 ### Resolved or closed
 
@@ -23,6 +20,9 @@
 | ai-tooling-006 | Python launcher differs across MCP tools | resolved on main by #3775: shared Tools/PythonLauncher.cs picks python on Windows, python3 elsewhere | 2026-11-30 |
 | ai-tooling-007 | MCP tools without CancellationToken | resolved on main by #3775: AdrTools and ProviderTools take CancellationToken; covered by FileScanningTools_HonorCancellation | 2026-11-30 |
 | ai-tooling-010 | Eleven ledger MCP tools had no routing | resolved on main by #3775: routing table for all 11 ledger tools in src/Meridian.Mcp/README.md; LedgerToolRoutingTests fails when a tool lacks a route | 2026-11-30 |
+| ai-tooling-004 | Known-errors status field uses free text | resolved on main by #3849 (25b032e1): the entry template lists fixed, and build/scripts/docs/check-ai-inventory.py reports known-error-status drift unless each `### AI-` entry has exactly one Status of open, mitigated, fixed or closed | 2026-11-30 |
+| ai-tooling-005 | apply_repo_edit mutates files over MCP with no visible approval gate | resolved on main by #3849 (25b032e1): RepoEditPlanRegistry records each preview's plan SHA-256; apply_repo_edit refuses a plan no preview in this server session wrote, a plan edited after preview, and a second apply. Remaining gap (documented in src/Meridian.Mcp/README.md): a file swapped between the check and the CLI read | 2026-11-30 |
+| ai-tooling-009 | Claude side lacks accounting and WPF routing | resolved on main: accounting half by #3775 (079f1bd0); WPF half by #3849 (25b032e1) with the meridian-wpf-workstation skill (mirrored to .agents) and agent, and the wpf-workflow nav route now recommends it | 2026-11-30 |
 
 ## Run log
 
@@ -34,3 +34,4 @@
 - **2026-11-30 (update)**: 004 fix opened as draft PR #3849 (commits 3fe3e707 template, 9839e4bf validator); left open until it merges. Validation on the PR branch: check-ai-inventory tests 45 passed, check-ai-inventory --summary 0 findings, negative check exits 1, verify-docs lane passed.
 - **2026-11-30 (update)**: 005 fix pushed to draft PR #3849 (commit c5cee760); left open until it merges. Validation: Meridian.Tests MCP namespace 107 passed (9 new tests); full local Meridian.Tests run not finished at push. CI verify-dotnet on the PR's prior head failed one unrelated Alpaca test (AlpacaBrokerageGatewayTests.OmsAmendment_CancelledBeforeThePatch_IsNotSentAndLeavesTheOrderUnblocked); under investigation.
 - **2026-11-30 (update)**: 009 WPF half pushed to draft PR #3849 (commit aa3f8f37); left open until it merges. Validation: validate-skill-packages 15 packages; check-ai-inventory 312 items, 0 findings; check-ai-routing-parity OK; agent-definition and navigation tests 139 passed; verify-docs lane passed. PR #3849 also merged main (a9f20c87, b47ee1a1) to clear a generated-file conflict.
+- **2026-11-30 (update)**: PR #3849 squash-merged to main as 25b032e1 after all checks passed on 94cbef56 (quality-gate, verify-dotnet, verify-docs-workflows, verify-browser, integration-gate, CodeQL, Secret Scan). Resolved 004, 005, 009. No open findings remain.
