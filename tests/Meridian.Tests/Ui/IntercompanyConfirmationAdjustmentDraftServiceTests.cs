@@ -4,7 +4,7 @@ using Meridian.Contracts.Tenancy;
 using Meridian.Storage.Ledger;
 using Meridian.Tests.TestSupport;
 using Meridian.Ui.Shared.Services;
-using Moq;
+using NSubstitute;
 using static Meridian.Tests.TestSupport.IntercompanyBalanceConfirmationFixture;
 
 namespace Meridian.Tests.Ui;
@@ -109,26 +109,28 @@ public sealed class IntercompanyConfirmationAdjustmentDraftServiceTests
     private static (IntercompanyConfirmationAdjustmentDraftService Service, InMemoryManualJournalEntryDraftStore Drafts) Adjustments(
         IntercompanyBalanceConfirmationFixture fixture)
     {
-        fixture.Journals.Setup(item => item.ListPeriodsAsync(LenderBook, It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([new LedgerAccountingPeriod(Guid.NewGuid(), LenderBook, 2026, 6, "June", new(2026, 6, 1), MonthEnd, "Open", At, null, 1)]);
+        IReadOnlyList<LedgerAccountingPeriod> periods = [new LedgerAccountingPeriod(Guid.NewGuid(), LenderBook, 2026, 6, "June", new(2026, 6, 1), MonthEnd, "Open", At, null, 1)];
+        fixture.Journals.ListPeriodsAsync(LenderBook, Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<Guid?>(), Arg.Any<CancellationToken>())
+            .Returns(periods);
         IReadOnlyList<ChartOfAccountsNodeDto> chart =
         [
             new("a-recv", "Assets:Intercompany receivable", "Intercompany receivable", "Asset", IntercompanyRole: IntercompanyAccountRoleDto.Receivable),
             new("a-pay", "Liabilities:Intercompany payable", "Intercompany payable", "Liability", IntercompanyRole: IntercompanyAccountRoleDto.Payable),
             new("a-suspense", "Assets:Suspense", "Suspense", "Asset")
         ];
-        var bindings = new Mock<IIntercompanyAccountBindingStore>();
-        bindings.Setup(item => item.ListAsync(LenderBook, MonthEnd, It.IsAny<CancellationToken>())).ReturnsAsync(chart
+        var bindings = Substitute.For<IIntercompanyAccountBindingStore>();
+        IReadOnlyList<IntercompanyAccountBindingDto> bound = chart
             .Where(account => account.IntercompanyRole is not null)
             .Select(account => new IntercompanyAccountBindingDto(Guid.NewGuid(), Guid.NewGuid(), 1, LenderBook, account.NodeId,
                 account.IntercompanyRole!.Value, account.Path, account.AccountName, account.AccountType, new(2026, 1, 1), null,
-                [], Tenant, Company, "reviewer", At, "Synthetic fixture")).ToArray());
-        var configuration = new Mock<IAccountingConfigurationService>();
-        configuration.Setup(item => item.GetWorkspaceAsync("lender-fund", LenderBook, It.IsAny<CancellationToken>(), Tenant, Company))
-            .ReturnsAsync(new AccountingConfigurationWorkspaceDto("lender-fund", LenderBook, default, "v1", At, [], chart, [], [], [], []));
+                [], Tenant, Company, "reviewer", At, "Synthetic fixture")).ToArray();
+        bindings.ListAsync(LenderBook, MonthEnd, Arg.Any<CancellationToken>()).Returns(bound);
+        var configuration = Substitute.For<IAccountingConfigurationService>();
+        configuration.GetWorkspaceAsync("lender-fund", LenderBook, Arg.Any<CancellationToken>(), Tenant, Company)
+            .Returns(new AccountingConfigurationWorkspaceDto("lender-fund", LenderBook, default, "v1", At, [], chart, [], [], [], []));
         var drafts = new InMemoryManualJournalEntryDraftStore();
-        var workbench = new ManualJournalEntryWorkbenchService(drafts, configuration.Object, new InMemoryAccountingActionAuditStore());
-        return (new IntercompanyConfirmationAdjustmentDraftService(fixture.Service, fixture.Journals.Object, bindings.Object,
-            configuration.Object, drafts, workbench), drafts);
+        var workbench = new ManualJournalEntryWorkbenchService(drafts, configuration, new InMemoryAccountingActionAuditStore());
+        return (new IntercompanyConfirmationAdjustmentDraftService(fixture.Service, fixture.Journals, bindings,
+            configuration, drafts, workbench), drafts);
     }
 }
