@@ -311,8 +311,8 @@ This change only adds a method. Test fakes that implement the interface must add
 | Accrual schedules | `LedgerRead` + `TenantHeldBookAsync` | `IIntercompanyAccrualScheduleStore.ListAsync(tenant, bookId)` | `/api/ledger/intercompany/accrual-schedules?ledgerBookId=` |
 | Proposals | `LedgerRead` + `TenantHeldBookAsync` | `IIntercompanyProposalStore.ListAsync(tenant, bookId)` | `/api/ledger/intercompany/proposals?sourceBookId=` |
 | Breaks | `LedgerRead` + `TenantHeldBookAsync` | `IntercompanyProposalDeliveryService.BreaksAsync` | `/api/ledger/intercompany/breaks?sourceBookId=` |
-| Confirmations | the confirmation list endpoint's gate, moved into `IntercompanyReadGates` | confirmation summary service used by that endpoint | `/api/ledger/intercompany/confirmations?ledgerBookId=&asOf=` |
-| Work items | the work-queue GET gate, moved into `IntercompanyReadGates` | `IIntercompanyAgreementWorkQueueService.GetAsync` | `/api/ledger/intercompany/work-queue?ledgerBookId=` |
+| Confirmations | `LedgerRead`; book access is enforced inside `IntercompanyBalanceConfirmationService` (map `UnauthorizedAccessException` and `TenantScopeRejectedException` to `NotPermitted`) | that service, as the list endpoint calls it | `/api/ledger/intercompany/confirmations?ledgerBookId=&asOf=` |
+| Work items | `LedgerRead` + `IntercompanyReadGates.WorkQueueBookAsync` + `IntercompanyLedgerReadPermissionScope` | `IIntercompanyAgreementWorkQueueService.GetAsync` | `/api/ledger/intercompany/work-queue?ledgerBookId=` |
 | Journal coverage | journal-lines check: `AgreementJournalBookAsync` plus that endpoint's two permission sets | `IntercompanyAgreementJournalProjection.Project`, count only | `/api/fund-structure/intercompany-agreements/{id}/journal-lines?ledgerBookId=` |
 
 **Outcome mapping** (the same code path the parity test asserts):
@@ -496,10 +496,12 @@ This keeps parity tracking for `W8-WPF-PARITY-001` up to date.
 
 ### Phase 1: Gate extraction (PR 1, no behaviour change)
 
-- [ ] Create `IntercompanyReadGates`. Move `BookAllowedAsync`, `AuthorizedBookAsync`, the
-      journal-lines book check, and the confirmation and work-queue list gates into it verbatim.
-- [ ] Point the source endpoints at the moved methods. Keep the old names as forwarders.
-- [ ] Extract the arrangement-by-book resolve loop into `IntercompanyArrangementBookReader`.
+- [x] Create `IntercompanyReadGates`. Move `BookAllowedAsync`, `AuthorizedBookAsync`, the
+      journal-lines book check and the work-queue book check into it verbatim. The confirmation
+      list has no endpoint-level book check to move: `IntercompanyBalanceConfirmationService`
+      enforces it, so the overview calls that service.
+- [x] Point the source endpoints at the moved methods. Keep the old names as forwarders.
+- [x] Extract the arrangement-by-book resolve loop into `IntercompanyArrangementBookReader`.
 - [ ] Run the existing intercompany endpoint tests with no test edits.
 
 ### Phase 2: Contracts and server (PR 2)
