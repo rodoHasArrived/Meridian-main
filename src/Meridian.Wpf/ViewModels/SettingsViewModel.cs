@@ -38,12 +38,12 @@ public sealed partial class SettingsViewModel : BindableBase
     private string _configPath = string.Empty;
     private string _configStatusText = "Valid";
     private SolidColorBrush _configStatusDot = new(Color.FromRgb(63, 185, 80));
-    private string _collectorStatusText = "Running";
-    private SolidColorBrush _collectorStatusDot = new(Color.FromRgb(63, 185, 80));
+    private string _collectorStatusText = "Checking…";
+    private SolidColorBrush _collectorStatusDot = new(Color.FromRgb(139, 148, 158));
     private string _credentialsStatusText = string.Empty;
     private SolidColorBrush _credentialsStatusDot = new(Color.FromRgb(63, 185, 80));
     private string _lastAuthText = "Never";
-    private string _lastSyncText = "2 min ago";
+    private string _lastSyncText = "Checking…";
     private string _storagePreviewText = string.Empty;
     private string _storageSizeEstimateText = string.Empty;
     private string _connectionTestResult = string.Empty;
@@ -393,7 +393,7 @@ public sealed partial class SettingsViewModel : BindableBase
         RefreshStoragePreview("BySymbol", "gzip");
         _ = RefreshAssetProfilesAsync();
         _ = RefreshOperationsControlAsync();
-        UpdateSystemStatus();
+        _ = RefreshSystemStatusAsync();
     }
 
     private void LoadDesktopPreferences()
@@ -567,13 +567,71 @@ public sealed partial class SettingsViewModel : BindableBase
 
     // ── System status ─────────────────────────────────────────────────────────
 
-    private void UpdateSystemStatus()
+    internal enum SystemStatusTone
     {
-        ConfigStatusText = "Valid";
-        ConfigStatusDot = new SolidColorBrush(Color.FromRgb(63, 185, 80));
-        CollectorStatusText = "Running";
-        CollectorStatusDot = new SolidColorBrush(Color.FromRgb(63, 185, 80));
-        LastSyncText = "2 min ago";
+        Unknown,
+        Healthy,
+        Attention,
+        Failed,
+    }
+
+    internal readonly record struct CollectorStatusDescription(string CollectorText, SystemStatusTone Tone, string LastSyncText);
+
+    /// <summary>
+    /// Describes the collector from the host's live status. A null snapshot means the host did not
+    /// answer; nothing here is assumed or carried over from an earlier read.
+    /// </summary>
+    internal static CollectorStatusDescription DescribeCollectorStatus(Meridian.Ui.Services.Services.SimpleStatus? status)
+    {
+        if (status is null)
+            return new("Host unreachable", SystemStatusTone.Failed, "Unknown");
+
+        var provider = status.Provider;
+        var lastSync = provider?.LastMessageReceivedAt is { } receivedAt
+            ? receivedAt.ToLocalTime().ToString("g", System.Globalization.CultureInfo.CurrentCulture)
+            : "Not reported";
+        if (provider is null)
+            return new("Provider status unavailable", SystemStatusTone.Unknown, lastSync);
+
+        var name = string.IsNullOrWhiteSpace(provider.ActiveProvider) ? null : provider.ActiveProvider;
+        if (provider.IsConnected)
+            return new(name is null ? "Running" : $"Running · {name}", SystemStatusTone.Healthy, lastSync);
+        if (provider.IsReconnecting == true)
+            return new(name is null ? "Reconnecting" : $"Reconnecting · {name}", SystemStatusTone.Attention, lastSync);
+        return new(name is null ? "Provider disconnected" : $"Disconnected · {name}", SystemStatusTone.Attention, lastSync);
+    }
+
+    private int _systemStatusVersion;
+
+    private async Task RefreshSystemStatusAsync()
+    {
+        var version = ++_systemStatusVersion;
+        Meridian.Ui.Services.Services.SimpleStatus? status;
+        try
+        {
+            status = await _statusService.GetStatusAsync();
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TimeoutException or TaskCanceledException)
+        {
+            status = null;
+        }
+
+        if (version != _systemStatusVersion)
+            return;
+        ApplyCollectorStatus(DescribeCollectorStatus(status));
+    }
+
+    private void ApplyCollectorStatus(CollectorStatusDescription description)
+    {
+        CollectorStatusText = description.CollectorText;
+        CollectorStatusDot = description.Tone switch
+        {
+            SystemStatusTone.Healthy => new SolidColorBrush(Color.FromRgb(63, 185, 80)),
+            SystemStatusTone.Attention => new SolidColorBrush(Color.FromRgb(210, 153, 34)),
+            SystemStatusTone.Failed => new SolidColorBrush(Color.FromRgb(248, 81, 73)),
+            _ => new SolidColorBrush(Color.FromRgb(139, 148, 158)),
+        };
+        LastSyncText = description.LastSyncText;
     }
 
     // ── Config file management ────────────────────────────────────────────────
@@ -799,6 +857,8 @@ public sealed partial class SettingsViewModel : BindableBase
         try
         {
             var status = await _statusService.GetStatusAsync();
+            ++_systemStatusVersion;
+            ApplyCollectorStatus(DescribeCollectorStatus(status));
             if (status != null)
             {
                 ConnectionTestResult = "Connected";

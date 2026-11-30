@@ -7,7 +7,10 @@ namespace Meridian.Mcp.Tools;
 /// Exposes scoped repository edit previews and applies saved plans through the deterministic edit tool.
 /// </summary>
 [McpServerToolType]
-public sealed class RepoEditTools(RepoPathService repo, ILogger<RepoEditTools> logger)
+public sealed class RepoEditTools(
+    RepoPathService repo,
+    RepoEditPlanRegistry plans,
+    ILogger<RepoEditTools> logger)
 {
     private const int TimeoutMs = 120_000;
 
@@ -41,11 +44,14 @@ public sealed class RepoEditTools(RepoPathService repo, ILogger<RepoEditTools> l
             },
             ct);
 
+        if (result.ExitCode == 0 && File.Exists(planPath))
+            plans.Record(planPath);
+
         return FormatToolResult("Repository Edit Preview", result, planPath);
     }
 
     [McpServerTool(Name = "apply_repo_edit")]
-    [Description("Apply a previously generated repository edit plan after ai-edit-tool.py verifies original SHA-256 hashes. Fails on drift.")]
+    [Description("Apply a repository edit plan that preview_repo_edit wrote in this server session and that is unchanged since. Each plan applies once. ai-edit-tool.py then verifies original SHA-256 hashes and fails on drift.")]
     public async Task<string> ApplyRepoEditAsync(
         [Description("Plan path returned by preview_repo_edit. Must resolve inside the repository root.")] string planPath,
         CancellationToken ct = default)
@@ -54,6 +60,16 @@ public sealed class RepoEditTools(RepoPathService repo, ILogger<RepoEditTools> l
         var safePlanPath = repo.ResolveInsideRoot(planPath);
         if (!File.Exists(safePlanPath))
             return $"Plan file not found inside repository root: {planPath}";
+
+        switch (plans.TryConsume(safePlanPath))
+        {
+            case PlanCheck.NotPreviewed:
+                logger.LogWarning("Refused to apply a repository edit plan that no preview produced in this session.");
+                return $"Plan was not produced by preview_repo_edit in this server session, or was already applied: {planPath}. Run preview_repo_edit and apply the plan it returns.";
+            case PlanCheck.ChangedSincePreview:
+                logger.LogWarning("Refused to apply a repository edit plan that changed after preview.");
+                return $"Plan file changed after preview_repo_edit wrote it: {planPath}. Run preview_repo_edit again and apply the new plan.";
+        }
 
         var result = await RunToolAsync(
             "apply",
