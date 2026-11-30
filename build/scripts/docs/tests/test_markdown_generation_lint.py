@@ -138,6 +138,20 @@ class MarkdownGenerationLintTests(unittest.TestCase):
             self.assertEqual(1, metrics.total_files)
             self.assertEqual(["README.md"], [item.path for item in metrics.all_files])
 
+    def test_health_dashboard_ignores_scheduled_task_ledgers(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "README.md").write_text("# Repository\n", encoding="utf-8")
+            ledger = root / "ledger"
+            ledger.mkdir()
+            (ledger / "ci-health.md").write_text("# CI health ledger\n", encoding="utf-8")
+            (ledger / "digest.md").write_text("# Weekly digest\n", encoding="utf-8")
+
+            metrics = generate_health_dashboard.analyse(root)
+
+            self.assertEqual(1, metrics.total_files)
+            self.assertEqual(["README.md"], [item.path for item in metrics.all_files])
+
 
 if __name__ == "__main__":
     unittest.main()
