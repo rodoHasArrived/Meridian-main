@@ -5,6 +5,12 @@
 # miss costs a full quality-gate round trip. This hook checks only the C#/VB files
 # changed by the pushed commits, read from the pushed commit (not the working tree),
 # in folder mode so it needs no restore. It never formats, stages, or commits files.
+#
+# It also enforces generated-file freshness (agent-effectiveness-001). Regeneration
+# is too slow to run here, so `buildctl.py regen` records the working tree it left
+# behind in artifacts/maintained-generation/stamp.json. When a pushed commit touches
+# generator inputs, its tree must equal that stamp: regenerate on exactly what you push.
+# Humans may set MERIDIAN_SKIP_REGEN_CHECK=1 to skip that part; agents must not.
 
 set -euo pipefail
 
@@ -21,6 +27,9 @@ trap 'exit 143' TERM
 
 status=0
 checked_any=0
+regen_refs=()
+
+cat > "$snapshot/refs"
 
 while read -r local_ref local_sha remote_ref remote_sha; do
   [[ -n "${local_sha:-}" ]] || continue
@@ -44,6 +53,10 @@ while read -r local_ref local_sha remote_ref remote_sha; do
     else
       base="$empty_tree"
     fi
+  fi
+
+  if ! git diff --quiet "$base" "$local_sha" -- src docs tests build .github; then
+    regen_refs+=("$local_ref $local_sha")
   fi
 
   git diff --name-only --diff-filter=ACMR -z "$base" "$local_sha" -- '*.cs' '*.vb' > "$snapshot/sources"
@@ -93,10 +106,39 @@ while read -r local_ref local_sha remote_ref remote_sha; do
     printf '\nThen commit the fix and push again. Do not bypass this hook with --no-verify.\n' >&2
     status=1
   fi
-done
+done < "$snapshot/refs"
 
 if [[ $checked_any -eq 0 && $status -eq 0 ]]; then
   echo "pre-push: no pushed C#/VB changes; skipping .NET formatting."
+fi
+
+if [[ ${#regen_refs[@]} -gt 0 ]]; then
+  if [[ "${MERIDIAN_SKIP_REGEN_CHECK:-}" == "1" ]]; then
+    echo "pre-push: MERIDIAN_SKIP_REGEN_CHECK=1; skipping the generated-file freshness check."
+  else
+    stamp_file="artifacts/maintained-generation/stamp.json"
+    stamped_tree=""
+    if [[ -f "$stamp_file" ]]; then
+      stamped_tree="$(sed -n '/"tree"/{s/.*"tree": *"\([0-9a-f]*\)".*/\1/p;q;}' "$stamp_file")"
+    fi
+    for entry in "${regen_refs[@]}"; do
+      ref="${entry% *}"
+      sha="${entry##* }"
+      pushed_tree="$(git rev-parse "${sha}^{tree}")"
+      if [[ -n "$stamped_tree" && "$pushed_tree" == "$stamped_tree" ]]; then
+        echo "pre-push: generated files were regenerated on the pushed tree of ${ref}."
+        continue
+      fi
+      if [[ -z "$stamped_tree" ]]; then
+        echo "pre-push: no regeneration stamp found (${stamp_file})." >&2
+      else
+        echo "pre-push: ${ref} does not match the tree from the last regeneration." >&2
+      fi
+      echo "pre-push: run \`python build/python/cli/buildctl.py regen --fix\`, commit the result, and push again." >&2
+      echo "pre-push: CI fails stale reviewed generated files in verify-docs. Agents must not set MERIDIAN_SKIP_REGEN_CHECK." >&2
+      status=1
+    done
+  fi
 fi
 
 exit "$status"

@@ -125,6 +125,18 @@ none of those fields. The write golden now records the two leg-convention warnin
   Security Master columns (for example the `numeric(12,6)` rate projections) are not changed.
 - Prepayment survival is decimal (`survival-cpr-smm-psa-v2`); v1 runs replay unchanged.
 
+**2026-11-29 (owner decisions):** the step 1 disagreements are resolved and the parity allowlist is
+empty.
+- Negative `Deposit.interestRate`, `Repo.repoRate` and `CashSweep.yieldRate` are legal, as the unit
+  table declares. Each validator rule is now a Warning (`SM_DEPOSIT_INTEREST_RATE_NEGATIVE`,
+  `SM_REPO_RATE_NEGATIVE`, `SM_CASH_SWEEP_YIELD_RATE_NEGATIVE`) instead of an Error.
+- `StructuredNote.principalProtectionPct` above 1 (100%) is legal and the unit table stays
+  unbounded above. A value above 1 raises the Warning `SM_STRUCTURED_NOTE_PROTECTION_ABOVE_FULL`; a
+  negative value is still the Error `SM_STRUCTURED_NOTE_PROTECTION_INVALID`.
+- The parity test compares only Error-severity rules, because a Warning flags a legal value.
+- The OTC precision migration landed as 071 (#3824 took 070; #3806 carries 069). Its
+  `alter-column-type` waiver is approved.
+
 ## Slice 5 — Audit evidence contracts before storage/serialization changes
 
 **Evidence:** D7. Classify each mutable row (cash-flow source, entitlement, field provenance and

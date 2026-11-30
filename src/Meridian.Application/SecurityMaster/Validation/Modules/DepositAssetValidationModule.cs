@@ -11,9 +11,8 @@ internal static class DepositAssetValidationModule
     private static ISecurityAssetClassValidator Create(ISecurityAssetProfileCatalog assetProfileCatalog)
         => new JsonAssetClassValidator(
             "Deposit",
-            // Deposit interestRate, Repo repoRate and Bond spreadBps are SIGNED in
-            // SecurityRateFieldUnits (negative-rate deposits, repo specials, negative spreads), so
-            // no non-negative rule governs them here; the rate table's bounds apply at consumption.
-            // SignedRateValidatorParityTests keeps the two declarations from contradicting again.
-            []);
+            [
+                // Negative deposit rates are legal (owner decision 2026-11-29); flag them for review.
+                FieldRule.OptionalNonNegative("interestRate", SecurityValidationSeverityDto.Warning, "SM_DEPOSIT_INTEREST_RATE_NEGATIVE", "Deposit interest rate is negative", "The deposit interest rate is negative. Negative rates are accepted; confirm the sign and the rate unit.")
+            ]);
 }

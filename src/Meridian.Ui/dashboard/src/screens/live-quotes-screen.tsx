@@ -54,13 +54,21 @@ import {
   type QuickTradeTicketViewModel
 } from "@/screens/live-quotes-screen.view-model";
 import { eyebrowClassName, usesTrackedCaps } from "@/design-system/label-case";
+import { previewExecutionOrder } from "@/lib/api/execution-workflows.api";
+import { useOperatingFundAccountId } from "@/lib/operating-scope/operating-fund-account-context";
+import { QuickTicketConsequencePanel, QuickTicketReceiptPanel } from "@/screens/live-quotes-screen.quick-trade-review";
 
 export { computeIntradayMetrics };
 
-export function LiveQuotesScreen() {
+export function LiveQuotesScreen({ fundAccountId: fundAccountOverride }: { fundAccountId?: string | null } = {}) {
   const [searchParams, setSearchParams] = useSearchParams();
+  const operatingFundAccountId = useOperatingFundAccountId();
   const vm = useLiveQuotesScreenViewModel(
-    { getLiveQuote, getLiveTrades, getLiveOrderbook, getLiveQuotesSnapshot, submitOrder, getWatchlistSymbols: getSymbols },
+    {
+      getLiveQuote, getLiveTrades, getLiveOrderbook, getLiveQuotesSnapshot, submitOrder,
+      previewOrder: previewExecutionOrder, getWatchlistSymbols: getSymbols,
+      fundAccountId: fundAccountOverride !== undefined ? fundAccountOverride : operatingFundAccountId
+    },
     {
       routeSymbol: searchParams.get("symbol") ?? "",
       routeSymbols: searchParams.get("symbols") ?? undefined,
@@ -789,7 +797,7 @@ interface QuickTradeCardProps {
 }
 
 function QuickTradeCard({ symbol, vm }: QuickTradeCardProps) {
-  const { fields, ticket, reviewAcknowledgement, submitCommand, status } = vm;
+  const { fields, ticket, reviewAcknowledgement, submitCommand, status, consequence } = vm;
   const statusToneClass = quickTicketStatusClass[status.tone];
   const sideDisabledReasonId = `${fields.side.id}-disabled-reason`;
   const typeDisabledReasonId = `${fields.type.id}-disabled-reason`;
@@ -900,6 +908,8 @@ function QuickTradeCard({ symbol, vm }: QuickTradeCardProps) {
             </div>
           </div>
 
+          <QuickTicketConsequencePanel consequence={consequence} onRerun={vm.rerunChecks} />
+
           <label
             htmlFor={reviewAcknowledgement.id}
             className="flex items-start gap-3 rounded-md border border-border/70 bg-secondary/20 px-3 py-2 text-sm"
@@ -972,6 +982,7 @@ function QuickTradeCard({ symbol, vm }: QuickTradeCardProps) {
               ))}
             </div>
           ) : null}
+          {ticket.receipt ? <QuickTicketReceiptPanel receipt={ticket.receipt} /> : null}
         </form>
       </CardContent>
     </Card>
