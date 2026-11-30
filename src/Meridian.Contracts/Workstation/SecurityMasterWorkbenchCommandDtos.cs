@@ -73,6 +73,29 @@ public sealed record ProposeHistoricalIdentifierWindowRequest(
     string? FundProfileId = null);
 
 /// <summary>
+/// Proposes a governed identifier change (Security Master review Priority 2): the identifier
+/// <see cref="OldValue"/> of <see cref="Kind"/> is closed at <see cref="EffectiveAt"/> and
+/// <see cref="NewValue"/> opens there with the same primacy, so a ticker rename (ABC → XYZ) or a CUSIP
+/// change keeps the security's <c>SecurityId</c>. It is staged as a Draft revision and follows the
+/// submit → approve → publish lifecycle with an independent reviewer; nothing changes until it is
+/// approved and published. It must cite an Evidence Vault reference or the corporate action that
+/// announced the change (<see cref="CorporateActionId"/>), which is recorded on the amendment.
+/// </summary>
+public sealed record ProposeSecurityIdentifierChangeRequest(
+    Guid SecurityId,
+    long ExpectedVersion,
+    Meridian.Contracts.SecurityMaster.SecurityIdentifierKind Kind,
+    string OldValue,
+    string NewValue,
+    string? Provider,
+    DateTimeOffset EffectiveAt,
+    string? EvidenceReference,
+    Guid? CorporateActionId,
+    string Justification,
+    string Actor,
+    string? FundProfileId = null);
+
+/// <summary>
 /// Records an operator's resolution of a Security Master source conflict. When
 /// <see cref="ChosenWinnerSource"/> diverges from the policy winner, <see cref="AcknowledgePolicyDeviation"/>
 /// must be set and the deviation is retained as the audited artifact.
