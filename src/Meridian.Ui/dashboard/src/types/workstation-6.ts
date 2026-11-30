@@ -1520,6 +1520,35 @@ export interface StrategyRunDetail {
   providerProvenance?: import("./provider-provenance").ProviderProvenanceReceipt | null;
   evidenceLoop?: StrategyRunEvidenceLoop | null;
   acceptanceChecklist?: StrategyRunAcceptanceChecklistItem[] | null;
+  executionAssumptions?: StrategyRunExecutionAssumptions | null;
+}
+
+export type StrategyRunExecutionAssumptionsOrigin = "Recorded" | "DerivedFromRequest";
+
+/**
+ * Cost, fill, and corporate-action settings a backtest's numbers depend on. Commission rate is
+ * dollars per share for PerShare, basis points of notional for Percentage, and unused for Free.
+ */
+export interface StrategyRunExecutionAssumptions {
+  origin: StrategyRunExecutionAssumptionsOrigin;
+  executionModel: string;
+  fillTiming: string;
+  fillConservatism: string;
+  commissionKind: string;
+  commissionRate: number;
+  commissionMinimum: number;
+  /** Null when the commission is uncapped. */
+  commissionMaximum: number | null;
+  slippageBasisPoints: number;
+  maxParticipationRate: number;
+  marketImpactCoefficient: number;
+  adjustForCorporateActions: boolean;
+  delistingPolicy: string;
+  delistingHaircutPercent: number;
+  delistingGraceDays: number;
+  riskFreeRate: number;
+  annualMarginRate: number;
+  annualShortRebateRate: number;
 }
 
 export interface StrategyRunReplayProvenance {

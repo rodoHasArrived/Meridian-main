@@ -82,7 +82,7 @@ export const SETTINGS_ROUTE_VIEW_COPY: Readonly<Record<SettingsRouteViewId, { ti
   },
   "diagnostics-advanced": {
     title: "Advanced diagnostics",
-    description: "Inspect the complete endpoint inventory, runtime capabilities, and backend coverage."
+    description: "Inspect effective host configuration, the complete endpoint inventory, runtime capabilities, and backend coverage."
   }
 };
 
@@ -146,6 +146,9 @@ export function resolveLegacySettingsHash(hash: string): SettingsRouteState | nu
   }
 
   if (normalizedHash === "diagnostic-endpoints") {
+    return routeState("diagnostics-advanced", null, true);
+  }
+  if (normalizedHash === "effective-configuration") {
     return routeState("diagnostics-advanced", null, true);
   }
   if (normalizedHash === "runtime-feature-capabilities" || normalizedHash === "backend-capability-coverage") {
