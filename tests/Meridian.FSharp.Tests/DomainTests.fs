@@ -592,6 +592,95 @@ let ``SecurityMaster.amend rejects stale expected versions`` () =
     | Ok events ->
         failwithf "Expected version conflict, got: %A" events
 
+// ── Primary-identifier rotation (integrity plan slice 2a) ───────────────────────────────────
+
+/// An amend that closes the current primary ticker at the rename instant and adds the listed identifiers.
+let private createTickerRotationAmend (currentRecord: SecurityMasterRecord) (identifiersToAdd: Identifier list) : AmendTerms =
+    let effectiveFrom = currentRecord.EffectiveFrom.AddDays(30.0)
+    let currentPrimary = currentRecord.Identifiers |> List.find (fun identifier -> identifier.IsPrimary)
+    {
+        SecurityId = currentRecord.SecurityId
+        ExpectedVersion = currentRecord.Version
+        Common = None
+        Kind = None
+        IdentifiersToAdd = identifiersToAdd |> List.map (fun identifier -> { identifier with ValidFrom = effectiveFrom })
+        IdentifiersToExpire = [ currentPrimary ]
+        EffectiveFrom = effectiveFrom
+        Provenance = { currentRecord.Provenance with UpdatedBy = "symbology"; Reason = Some "Ticker change ACPRA -> ACPRB" }
+    }
+
+let private renamedTicker value = { createPrimaryTicker DateTimeOffset.MinValue with Value = value }
+
+[<Fact>]
+let ``SecurityMaster.amend rotates a primary ticker within one command and keeps the SecurityId`` () =
+    let currentRecord = createSecurityRecord None
+    let command = createTickerRotationAmend currentRecord [ renamedTicker "ACPRB" ]
+
+    match SecurityMaster.amend currentRecord command with
+    | Ok [ SecurityMasterEvent.TermsAmended(_, record) ] ->
+        record.SecurityId |> should equal currentRecord.SecurityId
+        let primaryAt (asOf: DateTimeOffset) =
+            record.Identifiers
+            |> List.filter (fun identifier -> identifier.IsPrimary && SecurityIdentifier.isActiveAt asOf identifier)
+            |> List.map (fun identifier -> identifier.Value)
+        primaryAt (command.EffectiveFrom.AddDays(-1.0)) |> should equal [ "ACPRA" ]
+        primaryAt command.EffectiveFrom |> should equal [ "ACPRB" ]
+    | Ok events -> failwithf "Expected a single TermsAmended event, got: %A" events
+    | Error errors -> failwithf "Expected the primary ticker rotation to be accepted, got: %A" errors
+
+[<Fact>]
+let ``SecurityMaster.amend still refuses expiring a primary with no replacement`` () =
+    let currentRecord = createSecurityRecord None
+    let command = createTickerRotationAmend currentRecord []
+
+    match SecurityMaster.amend currentRecord command with
+    | Error errors ->
+        errors |> List.exists (fun error -> error.Code = "primary_identifier_expiry_forbidden") |> should equal true
+    | Ok events -> failwithf "Expected the expiry to be refused, got: %A" events
+
+[<Fact>]
+let ``SecurityMaster.amend refuses a rotation that adds two primaries or a different kind`` () =
+    let currentRecord = createSecurityRecord None
+    let twoPrimaries = createTickerRotationAmend currentRecord [ renamedTicker "ACPRB"; renamedTicker "ACPRC" ]
+    let otherKind =
+        createTickerRotationAmend currentRecord [ { renamedTicker "US0378331005" with Kind = IdentifierKind.Isin } ]
+    let replacementNotPrimary =
+        createTickerRotationAmend currentRecord [ { renamedTicker "ACPRB" with IsPrimary = false } ]
+
+    for command in [ twoPrimaries; otherKind; replacementNotPrimary ] do
+        match SecurityMaster.amend currentRecord command with
+        | Error errors ->
+            errors |> List.exists (fun error -> error.Code = "primary_identifier_expiry_forbidden") |> should equal true
+        | Ok events -> failwithf "Expected the rotation %A to be refused, got: %A" command.IdentifiersToAdd events
+
+[<Fact>]
+let ``SecurityMaster.amend accepts a further amend at the instant of an earlier rotation`` () =
+    // A corporate action can rename the ticker and the ISIN at the same instant, published as two
+    // amends. The ticker closed by the first is not expired by the second, so it is not refused.
+    let currentRecord = createSecurityRecord None
+    let rotation = createTickerRotationAmend currentRecord [ renamedTicker "ACPRB" ]
+
+    match SecurityMaster.amend currentRecord rotation with
+    | Ok [ SecurityMasterEvent.TermsAmended(_, rotated) ] ->
+        let second =
+            { rotation with
+                ExpectedVersion = rotated.Version
+                IdentifiersToAdd =
+                    [ { renamedTicker "US0378331005" with
+                          Kind = IdentifierKind.Isin
+                          IsPrimary = false
+                          ValidFrom = rotation.EffectiveFrom } ]
+                IdentifiersToExpire = [] }
+
+        match SecurityMaster.amend rotated second with
+        | Ok [ SecurityMasterEvent.TermsAmended(_, record) ] ->
+            record.Identifiers
+            |> List.filter (fun identifier -> identifier.IsPrimary && SecurityIdentifier.isActiveAt rotation.EffectiveFrom identifier)
+            |> List.map (fun identifier -> identifier.Value)
+            |> should equal [ "ACPRB" ]
+        | other -> failwithf "Expected the second amend at the rotation instant to be accepted, got: %A" other
+    | other -> failwithf "Expected the rotation to be accepted, got: %A" other
+
 [<Fact>]
 let ``SecurityMasterCommandFacade surfaces snapshots on success and errors on validation failure`` () =
     let validResult = SecurityMasterCommandFacade.Create(createEquityCreateCommand None)

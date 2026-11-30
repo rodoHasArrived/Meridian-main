@@ -21220,6 +21220,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.ProposeSecurityIdentifierChangeRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.ProviderCorporateActionEvidenceCandidateDto"
     },
     {
@@ -57717,6 +57723,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.ProposeSecurityIdentifierChangeRequest",
+      "target": "contract:Meridian.Contracts.SecurityMaster.SecurityIdentifierKind"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Workstation.ProviderCorporateActionEvidenceCandidateDto",
       "target": "contract:Meridian.Contracts.Workstation.ProviderLedgerReconciliationCheckStatusDto"
     },
@@ -73760,7 +73772,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "757e6b5810bda8def46657080770e2abb9f90da49f719dec99b86274ba96ff68",
+  "fingerprint": "f6ad548801e29885747503bb23192267cbf07bb8849e1e34d81ac41baff8485c",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -95030,6 +95042,12 @@
       "label": "Meridian.Contracts.Workstation.ProposeHistoricalIdentifierWindowRequest"
     },
     {
+      "classification": "request",
+      "id": "contract:Meridian.Contracts.Workstation.ProposeSecurityIdentifierChangeRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.ProposeSecurityIdentifierChangeRequest"
+    },
+    {
       "classification": "dto",
       "id": "contract:Meridian.Contracts.Workstation.ProviderCorporateActionEvidenceCandidateDto",
       "kind": "contract-type",
@@ -108589,11 +108607,11 @@
     }
   ],
   "summary": {
-    "contract_references": 4491,
-    "contract_set_memberships": 5959,
-    "edges": 12253,
+    "contract_references": 4492,
+    "contract_set_memberships": 5960,
+    "edges": 12255,
     "foreign_keys": 225,
     "logical_references": 6,
-    "nodes": 6060
+    "nodes": 6061
   }
 }

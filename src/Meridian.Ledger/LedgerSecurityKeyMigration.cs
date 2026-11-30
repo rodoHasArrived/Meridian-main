@@ -19,6 +19,17 @@ public sealed record LedgerSecurityKeyMappingRow(
     public bool RequiresReclass => TargetAccount is not null && Balance != 0m;
 }
 
+/// <summary>
+/// The first and last posting instants on a legacy ticker-keyed account: the era in which its
+/// ticker named the holding, so the ticker is resolved there rather than at the report instant.
+/// </summary>
+public sealed record LedgerAccountPostingWindow(DateTimeOffset FirstPostedAt, DateTimeOffset LastPostedAt)
+{
+    /// <summary>Widens the window to include <paramref name="postedAt"/>.</summary>
+    public LedgerAccountPostingWindow Including(DateTimeOffset postedAt)
+        => new(postedAt < FirstPostedAt ? postedAt : FirstPostedAt, postedAt > LastPostedAt ? postedAt : LastPostedAt);
+}
+
 /// <summary>Old ticker keys mapped to SecurityId keys for one ledger, as of one instant.</summary>
 public sealed record LedgerSecurityKeyMappingReport(
     DateTimeOffset AsOfUtc,
@@ -77,30 +88,50 @@ public static class LedgerSecurityKeyMigration
     {
         ArgumentNullException.ThrowIfNull(ledger);
         var balances = ledger.Accounts.ToDictionary(static account => account, ledger.GetBalance);
-        return BuildReportAsync(balances, resolver, asOfUtc, ct);
+        var windows = new Dictionary<LedgerAccount, LedgerAccountPostingWindow>();
+        foreach (var legacy in FindLegacyAccounts(balances.Keys))
+        {
+            var summary = ledger.GetAccountSummary(legacy);
+            if (summary.FirstPostedAt is { } first && summary.LastPostedAt is { } last)
+                windows[legacy] = new LedgerAccountPostingWindow(first, last);
+        }
+
+        return BuildReportAsync(balances, resolver, asOfUtc, windows, ct);
     }
 
     /// <inheritdoc cref="BuildReportAsync(Ledger, ISecurityResolver, DateTimeOffset, CancellationToken)"/>
+    public static Task<LedgerSecurityKeyMappingReport> BuildReportAsync(
+        IReadOnlyDictionary<LedgerAccount, decimal> balances,
+        ISecurityResolver resolver,
+        DateTimeOffset asOfUtc,
+        CancellationToken ct = default)
+        => BuildReportAsync(balances, resolver, asOfUtc, postingWindows: null, ct);
+
+    /// <summary>
+    /// Builds the mapping report. Each legacy ticker is resolved in the era it was posted in
+    /// (<paramref name="postingWindows"/>, see <see cref="ResolveLegacyTickerAsync"/>), so a ticker
+    /// that has since been renamed or reused still maps to the security it named when posted.
+    /// </summary>
     public static async Task<LedgerSecurityKeyMappingReport> BuildReportAsync(
         IReadOnlyDictionary<LedgerAccount, decimal> balances,
         ISecurityResolver resolver,
         DateTimeOffset asOfUtc,
+        IReadOnlyDictionary<LedgerAccount, LedgerAccountPostingWindow>? postingWindows,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(balances);
         ArgumentNullException.ThrowIfNull(resolver);
 
-        var resolutions = new Dictionary<string, CanonicalSecurityResolution>(StringComparer.Ordinal);
+        var resolutions = new Dictionary<(string Symbol, LedgerAccountPostingWindow? Window), CanonicalSecurityResolution>();
         var rows = new List<LedgerSecurityKeyMappingRow>();
         foreach (var legacy in FindLegacyAccounts(balances.Keys))
         {
             var symbol = legacy.Symbol!;
-            if (!resolutions.TryGetValue(symbol, out var resolution))
+            var window = postingWindows?.GetValueOrDefault(legacy);
+            if (!resolutions.TryGetValue((symbol, window), out var resolution))
             {
-                resolution = await resolver.ResolveCanonicalAsync(
-                    new ResolveCanonicalSecurityRequest(SecurityIdentifierKind.Ticker, symbol, asOfUtc),
-                    ct).ConfigureAwait(false);
-                resolutions[symbol] = resolution;
+                resolution = await ResolveLegacyTickerAsync(resolver, symbol, window, asOfUtc, ct).ConfigureAwait(false);
+                resolutions[(symbol, window)] = resolution;
             }
 
             var target = resolution.IsResolved
@@ -110,6 +141,63 @@ public static class LedgerSecurityKeyMigration
         }
 
         return new LedgerSecurityKeyMappingReport(asOfUtc, rows);
+    }
+
+    /// <summary>
+    /// Validity-aware <c>(ticker, era) → SecurityId</c> resolution for a legacy ticker-keyed account
+    /// (Security Master review Priority 2 step 3). The ticker is resolved at the account's first and
+    /// last posting instants, when it named the holding:
+    /// <list type="bullet">
+    /// <item>one security at every instant that resolves → that security (a later rename or reuse of
+    /// the ticker does not move the account);</item>
+    /// <item>different securities across the window, or an ambiguous instant → Ambiguous, so the
+    /// account stays unmapped for an operator;</item>
+    /// <item>no posting window, or no instant in it resolves (for example a security registered after
+    /// the postings) → resolved at <paramref name="fallbackAsOfUtc"/>, the report instant.</item>
+    /// </list>
+    /// </summary>
+    public static async Task<CanonicalSecurityResolution> ResolveLegacyTickerAsync(
+        ISecurityResolver resolver,
+        string symbol,
+        LedgerAccountPostingWindow? postingWindow,
+        DateTimeOffset fallbackAsOfUtc,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(resolver);
+        ArgumentException.ThrowIfNullOrWhiteSpace(symbol);
+
+        if (postingWindow is not null)
+        {
+            var instants = postingWindow.FirstPostedAt == postingWindow.LastPostedAt
+                ? new[] { postingWindow.LastPostedAt }
+                : new[] { postingWindow.FirstPostedAt, postingWindow.LastPostedAt };
+            var resolved = new List<CanonicalSecurityResolution>(instants.Length);
+            foreach (var instant in instants)
+            {
+                var atInstant = await resolver.ResolveCanonicalAsync(
+                    new ResolveCanonicalSecurityRequest(SecurityIdentifierKind.Ticker, symbol, instant),
+                    ct).ConfigureAwait(false);
+                if (atInstant.Status == CanonicalSecurityResolutionStatus.Ambiguous)
+                    return atInstant;
+                if (atInstant.IsResolved)
+                    resolved.Add(atInstant);
+            }
+
+            var securityIds = resolved.Select(static resolution => resolution.SecurityId!.Value).Distinct().ToArray();
+            if (securityIds.Length == 1)
+                return resolved[^1];
+            if (securityIds.Length > 1)
+            {
+                return CanonicalSecurityResolution.FromCandidates(
+                    new ResolveCanonicalSecurityRequest(SecurityIdentifierKind.Ticker, symbol, postingWindow.LastPostedAt),
+                    postingWindow.LastPostedAt,
+                    securityIds);
+            }
+        }
+
+        return await resolver.ResolveCanonicalAsync(
+            new ResolveCanonicalSecurityRequest(SecurityIdentifierKind.Ticker, symbol, fallbackAsOfUtc),
+            ct).ConfigureAwait(false);
     }
 
     /// <summary>

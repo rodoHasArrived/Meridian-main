@@ -378,6 +378,137 @@ public sealed class DailyValuationPositionServiceTests
             message.Contains("does not match authoritative Security Master record", StringComparison.Ordinal));
     }
 
+    [Fact]
+    public async Task ResolveConfiguredAsync_RenamedSinceTheSnapshot_PricesTheHoldingByItsCurrentTicker()
+    {
+        // Captured as FB; renamed FB -> META the day before valuation. The snapshot carries the
+        // SecurityId, so valuation asks the provider for the ticker in force on the valuation date.
+        var renamedAt = ValuationAsOf.AddDays(-1);
+        var store = Substitute.For<IPositionSnapshotStore>();
+        var snapshot = Snapshot("run-a", "account-a", ValuationAsOf.AddMinutes(-15)) with
+        {
+            Positions = [new PositionRecord("FB", 10m, 150m, 0m, 0m) { SecurityId = SecurityId }]
+        };
+        store.GetSnapshotHistoryAsync("run-a", "account-a", Arg.Any<PositionSnapshotOwnerScope>(),
+                Arg.Any<DateTimeOffset>(), ValuationAsOf, Arg.Any<CancellationToken>())
+            .Returns(_ => History(snapshot));
+        var registry = Substitute.For<ICanonicalSymbolRegistry>();
+        registry.GetDefinition("META").Returns(new CanonicalSymbolDefinition
+        {
+            Canonical = "META",
+            DisplayName = "Meta Platforms",
+            SecurityId = SecurityId,
+            AssetClass = "Equity",
+            Exchange = "NASDAQ",
+            Currency = "USD",
+            Aliases = ["META"]
+        });
+        var securityMaster = Substitute.For<ISecurityMasterQueryService>();
+        securityMaster.GetRecordedByIdAsOfAsync(SecurityId, Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
+            .Returns(SecurityDetail(SecurityStatusDto.Active, "USD") with
+            {
+                DisplayName = "Meta Platforms",
+                Identifiers =
+                [
+                    new SecurityIdentifierDto(SecurityIdentifierKind.Ticker, "FB", true, ValuationAsOf.AddYears(-1), renamedAt),
+                    new SecurityIdentifierDto(SecurityIdentifierKind.Ticker, "META", true, renamedAt)
+                ]
+            });
+        var service = new DailyValuationPositionService(store, registry, securityMaster);
+
+        var result = await service.ResolveConfiguredAsync(
+            WorkItem() with { PositionSnapshotScopes = [new("run-a", "account-a")] }, ValuationAsOf);
+
+        result.Blockers.Should().BeEmpty();
+        var position = result.Positions.Should().ContainSingle().Subject;
+        position.Symbol.Should().Be("META");
+        position.SecurityId.Should().Be(SecurityId);
+
+        var quotes = Substitute.For<IMarkPriceSource>();
+        quotes.GetMarkPriceAsync("META", DateOnly.FromDateTime(ValuationAsOf.UtcDateTime), Arg.Any<CancellationToken>())
+            .Returns(new MarkPriceQuote(160m, "official-close", "price://meta/2026-07-15",
+                PriceAsOf: DateOnly.FromDateTime(ValuationAsOf.UtcDateTime)));
+        var carrying = Substitute.For<IMarkToMarketCarryingValueSource>();
+        carrying.GetCarryingValuesAsync(Arg.Any<MarkToMarketCarryingValueRequest>(), Arg.Any<CancellationToken>())
+            .Returns(call => call.Arg<MarkToMarketCarryingValueRequest>().Positions.ToDictionary(
+                MarkToMarketCarryingValueKey.FromPosition,
+                _ => new MarkToMarketCarryingValue(1_500m, "durable-ledger-trial-balance", ValuationAsOf, "ledger://test")));
+        var policy = new DailyPortfolioPricingPolicy("fund-a", "policy-a", "Daily close", "market-close",
+            "controller", ValuationAsOf.AddDays(-1));
+
+        var marked = await new DailyMarkToMarketService(quotes, carrying).PrepareAsync(new DailyMarkToMarketRequest(
+            policy, "2026-07", ValuationAsOf, "USD", result.Positions, "preparer", "Daily close",
+            LedgerBookId: BookId, EntityId: "entity-a"));
+
+        var line = marked.Projection!.Lines.Should().ContainSingle().Subject;
+        line.MarkAdjustment.Should().Be(100m, "10 shares marked at 160 against a 1,500 carrying value");
+        await quotes.DidNotReceive().GetMarkPriceAsync("FB", Arg.Any<DateOnly>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task ResolveConfiguredAsync_SecurityWithNoTickerInForce_FailsClosed()
+    {
+        var store = Substitute.For<IPositionSnapshotStore>();
+        var snapshot = Snapshot("run-a", "account-a", ValuationAsOf.AddMinutes(-15)) with
+        {
+            Positions = [new PositionRecord("FB", 10m, 150m, 0m, 0m) { SecurityId = SecurityId }]
+        };
+        store.GetSnapshotHistoryAsync("run-a", "account-a", Arg.Any<PositionSnapshotOwnerScope>(),
+                Arg.Any<DateTimeOffset>(), ValuationAsOf, Arg.Any<CancellationToken>())
+            .Returns(_ => History(snapshot));
+        var securityMaster = Substitute.For<ISecurityMasterQueryService>();
+        securityMaster.GetRecordedByIdAsOfAsync(SecurityId, Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
+            .Returns(SecurityDetail(SecurityStatusDto.Active, "USD") with
+            {
+                Identifiers = [new SecurityIdentifierDto(SecurityIdentifierKind.Ticker, "FB", true, ValuationAsOf.AddYears(-1), ValuationAsOf.AddDays(-1))]
+            });
+        var service = new DailyValuationPositionService(store, Substitute.For<ICanonicalSymbolRegistry>(), securityMaster);
+
+        var result = await service.ResolveConfiguredAsync(
+            WorkItem() with { PositionSnapshotScopes = [new("run-a", "account-a")] }, ValuationAsOf);
+
+        result.IsReady.Should().BeFalse();
+        result.Blockers.Should().ContainSingle().Which.Should().Contain("no ticker in force");
+    }
+
+    [Fact]
+    public async Task ResolveConfiguredAsync_SecurityWithoutAnyTicker_KeepsItsCapturedCanonicalSymbol()
+    {
+        // An ISIN-only security never has a ticker; its SecurityId must not block valuation.
+        const string isin = "US0378331005";
+        var store = Substitute.For<IPositionSnapshotStore>();
+        var snapshot = Snapshot("run-a", "account-a", ValuationAsOf.AddMinutes(-15)) with
+        {
+            Positions = [new PositionRecord(isin, 10m, 150m, 0m, 0m) { SecurityId = SecurityId }]
+        };
+        store.GetSnapshotHistoryAsync("run-a", "account-a", Arg.Any<PositionSnapshotOwnerScope>(),
+                Arg.Any<DateTimeOffset>(), ValuationAsOf, Arg.Any<CancellationToken>())
+            .Returns(_ => History(snapshot));
+        var registry = Substitute.For<ICanonicalSymbolRegistry>();
+        registry.GetDefinition(isin).Returns(new CanonicalSymbolDefinition
+        {
+            Canonical = isin,
+            DisplayName = "Apple Inc.",
+            SecurityId = SecurityId,
+            AssetClass = "Equity",
+            Currency = "USD",
+            Aliases = [isin]
+        });
+        var securityMaster = Substitute.For<ISecurityMasterQueryService>();
+        securityMaster.GetRecordedByIdAsOfAsync(SecurityId, Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
+            .Returns(SecurityDetail(SecurityStatusDto.Active, "USD") with
+            {
+                Identifiers = [new SecurityIdentifierDto(SecurityIdentifierKind.Isin, isin, true, ValuationAsOf.AddYears(-1))]
+            });
+        var service = new DailyValuationPositionService(store, registry, securityMaster);
+
+        var result = await service.ResolveConfiguredAsync(
+            WorkItem() with { PositionSnapshotScopes = [new("run-a", "account-a")] }, ValuationAsOf);
+
+        result.Blockers.Should().BeEmpty();
+        result.Positions.Should().ContainSingle().Which.Symbol.Should().Be(isin);
+    }
+
     private static DailyValuationPositionService CreateService(
         IPositionSnapshotStore? store = null,
         SecurityStatusDto securityStatus = SecurityStatusDto.Active,

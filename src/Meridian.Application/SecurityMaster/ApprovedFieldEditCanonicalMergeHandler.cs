@@ -89,6 +89,12 @@ public sealed class ApprovedFieldEditCanonicalMergeHandler : ISecurityMasterRevi
             return;
         }
 
+        if (evt.ChangedFields.Any(SecurityMasterIdentifierChange.IsChangePath))
+        {
+            // ApprovedIdentifierChangeHandler applies and reports identifier-change proposals.
+            return;
+        }
+
         var fieldPath = evt.ChangedFields
             .FirstOrDefault(static path => SecurityAssetTermsFieldEditValidator.TargetsAssetSpecificTerms(path));
         if (fieldPath is null)

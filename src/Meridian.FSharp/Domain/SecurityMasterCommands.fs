@@ -757,11 +757,33 @@ module SecurityMaster =
         @ validateActiveIdentifierSet command.Identifiers command.EffectiveFrom
 
     let private validateAmend (current: SecurityMasterRecord) (command: AmendTerms) (nextIdentifiers: Identifier list) =
-        let primaryToExpire =
-            nextIdentifiers
-            |> List.filter (fun identifier -> identifier.IsPrimary)
-            |> List.exists (fun identifier ->
-                identifier.ValidTo = Some command.EffectiveFrom)
+        // Only primaries this command closes count: one already closed by an earlier amend at the
+        // same instant (a prior rotation) carries ValidTo = EffectiveFrom too, but is not expired here.
+        let expiringPrimaries =
+            current.Identifiers
+            |> List.filter (fun identifier ->
+                identifier.IsPrimary
+                && (identifier.ValidTo.IsNone || identifier.ValidTo.Value > command.EffectiveFrom)
+                && command.IdentifiersToExpire |> List.exists (SecurityIdentifier.sameIdentity identifier))
+
+        // Primary-identifier rotation (integrity plan slice 2a): a primary may close at
+        // EffectiveFrom only when the same command opens exactly one primary of the same kind at
+        // that instant, so the security never has a gap or an overlap in its primary identity and
+        // keeps the same SecurityId (a ticker change such as ABC -> XYZ). Any other primary expiry
+        // through TermsAmended is still refused.
+        let replacementPrimaries (kind: IdentifierKind) =
+            command.IdentifiersToAdd
+            |> List.filter (fun identifier ->
+                identifier.IsPrimary
+                && identifier.Kind = kind
+                && identifier.ValidFrom = command.EffectiveFrom
+                && identifier.ValidTo.IsNone)
+
+        let primaryExpiryIsRotation =
+            match expiringPrimaries with
+            | [] -> true
+            | [ expiring ] -> (replacementPrimaries expiring.Kind |> List.length) = 1
+            | _ -> false
 
         []
         @ require (current.SecurityId = command.SecurityId)
@@ -772,8 +794,10 @@ module SecurityMaster =
             (error "security_inactive" "Inactive securities cannot be amended.")
         @ require (command.EffectiveFrom >= current.EffectiveFrom)
             (error "amend_effective_from_invalid" "AmendTerms.EffectiveFrom cannot be earlier than the security EffectiveFrom.")
-        @ require (not primaryToExpire)
-            (error "primary_identifier_expiry_forbidden" "Primary identifiers cannot be expired through TermsAmended.")
+        @ require primaryExpiryIsRotation
+            (error
+                "primary_identifier_expiry_forbidden"
+                "A primary identifier can be expired through TermsAmended only by rotating it: the same command must add exactly one primary of the same kind valid from EffectiveFrom.")
         @ (command.Common |> Option.map validateCommonTerms |> Option.defaultValue [])
         @ validateProvenance command.Provenance
         @ (command.Kind |> Option.map validateKind |> Option.defaultValue [])

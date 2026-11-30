@@ -170,6 +170,11 @@ Each paper position carries the realised P&L booked against its own symbol, so t
 a symbol held in several accounts reports a quantity-weighted cost basis. Per-position realised P&L
 starts at zero after canonical recovery and leaves with a removed flat entry; the account total stays
 authoritative.
+A fill that carries its own `SecurityId` follows a ticker rename: when no position exists under the
+fill's ticker but one open holding has that `SecurityId` under an older ticker, the holding is re-keyed
+to the new ticker, so the rename keeps one position, its lots and one SecurityId-keyed ledger account
+(Security Master review Priority 2 step 4). Fills without a `SecurityId`, and canonical-accounting
+sessions, which recover holdings by their retained ticker, keep the ticker key.
 When the gateway supplies no lot multiplier, the OMS stamps its resolved multiplier onto the fill
 report before booking, so session projection and restart replay apply the same multiplier as the live
 book.
