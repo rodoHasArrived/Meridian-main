@@ -422,6 +422,70 @@ public sealed class StrategyRunReadServiceTests
     }
 
     [Fact]
+    public async Task GetRunDetailAsync_WithoutRecordedRealism_DerivesAssumptionsFromRetainedRequest()
+    {
+        var store = new StrategyRunStore();
+        var run = BuildCompletedRun("run-assumptions-derived", "momentum-1", "Momentum", 125_000m, 25_000m,
+            0.25m, 9_000m, 16_000m, 2, 1.42, 5_500m);
+        run.ExecutionRealism.Should().BeNull("this scenario covers runs recorded before descriptors were stored");
+        await store.RecordRunAsync(run);
+        var service = new StrategyRunReadService(store, new PortfolioReadService(), new LedgerReadService());
+
+        var detail = await service.GetRunDetailAsync(run.RunId);
+
+        var request = run.Metrics!.Request;
+        var assumptions = detail!.ExecutionAssumptions;
+        assumptions.Should().NotBeNull();
+        assumptions!.Origin.Should().Be(StrategyRunExecutionAssumptionsOrigin.DerivedFromRequest);
+        assumptions.SlippageBasisPoints.Should().Be(request.SlippageBasisPoints);
+        assumptions.CommissionKind.Should().Be(request.CommissionKind.ToString());
+        assumptions.CommissionRate.Should().Be(request.CommissionRate);
+        assumptions.CommissionMinimum.Should().Be(request.CommissionMinimum);
+        assumptions.FillTiming.Should().Be(request.FillTiming.ToString());
+        assumptions.FillConservatism.Should().Be(request.FillConservatism.ToString());
+        assumptions.AdjustForCorporateActions.Should().Be(request.AdjustForCorporateActions);
+    }
+
+    [Fact]
+    public async Task GetRunDetailAsync_WithRecordedRealism_ProjectsRecordedAssumptionsOverRequest()
+    {
+        var store = new StrategyRunStore();
+        var baseline = BuildCompletedRun("run-assumptions-recorded", "designer-1", "Designer", 125_000m, 25_000m,
+            0.25m, 9_000m, 16_000m, 2, 1.42, 5_500m);
+        var recorded = baseline.Metrics!.Request.ToRealismDescriptor() with
+        {
+            SlippageBasisPoints = 0m,
+            CommissionKind = BacktestCommissionKind.Free,
+            FillTiming = FillTiming.NextBar
+        };
+        var run = baseline with { ExecutionRealism = recorded };
+        await store.RecordRunAsync(run);
+        var service = new StrategyRunReadService(store, new PortfolioReadService(), new LedgerReadService());
+
+        var assumptions = (await service.GetRunDetailAsync(run.RunId))!.ExecutionAssumptions;
+
+        assumptions.Should().NotBeNull();
+        assumptions!.Origin.Should().Be(StrategyRunExecutionAssumptionsOrigin.Recorded);
+        assumptions.SlippageBasisPoints.Should().Be(0m);
+        assumptions.CommissionKind.Should().Be(nameof(BacktestCommissionKind.Free));
+        assumptions.FillTiming.Should().Be(nameof(FillTiming.NextBar));
+    }
+
+    [Fact]
+    public async Task GetRunDetailAsync_WithoutRequestOrRecordedRealism_OmitsAssumptions()
+    {
+        var store = new StrategyRunStore();
+        var run = StrategyRunEntry.Start("no-request-strategy", "No Request", RunType.Paper);
+        await store.RecordRunAsync(run);
+        var service = new StrategyRunReadService(store, new PortfolioReadService(), new LedgerReadService());
+
+        var detail = await service.GetRunDetailAsync(run.RunId);
+
+        detail.Should().NotBeNull();
+        detail!.ExecutionAssumptions.Should().BeNull("assumptions are never invented for runs without a request");
+    }
+
+    [Fact]
     public async Task GetRunDetailAsync_ProjectsBacktestEvidenceLoopForReviewPackets()
     {
         var store = new StrategyRunStore();
