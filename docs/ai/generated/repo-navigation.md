@@ -1,6 +1,6 @@
 # Meridian AI Repo Navigation
 
-> Auto-generated on 2026-11-30T20:53:47Z by `build/scripts/docs/generate-ai-navigation.py`. Do not edit manually.
+> Auto-generated on 2026-11-30T21:24:59Z by `build/scripts/docs/generate-ai-navigation.py`. Do not edit manually.
 
 ## Quick Start
 
@@ -217,19 +217,19 @@ Recent source-file activity from the last 14 days.
 
 | File | Subsystem | Last commit | Touches |
 |---|---|---|---|
+| `src/Meridian.Mcp/Services/RepoEditPlanRegistry.cs` | MCP Integration | `4b1fc462` (2026-11-30T21:06:09+00:00) | 2 |
+| `src/Meridian.Ui/dashboard/package.json` | Desktop and UI Workflows | `ec733493` (2026-11-30T20:39:28+00:00) | 22 |
+| `src/Meridian.Ui/dashboard/package-lock.json` | Desktop and UI Workflows | `ec733493` (2026-11-30T20:39:28+00:00) | 21 |
 | `src/Meridian.Mcp/README.md` | MCP Integration | `c5cee760` (2026-11-30T20:30:54+00:00) | 12 |
 | `src/Meridian.Mcp/Tools/RepoEditTools.cs` | MCP Integration | `c5cee760` (2026-11-30T20:30:54+00:00) | 12 |
 | `src/Meridian.Mcp/Program.cs` | MCP Integration | `c5cee760` (2026-11-30T20:30:54+00:00) | 11 |
-| `src/Meridian.Mcp/Services/RepoEditPlanRegistry.cs` | MCP Integration | `c5cee760` (2026-11-30T20:30:54+00:00) | 1 |
-| `src/Meridian.Ui/dashboard/package.json` | Desktop and UI Workflows | `64940b59` (2026-11-30T19:40:15+00:00) | 20 |
-| `src/Meridian.Ui/dashboard/package-lock.json` | Desktop and UI Workflows | `64940b59` (2026-11-30T19:40:15+00:00) | 19 |
-| `src/Meridian.Application/SecurityMaster/SecurityMasterCashFlowService.Context.cs` | Host and Composition | `a3a0e618` (2026-11-30T12:11:29-07:00) | 14 |
-| `src/Meridian.Application/SecurityMaster/SecurityMasterCashFlowService.cs` | Host and Composition | `a3a0e618` (2026-11-30T12:11:29-07:00) | 14 |
-| `src/Meridian.Contracts/SecurityMaster/SecurityMasterCashFlow.cs` | Host and Composition | `a3a0e618` (2026-11-30T12:11:29-07:00) | 12 |
-| `src/Meridian.Contracts/SecurityMaster/SecurityInterestSupport.cs` | Host and Composition | `a3a0e618` (2026-11-30T12:11:29-07:00) | 11 |
-| `src/Meridian.Contracts/SecurityMaster/StructuredCashFlowTermsResolver.cs` | Host and Composition | `a3a0e618` (2026-11-30T12:11:29-07:00) | 11 |
-| `src/Meridian.Contracts/Workstation/StrategyRunReadModels.cs` | Host and Composition | `af45d0f0` (2026-11-30T11:13:35-07:00) | 12 |
-| `src/Meridian.Strategies/Services/StrategyRunReadService.cs` | Execution, Risk, and Strategies | `af45d0f0` (2026-11-30T11:13:35-07:00) | 12 |
-| `src/Meridian.Ui/dashboard/src/screens/settings-route-state.ts` | Desktop and UI Workflows | `af45d0f0` (2026-11-30T11:13:35-07:00) | 12 |
-| `src/Meridian.Ui/dashboard/src/screens/settings-screen.tsx` | Desktop and UI Workflows | `af45d0f0` (2026-11-30T11:13:35-07:00) | 12 |
+| `src/Meridian.Application/SecurityMaster/SecurityMasterWorkbenchCommandService.IdentifierChange.cs` | Host and Composition | `b20c0934` (2026-11-30T20:11:08+00:00) | 5 |
+| `src/Meridian.Application/README.md` | Host and Composition | `ce21566f` (2026-11-30T18:27:01+00:00) | 34 |
+| `src/Meridian.Ui.Shared/README.md` | Desktop and UI Workflows | `ce21566f` (2026-11-30T18:27:01+00:00) | 27 |
+| `src/Meridian.Ui.Shared/Services/LedgerMarkToMarketCarryingValueSource.cs` | Desktop and UI Workflows | `ce21566f` (2026-11-30T18:27:01+00:00) | 13 |
+| `src/Meridian.Ui.Shared/Services/DailyValuationPositionService.cs` | Desktop and UI Workflows | `ce21566f` (2026-11-30T18:27:01+00:00) | 12 |
+| `src/Meridian.Application/SecurityMaster/ApprovedIdentifierChangeHandler.cs` | Host and Composition | `ce21566f` (2026-11-30T18:27:01+00:00) | 3 |
+| `src/Meridian.Storage/README.md` | Providers and Storage | `d42bc596` (2026-11-30T18:06:05+00:00) | 30 |
+| `src/Meridian.FSharp/README.md` | Domain, Ledger, and F# | `d42bc596` (2026-11-30T18:06:05+00:00) | 16 |
+| `src/Meridian.FSharp/Domain/SecurityMasterCommands.fs` | Domain, Ledger, and F# | `d42bc596` (2026-11-30T18:06:05+00:00) | 13 |
 

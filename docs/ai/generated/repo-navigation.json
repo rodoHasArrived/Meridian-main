@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-30T20:53:47Z",
+  "generatedAt": "2026-11-30T21:24:59Z",
   "generatorVersion": "1.1",
   "repositoryRoot": "Meridian-main",
   "subsystems": [
@@ -3492,6 +3492,30 @@
   ],
   "recentChanges": [
     {
+      "path": "src/Meridian.Mcp/Services/RepoEditPlanRegistry.cs",
+      "subsystem": "MCP Integration",
+      "lastModified": "2026-11-30T21:06:09+00:00",
+      "lastCommit": "4b1fc462",
+      "lastSummary": "fix(mcp): hash edit plans with Sha256Digest",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Ui/dashboard/package.json",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-11-30T20:39:28+00:00",
+      "lastCommit": "ec733493",
+      "lastSummary": "deps(dashboard)(deps-dev): bump vitest (#3828)",
+      "touches": 22
+    },
+    {
+      "path": "src/Meridian.Ui/dashboard/package-lock.json",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-11-30T20:39:28+00:00",
+      "lastCommit": "ec733493",
+      "lastSummary": "deps(dashboard)(deps-dev): bump vitest (#3828)",
+      "touches": 21
+    },
+    {
       "path": "src/Meridian.Mcp/README.md",
       "subsystem": "MCP Integration",
       "lastModified": "2026-11-30T20:30:54+00:00",
@@ -3516,28 +3540,188 @@
       "touches": 11
     },
     {
-      "path": "src/Meridian.Mcp/Services/RepoEditPlanRegistry.cs",
-      "subsystem": "MCP Integration",
-      "lastModified": "2026-11-30T20:30:54+00:00",
-      "lastCommit": "c5cee760",
-      "lastSummary": "fix(mcp): apply_repo_edit only applies plans preview_repo_edit wrote",
+      "path": "src/Meridian.Application/SecurityMaster/SecurityMasterWorkbenchCommandService.IdentifierChange.cs",
+      "subsystem": "Host and Composition",
+      "lastModified": "2026-11-30T20:11:08+00:00",
+      "lastCommit": "b20c0934",
+      "lastSummary": "Log only store-issued ids for an identifier-change proposal (CodeQL)",
+      "touches": 5
+    },
+    {
+      "path": "src/Meridian.Application/README.md",
+      "subsystem": "Host and Composition",
+      "lastModified": "2026-11-30T18:27:01+00:00",
+      "lastCommit": "ce21566f",
+      "lastSummary": "Address Codex re-review: ticker-less valuation, ambiguous legacy balances, backdated renames",
+      "touches": 34
+    },
+    {
+      "path": "src/Meridian.Ui.Shared/README.md",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-11-30T18:27:01+00:00",
+      "lastCommit": "ce21566f",
+      "lastSummary": "Address Codex re-review: ticker-less valuation, ambiguous legacy balances, backdated renames",
+      "touches": 27
+    },
+    {
+      "path": "src/Meridian.Ui.Shared/Services/LedgerMarkToMarketCarryingValueSource.cs",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-11-30T18:27:01+00:00",
+      "lastCommit": "ce21566f",
+      "lastSummary": "Address Codex re-review: ticker-less valuation, ambiguous legacy balances, backdated renames",
+      "touches": 13
+    },
+    {
+      "path": "src/Meridian.Ui.Shared/Services/DailyValuationPositionService.cs",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-11-30T18:27:01+00:00",
+      "lastCommit": "ce21566f",
+      "lastSummary": "Address Codex re-review: ticker-less valuation, ambiguous legacy balances, backdated renames",
+      "touches": 12
+    },
+    {
+      "path": "src/Meridian.Application/SecurityMaster/ApprovedIdentifierChangeHandler.cs",
+      "subsystem": "Host and Composition",
+      "lastModified": "2026-11-30T18:27:01+00:00",
+      "lastCommit": "ce21566f",
+      "lastSummary": "Address Codex re-review: ticker-less valuation, ambiguous legacy balances, backdated renames",
+      "touches": 3
+    },
+    {
+      "path": "src/Meridian.Storage/README.md",
+      "subsystem": "Providers and Storage",
+      "lastModified": "2026-11-30T18:06:05+00:00",
+      "lastCommit": "d42bc596",
+      "lastSummary": "Address Codex review: rotation re-amend, posting-window scope, identifier-change receipts, idempotency",
+      "touches": 30
+    },
+    {
+      "path": "src/Meridian.FSharp/README.md",
+      "subsystem": "Domain, Ledger, and F#",
+      "lastModified": "2026-11-30T18:06:05+00:00",
+      "lastCommit": "d42bc596",
+      "lastSummary": "Address Codex review: rotation re-amend, posting-window scope, identifier-change receipts, idempotency",
+      "touches": 16
+    },
+    {
+      "path": "src/Meridian.FSharp/Domain/SecurityMasterCommands.fs",
+      "subsystem": "Domain, Ledger, and F#",
+      "lastModified": "2026-11-30T18:06:05+00:00",
+      "lastCommit": "d42bc596",
+      "lastSummary": "Address Codex review: rotation re-amend, posting-window scope, identifier-change receipts, idempotency",
+      "touches": 13
+    },
+    {
+      "path": "src/Meridian.Application/SecurityMaster/CorporateActions/CorporateActionIdentifierChangeRouter.cs",
+      "subsystem": "Host and Composition",
+      "lastModified": "2026-11-30T18:06:05+00:00",
+      "lastCommit": "d42bc596",
+      "lastSummary": "Address Codex review: rotation re-amend, posting-window scope, identifier-change receipts, idempotency",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Application/SecurityMaster/SecurityMasterIdentifierChange.cs",
+      "subsystem": "Host and Composition",
+      "lastModified": "2026-11-30T18:06:05+00:00",
+      "lastCommit": "d42bc596",
+      "lastSummary": "Address Codex review: rotation re-amend, posting-window scope, identifier-change receipts, idempotency",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Application/SecurityMaster/SecurityMasterImpactPreviewService.cs",
+      "subsystem": "Host and Composition",
+      "lastModified": "2026-11-30T18:06:05+00:00",
+      "lastCommit": "d42bc596",
+      "lastSummary": "Address Codex review: rotation re-amend, posting-window scope, identifier-change receipts, idempotency",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Storage/Ledger/LedgerLegacyPostingWindows.cs",
+      "subsystem": "Providers and Storage",
+      "lastModified": "2026-11-30T18:06:05+00:00",
+      "lastCommit": "d42bc596",
+      "lastSummary": "Address Codex review: rotation re-amend, posting-window scope, identifier-change receipts, idempotency",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Ui.Shared/Services/WorkstationServiceCollectionExtensions.cs",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-11-30T13:01:32-07:00",
+      "lastCommit": "86f13a48",
+      "lastSummary": "Strategy version comparison beside the promotion checklist; map 15 strategy/OMS/execution proposals to slices (#3840)",
+      "touches": 24
+    },
+    {
+      "path": "src/Meridian.Contracts/Api/UiApiRoutes.cs",
+      "subsystem": "Host and Composition",
+      "lastModified": "2026-11-30T13:01:32-07:00",
+      "lastCommit": "86f13a48",
+      "lastSummary": "Strategy version comparison beside the promotion checklist; map 15 strategy/OMS/execution proposals to slices (#3840)",
+      "touches": 18
+    },
+    {
+      "path": "src/Meridian.Ui/dashboard/src/lib/workstation-endpoints.ts",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-11-30T13:01:32-07:00",
+      "lastCommit": "86f13a48",
+      "lastSummary": "Strategy version comparison beside the promotion checklist; map 15 strategy/OMS/execution proposals to slices (#3840)",
+      "touches": 14
+    },
+    {
+      "path": "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-11-30T13:01:32-07:00",
+      "lastCommit": "86f13a48",
+      "lastSummary": "Strategy version comparison beside the promotion checklist; map 15 strategy/OMS/execution proposals to slices (#3840)",
+      "touches": 13
+    },
+    {
+      "path": "src/Meridian.Ui/dashboard/src/screens/strategy-screen.tsx",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-11-30T13:01:32-07:00",
+      "lastCommit": "86f13a48",
+      "lastSummary": "Strategy version comparison beside the promotion checklist; map 15 strategy/OMS/execution proposals to slices (#3840)",
+      "touches": 13
+    },
+    {
+      "path": "src/Meridian.Contracts/Workstation/StrategyVersionDiffDtos.cs",
+      "subsystem": "Host and Composition",
+      "lastModified": "2026-11-30T13:01:32-07:00",
+      "lastCommit": "86f13a48",
+      "lastSummary": "Strategy version comparison beside the promotion checklist; map 15 strategy/OMS/execution proposals to slices (#3840)",
       "touches": 1
     },
     {
-      "path": "src/Meridian.Ui/dashboard/package.json",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-11-30T19:40:15+00:00",
-      "lastCommit": "64940b59",
-      "lastSummary": "deps(dashboard)(deps-dev): bump @types/react (#3827)",
-      "touches": 20
+      "path": "src/Meridian.Strategies/Artifacts/StrategyArtifactDiff.cs",
+      "subsystem": "Execution, Risk, and Strategies",
+      "lastModified": "2026-11-30T13:01:32-07:00",
+      "lastCommit": "86f13a48",
+      "lastSummary": "Strategy version comparison beside the promotion checklist; map 15 strategy/OMS/execution proposals to slices (#3840)",
+      "touches": 1
     },
     {
-      "path": "src/Meridian.Ui/dashboard/package-lock.json",
+      "path": "src/Meridian.Strategies/Services/StrategyVersionDiffService.cs",
+      "subsystem": "Execution, Risk, and Strategies",
+      "lastModified": "2026-11-30T13:01:32-07:00",
+      "lastCommit": "86f13a48",
+      "lastSummary": "Strategy version comparison beside the promotion checklist; map 15 strategy/OMS/execution proposals to slices (#3840)",
+      "touches": 1
+    },
+    {
+      "path": "src/Meridian.Ui/dashboard/src/screens/strategy-screen.version-diff.test.tsx",
       "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-11-30T19:40:15+00:00",
-      "lastCommit": "64940b59",
-      "lastSummary": "deps(dashboard)(deps-dev): bump @types/react (#3827)",
-      "touches": 19
+      "lastModified": "2026-11-30T13:01:32-07:00",
+      "lastCommit": "86f13a48",
+      "lastSummary": "Strategy version comparison beside the promotion checklist; map 15 strategy/OMS/execution proposals to slices (#3840)",
+      "touches": 1
+    },
+    {
+      "path": "src/Meridian.Ui/dashboard/src/screens/strategy-screen.version-diff.tsx",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-11-30T13:01:32-07:00",
+      "lastCommit": "86f13a48",
+      "lastSummary": "Strategy version comparison beside the promotion checklist; map 15 strategy/OMS/execution proposals to slices (#3840)",
+      "touches": 1
     },
     {
       "path": "src/Meridian.Application/SecurityMaster/SecurityMasterCashFlowService.Context.cs",
@@ -3612,14 +3796,6 @@
       "touches": 12
     },
     {
-      "path": "src/Meridian.Ui/dashboard/src/screens/strategy-screen.tsx",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-11-30T11:13:35-07:00",
-      "lastCommit": "af45d0f0",
-      "lastSummary": "Make settings and run assumptions truthful; effective configuration in browser and WPF (#3836)",
-      "touches": 12
-    },
-    {
       "path": "src/Meridian.Ui/dashboard/src/screens/strategy-screen.view-model.test.ts",
       "subsystem": "Desktop and UI Workflows",
       "lastModified": "2026-11-30T11:13:35-07:00",
@@ -3634,182 +3810,6 @@
       "lastCommit": "af45d0f0",
       "lastSummary": "Make settings and run assumptions truthful; effective configuration in browser and WPF (#3836)",
       "touches": 12
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/src/types/workstation-6.ts",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-11-30T11:13:35-07:00",
-      "lastCommit": "af45d0f0",
-      "lastSummary": "Make settings and run assumptions truthful; effective configuration in browser and WPF (#3836)",
-      "touches": 12
-    },
-    {
-      "path": "src/Meridian.Ui.Shared/Endpoints/ConfigEndpoints.cs",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-11-30T11:13:35-07:00",
-      "lastCommit": "af45d0f0",
-      "lastSummary": "Make settings and run assumptions truthful; effective configuration in browser and WPF (#3836)",
-      "touches": 11
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/src/screens/settings-change-impact.test.tsx",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-11-30T11:13:35-07:00",
-      "lastCommit": "af45d0f0",
-      "lastSummary": "Make settings and run assumptions truthful; effective configuration in browser and WPF (#3836)",
-      "touches": 11
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/src/screens/settings-change-impact.tsx",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-11-30T11:13:35-07:00",
-      "lastCommit": "af45d0f0",
-      "lastSummary": "Make settings and run assumptions truthful; effective configuration in browser and WPF (#3836)",
-      "touches": 11
-    },
-    {
-      "path": "src/Meridian.Wpf/Models/SettingsModels.cs",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-11-30T11:13:35-07:00",
-      "lastCommit": "af45d0f0",
-      "lastSummary": "Make settings and run assumptions truthful; effective configuration in browser and WPF (#3836)",
-      "touches": 11
-    },
-    {
-      "path": "src/Meridian.Wpf/ViewModels/SettingsViewModel.cs",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-11-30T11:13:35-07:00",
-      "lastCommit": "af45d0f0",
-      "lastSummary": "Make settings and run assumptions truthful; effective configuration in browser and WPF (#3836)",
-      "touches": 11
-    },
-    {
-      "path": "src/Meridian.Wpf/Views/SettingsPage.xaml",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-11-30T11:13:35-07:00",
-      "lastCommit": "af45d0f0",
-      "lastSummary": "Make settings and run assumptions truthful; effective configuration in browser and WPF (#3836)",
-      "touches": 11
-    },
-    {
-      "path": "src/Meridian.Wpf/Views/SettingsPage.xaml.cs",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-11-30T11:13:35-07:00",
-      "lastCommit": "af45d0f0",
-      "lastSummary": "Make settings and run assumptions truthful; effective configuration in browser and WPF (#3836)",
-      "touches": 11
-    },
-    {
-      "path": "src/Meridian.Application/Http/EffectiveConfigurationProjection.cs",
-      "subsystem": "Host and Composition",
-      "lastModified": "2026-11-30T11:13:35-07:00",
-      "lastCommit": "af45d0f0",
-      "lastSummary": "Make settings and run assumptions truthful; effective configuration in browser and WPF (#3836)",
-      "touches": 9
-    },
-    {
-      "path": "src/Meridian.Application/Http/EffectiveConfigurationResolver.cs",
-      "subsystem": "Host and Composition",
-      "lastModified": "2026-11-30T11:13:35-07:00",
-      "lastCommit": "af45d0f0",
-      "lastSummary": "Make settings and run assumptions truthful; effective configuration in browser and WPF (#3836)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Contracts/Configuration/EffectiveConfigurationDtos.cs",
-      "subsystem": "Host and Composition",
-      "lastModified": "2026-11-30T11:13:35-07:00",
-      "lastCommit": "af45d0f0",
-      "lastSummary": "Make settings and run assumptions truthful; effective configuration in browser and WPF (#3836)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Ui.Services/Services/EffectiveConfigurationPresentation.cs",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-11-30T11:13:35-07:00",
-      "lastCommit": "af45d0f0",
-      "lastSummary": "Make settings and run assumptions truthful; effective configuration in browser and WPF (#3836)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/src/components/meridian/run-execution-assumptions-panel.test.tsx",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-11-30T11:13:35-07:00",
-      "lastCommit": "af45d0f0",
-      "lastSummary": "Make settings and run assumptions truthful; effective configuration in browser and WPF (#3836)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/src/components/meridian/run-execution-assumptions-panel.tsx",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-11-30T11:13:35-07:00",
-      "lastCommit": "af45d0f0",
-      "lastSummary": "Make settings and run assumptions truthful; effective configuration in browser and WPF (#3836)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/src/screens/settings-effective-configuration.test.tsx",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-11-30T11:13:35-07:00",
-      "lastCommit": "af45d0f0",
-      "lastSummary": "Make settings and run assumptions truthful; effective configuration in browser and WPF (#3836)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/src/screens/settings-effective-configuration.tsx",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-11-30T11:13:35-07:00",
-      "lastCommit": "af45d0f0",
-      "lastSummary": "Make settings and run assumptions truthful; effective configuration in browser and WPF (#3836)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Wpf/Controls/EffectiveConfigurationPanel.xaml",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-11-30T11:13:35-07:00",
-      "lastCommit": "af45d0f0",
-      "lastSummary": "Make settings and run assumptions truthful; effective configuration in browser and WPF (#3836)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Wpf/Controls/EffectiveConfigurationPanel.xaml.cs",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-11-30T11:13:35-07:00",
-      "lastCommit": "af45d0f0",
-      "lastSummary": "Make settings and run assumptions truthful; effective configuration in browser and WPF (#3836)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Wpf/ViewModels/EffectiveConfigurationViewModel.cs",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-11-30T11:13:35-07:00",
-      "lastCommit": "af45d0f0",
-      "lastSummary": "Make settings and run assumptions truthful; effective configuration in browser and WPF (#3836)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Contracts/CashFlows/ContractualCashFlowEngine.cs",
-      "subsystem": "Host and Composition",
-      "lastModified": "2026-11-30T10:57:58-07:00",
-      "lastCommit": "4220ad4d",
-      "lastSummary": "Level 3: fixed-income calendar evidence, mortgage mapping and governed ledger activation (#3733)",
-      "touches": 13
-    },
-    {
-      "path": "src/Meridian.Platform/Monitoring/Core/AlertRunbookRegistry.cs",
-      "subsystem": "Unmapped",
-      "lastModified": "2026-11-30T10:26:24-07:00",
-      "lastCommit": "3156f552",
-      "lastSummary": "feat(monitoring): alert on directory fsync failures (#3756)",
-      "touches": 15
-    },
-    {
-      "path": "src/Meridian.FSharp/README.md",
-      "subsystem": "Domain, Ledger, and F#",
-      "lastModified": "2026-11-30T03:17:35+00:00",
-      "lastCommit": "3ce09afa",
-      "lastSummary": "Admit signed rates and protection above 100% at create and amend",
-      "touches": 14
     }
   ],
   "recentChangesWindowDays": 14,
