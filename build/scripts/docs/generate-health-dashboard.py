@@ -70,6 +70,9 @@ EXCLUDE_DIRS: frozenset[str] = frozenset(
 )
 EXCLUDE_REL_PREFIXES: tuple[str, ...] = (
     "docs/status/",
+    # Scheduled-task ledgers live on a long-lived side branch; counting them
+    # would make the reviewed dashboard stale whenever a ledger file is added.
+    "ledger/",
 )
 REPOSITORY_DISPLAY_ROOT = "."
 
