@@ -57,8 +57,45 @@ internal static class AmountPassportFacts
             : history.Any(item => item.Kind == "successor") ? "superseded"
             : amount is null ? "unavailable" : complete ? "complete" : "review-required";
         return new(reference with { Freshness = freshness.Status }, label, amount is { } value ? Exact(value) : null, status, effectiveDate,
-            calculation, exchangeRateRule, freshness, permissions, components, sources, evidence, history, gaps);
+            calculation, exchangeRateRule, freshness, permissions, components, sources, evidence, history, gaps)
+        {
+            SchemaVersion = NumberPassportContract.CurrentVersion,
+            EvidenceStatus = ToEvidenceStatus(status)
+        };
     }
+
+    /// <summary>Maps the detailed passport lifecycle onto the shared evidence vocabulary.</summary>
+    internal static EvidenceStatusDto ToEvidenceStatus(string status) => status switch
+    {
+        "complete" => EvidenceStatusDto.Ready,
+        "review-required" or "superseded" => EvidenceStatusDto.ReviewRequired,
+        "stale" => EvidenceStatusDto.Stale,
+        "unavailable" => EvidenceStatusDto.Missing,
+        "blocked" => EvidenceStatusDto.Blocked,
+        _ => EvidenceStatusDto.Unknown
+    };
+
+    /// <summary>
+    /// Attaches the Control group: retained accounting decisions (disclosed with their classification,
+    /// never upgraded to independent approval) and reconciliation evidence linked by identifier.
+    /// </summary>
+    internal static AmountPassportDto WithControl(AmountPassportDto passport, LedgerAmountProofDto proof)
+        => passport with
+        {
+            AccountingPreparerAttestations = proof.AccountingPreparerAttestations,
+            Approvals = ApprovalRecords(proof.AccountingPreparerAttestations),
+            Reconciliations = passport.Evidence
+                .Where(item => item.Kind.Contains("reconciliation", StringComparison.Ordinal))
+                .ToArray()
+        };
+
+    internal static AmountPassportRecordDto[] ApprovalRecords(IReadOnlyList<AccountingPreparerAttestationDisclosureDto>? decisions)
+        => decisions is null ? [] : decisions
+            .Select(item => new AmountPassportRecordDto($"accounting-decision:{item.Classification}",
+                (item.AttestationId ?? item.DeclarationId)?.ToString("D")
+                    ?? string.Join(',', item.JournalEntryIds.Select(id => id.ToString("D"))),
+                item.Disclosure))
+            .ToArray();
 
     internal static AmountPassportRecordDto Journal(string kind, Guid journalId, Guid periodId, string label)
         => new(kind, journalId.ToString("D"), label,

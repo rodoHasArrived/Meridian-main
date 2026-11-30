@@ -20032,7 +20032,19 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.NumberPassportContract"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.NumberPassportDeclaredScopeDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.NumberPassportJsonContext"
     },
     {
       "kind": "contract-set-member",
@@ -53319,6 +53331,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.AmountPassportDto",
+      "target": "contract:Meridian.Contracts.Workstation.EvidenceStatusDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Workstation.AmountPassportIdentityDto",
       "target": "contract:Meridian.Contracts.Workstation.AmountPassportScopeDto"
     },
@@ -73634,7 +73652,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "2656e3293ad74d186b44d76c717a1acdbe075dae11e407b355028fea89398a85",
+  "fingerprint": "7585d8fd0275a5f10ed09d006b03548d9bc99f357e028edbe831a60b6c49c2de",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -93716,10 +93734,22 @@
       "label": "Meridian.Contracts.Workstation.NullReportingRunNotifier"
     },
     {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.Workstation.NumberPassportContract",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.NumberPassportContract"
+    },
+    {
       "classification": "dto",
       "id": "contract:Meridian.Contracts.Workstation.NumberPassportDeclaredScopeDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.NumberPassportDeclaredScopeDto"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.Workstation.NumberPassportJsonContext",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.NumberPassportJsonContext"
     },
     {
       "classification": "dto",
@@ -108397,11 +108427,11 @@
     }
   ],
   "summary": {
-    "contract_references": 4482,
-    "contract_set_memberships": 5947,
-    "edges": 12232,
+    "contract_references": 4483,
+    "contract_set_memberships": 5949,
+    "edges": 12235,
     "foreign_keys": 225,
     "logical_references": 6,
-    "nodes": 6049
+    "nodes": 6051
   }
 }
