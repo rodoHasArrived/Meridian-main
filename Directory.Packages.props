@@ -130,7 +130,7 @@
   </ItemGroup>
 
   <ItemGroup Label="Technical Analysis">
-    <PackageVersion Include="Skender.Stock.Indicators" Version="2.7.3" />
+    <PackageVersion Include="Skender.Stock.Indicators" Version="2.7.4" />
   </ItemGroup>
 
   <ItemGroup Label="QuantScript">
