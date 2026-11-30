@@ -259,7 +259,9 @@ non-sensitive setting, `overriddenValue` holds the value it replaced; for exampl
 `source: "env:MDC_ALPACA_FEED"`, and `overriddenValue: "iex"`. Credential resolution and
 self-healing fixes are not reflected; startup diagnostics report those. The response also lists active
 `environmentOverrides` by variable name, config path, and sensitivity; it never echoes their values.
-It requires `ViewConfig` or `ModifyConfig`; use the
+In the browser workstation, **Settings → Diagnostics → Advanced → Effective configuration** shows the
+same entries as a searchable table, and each pending setting in the saved-changes banner links to its
+row. The endpoint requires `ViewConfig` or `ModifyConfig`; use the
 [authenticated preflight procedure](../operators/preflight-checklist.md#authenticated-evidence-collection)
 for session or API-key examples.
 
