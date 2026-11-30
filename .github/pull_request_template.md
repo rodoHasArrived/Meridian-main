@@ -2,6 +2,9 @@
 
 Briefly explain the behavior changed and intended outcome.
 
+- Hand-authored files: __ (split into stacked PRs if > ~40; say which part this is)
+- Overlaps: none / #NNNN
+
 ## Risk and verification
 
 Risk tier: [ ] Level 1 routine  [ ] Level 2 financial/architectural  [ ] Level 3 sensitive/destructive

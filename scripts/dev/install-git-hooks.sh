@@ -27,5 +27,6 @@ fi
 echo "Configured Git hooks path to '${repo_root}/.githooks'."
 echo "Pre-commit will check staged C#/VB whitespace without changing files or the index."
 echo "Commits without staged C#/VB files skip .NET formatting; CI checks the full solution."
-echo "Pre-push will check whitespace in C#/VB files changed by the pushed commits."
+echo "Pre-push will check whitespace in C#/VB files changed by the pushed commits,"
+echo "and require that buildctl.py regen ran on exactly the pushed tree when generator inputs change."
 echo "Post-merge runs buildctl.py regen --fix without staging or committing files."

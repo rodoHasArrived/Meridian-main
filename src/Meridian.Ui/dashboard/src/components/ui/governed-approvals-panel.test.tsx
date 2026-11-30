@@ -68,6 +68,7 @@ function optionContract(overrides: Partial<RiskEscalationOptionContract> = {}): 
 function model(escalations: RiskEscalation[]): GovernedApprovalsViewModel {
   return {
     escalations,
+    receipt: null,
     forbidden: false,
     reasons: {},
     pendingId: null,
@@ -183,5 +184,54 @@ describe("GovernedApprovalsPanel economic details", () => {
     expect(detailValue(entry, "Option contract")).toBe("AAPL · X · Local symbol AAPL  261218C00150500");
     // An ordinal outside the server enum is shown as missing, not mapped to a real side or intent.
     expect(detailValue(entry, "Leg 1")).toBe("— AAPL261218C00150500 · Ratio 1");
+  });
+});
+
+describe("GovernedApprovalsPanel review step", () => {
+  it("shows who submitted the order and blocks approval with the server's separation reason", () => {
+    const entry = renderEntry(escalation({
+      submittedBy: "trader-a",
+      approverSeparation: {
+        canApprove: false,
+        reason: "The submitting operator cannot approve their own escalation; a distinct approver is required.",
+        approver: "trader-a"
+      }
+    }));
+
+    expect(detailValue(entry, "Submitted by")).toBe("trader-a");
+    expect(within(entry).getByTestId("governed-approval-separation")).toHaveTextContent("distinct approver is required");
+    const approve = within(entry).getByRole("button", { name: "Approve and release the AAPL order" });
+    expect(approve).toBeDisabled();
+    expect(approve).toHaveAccessibleDescription(/distinct approver is required/);
+  });
+
+  it("says the submitter is not recorded rather than leaving the row out", () => {
+    const entry = renderEntry(escalation({ submittedBy: null }));
+
+    expect(detailValue(entry, "Submitted by")).toBe("Not recorded");
+    expect(within(entry).queryByTestId("governed-approval-separation")).not.toBeInTheDocument();
+  });
+
+  it("renders the decision receipt the view model holds", () => {
+    const base = model([]);
+    render(<GovernedApprovalsPanel model={{
+      ...base,
+      receipt: {
+        escalationId: "esc-9",
+        decision: "Approved",
+        escalation: escalation({ escalationId: "esc-9" }),
+        submittedBy: "trader-a",
+        decidedBy: "risk-supervisor",
+        decidedAt: "2026-07-28T12:05:00Z",
+        rationale: "cleared with the desk",
+        release: { outcome: "refused", orderId: "ord-1", detail: "Gross exposure limit exceeded." }
+      }
+    }} />);
+
+    const receipt = screen.getByTestId("governed-approval-receipt");
+    expect(detailValue(receipt, "Decided by")).toBe("risk-supervisor");
+    expect(detailValue(receipt, "Rationale")).toBe("cleared with the desk");
+    expect(detailValue(receipt, "Release")).toBe("Release refused");
+    expect(detailValue(receipt, "Release detail")).toBe("Gross exposure limit exceeded.");
   });
 });

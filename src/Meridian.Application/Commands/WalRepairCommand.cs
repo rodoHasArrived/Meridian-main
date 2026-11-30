@@ -8,8 +8,9 @@ namespace Meridian.Application.Commands;
 
 /// <summary>
 /// Handles the --wal-repair CLI command.
-/// Scans all WAL files for corrupted records, rewrites valid records only,
-/// and optionally dumps corrupted record sequences for manual inspection.
+/// Scans all WAL files for corrupted records and rewrites affected segments with only their
+/// valid records, after the original of each is copied into the WAL directory's quarantine
+/// folder. Interrupted final writes are reported separately and are not corruption.
 /// </summary>
 internal sealed class WalRepairCommand : ICliCommand
 {
@@ -152,13 +153,32 @@ internal sealed class WalRepairCommand : ICliCommand
         Console.WriteLine($"  Total records scanned:   {result.TotalRecords:N0}");
         Console.WriteLine($"  Valid records kept:      {result.ValidRecords:N0}");
         Console.WriteLine($"  Corrupted records found: {result.CorruptedRecords:N0}");
+        Console.WriteLine($"  Incomplete final writes: {result.IncompleteTailRecords:N0}");
         Console.WriteLine($"  WAL files repaired:      {result.RepairedFiles}");
         Console.WriteLine();
 
+        if (result.IncompleteTailRecords > 0)
+        {
+            Console.WriteLine("  Incomplete final writes are interrupted, unacknowledged appends.");
+            Console.WriteLine("  Recovery ignores them; they are not corruption and were left in place.");
+            Console.WriteLine();
+        }
+
         if (result.CorruptedRecords > 0)
         {
-            Console.WriteLine($"  WARNING: {result.CorruptedRecords} corrupted record(s) were discarded.");
-            Console.WriteLine("  These records could not be recovered and have been permanently removed.");
+            if (result.RepairedFiles > 0)
+            {
+                Console.WriteLine($"  WARNING: {result.CorruptedRecords} corrupted record(s) were removed from the WAL.");
+                Console.WriteLine("  The original segment(s) were kept for inspection:");
+                foreach (var quarantined in result.QuarantinedFiles)
+                    Console.WriteLine($"    {quarantined}");
+            }
+            else
+            {
+                Console.WriteLine($"  WARNING: {result.CorruptedRecords} corrupted record(s) were found.");
+                Console.WriteLine("  The affected segment was the most recently written one and was not rewritten.");
+            }
+
             Console.WriteLine();
 
             if (!string.IsNullOrWhiteSpace(outputPath))
@@ -175,7 +195,7 @@ internal sealed class WalRepairCommand : ICliCommand
         }
         else
         {
-            Console.WriteLine("  All WAL records are valid. No corruption found.");
+            Console.WriteLine("  All complete WAL records are valid. No corruption found.");
             Console.WriteLine();
         }
 
@@ -282,12 +302,28 @@ internal sealed class WalRepairCommand : ICliCommand
             $"Total records scanned:   {result.TotalRecords}",
             $"Valid records kept:      {result.ValidRecords}",
             $"Corrupted records:       {result.CorruptedRecords}",
+            $"Incomplete final writes: {result.IncompleteTailRecords}",
             $"WAL files repaired:      {result.RepairedFiles}",
             string.Empty,
-            "Corrupted records were permanently discarded during repair.",
-            "Recovery from primary storage may be required if these sequences",
-            "represent data that was not yet committed to primary storage."
+            "Findings:"
         };
+        lines.AddRange(result.Findings.Select(static finding =>
+            finding.Sequence is { } sequence
+                ? $"  {finding.File}:{finding.LineNumber} — {finding.Kind} (sequence {sequence})"
+                : $"  {finding.File}:{finding.LineNumber} — {finding.Kind}"));
+        lines.Add(string.Empty);
+        if (result.QuarantinedFiles.Count > 0)
+        {
+            lines.Add("Corrupted records were removed from the WAL. Original segments kept for inspection:");
+            lines.AddRange(result.QuarantinedFiles.Select(static path => "  " + path));
+        }
+        else
+        {
+            lines.Add("No segment was rewritten.");
+        }
+
+        lines.Add("Recovery from primary storage may be required if the corrupted sequences");
+        lines.Add("represent data that was not yet committed to primary storage.");
 
         await AtomicFileWriter.WriteAsync(outputPath, string.Join(Environment.NewLine, lines) + Environment.NewLine, ct);
     }

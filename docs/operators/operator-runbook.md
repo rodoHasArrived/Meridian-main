@@ -312,6 +312,9 @@ misconfigured.
 2. Verify storage path ownership and permissions.
 3. Check WAL integrity and capture the corrupted records before any repair — they are the only
    evidence of what was lost.
+   `--wal-repair` copies each segment it rewrites to that WAL directory's `quarantine/` folder
+   first; keep that folder with the incident record. "Incomplete final writes" in its output are
+   interrupted appends that were never acknowledged, not corruption.
 4. Review storage error logs for the root cause.
 
 **Do not** truncate or delete the WAL to clear the alert. That destroys the record of what failed

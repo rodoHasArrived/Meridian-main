@@ -16,7 +16,7 @@ namespace Meridian.Storage.Archival;
 /// Write-Ahead Log (WAL) for durable, crash-safe storage operations.
 /// All market events are first written to the WAL before being committed to primary storage.
 /// </summary>
-public sealed class WriteAheadLog : IAsyncDisposable
+public sealed partial class WriteAheadLog : IAsyncDisposable
 {
     /// <summary>
     /// Name of the lock file that marks a WAL directory as owned by one live instance. Its
@@ -1080,13 +1080,7 @@ public sealed class WriteAheadLog : IAsyncDisposable
             walFile, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
         // A record is framed by a newline. A crash can leave a partial final write;
         // distinguish that uncommitted suffix from corruption of a complete record.
-        var terminatedTail = true;
-        if (stream.Length > 0)
-        {
-            stream.Position = stream.Length - 1;
-            terminatedTail = stream.ReadByte() == '\n';
-            stream.Position = 0;
-        }
+        var terminatedTail = IsTailTerminated(stream);
         using var reader = new StreamReader(stream);
 
         // Skip header
@@ -1239,20 +1233,72 @@ public sealed class WriteAheadLog : IAsyncDisposable
         return header == null || TryParseWalHeader(header, out _);
     }
 
+    // The highest sequence any segment can have used, so new records never reuse one.
+    // Checksum-valid records give the exact answer for healthy segments. A damaged segment may
+    // have held higher sequences in lines that no longer validate, and their content cannot be
+    // trusted to say which, so it is bounded structurally instead: a segment's records are
+    // numbered consecutively after the base sequence in its name, hence none can exceed
+    // base + number of record lines. A damaged segment with a foreign name has no base, so its
+    // line count is added on top of everything else. Healthy segments never take this path, so
+    // an undamaged WAL keeps contiguous numbering.
     private async Task<long> GetLastSequenceNumberAsync(CancellationToken ct)
     {
         long maxSequence = 0;
+        long unanchoredLines = 0;
 
         var walFiles = Directory.GetFiles(_walDirectory, "*.wal");
         foreach (var walFile in walFiles)
         {
+            var hasBase = TryParseSegmentBaseSequence(walFile, out var baseSequence);
+            if (hasBase)
+                maxSequence = Math.Max(maxSequence, baseSequence);
+
+            var corruptedBefore = CorruptedRecordCount;
             await foreach (var record in ReadWalFileAsync(walFile, ct))
             {
                 maxSequence = Math.Max(maxSequence, record.Sequence);
             }
+
+            if (CorruptedRecordCount == corruptedBefore)
+                continue;
+
+            var recordLines = await CountRecordLinesAsync(walFile, ct).ConfigureAwait(false);
+            if (hasBase)
+                maxSequence = Math.Max(maxSequence, baseSequence + recordLines);
+            else
+                unanchoredLines += recordLines;
         }
 
-        return maxSequence;
+        return maxSequence + unanchoredLines;
+    }
+
+    // Non-empty lines after the first: every line that is, or once was, a record. For a file
+    // whose header is unreadable the first line is still not counted, which is the safe side
+    // only by one; such a file's line count is an upper bound in every other respect.
+    // Non-empty lines after the first: every line that is, or once was, a record. For a file
+    // whose header is unreadable the first line is still not counted, which is the safe side
+    // only by one; such a file's line count is an upper bound in every other respect.
+    private static async Task<long> CountRecordLinesAsync(string walFile, CancellationToken ct)
+    {
+        await using var stream = new FileStream(
+            walFile, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        using var reader = new StreamReader(stream);
+
+        long lines = 0;
+        var first = true;
+        while (await reader.ReadLineAsync(ct).ConfigureAwait(false) is { } line)
+        {
+            if (first)
+            {
+                first = false;
+                continue;
+            }
+
+            if (!string.IsNullOrWhiteSpace(line))
+                lines++;
+        }
+
+        return lines;
     }
 
     private static bool TryParseWalHeader(string header, out int version)
@@ -1272,188 +1318,19 @@ public sealed class WriteAheadLog : IAsyncDisposable
     private static void ComputeChecksumCore(long sequence, DateTime timestamp, string recordType, string payload,
         Span<byte> destination) => WalChecksum.ComputeCore(sequence, timestamp, recordType, payload, destination);
 
-    /// <summary>
-    /// Repairs all WAL files by scanning every record, validating checksums,
-    /// and rewriting only valid records into new WAL files.
-    /// Corrupted records are discarded and counted in the result.
-    /// </summary>
-    /// <exception cref="WalDirectoryInUseException">Another live instance owns the directory.</exception>
-    public async Task<WalRepairResult> RepairAsync(CancellationToken ct = default)
+    // Whether the file ends on a record boundary. Records are newline-framed, so a file whose
+    // last byte is not a newline ends in a write the crash interrupted. Leaves the stream at 0.
+    private static bool IsTailTerminated(FileStream stream)
     {
-        // A repair rewrites segments in place, which is only safe when no other process can be
-        // writing them; an instance that never initialized cannot tell which segment is live.
-        AcquireOwnership();
-        // Truncation deletes and rewrites committed segments. Rewriting a segment while a
-        // truncation runs could restore records it has just removed, so they would replay.
-        await _truncateLock.WaitAsync(ct).ConfigureAwait(false);
-        try
+        var terminated = true;
+        if (stream.Length > 0)
         {
-            return await RepairCoreAsync(ct).ConfigureAwait(false);
-        }
-        finally
-        {
-            _truncateLock.Release();
-        }
-    }
-
-    private async Task<WalRepairResult> RepairCoreAsync(CancellationToken ct)
-    {
-        _log.Information("Starting WAL repair in {WalDirectory}", _walDirectory);
-
-        var walFiles = Directory.GetFiles(_walDirectory, "*.wal")
-            .OrderBy(f => f, StringComparer.Ordinal)
-            .ToList();
-
-        int totalRecords = 0;
-        int validRecords = 0;
-        int corruptedRecords = 0;
-        int repairedFiles = 0;
-
-        foreach (var walFile in walFiles)
-        {
-            ct.ThrowIfCancellationRequested();
-
-            // Skip the currently active WAL file entirely; it may still be open for writes.
-            if (string.Equals(walFile, _currentWalPath, StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
-
-            // The file that was open at crash time is still worth scanning so callers get an
-            // accurate corruption/retention report, but it is not eligible for in-place rewrite.
-            var canRewriteInPlace = !string.Equals(
-                walFile,
-                _lastRecoveredWalPath,
-                StringComparison.OrdinalIgnoreCase);
-
-            var fileValidRecords = new List<WalRecord>();
-            int fileCorruptedCount = 0;
-            var retainedHeader = string.Empty;
-
-            // Read the raw file directly to count both valid and corrupted records,
-            // rather than going through ReadWalFileAsync which filters corrupted ones out.
-            await using (var stream = new FileStream(
-                walFile, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
-            {
-                using var reader = new StreamReader(stream);
-
-                // Read and validate header
-                var header = await reader.ReadLineAsync();
-                if (header == null || !TryParseWalHeader(header, out var version))
-                {
-                    _log.Warning("Skipping WAL file with invalid or unsupported header during repair: {File}", walFile);
-                    continue;
-                }
-                retainedHeader = header;
-
-                while (!reader.EndOfStream && !ct.IsCancellationRequested)
-                {
-                    var line = await reader.ReadLineAsync();
-                    if (string.IsNullOrWhiteSpace(line))
-                        continue;
-
-                    totalRecords++;
-
-                    var parts = line.Split('|', 5);
-                    if (parts.Length < 5 ||
-                        !long.TryParse(parts[0], out var sequence) ||
-                        !DateTime.TryParse(parts[1], CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var timestamp))
-                    {
-                        fileCorruptedCount++;
-                        corruptedRecords++;
-                        continue;
-                    }
-
-                    var recordType = parts[2];
-                    var checksum = parts[3];
-                    var payload = parts[4];
-
-                    var expectedChecksum = WalChecksum.Compute(sequence, timestamp, recordType, payload, version);
-                    if (!string.Equals(checksum, expectedChecksum, StringComparison.Ordinal))
-                    {
-                        _log.Warning(
-                            "Repair: corrupted record with sequence {Sequence} in {File}",
-                            sequence, walFile);
-                        fileCorruptedCount++;
-                        corruptedRecords++;
-                        continue;
-                    }
-
-                    validRecords++;
-                    fileValidRecords.Add(new WalRecord
-                    {
-                        Sequence = sequence,
-                        Timestamp = timestamp,
-                        RecordType = recordType,
-                        Checksum = checksum,
-                        Payload = payload
-                    });
-                }
-            }
-
-            // Only rewrite files that are eligible for in-place repair and actually contain corruption.
-            if (fileCorruptedCount > 0 && canRewriteInPlace)
-            {
-                var tempPath = walFile + ".repair";
-
-                await using (var outStream = new FileStream(
-                    tempPath, FileMode.Create, FileAccess.Write, FileShare.None,
-                    bufferSize: 64 * 1024, FileOptions.WriteThrough | FileOptions.Asynchronous))
-                {
-                    await using var writer = new StreamWriter(outStream, Encoding.UTF8, bufferSize: 32 * 1024);
-
-                    // Write header
-                    await writer.WriteLineAsync(retainedHeader);
-
-                    // Write valid records
-                    foreach (var record in fileValidRecords)
-                    {
-                        ct.ThrowIfCancellationRequested();
-                        var recordLine = $"{record.Sequence}|{record.Timestamp:O}|{record.RecordType}|{record.Checksum}|{record.Payload}";
-                        await writer.WriteLineAsync(recordLine);
-                    }
-
-                    await writer.FlushAsync();
-
-                    // Force the repaired contents to physical disk before the atomic rename, so a
-                    // crash immediately after the rename cannot surface a temp file whose bytes
-                    // never left the OS cache. Mirrors the truncate path's flush-to-disk.
-                    await outStream.FlushAsync(ct).ConfigureAwait(false);
-                    outStream.Flush(flushToDisk: true);
-                }
-
-                // Replace the original with the repaired file in a single atomic rename.
-                // A prior File.Delete + File.Move sequence had a crash window between the two
-                // calls in which the WAL file could be lost entirely; File.Move(overwrite: true)
-                // is an atomic replace on the same volume.
-                File.Move(tempPath, walFile, overwrite: true);
-
-                // Make the rename durable so the repaired file survives a crash or power loss.
-                // post-commit (the repaired file is already in place): must not observe cancellation.
-                await AtomicFileWriter.SyncDirectoryAsync(
-                    Path.GetDirectoryName(walFile) ?? _walDirectory, CancellationToken.None);
-
-                repairedFiles++;
-
-                _log.Information(
-                    "Repaired WAL file {File}: kept {ValidCount} records, removed {CorruptedCount} corrupted",
-                    walFile, fileValidRecords.Count, fileCorruptedCount);
-            }
-            else if (fileCorruptedCount > 0)
-            {
-                _log.Information(
-                    "Scanned WAL file {File}: kept {ValidCount} records and found {CorruptedCount} corrupted, but skipped in-place rewrite because it was the last recovered file",
-                    walFile, fileValidRecords.Count, fileCorruptedCount);
-            }
+            stream.Position = stream.Length - 1;
+            terminated = stream.ReadByte() == '\n';
+            stream.Position = 0;
         }
 
-        var result = new WalRepairResult(totalRecords, validRecords, corruptedRecords, repairedFiles);
-
-        _log.Information(
-            "WAL repair complete: {TotalRecords} total, {ValidRecords} valid, {CorruptedRecords} corrupted, {RepairedFiles} files repaired",
-            result.TotalRecords, result.ValidRecords, result.CorruptedRecords, result.RepairedFiles);
-
-        return result;
+        return terminated;
     }
 
     public async ValueTask DisposeAsync()
@@ -1777,15 +1654,6 @@ public enum WalCorruptionMode
     /// </summary>
     Halt
 }
-
-/// <summary>
-/// Result of a WAL repair operation.
-/// </summary>
-public sealed record WalRepairResult(
-    int TotalRecords,
-    int ValidRecords,
-    int CorruptedRecords,
-    int RepairedFiles);
 
 /// <summary>
 /// Thrown when a WAL directory is already owned by another live <see cref="WriteAheadLog"/>, in
