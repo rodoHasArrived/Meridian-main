@@ -1,4 +1,6 @@
+import type { ReactElement } from "react";
 import { act, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 import { formatTimestamp } from "@/lib/format";
 import { SettingsChangeImpactBanner, type ConfigurationChangeStatus } from "./settings-change-impact";
@@ -8,12 +10,17 @@ const status = (overrides: Partial<ConfigurationChangeStatus> = {}): Configurati
   savedAtUtc: "2026-11-13T12:00:00Z", requiresRestart: true, requiresReconnect: false, ...overrides
 });
 
+// The banner links pending settings to the effective-configuration table, so it needs a router.
+const renderBanner = (ui: ReactElement) => render(ui, { wrapper: MemoryRouter });
+
 describe("SettingsChangeImpactBanner", () => {
   it("distinguishes saved changes from applied state and exposes affected fields", async () => {
-    render(<SettingsChangeImpactBanner loadStatus={vi.fn().mockResolvedValue(status())} />);
+    renderBanner(<SettingsChangeImpactBanner loadStatus={vi.fn().mockResolvedValue(status())} />);
     expect(await screen.findByText("Saved changes · pending restart")).toBeInTheDocument();
     expect(screen.getByText("backfill.providers.polygon.priority")).toBeInTheDocument();
     expect(screen.getByText(/Saving has not confirmed/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /See running value.*backfill\.providers\.polygon\.priority/, hidden: true }))
+      .toHaveAttribute("href", "/settings/diagnostics/advanced?setting=backfill.providers.polygon.priority#effective-configuration");
   });
 
   it("refreshes on a successful configuration save without clearing pending changes itself", async () => {
@@ -21,7 +28,7 @@ describe("SettingsChangeImpactBanner", () => {
       impact: "ReconnectProvider", pendingChanges: [{ path: "dataSource", impact: "ReconnectProvider" }],
       requiresRestart: false, requiresReconnect: true
     }));
-    render(<SettingsChangeImpactBanner loadStatus={loadStatus} />);
+    renderBanner(<SettingsChangeImpactBanner loadStatus={loadStatus} />);
     await screen.findByText("Saved changes · pending restart");
     act(() => window.dispatchEvent(new Event("meridian:configuration-saved")));
     expect(await screen.findByText("Saved changes · provider reconnect required")).toBeInTheDocument();
@@ -29,10 +36,10 @@ describe("SettingsChangeImpactBanner", () => {
   });
 
   it("does not display a warning when all changes are live or the caller lacks permission", async () => {
-    const first = render(<SettingsChangeImpactBanner loadStatus={vi.fn().mockResolvedValue(status({ pendingChanges: [], requiresRestart: false }))} />);
+    const first = renderBanner(<SettingsChangeImpactBanner loadStatus={vi.fn().mockResolvedValue(status({ pendingChanges: [], requiresRestart: false }))} />);
     await waitFor(() => expect(screen.queryByLabelText("Setting activation status")).not.toBeInTheDocument());
     first.unmount();
-    render(<SettingsChangeImpactBanner loadStatus={vi.fn().mockRejectedValue({ status: 403 })} />);
+    renderBanner(<SettingsChangeImpactBanner loadStatus={vi.fn().mockRejectedValue({ status: 403 })} />);
     await waitFor(() => expect(screen.queryByLabelText("Setting activation status")).not.toBeInTheDocument());
   });
 
@@ -48,7 +55,7 @@ describe("SettingsChangeImpactBanner", () => {
         entries: [{ path: "dataSources.healthCheckIntervalSeconds", kind: "AppliedLive" }]
       }
     })).mockResolvedValueOnce(status({ revision: latestRevision, runtimeState: "Unknown" }));
-    render(<SettingsChangeImpactBanner loadStatus={loadStatus} />);
+    renderBanner(<SettingsChangeImpactBanner loadStatus={loadStatus} />);
 
     expect(await screen.findByText("Applied live")).toBeInTheDocument();
     expect(screen.getByText("collector-one")).toBeInTheDocument();
@@ -61,7 +68,7 @@ describe("SettingsChangeImpactBanner", () => {
 
   it("keeps the last confirmed pending state when a refresh fails", async () => {
     const loadStatus = vi.fn().mockResolvedValueOnce(status()).mockRejectedValueOnce(new Error("offline"));
-    render(<SettingsChangeImpactBanner loadStatus={loadStatus} />);
+    renderBanner(<SettingsChangeImpactBanner loadStatus={loadStatus} />);
     await screen.findByText("Saved changes · pending restart");
     act(() => window.dispatchEvent(new Event("meridian:configuration-saved")));
     expect(await screen.findByText(/last confirmed pending changes remain shown/)).toBeInTheDocument();

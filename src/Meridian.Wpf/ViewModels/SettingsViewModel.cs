@@ -48,8 +48,6 @@ public sealed partial class SettingsViewModel : BindableBase
     private string _storageSizeEstimateText = string.Empty;
     private string _connectionTestResult = string.Empty;
     private SolidColorBrush _connectionTestBrush = new(Color.FromRgb(139, 148, 158));
-    private Visibility _noCredentialsVisibility = Visibility.Collapsed;
-    private Visibility _credentialListVisibility = Visibility.Visible;
     private bool _loadingDesktopPreferences;
     private bool _isConfigValid = true;
     private bool _hasUnsavedChanges;
@@ -85,7 +83,6 @@ public sealed partial class SettingsViewModel : BindableBase
         _assetProfileClient = assetProfileClient;
         _operationsControlClient = operationsControlClient;
         _demoTourService = demoTourService ?? WpfServices.DemoTourService.Instance;
-        StoredCredentials = new ObservableCollection<CredentialDisplayInfo>();
         RecentActivity = new ObservableCollection<SettingsActivityItem>();
         AssetProfileRows = new ObservableCollection<SettingsAssetProfileRow>();
         AssetProfileFieldInputs = new ObservableCollection<SettingsAssetProfileFieldInput>();
@@ -113,12 +110,6 @@ public sealed partial class SettingsViewModel : BindableBase
         ConfigureProviderCredentialCommand = new RelayCommand(() => WpfServices.NavigationService.Instance.NavigateTo("AddProviderWizard"));
         StartDemoTourCommand = new RelayCommand(StartDemoTour);
 
-        // Credential commands
-        TestCredentialCommand = new RelayCommand<string>(TestCredential);
-        RemoveCredentialCommand = new RelayCommand<string>(RemoveCredential);
-        TestAllCredentialsCommand = new RelayCommand(TestAllCredentials);
-        ClearAllCredentialsCommand = new RelayCommand(ClearAllCredentials);
-
         // Configuration commands
         OpenConfigFolderCommand = new RelayCommand(OpenConfigFolder);
         ReloadConfigCommand = new AsyncRelayCommand(ReloadConfigAsync);
@@ -132,9 +123,6 @@ public sealed partial class SettingsViewModel : BindableBase
         CheckForUpdatesCommand = new RelayCommand(CheckForUpdates);
         OpenDocumentationCommand = new RelayCommand(() => OpenUrl("https://github.com/example/meridian"));
         OpenIssuesCommand = new RelayCommand(() => OpenUrl("https://github.com/example/meridian/issues"));
-
-        // Profile command
-        SelectProfileCommand = new RelayCommand<string>(SelectProfile);
 
         // Security Master asset-profile governance commands
         RefreshAssetProfilesCommand = new AsyncRelayCommand(RefreshAssetProfilesAsync, CanUseAssetProfileWorkflow);
@@ -151,8 +139,6 @@ public sealed partial class SettingsViewModel : BindableBase
     }
 
     // ── Collections ───────────────────────────────────────────────────────────
-
-    public ObservableCollection<CredentialDisplayInfo> StoredCredentials { get; }
 
     /// <summary>
     /// Operator-visible activity feed. Intentionally empty until a real activity source is
@@ -270,18 +256,6 @@ public sealed partial class SettingsViewModel : BindableBase
         private set => SetProperty(ref _connectionTestBrush, value);
     }
 
-    public Visibility NoCredentialsVisibility
-    {
-        get => _noCredentialsVisibility;
-        private set => SetProperty(ref _noCredentialsVisibility, value);
-    }
-
-    public Visibility CredentialListVisibility
-    {
-        get => _credentialListVisibility;
-        private set => SetProperty(ref _credentialListVisibility, value);
-    }
-
     // ── Appearance / notification / performance settings ──────────────────────
 
     /// <summary>Selected index of the theme ComboBox (0 = system, 1 = light, 2 = dark).</summary>
@@ -388,10 +362,6 @@ public sealed partial class SettingsViewModel : BindableBase
     public IRelayCommand ManageCredentialsCommand { get; }
     public IRelayCommand RunSetupWizardCommand { get; }
     public IRelayCommand ConfigureProviderCredentialCommand { get; }
-    public IRelayCommand<string> TestCredentialCommand { get; }
-    public IRelayCommand<string> RemoveCredentialCommand { get; }
-    public IRelayCommand TestAllCredentialsCommand { get; }
-    public IRelayCommand ClearAllCredentialsCommand { get; }
     public IRelayCommand OpenConfigFolderCommand { get; }
     public IAsyncRelayCommand ReloadConfigCommand { get; }
     public IAsyncRelayCommand ResetToDefaultsCommand { get; }
@@ -402,7 +372,6 @@ public sealed partial class SettingsViewModel : BindableBase
     public IRelayCommand CheckForUpdatesCommand { get; }
     public IRelayCommand OpenDocumentationCommand { get; }
     public IRelayCommand OpenIssuesCommand { get; }
-    public IRelayCommand<string> SelectProfileCommand { get; }
     public IAsyncRelayCommand RefreshAssetProfilesCommand { get; }
     public IAsyncRelayCommand DraftAssetProfileCommand { get; }
     public IAsyncRelayCommand ApproveAssetProfileCommand { get; }
@@ -420,10 +389,8 @@ public sealed partial class SettingsViewModel : BindableBase
         _ = LoadConfigAsync();
         RefreshCapabilityToggles();
         ConfigPath = _configService.ConfigPath;
-        RefreshStoredCredentials();
         _ = RefreshCredentialVaultAsync();
         RefreshStoragePreview("BySymbol", "gzip");
-        RefreshProfiles();
         _ = RefreshAssetProfilesAsync();
         _ = RefreshOperationsControlAsync();
         UpdateSystemStatus();
@@ -485,7 +452,7 @@ public sealed partial class SettingsViewModel : BindableBase
         {
             ProviderId = s.ProviderId,
             DisplayName = s.DisplayName,
-            StatusMessage = s.StatusMessage,
+            StatusMessage = DescribeCredentialStatus(s),
             StatusBrush = s.State switch
             {
                 CredentialState.Configured => new SolidColorBrush(Color.FromRgb(63, 185, 80)),
@@ -499,7 +466,86 @@ public sealed partial class SettingsViewModel : BindableBase
                 : Visibility.Collapsed,
         }).ToList();
 
+        var summary = SummarizeCredentialStatuses(statuses);
+        CredentialsStatusText = summary.Text;
+        CredentialsStatusDot = summary.Tone switch
+        {
+            CredentialSummaryTone.Healthy => new SolidColorBrush(Color.FromRgb(63, 185, 80)),
+            CredentialSummaryTone.Attention => new SolidColorBrush(Color.FromRgb(210, 153, 34)),
+            _ => new SolidColorBrush(Color.FromRgb(139, 148, 158)),
+        };
+        LastAuthText = summary.LastVerifiedAt is { } verifiedAt
+            ? verifiedAt.ToLocalTime().ToString("g", System.Globalization.CultureInfo.CurrentCulture)
+            : "Never";
+
         RaisePropertyChanged(nameof(CredentialVaultItems));
+    }
+
+    internal enum CredentialSummaryTone
+    {
+        Unknown,
+        Healthy,
+        Attention,
+    }
+
+    internal readonly record struct CredentialSummary(string Text, CredentialSummaryTone Tone, DateTimeOffset? LastVerifiedAt);
+
+    /// <summary>
+    /// Describes one provider row from the credential vault, adding the real verification outcome
+    /// reported by the service. Never invents a test time.
+    /// </summary>
+    internal static string DescribeCredentialStatus(ProviderCredentialStatus status)
+    {
+        ArgumentNullException.ThrowIfNull(status);
+        if (status.State is CredentialState.NotRequired or CredentialState.Unavailable)
+            return status.StatusMessage;
+
+        var verification = status.VerificationState switch
+        {
+            ProviderVerificationStateDto.Verified when status.LastVerifiedAt is { } at =>
+                $"Verified {at.ToLocalTime().ToString("g", System.Globalization.CultureInfo.CurrentCulture)}",
+            ProviderVerificationStateDto.Verified => "Verified",
+            ProviderVerificationStateDto.Failed when status.LastVerifiedAt is { } at =>
+                $"Last test failed {at.ToLocalTime().ToString("g", System.Globalization.CultureInfo.CurrentCulture)}",
+            ProviderVerificationStateDto.Failed => "Last test failed",
+            ProviderVerificationStateDto.Stale => "Verification is out of date",
+            ProviderVerificationStateDto.NotVerified => "Not tested yet",
+            _ => null,
+        };
+
+        return string.IsNullOrWhiteSpace(verification)
+            ? status.StatusMessage
+            : $"{status.StatusMessage} • {verification}";
+    }
+
+    /// <summary>
+    /// Summarizes the credential vault for the system-status card. Providers whose status the
+    /// service could not report are never counted as configured.
+    /// </summary>
+    internal static CredentialSummary SummarizeCredentialStatuses(IReadOnlyList<ProviderCredentialStatus> statuses)
+    {
+        ArgumentNullException.ThrowIfNull(statuses);
+        var required = statuses
+            .Where(static s => s.State is not (CredentialState.NotRequired or CredentialState.Unavailable))
+            .ToArray();
+        var lastVerifiedAt = statuses
+            .Where(static s => s.VerificationState == ProviderVerificationStateDto.Verified && s.LastVerifiedAt.HasValue)
+            .Select(static s => s.LastVerifiedAt)
+            .Max();
+
+        if (required.Length == 0)
+        {
+            return statuses.Any(static s => s.State == CredentialState.Unavailable)
+                ? new CredentialSummary("Unavailable", CredentialSummaryTone.Unknown, lastVerifiedAt)
+                : new CredentialSummary("None required", CredentialSummaryTone.Healthy, lastVerifiedAt);
+        }
+
+        var configured = required.Count(static s => s.State == CredentialState.Configured);
+        var anyFailed = required.Any(static s => s.VerificationState == ProviderVerificationStateDto.Failed);
+        var tone = configured == required.Length && !anyFailed
+            ? CredentialSummaryTone.Healthy
+            : CredentialSummaryTone.Attention;
+        return new CredentialSummary($"{configured} of {required.Length} configured", tone, lastVerifiedAt);
     }
 
     private System.Collections.Generic.List<CredentialVaultItem> _credentialVaultItems = new();
@@ -517,109 +563,6 @@ public sealed partial class SettingsViewModel : BindableBase
         StoragePreviewText = _settingsConfigService.GenerateStoragePreview("data", naming, "daily", compression, symbols);
         var estimate = _settingsConfigService.EstimateDailyStorageSize(symbols.Count, trades: true, quotes: true, depth: false);
         StorageSizeEstimateText = $"Estimated daily size: ~{estimate} for {symbols.Count} symbols";
-    }
-
-    // ── Configuration Profiles ────────────────────────────────────────────────
-
-    private System.Collections.Generic.List<ConfigProfile> _profiles = new();
-    public System.Collections.Generic.List<ConfigProfile> Profiles
-    {
-        get => _profiles;
-        private set => SetProperty(ref _profiles, value);
-    }
-
-    public void RefreshProfiles()
-    {
-        Profiles = _settingsConfigService.GetProfiles().ToList();
-    }
-
-    private void SelectProfile(string? profileId)
-    {
-        if (string.IsNullOrEmpty(profileId))
-            return;
-        var profile = Profiles.FirstOrDefault(p => p.Id == profileId);
-        if (profile == null)
-            return;
-
-        _notificationService.ShowNotification(
-            "Profile Selected",
-            $"Applied \"{profile.Name}\" profile: {profile.Description}",
-            NotificationType.Info);
-    }
-
-    // ── Credential management ─────────────────────────────────────────────────
-
-    private void RefreshStoredCredentials()
-    {
-        StoredCredentials.Clear();
-
-        StoredCredentials.Add(new CredentialDisplayInfo
-        {
-            Name = "Alpaca API Credentials",
-            Status = "Valid • Last tested 2h ago",
-            Resource = "alpaca",
-            TestStatusColor = new SolidColorBrush(Color.FromRgb(63, 185, 80)),
-        });
-        StoredCredentials.Add(new CredentialDisplayInfo
-        {
-            Name = "Nasdaq Data Link API Key",
-            Status = "Valid • Last tested 1d ago",
-            Resource = "nasdaq",
-            TestStatusColor = new SolidColorBrush(Color.FromRgb(63, 185, 80)),
-        });
-
-        var hasCredentials = StoredCredentials.Count > 0;
-        CredentialListVisibility = hasCredentials ? Visibility.Visible : Visibility.Collapsed;
-        NoCredentialsVisibility = hasCredentials ? Visibility.Collapsed : Visibility.Visible;
-        CredentialsStatusText = hasCredentials ? $"{StoredCredentials.Count} stored" : "None";
-    }
-
-    private void TestCredential(string? resource)
-    {
-        if (string.IsNullOrEmpty(resource))
-            return;
-        _notificationService.ShowNotification("Credential Test", $"Testing {resource} credentials...", NotificationType.Info);
-    }
-
-    private void RemoveCredential(string? name)
-    {
-        if (string.IsNullOrEmpty(name))
-            return;
-
-        var result = MessageBox.Show(
-            $"Are you sure you want to remove the credential '{name}'?",
-            "Remove Credential",
-            MessageBoxButton.YesNo,
-            MessageBoxImage.Question);
-
-        if (result == MessageBoxResult.Yes)
-            RefreshStoredCredentials();
-    }
-
-    private void TestAllCredentials()
-    {
-        _notificationService.ShowNotification("Testing Credentials", "Testing all stored credentials...", NotificationType.Info);
-    }
-
-    private void ClearAllCredentials()
-    {
-        if (StoredCredentials.Count == 0)
-        {
-            MessageBox.Show("There are no stored credentials to clear.", "No Credentials", MessageBoxButton.OK, MessageBoxImage.Information);
-            return;
-        }
-
-        var result = MessageBox.Show(
-            $"Are you sure you want to remove all {StoredCredentials.Count} stored credential(s)?\n\nThis action cannot be undone.",
-            "Clear All Credentials",
-            MessageBoxButton.YesNo,
-            MessageBoxImage.Warning);
-
-        if (result == MessageBoxResult.Yes)
-        {
-            StoredCredentials.Clear();
-            RefreshStoredCredentials();
-        }
     }
 
     // ── System status ─────────────────────────────────────────────────────────
