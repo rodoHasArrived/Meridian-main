@@ -2312,11 +2312,11 @@ W10-LOT-002: in_progress; health green; evidence in_progress. Canonical lots and
 | Priority | high |
 | Owner lane | Workstation Shell and UX |
 | Evidence posture | planned_evidence |
-| Last reviewed | 2026-11-25 |
+| Last reviewed | 2026-11-30 |
 
 ### Current Summary
 
-W11-PASSPORT-001: planned; health green; evidence planned_evidence. AmountPassportDto is the Number Passport v1 contract with a schema version, shared EvidenceStatus (never Ready by default) and approval and reconciliation links. Capital-account and NAV subjects and the snapshot Change group remain, so this row stays planned.
+W11-PASSPORT-001: planned; health green; evidence planned_evidence. Number Passport v1 now carries a retained prior-period Change, and browser capital accounts open certified Partners' Capital passports. NAV subjects and the WPF capital-account entry point remain, so this row stays planned.
 
 ### Status References
 
@@ -2324,6 +2324,10 @@ W11-PASSPORT-001: planned; health green; evidence planned_evidence. AmountPasspo
 - PR references (not inferred acceptance): [#3704](https://github.com/rodoHasArrived/Meridian-main/pull/3704)
 - [Retained implementation detail and boundaries](../snapshots/status-prose-2026-11-14/W11-PASSPORT-001.md)
 - Evidence: [docs/product/meridian-design-document.md](../../product/meridian-design-document.md)
+- Evidence: [src/Meridian.Ui.Shared/Services/CapitalAccountCertifiedAmountResolver.cs](../../../src/Meridian.Ui.Shared/Services/CapitalAccountCertifiedAmountResolver.cs)
+- Evidence: [src/Meridian.Reporting.ReadModels/ReportAmountBindingBuilder.cs](../../../src/Meridian.Reporting.ReadModels/ReportAmountBindingBuilder.cs)
+- Evidence: [tests/Meridian.Tests/Ui/CapitalAccountCertifiedAmountResolverTests.cs](../../../tests/Meridian.Tests/Ui/CapitalAccountCertifiedAmountResolverTests.cs)
+- Evidence: [tests/Meridian.Tests/Ui/LedgerReportingAuthoritativeSourceTests.StatementControls.cs](../../../tests/Meridian.Tests/Ui/LedgerReportingAuthoritativeSourceTests.StatementControls.cs)
 
 
 ### Exit Criteria

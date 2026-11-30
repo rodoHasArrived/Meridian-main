@@ -23,11 +23,14 @@ public sealed partial class ReportLedgerAmountProvenanceService(
         var population = ReportingLedgerPopulationSnapshot.Decode(manifest.AuthoritativeSource);
         if (!MatchesManifestPopulation(manifest, population) || !ReportAmountBindingBuilder.MatchesRetained(population))
             throw new ReportingGovernanceException("Retained generated amount bindings do not reproduce from the certified ledger population.");
+        var rows = ReportAmountBindingBuilder.DescribeStatementRows(population);
         return population.ReportAmounts.Select(amount => amount with
         {
             SubjectId = $"report:{manifest.RunId}:{amount.AmountId}",
             SourceSnapshotHash = manifest.AuthoritativeSource.CheckpointHash,
-            AmountPassport = ReportReference($"report:{manifest.RunId}:{amount.AmountId}", amount, manifest.AuthoritativeSource)
+            AmountPassport = ReportReference($"report:{manifest.RunId}:{amount.AmountId}", amount, manifest.AuthoritativeSource),
+            StatementRow = rows.TryGetValue(amount.AmountId, out var row) ? row : null,
+            ComparativeAmountId = Comparative(amount, population, rows)?.AmountId
         }).ToArray();
     }
 
@@ -150,9 +153,12 @@ public sealed partial class ReportLedgerAmountProvenanceService(
                 accountingAttestations: attestations)
             : Packet(subjectId, scope, amount.Label, amount.Amount, amount.Currency,
                 evidence.Values.ToArray(), nodes.Values.ToArray(), [], edges, attestations);
-        return passport is null ? packet : WithPassport(packet, ReportReference(subjectId, amount, source),
+        if (passport is null)
+            return packet;
+        var withPassport = WithPassport(packet, ReportReference(subjectId, amount, source),
             source, amount.Amount, passportSources, history ?? [],
             amount.LedgerEntryIds.Count > 0 && passportSources.Count == amount.LedgerEntryIds.Count, staleSupport);
+        return WithRetainedChange(withPassport, runId, amount, population, source);
     }
 
     private ReportingOutputManifest? AuthorizedManifest(string runId, ReportAccessQueryContext access)

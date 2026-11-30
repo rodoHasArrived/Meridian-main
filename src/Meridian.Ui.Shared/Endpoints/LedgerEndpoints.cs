@@ -1553,6 +1553,7 @@ public static partial class LedgerEndpoints
                 return Results.NotFound();
             }
 
+            workbench = await FundStructureEndpoints.AttachCertifiedCapitalAmountsAsync(workbench, context).ConfigureAwait(false);
             return Results.Json(workbench, jsonOptions);
         })
         .WithName("GetLedgerPrivateCapitalCapitalAccountWorkbench").RequireAnyPermission(UserPermission.AdminMaintenance, UserPermission.ManageDirectLending)
