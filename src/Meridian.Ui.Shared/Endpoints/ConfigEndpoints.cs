@@ -98,7 +98,7 @@ public static class ConfigEndpoints
 
             var envVars = envOverride.GetRecognizedVariables();
 
-            var entries = new List<object>();
+            var entries = new List<EffectiveConfigurationEntryDto>();
             var legacyKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             void AddEntry(string key, Func<AppConfig, string> read, string? envVar, string? defaultValue)
             {
@@ -147,34 +147,24 @@ public static class ConfigEndpoints
             foreach (var entry in Meridian.Application.UI.EffectiveConfigurationProjection.Build(layers, envVars))
             {
                 if (!legacyKeys.Contains(entry.Key))
-                    entries.Add(new
-                    {
-                        key = entry.Key,
-                        value = entry.Value,
-                        source = entry.Source,
-                        impact = entry.Impact,
-                        overriddenValue = entry.OverriddenValue
-                    });
+                    entries.Add(new EffectiveConfigurationEntryDto(
+                        entry.Key, entry.Value, entry.Source, entry.Impact, entry.OverriddenValue));
             }
 
             // Environment overrides summary
-            var activeOverrides = envVars.Where(v => v.IsSet).Select(v => new
-            {
-                envVar = v.EnvironmentVariable,
-                configPath = v.ConfigPath,
-                isSensitive = v.IsSensitive
-            });
+            var activeOverrides = envVars
+                .Where(v => v.IsSet)
+                .Select(v => new EffectiveConfigurationEnvironmentOverrideDto(v.EnvironmentVariable, v.ConfigPath, v.IsSensitive))
+                .ToArray();
 
-            return Results.Json(new
-            {
-                timestamp = DateTimeOffset.UtcNow,
-                overlayFile = layers.OverlayFileName,
+            return Results.Json(new EffectiveConfigurationResponseDto(
+                DateTimeOffset.UtcNow,
+                layers.OverlayFileName,
                 entries,
-                environmentOverrides = activeOverrides
-            }, jsonOptions);
+                activeOverrides), jsonOptions);
         }).WithName("GetConfigEffective")
         .WithDescription("Returns the configuration values the host resolves from the saved file, its environment overlay file, and MDC_* environment overrides, with source, replaced-value, and activation annotations. Opaque settings and credentials are redacted.")
-        .Produces(200).ProducesProblem(StatusCodes.Status503ServiceUnavailable);
+        .Produces<EffectiveConfigurationResponseDto>(200).ProducesProblem(StatusCodes.Status503ServiceUnavailable);
 
         // Update data source
         group.MapPost(UiApiRoutes.ConfigDataSource, async (ConfigStore store, DataSourceRequest req, CancellationToken ct) =>
@@ -330,7 +320,7 @@ public static class ConfigEndpoints
         .RequirePermission(UserPermission.ModifyConfig);
     }
 
-    private static object BuildEntry(
+    private static EffectiveConfigurationEntryDto BuildEntry(
         string key,
         Meridian.Application.UI.EffectiveConfigurationLayers layers,
         Func<AppConfig, string> read,
@@ -367,7 +357,8 @@ public static class ConfigEndpoints
         if (overriddenValue is "[set]" or "[empty]")
             overriddenValue = null;
 
-        return new { key, value, source, impact = Meridian.Application.UI.ConfigStore.GetSettingImpact(key), overriddenValue };
+        return new EffectiveConfigurationEntryDto(
+            key, value, source, Meridian.Application.UI.ConfigStore.GetSettingImpact(key), overriddenValue);
     }
 
     private static string KnownEnumValue<T>(string value) where T : struct, Enum

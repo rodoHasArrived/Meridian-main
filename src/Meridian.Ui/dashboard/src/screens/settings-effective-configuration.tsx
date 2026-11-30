@@ -23,11 +23,18 @@ export interface EffectiveConfigurationEntry {
   overriddenValue?: string | null;
 }
 
+/** A recognized environment variable that is set; its value is never returned. */
+export interface EffectiveConfigurationEnvironmentOverride {
+  envVar: string;
+  configPath: string;
+  isSensitive: boolean;
+}
+
 export interface EffectiveConfigurationResponse {
   timestamp: string;
   overlayFile?: string | null;
   entries: EffectiveConfigurationEntry[];
-  environmentOverrides: { envVar: string; configPath: string; isSensitive: boolean }[];
+  environmentOverrides: EffectiveConfigurationEnvironmentOverride[];
 }
 
 /** Must match the anchor and query that effectiveConfigurationHref builds. */

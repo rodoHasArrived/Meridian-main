@@ -233,12 +233,21 @@ public sealed class ProviderConfigurationCredentialGuardTests : IDisposable
             using var response = await client.GetAsync(UiApiRoutes.ConfigEffective);
             response.StatusCode.Should().Be(HttpStatusCode.OK);
 
-            using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            var body = await response.Content.ReadAsStringAsync();
+            using var document = JsonDocument.Parse(body);
             var feed = document.RootElement.GetProperty("entries").EnumerateArray()
                 .Single(entry => entry.GetProperty("key").GetString() == "alpaca.feed");
             feed.GetProperty("value").GetString().Should().Be("sip", "the endpoint reports what the host uses, not the saved file");
             feed.GetProperty("source").GetString().Should().Be($"env:{environmentName}");
             feed.GetProperty("overriddenValue").GetString().Should().Be("iex");
+
+            // The desktop client reads this response through the shared contract.
+            var typed = JsonSerializer.Deserialize<Meridian.Contracts.Configuration.EffectiveConfigurationResponseDto>(
+                body, JsonSerializerOptions.Web)!;
+            typed.Entries.Should().ContainSingle(entry => entry.Key == "alpaca.feed")
+                .Which.Should().Be(new Meridian.Contracts.Configuration.EffectiveConfigurationEntryDto(
+                    "alpaca.feed", "sip", $"env:{environmentName}",
+                    Meridian.Contracts.Configuration.ConfigurationChangeImpact.RestartHost, "iex"));
             (await File.ReadAllTextAsync(ConfigPath)).Should().Be(retained);
         }
         finally

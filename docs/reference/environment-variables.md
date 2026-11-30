@@ -261,7 +261,8 @@ self-healing fixes are not reflected; startup diagnostics report those. The resp
 `environmentOverrides` by variable name, config path, and sensitivity; it never echoes their values.
 In the browser workstation, **Settings → Diagnostics → Advanced → Effective configuration** shows the
 same entries as a searchable table, and each pending setting in the saved-changes banner links to its
-row. The endpoint requires `ViewConfig` or `ModifyConfig`; use the
+row. The WPF desktop shows the same table under **Settings → Effective Configuration**; both clients
+read the shared `EffectiveConfigurationResponseDto` contract and apply the same source labels. The endpoint requires `ViewConfig` or `ModifyConfig`; use the
 [authenticated preflight procedure](../operators/preflight-checklist.md#authenticated-evidence-collection)
 for session or API-key examples.
 

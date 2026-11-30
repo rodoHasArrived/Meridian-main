@@ -152,6 +152,10 @@
                             </StackPanel>
                         </Border>
                     </TabItem>
+                    <TabItem Header="Effective Configuration"
+                             AutomationProperties.AutomationId="SettingsEffectiveConfigurationTab">
+                        <controls:EffectiveConfigurationPanel />
+                    </TabItem>
                     <TabItem Header="Operations Control"
                              AutomationProperties.AutomationId="SettingsOperationsControlTab">
                         <StackPanel Margin="0,12,0,0">
