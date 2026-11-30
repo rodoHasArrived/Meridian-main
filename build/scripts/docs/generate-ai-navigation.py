@@ -659,10 +659,11 @@ TASK_ROUTE_SEEDS: list[dict[str, Any]] = [
         "startSymbols": ["MainWindow"],
         "docs": [
             "docs/engineering/plans/wpf-web-ui-alignment-plan.md",
+            "docs/development/desktop-testing-guide.md",
             "docs/ai/ai-known-errors.md",
         ],
-        "recommendedSkill": "meridian-blueprint",
-        "recommendedAgent": "code-review-agent",
+        "recommendedSkill": "meridian-wpf-workstation",
+        "recommendedAgent": "software-engineer-agent-v1",
     },
     {
         "id": "storage-investigation",

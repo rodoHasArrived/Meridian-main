@@ -1,11 +1,11 @@
 {
-  "total_files": 1053,
-  "orphaned_count": 383,
+  "total_files": 1051,
+  "orphaned_count": 384,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 298,
   "health_score": 81,
-  "signal_digest": "sha256:88218fca09ca0f99df73d472827bcd856969641b0d91ccf601e89c0e12d62f0a",
+  "signal_digest": "sha256:57e8ee5f37089c899647a554869cadabac5b536c9f84b96bbd222aba3dbe94f9",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -37,6 +37,7 @@
     ".agents/skills/meridian-simulated-user-panel/references/rubric.md",
     ".agents/skills/meridian-simulated-user-panel/references/sample-prompts.md",
     ".agents/skills/meridian-test-writer/SKILL.md",
+    ".agents/skills/meridian-wpf-workstation/SKILL.md",
     "Meridian Design System/BRAND_GUIDELINES.md",
     "Meridian Design System/CONTENT_FUNDAMENTALS.md",
     "Meridian Design System/CONTRIBUTING.md",
@@ -964,6 +965,13 @@
     },
     {
       "path": ".agents/skills/meridian-test-writer/SKILL.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": ".agents/skills/meridian-wpf-workstation/SKILL.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
@@ -1943,13 +1951,6 @@
       "stale": false
     },
     {
-      "path": "docs/development/acceptance-rehearsal.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
       "path": "docs/development/adding-custom-rules.md",
       "has_heading": true,
       "todo_count": 0,
@@ -2476,13 +2477,6 @@
     },
     {
       "path": "docs/engineering/archive-compression-replay-safety.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
-      "path": "docs/engineering/blueprints/acceptance-rehearsal-runner-blueprint.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
@@ -7875,13 +7869,6 @@
       "path": "src/README.md",
       "has_heading": true,
       "todo_count": 4,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
-      "path": "tests/fixtures/acceptance-rehearsal/README.md",
-      "has_heading": true,
-      "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },
