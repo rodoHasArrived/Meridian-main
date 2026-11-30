@@ -310,6 +310,10 @@ public static class WorkstationServiceCollectionExtensions
                 sp.GetRequiredService<ILogger<JsonlStrategyDesignRepository>>()));
         services.TryAddSingleton<StrategyDesignService>();
         services.TryAddSingleton<ScopedStrategyDesignStore>();
+        services.TryAddSingleton(sp => new StrategyVersionDiffService(
+            sp.GetRequiredService<IStrategyRepository>(),
+            sp.GetRequiredService<Meridian.Strategies.Artifacts.StrategyArtifactRegistry>(),
+            sp.GetRequiredService<ScopedStrategyDesignStore>()));
         services.TryAddSingleton(sp => new DesignerBacktestService(
             ResolveConfigDataRoot(sp),
             sp.GetRequiredService<Func<BacktestRequest, BacktestEngine>>(),
