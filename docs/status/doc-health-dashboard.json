@@ -1,11 +1,11 @@
 {
-  "total_files": 1050,
+  "total_files": 1051,
   "orphaned_count": 383,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 298,
   "health_score": 81,
-  "signal_digest": "sha256:3406130cb3bb38d28706a38e00158d38749227cd202f912a06b57df92792de3b",
+  "signal_digest": "sha256:0769efc787b70a32af11fcde5ec219b22e833f69c366d1b4e0f2ef3fd380ec32",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -2469,6 +2469,13 @@
     },
     {
       "path": "docs/engineering/archive-compression-replay-safety.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/engineering/blueprints/acceptance-rehearsal-runner-blueprint.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",

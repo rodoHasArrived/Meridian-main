@@ -1514,6 +1514,46 @@ W9-CORPACT-011: accepted; health green; evidence complete. Unsupported branches 
 - `SRC-STORAGE`
 - `SRC-UI-SHARED`
 
+## W9-REHEARSAL-012 - Declarative acceptance rehearsal runner with retained evidence bundles
+| Field | Value |
+| --- | --- |
+| Wave | W9 |
+| Status | planned |
+| Health | green |
+| Priority | high |
+| Owner lane | Platform Security and Governance |
+| Evidence posture | planned_evidence |
+| Last reviewed | 2026-11-30 |
+
+### Current Summary
+
+W9-REHEARSAL-012: planned; health green; evidence planned_evidence. Registered 2026-11-30 to anchor the acceptance rehearsal runner design. Planned; no implementation is claimed. A rehearsal would supply synthetic evidence for an owner's acceptance decision; it changes no other row and certifies no release.
+
+### Status References
+
+- Decisions: none recorded
+- PR references (not inferred acceptance): none recorded
+- Evidence: [docs/engineering/blueprints/acceptance-rehearsal-runner-blueprint.md](../../engineering/blueprints/acceptance-rehearsal-runner-blueprint.md)
+- Evidence: [tests/Meridian.Tests/Integration/EndpointTests/PilotAcceptanceHarnessTests.cs](../../../tests/Meridian.Tests/Integration/EndpointTests/PilotAcceptanceHarnessTests.cs)
+
+
+### Exit Criteria
+
+- A scenario is a reviewed declarative fixture of ordered steps and named checkpoints, and each checkpoint names the roadmap items and exit criteria it covers; a scenario that cites an unknown item or criterion fails validation.
+- Scenarios run against PostgreSQL-backed stores through the same shared routes the browser and WPF workstations use, with governed actions performed by explicit synthetic maker and checker steps and no approval bypass.
+- Each run retains an evidence bundle whose manifest binds the scenario, commit, inputs, checkpoint responses, retained evidence hashes and the ledger audit-integrity result, and a changed file is detected.
+- Two runs of one scenario on one commit produce the same checkpoint results, and checkpoints assert business dates, exact decimal strings, statuses and hashes rather than wall-clock values.
+- A first scenario exercises the intercompany loan-interest, floating-rate, compounding, schedule and fixed management-fee flows end to end, with hand-checked expected amounts documented beside the fixture.
+- Bundles are labelled synthetic evidence; the runner changes no roadmap status, and acceptance of any covered item remains the owner's decision.
+- Roadmap status remains planned until this item links the scenario contract, the rehearsal host, the bundle writer, the first scenario and their tests.
+
+### Source Modules
+
+- `SRC-CONTRACTS`
+- `SRC-UI-SHARED`
+- `SRC-DESIGN-FINANCIAL-OPERATIONS`
+- `SRC-STORAGE`
+
 ## W10-BOND-001 - Bond analytics, declared-schedule migration and contractual cash-flow projection
 | Field | Value |
 | --- | --- |
