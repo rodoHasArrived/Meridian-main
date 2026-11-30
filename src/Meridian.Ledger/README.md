@@ -126,6 +126,11 @@ from the retained period trial balance and post through `PeriodCloseDraftBuilder
 is no in-memory-ledger overload, because the in-memory trial balance is dimension-flat and would collapse
 entity and sleeve scopes into one retained-earnings line.
 
+`LedgerSecurityKeyMigration.ResolveLegacyTickerAsync` resolves a legacy ticker-keyed account's ticker at
+its first and last posting instants (`LedgerAccountPostingWindow`), not at the report instant, so a ticker
+renamed since still maps to its security and a ticker reused inside the window is Ambiguous. The mapping
+report uses it; with no window it falls back to the report instant (Security Master review Priority 2 step 3).
+
 ## Diagrams
 
 See `DIA-ASSURANCE-LOOP` in the [diagram index](../../docs/source/data/diagram-index.yml).

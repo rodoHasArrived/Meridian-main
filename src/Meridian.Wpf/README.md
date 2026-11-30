@@ -1391,6 +1391,10 @@ state of its own.
 and adopts the `pendingRevisionId` that a "Use B" conflict resolution returns, so the staged draft
 opens in the editor rather than the conflict reading as resolved.
 
+The desktop daily mark-to-market composition (`AccountingFeatureModule`) passes the registered
+`ISecurityResolver` to `LedgerMarkToMarketCarryingValueSource`, as the browser host does, so a holding
+renamed since its legacy ticker-keyed postings keeps that balance in its carrying value.
+
 ## Diagrams
 
 See `DIA-ASSURANCE-LOOP` in `docs/source/data/diagram-index.yml`.

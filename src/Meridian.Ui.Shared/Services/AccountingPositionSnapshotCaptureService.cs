@@ -305,7 +305,8 @@ public sealed class AccountingPositionSnapshotCaptureService : IAccountingPositi
                 position.UnrealizedPnl,
                 RealisedPnl: 0m)
             {
-                AccruedInterest = position.AccruedInterest
+                AccruedInterest = position.AccruedInterest,
+                SecurityId = position.Security?.SecurityId is { } securityId && securityId != Guid.Empty ? securityId : null
             });
         }
 

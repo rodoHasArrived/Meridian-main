@@ -128,6 +128,7 @@ public sealed partial class SecurityMasterWorkbenchCommandService : ISecurityMas
         }
 
         EnsureFieldEditDoesNotTargetWindowPath(request);
+        EnsureFieldEditDoesNotTargetIdentifierChangePath(request);
 
         // The passport-displayed security version is an optimistic-concurrency staleness guard: a
         // stale view of the canonical security (it was amended/deactivated since the operator

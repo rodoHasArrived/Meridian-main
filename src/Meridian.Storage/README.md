@@ -1164,6 +1164,10 @@ select lists and read by name, so existing ordinals keep their meaning. Null key
 checkpoint, fiscal-year-plan and atomic tax-lot fingerprint JSON, so retained digests still verify.
 `GovernedLedgerPostingTarget` compares a replay against a journal retained before F2 in its legacy
 (ticker) key form.
+`LedgerLegacyPostingWindows.ReadAsync` returns the first and last posting instant of legacy
+ticker-keyed accounts from `ILedgerJournalStore.QueryAsync`, so `LedgerSecurityKeyMigration` can
+resolve each ticker in the era it was posted in (Security Master review Priority 2 step 3); a store
+without scoped journal queries yields no windows and resolution falls back to the report instant. Journals come back whole, so legs outside the requested dimension scope are skipped (`LedgerDimensionScope.Matches`).
 
 `PostgresLedgerJournalStore.GetPeriodLockOwnerAsync` reads the retained close actor under the same
 tenant guard as the period. Recurring journal generation consumes the existing PostgreSQL period

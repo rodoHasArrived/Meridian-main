@@ -5,7 +5,8 @@ namespace Meridian.Application.SecurityMaster;
 /// <summary>
 /// The publication write path of the governed workbench lifecycle. Only the published-revision
 /// handlers use it: the field-edit merge (<see cref="ApprovedFieldEditCanonicalMergeHandler"/>) and
-/// the historical identifier window (<see cref="ApprovedHistoricalIdentifierWindowHandler"/>).
+/// the historical identifier window (<see cref="ApprovedHistoricalIdentifierWindowHandler"/>) and the
+/// identifier change (<see cref="ApprovedIdentifierChangeHandler"/>).
 /// </summary>
 /// <remarks>
 /// <para>Security Master term amendments have three typed write paths, so a caller cannot opt out of

@@ -9,7 +9,7 @@ This inventory is generated from `.github/workflows/*.yml` and `.github/workflow
 | Workflow File | Name | Triggers |
 |---|---|---|
 | `.github/workflows/ai-navigation-refresh.yml` | AI Navigation Refresh | schedule, workflow_dispatch |
-| `.github/workflows/branch-cleanup.yml` | Branch Cleanup | workflow_dispatch |
+| `.github/workflows/branch-cleanup.yml` | Branch Cleanup | schedule, workflow_dispatch |
 | `.github/workflows/ci-concurrency-benchmark.yml` | CI Concurrency Benchmark | workflow_dispatch |
 | `.github/workflows/ci-metrics.yml` | CI Operational Metrics | schedule, workflow_dispatch |
 | `.github/workflows/ci.yml` | CI | workflow_call, pull_request, merge_group, push, schedule, workflow_dispatch |
