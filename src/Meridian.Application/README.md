@@ -435,6 +435,11 @@ The collector adopts segments and the ledger left in the legacy shared `_wal/` a
 locations. `--wal-repair` visits every workload directory (`--workload` selects one) and refuses a
 directory a running process owns.
 
+A repair keeps the original of every segment it rewrites under that WAL directory's
+`quarantine/` folder and lists the copies in its output and `--output` report. Interrupted final
+writes are reported separately from corruption, so the command exits with the data-corruption
+code only when corrupt records were found.
+
 Backfill runs publish into an `EventPipeline` with `BoundedChannelFullMode.Wait`, so a
 provider that outpaces the JSONL sink is back-pressured instead of silently evicting queued bars.
 

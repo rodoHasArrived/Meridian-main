@@ -39,7 +39,8 @@ REPAIR_MARKER = "Meridian-Generated-Repair: true"
 # stale generated files. Both the generate job condition and the publisher apply this.
 REPAIR_LABEL = "generated-repair"
 CI_WORKFLOW = "meridian-ci.yml"
-CI_DOCS_JOB = "verify-docs"
+# Meridian CI runs the docs lane in its shared verify-docs-workflows job (ci-health-013).
+CI_DOCS_JOB = "verify-docs-workflows"
 STALE_STEP = "Flag stale generated files for Generated Repair"
 RELAY_EVENTS = frozenset({"pull_request_target", "workflow_run"})
 DISPATCH_INPUTS = ("pr_number", "head_sha", "base_sha", "attempt", "root_sha")
