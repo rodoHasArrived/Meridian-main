@@ -128,7 +128,16 @@ public sealed class StatementMappingProfileCatalog(IStatementMappingProfileStore
             return;
         }
 
-        var accepted = string.Join(FingerprintSeparator, fingerprint.NormalizedColumns);
+        // Persist the column set in a stable, de-duplicated, sorted form. Drift detection compares sets,
+        // but this equality check is ordinal on the stored text, so a source that only reordered its
+        // columns would otherwise rewrite the profile on every commit.
+        var accepted = string.Join(
+            FingerprintSeparator,
+            fingerprint.NormalizedColumns
+                .Select(static column => column.Trim())
+                .Where(static column => column.Length > 0)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Order(StringComparer.OrdinalIgnoreCase));
         if (string.Equals(profile.LastAcceptedFingerprint, accepted, StringComparison.OrdinalIgnoreCase))
         {
             return;
