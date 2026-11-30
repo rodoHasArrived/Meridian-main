@@ -42,7 +42,7 @@ label alone will update this file.
 - **Verification commands**: `command-1`; then `command-2`. — *one line, as above*
   - `command` with commentary for human readers
 - **Source issue**: #123
-- **Status**: open | mitigated | closed
+- **Status**: open | mitigated | fixed | closed
 
 > **Put every field's substance on the `- **Field**:` line itself.** `load_known_errors`
 > (`build/scripts/ai-repo-updater.py:1141-1150`) matches `- \*\*(\w[\w\s]*)\*\*:\s*(.*)` per line and
