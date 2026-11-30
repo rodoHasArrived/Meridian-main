@@ -2434,6 +2434,18 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Api.StorageHealthJsonContext"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Api.StorageHealthResponse"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Api.StorageProfileResponse"
     },
     {
@@ -73814,7 +73826,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "11e3aaf1e56b1a7ab0c4350184d590b89d94794836bdd134e7bd096e75823b2e",
+  "fingerprint": "c94797a312130b1d7beb9039dcd2b1c16060eb3eef4227620e89312a44e0b917",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -76296,6 +76308,18 @@
       "id": "contract:Meridian.Contracts.Api.StorageAnalytics",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Api.StorageAnalytics"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.Api.StorageHealthJsonContext",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Api.StorageHealthJsonContext"
+    },
+    {
+      "classification": "response",
+      "id": "contract:Meridian.Contracts.Api.StorageHealthResponse",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Api.StorageHealthResponse"
     },
     {
       "classification": "response",
@@ -108668,10 +108692,10 @@
   ],
   "summary": {
     "contract_references": 4495,
-    "contract_set_memberships": 5964,
-    "edges": 12262,
+    "contract_set_memberships": 5966,
+    "edges": 12264,
     "foreign_keys": 225,
     "logical_references": 6,
-    "nodes": 6064
+    "nodes": 6066
   }
 }

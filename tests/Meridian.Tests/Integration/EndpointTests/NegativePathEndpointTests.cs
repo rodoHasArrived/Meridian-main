@@ -116,6 +116,36 @@ public sealed class NegativePathEndpointTests : IDisposable, IClassFixture<Endpo
         json.Should().ContainKey("exists");
         json.Should().ContainKey("totalBytes");
         json.Should().ContainKey("fileCount");
+        json.Should().ContainKey("usageAsOf");
+        json.Should().ContainKey("namingConvention");
+        json.Should().ContainKey("compressionEnabled");
+        json.Should().ContainKey("diskTotalBytes");
+        json.Should().ContainKey("diskAvailableBytes");
+        json.Should().ContainKey("diskUsedPercent");
+        json.Should().ContainKey("timestamp");
+    }
+
+    [Fact]
+    public async Task HealthStorage_DeserializesIntoTheSharedDesktopContract()
+    {
+        var response = await _healthClient.GetAsync("/api/health/storage");
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var body = await response.Content.ReadAsStringAsync();
+
+        // The desktop client reads this route with DesktopJsonOptions.Api into the shared contract;
+        // every field the endpoint writes must land on it, not on a look-alike shape.
+        var contract = JsonSerializer.Deserialize<Meridian.Contracts.Api.StorageHealthResponse>(
+            body, Meridian.Ui.Services.DesktopJsonOptions.Api);
+        using var raw = JsonDocument.Parse(body);
+        var root = raw.RootElement;
+
+        contract.Should().NotBeNull();
+        contract!.RootPath.Should().Be(root.GetProperty("rootPath").GetString());
+        contract.Exists.Should().Be(root.GetProperty("exists").GetBoolean());
+        contract.TotalBytes.Should().Be(root.GetProperty("totalBytes").GetInt64());
+        contract.FileCount.Should().Be(root.GetProperty("fileCount").GetInt32());
+        contract.NamingConvention.Should().Be(root.GetProperty("namingConvention").GetString());
+        contract.Timestamp.Should().NotBe(default);
     }
 
     [Fact]
