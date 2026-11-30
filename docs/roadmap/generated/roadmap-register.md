@@ -1704,11 +1704,11 @@ W10-RECON-001: in_progress; health yellow; evidence in_progress. Stable business
 | Priority | high |
 | Owner lane | Workstation Shell and UX |
 | Evidence posture | in_progress |
-| Last reviewed | 2026-11-25 |
+| Last reviewed | 2026-11-30 |
 
 ### Current Summary
 
-W10-PROV-001: in_progress; health green; evidence in_progress. Posted-ledger and governed-run proof slices are implemented; PR 3704 adds scoped Amount passports for posted-ledger, report and brokerage-portfolio amounts. Other report families, NAV amounts, current-candidate verification and live acceptance remain open.
+W10-PROV-001: in_progress; health green; evidence in_progress. Posted-ledger, report, brokerage and trial-balance amounts resolve passports on the shared evidence route; the WPF drawer reads posted-amount passports. NAV amounts, current-candidate verification and live acceptance remain open.
 
 ### Status References
 
@@ -1743,6 +1743,10 @@ W10-PROV-001: in_progress; health green; evidence in_progress. Posted-ledger and
 - Evidence: [src/Meridian.Ui/dashboard/src/components/meridian/proof-drawer.test.tsx](../../../src/Meridian.Ui/dashboard/src/components/meridian/proof-drawer.test.tsx)
 - Evidence: [src/Meridian.Ui/dashboard/src/screens/finance-standard-pages-screen.test.tsx](../../../src/Meridian.Ui/dashboard/src/screens/finance-standard-pages-screen.test.tsx)
 - Evidence: [docs/testing/w10-amount-provenance.md](../../testing/w10-amount-provenance.md)
+- Evidence: [src/Meridian.Ui.Shared/Services/TrialBalanceAmountProvenanceService.Passport.cs](../../../src/Meridian.Ui.Shared/Services/TrialBalanceAmountProvenanceService.Passport.cs)
+- Evidence: [src/Meridian.Ui.Shared/Endpoints/EvidenceEndpoints.AmountPassport.cs](../../../src/Meridian.Ui.Shared/Endpoints/EvidenceEndpoints.AmountPassport.cs)
+- Evidence: [tests/Meridian.Tests/Ui/TrialBalanceAmountProvenanceTests.cs](../../../tests/Meridian.Tests/Ui/TrialBalanceAmountProvenanceTests.cs)
+- Evidence: [src/Meridian.Wpf/Services/LedgerReportsApiClient.cs](../../../src/Meridian.Wpf/Services/LedgerReportsApiClient.cs)
 
 
 ### Exit Criteria
@@ -2312,7 +2316,7 @@ W10-LOT-002: in_progress; health green; evidence in_progress. Canonical lots and
 
 ### Current Summary
 
-W11-PASSPORT-001: planned; health green; evidence planned_evidence. Scoped Amount passport surfaces (PR 3704) landed under W10-PROV-001 provenance, ahead of its acceptance. No standalone versioned Number Passport contract exists yet, so this row stays planned and confers no delivery acceptance.
+W11-PASSPORT-001: planned; health green; evidence planned_evidence. AmountPassportDto is the Number Passport v1 contract with a schema version, shared EvidenceStatus (never Ready by default) and approval and reconciliation links. Capital-account and NAV subjects and the snapshot Change group remain, so this row stays planned.
 
 ### Status References
 

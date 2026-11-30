@@ -51,6 +51,14 @@ public sealed class PostedLedgerAmountProvenanceTests
         passport.ExactValue.Should().Be("125");
         passport.Reference.Currency.Should().Be("USD");
         passport.Status.Should().Be(status);
+        passport.SchemaVersion.Should().Be(NumberPassportContract.CurrentVersion);
+        passport.EvidenceStatus.Should().Be(status switch
+        {
+            "complete" => EvidenceStatusDto.Ready,
+            "stale" => EvidenceStatusDto.Stale,
+            _ => EvidenceStatusDto.ReviewRequired
+        });
+        passport.Approvals.Should().BeEmpty("no accounting decision is retained with this posting");
         passport.Permissions.Should().Match<AmountPassportPermissionsDto>(value =>
             value.View == "allowed" && value.Amend == "read-only" && value.PeriodStatus == "Open");
         passport.Components.Select(value => value.Component).Should().BeEquivalentTo(

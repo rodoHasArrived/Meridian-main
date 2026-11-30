@@ -98,6 +98,7 @@ describe("retained report amounts", () => {
     const packet = createAmountPassport(identity, "Cash report balance", "250");
     if (condition === "partial") {
       packet.status = "blocked";
+      packet.evidenceStatus = "Blocked";
       packet.evidence = [];
       packet.gaps = ["A contributing retained source is missing."];
     }

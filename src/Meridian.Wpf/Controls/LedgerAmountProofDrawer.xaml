@@ -20,7 +20,22 @@
                 <TextBlock Text="{Binding ScopeText}" TextWrapping="Wrap" Margin="0,8,0,0"
                            Foreground="{DynamicResource ConsoleTextSecondaryBrush}"
                            AutomationProperties.AutomationId="LedgerAmountProofScope" />
-                <TextBlock Text="Accounting decision classification" FontWeight="SemiBold" Margin="0,6,0,4" />
+                <TextBlock Text="Number Passport" FontWeight="SemiBold" Margin="0,6,0,4" />
+                <TextBlock Text="{Binding PassportStatusText}" TextWrapping="Wrap"
+                           AutomationProperties.AutomationId="LedgerAmountProofPassportStatus" />
+                <ItemsControl ItemsSource="{Binding PassportApprovals}" Margin="0,6,0,0"
+                              AutomationProperties.AutomationId="LedgerAmountProofPassportApprovals">
+                    <ItemsControl.ItemTemplate><DataTemplate><TextBlock Text="{Binding}" TextWrapping="Wrap" Margin="0,0,0,4" /></DataTemplate></ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <ItemsControl ItemsSource="{Binding PassportReconciliations}" Margin="0,6,0,0"
+                              AutomationProperties.AutomationId="LedgerAmountProofPassportReconciliations">
+                    <ItemsControl.ItemTemplate><DataTemplate><TextBlock Text="{Binding}" TextWrapping="Wrap" Margin="0,0,0,4" /></DataTemplate></ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <ItemsControl ItemsSource="{Binding PassportGaps}" Margin="0,6,0,0"
+                              AutomationProperties.AutomationId="LedgerAmountProofPassportGaps">
+                    <ItemsControl.ItemTemplate><DataTemplate><TextBlock Text="{Binding}" TextWrapping="Wrap" Margin="0,0,0,4" /></DataTemplate></ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <TextBlock Text="Accounting decision classification" FontWeight="SemiBold" Margin="0,10,0,4" />
                 <TextBlock Text="{Binding AccountingAttestationSummaryText}" TextWrapping="Wrap"
                            AutomationProperties.AutomationId="LedgerAmountProofAccountingAttestationSummary" />
                 <ItemsControl ItemsSource="{Binding AccountingAttestationDisclosures}" Margin="0,6,0,0">
