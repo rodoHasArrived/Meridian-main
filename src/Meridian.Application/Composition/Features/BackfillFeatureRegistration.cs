@@ -65,7 +65,8 @@ internal sealed class BackfillFeatureRegistration : IServiceFeatureRegistration
                 symbolTimelineResolver: symbolTimelineResolver,
                 providerCatalog: sp.GetService<Meridian.Contracts.Api.IProviderCatalog>(),
                 cloneCredentials: sp.GetService<IProviderCredentialStore>() as IScopedProviderCredentialStore,
-                routingRuntime: sp.GetRequiredService<BackfillRoutingRuntime>())
+                routingRuntime: sp.GetRequiredService<BackfillRoutingRuntime>(),
+                loggerFactory: sp.GetService<Microsoft.Extensions.Logging.ILoggerFactory>())
             {
                 ResolveSessionsAsync = new Meridian.Platform.Scheduling.HistoricalSessionScheduleResolver(
                     sp.GetService<Meridian.Contracts.SecurityMaster.ISecurityIdentityQueryService>()).ResolveAsync,
