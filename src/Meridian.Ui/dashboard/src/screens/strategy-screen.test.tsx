@@ -704,7 +704,8 @@ describe("StrategyScreen", () => {
       baseMode: "Backtest",
       targetMode: "Paper",
       baseEngine: "MeridianNative",
-      targetEngine: "BrokerPaper"
+      targetEngine: "BrokerPaper",
+      assumptionChanges: [{ key: "slippageBasisPoints", label: "Slippage", baseValue: "5 bps", targetValue: "0 bps" }]
     };
     vi.spyOn(api, "diffRuns").mockResolvedValue(diff);
 
@@ -730,6 +731,9 @@ describe("StrategyScreen", () => {
     expect(screen.getByLabelText("Run diff compatibility warnings")).toHaveTextContent(
       "Fill-level evidence is incomplete for at least one run."
     );
+    expect(screen.getByRole("region", { name: "Run diff cost and fill assumptions" }))
+      .toHaveTextContent("1 cost and fill setting differs between the runs.");
+    expect(screen.getByTestId("run-diff-assumption-slippageBasisPoints")).toHaveTextContent("Slippage5 bps → changed to 0 bps");
     expect(screen.getByRole("treegrid", { name: "Position diff rows" })).toBeInTheDocument();
     expect(screen.getByRole("treegrid", { name: "Parameter diff rows" })).toBeInTheDocument();
     expect(screen.getByLabelText("2 position changes returned")).toBeInTheDocument();

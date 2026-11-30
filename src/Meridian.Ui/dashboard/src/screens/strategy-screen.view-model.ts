@@ -456,6 +456,15 @@ export interface StrategyDiffPanelState {
   hasParameterChanges: boolean;
   positionEmptyText: string;
   parameterEmptyText: string;
+  assumptionChanges: StrategyAssumptionChangeRow[];
+  assumptionSummary: string;
+}
+
+export interface StrategyAssumptionChangeRow {
+  key: string;
+  label: string;
+  baseValue: string;
+  targetValue: string;
 }
 
 export type StrategyDiffBadgeVariant = "outline" | "success" | "warning" | "danger";
@@ -2404,7 +2413,9 @@ export function buildDiffPanel(
       hasPositionChanges: false,
       hasParameterChanges: false,
       positionEmptyText: "No position diff result is available.",
-      parameterEmptyText: "No parameter diff result is available."
+      parameterEmptyText: "No parameter diff result is available.",
+      assumptionChanges: [],
+      assumptionSummary: "No run diff has been loaded."
     };
   }
 
@@ -2469,8 +2480,23 @@ export function buildDiffPanel(
     hasPositionChanges: positionChanges.length > 0,
     hasParameterChanges: parameterChanges.length > 0,
     positionEmptyText: "No position changes returned for this diff.",
-    parameterEmptyText: "No parameter changes returned for this diff."
+    parameterEmptyText: "No parameter changes returned for this diff.",
+    assumptionChanges: runDiff.assumptionChanges ?? [],
+    assumptionSummary: describeAssumptionChanges(runDiff.assumptionChanges)
   };
+}
+
+/** Never reports "same assumptions" unless both runs recorded them and nothing differs. */
+export function describeAssumptionChanges(changes: RunDiff["assumptionChanges"]): string {
+  if (changes == null) {
+    return "Cost and fill assumptions are unavailable for at least one run, so differences cannot be shown or ruled out.";
+  }
+
+  if (changes.length === 0) {
+    return "Both runs used the same cost and fill assumptions.";
+  }
+
+  return `${changes.length} cost and fill ${changes.length === 1 ? "setting differs" : "settings differ"} between the runs.`;
 }
 
 function buildDiffMetricRows(metrics: MetricsDiff): StrategyDiffMetricRow[] {

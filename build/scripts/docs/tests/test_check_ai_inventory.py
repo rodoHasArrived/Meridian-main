@@ -695,6 +695,53 @@ class CheckAiInventoryTests(unittest.TestCase):
             self.assertEqual("Meridian-main", payload["repositoryName"])
             self.assertNotIn(str(root), check_ai_inventory.render_markdown(payload))
 
+    def test_check_known_error_statuses_accepts_allowed_values_and_skips_template(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write(
+                root / "docs" / "ai" / "ai-known-errors.md",
+                "## Entry template\n\n- **Status**: open | mitigated | fixed | closed\n\n"
+                "## Known issues\n\n"
+                "### AI-20260101-a\n- **Status**: open\n\n"
+                "### AI-20260101-b\n- **Status**: mitigated\n\n"
+                "### AI-20260101-c\n- **Status**: fixed\n- **Fixed in**: #1\n\n"
+                "### AI-20260101-d\n- **Status**: closed\n",
+            )
+
+            self.assertEqual([], check_ai_inventory.check_known_error_statuses(root))
+
+    def test_check_known_error_statuses_reports_free_text_missing_and_duplicate_status(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write(
+                root / "docs" / "ai" / "ai-known-errors.md",
+                "### AI-20260101-free\n- **Status**: Fixed (see PR #1)\n\n"
+                "### AI-20260101-none\n- **Area**: docs\n\n"
+                "### AI-20260101-twice\n- **Status**: open\n- **Status**: fixed\n",
+            )
+
+            findings = check_ai_inventory.check_known_error_statuses(root)
+
+            self.assertEqual(
+                ["AI-20260101-free", "AI-20260101-none", "AI-20260101-twice"],
+                [finding.name for finding in findings],
+            )
+            self.assertTrue(all(finding.kind == "known-error-status" for finding in findings))
+            self.assertIn("'Fixed (see PR #1)'", findings[0].message)
+            self.assertIn("no Status line", findings[1].message)
+            self.assertIn("2 Status lines", findings[2].message)
+
+    def test_check_catalog_drift_includes_known_error_status_findings(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_required_docs(root, "Shared AI documentation docs/ai/")
+            write(root / "docs" / "ai" / "ai-known-errors.md", "### AI-20260101-x\n- **Status**: done\n")
+
+            inventory = check_ai_inventory.collect_inventory(root)
+            findings = check_ai_inventory.check_catalog_drift(root, inventory)
+
+            self.assertTrue(any(finding.kind == "known-error-status" for finding in findings))
+
 
 if __name__ == "__main__":
     unittest.main()
