@@ -1,5 +1,5 @@
 using System.Collections.Concurrent;
-using System.Security.Cryptography;
+using Meridian.Contracts.Integrity;
 
 namespace Meridian.Mcp.Services;
 
@@ -45,7 +45,7 @@ public sealed class RepoEditPlanRegistry
     private static string HashFile(string path)
     {
         using var stream = File.OpenRead(path);
-        return Convert.ToHexString(SHA256.HashData(stream));
+        return Sha256Digest.Compute(stream);
     }
 }
 
