@@ -381,6 +381,9 @@ public static partial class SecurityMasterEndpoints
             if (authorizationResult is not null)
                 return authorizationResult;
 
+            if (RequireGovernedCreationRoute(context) is { } governed)
+                return governed;
+
             var detail = await service
                 .CreateAsync(request with { UpdatedBy = ResolveActor(context) }, ct)
                 .ConfigureAwait(false);
@@ -1147,6 +1150,11 @@ public static partial class SecurityMasterEndpoints
                 return Results.Unauthorized();
             }
 
+            if (RequireGovernedCreationRoute(context) is { } governed)
+            {
+                return governed;
+            }
+
             var result = await importService.ImportAsync(
                 request.FileContent,
                 request.FileExtension,
@@ -1181,7 +1189,28 @@ public static partial class SecurityMasterEndpoints
                 return Results.Problem("Import planning needs the Security Master store.", statusCode: StatusCodes.Status501NotImplemented);
             }
 
-            var plan = await planner.PlanAsync(request.FileContent, request.FileExtension, actor, ct).ConfigureAwait(false);
+            // ?stageDrafts=true (review Priority 3) also stages a governed creation draft for every
+            // valid Create row, so the import becomes reviewable drafts instead of direct creates.
+            Func<CreateSecurityRequest, CancellationToken, Task<Guid>>? stageDraft = null;
+            if (bool.TryParse(context.Request.Query["stageDrafts"], out var stageDrafts) && stageDrafts)
+            {
+                if (!EndpointAuthorization.HasPermission(context, UserPermission.ModifySecurityMaster))
+                {
+                    return Results.Forbid();
+                }
+
+                var workbench = context.RequestServices.GetService<AppSecurityMaster.ISecurityMasterWorkbenchCommandService>();
+                if (workbench is null)
+                {
+                    return Results.Problem("Staging creation drafts needs the Security Master workbench.", statusCode: StatusCodes.Status501NotImplemented);
+                }
+
+                stageDraft = async (row, token) => (await workbench.ProposeSecurityCreationAsync(
+                    new ProposeSecurityCreationRequest(row, null, $"Import of {request.FileExtension} file", actor), token)
+                    .ConfigureAwait(false)).RevisionId;
+            }
+
+            var plan = await planner.PlanAsync(request.FileContent, request.FileExtension, actor, stageDraft, ct).ConfigureAwait(false);
             return Results.Json(plan, jsonOptions);
         })
         .WithName("PlanSecurityMasterImport").RequireAnyPermission(UserPermission.ViewSecurityMaster, UserPermission.ModifySecurityMaster)
@@ -1640,6 +1669,22 @@ public static partial class SecurityMasterEndpoints
                 statusCode: StatusCodes.Status403Forbidden,
                 title: AppSecurityMaster.GovernedTermAmendmentPolicy.RefusalTitle,
                 detail: AppSecurityMaster.GovernedTermAmendmentPolicy.RefusalDetail)
+            : null;
+
+    /// <summary>
+    /// Under the Institutional governance profile a new security needs independent approval (review
+    /// Priority 3), so the operator-direct create and import routes refuse and point to the governed
+    /// creation draft. The Standard profile keeps the direct path for urgent onboarding.
+    /// </summary>
+    private static IResult? RequireGovernedCreationRoute(HttpContext context)
+        => context.RequestServices.GetService<AppSecurityMaster.ISecurityMasterGovernanceRequirements>()?.Current.Profile
+            == AppSecurityMaster.SecurityMasterGovernanceProfile.Institutional
+            ? Results.Problem(
+                statusCode: StatusCodes.Status403Forbidden,
+                title: "GovernedCreationRequired",
+                detail: "The Institutional governance profile requires independent approval of new securities. "
+                    + $"Stage the security with POST {UiApiRoutes.SecurityMasterWorkbenchCreate}, or plan the import with "
+                    + $"POST {UiApiRoutes.SecurityMasterImportPlan}?stageDrafts=true, then submit, approve and publish the drafts.")
             : null;
 
     private static SecurityMasterIngestStatusResponse ToIngestStatusResponse(

@@ -1,0 +1,71 @@
+using System.Text.RegularExpressions;
+using Meridian.Application.SecurityMaster.Validation;
+using Meridian.Contracts.SecurityMaster;
+
+namespace Meridian.Application.SecurityMaster;
+
+/// <summary>
+/// Validates a create without writing it (Security Master review Priority 3): every refusal the create
+/// itself would raise, then the full record rule set on the projection it would write.
+/// </summary>
+public interface ISecurityMasterCreateValidator
+{
+    /// <summary>
+    /// The issues a create of <paramref name="request"/> would meet. Any Error or Critical issue means
+    /// the create would be refused; Warning and Info issues let it through.
+    /// </summary>
+    Task<IReadOnlyList<SecurityValidationIssueDto>> ValidateAsync(CreateSecurityRequest request, CancellationToken ct = default);
+}
+
+/// <inheritdoc />
+public sealed partial class SecurityMasterCreateValidator : ISecurityMasterCreateValidator
+{
+    /// <summary>The code for a create refusal whose message names no code of its own.</summary>
+    public const string UncodedRefusal = "SM_CREATE_REFUSED";
+
+    private readonly SecurityMasterService _service;
+    private readonly ISecurityValidationService? _validation;
+
+    public SecurityMasterCreateValidator(SecurityMasterService service, ISecurityValidationService? validation = null)
+    {
+        _service = service ?? throw new ArgumentNullException(nameof(service));
+        _validation = validation;
+    }
+
+    public async Task<IReadOnlyList<SecurityValidationIssueDto>> ValidateAsync(CreateSecurityRequest request, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var dryRun = await _service.DryRunCreateAsync(request, ct).ConfigureAwait(false);
+        if (dryRun.Refusal is not null)
+        {
+            return RefusalIssues(dryRun.Refusal);
+        }
+
+        if (_validation is null || dryRun.Projection is null)
+        {
+            return [];
+        }
+
+        // The universe is left empty: duplicates against mastered records are the planner's identity
+        // match, and a create draft is checked again on publish.
+        return _validation.ValidateRecord(dryRun.Projection, [], DateTimeOffset.UtcNow).Issues;
+    }
+
+    /// <summary>Splits a refusal message (<c>[code] message; [code] message</c>) into Error issues.</summary>
+    internal static IReadOnlyList<SecurityValidationIssueDto> RefusalIssues(string refusal)
+    {
+        var matches = CodedPart().Matches(refusal);
+        if (matches.Count == 0)
+        {
+            return [Issue(UncodedRefusal, refusal.Trim())];
+        }
+
+        return matches.Select(match => Issue(match.Groups["code"].Value, match.Groups["message"].Value.Trim().TrimEnd(';').Trim())).ToArray();
+    }
+
+    private static SecurityValidationIssueDto Issue(string code, string message)
+        => new(SecurityValidationSeverityDto.Error, code, "Create refused", message, [], "Correct the row and plan it again.", []);
+
+    [GeneratedRegex(@"\[(?<code>[^\]\s]+)\]\s*(?<message>[^\[]*)", RegexOptions.CultureInvariant)]
+    private static partial Regex CodedPart();
+}

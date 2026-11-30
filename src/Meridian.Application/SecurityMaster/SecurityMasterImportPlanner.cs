@@ -5,7 +5,7 @@ using Meridian.Storage.SecurityMaster;
 
 namespace Meridian.Application.SecurityMaster;
 
-/// <summary>How a dry-run classifies one import row (review C4).</summary>
+/// <summary>How a dry-run classifies one import row (review C4; validation and duplicates, review Priority 3).</summary>
 public enum SecurityMasterImportRowDisposition
 {
     /// <summary>No security claims any of the row's identifiers; importing creates one.</summary>
@@ -21,7 +21,16 @@ public enum SecurityMasterImportRowDisposition
     Ambiguous,
 
     /// <summary>The row carries no usable identifier.</summary>
-    Invalid
+    Invalid,
+
+    /// <summary>
+    /// Creating the row would be refused: its terms fail the create's own checks or an Error-severity
+    /// validation rule. <c>Issues</c> carries each code and message (review Priority 3).
+    /// </summary>
+    Refused,
+
+    /// <summary>An earlier row of the same file already carries this row's primary identifier; it is skipped.</summary>
+    Duplicate
 }
 
 /// <summary>One classified import row.</summary>
@@ -32,7 +41,20 @@ public sealed record SecurityMasterImportPlanRow(
     Guid? MatchedSecurityId,
     IReadOnlyList<Guid> CandidateSecurityIds,
     IReadOnlyList<string> ChangedFields,
-    string? Message);
+    string? Message)
+{
+    /// <summary>
+    /// The validation issues a create of this row would meet: the refusal for a <c>Refused</c> row,
+    /// any warnings for a <c>Create</c> row. Empty when the planner has no create validator.
+    /// </summary>
+    public IReadOnlyList<SecurityValidationIssueDto> Issues { get; init; } = [];
+
+    /// <summary>
+    /// The governed creation draft staged for this <c>Create</c> row when the plan was asked to stage
+    /// drafts; null otherwise.
+    /// </summary>
+    public Guid? PendingRevisionId { get; init; }
+}
 
 /// <summary>A dry-run of an import file: nothing is written.</summary>
 public sealed record SecurityMasterImportPlan(
@@ -53,14 +75,32 @@ public sealed class SecurityMasterImportPlanner
 {
     private readonly SecurityMasterCsvParser _csvParser;
     private readonly ISecurityMasterStore _store;
+    private readonly ISecurityMasterCreateValidator? _createValidator;
 
-    public SecurityMasterImportPlanner(SecurityMasterCsvParser csvParser, ISecurityMasterStore store)
+    public SecurityMasterImportPlanner(
+        SecurityMasterCsvParser csvParser,
+        ISecurityMasterStore store,
+        ISecurityMasterCreateValidator? createValidator = null)
     {
         _csvParser = csvParser ?? throw new ArgumentNullException(nameof(csvParser));
         _store = store ?? throw new ArgumentNullException(nameof(store));
+        _createValidator = createValidator;
     }
 
-    public async Task<SecurityMasterImportPlan> PlanAsync(string fileContent, string fileExtension, string actor, CancellationToken ct = default)
+    public Task<SecurityMasterImportPlan> PlanAsync(string fileContent, string fileExtension, string actor, CancellationToken ct = default)
+        => PlanAsync(fileContent, fileExtension, actor, stageDraft: null, ct);
+
+    /// <summary>
+    /// Plans the file. With <paramref name="stageDraft"/>, every row classified <c>Create</c> is also
+    /// staged as a governed creation draft and carries its <c>PendingRevisionId</c>; a draft the staging
+    /// refuses turns the row into <c>Refused</c>. Nothing else is written.
+    /// </summary>
+    public async Task<SecurityMasterImportPlan> PlanAsync(
+        string fileContent,
+        string fileExtension,
+        string actor,
+        Func<CreateSecurityRequest, CancellationToken, Task<Guid>>? stageDraft,
+        CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(actor);
         var now = DateTimeOffset.UtcNow;
@@ -93,18 +133,71 @@ public sealed class SecurityMasterImportPlanner
         }
 
         var rows = new List<SecurityMasterImportPlanRow>(requests.Count);
+        var seenPrimaries = new Dictionary<(SecurityIdentifierKind Kind, string Value), int>();
         foreach (var (request, index) in requests.Select((request, index) => (request, index)))
         {
             ct.ThrowIfCancellationRequested();
-            rows.Add(await ClassifyAsync(index, request, now, ct).ConfigureAwait(false));
+            var primary = PrimaryOf(request);
+            if (primary is not null && !string.IsNullOrWhiteSpace(primary.Value))
+            {
+                var key = (primary.Kind, SecurityIdentifierNormalizer.NormalizeValue(primary.Kind, primary.Value));
+                if (seenPrimaries.TryGetValue(key, out var firstIndex))
+                {
+                    rows.Add(new(index, primary.Value, SecurityMasterImportRowDisposition.Duplicate, null, [], [],
+                        $"Row {firstIndex} already carries {primary.Kind} '{primary.Value}'; this row is skipped."));
+                    continue;
+                }
+
+                seenPrimaries[key] = index;
+            }
+
+            var row = await ClassifyAsync(index, request, now, ct).ConfigureAwait(false);
+            if (stageDraft is not null && row.Disposition == SecurityMasterImportRowDisposition.Create)
+            {
+                try
+                {
+                    row = row with { PendingRevisionId = await stageDraft(request, ct).ConfigureAwait(false) };
+                }
+                catch (ArgumentException refusal)
+                {
+                    row = row with { Disposition = SecurityMasterImportRowDisposition.Refused, Message = refusal.Message };
+                }
+            }
+
+            rows.Add(row);
         }
 
         return new SecurityMasterImportPlan(rows, parseErrors);
     }
 
+    private static SecurityIdentifierDto? PrimaryOf(CreateSecurityRequest request)
+        => request.Identifiers.FirstOrDefault(static identifier => identifier.IsPrimary) ?? request.Identifiers.FirstOrDefault();
+
+    /// <summary>
+    /// A row that would be created is validated as the create would validate it. An Error makes it
+    /// <c>Refused</c>; warnings ride along on the <c>Create</c> row.
+    /// </summary>
+    private async Task<SecurityMasterImportPlanRow> ValidateCreateRowAsync(
+        int index, CreateSecurityRequest request, SecurityIdentifierDto primary, CancellationToken ct)
+    {
+        if (_createValidator is null)
+        {
+            return new(index, primary.Value, SecurityMasterImportRowDisposition.Create, null, [], [], null);
+        }
+
+        var issues = await _createValidator.ValidateAsync(request, ct).ConfigureAwait(false);
+        var blocking = issues
+            .Where(static issue => issue.Severity is SecurityValidationSeverityDto.Error or SecurityValidationSeverityDto.Critical)
+            .ToArray();
+        return blocking.Length > 0
+            ? new(index, primary.Value, SecurityMasterImportRowDisposition.Refused, null, [], [],
+                string.Join("; ", blocking.Select(static issue => $"[{issue.Code}] {issue.Message}"))) { Issues = issues }
+            : new(index, primary.Value, SecurityMasterImportRowDisposition.Create, null, [], [], null) { Issues = issues };
+    }
+
     private async Task<SecurityMasterImportPlanRow> ClassifyAsync(int index, CreateSecurityRequest request, DateTimeOffset asOf, CancellationToken ct)
     {
-        var primary = request.Identifiers.FirstOrDefault(static identifier => identifier.IsPrimary) ?? request.Identifiers.FirstOrDefault();
+        var primary = PrimaryOf(request);
         if (primary is null || string.IsNullOrWhiteSpace(primary.Value))
         {
             return new(index, null, SecurityMasterImportRowDisposition.Invalid, null, [], [], "The row carries no identifier.");
@@ -123,7 +216,7 @@ public sealed class SecurityMasterImportPlanner
         var candidates = claims.Select(static claim => claim.SecurityId).Distinct().OrderBy(static id => id).ToArray();
         if (candidates.Length == 0)
         {
-            return new(index, primary.Value, SecurityMasterImportRowDisposition.Create, null, [], [], null);
+            return await ValidateCreateRowAsync(index, request, primary, ct).ConfigureAwait(false);
         }
 
         if (candidates.Length > 1)
@@ -135,7 +228,7 @@ public sealed class SecurityMasterImportPlanner
         var existing = await _store.GetProjectionAsync(candidates[0], ct).ConfigureAwait(false);
         if (existing is null)
         {
-            return new(index, primary.Value, SecurityMasterImportRowDisposition.Create, null, [], [], null);
+            return await ValidateCreateRowAsync(index, request, primary, ct).ConfigureAwait(false);
         }
 
         var changed = new List<string>();
