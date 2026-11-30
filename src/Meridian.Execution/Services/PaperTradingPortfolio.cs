@@ -584,6 +584,7 @@ public sealed partial class PaperTradingPortfolio : IMultiAccountPortfolioState,
                 if (refusal is not null)
                     throw new InvalidOperationException(refusal);
             }
+            FollowSecurityRename(account, report);
             account.Positions.TryGetValue(report.Symbol, out var previousPosition);
             var requiresAccountingReclassification = previousPosition?.RequiresAccountingReclassification == true;
             var canCertifyOwnership = !requiresAccountingReclassification
@@ -960,6 +961,33 @@ public sealed partial class PaperTradingPortfolio : IMultiAccountPortfolioState,
     }
 
     // ─── Private helpers ─────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Positions are keyed by SecurityId across a rename (Security Master review Priority 2 step 4):
+    /// a fill whose own SecurityId matches an open holding held under an older ticker re-keys that
+    /// holding to the fill's ticker instead of opening a second position. Canonical-accounting
+    /// sessions recover holdings by their retained ticker, so they keep the ticker key.
+    /// </summary>
+    private void FollowSecurityRename(AccountState account, ExecutionReport report)
+    {
+        if (_canonicalAccountingRequired
+            || report.SecurityId is not { } securityId || securityId == Guid.Empty
+            || string.IsNullOrWhiteSpace(report.Symbol)
+            || account.Positions.ContainsKey(report.Symbol))
+            return;
+
+        var renamed = account.Positions
+            .Where(entry => entry.Value.SecurityId == securityId && !entry.Value.IsFlatWithoutLots)
+            .Select(static entry => entry.Key)
+            .ToArray();
+        if (renamed.Length != 1)
+            return;
+
+        var holding = account.Positions[renamed[0]];
+        account.Positions.Remove(renamed[0]);
+        holding.RenameTo(report.Symbol);
+        account.Positions[report.Symbol] = holding;
+    }
 
     private void ApplyFillToAccount(
         AccountState account,

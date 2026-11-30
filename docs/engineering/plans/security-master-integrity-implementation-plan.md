@@ -198,9 +198,9 @@ The direct-lending zero rate (SCH-DEF-005, `PostgresDirectLendingCommandService.
 **Effort:** about 1–2 days.
 
 **Checklist**
-- [ ] Domain rule and F# tests
-- [ ] PostgreSQL ticker-change test using the real command path, not a mock
-- [ ] Ledger-account keying checked and the result recorded
+- [x] Domain rule and F# tests (2026-11-30: `validateAmend` accepts the rotation; `DomainTests.fs` covers acceptance and the three refusals)
+- [x] PostgreSQL ticker-change test using the real command path, not a mock (`SecurityMasterTickerRotationPostgresTests`; the service-level twin `SecurityMasterServiceSnapshotTests.TickerRotation` runs without PostgreSQL)
+- [x] Ledger-account keying checked and the result recorded: since #3770 per-security accounts, including the amortization bridge's carrying account, key by `SecurityId`, so a rename keeps one account (`LedgerSecurityKeyTests`, `TrialBalanceSecurityIdTests`). Ticker-keyed accounts posted before #3770 still need the validity-aware resolver (review Priority 2 step 3).
 
 ### Slice 2b — Ambiguity is a result, not a silent choice
 
