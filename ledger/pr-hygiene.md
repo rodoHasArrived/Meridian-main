@@ -1,6 +1,6 @@
 # PR hygiene ledger
 
-## Latest snapshot (2026-11-30 15:03 MST, main 59e5b5b7)
+## Latest snapshot (2026-11-30 15:18 MST, main 59e5b5b7)
 
 Bucket key: R=ready to merge, D=ready but draft, F=needs fix, M=needs main merged, I=blocked by infra/flake, W=waiting, S=stale/superseded. "Reports" = consecutive runs in the current bucket (escalate at 3).
 
@@ -8,13 +8,13 @@ R/D here means: quality-gate and integration-gate success and mergeable_state cl
 
 | PR | Head | Bucket | Diagnosis | Reports |
 |---|---|---|---|---|
-| 3857 | 5ea8e88 | M | dirty; both gates success; 1 check still running | 1 |
-| 3856 | 95ffcf3 | W | draft; quality-gate success; integration-gate running | 1 |
-| 3855 | a631592 | W | marked ready in session 22:02Z at owner request; both gates success; 4 post-draft checks pending (CodeQL x2, Secret Scan, verify-desktop); owner asked to merge | 1 (was D) |
-| 3854 | 2003bf2 | W | both gates success; 3 checks pending | 1 |
-| 3849 | b47ee1a | M | draft; dirty; both gates success | 1 (was W) |
+| 3857 | 4e0667e | W | new head (conflict resolved by its owner session); 8 checks pending | 1 (was M) |
+| 3856 | 95ffcf3 | D | draft; clean; both gates success | 1 (was W) |
+| 3855 | 8e20f3d | W | marked ready in session 22:02Z; another session then pushed a new head and CI restarted; 9 checks pending; owner asked to merge | 1 |
+| 3854 | 2003bf2 | W | both gates success; 1 check still running; owner asked to merge when green | 1 |
+| 3849 | 94cbef5 | W | marked ready; new head, no longer dirty; 6 checks pending | 1 (was M) |
 | 3847 | 3b23e53 | F | draft; quality-gate failed via verify-dotnet and verify-docs-workflows; logs not read | 1 |
-| 3837 | e4ccbc1 | W | main merged and generated files regenerated in session for the third time (after 3840, 3839, 3765 each re-conflicted it); previous two heads passed both gates; 7 checks pending; owner asked to merge when green | 1 (was M) |
+| 3837 | e4ccbc1 | W | main merged and generated files regenerated in session for the third time (after 3840, 3839, 3765 each re-conflicted it); previous two heads passed both gates; integration-gate success, quality-gate queued (2 pending); owner asked to merge when green | 1 (was M) |
 | 3835 | 0613dbf | M | draft; new head; dirty; no Meridian CI gates on head | 1 |
 | 3818 | 1e99b16 | F | not PR-caused: same stale base 8f5b559a (leftover Moq usages, CS0246); needs Dependabot rebase and a fresh run (NSubstitute 6 major, untested on current main) | 1 (was R) |
 | 3528 | 0d079bd | F | verify-desktop CS1660 at AccountingFeatureModule.cs(273,46); verify-docs stale generated files; also dirty | 2 |
@@ -29,4 +29,4 @@ Note: 3733 was merged with integration-gate red on one test (ReportingDistributi
 - 2026-11-25 05:51 MST | main adc8f97c | R0 D0 F7 M4 I1 W26 S2 (40 open)
 - 2026-11-26 05:52 MST | main d529d340 | R0 D0 F8 M14 I10 W22 S1 (55 open)
 - 2026-11-28 18:04 MST | main 2b457f26 | R10 D2 F11 M26 I1 W1 S1 (52 open)
-- 2026-11-30 15:03 MST | main 59e5b5b7 | R0 D0 F3 M3 I0 W4 S0 (10 open; same-day refresh, report counters not advanced)
+- 2026-11-30 15:18 MST | main 59e5b5b7 | R0 D1 F3 M1 I0 W5 S0 (10 open; same-day refresh, report counters not advanced)
