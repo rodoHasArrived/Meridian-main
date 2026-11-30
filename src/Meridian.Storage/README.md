@@ -421,6 +421,19 @@ the owned one, under that directory's lock, before recovery. `AtomicFileWriter.A
 serializes appends to one path within the process, so concurrent copy-on-write appends keep
 every line.
 
+Before a WAL repair rewrites a segment it copies the original to `quarantine/` inside the WAL
+directory and syncs that copy with `SyncDirectoryOrThrowAsync`, so the corrupt lines stay
+available for inspection; if the copy cannot be made durable the segment is left as it was. An
+unterminated, unparseable final line is an interrupted, unacknowledged append: repair reports it
+as `WalRepairResult.IncompleteTailRecords`, not corruption, and never rewrites a segment for it
+alone. A cancelled repair scan throws instead of rewriting a partial record list, and leftover
+`*.wal.repair` temp files are removed at the start of a repair.
+
+WAL sequence recovery never reuses a sequence. A segment containing corrupt lines is bounded by
+the base sequence in its file name plus its record line count (a foreign-named segment adds its
+line count on top), so records that no longer validate still push the next sequence past them;
+healthy segments and segments with only an incomplete tail keep contiguous numbering.
+
 `AtomicFileWriter.SyncDirectoryAsync` is best effort for operations that have already committed:
 a failed directory open or fsync is retried once for `EINTR`/`EMFILE`/`ENFILE`, then logged at Error
 and counted in `mdc_storage_directory_fsync_failures_total` (label `operation`), but not thrown.
