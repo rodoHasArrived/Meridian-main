@@ -1393,6 +1393,16 @@ public static class WorkstationServiceCollectionExtensions
                     sp.GetRequiredService<IManualJournalEntryDraftStore>(), workbench, calculator,
                     sp.GetService<IConsolidationFxAuthority>(), sp.GetRequiredService<TimeProvider>(),
                     sp.GetService<Meridian.Application.FundStructure.IntercompanyRateFixingService>()) : null!);
+        // Adjustments from a resolved confirmation dispute are prepared in FinancialOperations and saved as ordinary
+        // workbench drafts by the endpoint; without the confirmation service or binding store they are unavailable rather
+        // than prepared without the posting identities.
+        services.TryAddSingleton<Meridian.FinancialOperations.Intercompany.IntercompanyConfirmationAdjustmentDraftService>(sp =>
+            sp.GetService<Meridian.FinancialOperations.Intercompany.IntercompanyBalanceConfirmationService>() is { } adjustmentConfirmations &&
+            sp.GetService<ILedgerJournalStore>() is { } adjustmentJournals &&
+            sp.GetService<IIntercompanyAccountBindingStore>() is { } adjustmentBindings
+                ? new Meridian.FinancialOperations.Intercompany.IntercompanyConfirmationAdjustmentDraftService(adjustmentConfirmations,
+                    adjustmentJournals, adjustmentBindings, sp.GetRequiredService<IAccountingConfigurationService>(),
+                    sp.GetRequiredService<IManualJournalEntryDraftStore>(), sp.GetRequiredService<TimeProvider>()) : null!);
         // Opt-in accrual schedules draft through the same interest drafting service, so they exist only beside it.
         services.TryAddSingleton<IntercompanyAccrualScheduleService>(sp =>
             sp.GetService<IIntercompanyAccrualScheduleStore>() is { } schedules &&
