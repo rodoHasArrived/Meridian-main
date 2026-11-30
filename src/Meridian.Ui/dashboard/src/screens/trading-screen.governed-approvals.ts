@@ -15,8 +15,27 @@ export interface GovernedApprovalServices {
   denyRiskEscalation: (escalationId: string, reason: string) => Promise<RiskEscalation>;
 }
 
+/**
+ * What the server recorded for one decision, read from its response rather than from what the
+ * operator typed: the decider, time and rationale are the server's, so the receipt is evidence.
+ */
+export interface GovernedApprovalReceipt {
+  escalationId: string;
+  decision: "Approved" | "Denied";
+  /** The escalation as the server returned it after the decision. */
+  escalation: RiskEscalation;
+  submittedBy: string | null;
+  decidedBy: string | null;
+  decidedAt: string | null;
+  rationale: string | null;
+  /** Release outcome; null for a denial. */
+  release: { outcome: "released" | "refused" | "not-attempted"; orderId: string | null; detail: string | null } | null;
+}
+
 export interface GovernedApprovalsViewModel {
   escalations: RiskEscalation[];
+  /** The most recent decision this session made, as the server recorded it. */
+  receipt: GovernedApprovalReceipt | null;
   /**
    * True when the session may not act on the governed queue at all. Several supported
    * roles hold trade-read without order management, and for them this surface is simply
@@ -68,6 +87,7 @@ export function useGovernedApprovalsViewModel(
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [errorText, setErrorText] = useState<string | null>(null);
   const [statusText, setStatusText] = useState<string | null>(null);
+  const [receipt, setReceipt] = useState<GovernedApprovalReceipt | null>(null);
   const [forbidden, setForbidden] = useState(false);
   const refreshRevisionRef = useRef(0);
   // The revision of the most recently issued read while it is still unanswered, else null.
@@ -154,6 +174,7 @@ export function useGovernedApprovalsViewModel(
       setPendingId(escalationId);
       setErrorText(null);
       setStatusText(null);
+      setReceipt(null);
       try {
         if (approve) {
           const response = await services.approveRiskEscalation(escalationId, reason);
@@ -170,9 +191,11 @@ export function useGovernedApprovalsViewModel(
           } else {
             setStatusText("Approved and released.");
           }
+          setReceipt(buildApprovalReceipt(response));
         } else {
-          await services.denyRiskEscalation(escalationId, reason);
+          const denied = await services.denyRiskEscalation(escalationId, reason);
           setStatusText("Denied. The order was withdrawn and can no longer be released.");
+          setReceipt(buildDenialReceipt(denied));
         }
 
         setReasons((current) => {
@@ -193,5 +216,33 @@ export function useGovernedApprovalsViewModel(
   const approve = useCallback((escalationId: string) => resolve(escalationId, true), [resolve]);
   const deny = useCallback((escalationId: string) => resolve(escalationId, false), [resolve]);
 
-  return { escalations, forbidden, reasons, pendingId, errorText, statusText, setReason, approve, deny, refresh };
+  return { escalations, receipt, forbidden, reasons, pendingId, errorText, statusText, setReason, approve, deny, refresh };
+}
+
+export function buildApprovalReceipt(response: RiskEscalationApprovalResponse): GovernedApprovalReceipt {
+  const { escalation, releaseResult } = response;
+  return {
+    ...receiptBase(escalation, "Approved"),
+    release: !releaseResult
+      ? { outcome: "not-attempted", orderId: null, detail: "Retry the release when execution is available." }
+      : releaseResult.success === false
+        ? { outcome: "refused", orderId: releaseResult.orderId ?? null, detail: releaseResult.errorMessage ?? releaseResult.reason ?? null }
+        : { outcome: "released", orderId: releaseResult.orderId ?? null, detail: null }
+  };
+}
+
+export function buildDenialReceipt(escalation: RiskEscalation): GovernedApprovalReceipt {
+  return { ...receiptBase(escalation, "Denied"), release: null };
+}
+
+function receiptBase(escalation: RiskEscalation, decision: GovernedApprovalReceipt["decision"]) {
+  return {
+    escalationId: escalation.escalationId,
+    decision,
+    escalation,
+    submittedBy: escalation.submittedBy ?? null,
+    decidedBy: escalation.resolvedBy,
+    decidedAt: escalation.resolvedAt,
+    rationale: escalation.resolutionReason
+  };
 }
