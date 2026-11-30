@@ -20,14 +20,12 @@ public sealed class SecurityRateFieldUnitsValidatorParityTests
     /// <summary>
     /// Disagreements that are known and deliberately left in place until the owner rules. Each entry
     /// must still be a disagreement (see <see cref="KnownDisagreements_AreStillDisagreements"/>).
+    /// Empty since the owner's 2026-11-29 decisions: negative Deposit, Repo and CashSweep rates are
+    /// legal (validated as Warnings), and StructuredNote principal protection above 1 is legal (also a
+    /// Warning).
     /// </summary>
     private static readonly IReadOnlyDictionary<(string AssetClass, string FieldKey), string> KnownDisagreements =
-        new Dictionary<(string AssetClass, string FieldKey), string>
-        {
-            [("StructuredNote", "principalProtectionPct")] =
-                "The unit table leaves the protected share unbounded above; the validator caps it at 1. "
-                + "Pending the canonical-range ruling (remediation plan slice 4)."
-        };
+        new Dictionary<(string AssetClass, string FieldKey), string>();
 
     [Fact]
     public void EveryValidatorRule_AgreesWithTheDeclaredSignAndRange()
@@ -83,7 +81,9 @@ public sealed class SecurityRateFieldUnitsValidatorParityTests
     private static IReadOnlyList<(string AssetClass, string FieldKey, string Reason)> FindDisagreements()
     {
         var disagreements = new List<(string, string, string)>();
-        foreach (var (declaration, rule) in RateFieldRules())
+        // Only an Error refuses a value; a Warning flags a legal value for review, so it cannot
+        // contradict the declaration.
+        foreach (var (declaration, rule) in RateFieldRules().Where(static pair => pair.Rule.Severity == SecurityValidationSeverityDto.Error))
         {
             var refusesNegative = rule.RuleKind is SecurityFieldRuleKind.OptionalNonNegativeNumber
                 or SecurityFieldRuleKind.OptionalPositiveNumber

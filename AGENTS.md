@@ -42,7 +42,10 @@ GitHub repository rules allow, use the pull-request workflow:
    `python build/python/cli/buildctl.py regen --fix`, then `make verify-fast` (or the touched
    lane; without `make`, `bash scripts/ci.sh --lane verify-fast`). Commit the regenerated reviewed
    files in the same push. Install the tracked hooks with `bash scripts/dev/install-git-hooks.sh`
-   so the pre-push hook enforces the whitespace check.
+   so the pre-push hook enforces the whitespace check and blocks pushes whose tree differs from the
+   last `regen` run when generator inputs changed. Do not set `MERIDIAN_SKIP_REGEN_CHECK`. Before the
+   first push, also run the test project for every touched `src/` project
+   (`buildctl.py recommend-validation`); known CI ratchets are in `docs/ai/ai-known-errors.md`.
 9. Push the feature branch to GitHub.
 10. Before opening a PR, list open PRs touching the same `src/<Project>/` directory; if one exists,
     build on its branch or name it in the body under `Overlaps`.
@@ -50,6 +53,10 @@ GitHub repository rules allow, use the pull-request workflow:
     verbatim. Keep hand-authored changes under ~40 files per PR; split larger work into stacked
     PRs.
 12. Report the commands run and their results in the pull request.
+13. A PR that removes a package, type, or code pattern must merge current `main` and get a green
+    run immediately before merging, and must check open PR branches for new uses.
+14. The session that lands a PR or an integration stack closes every PR it includes or supersedes,
+    with a one-line pointer to where the work landed.
 
 ### GitHub Actions Authority
 

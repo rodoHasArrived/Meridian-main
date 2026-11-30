@@ -383,6 +383,11 @@ sys.exit(1 if failed else 0)
         self._git("-c", "core.hooksPath=/dev/null", "commit", "-m", message)
         return self._git("rev-parse", "HEAD")
 
+    def _stamp(self, sha: str) -> None:
+        """Record a successful `buildctl regen` on the tree of ``sha``, as the generator does."""
+        tree = self._git("rev-parse", f"{sha}^{{tree}}")
+        self._write("artifacts/maintained-generation/stamp.json", f'{{\n  "tree": "{tree}",\n  "docs_only": false\n}}\n')
+
     def _pre_push(self, lines: list[str], *, expected: int = 0) -> subprocess.CompletedProcess[str]:
         before = self._state(self.repo, self.env)
         result = subprocess.run(
@@ -398,6 +403,7 @@ sys.exit(1 if failed else 0)
     def test_pre_push_checks_only_files_changed_since_remote_tip(self) -> None:
         remote_tip = self._git("rev-parse", "HEAD")
         head = self._commit("src/Example.cs", "// GOOD pushed change\n", "Change example")
+        self._stamp(head)
         self._pre_push([f"refs/heads/topic {head} refs/heads/topic {remote_tip}"])
         call = self._assert_format_call({"src/Example.cs"})
         self.assertEqual(call["files"]["src/Example.cs"], "// GOOD pushed change\n")
@@ -415,6 +421,7 @@ sys.exit(1 if failed else 0)
 
     def test_pre_push_new_branch_without_remotes_checks_all_reachable_changes(self) -> None:
         head = self._git("rev-parse", "HEAD")
+        self._stamp(head)
         self._pre_push([f"refs/heads/topic {head} refs/heads/topic {self.ZERO}"])
         self._assert_format_call({"src/Example.cs", "src/Unchanged.cs", "src/Rename.cs", "src/Delete.cs"})
 
@@ -425,6 +432,7 @@ sys.exit(1 if failed else 0)
         self._git("rm", "-q", "src/Delete.cs")
         self._git("-c", "core.hooksPath=/dev/null", "commit", "-m", "Delete source")
         head = self._git("rev-parse", "HEAD")
+        self._stamp(head)
         result = self._pre_push([
             f"refs/heads/topic {head} refs/heads/topic {remote_tip}",
             f"(delete) {self.ZERO} refs/heads/old {remote_tip}",
@@ -444,16 +452,53 @@ sys.exit(1 if failed else 0)
         self._git("init", "--bare", "--template=", str(remote))
         self._git("remote", "add", "origin", str(remote))
         self._run(["bash", str(self.repo / "scripts/dev/install-git-hooks.sh")])
+        self._stamp("HEAD")
         self._git("push", "-q", "origin", "HEAD:refs/heads/main")
         self.log.unlink(missing_ok=True)
-        self._commit("src/Example.cs", "// BAD_FORMAT for push\n", "Bad push")
+        self._stamp(self._commit("src/Example.cs", "// BAD_FORMAT for push\n", "Bad push"))
         result = self._run(["git", "push", "-q", "origin", "HEAD:refs/heads/main"], check=False)
         self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
         self._assert_format_call({"src/Example.cs"})
         self.log.unlink()
-        self._commit("src/Example.cs", "// GOOD fixed for push\n", "Fix push")
+        self._stamp(self._commit("src/Example.cs", "// GOOD fixed for push\n", "Fix push"))
         self._git("push", "-q", "origin", "HEAD:refs/heads/main")
         self._assert_format_call({"src/Example.cs"})
+
+    # --- pre-push: generated-file freshness stamp -------------------------------
+
+    def test_pre_push_without_regen_stamp_blocks_source_change(self) -> None:
+        remote_tip = self._git("rev-parse", "HEAD")
+        head = self._commit("src/Example.cs", "// GOOD pushed change\n", "Change")
+        result = self._pre_push([f"refs/heads/topic {head} refs/heads/topic {remote_tip}"], expected=1)
+        self.assertIn("no regeneration stamp found", result.stderr)
+        self.assertIn("buildctl.py regen --fix", result.stderr)
+
+    def test_pre_push_with_stale_regen_stamp_blocks(self) -> None:
+        remote_tip = self._git("rev-parse", "HEAD")
+        self._stamp(remote_tip)
+        head = self._commit("src/Example.cs", "// GOOD edited after regen\n", "Edit after regen")
+        result = self._pre_push([f"refs/heads/topic {head} refs/heads/topic {remote_tip}"], expected=1)
+        self.assertIn("does not match the tree from the last regeneration", result.stderr)
+
+    def test_pre_push_with_matching_regen_stamp_passes(self) -> None:
+        remote_tip = self._git("rev-parse", "HEAD")
+        head = self._commit("src/Example.cs", "// GOOD regenerated\n", "Regenerated")
+        self._stamp(head)
+        result = self._pre_push([f"refs/heads/topic {head} refs/heads/topic {remote_tip}"])
+        self.assertIn("regenerated on the pushed tree", result.stdout)
+
+    def test_pre_push_regen_check_can_be_skipped_by_humans(self) -> None:
+        remote_tip = self._git("rev-parse", "HEAD")
+        head = self._commit("src/Example.cs", "// GOOD human push\n", "Human")
+        self.env["MERIDIAN_SKIP_REGEN_CHECK"] = "1"
+        result = self._pre_push([f"refs/heads/topic {head} refs/heads/topic {remote_tip}"])
+        self.assertIn("MERIDIAN_SKIP_REGEN_CHECK=1", result.stdout)
+
+    def test_pre_push_outside_generator_inputs_needs_no_stamp(self) -> None:
+        remote_tip = self._git("rev-parse", "HEAD")
+        head = self._commit("README.md", "Root documentation only\n", "Root docs")
+        result = self._pre_push([f"refs/heads/topic {head} refs/heads/topic {remote_tip}"])
+        self.assertNotIn("regeneration", result.stdout + result.stderr)
 
 
 if __name__ == "__main__":

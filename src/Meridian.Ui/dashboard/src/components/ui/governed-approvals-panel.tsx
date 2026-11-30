@@ -4,9 +4,9 @@ import { DetailFields, type DetailField } from "@/components/meridian/detail-pan
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { formatCurrencyAmount, formatPercent, formatQuantity, formatUtcDate } from "@/lib/format";
+import { formatCurrencyAmount, formatPercent, formatQuantity, formatTimestamp, formatUtcDate } from "@/lib/format";
 import { parseExactDecimal } from "@/lib/exact-decimal";
-import type { GovernedApprovalsViewModel } from "@/screens/trading-screen.governed-approvals";
+import type { GovernedApprovalReceipt, GovernedApprovalsViewModel } from "@/screens/trading-screen.governed-approvals";
 import type { RiskEscalation, RiskEscalationOptionContract, RiskEscalationOrderLeg } from "@/types";
 
 export interface GovernedApprovalsPanelProps {
@@ -126,6 +126,55 @@ function economicDetailFields(escalation: RiskEscalation): DetailField[] {
   ];
 }
 
+function formatInstant(value: string | null | undefined): string {
+  if (!value) return "";
+  return Number.isNaN(Date.parse(value)) ? value : formatTimestamp(value, { precision: "second" });
+}
+
+/** Who asked, when, and under which rule: the subject and scope of the decision. */
+function requestFields(escalation: RiskEscalation): DetailField[] {
+  return [
+    { label: "Submitted by", value: escalation.submittedBy ?? "Not recorded", kind: "text" },
+    { label: "Parked", value: formatInstant(escalation.parkedAt), kind: "text" },
+    { label: "Rule", value: escalation.ruleName ?? "", kind: "text" }
+  ];
+}
+
+const RELEASE_LABELS: Record<NonNullable<GovernedApprovalReceipt["release"]>["outcome"], string> = {
+  released: "Released to execution",
+  refused: "Release refused",
+  "not-attempted": "Not released"
+};
+
+function receiptFields(receipt: GovernedApprovalReceipt): DetailField[] {
+  return [
+    { label: "Decision", value: receipt.decision, kind: "text" },
+    { label: "Order", value: describeOrder(receipt.escalation), kind: "text" },
+    { label: "Submitted by", value: receipt.submittedBy ?? "Not recorded", kind: "text" },
+    { label: "Decided by", value: receipt.decidedBy ?? "Not recorded", kind: "text" },
+    { label: "Decided at", value: formatInstant(receipt.decidedAt) || "Not recorded", kind: "text" },
+    { label: "Rationale", value: receipt.rationale ?? "Not recorded", kind: "text" },
+    ...(receipt.release
+      ? [
+          { label: "Release", value: RELEASE_LABELS[receipt.release.outcome], kind: "text" } satisfies DetailField,
+          { label: "Release detail", value: receipt.release.detail ?? "", kind: "text" } satisfies DetailField,
+          { label: "Order ID", value: receipt.release.orderId ?? "", kind: "id" } satisfies DetailField
+        ]
+      : []),
+    { label: "Escalation ID", value: receipt.escalationId, kind: "id" }
+  ];
+}
+
+/** The server's record of the last decision, kept on screen after the entry leaves the queue. */
+function DecisionReceipt({ receipt }: { receipt: GovernedApprovalReceipt }) {
+  return (
+    <section aria-label="Decision receipt" className="rounded-lg border border-border/60 bg-muted/30 px-4 py-3 space-y-2" data-testid="governed-approval-receipt">
+      <h3 className="text-sm font-medium">Receipt</h3>
+      <DetailFields fields={receiptFields(receipt)} label="Recorded decision" columns="auto" />
+    </section>
+  );
+}
+
 /**
  * Operator surface for the governed-approval queue. An order parked by a risk escalation
  * cannot route until someone approves it here, so without this panel the browser could
@@ -137,7 +186,7 @@ function economicDetailFields(escalation: RiskEscalation): DetailField[] {
  * client-side.
  */
 export function GovernedApprovalsPanel({ model }: GovernedApprovalsPanelProps) {
-  const { escalations, forbidden, reasons, pendingId, errorText, statusText } = model;
+  const { escalations, receipt, forbidden, reasons, pendingId, errorText, statusText } = model;
   // Roles with trade-read but not order management cannot act on this queue at all;
   // showing them a permanently failing panel would be noise, not information.
   if (forbidden) {
@@ -174,9 +223,16 @@ export function GovernedApprovalsPanel({ model }: GovernedApprovalsPanelProps) {
             {statusText}
           </div>
         )}
+        {receipt && <DecisionReceipt receipt={receipt} />}
         {pending.map((escalation) => {
           const busy = pendingId === escalation.escalationId;
           const reason = reasons[escalation.escalationId] ?? "";
+          // The server's separation result for this session. Absent from older servers, in
+          // which case the approve endpoint's refusal remains the only signal.
+          const separationBlock = escalation.approverSeparation?.canApprove === false
+            ? escalation.approverSeparation.reason ?? "A distinct approver is required."
+            : null;
+          const separationId = `governed-approval-separation-${escalation.escalationId}`;
           return (
             <div
               key={escalation.escalationId}
@@ -189,6 +245,11 @@ export function GovernedApprovalsPanel({ model }: GovernedApprovalsPanelProps) {
               </div>
               <p className="text-sm text-muted-foreground">{escalation.reason}</p>
               <DetailFields
+                fields={requestFields(escalation)}
+                label={`Request for ${escalation.symbol} escalation`}
+                columns="auto"
+              />
+              <DetailFields
                 fields={economicDetailFields(escalation)}
                 label={`Order details for ${escalation.symbol} escalation`}
                 columns="auto"
@@ -200,11 +261,17 @@ export function GovernedApprovalsPanel({ model }: GovernedApprovalsPanelProps) {
                 disabled={busy}
                 onChange={(event) => model.setReason(escalation.escalationId, event.target.value)}
               />
+              {separationBlock && (
+                <p id={separationId} className="text-sm text-warning" data-testid="governed-approval-separation">
+                  {separationBlock} You can still deny it.
+                </p>
+              )}
               <div className="flex gap-2">
                 <Button
                   type="button"
                   size="sm"
-                  disabled={busy || reason.trim().length === 0}
+                  disabled={busy || reason.trim().length === 0 || separationBlock !== null}
+                  aria-describedby={separationBlock ? separationId : undefined}
                   aria-label={escalation.status === "Approved"
                     ? `Retry the release of the ${escalation.symbol} order`
                     : `Approve and release the ${escalation.symbol} order`}

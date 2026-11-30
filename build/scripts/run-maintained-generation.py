@@ -10,12 +10,14 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import shlex
 import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -34,6 +36,9 @@ class Step:
 
 POLICY = "build/scripts/maintained-generation-outputs.json"
 REPORT = "artifacts/maintained-generation/report.json"
+# Read by .githooks/pre-push: the pushed commit's tree must equal the working tree
+# recorded here after the last successful regeneration.
+STAMP = "artifacts/maintained-generation/stamp.json"
 # Docker Hub's official PlantUML manifest: registry-1.docker.io/v2/plantuml/plantuml/manifests/latest
 # Verified Docker-Content-Digest against SHA-256(response body) on 2026-10-20.
 PLANTUML_IMAGE = "plantuml/plantuml@sha256:9b5071ab56a4192aac458ab4b0d42261c22c8109695894ae5be6013c3be6cac1"
@@ -286,6 +291,23 @@ def run_generation(root: Path, steps: list[Step], policy: dict, max_passes: int 
     return report
 
 
+def working_tree_snapshot(root: Path) -> str:
+    """Return the tree id the working tree would commit as, without touching the real index."""
+    with tempfile.TemporaryDirectory(prefix="meridian-regen-stamp-") as temp:
+        environment = dict(os.environ, GIT_INDEX_FILE=str(Path(temp) / "index"))
+        for command in (["git", "read-tree", "HEAD"], ["git", "add", "--all", "--", "."]):
+            subprocess.run(command, cwd=root, env=environment, check=True, capture_output=True)
+        return subprocess.run(["git", "write-tree"], cwd=root, env=environment, check=True,
+                              capture_output=True, text=True).stdout.strip()
+
+
+def write_stamp(root: Path, docs_only: bool) -> None:
+    stamp_path = root / STAMP
+    stamp_path.parent.mkdir(parents=True, exist_ok=True)
+    stamp = {"tree": working_tree_snapshot(root), "docs_only": docs_only}
+    stamp_path.write_text(json.dumps(stamp, indent=2) + "\n", encoding="utf-8")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", type=Path, default=Path(__file__).resolve().parents[2])
@@ -316,6 +338,10 @@ def main() -> int:
         if report["protection_violations"]:
             print("Protected changes restored: " + ", ".join(report["protection_violations"]), file=sys.stderr)
         print(f"Report: {report_path.relative_to(root)}")
+        if report["successful"]:
+            write_stamp(root, args.docs_only)
+        else:
+            (root / STAMP).unlink(missing_ok=True)
         return 0 if report["successful"] else 1
     except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as exc:
         print(f"Generation precondition failed: {exc}", file=sys.stderr)
