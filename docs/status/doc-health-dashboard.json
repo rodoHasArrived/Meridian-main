@@ -1,11 +1,11 @@
 {
-  "total_files": 1048,
+  "total_files": 1049,
   "orphaned_count": 383,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 298,
   "health_score": 81,
-  "signal_digest": "sha256:c9f7887a0a804c4c54deb820fdc0f57012d98d802f5f6a8afc5c306c61aab90d",
+  "signal_digest": "sha256:989ed07ed2894eb9d41c8ea2f6ac0314c6fa79bf089d5cdf66b8809631cf78b0",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -1258,6 +1258,13 @@
     },
     {
       "path": "docs/adr/034-bitemporal-security-master-terms.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/adr/035-intercompany-confirmation-cross-company-and-adjustments.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
