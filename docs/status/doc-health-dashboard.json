@@ -1,11 +1,11 @@
 {
-  "total_files": 1051,
+  "total_files": 1054,
   "orphaned_count": 384,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 298,
   "health_score": 81,
-  "signal_digest": "sha256:57e8ee5f37089c899647a554869cadabac5b536c9f84b96bbd222aba3dbe94f9",
+  "signal_digest": "sha256:4a1f5100b4534df53e636af8c9b79dd423bd47840c56bea4cd9938f1e623cbb7",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -2546,6 +2546,13 @@
       "stale": false
     },
     {
+      "path": "docs/engineering/blueprints/intercompany-agreement-overview.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/engineering/blueprints/intercompany-agreement-registry.md",
       "has_heading": true,
       "todo_count": 0,
@@ -2764,6 +2771,13 @@
     },
     {
       "path": "docs/engineering/plans/intercompany-entity-controls.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/engineering/plans/intercompany-gaps-and-proposals-2026-11.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
@@ -3079,6 +3093,13 @@
     },
     {
       "path": "docs/generated/database/contracts/ledger-contracts-page-07.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/generated/database/contracts/ledger-contracts-page-08.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
