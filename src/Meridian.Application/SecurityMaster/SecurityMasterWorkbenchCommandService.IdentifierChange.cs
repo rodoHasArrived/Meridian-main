@@ -123,10 +123,10 @@ public sealed partial class SecurityMasterWorkbenchCommandService
             gate.Dispose();
         }
 
+        // The proposer is recorded on the revision; it is not repeated in the log.
         _logger.LogInformation(
-            "Identifier change {Kind} proposed for {SecurityId} effective {EffectiveAt} as draft revision {RevisionId} by {Actor} (corporate action {CorporateActionId})",
-            request.Kind, request.SecurityId, request.EffectiveAt, revision.RevisionId, SanitizeForLog(request.Actor),
-            request.CorporateActionId);
+            "Identifier change {Kind} proposed for {SecurityId} effective {EffectiveAt} as draft revision {RevisionId} (corporate action {CorporateActionId})",
+            request.Kind, request.SecurityId, request.EffectiveAt, revision.RevisionId, request.CorporateActionId);
 
         var changeEntry = BuildChangeEntry(
             currentVersion,
