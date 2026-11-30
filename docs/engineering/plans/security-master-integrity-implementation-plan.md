@@ -109,6 +109,15 @@ Phases 1, 2 and 5a can run in parallel because their file sets are disjoint (see
 
 ### Slice 1a — Currency-aware legs and refusal of mixed-currency netting
 
+**Status (2026-11-30):** the mixed-currency refusal has landed on the legacy path. `ReadLeg` reads each
+leg's `currency`, and a multi-leg projection whose legs differ in currency returns the typed blocker
+`MixedCurrencyLegs` with no schedules. It differs from the changes below in three ways:
+- No new receipt model version. A frozen receipt replays with the refusal off unless the retained
+  projection itself carries `MixedCurrencyLegs`, so receipts retained earlier replay unchanged.
+- A leg without a currency is read in the security's currency. `LegCurrencyUndeclared` is not raised.
+- The per-leg rate unit (changes 2 and 5) and the DCF refusal (change 6) are still open. The DCF model
+  receives no schedules from a refused projection.
+
 **Changes**
 1. Add `string? Currency` and `SecurityRecordRateUnit? RateUnit` to `StructuredCashFlowLeg`. Both are optional for source compatibility; nothing infers either value.
 2. In `StructuredCashFlowTermsResolver.ReadLeg`, read `currency` and `couponRateUnit` from each leg. Read only declared values, never magnitude.
@@ -131,11 +140,11 @@ Phases 1, 2 and 5a can run in parallel because their file sets are disjoint (see
 
 **Checklist**
 - [ ] Rebased onto #3603 if it has merged
-- [ ] Leg currency and unit read in `ReadLeg`
+- [ ] Leg currency (done) and unit (open) read in `ReadLeg`
 - [ ] v6 model version and guards
 - [ ] DCF refusal
 - [ ] Tests above, with fixtures under `tests/fixtures/security-master/`
-- [ ] `docs/domain/security.md` updated: legacy multi-leg projection refuses mixed currency
+- [x] `docs/domain/security.md` updated: legacy multi-leg projection refuses mixed currency
 
 ### Slice 1b — Turn the remaining silent defaults into typed blocks (live paths only)
 

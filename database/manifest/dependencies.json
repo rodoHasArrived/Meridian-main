@@ -16636,6 +16636,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.SecurityLegCurrencySupport"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.SecurityListItemBinding"
     },
     {
@@ -34793,6 +34799,12 @@
       "label": "",
       "source": "contract-set:security-master-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.SecurityInterestSupport"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:security-master-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.SecurityLegCurrencySupport"
     },
     {
       "kind": "contract-set-member",
@@ -73706,7 +73718,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "1953b229d5b71a8f8001d667ff50cfae1fc75cb0c5d81d3c103c47e744ec3abb",
+  "fingerprint": "62855dde9e176ff91d5e0dca736febff510e7d9fd4e86ad118c9a667b048611e",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -90390,6 +90402,12 @@
       "id": "contract:Meridian.Contracts.SecurityMaster.SecurityInterestSupport",
       "kind": "contract-type",
       "label": "Meridian.Contracts.SecurityMaster.SecurityInterestSupport"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.SecurityMaster.SecurityLegCurrencySupport",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.SecurityMaster.SecurityLegCurrencySupport"
     },
     {
       "classification": "record",
@@ -108506,10 +108524,10 @@
   ],
   "summary": {
     "contract_references": 4488,
-    "contract_set_memberships": 5953,
-    "edges": 12244,
+    "contract_set_memberships": 5955,
+    "edges": 12246,
     "foreign_keys": 225,
     "logical_references": 6,
-    "nodes": 6055
+    "nodes": 6056
   }
 }

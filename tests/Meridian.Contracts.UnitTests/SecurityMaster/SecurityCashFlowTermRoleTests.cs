@@ -142,7 +142,6 @@ public sealed class SecurityCashFlowTermRoleTests
     /// <summary>Swap-leg fields the resolver deliberately does not read, with the reason.</summary>
     private static readonly IReadOnlyDictionary<string, string> UnreadLegFields = new Dictionary<string, string>(StringComparer.Ordinal)
     {
-        ["legs.currency"] = "the projection is single-currency; a leg's currency is not a calculation input",
         ["legs.scheduleConventions"] = "the declared leg block is read by the Security Master decode, not by this resolver",
     };
 
