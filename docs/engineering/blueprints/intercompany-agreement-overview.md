@@ -534,14 +534,17 @@ This keeps parity tracking for `W8-WPF-PARITY-001` up to date.
 
 ### Phase 4: WPF (PR 4)
 
-- [ ] Add `IntercompanyAgreementOverviewWorkspace`, owned by `IntercompanyAgreementWorkspace`.
-- [ ] Add the expander and grid to `IntercompanyAgreementsControl.xaml`.
-- [ ] Add the workspace and binding tests. Record the parity row in
-      `docs/engineering/plans/wpf-web-ui-alignment-plan.md`.
+- [x] Add `IntercompanyAgreementOverviewWorkspace`, owned by `IntercompanyAgreementWorkspace`
+      (`AgreementOverview`). It follows the open agreement through the `Detail` setter and loads
+      only while its expander is open.
+- [x] Add the expander and grid to `IntercompanyAgreementsControl.xaml`.
+- [x] Add the workspace tests (`Meridian.Ui.Tests`) and a native smoke test
+      (`IntercompanyNativeControlSmokeTests.AgreementOverview.cs`, Windows only). Record the parity
+      row in `docs/engineering/plans/wpf-web-ui-alignment-plan.md`.
 
 ### Phase 5: Wrap-up
 
-- [ ] Add the endpoint to the [domain guide](../../domain/intercompany-agreements.md).
+- [x] Add the endpoint to the [domain guide](../../domain/intercompany-agreements.md).
 - [ ] Update this blueprint's status and add an implementation record.
 - [ ] Before each push: `dotnet format whitespace Meridian.sln --verify-no-changes`,
       `buildctl.py regen --fix`, then the touched lane of `make verify-fast`.
