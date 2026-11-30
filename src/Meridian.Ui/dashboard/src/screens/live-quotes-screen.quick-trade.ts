@@ -59,6 +59,8 @@ export interface QuickTicketConsequenceViewModel {
   checks: ServerOrderPreview["checks"];
   expiresAt: string | null;
   fundAccountId: string | null;
+  /** True when re-running the checks is the way forward (expired or failed preview). */
+  canRerun: boolean;
 }
 
 export interface QuickTicketStatusViewModel {
@@ -130,6 +132,8 @@ export interface QuickTradeTicketViewModel {
   seedTicket: (side: "Buy" | "Sell", price: number) => void;
   updateField: <K extends keyof QuickTicketForm>(field: K, value: QuickTicketForm[K]) => void;
   setReviewAcknowledged: (value: boolean) => void;
+  /** Re-runs the server checks for the unchanged ticket (after expiry or a failed preview). */
+  rerunChecks: () => void;
   submitTicket: (event: FormEvent) => Promise<void>;
   resetTicket: () => void;
   requestStatus: RequestLifecycleStatus;
@@ -412,6 +416,7 @@ export function useQuickTradeTicket(
       seedTicket,
       updateField,
       setReviewAcknowledged,
+      rerunChecks: preview.renew,
       submitTicket,
       resetTicket,
       requestStatus: submitLifecycle.status
@@ -428,6 +433,7 @@ export function buildQuickTradeTicketViewModel({
   seedTicket,
   updateField,
   setReviewAcknowledged,
+  rerunChecks = () => undefined,
   submitTicket,
   resetTicket,
   requestStatus
@@ -440,6 +446,7 @@ export function buildQuickTradeTicketViewModel({
   seedTicket: QuickTradeTicketViewModel["seedTicket"];
   updateField: QuickTradeTicketViewModel["updateField"];
   setReviewAcknowledged: QuickTradeTicketViewModel["setReviewAcknowledged"];
+  rerunChecks?: QuickTradeTicketViewModel["rerunChecks"];
   submitTicket: QuickTradeTicketViewModel["submitTicket"];
   resetTicket: QuickTradeTicketViewModel["resetTicket"];
   requestStatus?: RequestLifecycleStatus;
@@ -492,6 +499,7 @@ export function buildQuickTradeTicketViewModel({
     seedTicket,
     updateField,
     setReviewAcknowledged,
+    rerunChecks,
     submitTicket,
     resetTicket,
     requestStatus: requestStatus ?? idleOrderSubmissionStatus
@@ -616,7 +624,8 @@ export function buildQuickTicketConsequence(
     requiresApproval: result?.requiresApproval ?? false,
     checks: result?.checks ?? [],
     expiresAt: result?.expiresAt ?? null,
-    fundAccountId
+    fundAccountId,
+    canRerun: false
   };
   if (!preview) {
     return { ...base, state: "unavailable", message: "The order preview service is not available." };
@@ -625,14 +634,14 @@ export function buildQuickTicketConsequence(
     return { ...base, state: "loading", message: "Checking the order with Meridian execution controls." };
   }
   if (preview.error) {
-    return { ...base, state: "failed", message: preview.blockedReason ?? preview.error };
+    return { ...base, state: "failed", message: preview.blockedReason ?? preview.error, canRerun: true };
   }
   if (!result) {
     // The ticket's own disabled reason says what is missing; repeating it here doubles the noise.
     return { ...base, state: "unavailable", message: "Complete the ticket to see what it would do." };
   }
   if (preview.expired) {
-    return { ...base, state: "expired", message: "The order preview expired. Run checks again before submitting." };
+    return { ...base, state: "expired", message: "The order preview expired. Run checks again before submitting.", canRerun: true };
   }
   if (!result.canSubmit) {
     return { ...base, state: "blocked", message: "Execution controls would refuse this order." };

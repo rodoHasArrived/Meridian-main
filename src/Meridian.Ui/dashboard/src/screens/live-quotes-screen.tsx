@@ -908,7 +908,7 @@ function QuickTradeCard({ symbol, vm }: QuickTradeCardProps) {
             </div>
           </div>
 
-          <QuickTicketConsequencePanel consequence={consequence} />
+          <QuickTicketConsequencePanel consequence={consequence} onRerun={vm.rerunChecks} />
 
           <label
             htmlFor={reviewAcknowledgement.id}

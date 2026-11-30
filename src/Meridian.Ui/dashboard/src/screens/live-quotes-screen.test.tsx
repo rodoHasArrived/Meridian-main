@@ -764,6 +764,29 @@ describe("useQuickTradeTicket review step", () => {
     expect(superseded.submitCommand.disabledReason).toBe("Review and acknowledge the ticket before submitting.");
   });
 
+  it("re-runs expired checks for the unchanged ticket under a new client order id", async () => {
+    const quickApi = {
+      submitOrder: vi.fn(),
+      previewOrder: vi.fn()
+        .mockResolvedValueOnce(serverPreview({ fingerprint: "fp-old", expiresAt: "2000-01-01T00:00:00Z" }))
+        .mockResolvedValue(serverPreview({ fingerprint: "fp-new" }))
+    };
+    const { result } = renderHook(() => useQuickTradeTicket("AAPL", quickApi, FUND_ACCOUNT_ID));
+    fillTicket(result);
+    await waitFor(() => expect(result.current.consequence.state).toBe("expired"));
+    expect(result.current.consequence.canRerun).toBe(true);
+    expect(result.current.reviewAcknowledgement.disabled).toBe(true);
+
+    act(() => result.current.rerunChecks());
+
+    await waitFor(() => expect(result.current.consequence.state).toBe("ready"));
+    expect(result.current.consequence.canRerun).toBe(false);
+    expect(result.current.reviewAcknowledgement.disabled).toBe(false);
+    const [first, second] = quickApi.previewOrder.mock.calls.map((call) => call[0]);
+    expect(second).toMatchObject({ symbol: first.symbol, quantity: first.quantity, limitPrice: first.limitPrice });
+    expect(second.clientOrderId).not.toBe(first.clientOrderId);
+  });
+
   it("records a parked order in the receipt with its escalation", async () => {
     const quickApi = {
       submitOrder: vi.fn().mockResolvedValue({

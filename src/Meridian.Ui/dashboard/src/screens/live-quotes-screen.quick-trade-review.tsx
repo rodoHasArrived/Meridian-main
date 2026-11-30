@@ -2,6 +2,7 @@
 // operator acknowledges, and the receipt kept after the server answers. Split from
 // live-quotes-screen.tsx (ADR-017 no-new-god-file ratchet).
 import { DetailFields, type DetailField } from "@/components/meridian/detail-pane";
+import { Button } from "@/components/ui/button";
 import { formatCurrencyAmount, formatTimestamp } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { QuickTicketConsequenceViewModel, QuickTicketReceipt } from "./live-quotes-screen.quick-trade";
@@ -24,7 +25,13 @@ const stateTone: Record<QuickTicketConsequenceViewModel["state"], string> = {
   failed: "border-danger/40"
 };
 
-export function QuickTicketConsequencePanel({ consequence }: { consequence: QuickTicketConsequenceViewModel }) {
+export function QuickTicketConsequencePanel({
+  consequence,
+  onRerun
+}: {
+  consequence: QuickTicketConsequenceViewModel;
+  onRerun?: () => void;
+}) {
   const fields: DetailField[] = [
     { label: "Fund account", value: consequence.fundAccountId ?? "Not selected", kind: consequence.fundAccountId ? "id" : "text" },
     { label: "Estimated notional", value: amount(consequence.estimatedNotional), kind: "number" },
@@ -56,6 +63,11 @@ export function QuickTicketConsequencePanel({ consequence }: { consequence: Quic
             <li key={check.code}>{check.message}</li>
           ))}
         </ul>
+      ) : null}
+      {consequence.canRerun && onRerun ? (
+        <Button type="button" size="sm" variant="outline" onClick={onRerun}>
+          Run checks again
+        </Button>
       ) : null}
     </section>
   );
