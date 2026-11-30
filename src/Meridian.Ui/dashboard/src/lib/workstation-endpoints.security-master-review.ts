@@ -14,6 +14,11 @@ export function securityMasterAssetClassDefinitionEndpoint(assetClass: string): 
   return UI_API_ROUTES.SecurityMasterAssetClassDefinition.replace("{assetClass}", encodeURIComponent(assetClass));
 }
 
+/** Governed security creation (review Priority 3): stages a new security as a creation draft. */
+export function securityMasterWorkbenchCreateEndpoint(): string {
+  return UI_API_ROUTES.SecurityMasterWorkbenchCreate;
+}
+
 export function securityMasterWorkbenchFieldEndpoint(securityId: string): string {
   return securityMasterWorkbenchPath(UI_API_ROUTES.SecurityMasterWorkbenchField, securityId);
 }
