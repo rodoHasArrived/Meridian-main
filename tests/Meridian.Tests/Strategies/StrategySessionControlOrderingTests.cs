@@ -16,7 +16,7 @@ using Meridian.Strategies.Models;
 using Meridian.Strategies.Services;
 using Meridian.Strategies.Storage;
 using Microsoft.Extensions.Logging.Abstractions;
-using Moq;
+using NSubstitute;
 using Xunit;
 using ExecutionSdk = Meridian.Execution.Sdk;
 
@@ -30,9 +30,9 @@ public sealed class StrategySessionControlOrderingTests
         var repository = new ReadGateRepository();
         var manager = new StrategyLifecycleManager(repository, NullLogger<StrategyLifecycleManager>.Instance);
         var strategy = new ProbeStrategy { BlockWarmup = true };
-        var gateway = new Mock<IOrderGateway>();
-        gateway.SetupGet(item => item.BrokerName).Returns("Paper");
-        var context = new LiveStrategyExecutionContext(gateway.Object, new LiveMarketDataCache(),
+        var gateway = Substitute.For<IOrderGateway>();
+        gateway.BrokerName.Returns("Paper");
+        var context = new LiveStrategyExecutionContext(gateway, new LiveMarketDataCache(),
             new PaperTradingPortfolio(100_000m), new HashSet<string> { "AAPL" });
         var restored = new RestoredPausedLiveStrategy(strategy, context);
         var run = StrategyRunEntry.Start(strategy.StrategyId, strategy.Name, RunType.Paper, "natural-finish-during-resume",
@@ -42,7 +42,7 @@ public sealed class StrategySessionControlOrderingTests
         await repository.RecordRunAsync(run);
         var feed = new CompletingFeed();
         var session = new LiveStrategyRunSession(run, restored, context, feed,
-            Mock.Of<ExecutionSdk.IOrderManager>(), repository, auditTrail: null, NullLogger.Instance,
+            Substitute.For<ExecutionSdk.IOrderManager>(), repository, auditTrail: null, NullLogger.Instance,
             useSynchronousFillFallback: false, fillReportQueueCapacity: 1);
         using var controlGate = new SemaphoreSlim(1, 1);
         var closing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -89,10 +89,10 @@ public sealed class StrategySessionControlOrderingTests
         var strategy = new ProbeStrategy();
         var catalog = new LiveStrategyCatalog().Register(strategy.StrategyId, _ => strategy);
         var feed = new IdleFeed { BlockCancellation = true };
-        var gateway = new Mock<IOrderGateway>();
-        gateway.SetupGet(item => item.BrokerName).Returns("Paper");
+        var gateway = Substitute.For<IOrderGateway>();
+        gateway.BrokerName.Returns("Paper");
         await using var engine = new LiveTradingEngine(catalog, feed, new LiveMarketDataCache(),
-            gateway.Object, Mock.Of<ExecutionSdk.IOrderManager>(), new PaperTradingPortfolio(100_000m),
+            gateway, Substitute.For<ExecutionSdk.IOrderManager>(), new PaperTradingPortfolio(100_000m),
             repository, lifecycleManager: manager);
         var run = StrategyRunEntry.Start(strategy.StrategyId, strategy.Name, RunType.Paper, "retiring-paused-run",
             parameterSet: new Dictionary<string, string> { ["symbols"] = "AAPL" })
@@ -106,7 +106,7 @@ public sealed class StrategySessionControlOrderingTests
         try
         {
             await feed.CancellationObserved.Task.WaitAsync(TimeSpan.FromSeconds(10));
-            Func<Task> resume = () => manager.StartAsync(strategy.StrategyId, Mock.Of<IExecutionContext>(), RunType.Paper);
+            Func<Task> resume = () => manager.StartAsync(strategy.StrategyId, Substitute.For<IExecutionContext>(), RunType.Paper);
             await resume.Should().ThrowAsync<InvalidOperationException>().WithMessage("*no longer accepts*");
             strategy.StartCalls.Should().Be(0);
         }
@@ -128,10 +128,10 @@ public sealed class StrategySessionControlOrderingTests
         var strategy = new ProbeStrategy();
         var catalog = new LiveStrategyCatalog().Register(strategy.StrategyId, _ => strategy);
         var feed = new IdleFeed();
-        var gateway = new Mock<IOrderGateway>();
-        gateway.SetupGet(item => item.BrokerName).Returns("Paper");
+        var gateway = Substitute.For<IOrderGateway>();
+        gateway.BrokerName.Returns("Paper");
         await using var engine = new LiveTradingEngine(catalog, feed, new LiveMarketDataCache(),
-            gateway.Object, Mock.Of<ExecutionSdk.IOrderManager>(), new PaperTradingPortfolio(100_000m),
+            gateway, Substitute.For<ExecutionSdk.IOrderManager>(), new PaperTradingPortfolio(100_000m),
             repository, lifecycleManager: manager);
         var run = StrategyRunEntry.Start(strategy.StrategyId, strategy.Name, RunType.Paper, "queued-paused-run",
             parameterSet: new Dictionary<string, string> { ["symbols"] = "AAPL" })

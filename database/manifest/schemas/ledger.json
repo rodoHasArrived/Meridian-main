@@ -16,6 +16,36 @@
   "comment": null,
   "comments": [
     {
+      "comment": "Security Master identity keying a per-security account. When present, symbol is display-only and does not participate in account identity.",
+      "fingerprint": "6ff5cb2bccc2dd101fc9ac83d8174f3d1d06e3c0dcbcf0fc502de427ba1886bf",
+      "object": "ledger.journal_legs.account_security_id",
+      "object_type": "column"
+    },
+    {
+      "comment": "Account key of a per-security checkpoint row; symbol is the retained display ticker.",
+      "fingerprint": "5b4ec3523505ef8df628328dec77157cbdacbca69f08a72475d3998014b5265f",
+      "object": "ledger.ledger_balance_checkpoint_rows.account_security_id",
+      "object_type": "column"
+    },
+    {
+      "comment": "Account key of the per-security account this relief policy governs.",
+      "fingerprint": "13f670112e54bd88eea237ee4db85ea4155d2c36700662c85d40497304e5d767",
+      "object": "ledger.tax_lot_policies.account_security_id",
+      "object_type": "column"
+    },
+    {
+      "comment": "Account key of the lot's owning per-security account (distinct from the lot instrument security_id).",
+      "fingerprint": "efe9d2319e45d88981d8d5a3ff6b46cdc36677c37cc1548c6beb6384aa44f889",
+      "object": "ledger.tax_lots.account_security_id",
+      "object_type": "column"
+    },
+    {
+      "comment": "Account key of the disposing per-security account.",
+      "fingerprint": "64b7d4d5f2b654d2899ec8e8b039704b6b776d789f6cb6a789fad8d170479bd1",
+      "object": "ledger.wash_sale_deferrals.disposal_account_security_id",
+      "object_type": "column"
+    },
+    {
       "comment": "Single-row head of the accounting-action audit hash chain: the next sequence, the last entry hash, and the declared genesis boundary separating chained events from the pre-chain history that was appended before V_ledger_032 and which nothing ever protected. Locked FOR UPDATE and advanced inside the append transaction so concurrent writers cannot fork the chain.",
       "fingerprint": "2559e9695ea90341f1cd97f7f81d9851a9d587bec525d982fecbe6b33bb2b332",
       "object": "ledger.accounting_action_audit_chain_head",
@@ -1063,6 +1093,30 @@
       "target_schema": "ledger"
     },
     {
+      "fingerprint": "b06cd251eb4f5c0e90728788d3560b3bf434530b6a23ba58e495b0070b21eb1f",
+      "kind": "normal",
+      "source": "ledger.ck_atomic_tax_lot_account_rekey_instruction on ledger.atomic_tax_lot_posting_batches",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "ledger",
+      "target": "ledger.atomic_tax_lot_posting_batches.account_rekey_instruction",
+      "target_kind": "table column",
+      "target_name": "atomic_tax_lot_posting_batches",
+      "target_schema": "ledger"
+    },
+    {
+      "fingerprint": "947f9637b3c885d69e9004951b8b3b7334b843f3c9e3f17785274cc8446835fc",
+      "kind": "normal",
+      "source": "ledger.ck_atomic_tax_lot_account_rekey_instruction on ledger.atomic_tax_lot_posting_batches",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "ledger",
+      "target": "ledger.atomic_tax_lot_posting_batches.mutation_kind",
+      "target_kind": "table column",
+      "target_name": "atomic_tax_lot_posting_batches",
+      "target_schema": "ledger"
+    },
+    {
       "fingerprint": "38818adb0f6fc3497778314e33be2e68ef687e730354a6d30c556cb3d232daa5",
       "kind": "normal",
       "source": "ledger.ck_atomic_tax_lot_batch_asset_scope on ledger.atomic_tax_lot_posting_batches",
@@ -1324,6 +1378,18 @@
       "target": "ledger.journal_leg_currency_affirmations.legs_repaired",
       "target_kind": "table column",
       "target_name": "journal_leg_currency_affirmations",
+      "target_schema": "ledger"
+    },
+    {
+      "fingerprint": "a27b6a90947c73cfeeb8da678ec58c540fca6065c5acd286da20a1a3df32add8",
+      "kind": "normal",
+      "source": "ledger.ck_journal_legs_account_security_id on ledger.journal_legs",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "ledger",
+      "target": "ledger.journal_legs.account_security_id",
+      "target_kind": "table column",
+      "target_name": "journal_legs",
       "target_schema": "ledger"
     },
     {
@@ -4843,6 +4909,18 @@
       "target_schema": "ledger"
     },
     {
+      "fingerprint": "f37f516d5bd45da831e75d189622cdc01e79b8a2ae431b37034e51b2620d4ca5",
+      "kind": "normal",
+      "source": "ledger.operations_workflow_purpose_check on ledger.operations_continuity_workflows",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "ledger",
+      "target": "ledger.operations_continuity_workflows.workflow_json",
+      "target_kind": "table column",
+      "target_name": "operations_continuity_workflows",
+      "target_schema": "ledger"
+    },
+    {
       "fingerprint": "3d86d46c218bdda04fbc7318c2d4970f595643fb12c3068561472361a69e5e1d",
       "kind": "normal",
       "source": "ledger.period_close_events_period_id_fkey on ledger.period_close_events",
@@ -5663,7 +5741,7 @@
   "enums": [],
   "exists": true,
   "extensions": [],
-  "fingerprint": "e266adc2372fd9cc980b12ef526fc10bb8c141334860c88bdddfb0a9845479ab",
+  "fingerprint": "62dbbe00309429e09c7471482e60ad80013f645b7288f79988fdf976d8ebd61b",
   "foreign_tables": [],
   "functions": [
     {
@@ -6178,6 +6256,37 @@
         }
       ],
       "comment": null,
+      "definition_hash": "4d0e52cefd09a4facea7ad3a902e6374bbcd093a2fc8228100004f6728568182",
+      "fingerprint": "4417893c9932c986c3d47408f81bfe8b0b5b2a6324628550b40be02601302d88",
+      "kind": "function",
+      "language": "plpgsql",
+      "name": "protect_operations_workflow_subject",
+      "owner": "meridian",
+      "parallel_safety": "unsafe",
+      "result_type": "trigger",
+      "schema": "ledger",
+      "security_definer": false,
+      "security_labels": [],
+      "signature": "protect_operations_workflow_subject()",
+      "strict": false,
+      "volatility": "volatile"
+    },
+    {
+      "acl": [
+        {
+          "grantable": false,
+          "grantee": "PUBLIC",
+          "grantor": "meridian",
+          "privilege": "execute"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "execute"
+        }
+      ],
+      "comment": null,
       "definition_hash": "4b9a3072016ecd60a6f778a7af47a8dbb6fb30201dabd75f1c5e01eb973503c5",
       "fingerprint": "6bc9cd1a91d16c35f8ea033855df575429c5db2829ab49dc337ea7480d68b34b",
       "kind": "function",
@@ -6190,6 +6299,37 @@
       "security_definer": false,
       "security_labels": [],
       "signature": "protect_private_capital_authority()",
+      "strict": false,
+      "volatility": "volatile"
+    },
+    {
+      "acl": [
+        {
+          "grantable": false,
+          "grantee": "PUBLIC",
+          "grantor": "meridian",
+          "privilege": "execute"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "execute"
+        }
+      ],
+      "comment": null,
+      "definition_hash": "24df697e5626de6401108eed4d2110ba48ddd60abbae3f39e984479003df7fed",
+      "fingerprint": "a305bd8111d73c60630025e7780007b906955840d73a86d2d36ab10c16c95ad3",
+      "kind": "function",
+      "language": "plpgsql",
+      "name": "protect_tax_lot_account_key",
+      "owner": "meridian",
+      "parallel_safety": "unsafe",
+      "result_type": "trigger",
+      "schema": "ledger",
+      "security_definer": false,
+      "security_labels": [],
+      "signature": "protect_tax_lot_account_key()",
       "strict": false,
       "volatility": "volatile"
     },
@@ -10767,10 +10907,47 @@
           "security_labels": [],
           "type_name": "jsonb",
           "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "jsonb",
+          "default": null,
+          "fingerprint": "2b508b996cb4eed4540de75a0288478abea95d88abb12f4e19629883a604aa00",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "account_rekey_instruction",
+          "nullable": true,
+          "ordinal_position": 22,
+          "security_labels": [],
+          "type_name": "jsonb",
+          "type_schema": "pg_catalog"
         }
       ],
       "comment": null,
       "constraints": [
+        {
+          "columns": [
+            "mutation_kind",
+            "account_rekey_instruction"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "CHECK (mutation_kind = 'AccountRekey'::text AND account_rekey_instruction IS NOT NULL AND jsonb_typeof(account_rekey_instruction) = 'object'::text OR mutation_kind <> 'AccountRekey'::text AND account_rekey_instruction IS NULL)",
+          "delete_action": null,
+          "fingerprint": "fbed5cfcdd1e2bc70dc9b0c6d42d6661b689a02f3add476e16e8b04e0db25958",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "ck_atomic_tax_lot_account_rekey_instruction",
+          "no_inherit": false,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "check",
+          "update_action": null,
+          "validated": true
+        },
         {
           "columns": [
             "security_id",
@@ -10858,9 +11035,9 @@
           ],
           "comment": null,
           "deferrable": false,
-          "definition": "CHECK (mutation_kind = ANY (ARRAY['Acquisition'::text, 'Disposal'::text, 'Amortization'::text, 'CorporateAction'::text, 'CapitalReturn'::text, 'FactorPaydown'::text]))",
+          "definition": "CHECK (mutation_kind = ANY (ARRAY['Acquisition'::text, 'Disposal'::text, 'Amortization'::text, 'CorporateAction'::text, 'CapitalReturn'::text, 'FactorPaydown'::text, 'AccountRekey'::text]))",
           "delete_action": null,
-          "fingerprint": "8e467357a8b541b3245a8c4665902446f33ba3a4ee0a09fc82eb6db06cb012bd",
+          "fingerprint": "2f52ecea49665389e00664ff3439ea4e51d3283bd67ffed79363cf955f181488",
           "initially_deferred": false,
           "match_type": null,
           "name": "ck_atomic_tax_lot_batch_kind",
@@ -11088,7 +11265,7 @@
       ],
       "definition": null,
       "definition_hash": null,
-      "fingerprint": "09898a8c6063ededd39cd5721be1f25c6a13613d01f4709ed119f3569f5555f7",
+      "fingerprint": "e2f6c0e8c7219f1d0294a35ce608c09d42b89c8b91d9898a9726bff27fa554ed",
       "foreign_options": [],
       "foreign_server": null,
       "indexes": [
@@ -16429,7 +16606,7 @@
       ],
       "definition": null,
       "definition_hash": null,
-      "fingerprint": "f1a6df11fa11fb92cb841abc5dbe6dbc1eb191630b11d7dcb1f0ca6c6914bb68",
+      "fingerprint": "5cfc5f675526b00a474e6836658c0a65f02111dea10daa4fe2c333a25ef9fe44",
       "foreign_options": [],
       "foreign_server": null,
       "indexes": [
@@ -16509,6 +16686,23 @@
           "function_signature": "refuse_external_gl_evidence_mutation()",
           "level": "row",
           "name": "external_gl_immutable_mapping",
+          "relation": "external_gl_mapping_profiles",
+          "schema": "ledger",
+          "timing": "before"
+        },
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER external_gl_mapping_no_truncate BEFORE TRUNCATE ON ledger.external_gl_mapping_profiles FOR EACH STATEMENT EXECUTE FUNCTION ledger.refuse_external_gl_evidence_mutation()",
+          "definition_hash": "6cc3d89d62bf8bb8680c91896aa2c5746b3b93f59ee644647befd82a59c120ec",
+          "enabled": "origin",
+          "events": [
+            "truncate"
+          ],
+          "fingerprint": "451f51f35ae753a30c642f845dea4de89ea9b97005dafa98f3824928deb1450c",
+          "function_schema": "ledger",
+          "function_signature": "refuse_external_gl_evidence_mutation()",
+          "level": "statement",
+          "name": "external_gl_mapping_no_truncate",
           "relation": "external_gl_mapping_profiles",
           "schema": "ledger",
           "timing": "before"
@@ -16731,7 +16925,7 @@
       ],
       "definition": null,
       "definition_hash": null,
-      "fingerprint": "b012c77c59afa722f3a5ce1e188bafc26764b8585c874af356e410141934a39b",
+      "fingerprint": "041964df0d2acfc16868e26f965b2f8fe204e8cd5e5855dd893bfdb36d06083f",
       "foreign_options": [],
       "foreign_server": null,
       "indexes": [
@@ -16773,6 +16967,23 @@
       "security_labels": [],
       "sequence": null,
       "triggers": [
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER external_gl_decision_no_truncate BEFORE TRUNCATE ON ledger.external_gl_posting_decisions FOR EACH STATEMENT EXECUTE FUNCTION ledger.refuse_external_gl_evidence_mutation()",
+          "definition_hash": "27bf1bb522acd6371ea3f2df7415ee821c7a89dfa81ddd9072041bfef674a2b0",
+          "enabled": "origin",
+          "events": [
+            "truncate"
+          ],
+          "fingerprint": "33d6a1d6d32408249db34dd4d4d6eac0bd3e57e7a5bda8fcd0dba4baeffb0b96",
+          "function_schema": "ledger",
+          "function_signature": "refuse_external_gl_evidence_mutation()",
+          "level": "statement",
+          "name": "external_gl_decision_no_truncate",
+          "relation": "external_gl_posting_decisions",
+          "schema": "ledger",
+          "timing": "before"
+        },
         {
           "comment": null,
           "definition": "CREATE TRIGGER external_gl_immutable_decision BEFORE DELETE OR UPDATE ON ledger.external_gl_posting_decisions FOR EACH ROW EXECUTE FUNCTION ledger.refuse_external_gl_evidence_mutation()",
@@ -17567,7 +17778,7 @@
       ],
       "definition": null,
       "definition_hash": null,
-      "fingerprint": "545da76a89a54bfc1922df6ccc915cff91db5b2da9824892dc819143afe7f04d",
+      "fingerprint": "7a0a982a51991b859687dac629de0c4321e5fbeeea3ef302ea20c3112f6ad14b",
       "foreign_options": [],
       "foreign_server": null,
       "indexes": [
@@ -17646,6 +17857,23 @@
           "function_signature": "refuse_external_gl_evidence_mutation()",
           "level": "row",
           "name": "external_gl_immutable_package",
+          "relation": "external_gl_posting_packages",
+          "schema": "ledger",
+          "timing": "before"
+        },
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER external_gl_package_no_truncate BEFORE TRUNCATE ON ledger.external_gl_posting_packages FOR EACH STATEMENT EXECUTE FUNCTION ledger.refuse_external_gl_evidence_mutation()",
+          "definition_hash": "e5d7b95142733e0c9c222fcaa1d19fa5aa8d14b81dbcafa5b8d8c4552bf708f0",
+          "enabled": "origin",
+          "events": [
+            "truncate"
+          ],
+          "fingerprint": "4d1c47771fdd2c829ea63887b19198bac0dc40b61508d8d2aa833ea56fc0fbf8",
+          "function_schema": "ledger",
+          "function_signature": "refuse_external_gl_evidence_mutation()",
+          "level": "statement",
+          "name": "external_gl_package_no_truncate",
           "relation": "external_gl_posting_packages",
           "schema": "ledger",
           "timing": "before"
@@ -17794,7 +18022,7 @@
       ],
       "definition": null,
       "definition_hash": null,
-      "fingerprint": "9dbb50b1548416eb3a0a8fea353bf15e1e538e525bfe9cde69e2eecba99fc650",
+      "fingerprint": "9a6324937efa0ef9f794f553986d4733707a502fde927aaa75907b8497ef87d1",
       "foreign_options": [],
       "foreign_server": null,
       "indexes": [
@@ -17872,6 +18100,23 @@
           "function_signature": "refuse_external_gl_evidence_mutation()",
           "level": "row",
           "name": "external_gl_immutable_receipt",
+          "relation": "external_gl_posting_receipts",
+          "schema": "ledger",
+          "timing": "before"
+        },
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER external_gl_receipt_no_truncate BEFORE TRUNCATE ON ledger.external_gl_posting_receipts FOR EACH STATEMENT EXECUTE FUNCTION ledger.refuse_external_gl_evidence_mutation()",
+          "definition_hash": "4c199d7be768ce37c2ad29edfa37db6b36f8ee9d606854271adf8a165f663e00",
+          "enabled": "origin",
+          "events": [
+            "truncate"
+          ],
+          "fingerprint": "081b58d15e80424c178412f227a70220f3d1b3dde01e8a571261f0891a03dfe1",
+          "function_schema": "ledger",
+          "function_signature": "refuse_external_gl_evidence_mutation()",
+          "level": "statement",
+          "name": "external_gl_receipt_no_truncate",
           "relation": "external_gl_posting_receipts",
           "schema": "ledger",
           "timing": "before"
@@ -24403,10 +24648,46 @@
           "security_labels": [],
           "type_name": "jsonb",
           "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": "Security Master identity keying a per-security account. When present, symbol is display-only and does not participate in account identity.",
+          "data_type": "uuid",
+          "default": null,
+          "fingerprint": "3a9857c95262c1698b7c361b55aa622afb6428c7d814c63dbfe7a6bea0d7ab17",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "account_security_id",
+          "nullable": true,
+          "ordinal_position": 33,
+          "security_labels": [],
+          "type_name": "uuid",
+          "type_schema": "pg_catalog"
         }
       ],
       "comment": null,
       "constraints": [
+        {
+          "columns": [
+            "account_security_id"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "CHECK (account_security_id IS NULL OR account_security_id <> '00000000-0000-0000-0000-000000000000'::uuid)",
+          "delete_action": null,
+          "fingerprint": "1fb8269f593cccbe1b9e42f18accf15a6eec91628dd1ed9368ac115052f2764c",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "ck_journal_legs_account_security_id",
+          "no_inherit": false,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "check",
+          "update_action": null,
+          "validated": true
+        },
         {
           "columns": [
             "posting_kind",
@@ -24580,10 +24861,32 @@
       ],
       "definition": null,
       "definition_hash": null,
-      "fingerprint": "461ec8746a42a1dbded084323e2569e38dc2d1717eb8b12d9ead490488fc6959",
+      "fingerprint": "6af1f629a4a845690a5332f0314c15192c9be8158de0274fb1b5fb42ec46834c",
       "foreign_options": [],
       "foreign_server": null,
       "indexes": [
+        {
+          "comment": null,
+          "definition": "CREATE INDEX ix_journal_legs_account_security ON ledger.journal_legs USING btree (account_security_id) WHERE (account_security_id IS NOT NULL)",
+          "expression": null,
+          "fingerprint": "1ff1f035796715269d0ef980ff243d35ffebd8dd3414e70bbbcec8be9bc07bbe",
+          "included_columns": [],
+          "is_replica_identity": false,
+          "key_columns": [
+            "account_security_id"
+          ],
+          "live": true,
+          "method": "btree",
+          "name": "ix_journal_legs_account_security",
+          "options": [],
+          "owner": "meridian",
+          "predicate": "account_security_id IS NOT NULL",
+          "primary": false,
+          "ready": true,
+          "security_labels": [],
+          "unique": false,
+          "valid": true
+        },
         {
           "comment": null,
           "definition": "CREATE INDEX ix_journal_legs_aggregate ON ledger.journal_legs USING btree (aggregate_id, occurred_at)",
@@ -25080,6 +25383,22 @@
           "security_labels": [],
           "type_name": "int8",
           "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": "Account key of a per-security checkpoint row; symbol is the retained display ticker.",
+          "data_type": "uuid",
+          "default": null,
+          "fingerprint": "84100ef6eabf3586b0d3ecfeb80b7a6559483e086e58c82da6694e3a1c40875f",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "account_security_id",
+          "nullable": true,
+          "ordinal_position": 11,
+          "security_labels": [],
+          "type_name": "uuid",
+          "type_schema": "pg_catalog"
         }
       ],
       "comment": "Exact account and line-dimension debit/credit totals in one immutable hard-close balance checkpoint, including known zero balances.",
@@ -25250,7 +25569,7 @@
       ],
       "definition": null,
       "definition_hash": null,
-      "fingerprint": "e247796db49ad0d90df44a19530b9331d4c06e096712b1e53bed539b4492d471",
+      "fingerprint": "968db248be38c86af02b543a98a32e9802506e2c8983d8b91be683e357cef1ac",
       "foreign_options": [],
       "foreign_server": null,
       "indexes": [
@@ -32226,6 +32545,26 @@
       "constraints": [
         {
           "columns": [
+            "workflow_json"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "CHECK ((NOT workflow_json ? 'purpose'::text OR jsonb_typeof(workflow_json -> 'purpose'::text) = 'string'::text) AND (COALESCE(workflow_json ->> 'purpose'::text, 'Close'::text) = ANY (ARRAY['Close'::text, 'SecurityMasterRevision'::text])) AND (COALESCE(workflow_json ->> 'purpose'::text, 'Close'::text) = 'Close'::text AND (workflow_json ->> 'subjectRevisionId'::text) IS NULL AND (workflow_json ->> 'subjectMaker'::text) IS NULL AND (workflow_json ->> 'subjectEvidenceId'::text) IS NULL AND (workflow_json ->> 'subjectEvidenceSha256'::text) IS NULL OR COALESCE(workflow_json ->> 'purpose'::text, 'Close'::text) = 'SecurityMasterRevision'::text AND (workflow_json ->> 'subjectRevisionId'::text) IS NOT NULL AND (workflow_json ->> 'subjectMaker'::text) IS NOT NULL AND length(TRIM(BOTH FROM workflow_json ->> 'subjectMaker'::text)) > 0 AND (workflow_json ->> 'subjectEvidenceId'::text) IS NOT NULL AND length(TRIM(BOTH FROM workflow_json ->> 'subjectEvidenceId'::text)) > 0 AND (workflow_json ->> 'subjectEvidenceSha256'::text) IS NOT NULL AND (workflow_json ->> 'subjectEvidenceSha256'::text) ~ '^[a-f0-9]{64}$'::text))",
+          "delete_action": null,
+          "fingerprint": "bb6d5ff970d1ec2fdde2f38a8d7c7f11453ceb082862382dc54523aef19afa31",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "operations_workflow_purpose_check",
+          "no_inherit": false,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "check",
+          "update_action": null,
+          "validated": true
+        },
+        {
+          "columns": [
             "workflow_id"
           ],
           "comment": null,
@@ -32247,7 +32586,7 @@
       ],
       "definition": null,
       "definition_hash": null,
-      "fingerprint": "a58c2e170e7d6a88108e8369e1fb7437a1ea527a0c3806387c9e4062b5219c6c",
+      "fingerprint": "5eb57ed1f520d98512677b114ab60ba11878fa84669a296799896949704901b3",
       "foreign_options": [],
       "foreign_server": null,
       "indexes": [
@@ -32366,9 +32705,9 @@
         },
         {
           "comment": null,
-          "definition": "CREATE UNIQUE INDEX ux_operations_continuity_open_workflow ON ledger.operations_continuity_workflows USING btree (fund_account_id, period_id) WHERE (derived_status <> 'Closed'::text)",
+          "definition": "CREATE UNIQUE INDEX ux_operations_continuity_open_workflow ON ledger.operations_continuity_workflows USING btree (fund_account_id, period_id) WHERE ((derived_status <> 'Closed'::text) AND (COALESCE((workflow_json ->> 'purpose'::text), 'Close'::text) = 'Close'::text))",
           "expression": null,
-          "fingerprint": "af6e075f52eb3fde4b7605917f3c3d5e3a27982a21123b38207397f7ca4151a5",
+          "fingerprint": "4d83c31ac66ad65b8f19310adb2c34a61edd5e8cdf7bffbbaf5ec124447a38f2",
           "included_columns": [],
           "is_replica_identity": false,
           "key_columns": [
@@ -32380,7 +32719,29 @@
           "name": "ux_operations_continuity_open_workflow",
           "options": [],
           "owner": "meridian",
-          "predicate": "derived_status <> 'Closed'::text",
+          "predicate": "derived_status <> 'Closed'::text AND COALESCE(workflow_json ->> 'purpose'::text, 'Close'::text) = 'Close'::text",
+          "primary": false,
+          "ready": true,
+          "security_labels": [],
+          "unique": true,
+          "valid": true
+        },
+        {
+          "comment": null,
+          "definition": "CREATE UNIQUE INDEX ux_operations_continuity_revision_subject ON ledger.operations_continuity_workflows USING btree ((((workflow_json ->> 'subjectRevisionId'::text))::uuid)) WHERE ((workflow_json ->> 'purpose'::text) = 'SecurityMasterRevision'::text)",
+          "expression": "(workflow_json ->> 'subjectRevisionId'::text)::uuid",
+          "fingerprint": "8e48061f0612b2fec7adbe8cdc03d18b2166450bc83ec1224fe89dc86656b07d",
+          "included_columns": [],
+          "is_replica_identity": false,
+          "key_columns": [
+            "((workflow_json ->> 'subjectRevisionId'::text)::uuid)"
+          ],
+          "live": true,
+          "method": "btree",
+          "name": "ux_operations_continuity_revision_subject",
+          "options": [],
+          "owner": "meridian",
+          "predicate": "(workflow_json ->> 'purpose'::text) = 'SecurityMasterRevision'::text",
           "primary": false,
           "ready": true,
           "security_labels": [],
@@ -32401,7 +32762,25 @@
       "schema": "ledger",
       "security_labels": [],
       "sequence": null,
-      "triggers": []
+      "triggers": [
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER operations_workflow_subject_immutable BEFORE UPDATE ON ledger.operations_continuity_workflows FOR EACH ROW EXECUTE FUNCTION ledger.protect_operations_workflow_subject()",
+          "definition_hash": "08edfce8fe454a57baa448d0bb7076b3db155495e701ad1910efbad81833e447",
+          "enabled": "origin",
+          "events": [
+            "update"
+          ],
+          "fingerprint": "d73d8e8f7d6eb348c2aa7a9b0be6cd7356845f62dd64d84599403d5ee2ea5816",
+          "function_schema": "ledger",
+          "function_signature": "protect_operations_workflow_subject()",
+          "level": "row",
+          "name": "operations_workflow_subject_immutable",
+          "relation": "operations_continuity_workflows",
+          "schema": "ledger",
+          "timing": "before"
+        }
+      ]
     },
     {
       "acl": [
@@ -35437,9 +35816,9 @@
           ],
           "comment": null,
           "deferrable": false,
-          "definition": "CHECK (unit_cost >= 0::numeric AND cost_basis >= 0::numeric AND (cost_basis = (abs(quantity_delta) * unit_cost) OR lower(COALESCE(relief_method, ''::text)) = 'averagecost'::text OR (mutation_kind = ANY (ARRAY['Amortization'::text, 'CorporateAction'::text, 'CapitalReturn'::text])) AND cost_basis > 0::numeric OR mutation_kind = 'FactorPaydown'::text OR mutation_kind = 'Disposal'::text AND (lower(COALESCE(relief_method, ''::text)) = ANY (ARRAY['fifo'::text, 'lifo'::text, 'hifo'::text, 'specificid'::text])) AND COALESCE(jsonb_typeof(lot_snapshot_before -> 'acquisition'::text) = 'object'::text, false) AND COALESCE(jsonb_typeof(lot_snapshot_before -> 'basisAdjustment'::text) = 'object'::text, false)))",
+          "definition": "CHECK (unit_cost >= 0::numeric AND cost_basis >= 0::numeric AND (cost_basis = (abs(quantity_delta) * unit_cost) OR lower(COALESCE(relief_method, ''::text)) = 'averagecost'::text OR (mutation_kind = ANY (ARRAY['Amortization'::text, 'CorporateAction'::text, 'CapitalReturn'::text])) AND cost_basis > 0::numeric OR (mutation_kind = ANY (ARRAY['FactorPaydown'::text, 'AccountRekey'::text])) OR mutation_kind = 'Disposal'::text AND (lower(COALESCE(relief_method, ''::text)) = ANY (ARRAY['fifo'::text, 'lifo'::text, 'hifo'::text, 'specificid'::text])) AND COALESCE(jsonb_typeof(lot_snapshot_before -> 'acquisition'::text) = 'object'::text, false) AND COALESCE(jsonb_typeof(lot_snapshot_before -> 'basisAdjustment'::text) = 'object'::text, false)))",
           "delete_action": null,
-          "fingerprint": "f10ad2d8059a364869c5e8f483784399f7f090f6c343d507b6a98ebe0c702773",
+          "fingerprint": "2bbc46a9652a191149afd95d6f83a177c6f3a21497d0d0636dc973b573a7c39f",
           "initially_deferred": false,
           "match_type": null,
           "name": "ck_tax_lot_mutations_cost",
@@ -35478,9 +35857,9 @@
           ],
           "comment": null,
           "deferrable": false,
-          "definition": "CHECK (mutation_kind = ANY (ARRAY['Acquisition'::text, 'Disposal'::text, 'BasisRedistribution'::text, 'Amortization'::text, 'CorporateAction'::text, 'CapitalReturn'::text, 'FactorPaydown'::text]))",
+          "definition": "CHECK (mutation_kind = ANY (ARRAY['Acquisition'::text, 'Disposal'::text, 'BasisRedistribution'::text, 'Amortization'::text, 'CorporateAction'::text, 'CapitalReturn'::text, 'FactorPaydown'::text, 'AccountRekey'::text]))",
           "delete_action": null,
-          "fingerprint": "9ac8d4b42326b002917a0a0d1930b92667bee2c77e3f736247ad2e1046b17b88",
+          "fingerprint": "bc9262a26f24bdd0162f58befc400bd2d74843d1eeb1f118ca51e11c5e8baeee",
           "initially_deferred": false,
           "match_type": null,
           "name": "ck_tax_lot_mutations_kind",
@@ -35524,9 +35903,9 @@
           ],
           "comment": null,
           "deferrable": false,
-          "definition": "CHECK (quantity_before >= 0::numeric AND quantity_after >= 0::numeric AND quantity_after = (quantity_before + quantity_delta) AND (mutation_kind = 'Acquisition'::text AND quantity_before = 0::numeric AND quantity_delta > 0::numeric OR mutation_kind = 'Disposal'::text AND quantity_delta < 0::numeric OR mutation_kind = 'BasisRedistribution'::text AND quantity_delta = 0::numeric AND quantity_before > 0::numeric AND lower(COALESCE(relief_method, ''::text)) = 'averagecost'::text OR (mutation_kind = ANY (ARRAY['Amortization'::text, 'CapitalReturn'::text])) AND quantity_delta = 0::numeric AND quantity_before > 0::numeric AND relief_method IS NULL AND policy_revision IS NULL OR mutation_kind = 'FactorPaydown'::text AND quantity_before > 0::numeric AND relief_method IS NULL AND policy_revision IS NULL AND lot_snapshot_before IS NOT NULL AND (quantity_delta = 0::numeric OR quantity_after = 0::numeric) OR mutation_kind = 'CorporateAction'::text AND relief_method IS NULL AND policy_revision IS NULL AND (quantity_before > 0::numeric AND quantity_after = 0::numeric AND lot_snapshot_before IS NOT NULL OR quantity_before = 0::numeric AND quantity_after > 0::numeric AND lot_snapshot_before IS NULL)))",
+          "definition": "CHECK (quantity_before >= 0::numeric AND quantity_after >= 0::numeric AND quantity_after = (quantity_before + quantity_delta) AND (mutation_kind = 'Acquisition'::text AND quantity_before = 0::numeric AND quantity_delta > 0::numeric OR mutation_kind = 'Disposal'::text AND quantity_delta < 0::numeric OR mutation_kind = 'BasisRedistribution'::text AND quantity_delta = 0::numeric AND quantity_before > 0::numeric AND lower(COALESCE(relief_method, ''::text)) = 'averagecost'::text OR (mutation_kind = ANY (ARRAY['Amortization'::text, 'CapitalReturn'::text])) AND quantity_delta = 0::numeric AND quantity_before > 0::numeric AND relief_method IS NULL AND policy_revision IS NULL OR mutation_kind = 'FactorPaydown'::text AND quantity_before > 0::numeric AND relief_method IS NULL AND policy_revision IS NULL AND lot_snapshot_before IS NOT NULL AND (quantity_delta = 0::numeric OR quantity_after = 0::numeric) OR mutation_kind = 'AccountRekey'::text AND quantity_delta = 0::numeric AND quantity_before > 0::numeric AND relief_method IS NULL AND policy_revision IS NULL AND lot_snapshot_before IS NOT NULL OR mutation_kind = 'CorporateAction'::text AND relief_method IS NULL AND policy_revision IS NULL AND (quantity_before > 0::numeric AND quantity_after = 0::numeric AND lot_snapshot_before IS NOT NULL OR quantity_before = 0::numeric AND quantity_after > 0::numeric AND lot_snapshot_before IS NULL)))",
           "delete_action": null,
-          "fingerprint": "468126d6bad3a60a3797f290c253b5cb5ebe440ec72ea2e495bb56aabae42498",
+          "fingerprint": "ce873a7dcb901bff9276c8ebfad0efade88e130b6159cfd0bdeea55ac4ee940b",
           "initially_deferred": false,
           "match_type": null,
           "name": "ck_tax_lot_mutations_quantities",
@@ -35691,7 +36070,7 @@
       ],
       "definition": null,
       "definition_hash": null,
-      "fingerprint": "31a264810b0ab9c5e7ea9f500709a2992df9c68e644b322539db713ba79b722e",
+      "fingerprint": "bfe9429ad20e363c4eb7cfe0fc35cba14666cbbe4d73ffb18c2dc55430fddc26",
       "foreign_options": [],
       "foreign_server": null,
       "indexes": [
@@ -36144,6 +36523,22 @@
           "security_labels": [],
           "type_name": "date",
           "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": "Account key of the per-security account this relief policy governs.",
+          "data_type": "uuid",
+          "default": null,
+          "fingerprint": "2629e26ffe368192a0d857b14aee03996a24ac4993956ea5a733fc60f253c43c",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "account_security_id",
+          "nullable": true,
+          "ordinal_position": 17,
+          "security_labels": [],
+          "type_name": "uuid",
+          "type_schema": "pg_catalog"
         }
       ],
       "comment": null,
@@ -36234,7 +36629,7 @@
       ],
       "definition": null,
       "definition_hash": null,
-      "fingerprint": "4d492accdc3cb6948f54503fb4b616e56cbd0b79f5d4c936a40b292a88af1c03",
+      "fingerprint": "2a664da7bc5f981907a39abe0a447fbcb43dc0a71ef63b6cef4b79890987f899",
       "foreign_options": [],
       "foreign_server": null,
       "indexes": [
@@ -36286,22 +36681,22 @@
         },
         {
           "comment": null,
-          "definition": "CREATE UNIQUE INDEX ux_tax_lot_policies_book_account_effective ON ledger.tax_lot_policies USING btree (ledger_book_id, account_name, account_type, COALESCE(symbol, ''::text), lower(COALESCE(financial_account_id, ''::text)), effective_date)",
-          "expression": "COALESCE(symbol, ''::text), lower(COALESCE(financial_account_id, ''::text))",
-          "fingerprint": "04270fc7b289c6d288903a0ff7a442bd2e51208f41d1caa7a12e49fc531b386d",
+          "definition": "CREATE UNIQUE INDEX ux_tax_lot_policies_book_account_instrument_effective ON ledger.tax_lot_policies USING btree (ledger_book_id, account_name, account_type, COALESCE((account_security_id)::text, symbol, ''::text), lower(COALESCE(financial_account_id, ''::text)), effective_date)",
+          "expression": "COALESCE(account_security_id::text, symbol, ''::text), lower(COALESCE(financial_account_id, ''::text))",
+          "fingerprint": "6f74c8ef0b2c8341f74478777dde2e33b3591af7f1c47a7098f49fec57dd936e",
           "included_columns": [],
           "is_replica_identity": false,
           "key_columns": [
             "ledger_book_id",
             "account_name",
             "account_type",
-            "COALESCE(symbol, ''::text)",
+            "COALESCE(account_security_id::text, symbol, ''::text)",
             "lower(COALESCE(financial_account_id, ''::text))",
             "effective_date"
           ],
           "live": true,
           "method": "btree",
-          "name": "ux_tax_lot_policies_book_account_effective",
+          "name": "ux_tax_lot_policies_book_account_instrument_effective",
           "options": [],
           "owner": "meridian",
           "predicate": null,
@@ -36804,6 +37199,22 @@
           "security_labels": [],
           "type_name": "numeric",
           "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": "Account key of the lot's owning per-security account (distinct from the lot instrument security_id).",
+          "data_type": "uuid",
+          "default": null,
+          "fingerprint": "dbb66df0c548ee4fc1a78d559eaa238aabd925a8b7ad29c14d837182be0153c6",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "account_security_id",
+          "nullable": true,
+          "ordinal_position": 28,
+          "security_labels": [],
+          "type_name": "uuid",
+          "type_schema": "pg_catalog"
         }
       ],
       "comment": null,
@@ -37132,7 +37543,7 @@
       ],
       "definition": null,
       "definition_hash": null,
-      "fingerprint": "f0a79a745ff079c9ca0e16dbc2e0800a68746d5e4a09fa8ce91af26031509578",
+      "fingerprint": "dd6b01770c848f44f535d53ec3b4727c7ee41b482810a2ccf9b3ca921f919a00",
       "foreign_options": [],
       "foreign_server": null,
       "indexes": [
@@ -37164,23 +37575,23 @@
         },
         {
           "comment": null,
-          "definition": "CREATE INDEX ix_tax_lots_book_account_open ON ledger.tax_lots USING btree (ledger_book_id, account_name, account_type, COALESCE(symbol, ''::text), lower(COALESCE(financial_account_id, ''::text)), acquired_date, lot_id) WHERE (open_quantity > (0)::numeric)",
-          "expression": "COALESCE(symbol, ''::text), lower(COALESCE(financial_account_id, ''::text))",
-          "fingerprint": "4bd3c7c2cc8f99b8dabe74a4d37a6e3721c71f8a17ee41b41ab053c0ba0812ff",
+          "definition": "CREATE INDEX ix_tax_lots_book_account_instrument_open ON ledger.tax_lots USING btree (ledger_book_id, account_name, account_type, COALESCE((account_security_id)::text, symbol, ''::text), lower(COALESCE(financial_account_id, ''::text)), acquired_date, lot_id) WHERE (open_quantity > (0)::numeric)",
+          "expression": "COALESCE(account_security_id::text, symbol, ''::text), lower(COALESCE(financial_account_id, ''::text))",
+          "fingerprint": "1c3b93da7f9a2c4a2943ce361fc0325a06e31363171be2872f92d2d2cdbb3c96",
           "included_columns": [],
           "is_replica_identity": false,
           "key_columns": [
             "ledger_book_id",
             "account_name",
             "account_type",
-            "COALESCE(symbol, ''::text)",
+            "COALESCE(account_security_id::text, symbol, ''::text)",
             "lower(COALESCE(financial_account_id, ''::text))",
             "acquired_date",
             "lot_id"
           ],
           "live": true,
           "method": "btree",
-          "name": "ix_tax_lots_book_account_open",
+          "name": "ix_tax_lots_book_account_instrument_open",
           "options": [],
           "owner": "meridian",
           "predicate": "open_quantity > 0::numeric",
@@ -37305,22 +37716,22 @@
         },
         {
           "comment": null,
-          "definition": "CREATE UNIQUE INDEX ux_tax_lots_book_account_lot ON ledger.tax_lots USING btree (ledger_book_id, account_name, account_type, COALESCE(symbol, ''::text), lower(COALESCE(financial_account_id, ''::text)), lot_id)",
-          "expression": "COALESCE(symbol, ''::text), lower(COALESCE(financial_account_id, ''::text))",
-          "fingerprint": "ca85da81e39fe9170cb771bb2c496d2ee5d315fd070074e736264cd0b4e2b895",
+          "definition": "CREATE UNIQUE INDEX ux_tax_lots_book_account_instrument_lot ON ledger.tax_lots USING btree (ledger_book_id, account_name, account_type, COALESCE((account_security_id)::text, symbol, ''::text), lower(COALESCE(financial_account_id, ''::text)), lot_id)",
+          "expression": "COALESCE(account_security_id::text, symbol, ''::text), lower(COALESCE(financial_account_id, ''::text))",
+          "fingerprint": "b9056ef56fa164a3d241d9171736f585c2a0c69da3fd9c9c14ff8f88d6b46a5e",
           "included_columns": [],
           "is_replica_identity": false,
           "key_columns": [
             "ledger_book_id",
             "account_name",
             "account_type",
-            "COALESCE(symbol, ''::text)",
+            "COALESCE(account_security_id::text, symbol, ''::text)",
             "lower(COALESCE(financial_account_id, ''::text))",
             "lot_id"
           ],
           "live": true,
           "method": "btree",
-          "name": "ux_tax_lots_book_account_lot",
+          "name": "ux_tax_lots_book_account_instrument_lot",
           "options": [],
           "owner": "meridian",
           "predicate": null,
@@ -37393,6 +37804,23 @@
           "function_signature": "protect_open_lot_current_factor()",
           "level": "row",
           "name": "protect_open_lot_current_factor",
+          "relation": "tax_lots",
+          "schema": "ledger",
+          "timing": "before"
+        },
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER protect_tax_lot_account_key BEFORE UPDATE ON ledger.tax_lots FOR EACH ROW EXECUTE FUNCTION ledger.protect_tax_lot_account_key()",
+          "definition_hash": "41cc2437b671a214eeddd04c59f48fb4203dc61d1ea8e3f3f226fb6ca5940422",
+          "enabled": "origin",
+          "events": [
+            "update"
+          ],
+          "fingerprint": "35aa9963e1bed398d657c24411eb19eb9b5a9eab4c860d7c42446defda633a28",
+          "function_schema": "ledger",
+          "function_signature": "protect_tax_lot_account_key()",
+          "level": "row",
+          "name": "protect_tax_lot_account_key",
           "relation": "tax_lots",
           "schema": "ledger",
           "timing": "before"
@@ -37732,6 +38160,22 @@
           "security_labels": [],
           "type_name": "timestamptz",
           "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": "Account key of the disposing per-security account.",
+          "data_type": "uuid",
+          "default": null,
+          "fingerprint": "d06a92dd218df664b1d6bd7d14483245ea05fcbe041f0660d5f01ceca28a6c2d",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "disposal_account_security_id",
+          "nullable": true,
+          "ordinal_position": 19,
+          "security_labels": [],
+          "type_name": "uuid",
+          "type_schema": "pg_catalog"
         }
       ],
       "comment": null,
@@ -37945,7 +38389,7 @@
       ],
       "definition": null,
       "definition_hash": null,
-      "fingerprint": "ece8a127ef211f9c7789a92ba534380d96627ffa362100a56527594f38d9abd9",
+      "fingerprint": "1d8175f82ae854fd6e88ebae6cd625226f7dc5e1b35f9e7d642459140b263454",
       "foreign_options": [],
       "foreign_server": null,
       "indexes": [
@@ -42694,10 +43138,47 @@
           "security_labels": [],
           "type_name": "jsonb",
           "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "jsonb",
+          "default": null,
+          "fingerprint": "2b508b996cb4eed4540de75a0288478abea95d88abb12f4e19629883a604aa00",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "account_rekey_instruction",
+          "nullable": true,
+          "ordinal_position": 22,
+          "security_labels": [],
+          "type_name": "jsonb",
+          "type_schema": "pg_catalog"
         }
       ],
       "comment": null,
       "constraints": [
+        {
+          "columns": [
+            "mutation_kind",
+            "account_rekey_instruction"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "CHECK (mutation_kind = 'AccountRekey'::text AND account_rekey_instruction IS NOT NULL AND jsonb_typeof(account_rekey_instruction) = 'object'::text OR mutation_kind <> 'AccountRekey'::text AND account_rekey_instruction IS NULL)",
+          "delete_action": null,
+          "fingerprint": "fbed5cfcdd1e2bc70dc9b0c6d42d6661b689a02f3add476e16e8b04e0db25958",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "ck_atomic_tax_lot_account_rekey_instruction",
+          "no_inherit": false,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "check",
+          "update_action": null,
+          "validated": true
+        },
         {
           "columns": [
             "security_id",
@@ -42785,9 +43266,9 @@
           ],
           "comment": null,
           "deferrable": false,
-          "definition": "CHECK (mutation_kind = ANY (ARRAY['Acquisition'::text, 'Disposal'::text, 'Amortization'::text, 'CorporateAction'::text, 'CapitalReturn'::text, 'FactorPaydown'::text]))",
+          "definition": "CHECK (mutation_kind = ANY (ARRAY['Acquisition'::text, 'Disposal'::text, 'Amortization'::text, 'CorporateAction'::text, 'CapitalReturn'::text, 'FactorPaydown'::text, 'AccountRekey'::text]))",
           "delete_action": null,
-          "fingerprint": "8e467357a8b541b3245a8c4665902446f33ba3a4ee0a09fc82eb6db06cb012bd",
+          "fingerprint": "2f52ecea49665389e00664ff3439ea4e51d3283bd67ffed79363cf955f181488",
           "initially_deferred": false,
           "match_type": null,
           "name": "ck_atomic_tax_lot_batch_kind",
@@ -43015,7 +43496,7 @@
       ],
       "definition": null,
       "definition_hash": null,
-      "fingerprint": "09898a8c6063ededd39cd5721be1f25c6a13613d01f4709ed119f3569f5555f7",
+      "fingerprint": "e2f6c0e8c7219f1d0294a35ce608c09d42b89c8b91d9898a9726bff27fa554ed",
       "foreign_options": [],
       "foreign_server": null,
       "indexes": [
@@ -48356,7 +48837,7 @@
       ],
       "definition": null,
       "definition_hash": null,
-      "fingerprint": "f1a6df11fa11fb92cb841abc5dbe6dbc1eb191630b11d7dcb1f0ca6c6914bb68",
+      "fingerprint": "5cfc5f675526b00a474e6836658c0a65f02111dea10daa4fe2c333a25ef9fe44",
       "foreign_options": [],
       "foreign_server": null,
       "indexes": [
@@ -48436,6 +48917,23 @@
           "function_signature": "refuse_external_gl_evidence_mutation()",
           "level": "row",
           "name": "external_gl_immutable_mapping",
+          "relation": "external_gl_mapping_profiles",
+          "schema": "ledger",
+          "timing": "before"
+        },
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER external_gl_mapping_no_truncate BEFORE TRUNCATE ON ledger.external_gl_mapping_profiles FOR EACH STATEMENT EXECUTE FUNCTION ledger.refuse_external_gl_evidence_mutation()",
+          "definition_hash": "6cc3d89d62bf8bb8680c91896aa2c5746b3b93f59ee644647befd82a59c120ec",
+          "enabled": "origin",
+          "events": [
+            "truncate"
+          ],
+          "fingerprint": "451f51f35ae753a30c642f845dea4de89ea9b97005dafa98f3824928deb1450c",
+          "function_schema": "ledger",
+          "function_signature": "refuse_external_gl_evidence_mutation()",
+          "level": "statement",
+          "name": "external_gl_mapping_no_truncate",
           "relation": "external_gl_mapping_profiles",
           "schema": "ledger",
           "timing": "before"
@@ -48605,7 +49103,7 @@
       ],
       "definition": null,
       "definition_hash": null,
-      "fingerprint": "b012c77c59afa722f3a5ce1e188bafc26764b8585c874af356e410141934a39b",
+      "fingerprint": "041964df0d2acfc16868e26f965b2f8fe204e8cd5e5855dd893bfdb36d06083f",
       "foreign_options": [],
       "foreign_server": null,
       "indexes": [
@@ -48647,6 +49145,23 @@
       "security_labels": [],
       "sequence": null,
       "triggers": [
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER external_gl_decision_no_truncate BEFORE TRUNCATE ON ledger.external_gl_posting_decisions FOR EACH STATEMENT EXECUTE FUNCTION ledger.refuse_external_gl_evidence_mutation()",
+          "definition_hash": "27bf1bb522acd6371ea3f2df7415ee821c7a89dfa81ddd9072041bfef674a2b0",
+          "enabled": "origin",
+          "events": [
+            "truncate"
+          ],
+          "fingerprint": "33d6a1d6d32408249db34dd4d4d6eac0bd3e57e7a5bda8fcd0dba4baeffb0b96",
+          "function_schema": "ledger",
+          "function_signature": "refuse_external_gl_evidence_mutation()",
+          "level": "statement",
+          "name": "external_gl_decision_no_truncate",
+          "relation": "external_gl_posting_decisions",
+          "schema": "ledger",
+          "timing": "before"
+        },
         {
           "comment": null,
           "definition": "CREATE TRIGGER external_gl_immutable_decision BEFORE DELETE OR UPDATE ON ledger.external_gl_posting_decisions FOR EACH ROW EXECUTE FUNCTION ledger.refuse_external_gl_evidence_mutation()",
@@ -49441,7 +49956,7 @@
       ],
       "definition": null,
       "definition_hash": null,
-      "fingerprint": "545da76a89a54bfc1922df6ccc915cff91db5b2da9824892dc819143afe7f04d",
+      "fingerprint": "7a0a982a51991b859687dac629de0c4321e5fbeeea3ef302ea20c3112f6ad14b",
       "foreign_options": [],
       "foreign_server": null,
       "indexes": [
@@ -49520,6 +50035,23 @@
           "function_signature": "refuse_external_gl_evidence_mutation()",
           "level": "row",
           "name": "external_gl_immutable_package",
+          "relation": "external_gl_posting_packages",
+          "schema": "ledger",
+          "timing": "before"
+        },
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER external_gl_package_no_truncate BEFORE TRUNCATE ON ledger.external_gl_posting_packages FOR EACH STATEMENT EXECUTE FUNCTION ledger.refuse_external_gl_evidence_mutation()",
+          "definition_hash": "e5d7b95142733e0c9c222fcaa1d19fa5aa8d14b81dbcafa5b8d8c4552bf708f0",
+          "enabled": "origin",
+          "events": [
+            "truncate"
+          ],
+          "fingerprint": "4d1c47771fdd2c829ea63887b19198bac0dc40b61508d8d2aa833ea56fc0fbf8",
+          "function_schema": "ledger",
+          "function_signature": "refuse_external_gl_evidence_mutation()",
+          "level": "statement",
+          "name": "external_gl_package_no_truncate",
           "relation": "external_gl_posting_packages",
           "schema": "ledger",
           "timing": "before"
@@ -49668,7 +50200,7 @@
       ],
       "definition": null,
       "definition_hash": null,
-      "fingerprint": "9dbb50b1548416eb3a0a8fea353bf15e1e538e525bfe9cde69e2eecba99fc650",
+      "fingerprint": "9a6324937efa0ef9f794f553986d4733707a502fde927aaa75907b8497ef87d1",
       "foreign_options": [],
       "foreign_server": null,
       "indexes": [
@@ -49746,6 +50278,23 @@
           "function_signature": "refuse_external_gl_evidence_mutation()",
           "level": "row",
           "name": "external_gl_immutable_receipt",
+          "relation": "external_gl_posting_receipts",
+          "schema": "ledger",
+          "timing": "before"
+        },
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER external_gl_receipt_no_truncate BEFORE TRUNCATE ON ledger.external_gl_posting_receipts FOR EACH STATEMENT EXECUTE FUNCTION ledger.refuse_external_gl_evidence_mutation()",
+          "definition_hash": "4c199d7be768ce37c2ad29edfa37db6b36f8ee9d606854271adf8a165f663e00",
+          "enabled": "origin",
+          "events": [
+            "truncate"
+          ],
+          "fingerprint": "081b58d15e80424c178412f227a70220f3d1b3dde01e8a571261f0891a03dfe1",
+          "function_schema": "ledger",
+          "function_signature": "refuse_external_gl_evidence_mutation()",
+          "level": "statement",
+          "name": "external_gl_receipt_no_truncate",
           "relation": "external_gl_posting_receipts",
           "schema": "ledger",
           "timing": "before"
@@ -55973,10 +56522,46 @@
           "security_labels": [],
           "type_name": "jsonb",
           "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": "Security Master identity keying a per-security account. When present, symbol is display-only and does not participate in account identity.",
+          "data_type": "uuid",
+          "default": null,
+          "fingerprint": "3a9857c95262c1698b7c361b55aa622afb6428c7d814c63dbfe7a6bea0d7ab17",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "account_security_id",
+          "nullable": true,
+          "ordinal_position": 33,
+          "security_labels": [],
+          "type_name": "uuid",
+          "type_schema": "pg_catalog"
         }
       ],
       "comment": null,
       "constraints": [
+        {
+          "columns": [
+            "account_security_id"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "CHECK (account_security_id IS NULL OR account_security_id <> '00000000-0000-0000-0000-000000000000'::uuid)",
+          "delete_action": null,
+          "fingerprint": "1fb8269f593cccbe1b9e42f18accf15a6eec91628dd1ed9368ac115052f2764c",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "ck_journal_legs_account_security_id",
+          "no_inherit": false,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "check",
+          "update_action": null,
+          "validated": true
+        },
         {
           "columns": [
             "posting_kind",
@@ -56150,10 +56735,32 @@
       ],
       "definition": null,
       "definition_hash": null,
-      "fingerprint": "461ec8746a42a1dbded084323e2569e38dc2d1717eb8b12d9ead490488fc6959",
+      "fingerprint": "6af1f629a4a845690a5332f0314c15192c9be8158de0274fb1b5fb42ec46834c",
       "foreign_options": [],
       "foreign_server": null,
       "indexes": [
+        {
+          "comment": null,
+          "definition": "CREATE INDEX ix_journal_legs_account_security ON ledger.journal_legs USING btree (account_security_id) WHERE (account_security_id IS NOT NULL)",
+          "expression": null,
+          "fingerprint": "1ff1f035796715269d0ef980ff243d35ffebd8dd3414e70bbbcec8be9bc07bbe",
+          "included_columns": [],
+          "is_replica_identity": false,
+          "key_columns": [
+            "account_security_id"
+          ],
+          "live": true,
+          "method": "btree",
+          "name": "ix_journal_legs_account_security",
+          "options": [],
+          "owner": "meridian",
+          "predicate": "account_security_id IS NOT NULL",
+          "primary": false,
+          "ready": true,
+          "security_labels": [],
+          "unique": false,
+          "valid": true
+        },
         {
           "comment": null,
           "definition": "CREATE INDEX ix_journal_legs_aggregate ON ledger.journal_legs USING btree (aggregate_id, occurred_at)",
@@ -56650,6 +57257,22 @@
           "security_labels": [],
           "type_name": "int8",
           "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": "Account key of a per-security checkpoint row; symbol is the retained display ticker.",
+          "data_type": "uuid",
+          "default": null,
+          "fingerprint": "84100ef6eabf3586b0d3ecfeb80b7a6559483e086e58c82da6694e3a1c40875f",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "account_security_id",
+          "nullable": true,
+          "ordinal_position": 11,
+          "security_labels": [],
+          "type_name": "uuid",
+          "type_schema": "pg_catalog"
         }
       ],
       "comment": "Exact account and line-dimension debit/credit totals in one immutable hard-close balance checkpoint, including known zero balances.",
@@ -56820,7 +57443,7 @@
       ],
       "definition": null,
       "definition_hash": null,
-      "fingerprint": "e247796db49ad0d90df44a19530b9331d4c06e096712b1e53bed539b4492d471",
+      "fingerprint": "968db248be38c86af02b543a98a32e9802506e2c8983d8b91be683e357cef1ac",
       "foreign_options": [],
       "foreign_server": null,
       "indexes": [
@@ -63796,6 +64419,26 @@
       "constraints": [
         {
           "columns": [
+            "workflow_json"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "CHECK ((NOT workflow_json ? 'purpose'::text OR jsonb_typeof(workflow_json -> 'purpose'::text) = 'string'::text) AND (COALESCE(workflow_json ->> 'purpose'::text, 'Close'::text) = ANY (ARRAY['Close'::text, 'SecurityMasterRevision'::text])) AND (COALESCE(workflow_json ->> 'purpose'::text, 'Close'::text) = 'Close'::text AND (workflow_json ->> 'subjectRevisionId'::text) IS NULL AND (workflow_json ->> 'subjectMaker'::text) IS NULL AND (workflow_json ->> 'subjectEvidenceId'::text) IS NULL AND (workflow_json ->> 'subjectEvidenceSha256'::text) IS NULL OR COALESCE(workflow_json ->> 'purpose'::text, 'Close'::text) = 'SecurityMasterRevision'::text AND (workflow_json ->> 'subjectRevisionId'::text) IS NOT NULL AND (workflow_json ->> 'subjectMaker'::text) IS NOT NULL AND length(TRIM(BOTH FROM workflow_json ->> 'subjectMaker'::text)) > 0 AND (workflow_json ->> 'subjectEvidenceId'::text) IS NOT NULL AND length(TRIM(BOTH FROM workflow_json ->> 'subjectEvidenceId'::text)) > 0 AND (workflow_json ->> 'subjectEvidenceSha256'::text) IS NOT NULL AND (workflow_json ->> 'subjectEvidenceSha256'::text) ~ '^[a-f0-9]{64}$'::text))",
+          "delete_action": null,
+          "fingerprint": "bb6d5ff970d1ec2fdde2f38a8d7c7f11453ceb082862382dc54523aef19afa31",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "operations_workflow_purpose_check",
+          "no_inherit": false,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "check",
+          "update_action": null,
+          "validated": true
+        },
+        {
+          "columns": [
             "workflow_id"
           ],
           "comment": null,
@@ -63817,7 +64460,7 @@
       ],
       "definition": null,
       "definition_hash": null,
-      "fingerprint": "a58c2e170e7d6a88108e8369e1fb7437a1ea527a0c3806387c9e4062b5219c6c",
+      "fingerprint": "5eb57ed1f520d98512677b114ab60ba11878fa84669a296799896949704901b3",
       "foreign_options": [],
       "foreign_server": null,
       "indexes": [
@@ -63936,9 +64579,9 @@
         },
         {
           "comment": null,
-          "definition": "CREATE UNIQUE INDEX ux_operations_continuity_open_workflow ON ledger.operations_continuity_workflows USING btree (fund_account_id, period_id) WHERE (derived_status <> 'Closed'::text)",
+          "definition": "CREATE UNIQUE INDEX ux_operations_continuity_open_workflow ON ledger.operations_continuity_workflows USING btree (fund_account_id, period_id) WHERE ((derived_status <> 'Closed'::text) AND (COALESCE((workflow_json ->> 'purpose'::text), 'Close'::text) = 'Close'::text))",
           "expression": null,
-          "fingerprint": "af6e075f52eb3fde4b7605917f3c3d5e3a27982a21123b38207397f7ca4151a5",
+          "fingerprint": "4d83c31ac66ad65b8f19310adb2c34a61edd5e8cdf7bffbbaf5ec124447a38f2",
           "included_columns": [],
           "is_replica_identity": false,
           "key_columns": [
@@ -63950,7 +64593,29 @@
           "name": "ux_operations_continuity_open_workflow",
           "options": [],
           "owner": "meridian",
-          "predicate": "derived_status <> 'Closed'::text",
+          "predicate": "derived_status <> 'Closed'::text AND COALESCE(workflow_json ->> 'purpose'::text, 'Close'::text) = 'Close'::text",
+          "primary": false,
+          "ready": true,
+          "security_labels": [],
+          "unique": true,
+          "valid": true
+        },
+        {
+          "comment": null,
+          "definition": "CREATE UNIQUE INDEX ux_operations_continuity_revision_subject ON ledger.operations_continuity_workflows USING btree ((((workflow_json ->> 'subjectRevisionId'::text))::uuid)) WHERE ((workflow_json ->> 'purpose'::text) = 'SecurityMasterRevision'::text)",
+          "expression": "(workflow_json ->> 'subjectRevisionId'::text)::uuid",
+          "fingerprint": "8e48061f0612b2fec7adbe8cdc03d18b2166450bc83ec1224fe89dc86656b07d",
+          "included_columns": [],
+          "is_replica_identity": false,
+          "key_columns": [
+            "((workflow_json ->> 'subjectRevisionId'::text)::uuid)"
+          ],
+          "live": true,
+          "method": "btree",
+          "name": "ux_operations_continuity_revision_subject",
+          "options": [],
+          "owner": "meridian",
+          "predicate": "(workflow_json ->> 'purpose'::text) = 'SecurityMasterRevision'::text",
           "primary": false,
           "ready": true,
           "security_labels": [],
@@ -63971,7 +64636,25 @@
       "schema": "ledger",
       "security_labels": [],
       "sequence": null,
-      "triggers": []
+      "triggers": [
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER operations_workflow_subject_immutable BEFORE UPDATE ON ledger.operations_continuity_workflows FOR EACH ROW EXECUTE FUNCTION ledger.protect_operations_workflow_subject()",
+          "definition_hash": "08edfce8fe454a57baa448d0bb7076b3db155495e701ad1910efbad81833e447",
+          "enabled": "origin",
+          "events": [
+            "update"
+          ],
+          "fingerprint": "d73d8e8f7d6eb348c2aa7a9b0be6cd7356845f62dd64d84599403d5ee2ea5816",
+          "function_schema": "ledger",
+          "function_signature": "protect_operations_workflow_subject()",
+          "level": "row",
+          "name": "operations_workflow_subject_immutable",
+          "relation": "operations_continuity_workflows",
+          "schema": "ledger",
+          "timing": "before"
+        }
+      ]
     },
     {
       "acl": [
@@ -67007,9 +67690,9 @@
           ],
           "comment": null,
           "deferrable": false,
-          "definition": "CHECK (unit_cost >= 0::numeric AND cost_basis >= 0::numeric AND (cost_basis = (abs(quantity_delta) * unit_cost) OR lower(COALESCE(relief_method, ''::text)) = 'averagecost'::text OR (mutation_kind = ANY (ARRAY['Amortization'::text, 'CorporateAction'::text, 'CapitalReturn'::text])) AND cost_basis > 0::numeric OR mutation_kind = 'FactorPaydown'::text OR mutation_kind = 'Disposal'::text AND (lower(COALESCE(relief_method, ''::text)) = ANY (ARRAY['fifo'::text, 'lifo'::text, 'hifo'::text, 'specificid'::text])) AND COALESCE(jsonb_typeof(lot_snapshot_before -> 'acquisition'::text) = 'object'::text, false) AND COALESCE(jsonb_typeof(lot_snapshot_before -> 'basisAdjustment'::text) = 'object'::text, false)))",
+          "definition": "CHECK (unit_cost >= 0::numeric AND cost_basis >= 0::numeric AND (cost_basis = (abs(quantity_delta) * unit_cost) OR lower(COALESCE(relief_method, ''::text)) = 'averagecost'::text OR (mutation_kind = ANY (ARRAY['Amortization'::text, 'CorporateAction'::text, 'CapitalReturn'::text])) AND cost_basis > 0::numeric OR (mutation_kind = ANY (ARRAY['FactorPaydown'::text, 'AccountRekey'::text])) OR mutation_kind = 'Disposal'::text AND (lower(COALESCE(relief_method, ''::text)) = ANY (ARRAY['fifo'::text, 'lifo'::text, 'hifo'::text, 'specificid'::text])) AND COALESCE(jsonb_typeof(lot_snapshot_before -> 'acquisition'::text) = 'object'::text, false) AND COALESCE(jsonb_typeof(lot_snapshot_before -> 'basisAdjustment'::text) = 'object'::text, false)))",
           "delete_action": null,
-          "fingerprint": "f10ad2d8059a364869c5e8f483784399f7f090f6c343d507b6a98ebe0c702773",
+          "fingerprint": "2bbc46a9652a191149afd95d6f83a177c6f3a21497d0d0636dc973b573a7c39f",
           "initially_deferred": false,
           "match_type": null,
           "name": "ck_tax_lot_mutations_cost",
@@ -67048,9 +67731,9 @@
           ],
           "comment": null,
           "deferrable": false,
-          "definition": "CHECK (mutation_kind = ANY (ARRAY['Acquisition'::text, 'Disposal'::text, 'BasisRedistribution'::text, 'Amortization'::text, 'CorporateAction'::text, 'CapitalReturn'::text, 'FactorPaydown'::text]))",
+          "definition": "CHECK (mutation_kind = ANY (ARRAY['Acquisition'::text, 'Disposal'::text, 'BasisRedistribution'::text, 'Amortization'::text, 'CorporateAction'::text, 'CapitalReturn'::text, 'FactorPaydown'::text, 'AccountRekey'::text]))",
           "delete_action": null,
-          "fingerprint": "9ac8d4b42326b002917a0a0d1930b92667bee2c77e3f736247ad2e1046b17b88",
+          "fingerprint": "bc9262a26f24bdd0162f58befc400bd2d74843d1eeb1f118ca51e11c5e8baeee",
           "initially_deferred": false,
           "match_type": null,
           "name": "ck_tax_lot_mutations_kind",
@@ -67094,9 +67777,9 @@
           ],
           "comment": null,
           "deferrable": false,
-          "definition": "CHECK (quantity_before >= 0::numeric AND quantity_after >= 0::numeric AND quantity_after = (quantity_before + quantity_delta) AND (mutation_kind = 'Acquisition'::text AND quantity_before = 0::numeric AND quantity_delta > 0::numeric OR mutation_kind = 'Disposal'::text AND quantity_delta < 0::numeric OR mutation_kind = 'BasisRedistribution'::text AND quantity_delta = 0::numeric AND quantity_before > 0::numeric AND lower(COALESCE(relief_method, ''::text)) = 'averagecost'::text OR (mutation_kind = ANY (ARRAY['Amortization'::text, 'CapitalReturn'::text])) AND quantity_delta = 0::numeric AND quantity_before > 0::numeric AND relief_method IS NULL AND policy_revision IS NULL OR mutation_kind = 'FactorPaydown'::text AND quantity_before > 0::numeric AND relief_method IS NULL AND policy_revision IS NULL AND lot_snapshot_before IS NOT NULL AND (quantity_delta = 0::numeric OR quantity_after = 0::numeric) OR mutation_kind = 'CorporateAction'::text AND relief_method IS NULL AND policy_revision IS NULL AND (quantity_before > 0::numeric AND quantity_after = 0::numeric AND lot_snapshot_before IS NOT NULL OR quantity_before = 0::numeric AND quantity_after > 0::numeric AND lot_snapshot_before IS NULL)))",
+          "definition": "CHECK (quantity_before >= 0::numeric AND quantity_after >= 0::numeric AND quantity_after = (quantity_before + quantity_delta) AND (mutation_kind = 'Acquisition'::text AND quantity_before = 0::numeric AND quantity_delta > 0::numeric OR mutation_kind = 'Disposal'::text AND quantity_delta < 0::numeric OR mutation_kind = 'BasisRedistribution'::text AND quantity_delta = 0::numeric AND quantity_before > 0::numeric AND lower(COALESCE(relief_method, ''::text)) = 'averagecost'::text OR (mutation_kind = ANY (ARRAY['Amortization'::text, 'CapitalReturn'::text])) AND quantity_delta = 0::numeric AND quantity_before > 0::numeric AND relief_method IS NULL AND policy_revision IS NULL OR mutation_kind = 'FactorPaydown'::text AND quantity_before > 0::numeric AND relief_method IS NULL AND policy_revision IS NULL AND lot_snapshot_before IS NOT NULL AND (quantity_delta = 0::numeric OR quantity_after = 0::numeric) OR mutation_kind = 'AccountRekey'::text AND quantity_delta = 0::numeric AND quantity_before > 0::numeric AND relief_method IS NULL AND policy_revision IS NULL AND lot_snapshot_before IS NOT NULL OR mutation_kind = 'CorporateAction'::text AND relief_method IS NULL AND policy_revision IS NULL AND (quantity_before > 0::numeric AND quantity_after = 0::numeric AND lot_snapshot_before IS NOT NULL OR quantity_before = 0::numeric AND quantity_after > 0::numeric AND lot_snapshot_before IS NULL)))",
           "delete_action": null,
-          "fingerprint": "468126d6bad3a60a3797f290c253b5cb5ebe440ec72ea2e495bb56aabae42498",
+          "fingerprint": "ce873a7dcb901bff9276c8ebfad0efade88e130b6159cfd0bdeea55ac4ee940b",
           "initially_deferred": false,
           "match_type": null,
           "name": "ck_tax_lot_mutations_quantities",
@@ -67261,7 +67944,7 @@
       ],
       "definition": null,
       "definition_hash": null,
-      "fingerprint": "31a264810b0ab9c5e7ea9f500709a2992df9c68e644b322539db713ba79b722e",
+      "fingerprint": "bfe9429ad20e363c4eb7cfe0fc35cba14666cbbe4d73ffb18c2dc55430fddc26",
       "foreign_options": [],
       "foreign_server": null,
       "indexes": [
@@ -67714,6 +68397,22 @@
           "security_labels": [],
           "type_name": "date",
           "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": "Account key of the per-security account this relief policy governs.",
+          "data_type": "uuid",
+          "default": null,
+          "fingerprint": "2629e26ffe368192a0d857b14aee03996a24ac4993956ea5a733fc60f253c43c",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "account_security_id",
+          "nullable": true,
+          "ordinal_position": 17,
+          "security_labels": [],
+          "type_name": "uuid",
+          "type_schema": "pg_catalog"
         }
       ],
       "comment": null,
@@ -67804,7 +68503,7 @@
       ],
       "definition": null,
       "definition_hash": null,
-      "fingerprint": "4d492accdc3cb6948f54503fb4b616e56cbd0b79f5d4c936a40b292a88af1c03",
+      "fingerprint": "2a664da7bc5f981907a39abe0a447fbcb43dc0a71ef63b6cef4b79890987f899",
       "foreign_options": [],
       "foreign_server": null,
       "indexes": [
@@ -67856,22 +68555,22 @@
         },
         {
           "comment": null,
-          "definition": "CREATE UNIQUE INDEX ux_tax_lot_policies_book_account_effective ON ledger.tax_lot_policies USING btree (ledger_book_id, account_name, account_type, COALESCE(symbol, ''::text), lower(COALESCE(financial_account_id, ''::text)), effective_date)",
-          "expression": "COALESCE(symbol, ''::text), lower(COALESCE(financial_account_id, ''::text))",
-          "fingerprint": "04270fc7b289c6d288903a0ff7a442bd2e51208f41d1caa7a12e49fc531b386d",
+          "definition": "CREATE UNIQUE INDEX ux_tax_lot_policies_book_account_instrument_effective ON ledger.tax_lot_policies USING btree (ledger_book_id, account_name, account_type, COALESCE((account_security_id)::text, symbol, ''::text), lower(COALESCE(financial_account_id, ''::text)), effective_date)",
+          "expression": "COALESCE(account_security_id::text, symbol, ''::text), lower(COALESCE(financial_account_id, ''::text))",
+          "fingerprint": "6f74c8ef0b2c8341f74478777dde2e33b3591af7f1c47a7098f49fec57dd936e",
           "included_columns": [],
           "is_replica_identity": false,
           "key_columns": [
             "ledger_book_id",
             "account_name",
             "account_type",
-            "COALESCE(symbol, ''::text)",
+            "COALESCE(account_security_id::text, symbol, ''::text)",
             "lower(COALESCE(financial_account_id, ''::text))",
             "effective_date"
           ],
           "live": true,
           "method": "btree",
-          "name": "ux_tax_lot_policies_book_account_effective",
+          "name": "ux_tax_lot_policies_book_account_instrument_effective",
           "options": [],
           "owner": "meridian",
           "predicate": null,
@@ -68374,6 +69073,22 @@
           "security_labels": [],
           "type_name": "numeric",
           "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": "Account key of the lot's owning per-security account (distinct from the lot instrument security_id).",
+          "data_type": "uuid",
+          "default": null,
+          "fingerprint": "dbb66df0c548ee4fc1a78d559eaa238aabd925a8b7ad29c14d837182be0153c6",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "account_security_id",
+          "nullable": true,
+          "ordinal_position": 28,
+          "security_labels": [],
+          "type_name": "uuid",
+          "type_schema": "pg_catalog"
         }
       ],
       "comment": null,
@@ -68702,7 +69417,7 @@
       ],
       "definition": null,
       "definition_hash": null,
-      "fingerprint": "f0a79a745ff079c9ca0e16dbc2e0800a68746d5e4a09fa8ce91af26031509578",
+      "fingerprint": "dd6b01770c848f44f535d53ec3b4727c7ee41b482810a2ccf9b3ca921f919a00",
       "foreign_options": [],
       "foreign_server": null,
       "indexes": [
@@ -68734,23 +69449,23 @@
         },
         {
           "comment": null,
-          "definition": "CREATE INDEX ix_tax_lots_book_account_open ON ledger.tax_lots USING btree (ledger_book_id, account_name, account_type, COALESCE(symbol, ''::text), lower(COALESCE(financial_account_id, ''::text)), acquired_date, lot_id) WHERE (open_quantity > (0)::numeric)",
-          "expression": "COALESCE(symbol, ''::text), lower(COALESCE(financial_account_id, ''::text))",
-          "fingerprint": "4bd3c7c2cc8f99b8dabe74a4d37a6e3721c71f8a17ee41b41ab053c0ba0812ff",
+          "definition": "CREATE INDEX ix_tax_lots_book_account_instrument_open ON ledger.tax_lots USING btree (ledger_book_id, account_name, account_type, COALESCE((account_security_id)::text, symbol, ''::text), lower(COALESCE(financial_account_id, ''::text)), acquired_date, lot_id) WHERE (open_quantity > (0)::numeric)",
+          "expression": "COALESCE(account_security_id::text, symbol, ''::text), lower(COALESCE(financial_account_id, ''::text))",
+          "fingerprint": "1c3b93da7f9a2c4a2943ce361fc0325a06e31363171be2872f92d2d2cdbb3c96",
           "included_columns": [],
           "is_replica_identity": false,
           "key_columns": [
             "ledger_book_id",
             "account_name",
             "account_type",
-            "COALESCE(symbol, ''::text)",
+            "COALESCE(account_security_id::text, symbol, ''::text)",
             "lower(COALESCE(financial_account_id, ''::text))",
             "acquired_date",
             "lot_id"
           ],
           "live": true,
           "method": "btree",
-          "name": "ix_tax_lots_book_account_open",
+          "name": "ix_tax_lots_book_account_instrument_open",
           "options": [],
           "owner": "meridian",
           "predicate": "open_quantity > 0::numeric",
@@ -68875,22 +69590,22 @@
         },
         {
           "comment": null,
-          "definition": "CREATE UNIQUE INDEX ux_tax_lots_book_account_lot ON ledger.tax_lots USING btree (ledger_book_id, account_name, account_type, COALESCE(symbol, ''::text), lower(COALESCE(financial_account_id, ''::text)), lot_id)",
-          "expression": "COALESCE(symbol, ''::text), lower(COALESCE(financial_account_id, ''::text))",
-          "fingerprint": "ca85da81e39fe9170cb771bb2c496d2ee5d315fd070074e736264cd0b4e2b895",
+          "definition": "CREATE UNIQUE INDEX ux_tax_lots_book_account_instrument_lot ON ledger.tax_lots USING btree (ledger_book_id, account_name, account_type, COALESCE((account_security_id)::text, symbol, ''::text), lower(COALESCE(financial_account_id, ''::text)), lot_id)",
+          "expression": "COALESCE(account_security_id::text, symbol, ''::text), lower(COALESCE(financial_account_id, ''::text))",
+          "fingerprint": "b9056ef56fa164a3d241d9171736f585c2a0c69da3fd9c9c14ff8f88d6b46a5e",
           "included_columns": [],
           "is_replica_identity": false,
           "key_columns": [
             "ledger_book_id",
             "account_name",
             "account_type",
-            "COALESCE(symbol, ''::text)",
+            "COALESCE(account_security_id::text, symbol, ''::text)",
             "lower(COALESCE(financial_account_id, ''::text))",
             "lot_id"
           ],
           "live": true,
           "method": "btree",
-          "name": "ux_tax_lots_book_account_lot",
+          "name": "ux_tax_lots_book_account_instrument_lot",
           "options": [],
           "owner": "meridian",
           "predicate": null,
@@ -68963,6 +69678,23 @@
           "function_signature": "protect_open_lot_current_factor()",
           "level": "row",
           "name": "protect_open_lot_current_factor",
+          "relation": "tax_lots",
+          "schema": "ledger",
+          "timing": "before"
+        },
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER protect_tax_lot_account_key BEFORE UPDATE ON ledger.tax_lots FOR EACH ROW EXECUTE FUNCTION ledger.protect_tax_lot_account_key()",
+          "definition_hash": "41cc2437b671a214eeddd04c59f48fb4203dc61d1ea8e3f3f226fb6ca5940422",
+          "enabled": "origin",
+          "events": [
+            "update"
+          ],
+          "fingerprint": "35aa9963e1bed398d657c24411eb19eb9b5a9eab4c860d7c42446defda633a28",
+          "function_schema": "ledger",
+          "function_signature": "protect_tax_lot_account_key()",
+          "level": "row",
+          "name": "protect_tax_lot_account_key",
           "relation": "tax_lots",
           "schema": "ledger",
           "timing": "before"
@@ -69302,6 +70034,22 @@
           "security_labels": [],
           "type_name": "timestamptz",
           "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": "Account key of the disposing per-security account.",
+          "data_type": "uuid",
+          "default": null,
+          "fingerprint": "d06a92dd218df664b1d6bd7d14483245ea05fcbe041f0660d5f01ceca28a6c2d",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "disposal_account_security_id",
+          "nullable": true,
+          "ordinal_position": 19,
+          "security_labels": [],
+          "type_name": "uuid",
+          "type_schema": "pg_catalog"
         }
       ],
       "comment": null,
@@ -69515,7 +70263,7 @@
       ],
       "definition": null,
       "definition_hash": null,
-      "fingerprint": "ece8a127ef211f9c7789a92ba534380d96627ffa362100a56527594f38d9abd9",
+      "fingerprint": "1d8175f82ae854fd6e88ebae6cd625226f7dc5e1b35f9e7d642459140b263454",
       "foreign_options": [],
       "foreign_server": null,
       "indexes": [
@@ -69964,6 +70712,40 @@
     },
     {
       "comment": null,
+      "definition": "CREATE TRIGGER external_gl_mapping_no_truncate BEFORE TRUNCATE ON ledger.external_gl_mapping_profiles FOR EACH STATEMENT EXECUTE FUNCTION ledger.refuse_external_gl_evidence_mutation()",
+      "definition_hash": "6cc3d89d62bf8bb8680c91896aa2c5746b3b93f59ee644647befd82a59c120ec",
+      "enabled": "origin",
+      "events": [
+        "truncate"
+      ],
+      "fingerprint": "451f51f35ae753a30c642f845dea4de89ea9b97005dafa98f3824928deb1450c",
+      "function_schema": "ledger",
+      "function_signature": "refuse_external_gl_evidence_mutation()",
+      "level": "statement",
+      "name": "external_gl_mapping_no_truncate",
+      "relation": "external_gl_mapping_profiles",
+      "schema": "ledger",
+      "timing": "before"
+    },
+    {
+      "comment": null,
+      "definition": "CREATE TRIGGER external_gl_decision_no_truncate BEFORE TRUNCATE ON ledger.external_gl_posting_decisions FOR EACH STATEMENT EXECUTE FUNCTION ledger.refuse_external_gl_evidence_mutation()",
+      "definition_hash": "27bf1bb522acd6371ea3f2df7415ee821c7a89dfa81ddd9072041bfef674a2b0",
+      "enabled": "origin",
+      "events": [
+        "truncate"
+      ],
+      "fingerprint": "33d6a1d6d32408249db34dd4d4d6eac0bd3e57e7a5bda8fcd0dba4baeffb0b96",
+      "function_schema": "ledger",
+      "function_signature": "refuse_external_gl_evidence_mutation()",
+      "level": "statement",
+      "name": "external_gl_decision_no_truncate",
+      "relation": "external_gl_posting_decisions",
+      "schema": "ledger",
+      "timing": "before"
+    },
+    {
+      "comment": null,
       "definition": "CREATE TRIGGER external_gl_immutable_decision BEFORE DELETE OR UPDATE ON ledger.external_gl_posting_decisions FOR EACH ROW EXECUTE FUNCTION ledger.refuse_external_gl_evidence_mutation()",
       "definition_hash": "d679156e7bfde5e20631a1eaa18c6ca5a5c2fa4c30f0c504184a20a5c5518e41",
       "enabled": "origin",
@@ -70000,6 +70782,23 @@
     },
     {
       "comment": null,
+      "definition": "CREATE TRIGGER external_gl_package_no_truncate BEFORE TRUNCATE ON ledger.external_gl_posting_packages FOR EACH STATEMENT EXECUTE FUNCTION ledger.refuse_external_gl_evidence_mutation()",
+      "definition_hash": "e5d7b95142733e0c9c222fcaa1d19fa5aa8d14b81dbcafa5b8d8c4552bf708f0",
+      "enabled": "origin",
+      "events": [
+        "truncate"
+      ],
+      "fingerprint": "4d1c47771fdd2c829ea63887b19198bac0dc40b61508d8d2aa833ea56fc0fbf8",
+      "function_schema": "ledger",
+      "function_signature": "refuse_external_gl_evidence_mutation()",
+      "level": "statement",
+      "name": "external_gl_package_no_truncate",
+      "relation": "external_gl_posting_packages",
+      "schema": "ledger",
+      "timing": "before"
+    },
+    {
+      "comment": null,
       "definition": "CREATE TRIGGER external_gl_immutable_receipt BEFORE DELETE OR UPDATE ON ledger.external_gl_posting_receipts FOR EACH ROW EXECUTE FUNCTION ledger.refuse_external_gl_evidence_mutation()",
       "definition_hash": "f54413b3d6d1a3ffbf2f2e7beb9f238b1f86631841c59d172f804587fb470ad2",
       "enabled": "origin",
@@ -70012,6 +70811,23 @@
       "function_signature": "refuse_external_gl_evidence_mutation()",
       "level": "row",
       "name": "external_gl_immutable_receipt",
+      "relation": "external_gl_posting_receipts",
+      "schema": "ledger",
+      "timing": "before"
+    },
+    {
+      "comment": null,
+      "definition": "CREATE TRIGGER external_gl_receipt_no_truncate BEFORE TRUNCATE ON ledger.external_gl_posting_receipts FOR EACH STATEMENT EXECUTE FUNCTION ledger.refuse_external_gl_evidence_mutation()",
+      "definition_hash": "4c199d7be768ce37c2ad29edfa37db6b36f8ee9d606854271adf8a165f663e00",
+      "enabled": "origin",
+      "events": [
+        "truncate"
+      ],
+      "fingerprint": "081b58d15e80424c178412f227a70220f3d1b3dde01e8a571261f0891a03dfe1",
+      "function_schema": "ledger",
+      "function_signature": "refuse_external_gl_evidence_mutation()",
+      "level": "statement",
+      "name": "external_gl_receipt_no_truncate",
       "relation": "external_gl_posting_receipts",
       "schema": "ledger",
       "timing": "before"
@@ -70823,6 +71639,23 @@
     },
     {
       "comment": null,
+      "definition": "CREATE TRIGGER operations_workflow_subject_immutable BEFORE UPDATE ON ledger.operations_continuity_workflows FOR EACH ROW EXECUTE FUNCTION ledger.protect_operations_workflow_subject()",
+      "definition_hash": "08edfce8fe454a57baa448d0bb7076b3db155495e701ad1910efbad81833e447",
+      "enabled": "origin",
+      "events": [
+        "update"
+      ],
+      "fingerprint": "d73d8e8f7d6eb348c2aa7a9b0be6cd7356845f62dd64d84599403d5ee2ea5816",
+      "function_schema": "ledger",
+      "function_signature": "protect_operations_workflow_subject()",
+      "level": "row",
+      "name": "operations_workflow_subject_immutable",
+      "relation": "operations_continuity_workflows",
+      "schema": "ledger",
+      "timing": "before"
+    },
+    {
+      "comment": null,
       "definition": "CREATE TRIGGER close_snapshot_immutable BEFORE DELETE OR UPDATE ON ledger.period_close_snapshots FOR EACH ROW EXECUTE FUNCTION ledger.reject_close_snapshot_mutation()",
       "definition_hash": "f4eeb41de5bd3175be844c08059ed74ba3e1966ceeac1c6e710bfd54defc48ce",
       "enabled": "origin",
@@ -70993,6 +71826,23 @@
       "function_signature": "protect_open_lot_current_factor()",
       "level": "row",
       "name": "protect_open_lot_current_factor",
+      "relation": "tax_lots",
+      "schema": "ledger",
+      "timing": "before"
+    },
+    {
+      "comment": null,
+      "definition": "CREATE TRIGGER protect_tax_lot_account_key BEFORE UPDATE ON ledger.tax_lots FOR EACH ROW EXECUTE FUNCTION ledger.protect_tax_lot_account_key()",
+      "definition_hash": "41cc2437b671a214eeddd04c59f48fb4203dc61d1ea8e3f3f226fb6ca5940422",
+      "enabled": "origin",
+      "events": [
+        "update"
+      ],
+      "fingerprint": "35aa9963e1bed398d657c24411eb19eb9b5a9eab4c860d7c42446defda633a28",
+      "function_schema": "ledger",
+      "function_signature": "protect_tax_lot_account_key()",
+      "level": "row",
+      "name": "protect_tax_lot_account_key",
       "relation": "tax_lots",
       "schema": "ledger",
       "timing": "before"

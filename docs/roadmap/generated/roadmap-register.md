@@ -62,22 +62,23 @@ W1-DATA-001: done; health green; evidence complete. Provider trust evidence is b
 | Field | Value |
 | --- | --- |
 | Wave | W1 |
-| Status | planned |
-| Health | yellow |
+| Status | in_progress |
+| Health | on_track |
 | Priority | low |
 | Owner lane | Data Confidence and Validation |
-| Evidence posture | planned_evidence |
-| Last reviewed | 2026-11-19 |
+| Evidence posture | in_progress |
+| Last reviewed | 2026-11-20 |
 
 ### Current Summary
 
-W1-DATA-ALIGN-001: planned; health yellow; evidence planned_evidence. No alignment execution or preview service is wired into the host. Both routes answer 501 and create nothing; the WPF Time Series Alignment page disables its run action and says alignment is unavailable once the host reports the 501. The browser workstation has no alignment screen.
+W1-DATA-ALIGN-001: in_progress; health on_track; evidence in_progress. Shared alignment routes compute retained archive rows and provider differences. WPF previews and exports the results. Browser adoption remains sequenced under W8-WPF-PARITY-001.
 
 ### Status References
 
 - Decisions: none recorded
 - PR references (not inferred acceptance): none recorded
 - Evidence: [src/Meridian.Ui.Shared/Endpoints/HistoricalEndpoints.cs](../../../src/Meridian.Ui.Shared/Endpoints/HistoricalEndpoints.cs)
+- Evidence: [tests/Meridian.Tests/Ui/TimeSeriesAlignmentEndpointsTests.cs](../../../tests/Meridian.Tests/Ui/TimeSeriesAlignmentEndpointsTests.cs)
 - Evidence: [src/Meridian.Ui.Services/Services/TimeSeriesAlignmentService.cs](../../../src/Meridian.Ui.Services/Services/TimeSeriesAlignmentService.cs)
 - Evidence: [src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs](../../../src/Meridian.Wpf/ViewModels/TimeSeriesAlignmentViewModel.cs)
 - Evidence: [tests/Meridian.Wpf.Tests/ViewModels/TimeSeriesAlignmentViewModelTests.cs](../../../tests/Meridian.Wpf.Tests/ViewModels/TimeSeriesAlignmentViewModelTests.cs)
@@ -92,6 +93,8 @@ W1-DATA-ALIGN-001: planned; health yellow; evidence planned_evidence. No alignme
 
 ### Source Modules
 
+- `SRC-CONTRACTS`
+- `SRC-STORAGE`
 - `SRC-UI-SHARED`
 - `SRC-UI-SERVICES`
 - `SRC-WPF`
@@ -2475,7 +2478,7 @@ W11-SHADOW-001: in_progress; health green; evidence in_progress. Shadow onboardi
 - `SRC-CONTRACTS`
 - `SRC-UI-SHARED`
 
-## W11-PACK-001 - Governed contract-pack lifecycle on the Security Master asset-class registry
+## W11-PACK-001 - Runtime contract-pack governance for profile-backed Security Master classes
 | Field | Value |
 | --- | --- |
 | Wave | W11 |
@@ -2484,27 +2487,28 @@ W11-SHADOW-001: in_progress; health green; evidence in_progress. Shadow onboardi
 | Priority | medium |
 | Owner lane | Accounting and Ledger |
 | Evidence posture | planned_evidence |
-| Last reviewed | 2026-10-16 |
+| Last reviewed | 2026-11-25 |
 
 ### Current Summary
 
-W11-PACK-001: planned; health green; evidence planned_evidence. Govern asset-class contract packs from the existing registry; planned scope retains the recorded migration and acceptance requirements.
+W11-PACK-001: planned; health green; evidence planned_evidence. Narrowed under DEC-PACK-SPLIT-001 to runtime packs for profile-backed (CustomAsset-style) classes. Compiled-class plumbing moved to W11-PACK-002. Planned; no implementation is claimed.
 
 ### Status References
 
-- Decisions: DEC-CHARTER-DIRECTION-001
+- Decisions: DEC-CHARTER-DIRECTION-001, DEC-PACK-SPLIT-001
 - PR references (not inferred acceptance): none recorded
 - [Retained implementation detail and boundaries](../snapshots/status-prose-2026-11-14/W11-PACK-001.md)
 - Evidence: [docs/product/meridian-design-document.md](../../product/meridian-design-document.md)
-- Evidence: [docs/architecture/security-master-extensibility-review.md](../../architecture/security-master-extensibility-review.md)
+- Evidence: [docs/engineering/plans/security-master-class-plumbing-codegen.md](../../engineering/plans/security-master-class-plumbing-codegen.md)
 
 
 ### Exit Criteria
 
-- A contract pack is a versioned, content-hashed unit that declares its asset class, term schema, lifecycle events, cash-flow behavior, valuation methods, accounting rule bindings, validations, and reporting taxonomy, and the existing asset-class registry is its first source.
+- A contract pack is a versioned, content-hashed unit for a profile-backed (CustomAsset-style) class. It declares the term schema, lifecycle events, cash-flow behavior, valuation methods, accounting rule bindings, validations and reporting taxonomy, and the existing custom-profile and asset-pack registries are its first source.
 - A pack moves through Draft, Tested, Reviewed, Approved, Active, Superseded, and Retired, and activation requires passing pack tests and a recorded approval.
 - Records keep the pack version they were created under, so activating a new version never silently reinterprets existing terms; migrating records to a new version is an explicit, audited operation.
-- The coverage tests that lock the registry to the F# SecurityKind union, validators, and storage writers extend to every active pack.
+- Compiled SecurityKind classes are out of scope. They change through code review and the class plumbing tracked by W11-PACK-002, not through runtime activation, and a pack cannot claim a compiled class.
+- The coverage tests that lock profile-backed packs to validators and storage writers extend to every active pack.
 - Roadmap status remains planned until this item links the pack contract, the lifecycle, the version-pinning behavior, and the activation and reinterpretation tests.
 
 ### Source Modules
@@ -2553,6 +2557,45 @@ W11-EXEC-001: planned; health green; evidence planned_evidence. Record canonical
 - `SRC-STRATEGIES`
 - `SRC-BACKTESTING`
 - `SRC-CONTRACTS`
+
+## W11-PACK-002 - Generated Security Master class plumbing from one declaration
+| Field | Value |
+| --- | --- |
+| Wave | W11 |
+| Status | accepted |
+| Health | green |
+| Priority | medium |
+| Owner lane | Accounting and Ledger |
+| Evidence posture | complete |
+| Last reviewed | 2026-11-26 |
+
+### Current Summary
+
+W11-PACK-002: accepted; health green; evidence complete. Accepted by the owner (DEC-PACK-ACCEPT-001). SecurityAssetClassDeclarations generates five marked regions in src (decode now goes through the
+
+### Status References
+
+- Decisions: DEC-PACK-SPLIT-001, DEC-PACK-CODEGEN-001, DEC-PACK-ACCEPT-001
+- PR references (not inferred acceptance): [#3760](https://github.com/rodoHasArrived/Meridian-main/pull/3760)
+- Evidence: [docs/engineering/plans/security-master-class-plumbing-codegen.md](../../engineering/plans/security-master-class-plumbing-codegen.md)
+- Evidence: [src/Meridian.Contracts/SecurityMaster/SecurityAssetClassDeclarations.cs](../../../src/Meridian.Contracts/SecurityMaster/SecurityAssetClassDeclarations.cs)
+- Evidence: [tests/Meridian.Tests/SecurityMaster/SecurityClassPlumbingGenerationTests.cs](../../../tests/Meridian.Tests/SecurityMaster/SecurityClassPlumbingGenerationTests.cs)
+- Evidence: [tests/Meridian.Tests/SecurityMaster/SecurityClassPlumbingGenerator.cs](../../../tests/Meridian.Tests/SecurityMaster/SecurityClassPlumbingGenerator.cs)
+
+
+### Exit Criteria
+
+- One declaration per class (SecurityAssetClassDeclarations), built on SecurityAssetTermsCodecBindings and SecurityAssetClassCatalog, generates the F# plumbing (SecurityKind union cases, AssetClassRegistry key arms and classification rows, flat-writer dispatch) and the C# SecurityAssetClassNames constants. The ToSecurityKind decode dispatch was generated until
+- The generated code is committed source between generated-region markers. SecurityClassPlumbingGenerationTests regenerates every region and fails when the committed text differs; MERIDIAN_ACCEPT_GENERATED_CODEC=1 writes the regenerated regions, as for the flat codec.
+- The repository owner recorded the switch to generated code (DEC-PACK-CODEGEN-001). The declaration follows the F# union order; the catalog row order stays its hand-written presentation order and is checked as a set.
+- Each remaining per-class site is listed in the plan as a deliberate semantic edit, not generated.
+- The owner accepted the generated regions (DEC-PACK-ACCEPT-001) after Meridian CI / quality-gate passed on the PR head.
+
+### Source Modules
+
+- `SRC-CONTRACTS`
+- `SRC-FSHARP`
+- `SRC-APP`
 
 ## W12-BOOK-001 - Accounting book, basis, and FX control workbench
 | Field | Value |
@@ -3015,8 +3058,8 @@ W12-ICCONFIRM-001: accepted; health green; evidence complete. Accepted by the re
 - Evidence: [tests/Meridian.Tests/Ui/IntercompanyBalanceConfirmationEndpointTests.cs](../../../tests/Meridian.Tests/Ui/IntercompanyBalanceConfirmationEndpointTests.cs)
 - Evidence: [src/Meridian.Ui/dashboard/src/screens/accounting-screen.entity-confirmations.tsx](../../../src/Meridian.Ui/dashboard/src/screens/accounting-screen.entity-confirmations.tsx)
 - Evidence: [src/Meridian.Wpf/Views/IntercompanyBalanceConfirmationControl.xaml](../../../src/Meridian.Wpf/Views/IntercompanyBalanceConfirmationControl.xaml)
-- Evidence: [docs/adr/033-intercompany-confirmation-cross-company-and-adjustments.md](../../adr/033-intercompany-confirmation-cross-company-and-adjustments.md)
-- Evidence: [src/Meridian.Storage/Ledger/Migrations/V_ledger_083__intercompany_confirmation_party_companies.sql](../../../src/Meridian.Storage/Ledger/Migrations/V_ledger_083__intercompany_confirmation_party_companies.sql)
+- Evidence: [docs/adr/035-intercompany-confirmation-cross-company-and-adjustments.md](../../adr/035-intercompany-confirmation-cross-company-and-adjustments.md)
+- Evidence: [src/Meridian.Storage/Ledger/Migrations/V_ledger_087__intercompany_confirmation_party_companies.sql](../../../src/Meridian.Storage/Ledger/Migrations/V_ledger_087__intercompany_confirmation_party_companies.sql)
 - Evidence: [src/Meridian.Ui.Shared/Services/IntercompanyConfirmationAdjustmentDraftService.cs](../../../src/Meridian.Ui.Shared/Services/IntercompanyConfirmationAdjustmentDraftService.cs)
 - Evidence: [tests/Meridian.Tests/FinancialOperations/Intercompany/IntercompanyBalanceConfirmationCrossCompanyTests.cs](../../../tests/Meridian.Tests/FinancialOperations/Intercompany/IntercompanyBalanceConfirmationCrossCompanyTests.cs)
 - Evidence: [tests/Meridian.Tests/Ui/IntercompanyConfirmationAdjustmentDraftServiceTests.cs](../../../tests/Meridian.Tests/Ui/IntercompanyConfirmationAdjustmentDraftServiceTests.cs)
@@ -3031,8 +3074,8 @@ W12-ICCONFIRM-001: accepted; health green; evidence complete. Accepted by the re
 - Every step pins the exact version and balance digest it acted on, is retained append-only on durable storage, and an identical retry returns the retained step.
 - Confirmation status contributes advisory findings to close readiness and never changes close eligibility; an unreadable status is reported, not treated as confirmed.
 - Browser and WPF surfaces load, pin, confirm, dispute and resolve over the same routes and render exact decimal strings.
-- A pair whose books belong to two companies of one tenant, linked by the approved profile, is visible to both companies; each company acts only on its own side, and a cross-company dispute is resolved only when each side records its own resolution (ADR-033).
-- A resolved confirmation, at the exact version and digest shown, may pre-fill one balanced ordinary journal draft per side and resolution on that side's mapped intercompany account, linked to the dispute; nothing is submitted, approved or posted by this path (ADR-033).
+- A pair whose books belong to two companies of one tenant, linked by the approved profile, is visible to both companies; each company acts only on its own side, and a cross-company dispute is resolved only when each side records its own resolution (ADR-035).
+- A resolved confirmation, at the exact version and digest shown, may pre-fill one balanced ordinary journal draft per side and resolution on that side's mapped intercompany account, linked to the dispute; nothing is submitted, approved or posted by this path (ADR-035).
 
 ### Source Modules
 

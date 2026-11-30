@@ -10,7 +10,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Tests.FinancialOperations.Consolidation;
 
@@ -39,8 +39,8 @@ public sealed partial class ConsolidationServiceTests
         Assert.NotEmpty(view.Balances);
         Assert.Empty(await fixture.Drafts.ListAsync(Fixture.Profile, Fixture.OverlayBookId,
             tenantId: "tenant-test", companyId: "company-test"));
-        fixture.Engine.Store.Verify(store => store.AppendAsync(It.IsAny<LedgerJournalEntryWrite>(),
-            It.IsAny<CancellationToken>()), Times.Never);
+        _ = fixture.Engine.Store.DidNotReceive().AppendAsync(Arg.Any<LedgerJournalEntryWrite>(),
+            Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -85,11 +85,11 @@ public sealed partial class ConsolidationServiceTests
             EnvironmentName = Environments.Development
         });
         builder.WebHost.UseTestServer();
-        var registry = new Mock<IFundProfileTenancyRegistry>(MockBehavior.Strict);
-        registry.Setup(service => service.ResolveAsync(Fixture.Profile, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new FundProfileOwnership(Fixture.Profile, ownerTenant, ownerCompany));
-        builder.Services.AddSingleton(registry.Object);
-        builder.Services.AddSingleton(fixture.Engine.Store.Object);
+        var registry = Substitute.For<IFundProfileTenancyRegistry>();
+        registry.ResolveAsync(Fixture.Profile, Arg.Any<CancellationToken>())
+            .Returns(new FundProfileOwnership(Fixture.Profile, ownerTenant, ownerCompany));
+        builder.Services.AddSingleton(registry);
+        builder.Services.AddSingleton(fixture.Engine.Store);
         builder.Services.AddSingleton(fixture.Bridge);
 
         var app = builder.Build();

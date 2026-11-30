@@ -2,7 +2,7 @@
 
 # `ledger-contracts` data objects - page 4 of 7
 
-Objects 241-320 of 543. References crossing pages remain available in the dependency manifest.
+Objects 241-320 of 555. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
@@ -288,8 +288,8 @@ classDiagram
         +IReadOnlyList~ExternalGlExportLineDto~ GeneratedLines
         +IReadOnlyList~Guid~ JournalEntryIds
         +Guid? LedgerBookId
+        +string? MappingContentHash
         +string? MappingProfileId
-        +DateOnly PeriodEnd
     }
     class Meridian_Contracts_Ledger_ExternalGlExportPackageManifestDto["ExternalGlExportPackageManifestDto"] {
         +AccountingCertificationStateDto CertificationState
@@ -351,6 +351,7 @@ classDiagram
         +decimal DebitTotal
         +LedgerDimensionSetDto? Dimensions
         +string? FinancialAccountId
+        +Guid? SecurityId
         +string? Symbol
     }
     class Meridian_Contracts_Ledger_FiscalYearCloseBlockerCodes["FiscalYearCloseBlockerCodes"] {
@@ -447,6 +448,8 @@ classDiagram
     }
     class Meridian_Contracts_Ledger_IIntercompanyAccrualScheduleStore["IIntercompanyAccrualScheduleStore"] {
     }
+    class Meridian_Contracts_Ledger_IIntercompanyAgreementWorkQueueService["IIntercompanyAgreementWorkQueueService"] {
+    }
     class Meridian_Contracts_Ledger_IIntercompanyBalanceConfirmationStore["IIntercompanyBalanceConfirmationStore"] {
     }
     class Meridian_Contracts_Ledger_IIntercompanyConfirmationClosePolicyStore["IIntercompanyConfirmationClosePolicyStore"] {
@@ -528,13 +531,6 @@ classDiagram
         +Guid JournalEntryId
         +decimal SignedAmount
     }
-    class Meridian_Contracts_Ledger_IntercompanyAccrualProposalDto["IntercompanyAccrualProposalDto"] {
-        +IntercompanyAccrualPreviewDto Computation
-        +IReadOnlyList~string~ Diagnostics
-        +ManualJournalEntryDraftDto? Draft
-        +IntercompanyAccrualEvidenceDto? Evidence
-        +string? EvidenceDigest
-    }
     Meridian_Contracts_Ledger_ConsolidationMatchDto --> Meridian_Contracts_Ledger_ConsolidationSourceDto
     Meridian_Contracts_Ledger_ConsolidationTransitionPreviewDto --> Meridian_Contracts_Ledger_ConsolidationTransitionRequestDto
     Meridian_Contracts_Ledger_ConsolidationTransitionReceiptDto --> Meridian_Contracts_Ledger_ConsolidationTransitionRequestDto
@@ -559,5 +555,4 @@ classDiagram
     Meridian_Contracts_Ledger_IntercompanyAccrualEvidenceDto --> Meridian_Contracts_Ledger_IntercompanyAccrualPrincipalEvidenceDto
     Meridian_Contracts_Ledger_IntercompanyAccrualPrincipalEvidenceDto --> Meridian_Contracts_Ledger_IntercompanyAccountRoleDto
     Meridian_Contracts_Ledger_IntercompanyAccrualPrincipalEvidenceDto --> Meridian_Contracts_Ledger_IntercompanyAccrualPrincipalMovementDto
-    Meridian_Contracts_Ledger_IntercompanyAccrualProposalDto --> Meridian_Contracts_Ledger_IntercompanyAccrualEvidenceDto
 ```

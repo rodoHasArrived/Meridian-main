@@ -20,7 +20,7 @@ using Meridian.Tests.Ui;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Tests.Infrastructure.Providers;
 
@@ -56,7 +56,7 @@ public sealed class HostedProviderCredentialSelectionTests : IDisposable
         services.AddSingleton<IProviderCredentialResolver>(new StoredProviderCredentialResolver(store, new EnvironmentCredentialResolver(), Selected));
         services.AddSingleton<IHttpClientFactory>(factory);
         new SymbolManagementFeatureRegistration().Register(services, CompositionOptions.Minimal);
-        services.AddSingleton(Mock.Of<ICanonicalSymbolRegistry>());
+        services.AddSingleton(Substitute.For<ICanonicalSymbolRegistry>());
         using var provider = services.BuildServiceProvider();
         HttpClientFactoryProvider.Initialize(provider);
         var client = provider.GetRequiredService<OpenFigiClient>();
@@ -185,8 +185,8 @@ public sealed class HostedProviderCredentialSelectionTests : IDisposable
     {
         var services = new ServiceCollection();
         services.AddSingleton<IHttpClientFactory>(factory);
-        services.AddSingleton(Mock.Of<ISecurityMasterQueryService>());
-        services.AddSingleton(Mock.Of<ISecurityMasterCorporateActionCommandService>());
+        services.AddSingleton(Substitute.For<ISecurityMasterQueryService>());
+        services.AddSingleton(Substitute.For<ISecurityMasterCorporateActionCommandService>());
         services.AddSingleton(limiter);
         services.AddSingleton<IConfiguration>(new ConfigurationBuilder().AddInMemoryCollection(
             new Dictionary<string, string?> { ["Polygon:ApiKey"] = "config-other-owner" }).Build());

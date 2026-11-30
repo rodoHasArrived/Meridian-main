@@ -13,7 +13,7 @@ import { utcToday } from "@/lib/local-date";
 import { cn } from "@/lib/utils";
 import { type SettingsMutationConfirmation } from "@/screens/settings-mutation-confirm-dialog";
 import { type SettingsScreenViewModel } from "@/screens/settings-screen.view-model";
-import type { SecurityAssetProfileDefinition, SecurityAssetProfileFieldDefinition, SessionInfo } from "@/types";
+import type { SecurityAssetProfileDefinition, SecurityAssetProfileFieldDefinition } from "@/types";
 import { GitBranch, RefreshCcw, Save, ShieldCheck } from "lucide-react";
 import { type FormEvent } from "react";
 import { buildProfileFieldPayload, createProfileBackedSecurityState, missingRequiredIdentifierDetails, type ProfileBackedSecurityState } from "./settings-profile-backed-security";
@@ -22,6 +22,7 @@ import { SettingsChip, capabilityTone, settingsBannerTone } from "@/screens/sett
 import { createAssetProfileDraftState, type AssetProfileDraftState } from "@/screens/settings-screen.section-state";
 import { toSeverity } from "@/design-system/status-styles";
 
+import { VALUE_STATE_LABELS } from "@/lib/format";
 function AssetProfileFieldInput({
   field,
   value,
@@ -132,13 +133,12 @@ interface UseSettingsAssetProfileSectionStateParams {
   firstApprovedAssetProfile: SecurityAssetProfileDefinition;
   onRefresh: (() => Promise<void> | void) | undefined;
   profileBackedSecurity: ProfileBackedSecurityState;
-  session: SessionInfo | null;
   setAssetProfileDraft: React.Dispatch<React.SetStateAction<AssetProfileDraftState>>;
   setProfileBackedSecurity: React.Dispatch<React.SetStateAction<ProfileBackedSecurityState>>;
   vm: SettingsScreenViewModel;
 }
 
-export function useSettingsAssetProfileSectionState({ approvedAssetProfiles, assetProfileDraft, firstApprovedAssetProfile, onRefresh, profileBackedSecurity, session, setAssetProfileDraft, setProfileBackedSecurity, vm }: UseSettingsAssetProfileSectionStateParams) {
+export function useSettingsAssetProfileSectionState({ approvedAssetProfiles, assetProfileDraft, firstApprovedAssetProfile, onRefresh, profileBackedSecurity, setAssetProfileDraft, setProfileBackedSecurity, vm }: UseSettingsAssetProfileSectionStateParams) {
   const selectedDraftStarterProfile = approvedAssetProfiles.find((profile) => profile.profileId === assetProfileDraft.starterProfileId) ??
     firstApprovedAssetProfile;
   const selectedProfileBackedSecurityProfile = approvedAssetProfiles.find((profile) => profile.profileId === profileBackedSecurity.profileId) ??
@@ -159,7 +159,7 @@ export function useSettingsAssetProfileSectionState({ approvedAssetProfiles, ass
       ...createProfileBackedSecurityState(selected ?? null),
       displayName: current.displayName,
       internalCode: current.internalCode,
-      currency: current.currency || "USD"
+      currency: current.currency
     }));
   };
   const updateProfileBackedSecurityField = (fieldKey: string, value: string) => {
@@ -212,7 +212,6 @@ export function useSettingsAssetProfileSectionState({ approvedAssetProfiles, ass
         lifecycleStates: selectedDraftStarterProfile.lifecycleStates,
         accountingImpactHints: selectedDraftStarterProfile.accountingImpactHints,
         dateOrderRules: selectedDraftStarterProfile.dateOrderRules,
-        requestedBy: session?.displayName ?? "settings-screen",
         rationale,
         correlationId: `settings-asset-profile-draft-${Date.now()}`
       });
@@ -264,7 +263,6 @@ export function useSettingsAssetProfileSectionState({ approvedAssetProfiles, ass
         version,
         effectiveFrom: todayDateOnly(),
         approvalReference: `settings:${profileId}:v${version}`,
-        requestedBy: session?.displayName ?? "settings-screen",
         rationale: assetProfileDraft.rationale.trim() || "Approve asset profile for governed Security Master creation.",
         correlationId: `settings-asset-profile-approve-${Date.now()}`
       });
@@ -341,7 +339,6 @@ export function useSettingsAssetProfileSectionState({ approvedAssetProfiles, ass
         targetVersion: assetProfileDraft.rollbackTargetVersion,
         effectiveFrom: todayDateOnly(),
         approvalReference: `settings:${profileId}:rollback:${assetProfileDraft.rollbackTargetVersion}`,
-        requestedBy: session?.displayName ?? "settings-screen",
         rationale: assetProfileDraft.rationale.trim() || "Rollback asset profile to an approved prior version.",
         correlationId: `settings-asset-profile-rollback-${Date.now()}`
       });
@@ -390,14 +387,17 @@ export function useSettingsAssetProfileSectionState({ approvedAssetProfiles, ass
     // Includes the ProviderSymbol provider namespace: the write-side command validation rejects
     // that kind with a blank provider, so the form must catch it up front.
     const missingIdentifiers = missingRequiredIdentifierDetails(requiredIdentifierPreferences, profileBackedSecurity);
+    // A security is created in the currency the operator entered; none is assumed.
+    const missingCurrency = !profileBackedSecurity.currency.trim();
     if (!profileBackedSecurity.displayName.trim()
       || !profileBackedSecurity.internalCode.trim()
+      || missingCurrency
       || missingFields.length > 0
       || missingIdentifiers.length > 0) {
       setProfileBackedSecurity((current) => ({
         ...current,
-        message: "Display name, internal code, required identifiers, and required profile fields are required.",
-        details: [...missingIdentifiers, ...missingFields],
+        message: "Display name, internal code, currency, required identifiers, and required profile fields are required.",
+        details: [...(missingCurrency ? ["Currency"] : []), ...missingIdentifiers, ...missingFields],
         tone: "warning"
       }));
       return;
@@ -423,7 +423,7 @@ export function useSettingsAssetProfileSectionState({ approvedAssetProfiles, ass
         assetClass: "CustomAsset",
         commonTerms: {
           displayName: profileBackedSecurity.displayName.trim(),
-          currency: profileBackedSecurity.currency.trim().toUpperCase() || "USD"
+          currency: profileBackedSecurity.currency.trim().toUpperCase()
         },
         assetSpecificTerms: {
           schemaVersion: 3,
@@ -462,7 +462,6 @@ export function useSettingsAssetProfileSectionState({ approvedAssetProfiles, ass
         ],
         effectiveFrom,
         sourceSystem: "Meridian.Settings.AssetProfiles",
-        updatedBy: session?.displayName ?? "settings-screen",
         sourceRecordId: `asset-profile:${selected.profileId}:v${selected.version}`,
         reason: profileBackedSecurity.rationale.trim()
       });
@@ -577,7 +576,7 @@ export function SettingsAssetProfileSection({ vm, submitAssetProfileDraft, selec
               </p>
             </div>
             <Badge variant={selectedDraftStarterProfile ? "warning" : "outline"}>
-              {assetProfileDraft.busyAction ? "Working" : selectedDraftStarterProfile ? "Draft ready" : "Unavailable"}
+              {assetProfileDraft.busyAction ? "Working" : selectedDraftStarterProfile ? "Draft ready" : VALUE_STATE_LABELS.unavailable}
             </Badge>
           </div>
           <div className="grid gap-3 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)_minmax(0,1fr)_minmax(0,0.8fr)]">

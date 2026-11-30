@@ -572,11 +572,15 @@ public sealed class PaperTradingGateway :
         var costs = _costModel.Compute(request.Quantity, fillPrice, observation.MidPrice, costMultiplier);
 
         var report = BuildReport(request, orderId, gatewayOrderId, ExecutionReportType.Fill,
-            OrderStatus.Filled, filledQuantity: request.Quantity, fillPrice, costs, rejectReason: null);
+            OrderStatus.Filled, filledQuantity: request.Quantity, fillPrice, costs, rejectReason: null) with
+        {
+            MarketDataEvidence = Meridian.Contracts.Operations.MarketDataInputEvidenceTags.Freeze(observation.MarketDataEvidence)
+        };
         if (lotConvention is { } convention)
         {
             report = report with
             {
+                SecurityId = report.SecurityId ?? (convention.SecurityId == Guid.Empty ? null : convention.SecurityId),
                 AssetClass = convention.AssetClass,
                 LotUnitKind = convention.UnitKind,
                 LotMultiplier = convention.Multiplier,
@@ -684,7 +688,8 @@ public sealed class PaperTradingGateway :
             RejectReason = rejectReason,
             Timestamp = DateTimeOffset.UtcNow,
             GatewayOrderId = gatewayOrderId,
-            ClientOrderId = request.ClientOrderId ?? orderId
+            ClientOrderId = request.ClientOrderId ?? orderId,
+            SecurityId = request.SecurityId
         };
     }
 

@@ -15,8 +15,8 @@ using Meridian.PortfolioRecords.Accounts;
 using Meridian.Storage.Ledger;
 using Meridian.Strategies.Services;
 using Meridian.Ui.Shared.Services;
-using Moq;
 using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
 
 namespace Meridian.Tests.Ui;
 
@@ -135,13 +135,13 @@ public sealed class BookReceiptEvidenceSourceTests
     public async Task Foreign_company_fails_before_statement_or_journal_population_reads()
     {
         var f = new Fixture();
-        f.Tenancy.Setup(t => t.ResolveAsync(f.FundId.ToString("D"), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new FundProfileOwnership(f.FundId.ToString("D"), "tenant", "foreign"));
+        f.Tenancy.ResolveAsync(f.FundId.ToString("D"), Arg.Any<CancellationToken>())
+            .Returns(new FundProfileOwnership(f.FundId.ToString("D"), "tenant", "foreign"));
         var result = await f.Load();
         result.Receipts.Should().BeEmpty();
         result.Coverage.Should().OnlyContain(c => !c.IsComplete);
-        f.Reconciliation.Verify(s => s.ListStatementRunsAsync(It.IsAny<ReconciliationBreakQueueScope>(), It.IsAny<CancellationToken>()), Times.Never);
-        f.Journals.Verify(s => s.QueryAsync(It.IsAny<LedgerJournalEntryQuery>(), It.IsAny<CancellationToken>()), Times.Never);
+        _ = f.Reconciliation.DidNotReceive().ListStatementRunsAsync(Arg.Any<ReconciliationBreakQueueScope>(), Arg.Any<CancellationToken>());
+        _ = f.Journals.DidNotReceive().QueryAsync(Arg.Any<LedgerJournalEntryQuery>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -173,8 +173,8 @@ public sealed class BookReceiptEvidenceSourceTests
     public async Task Unmapped_security_is_incomplete_without_symbol_guessing()
     {
         var f = new Fixture();
-        f.Securities.Setup(s => s.GetByCanonicalAsync(It.IsAny<SecurityReferenceLookupRequest>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((WorkstationSecurityReference?)null);
+        f.Securities.GetByCanonicalAsync(Arg.Any<SecurityReferenceLookupRequest>(), Arg.Any<CancellationToken>())
+            .Returns((WorkstationSecurityReference?)null);
         f.Import("one", [f.Row("payment", 100m)], []);
         var result = await f.Load();
         result.Receipts.Should().BeEmpty();
@@ -255,7 +255,7 @@ public sealed class BookReceiptEvidenceSourceTests
     {
         var f = new Fixture();
         f.Import("partial", [f.Row("payment", 100m)], []);
-        f.Recovery.Setup(r => r.GetAsync("partial", It.IsAny<CancellationToken>())).ReturnsAsync((StatementRunRecoveryCheckpoint?)null);
+        f.Recovery.GetAsync("partial", Arg.Any<CancellationToken>()).Returns((StatementRunRecoveryCheckpoint?)null);
         var result = await f.Load();
         result.Receipts.Should().BeEmpty();
         result.Postings.Should().BeEmpty();
@@ -280,9 +280,9 @@ public sealed class BookReceiptEvidenceSourceTests
     {
         var f = new Fixture();
         f.Import("changed", [f.Row("payment", 100m)], []);
-        var canonical = (await f.Statements.Object.GetImportAsync("changed"))!;
-        f.Statements.Setup(s => s.GetImportAsync("changed", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(canonical with { Rows = canonical.Rows.Select(r => r with { CashAmount = 900m }).ToArray() });
+        var canonical = (await f.Statements.GetImportAsync("changed"))!;
+        f.Statements.GetImportAsync("changed", Arg.Any<CancellationToken>())
+            .Returns(canonical with { Rows = canonical.Rows.Select(r => r with { CashAmount = 900m }).ToArray() });
         var result = await f.Load();
         result.Receipts.Should().BeEmpty();
         result.Coverage.Should().Contain(c => c.Area == "receipt-completion" && !c.IsComplete);
@@ -294,8 +294,8 @@ public sealed class BookReceiptEvidenceSourceTests
     public async Task Late_principal_uses_exact_retained_inactive_security_identity_only(bool retainedIdentity)
     {
         var f = new Fixture();
-        f.Securities.Setup(s => s.GetByCanonicalAsync(It.IsAny<SecurityReferenceLookupRequest>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new WorkstationSecurityReference(f.SecurityId, "Matured bond", "Bond", "USD", SecurityStatusDto.Inactive, "BOND"));
+        f.Securities.GetByCanonicalAsync(Arg.Any<SecurityReferenceLookupRequest>(), Arg.Any<CancellationToken>())
+            .Returns(new WorkstationSecurityReference(f.SecurityId, "Matured bond", "Bond", "USD", SecurityStatusDto.Inactive, "BOND"));
         var row = f.Row("redemption", 100m) with
         {
             ActivityType = "principal",
@@ -409,33 +409,31 @@ public sealed class BookReceiptEvidenceSourceTests
         public Guid PositionId { get; } = Guid.NewGuid();
         public DateOnly Date { get; } = new(2026, 11, 20);
         public DateTimeOffset RecordedAt { get; } = new(2026, 11, 20, 12, 0, 0, TimeSpan.Zero);
-        public Mock<IReconciliationApiService> Reconciliation { get; } = new();
-        public Mock<ICanonicalStatementStore> Statements { get; } = new();
-        public Mock<IStatementRunMatchArtifactStore> Matches { get; } = new();
-        public Mock<IStatementRunRecoveryRepository> Recovery { get; } = new();
-        public Mock<ILedgerJournalStore> Journals { get; } = new();
-        public Mock<ISecurityReferenceLookup> Securities { get; } = new();
-        public Mock<IFundProfileTenancyRegistry> Tenancy { get; } = new();
-        public Mock<IAccountQueryService> Accounts { get; } = new();
+        public IReconciliationApiService Reconciliation { get; } = Substitute.For<IReconciliationApiService>();
+        public ICanonicalStatementStore Statements { get; } = Substitute.For<ICanonicalStatementStore>();
+        public IStatementRunMatchArtifactStore Matches { get; } = Substitute.For<IStatementRunMatchArtifactStore>();
+        public IStatementRunRecoveryRepository Recovery { get; } = Substitute.For<IStatementRunRecoveryRepository>();
+        public ILedgerJournalStore Journals { get; } = Substitute.For<ILedgerJournalStore>();
+        public ISecurityReferenceLookup Securities { get; } = Substitute.For<ISecurityReferenceLookup>();
+        public IFundProfileTenancyRegistry Tenancy { get; } = Substitute.For<IFundProfileTenancyRegistry>();
+        public IAccountQueryService Accounts { get; } = Substitute.For<IAccountQueryService>();
         public List<LedgerJournalEntryRecord> Ledger { get; } = [];
         public List<AccountSummaryDto> Inventory { get; } = [];
         private readonly List<StatementRunSummaryDto> _runs = [];
 
         public Fixture()
         {
-            Journals.Setup(j => j.GetLedgerBookAsync(BookId, It.IsAny<CancellationToken>())).ReturnsAsync(
-                new LedgerBookRecord(BookId, FundId.ToString("D"), FundId, FundStructureNodeKindDto.Fund, "Book", "USD", RecordedAt, RecordedAt));
-            Journals.Setup(j => j.ListPeriodsAsync(BookId, null, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(
-                [new LedgerAccountingPeriod(PeriodId, BookId, 2026, 11, "November", new(2026, 11, 1), new(2026, 11, 30), "Open", RecordedAt, null, 1)]);
-            Journals.Setup(j => j.QueryAsync(It.IsAny<LedgerJournalEntryQuery>(), It.IsAny<CancellationToken>())).ReturnsAsync(() => Ledger);
-            Tenancy.Setup(t => t.ResolveAsync(FundId.ToString("D"), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new FundProfileOwnership(FundId.ToString("D"), "tenant", "company"));
-            Reconciliation.Setup(r => r.ListStatementRunsAsync(It.IsAny<ReconciliationBreakQueueScope>(), It.IsAny<CancellationToken>())).ReturnsAsync(() => _runs);
-            Securities.Setup(s => s.GetByCanonicalAsync(It.IsAny<SecurityReferenceLookupRequest>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new WorkstationSecurityReference(SecurityId, "Bond", "Bond", "USD", SecurityStatusDto.Active, "BOND"));
+            Journals.GetLedgerBookAsync(BookId, Arg.Any<CancellationToken>()).Returns(new LedgerBookRecord(BookId, FundId.ToString("D"), FundId, FundStructureNodeKindDto.Fund, "Book", "USD", RecordedAt, RecordedAt));
+            Journals.ListPeriodsAsync(BookId, null, null, null, Arg.Any<CancellationToken>()).Returns([new LedgerAccountingPeriod(PeriodId, BookId, 2026, 11, "November", new(2026, 11, 1), new(2026, 11, 30), "Open", RecordedAt, null, 1)]);
+            Journals.QueryAsync(Arg.Any<LedgerJournalEntryQuery>(), Arg.Any<CancellationToken>()).Returns(_ => Ledger);
+            Tenancy.ResolveAsync(FundId.ToString("D"), Arg.Any<CancellationToken>())
+                .Returns(new FundProfileOwnership(FundId.ToString("D"), "tenant", "company"));
+            Reconciliation.ListStatementRunsAsync(Arg.Any<ReconciliationBreakQueueScope>(), Arg.Any<CancellationToken>()).Returns(_ => _runs);
+            Securities.GetByCanonicalAsync(Arg.Any<SecurityReferenceLookupRequest>(), Arg.Any<CancellationToken>())
+                .Returns(new WorkstationSecurityReference(SecurityId, "Bond", "Bond", "USD", SecurityStatusDto.Active, "BOND"));
             Inventory.Add(Account(AccountId));
-            Accounts.Setup(a => a.GetFundAccountsAsync(FundId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(() => new FundAccountsDto(FundId, Inventory, [], [], []));
+            Accounts.GetFundAccountsAsync(FundId, Arg.Any<CancellationToken>())
+                .Returns(_ => new FundAccountsDto(FundId, Inventory, [], [], []));
         }
         public AccountSummaryDto Account(Guid id) => new(id, AccountTypeDto.Custody, null, FundId, null, null,
             "account", "Custodian", "USD", "provider", true, RecordedAt, null, null, null, null, null);
@@ -495,10 +493,10 @@ public sealed class BookReceiptEvidenceSourceTests
                 ExecutedMappingFingerprint = Hash
             };
             _runs.Add(new(id, id, StatementRunStatus.Completed, RecordedAt, RecordedAt, 0, 0, rows.Count, 0));
-            Reconciliation.Setup(r => r.GetStatementRunAuthorizationAsync(id, It.IsAny<ReconciliationBreakQueueScope>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new StatementReconciliationRunAuthorization(id, AccountId, FundId.ToString("D"), BookId, PeriodId, Date, new(2026, 11, 1), Date));
+            Reconciliation.GetStatementRunAuthorizationAsync(id, Arg.Any<ReconciliationBreakQueueScope>(), Arg.Any<CancellationToken>())
+                .Returns(new StatementReconciliationRunAuthorization(id, AccountId, FundId.ToString("D"), BookId, PeriodId, Date, new(2026, 11, 1), Date));
             var canonical = new BrokerStatementImportResult(import, rows.Select(r => r with { ImportId = id }).ToArray());
-            Statements.Setup(s => s.GetImportAsync(id, It.IsAny<CancellationToken>())).ReturnsAsync(canonical);
+            Statements.GetImportAsync(id, Arg.Any<CancellationToken>()).Returns(canonical);
             var artifact = new StatementRunMatchArtifact(id, id, [], [], journals.Count > 0 ? 1 : 0)
             {
                 MatchGroups = journals.Count == 0 ? [] : [new StatementRunMatchGroupRecord($"match-{id}", "Transaction", "Exact", ["exact"],
@@ -508,8 +506,8 @@ public sealed class BookReceiptEvidenceSourceTests
                 SourceComparisonPolicyFingerprint = Hash,
                 SourceComparisonPopulationKinds = ["Transaction"]
             };
-            Matches.Setup(m => m.GetAsync(id, It.IsAny<CancellationToken>())).ReturnsAsync(artifact);
-            Recovery.Setup(r => r.GetAsync(id, It.IsAny<CancellationToken>())).ReturnsAsync(new StatementRunRecoveryCheckpoint(
+            Matches.GetAsync(id, Arg.Any<CancellationToken>()).Returns(artifact);
+            Recovery.GetAsync(id, Arg.Any<CancellationToken>()).Returns(new StatementRunRecoveryCheckpoint(
                 StatementRunRecoveryCheckpoint.CurrentSchemaVersion, id, id, Hash, Hash,
                 StatementRunRecoveryStage.Completed, StatementRunRecoveryStatus.Completed,
                 new(StatementDurabilityHashing.Hash(canonical), canonical.Rows.Count),
@@ -519,8 +517,8 @@ public sealed class BookReceiptEvidenceSourceTests
         public BookReceiptExpectationDto Expectation(decimal amount = 100m, string key = "interest-due")
             => new(key, PositionId, SecurityId, "Bond", "Interest", Date, "USD", 1m, amount, Guid.NewGuid(), "terms", Guid.NewGuid(), Guid.NewGuid(), [], []);
         public Task<BookReceiptSourceSnapshotDto> Load(IReadOnlyList<BookReceiptExpectationDto>? expectations = null)
-            => new BookReceiptEvidenceSource(Reconciliation.Object, Statements.Object, Matches.Object, Journals.Object,
-                Securities.Object, Tenancy.Object, Accounts.Object, Recovery.Object)
+            => new BookReceiptEvidenceSource(Reconciliation, Statements, Matches, Journals,
+                Securities, Tenancy, Accounts, Recovery)
                 .LoadAsync(new(new("tenant", "company", BookId), Date), expectations ?? [Expectation()]);
     }
 }

@@ -12,7 +12,6 @@ using Meridian.Wpf.ViewModels;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
-using Moq;
 
 namespace Meridian.Wpf.Tests.Features.Strategy;
 
@@ -26,16 +25,16 @@ public sealed class StrategyFeatureServiceRegistrationTests
         var services = new ServiceCollection();
         new StrategyFeatureModule().Register(services);
         var securityId = Guid.NewGuid();
-        var aggregateQuery = new Mock<ISecurityMasterQueryService>(MockBehavior.Strict);
-        var corporateActions = new Mock<ISecurityCorporateActionsQueryService>(MockBehavior.Strict);
-        corporateActions.Setup(query => query.GetCorporateActionsAsync(securityId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IReadOnlyList<CorporateActionDto>)Array.Empty<CorporateActionDto>());
-        var resolver = new Mock<Meridian.Contracts.SecurityMaster.ISecurityResolver>(MockBehavior.Strict);
-        resolver.Setup(value => value.ResolveAsync(It.IsAny<ResolveSecurityRequest>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(securityId);
-        services.AddSingleton(aggregateQuery.Object);
-        services.AddSingleton(corporateActions.Object);
-        services.AddSingleton(resolver.Object);
+        var aggregateQuery = Substitute.For<ISecurityMasterQueryService>();
+        var corporateActions = Substitute.For<ISecurityCorporateActionsQueryService>();
+        corporateActions.GetCorporateActionsAsync(securityId, Arg.Any<CancellationToken>())
+            .Returns((IReadOnlyList<CorporateActionDto>)Array.Empty<CorporateActionDto>());
+        var resolver = Substitute.For<Meridian.Contracts.SecurityMaster.ISecurityResolver>();
+        resolver.ResolveAsync(Arg.Any<ResolveSecurityRequest>(), Arg.Any<CancellationToken>())
+            .Returns(securityId);
+        services.AddSingleton(aggregateQuery);
+        services.AddSingleton(corporateActions);
+        services.AddSingleton(resolver);
         services.AddSingleton<ILogger<CorporateActionAdjustmentService>>(NullLogger<CorporateActionAdjustmentService>.Instance);
         using var provider = services.BuildServiceProvider();
 
@@ -52,9 +51,9 @@ public sealed class StrategyFeatureServiceRegistrationTests
         provider.GetRequiredService<CorporateActionAdjustmentService>().Should().BeSameAs(adjustment);
         await adjustment.PrepareAsync([], "SPY", new DateTimeOffset(2026, 1, 2, 0, 0, 0, TimeSpan.Zero));
 
-        corporateActions.Verify(query => query.GetCorporateActionsAsync(securityId, It.IsAny<CancellationToken>()), Times.Once);
-        resolver.Verify(value => value.ResolveAsync(It.IsAny<ResolveSecurityRequest>(), It.IsAny<CancellationToken>()), Times.Once);
-        aggregateQuery.VerifyNoOtherCalls();
+        _ = corporateActions.Received(1).GetCorporateActionsAsync(securityId, Arg.Any<CancellationToken>());
+        _ = resolver.Received(1).ResolveAsync(Arg.Any<ResolveSecurityRequest>(), Arg.Any<CancellationToken>());
+        aggregateQuery.ReceivedCalls().Should().BeEmpty();
     }
 
     [Fact]

@@ -955,11 +955,11 @@ erDiagram
         uuid collateral_agreement_id PK
         uuid master_agreement_id FK
         text currency
-        numeric_28_10_ threshold_ours
-        numeric_28_10_ threshold_theirs
-        numeric_28_10_ minimum_transfer_amount
-        numeric_28_10_ independent_amount
-        numeric_28_10_ rounding_amount
+        numeric threshold_ours
+        numeric threshold_theirs
+        numeric minimum_transfer_amount
+        numeric independent_amount
+        numeric rounding_amount
         text valuation_frequency
         jsonb eligible_collateral
         date effective_date
@@ -977,10 +977,10 @@ erDiagram
         text eligible_collateral_description
         uuid security_id FK
         text currency
-        numeric_28_10_ quantity
-        numeric_28_10_ unit_value
-        numeric_28_10_ valued_amount
-        numeric_28_10_ haircut_percent
+        numeric quantity
+        numeric unit_value
+        numeric valued_amount
+        numeric haircut_percent
         date valued_as_of
         text reference
         text notes
@@ -1005,7 +1005,7 @@ erDiagram
         uuid netting_set_id FK
         text external_trade_id
         text direction
-        numeric_28_10_ notional
+        numeric notional
         text notional_currency
         date trade_date
         date effective_date
@@ -1028,9 +1028,9 @@ erDiagram
         text netting_basis
         text status
         text provenance
-        numeric_28_10_ net_exposure
-        numeric_28_10_ gross_positive
-        numeric_28_10_ gross_negative
+        numeric net_exposure
+        numeric gross_positive
+        numeric gross_negative
         jsonb payload
         integer payload_version
         text payload_sha256
@@ -1045,14 +1045,14 @@ erDiagram
         text movement_kind
         text mover
         text currency
-        numeric_28_10_ amount_called
-        numeric_28_10_ amount_agreed
+        numeric amount_called
+        numeric amount_agreed
         text status
         date issued_on
         date due_on
         text dispute_reason
         date settled_on
-        numeric_28_10_ settled_amount
+        numeric settled_amount
         text notes
         bigint version
         text updated_by
@@ -1234,6 +1234,7 @@ erDiagram
         text[] notes
         timestamp_with_time_zone created_at
         uuid projected_cash_flow_id
+        jsonb evidence_json
     }
     security_master_reconciliation_run {
         uuid reconciliation_run_id PK
@@ -1242,6 +1243,7 @@ erDiagram
         timestamp_with_time_zone requested_at
         timestamp_with_time_zone completed_at
         text status
+        jsonb evidence_json
     }
     security_master_repo_projection {
         uuid security_id PK
@@ -1393,6 +1395,16 @@ erDiagram
     security_master_security_events_global_sequence_seq {
         text catalogued_object
     }
+    security_master_security_factor_observations {
+        uuid observation_id PK
+        uuid security_id
+        date effective_date
+        numeric_20_12_ factor
+        text source
+        text evidence_ref
+        timestamp_with_time_zone recorded_at
+        text recorded_by
+    }
     security_master_security_field_provenance {
         uuid security_id PK
         text field_path PK
@@ -1451,6 +1463,18 @@ erDiagram
         text normalized_identifier_value
         text normalized_provider
     }
+    security_master_security_master_change_outbox {
+        uuid change_id PK
+        uuid security_id
+        bigint stream_version
+        text event_type
+        text actor
+        timestamp_with_time_zone recorded_at
+        jsonb restatement_decision
+        text claimed_by
+        timestamp_with_time_zone claimed_at
+        timestamp_with_time_zone processed_at
+    }
     security_master_security_master_conflicts {
         uuid conflict_id PK
         uuid security_id
@@ -1466,6 +1490,39 @@ erDiagram
         text resolved_by
         text resolved_reason
         timestamp_with_time_zone resolved_at
+        text policy_winner_source
+        text policy_rule
+        boolean is_policy_deviation
+    }
+    security_master_security_master_exception_cases {
+        uuid case_id PK
+        text case_key
+        text category
+        text rule_code
+        uuid security_id
+        text severity
+        text title
+        text detail
+        text status
+        text assignee
+        timestamp_with_time_zone opened_at
+        timestamp_with_time_zone last_seen_at
+        timestamp_with_time_zone sla_due_at
+        timestamp_with_time_zone closed_at
+        text closed_reason
+    }
+    security_master_security_master_held_amendments {
+        uuid held_amendment_id PK
+        uuid security_id
+        text source_system
+        jsonb request_json
+        text[] dominated_field_paths
+        uuid[] conflict_ids
+        bigint held_at_version
+        timestamp_with_time_zone held_at
+        text status
+        text closed_by
+        timestamp_with_time_zone closed_at
     }
     security_master_security_master_quality_reports {
         bigint id PK
@@ -1474,6 +1531,13 @@ erDiagram
     }
     security_master_security_master_quality_reports_id_seq {
         text catalogued_object
+    }
+    security_master_security_master_redirects {
+        uuid retired_security_id PK
+        uuid survivor_security_id
+        timestamp_with_time_zone merged_at
+        text merged_by
+        text reason
     }
     security_master_security_master_revisions {
         uuid revision_id PK
@@ -1492,6 +1556,13 @@ erDiagram
         bigint base_version
         text field_base_value
         boolean field_base_recorded
+        text drafted_by
+        text submitted_by
+        uuid repair_batch_id
+        text repair_evidence_id
+        text repair_evidence_sha256
+        text reviewed_impact_receipt_id
+        bigint reviewed_canonical_version
     }
     security_master_security_master_terms_capability_floor {
         boolean singleton PK
@@ -1535,6 +1606,20 @@ erDiagram
         timestamp_with_time_zone as_of PK
         text updated_by
         timestamp_with_time_zone recorded_at
+    }
+    security_master_security_rate_repair_batches {
+        uuid batch_id PK
+        text tenant_id
+        text company_id
+        text command_sha256
+        text created_by
+        timestamp_with_time_zone created_at
+        jsonb manifest_json
+    }
+    security_master_security_rate_repair_state {
+        uuid batch_id PK,FK
+        bigint version
+        jsonb state_json
     }
     security_master_security_raw_prices {
         uuid security_id PK,FK
@@ -1925,6 +2010,7 @@ erDiagram
     security_master_security_close_price_snapshots ||--o{ security_master_security_close_price_approvals : "security_close_price_approvals_snapshot_id_fkey"
     security_master_security_close_price_snapshots ||--o{ security_master_security_close_price_snapshots : "security_close_price_snapshot_corrects_snapshot_id_account_fkey"
     security_master_security_curves ||--o{ security_master_security_curve_versions : "security_curve_versions_curve_id_fkey"
+    security_master_security_rate_repair_batches ||--o{ security_master_security_rate_repair_state : "security_rate_repair_state_batch_id_fkey"
     security_master_servicer_report_batch ||--o{ security_master_servicer_position_report_line : "servicer_position_report_line_servicer_report_batch_id_fkey"
     security_master_servicer_report_batch ||--o{ security_master_servicer_statement_import_batch : "servicer_statement_import_batch_servicer_report_batch_id_fkey"
     security_master_servicer_report_batch ||--o{ security_master_servicer_transaction_report_line : "servicer_transaction_report_line_servicer_report_batch_id_fkey"

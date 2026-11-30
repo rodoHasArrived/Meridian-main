@@ -17,7 +17,7 @@ namespace Meridian.Execution.Services;
 /// Supports both single-account (backward-compatible) and multi-account modes.
 /// Optionally posts double-entry journal entries to a <see cref="Ledger"/> after each fill.
 /// </summary>
-public sealed partial class PaperTradingPortfolio : IMultiAccountPortfolioState
+public sealed partial class PaperTradingPortfolio : IMultiAccountPortfolioState, IPositionAccountingEvidenceSource
 {
     /// <summary>Key used for the default / backwards-compatible account.</summary>
     public const string DefaultAccountId = "default";
@@ -77,6 +77,7 @@ public sealed partial class PaperTradingPortfolio : IMultiAccountPortfolioState
             throw new ArgumentOutOfRangeException(nameof(initialCash), "Initial cash must be non-negative.");
 
         _ledger = ledger;
+        _positionEvidenceCutoff = openingTimestamp;
         _corporateActionAdjuster = corporateActionAdjuster;
         _lotSelectionMethod = lotSelectionMethod;
 
@@ -219,22 +220,27 @@ public sealed partial class PaperTradingPortfolio : IMultiAccountPortfolioState
 
                 // Carry the unrounded quantity beside the whole-share one: position limits and
                 // ownership attribution are decimal, and truncating here let a 0.9-share
-                // holding read as 0 against a share cap.
-                var netted = new Dictionary<string, (long qty, decimal exactQty, decimal costBasis, decimal unrealised, decimal realised, decimal multiplier)>(
+                // holding read as 0 against a share cap. Cost basis is weighted by each
+                // account's absolute exact quantity, and realised P&L is the symbol's own
+                // (never the account total, which would repeat once per held symbol).
+                var netted = new Dictionary<string, (long qty, decimal exactQty, decimal basisWeight, decimal weightedBasis, decimal firstBasis, decimal unrealised, decimal realised, decimal multiplier)>(
                     StringComparer.OrdinalIgnoreCase);
 
                 foreach (var account in _accounts.Values)
                 {
                     foreach (var pos in account.Positions.Values)
                     {
+                        var weight = Math.Abs(pos.Quantity);
                         if (netted.TryGetValue(pos.Symbol, out var existing))
                         {
                             netted[pos.Symbol] = (
                                 existing.qty + (long)pos.Quantity,
                                 existing.exactQty + pos.Quantity,
-                                existing.costBasis, // keep first account's cost basis for simplicity
+                                existing.basisWeight + weight,
+                                existing.weightedBasis + (pos.ReportedCostBasis * weight),
+                                existing.firstBasis,
                                 existing.unrealised + pos.UnrealisedPnl,
-                                existing.realised + account.RealisedPnl,
+                                existing.realised + pos.RealisedPnl,
                                 existing.multiplier);
                         }
                         else
@@ -242,9 +248,11 @@ public sealed partial class PaperTradingPortfolio : IMultiAccountPortfolioState
                             netted[pos.Symbol] = (
                                 (long)pos.Quantity,
                                 pos.Quantity,
+                                weight,
+                                pos.ReportedCostBasis * weight,
                                 pos.ReportedCostBasis,
                                 pos.UnrealisedPnl,
-                                account.RealisedPnl,
+                                pos.RealisedPnl,
                                 pos.EconomicMultiplier);
                         }
                     }
@@ -252,7 +260,12 @@ public sealed partial class PaperTradingPortfolio : IMultiAccountPortfolioState
 
                 return netted.ToDictionary(
                     static kv => kv.Key,
-                    static kv => (IPosition)new ExecutionPosition(kv.Key, kv.Value.qty, kv.Value.costBasis, kv.Value.unrealised, kv.Value.realised)
+                    static kv => (IPosition)new ExecutionPosition(
+                        kv.Key,
+                        kv.Value.qty,
+                        kv.Value.basisWeight == 0m ? kv.Value.firstBasis : kv.Value.weightedBasis / kv.Value.basisWeight,
+                        kv.Value.unrealised,
+                        kv.Value.realised)
                     {
                         ExactQuantity = kv.Value.exactQty,
                         // The multiplier this view's UnrealizedPnl was computed with, so readers
@@ -577,16 +590,43 @@ public sealed partial class PaperTradingPortfolio : IMultiAccountPortfolioState
                 && CanCertifyAccountingOwner(account, previousPosition, ownerAccountId);
             var capture = new FillAccountingCapture();
             var quantityBefore = previousPosition?.Quantity ?? 0m;
+            var hadPreviousExposure = previousPosition is not null &&
+                (previousPosition.Quantity != 0m || previousPosition.HasOwnerExposure);
+            var currentInputs = Meridian.Contracts.Operations.MarketDataInputEvidenceTags.Freeze(report.MarketDataEvidence);
+            var closesExisting = quantityBefore != 0m && Math.Sign(quantityBefore) != Math.Sign(signedQty);
+            var openingInputs = previousPosition?.OpeningMarketDataEvidence;
+            var resultInputs = closesExisting
+                ? Meridian.Contracts.Operations.MarketDataInputEvidenceTags.Freeze(
+                    (openingInputs is { Count: > 0 } ? openingInputs : new Meridian.Contracts.Operations.MarketDataInputEvidence[] { new() })
+                    .Concat(currentInputs is { Count: > 0 } ? currentInputs : new Meridian.Contracts.Operations.MarketDataInputEvidence[] { new() }).ToArray())
+                : currentInputs;
             var purchasedAccruedBefore = previousPosition?.PurchasedAccruedInterest ?? 0m;
             ApplyFillToAccount(account, report.Symbol, signedQty, fillPrice,
                 explicitCosts, report.Timestamp, report.OrderId,
                 ownerAccountId, multiplier, faceValueSizing, lotUnit, economicMultiplier, variationMargin, capture,
-                _canonicalAccountingRequired ? PaperSessionFillRecord.ComputeCanonicalFillId(report) : null);
+                _canonicalAccountingRequired ? PaperSessionFillRecord.ComputeCanonicalFillId(report) : null,
+                LedgerSecurityId(report), strictSecurityIdentity: report.SecurityId is { } stated && stated != Guid.Empty);
             var (accruedInterest, accruedRelieved) = ApplyAccruedInterestSettlement(
                 account, report, faceValueSizing, signedQty, quantityBefore, purchasedAccruedBefore);
 
             if (account.Positions.TryGetValue(report.Symbol, out var remainingPosition))
             {
+                var crossedIntoNewExposure = quantityBefore != 0m && remainingPosition.Quantity != 0m
+                    && Math.Sign(quantityBefore) != Math.Sign(remainingPosition.Quantity);
+                remainingPosition.RetainAccountingIdentity(report.AccountingSecurityId, report.AccountingRunId,
+                    PaperSessionFillRecord.ComputeCanonicalFillId(report), report.Timestamp,
+                    opensNewHistory: !hadPreviousExposure || crossedIntoNewExposure);
+                if (!closesExisting || remainingPosition.Quantity != 0m
+                    && Math.Sign(quantityBefore) != Math.Sign(remainingPosition.Quantity))
+                {
+                    var priorInputs = quantityBefore != 0m && !closesExisting
+                        && openingInputs is not { Count: > 0 }
+                        ? new Meridian.Contracts.Operations.MarketDataInputEvidence[] { new() }
+                        : openingInputs ?? new Meridian.Contracts.Operations.MarketDataInputEvidence[0];
+                    remainingPosition.OpeningMarketDataEvidence = Meridian.Contracts.Operations.MarketDataInputEvidenceTags.Freeze(
+                        (closesExisting ? [] : priorInputs)
+                        .Concat(currentInputs is { Count: > 0 } ? currentInputs : new Meridian.Contracts.Operations.MarketDataInputEvidence[] { new() }).ToArray());
+                }
                 // Version-zero fills carry no verified authoritative accounting receipt.
                 // Historical durable shorts also credited Securities instead of a liability.
                 // If a blocked fill flips into a residual, that opening was withheld too,
@@ -596,6 +636,8 @@ public sealed partial class PaperTradingPortfolio : IMultiAccountPortfolioState
                         || !canCertifyOwnership
                         || (accountingEvidenceVersion == 0 && !variationMargin));
             }
+
+            RetainAccountingEvidenceCutoff(report.Timestamp);
 
             var evidence = new TradeFillAccountingEvidence(
                 Closing: capture.Closing,
@@ -608,13 +650,16 @@ public sealed partial class PaperTradingPortfolio : IMultiAccountPortfolioState
                 VariationMarginPnl: capture.VariationMarginPnl,
                 FinancialAccountId: _scopeLedgerAccounts ? account.AccountId : NormalizeOptional(ownerAccountId))
             {
+                QuantityUnit = lotUnit,
+                LotMultiplier = multiplier,
                 AccruedInterest = accruedInterest,
                 AccruedInterestRelieved = accruedRelieved
             };
             return new PaperFillAccountingResult(
                 canCertifyOwnership ? evidence : null,
                 evidence.RealizedPnl,
-                _accounts.Values.Sum(static entry => entry.Cash));
+                _accounts.Values.Sum(static entry => entry.Cash))
+            { MarketDataEvidence = resultInputs };
         }
     }
 
@@ -930,8 +975,15 @@ public sealed partial class PaperTradingPortfolio : IMultiAccountPortfolioState
         SecurityLotUnitKind lotUnit,
         decimal economicMultiplier,
         bool variationMargin,
-        FillAccountingCapture capture, Guid? canonicalFillId = null)
+        FillAccountingCapture capture, Guid? canonicalFillId = null, Guid? securityId = null,
+        bool strictSecurityIdentity = true)
     {
+        // A report's own SecurityId must agree with the open holding. An identity taken only from
+        // admission attribution (AccountingSecurityId) may be mixed across fills, so it can pin a
+        // new (or flat) holding but never re-key or refuse an open one.
+        if (account.Positions.TryGetValue(symbol, out var existingPosition)
+            && (strictSecurityIdentity || existingPosition.SecurityId is null || existingPosition.IsFlatWithoutLots))
+            existingPosition.BindSecurity(securityId);
         if (!account.Positions.TryGetValue(symbol, out var pos))
         {
             pos = new PaperPosition(symbol, price)
@@ -945,6 +997,7 @@ public sealed partial class PaperTradingPortfolio : IMultiAccountPortfolioState
             // multiplier below 1 would otherwise stay at the default and fail the equality check
             // on the very next fill.
             pos.InitializeContractMultiplier(contractMultiplier);
+            pos.BindSecurity(securityId);
             account.Positions[symbol] = pos;
         }
         else if (pos.LotUnit != lotUnit)
@@ -1078,6 +1131,7 @@ public sealed partial class PaperTradingPortfolio : IMultiAccountPortfolioState
             pos.Quantity -= signedClose;
             account.Cash += cashFlow;
             account.RealisedPnl += cashFlow;
+            pos.RealisedPnl += cashFlow;
             capture.VariationMarginPnl = cashFlow;
             PostVariationMarginEntry(account, symbol, cashFlow, ts, $"Close {closeQty} {symbol} @ {price:F4} (variation margin)");
 
@@ -1140,9 +1194,11 @@ public sealed partial class PaperTradingPortfolio : IMultiAccountPortfolioState
             var cashFlow = pos.Money(pos.Quantity, settlementPrice - pos.LastSettlementPrice);
             account.Cash += cashFlow;
             account.RealisedPnl += cashFlow;
+            pos.RealisedPnl += cashFlow;
             pos.LastSettlementPrice = settlementPrice;
             pos.MarketPrice = settlementPrice;
             PostVariationMarginEntry(account, symbol, cashFlow, asOf, $"Daily settlement {symbol} @ {settlementPrice:F4} (variation margin)");
+            RetainAccountingEvidenceCutoff(asOf);
             return cashFlow;
         }
     }
@@ -1221,7 +1277,7 @@ public sealed partial class PaperTradingPortfolio : IMultiAccountPortfolioState
         // Preserve the exact financing in captured evidence, while classifying gross trade
         // cash and financing cash independently in the journal.
         PostInvestingLedgerLines(ts, $"Buy {qty} {symbol} @ {price:F4}",
-            SecurityTradePostingProjector.Project(capture.Opening with { BorrowedAmount = 0m }, symbol, LedgerScope(account), _chartOfAccounts));
+            SecurityTradePostingProjector.Project(capture.Opening with { BorrowedAmount = 0m }, pos.LedgerKey, LedgerScope(account), _chartOfAccounts));
     }
 
     private void ApplyCoverShort(
@@ -1255,6 +1311,7 @@ public sealed partial class PaperTradingPortfolio : IMultiAccountPortfolioState
         account.Cash -= coverCost + commission;
         account.Cash += marginReleased;
         account.RealisedPnl += realised;
+        pos.RealisedPnl += realised;
 
         capture.Closing = new SecurityTradePosting(
             SecurityTradePostingKind.CoverShort, coverQty, coverCost, proceedsRemoved);
@@ -1262,7 +1319,7 @@ public sealed partial class PaperTradingPortfolio : IMultiAccountPortfolioState
         if (_ledger is not null)
         {
             PostInvestingLedgerLines(ts, $"Cover {coverQty} {symbol} @ {price:F4}",
-                SecurityTradePostingProjector.Project(capture.Closing, symbol, LedgerScope(account), _chartOfAccounts));
+                SecurityTradePostingProjector.Project(capture.Closing, pos.LedgerKey, LedgerScope(account), _chartOfAccounts));
             if (marginReleased > 0m)
                 _ledger.PostLines(ts, $"Reg T short collateral released {coverQty} {symbol}",
                     SecurityTradePostingProjector.ShortCollateral(marginReleased, true, LedgerScope(account), _chartOfAccounts));
@@ -1299,13 +1356,14 @@ public sealed partial class PaperTradingPortfolio : IMultiAccountPortfolioState
         // The trader receives proceeds minus the loan repayment.
         account.Cash += proceeds - loanRepaid - commission;
         account.RealisedPnl += realised;
+        pos.RealisedPnl += realised;
 
         capture.Closing = new SecurityTradePosting(
             SecurityTradePostingKind.CloseLong, closeQty, proceeds, costBasisRemoved, LoanRepaid: loanRepaid);
         if (_ledger is null)
             return;
         PostInvestingLedgerLines(ts, $"Sell {closeQty} {symbol} @ {price:F4}",
-            SecurityTradePostingProjector.Project(capture.Closing with { LoanRepaid = 0m }, symbol, LedgerScope(account), _chartOfAccounts));
+            SecurityTradePostingProjector.Project(capture.Closing with { LoanRepaid = 0m }, pos.LedgerKey, LedgerScope(account), _chartOfAccounts));
         if (loanRepaid > 0m)
             _ledger.PostLines(ts, $"Margin repayment — {symbol}",
                 SecurityTradePostingProjector.MarginFinancing(0m, loanRepaid, LedgerScope(account), _chartOfAccounts));
@@ -1353,7 +1411,7 @@ public sealed partial class PaperTradingPortfolio : IMultiAccountPortfolioState
         if (_ledger is null)
             return;
         PostInvestingLedgerLines(ts, $"Short sell {qty} {symbol} @ {price:F4}",
-            SecurityTradePostingProjector.Project(capture.Opening, symbol, LedgerScope(account), _chartOfAccounts));
+            SecurityTradePostingProjector.Project(capture.Opening, pos.LedgerKey, LedgerScope(account), _chartOfAccounts));
 
         // Collateral held by the broker is an asset, but is not available cash.
         if (collateralHeld > 0m)
@@ -1367,7 +1425,10 @@ public sealed partial class PaperTradingPortfolio : IMultiAccountPortfolioState
 internal sealed record PaperFillAccountingResult(
     TradeFillAccountingEvidence? Evidence,
     decimal RealizedPnl,
-    decimal NewCash);
+    decimal NewCash)
+{
+    public IReadOnlyList<Meridian.Contracts.Operations.MarketDataInputEvidence>? MarketDataEvidence { get; init; }
+}
 
 // ─── Supporting types ───────────────────────────────────────────────────────
 

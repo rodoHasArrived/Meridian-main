@@ -81,6 +81,17 @@ JSONB snapshots without schema replacement or historical hash migration. Accepta
 this extension is separate from full W10/W12 completion; roadmap statuses are not promoted merely
 because the source exists. See the [domain extension](../../domain/intercompany-agreements-and-entity-lifecycle.md#obligation-monitoring-and-structured-legal-terms).
 
+### Durable lifecycle casework increment
+
+The obligation monitor now feeds a shared operator case queue with explicit tracking, assignment,
+notes, evidence, state history and case/source-version checks. It uses the existing append-only
+operational case-history store. Current findings and retained unresolved cases remain distinct;
+absence never clears a case. Guarantee disclosure retains the approved cap separately from
+unavailable measured exposure. See [the domain contract](../../domain/intercompany-agreements-and-entity-lifecycle.md#agreement-lifecycle-work-queue)
+and [operator procedure](../../operators/intercompany-entity-controls.md#tracking-agreement-lifecycle-work).
+This increment grants no maturity-repayment posting authority and changes no owner acceptance or
+confirmation-close policy decision.
+
 ## Governed loan-interest accrual extension
 
 `DEC-IC-ACCRUAL-001` and [ADR-028](../../adr/028-governed-intercompany-interest-accrual.md) bring one
@@ -229,13 +240,13 @@ adopt a reviewed confirmation close policy. Books without one keep advisory-only
 
 ### Cross-company pairs and adjustment drafts (2026-11-25)
 
-[ADR-033](../../adr/033-intercompany-confirmation-cross-company-and-adjustments.md) and decision
+[ADR-035](../../adr/035-intercompany-confirmation-cross-company-and-adjustments.md) and decision
 `DEC-IC-CONFIRM-003` (accepted by the owner on 2026-11-25) close the two remaining confirmation gaps. Same-company
 confirmations are unchanged.
 
 | Piece | What exists | Verification |
 | --- | --- | --- |
-| Cross-company scope | The approved, tenant-scoped profile links a book in each of two companies. Each side is read in its owning company's scope; the confirmation records both companies and is visible to either; each company acts only on its own side, and a cross-company dispute needs a resolution from each side. `V_ledger_083__intercompany_confirmation_party_companies.sql` adds nullable party company columns and indexes; the advisory lock is keyed without the company. | `IntercompanyBalanceConfirmationCrossCompanyTests`, `IntercompanyBalanceConfirmationStoreContract` (file and PostgreSQL) |
+| Cross-company scope | The approved, tenant-scoped profile links a book in each of two companies. Each side is read in its owning company's scope; the confirmation records both companies and is visible to either; each company acts only on its own side, and a cross-company dispute needs a resolution from each side. `V_ledger_087__intercompany_confirmation_party_companies.sql` adds nullable party company columns and indexes; the advisory lock is keyed without the company. | `IntercompanyBalanceConfirmationCrossCompanyTests`, `IntercompanyBalanceConfirmationStoreContract` (file and PostgreSQL) |
 | Adjustment drafts | `IntercompanyConfirmationAdjustmentDraftService` pre-fills one balanced ordinary draft per side and resolution for a `Resolved` confirmation: the side's mapped intercompany account with the approved profile's posting identities, and a non-intercompany offset. It never submits or posts. `POST /api/ledger/intercompany/confirmations/{id}/adjustment-drafts` reads exact decimal strings. | `IntercompanyConfirmationAdjustmentDraftServiceTests`, `IntercompanyBalanceConfirmationEndpointTests` |
 | Browser | Company labels, "Record this book's resolution" for cross-company pairs, and the correction fields on `accounting-screen.entity-confirmations.tsx`. | `accounting-screen.entity-confirmations.test.tsx` |
 | Desktop | The same on the Balance confirmation tab (`IntercompanyBalanceConfirmationWorkspace.Adjustments.cs`). | `IntercompanyBalanceConfirmationWorkspaceTests`, `WorkstationIntercompanyAgreementApiClientTests` (Linux); the XAML compiles only on Windows CI |

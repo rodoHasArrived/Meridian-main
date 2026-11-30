@@ -7,7 +7,8 @@ using Meridian.Domain.Models;
 using Meridian.Infrastructure.Adapters.Core;
 using Meridian.Storage.Archival;
 using Meridian.Tests.TestHelpers;
-using Moq;
+using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 using Xunit;
 using DomainAggregateTimeframe = Meridian.Domain.Models.AggregateTimeframe;
 
@@ -15,7 +16,7 @@ namespace Meridian.Tests.Application.Backfill;
 
 public sealed class CompositeHistoricalDataProviderTests : IDisposable
 {
-    private readonly List<Mock<IHistoricalDataProvider>> _mockProviders = new();
+    private readonly List<IHistoricalDataProvider> _mockProviders = new();
 
     public void Dispose()
     {
@@ -44,7 +45,7 @@ public sealed class CompositeHistoricalDataProviderTests : IDisposable
     public void Capabilities_AggregatesFromAllProviders()
     {
         var p1 = CreateMockProvider("p1", priority: 1);
-        p1.Setup(p => p.Capabilities).Returns(new HistoricalDataCapabilities
+        p1.Capabilities.Returns(new HistoricalDataCapabilities
         {
             AdjustedPrices = true,
             Intraday = false,
@@ -52,7 +53,7 @@ public sealed class CompositeHistoricalDataProviderTests : IDisposable
         });
 
         var p2 = CreateMockProvider("p2", priority: 2);
-        p2.Setup(p => p.Capabilities).Returns(new HistoricalDataCapabilities
+        p2.Capabilities.Returns(new HistoricalDataCapabilities
         {
             AdjustedPrices = false,
             Intraday = true,
@@ -72,8 +73,8 @@ public sealed class CompositeHistoricalDataProviderTests : IDisposable
         var bars = CreateBars("SPY", 5);
 
         var p1 = CreateMockProvider("p1", priority: 1);
-        p1.Setup(p => p.GetDailyBarsAsync("SPY", It.IsAny<DateOnly?>(), It.IsAny<DateOnly?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(bars);
+        p1.GetDailyBarsAsync("SPY", Arg.Any<DateOnly?>(), Arg.Any<DateOnly?>(), Arg.Any<CancellationToken>())
+            .Returns(bars);
 
         var p2 = CreateMockProvider("p2", priority: 2);
 
@@ -82,8 +83,7 @@ public sealed class CompositeHistoricalDataProviderTests : IDisposable
         var result = await composite.GetDailyBarsAsync("SPY", null, null);
 
         result.Should().HaveCount(5);
-        p2.Verify(p => p.GetDailyBarsAsync(It.IsAny<string>(), It.IsAny<DateOnly?>(), It.IsAny<DateOnly?>(), It.IsAny<CancellationToken>()), Times.Never,
-            "second provider should not be called when first succeeds");
+        _ = p2.DidNotReceive().GetDailyBarsAsync(Arg.Any<string>(), Arg.Any<DateOnly?>(), Arg.Any<DateOnly?>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -92,12 +92,12 @@ public sealed class CompositeHistoricalDataProviderTests : IDisposable
         var bars = CreateBars("SPY", 3);
 
         var p1 = CreateMockProvider("p1", priority: 1);
-        p1.Setup(p => p.GetDailyBarsAsync("SPY", It.IsAny<DateOnly?>(), It.IsAny<DateOnly?>(), It.IsAny<CancellationToken>()))
+        p1.GetDailyBarsAsync("SPY", Arg.Any<DateOnly?>(), Arg.Any<DateOnly?>(), Arg.Any<CancellationToken>())
             .ThrowsAsync(new Exception("Connection failed"));
 
         var p2 = CreateMockProvider("p2", priority: 2);
-        p2.Setup(p => p.GetDailyBarsAsync("SPY", It.IsAny<DateOnly?>(), It.IsAny<DateOnly?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(bars);
+        p2.GetDailyBarsAsync("SPY", Arg.Any<DateOnly?>(), Arg.Any<DateOnly?>(), Arg.Any<CancellationToken>())
+            .Returns(bars);
 
         using var composite = CreateComposite(p1, p2);
 
@@ -114,12 +114,12 @@ public sealed class CompositeHistoricalDataProviderTests : IDisposable
         var bars = CreateBars("SPY", 3);
 
         var p1 = CreateMockProvider("p1", priority: 1);
-        p1.Setup(p => p.GetDailyBarsAsync("SPY", It.IsAny<DateOnly?>(), It.IsAny<DateOnly?>(), It.IsAny<CancellationToken>()))
+        p1.GetDailyBarsAsync("SPY", Arg.Any<DateOnly?>(), Arg.Any<DateOnly?>(), Arg.Any<CancellationToken>())
             .ThrowsAsync(new TaskCanceledException("The request was canceled due to the configured HttpClient.Timeout"));
 
         var p2 = CreateMockProvider("p2", priority: 2);
-        p2.Setup(p => p.GetDailyBarsAsync("SPY", It.IsAny<DateOnly?>(), It.IsAny<DateOnly?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(bars);
+        p2.GetDailyBarsAsync("SPY", Arg.Any<DateOnly?>(), Arg.Any<DateOnly?>(), Arg.Any<CancellationToken>())
+            .Returns(bars);
 
         using var composite = CreateComposite(p1, p2);
 
@@ -132,14 +132,14 @@ public sealed class CompositeHistoricalDataProviderTests : IDisposable
     public async Task GetAdjustedDailyBarsAsync_ProviderHttpTimeout_FailsOverToNextProvider()
     {
         var p1 = CreateMockProvider("p1", priority: 1);
-        p1.Setup(p => p.Capabilities).Returns(new HistoricalDataCapabilities { AdjustedPrices = true });
-        p1.Setup(p => p.GetAdjustedDailyBarsAsync("SPY", It.IsAny<DateOnly?>(), It.IsAny<DateOnly?>(), It.IsAny<CancellationToken>()))
+        p1.Capabilities.Returns(new HistoricalDataCapabilities { AdjustedPrices = true });
+        p1.GetAdjustedDailyBarsAsync("SPY", Arg.Any<DateOnly?>(), Arg.Any<DateOnly?>(), Arg.Any<CancellationToken>())
             .ThrowsAsync(new TaskCanceledException("The request was canceled due to the configured HttpClient.Timeout"));
 
         var p2 = CreateMockProvider("p2", priority: 2);
-        p2.Setup(p => p.Capabilities).Returns(new HistoricalDataCapabilities { AdjustedPrices = true });
-        p2.Setup(p => p.GetAdjustedDailyBarsAsync("SPY", It.IsAny<DateOnly?>(), It.IsAny<DateOnly?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new[]
+        p2.Capabilities.Returns(new HistoricalDataCapabilities { AdjustedPrices = true });
+        p2.GetAdjustedDailyBarsAsync("SPY", Arg.Any<DateOnly?>(), Arg.Any<DateOnly?>(), Arg.Any<CancellationToken>())
+            .Returns(new[]
             {
                 new AdjustedHistoricalBar("SPY", new DateOnly(2026, 1, 2), 100m, 101m, 99m, 100.5m, 1_000, "p2")
             });
@@ -155,11 +155,11 @@ public sealed class CompositeHistoricalDataProviderTests : IDisposable
     public async Task GetDailyBarsAsync_ThrowsAggregateException_WhenAllProvidersFail()
     {
         var p1 = CreateMockProvider("p1", priority: 1);
-        p1.Setup(p => p.GetDailyBarsAsync("SPY", It.IsAny<DateOnly?>(), It.IsAny<DateOnly?>(), It.IsAny<CancellationToken>()))
+        p1.GetDailyBarsAsync("SPY", Arg.Any<DateOnly?>(), Arg.Any<DateOnly?>(), Arg.Any<CancellationToken>())
             .ThrowsAsync(new Exception("p1 failed"));
 
         var p2 = CreateMockProvider("p2", priority: 2);
-        p2.Setup(p => p.GetDailyBarsAsync("SPY", It.IsAny<DateOnly?>(), It.IsAny<DateOnly?>(), It.IsAny<CancellationToken>()))
+        p2.GetDailyBarsAsync("SPY", Arg.Any<DateOnly?>(), Arg.Any<DateOnly?>(), Arg.Any<CancellationToken>())
             .ThrowsAsync(new Exception("p2 failed"));
 
         using var composite = CreateComposite(p1, p2);
@@ -176,12 +176,12 @@ public sealed class CompositeHistoricalDataProviderTests : IDisposable
         var bars = CreateBars("SPY", 2);
 
         var p1 = CreateMockProvider("p1", priority: 1);
-        p1.Setup(p => p.GetDailyBarsAsync("SPY", It.IsAny<DateOnly?>(), It.IsAny<DateOnly?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(Array.Empty<HistoricalBar>());
+        p1.GetDailyBarsAsync("SPY", Arg.Any<DateOnly?>(), Arg.Any<DateOnly?>(), Arg.Any<CancellationToken>())
+            .Returns(Array.Empty<HistoricalBar>());
 
         var p2 = CreateMockProvider("p2", priority: 2);
-        p2.Setup(p => p.GetDailyBarsAsync("SPY", It.IsAny<DateOnly?>(), It.IsAny<DateOnly?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(bars);
+        p2.GetDailyBarsAsync("SPY", Arg.Any<DateOnly?>(), Arg.Any<DateOnly?>(), Arg.Any<CancellationToken>())
+            .Returns(bars);
 
         using var composite = CreateComposite(p1, p2);
 
@@ -206,9 +206,10 @@ public sealed class CompositeHistoricalDataProviderTests : IDisposable
     public async Task GetDailyBarsAsync_PropagatsCancellation()
     {
         var p1 = CreateMockProvider("p1", priority: 1);
-        p1.Setup(p => p.GetDailyBarsAsync("SPY", It.IsAny<DateOnly?>(), It.IsAny<DateOnly?>(), It.IsAny<CancellationToken>()))
-            .Returns((string _, DateOnly? _, DateOnly? _, CancellationToken ct) =>
+        p1.GetDailyBarsAsync("SPY", Arg.Any<DateOnly?>(), Arg.Any<DateOnly?>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo =>
             {
+                var ct = callInfo.ArgAt<CancellationToken>(3);
                 ct.ThrowIfCancellationRequested();
                 return Task.FromResult<IReadOnlyList<HistoricalBar>>(Array.Empty<HistoricalBar>());
             });
@@ -226,8 +227,8 @@ public sealed class CompositeHistoricalDataProviderTests : IDisposable
     public async Task GetDailyBarsAsync_ReturnsEmptyList_WhenNoDataFound()
     {
         var p1 = CreateMockProvider("p1", priority: 1);
-        p1.Setup(p => p.GetDailyBarsAsync("XYZ", It.IsAny<DateOnly?>(), It.IsAny<DateOnly?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(Array.Empty<HistoricalBar>());
+        p1.GetDailyBarsAsync("XYZ", Arg.Any<DateOnly?>(), Arg.Any<DateOnly?>(), Arg.Any<CancellationToken>())
+            .Returns(Array.Empty<HistoricalBar>());
 
         using var composite = CreateComposite(p1);
 
@@ -240,7 +241,7 @@ public sealed class CompositeHistoricalDataProviderTests : IDisposable
     public async Task GetDailyBarsAsync_AllProvidersInBackoff_ThrowsInsteadOfReportingNoData()
     {
         var provider = CreateMockProvider("p1", priority: 1);
-        provider.Setup(p => p.GetDailyBarsAsync("SPY", null, null, It.IsAny<CancellationToken>()))
+        provider.GetDailyBarsAsync("SPY", null, null, Arg.Any<CancellationToken>())
             .ThrowsAsync(new DataProviderException("Connection failed", provider: "p1"));
         using var composite = CreateComposite(provider);
         await Assert.ThrowsAsync<AggregateException>(() => composite.GetDailyBarsAsync("SPY", null, null));
@@ -251,7 +252,7 @@ public sealed class CompositeHistoricalDataProviderTests : IDisposable
             .Which.Should().BeOfType<DataProviderException>()
             .Which.Provider.Should().Be("p1");
         failure.Message.Should().Contain("coverage was not checked");
-        provider.Verify(p => p.GetDailyBarsAsync("SPY", null, null, It.IsAny<CancellationToken>()), Times.Once);
+        _ = provider.Received(1).GetDailyBarsAsync("SPY", null, null, Arg.Any<CancellationToken>());
         var observations = composite.ProgressTracker.GetSnapshot().RecentProviderAttempts!;
         observations.Should().Contain(p => p.CurrentStatus == "skipped-backoff" && p.Error != null);
         observations.Should().NotContain(p => p.Provider == "composite" && p.CurrentStatus == "no-data");
@@ -261,18 +262,18 @@ public sealed class CompositeHistoricalDataProviderTests : IDisposable
     public async Task GetDailyBarsAsync_EmptyProviderAndUnavailableProvider_DoesNotConfirmEmptyCoverage()
     {
         var unavailable = CreateMockProvider("p1", priority: 1);
-        unavailable.Setup(p => p.GetDailyBarsAsync("SPY", null, null, It.IsAny<CancellationToken>()))
+        unavailable.GetDailyBarsAsync("SPY", null, null, Arg.Any<CancellationToken>())
             .ThrowsAsync(new DataProviderException("Connection failed", provider: "p1"));
         var empty = CreateMockProvider("p2", priority: 2);
-        empty.Setup(p => p.GetDailyBarsAsync("SPY", null, null, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(Array.Empty<HistoricalBar>());
+        empty.GetDailyBarsAsync("SPY", null, null, Arg.Any<CancellationToken>())
+            .Returns(Array.Empty<HistoricalBar>());
         using var composite = CreateComposite(unavailable, empty);
         await Assert.ThrowsAsync<AggregateException>(() => composite.GetDailyBarsAsync("SPY", null, null));
 
         var failure = await Assert.ThrowsAsync<AggregateException>(() => composite.GetDailyBarsAsync("SPY", null, null));
 
         failure.Message.Should().Contain("coverage was not checked");
-        empty.Verify(p => p.GetDailyBarsAsync("SPY", null, null, It.IsAny<CancellationToken>()), Times.Exactly(2));
+        _ = empty.Received(2).GetDailyBarsAsync("SPY", null, null, Arg.Any<CancellationToken>());
         composite.ProgressTracker.GetSnapshot().RecentProviderAttempts!
             .Should().NotContain(p => p.Provider == "composite" && p.CurrentStatus == "no-data");
     }
@@ -281,9 +282,9 @@ public sealed class CompositeHistoricalDataProviderTests : IDisposable
     public async Task GetDailyBarsAsync_AlreadyRateLimitedAndBudgetExhausted_PreservesRateLimitOutcome()
     {
         var provider = CreateMockProvider("p1", priority: 1);
-        provider.Setup(p => p.GetDailyBarsAsync("SPY", null, null, It.IsAny<CancellationToken>()))
+        provider.GetDailyBarsAsync("SPY", null, null, Arg.Any<CancellationToken>())
             .ThrowsAsync(new RateLimitException("Throttled", provider: "p1", retryAfter: TimeSpan.FromMinutes(1)));
-        using var composite = new CompositeHistoricalDataProvider([provider.Object], maxRateLimitRetryBudget: TimeSpan.Zero);
+        using var composite = new CompositeHistoricalDataProvider([provider], maxRateLimitRetryBudget: TimeSpan.Zero);
         await Assert.ThrowsAsync<AggregateException>(() => composite.GetDailyBarsAsync("SPY", null, null));
 
         var failure = await Assert.ThrowsAsync<AggregateException>(() => composite.GetDailyBarsAsync("SPY", null, null));
@@ -291,7 +292,7 @@ public sealed class CompositeHistoricalDataProviderTests : IDisposable
         var rateLimit = failure.InnerExceptions.Should().ContainSingle().Which.Should().BeOfType<RateLimitException>().Subject;
         rateLimit.Provider.Should().Be("p1");
         rateLimit.RetryAfter.Should().BeGreaterThan(TimeSpan.Zero);
-        provider.Verify(p => p.GetDailyBarsAsync("SPY", null, null, It.IsAny<CancellationToken>()), Times.Once);
+        _ = provider.Received(1).GetDailyBarsAsync("SPY", null, null, Arg.Any<CancellationToken>());
         var observations = composite.ProgressTracker.GetSnapshot().RecentProviderAttempts!;
         observations.Should().Contain(p => p.CurrentStatus == "skipped-rate-limited");
         observations.Should().NotContain(p => p.CurrentStatus == "waiting-for-rate-limit" || p.CurrentStatus == "no-data");
@@ -303,25 +304,25 @@ public sealed class CompositeHistoricalDataProviderTests : IDisposable
     public async Task GetDailyBarsAsync_AlreadyRateLimited_WaitsWithinBudgetAndRetries(bool includeBackedOffProvider)
     {
         var provider = CreateMockProvider("p1", priority: 1);
-        provider.Setup(p => p.MaxRequestsPerWindow).Returns(1);
-        provider.Setup(p => p.RateLimitWindow).Returns(TimeSpan.FromSeconds(1));
-        provider.Setup(p => p.GetDailyBarsAsync("SPY", null, null, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(CreateBars("SPY", 1));
+        provider.MaxRequestsPerWindow.Returns(1);
+        provider.RateLimitWindow.Returns(TimeSpan.FromSeconds(1));
+        provider.GetDailyBarsAsync("SPY", null, null, Arg.Any<CancellationToken>())
+            .Returns(CreateBars("SPY", 1));
         var backedOff = CreateMockProvider("backoff", priority: 0);
-        backedOff.Setup(p => p.GetDailyBarsAsync("SPY", null, null, It.IsAny<CancellationToken>()))
+        backedOff.GetDailyBarsAsync("SPY", null, null, Arg.Any<CancellationToken>())
             .ThrowsAsync(new DataProviderException("Connection failed", provider: "backoff"));
         IHistoricalDataProvider[] providers = includeBackedOffProvider
-            ? [backedOff.Object, provider.Object]
-            : [provider.Object];
+            ? [backedOff, provider]
+            : [provider];
         using var composite = new CompositeHistoricalDataProvider(providers, maxRateLimitRetryBudget: TimeSpan.FromSeconds(3));
         await composite.GetDailyBarsAsync("SPY", null, null);
 
         var result = await composite.GetDailyBarsAsync("SPY", null, null);
 
         result.Should().ContainSingle();
-        provider.Verify(p => p.GetDailyBarsAsync("SPY", null, null, It.IsAny<CancellationToken>()), Times.Exactly(2));
+        _ = provider.Received(2).GetDailyBarsAsync("SPY", null, null, Arg.Any<CancellationToken>());
         if (includeBackedOffProvider)
-            backedOff.Verify(p => p.GetDailyBarsAsync("SPY", null, null, It.IsAny<CancellationToken>()), Times.Once);
+            _ = backedOff.Received(1).GetDailyBarsAsync("SPY", null, null, Arg.Any<CancellationToken>());
         composite.ProgressTracker.GetSnapshot().RecentProviderAttempts!
             .Should().Contain(p => p.CurrentStatus == "waiting-for-rate-limit");
     }
@@ -330,13 +331,16 @@ public sealed class CompositeHistoricalDataProviderTests : IDisposable
     public async Task GetDailyBarsAsync_PersistentRateLimit_RetriesAtMostThreeTimes()
     {
         var provider = CreateMockProvider("p1", priority: 1);
-        provider.Setup(p => p.GetDailyBarsAsync("SPY", null, null, It.IsAny<CancellationToken>()))
+        provider.GetDailyBarsAsync("SPY", null, null, Arg.Any<CancellationToken>())
             .ThrowsAsync(new RateLimitException("Throttled", provider: "p1", retryAfter: TimeSpan.FromMilliseconds(100)));
-        using var composite = new CompositeHistoricalDataProvider([provider.Object], maxRateLimitRetryBudget: TimeSpan.FromSeconds(10));
+        using var composite = new CompositeHistoricalDataProvider([provider], maxRateLimitRetryBudget: TimeSpan.FromSeconds(10));
 
         await Assert.ThrowsAsync<AggregateException>(() => composite.GetDailyBarsAsync("SPY", null, null));
 
-        provider.Verify(p => p.GetDailyBarsAsync("SPY", null, null, It.IsAny<CancellationToken>()), Times.AtMost(4));
+        provider.ReceivedCalls()
+            .Count(call => call.GetMethodInfo().Name == nameof(IHistoricalDataProvider.GetDailyBarsAsync)
+                && call.GetArguments() is ["SPY", null, null, CancellationToken])
+            .Should().BeLessThanOrEqualTo(4);
         composite.ProgressTracker.GetSnapshot().RecentProviderAttempts!
             .Count(p => p.CurrentStatus == "waiting-for-rate-limit").Should().Be(3);
     }
@@ -345,7 +349,7 @@ public sealed class CompositeHistoricalDataProviderTests : IDisposable
     public async Task GetDailyBarsAsync_CancelledWithAllProvidersInBackoff_PropagatesCancellation()
     {
         var provider = CreateMockProvider("p1", priority: 1);
-        provider.Setup(p => p.GetDailyBarsAsync("SPY", null, null, It.IsAny<CancellationToken>()))
+        provider.GetDailyBarsAsync("SPY", null, null, Arg.Any<CancellationToken>())
             .ThrowsAsync(new DataProviderException("Connection failed", provider: "p1"));
         using var composite = CreateComposite(provider);
         await Assert.ThrowsAsync<AggregateException>(() => composite.GetDailyBarsAsync("SPY", null, null));
@@ -356,16 +360,16 @@ public sealed class CompositeHistoricalDataProviderTests : IDisposable
             composite.GetDailyBarsAsync("SPY", null, null, cancellation.Token));
 
         failure.CancellationToken.Should().Be(cancellation.Token);
-        provider.Verify(p => p.GetDailyBarsAsync("SPY", null, null, It.IsAny<CancellationToken>()), Times.Once);
+        _ = provider.Received(1).GetDailyBarsAsync("SPY", null, null, Arg.Any<CancellationToken>());
     }
 
     [Fact]
     public async Task GetDailyBarsAsync_CancelledWhileWaitingForRateLimit_StopsRetrying()
     {
         var provider = CreateMockProvider("p1", priority: 1);
-        provider.Setup(p => p.GetDailyBarsAsync("SPY", null, null, It.IsAny<CancellationToken>()))
+        provider.GetDailyBarsAsync("SPY", null, null, Arg.Any<CancellationToken>())
             .ThrowsAsync(new RateLimitException("Throttled", provider: "p1", retryAfter: TimeSpan.FromSeconds(5)));
-        using var composite = new CompositeHistoricalDataProvider([provider.Object], maxRateLimitRetryBudget: TimeSpan.FromSeconds(10));
+        using var composite = new CompositeHistoricalDataProvider([provider], maxRateLimitRetryBudget: TimeSpan.FromSeconds(10));
         using var cancellation = new CancellationTokenSource();
         var waiting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         composite.OnProgressUpdate += progress =>
@@ -380,7 +384,7 @@ public sealed class CompositeHistoricalDataProviderTests : IDisposable
         var failure = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => request);
 
         failure.CancellationToken.Should().Be(cancellation.Token);
-        provider.Verify(p => p.GetDailyBarsAsync("SPY", null, null, It.IsAny<CancellationToken>()), Times.Once);
+        _ = provider.Received(1).GetDailyBarsAsync("SPY", null, null, Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -388,9 +392,8 @@ public sealed class CompositeHistoricalDataProviderTests : IDisposable
     {
         using var cancellation = new CancellationTokenSource();
         var provider = CreateMockProvider("p1", priority: 1);
-        provider.Setup(p => p.GetDailyBarsAsync("SPY", null, null, cancellation.Token))
-            .Callback(() => cancellation.Cancel())
-            .ReturnsAsync(Array.Empty<HistoricalBar>());
+        provider.GetDailyBarsAsync("SPY", null, null, cancellation.Token)
+            .Returns(Array.Empty<HistoricalBar>()).AndDoes(_ => cancellation.Cancel());
         using var composite = CreateComposite(provider);
 
         var failure = await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
@@ -404,10 +407,10 @@ public sealed class CompositeHistoricalDataProviderTests : IDisposable
     [Fact]
     public async Task GetAggregateBarsAsync_AllSupportingProvidersInBackoff_DoesNotReportNoData()
     {
-        var provider = CreateMockProvider("p1", priority: 1);
-        var aggregate = provider.As<IHistoricalAggregateBarProvider>();
-        aggregate.SetupGet(p => p.SupportedGranularities).Returns([DataGranularity.Minute1]);
-        aggregate.Setup(p => p.GetAggregateBarsAsync("SPY", DataGranularity.Minute1, null, null, It.IsAny<CancellationToken>()))
+        var provider = CreateMockProvider("p1", priority: 1, aggregate: true);
+        var aggregate = ((IHistoricalAggregateBarProvider)provider);
+        aggregate.SupportedGranularities.Returns([DataGranularity.Minute1]);
+        aggregate.GetAggregateBarsAsync("SPY", DataGranularity.Minute1, null, null, Arg.Any<CancellationToken>())
             .ThrowsAsync(new DataProviderException("Connection failed", provider: "p1"));
         using var composite = CreateComposite(provider);
         await Assert.ThrowsAsync<AggregateException>(() =>
@@ -417,7 +420,7 @@ public sealed class CompositeHistoricalDataProviderTests : IDisposable
             composite.GetAggregateBarsAsync("SPY", DataGranularity.Minute1, null, null));
 
         failure.Message.Should().Contain("coverage was not checked");
-        aggregate.Verify(p => p.GetAggregateBarsAsync("SPY", DataGranularity.Minute1, null, null, It.IsAny<CancellationToken>()), Times.Once);
+        _ = aggregate.Received(1).GetAggregateBarsAsync("SPY", DataGranularity.Minute1, null, null, Arg.Any<CancellationToken>());
         composite.ProgressTracker.GetSnapshot().RecentProviderAttempts!
             .Should().NotContain(p => p.Provider == "composite" && p.CurrentStatus == "no-data");
     }
@@ -428,14 +431,12 @@ public sealed class CompositeHistoricalDataProviderTests : IDisposable
         var callOrder = new List<string>();
 
         var p1 = CreateMockProvider("slow", priority: 10);
-        p1.Setup(p => p.GetDailyBarsAsync("SPY", It.IsAny<DateOnly?>(), It.IsAny<DateOnly?>(), It.IsAny<CancellationToken>()))
-            .Callback(() => callOrder.Add("slow"))
-            .ReturnsAsync(Array.Empty<HistoricalBar>());
+        p1.GetDailyBarsAsync("SPY", Arg.Any<DateOnly?>(), Arg.Any<DateOnly?>(), Arg.Any<CancellationToken>())
+            .Returns(Array.Empty<HistoricalBar>()).AndDoes(_ => callOrder.Add("slow"));
 
         var p2 = CreateMockProvider("fast", priority: 1);
-        p2.Setup(p => p.GetDailyBarsAsync("SPY", It.IsAny<DateOnly?>(), It.IsAny<DateOnly?>(), It.IsAny<CancellationToken>()))
-            .Callback(() => callOrder.Add("fast"))
-            .ReturnsAsync(Array.Empty<HistoricalBar>());
+        p2.GetDailyBarsAsync("SPY", Arg.Any<DateOnly?>(), Arg.Any<DateOnly?>(), Arg.Any<CancellationToken>())
+            .Returns(Array.Empty<HistoricalBar>()).AndDoes(_ => callOrder.Add("fast"));
 
         using var composite = CreateComposite(p1, p2);
 
@@ -449,12 +450,12 @@ public sealed class CompositeHistoricalDataProviderTests : IDisposable
     public async Task IsAvailableAsync_ReturnsTrueIfAnyProviderAvailable()
     {
         var p1 = CreateMockProvider("p1", priority: 1);
-        p1.Setup(p => p.IsAvailableAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(false);
+        p1.IsAvailableAsync(Arg.Any<CancellationToken>())
+            .Returns(false);
 
         var p2 = CreateMockProvider("p2", priority: 2);
-        p2.Setup(p => p.IsAvailableAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(true);
+        p2.IsAvailableAsync(Arg.Any<CancellationToken>())
+            .Returns(true);
 
         using var composite = CreateComposite(p1, p2);
 
@@ -467,8 +468,8 @@ public sealed class CompositeHistoricalDataProviderTests : IDisposable
     public async Task IsAvailableAsync_ReturnsFalseIfAllUnavailable()
     {
         var p1 = CreateMockProvider("p1", priority: 1);
-        p1.Setup(p => p.IsAvailableAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(false);
+        p1.IsAvailableAsync(Arg.Any<CancellationToken>())
+            .Returns(false);
 
         using var composite = CreateComposite(p1);
 
@@ -505,13 +506,13 @@ public sealed class CompositeHistoricalDataProviderTests : IDisposable
     public async Task GetDailyBarsAsync_RecordsRateLimitHit_OnRateLimitException()
     {
         var p1 = CreateMockProvider("p1", priority: 1);
-        p1.Setup(p => p.GetDailyBarsAsync("SPY", It.IsAny<DateOnly?>(), It.IsAny<DateOnly?>(), It.IsAny<CancellationToken>()))
+        p1.GetDailyBarsAsync("SPY", Arg.Any<DateOnly?>(), Arg.Any<DateOnly?>(), Arg.Any<CancellationToken>())
             .ThrowsAsync(new RateLimitException("Rate limited", provider: "p1", retryAfter: TimeSpan.FromMinutes(1)));
 
         var bars = CreateBars("SPY", 2);
         var p2 = CreateMockProvider("p2", priority: 2);
-        p2.Setup(p => p.GetDailyBarsAsync("SPY", It.IsAny<DateOnly?>(), It.IsAny<DateOnly?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(bars);
+        p2.GetDailyBarsAsync("SPY", Arg.Any<DateOnly?>(), Arg.Any<DateOnly?>(), Arg.Any<CancellationToken>())
+            .Returns(bars);
 
         using var composite = CreateComposite(p1, p2);
 
@@ -524,7 +525,7 @@ public sealed class CompositeHistoricalDataProviderTests : IDisposable
     public async Task GetDailyBarsAsync_DoesNotTreatPlain429MessageAsRateLimit()
     {
         var p1 = CreateMockProvider("p1", priority: 1);
-        p1.Setup(p => p.GetDailyBarsAsync("SPY", It.IsAny<DateOnly?>(), It.IsAny<DateOnly?>(), It.IsAny<CancellationToken>()))
+        p1.GetDailyBarsAsync("SPY", Arg.Any<DateOnly?>(), Arg.Any<DateOnly?>(), Arg.Any<CancellationToken>())
             .ThrowsAsync(new InvalidOperationException("HTTP 429 Too Many Requests"));
 
         using var composite = CreateComposite(p1);
@@ -545,16 +546,16 @@ public sealed class CompositeHistoricalDataProviderTests : IDisposable
     public async Task GetDailyBarsAsync_RecordsRateLimitHit_OnHttpRequestException429()
     {
         var p1 = CreateMockProvider("p1", priority: 1);
-        p1.Setup(p => p.GetDailyBarsAsync("SPY", It.IsAny<DateOnly?>(), It.IsAny<DateOnly?>(), It.IsAny<CancellationToken>()))
+        p1.GetDailyBarsAsync("SPY", Arg.Any<DateOnly?>(), Arg.Any<DateOnly?>(), Arg.Any<CancellationToken>())
             .ThrowsAsync(new HttpRequestException("Too many requests", inner: null, HttpStatusCode.TooManyRequests));
 
         var bars = CreateBars("SPY", 2);
         var p2 = CreateMockProvider("p2", priority: 2);
-        p2.Setup(p => p.GetDailyBarsAsync("SPY", It.IsAny<DateOnly?>(), It.IsAny<DateOnly?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(bars);
+        p2.GetDailyBarsAsync("SPY", Arg.Any<DateOnly?>(), Arg.Any<DateOnly?>(), Arg.Any<CancellationToken>())
+            .Returns(bars);
 
         var history = new ProviderRateLimitHistory();
-        using var composite = new CompositeHistoricalDataProvider([p1.Object, p2.Object], rateLimitHistory: history);
+        using var composite = new CompositeHistoricalDataProvider([p1, p2], rateLimitHistory: history);
 
         var result = await composite.GetDailyBarsAsync("SPY", null, null);
 
@@ -585,8 +586,8 @@ public sealed class CompositeHistoricalDataProviderTests : IDisposable
         using var routed = new ThrottledHttpProvider(new HttpClient(handler, disposeHandler: false));
         var fallback = CreateMockProvider("fallback", priority: 2);
         var bars = CreateBars("SPY", 2);
-        fallback.Setup(p => p.GetDailyBarsAsync("SPY", It.IsAny<DateOnly?>(), It.IsAny<DateOnly?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(bars);
+        fallback.GetDailyBarsAsync("SPY", Arg.Any<DateOnly?>(), Arg.Any<DateOnly?>(), Arg.Any<CancellationToken>())
+            .Returns(bars);
         var meteredAdmissions = new List<string>();
         var unmeteredAdmissions = new List<string>();
         var sends = new List<string>();
@@ -606,7 +607,7 @@ public sealed class CompositeHistoricalDataProviderTests : IDisposable
             _ => { },
             (provider, reason, wait) => throttles.Add((provider, reason, wait)),
             retryRateLimited: false);
-        using var composite = new CompositeHistoricalDataProvider([routed, fallback.Object]);
+        using var composite = new CompositeHistoricalDataProvider([routed, fallback]);
         (await composite.GetDailyBarsAsync("SPY", null, null)).Should().BeEquivalentTo(bars);
 
         meteredAdmissions.Should().Equal(routed.Name);
@@ -641,9 +642,9 @@ public sealed class CompositeHistoricalDataProviderTests : IDisposable
             if (compositeRoute)
             {
                 var fallback = CreateMockProvider("fallback", priority: 2);
-                fallback.Setup(p => p.GetDailyBarsAsync("SPY", null, null, It.IsAny<CancellationToken>()))
-                    .ReturnsAsync(CreateBars("SPY", 2));
-                using var composite = new CompositeHistoricalDataProvider([provider, fallback.Object]);
+                fallback.GetDailyBarsAsync("SPY", null, null, Arg.Any<CancellationToken>())
+                    .Returns(CreateBars("SPY", 2));
+                using var composite = new CompositeHistoricalDataProvider([provider, fallback]);
                 using var historyScope = history.BeginScope();
                 (await composite.GetDailyBarsAsync("SPY", null, null)).Should().HaveCount(2);
             }
@@ -679,16 +680,16 @@ public sealed class CompositeHistoricalDataProviderTests : IDisposable
         var bars = CreateBars("SPY", 7);
 
         var p1 = CreateMockProvider("p1", priority: 1);
-        p1.Setup(p => p.GetDailyBarsAsync("SPY", It.IsAny<DateOnly?>(), It.IsAny<DateOnly?>(), It.IsAny<CancellationToken>()))
+        p1.GetDailyBarsAsync("SPY", Arg.Any<DateOnly?>(), Arg.Any<DateOnly?>(), Arg.Any<CancellationToken>())
             .ThrowsAsync(new DataProviderException("p1 connection failed", provider: "p1"));
 
         var p2 = CreateMockProvider("p2", priority: 2);
-        p2.Setup(p => p.GetDailyBarsAsync("SPY", It.IsAny<DateOnly?>(), It.IsAny<DateOnly?>(), It.IsAny<CancellationToken>()))
+        p2.GetDailyBarsAsync("SPY", Arg.Any<DateOnly?>(), Arg.Any<DateOnly?>(), Arg.Any<CancellationToken>())
             .ThrowsAsync(new RateLimitException("p2 rate limited", provider: "p2", retryAfter: TimeSpan.FromMinutes(5)));
 
         var p3 = CreateMockProvider("p3", priority: 3);
-        p3.Setup(p => p.GetDailyBarsAsync("SPY", It.IsAny<DateOnly?>(), It.IsAny<DateOnly?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(bars);
+        p3.GetDailyBarsAsync("SPY", Arg.Any<DateOnly?>(), Arg.Any<DateOnly?>(), Arg.Any<CancellationToken>())
+            .Returns(bars);
 
         using var composite = CreateComposite(p1, p2, p3);
 
@@ -698,24 +699,21 @@ public sealed class CompositeHistoricalDataProviderTests : IDisposable
         // Assert
         result.Should().HaveCount(7, "composite must return p3 data after p1 and p2 fail");
 
-        p1.Verify(p => p.GetDailyBarsAsync("SPY", It.IsAny<DateOnly?>(), It.IsAny<DateOnly?>(), It.IsAny<CancellationToken>()), Times.Once,
-            "p1 should be tried exactly once");
-        p2.Verify(p => p.GetDailyBarsAsync("SPY", It.IsAny<DateOnly?>(), It.IsAny<DateOnly?>(), It.IsAny<CancellationToken>()), Times.Once,
-            "p2 should be tried exactly once after p1 fails");
-        p3.Verify(p => p.GetDailyBarsAsync("SPY", It.IsAny<DateOnly?>(), It.IsAny<DateOnly?>(), It.IsAny<CancellationToken>()), Times.Once,
-            "p3 should be tried exactly once after p2 fails");
+        _ = p1.Received(1).GetDailyBarsAsync("SPY", Arg.Any<DateOnly?>(), Arg.Any<DateOnly?>(), Arg.Any<CancellationToken>());
+        _ = p2.Received(1).GetDailyBarsAsync("SPY", Arg.Any<DateOnly?>(), Arg.Any<DateOnly?>(), Arg.Any<CancellationToken>());
+        _ = p3.Received(1).GetDailyBarsAsync("SPY", Arg.Any<DateOnly?>(), Arg.Any<DateOnly?>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
     public void SupportedGranularities_AggregatesDistinctIntradayCapabilities()
     {
-        var p1 = CreateMockProvider("p1", priority: 1);
-        var p1Aggregate = p1.As<IHistoricalAggregateBarProvider>();
-        p1Aggregate.SetupGet(p => p.SupportedGranularities).Returns([DataGranularity.Minute1, DataGranularity.Hour1]);
+        var p1 = CreateMockProvider("p1", priority: 1, aggregate: true);
+        var p1Aggregate = ((IHistoricalAggregateBarProvider)p1);
+        p1Aggregate.SupportedGranularities.Returns([DataGranularity.Minute1, DataGranularity.Hour1]);
 
-        var p2 = CreateMockProvider("p2", priority: 2);
-        var p2Aggregate = p2.As<IHistoricalAggregateBarProvider>();
-        p2Aggregate.SetupGet(p => p.SupportedGranularities).Returns([DataGranularity.Minute5, DataGranularity.Hour1]);
+        var p2 = CreateMockProvider("p2", priority: 2, aggregate: true);
+        var p2Aggregate = ((IHistoricalAggregateBarProvider)p2);
+        p2Aggregate.SupportedGranularities.Returns([DataGranularity.Minute5, DataGranularity.Hour1]);
 
         using var composite = CreateComposite(p1, p2);
 
@@ -732,31 +730,25 @@ public sealed class CompositeHistoricalDataProviderTests : IDisposable
 
         var dailyOnly = CreateMockProvider("daily", priority: 1);
 
-        var intradayFailing = CreateMockProvider("intraday1", priority: 2);
-        var intradayFailingAggregate = intradayFailing.As<IHistoricalAggregateBarProvider>();
-        intradayFailingAggregate.SetupGet(p => p.SupportedGranularities).Returns([DataGranularity.Minute1]);
-        intradayFailingAggregate
-            .Setup(p => p.GetAggregateBarsAsync("SPY", DataGranularity.Minute1, It.IsAny<DateOnly?>(), It.IsAny<DateOnly?>(), It.IsAny<CancellationToken>()))
+        var intradayFailing = CreateMockProvider("intraday1", priority: 2, aggregate: true);
+        var intradayFailingAggregate = ((IHistoricalAggregateBarProvider)intradayFailing);
+        intradayFailingAggregate.SupportedGranularities.Returns([DataGranularity.Minute1]);
+        intradayFailingAggregate.GetAggregateBarsAsync("SPY", DataGranularity.Minute1, Arg.Any<DateOnly?>(), Arg.Any<DateOnly?>(), Arg.Any<CancellationToken>())
             .ThrowsAsync(new Exception("intraday1 failed"));
 
-        var intradayWorking = CreateMockProvider("intraday2", priority: 3);
-        var intradayWorkingAggregate = intradayWorking.As<IHistoricalAggregateBarProvider>();
-        intradayWorkingAggregate.SetupGet(p => p.SupportedGranularities).Returns([DataGranularity.Minute1]);
-        intradayWorkingAggregate
-            .Setup(p => p.GetAggregateBarsAsync("SPY", DataGranularity.Minute1, It.IsAny<DateOnly?>(), It.IsAny<DateOnly?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(bars);
+        var intradayWorking = CreateMockProvider("intraday2", priority: 3, aggregate: true);
+        var intradayWorkingAggregate = ((IHistoricalAggregateBarProvider)intradayWorking);
+        intradayWorkingAggregate.SupportedGranularities.Returns([DataGranularity.Minute1]);
+        intradayWorkingAggregate.GetAggregateBarsAsync("SPY", DataGranularity.Minute1, Arg.Any<DateOnly?>(), Arg.Any<DateOnly?>(), Arg.Any<CancellationToken>())
+            .Returns(bars);
 
         using var composite = CreateComposite(dailyOnly, intradayFailing, intradayWorking);
 
         var result = await composite.GetAggregateBarsAsync("SPY", DataGranularity.Minute1, null, null);
 
         result.Should().HaveCount(2);
-        intradayFailingAggregate.Verify(
-            p => p.GetAggregateBarsAsync("SPY", DataGranularity.Minute1, It.IsAny<DateOnly?>(), It.IsAny<DateOnly?>(), It.IsAny<CancellationToken>()),
-            Times.Once);
-        intradayWorkingAggregate.Verify(
-            p => p.GetAggregateBarsAsync("SPY", DataGranularity.Minute1, It.IsAny<DateOnly?>(), It.IsAny<DateOnly?>(), It.IsAny<CancellationToken>()),
-            Times.Once);
+        _ = intradayFailingAggregate.Received(1).GetAggregateBarsAsync("SPY", DataGranularity.Minute1, Arg.Any<DateOnly?>(), Arg.Any<DateOnly?>(), Arg.Any<CancellationToken>());
+        _ = intradayWorkingAggregate.Received(1).GetAggregateBarsAsync("SPY", DataGranularity.Minute1, Arg.Any<DateOnly?>(), Arg.Any<DateOnly?>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -765,32 +757,30 @@ public sealed class CompositeHistoricalDataProviderTests : IDisposable
         var bars = CreateBars("SPY", 3);
 
         var p1 = CreateMockProvider("p1", priority: 1);
-        p1.Setup(p => p.GetDailyBarsAsync("SPY", It.IsAny<DateOnly?>(), It.IsAny<DateOnly?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(bars);
+        p1.GetDailyBarsAsync("SPY", Arg.Any<DateOnly?>(), Arg.Any<DateOnly?>(), Arg.Any<CancellationToken>())
+            .Returns(bars);
 
         var p2 = CreateMockProvider("p2", priority: 2);
-        p2.Setup(p => p.GetDailyBarsAsync("spy.us", It.IsAny<DateOnly?>(), It.IsAny<DateOnly?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(bars);
+        p2.GetDailyBarsAsync("spy.us", Arg.Any<DateOnly?>(), Arg.Any<DateOnly?>(), Arg.Any<CancellationToken>())
+            .Returns(bars);
 
-        var resolver = new Mock<Meridian.Infrastructure.Adapters.Core.SymbolResolution.ISymbolResolver>();
-        resolver.Setup(r => r.MapSymbolAsync("SPY", "input", "p1", It.IsAny<CancellationToken>()))
-            .ReturnsAsync("SPY");
-        resolver.Setup(r => r.MapSymbolAsync("SPY", "input", "p2", It.IsAny<CancellationToken>()))
-            .ReturnsAsync("spy.us");
+        var resolver = Substitute.For<Meridian.Infrastructure.Adapters.Core.SymbolResolution.ISymbolResolver>();
+        resolver.MapSymbolAsync("SPY", "input", "p1", Arg.Any<CancellationToken>())
+            .Returns("SPY");
+        resolver.MapSymbolAsync("SPY", "input", "p2", Arg.Any<CancellationToken>())
+            .Returns("spy.us");
 
         using var composite = new CompositeHistoricalDataProvider(
-            new[] { p1.Object, p2.Object },
-            resolver.Object,
+            new[] { p1, p2 },
+            resolver,
             enableCrossValidation: true,
             enableRateLimitRotation: false);
 
         var result = await composite.GetDailyBarsAsync("SPY", null, null);
 
         result.Should().HaveCount(3);
-        p2.Verify(p => p.GetDailyBarsAsync("spy.us", It.IsAny<DateOnly?>(), It.IsAny<DateOnly?>(), It.IsAny<CancellationToken>()),
-            Times.Once, "cross-validation must query the validation provider with its resolved symbol");
-        p2.Verify(p => p.GetDailyBarsAsync("SPY", It.IsAny<DateOnly?>(), It.IsAny<DateOnly?>(), It.IsAny<CancellationToken>()),
-            Times.Never, "the unresolved symbol would compare against the wrong data");
+        _ = p2.Received(1).GetDailyBarsAsync("spy.us", Arg.Any<DateOnly?>(), Arg.Any<DateOnly?>(), Arg.Any<CancellationToken>());
+        _ = p2.DidNotReceive().GetDailyBarsAsync("SPY", Arg.Any<DateOnly?>(), Arg.Any<DateOnly?>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -798,22 +788,25 @@ public sealed class CompositeHistoricalDataProviderTests : IDisposable
     {
         var date = new DateOnly(2026, 7, 1);
         var start = new DateTimeOffset(2026, 7, 1, 14, 30, 0, TimeSpan.Zero);
-        var provider = CreateMockProvider("serving", priority: 1);
-        provider.Setup(p => p.GetDailyBarsAsync("spy.us", date, date, It.IsAny<CancellationToken>()))
-            .ReturnsAsync([new HistoricalBar("SPY.US", date, 100, 101, 99, 100, 1_000, "composite")]);
-        var aggregate = provider.As<IHistoricalAggregateBarProvider>();
-        aggregate.SetupGet(p => p.SupportedGranularities).Returns([DataGranularity.Minute1]);
-        aggregate.Setup(p => p.GetAggregateBarsAsync("spy.us", DataGranularity.Minute1, date, date, It.IsAny<CancellationToken>()))
-            .ReturnsAsync([new AggregateBar("SPY.US", start, start.AddMinutes(1), 100, 101, 99, 100, 100, Source: "")]);
-        var resolver = new Mock<Meridian.Infrastructure.Adapters.Core.SymbolResolution.ISymbolResolver>();
-        resolver.Setup(r => r.MapSymbolAsync("SPY", "input", "serving", It.IsAny<CancellationToken>()))
-            .ReturnsAsync("spy.us");
-        using var composite = new CompositeHistoricalDataProvider([provider.Object], resolver.Object);
+        var provider = CreateMockProvider("serving", priority: 1, aggregate: true);
+        provider.GetDailyBarsAsync("spy.us", date, date, Arg.Any<CancellationToken>())
+            .Returns([new HistoricalBar("SPY.US", date, 100, 101, 99, 100, 1_000, "composite",
+                PriceBasis: HistoricalPriceBasis.SplitAdjusted)]);
+        var aggregate = ((IHistoricalAggregateBarProvider)provider);
+        aggregate.SupportedGranularities.Returns([DataGranularity.Minute1]);
+        aggregate.GetAggregateBarsAsync("spy.us", DataGranularity.Minute1, date, date, Arg.Any<CancellationToken>())
+            .Returns([new AggregateBar("SPY.US", start, start.AddMinutes(1), 100, 101, 99, 100, 100, Source: "")]);
+        var resolver = Substitute.For<Meridian.Infrastructure.Adapters.Core.SymbolResolution.ISymbolResolver>();
+        resolver.MapSymbolAsync("SPY", "input", "serving", Arg.Any<CancellationToken>())
+            .Returns("spy.us");
+        using var composite = new CompositeHistoricalDataProvider([provider], resolver);
 
         var daily = await composite.GetDailyBarsAsync("SPY", date, date);
         var intraday = await composite.GetAggregateBarsAsync("SPY", DataGranularity.Minute1, date, date);
 
         daily.Should().ContainSingle(bar => bar.Symbol == "SPY" && bar.Source == "serving");
+        daily.Single().PriceBasis.Should().Be(HistoricalPriceBasis.SplitAdjusted,
+            "rebinding a provider alias must preserve the precise financial meaning of the returned prices");
         intraday.Should().ContainSingle(bar => bar.Symbol == "SPY" && bar.Source == "serving");
     }
 
@@ -824,26 +817,23 @@ public sealed class CompositeHistoricalDataProviderTests : IDisposable
         using var cts = new CancellationTokenSource();
         cts.Cancel();
 
-        var resolver = new Mock<Meridian.Infrastructure.Adapters.Core.SymbolResolution.ISymbolResolver>();
-        resolver.Setup(r => r.MapSymbolAsync("SPY", "input", "p1", cts.Token))
+        var resolver = Substitute.For<Meridian.Infrastructure.Adapters.Core.SymbolResolution.ISymbolResolver>();
+        resolver.MapSymbolAsync("SPY", "input", "p1", cts.Token)
             .ThrowsAsync(new OperationCanceledException(cts.Token));
 
         using var composite = new CompositeHistoricalDataProvider(
-            new[] { provider.Object },
-            resolver.Object,
+            new[] { provider },
+            resolver,
             enableRateLimitRotation: false);
 
         var act = () => composite.GetDailyBarsAsync("SPY", null, null, cts.Token);
 
         await act.Should().ThrowAsync<OperationCanceledException>();
-        provider.Verify(
-            p => p.GetDailyBarsAsync(
-                It.IsAny<string>(),
-                It.IsAny<DateOnly?>(),
-                It.IsAny<DateOnly?>(),
-                It.IsAny<CancellationToken>()),
-            Times.Never,
-            "a cancelled canonical lookup must stop the provider chain");
+        _ = provider.DidNotReceive().GetDailyBarsAsync(
+                Arg.Any<string>(),
+                Arg.Any<DateOnly?>(),
+                Arg.Any<DateOnly?>(),
+                Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -851,37 +841,33 @@ public sealed class CompositeHistoricalDataProviderTests : IDisposable
     {
         var bars = CreateBars("SPY", 3);
         var primary = CreateMockProvider("p1", priority: 1);
-        primary.Setup(p => p.GetDailyBarsAsync("SPY", It.IsAny<DateOnly?>(), It.IsAny<DateOnly?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(bars);
+        primary.GetDailyBarsAsync("SPY", Arg.Any<DateOnly?>(), Arg.Any<DateOnly?>(), Arg.Any<CancellationToken>())
+            .Returns(bars);
         var validation = CreateMockProvider("p2", priority: 2);
 
         using var cts = new CancellationTokenSource();
-        var resolver = new Mock<Meridian.Infrastructure.Adapters.Core.SymbolResolution.ISymbolResolver>();
-        resolver.Setup(r => r.MapSymbolAsync("SPY", "input", "p1", cts.Token))
-            .ReturnsAsync("SPY");
+        var resolver = Substitute.For<Meridian.Infrastructure.Adapters.Core.SymbolResolution.ISymbolResolver>();
+        resolver.MapSymbolAsync("SPY", "input", "p1", cts.Token)
+            .Returns("SPY");
         // The caller cancels during the validation lookup. (An OCE thrown while the caller's
         // token is still live is a provider-side failure, not caller cancellation.)
-        resolver.Setup(r => r.MapSymbolAsync("SPY", "input", "p2", cts.Token))
-            .Callback(() => cts.Cancel())
-            .ThrowsAsync(new OperationCanceledException(cts.Token));
+        resolver.MapSymbolAsync("SPY", "input", "p2", cts.Token)
+            .ThrowsAsync(new OperationCanceledException(cts.Token)).AndDoes(_ => cts.Cancel());
 
         using var composite = new CompositeHistoricalDataProvider(
-            new[] { primary.Object, validation.Object },
-            resolver.Object,
+            new[] { primary, validation },
+            resolver,
             enableCrossValidation: true,
             enableRateLimitRotation: false);
 
         var act = () => composite.GetDailyBarsAsync("SPY", null, null, cts.Token);
 
         await act.Should().ThrowAsync<OperationCanceledException>();
-        validation.Verify(
-            p => p.GetDailyBarsAsync(
-                It.IsAny<string>(),
-                It.IsAny<DateOnly?>(),
-                It.IsAny<DateOnly?>(),
-                It.IsAny<CancellationToken>()),
-            Times.Never,
-            "cross-validation must stop when its canonical lookup is cancelled");
+        _ = validation.DidNotReceive().GetDailyBarsAsync(
+                Arg.Any<string>(),
+                Arg.Any<DateOnly?>(),
+                Arg.Any<DateOnly?>(),
+                Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -890,12 +876,12 @@ public sealed class CompositeHistoricalDataProviderTests : IDisposable
         var bars = CreateBars("SPY", 3);
 
         var p1 = CreateMockProvider("p1", priority: 1);
-        p1.Setup(p => p.GetDailyBarsAsync("SPY", It.IsAny<DateOnly?>(), It.IsAny<DateOnly?>(), It.IsAny<CancellationToken>()))
+        p1.GetDailyBarsAsync("SPY", Arg.Any<DateOnly?>(), Arg.Any<DateOnly?>(), Arg.Any<CancellationToken>())
             .ThrowsAsync(new Exception("p1 failed"));
 
         var p2 = CreateMockProvider("p2", priority: 2);
-        p2.Setup(p => p.GetDailyBarsAsync("SPY", It.IsAny<DateOnly?>(), It.IsAny<DateOnly?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(bars);
+        p2.GetDailyBarsAsync("SPY", Arg.Any<DateOnly?>(), Arg.Any<DateOnly?>(), Arg.Any<CancellationToken>())
+            .Returns(bars);
 
         using var composite = CreateComposite(p1, p2);
         var from = new DateOnly(2026, 7, 1);
@@ -916,7 +902,7 @@ public sealed class CompositeHistoricalDataProviderTests : IDisposable
     public async Task GetDailyBarsAsync_RaisesExhaustedProgressEvent_WhenAllProvidersFail()
     {
         var p1 = CreateMockProvider("p1", priority: 1);
-        p1.Setup(p => p.GetDailyBarsAsync("SPY", It.IsAny<DateOnly?>(), It.IsAny<DateOnly?>(), It.IsAny<CancellationToken>()))
+        p1.GetDailyBarsAsync("SPY", Arg.Any<DateOnly?>(), Arg.Any<DateOnly?>(), Arg.Any<CancellationToken>())
             .ThrowsAsync(new Exception("p1 failed"));
 
         using var composite = CreateComposite(p1);
@@ -937,8 +923,8 @@ public sealed class CompositeHistoricalDataProviderTests : IDisposable
         var bars = CreateBars("SPY", 4);
 
         var p1 = CreateMockProvider("p1", priority: 1);
-        p1.Setup(p => p.GetDailyBarsAsync("SPY", It.IsAny<DateOnly?>(), It.IsAny<DateOnly?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(bars);
+        p1.GetDailyBarsAsync("SPY", Arg.Any<DateOnly?>(), Arg.Any<DateOnly?>(), Arg.Any<CancellationToken>())
+            .Returns(bars);
 
         using var composite = CreateComposite(p1);
         var laterSubscriberRan = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -970,26 +956,30 @@ public sealed class CompositeHistoricalDataProviderTests : IDisposable
         }
     }
 
-    private Mock<IHistoricalDataProvider> CreateMockProvider(string name, int priority)
+    // aggregate: also implement IHistoricalAggregateBarProvider. Only the tests that opt in get it,
+    // because the composite routes intraday requests by that interface.
+    private IHistoricalDataProvider CreateMockProvider(string name, int priority, bool aggregate = false)
     {
-        var mock = new Mock<IHistoricalDataProvider>();
-        mock.Setup(p => p.Name).Returns(name);
-        mock.Setup(p => p.DisplayName).Returns(name);
-        mock.Setup(p => p.Description).Returns($"Mock provider {name}");
-        mock.Setup(p => p.Priority).Returns(priority);
-        mock.Setup(p => p.RateLimitDelay).Returns(TimeSpan.Zero);
-        mock.Setup(p => p.MaxRequestsPerWindow).Returns(int.MaxValue);
-        mock.Setup(p => p.RateLimitWindow).Returns(TimeSpan.FromHours(1));
-        mock.Setup(p => p.Capabilities).Returns(HistoricalDataCapabilities.None);
-        mock.Setup(p => p.IsAvailableAsync(It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        var mock = aggregate
+            ? Substitute.For<IHistoricalDataProvider, IHistoricalAggregateBarProvider>()
+            : Substitute.For<IHistoricalDataProvider>();
+        mock.Name.Returns(name);
+        mock.DisplayName.Returns(name);
+        mock.Description.Returns($"Mock provider {name}");
+        mock.Priority.Returns(priority);
+        mock.RateLimitDelay.Returns(TimeSpan.Zero);
+        mock.MaxRequestsPerWindow.Returns(int.MaxValue);
+        mock.RateLimitWindow.Returns(TimeSpan.FromHours(1));
+        mock.Capabilities.Returns(HistoricalDataCapabilities.None);
+        mock.IsAvailableAsync(Arg.Any<CancellationToken>()).Returns(true);
         _mockProviders.Add(mock);
         return mock;
     }
 
-    private static CompositeHistoricalDataProvider CreateComposite(params Mock<IHistoricalDataProvider>[] mocks)
+    private static CompositeHistoricalDataProvider CreateComposite(params IHistoricalDataProvider[] mocks)
     {
         return new CompositeHistoricalDataProvider(
-            mocks.Select(m => m.Object),
+            mocks,
             enableRateLimitRotation: false);
     }
 
