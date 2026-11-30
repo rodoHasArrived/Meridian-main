@@ -160,7 +160,7 @@ public static class IntercompanyAccountingArrangementEndpoints
     }
     private static Task<bool> CanAccessAsync(HttpContext context, ResolvedIntercompanyAccountingArrangementDto row)
         => CanAccessAsync(context, row.OrganizationId, row.PartyOneEntityId, row.PartyTwoEntityId);
-    private static async Task<bool> CanAccessAsync(HttpContext context, Guid organization, Guid first, Guid second)
+    internal static async Task<bool> CanAccessAsync(HttpContext context, Guid organization, Guid first, Guid second)
     {
         if (EndpointAuthorization.HasPermission(context, UserPermission.AdminMaintenance))
             return true;

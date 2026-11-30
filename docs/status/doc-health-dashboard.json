@@ -1,11 +1,11 @@
 {
-  "total_files": 1050,
+  "total_files": 1052,
   "orphaned_count": 383,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 298,
   "health_score": 81,
-  "signal_digest": "sha256:3406130cb3bb38d28706a38e00158d38749227cd202f912a06b57df92792de3b",
+  "signal_digest": "sha256:eb62032750b64a1ef67df2308d922814d44dd99b60d769669c7340b398871a28",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -1265,6 +1265,13 @@
     },
     {
       "path": "docs/adr/035-intercompany-confirmation-cross-company-and-adjustments.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/adr/036-intercompany-amendment-and-renewal-workflow.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
@@ -3071,6 +3078,13 @@
     },
     {
       "path": "docs/generated/database/contracts/ledger-contracts-page-07.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/generated/database/contracts/ledger-contracts-page-08.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",

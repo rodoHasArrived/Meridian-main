@@ -16,7 +16,8 @@ public sealed class IntercompanyObligationMonitorService(
     IEntityLifecycleService lifecycle,
     ILedgerJournalStore journals,
     IIntercompanyAgreementAccessAuthority access,
-    TimeProvider? timeProvider = null) : IIntercompanyObligationMonitorService
+    TimeProvider? timeProvider = null,
+    IIntercompanyProfileCoverageSource? profileCoverage = null) : IIntercompanyObligationMonitorService
 {
     private readonly TimeProvider _clock = timeProvider ?? TimeProvider.System;
 
@@ -166,8 +167,18 @@ public sealed class IntercompanyObligationMonitorService(
             versions.Add(new("entity-lifecycle", entity.ToString("D"), revision?.Revision.ToString(CultureInfo.InvariantCulture) ?? "unknown",
                 revision?.ContentHash ?? Sha256Digest.ComputeUtf8("unknown")));
         }
+        // Accounting profiles that stop covering an active agreement inside the horizon (ADR-036): the days an accrual would refuse.
+        var profileGaps = new List<(Guid LedgerBookId, IntercompanyProfileCoverageGapDto Gap)>();
+        if (profileCoverage is not null)
+            foreach (var book in initialBooks.Where(x => x.FundStructureNodeKind == FundStructureNodeKindDto.Entity)
+                .DistinctBy(x => x.LedgerBookId).OrderBy(x => x.LedgerBookId))
+            {
+                var coverage = await profileCoverage.GetAsync(context, book.LedgerBookId, request.AsOf, horizon, ct).ConfigureAwait(false);
+                profileGaps.AddRange(coverage.Gaps.Select(gap => (book.LedgerBookId, gap)));
+                versions.AddRange(coverage.SourceVersions.Select(source => source with { SourceId = $"{book.LedgerBookId:D}/{source.SourceId}" }));
+            }
         return new(schedule, legal, timelines, coverageEnds, versions.OrderBy(x => x.SourceKind, StringComparer.Ordinal)
-            .ThenBy(x => x.SourceId, StringComparer.Ordinal).ToArray());
+            .ThenBy(x => x.SourceId, StringComparer.Ordinal).ToArray(), profileGaps);
     }
 
     private async Task<AgreementCoverageEnd?> FindCoverageEndAsync(IntercompanyAgreementCallContext context,
@@ -218,6 +229,22 @@ public sealed class IntercompanyObligationMonitorService(
                 AgreementVersion: coverageEnd.AgreementVersion, DrillThrough: AgreementRoute(detail.AgreementId))
             { DueDate = coverageEnd.Date });
         }
+        foreach (var detail in observation.Agreements.Values)
+            foreach (var proposal in detail.Proposals.Where(x => x.Action != IntercompanyAgreementActionDto.Activate &&
+                x.State is IntercompanyAgreementProposalStateDto.Draft or IntercompanyAgreementProposalStateDto.Submitted))
+                findings.Add(new("intercompany.agreement.amendment-pending", "Info",
+                    $"{detail.Name} has a {proposal.State.ToString().ToLowerInvariant()} {(proposal.Action == IntercompanyAgreementActionDto.Terminate ? "termination" : "amendment")} awaiting legal review.",
+                    AgreementId: detail.AgreementId, AgreementVersion: proposal.BaseAgreementVersion, DrillThrough: AgreementRoute(detail.AgreementId))
+                { DueDate = proposal.Action == IntercompanyAgreementActionDto.Terminate ? proposal.Draft.TerminationEffectiveDate : proposal.Draft.EffectiveFrom });
+        foreach (var (bookId, gap) in observation.ProfileGaps)
+            findings.Add(new("intercompany.profile.coverage-gap", "Warning", gap.Reason switch
+            {
+                "repin-required" => $"{gap.ArrangementReference} ({gap.TemplateKind}) pins agreement version {gap.PinnedAgreementVersion}, but version {gap.LegalAgreementVersion} applies from {gap.From:yyyy-MM-dd} through {gap.Through:yyyy-MM-dd}; draft re-pinned profile revisions.",
+                "ambiguous-profile" => $"{gap.ArrangementReference} ({gap.TemplateKind}) has more than one approved revision for {gap.From:yyyy-MM-dd} through {gap.Through:yyyy-MM-dd}; accruals refuse those days.",
+                _ => $"{gap.ArrangementReference} ({gap.TemplateKind}) has no approved revision for {gap.From:yyyy-MM-dd} through {gap.Through:yyyy-MM-dd}; accruals refuse those days."
+            }, AgreementId: gap.AgreementId, AgreementVersion: gap.LegalAgreementVersion, LedgerBookId: bookId,
+                DrillThrough: AgreementRoute(gap.AgreementId) + "&intent=repin")
+            { DueDate = gap.From });
         foreach (var row in schedule.Rows)
         {
             if (!row.MappingVerified)
@@ -285,6 +312,7 @@ public sealed class IntercompanyObligationMonitorService(
         IReadOnlyDictionary<Guid, IntercompanyAgreementDetailDto> Agreements,
         IReadOnlyDictionary<Guid, EntityLifecycleRevisionDto?> Lifecycle,
         IReadOnlyList<AgreementCoverageEnd> CoverageEnds,
-        IReadOnlyList<IntercompanyObligationSourceVersionDto> Versions);
+        IReadOnlyList<IntercompanyObligationSourceVersionDto> Versions,
+        IReadOnlyList<(Guid LedgerBookId, IntercompanyProfileCoverageGapDto Gap)> ProfileGaps);
     private sealed record AgreementCoverageEnd(Guid AgreementId, int AgreementVersion, DateOnly Date);
 }

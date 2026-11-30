@@ -12,6 +12,7 @@ import { IntercompanyAgreementEditor, agreementTypes, newAgreementDraft, typeLab
 import { ContractualDatePreview, StructuredTermsSummary } from "@/components/accounting/intercompany-structured-terms-summary";
 import { ExternalLegalReviewFields, ExternalLegalReviewReceipt, isCompleteExternalReview, newExternalReviewInput } from "@/components/accounting/intercompany-external-review";
 import { IntercompanyAgreementJournals } from "@/components/accounting/intercompany-agreement-journals";
+import { ProfileRepinPanel, ProposalFieldChanges } from "@/components/accounting/intercompany-amendment-tools";
 import * as api from "@/lib/api/intercompany-agreements.api";
 import type { AgreementMutation } from "@/lib/api/intercompany-agreements.api";
 import { ApiError } from "@/lib/api-errors";
@@ -26,7 +27,8 @@ const span = (draft: AgreementDraft) => draft.action === "Terminate" ? `Terminat
 type Services = typeof api;
 type Editor = { agreementId: string; proposalId: string; initial: AgreementDraft; mutation: "create" | "propose" | "save"; fixedIdentity: boolean };
 
-export function IntercompanyAgreementsPanel({ initialEntityId = "", initialAgreementId, initialLedgerBookId, services = api }: { initialEntityId?: string; initialAgreementId?: string | null; initialLedgerBookId?: string; services?: Services }) {
+/** <c>initialIntent</c> comes from an obligation finding: <c>amend</c> opens a pre-filled amendment draft, <c>repin</c> focuses profile re-pinning. */
+export function IntercompanyAgreementsPanel({ initialEntityId = "", initialAgreementId, initialLedgerBookId, initialIntent, services = api }: { initialEntityId?: string; initialAgreementId?: string | null; initialLedgerBookId?: string; initialIntent?: string | null; services?: Services }) {
   const id = useId();
   const [entity, setEntity] = useState(initialEntityId);
   const [asOf, setAsOf] = useState(today);
@@ -49,6 +51,7 @@ export function IntercompanyAgreementsPanel({ initialEntityId = "", initialAgree
   const lifecycle = useRef<AbortController | null>(null);
   const detailRequest = useRef<AbortController | null>(null);
   const lastCommand = useRef<{ key: string; command: AgreementCommand } | null>(null);
+  const intentApplied = useRef(false);
 
   useEffect(() => {
     const controller = new AbortController(); lifecycle.current = controller;
@@ -129,6 +132,15 @@ export function IntercompanyAgreementsPanel({ initialEntityId = "", initialAgree
     setEditor({ agreementId: detail!.agreementId, proposalId: crypto.randomUUID(), mutation: "propose", fixedIdentity: true,
       initial: { ...source.terms, action, effectiveFrom: query.asOf ?? asOf, terminationEffectiveDate: action === "Terminate" ? query.asOf ?? asOf : null } });
   }
+  // A "Start amendment" action from an obligation finding opens the pre-filled draft once, only where amending is allowed.
+  const proposeRef = useRef(propose);
+  proposeRef.current = propose;
+  useEffect(() => {
+    if (intentApplied.current || initialIntent !== "amend" || !detail || detail.agreementId !== initialAgreementId || editor) return;
+    intentApplied.current = true;
+    if (detail.capabilities.canAmend && !proposal) proposeRef.current("Amend");
+    else setMessage(proposal ? "This agreement already has a pending proposal; review it below instead of starting another." : detail.capabilities.blockingReason ?? "You cannot draft an amendment for this agreement.");
+  }, [initialIntent, detail, initialAgreementId, editor, proposal]);
   return <Card id="configure-section-agreements" className="panel-surface configure-anchor scroll-mt-20" role="region" aria-label="Intercompany agreements">
     <CardHeader><CardTitle>Intercompany agreements</CardTitle><CardDescription>Review the terms and evidence behind activity between two legal entities. Approved revisions remain attached to historical journals.</CardDescription></CardHeader>
     <CardContent className="space-y-4">
@@ -184,6 +196,7 @@ export function IntercompanyAgreementsPanel({ initialEntityId = "", initialAgree
           <h4 className="font-semibold">{typeLabel(proposal.action)} proposal · {proposal.state}</h4><p className="text-sm">{span(proposal.draft)} · Base version {text(proposal.baseAgreementVersion)}</p>
           <TermsSummary draft={proposal.draft} />
           <p className="text-sm">Authors: {proposal.authors.join(", ")} · Submitted by {text(proposal.submitter)} at {text(proposal.submittedAtUtc)}</p>
+          {services.getIntercompanyAgreementProposalChanges ? <ProposalFieldChanges agreementId={detail.agreementId} proposal={proposal} load={services.getIntercompanyAgreementProposalChanges} /> : null}
           <TechnicalDetails label="Compare proposed and applicable terms"><FormGrid columns={2}><div><h5 className="font-semibold">Applicable version {detail.applicableRevision?.agreementVersion ?? "none"}</h5>{detail.applicableRevision ? <TermsSummary draft={detail.applicableRevision.terms} /> : null}</div><div><h5 className="font-semibold">Proposed revision</h5><TermsSummary draft={proposal.draft} /></div></FormGrid></TechnicalDetails>
           {!editor ? <>
             <FormRow label="Review decision rationale" labelFor={`${id}-rationale`}><Input id={`${id}-rationale`} value={rationale} disabled={busy} onChange={event => setRationale(event.target.value)} /></FormRow>
@@ -196,6 +209,7 @@ export function IntercompanyAgreementsPanel({ initialEntityId = "", initialAgree
             </div>
           </> : null}
         </div> : null}
+        {services.draftIntercompanyProfileRepins && detail.latestApprovedVersion ? <ProfileRepinPanel key={`${detail.agreementId}:${detail.aggregateVersion}`} detail={detail} draft={services.draftIntercompanyProfileRepins} disabled={busy || Boolean(editor)} focus={initialIntent === "repin" && detail.agreementId === initialAgreementId} /> : null}
         <TechnicalDetails label="Approved revision timeline and evidence"><div className="space-y-4">{detail.revisions.length === 0 ? <p className="text-sm">No approved revisions.</p> : detail.revisions.map(revision => <RevisionSummary key={revision.agreementVersion} revision={revision} />)}</div></TechnicalDetails>
         <TechnicalDetails label="Agreement audit history"><ol className="space-y-2 text-sm">{detail.history.map(event => <li key={event.eventId}>{event.recordedAtUtc} · {typeLabel(event.action)} · {event.actor} · version {event.aggregateVersion}{event.rationale ? ` · ${event.rationale}` : ""}{event.migrationWarnings?.length ? <div className="mt-1 text-warning"><p>Recorded lifecycle migration warnings</p><ul className="list-disc pl-5">{event.migrationWarnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul></div> : null}{event.snapshot ? <TechnicalDetails label={`Inspect ${typeLabel(event.action)} snapshot`}><TermsSummary draft={event.snapshot} /></TechnicalDetails> : null}</li>)}</ol></TechnicalDetails>
         <IntercompanyAgreementJournals key={detail.agreementId} agreementId={detail.agreementId} asOf={detail.asOf} initialLedgerBookId={initialLedgerBookId} load={services.getIntercompanyAgreementJournalLines} />

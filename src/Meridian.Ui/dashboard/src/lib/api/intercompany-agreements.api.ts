@@ -34,3 +34,11 @@ export function previewIntercompanyAgreementSchedule(agreementId: string, query:
   if (query.proposalId) parameters.set("proposalId", query.proposalId);
   return apiGetJson<import("@/types/intercompany-agreements").AgreementSchedulePreview>(`${detailPath(agreementId)}/schedule?${parameters}`, authoritative(options));
 }
+
+// Amendment workflow (ADR-036): field-level changes of a proposal and drafting re-pinned accounting profile revisions.
+export function getIntercompanyAgreementProposalChanges(agreementId: string, proposalId: string, options: ApiRequestOptions = {}) {
+  return apiGetJson<import("@/types/intercompany-amendments").AgreementProposalChanges>(`${detailPath(agreementId)}/proposals/${encodeURIComponent(proposalId)}/changes`, authoritative(options));
+}
+export function draftIntercompanyProfileRepins(agreementId: string, request: { requestId: string; agreementVersion: number; reason: string }, options: ApiRequestOptions = {}) {
+  return apiPostJson<import("@/types/intercompany-amendments").ProfileRepinResult>(`${detailPath(agreementId)}/profile-repins`, request, authoritative(options));
+}

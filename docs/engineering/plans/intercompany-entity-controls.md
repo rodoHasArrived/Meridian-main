@@ -282,6 +282,21 @@ Daily compounding and compounding that differs from the schedule frequency remai
 
 Management-fee schedules follow once governed fee drafting is composed on main.
 
+## Amendment and renewal workflow (2026-11-30)
+
+ADR-036 and `DEC-IC-AMEND-001` (proposed) connect obligation findings to the fix. Roadmap row: `W12-ICAMEND-001`.
+
+| Step | What it does | Where |
+|---|---|---|
+| Start amendment | Expiring and expired-exposure findings open the existing pre-filled amendment draft; open proposals surface as `intercompany.agreement.amendment-pending` | Browser obligation monitor and agreements panel (`intent=amend`); desktop workspace |
+| Changed fields | Field-level changes of a proposal against its base version, from `IntercompanyAgreementTermsComparer` | `GET …/intercompany-agreements/{id}/proposals/{proposalId}/changes` |
+| Profile coverage | Days an active agreement has no single approved profile revision pinned to the version in force (`repin-required`, `no-approved-profile`, `ambiguous-profile`); reported in the monitor as `intercompany.profile.coverage-gap` | `IntercompanyAmendmentService`, `GET /api/ledger/intercompany/profile-coverage` |
+| Re-pin drafts | One action drafts a successor revision for every dependent profile; never submits or approves | `POST …/intercompany-agreements/{id}/profile-repins` |
+| Tenant horizon | Maker-checker default expiry horizon, append-only in ledger migration 088; an explicit request still wins | `IntercompanyObligationHorizonService`, `/api/ledger/intercompany/obligation-horizon` |
+
+Not in this slice: a WPF accounting-profile editor, automatic re-pinning on legal approval, and renewals that change
+parties.
+
 ## Verification record (2026-11-14)
 
 This records development verification for `W12-ICAGREE-001`, `W12-ENTITY-001`, `W12-ICPAIR-001`

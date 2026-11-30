@@ -85,6 +85,7 @@ Snapshot date: 2026-11-25
 | W12-FINRPT-001 | Ledger-backed financial statement control pack | planned | green | medium | Accounting and Ledger |
 | W12-ICACCRUAL-001 | Governed intercompany loan-interest accrual from structured terms | ready_for_acceptance | green | high | Accounting and Ledger |
 | W12-ICAGREE-001 | Intercompany accounting profiles and legacy attribution | accepted | green | high | Accounting and Ledger |
+| W12-ICAMEND-001 | Intercompany amendment and renewal workflow from obligation findings | in_progress | green | medium | Accounting and Ledger |
 | W12-ICCOMPOUND-001 | Periodic compounding of governed intercompany interest on posted accruals | ready_for_acceptance | green | medium | Accounting and Ledger |
 | W12-ICCONFIRM-001 | Reciprocal intercompany balance confirmation, advisory | accepted | green | high | Accounting and Ledger |
 | W12-ICFEE-001 | Governed fixed intercompany management fees from declared terms | ready_for_acceptance | green | high | Accounting and Ledger |

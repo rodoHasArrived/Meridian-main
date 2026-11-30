@@ -3697,6 +3697,59 @@ items:
       - type: test
         path: tests/Meridian.Ui.Tests/Services/IntercompanyBalanceConfirmationWorkspaceTests.cs
     last_reviewed: 2026-11-25
+  - id: W12-ICAMEND-001
+    title: Intercompany amendment and renewal workflow from obligation findings
+    wave: W12
+    stage_gates:
+      - AccountingRecords
+    workspace:
+      - Accounting
+    owner_lane: Accounting and Ledger
+    status: in_progress
+    health: green
+    priority: medium
+    evidence_posture: partial
+    status_note: "First increment implemented on the P3 branch: finding actions, field-level proposal changes, accounting profile coverage gaps, re-pinned profile drafts and a reviewed per-tenant expiry horizon in both workstations. DEC-IC-AMEND-001 is proposed and awaits owner acceptance. Synthetic evidence only."
+    decision_ids:
+      - DEC-IC-AMEND-001
+    pr_references: []
+    status_detail: docs/adr/036-intercompany-amendment-and-renewal-workflow.md
+    exit_criteria:
+      - Expiring and expired-exposure findings open a pre-filled amendment draft in both workstations; nothing is saved or submitted until the operator does so, and an open proposal is reported as an advisory amendment-pending finding.
+      - A pending proposal's field-level changes against its base version are listed from one shared comparer in both workstations.
+      - For a ledger book and window, the days on which an active agreement has no single approved accounting profile revision pinned to the version in force are listed by reason, and the monitor reports those within its horizon as advisory findings.
+      - After legal approval, one action drafts a re-pinned successor revision for every dependent profile; submitted, open-draft and retired profiles are skipped with a reason, every profile must be within the operator's grants first, a retry returns the same drafts, and nothing is submitted or approved.
+      - A tenant default expiry horizon is proposed by one operator and approved by another, retained append-only, and used only when a request names no horizon; without an active setting the default stays 30 days.
+    source_modules:
+      - SRC-CONTRACTS
+      - SRC-DESIGN-FINANCIAL-OPERATIONS
+      - SRC-STORAGE
+      - SRC-UI-SHARED
+      - SRC-UI-SERVICES
+      - SRC-WPF
+      - SRC-UI-DASHBOARD
+    diagrams:
+      - DIA-ASSURANCE-LOOP
+    evidence:
+      - type: document
+        path: docs/adr/036-intercompany-amendment-and-renewal-workflow.md
+      - type: source
+        path: src/Meridian.FinancialOperations/Intercompany/IntercompanyAmendmentService.cs
+      - type: source
+        path: src/Meridian.FinancialOperations/Intercompany/IntercompanyObligationHorizonService.cs
+      - type: source
+        path: src/Meridian.Storage/Ledger/Migrations/V_ledger_088__intercompany_obligation_horizon_settings.sql
+      - type: source
+        path: src/Meridian.Ui.Shared/Endpoints/IntercompanyAmendmentEndpoints.cs
+      - type: source
+        path: src/Meridian.Ui/dashboard/src/components/accounting/intercompany-amendment-tools.tsx
+      - type: source
+        path: src/Meridian.Wpf/Views/IntercompanyAgreementsControl.xaml
+      - type: test
+        path: tests/Meridian.Tests/FinancialOperations/Intercompany/IntercompanyAmendmentServiceTests.cs
+      - type: test
+        path: tests/Meridian.Ui.Tests/Services/IntercompanyAgreementWorkspaceTests.Amendments.cs
+    last_reviewed: 2026-11-30
   - id: W12-ICFLOAT-001
     title: Floating-rate intercompany loan interest from reviewed fixings
     wave: W12

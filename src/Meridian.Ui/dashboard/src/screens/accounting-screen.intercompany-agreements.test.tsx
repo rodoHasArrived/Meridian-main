@@ -178,3 +178,16 @@ it("keeps the open agreement and its typed rationale when the header refresh re-
   expect(screen.getByLabelText("Review decision rationale")).toHaveValue("Reviewed signed terms");
   expect(source.getIntercompanyAgreement).toHaveBeenCalledTimes(1);
 });
+
+it("opens a pre-filled amendment draft once when an obligation finding links here with intent=amend", async () => {
+  const approved = { agreementId: detail.agreementId, agreementVersion: 1, action: "Activate" as const, terms: draft, proposalId: "approved", payloadHash: "hash-1",
+    authors: ["author"], submitter: "author", approver: "reviewer", approvedAtUtc: "2026-01-02T00:00:00Z", rationale: "Reviewed" };
+  const active: AgreementDetail = { ...detail, effectiveStatus: "Active", latestApprovedVersion: 1, applicableRevision: approved, revisions: [approved], proposals: [],
+    capabilities: { ...detail.capabilities, canAmend: true } };
+  const source = { ...services(active), draftIntercompanyProfileRepins: vi.fn() };
+  render(<IntercompanyAgreementsPanel services={source} initialAgreementId={active.agreementId} initialIntent="amend" />);
+  const editor = await screen.findByRole("form", { name: "Amend agreement draft" });
+  expect(within(editor).getByDisplayValue("Operating loan")).toBeVisible();
+  expect(source.mutateIntercompanyAgreement).not.toHaveBeenCalled();
+  expect(source.draftIntercompanyProfileRepins).not.toHaveBeenCalled();
+});
