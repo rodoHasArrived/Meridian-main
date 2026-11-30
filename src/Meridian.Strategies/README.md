@@ -55,15 +55,43 @@ before mutation, retain existing maker-checker rules, and fail closed if configu
 cannot be read. No attestation grants waiver, supersession, material-break suppression or sign-off.
 
 `LiveRunMetricsTracker` uses the `BacktestMetricsEngine` formulas (geometric annualisation over the session's start-to-end interval, sample-deviation Sharpe, losing-day Sortino); a run with no losing day reports Sortino 0 so persisted metrics stay finite, and annualised return is capped at 1e12.
+Its daily snapshots take long and short market value (and margin balance) from the run's account snapshots, as the backtest engine does, so a long $100k / short $60k book reports $100k and -$60k rather than the $40k net that equity minus cash gave; the net figure is only a fallback when no account snapshot is supplied. The live account snapshot sorts positions by exact quantity, so a fractional short counts as short.
+
+A paper run with a fund account observes that scoped account: a Designer paper run reads its own
+durable paper session, and other scoped paper runs read their account partition. Its strategy and
+metrics see that account's cash, accounting equity and positions, with native position evidence.
+Any other live or paper run values itself from its own `LiveRunBook`, not from the portfolio it
+trades against, which the host shares with other runs, manual orders and holdings that predate the
+run. The book starts with the shared portfolio's value at launch, then moves only with the run's
+fills (contract multiplier and percent-of-par sizing included), commissions and financing charges,
+and marks the run's positions at the feed price (the last fill price when the feed has none). Daily
+snapshots, positions, final equity and P&L come from the book. On its first activation, the run's
+strategy trades against the same book: `Cash`, `PortfolioValue`, `Positions`, `Accounts` and
+`IExecutionContext.Portfolio` report the run's own capital and holdings, so percent-of-capital
+sizing uses the run's capital and a holding that is not the run's is not visible to it. The run
+book's buying power is its cash; it has no margin model. A run that has been active before (an
+open run recovered after a host restart, or a paused run restored) keeps the shared-portfolio view:
+its earlier fills are not retained, so a new book would show it holding nothing it bought and it
+could buy again. Its metrics book starts at that activation. Order routing, pre-trade risk and the
+OMS still use the shared portfolio.
 
 Live/paper finalization records financing as `Unavailable` until an explicit complete allocation
 ties account charges to the run. The context's private ledger and an account's expense balance do
 not establish that allocation. `BacktestEngineMetadata.FinancingCoverageStatus` and nullable
 `RunAttributedMarginInterest` survive durable history and the execution, portfolio and comparison
-read models; `Available` with `0` differs from `Unavailable` with `null`. Existing decimal
-`TotalMarginInterest` remains a compatibility placeholder when coverage is unavailable, and gross
-P&L financing decomposition is provisional. Continuity and comparison reads expose a financing
-review warning/incomplete cash-flow coverage. No shared account charge is assigned to every run.
+read models; `Available` with `0` differs from `Unavailable` with `null`. The stored
+`BacktestMetrics.TotalMarginInterest` decimal remains a compatibility placeholder when coverage is
+unavailable, and gross P&L financing decomposition is provisional, but the read models no longer
+pass that placeholder on: the run summaries' `TotalMarginInterest`, `PortfolioSummary.Financing`,
+and the fund and accounting financing totals built from them are `null` when coverage is
+unavailable (a total is `null` if any contributing run is), and the WPF and browser workstations
+show "Unavailable" rather than $0. A Designer paper run is measured: every charge retained on its
+own paper session is the run's: the session's cash pays it (so the observed equity includes it),
+and it is recorded as a `MarginInterestCashFlow`, and the total is reported as `Available` (zero when the session has none).
+The session is read at each day end and again when the run finishes; if it cannot be read then,
+coverage stays `Unavailable`. Runs without their own session (live broker runs, paper runs on the
+shared account) stay `Unavailable`. Continuity and comparison reads expose a financing review
+warning/incomplete cash-flow coverage for them. No shared account charge is assigned to every run.
 Legacy and backtest results with no coverage declaration retain an unassessed null status.
 
 A live session books a strategy fill only at the price the execution report states. A fill report
@@ -109,6 +137,13 @@ Portfolio position read models carry shared mark-freshness assessments. A positi
 sign policy) and no accrual or coupon receipt is generated; the retired `> 1 means percent` guess is
 gone. Accounting-slice membership comes from the catalog's explicit disposition, so StructuredNote,
 which is outside the slice, cannot reach bond posting through its `FixedIncome` taxonomy.
+
+The declared coupon type dispatches through `SecurityEconomicDispositions` (Contracts) under its
+accounting-accrual consumer (review A3, 2026-11-25). A structure the table blocks, such as floating
+without reset terms, step, inflation-linked, or a type the table does not list, raises that row's
+typed High issue (`SM_COUPON_STRUCTURE_UNSUPPORTED` for step, inflation-linked and unlisted
+types), and no accrual or receipt is generated. Previously only floating coupons were refused, and other unsupported types could pass
+coverage and then accrue zero.
 
 ## Reconciliation source lineage
 
@@ -516,3 +551,13 @@ mixed or missing run history stays unavailable. Clearly attributed sibling-run h
 relabeled as this run. Legacy snapshots keep their missing receipt, and no ticker lookup repairs
 missing accounting identity. A variation-margin future without a journal position footprint keeps
 its ledger-side native measurement unavailable; these reads never invent memo or money journals.
+
+## Period-correct accrual (PR #3757)
+
+`SecurityMasterAccountingEventSourceAdapter` takes an optional `ISecurityTermsValidTimeReader` and
+reads the terms valid on the period's last day (`PeriodEnd` is exclusive). When those economics equal
+the latest recorded economics, it reads the projection row as before and only attaches
+`SecurityAccountingTermsValidity`. If different economics took effect inside the period,
+`SecurityMasterAccountingEventService` raises `SM_TERMS_CHANGED_IN_PERIOD` (Medium); the period is not
+split. `CrossStrategyExposureReport.IssuerConcentration` carries ADR-033 issuer concentration when the
+host composes it.

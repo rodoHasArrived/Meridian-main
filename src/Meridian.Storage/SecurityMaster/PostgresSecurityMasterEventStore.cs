@@ -118,13 +118,16 @@ public sealed class PostgresSecurityMasterEventStore : ISecurityMasterEventStore
             command.Parameters.AddWithValue("payload_version", payloadDescriptor.PayloadVersion);
 
             await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+
+            // Review A4: the change record commits with the event, from every write origin.
+            await PostgresSecurityMasterChangeOutbox.InsertAsync(connection, transaction, _options.Schema, @event, ct).ConfigureAwait(false);
         }
     }
 
     public async Task<IReadOnlyList<SecurityMasterEventEnvelope>> LoadAsync(Guid securityId, CancellationToken ct = default)
     {
-        await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
-        await using var command = connection.CreateCommand();
+        await using var lease = await PostgresSecurityMasterMutation.OpenConnectionAsync(_options, ct).ConfigureAwait(false);
+        await using var command = lease.Connection.CreateCommand();
         command.CommandText =
             $"""
             select global_sequence,
@@ -551,6 +554,15 @@ public sealed class PostgresSecurityMasterEventStore : ISecurityMasterEventStore
         }
 
         await using var transaction = await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
+        // Migration 074 makes corporate_actions append-only. This maintenance transaction is the one
+        // sanctioned exception: the switch lets it change ONLY event_type and economic_fingerprint.
+        await using (var enable = connection.CreateCommand())
+        {
+            enable.Transaction = transaction;
+            enable.CommandText = "set local meridian.corporate_action_normalization = 'on';";
+            await enable.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        }
+
         foreach (var rename in renames)
         {
             var actions = await LoadCorporateActionsForNormalizationAsync(

@@ -2,11 +2,21 @@
 
 # `security-master-contracts` data objects - page 3 of 8
 
-Objects 161-240 of 615. References crossing pages remain available in the dependency manifest.
+Objects 161-240 of 631. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% security-master-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_SecurityMaster_DayCountConvention["DayCountConvention"] {
+    }
+    class Meridian_Contracts_SecurityMaster_DayCountConventions["DayCountConventions"] {
+    }
+    class Meridian_Contracts_SecurityMaster_DayCountPeriodContext["DayCountPeriodContext"] {
+        +Func~DateOnly__bool~? IsBusinessDay
+        +int? PeriodsPerYear
+        +IReadOnlyList~DayCountReferencePeriod~ ReferencePeriods
+        +DateOnly? TerminationDate
+    }
     class Meridian_Contracts_SecurityMaster_DayCountReferencePeriod["DayCountReferencePeriod"] {
         +DateOnly End
         +DateOnly Start
@@ -149,6 +159,7 @@ classDiagram
         +IReadOnlyList~string~ Errors
         +int FactsStored
         +int FilersProcessed
+        +int IssuersLinked
         +int SecuritiesAmended
         +int SecuritiesCreated
         +int SecuritiesSkipped
@@ -293,6 +304,8 @@ classDiagram
     }
     class Meridian_Contracts_SecurityMaster_ISecurityResolver["ISecurityResolver"] {
     }
+    class Meridian_Contracts_SecurityMaster_ISecurityTermsValidTimeReader["ISecurityTermsValidTimeReader"] {
+    }
     class Meridian_Contracts_SecurityMaster_ISecurityTradingParametersQueryService["ISecurityTradingParametersQueryService"] {
     }
     class Meridian_Contracts_SecurityMaster_ISecurityUnderlyingGraphStore["ISecurityUnderlyingGraphStore"] {
@@ -337,6 +350,10 @@ classDiagram
         +string Reason
     }
     class Meridian_Contracts_SecurityMaster_InstrumentTypeDescriptorLabelField["InstrumentTypeDescriptorLabelField"] {
+    }
+    class Meridian_Contracts_SecurityMaster_Iso4217Currencies["Iso4217Currencies"] {
+        +FrozenSet~string~ Codes
+        +FrozenSet~string~ MarketExtensions
     }
     class Meridian_Contracts_SecurityMaster_IssueOtcMarginCallRequest["IssueOtcMarginCallRequest"] {
         +DateOnly? DueOn
@@ -386,42 +403,7 @@ classDiagram
         +Guid SecurityId
         +decimal UpfrontPayment
     }
-    class Meridian_Contracts_SecurityMaster_OfferCorporateActionTerms["OfferCorporateActionTerms"] {
-        +string EventType
-        +DateOnly? ExpiryDate
-        +bool? IsPartial
-        +bool? IsVoluntary
-        +decimal? OfferPricePerUnit
-    }
-    class Meridian_Contracts_SecurityMaster_OperatorOverrideDecisionRequest["OperatorOverrideDecisionRequest"] {
-        +string? Comment
-        +SecurityOverrideApprovalStatusDto Decision
-    }
-    class Meridian_Contracts_SecurityMaster_OperatorOverridesDto["OperatorOverridesDto"] {
-        +SecurityOverrideApprovalStatusDto ApprovalStatus
-        +IReadOnlyList~SecurityOverrideAuditEntryDto~ AuditTrail
-        +string? ReasonCode
-        +DateTimeOffset? ReviewedAt
-        +string? ReviewedBy
-        +Guid SecurityId
-        +DateTimeOffset UpdatedAt
-        +string UpdatedBy
-        +IReadOnlyDictionary~string__string~ Values
-    }
-    class Meridian_Contracts_SecurityMaster_OperatorOverridesPatchRequest["OperatorOverridesPatchRequest"] {
-        +string? ReasonCode
-        +IReadOnlyList~string~? RemoveKeys
-        +IReadOnlyDictionary~string__string~? SetValues
-    }
-    class Meridian_Contracts_SecurityMaster_OtcAuctionSettlementData["OtcAuctionSettlementData"] {
-        +DateOnly AuctionDate
-        +string AuctionReference
-        +Guid CreditEventId
-        +string Currency
-        +decimal FinalPricePercent
-        +decimal SettlementAmount
-        +int SettlementScale
-    }
+    Meridian_Contracts_SecurityMaster_DayCountPeriodContext --> Meridian_Contracts_SecurityMaster_DayCountReferencePeriod
     Meridian_Contracts_SecurityMaster_DeclaredScheduleRefusal --> Meridian_Contracts_SecurityMaster_DeclaredScheduleRefusalCode
     Meridian_Contracts_SecurityMaster_DeclaredScheduleResolution --> Meridian_Contracts_SecurityMaster_DeclaredScheduleRefusal
     Meridian_Contracts_SecurityMaster_DeclaredScheduleResolution --> Meridian_Contracts_SecurityMaster_DeclaredScheduleStatus

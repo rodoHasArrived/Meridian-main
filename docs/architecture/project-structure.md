@@ -49,6 +49,7 @@ tests, automation, docs, design-system assets, and generated artifacts.
 | `src/Meridian.IbApi.SmokeStub/` | Active source code | Local Interactive Brokers API stub used by the IB adapter smoke build |
 | `src/Meridian.Ui/dashboard/` | Active source code | Browser operator workstation for the canonical seven roots and W1-W5 accounting, reporting, private-capital, and multi-asset operational-record workflows |
 | `src/Meridian.Ui.Services/`, `src/Meridian.Ui.Shared/` | Active source code | Shared UI services, endpoints, and read models for accounting configuration, private-capital drill-through, report packs, auth/session adapters, and browser/WPF workflow parity |
+| `src/Meridian.Workstation.Abstractions/` | Active source code | ASP.NET-free workstation seams (DTOs, the tenant-context interface, shared JSON contexts) used by `Meridian.Ui.Shared`, the domain services extracted from it, and the WPF host; Phase 1a of the [UI shared decomposition plan](../engineering/plans/ui-shared-decomposition-plan.md) |
 | `src/Meridian.Wpf/` | Active source code | Active desktop shell for operator workflows, Accounting Configure, shared private-capital ledger evidence, report-pack readiness, and multi-asset operational-record views |
 
 ### Browser Workstation Folder

@@ -9,7 +9,7 @@ using Meridian.Ledger;
 using Meridian.Storage.Ledger;
 using Meridian.Ui.Shared.Services;
 using Microsoft.Extensions.Logging.Abstractions;
-using Moq;
+using NSubstitute;
 using Xunit;
 using DomainLedger = Meridian.Ledger.Ledger;
 
@@ -205,7 +205,9 @@ public sealed partial class RecurringJournalCalculationTests : IDisposable
         await SeedAsync(FixedAssetDepreciationCalculation.CalculationKind, new());
         var fixture = await CreateFixtureAsync(assets: register);
 
-        await fixture.Runner.RunDueAsync(Due(FebruaryEnd));
+        var firstRun = await fixture.Runner.RunDueAsync(Due(FebruaryEnd));
+        // A saved draft is not enough: the occurrence must also accept the draft's provenance.
+        firstRun.Should().HaveCount(2).And.OnlyContain(result => result.State == AutomatedJournalScheduleStateDto.DraftReady);
         await (await CreateFixtureAsync(assets: register)).Runner.RunDueAsync(Due(FebruaryEnd).AddHours(1));
 
         var drafts = await fixture.Drafts.ListAsync(Fund, Book);
@@ -249,7 +251,7 @@ public sealed partial class RecurringJournalCalculationTests : IDisposable
             new(Guid.NewGuid(), purchase, At(new(2026, 1, 10)), LedgerAccounts.Cash, 0m, 108_000m, "Buy EUR")
         ]));
         // A EUR security bought at par and marked up in USD: a price move, not an FX exposure.
-        var security = LedgerAccounts.Securities("SAP");
+        var security = LedgerAccounts.Securities(LedgerSecurityKey.Unresolved("SAP"));
         var buy = Guid.NewGuid();
         _ledger.Post(new JournalEntry(buy, At(new(2026, 1, 12)), "Buy SAP",
         [
@@ -401,7 +403,7 @@ public sealed partial class RecurringJournalCalculationTests : IDisposable
     public async Task FxRevaluation_SecurityWhoseTickerIsItsCurrency_IsNotTreatedAsCash()
     {
         // A security with the ticker "EUR" and EUR legs is still an instrument, not EUR cash.
-        var security = LedgerAccounts.Securities("EUR");
+        var security = LedgerAccounts.Securities(LedgerSecurityKey.Unresolved("EUR"));
         _ledger.PostLines(At(new(2026, 1, 10)), "Buy EUR-ticker security",
         [
             (security, 108_000m, 0m, null, new LedgerEntryCurrency("EUR", "USD", 100_000m, 0m, 1.08m)),
@@ -419,14 +421,14 @@ public sealed partial class RecurringJournalCalculationTests : IDisposable
     public async Task FixedIncome_LotAtAPoolFactorBelowOne_IsRefused()
     {
         var position = Guid.NewGuid();
-        var store = new Mock<ILedgerJournalStore>(MockBehavior.Strict);
-        store.Setup(value => value.ListOpenTaxLotsByAssetScopeAsync(Book, SecurityId, position, JanuaryEnd, It.IsAny<CancellationToken>()))
-            .ReturnsAsync([new LedgerTaxLotRecord(Guid.NewGuid(), Book, LedgerAccounts.Securities(Ticker), "lot-factored",
+        var store = Substitute.For<ILedgerJournalStore>();
+        store.ListOpenTaxLotsByAssetScopeAsync(Book, SecurityId, position, JanuaryEnd, Arg.Any<CancellationToken>())
+            .Returns([new LedgerTaxLotRecord(Guid.NewGuid(), Book, LedgerAccounts.Securities(LedgerSecurityKey.Unresolved(Ticker)), "lot-factored",
                 new DateOnly(2025, 12, 31), 8m, 8m, 100m, "USD", Registered, Registered,
                 SecurityId: SecurityId, BookPositionId: position, OriginalFace: 800m, BookedFactor: 0.8m, ParBasis: 100m)]);
-        var inputs = new LedgerRecurringJournalCalculationInputs(store.Object);
+        var inputs = new LedgerRecurringJournalCalculationInputs(store);
 
-        var read = () => inputs.ListOpenLotsAsync(Scope, LedgerAccounts.Securities(Ticker), SecurityId, position, JanuaryEnd, default);
+        var read = () => inputs.ListOpenLotsAsync(Scope, LedgerAccounts.Securities(LedgerSecurityKey.Unresolved(Ticker)), SecurityId, position, JanuaryEnd, default);
 
         (await read.Should().ThrowAsync<InvalidOperationException>()).WithMessage("*pool factor other than 1*");
     }
@@ -477,16 +479,16 @@ public sealed partial class RecurringJournalCalculationTests : IDisposable
     public async Task FixedIncome_YesterdayWithoutBookPosition_RefusesToUseTodaysOpenLots()
     {
         var today = JanuaryEnd.AddDays(1);
-        var account = LedgerAccounts.Securities(Ticker);
-        var store = new Mock<ILedgerJournalStore>(MockBehavior.Strict);
-        store.Setup(value => value.ListOpenTaxLotsAsync(Book, account, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(Array.Empty<LedgerTaxLotRecord>());
-        var inputs = new LedgerRecurringJournalCalculationInputs(store.Object, new FixedClock(At(today)));
+        var account = LedgerAccounts.Securities(LedgerSecurityKey.Unresolved(Ticker));
+        var store = Substitute.For<ILedgerJournalStore>();
+        store.ListOpenTaxLotsAsync(Book, account, Arg.Any<CancellationToken>())
+            .Returns(Array.Empty<LedgerTaxLotRecord>());
+        var inputs = new LedgerRecurringJournalCalculationInputs(store, new FixedClock(At(today)));
 
         var backdatedRead = () => inputs.ListOpenLotsAsync(Scope, account, SecurityId, null, JanuaryEnd, default);
 
         await backdatedRead.Should().ThrowAsync<InvalidOperationException>().WithMessage("*bookPositionId*");
-        store.Verify(value => value.ListOpenTaxLotsAsync(Book, account, It.IsAny<CancellationToken>()), Times.Never);
+        _ = store.DidNotReceive().ListOpenTaxLotsAsync(Book, account, Arg.Any<CancellationToken>());
         (await inputs.ListOpenLotsAsync(Scope, account, SecurityId, null, today, default)).Should().BeEmpty();
     }
 
@@ -756,17 +758,22 @@ public sealed partial class RecurringJournalCalculationTests : IDisposable
     {
         await SeedAsync(FixedIncomeAccrualCalculation.CalculationKind, new(),
             new() { ["securityId"] = SecurityId.ToString("D"), ["ticker"] = Ticker, ["bookPositionId"] = Position });
-        var service = new Mock<ISecurityMasterCashFlowService>(MockBehavior.Strict);
-        service.Setup(value => value.GetProjectionAsOfAsync(SecurityId, StructuredCashFlowScenario.Base,
-                It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Guid securityId, StructuredCashFlowScenario scenario, DateTimeOffset asOf, CancellationToken _) =>
-                new StructuredCashFlowProjectionDto(securityId, StructuredCashFlowSourceKind.CalculatedBullet, scenario, asOf,
+        var service = Substitute.For<ISecurityMasterCashFlowService>();
+        service.GetProjectionAsOfAsync(SecurityId, StructuredCashFlowScenario.Base,
+                Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo =>
+            {
+                var securityId = callInfo.ArgAt<Guid>(0);
+                var scenario = callInfo.ArgAt<StructuredCashFlowScenario>(1);
+                var asOf = callInfo.ArgAt<DateTimeOffset>(2);
+                return new StructuredCashFlowProjectionDto(securityId, StructuredCashFlowSourceKind.CalculatedBullet, scenario, asOf,
                     [new StructuredCashFlowScheduleEntry(new DateTimeOffset(2026, 1, 31, 0, 0, 0, TimeSpan.Zero), 0m, 30_000m, 1m)],
                     StructuredCashFlowStaleness.Fresh, asOf,
                     TermsUsed: StructuredCashFlowTerms.Empty with
-                    { MaturityDate = new DateOnly(2030, 12, 31), DayCountConvention = "ACT/365", PrincipalFace = 1_000_000m }));
+                    { MaturityDate = new DateOnly(2030, 12, 31), DayCountConvention = "ACT/365", PrincipalFace = 1_000_000m });
+            });
         var lot = new LedgerTaxLot("lot-1", new(2025, 12, 31), 10_000m, 100m, SecurityId) { UnitKind = SecurityLotUnitKind.FaceValue, Multiplier = 100m };
-        var fixture = await CreateFixtureAsync(lots: [lot], cashFlows: service.Object);
+        var fixture = await CreateFixtureAsync(lots: [lot], cashFlows: service);
 
         var result = (await fixture.Runner.RunDueAsync(Due(JanuaryEnd))).Should().ContainSingle().Subject;
 
@@ -836,13 +843,13 @@ public sealed partial class RecurringJournalCalculationTests : IDisposable
 
     private static ISecurityMasterQueryService Securities(string currency, string assetClass)
     {
-        var service = new Mock<ISecurityMasterQueryService>(MockBehavior.Strict);
-        service.Setup(value => value.GetByIdAsOfAsync(SecurityId, It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((SecurityDetailDto?)null);
-        service.Setup(value => value.GetByIdAsync(SecurityId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new SecurityDetailDto(SecurityId, assetClass, SecurityStatusDto.Active, Ticker, currency, default, default, [], [], 1,
+        var service = Substitute.For<ISecurityMasterQueryService>();
+        service.GetByIdAsOfAsync(SecurityId, Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
+            .Returns((SecurityDetailDto?)null);
+        service.GetByIdAsync(SecurityId, Arg.Any<CancellationToken>())
+            .Returns(new SecurityDetailDto(SecurityId, assetClass, SecurityStatusDto.Active, Ticker, currency, default, default, [], [], 1,
                 Registered, null));
-        return service.Object;
+        return service;
     }
 
     private async Task<Fixture> CreateFixtureAsync(IReconciliationFxRateProvider? rates = null,
@@ -865,8 +872,8 @@ public sealed partial class RecurringJournalCalculationTests : IDisposable
              new("eur-cash-scoped", "Assets:Cash (EUR)", LedgerAccounts.CashInCurrency("EUR").Name, "Asset", Symbol: "EUR"),
              new("fx-gain", "Revenue:Unrealized FX Gain", LedgerAccounts.UnrealizedFxGain.Name, "Revenue"),
              new("fx-loss", "Expenses:Unrealized FX Loss", LedgerAccounts.UnrealizedFxLoss.Name, "Expense"),
-             new("bond", "Assets:Securities UST30", LedgerAccounts.Securities(Ticker).Name, "Asset", Symbol: Ticker),
-             new("accrued-interest", "Assets:Accrued Interest Receivable UST30", LedgerAccounts.AccruedInterestReceivable(Ticker).Name, "Asset", Symbol: Ticker),
+             new("bond", "Assets:Securities UST30", LedgerAccounts.Securities(LedgerSecurityKey.Unresolved(Ticker)).Name, "Asset", Symbol: Ticker),
+             new("accrued-interest", "Assets:Accrued Interest Receivable UST30", LedgerAccounts.AccruedInterestReceivable(LedgerSecurityKey.Unresolved(Ticker)).Name, "Asset", Symbol: Ticker),
              new("coupon", "Revenue:Coupon Income", LedgerAccounts.CouponIncome.Name, "Revenue"),
              new("depreciation", "Expenses:Depreciation Expense", "Depreciation Expense", "Expense"),
              new("accumulated-depreciation", "Assets:Accumulated Depreciation", "Accumulated Depreciation", "Asset")],
@@ -874,18 +881,22 @@ public sealed partial class RecurringJournalCalculationTests : IDisposable
         var audit = new FileAccountingConfigurationStore(Path.Combine(_root, "audit.json"));
         var configurationService = new AccountingConfigurationService(configuration, audit);
         var drafts = new FileManualJournalEntryDraftStore(Path.Combine(_root, "drafts.json"));
-        var journal = new Mock<ILedgerJournalStore>(MockBehavior.Strict);
+        var journal = Substitute.For<ILedgerJournalStore, ILedgerPostingIdentityCollisionLookup>();
         var posted = new List<LedgerJournalEntryRecord>();
-        var postingLookup = journal.As<ILedgerPostingIdentityCollisionLookup>();
-        postingLookup.Setup(value => value.FindPostingIdentityCollisionsAsync(It.IsAny<LedgerPostingIdentity>(), It.IsAny<CancellationToken>()))
-            .Returns((LedgerPostingIdentity identity, CancellationToken _) => Task.FromResult<IReadOnlyList<LedgerJournalEntryRecord>>(
-                posted.Where(record => LedgerPostingIdentityCollisionLookupExtensions.IsCollision(record, identity)).ToArray()));
-        journal.Setup(value => value.GetLedgerBookAsync(Book, It.IsAny<CancellationToken>())).ReturnsAsync(
-            new LedgerBookRecord(Book, Fund, Guid.Parse("11223344-1122-3344-5566-778899aabbcc"),
-                Meridian.Contracts.FundStructure.FundStructureNodeKindDto.Entity, "Calculated accrual book", "USD", Registered, Registered));
-        journal.Setup(value => value.AppendAsync(It.IsAny<LedgerJournalEntryWrite>(), It.IsAny<CancellationToken>()))
-            .Returns((LedgerJournalEntryWrite raw, CancellationToken _) =>
+        var postingLookup = ((ILedgerPostingIdentityCollisionLookup)journal);
+        postingLookup.FindPostingIdentityCollisionsAsync(Arg.Any<LedgerPostingIdentity>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo =>
             {
+                var identity = callInfo.ArgAt<LedgerPostingIdentity>(0);
+                return Task.FromResult<IReadOnlyList<LedgerJournalEntryRecord>>(
+                posted.Where(record => LedgerPostingIdentityCollisionLookupExtensions.IsCollision(record, identity)).ToArray());
+            });
+        journal.GetLedgerBookAsync(Book, Arg.Any<CancellationToken>()).Returns(new LedgerBookRecord(Book, Fund, Guid.Parse("11223344-1122-3344-5566-778899aabbcc"),
+                Meridian.Contracts.FundStructure.FundStructureNodeKindDto.Entity, "Calculated accrual book", "USD", Registered, Registered));
+        journal.AppendAsync(Arg.Any<LedgerJournalEntryWrite>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo =>
+            {
+                var raw = callInfo.ArgAt<LedgerJournalEntryWrite>(0);
                 var write = AccountingPostingCommandValidator.NormalizeAndValidate(raw);
                 posted.Add(new(write.Entry, write.AggregateId, write.PeriodId, write.CommandId, write.CorrelationId,
                     posted.Count + 1, DateTimeOffset.UtcNow, write.AccountingBasis, write.AccountingPolicyId,
@@ -893,13 +904,13 @@ public sealed partial class RecurringJournalCalculationTests : IDisposable
                     write.SourceJournalEntryId, write.PostingKind, write.AdjustmentApproval));
                 return Task.CompletedTask;
             });
-        journal.Setup(value => value.GetByPeriodAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .Returns((Guid period, CancellationToken _) => Task.FromResult<IReadOnlyList<LedgerJournalEntryRecord>>(posted.Where(row => row.PeriodId == period).ToArray()));
-        journal.Setup(value => value.GetPeriodAsync(January, It.IsAny<CancellationToken>())).ReturnsAsync(Period(January, 1));
-        journal.Setup(value => value.GetPeriodAsync(February, It.IsAny<CancellationToken>())).ReturnsAsync(Period(February, 2));
+        journal.GetByPeriodAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo => { var period = callInfo.ArgAt<Guid>(0); return Task.FromResult<IReadOnlyList<LedgerJournalEntryRecord>>(posted.Where(row => row.PeriodId == period).ToArray()); });
+        journal.GetPeriodAsync(January, Arg.Any<CancellationToken>()).Returns(Period(January, 1));
+        journal.GetPeriodAsync(February, Arg.Any<CancellationToken>()).Returns(Period(February, 2));
         var store = new FileRecurringJournalStore(Path.Combine(_root, "recurring"));
         var workbench = new ManualJournalEntryWorkbenchService(drafts, configurationService, audit,
-            securityMasterQueryService: securities ?? Securities(bondCurrency, assetClass), journalStore: journal.Object, recurringStore: store);
+            securityMasterQueryService: securities ?? Securities(bondCurrency, assetClass), journalStore: journal, recurringStore: store);
         var intake = new AutomatedJournalDraftIntakeService(workbench, drafts, configurationService);
         var inputs = new LedgerInputs(_ledger, lots ?? [], () => _ledgerReads++, lotsOn, accrualHoldings, accrualReadFailure);
         var cashFlowService = cashFlows ?? MonthlyCouponCashFlows();
@@ -986,11 +997,14 @@ public sealed partial class RecurringJournalCalculationTests : IDisposable
     private static ISecurityMasterCashFlowService MonthlyCouponCashFlows(
         StructuredCashFlowStaleness staleness = StructuredCashFlowStaleness.Fresh)
     {
-        var service = new Mock<ISecurityMasterCashFlowService>(MockBehavior.Strict);
-        service.Setup(value => value.GetProjectionAsOfAsync(SecurityId, StructuredCashFlowScenario.Base,
-                It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Guid securityId, StructuredCashFlowScenario scenario, DateTimeOffset asOf, CancellationToken _) =>
+        var service = Substitute.For<ISecurityMasterCashFlowService>();
+        service.GetProjectionAsOfAsync(SecurityId, StructuredCashFlowScenario.Base,
+                Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo =>
             {
+                var securityId = callInfo.ArgAt<Guid>(0);
+                var scenario = callInfo.ArgAt<StructuredCashFlowScenario>(1);
+                var asOf = callInfo.ArgAt<DateTimeOffset>(2);
                 var asOfDate = DateOnly.FromDateTime(asOf.UtcDateTime);
                 var schedule = Enumerable.Range(1, 12)
                     .Select(month => new DateOnly(2026, month, 1).AddMonths(1).AddDays(-1))
@@ -1011,7 +1025,7 @@ public sealed partial class RecurringJournalCalculationTests : IDisposable
                         PrincipalFace = 1_000_000m
                     });
             });
-        return service.Object;
+        return service;
     }
 
     public void Dispose()

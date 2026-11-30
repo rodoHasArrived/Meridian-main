@@ -8,7 +8,7 @@ using Meridian.Core.Config;
 using Meridian.DataIntegration.Credentials;
 using Meridian.Infrastructure.Adapters.Alpaca;
 using Meridian.Infrastructure.Adapters.Core;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Tests.Application.ProviderRouting;
 
@@ -28,15 +28,15 @@ public sealed class ProviderRuntimeCredentialRecoveryTests : IDisposable
         await commands.TransferAsync("alpaca", "owned", "tenant-a", "original-transfer", generation, "operator", false);
         await commands.BindAsync("alpaca", "owned", "tenant-a");
 
-        var fallback = new Mock<IProviderCredentialResolver>(MockBehavior.Strict);
-        var resolver = new StoredProviderCredentialResolver(store, fallback.Object, Config);
+        var fallback = Substitute.For<IProviderCredentialResolver>();
+        var resolver = new StoredProviderCredentialResolver(store, fallback, Config);
         resolver.CreateContext(typeof(AlpacaHistoricalDataProvider)).Get("ALPACA_KEY_ID").Should().Be("retained-key");
         await commands.TransferAsync("alpaca", "owned", "tenant-a", "original-transfer", null, "operator", true);
 
         // Reconstruct both vault and resolver as a host restart would; no provider is activated.
         store = NewStore();
         commands = new ProviderRuntimeCredentialService(Config, store);
-        resolver = new StoredProviderCredentialResolver(store, fallback.Object, Config);
+        resolver = new StoredProviderCredentialResolver(store, fallback, Config);
         var config = Config.LoadRequired().ProviderConnections!;
         config.RuntimeCredentials.Should().ContainSingle().Which.Should().BeEquivalentTo(new
         {
@@ -69,10 +69,10 @@ public sealed class ProviderRuntimeCredentialRecoveryTests : IDisposable
         var recoveryPreview = await commands.GetMigrationPreviewAsync("alpaca", "owned", "tenant-a");
         await commands.TransferAsync("alpaca", "owned", "tenant-a", "reviewed-recovery",
             recoveryPreview.AuditMetadata["credentialGeneration"], "operator", false);
-        resolver = new StoredProviderCredentialResolver(NewStore(), fallback.Object, Config);
+        resolver = new StoredProviderCredentialResolver(NewStore(), fallback, Config);
         resolver.CreateContext(typeof(AlpacaHistoricalDataProvider)).Get("ALPACA_KEY_ID").Should().Be("retained-key");
         (await NewStore().GetScopedStatusAsync("alpaca", Owner)).VerificationState.Should().Be(ProviderVerificationStateDto.NotVerified);
-        fallback.VerifyNoOtherCalls();
+        fallback.ReceivedCalls().Should().BeEmpty();
     }
 
     [Fact]
@@ -91,13 +91,13 @@ public sealed class ProviderRuntimeCredentialRecoveryTests : IDisposable
         await rollback.Should().ThrowAsync<ProviderCredentialConflictException>();
 
         store = NewStore();
-        var fallback = new Mock<IProviderCredentialResolver>(MockBehavior.Strict);
-        var resolver = new StoredProviderCredentialResolver(store, fallback.Object, Config);
+        var fallback = Substitute.For<IProviderCredentialResolver>();
+        var resolver = new StoredProviderCredentialResolver(store, fallback, Config);
         var selected = resolver.CreateContext(typeof(AlpacaHistoricalDataProvider));
         selected.Get("ALPACA_KEY_ID").Should().Be("replacement");
         selected.Get("ALPACA_SECRET_KEY").Should().Be("replacement-secret");
         (await store.ReadForProviderAsync("alpaca")).Should().BeNull();
-        fallback.VerifyNoOtherCalls();
+        fallback.ReceivedCalls().Should().BeEmpty();
     }
 
     [Fact]
@@ -109,15 +109,15 @@ public sealed class ProviderRuntimeCredentialRecoveryTests : IDisposable
         var credential = (await actualStore.ReadScopedAsync("alpaca", Owner))!;
         var enteredVault = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseVault = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var store = new Mock<IScopedProviderCredentialStore>(MockBehavior.Strict);
-        store.Setup(value => value.ReadScopedAsync("alpaca", Owner, It.IsAny<CancellationToken>())).Returns(async () =>
+        var store = Substitute.For<IScopedProviderCredentialStore>();
+        store.ReadScopedAsync("alpaca", Owner, Arg.Any<CancellationToken>()).Returns(async _ =>
         {
             enteredVault.TrySetResult();
             await releaseVault.Task;
             return credential;
         });
-        var fallback = new Mock<IProviderCredentialResolver>(MockBehavior.Strict);
-        var resolver = new StoredProviderCredentialResolver(store.Object, fallback.Object, Config);
+        var fallback = Substitute.For<IProviderCredentialResolver>();
+        var resolver = new StoredProviderCredentialResolver(store, fallback, Config);
         var resolving = Task.Run(() => resolver.CreateContext(typeof(AlpacaHistoricalDataProvider)));
         Task<bool>? deletion = null;
         try
@@ -135,9 +135,9 @@ public sealed class ProviderRuntimeCredentialRecoveryTests : IDisposable
         (await deletion!.WaitAsync(TimeSpan.FromSeconds(5))).Should().BeTrue();
         Action resolveAgain = () => resolver.CreateContext(typeof(AlpacaHistoricalDataProvider));
         resolveAgain.Should().Throw<UnauthorizedAccessException>();
-        store.Verify(value => value.ReadScopedAsync("alpaca", Owner, It.IsAny<CancellationToken>()), Times.Once);
-        store.VerifyNoOtherCalls();
-        fallback.VerifyNoOtherCalls();
+        _ = store.Received(1).ReadScopedAsync("alpaca", Owner, Arg.Any<CancellationToken>());
+        store.ReceivedCalls().Should().HaveCount(1, "no calls beyond those verified above are expected");
+        fallback.ReceivedCalls().Should().BeEmpty();
     }
 
     private async Task<FileProviderCredentialStore> SetupAsync()

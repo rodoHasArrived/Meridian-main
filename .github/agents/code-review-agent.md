@@ -214,7 +214,7 @@ Meridian must handle provider disconnections, rate limits, data corruption, and 
 
 ### Lens 4: Test Code Quality
 
-The project uses xUnit + FluentAssertions + Moq/NSubstitute. Review test code for correctness, maintainability, and coverage.
+The project uses xUnit + FluentAssertions + NSubstitute (Moq was removed; flag any reintroduction). Review test code for correctness, maintainability, and coverage.
 
 **What to look for:**
 

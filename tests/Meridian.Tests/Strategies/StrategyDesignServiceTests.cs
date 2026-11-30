@@ -5,7 +5,7 @@ using Meridian.QuantScript.Compilation;
 using Meridian.QuantScript.Plotting;
 using Meridian.Strategies.Services;
 using Microsoft.Extensions.Logging.Abstractions;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Tests.Strategies;
 
@@ -370,7 +370,7 @@ public sealed class StrategyDesignServiceTests
             NullLogger<RoslynScriptCompiler>.Instance);
         return new ScriptRunner(
             compiler,
-            new Mock<Meridian.QuantScript.Api.IQuantDataContext>().Object,
+            Substitute.For<Meridian.QuantScript.Api.IQuantDataContext>(),
             new PlotQueue(),
             Microsoft.Extensions.Options.Options.Create(new QuantScriptOptions { RunTimeoutSeconds = 10 }),
             NullLogger<ScriptRunner>.Instance,

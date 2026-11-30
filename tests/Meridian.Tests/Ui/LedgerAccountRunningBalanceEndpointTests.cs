@@ -15,7 +15,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Tests.Ui;
 
@@ -35,7 +35,7 @@ public sealed class LedgerAccountRunningBalanceEndpointTests
         await using var harness = await Harness.CreateAsync(tenant, company);
         using var response = await harness.Client.GetAsync(harness.Path);
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
-        harness.Journals.Verify(store => store.GetPeriodAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+        _ = harness.Journals.DidNotReceive().GetPeriodAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>());
         harness.VerifyNoPopulationRead();
     }
 
@@ -55,8 +55,8 @@ public sealed class LedgerAccountRunningBalanceEndpointTests
     public async Task MissingRetainedOwnershipIsRefusedBeforeReadingJournalPopulation()
     {
         await using var harness = await Harness.CreateAsync();
-        harness.Tenancy.Setup(registry => registry.ResolveAsync("fund", It.IsAny<CancellationToken>()))
-            .ReturnsAsync((FundProfileOwnership?)null);
+        harness.Tenancy.ResolveAsync("fund", Arg.Any<CancellationToken>())
+            .Returns((FundProfileOwnership?)null);
         using var response = await harness.Client.GetAsync(harness.Path);
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         harness.VerifyNoPopulationRead();
@@ -69,11 +69,11 @@ public sealed class LedgerAccountRunningBalanceEndpointTests
     {
         await using var harness = await Harness.CreateAsync();
         if (periodMismatch)
-            harness.Journals.Setup(store => store.GetPeriodAsync(harness.Period.PeriodId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(harness.Period with { PeriodId = Guid.NewGuid() });
+            harness.Journals.GetPeriodAsync(harness.Period.PeriodId, Arg.Any<CancellationToken>())
+                .Returns(harness.Period with { PeriodId = Guid.NewGuid() });
         else
-            harness.Books.Setup(service => service.GetBookAsync(harness.Book.LedgerBookId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(harness.Book with { LedgerBookId = Guid.NewGuid() });
+            harness.Books.GetBookAsync(harness.Book.LedgerBookId, Arg.Any<CancellationToken>())
+                .Returns(harness.Book with { LedgerBookId = Guid.NewGuid() });
         using var response = await harness.Client.GetAsync(harness.Path);
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         harness.VerifyNoPopulationRead();
@@ -83,8 +83,8 @@ public sealed class LedgerAccountRunningBalanceEndpointTests
     public async Task ForeignPeriodReturnedByPermissiveStoreCannotBecomeAccountEvidence()
     {
         await using var harness = await Harness.CreateAsync();
-        harness.Journals.Setup(store => store.QueryAsync(It.IsAny<LedgerJournalEntryQuery>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([Harness.Record(Guid.NewGuid(), 1, 100m, AccountingBasisKindDto.Primary)]);
+        harness.Journals.QueryAsync(Arg.Any<LedgerJournalEntryQuery>(), Arg.Any<CancellationToken>())
+            .Returns([Harness.Record(Guid.NewGuid(), 1, 100m, AccountingBasisKindDto.Primary)]);
         using var response = await harness.Client.GetAsync(harness.Path);
         Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
     }
@@ -102,8 +102,7 @@ public sealed class LedgerAccountRunningBalanceEndpointTests
         Assert.Single(gaap.Points);
         Assert.Equal(140m, omitted!.EndingBalance);
         Assert.Equal(2, omitted.Points.Count);
-        harness.Books.Verify(service => service.GetBookAsync(harness.Book.LedgerBookId, It.IsAny<CancellationToken>()),
-            Times.Exactly(3), "each request uses one authorized book snapshot");
+        _ = harness.Books.Received(3).GetBookAsync(harness.Book.LedgerBookId, Arg.Any<CancellationToken>());
     }
 
     [Theory]
@@ -117,20 +116,19 @@ public sealed class LedgerAccountRunningBalanceEndpointTests
         harness.VerifyNoPopulationRead();
     }
 
-    private sealed class Harness(WebApplication app, Mock<ILedgerJournalStore> journals,
-        Mock<ILedgerBookService> books, Mock<IFundProfileTenancyRegistry> tenancy,
+    private sealed class Harness(WebApplication app, ILedgerJournalStore journals,
+        ILedgerBookService books, IFundProfileTenancyRegistry tenancy,
         LedgerBookDto book, LedgerAccountingPeriod period) : IAsyncDisposable
     {
         public HttpClient Client { get; } = app.GetTestClient();
-        public Mock<ILedgerJournalStore> Journals => journals;
-        public Mock<ILedgerBookService> Books => books;
-        public Mock<IFundProfileTenancyRegistry> Tenancy => tenancy;
+        public ILedgerJournalStore Journals => journals;
+        public ILedgerBookService Books => books;
+        public IFundProfileTenancyRegistry Tenancy => tenancy;
         public LedgerBookDto Book => book;
         public LedgerAccountingPeriod Period => period;
         public string Path => UiApiRoutes.LedgerPeriodAccountRunningBalance.Replace("{periodId:guid}", period.PeriodId.ToString("D")) + "?account=Cash";
 
-        public void VerifyNoPopulationRead() => journals.Verify(
-            store => store.QueryAsync(It.IsAny<LedgerJournalEntryQuery>(), It.IsAny<CancellationToken>()), Times.Never);
+        public void VerifyNoPopulationRead() => _ = journals.DidNotReceive().QueryAsync(Arg.Any<LedgerJournalEntryQuery>(), Arg.Any<CancellationToken>());
 
         public static async Task<Harness> CreateAsync(string? tenant = "tenant", string? company = "company", FundProfileOwnership? owner = null)
         {
@@ -139,20 +137,20 @@ public sealed class LedgerAccountRunningBalanceEndpointTests
                 "Synthetic owned ledger", "USD", timestamp, timestamp);
             var period = new LedgerAccountingPeriod(Guid.NewGuid(), book.LedgerBookId, 2026, 6, "2026-P06",
                 new(2026, 6, 1), new(2026, 6, 30), "Open", timestamp, null, 1);
-            var journals = new Mock<ILedgerJournalStore>();
-            journals.Setup(store => store.GetPeriodAsync(period.PeriodId, It.IsAny<CancellationToken>())).ReturnsAsync(period);
-            journals.Setup(store => store.QueryAsync(It.IsAny<LedgerJournalEntryQuery>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync([Record(period.PeriodId, 1, 100m, AccountingBasisKindDto.Primary), Record(period.PeriodId, 2, 40m, AccountingBasisKindDto.Gaap)]);
-            var books = new Mock<ILedgerBookService>();
-            books.Setup(service => service.GetBookAsync(book.LedgerBookId, It.IsAny<CancellationToken>())).ReturnsAsync(book);
-            var tenancy = new Mock<IFundProfileTenancyRegistry>();
-            tenancy.Setup(registry => registry.ResolveAsync("fund", It.IsAny<CancellationToken>()))
-                .ReturnsAsync(owner ?? new("fund", "tenant", "company"));
+            var journals = Substitute.For<ILedgerJournalStore>();
+            journals.GetPeriodAsync(period.PeriodId, Arg.Any<CancellationToken>()).Returns(period);
+            journals.QueryAsync(Arg.Any<LedgerJournalEntryQuery>(), Arg.Any<CancellationToken>())
+                .Returns([Record(period.PeriodId, 1, 100m, AccountingBasisKindDto.Primary), Record(period.PeriodId, 2, 40m, AccountingBasisKindDto.Gaap)]);
+            var books = Substitute.For<ILedgerBookService>();
+            books.GetBookAsync(book.LedgerBookId, Arg.Any<CancellationToken>()).Returns(book);
+            var tenancy = Substitute.For<IFundProfileTenancyRegistry>();
+            tenancy.ResolveAsync("fund", Arg.Any<CancellationToken>())
+                .Returns(owner ?? new("fund", "tenant", "company"));
             var builder = WebApplication.CreateBuilder();
             builder.WebHost.UseTestServer();
-            builder.Services.AddSingleton(journals.Object);
-            builder.Services.AddSingleton(books.Object);
-            builder.Services.AddSingleton(tenancy.Object);
+            builder.Services.AddSingleton(journals);
+            builder.Services.AddSingleton(books);
+            builder.Services.AddSingleton(tenancy);
             builder.Services.AddRateLimiter(options => options.AddPolicy(UiEndpoints.MutationRateLimitPolicy,
                 _ => RateLimitPartition.GetNoLimiter("running-balance-scope-test")));
             var app = builder.Build();

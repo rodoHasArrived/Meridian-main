@@ -5,8 +5,6 @@ using FluentAssertions;
 using Meridian.Core.Exceptions;
 using Meridian.Infrastructure.Adapters.NasdaqDataLink;
 using Meridian.Infrastructure.Adapters.TwelveData;
-using Moq;
-using Moq.Protected;
 using Xunit;
 
 namespace Meridian.Tests.Backfill;
@@ -302,16 +300,13 @@ public sealed class TwelveDataNasdaqProviderContractTests
     {
         // Capture the URL that was requested to verify symbol normalization.
         string? capturedUrl = null;
-        var handler = new Mock<HttpMessageHandler>();
-        handler.Protected()
-            .Setup<Task<HttpResponseMessage>>(
-                "SendAsync",
-                ItExpr.IsAny<HttpRequestMessage>(),
-                ItExpr.IsAny<CancellationToken>())
-            .Callback<HttpRequestMessage, CancellationToken>((req, _) => capturedUrl = req.RequestUri?.ToString())
-            .ReturnsAsync(() => new HttpResponseMessage(HttpStatusCode.NotFound));
+        var handler = new StubHttpMessageHandler(req =>
+        {
+            capturedUrl = req.RequestUri?.ToString();
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        });
 
-        using var httpClient = new HttpClient(handler.Object);
+        using var httpClient = new HttpClient(handler);
         using var provider = new NasdaqDataLinkHistoricalDataProvider(apiKey: "test-key", httpClient: httpClient);
 
         // BRK.B should be normalized to BRK_B for Nasdaq Data Link
@@ -388,18 +383,12 @@ public sealed class TwelveDataNasdaqProviderContractTests
         string responseContent,
         HttpStatusCode statusCode = HttpStatusCode.OK)
     {
-        var handler = new Mock<HttpMessageHandler>();
-        handler.Protected()
-            .Setup<Task<HttpResponseMessage>>(
-                "SendAsync",
-                ItExpr.IsAny<HttpRequestMessage>(),
-                ItExpr.IsAny<CancellationToken>())
-            .ReturnsAsync(() => new HttpResponseMessage(statusCode)
-            {
-                Content = new StringContent(responseContent, Encoding.UTF8, "application/json")
-            });
+        var handler = new StubHttpMessageHandler(_ => new HttpResponseMessage(statusCode)
+        {
+            Content = new StringContent(responseContent, Encoding.UTF8, "application/json")
+        });
 
-        return new HttpClient(handler.Object);
+        return new HttpClient(handler);
     }
 }
 

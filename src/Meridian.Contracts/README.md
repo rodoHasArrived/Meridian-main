@@ -37,6 +37,20 @@ its default is omitted so retained legacy payloads remain unknown without rewrit
 `AdjustedHistoricalBar` declares primary and optional adjusted sets independently. Raw and exact-basis
 requests reject unavailable sets; partial adjusted OHLC never borrows primary components. See
 [historical provider price bases](../../docs/development/provider-implementation.md#historical-price-bases).
+
+`SecurityRateRepairDtos` describe paged rate-unit repair discovery (candidates, blockers, scan
+issues and continuation), the frozen batch request with its accounting scope and evidence cohort,
+versioned batch commands and per-item outcomes. Action flags describe what the server currently
+permits; they never grant authority beyond the server's own checks.
+
+`SecurityMasterImpactPreviewReceipt` and its companions describe retained edit-impact evidence:
+tenant/company scope, exact revision and canonical version, previous and proposed terms, book
+coverage with an explicit `Complete`/`Partial`/`Unavailable` completeness, periods, report impact,
+optional before/after calculation receipts and typed issues. Approve and publish requests accept an
+optional `ImpactReceiptId`; omitted requests keep their previous JSON shape.
+`ISecurityMasterCashFlowService.EvaluateProjectionAsync` evaluates selected terms against one frozen
+source without retaining calculation evidence. These contracts add no posting authority.
+
 `SecurityAssetClassModules` composes the 32 built-in `SecurityAssetClassModule` contributions under
 `SecurityMaster/AssetModules/`. Each class module owns its descriptor (including its terms-upgrade,
 term-role and accounting declarations), its root and nested term schema, its rate-field
@@ -562,7 +576,9 @@ designation, incumbent opening-balance import requests and the opening reconcili
 classified difference explanations, per-period agreement summaries, the hashed parallel-run
 certificate, the promotion decision and a hash-chained shadow audit entry. `IBookOfRecordGuard`
 answers whether a ledger book may act as the book of record; a shadow or withdrawn-trial book may
-not. New fields on `OnboardingDtos.cs` are omitted from JSON when unset so retained hashes still verify.
+not. `InitiatePaymentRequest.LedgerBookId` binds a payment intent to a book (the server-bound tenant and
+company are JSON-ignored), and `PendingPaymentDto` carries `TenantId`, `CompanyId` and `LedgerBookId` so
+approval can consult the guard. `StatementRunCreateDto.ResolvedAccountingScope` is likewise server-only. New fields on `OnboardingDtos.cs` are omitted from JSON when unset so retained hashes still verify.
 `OnboardingComparisonDto.OpeningKinds` scopes an opening import to the kinds it supplies, and the opening
 report carries per-source summaries (`OnboardingOpeningSourceSummaryDto`), each line's source, and the
 required kinds still uncovered.
@@ -573,6 +589,11 @@ Create requests identify a retained preview and idempotency key rather than asse
 policy. `ClosePeriodPlanConfigurationDto.Preparation` preserves server-owned template lineage and
 authoritative period bounds; public configuration JSON cannot supply that lineage. Explicit empty
 task dependencies remain empty through `CloseTaskConfigurationDto.HasExplicitDependencies`.
+
+`AccountingReportPackageRequestDto` carries the package's financial inputs (`BeginningCapital`,
+`Contributions`, `Distributions`, `RealizedGainLoss`, `Nav`) as nullable decimals and `Currency` as a
+nullable code, with no defaults. An omitted or null input means "not supplied", never 0 or USD; an
+explicit 0 is a supplied value. The builder rejects a request that leaves any of them out.
 
 `TradingBrokerageRecoveryDtos` extends shared Trading readiness with nullable broker balances,
 currency, observation/attempt/success timestamps, completeness and blocking reasons, plus affected
@@ -695,6 +716,11 @@ Reconciliation queue items optionally retain `Lineage`: a stable source identity
 first/last observation and successful-run clearing evidence. This metadata is omitted when absent
 so legacy integrity-checked snapshots keep their serialized shape. Source clearing is distinct from
 governed disposition, sign-off and close readiness.
+
+Three-way reconciliation snapshots optionally retain `Fills` (`ThreeWayFillDto`, exact-string
+decimals, with broker activity/order, client order and journal entry ids) and `FillCoverageComplete`.
+Checks optionally retain a `Classification` and `EvidenceIds`. Absent values deserialize as empty or
+null, so receipts retained before fill matching keep their meaning.
 
 Ledger commands add optional `AccountingPostingCommandDto.Actor` and
 `CreateLedgerPeriodRequest.CreatedBy`. Public command boundaries stamp authenticated identities;
@@ -2383,12 +2409,25 @@ sign, served from `UiApiRoutes.LedgerPeriodAccountRunningBalance`
 
 - **Contract-multiplier requirement.** `InstrumentTypeDescriptorCatalog.RequiresContractMultiplier(assetClass)` is true only when a descriptor whose *primary* asset class matches declares `multiplier` among its required economic terms (listed options and futures; not swaps, warrants or FX forwards). Compatible-class lists are deliberately ignored. Clients call this instead of matching asset-class names, so they cannot diverge.
 - **Canonical-merge outcome.** `SecurityMasterPublishResultDto.CanonicalMerge` (`SecurityMasterCanonicalMergeOutcomeDto`) reports `Merged`, `AlreadyCanonical`, `OverlayOnly` or `NotApplicable`. It is null when no handler reports.
+- **Historical identifier window proposal.** `ProposeHistoricalIdentifierWindowRequest` (`Contracts/Workstation`) carries a proposed identifier window (`SecurityIdentifierKind`, value, optional provider, `ValidFrom`, optional `ValidTo`), its Evidence Vault reference and justification, the expected passport version and an optional fund profile. `Actor` is server-derived; clients send it empty. `UiApiRoutes.SecurityMasterWorkbenchHistoricalIdentifierWindow` is its workbench route.
 - **Profile drafter.** `SecurityAssetProfileDefinitionDto.DraftedBy` records who last drafted a profile version and is kept through approval, so maker-checker no longer reads the author from `ApprovedBy`. It is null on versions drafted before the field existed.
 - **System-ingest amender.** `ISecurityMasterAmender` is the system-ingest write path (provider backfill, EDGAR ingest, ticker changes). The governed-amendment setting does not block it, and its implementation refuses operator source systems.
 - **Stored classification labels.** `ClassificationLabelReader.Normalize` decodes labels retained before the F# name helpers (`Some(PreferredEquity)`, `OtherFamily "x"`, `Some(OtherSubType "x")`, `None`) at read, match and grouping seams. It removes at most one `Some(…)`, and only around a known case name (`KnownCaseNames`), a union payload or a quoted literal. A payload is returned verbatim, so `OtherSubType "Some(Nested)"` reads as `Some(Nested)`, and every current canonical label is returned unchanged. Stored events and projections are never rewritten. `IsAmbiguousFreeText` reports new free text the reader would change; the Security Master write path uses it to refuse such `OtherSecurity` subtypes and categories.
 - **Descriptor labels.** `InstrumentTypeDescriptorCatalog.DomainLabelExceptions` lists the descriptor `OtherFamily`/`OtherSubType` placeholders that are not F# domain labels, and `ApproximateDomainLabelMappings` records Warrant/FX spot/Deposit approximations. A coverage test fails when a descriptor label is neither a domain label nor listed. Descriptor values are unchanged.
 
 See the [Security Master extensibility review](../../docs/architecture/security-master-extensibility-review.md) (D5–D8) for status and open decisions.
+
+`Workstation/OperationsWorkflowPurposeDto.cs` scopes an operations-continuity workflow: `Close`
+(the default, omitted on write) or `SecurityMasterRevision`. `OperationsContinuityWorkflowDto` adds
+optional `Purpose`, `SubjectRevisionId`, `SubjectMaker`, `SubjectEvidenceId`,
+`SubjectEvidenceSha256` and `SubjectReviewState`; each is omitted when unset, so existing close
+workflow payloads serialize unchanged. The authority rules live in
+[Meridian.FinancialOperations](../Meridian.FinancialOperations/README.md).
+
+`SecurityAssetClassDeclarations` is the one authored row per class from which the
+`SecurityAssetClassNames` constants and the F# `SecurityKind`, `AssetClassRegistry` and flat-writer
+regions are generated (W11-PACK-002); see the
+[class-plumbing codegen plan](../../docs/engineering/plans/security-master-class-plumbing-codegen.md).
 
 ## Diagrams
 
@@ -2540,10 +2579,16 @@ let the leg scheduler accrue on the scheduled notional (paying step-downs as pri
 exchanges principal) and use a recorded fixing for a period that has already reset. `LotQuantity`/`IUnitizedLot` give execution, backtesting, ledger and face-value lots
 one shape: decimal quantity, `SecurityLotUnitKind` and multiplier. How a raw quote scales into
 money is a declared catalog fact (remediation slice 8): `SecurityAssetClassDescriptor.QuoteConvention`
-(`PercentOfPar` for face-value paper, `PerUnit` otherwise, defaulting from the lot unit so no
-price changes), read by `LotQuantity.ValueAtPrice(price, convention)` and
-`LotQuantity.QuoteConventionFor(assetClass)`; the unit-kind overload keeps the legacy rule and
-`SecurityQuoteConventionCoverageTests` pins the two routes to agree for every catalogued class. `CommitmentLot` (commitment,
+(`PercentOfPar` for face-value paper, `PerUnit` otherwise, defaulting from the lot unit), read by
+`LotQuantity.ValueAtPrice(price, convention)` and `LotQuantity.QuoteConventionFor(assetClass)`.
+Deposit and Repo declare `Balance` (decided 2026-11-25): they are valued at their outstanding
+balance, a quote does not scale the value, and accrued interest stays on the accrual path. The
+unit-kind overload keeps the legacy rule, and `SecurityQuoteConventionCoverageTests` pins the two
+routes to agree for every other catalogued class. `Iso4217Currencies` lists the ISO 4217 codes
+(plus the CNH and GBX market codes) that Security Master validation recognises. Contractual
+cash-flow prepayment survival is computed in decimal (`survival-cpr-smm-psa-v2`); runs recorded
+under `-v1` replay with the original double arithmetic, and runs with no survival-rate assumption
+keep recording v1 so their evidence hashes are unchanged. `CommitmentLot` (commitment,
 funded and unfunded amounts, recallable distributions, `Draw`) and `FundUnitLot` (units at an
 acquisition NAV) are the `Commitment` and `Units` cases the registry assigns to private fund
 interests, guarantees and funds. `SecurityIdentifierKind` adds
@@ -2659,6 +2704,40 @@ versions, propose and decide requests, `IIntercompanyConfirmationClosePolicyStor
 opt-in confirmation contributor; with no active policy the gate returns null and the decision is unchanged.
 `FundOperationsNavigationContext` gains an optional, additive `JournalEntryId` for journal deep links.
 
+## Security Master review queues and provider-integration actor flags (2026-11-25)
+
+- `Workstation/SecurityMasterReviewQueueDtos.cs`: `SecurityMasterHeldAmendmentDto`,
+  `SecurityMasterExceptionCaseDto`, `SecurityMasterExceptionCaseQueueItemDto` (the row plus
+  `SlaBreached` and `AgeHours`), `SecurityMasterExceptionSyncResultDto`,
+  `AssignSecurityMasterExceptionCaseRequest` and the held-amendment and exception-case status
+  constants. The browser and WPF share these shapes.
+- `SecurityMasterPendingRevisionDto` gains `ConflictId` and `ConflictCandidateSource`, set when a
+  revision was staged by adopting a conflict candidate.
+- `Integrations/ProviderIntegrationActorFlags.cs`: `ProviderIntegrationActorFlagDto` (its `FlagId`
+  is derived from the record path, field path and recorded value), the scan request and result DTOs,
+  `IProviderIntegrationActorFlagStore`, and `ProviderIntegrationActorLabelClassifier`, which names the
+  actor and timestamp fields and classifies session desk labels, strategy desk labels, Settings
+  placeholders and blank actors.
+
+## Security Master and entity master contracts (2026-11-25)
+
+Added by the Security Master review backlog (PR #3736):
+
+- `ISecurityResolver.ResolveCanonicalAsync` (a default interface method), `SecurityResolutionStatus`,
+  `SecurityCanonicalResolution` and `SecurityIdentityClaim`. `ISecurityMasterStore` gains a default
+  `FindIdentityClaimsAsync`.
+- `SecurityEconomicDispositions` (`SecurityMaster/SecurityEconomicDisposition.cs`) declares, for each
+  consumer and coupon structure, whether the economics are supported, not applicable or blocked, with
+  a typed issue code. `SM_COUPON_STRUCTURE_UNSUPPORTED` is the code for unlisted structures.
+- `ResolveConflictRequest` carries the policy decision (`PolicyWinnerSource`, `PolicyRule`,
+  `IsPolicyDeviation`, `IsDismissal`). The conflict-resolution DTO returns a `PendingRevisionId` when
+  "Use B" stages a draft.
+- `SecurityMasterEventPayloads.ValidFromMetadataKey` (`validFrom`) for valid-time terms.
+- `SecurityFactorSource.Observation` for factor observations.
+- `EntityMaster/EntityMasterDtos.cs`: legal entities with optional unique LEI and CIK, valid-dated
+  parent and issuer links, `IEntityMasterStore` and `EntityMasterRules`
+  ([ADR-033](../../docs/adr/033-entity-master-bounded-context.md)).
+
 ## Validation
 
 ```bash
@@ -2742,3 +2821,24 @@ External GL posting contracts retain the exact fund, book and period, provider d
 certified mapping, source checkpoint, journal and line identities, and exact decimal amounts.
 `ExternalGlPostingPackage` combines that immutable payload with certification, approval and
 receipt observations. Amounts and journal sequence values use JSON strings for exact review.
+
+Run financing fields are nullable where the source can be unmeasured:
+`StrategyRunExecutionSummary.TotalMarginInterest`, the comparison read model's
+`TotalMarginInterest`, `PortfolioSummary.Financing`, `CashFinancingSummary.FinancingCost`,
+`FundWorkspaceSummary.FinancingCost`, and the accounting cash-flow payloads' `Financing` and
+`TotalFinancing` are `null` when financing coverage is unavailable, and a total is `null` when any
+contributing run's financing is unavailable, so no consumer reads an unmeasured value as $0.
+
+## Valid-time and issuer-concentration contracts (PR #3757)
+
+Added by PR #3757 for the ADR-034 and ADR-033 consumers:
+
+- `SecurityMaster/SecurityTermsValidTime.cs`: `ISecurityTermsValidTimeReader`,
+  `SecurityTermsValidTimeSegment`, `SecurityValidTimeAssertion`, and the shared rule
+  (`ReadValidFrom`, `Assign`, `EconomicallyEqual`).
+- `StructuredCashFlowProjectionDto.TermsPeriods` with `StructuredCashFlowTermsPeriod`: the valid-time
+  periods a period-correct schedule used; null when the terms never changed in valid time.
+- `SecurityMasterChangeHistoryItemDto` gains `ValidFromUtc`, `ValidToUtc` and
+  `SupersededByStreamVersion` (omitted when null).
+- `EntityMaster`: `IssuerConcentrationDto` and `IssuerConcentrationReport`.
+- `EdgarIngestResult.IssuersLinked`.

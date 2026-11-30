@@ -9,7 +9,7 @@ using Meridian.Storage.Ledger;
 using Meridian.Ui.Shared.Evidence;
 using Meridian.Ui.Shared.Services;
 using Microsoft.Extensions.Logging.Abstractions;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Tests.Ui;
 
@@ -266,9 +266,9 @@ public sealed class TrialBalanceAmountProvenanceTests
     private sealed class Fixture : IDisposable
     {
         private readonly string _root = Path.Combine(Path.GetTempPath(), "trial-balance-proof-" + Guid.NewGuid().ToString("N"));
-        private readonly Mock<ILedgerJournalStore> _journals = new();
-        private readonly Mock<ILedgerBookService> _books = new();
-        private readonly Mock<IFundProfileTenancyRegistry> _tenancy = new();
+        private readonly ILedgerJournalStore _journals = Substitute.For<ILedgerJournalStore>();
+        private readonly ILedgerBookService _books = Substitute.For<ILedgerBookService>();
+        private readonly IFundProfileTenancyRegistry _tenancy = Substitute.For<IFundProfileTenancyRegistry>();
         private readonly FileEvidenceArtifactStore _artifacts;
         private readonly FundProfileOwnership _owner;
         private readonly LedgerBookDto _book;
@@ -285,23 +285,23 @@ public sealed class TrialBalanceAmountProvenanceTests
             _owner = new FundProfileOwnership(Scope.FundProfileId, Scope.TenantId, Scope.CompanyId);
             _book = new LedgerBookDto(Scope.LedgerBookId, Scope.FundProfileId, Guid.NewGuid(), FundStructureNodeKindDto.Fund, "Fund", "USD", now, now);
             _period = new LedgerAccountingPeriod(Scope.PeriodId, Scope.LedgerBookId, 2026, 10, "October", new(2026, 10, 1), new(2026, 10, 31), "HardClosed", now, now, 1);
-            _tenancy.Setup(service => service.ResolveAsync(Scope.FundProfileId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(_owner);
-            _books.Setup(service => service.GetBookAsync(Scope.LedgerBookId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(_book);
-            _journals.Setup(store => store.GetPeriodAsync(Scope.PeriodId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(_period);
-            _journals.Setup(store => store.QueryAsync(It.Is<LedgerJournalEntryQuery>(query => query.LedgerBookId == Scope.LedgerBookId && query.PeriodId == Scope.PeriodId), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(() => Records);
-            var posted = new PostedLedgerAmountProvenanceService(_journals.Object, _books.Object, _tenancy.Object, _artifacts);
-            Service = new TrialBalanceAmountProvenanceService(_journals.Object, _books.Object, _tenancy.Object, posted);
+            _tenancy.ResolveAsync(Scope.FundProfileId, Arg.Any<CancellationToken>())
+                .Returns(_owner);
+            _books.GetBookAsync(Scope.LedgerBookId, Arg.Any<CancellationToken>())
+                .Returns(_book);
+            _journals.GetPeriodAsync(Scope.PeriodId, Arg.Any<CancellationToken>())
+                .Returns(_period);
+            _journals.QueryAsync(Arg.Is<LedgerJournalEntryQuery>(query => query.LedgerBookId == Scope.LedgerBookId && query.PeriodId == Scope.PeriodId), Arg.Any<CancellationToken>())
+                .Returns(_ => Records);
+            var posted = new PostedLedgerAmountProvenanceService(_journals, _books, _tenancy, _artifacts);
+            Service = new TrialBalanceAmountProvenanceService(_journals, _books, _tenancy, posted);
         }
 
         public void ChangeAuthority(string condition)
         {
             if (condition.StartsWith("owner-", StringComparison.Ordinal) || condition == "missing-owner")
-                _tenancy.Setup(service => service.ResolveAsync(Scope.FundProfileId, It.IsAny<CancellationToken>()))
-                    .ReturnsAsync(condition switch
+                _tenancy.ResolveAsync(Scope.FundProfileId, Arg.Any<CancellationToken>())
+                    .Returns(condition switch
                     {
                         "owner-tenant" => _owner with { TenantId = "other-tenant" },
                         "owner-company" => _owner with { CompanyId = "other-company" },
@@ -309,16 +309,16 @@ public sealed class TrialBalanceAmountProvenanceTests
                         _ => null
                     });
             else if (condition.StartsWith("book-", StringComparison.Ordinal) || condition == "missing-book")
-                _books.Setup(service => service.GetBookAsync(Scope.LedgerBookId, It.IsAny<CancellationToken>()))
-                    .ReturnsAsync(condition switch
+                _books.GetBookAsync(Scope.LedgerBookId, Arg.Any<CancellationToken>())
+                    .Returns(condition switch
                     {
                         "book-fund" => _book with { FundProfileId = "other-fund" },
                         "book-identity" => _book with { LedgerBookId = Guid.NewGuid() },
                         _ => null
                     });
             else
-                _journals.Setup(store => store.GetPeriodAsync(Scope.PeriodId, It.IsAny<CancellationToken>()))
-                    .ReturnsAsync(condition switch
+                _journals.GetPeriodAsync(Scope.PeriodId, Arg.Any<CancellationToken>())
+                    .Returns(condition switch
                     {
                         "period-book" => _period with { LedgerBookId = Guid.NewGuid() },
                         "period-identity" => _period with { PeriodId = Guid.NewGuid() },
@@ -328,31 +328,26 @@ public sealed class TrialBalanceAmountProvenanceTests
 
         public void ResetCalls()
         {
-            _tenancy.Invocations.Clear();
-            _books.Invocations.Clear();
-            _journals.Invocations.Clear();
+            _tenancy.ClearReceivedCalls();
+            _books.ClearReceivedCalls();
+            _journals.ClearReceivedCalls();
         }
 
         public void ReturnForeignBookOnSecondRead()
-            => _books.SetupSequence(service => service.GetBookAsync(Scope.LedgerBookId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(_book)
-                .ReturnsAsync(_book with { LedgerBookId = Guid.NewGuid(), FundProfileId = "other-fund", BaseCurrency = "EUR" });
+            => _books.GetBookAsync(Scope.LedgerBookId, Arg.Any<CancellationToken>()).Returns(_ => _book, _ => _book with { LedgerBookId = Guid.NewGuid(), FundProfileId = "other-fund", BaseCurrency = "EUR" });
 
         public void ReturnCanonicalBookAfterStaleDiscovery()
-            => _books.SetupSequence(service => service.GetBookAsync(Scope.LedgerBookId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(_book with { BaseCurrency = "EUR" })
-                .ReturnsAsync(_book)
-                .ReturnsAsync(_book);
+            => _books.GetBookAsync(Scope.LedgerBookId, Arg.Any<CancellationToken>()).Returns(_ => _book with { BaseCurrency = "EUR" }, _ => _book, _ => _book);
 
         public void VerifyScopeWasResolved(int bookReads = 1)
         {
-            _tenancy.Verify(service => service.ResolveAsync(Scope.FundProfileId, It.IsAny<CancellationToken>()), Times.Once);
-            _books.Verify(service => service.GetBookAsync(Scope.LedgerBookId, It.IsAny<CancellationToken>()), Times.Exactly(bookReads));
-            _journals.Verify(store => store.GetPeriodAsync(Scope.PeriodId, It.IsAny<CancellationToken>()), Times.Once);
+            _ = _tenancy.Received(1).ResolveAsync(Scope.FundProfileId, Arg.Any<CancellationToken>());
+            _ = _books.Received(bookReads).GetBookAsync(Scope.LedgerBookId, Arg.Any<CancellationToken>());
+            _ = _journals.Received(1).GetPeriodAsync(Scope.PeriodId, Arg.Any<CancellationToken>());
         }
 
         public void VerifyNoPopulationRead()
-            => _journals.Verify(store => store.QueryAsync(It.IsAny<LedgerJournalEntryQuery>(), It.IsAny<CancellationToken>()), Times.Never);
+            => _ = _journals.DidNotReceive().QueryAsync(Arg.Any<LedgerJournalEntryQuery>(), Arg.Any<CancellationToken>());
 
         public LedgerPeriodSummaryDto Summary() => new(Scope.PeriodId, Scope.LedgerBookId, 2026, 10, "October",
             PostgresLedgerBookService.ProjectTrialBalanceCheckpoint(Records), 0m, 0m, 0m, null, 0, LedgerPeriodSignoffStatusDto.Pending, DateTimeOffset.UtcNow);

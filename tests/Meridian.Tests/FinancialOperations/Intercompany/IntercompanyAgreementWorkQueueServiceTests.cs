@@ -7,7 +7,7 @@ using Meridian.Contracts.Tenancy;
 using Meridian.FinancialOperations.Intercompany;
 using Meridian.Storage.Ledger;
 using Meridian.Storage.Operations;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Tests.FinancialOperations.Intercompany;
 
@@ -25,7 +25,7 @@ public sealed class IntercompanyAgreementWorkQueueServiceTests
         Assert.Equal(0, item.Version);
         Assert.Equal(fixture.Book.LedgerBookId, queue.LedgerBookId);
         Assert.Empty(await fixture.History.ReadAsync(new() { CaseType = "intercompany-agreement-work" }));
-        fixture.Journals.Verify(store => store.AppendAsync(It.IsAny<LedgerJournalEntryWrite>(), It.IsAny<CancellationToken>()), Times.Never);
+        _ = fixture.Journals.DidNotReceive().AppendAsync(Arg.Any<LedgerJournalEntryWrite>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -91,7 +91,7 @@ public sealed class IntercompanyAgreementWorkQueueServiceTests
         Assert.Equal(IntercompanyAgreementWorkItemStateDto.Reopened, item.State);
         Assert.Equal("case-owner", item.Owner);
         Assert.Equal(6, item.History.Count);
-        fixture.Journals.Verify(store => store.AppendAsync(It.IsAny<LedgerJournalEntryWrite>(), It.IsAny<CancellationToken>()), Times.Never);
+        _ = fixture.Journals.DidNotReceive().AppendAsync(Arg.Any<LedgerJournalEntryWrite>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -247,9 +247,9 @@ public sealed class IntercompanyAgreementWorkQueueServiceTests
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => fixture.Service.GetAsync(fixture.Context, "foreign-company", fixture.Scope));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => fixture.Service.GetAsync(new("foreign-tenant", "operator"), fixture.Company, fixture.Scope));
         fixture.Findings = [];
-        fixture.Access.Setup(authority => authority.CanAccessEntitiesAsync(It.IsAny<IntercompanyAgreementCallContext>(),
-            It.IsAny<IReadOnlyList<Guid>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IntercompanyAgreementCallContext _, IReadOnlyList<Guid> entities, CancellationToken _) => !entities.Contains(fixture.CounterpartyId));
+        fixture.Access.CanAccessEntitiesAsync(Arg.Any<IntercompanyAgreementCallContext>(),
+            Arg.Any<IReadOnlyList<Guid>>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo => { var entities = callInfo.ArgAt<IReadOnlyList<Guid>>(1); return !entities.Contains(fixture.CounterpartyId); });
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => fixture.GetAsync());
     }
 
@@ -400,11 +400,11 @@ internal sealed class IntercompanyAgreementWorkQueueFixture : IDisposable
     public string Status { get; set; } = "Current";
     public bool IsComplete { get; set; } = true;
     public string SourceTag { get; set; } = "source-v1";
-    public Mock<IIntercompanyObligationMonitorService> Monitor { get; } = new();
-    public Mock<IIntercompanyAgreementService> Agreements { get; } = new();
-    public Mock<ILedgerJournalStore> Journals { get; } = new();
-    public Mock<IFundProfileTenancyRegistry> Ownership { get; } = new();
-    public Mock<IIntercompanyAgreementAccessAuthority> Access { get; } = new();
+    public IIntercompanyObligationMonitorService Monitor { get; } = Substitute.For<IIntercompanyObligationMonitorService>();
+    public IIntercompanyAgreementService Agreements { get; } = Substitute.For<IIntercompanyAgreementService>();
+    public ILedgerJournalStore Journals { get; } = Substitute.For<ILedgerJournalStore>();
+    public IFundProfileTenancyRegistry Ownership { get; } = Substitute.For<IFundProfileTenancyRegistry>();
+    public IIntercompanyAgreementAccessAuthority Access { get; } = Substitute.For<IIntercompanyAgreementAccessAuthority>();
     public TestClock Clock { get; } = new();
     public FileOperationalCaseHistoryStore History { get; }
     public IntercompanyAgreementWorkQueueService Service { get; }
@@ -422,25 +422,23 @@ internal sealed class IntercompanyAgreementWorkQueueFixture : IDisposable
             new(false, false, false, false, false, false, false));
         Findings = [new("intercompany.agreement.expiring", "Warning", "Synthetic legal coverage is ending.",
             AgreementId: AgreementId, AgreementVersion: 1) { DueDate = terms.EffectiveTo }];
-        Journals.Setup(store => store.GetLedgerBookAsync(Book.LedgerBookId, It.IsAny<CancellationToken>())).ReturnsAsync(Book);
-        Ownership.Setup(registry => registry.ResolveAsync(Fund, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new FundProfileOwnership(Fund, Context.TenantId, Company));
-        Access.Setup(authority => authority.CanAccessEntitiesAsync(It.IsAny<IntercompanyAgreementCallContext>(),
-            It.IsAny<IReadOnlyList<Guid>>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
-        Agreements.Setup(service => service.GetAsync(It.IsAny<IntercompanyAgreementCallContext>(), It.IsAny<Guid>(),
-            It.IsAny<DateOnly?>(), It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IntercompanyAgreementCallContext _, Guid id, DateOnly? asOf, DateTimeOffset? _, CancellationToken _) =>
-                Details.TryGetValue(id, out var detail) ? detail with { AsOf = asOf ?? Scope.AsOf } : null);
-        Monitor.Setup(service => service.EvaluateAsync(It.IsAny<IntercompanyAgreementCallContext>(), It.IsAny<string>(),
-            It.IsAny<IntercompanyObligationMonitorRequestDto>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IntercompanyAgreementCallContext context, string company, IntercompanyObligationMonitorRequestDto scope,
-                CancellationToken _) => Observation(context, company, scope));
+        Journals.GetLedgerBookAsync(Book.LedgerBookId, Arg.Any<CancellationToken>()).Returns(Book);
+        Ownership.ResolveAsync(Fund, Arg.Any<CancellationToken>())
+            .Returns(new FundProfileOwnership(Fund, Context.TenantId, Company));
+        Access.CanAccessEntitiesAsync(Arg.Any<IntercompanyAgreementCallContext>(),
+            Arg.Any<IReadOnlyList<Guid>>(), Arg.Any<CancellationToken>()).Returns(true);
+        Agreements.GetAsync(Arg.Any<IntercompanyAgreementCallContext>(), Arg.Any<Guid>(),
+            Arg.Any<DateOnly?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo => { var id = callInfo.ArgAt<Guid>(1); var asOf = callInfo.ArgAt<DateOnly?>(2); return Details.TryGetValue(id, out var detail) ? detail with { AsOf = asOf ?? Scope.AsOf } : null; });
+        Monitor.EvaluateAsync(Arg.Any<IntercompanyAgreementCallContext>(), Arg.Any<string>(),
+            Arg.Any<IntercompanyObligationMonitorRequestDto>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo => { var context = callInfo.ArgAt<IntercompanyAgreementCallContext>(0); var company = callInfo.ArgAt<string>(1); var scope = callInfo.ArgAt<IntercompanyObligationMonitorRequestDto>(2); return Observation(context, company, scope); });
         History = new(Root);
         Service = CreateService(History);
     }
 
     public IntercompanyAgreementWorkQueueService CreateService(IOperationalCaseHistoryStore store) =>
-        new(Monitor.Object, store, Agreements.Object, Journals.Object, Ownership.Object, Access.Object, Clock);
+        new(Monitor, store, Agreements, Journals, Ownership, Access, Clock);
     public IntercompanyObligationMonitorDto Observation(IntercompanyAgreementCallContext context, string company,
         IntercompanyObligationMonitorRequestDto scope) => new(scope.AsOf, scope.ExpiryHorizonDays, Clock.Now, Status, IsComplete,
             Hash(SourceTag), [], Findings, Status == "Unavailable" ? null : new(context.TenantId, company, Fund,

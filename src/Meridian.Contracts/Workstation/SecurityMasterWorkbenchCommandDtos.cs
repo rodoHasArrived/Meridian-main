@@ -51,6 +51,28 @@ public sealed record UpdateSecurityFieldRequest(
     string? CorrelationId = null);
 
 /// <summary>
+/// Proposes a HISTORICAL identifier window — an identifier the security carried before it was
+/// ingested — as a governed Draft revision. Bulk imports stamp every identifier's <c>ValidFrom</c>
+/// with the ingest time (an untrusted file is no authority for valid time), so a window before the
+/// ingest date can only enter the golden record through this proposal: it must cite an Evidence
+/// Vault reference and a justification, an independent second operator approves it through the
+/// workbench maker-checker gate, and publish applies it as a governed amendment with the proposed
+/// <see cref="ValidFrom"/>. The proposed identifier is never primary.
+/// </summary>
+public sealed record ProposeHistoricalIdentifierWindowRequest(
+    Guid SecurityId,
+    long ExpectedVersion,
+    Meridian.Contracts.SecurityMaster.SecurityIdentifierKind Kind,
+    string Value,
+    string? Provider,
+    DateTimeOffset ValidFrom,
+    DateTimeOffset? ValidTo,
+    string EvidenceReference,
+    string Justification,
+    string Actor,
+    string? FundProfileId = null);
+
+/// <summary>
 /// Records an operator's resolution of a Security Master source conflict. When
 /// <see cref="ChosenWinnerSource"/> diverges from the policy winner, <see cref="AcknowledgePolicyDeviation"/>
 /// must be set and the deviation is retained as the audited artifact.
@@ -104,7 +126,10 @@ public sealed record ApproveSecurityMasterRevisionRequest(
     string Reviewer,
     string Rationale,
     string ReportPackId,
-    string? CorrelationId = null);
+    string? CorrelationId = null)
+{
+    public string? ImpactReceiptId { get; init; }
+}
 
 /// <summary>
 /// Publishes an approved revision (durable append + downstream propagation).
@@ -118,7 +143,10 @@ public sealed record PublishSecurityMasterRevisionRequest(
     Guid RevisionId,
     string Actor,
     string ApproverActor,
-    string? CorrelationId = null);
+    string? CorrelationId = null)
+{
+    public string? ImpactReceiptId { get; init; }
+}
 
 /// <summary>Result of a field edit / submit transition.</summary>
 public sealed record SecurityMasterEditResultDto(
@@ -135,7 +163,15 @@ public sealed record SecurityMasterConflictResolutionDto(
     string ChosenWinnerSource,
     bool IsPolicyDeviation,
     string Reason,
-    long NewVersion);
+    long NewVersion)
+{
+    /// <summary>
+    /// Set when the chosen source's value is not the current canonical value: instead of refusing, the
+    /// workbench staged this pending draft carrying that value (review D3). The conflict stays open and
+    /// resolves to <see cref="ChosenWinnerSource"/> when the draft is approved and published.
+    /// </summary>
+    public Guid? PendingRevisionId { get; init; }
+}
 
 /// <summary>
 /// Result of publishing a revision. When the edit affects a hard-closed period with report-pack
@@ -212,3 +248,31 @@ public sealed record SecurityMasterRevisionPublishedEvent(
     IReadOnlyList<Guid> AffectedLedgerBookIds,
     string Actor,
     string? CorrelationId);
+
+/// <summary>
+/// One governed revision awaiting action, across securities (review P5/D1 review inbox). The drafter
+/// is <see cref="Actor"/>; under the Institutional profile a different principal must approve.
+/// </summary>
+public sealed record SecurityMasterPendingRevisionDto(
+    Guid RevisionId,
+    Guid SecurityId,
+    SecurityMasterRevisionStateDto State,
+    string Actor,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset UpdatedAt,
+    string? FieldPath,
+    string? FieldValue,
+    string? Justification,
+    string? FundProfileId,
+    long? BaseVersion,
+    double AgeHours)
+{
+    /// <summary>
+    /// Set when this revision is a review D3 "Use B" draft: the conflict it adopts a candidate for. The
+    /// conflict stays open until this draft publishes.
+    /// </summary>
+    public Guid? ConflictId { get; init; }
+
+    /// <summary>The source whose value the "Use B" draft adopts; null for ordinary revisions.</summary>
+    public string? ConflictCandidateSource { get; init; }
+}

@@ -6,7 +6,8 @@ using Meridian.Infrastructure.Adapters.Core;
 using Meridian.Infrastructure.Adapters.Polygon;
 using Meridian.Infrastructure.Contracts;
 using Meridian.Tests.Ui;
-using Moq;
+using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 using Xunit;
 
 namespace Meridian.Tests.Infrastructure.Providers;
@@ -141,45 +142,45 @@ public sealed class StoredProviderCredentialPreparationTests : IDisposable
     [Fact]
     public async Task PrepareAsync_WithProviderTypes_ReadsOnlyThoseProviders()
     {
-        var store = new Mock<IProviderCredentialStore>();
-        store.Setup(s => s.ReadForProviderAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((ProviderCredentialReadResult?)null);
-        var resolver = new StoredProviderCredentialResolver(store.Object, new EnvironmentCredentialResolver());
+        var store = Substitute.For<IProviderCredentialStore>();
+        store.ReadForProviderAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns((ProviderCredentialReadResult?)null);
+        var resolver = new StoredProviderCredentialResolver(store, new EnvironmentCredentialResolver());
 
         await resolver.PrepareAsync([typeof(AlpacaHistoricalDataProvider), typeof(AlpacaMarketDataClient)]);
 
-        store.Verify(s => s.ReadForProviderAsync("alpaca", It.IsAny<CancellationToken>()), Times.Once);
-        store.VerifyNoOtherCalls();
+        _ = store.Received(1).ReadForProviderAsync("alpaca", Arg.Any<CancellationToken>());
+        store.ReceivedCalls().Should().HaveCount(1, "no calls beyond those verified above are expected");
     }
 
     [Fact]
     public async Task PreparedScope_ConstructionDoesNotReadTheStoreAgain()
     {
-        var store = new Mock<IProviderCredentialStore>();
-        store.Setup(s => s.ReadForProviderAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((ProviderCredentialReadResult?)null);
-        var resolver = new StoredProviderCredentialResolver(store.Object, new EnvironmentCredentialResolver());
+        var store = Substitute.For<IProviderCredentialStore>();
+        store.ReadForProviderAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns((ProviderCredentialReadResult?)null);
+        var resolver = new StoredProviderCredentialResolver(store, new EnvironmentCredentialResolver());
 
         var prepared = await resolver.PrepareAsync([typeof(AlpacaHistoricalDataProvider)]);
-        store.Invocations.Clear();
+        store.ClearReceivedCalls();
         using (prepared.Activate())
         {
             resolver.CreateContext(typeof(AlpacaHistoricalDataProvider));
             resolver.CreateContext(typeof(AlpacaMarketDataClient));
         }
 
-        store.Invocations.Should().BeEmpty("inside the prepared scope construction performs no storage I/O");
+        store.ReceivedCalls().Should().BeEmpty("inside the prepared scope construction performs no storage I/O");
     }
 
     [Fact]
     public async Task PrepareAsync_WhenOneRecordFailsToRead_OnlyThatProvidersConstructionFails()
     {
-        var store = new Mock<IProviderCredentialStore>();
-        store.Setup(s => s.ReadForProviderAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((ProviderCredentialReadResult?)null);
-        store.Setup(s => s.ReadForProviderAsync("alpaca", It.IsAny<CancellationToken>()))
+        var store = Substitute.For<IProviderCredentialStore>();
+        store.ReadForProviderAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns((ProviderCredentialReadResult?)null);
+        store.ReadForProviderAsync("alpaca", Arg.Any<CancellationToken>())
             .ThrowsAsync(new IOException("vault record is unreadable"));
-        var resolver = new StoredProviderCredentialResolver(store.Object, new EnvironmentCredentialResolver());
+        var resolver = new StoredProviderCredentialResolver(store, new EnvironmentCredentialResolver());
 
         var prepared = await resolver.PrepareAsync();
 
@@ -197,8 +198,8 @@ public sealed class StoredProviderCredentialPreparationTests : IDisposable
     [Fact]
     public async Task PrepareAsync_HonoursCancellation()
     {
-        var store = new Mock<IProviderCredentialStore>();
-        var resolver = new StoredProviderCredentialResolver(store.Object, new EnvironmentCredentialResolver());
+        var store = Substitute.For<IProviderCredentialStore>();
+        var resolver = new StoredProviderCredentialResolver(store, new EnvironmentCredentialResolver());
         using var cts = new CancellationTokenSource();
         await cts.CancelAsync();
 

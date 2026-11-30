@@ -42,6 +42,22 @@ Designer canonical replay requires `HistoricalPriceBasis.Raw` on every retained 
 Legacy `IsAdjusted=false` without precise basis is insufficient, so previously ambiguous stored prices
 cannot enter raw-price replay or receive a second corporate-action adjustment.
 
+Tenant-scoped `/api/security-master/rate-repairs` endpoints expose paged candidates, recent and
+single retained batches (View permission), and batch creation plus `stage`, `submit`, `approve` and
+`publish` commands (Modify permission). The actor, tenant and company come from the authenticated
+session; creation and commands fail closed unless durable fund ownership for the batch's fund
+profile is verified. `Endpoints/WorkstationRateRepairEvidenceResolver` resolves owned Evidence Vault documents
+and hashes their bytes on the server. `AddSecurityMasterOperatorWorkflows` registers the repair
+store, revision workflow authority and service only when PostgreSQL Security Master and ledger
+stores are present; otherwise the endpoints report the service unavailable.
+
+Tenant-scoped endpoints create a retained Security Master impact receipt for a draft or submitted
+revision (`POST /api/security-master/{securityId}/revisions/{revisionId}/impact-preview`, Modify
+permission) and read one back by content hash (`GET /api/security-master/impact-previews/{receiptId}`).
+The scope comes from the authenticated workstation tenant/company through
+`WorkstationImpactScopeAccessor`; refusals surface as typed `Impact*` problem responses. Receipts
+are stored under the workstation data directory, separated by scope.
+
 ## Cancel-all incident reads
 
 `GET /api/execution/cancel-incidents?fundAccountId=...` lists recent retained incident summaries;
@@ -488,6 +504,24 @@ effect. Validation compares the materialized inverse accounts, amounts, native c
 dimensions with the immutable posted predecessor, so a later chart-mapping change blocks rather
 than redirecting the reversal. Serialized draft saves cannot replace that authority or lineage.
 
+Every workbench rebook, not only prior-period and opening ones, carries the predecessor's exact inverse
+(`rebook-inverse-N`) plus the replacement (`rebook-replacement-N`), so the original is never counted
+twice; a rebook with no replacement lines nets to zero. For an ordinary rebook whose source is a retained
+workbench draft, validation raises critical `manual-je.rebook-inverse-required` when the inverse lines no
+longer reproduce the source's posting economics.
+
+`AutomatedJournalIntakeRunner` also queues two lot- and close-bound drafts. `RunShortCarryIntakeAsync`
+(`POST /api/ledger/journal-automation/short-carry-intake`) proves a borrow-fee or payment-in-lieu
+instruction against the open short lot and queues an `Expense` draft. `RunPartnershipWaterfallIntakeAsync`
+(`POST /api/ledger/journal-automation/partnership-waterfall-intake`) allocates a soft-closed period's profit
+from the named retained earnings to partners' capital, capped at its posted balance, as an adjusting draft.
+See `docs/domain/short-carry-charges.md` and `docs/domain/partnership-waterfall-allocation.md`.
+
+Direct statement-run creation resolves its fund profile, ledger book and period through
+`IStatementReconciliationIntakeAuthority` (409 on refusal) and refuses to create a run without that
+server-resolved scope. Payment initiation binds an optional `LedgerBookId` only for a book the
+authenticated tenant and company own, recording the server's tenant and company with it.
+
 Focused coverage: `PeriodAdjustmentPreparationTests`, the governed mark-to-preparation case in
 `AccountingConfigurationServiceTests.PeriodAdjustmentPreparation`, and `LedgerPeriodCloseSnapshotTests`.
 
@@ -851,6 +885,12 @@ operands for an exact authorized account/book/period/cutoff. Its ledger source c
 full historical canonical lot basis in one database snapshot. The existing durable case queue and
 statement scheduler own casework and daily execution; stale or missing sources remain blockers.
 The browser reads the same protected service routes rather than supplying accounting snapshots.
+`ThreeWayFillMatcher` pairs retained broker fills with posted trade-fill journals (activity id,
+client order id, then economics) and classifies missing, quantity, price, fee and timing-only
+differences with broker activity and journal entry evidence ids. Fill checks are added only when a
+source captured fill evidence; incomplete coverage is recorded as `NotCompared`, never as clean.
+An optional `BrokerRefreshInterval` lets the schedule runner sync the broker before capture, and
+`ThreeWayReconciliationMetrics` publishes run, check and per-account health series to `/metrics`.
 
 `GET /api/ledger/books/{ledgerBookId}/periods/{periodId}/exports/general-ledger` downloads one
 `general-ledger.v1` ZIP from a consistent journal/disposal/open-lot snapshot. CSV, exact text-cell
@@ -2285,7 +2325,11 @@ authenticated workstation tenant before reading or writing stored manifests, con
 retained run evidence. Import, dry-run, and run-due commands require provider/configuration permissions
 because they create manifests or retain raw payload, staging, quarantine, and sync-run evidence.
 The activation command persists active manifest and connection state only after Application
-readiness passes with retained approval evidence. Richer setup-editing screens still need to bind
+readiness passes with retained approval evidence. Setup save, OpenAPI import, both dry runs,
+activation, run-due sync, schema-drift check, reconciliation handoff and quarantine resolve/replay
+record the authenticated session actor as `savedBy`/connection owner, `importedBy`, `requestedBy`,
+`approvedBy`, `checkedBy` or `reviewedBy`, overwriting any body value, and return 401 when no actor
+resolves. Richer setup-editing screens still need to bind
 draft editing, endpoint tests, mapping preview, and corrective mapping/data-rule actions through the
 shared workstation API.
 `BankFeedTransportService` reuses that same import boundary for scheduled local-file and SFTP
@@ -3123,7 +3167,7 @@ fields, metric source mappings, formula dependencies, and saved filter lineage s
 previews can display the same audit trace as retained exports. Template governance validation now
 blocks report-writer formulas that reference unknown metrics/formulas, unsupported `total(...)`
 fields, or self/forward/circular formula dependencies before those templates can enter review or
-approval, while recognizing supported helpers such as `safeDivide(...)`, `percent(...)`,
+approval, while recognizing supported helpers such as `median(...)`, `stdev(...)`, `safeDivide(...)`, `percent(...)`,
 `basisPoints(...)`, `round(...)`, and `if(...)` as functions instead of missing row fields.
 Draft formula validation reads hyphenated bare references with the same
 `ReportWriterFormulaReferences` rule as the grid engine, so `pnl-fees` between two known metrics
@@ -3920,7 +3964,9 @@ endpoint/read-model adapter; do not reintroduce session, profile, role-profile, 
 persistence state here. Scoped access grant and revoke endpoints preserve explicit action-origin
 metadata and return bad-request responses for assistant or automation-origin authority changes
 before the Identity service writes a new assignment, revokes an assignment, or advances an
-assignment version.
+assignment version. Role-profile, account and scoped-access writes record the session actor; a
+permission snapshot without a resolvable actor is refused with 401 rather than recorded under the
+body's `RequestedBy`.
 
 Secure Reporting distribution is server-owned under
 `/api/fund-structure/reporting/distribution`. The capability catalog separates configured transport
@@ -4325,6 +4371,7 @@ migration or inferred deadline is introduced.
 ## Security Master governance controls (2026-11)
 
 - **Stale field proposals.** The workbench publish route answers a `StaleFieldProposalException` with 409 `stale-field-proposal`, carrying the base and current versions. A successful publish carries `canonicalMerge`, which says whether the approved edit changed the golden record.
+- **Historical identifier window route.** `POST /api/security-master/{securityId}/workbench/historical-identifier-window` (`WorkstationEndpoints.SecurityMasterWorkbench.cs`) stages a governed historical identifier window through `ISecurityMasterWorkbenchCommandService.ProposeHistoricalIdentifierWindowAsync`. It requires `ModifySecurityMaster` and the workstation tenant scope; the path security id and the session actor replace the body's values, so the recorded proposer is always the caller; and it applies the field-edit route's fund-profile guard and ownership reservation. Failures use the shared workbench mapping (422 refused, 409 stale version or lifecycle). `AddWorkstationSharedServices` registers `ApprovedHistoricalIdentifierWindowHandler` (order 6) in the published-revision fan-out.
 - **Governed term-amendment refusal.** The Security Master endpoints build their HTTP 403 problem from `GovernedTermAmendmentPolicy.RefusalTitle` and `RefusalDetail`, so the API and the WPF editor show the same guidance when governed term amendments are required. The routes read the effective requirement from `ISecurityMasterGovernanceRequirements`, so they refuse when `RequireGovernedTermAmendments` is on or the Institutional governance profile is in force (declared by `SecurityMasterWorkbench:GovernanceProfile`, or implied by a production composition). Once the profile is in force on a running host it stays in force until restart. The direct write routes also answer the service's own `GovernedTermAmendmentRequiredException` with that same 403. `AddWorkstationSharedServices` binds the `SecurityMasterWorkbench` section and calls `AddSecurityMasterGovernanceRequirements`; a host that maps these routes must register that seam.
 
 See the [Security Master extensibility review](../../docs/architecture/security-master-extensibility-review.md) (D5–D8) for status and open decisions.
@@ -4382,6 +4429,53 @@ version-5 evidence and the existing journal approval/posting path remain unchang
 | `W12-ICPAIR-001` | Durable reviewed counterpart proposals and aged intercompany breaks |
 | `W12-ICINCOME-001` | Policy-governed intercompany revenue and expense elimination |
 <!-- source-roadmap-traceability:end -->
+
+## Security Master review-backlog routes (2026-11-25)
+
+Added by PR #3736. Mutating routes declare `ModifySecurityMaster`. Read routes declare View or Modify
+access.
+
+- **Workbench:**
+  - `GET /api/security-master/workbench/revisions` is the pending-revision inbox. `state` takes a
+    comma-separated list (default `Submitted,Approved`; an unknown state is 400). An optional
+    `securityId` narrows the list to one security, which the passport editors use to reload open
+    drafts with their conflicts. Each row carries `conflictId` and `conflictCandidateSource` when
+    it was staged from a conflict resolution.
+  - `POST /api/security-master/{securityId}/workbench/discard` discards an open revision.
+  - A second open revision staging the same field returns 409 `field-already-staged`.
+- **Held amendments** (`SecurityMasterEndpoints.HeldAmendments.cs`): lists held amendments and
+  discards a held one. An amendment that gets held is answered with 409.
+- **Merge:** `POST /api/security-master/{securityId}/merge`.
+- **Import dry run:** `POST /api/security-master/import/plan`.
+- **Valid time:** `GET /api/security-master/{securityId}/terms-as-of?validAt=&knownAt=`.
+- **Exception queue** (`SecurityMasterEndpoints.ExceptionCases.cs`): list, sync and assign.
+- **Wire shape:** the held-amendment and exception-case routes return the
+  `Meridian.Contracts.Workstation` review-queue DTOs through
+  `SecurityMasterReviewQueueProjection`, so the browser and WPF read one shape. Queue items add
+  `slaBreached` and `ageHours` computed at read time.
+- **Cash-flow engine comparison:** `POST /api/security-master/cash-flows/shadow-compare`.
+- **Factor observations:** `GET` and `POST /api/security-master/{securityId}/factor-observations`.
+  Factor history reads observations first.
+- **Entity master** (`SecurityMasterEndpoints.EntityMaster.cs`): `/api/entity-master/...`, with
+  endpoint names prefixed `EntityMaster`.
+- **Status codes:** DirectLending maps `NegativeInterestUnsupported` to 422.
+
+The pricing-hierarchy and entitlement route mappings moved to
+`SecurityMasterEndpoints.PricingEntitlements.cs` (a partial-class split under the 2,000-line ratchet;
+routes and filters are unchanged).
+
+## Provider-integration actors (2026-11-25)
+
+- **Server-derived actors:** the provider-integration commands that record an actor (OpenAPI import,
+  setup save, manual-CSV and REST dry runs, activation, run-due sync, schema-drift check, identity
+  resolution, reconciliation handoff, quarantine resolve and replay) take it from
+  `EndpointAuthorization.TryResolveActor` and return 401 without one. A body-supplied actor or the
+  session desk label is never recorded as the person.
+- **Actor flags:** `GET /api/workstation/provider-integrations/actor-flags` (read permission) lists
+  append-only flags. `POST .../actor-flags/scan` (configure permission) runs
+  `ProviderIntegrationActorFlagService`, which flags stored actor values that name a desk label, a
+  Settings placeholder or nothing. Flags record the scanning operator, are never duplicated, and
+  never rewrite the flagged record, so digest-bound manifest versions stay intact.
 
 ## TODO checklist
 
@@ -4481,6 +4575,21 @@ Conflicting evidence under one ID or corrupted accepted records fails closed. In
 retrievals retain evidence without advancing the resume watermark. A caller can supply `Since` to
 rescan for arrivals earlier than the retained watermark; no API page-token durability is assumed.
 
+Fund cash-and-financing summaries and the accounting cash-flow endpoints report financing as
+`null` ("unavailable") when any contributing run's financing coverage is unavailable, instead of
+summing placeholder zeros into a total that reads as complete.
+
 ## Whole-journal downloads
 
 `POST /api/ledger/periods/{periodId}/journal-export` preserves ledger-read, `ExportData`, authenticated tenant/company and retained book-ownership checks. Its existing CSV/Parquet request optionally accepts `from`, `to` and `journalEntryIds`; defaults select every journal retained in the period, including earlier-effective late postings. Supplying either date bound explicitly filters by effective date within the period and fills the missing bound from the period boundary. A single reporting capture supplies period state and every selected journal. Changed period versions require refresh, missing selected IDs reject the entire download, and response headers retain the source snapshot and exact artifact SHA-256. These neutral downloads grant no external-posting authority.
+
+## Valid-time and entity-master consumers (PR #3757)
+
+- **Change history:** `BuildChangeHistory` stamps `ValidFromUtc`, `ValidToUtc` and
+  `SupersededByStreamVersion` on each economic event using the shared ADR-034 rule.
+- **Restatement candidates:** `ReportPackRestatementCandidateResolver` implements the windowed overload
+  and drops packs whose period lies entirely on or after the window's end (fail-open).
+- **Portfolio exposure:** `GET /api/portfolio/exposure` adds `issuerConcentration` when the host composes
+  the entity master and a canonical security resolver. The service lives in
+  `Meridian.Application.EntityMaster`, not here, under the Ui.Shared decomposition ratchet.
+- **Composition:** the accounting source adapter receives the valid-time reader when one is registered.

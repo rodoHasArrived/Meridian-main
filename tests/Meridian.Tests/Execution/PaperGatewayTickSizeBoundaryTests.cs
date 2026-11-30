@@ -7,7 +7,7 @@ using Meridian.Execution.Adapters;
 using Meridian.Execution.PaperMatching;
 using Meridian.Execution.Sdk;
 using Microsoft.Extensions.Logging.Abstractions;
-using Moq;
+using NSubstitute;
 using Xunit;
 using AdapterGateway = Meridian.Execution.Adapters.PaperTradingGateway;
 using ExecutionGateway = Meridian.Execution.PaperTradingGateway;
@@ -165,21 +165,21 @@ public sealed class PaperGatewayTickSizeBoundaryTests
     private static ISecurityMasterQueryService SecurityMaster()
     {
         var id = Guid.NewGuid();
-        var query = new Mock<ISecurityMasterQueryService>();
+        var query = Substitute.For<ISecurityMasterQueryService>();
         using var terms = JsonDocument.Parse("{}");
-        query.Setup(service => service.GetByIdentifierAsync(
-            SecurityIdentifierKind.Ticker, "XYZ", null, It.IsAny<CancellationToken>(), null))
-            .ReturnsAsync(new SecurityDetailDto(
+        query.GetByIdentifierAsync(
+            SecurityIdentifierKind.Ticker, "XYZ", null, Arg.Any<CancellationToken>(), null)
+            .Returns(new SecurityDetailDto(
                 id, "Equity", SecurityStatusDto.Active, "XYZ", "USD",
                 terms.RootElement.Clone(), terms.RootElement.Clone(),
                 Array.Empty<SecurityIdentifierDto>(), Array.Empty<SecurityAliasDto>(),
                 1L, DateTimeOffset.UtcNow.AddYears(-1), null));
-        query.Setup(service => service.GetTradingParametersAsync(
-            id, It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new TradingParametersDto(
+        query.GetTradingParametersAsync(
+            id, Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
+            .Returns(new TradingParametersDto(
                 id, LotSize: null, TickSize: 0.01m, ContractMultiplier: null,
                 MarginRequirementPct: null, TradingHoursUtc: null,
                 CircuitBreakerThresholdPct: null, AsOf: DateTimeOffset.UtcNow));
-        return query.Object;
+        return query;
     }
 }

@@ -39,6 +39,14 @@ public interface IWorkstationSecurityMasterApiClient : ICashDividendAttestationA
     Task<ApiResponse<SecurityMasterEditResultDto>> UpdateFieldAsync(
         Guid securityId, UpdateSecurityFieldRequest request, CancellationToken ct = default);
 
+    /// <summary>
+    /// Stages a governed historical identifier window as a Draft revision. The proposer is
+    /// server-derived from the session, recorded on the window, and excluded from reviewing or
+    /// approving it; the existing submit/approve/publish calls then govern the draft.
+    /// </summary>
+    Task<ApiResponse<SecurityMasterEditResultDto>> ProposeHistoricalIdentifierWindowAsync(
+        Guid securityId, ProposeHistoricalIdentifierWindowRequest request, CancellationToken ct = default);
+
     Task<ApiResponse<SecurityMasterConflictResolutionDto>> ResolveConflictAsync(
         Guid securityId, ResolveSourceConflictRequest request, CancellationToken ct = default);
 
@@ -50,6 +58,14 @@ public interface IWorkstationSecurityMasterApiClient : ICashDividendAttestationA
 
     Task<ApiResponse<SecurityMasterPublishResultDto>> PublishRevisionAsync(
         Guid securityId, PublishSecurityMasterRevisionRequest request, CancellationToken ct = default);
+
+    /// <summary>
+    /// Withdraws a Draft or Submitted revision so its staged value stops blocking the field. The
+    /// discarded revision comes back Rejected.
+    /// </summary>
+    Task<ApiResponse<SecurityMasterEditResultDto>> DiscardRevisionAsync(
+        Guid securityId, DiscardSecurityMasterRevisionRequest request, CancellationToken ct = default)
+        => Task.FromResult(ApiResponse<SecurityMasterEditResultDto>.Fail("Discarding a revision is unavailable in this host.", 501));
 
     // ── Asset-class registry (schema-driven term editors) ─────────────────────
     /// <summary>
@@ -143,6 +159,11 @@ public sealed partial class WorkstationSecurityMasterApiClient : IWorkstationSec
         => _apiClient.PostWithResponseAsync<SecurityMasterEditResultDto>(
             SecurityIdRoute(UiApiRoutes.SecurityMasterWorkbenchField, securityId), request, ct);
 
+    public Task<ApiResponse<SecurityMasterEditResultDto>> ProposeHistoricalIdentifierWindowAsync(
+        Guid securityId, ProposeHistoricalIdentifierWindowRequest request, CancellationToken ct = default)
+        => _apiClient.PostWithResponseAsync<SecurityMasterEditResultDto>(
+            SecurityIdRoute(UiApiRoutes.SecurityMasterWorkbenchHistoricalIdentifierWindow, securityId), request, ct);
+
     public Task<ApiResponse<SecurityMasterConflictResolutionDto>> ResolveConflictAsync(
         Guid securityId, ResolveSourceConflictRequest request, CancellationToken ct = default)
         => _apiClient.PostWithResponseAsync<SecurityMasterConflictResolutionDto>(
@@ -162,6 +183,11 @@ public sealed partial class WorkstationSecurityMasterApiClient : IWorkstationSec
         Guid securityId, PublishSecurityMasterRevisionRequest request, CancellationToken ct = default)
         => _apiClient.PostWithResponseAsync<SecurityMasterPublishResultDto>(
             SecurityIdRoute(UiApiRoutes.SecurityMasterWorkbenchPublish, securityId), request, ct);
+
+    public Task<ApiResponse<SecurityMasterEditResultDto>> DiscardRevisionAsync(
+        Guid securityId, DiscardSecurityMasterRevisionRequest request, CancellationToken ct = default)
+        => _apiClient.PostWithResponseAsync<SecurityMasterEditResultDto>(
+            SecurityIdRoute(UiApiRoutes.SecurityMasterWorkbenchDiscard, securityId), request, ct);
 
     public async Task<SecurityAssetClassDefinitionDto?> GetAssetClassDefinitionAsync(string assetClass, CancellationToken ct = default)
     {
