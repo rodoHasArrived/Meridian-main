@@ -279,14 +279,16 @@ public sealed class DailyValuationPositionService
             {
                 // Keyed by SecurityId (review Priority 2 step 4): the provider edge needs the ticker
                 // in force on the valuation date, which differs from the captured one after a rename.
-                var eraSymbol = await ResolveEraTickerAsync(heldSecurityId, valuationAsOfUtc, ct).ConfigureAwait(false);
-                if (eraSymbol is null)
+                // A security that never carries a ticker (ISIN- or CUSIP-only) keeps its captured
+                // canonical symbol; one whose tickers have all lapsed fails closed.
+                var (hasTickers, eraSymbol) = await ResolveEraTickerAsync(heldSecurityId, valuationAsOfUtc, ct).ConfigureAwait(false);
+                if (hasTickers && eraSymbol is null)
                 {
                     blockers.Add($"Security Master record '{heldSecurityId:D}' (captured as '{symbol}') has no ticker in force at {valuationAsOfUtc:O} to price it by.");
                     continue;
                 }
 
-                symbol = eraSymbol;
+                symbol = eraSymbol ?? symbol;
             }
 
             if (string.IsNullOrWhiteSpace(symbol))
@@ -364,19 +366,19 @@ public sealed class DailyValuationPositionService
     }
 
     /// <summary>The security's ticker in force at <paramref name="asOfUtc"/>, preferring the primary one.</summary>
-    private async Task<string?> ResolveEraTickerAsync(Guid securityId, DateTimeOffset asOfUtc, CancellationToken ct)
+    private async Task<(bool HasTickers, string? EraTicker)> ResolveEraTickerAsync(Guid securityId, DateTimeOffset asOfUtc, CancellationToken ct)
     {
         if (_securityMaster is null)
-            return null;
+            return (false, null);
 
         var security = await _securityMaster.GetRecordedByIdAsOfAsync(securityId, asOfUtc, ct).ConfigureAwait(false);
-        return security?.Identifiers
-            .Where(identifier => identifier.Kind == SecurityIdentifierKind.Ticker
-                && identifier.ValidFrom <= asOfUtc
-                && (identifier.ValidTo is null || identifier.ValidTo > asOfUtc))
+        var tickers = security?.Identifiers.Where(static identifier => identifier.Kind == SecurityIdentifierKind.Ticker).ToArray() ?? [];
+        var inForce = tickers
+            .Where(identifier => identifier.ValidFrom <= asOfUtc && (identifier.ValidTo is null || identifier.ValidTo > asOfUtc))
             .OrderByDescending(static identifier => identifier.IsPrimary)
             .Select(static identifier => identifier.Value.Trim().ToUpperInvariant())
             .FirstOrDefault();
+        return (tickers.Length > 0, inForce);
     }
 
     private static string? ValidateFreshness(

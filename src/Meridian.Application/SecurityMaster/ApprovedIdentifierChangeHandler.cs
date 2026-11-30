@@ -103,6 +103,12 @@ public sealed class ApprovedIdentifierChangeHandler : ISecurityMasterRevisionPub
             ?? throw new InvalidOperationException(
                 $"Security '{evt.SecurityId:D}' no longer carries {change.Kind} '{change.OldValue}' at {change.EffectiveAt:O}; " +
                 "the approved identifier change cannot be applied. Discard it and propose the change against the current record.");
+        if (current.ValidTo is { } endsAt)
+        {
+            throw new InvalidOperationException(
+                $"Security '{evt.SecurityId:D}' {change.Kind} '{change.OldValue}' already ends at {endsAt:O}; replacing it would overlap its " +
+                "successor. Discard the approved identifier change and propose it against the current identifier.");
+        }
 
         var replacement = current with
         {

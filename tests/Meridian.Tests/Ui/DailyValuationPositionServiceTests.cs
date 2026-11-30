@@ -471,6 +471,44 @@ public sealed class DailyValuationPositionServiceTests
         result.Blockers.Should().ContainSingle().Which.Should().Contain("no ticker in force");
     }
 
+    [Fact]
+    public async Task ResolveConfiguredAsync_SecurityWithoutAnyTicker_KeepsItsCapturedCanonicalSymbol()
+    {
+        // An ISIN-only security never has a ticker; its SecurityId must not block valuation.
+        const string isin = "US0378331005";
+        var store = Substitute.For<IPositionSnapshotStore>();
+        var snapshot = Snapshot("run-a", "account-a", ValuationAsOf.AddMinutes(-15)) with
+        {
+            Positions = [new PositionRecord(isin, 10m, 150m, 0m, 0m) { SecurityId = SecurityId }]
+        };
+        store.GetSnapshotHistoryAsync("run-a", "account-a", Arg.Any<PositionSnapshotOwnerScope>(),
+                Arg.Any<DateTimeOffset>(), ValuationAsOf, Arg.Any<CancellationToken>())
+            .Returns(_ => History(snapshot));
+        var registry = Substitute.For<ICanonicalSymbolRegistry>();
+        registry.GetDefinition(isin).Returns(new CanonicalSymbolDefinition
+        {
+            Canonical = isin,
+            DisplayName = "Apple Inc.",
+            SecurityId = SecurityId,
+            AssetClass = "Equity",
+            Currency = "USD",
+            Aliases = [isin]
+        });
+        var securityMaster = Substitute.For<ISecurityMasterQueryService>();
+        securityMaster.GetRecordedByIdAsOfAsync(SecurityId, Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
+            .Returns(SecurityDetail(SecurityStatusDto.Active, "USD") with
+            {
+                Identifiers = [new SecurityIdentifierDto(SecurityIdentifierKind.Isin, isin, true, ValuationAsOf.AddYears(-1))]
+            });
+        var service = new DailyValuationPositionService(store, registry, securityMaster);
+
+        var result = await service.ResolveConfiguredAsync(
+            WorkItem() with { PositionSnapshotScopes = [new("run-a", "account-a")] }, ValuationAsOf);
+
+        result.Blockers.Should().BeEmpty();
+        result.Positions.Should().ContainSingle().Which.Symbol.Should().Be(isin);
+    }
+
     private static DailyValuationPositionService CreateService(
         IPositionSnapshotStore? store = null,
         SecurityStatusDto securityStatus = SecurityStatusDto.Active,

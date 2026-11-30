@@ -60,11 +60,21 @@ public sealed partial class SecurityMasterWorkbenchCommandService
                         nameof(request));
                 }
 
-                if (SecurityMasterIdentifierChange.FindActive(
-                        projection.Identifiers, request.Kind, request.OldValue, request.Provider, request.EffectiveAt) is null)
+                var current = SecurityMasterIdentifierChange.FindActive(
+                    projection.Identifiers, request.Kind, request.OldValue, request.Provider, request.EffectiveAt);
+                if (current is null)
                 {
                     throw new ArgumentException(
                         $"Identifier change refused: the security has no {request.Kind} '{request.OldValue}' valid at {request.EffectiveAt:O}.",
+                        nameof(request));
+                }
+
+                // Only the open-ended identifier can be renamed: replacing one that already ends later
+                // (an earlier change at a later date) would open a second identifier beside its successor.
+                if (current.ValidTo is { } endsAt)
+                {
+                    throw new ArgumentException(
+                        $"Identifier change refused: {request.Kind} '{request.OldValue}' already ends at {endsAt:O}; propose changes against the current identifier.",
                         nameof(request));
                 }
 

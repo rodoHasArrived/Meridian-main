@@ -159,6 +159,32 @@ public sealed class LedgerMarkToMarketCarryingValueSourceTests
         result[MarkToMarketCarryingValueKey.FromPosition(position)].Amount.Should().BeNull();
     }
 
+    [Fact]
+    public async Task GetCarryingValuesAsync_AmbiguousLegacyAccountThatMayHoldThisSecurity_FailsClosed()
+    {
+        // ABC named this security, then was reused by another one, while the legacy account was posted:
+        // its balance cannot be split, so the carrying value must not silently omit it.
+        var reusedAt = AsOf.AddDays(-15);
+        var store = Substitute.For<ILedgerJournalStore>();
+        store.QueryAsync(Arg.Any<LedgerJournalEntryQuery>(), Arg.Any<CancellationToken>())
+            .Returns(new[] { LegacyBuy("ABC", 1_000m, AsOf.AddDays(-30)), LegacyBuy("ABC", 400m, AsOf.AddDays(-5)) });
+        var otherSecurity = Guid.NewGuid();
+        var resolver = Substitute.For<ISecurityResolver>();
+        resolver.ResolveCanonicalAsync(Arg.Any<ResolveCanonicalSecurityRequest>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                var request = call.Arg<ResolveCanonicalSecurityRequest>();
+                return CanonicalSecurityResolution.FromCandidates(request, request.AsOfUtc!.Value,
+                    request.AsOfUtc < reusedAt ? [SecurityId] : [otherSecurity]);
+            });
+        var position = new MarkToMarketPosition("XYZ", 10m, 100m, "broker-a", SecurityId: SecurityId);
+        var request = new MarkToMarketCarryingValueRequest("fund-a", "2026-07", BookId, AsOf, "USD", [position]);
+
+        var read = () => new LedgerMarkToMarketCarryingValueSource(store, resolver).GetCarryingValuesAsync(request);
+
+        await read.Should().ThrowAsync<InvalidOperationException>().WithMessage("*reclass*");
+    }
+
     private static LedgerJournalEntryRecord LegacyBuy(string ticker, decimal amount, DateTimeOffset occurredAt)
     {
         var id = Guid.NewGuid();

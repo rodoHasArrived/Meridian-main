@@ -129,6 +129,23 @@ public sealed class IdentifierChangeGovernanceTests
     }
 
     [Fact]
+    public async Task BackdatedChangeOfAnIdentifierThatAlreadyEnds_IsRefused()
+    {
+        // ABC -> XYZ is published at T2; a later proposal ABC -> DEF at T1 < T2 would open DEF beside XYZ.
+        var harness = new Harness();
+        await harness.ImportAsync(CreateAbc());
+        var t2 = harness.Current.EffectiveFrom.AddMinutes(10);
+        var first = await harness.Workbench.ProposeIdentifierChangeAsync(AbcToXyz(harness.CurrentVersion, t2));
+        await harness.SubmitAsync(first.RevisionId, submitter: Proposer, reviewer: Reviewer);
+        await harness.ApproveAsync(first.RevisionId, approver: Reviewer);
+        await harness.PublishAsync(first.RevisionId);
+
+        await harness.Workbench
+            .Invoking(s => s.ProposeIdentifierChangeAsync(AbcToXyz(harness.CurrentVersion, t2.AddMinutes(-5)) with { NewValue = "DEF" }))
+            .Should().ThrowAsync<ArgumentException>().WithMessage("*already ends*");
+    }
+
+    [Fact]
     public async Task UnapprovedProposal_CannotPublish()
     {
         var harness = new Harness();

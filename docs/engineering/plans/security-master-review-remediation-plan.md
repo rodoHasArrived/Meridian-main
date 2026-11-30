@@ -872,6 +872,12 @@ The owner chose to deliver it in slices, starting with domain rotation; corporat
 - `AlreadyCanonical` requires the complete rotation; a change to a value the security already carries
   is refused before review.
 - Legacy posting windows ignore journal legs outside the requested dimension scope.
+- Only an open-ended identifier can be changed, so a backdated rename cannot open a second identifier
+  beside a later successor.
+- A legacy account whose ticker named this security and another inside its posting window fails the
+  carrying-value read rather than being dropped from it.
+- Valuation keeps the captured canonical symbol for a security that never carries a ticker (ISIN- or
+  CUSIP-only); only a security whose tickers have all lapsed is blocked.
 
 **Still open after Priority 2.**
 - `LedgerSecurityKeyMigration.ProposeReclass` is not yet submitted by a production workflow; the

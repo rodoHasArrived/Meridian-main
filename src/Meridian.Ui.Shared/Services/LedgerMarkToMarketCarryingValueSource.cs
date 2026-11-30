@@ -71,7 +71,8 @@ public sealed class LedgerMarkToMarketCarryingValueSource(ILedgerJournalStore st
     /// <summary>
     /// The legacy ticker-keyed accounts that belong to <paramref name="securityId"/>: those whose
     /// ticker resolved to it in the era it was posted in, plus the account under the position's
-    /// current ticker unless that ticker resolved to a different security.
+    /// current ticker unless that ticker resolved to a different security. Throws when an account that
+    /// may hold part of the security's balance is ambiguous.
     /// </summary>
     private static IEnumerable<LedgerAccount> LegacyAccountsFor(
         Guid securityId,
@@ -92,6 +93,18 @@ public sealed class LedgerMarkToMarketCarryingValueSource(ILedgerJournalStore st
             var sameAccount = LedgerAccounts.Securities(LedgerSecurityKey.Unresolved(legacy.Symbol!), key.FinancialAccountId) == legacy;
             if (!sameAccount)
                 continue;
+
+            // An ambiguous account that may hold part of this security's carrying value cannot be
+            // split or dropped: either would value the holding on a partial balance, so fail closed.
+            if (resolution.Status == CanonicalSecurityResolutionStatus.Ambiguous
+                && resolution.Candidates.Contains(securityId)
+                && trialBalance.GetValueOrDefault(legacy) != 0m)
+            {
+                throw new InvalidOperationException(
+                    $"Legacy ticker-keyed account '{legacy}' may belong to security '{securityId:D}' but its ticker named " +
+                    $"{resolution.Candidates.Count} securities while it was posted ({string.Join(", ", resolution.Candidates.Select(static id => id.ToString("D")))}); " +
+                    "reclass it to SecurityId-keyed accounts before valuing this holding.");
+            }
 
             var owned = resolution.IsResolved
                 ? resolution.SecurityId == securityId
