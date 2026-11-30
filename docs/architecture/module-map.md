@@ -2,7 +2,7 @@
 
 **Status:** Active
 **Owner:** Core Team
-**Reviewed:** 2026-10-30
+**Reviewed:** 2026-11-30
 
 This map gives maintainers a quick layer-oriented view of Meridian.
 
@@ -64,7 +64,9 @@ flowchart LR
 | Reporting | `src/Meridian.Reporting` | Own template-governance lifecycle and access policy, governed report-pack behavior, report-writer grids, filters, formulas, lineage, publication, restatement, and report-generation semantics |
 | Reporting read models | `src/Meridian.Reporting.ReadModels` | Own leaf reporting and journal-backed readers over Contracts, Ledger, Reporting, and Storage.Accounting, with no UI, host, or provider implementation reference |
 | Identity and Access | `src/Meridian.Identity` | Own sessions, role profiles, scoped access, fund/account traversal authorization, and company-scoped user account/profile state |
-| Strategy/Backtesting | `src/Meridian.Strategies`, `src/Meridian.Backtesting*`, `src/Meridian.QuantScript` | Keep strategy definitions, validation, run evidence, promotion, replay, and supported scripting reusable outside UI |
+| Design modules | `src/Meridian.Audit`, `src/Meridian.Documents`, `src/Meridian.Entities`, `src/Meridian.PortfolioRecords`, `src/Meridian.Workflow`, `src/Meridian.DataIntegration`, `src/Meridian.Platform` | Physical bounded-context projects required by [design module conformance](design-module-conformance.md): audit evidence and hashes; retained documents and Evidence Vault quotas; organizations, funds, and entity hierarchy; portfolio records, holdings, and statement intake; workflow definitions and runbooks; scoped provider credentials and external GL wiring; and per-execution lease coordination. Each references only Contracts, Core, Storage, and a few named peers, never UI or host projects |
+| Strategy/Backtesting | `src/Meridian.Strategies`, `src/Meridian.Backtesting*`, `src/Meridian.QuantScript`, `src/Meridian.QuantScript.Worker`, `src/Meridian.ProcessIsolation` | Keep strategy definitions, validation, run evidence, promotion, replay, and supported scripting reusable outside UI; the worker runs QuantScript in an isolated process whose tree `ProcessIsolation` bounds |
+| MCP and tooling | `src/Meridian.Mcp`, `src/Meridian.IbApi.SmokeStub` | Expose MCP tools, prompts, and resources without mixing MCP mechanics into application or UI code; the smoke stub stands in for the Interactive Brokers API in the adapter smoke build only |
 | UI Shared | `src/Meridian.Ui.Services`, `src/Meridian.Ui.Shared`, `src/Meridian.Workstation.Abstractions` | Own workstation DTO projection and endpoint/read-model support for accounting configuration, private-capital drill-through, report packs, auth/session adapters, and shared browser/WPF workflows |
 | UI Surfaces | `src/Meridian.Ui/dashboard`, `src/Meridian.Wpf` | Keep views thin; put state, labels, disabled reasons, and commands in view models |
 
