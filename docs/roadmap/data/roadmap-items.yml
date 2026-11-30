@@ -2890,7 +2890,9 @@ items:
     evidence:
       - type: reference
         path: docs/product/meridian-design-document.md
-    last_reviewed: 2026-10-16
+      - type: reference
+        path: docs/engineering/plans/governed-strategy-oms-execution-plan.md
+    last_reviewed: 2026-11-30
 
   - id: W12-BOOK-001
     title: Accounting book, basis, and FX control workbench
@@ -3185,7 +3187,13 @@ items:
         path: docs/engineering/blueprints/strategy-artifact-identity-blueprint.md
       - type: test
         path: tests/Meridian.Tests/Ui/DesignerPaperRehearsalTests.cs
-    last_reviewed: 2026-11-25
+      - type: reference
+        path: docs/engineering/plans/governed-strategy-oms-execution-plan.md
+      - type: source
+        path: src/Meridian.Strategies/Services/StrategyVersionDiffService.cs
+      - type: test
+        path: tests/Meridian.Tests/Strategies/StrategyVersionDiffTests.cs
+    last_reviewed: 2026-11-30
 
   - id: W13-OMS-001
     title: Governed order management and broker execution workbench
@@ -3248,7 +3256,9 @@ items:
         path: src/Meridian.Ui/dashboard/src/screens/trading-screen.order-authority.test.tsx
       - type: test
         path: tests/Meridian.Tests/Execution/CancelAllIncidentTests.cs
-    last_reviewed: 2026-11-25
+      - type: reference
+        path: docs/engineering/plans/governed-strategy-oms-execution-plan.md
+    last_reviewed: 2026-11-30
   - id: W14-ATTEST-001
     title: Single-principal attestation for governed approvals in the single-operator envelope
     wave: W14

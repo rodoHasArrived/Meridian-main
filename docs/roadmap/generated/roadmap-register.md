@@ -2528,7 +2528,7 @@ W11-PACK-001: planned; health green; evidence planned_evidence. Narrowed under D
 | Priority | low |
 | Owner lane | Execution and Fund Accounts |
 | Evidence posture | planned_evidence |
-| Last reviewed | 2026-10-16 |
+| Last reviewed | 2026-11-30 |
 
 ### Current Summary
 
@@ -2540,6 +2540,7 @@ W11-EXEC-001: planned; health green; evidence planned_evidence. Record canonical
 - PR references (not inferred acceptance): none recorded
 - [Retained implementation detail and boundaries](../snapshots/status-prose-2026-11-14/W11-EXEC-001.md)
 - Evidence: [docs/product/meridian-design-document.md](../../product/meridian-design-document.md)
+- Evidence: [docs/engineering/plans/governed-strategy-oms-execution-plan.md](../../engineering/plans/governed-strategy-oms-execution-plan.md)
 
 
 ### Exit Criteria
@@ -3031,21 +3032,21 @@ W12-ICCOMPOUND-001: ready_for_acceptance; health green; evidence complete. Ready
 | Field | Value |
 | --- | --- |
 | Wave | W12 |
-| Status | accepted |
+| Status | ready_for_acceptance |
 | Health | green |
 | Priority | high |
 | Owner lane | Accounting and Ledger |
 | Evidence posture | complete |
-| Last reviewed | 2026-11-25 |
+| Last reviewed | 2026-11-19 |
 
 ### Current Summary
 
-W12-ICCONFIRM-001: accepted; health green; evidence complete. Accepted by the repository owner on 2026-11-25 on the development verification of PR 3674 (hosted lanes; Windows WPF run 44431011339) and PR 3765 (cross-company pairs and adjustment drafts). DEC-IC-CONFIRM-001, -002 and -003 are accepted; close blocking stays opt-in per book. Synthetic evidence only.
+W12-ICCONFIRM-001: ready_for_acceptance; health green; evidence complete. Ready for owner acceptance: advisory confirmation verified on PR 3674 (hosted lanes; Windows WPF run 44431011339). Opt-in close blocking exists behind a reviewed per-book policy (ADR-032); its decision DEC-IC-CONFIRM-002 awaits owner acceptance. Synthetic evidence only.
 
 ### Status References
 
-- Decisions: DEC-IC-CONFIRM-001, DEC-IC-CONFIRM-002, DEC-IC-CONFIRM-003
-- PR references (not inferred acceptance): [#3674](https://github.com/rodoHasArrived/Meridian-main/pull/3674), [#3765](https://github.com/rodoHasArrived/Meridian-main/pull/3765)
+- Decisions: DEC-IC-CONFIRM-001, DEC-IC-CONFIRM-002
+- PR references (not inferred acceptance): [#3674](https://github.com/rodoHasArrived/Meridian-main/pull/3674)
 - [Retained implementation detail and boundaries](../snapshots/2026-11-19-w12-ic-acceptance-pack.md)
 - Evidence: [docs/roadmap/snapshots/2026-11-19-w12-ic-acceptance-pack.md](../snapshots/2026-11-19-w12-ic-acceptance-pack.md)
 - Evidence: [src/Meridian.FinancialOperations/Intercompany/IntercompanyBalanceConfirmationRules.cs](../../../src/Meridian.FinancialOperations/Intercompany/IntercompanyBalanceConfirmationRules.cs)
@@ -3058,11 +3059,6 @@ W12-ICCONFIRM-001: accepted; health green; evidence complete. Accepted by the re
 - Evidence: [tests/Meridian.Tests/Ui/IntercompanyBalanceConfirmationEndpointTests.cs](../../../tests/Meridian.Tests/Ui/IntercompanyBalanceConfirmationEndpointTests.cs)
 - Evidence: [src/Meridian.Ui/dashboard/src/screens/accounting-screen.entity-confirmations.tsx](../../../src/Meridian.Ui/dashboard/src/screens/accounting-screen.entity-confirmations.tsx)
 - Evidence: [src/Meridian.Wpf/Views/IntercompanyBalanceConfirmationControl.xaml](../../../src/Meridian.Wpf/Views/IntercompanyBalanceConfirmationControl.xaml)
-- Evidence: [docs/adr/035-intercompany-confirmation-cross-company-and-adjustments.md](../../adr/035-intercompany-confirmation-cross-company-and-adjustments.md)
-- Evidence: [src/Meridian.Storage/Ledger/Migrations/V_ledger_087__intercompany_confirmation_party_companies.sql](../../../src/Meridian.Storage/Ledger/Migrations/V_ledger_087__intercompany_confirmation_party_companies.sql)
-- Evidence: [src/Meridian.FinancialOperations/Intercompany/IntercompanyConfirmationAdjustmentDraftService.cs](../../../src/Meridian.FinancialOperations/Intercompany/IntercompanyConfirmationAdjustmentDraftService.cs)
-- Evidence: [tests/Meridian.Tests/FinancialOperations/Intercompany/IntercompanyBalanceConfirmationCrossCompanyTests.cs](../../../tests/Meridian.Tests/FinancialOperations/Intercompany/IntercompanyBalanceConfirmationCrossCompanyTests.cs)
-- Evidence: [tests/Meridian.Tests/Ui/IntercompanyConfirmationAdjustmentDraftServiceTests.cs](../../../tests/Meridian.Tests/Ui/IntercompanyConfirmationAdjustmentDraftServiceTests.cs)
 - Evidence: [tests/Meridian.Ui.Tests/Services/IntercompanyBalanceConfirmationWorkspaceTests.cs](../../../tests/Meridian.Ui.Tests/Services/IntercompanyBalanceConfirmationWorkspaceTests.cs)
 
 
@@ -3074,8 +3070,6 @@ W12-ICCONFIRM-001: accepted; health green; evidence complete. Accepted by the re
 - Every step pins the exact version and balance digest it acted on, is retained append-only on durable storage, and an identical retry returns the retained step.
 - Confirmation status contributes advisory findings to close readiness and never changes close eligibility; an unreadable status is reported, not treated as confirmed.
 - Browser and WPF surfaces load, pin, confirm, dispute and resolve over the same routes and render exact decimal strings.
-- A pair whose books belong to two companies of one tenant, linked by the approved profile, is visible to both companies; each company acts only on its own side, and a cross-company dispute is resolved only when each side records its own resolution (ADR-035).
-- A resolved confirmation, at the exact version and digest shown, may pre-fill one balanced ordinary journal draft per side and resolution on that side's mapped intercompany account, linked to the dispute; nothing is submitted, approved or posted by this path (ADR-035).
 
 ### Source Modules
 
@@ -3391,7 +3385,7 @@ W12-YEND-001: in_progress; health green; evidence in_progress. A read-only fisca
 | Priority | medium |
 | Owner lane | Execution and Fund Accounts |
 | Evidence posture | in_progress |
-| Last reviewed | 2026-11-25 |
+| Last reviewed | 2026-11-30 |
 
 ### Current Summary
 
@@ -3410,6 +3404,7 @@ W13-OMS-001: in_progress; health green; evidence in_progress. Bounded slices lan
 - Evidence: [docs/engineering/blueprints/governed-order-command-boundary-blueprint.md](../../engineering/blueprints/governed-order-command-boundary-blueprint.md)
 - Evidence: [src/Meridian.Ui/dashboard/src/screens/trading-screen.order-authority.test.tsx](../../../src/Meridian.Ui/dashboard/src/screens/trading-screen.order-authority.test.tsx)
 - Evidence: [tests/Meridian.Tests/Execution/CancelAllIncidentTests.cs](../../../tests/Meridian.Tests/Execution/CancelAllIncidentTests.cs)
+- Evidence: [docs/engineering/plans/governed-strategy-oms-execution-plan.md](../../engineering/plans/governed-strategy-oms-execution-plan.md)
 
 
 ### Exit Criteria
@@ -3446,7 +3441,7 @@ W13-OMS-001: in_progress; health green; evidence in_progress. Bounded slices lan
 | Priority | medium |
 | Owner lane | Strategy Analytics |
 | Evidence posture | in_progress |
-| Last reviewed | 2026-11-25 |
+| Last reviewed | 2026-11-30 |
 
 ### Current Summary
 
@@ -3464,6 +3459,9 @@ W13-STRAT-001: in_progress; health green; evidence in_progress. Bounded slices l
 - Evidence: [tests/Meridian.Tests/Strategies/LiveTradingEngineTests.GovernedRehearsal.cs](../../../tests/Meridian.Tests/Strategies/LiveTradingEngineTests.GovernedRehearsal.cs)
 - Evidence: [docs/engineering/blueprints/strategy-artifact-identity-blueprint.md](../../engineering/blueprints/strategy-artifact-identity-blueprint.md)
 - Evidence: [tests/Meridian.Tests/Ui/DesignerPaperRehearsalTests.cs](../../../tests/Meridian.Tests/Ui/DesignerPaperRehearsalTests.cs)
+- Evidence: [docs/engineering/plans/governed-strategy-oms-execution-plan.md](../../engineering/plans/governed-strategy-oms-execution-plan.md)
+- Evidence: [src/Meridian.Strategies/Services/StrategyVersionDiffService.cs](../../../src/Meridian.Strategies/Services/StrategyVersionDiffService.cs)
+- Evidence: [tests/Meridian.Tests/Strategies/StrategyVersionDiffTests.cs](../../../tests/Meridian.Tests/Strategies/StrategyVersionDiffTests.cs)
 
 
 ### Exit Criteria
