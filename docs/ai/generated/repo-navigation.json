@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-29T15:53:39Z",
+  "generatedAt": "2026-11-30T20:53:47Z",
   "generatorVersion": "1.1",
   "repositoryRoot": "Meridian-main",
   "subsystems": [
@@ -2857,10 +2857,11 @@
       ],
       "authoritativeDocs": [
         "docs/engineering/plans/wpf-web-ui-alignment-plan.md",
+        "docs/development/desktop-testing-guide.md",
         "docs/ai/ai-known-errors.md"
       ],
-      "recommendedSkill": "meridian-blueprint",
-      "recommendedAgent": "code-review-agent"
+      "recommendedSkill": "meridian-wpf-workstation",
+      "recommendedAgent": "software-engineer-agent-v1"
     },
     {
       "id": "storage-investigation",
@@ -3491,324 +3492,324 @@
   ],
   "recentChanges": [
     {
-      "path": "src/Meridian.Ledger/LedgerSecurityKeyMigration.cs",
-      "subsystem": "Domain, Ledger, and F#",
-      "lastModified": "2026-11-29T02:54:39+00:00",
-      "lastCommit": "9cad07822",
-      "lastSummary": "Mark LedgerSecurityKeyMigration.ProposeReclass as not yet connected",
-      "touches": 2
+      "path": "src/Meridian.Mcp/README.md",
+      "subsystem": "MCP Integration",
+      "lastModified": "2026-11-30T20:30:54+00:00",
+      "lastCommit": "c5cee760",
+      "lastSummary": "fix(mcp): apply_repo_edit only applies plans preview_repo_edit wrote",
+      "touches": 12
     },
     {
-      "path": "src/Meridian.Ui.Shared/Endpoints/WorkstationTenantContext.cs",
+      "path": "src/Meridian.Mcp/Tools/RepoEditTools.cs",
+      "subsystem": "MCP Integration",
+      "lastModified": "2026-11-30T20:30:54+00:00",
+      "lastCommit": "c5cee760",
+      "lastSummary": "fix(mcp): apply_repo_edit only applies plans preview_repo_edit wrote",
+      "touches": 12
+    },
+    {
+      "path": "src/Meridian.Mcp/Program.cs",
+      "subsystem": "MCP Integration",
+      "lastModified": "2026-11-30T20:30:54+00:00",
+      "lastCommit": "c5cee760",
+      "lastSummary": "fix(mcp): apply_repo_edit only applies plans preview_repo_edit wrote",
+      "touches": 11
+    },
+    {
+      "path": "src/Meridian.Mcp/Services/RepoEditPlanRegistry.cs",
+      "subsystem": "MCP Integration",
+      "lastModified": "2026-11-30T20:30:54+00:00",
+      "lastCommit": "c5cee760",
+      "lastSummary": "fix(mcp): apply_repo_edit only applies plans preview_repo_edit wrote",
+      "touches": 1
+    },
+    {
+      "path": "src/Meridian.Ui/dashboard/package.json",
       "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-11-28T21:23:59-07:00",
-      "lastCommit": "b4279ee6f",
-      "lastSummary": "Ui.Shared decomposition Phase 1a: add Workstation.Abstractions (#3804)",
-      "touches": 3
-    },
-    {
-      "path": "src/Meridian.Ui.Shared/Meridian.Ui.Shared.csproj",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-11-28T21:23:59-07:00",
-      "lastCommit": "b4279ee6f",
-      "lastSummary": "Ui.Shared decomposition Phase 1a: add Workstation.Abstractions (#3804)",
-      "touches": 3
-    },
-    {
-      "path": "src/Meridian.Ui.Shared/WorkstationAbstractionsTypeForwarders.cs",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-11-28T21:23:59-07:00",
-      "lastCommit": "b4279ee6f",
-      "lastSummary": "Ui.Shared decomposition Phase 1a: add Workstation.Abstractions (#3804)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Workstation.Abstractions/Contracts/CoveredCallContracts.cs",
-      "subsystem": "Unmapped",
-      "lastModified": "2026-11-28T21:23:59-07:00",
-      "lastCommit": "b4279ee6f",
-      "lastSummary": "Ui.Shared decomposition Phase 1a: add Workstation.Abstractions (#3804)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Workstation.Abstractions/Contracts/FamilyOfficeContracts.cs",
-      "subsystem": "Unmapped",
-      "lastModified": "2026-11-28T21:23:59-07:00",
-      "lastCommit": "b4279ee6f",
-      "lastSummary": "Ui.Shared decomposition Phase 1a: add Workstation.Abstractions (#3804)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Workstation.Abstractions/Contracts/Integrations/OmsIntegrationContracts.cs",
-      "subsystem": "Unmapped",
-      "lastModified": "2026-11-28T21:23:59-07:00",
-      "lastCommit": "b4279ee6f",
-      "lastSummary": "Ui.Shared decomposition Phase 1a: add Workstation.Abstractions (#3804)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Workstation.Abstractions/Contracts/Simulation/ExecutionSimulationContracts.cs",
-      "subsystem": "Unmapped",
-      "lastModified": "2026-11-28T21:23:59-07:00",
-      "lastCommit": "b4279ee6f",
-      "lastSummary": "Ui.Shared decomposition Phase 1a: add Workstation.Abstractions (#3804)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Workstation.Abstractions/Contracts/WorkstationOperationsContracts.cs",
-      "subsystem": "Unmapped",
-      "lastModified": "2026-11-28T21:23:59-07:00",
-      "lastCommit": "b4279ee6f",
-      "lastSummary": "Ui.Shared decomposition Phase 1a: add Workstation.Abstractions (#3804)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Workstation.Abstractions/Endpoints/WorkstationTenantContextSeam.cs",
-      "subsystem": "Unmapped",
-      "lastModified": "2026-11-28T21:23:59-07:00",
-      "lastCommit": "b4279ee6f",
-      "lastSummary": "Ui.Shared decomposition Phase 1a: add Workstation.Abstractions (#3804)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Workstation.Abstractions/Meridian.Workstation.Abstractions.csproj",
-      "subsystem": "Unmapped",
-      "lastModified": "2026-11-28T21:23:59-07:00",
-      "lastCommit": "b4279ee6f",
-      "lastSummary": "Ui.Shared decomposition Phase 1a: add Workstation.Abstractions (#3804)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Workstation.Abstractions/README.md",
-      "subsystem": "Unmapped",
-      "lastModified": "2026-11-28T21:23:59-07:00",
-      "lastCommit": "b4279ee6f",
-      "lastSummary": "Ui.Shared decomposition Phase 1a: add Workstation.Abstractions (#3804)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Workstation.Abstractions/Serialization/CoveredCallJsonContext.cs",
-      "subsystem": "Unmapped",
-      "lastModified": "2026-11-28T21:23:59-07:00",
-      "lastCommit": "b4279ee6f",
-      "lastSummary": "Ui.Shared decomposition Phase 1a: add Workstation.Abstractions (#3804)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Workstation.Abstractions/Serialization/DirectLendingJsonContext.cs",
-      "subsystem": "Unmapped",
-      "lastModified": "2026-11-28T21:23:59-07:00",
-      "lastCommit": "b4279ee6f",
-      "lastSummary": "Ui.Shared decomposition Phase 1a: add Workstation.Abstractions (#3804)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Workstation.Abstractions/Serialization/FamilyOfficeJsonContext.cs",
-      "subsystem": "Unmapped",
-      "lastModified": "2026-11-28T21:23:59-07:00",
-      "lastCommit": "b4279ee6f",
-      "lastSummary": "Ui.Shared decomposition Phase 1a: add Workstation.Abstractions (#3804)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Workstation.Abstractions/Serialization/IntercompanyOperationsJsonContext.cs",
-      "subsystem": "Unmapped",
-      "lastModified": "2026-11-28T21:23:59-07:00",
-      "lastCommit": "b4279ee6f",
-      "lastSummary": "Ui.Shared decomposition Phase 1a: add Workstation.Abstractions (#3804)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Workstation.Abstractions/Serialization/QualityApiJsonContext.cs",
-      "subsystem": "Unmapped",
-      "lastModified": "2026-11-28T21:23:59-07:00",
-      "lastCommit": "b4279ee6f",
-      "lastSummary": "Ui.Shared decomposition Phase 1a: add Workstation.Abstractions (#3804)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Storage/README.md",
-      "subsystem": "Providers and Storage",
-      "lastModified": "2026-11-28T21:12:40-07:00",
-      "lastCommit": "b28d4f522",
-      "lastSummary": "Add file-backed trade-fill ledger posting for runs without Postgres (#3679)",
-      "touches": 36
-    },
-    {
-      "path": "src/Meridian.Execution/README.md",
-      "subsystem": "Execution, Risk, and Strategies",
-      "lastModified": "2026-11-28T21:12:40-07:00",
-      "lastCommit": "b28d4f522",
-      "lastSummary": "Add file-backed trade-fill ledger posting for runs without Postgres (#3679)",
+      "lastModified": "2026-11-30T19:40:15+00:00",
+      "lastCommit": "64940b59",
+      "lastSummary": "deps(dashboard)(deps-dev): bump @types/react (#3827)",
       "touches": 20
     },
     {
-      "path": "src/Meridian/UiServer.cs",
+      "path": "src/Meridian.Ui/dashboard/package-lock.json",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-11-30T19:40:15+00:00",
+      "lastCommit": "64940b59",
+      "lastSummary": "deps(dashboard)(deps-dev): bump @types/react (#3827)",
+      "touches": 19
+    },
+    {
+      "path": "src/Meridian.Application/SecurityMaster/SecurityMasterCashFlowService.Context.cs",
       "subsystem": "Host and Composition",
-      "lastModified": "2026-11-28T21:12:40-07:00",
-      "lastCommit": "b28d4f522",
-      "lastSummary": "Add file-backed trade-fill ledger posting for runs without Postgres (#3679)",
+      "lastModified": "2026-11-30T12:11:29-07:00",
+      "lastCommit": "a3a0e618",
+      "lastSummary": "Security Master: refuse mixed-currency legs on the legacy cash-flow projection (#3841)",
       "touches": 14
     },
     {
-      "path": "src/Meridian/README.md",
+      "path": "src/Meridian.Application/SecurityMaster/SecurityMasterCashFlowService.cs",
       "subsystem": "Host and Composition",
-      "lastModified": "2026-11-28T21:12:40-07:00",
-      "lastCommit": "b28d4f522",
-      "lastSummary": "Add file-backed trade-fill ledger posting for runs without Postgres (#3679)",
+      "lastModified": "2026-11-30T12:11:29-07:00",
+      "lastCommit": "a3a0e618",
+      "lastSummary": "Security Master: refuse mixed-currency legs on the legacy cash-flow projection (#3841)",
+      "touches": 14
+    },
+    {
+      "path": "src/Meridian.Contracts/SecurityMaster/SecurityMasterCashFlow.cs",
+      "subsystem": "Host and Composition",
+      "lastModified": "2026-11-30T12:11:29-07:00",
+      "lastCommit": "a3a0e618",
+      "lastSummary": "Security Master: refuse mixed-currency legs on the legacy cash-flow projection (#3841)",
+      "touches": 12
+    },
+    {
+      "path": "src/Meridian.Contracts/SecurityMaster/SecurityInterestSupport.cs",
+      "subsystem": "Host and Composition",
+      "lastModified": "2026-11-30T12:11:29-07:00",
+      "lastCommit": "a3a0e618",
+      "lastSummary": "Security Master: refuse mixed-currency legs on the legacy cash-flow projection (#3841)",
       "touches": 11
     },
     {
-      "path": "src/Meridian.Execution/Services/PaperSessionPersistenceService.cs",
-      "subsystem": "Execution, Risk, and Strategies",
-      "lastModified": "2026-11-28T21:12:40-07:00",
-      "lastCommit": "b28d4f522",
-      "lastSummary": "Add file-backed trade-fill ledger posting for runs without Postgres (#3679)",
-      "touches": 8
-    },
-    {
-      "path": "src/Meridian.Execution/BrokerageServiceRegistration.cs",
-      "subsystem": "Execution, Risk, and Strategies",
-      "lastModified": "2026-11-28T21:12:40-07:00",
-      "lastCommit": "b28d4f522",
-      "lastSummary": "Add file-backed trade-fill ledger posting for runs without Postgres (#3679)",
-      "touches": 4
-    },
-    {
-      "path": "src/Meridian.Execution/Services/PaperSessionPersistenceService.HistoricalAccounting.cs",
-      "subsystem": "Execution, Risk, and Strategies",
-      "lastModified": "2026-11-28T21:12:40-07:00",
-      "lastCommit": "b28d4f522",
-      "lastSummary": "Add file-backed trade-fill ledger posting for runs without Postgres (#3679)",
-      "touches": 3
-    },
-    {
-      "path": "src/Meridian.Execution/Services/PaperSessionPersistenceService.OrderRouting.cs",
-      "subsystem": "Execution, Risk, and Strategies",
-      "lastModified": "2026-11-28T21:12:40-07:00",
-      "lastCommit": "b28d4f522",
-      "lastSummary": "Add file-backed trade-fill ledger posting for runs without Postgres (#3679)",
-      "touches": 3
-    },
-    {
-      "path": "src/Meridian.Execution/Events/FileTradeFillLedger.cs",
-      "subsystem": "Execution, Risk, and Strategies",
-      "lastModified": "2026-11-28T21:12:40-07:00",
-      "lastCommit": "b28d4f522",
-      "lastSummary": "Add file-backed trade-fill ledger posting for runs without Postgres (#3679)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Execution/Events/TradeFillLedgerBackendBinding.cs",
-      "subsystem": "Execution, Risk, and Strategies",
-      "lastModified": "2026-11-28T21:12:40-07:00",
-      "lastCommit": "b28d4f522",
-      "lastSummary": "Add file-backed trade-fill ledger posting for runs without Postgres (#3679)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Execution/Services/PaperSessionPersistenceService.Session.cs",
-      "subsystem": "Execution, Risk, and Strategies",
-      "lastModified": "2026-11-28T21:12:40-07:00",
-      "lastCommit": "b28d4f522",
-      "lastSummary": "Add file-backed trade-fill ledger posting for runs without Postgres (#3679)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Storage/Ledger/FileTradeFillLedgerJournalStore.cs",
-      "subsystem": "Providers and Storage",
-      "lastModified": "2026-11-28T21:12:40-07:00",
-      "lastCommit": "b28d4f522",
-      "lastSummary": "Add file-backed trade-fill ledger posting for runs without Postgres (#3679)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Ui.Shared/Services/WorkstationServiceCollectionExtensions.cs",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-11-28T18:31:22-07:00",
-      "lastCommit": "b45a4eccc",
-      "lastSummary": "Key ledger security accounts by SecurityId (Security Master review F2) (#3770)",
-      "touches": 27
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/src/screens/accounting-screen.test.tsx",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-11-28T18:31:22-07:00",
-      "lastCommit": "b45a4eccc",
-      "lastSummary": "Key ledger security accounts by SecurityId (Security Master review F2) (#3770)",
-      "touches": 15
-    },
-    {
-      "path": "src/Meridian.Execution.Sdk/Models.cs",
-      "subsystem": "Execution, Risk, and Strategies",
-      "lastModified": "2026-11-28T18:31:22-07:00",
-      "lastCommit": "b45a4eccc",
-      "lastSummary": "Key ledger security accounts by SecurityId (Security Master review F2) (#3770)",
-      "touches": 13
-    },
-    {
-      "path": "src/Meridian.Storage/Ledger/PostgresLedgerJournalStore.cs",
-      "subsystem": "Providers and Storage",
-      "lastModified": "2026-11-28T18:31:22-07:00",
-      "lastCommit": "b45a4eccc",
-      "lastSummary": "Key ledger security accounts by SecurityId (Security Master review F2) (#3770)",
+      "path": "src/Meridian.Contracts/SecurityMaster/StructuredCashFlowTermsResolver.cs",
+      "subsystem": "Host and Composition",
+      "lastModified": "2026-11-30T12:11:29-07:00",
+      "lastCommit": "a3a0e618",
+      "lastSummary": "Security Master: refuse mixed-currency legs on the legacy cash-flow projection (#3841)",
       "touches": 11
+    },
+    {
+      "path": "src/Meridian.Contracts/Workstation/StrategyRunReadModels.cs",
+      "subsystem": "Host and Composition",
+      "lastModified": "2026-11-30T11:13:35-07:00",
+      "lastCommit": "af45d0f0",
+      "lastSummary": "Make settings and run assumptions truthful; effective configuration in browser and WPF (#3836)",
+      "touches": 12
+    },
+    {
+      "path": "src/Meridian.Strategies/Services/StrategyRunReadService.cs",
+      "subsystem": "Execution, Risk, and Strategies",
+      "lastModified": "2026-11-30T11:13:35-07:00",
+      "lastCommit": "af45d0f0",
+      "lastSummary": "Make settings and run assumptions truthful; effective configuration in browser and WPF (#3836)",
+      "touches": 12
+    },
+    {
+      "path": "src/Meridian.Ui/dashboard/src/screens/settings-route-state.ts",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-11-30T11:13:35-07:00",
+      "lastCommit": "af45d0f0",
+      "lastSummary": "Make settings and run assumptions truthful; effective configuration in browser and WPF (#3836)",
+      "touches": 12
+    },
+    {
+      "path": "src/Meridian.Ui/dashboard/src/screens/settings-screen.tsx",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-11-30T11:13:35-07:00",
+      "lastCommit": "af45d0f0",
+      "lastSummary": "Make settings and run assumptions truthful; effective configuration in browser and WPF (#3836)",
+      "touches": 12
+    },
+    {
+      "path": "src/Meridian.Ui/dashboard/src/screens/strategy-screen.tsx",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-11-30T11:13:35-07:00",
+      "lastCommit": "af45d0f0",
+      "lastSummary": "Make settings and run assumptions truthful; effective configuration in browser and WPF (#3836)",
+      "touches": 12
+    },
+    {
+      "path": "src/Meridian.Ui/dashboard/src/screens/strategy-screen.view-model.test.ts",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-11-30T11:13:35-07:00",
+      "lastCommit": "af45d0f0",
+      "lastSummary": "Make settings and run assumptions truthful; effective configuration in browser and WPF (#3836)",
+      "touches": 12
+    },
+    {
+      "path": "src/Meridian.Ui/dashboard/src/screens/strategy-screen.view-model.ts",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-11-30T11:13:35-07:00",
+      "lastCommit": "af45d0f0",
+      "lastSummary": "Make settings and run assumptions truthful; effective configuration in browser and WPF (#3836)",
+      "touches": 12
     },
     {
       "path": "src/Meridian.Ui/dashboard/src/types/workstation-6.ts",
       "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-11-28T18:31:22-07:00",
-      "lastCommit": "b45a4eccc",
-      "lastSummary": "Key ledger security accounts by SecurityId (Security Master review F2) (#3770)",
+      "lastModified": "2026-11-30T11:13:35-07:00",
+      "lastCommit": "af45d0f0",
+      "lastSummary": "Make settings and run assumptions truthful; effective configuration in browser and WPF (#3836)",
+      "touches": 12
+    },
+    {
+      "path": "src/Meridian.Ui.Shared/Endpoints/ConfigEndpoints.cs",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-11-30T11:13:35-07:00",
+      "lastCommit": "af45d0f0",
+      "lastSummary": "Make settings and run assumptions truthful; effective configuration in browser and WPF (#3836)",
       "touches": 11
     },
     {
-      "path": "src/Meridian.Backtesting/Portfolio/SimulatedPortfolio.cs",
-      "subsystem": "Backtesting and Strategy Analytics",
-      "lastModified": "2026-11-28T18:31:22-07:00",
-      "lastCommit": "b45a4eccc",
-      "lastSummary": "Key ledger security accounts by SecurityId (Security Master review F2) (#3770)",
-      "touches": 9
-    },
-    {
-      "path": "src/Meridian.Execution/OrderManagementSystem.cs",
-      "subsystem": "Execution, Risk, and Strategies",
-      "lastModified": "2026-11-28T18:31:22-07:00",
-      "lastCommit": "b45a4eccc",
-      "lastSummary": "Key ledger security accounts by SecurityId (Security Master review F2) (#3770)",
-      "touches": 9
-    },
-    {
-      "path": "src/Meridian.Execution/PaperTradingGateway.cs",
-      "subsystem": "Execution, Risk, and Strategies",
-      "lastModified": "2026-11-28T18:31:22-07:00",
-      "lastCommit": "b45a4eccc",
-      "lastSummary": "Key ledger security accounts by SecurityId (Security Master review F2) (#3770)",
-      "touches": 9
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/src/types/workstation-5.ts",
+      "path": "src/Meridian.Ui/dashboard/src/screens/settings-change-impact.test.tsx",
       "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-11-28T18:31:22-07:00",
-      "lastCommit": "b45a4eccc",
-      "lastSummary": "Key ledger security accounts by SecurityId (Security Master review F2) (#3770)",
+      "lastModified": "2026-11-30T11:13:35-07:00",
+      "lastCommit": "af45d0f0",
+      "lastSummary": "Make settings and run assumptions truthful; effective configuration in browser and WPF (#3836)",
+      "touches": 11
+    },
+    {
+      "path": "src/Meridian.Ui/dashboard/src/screens/settings-change-impact.tsx",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-11-30T11:13:35-07:00",
+      "lastCommit": "af45d0f0",
+      "lastSummary": "Make settings and run assumptions truthful; effective configuration in browser and WPF (#3836)",
+      "touches": 11
+    },
+    {
+      "path": "src/Meridian.Wpf/Models/SettingsModels.cs",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-11-30T11:13:35-07:00",
+      "lastCommit": "af45d0f0",
+      "lastSummary": "Make settings and run assumptions truthful; effective configuration in browser and WPF (#3836)",
+      "touches": 11
+    },
+    {
+      "path": "src/Meridian.Wpf/ViewModels/SettingsViewModel.cs",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-11-30T11:13:35-07:00",
+      "lastCommit": "af45d0f0",
+      "lastSummary": "Make settings and run assumptions truthful; effective configuration in browser and WPF (#3836)",
+      "touches": 11
+    },
+    {
+      "path": "src/Meridian.Wpf/Views/SettingsPage.xaml",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-11-30T11:13:35-07:00",
+      "lastCommit": "af45d0f0",
+      "lastSummary": "Make settings and run assumptions truthful; effective configuration in browser and WPF (#3836)",
+      "touches": 11
+    },
+    {
+      "path": "src/Meridian.Wpf/Views/SettingsPage.xaml.cs",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-11-30T11:13:35-07:00",
+      "lastCommit": "af45d0f0",
+      "lastSummary": "Make settings and run assumptions truthful; effective configuration in browser and WPF (#3836)",
+      "touches": 11
+    },
+    {
+      "path": "src/Meridian.Application/Http/EffectiveConfigurationProjection.cs",
+      "subsystem": "Host and Composition",
+      "lastModified": "2026-11-30T11:13:35-07:00",
+      "lastCommit": "af45d0f0",
+      "lastSummary": "Make settings and run assumptions truthful; effective configuration in browser and WPF (#3836)",
       "touches": 9
     },
     {
-      "path": "src/Meridian.Execution/OrderManagement/OrderFillProcessor.cs",
-      "subsystem": "Execution, Risk, and Strategies",
-      "lastModified": "2026-11-28T18:31:22-07:00",
-      "lastCommit": "b45a4eccc",
-      "lastSummary": "Key ledger security accounts by SecurityId (Security Master review F2) (#3770)",
-      "touches": 8
+      "path": "src/Meridian.Application/Http/EffectiveConfigurationResolver.cs",
+      "subsystem": "Host and Composition",
+      "lastModified": "2026-11-30T11:13:35-07:00",
+      "lastCommit": "af45d0f0",
+      "lastSummary": "Make settings and run assumptions truthful; effective configuration in browser and WPF (#3836)",
+      "touches": 1
     },
     {
-      "path": "src/Meridian.Execution/Services/PaperTradingPortfolio.cs",
-      "subsystem": "Execution, Risk, and Strategies",
-      "lastModified": "2026-11-28T18:31:22-07:00",
-      "lastCommit": "b45a4eccc",
-      "lastSummary": "Key ledger security accounts by SecurityId (Security Master review F2) (#3770)",
-      "touches": 8
+      "path": "src/Meridian.Contracts/Configuration/EffectiveConfigurationDtos.cs",
+      "subsystem": "Host and Composition",
+      "lastModified": "2026-11-30T11:13:35-07:00",
+      "lastCommit": "af45d0f0",
+      "lastSummary": "Make settings and run assumptions truthful; effective configuration in browser and WPF (#3836)",
+      "touches": 1
+    },
+    {
+      "path": "src/Meridian.Ui.Services/Services/EffectiveConfigurationPresentation.cs",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-11-30T11:13:35-07:00",
+      "lastCommit": "af45d0f0",
+      "lastSummary": "Make settings and run assumptions truthful; effective configuration in browser and WPF (#3836)",
+      "touches": 1
+    },
+    {
+      "path": "src/Meridian.Ui/dashboard/src/components/meridian/run-execution-assumptions-panel.test.tsx",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-11-30T11:13:35-07:00",
+      "lastCommit": "af45d0f0",
+      "lastSummary": "Make settings and run assumptions truthful; effective configuration in browser and WPF (#3836)",
+      "touches": 1
+    },
+    {
+      "path": "src/Meridian.Ui/dashboard/src/components/meridian/run-execution-assumptions-panel.tsx",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-11-30T11:13:35-07:00",
+      "lastCommit": "af45d0f0",
+      "lastSummary": "Make settings and run assumptions truthful; effective configuration in browser and WPF (#3836)",
+      "touches": 1
+    },
+    {
+      "path": "src/Meridian.Ui/dashboard/src/screens/settings-effective-configuration.test.tsx",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-11-30T11:13:35-07:00",
+      "lastCommit": "af45d0f0",
+      "lastSummary": "Make settings and run assumptions truthful; effective configuration in browser and WPF (#3836)",
+      "touches": 1
+    },
+    {
+      "path": "src/Meridian.Ui/dashboard/src/screens/settings-effective-configuration.tsx",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-11-30T11:13:35-07:00",
+      "lastCommit": "af45d0f0",
+      "lastSummary": "Make settings and run assumptions truthful; effective configuration in browser and WPF (#3836)",
+      "touches": 1
+    },
+    {
+      "path": "src/Meridian.Wpf/Controls/EffectiveConfigurationPanel.xaml",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-11-30T11:13:35-07:00",
+      "lastCommit": "af45d0f0",
+      "lastSummary": "Make settings and run assumptions truthful; effective configuration in browser and WPF (#3836)",
+      "touches": 1
+    },
+    {
+      "path": "src/Meridian.Wpf/Controls/EffectiveConfigurationPanel.xaml.cs",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-11-30T11:13:35-07:00",
+      "lastCommit": "af45d0f0",
+      "lastSummary": "Make settings and run assumptions truthful; effective configuration in browser and WPF (#3836)",
+      "touches": 1
+    },
+    {
+      "path": "src/Meridian.Wpf/ViewModels/EffectiveConfigurationViewModel.cs",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-11-30T11:13:35-07:00",
+      "lastCommit": "af45d0f0",
+      "lastSummary": "Make settings and run assumptions truthful; effective configuration in browser and WPF (#3836)",
+      "touches": 1
+    },
+    {
+      "path": "src/Meridian.Contracts/CashFlows/ContractualCashFlowEngine.cs",
+      "subsystem": "Host and Composition",
+      "lastModified": "2026-11-30T10:57:58-07:00",
+      "lastCommit": "4220ad4d",
+      "lastSummary": "Level 3: fixed-income calendar evidence, mortgage mapping and governed ledger activation (#3733)",
+      "touches": 13
+    },
+    {
+      "path": "src/Meridian.Platform/Monitoring/Core/AlertRunbookRegistry.cs",
+      "subsystem": "Unmapped",
+      "lastModified": "2026-11-30T10:26:24-07:00",
+      "lastCommit": "3156f552",
+      "lastSummary": "feat(monitoring): alert on directory fsync failures (#3756)",
+      "touches": 15
+    },
+    {
+      "path": "src/Meridian.FSharp/README.md",
+      "subsystem": "Domain, Ledger, and F#",
+      "lastModified": "2026-11-30T03:17:35+00:00",
+      "lastCommit": "3ce09afa",
+      "lastSummary": "Admit signed rates and protection above 100% at create and amend",
+      "touches": 14
     }
   ],
   "recentChangesWindowDays": 14,

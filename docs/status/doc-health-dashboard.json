@@ -1,11 +1,11 @@
 {
-  "total_files": 1049,
-  "orphaned_count": 383,
+  "total_files": 1050,
+  "orphaned_count": 384,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 298,
   "health_score": 81,
-  "signal_digest": "sha256:87b624dfb6a3c1edb7cf8f1f62fe3fa784da821f30bbfeec6553c58fe9dfd830",
+  "signal_digest": "sha256:cc7866e8a2163e3ad1308693f6f1eaede5469e70bd67514aa457bb0e55cb4f9d",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -37,6 +37,7 @@
     ".agents/skills/meridian-simulated-user-panel/references/rubric.md",
     ".agents/skills/meridian-simulated-user-panel/references/sample-prompts.md",
     ".agents/skills/meridian-test-writer/SKILL.md",
+    ".agents/skills/meridian-wpf-workstation/SKILL.md",
     "Meridian Design System/BRAND_GUIDELINES.md",
     "Meridian Design System/CONTENT_FUNDAMENTALS.md",
     "Meridian Design System/CONTRIBUTING.md",
@@ -964,6 +965,13 @@
     },
     {
       "path": ".agents/skills/meridian-test-writer/SKILL.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": ".agents/skills/meridian-wpf-workstation/SKILL.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
