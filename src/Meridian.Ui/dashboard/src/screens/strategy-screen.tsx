@@ -5,6 +5,7 @@ import { Histogram } from "@/components/charts";
 import { CompareToggle } from "@/components/charts/SelectionCompare";
 import { Sparkline } from "@/components/charts/Sparkline";
 import { StrategyRunParityPanel } from "./strategy-screen.parity";
+import { StrategyVersionDiffPanel } from "./strategy-screen.version-diff";
 import { StrategyReplayProvenance } from "./strategy-screen.replay-provenance";
 import { BiasDisclosurePanel } from "@/components/meridian/bias-disclosure-panel";
 import { DetailFields } from "@/components/meridian/detail-pane";
@@ -296,6 +297,7 @@ function StrategyScreenContent({ data, fundAccountId }: StrategyScreenProps) {
     openedDeepLinkRunId.current = requestedRunId;
     vm.openRunDetailById(requestedRunId);
   }, [requestedRunId, showRuns, vm.openRunDetailById, vm.runs]);
+  const selectedRunStrategyName = vm.runs.find((run) => run.id === vm.selectedRunDetail?.runId)?.strategyName ?? null;
 
   const runColumns = useMemo<TableWorkbenchColumn<StrategyRunTableRow>[]>(() => [
     {
@@ -1245,6 +1247,13 @@ function StrategyScreenContent({ data, fundAccountId }: StrategyScreenProps) {
                 </p>
               )}
             </section>
+
+            <StrategyVersionDiffPanel
+              runId={vm.selectedRunDetail.runId}
+              otherRuns={vm.runs
+                .filter((run) => run.id !== vm.selectedRunDetail?.runId && run.strategyName === selectedRunStrategyName)
+                .map((run) => ({ id: run.id, label: `${run.mode} run ${run.id}` }))}
+            />
 
             <TechnicalDetails
               label="Run references"
