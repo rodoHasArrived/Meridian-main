@@ -40,7 +40,6 @@ on a trigger or purpose stated here.
 | CI Concurrency Benchmark | `ci-concurrency-benchmark.yml` |
 | Desktop Workflow Runner | `desktop-workflow-runner.yml` |
 | Robinhood Options Smoke | `robinhood-options-smoke.yml` |
-| Branch Cleanup | `branch-cleanup.yml` |
 
 ## Scheduled operations
 
@@ -52,6 +51,7 @@ on a trigger or purpose stated here.
 | IB API Official Runtime | `ibapi-runtime.yml` (self-hosted, protected environment) |
 | Release Readiness | `release-readiness.yml` |
 | Web / Desktop Screenshot Capture | `web-screenshot-capture.yml`, `desktop-screenshot-capture.yml` |
+| Branch Cleanup | `branch-cleanup.yml` |
 
 ## Generated-file repair
 
