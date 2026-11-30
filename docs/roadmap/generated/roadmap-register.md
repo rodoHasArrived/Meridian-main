@@ -2532,7 +2532,7 @@ W11-PACK-001: planned; health green; evidence planned_evidence. Narrowed under D
 | Priority | low |
 | Owner lane | Execution and Fund Accounts |
 | Evidence posture | planned_evidence |
-| Last reviewed | 2026-10-16 |
+| Last reviewed | 2026-11-30 |
 
 ### Current Summary
 
@@ -2544,6 +2544,7 @@ W11-EXEC-001: planned; health green; evidence planned_evidence. Record canonical
 - PR references (not inferred acceptance): none recorded
 - [Retained implementation detail and boundaries](../snapshots/status-prose-2026-11-14/W11-EXEC-001.md)
 - Evidence: [docs/product/meridian-design-document.md](../../product/meridian-design-document.md)
+- Evidence: [docs/engineering/plans/governed-strategy-oms-execution-plan.md](../../engineering/plans/governed-strategy-oms-execution-plan.md)
 
 
 ### Exit Criteria
@@ -3388,7 +3389,7 @@ W12-YEND-001: in_progress; health green; evidence in_progress. A read-only fisca
 | Priority | medium |
 | Owner lane | Execution and Fund Accounts |
 | Evidence posture | in_progress |
-| Last reviewed | 2026-11-25 |
+| Last reviewed | 2026-11-30 |
 
 ### Current Summary
 
@@ -3407,6 +3408,7 @@ W13-OMS-001: in_progress; health green; evidence in_progress. Bounded slices lan
 - Evidence: [docs/engineering/blueprints/governed-order-command-boundary-blueprint.md](../../engineering/blueprints/governed-order-command-boundary-blueprint.md)
 - Evidence: [src/Meridian.Ui/dashboard/src/screens/trading-screen.order-authority.test.tsx](../../../src/Meridian.Ui/dashboard/src/screens/trading-screen.order-authority.test.tsx)
 - Evidence: [tests/Meridian.Tests/Execution/CancelAllIncidentTests.cs](../../../tests/Meridian.Tests/Execution/CancelAllIncidentTests.cs)
+- Evidence: [docs/engineering/plans/governed-strategy-oms-execution-plan.md](../../engineering/plans/governed-strategy-oms-execution-plan.md)
 
 
 ### Exit Criteria
@@ -3443,7 +3445,7 @@ W13-OMS-001: in_progress; health green; evidence in_progress. Bounded slices lan
 | Priority | medium |
 | Owner lane | Strategy Analytics |
 | Evidence posture | in_progress |
-| Last reviewed | 2026-11-25 |
+| Last reviewed | 2026-11-30 |
 
 ### Current Summary
 
@@ -3461,6 +3463,9 @@ W13-STRAT-001: in_progress; health green; evidence in_progress. Bounded slices l
 - Evidence: [tests/Meridian.Tests/Strategies/LiveTradingEngineTests.GovernedRehearsal.cs](../../../tests/Meridian.Tests/Strategies/LiveTradingEngineTests.GovernedRehearsal.cs)
 - Evidence: [docs/engineering/blueprints/strategy-artifact-identity-blueprint.md](../../engineering/blueprints/strategy-artifact-identity-blueprint.md)
 - Evidence: [tests/Meridian.Tests/Ui/DesignerPaperRehearsalTests.cs](../../../tests/Meridian.Tests/Ui/DesignerPaperRehearsalTests.cs)
+- Evidence: [docs/engineering/plans/governed-strategy-oms-execution-plan.md](../../engineering/plans/governed-strategy-oms-execution-plan.md)
+- Evidence: [src/Meridian.Strategies/Services/StrategyVersionDiffService.cs](../../../src/Meridian.Strategies/Services/StrategyVersionDiffService.cs)
+- Evidence: [tests/Meridian.Tests/Strategies/StrategyVersionDiffTests.cs](../../../tests/Meridian.Tests/Strategies/StrategyVersionDiffTests.cs)
 
 
 ### Exit Criteria
