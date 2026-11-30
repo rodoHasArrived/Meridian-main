@@ -151,23 +151,26 @@ public static class HealthEndpoints
         .Produces(404);
 
         // Storage health
-        group.MapGet(UiApiRoutes.HealthStorage, ([FromServices] StorageOptions? storageOptions, [FromServices] IFileMaintenanceService? fileMaint) =>
+        group.MapGet(UiApiRoutes.HealthStorage, async (
+            [FromServices] StorageOptions? storageOptions,
+            [FromServices] IFileMaintenanceService? fileMaint,
+            CancellationToken ct) =>
         {
             var rootPath = storageOptions?.RootPath ?? "data";
             var exists = Directory.Exists(rootPath);
             long totalBytes = 0;
             int fileCount = 0;
+            DateTimeOffset? usageAsOf = null;
 
             if (exists)
             {
-                try
-                {
-                    var dirInfo = new DirectoryInfo(rootPath);
-                    var files = dirInfo.GetFiles("*", SearchOption.AllDirectories);
-                    totalBytes = files.Sum(f => f.Length);
-                    fileCount = files.Length;
-                }
-                catch { /* ignore access errors */ }
+                // Size and file count come from a shared scan reused for up to a minute, so a
+                // polling client no longer walks the whole data root on every request.
+                var usage = await Meridian.Ui.Shared.Services.StorageUsageCache.Shared
+                    .GetAsync(rootPath, ct).ConfigureAwait(false);
+                totalBytes = usage.TotalBytes;
+                fileCount = usage.FileCount;
+                usageAsOf = usage.ScannedAt;
             }
 
             return Results.Json(new
@@ -176,13 +179,14 @@ public static class HealthEndpoints
                 exists,
                 totalBytes,
                 fileCount,
+                usageAsOf,
                 namingConvention = storageOptions?.NamingConvention.ToString() ?? "BySymbol",
                 compressionEnabled = storageOptions?.Compress ?? false,
                 timestamp = DateTimeOffset.UtcNow
             }, jsonOptions);
         })
         .WithName("GetHealthStorage").RequirePermission(UserPermission.ViewDiagnostics)
-        .WithDescription("Returns storage health including root path existence, total size, and file count.")
+        .WithDescription("Returns storage health including root path existence, total size, and file count. Size and count come from a scan reused for up to 60 seconds; usageAsOf is when it ran.")
         .Produces(200);
 
         // Event stream health
