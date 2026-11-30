@@ -78,6 +78,8 @@ public static class IntercompanyAgreementEndpoints
             .RequireAnyPermission(UserPermission.ManageFundStructure, UserPermission.ManageDirectLending, UserPermission.ManageCompliance,
                 UserPermission.ViewLedgerReports, UserPermission.ManageLedgerReports, UserPermission.AdminMaintenance);
 
+        group.MapIntercompanyAgreementOverview(jsonOptions);
+
         group.MapGet("/{id:guid}/versions/{version:int}", async (Guid id, int version, HttpContext http) =>
         {
             var detail = await Service(http).GetAsync(Context(http), id, ct: http.RequestAborted).ConfigureAwait(false);

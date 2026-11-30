@@ -106,9 +106,12 @@ flowchart LR
   caller. Source endpoints return `403` for both cases, but they are only called with book IDs the
   client already knows.
 
-- **Decision:** Load sections concurrently, one book at a time in order, with a total budget of
+- **Decision:** Load sections one at a time, book by book, within a total budget of
   `OverviewTimeout` (default 10 s) linked to `RequestAborted`. A section that has not finished in
-  time becomes `Unavailable` with the reason `timeout`.
+  time becomes `Unavailable` and says the time limit was reached.
+  **Rationale (corrected during Phase 2):** the work-queue check sets request-scoped state in
+  `HttpContext.Items` through `IntercompanyLedgerReadPermissionScope`, and `HttpContext` is not
+  safe to share between concurrent tasks. The first draft of this design ran sections concurrently.
 
 ## 3. Interface and API contracts
 
@@ -328,9 +331,11 @@ This change only adds a method. Test fakes that implement the interface must add
 do, so an unregistered optional authority produces `Unavailable` and not a startup failure.
 `IOptionsMonitor<IntercompanyAgreementOverviewOptions>` is read once per request.
 
-**Concurrency:** sections for one book run with `Task.WhenAll`. Books are processed one after
-another to bound PostgreSQL connection use. Everything shares one `CancellationTokenSource` linked
-to `RequestAborted` and `OverviewTimeout`.
+**Concurrency:** sections and books run one after another, because some checks set
+request-scoped `HttpContext` state. Everything shares one `CancellationTokenSource` linked to
+`RequestAborted` and `OverviewTimeout`. Each section keeps its source endpoint's order of checks
+(for example, the profiles source checks service availability before the book), so a caller gets
+the same outcome from the overview as from the source.
 
 ### IntercompanyAgreementOverviewWorkspace (shared, WPF)
 
@@ -506,10 +511,11 @@ This keeps parity tracking for `W8-WPF-PARITY-001` up to date.
 
 ### Phase 2: Contracts and server (PR 2)
 
-- [ ] Add `IntercompanyAgreementOverviewDtos.cs` and its JSON context.
-- [ ] Add `IntercompanyAgreementOverviewOptions` and bind it in the host.
-- [ ] Add `IntercompanyAgreementOverviewComposer`.
-- [ ] Add `IntercompanyAgreementOverviewEndpoints` and map it in `UiEndpoints`.
+- [x] Add `IntercompanyAgreementOverviewDtos.cs` and its JSON context.
+- [x] Add `IntercompanyAgreementOverviewOptions` and bind it in `AddIntercompanyP1P2Services`.
+- [x] Add `IntercompanyAgreementOverviewComposer`.
+- [x] Add `IntercompanyAgreementOverviewEndpoints`, mapped from `MapIntercompanyAgreementEndpoints`
+      inside the agreement route group so it shares the group filter.
 - [ ] Add the route constant. Run `python build/python/cli/buildctl.py regen --fix` to refresh
       generated routes and the endpoint reference.
 - [ ] Write the composer, endpoint and parity tests.
