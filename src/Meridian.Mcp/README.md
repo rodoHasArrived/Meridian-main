@@ -119,8 +119,15 @@ The repo edit tools expose a thin MCP wrapper over `build/scripts/ai/ai-edit-too
   `.codex/tmp/ai-edit-plans/` and returns a compact summary.
 - `explain_repo_edit_plan(planPath)` summarizes touched files, edit counts, risk flags, and
   suggested validation from an existing plan.
-- `apply_repo_edit(planPath)` applies only a saved plan after the Python tool verifies per-file
-  SHA-256 hashes and planned snippets.
+- `apply_repo_edit(planPath)` applies only a plan that `preview_repo_edit` wrote in the same server
+  session and that is byte-for-byte unchanged since, then the Python tool verifies per-file SHA-256
+  hashes and planned snippets.
+
+`RepoEditPlanRegistry` holds the preview record: the SHA-256 of each plan file a successful preview
+wrote, in memory only. `apply_repo_edit` refuses, without running the CLI, a plan no preview in this
+session produced (hand-written, copied in, or from before a server restart), a plan edited after
+preview, and a plan already applied. Run `preview_repo_edit` again to get a fresh plan. The record
+does not cover a file swapped between the hash check and the CLI reading it.
 
 The MCP layer validates JSON arguments, resolves plan paths through `RepoPathService`, and keeps all
 rewrite policy in the CLI. It must not bypass the CLI guardrails or write directly to repository

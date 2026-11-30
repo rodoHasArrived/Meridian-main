@@ -120,6 +120,7 @@ any mirror drift. Keep Codex-only package evals, scripts, profile wiring, and ro
 | `meridian-roadmap-strategist` | [`SKILL.md`](../../../.claude/skills/meridian-roadmap-strategist/SKILL.md) | Refresh roadmap and target-state documents |
 | `meridian-simulated-user-panel` | [`SKILL.md`](../../../.claude/skills/meridian-simulated-user-panel/SKILL.md) | Simulate evidence-led canonical Persona Matrix panels without presenting them as recruited-user research |
 | `meridian-test-writer` | [`SKILL.md`](../../../.claude/skills/meridian-test-writer/SKILL.md) | Produce Meridian-style xUnit and FluentAssertions tests |
+| `meridian-wpf-workstation` | [`SKILL.md`](../../../.claude/skills/meridian-wpf-workstation/SKILL.md) | Implement and test WPF desktop workstation changes with MVVM boundaries and close web-UI parity gaps over shared contracts. Portable counterpart of the Codex `modular-desktop-mvvm` and `desktop-test-generation` skills |
 
 Code-defined provider skills may also exist, such as AI documentation maintenance helpers exposed by the local skills provider.
 
