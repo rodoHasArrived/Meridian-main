@@ -108,7 +108,11 @@ public sealed class LedgerSecurityKeyRekeyService
             throw new InvalidOperationException("The re-key effective instant must fall inside the selected accounting period.");
 
         var balances = await _store.ReadTrialBalanceAsOfAsync(ledgerBookId, effectiveAt, ct: ct).ConfigureAwait(false);
-        var report = await LedgerSecurityKeyMigration.BuildReportAsync(balances, _resolver, effectiveAt, ct).ConfigureAwait(false);
+        // Resolve each legacy ticker in the era it was posted in, so a renamed ticker still maps to its security.
+        var postingWindows = await LedgerLegacyPostingWindows.ReadAsync(
+                _store, ledgerBookId, LedgerSecurityKeyMigration.FindLegacyAccounts(balances.Keys), effectiveAt, ct: ct)
+            .ConfigureAwait(false);
+        var report = await LedgerSecurityKeyMigration.BuildReportAsync(balances, _resolver, effectiveAt, postingWindows, ct).ConfigureAwait(false);
 
         var proposals = new List<LedgerSecurityKeyRekeyProposal>();
         var balanceOnly = new List<LedgerSecurityKeyMappingRow>();

@@ -114,7 +114,8 @@ public sealed partial class SecurityMasterWorkbenchCommandService
                 // A historical identifier window proposal stages no overlay value, so its discard is
                 // the transition alone: there is no key to withdraw, restore, or re-attribute.
                 var governsOverlayValue = !string.IsNullOrWhiteSpace(revision.FieldPath)
-                    && !SecurityMasterHistoricalIdentifierWindow.IsWindowRevision(revision);
+                    && !SecurityMasterHistoricalIdentifierWindow.IsWindowRevision(revision)
+                    && !SecurityMasterIdentifierChange.IsChangeRevision(revision);
 
                 // Overlay ownership resolves BEFORE any transition so sibling preconditions can fail
                 // the discard closed while the revision is still untouched. Ownership follows staging

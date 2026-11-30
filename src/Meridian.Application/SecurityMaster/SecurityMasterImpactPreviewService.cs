@@ -86,9 +86,12 @@ public sealed class SecurityMasterImpactPreviewService(
             ?? throw Refusal("SecurityMissing", "The canonical security is unavailable.");
         var detail = SecurityMasterMapping.ToDetail(current);
         var expected = canonicalMergeApplied ? retained.ProposedTerms : retained.PreviousTerms;
-        var changesTerms = TermsHash(retained.PreviousTerms) != TermsHash(retained.ProposedTerms);
-        var expectedVersion = canonicalMergeApplied && changesTerms ? retained.CanonicalVersion + 1 : retained.CanonicalVersion;
-        var ownMerge = !canonicalMergeApplied || !changesTerms
+        // An identifier change leaves the terms alone but its publication still amends the canonical
+        // record (a primary rotation), so the merged version and own-merge provenance apply to it too.
+        var amendsCanonical = TermsHash(retained.PreviousTerms) != TermsHash(retained.ProposedTerms)
+            || SecurityMasterIdentifierChange.IsChangeRevision(revision);
+        var expectedVersion = canonicalMergeApplied && amendsCanonical ? retained.CanonicalVersion + 1 : retained.CanonicalVersion;
+        var ownMerge = !canonicalMergeApplied || !amendsCanonical
             || current.Provenance.ValueKind == JsonValueKind.Object
                 && current.Provenance.TryGetProperty("sourceSystem", out var sourceSystem)
                 && sourceSystem.ValueKind == JsonValueKind.String

@@ -30,6 +30,16 @@ public interface ISecurityMasterWorkbenchCommandService
         ProposeHistoricalIdentifierWindowRequest request, CancellationToken ct = default);
 
     /// <summary>
+    /// Stages an identifier change (a ticker rename or CUSIP change: old value closed at
+    /// <c>EffectiveAt</c>, new value opened there with the same primacy) as a Draft revision. It
+    /// follows the submit → approve → publish lifecycle with an independent reviewer, and publish
+    /// applies it as a governed amendment that keeps the <c>SecurityId</c>. Corporate actions that
+    /// announce a symbol change create these proposals; they are never applied automatically.
+    /// </summary>
+    Task<SecurityMasterEditResultDto> ProposeIdentifierChangeAsync(
+        ProposeSecurityIdentifierChangeRequest request, CancellationToken ct = default);
+
+    /// <summary>
     /// Records an operator's resolution of a source conflict. The conflict-authority policy computes
     /// the default winner; if the operator's choice diverges, the deviation must be acknowledged and
     /// is retained as the audited artifact.

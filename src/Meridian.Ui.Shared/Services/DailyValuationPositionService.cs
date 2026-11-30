@@ -141,7 +141,8 @@ public sealed class DailyValuationPositionService
                         position.Symbol,
                         position.Quantity,
                         position.CostBasis,
-                        scope.AccountId)));
+                        scope.AccountId,
+                        SecurityId: position.SecurityId)));
             }
 
             if (blockers.Count > 0)
@@ -274,6 +275,22 @@ public sealed class DailyValuationPositionService
         {
             ct.ThrowIfCancellationRequested();
             var symbol = position.Symbol?.Trim().ToUpperInvariant();
+            if (position.SecurityId is { } heldSecurityId && heldSecurityId != Guid.Empty)
+            {
+                // Keyed by SecurityId (review Priority 2 step 4): the provider edge needs the ticker
+                // in force on the valuation date, which differs from the captured one after a rename.
+                // A security that never carries a ticker (ISIN- or CUSIP-only) keeps its captured
+                // canonical symbol; one whose tickers have all lapsed fails closed.
+                var (hasTickers, eraSymbol) = await ResolveEraTickerAsync(heldSecurityId, valuationAsOfUtc, ct).ConfigureAwait(false);
+                if (hasTickers && eraSymbol is null)
+                {
+                    blockers.Add($"Security Master record '{heldSecurityId:D}' (captured as '{symbol}') has no ticker in force at {valuationAsOfUtc:O} to price it by.");
+                    continue;
+                }
+
+                symbol = eraSymbol ?? symbol;
+            }
+
             if (string.IsNullOrWhiteSpace(symbol))
             {
                 blockers.Add("A configured position is missing its canonical symbol.");
@@ -346,6 +363,22 @@ public sealed class DailyValuationPositionService
         return blockers.Count > 0
             ? new DailyValuationPositionResolution([], evidence, blockers)
             : new DailyValuationPositionResolution(resolved, evidence, []);
+    }
+
+    /// <summary>The security's ticker in force at <paramref name="asOfUtc"/>, preferring the primary one.</summary>
+    private async Task<(bool HasTickers, string? EraTicker)> ResolveEraTickerAsync(Guid securityId, DateTimeOffset asOfUtc, CancellationToken ct)
+    {
+        if (_securityMaster is null)
+            return (false, null);
+
+        var security = await _securityMaster.GetRecordedByIdAsOfAsync(securityId, asOfUtc, ct).ConfigureAwait(false);
+        var tickers = security?.Identifiers.Where(static identifier => identifier.Kind == SecurityIdentifierKind.Ticker).ToArray() ?? [];
+        var inForce = tickers
+            .Where(identifier => identifier.ValidFrom <= asOfUtc && (identifier.ValidTo is null || identifier.ValidTo > asOfUtc))
+            .OrderByDescending(static identifier => identifier.IsPrimary)
+            .Select(static identifier => identifier.Value.Trim().ToUpperInvariant())
+            .FirstOrDefault();
+        return (tickers.Length > 0, inForce);
     }
 
     private static string? ValidateFreshness(

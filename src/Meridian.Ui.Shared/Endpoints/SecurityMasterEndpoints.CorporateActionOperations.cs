@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace Meridian.Ui.Shared.Endpoints;
 
@@ -739,13 +740,42 @@ public static partial class SecurityMasterEndpoints
                 Actor = ResolveActor(context),
                 CorrelationId = context.TraceIdentifier,
             };
-            return Results.Json(
-                await service.AcceptSourceProposalAsync(trusted, ct).ConfigureAwait(false),
-                jsonOptions);
+            var accepted = await service.AcceptSourceProposalAsync(trusted, ct).ConfigureAwait(false);
+            await RouteIdentifierChangeAsync(context, accepted.CorporateAction, trusted.Actor, ct).ConfigureAwait(false);
+            return Results.Json(accepted, jsonOptions);
         }
         catch (CorporateActionOperationException exception)
         {
             return CorporateActionProblem(context, exception);
+        }
+    }
+
+    /// <summary>
+    /// An accepted SymbolChange/NameChange opens a governed identifier-change proposal for an
+    /// independent operator to approve (Security Master review Priority 2 step 2). It runs on a
+    /// replayed acceptance too, so a retry opens a proposal a failed first attempt missed; the router
+    /// is idempotent. A routing fault never fails the acceptance, which has already committed.
+    /// </summary>
+    private static async Task RouteIdentifierChangeAsync(
+        HttpContext context, CorporateActionDto action, string actor, CancellationToken ct)
+    {
+        if (!CorporateActionIdentifierChangeRouter.IsRoutable(action)
+            || context.RequestServices.GetService<CorporateActionIdentifierChangeRouter>() is not { } router)
+        {
+            return;
+        }
+
+        try
+        {
+            await router.RouteAsync(action, actor, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            context.RequestServices.GetService<Microsoft.Extensions.Logging.ILoggerFactory>()
+                ?.CreateLogger(typeof(CorporateActionIdentifierChangeRouter))
+                .LogError(ex,
+                    "Corporate action {CorporateActionId} was accepted but its identifier change could not be routed to a proposal; propose it from the workbench.",
+                    action.CorpActId);
         }
     }
 

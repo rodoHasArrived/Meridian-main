@@ -19,7 +19,20 @@ internal sealed class PaperPosition(string symbol, decimal marketPrice = 0m)
 {
     private readonly List<PositionLot> _lots = [];
     private readonly Dictionary<string, decimal> _ownerQuantities = new(StringComparer.OrdinalIgnoreCase);
-    public string Symbol { get; } = symbol;
+    public string Symbol { get; private set; } = symbol;
+
+    /// <summary>
+    /// Follows a ticker rename of this holding's Security Master identity (review Priority 2 step 4):
+    /// the holding, its lots and its SecurityId-keyed ledger accounts stay one position; only the
+    /// display ticker changes.
+    /// </summary>
+    public void RenameTo(string symbol)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(symbol);
+        if (SecurityId is null)
+            throw new InvalidOperationException($"Holding '{Symbol}' has no Security Master identity, so it cannot follow a rename.");
+        Symbol = symbol;
+    }
 
     /// <summary>
     /// Security Master identity pinned when the position opens. Per-security ledger accounts are
