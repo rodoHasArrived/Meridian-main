@@ -128,4 +128,33 @@ describe("Amount passport rail", () => {
     expect(screen.getByRole("dialog")).toHaveTextContent("$125.50");
     expect(screen.queryByText("Complete")).not.toBeInTheDocument();
   });
+
+  it("refuses a passport contract version this workstation does not understand", async () => {
+    const proof = { ...createAmountPassport(), schemaVersion: 2 };
+    vi.mocked(getAmountPassport).mockResolvedValue(proof);
+    render(<AmountPassportTrigger selection={{ label: "Posting", displayValue: "$125.50", reference: proof.reference }} />);
+    await userEvent.click(screen.getByRole("button", { name: /Inspect Posting/ }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Unsupported passport version");
+    expect(screen.queryByText("Complete")).not.toBeInTheDocument();
+  });
+
+  it("does not display proof whose shared evidence verdict disagrees with its lifecycle", async () => {
+    const proof = { ...createAmountPassport(), evidenceStatus: "ReviewRequired" as const };
+    vi.mocked(getAmountPassport).mockResolvedValue(proof);
+    render(<AmountPassportTrigger selection={{ label: "Posting", displayValue: "$125.50", reference: proof.reference }} />);
+    await userEvent.click(screen.getByRole("button", { name: /Inspect Posting/ }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Scope mismatch");
+    expect(screen.queryByText("Complete")).not.toBeInTheDocument();
+  });
+
+  it("shows retained accounting decisions and reconciliation links, and says when none are linked", async () => {
+    const proof = createAmountPassport();
+    proof.approvals = [{ kind: "accounting-decision:PreparerAttestation", id: "decision-1", label: "Preparer attested; not independent approval." }];
+    vi.mocked(getAmountPassport).mockResolvedValue(proof);
+    render(<AmountPassportTrigger selection={{ label: "Posting", displayValue: "$125.50", reference: proof.reference }} />);
+    await userEvent.click(screen.getByRole("button", { name: /Inspect Posting/ }));
+    const decisions = await screen.findByRole("region", { name: "Accounting decisions" });
+    expect(decisions).toHaveTextContent("Preparer attested; not independent approval.");
+    expect(screen.getByRole("region", { name: "Reconciliation" })).toHaveTextContent("No records supplied.");
+  });
 });

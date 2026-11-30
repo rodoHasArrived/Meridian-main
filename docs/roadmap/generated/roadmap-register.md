@@ -1704,11 +1704,11 @@ W10-RECON-001: in_progress; health yellow; evidence in_progress. Stable business
 | Priority | high |
 | Owner lane | Workstation Shell and UX |
 | Evidence posture | in_progress |
-| Last reviewed | 2026-11-25 |
+| Last reviewed | 2026-11-30 |
 
 ### Current Summary
 
-W10-PROV-001: in_progress; health green; evidence in_progress. Posted-ledger and governed-run proof slices are implemented; PR 3704 adds scoped Amount passports for posted-ledger, report and brokerage-portfolio amounts. Other report families, NAV amounts, current-candidate verification and live acceptance remain open.
+W10-PROV-001: in_progress; health green; evidence in_progress. Posted-ledger, report, brokerage and trial-balance amounts resolve passports on the shared evidence route; the WPF drawer reads posted-amount passports. NAV amounts, current-candidate verification and live acceptance remain open.
 
 ### Status References
 
@@ -1743,6 +1743,10 @@ W10-PROV-001: in_progress; health green; evidence in_progress. Posted-ledger and
 - Evidence: [src/Meridian.Ui/dashboard/src/components/meridian/proof-drawer.test.tsx](../../../src/Meridian.Ui/dashboard/src/components/meridian/proof-drawer.test.tsx)
 - Evidence: [src/Meridian.Ui/dashboard/src/screens/finance-standard-pages-screen.test.tsx](../../../src/Meridian.Ui/dashboard/src/screens/finance-standard-pages-screen.test.tsx)
 - Evidence: [docs/testing/w10-amount-provenance.md](../../testing/w10-amount-provenance.md)
+- Evidence: [src/Meridian.Ui.Shared/Services/TrialBalanceAmountProvenanceService.Passport.cs](../../../src/Meridian.Ui.Shared/Services/TrialBalanceAmountProvenanceService.Passport.cs)
+- Evidence: [src/Meridian.Ui.Shared/Endpoints/EvidenceEndpoints.AmountPassport.cs](../../../src/Meridian.Ui.Shared/Endpoints/EvidenceEndpoints.AmountPassport.cs)
+- Evidence: [tests/Meridian.Tests/Ui/TrialBalanceAmountProvenanceTests.cs](../../../tests/Meridian.Tests/Ui/TrialBalanceAmountProvenanceTests.cs)
+- Evidence: [src/Meridian.Wpf/Services/LedgerReportsApiClient.cs](../../../src/Meridian.Wpf/Services/LedgerReportsApiClient.cs)
 
 
 ### Exit Criteria
@@ -2312,7 +2316,7 @@ W10-LOT-002: in_progress; health green; evidence in_progress. Canonical lots and
 
 ### Current Summary
 
-W11-PASSPORT-001: planned; health green; evidence planned_evidence. Scoped Amount passport surfaces (PR 3704) landed under W10-PROV-001 provenance, ahead of its acceptance. No standalone versioned Number Passport contract exists yet, so this row stays planned and confers no delivery acceptance.
+W11-PASSPORT-001: planned; health green; evidence planned_evidence. AmountPassportDto is the Number Passport v1 contract with a schema version, shared EvidenceStatus (never Ready by default) and approval and reconciliation links. Capital-account and NAV subjects and the snapshot Change group remain, so this row stays planned.
 
 ### Status References
 
@@ -2980,55 +2984,6 @@ W12-ICAGREE-001: accepted; health green; evidence complete. Accepted by the repo
 - `SRC-DESIGN-FINANCIAL-OPERATIONS`
 - `SRC-STORAGE`
 - `SRC-UI-SHARED`
-
-## W12-ICAMEND-001 - Intercompany amendment and renewal workflow from obligation findings
-| Field | Value |
-| --- | --- |
-| Wave | W12 |
-| Status | in_progress |
-| Health | green |
-| Priority | medium |
-| Owner lane | Accounting and Ledger |
-| Evidence posture | partial |
-| Last reviewed | 2026-11-30 |
-
-### Current Summary
-
-W12-ICAMEND-001: in_progress; health green; evidence partial. First increment implemented on the P3 branch: finding actions, field-level proposal changes, accounting profile coverage gaps, re-pinned profile drafts and a reviewed per-tenant expiry horizon in both workstations. DEC-IC-AMEND-001 is proposed and awaits owner acceptance. Synthetic evidence only.
-
-### Status References
-
-- Decisions: DEC-IC-AMEND-001
-- PR references (not inferred acceptance): none recorded
-- [Retained implementation detail and boundaries](../../adr/036-intercompany-amendment-and-renewal-workflow.md)
-- Evidence: [docs/adr/036-intercompany-amendment-and-renewal-workflow.md](../../adr/036-intercompany-amendment-and-renewal-workflow.md)
-- Evidence: [src/Meridian.FinancialOperations/Intercompany/IntercompanyAmendmentService.cs](../../../src/Meridian.FinancialOperations/Intercompany/IntercompanyAmendmentService.cs)
-- Evidence: [src/Meridian.FinancialOperations/Intercompany/IntercompanyObligationHorizonService.cs](../../../src/Meridian.FinancialOperations/Intercompany/IntercompanyObligationHorizonService.cs)
-- Evidence: [src/Meridian.Storage/Ledger/Migrations/V_ledger_088__intercompany_obligation_horizon_settings.sql](../../../src/Meridian.Storage/Ledger/Migrations/V_ledger_088__intercompany_obligation_horizon_settings.sql)
-- Evidence: [src/Meridian.Ui.Shared/Endpoints/IntercompanyAmendmentEndpoints.cs](../../../src/Meridian.Ui.Shared/Endpoints/IntercompanyAmendmentEndpoints.cs)
-- Evidence: [src/Meridian.Ui/dashboard/src/components/accounting/intercompany-amendment-tools.tsx](../../../src/Meridian.Ui/dashboard/src/components/accounting/intercompany-amendment-tools.tsx)
-- Evidence: [src/Meridian.Wpf/Views/IntercompanyAgreementsControl.xaml](../../../src/Meridian.Wpf/Views/IntercompanyAgreementsControl.xaml)
-- Evidence: [tests/Meridian.Tests/FinancialOperations/Intercompany/IntercompanyAmendmentServiceTests.cs](../../../tests/Meridian.Tests/FinancialOperations/Intercompany/IntercompanyAmendmentServiceTests.cs)
-- Evidence: [tests/Meridian.Ui.Tests/Services/IntercompanyAgreementWorkspaceTests.Amendments.cs](../../../tests/Meridian.Ui.Tests/Services/IntercompanyAgreementWorkspaceTests.Amendments.cs)
-
-
-### Exit Criteria
-
-- Expiring and expired-exposure findings open a pre-filled amendment draft in both workstations; nothing is saved or submitted until the operator does so, and an open proposal is reported as an advisory amendment-pending finding.
-- A pending proposal's field-level changes against its base version are listed from one shared comparer in both workstations.
-- For a ledger book and window, the days on which an active agreement has no single approved accounting profile revision pinned to the version in force are listed by reason, and the monitor reports those within its horizon as advisory findings.
-- After legal approval, one action drafts a re-pinned successor revision for every dependent profile; submitted, open-draft and retired profiles are skipped with a reason, every profile must be within the operator's grants first, a retry returns the same drafts, and nothing is submitted or approved.
-- A tenant default expiry horizon is proposed by one operator and approved by another, retained append-only, and used only when a request names no horizon; without an active setting the default stays 30 days.
-
-### Source Modules
-
-- `SRC-CONTRACTS`
-- `SRC-DESIGN-FINANCIAL-OPERATIONS`
-- `SRC-STORAGE`
-- `SRC-UI-SHARED`
-- `SRC-UI-SERVICES`
-- `SRC-WPF`
-- `SRC-UI-DASHBOARD`
 
 ## W12-ICCOMPOUND-001 - Periodic compounding of governed intercompany interest on posted accruals
 | Field | Value |

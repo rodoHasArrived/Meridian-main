@@ -1319,7 +1319,7 @@
                                            Foreground="{StaticResource ConsoleTextPrimaryBrush}" />
                             </StackPanel>
 
-                            <TextBlock Grid.Row="4" Grid.Column="0" Text="Last Sync"
+                            <TextBlock Grid.Row="4" Grid.Column="0" Text="Last Data Received"
                                        Foreground="{StaticResource ConsoleTextSecondaryBrush}" Margin="0,4" />
                             <TextBlock x:Name="LastSyncText" Grid.Row="4" Grid.Column="1" Text="{Binding LastSyncText}"
                                        FontWeight="SemiBold"
