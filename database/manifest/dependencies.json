@@ -10846,6 +10846,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.CreateIntercompanyConfirmationAdjustmentDraftRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Ledger.CreateIntercompanyFeeAccrualDraftRequest"
     },
     {
@@ -30040,6 +30046,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.CreateIntercompanyConfirmationAdjustmentDraftRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
       "target": "contract:Meridian.Contracts.Ledger.CreateIntercompanyFeeAccrualDraftRequest"
     },
     {
@@ -46889,6 +46901,18 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Ledger.CreateIntercompanyAccrualDraftRequest",
       "target": "contract:Meridian.Contracts.Ledger.IntercompanyAccrualRequestDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.CreateIntercompanyConfirmationAdjustmentDraftRequest",
+      "target": "contract:Meridian.Contracts.Ledger.IntercompanyAccountRoleDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.CreateIntercompanyConfirmationAdjustmentDraftRequest",
+      "target": "contract:Meridian.Contracts.Ledger.IntercompanyBalanceConfirmationPartyDto"
     },
     {
       "kind": "contract-reference",
@@ -73760,7 +73784,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "757e6b5810bda8def46657080770e2abb9f90da49f719dec99b86274ba96ff68",
+  "fingerprint": "b1d698a716cdac5c4fff465e06cc08fc46941499ce53e0dee9ba721ad7c761e6",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -84654,6 +84678,12 @@
       "id": "contract:Meridian.Contracts.Ledger.CreateIntercompanyAccrualDraftRequest",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Ledger.CreateIntercompanyAccrualDraftRequest"
+    },
+    {
+      "classification": "request",
+      "id": "contract:Meridian.Contracts.Ledger.CreateIntercompanyConfirmationAdjustmentDraftRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.CreateIntercompanyConfirmationAdjustmentDraftRequest"
     },
     {
       "classification": "request",
@@ -108589,11 +108619,11 @@
     }
   ],
   "summary": {
-    "contract_references": 4491,
-    "contract_set_memberships": 5959,
-    "edges": 12253,
+    "contract_references": 4493,
+    "contract_set_memberships": 5961,
+    "edges": 12257,
     "foreign_keys": 225,
     "logical_references": 6,
-    "nodes": 6060
+    "nodes": 6061
   }
 }
