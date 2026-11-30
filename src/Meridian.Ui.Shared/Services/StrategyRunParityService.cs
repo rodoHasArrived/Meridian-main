@@ -49,9 +49,13 @@ public sealed class StrategyRunParityService(IStrategyRepository repository)
                 : "Observed fills or net P&L differ. Inspect the run assumptions and journal evidence."));
         return new(runId, baseline?.RunId, !comparable ? "not-comparable" : matched ? "controlled-evidence-agrees" : "observed-differences",
             run.ParameterSet?.GetValueOrDefault("inputMode") ?? "legacy/unspecified",
-            baseline?.Metrics?.Metrics.NetPnl, run.Metrics?.Metrics.NetPnl, baseline?.Metrics?.Fills.Count, run.Metrics?.Fills.Count,
+            baseline?.Metrics?.Metrics.NetPnl, run.Metrics?.Metrics.NetPnl, RetainedFills(baseline), RetainedFills(run),
             checks, $"/trading/orders?fundAccountId={account:D}&runId={Uri.EscapeDataString(runId)}");
     }
+    // A research run is size-bounded before retention: its Metrics.Fills is empty and the true count
+    // lives in OutputMetadata. Report that count; the fill-by-fill comparison above still requires
+    // retained rows and stays unassessed without them.
+    private static int? RetainedFills(StrategyRunEntry? run) => run?.Metrics is null ? null : run.RetainedFillCount;
     private static bool HasFullEvidence(BacktestResult? result) => result is not null
         && result.EngineMetadata?.ResultKind != BacktestResultKinds.SummaryOnly
         && !(result.EngineMetadata?.CoverageWarnings?.Count > 0)
