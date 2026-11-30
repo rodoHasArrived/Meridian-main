@@ -46,6 +46,12 @@ An absent coupon or fixing is unresolved economics, distinct from contractual ze
 per-100 schedule is analysis only until actual principal/notional is retained. Bills and discount
 commercial paper pay principal rather than coupon interest; carrying-value accretion is separate.
 
+The legacy multi-leg projection carries amounts without a currency, so it refuses legs in different
+currencies with the typed blocker `MixedCurrencyLegs` instead of netting them: no net schedule and
+no per-leg schedules are produced, and nothing posts. A leg that declares no currency is read in
+the security's currency; no FX conversion is inferred. A calculation receipt retained before this
+refusal existed still replays the calculation it captured.
+
 Price-selection receipts retain an immutable result, hierarchy and comparison snapshot under
 security/account identity. Replay by receipt preserves what was actually evaluated even when a
 transaction with an earlier recorded timestamp commits later. Timestamp cutoffs alone are
