@@ -53,6 +53,10 @@ public interface ILedgerReportsApiClient
         string subjectId, Guid ledgerBookId, Guid periodId, string fundProfileId, CancellationToken ct = default)
         => Task.FromResult(ApiResponse<EvidencePacketDto>.Fail("Amount evidence is unavailable in this session."));
 
+    /// <summary>Reads the Number Passport for an exact server-issued amount identity.</summary>
+    Task<ApiResponse<AmountPassportDto>> GetAmountPassportAsync(AmountPassportIdentityDto identity, CancellationToken ct = default)
+        => Task.FromResult(ApiResponse<AmountPassportDto>.Fail("The amount passport is unavailable in this session."));
+
     Task<ApiResponse<JsonDocument>> GetRetainedManifestAsync(string route, CancellationToken ct = default)
         => Task.FromResult(ApiResponse<JsonDocument>.Fail("Retained manifest is unavailable in this session."));
 
@@ -123,6 +127,9 @@ public sealed class LedgerReportsApiClient : ILedgerReportsApiClient
         => _apiClient.GetWithResponseAsync<EvidencePacketDto>(
             BuildAmountProofRoute(subjectId, ledgerBookId, periodId, fundProfileId), ct);
 
+    public Task<ApiResponse<AmountPassportDto>> GetAmountPassportAsync(AmountPassportIdentityDto identity, CancellationToken ct = default)
+        => _apiClient.GetWithResponseAsync<AmountPassportDto>(BuildAmountPassportRoute(identity), ct);
+
     public Task<ApiResponse<LedgerAccountRunningBalanceDto>> GetAccountRunningBalanceAsync(
         Guid periodId, string accountName, string? symbol, string? financialAccountId,
         LedgerDimensionSetDto? dimensions, CancellationToken ct = default)
@@ -144,6 +151,34 @@ public sealed class LedgerReportsApiClient : ILedgerReportsApiClient
         // the postings are limited to that row rather than every dimension set of the account.
         route += $"&dimensions={Uri.EscapeDataString(JsonSerializer.Serialize(dimensions, DimensionScopeJsonOptions))}";
         return route;
+    }
+
+    /// <summary>Builds the shared subject-addressed passport route with the complete declared identity.</summary>
+    internal static string BuildAmountPassportRoute(AmountPassportIdentityDto identity)
+    {
+        var scope = identity.Scope;
+        var query = new List<string>
+        {
+            Pair("asOf", identity.AsOf), Pair("revision", identity.Revision), Pair("tenantId", scope.TenantId),
+            Pair("companyId", scope.CompanyId), Pair("basis", scope.Basis)
+        };
+        void Optional(string key, string? value)
+        {
+            if (!string.IsNullOrWhiteSpace(value))
+                query.Add(Pair(key, value));
+        }
+        Optional("fundProfileId", scope.FundProfileId);
+        Optional("ledgerBookId", scope.LedgerBookId?.ToString("D"));
+        Optional("periodId", scope.PeriodId?.ToString("D"));
+        Optional("entityId", scope.EntityId);
+        Optional("accountId", scope.AccountId);
+        Optional("organizationId", scope.OrganizationId);
+        return UiApiRoutes.WorkstationAmountPassport
+                .Replace("{subjectKind}", Uri.EscapeDataString(identity.SubjectKind), StringComparison.Ordinal)
+                .Replace("{subjectId}", Uri.EscapeDataString(identity.SubjectId), StringComparison.Ordinal)
+            + "?" + string.Join('&', query);
+
+        static string Pair(string key, string value) => $"{key}={Uri.EscapeDataString(value)}";
     }
 
     internal static string BuildAmountProofRoute(string subjectId, Guid ledgerBookId, Guid periodId, string fundProfileId)

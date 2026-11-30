@@ -45,6 +45,65 @@ public sealed class LedgerAmountProofInteractionTests
         client.Requests.Last().Should().Be((beta.SubjectId, Client.BookB, Client.PeriodB, "fund-b"));
     }
 
+    [Fact]
+    public async Task IssuedPassport_IsReadFromTheSharedRouteAndShowsControlLinks()
+    {
+        var client = new Client { IssuePassport = true };
+        using var model = new PostedLedgerViewModel(client);
+        await model.RefreshAsync();
+        var selection = model.JournalLines.Single().DebitProof!;
+        selection.Passport.Should().NotBeNull();
+
+        await model.OpenAmountProofCommand.ExecuteAsync(selection);
+
+        client.PassportRequests.Should().ContainSingle().Which.Should().Be(selection.Passport!.Identity);
+        model.ProofDrawer.StatusText.Should().Be("Ready");
+        model.ProofDrawer.PassportStatusText.Should().Be("Ready");
+        model.ProofDrawer.PassportApprovals.Should().ContainSingle().Which.Should().Contain("accounting-decision:PreparerAttestation");
+        model.ProofDrawer.PassportReconciliations.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("version")]
+    [InlineData("verdict")]
+    [InlineData("identity")]
+    [InlineData("failed")]
+    public async Task UnacceptablePassport_IsBlockedWithoutDiscardingPacketEvidence(string condition)
+    {
+        var client = new Client
+        {
+            IssuePassport = true,
+            PassportTransform = passport => condition switch
+            {
+                "version" => passport with { SchemaVersion = 2 },
+                "verdict" => passport with { EvidenceStatus = EvidenceStatusDto.Stale },
+                "identity" => passport with { Reference = passport.Reference with { Identity = passport.Reference.Identity with { Revision = "9" } } },
+                _ => null
+            }
+        };
+        using var model = new PostedLedgerViewModel(client);
+        await model.RefreshAsync();
+
+        await model.OpenAmountProofCommand.ExecuteAsync(model.JournalLines.Single().DebitProof);
+
+        model.ProofDrawer.PassportStatusText.Should().StartWith("Blocked");
+        model.ProofDrawer.PassportApprovals.Should().BeEmpty();
+        model.ProofDrawer.Evidence.Should().ContainSingle("the verified packet remains visible");
+    }
+
+    [Fact]
+    public void PassportRoute_CarriesTheCompleteDeclaredIdentity()
+    {
+        var identity = new AmountPassportIdentityDto("ledger-amount", "a:b:debit",
+            new("tenant a", "company-a", "Gaap", "fund-a", Client.BookA, Client.PeriodA), "2026-10-01T12:00:00.0000000+00:00", "7");
+
+        var route = LedgerReportsApiClient.BuildAmountPassportRoute(identity);
+
+        route.Should().StartWith("/api/workstation/evidence/subjects/ledger-amount/a%3Ab%3Adebit/amount-passport?");
+        route.Should().Contain("tenantId=tenant%20a").And.Contain("revision=7").And.Contain($"ledgerBookId={Client.BookA:D}")
+            .And.Contain("asOf=2026-10-01T12%3A00%3A00.0000000%2B00%3A00").And.NotContain("entityId");
+    }
+
     [Theory]
     [InlineData(EvidenceStatusDto.Missing)]
     [InlineData(EvidenceStatusDto.Stale)]
@@ -458,6 +517,30 @@ public sealed class LedgerAmountProofInteractionTests
         public bool ForeignManifest { get; init; }
         public List<string> ManifestRoutes { get; } = [];
         public TaskCompletionSource<ApiResponse<EvidencePacketDto>>? Pending { get; set; }
+        public bool IssuePassport { get; init; }
+        public Func<AmountPassportDto, AmountPassportDto?> PassportTransform { get; init; } = passport => passport;
+        public List<AmountPassportIdentityDto> PassportRequests { get; } = [];
+
+        private static AmountPassportIdentityDto PassportIdentity(Guid periodId)
+            => new("ledger-amount", $"{JournalId:D}:{EntryId:D}:debit",
+                new("tenant-a", "company-a", "Gaap", periodId == PeriodA ? "fund-a" : "fund-b",
+                    periodId == PeriodA ? BookA : BookB, periodId), Now.ToString("O"), "1");
+
+        public Task<ApiResponse<AmountPassportDto>> GetAmountPassportAsync(AmountPassportIdentityDto identity, CancellationToken ct = default)
+        {
+            PassportRequests.Add(identity);
+            var passport = new AmountPassportDto(new(identity, "USD", "currency", "sourced", false, "current", "100"),
+                "Same account debit", "100", "complete", "2026-09-30", "Retained debit.", "Functional currency.",
+                new("current", Now, "policy", "Verified."), new("allowed", "read-only", "Immutable."), [], [], [], [], [])
+            {
+                EvidenceStatus = EvidenceStatusDto.Ready,
+                Approvals = [new("accounting-decision:PreparerAttestation", "decision-1", "Preparer attested")]
+            };
+            var result = PassportTransform(passport);
+            return Task.FromResult(result is null
+                ? ApiResponse<AmountPassportDto>.Fail("Unavailable", 503)
+                : ApiResponse<AmountPassportDto>.Ok(result));
+        }
 
         public Task<ApiResponse<List<LedgerBookDto>>> GetBooksAsync(CancellationToken ct = default)
             => Task.FromResult(ApiResponse<List<LedgerBookDto>>.Ok([
@@ -479,7 +562,12 @@ public sealed class LedgerAmountProofInteractionTests
             => Task.FromResult(ApiResponse<List<LedgerJournalEntryDto>>.Ok([
                 new(JournalId, periodId, periodId == PeriodA ? BookA : BookB, Guid.NewGuid(), null, null, 1, Now, Now,
                     "Retained journal", 100m, 100m, true,
-                    [new(EntryId, JournalId, Now, "Same account", "Asset", "SAME", "account-1", 100m, 0m, "Posted debit")])]));
+                    [new(EntryId, JournalId, Now, "Same account", "Asset", "SAME", "account-1", 100m, 0m, "Posted debit")
+                    {
+                        AmountPassport = IssuePassport
+                            ? new(PassportIdentity(periodId), "USD", "currency", "sourced", false, ExactValue: "100")
+                            : null
+                    }])]));
 
         public Task<ApiResponse<EvidencePacketDto>> GetAmountProofAsync(
             string subjectId, Guid ledgerBookId, Guid periodId, string fundProfileId, CancellationToken ct = default)

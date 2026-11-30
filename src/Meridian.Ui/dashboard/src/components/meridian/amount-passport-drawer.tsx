@@ -7,7 +7,7 @@ import { matchesLedgerAmountManifestGuard } from "@/components/meridian/ledger-a
 import { AmountPassportFactsView, PassportFacts, amountPassportStatusLabels } from "@/components/meridian/number-passport";
 import { amountPassportHref, amountPassportKey, getAmountPassport, parseAmountPassportKey } from "@/lib/amount-passport-api";
 import { isApiError } from "@/lib/api-errors";
-import type { AmountPassport, AmountPassportIdentity, AmountPassportReference, AmountOrigin } from "@/types/amount-passport";
+import { NUMBER_PASSPORT_SCHEMA_VERSION, type AmountPassport, type AmountPassportIdentity, type AmountPassportReference, type AmountOrigin } from "@/types/amount-passport";
 import type { MarkFreshnessPresentation } from "@/lib/mark-freshness";
 
 export interface AmountPassportSelection {
@@ -28,7 +28,11 @@ export interface AmountPassportSelection {
   restricted?: boolean;
 }
 
-type Failure = "restricted" | "scope-mismatch" | "missing" | "unavailable";
+type Failure = "restricted" | "scope-mismatch" | "missing" | "unavailable" | "unsupported-version";
+const passportVerdicts: Record<AmountPassport["status"], AmountPassport["evidenceStatus"][]> = {
+  complete: ["Ready"], "review-required": ["ReviewRequired"], superseded: ["ReviewRequired"],
+  stale: ["Stale"], unavailable: ["Missing"], blocked: ["Blocked"]
+};
 type ReadResult = { key: string; passport: AmountPassport } | { key: string; failure: Failure };
 const requiredComponents = ["scope", "source", "calculation", "freshness", "evidence", "history", "permissions"];
 
@@ -44,11 +48,18 @@ function usePassportRead(identity: AmountPassportIdentity | null, retry: number,
     const controller = new AbortController();
     void getAmountPassport(requested, { signal: controller.signal }).then(passport => {
       if (controller.signal.aborted) return;
+      if (passport?.schemaVersion !== NUMBER_PASSPORT_SCHEMA_VERSION) {
+        setResult({ key: requestKey, failure: "unsupported-version" });
+        return;
+      }
       const scopeMatches = passport?.reference?.identity?.scope && amountPassportKey(passport.reference.identity) === key;
       const hasComponents = Array.isArray(passport?.components) && requiredComponents.every(component =>
         passport.components.filter(item => item.component === component).length === 1);
       const hasRecords = Array.isArray(passport?.sources) && Array.isArray(passport?.evidence) &&
-        Array.isArray(passport?.history) && Array.isArray(passport?.gaps);
+        Array.isArray(passport?.history) && Array.isArray(passport?.gaps) &&
+        Array.isArray(passport?.approvals) && Array.isArray(passport?.reconciliations);
+      // The shared verdict must agree with the lifecycle; a disagreeing payload is never shown as proven.
+      const verdictMatches = passportVerdicts[passport.status]?.includes(passport.evidenceStatus) ?? false;
       const guardedEvidence = requested.subjectKind !== "ledger-amount" || passport?.evidence?.every(item =>
         matchesLedgerAmountManifestGuard(item.href, item.contentHash, requested.subjectId, requested.scope));
       const hasBody = passport?.permissions?.view === "allowed" && passport?.freshness?.evaluatedAt &&
@@ -59,7 +70,7 @@ function usePassportRead(identity: AmountPassportIdentity | null, retry: number,
         Boolean(passport.calculation && passport.exchangeRateRule && passport.reference?.unit && passport.freshness?.policy) &&
         passport.freshness.status === "current" && passport.components?.every(item => ["available", "not-applicable"].includes(item.status))
         && passport.gaps?.length === 0);
-      setResult(scopeMatches && hasComponents && hasRecords && hasBody && amountMatches && complete && guardedEvidence
+      setResult(scopeMatches && hasComponents && hasRecords && verdictMatches && hasBody && amountMatches && complete && guardedEvidence
         ? { key: requestKey, passport } : { key: requestKey, failure: "scope-mismatch" });
     }).catch(error => {
       if (controller.signal.aborted) return;
@@ -195,6 +206,7 @@ function UnresolvedPassport({ selection, identity, result, onRetry }: {
     : failure === "scope-mismatch" ? "The retained subject differs from the declared scope, date or revision."
     : failure === "missing" ? "The original source is missing, deleted, or unavailable in the declared scope."
     : failure === "unavailable" ? "The proof service is unavailable. The displayed amount is preserved."
+    : failure === "unsupported-version" ? "The server returned a passport contract version this workstation does not support. The amount is not shown as proven."
     : selection.unavailableReason ?? "The source did not supply an immutable amount reference for this value.";
   return <>
     {loading ? <p role="status">Loading amount passport…</p>

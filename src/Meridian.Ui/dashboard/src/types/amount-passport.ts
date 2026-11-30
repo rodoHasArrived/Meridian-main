@@ -1,4 +1,8 @@
 import type { AccountingPreparerAttestationDisclosure } from "./ledger-amount-proof";
+import type { EvidenceStatus } from "./workstation-2";
+
+/** The Number Passport contract version this client understands. */
+export const NUMBER_PASSPORT_SCHEMA_VERSION = 1;
 
 export type AmountPassportKind = "ledger-amount" | "position-valuation";
 export type AmountOrigin = "sourced" | "calculated" | "overridden" | "estimated" | "unavailable";
@@ -42,7 +46,10 @@ export interface AmountPassportRecord {
   contentHash?: string | null;
 }
 
+/** Number Passport v1. `status` is the detailed lifecycle; `evidenceStatus` is the shared evidence verdict. */
 export interface AmountPassport {
+  schemaVersion: number;
+  evidenceStatus: EvidenceStatus;
   reference: AmountPassportReference;
   label: string;
   exactValue: string | null;
@@ -64,5 +71,9 @@ export interface AmountPassport {
   evidence: AmountPassportRecord[];
   history: AmountPassportRecord[];
   gaps: string[];
+  /** Retained accounting decisions with their classification; a record is not independent approval. */
+  approvals: AmountPassportRecord[];
+  /** Reconciliation evidence linked by identifier; empty means no link was resolved. */
+  reconciliations: AmountPassportRecord[];
   accountingPreparerAttestations?: AccountingPreparerAttestationDisclosure[] | null;
 }

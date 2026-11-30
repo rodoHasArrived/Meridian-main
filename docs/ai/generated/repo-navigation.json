@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-29T15:53:39Z",
+  "generatedAt": "2026-11-30T22:04:27Z",
   "generatorVersion": "1.1",
   "repositoryRoot": "Meridian-main",
   "subsystems": [
@@ -2857,10 +2857,11 @@
       ],
       "authoritativeDocs": [
         "docs/engineering/plans/wpf-web-ui-alignment-plan.md",
+        "docs/development/desktop-testing-guide.md",
         "docs/ai/ai-known-errors.md"
       ],
-      "recommendedSkill": "meridian-blueprint",
-      "recommendedAgent": "code-review-agent"
+      "recommendedSkill": "meridian-wpf-workstation",
+      "recommendedAgent": "software-engineer-agent-v1"
     },
     {
       "id": "storage-investigation",
@@ -3491,324 +3492,324 @@
   ],
   "recentChanges": [
     {
-      "path": "src/Meridian.Ledger/LedgerSecurityKeyMigration.cs",
-      "subsystem": "Domain, Ledger, and F#",
-      "lastModified": "2026-11-29T02:54:39+00:00",
-      "lastCommit": "9cad07822",
-      "lastSummary": "Mark LedgerSecurityKeyMigration.ProposeReclass as not yet connected",
+      "path": "src/Meridian.Mcp/Services/RepoEditPlanRegistry.cs",
+      "subsystem": "MCP Integration",
+      "lastModified": "2026-11-30T21:06:09+00:00",
+      "lastCommit": "4b1fc462",
+      "lastSummary": "fix(mcp): hash edit plans with Sha256Digest",
       "touches": 2
     },
     {
-      "path": "src/Meridian.Ui.Shared/Endpoints/WorkstationTenantContext.cs",
+      "path": "src/Meridian.Ui/dashboard/package.json",
       "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-11-28T21:23:59-07:00",
-      "lastCommit": "b4279ee6f",
-      "lastSummary": "Ui.Shared decomposition Phase 1a: add Workstation.Abstractions (#3804)",
+      "lastModified": "2026-11-30T20:39:28+00:00",
+      "lastCommit": "ec733493",
+      "lastSummary": "deps(dashboard)(deps-dev): bump vitest (#3828)",
+      "touches": 22
+    },
+    {
+      "path": "src/Meridian.Ui/dashboard/package-lock.json",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-11-30T20:39:28+00:00",
+      "lastCommit": "ec733493",
+      "lastSummary": "deps(dashboard)(deps-dev): bump vitest (#3828)",
+      "touches": 21
+    },
+    {
+      "path": "src/Meridian.Mcp/README.md",
+      "subsystem": "MCP Integration",
+      "lastModified": "2026-11-30T20:30:54+00:00",
+      "lastCommit": "c5cee760",
+      "lastSummary": "fix(mcp): apply_repo_edit only applies plans preview_repo_edit wrote",
+      "touches": 12
+    },
+    {
+      "path": "src/Meridian.Mcp/Tools/RepoEditTools.cs",
+      "subsystem": "MCP Integration",
+      "lastModified": "2026-11-30T20:30:54+00:00",
+      "lastCommit": "c5cee760",
+      "lastSummary": "fix(mcp): apply_repo_edit only applies plans preview_repo_edit wrote",
+      "touches": 12
+    },
+    {
+      "path": "src/Meridian.Mcp/Program.cs",
+      "subsystem": "MCP Integration",
+      "lastModified": "2026-11-30T20:30:54+00:00",
+      "lastCommit": "c5cee760",
+      "lastSummary": "fix(mcp): apply_repo_edit only applies plans preview_repo_edit wrote",
+      "touches": 11
+    },
+    {
+      "path": "src/Meridian.Application/SecurityMaster/SecurityMasterWorkbenchCommandService.IdentifierChange.cs",
+      "subsystem": "Host and Composition",
+      "lastModified": "2026-11-30T20:11:08+00:00",
+      "lastCommit": "b20c0934",
+      "lastSummary": "Log only store-issued ids for an identifier-change proposal (CodeQL)",
+      "touches": 5
+    },
+    {
+      "path": "src/Meridian.Application/README.md",
+      "subsystem": "Host and Composition",
+      "lastModified": "2026-11-30T18:27:01+00:00",
+      "lastCommit": "ce21566f",
+      "lastSummary": "Address Codex re-review: ticker-less valuation, ambiguous legacy balances, backdated renames",
+      "touches": 34
+    },
+    {
+      "path": "src/Meridian.Ui.Shared/README.md",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-11-30T18:27:01+00:00",
+      "lastCommit": "ce21566f",
+      "lastSummary": "Address Codex re-review: ticker-less valuation, ambiguous legacy balances, backdated renames",
+      "touches": 27
+    },
+    {
+      "path": "src/Meridian.Ui.Shared/Services/LedgerMarkToMarketCarryingValueSource.cs",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-11-30T18:27:01+00:00",
+      "lastCommit": "ce21566f",
+      "lastSummary": "Address Codex re-review: ticker-less valuation, ambiguous legacy balances, backdated renames",
+      "touches": 13
+    },
+    {
+      "path": "src/Meridian.Ui.Shared/Services/DailyValuationPositionService.cs",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-11-30T18:27:01+00:00",
+      "lastCommit": "ce21566f",
+      "lastSummary": "Address Codex re-review: ticker-less valuation, ambiguous legacy balances, backdated renames",
+      "touches": 12
+    },
+    {
+      "path": "src/Meridian.Application/SecurityMaster/ApprovedIdentifierChangeHandler.cs",
+      "subsystem": "Host and Composition",
+      "lastModified": "2026-11-30T18:27:01+00:00",
+      "lastCommit": "ce21566f",
+      "lastSummary": "Address Codex re-review: ticker-less valuation, ambiguous legacy balances, backdated renames",
       "touches": 3
-    },
-    {
-      "path": "src/Meridian.Ui.Shared/Meridian.Ui.Shared.csproj",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-11-28T21:23:59-07:00",
-      "lastCommit": "b4279ee6f",
-      "lastSummary": "Ui.Shared decomposition Phase 1a: add Workstation.Abstractions (#3804)",
-      "touches": 3
-    },
-    {
-      "path": "src/Meridian.Ui.Shared/WorkstationAbstractionsTypeForwarders.cs",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-11-28T21:23:59-07:00",
-      "lastCommit": "b4279ee6f",
-      "lastSummary": "Ui.Shared decomposition Phase 1a: add Workstation.Abstractions (#3804)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Workstation.Abstractions/Contracts/CoveredCallContracts.cs",
-      "subsystem": "Unmapped",
-      "lastModified": "2026-11-28T21:23:59-07:00",
-      "lastCommit": "b4279ee6f",
-      "lastSummary": "Ui.Shared decomposition Phase 1a: add Workstation.Abstractions (#3804)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Workstation.Abstractions/Contracts/FamilyOfficeContracts.cs",
-      "subsystem": "Unmapped",
-      "lastModified": "2026-11-28T21:23:59-07:00",
-      "lastCommit": "b4279ee6f",
-      "lastSummary": "Ui.Shared decomposition Phase 1a: add Workstation.Abstractions (#3804)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Workstation.Abstractions/Contracts/Integrations/OmsIntegrationContracts.cs",
-      "subsystem": "Unmapped",
-      "lastModified": "2026-11-28T21:23:59-07:00",
-      "lastCommit": "b4279ee6f",
-      "lastSummary": "Ui.Shared decomposition Phase 1a: add Workstation.Abstractions (#3804)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Workstation.Abstractions/Contracts/Simulation/ExecutionSimulationContracts.cs",
-      "subsystem": "Unmapped",
-      "lastModified": "2026-11-28T21:23:59-07:00",
-      "lastCommit": "b4279ee6f",
-      "lastSummary": "Ui.Shared decomposition Phase 1a: add Workstation.Abstractions (#3804)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Workstation.Abstractions/Contracts/WorkstationOperationsContracts.cs",
-      "subsystem": "Unmapped",
-      "lastModified": "2026-11-28T21:23:59-07:00",
-      "lastCommit": "b4279ee6f",
-      "lastSummary": "Ui.Shared decomposition Phase 1a: add Workstation.Abstractions (#3804)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Workstation.Abstractions/Endpoints/WorkstationTenantContextSeam.cs",
-      "subsystem": "Unmapped",
-      "lastModified": "2026-11-28T21:23:59-07:00",
-      "lastCommit": "b4279ee6f",
-      "lastSummary": "Ui.Shared decomposition Phase 1a: add Workstation.Abstractions (#3804)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Workstation.Abstractions/Meridian.Workstation.Abstractions.csproj",
-      "subsystem": "Unmapped",
-      "lastModified": "2026-11-28T21:23:59-07:00",
-      "lastCommit": "b4279ee6f",
-      "lastSummary": "Ui.Shared decomposition Phase 1a: add Workstation.Abstractions (#3804)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Workstation.Abstractions/README.md",
-      "subsystem": "Unmapped",
-      "lastModified": "2026-11-28T21:23:59-07:00",
-      "lastCommit": "b4279ee6f",
-      "lastSummary": "Ui.Shared decomposition Phase 1a: add Workstation.Abstractions (#3804)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Workstation.Abstractions/Serialization/CoveredCallJsonContext.cs",
-      "subsystem": "Unmapped",
-      "lastModified": "2026-11-28T21:23:59-07:00",
-      "lastCommit": "b4279ee6f",
-      "lastSummary": "Ui.Shared decomposition Phase 1a: add Workstation.Abstractions (#3804)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Workstation.Abstractions/Serialization/DirectLendingJsonContext.cs",
-      "subsystem": "Unmapped",
-      "lastModified": "2026-11-28T21:23:59-07:00",
-      "lastCommit": "b4279ee6f",
-      "lastSummary": "Ui.Shared decomposition Phase 1a: add Workstation.Abstractions (#3804)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Workstation.Abstractions/Serialization/FamilyOfficeJsonContext.cs",
-      "subsystem": "Unmapped",
-      "lastModified": "2026-11-28T21:23:59-07:00",
-      "lastCommit": "b4279ee6f",
-      "lastSummary": "Ui.Shared decomposition Phase 1a: add Workstation.Abstractions (#3804)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Workstation.Abstractions/Serialization/IntercompanyOperationsJsonContext.cs",
-      "subsystem": "Unmapped",
-      "lastModified": "2026-11-28T21:23:59-07:00",
-      "lastCommit": "b4279ee6f",
-      "lastSummary": "Ui.Shared decomposition Phase 1a: add Workstation.Abstractions (#3804)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Workstation.Abstractions/Serialization/QualityApiJsonContext.cs",
-      "subsystem": "Unmapped",
-      "lastModified": "2026-11-28T21:23:59-07:00",
-      "lastCommit": "b4279ee6f",
-      "lastSummary": "Ui.Shared decomposition Phase 1a: add Workstation.Abstractions (#3804)",
-      "touches": 1
     },
     {
       "path": "src/Meridian.Storage/README.md",
       "subsystem": "Providers and Storage",
-      "lastModified": "2026-11-28T21:12:40-07:00",
-      "lastCommit": "b28d4f522",
-      "lastSummary": "Add file-backed trade-fill ledger posting for runs without Postgres (#3679)",
-      "touches": 36
+      "lastModified": "2026-11-30T18:06:05+00:00",
+      "lastCommit": "d42bc596",
+      "lastSummary": "Address Codex review: rotation re-amend, posting-window scope, identifier-change receipts, idempotency",
+      "touches": 30
     },
     {
-      "path": "src/Meridian.Execution/README.md",
-      "subsystem": "Execution, Risk, and Strategies",
-      "lastModified": "2026-11-28T21:12:40-07:00",
-      "lastCommit": "b28d4f522",
-      "lastSummary": "Add file-backed trade-fill ledger posting for runs without Postgres (#3679)",
-      "touches": 20
+      "path": "src/Meridian.FSharp/README.md",
+      "subsystem": "Domain, Ledger, and F#",
+      "lastModified": "2026-11-30T18:06:05+00:00",
+      "lastCommit": "d42bc596",
+      "lastSummary": "Address Codex review: rotation re-amend, posting-window scope, identifier-change receipts, idempotency",
+      "touches": 16
     },
     {
-      "path": "src/Meridian/UiServer.cs",
+      "path": "src/Meridian.FSharp/Domain/SecurityMasterCommands.fs",
+      "subsystem": "Domain, Ledger, and F#",
+      "lastModified": "2026-11-30T18:06:05+00:00",
+      "lastCommit": "d42bc596",
+      "lastSummary": "Address Codex review: rotation re-amend, posting-window scope, identifier-change receipts, idempotency",
+      "touches": 13
+    },
+    {
+      "path": "src/Meridian.Application/SecurityMaster/CorporateActions/CorporateActionIdentifierChangeRouter.cs",
       "subsystem": "Host and Composition",
-      "lastModified": "2026-11-28T21:12:40-07:00",
-      "lastCommit": "b28d4f522",
-      "lastSummary": "Add file-backed trade-fill ledger posting for runs without Postgres (#3679)",
-      "touches": 14
+      "lastModified": "2026-11-30T18:06:05+00:00",
+      "lastCommit": "d42bc596",
+      "lastSummary": "Address Codex review: rotation re-amend, posting-window scope, identifier-change receipts, idempotency",
+      "touches": 2
     },
     {
-      "path": "src/Meridian/README.md",
+      "path": "src/Meridian.Application/SecurityMaster/SecurityMasterIdentifierChange.cs",
       "subsystem": "Host and Composition",
-      "lastModified": "2026-11-28T21:12:40-07:00",
-      "lastCommit": "b28d4f522",
-      "lastSummary": "Add file-backed trade-fill ledger posting for runs without Postgres (#3679)",
-      "touches": 11
+      "lastModified": "2026-11-30T18:06:05+00:00",
+      "lastCommit": "d42bc596",
+      "lastSummary": "Address Codex review: rotation re-amend, posting-window scope, identifier-change receipts, idempotency",
+      "touches": 2
     },
     {
-      "path": "src/Meridian.Execution/Services/PaperSessionPersistenceService.cs",
-      "subsystem": "Execution, Risk, and Strategies",
-      "lastModified": "2026-11-28T21:12:40-07:00",
-      "lastCommit": "b28d4f522",
-      "lastSummary": "Add file-backed trade-fill ledger posting for runs without Postgres (#3679)",
-      "touches": 8
+      "path": "src/Meridian.Application/SecurityMaster/SecurityMasterImpactPreviewService.cs",
+      "subsystem": "Host and Composition",
+      "lastModified": "2026-11-30T18:06:05+00:00",
+      "lastCommit": "d42bc596",
+      "lastSummary": "Address Codex review: rotation re-amend, posting-window scope, identifier-change receipts, idempotency",
+      "touches": 2
     },
     {
-      "path": "src/Meridian.Execution/BrokerageServiceRegistration.cs",
-      "subsystem": "Execution, Risk, and Strategies",
-      "lastModified": "2026-11-28T21:12:40-07:00",
-      "lastCommit": "b28d4f522",
-      "lastSummary": "Add file-backed trade-fill ledger posting for runs without Postgres (#3679)",
-      "touches": 4
-    },
-    {
-      "path": "src/Meridian.Execution/Services/PaperSessionPersistenceService.HistoricalAccounting.cs",
-      "subsystem": "Execution, Risk, and Strategies",
-      "lastModified": "2026-11-28T21:12:40-07:00",
-      "lastCommit": "b28d4f522",
-      "lastSummary": "Add file-backed trade-fill ledger posting for runs without Postgres (#3679)",
-      "touches": 3
-    },
-    {
-      "path": "src/Meridian.Execution/Services/PaperSessionPersistenceService.OrderRouting.cs",
-      "subsystem": "Execution, Risk, and Strategies",
-      "lastModified": "2026-11-28T21:12:40-07:00",
-      "lastCommit": "b28d4f522",
-      "lastSummary": "Add file-backed trade-fill ledger posting for runs without Postgres (#3679)",
-      "touches": 3
-    },
-    {
-      "path": "src/Meridian.Execution/Events/FileTradeFillLedger.cs",
-      "subsystem": "Execution, Risk, and Strategies",
-      "lastModified": "2026-11-28T21:12:40-07:00",
-      "lastCommit": "b28d4f522",
-      "lastSummary": "Add file-backed trade-fill ledger posting for runs without Postgres (#3679)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Execution/Events/TradeFillLedgerBackendBinding.cs",
-      "subsystem": "Execution, Risk, and Strategies",
-      "lastModified": "2026-11-28T21:12:40-07:00",
-      "lastCommit": "b28d4f522",
-      "lastSummary": "Add file-backed trade-fill ledger posting for runs without Postgres (#3679)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Execution/Services/PaperSessionPersistenceService.Session.cs",
-      "subsystem": "Execution, Risk, and Strategies",
-      "lastModified": "2026-11-28T21:12:40-07:00",
-      "lastCommit": "b28d4f522",
-      "lastSummary": "Add file-backed trade-fill ledger posting for runs without Postgres (#3679)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Storage/Ledger/FileTradeFillLedgerJournalStore.cs",
+      "path": "src/Meridian.Storage/Ledger/LedgerLegacyPostingWindows.cs",
       "subsystem": "Providers and Storage",
-      "lastModified": "2026-11-28T21:12:40-07:00",
-      "lastCommit": "b28d4f522",
-      "lastSummary": "Add file-backed trade-fill ledger posting for runs without Postgres (#3679)",
-      "touches": 1
+      "lastModified": "2026-11-30T18:06:05+00:00",
+      "lastCommit": "d42bc596",
+      "lastSummary": "Address Codex review: rotation re-amend, posting-window scope, identifier-change receipts, idempotency",
+      "touches": 2
     },
     {
       "path": "src/Meridian.Ui.Shared/Services/WorkstationServiceCollectionExtensions.cs",
       "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-11-28T18:31:22-07:00",
-      "lastCommit": "b45a4eccc",
-      "lastSummary": "Key ledger security accounts by SecurityId (Security Master review F2) (#3770)",
-      "touches": 27
+      "lastModified": "2026-11-30T14:50:38-07:00",
+      "lastCommit": "d57b6ccd",
+      "lastSummary": "Intercompany confirmation: cross-company pairs and adjustment drafts from resolved disputes (#3765)",
+      "touches": 25
     },
     {
-      "path": "src/Meridian.Ui/dashboard/src/screens/accounting-screen.test.tsx",
+      "path": "src/Meridian.FinancialOperations/Intercompany/IntercompanyBalanceConfirmationService.cs",
+      "subsystem": "Unmapped",
+      "lastModified": "2026-11-30T14:50:38-07:00",
+      "lastCommit": "d57b6ccd",
+      "lastSummary": "Intercompany confirmation: cross-company pairs and adjustment drafts from resolved disputes (#3765)",
+      "touches": 12
+    },
+    {
+      "path": "src/Meridian.Ui.Services/Services/Accounting/IntercompanyBalanceConfirmationWorkspace.cs",
       "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-11-28T18:31:22-07:00",
-      "lastCommit": "b45a4eccc",
-      "lastSummary": "Key ledger security accounts by SecurityId (Security Master review F2) (#3770)",
-      "touches": 15
+      "lastModified": "2026-11-30T14:50:38-07:00",
+      "lastCommit": "d57b6ccd",
+      "lastSummary": "Intercompany confirmation: cross-company pairs and adjustment drafts from resolved disputes (#3765)",
+      "touches": 12
     },
     {
-      "path": "src/Meridian.Execution.Sdk/Models.cs",
-      "subsystem": "Execution, Risk, and Strategies",
-      "lastModified": "2026-11-28T18:31:22-07:00",
-      "lastCommit": "b45a4eccc",
-      "lastSummary": "Key ledger security accounts by SecurityId (Security Master review F2) (#3770)",
+      "path": "src/Meridian.Ui/dashboard/src/lib/api/entity-operations.api.ts",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-11-30T14:50:38-07:00",
+      "lastCommit": "d57b6ccd",
+      "lastSummary": "Intercompany confirmation: cross-company pairs and adjustment drafts from resolved disputes (#3765)",
+      "touches": 12
+    },
+    {
+      "path": "src/Meridian.Ui/dashboard/src/screens/accounting-screen.entity-confirmations.test.tsx",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-11-30T14:50:38-07:00",
+      "lastCommit": "d57b6ccd",
+      "lastSummary": "Intercompany confirmation: cross-company pairs and adjustment drafts from resolved disputes (#3765)",
+      "touches": 12
+    },
+    {
+      "path": "src/Meridian.Ui/dashboard/src/screens/accounting-screen.entity-confirmations.tsx",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-11-30T14:50:38-07:00",
+      "lastCommit": "d57b6ccd",
+      "lastSummary": "Intercompany confirmation: cross-company pairs and adjustment drafts from resolved disputes (#3765)",
+      "touches": 12
+    },
+    {
+      "path": "src/Meridian.Ui/dashboard/src/types/intercompany-confirmations.ts",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-11-30T14:50:38-07:00",
+      "lastCommit": "d57b6ccd",
+      "lastSummary": "Intercompany confirmation: cross-company pairs and adjustment drafts from resolved disputes (#3765)",
+      "touches": 12
+    },
+    {
+      "path": "src/Meridian.Wpf/Views/IntercompanyBalanceConfirmationControl.xaml",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-11-30T14:50:38-07:00",
+      "lastCommit": "d57b6ccd",
+      "lastSummary": "Intercompany confirmation: cross-company pairs and adjustment drafts from resolved disputes (#3765)",
+      "touches": 12
+    },
+    {
+      "path": "src/Meridian.Contracts/Ledger/IntercompanyBalanceConfirmationDtos.cs",
+      "subsystem": "Host and Composition",
+      "lastModified": "2026-11-30T14:50:38-07:00",
+      "lastCommit": "d57b6ccd",
+      "lastSummary": "Intercompany confirmation: cross-company pairs and adjustment drafts from resolved disputes (#3765)",
+      "touches": 11
+    },
+    {
+      "path": "src/Meridian.FinancialOperations/Intercompany/IntercompanyBalanceConfirmationRules.cs",
+      "subsystem": "Unmapped",
+      "lastModified": "2026-11-30T14:50:38-07:00",
+      "lastCommit": "d57b6ccd",
+      "lastSummary": "Intercompany confirmation: cross-company pairs and adjustment drafts from resolved disputes (#3765)",
+      "touches": 11
+    },
+    {
+      "path": "src/Meridian.Storage/Ledger/FileIntercompanyBalanceConfirmationStore.cs",
+      "subsystem": "Providers and Storage",
+      "lastModified": "2026-11-30T14:50:38-07:00",
+      "lastCommit": "d57b6ccd",
+      "lastSummary": "Intercompany confirmation: cross-company pairs and adjustment drafts from resolved disputes (#3765)",
+      "touches": 11
+    },
+    {
+      "path": "src/Meridian.Storage/Ledger/PostgresIntercompanyBalanceConfirmationStore.cs",
+      "subsystem": "Providers and Storage",
+      "lastModified": "2026-11-30T14:50:38-07:00",
+      "lastCommit": "d57b6ccd",
+      "lastSummary": "Intercompany confirmation: cross-company pairs and adjustment drafts from resolved disputes (#3765)",
+      "touches": 11
+    },
+    {
+      "path": "src/Meridian.Ui.Shared/Endpoints/IntercompanyBalanceConfirmationEndpoints.cs",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-11-30T14:50:38-07:00",
+      "lastCommit": "d57b6ccd",
+      "lastSummary": "Intercompany confirmation: cross-company pairs and adjustment drafts from resolved disputes (#3765)",
+      "touches": 11
+    },
+    {
+      "path": "src/Meridian.FinancialOperations/Intercompany/IntercompanyConfirmationAdjustmentDraftService.cs",
+      "subsystem": "Unmapped",
+      "lastModified": "2026-11-30T14:50:38-07:00",
+      "lastCommit": "d57b6ccd",
+      "lastSummary": "Intercompany confirmation: cross-company pairs and adjustment drafts from resolved disputes (#3765)",
+      "touches": 1
+    },
+    {
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_087__intercompany_confirmation_party_companies.sql",
+      "subsystem": "Providers and Storage",
+      "lastModified": "2026-11-30T14:50:38-07:00",
+      "lastCommit": "d57b6ccd",
+      "lastSummary": "Intercompany confirmation: cross-company pairs and adjustment drafts from resolved disputes (#3765)",
+      "touches": 1
+    },
+    {
+      "path": "src/Meridian.Ui.Services/Services/Accounting/IntercompanyBalanceConfirmationWorkspace.Adjustments.cs",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-11-30T14:50:38-07:00",
+      "lastCommit": "d57b6ccd",
+      "lastSummary": "Intercompany confirmation: cross-company pairs and adjustment drafts from resolved disputes (#3765)",
+      "touches": 1
+    },
+    {
+      "path": "src/Meridian.Ui.Services/Services/Accounting/WorkstationIntercompanyAgreementApiClient.ConfirmationAdjustments.cs",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-11-30T14:50:38-07:00",
+      "lastCommit": "d57b6ccd",
+      "lastSummary": "Intercompany confirmation: cross-company pairs and adjustment drafts from resolved disputes (#3765)",
+      "touches": 1
+    },
+    {
+      "path": "src/Meridian.Contracts/Api/UiApiRoutes.cs",
+      "subsystem": "Host and Composition",
+      "lastModified": "2026-11-30T13:01:32-07:00",
+      "lastCommit": "86f13a48",
+      "lastSummary": "Strategy version comparison beside the promotion checklist; map 15 strategy/OMS/execution proposals to slices (#3840)",
+      "touches": 18
+    },
+    {
+      "path": "src/Meridian.Ui/dashboard/src/lib/workstation-endpoints.ts",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-11-30T13:01:32-07:00",
+      "lastCommit": "86f13a48",
+      "lastSummary": "Strategy version comparison beside the promotion checklist; map 15 strategy/OMS/execution proposals to slices (#3840)",
+      "touches": 14
+    },
+    {
+      "path": "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-11-30T13:01:32-07:00",
+      "lastCommit": "86f13a48",
+      "lastSummary": "Strategy version comparison beside the promotion checklist; map 15 strategy/OMS/execution proposals to slices (#3840)",
       "touches": 13
     },
     {
-      "path": "src/Meridian.Storage/Ledger/PostgresLedgerJournalStore.cs",
-      "subsystem": "Providers and Storage",
-      "lastModified": "2026-11-28T18:31:22-07:00",
-      "lastCommit": "b45a4eccc",
-      "lastSummary": "Key ledger security accounts by SecurityId (Security Master review F2) (#3770)",
-      "touches": 11
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/src/types/workstation-6.ts",
+      "path": "src/Meridian.Ui/dashboard/src/screens/strategy-screen.tsx",
       "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-11-28T18:31:22-07:00",
-      "lastCommit": "b45a4eccc",
-      "lastSummary": "Key ledger security accounts by SecurityId (Security Master review F2) (#3770)",
-      "touches": 11
-    },
-    {
-      "path": "src/Meridian.Backtesting/Portfolio/SimulatedPortfolio.cs",
-      "subsystem": "Backtesting and Strategy Analytics",
-      "lastModified": "2026-11-28T18:31:22-07:00",
-      "lastCommit": "b45a4eccc",
-      "lastSummary": "Key ledger security accounts by SecurityId (Security Master review F2) (#3770)",
-      "touches": 9
-    },
-    {
-      "path": "src/Meridian.Execution/OrderManagementSystem.cs",
-      "subsystem": "Execution, Risk, and Strategies",
-      "lastModified": "2026-11-28T18:31:22-07:00",
-      "lastCommit": "b45a4eccc",
-      "lastSummary": "Key ledger security accounts by SecurityId (Security Master review F2) (#3770)",
-      "touches": 9
-    },
-    {
-      "path": "src/Meridian.Execution/PaperTradingGateway.cs",
-      "subsystem": "Execution, Risk, and Strategies",
-      "lastModified": "2026-11-28T18:31:22-07:00",
-      "lastCommit": "b45a4eccc",
-      "lastSummary": "Key ledger security accounts by SecurityId (Security Master review F2) (#3770)",
-      "touches": 9
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/src/types/workstation-5.ts",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-11-28T18:31:22-07:00",
-      "lastCommit": "b45a4eccc",
-      "lastSummary": "Key ledger security accounts by SecurityId (Security Master review F2) (#3770)",
-      "touches": 9
-    },
-    {
-      "path": "src/Meridian.Execution/OrderManagement/OrderFillProcessor.cs",
-      "subsystem": "Execution, Risk, and Strategies",
-      "lastModified": "2026-11-28T18:31:22-07:00",
-      "lastCommit": "b45a4eccc",
-      "lastSummary": "Key ledger security accounts by SecurityId (Security Master review F2) (#3770)",
-      "touches": 8
-    },
-    {
-      "path": "src/Meridian.Execution/Services/PaperTradingPortfolio.cs",
-      "subsystem": "Execution, Risk, and Strategies",
-      "lastModified": "2026-11-28T18:31:22-07:00",
-      "lastCommit": "b45a4eccc",
-      "lastSummary": "Key ledger security accounts by SecurityId (Security Master review F2) (#3770)",
-      "touches": 8
+      "lastModified": "2026-11-30T13:01:32-07:00",
+      "lastCommit": "86f13a48",
+      "lastSummary": "Strategy version comparison beside the promotion checklist; map 15 strategy/OMS/execution proposals to slices (#3840)",
+      "touches": 13
     }
   ],
   "recentChangesWindowDays": 14,

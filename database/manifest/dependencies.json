@@ -20062,7 +20062,19 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.NumberPassportContract"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.NumberPassportDeclaredScopeDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.NumberPassportJsonContext"
     },
     {
       "kind": "contract-set-member",
@@ -21221,12 +21233,6 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.ProposeHistoricalIdentifierWindowRequest"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Workstation.ProposeSecurityCreationRequest"
     },
     {
       "kind": "contract-set-member",
@@ -53445,6 +53451,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.AmountPassportDto",
+      "target": "contract:Meridian.Contracts.Workstation.EvidenceStatusDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Workstation.AmountPassportIdentityDto",
       "target": "contract:Meridian.Contracts.Workstation.AmountPassportScopeDto"
     },
@@ -57749,12 +57761,6 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.ProposeHistoricalIdentifierWindowRequest",
       "target": "contract:Meridian.Contracts.SecurityMaster.SecurityIdentifierKind"
-    },
-    {
-      "kind": "contract-reference",
-      "label": "",
-      "source": "contract:Meridian.Contracts.Workstation.ProposeSecurityCreationRequest",
-      "target": "contract:Meridian.Contracts.SecurityMaster.CreateSecurityRequest"
     },
     {
       "kind": "contract-reference",
@@ -73808,7 +73814,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "6127c6327fc938c52f4d2c99c11dea42faf0108d9c7a189eb08b9c0c7e845177",
+  "fingerprint": "11e3aaf1e56b1a7ab0c4350184d590b89d94794836bdd134e7bd096e75823b2e",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -93920,10 +93926,22 @@
       "label": "Meridian.Contracts.Workstation.NullReportingRunNotifier"
     },
     {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.Workstation.NumberPassportContract",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.NumberPassportContract"
+    },
+    {
       "classification": "dto",
       "id": "contract:Meridian.Contracts.Workstation.NumberPassportDeclaredScopeDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.NumberPassportDeclaredScopeDto"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.Workstation.NumberPassportJsonContext",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.NumberPassportJsonContext"
     },
     {
       "classification": "dto",
@@ -95082,12 +95100,6 @@
       "id": "contract:Meridian.Contracts.Workstation.ProposeHistoricalIdentifierWindowRequest",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.ProposeHistoricalIdentifierWindowRequest"
-    },
-    {
-      "classification": "request",
-      "id": "contract:Meridian.Contracts.Workstation.ProposeSecurityCreationRequest",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Workstation.ProposeSecurityCreationRequest"
     },
     {
       "classification": "request",
@@ -108656,10 +108668,10 @@
   ],
   "summary": {
     "contract_references": 4495,
-    "contract_set_memberships": 5963,
-    "edges": 12261,
+    "contract_set_memberships": 5964,
+    "edges": 12262,
     "foreign_keys": 225,
     "logical_references": 6,
-    "nodes": 6063
+    "nodes": 6064
   }
 }
