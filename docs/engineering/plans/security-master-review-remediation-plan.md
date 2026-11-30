@@ -810,3 +810,30 @@ Known follow-ups:
 
 - A legacy account whose open lot names a different instrument than the resolved SecurityId is
   still listed as blocked by `LedgerSecurityKeyRekeyService`.
+
+## Priority 2 — identity changes reach every consumer by SecurityId (started 2026-11-30)
+
+Review Priority 2 (C2 + F1) makes a ticker or identifier change a non-event for every consumer.
+The owner chose to deliver it in slices, starting with domain rotation; corporate-action routing
+(step 2) will create operator-approved proposals, not apply changes automatically.
+
+**Step 1 — primary-identifier rotation (done 2026-11-30, integrity plan slice 2a).**
+- `SecurityMaster.amend` accepts a primary identifier closing at `EffectiveFrom` when the same
+  command adds exactly one primary of the same kind valid from `EffectiveFrom`. Expiring a primary
+  without a replacement, adding two primaries, or replacing with another kind or a non-primary is
+  still refused (`primary_identifier_expiry_forbidden`).
+- `SecurityMasterTickerChangeService` therefore works on a security whose ticker is its primary
+  identifier. Before this change it was always refused there.
+- The review's smallest increment (a rename producing two carrying accounts) is refuted for current
+  postings: since F2 (#3770) per-security accounts, including the amortization bridge's carrying
+  account, key by `SecurityId`. Accounts posted with a ticker key before F2 remain the step 3 gap.
+
+**Remaining steps.**
+- Step 2: `POST /api/security-master/{id}/identifier-change` as a governed workbench action, and
+  `SymbolChange` / `IdentifierChanged` corporate actions routed to it as proposals carrying the
+  corporate-action case id.
+- Step 3: a `(symbol, validity) → SecurityId` resolver for legacy ticker-keyed accounts, used by
+  mark-to-market carrying values, and the `LedgerSecurityKeyMigration` reclass wired into a governed
+  workflow.
+- Step 4: mark-to-market snapshots, mark lookups and paper positions keyed by `SecurityId`, with
+  the era symbol resolved only at the provider edge.
