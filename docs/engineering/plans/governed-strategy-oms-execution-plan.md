@@ -2,206 +2,235 @@
 
 **Status:** draft
 **Owner:** core-team
-**Reviewed:** 2026-11-18
-**Roadmap items:** `W13-STRAT-001`, `W13-OMS-001` (status remains in the [roadmap registry](../../roadmap/README.md))
+**Reviewed:** 2026-11-30
+**Roadmap items:** `W13-STRAT-001`, `W13-OMS-001`, `W11-EXEC-001` (status remains in the [roadmap registry](../../roadmap/README.md))
 
-This plan turns the 2026-11-17 brainstorm for strategy formulation, order management, and
-governed strategy execution into phased, independently mergeable slices. It is a working input,
-not a status source, and it grants no live activation authority. Every slice is validated with
-synthetic or paper fixtures under the [solo-developer workflow](../../ai/solo-developer-workflow.md);
-any live-support claim still needs separately authorized broker-backed evidence.
+This plan turns the strategy formulation, order management, and governed strategy execution
+proposals (2026-11-17 brainstorm, extended 2026-11-30) into phased, independently mergeable slices.
+It is a working input, not a status source, and it grants no live activation authority. Every slice
+is validated with synthetic or paper fixtures under the
+[solo-developer workflow](../../ai/solo-developer-workflow.md); any live-support claim still needs
+separately authorized broker-backed evidence.
 
 ## Current-state anchors
 
-These existing seams are extended; none are replaced wholesale.
+Checked against source on 2026-11-30. These seams are extended; none are replaced wholesale.
 
-| Concern | Existing seam | Gap this plan closes |
+| Concern | Existing seam | Remaining gap |
 |---|---|---|
-| Run reproducibility | `StrategyRunEntry.ComputeEvidenceBoundInputHash` / `ComputeRealismBoundInputHash` / `ComputeAccountBoundInputHash` | Hashes cover run inputs, but there is no single **strategy-artifact** identity spanning Designer, QuantScript, and backtest-adapted routes |
-| Strategy authoring | `Live/Designer/DesignerDocumentRevision.cs`, `LiveStrategyCatalog`, `BacktestStrategyLiveAdapter` | No capability matrix per route; edits do not mark approvals stale |
-| Validation | `StrategyEngineValidationService`, `StrategyDesignService` | Validation logic is split; browser/WPF can drift |
-| Live authority | `ILiveOrderReadinessGate` → `TradingOperatorLiveOrderReadinessGate` (FundAccountId + promotion `TargetRunId` + readiness snapshot) | Authority is re-derived per order; there is no first-class, expiring, revocable authorization record |
-| Promotion | `PromotionApprovalChecklist`, `IPromotionRecordStore`, `PromotionService` | Approval is not bound to a strategy-artifact hash |
-| Strategy → OMS path | `LiveTradingEngine` → `IOrderGateway` → `OmsGovernedExecutionOrderGateway` | Path is governed by DI wiring only; no test asserts that a bypass gateway cannot be wired in for live mode |
-| Admission | `OrderAdmissionPolicy` (internal) | No declarative broker/account capability matrix; unsupported combinations fail late |
-| Amendments / cancel | `OrderAmendmentBook`, `OrderManagementSystem.PendingAmendments/Cancellation/KillSwitch` | Need explicit, test-proven "never terminal until confirmed" semantics and per-order cancel-all outcomes surfaced to UI |
-| Lifecycle robustness | `OrderStateTable`, `OrderFillProcessor`, `FillIdentity`, `Recovery`, `BrokerOrderSweep` | Strong unit tests exist (`tests/Meridian.Tests/Execution/*`), but no shared fault-injection harness |
-| Run continuity | `StrategyRunContinuityService`, `RestoredPausedLiveStrategy`, `LiveRunMetricsTracker`, `ReplayDriftDetector` | No mandate-drift guard; transitions do not retain open-order/exposure posture as one durable record |
-| OMS size | 14+ `OrderManagementSystem.*.cs` partials, `OrderLifecycleManager`, `OrderManagementLifecycleCoordinator` | Ownership is unclear; tracked by the [god-file burn-down](god-file-burn-down-plan.md) |
+| Strategy identity | `StrategyArtifact` / `StrategyArtifactRegistry` (`sa1-` ids), `DesignerStrategyVersion`, run binding via `StrategyRunEntry.StrategyArtifactId` | Landed. Designer runs record no `RiskLimits`, and cost assumptions are fixed engine defaults, not authored on the document |
+| Version comparison | `StrategyArtifactDiff`, `StrategyVersionDiffService`, `GET /api/workstation/runs/{runId}/strategy-version-diff`, browser panel beside the promotion checklist | Landed for the shared seam and browser. WPF surface outstanding |
+| Approval reset | `PromotionService.CheckDesignerPromotionAsync` refuses a changed or re-saved design; `DesignerDocumentLiveSource` re-verifies at activation | The refusal is now explained by the version comparison; behaviour is unchanged |
+| Validation | `StrategyEngineValidationService` (ready / degraded / blocked via `IsValid` + `IsDegraded`), `StrategyDesignService.Validate` | No backtest or paper path calls the engine validator; nothing computes `StrategyEngineDataAvailability` server-side |
+| Data coverage | `DataGapAnalyzer`, `IStorageCatalogService`, `BacktestPreflightService`, ad hoc checks in `DesignerBacktestService.CaptureReplayAsync` | No adapter from these to a strategy's declared data dependencies |
+| Authoring routes | `StrategyAuthoringRoute { Code, Designer, QuantScript }`; fail-closed refusals in `DesignerStrategyPlan.TryCompile` and `DesignerLiveFields` | Support boundaries exist only as refusal strings; the acceptance checklist is limited to covered call |
+| Live authority | `StrategyLiveAuthorization` with expiry, manual revocation, per-order `AcquireAsync` checks | Expiry is checked lazily; no readiness-snapshot reference; no automatic revocation; a live run is not paused when its grant lapses; no WPF surface |
+| In-run limits | Portfolio-wide rules in `RiskRuleRuntimeService`; `LiveRunMetricsTracker`; `GovernanceExceptionService` (in-memory, not wired) | The grant records only symbols and a per-order notional ceiling; nothing compares a run with promotion-time limits |
+| Backtest vs paper | `StrategyRunParityService` (exact fill sequence, net P&L within one cent) | No tolerance bands or attribution of the gap; no C# tests |
+| Manual orders | `OrderSubmissionAuthority.ForOperatorTicket`; live refused with `MANUAL_LIVE_INTENT_CONTRACT_NOT_REVIEWED` | No reviewed manual-intent authority contract |
+| Amend / cancel | `OrderAmendmentBook`, `OrderManagementSystem.PendingAmendments` / `Cancellation` / `KillSwitch`, `CancelAllOrderOutcome` | Amendment states are implicit; a pending amendment is invisible to read models; `OrderCancelCommand` / `OrderReplaceCommand` are not called |
+| Uncertain state | Recovery flags, `OrderIntentStatus.ReconciliationRequired`, cancel-all dispositions, untracked-fill audit rows | No per-order worklist or resolve actions |
+| Lifecycle robustness | Strong per-file tests in `tests/Meridian.Tests/Execution/*`, each with a private fake gateway | No shared scripted broker; `ConnectionGeneration` is constant in every fixture |
+| Run continuity | `StrategyLifecycleManager`, `LiveStrategyRunSession`, `RestoredPausedLiveStrategy`, `StrategyRunStore` hash chain | No per-transition crash matrix; transitions carry no open-order or exposure posture |
+| Rehearsal | `LiveTradingEngineTests.GovernedRehearsal`, `DesignerPaperRehearsalTests`, `FreshHostAccountingRehearsalTests` | Three separate tests; no single command or bundle manifest |
+| OMS ownership | 18 `OrderManagementSystem*.cs` partials plus internal collaborators in `OrderManagement/` | No `W11-EXEC-001` dependency test; Strategies and Ui.Shared write execution-owned records directly |
 
-## Phasing overview
+## Proposal map
 
-```
-Phase 0  Safety net             O3 fault-injection harness, E2 path-pinning test
-Phase 1  Identity & authority   S1 strategy-artifact identity → E1 live authorization record
-Phase 2  Admission & lifecycle  O1 capability matrix, O2 uncertain-state semantics, S4 approval invalidation
-Phase 3  Runtime governance     E3 durable transitions, E4 mandate-drift guard, S2 version pinning
-Phase 4  Surfaces & parity      S5 shared validator, O4 shared order-workbench read model, S3 route matrix
-Phase 5  Proof & refactor       E5 end-to-end rehearsal, O5 OMS decomposition
-```
+The fifteen proposals and the slice that carries each.
 
-Phase 0 comes first because it only adds tests, carries the least risk, and protects every later
-phase. S1 and E1 are on the critical path; most later slices consume their contracts.
-
----
-
-## Phase 0: Safety net (tests only, no behaviour change)
-
-### O3: Order-lifecycle fault-injection harness
-
-- **Add** `tests/Meridian.TestSupport/Execution/BrokerReportScript.cs`: a fluent builder that emits
-  sequences of synthetic `ExecutionReport`s with injectable faults: duplicate, reordered,
-  conflicting client-order ID, gap/reconnect, dropped ack, and crash-between-commit.
-- **Add** `tests/Meridian.Tests/Execution/OrderLifecycleFaultInjectionTests.cs`, driving
-  `OrderManagementSystem` + `PaperTradingGateway` + `FileBrokerageOrderRecoveryStore` (temp dir).
-- **Invariants asserted** (property-style over a seeded generator):
-  1. Lifecycle state is monotonic per order (`OrderStateTable`).
-  2. Cumulative filled quantity never exceeds order quantity, and each fill ID is applied exactly once.
-  3. No order is dispatched twice across a simulated restart (`OrderDispatchRegistry`, recovery journal).
-  4. Accounting handoff count equals the unique fill count (`AccountingHandoffCoordinator`).
-- **Validation:** `dotnet test tests/Meridian.Execution.Tests --filter FullyQualifiedName~FaultInjection`.
-- **Effort:** M. **Risk:** none (tests only). Any invariant failure becomes its own bug-fix slice.
-
-### E2: Pin the single governed order path
-
-- **Add** a host-composition test (`tests/Meridian.Tests/Execution/LiveEngineGatewayCompositionTests.cs`)
-  that builds the service provider as `UiServer`/`AddLiveTradingEngine` does and asserts that the
-  `IOrderGateway` resolved for `LiveTradingEngine` is `OmsGovernedExecutionOrderGateway` in
-  paper and live modes.
-- **Add** a guard: in live mode, `LiveTradingEngine` construction fails closed if the injected
-  gateway is not OMS-governed (marker interface `IOmsGovernedOrderGateway` in `Meridian.Execution.Sdk`).
-- **Effort:** S. **Risk:** low. The guard only rejects a misconfiguration.
-
----
-
-## Phase 1: Identity and authority (critical path)
-
-### S1: Versioned strategy-artifact identity
-
-- **Contract** (`Meridian.Contracts/Strategies/StrategyArtifactIdentity.cs`):
-  `StrategyArtifactId` (stable logical ID) + `ArtifactRevision` (monotonic) + `ArtifactHash`
-  (SHA-256 over canonical JSON of authoring route, source/expression, parameters, universe,
-  cost assumptions, and risk limits). Use the source-generated JSON context; reuse the canonical
-  appender style from `StrategyRunEntry`.
-- **Producers:** Designer (`DesignerDocumentRevision`), QuantScript, and backtest-adapted
-  strategies each implement `IStrategyArtifactSource.Describe()` → canonical payload.
-- **Storage:** append-only `StrategyArtifactStore` (WAL/atomic-write pattern, like existing stores).
-- **Binding:** `StrategyRunEntry` gains optional `ArtifactId`/`ArtifactHash`. Legacy runs stay
-  readable with `ArtifactHash = null` → shown as *unbound*, never inferred.
-- **Tests:** hash stability (same input → same hash across processes), order-insensitivity of
-  sets, sensitivity to every governed field, legacy-run deserialization.
-- **Effort:** L. **Risk:** medium (touches retained-run schema). Additive fields only.
-
-### E1: First-class live authorization record
-
-- **Contract** (`Meridian.Execution.Sdk/LiveAuthorization.cs`):
-  `LiveAuthorization { AuthorizationId, FundAccountId, PromotedRunId, ArtifactHash,
-  PromotionRecordId, ReadinessSnapshotRef, Mandate (instruments, max notional, max gross, order types),
-  IssuedAt, ExpiresAt, RevokedAt?, RevocationReason? }`.
-- **Service:** `LiveAuthorizationService` (issue / revoke / get-current), append-only durable store.
-  Issuing requires a complete `PromotionApprovalChecklist` for `RunType.Live` and a matching
-  `ArtifactHash` (from S1).
-- **Gate change:** `TradingOperatorLiveOrderReadinessGate.EvaluateAsync` additionally resolves the
-  current authorization for `(FundAccountId, RunId)` and rejects with explicit reasons:
-  `authorization_missing`, `authorization_expired`, `authorization_revoked`,
-  `artifact_hash_mismatch`, or `outside_mandate`. Existing checks are kept; the new ones are
-  additive and fail closed.
-- **Revocation effect:** revoke → new submissions refused immediately; open orders are left for an
-  explicit operator cancel decision (no implicit mass cancel).
-- **Tests:** each rejection reason; a race test showing that a revoke concurrent with a submit never
-  dispatches after revoke commits; restart preserves revocation.
-- **Effort:** L. **Risk:** high (execution path). Needs a separate AI critique pass per the solo workflow.
-
----
-
-## Phase 2: Admission and lifecycle correctness
-
-### O1: Broker/account capability matrix
-
-- **Contract:** `ExecutionCapabilityMatrix` (instrument class × order type × TIF × mode) declared
-  per broker adapter and per account; config overlays may *narrow* but never widen.
-- **Enforcement:** `OrderAdmissionPolicy` checks the matrix before risk; a refusal carries
-  `capability_unsupported:{dimension}`. `OrderPreviewService` surfaces the same reason pre-submit.
-- **Evidence flag:** each matrix cell carries `EvidenceLevel = Declared | PaperTested | LiveAccepted`;
-  UI shows anything below `LiveAccepted` as *not live-certified*.
-- **Effort:** M. **Risk:** medium. Start with paper adapters, then Alpaca.
-
-### O2: Uncertain-state semantics for amend/cancel/cancel-all
-
-- Introduce explicit `PendingCancel`, `PendingReplace`, and `Indeterminate` display states derived
-  from `OrderAmendmentBook` + broker observations; terminal states only on broker confirmation.
-- Cancel-all returns `CancelAllOutcome { perOrder: [Confirmed | Rejected | Pending | Indeterminate], residualExposure }`
-  and persists it to the execution journal.
-- **Tests:** extend the O3 harness with dropped cancel acks, replace-reject, and fill-during-cancel.
-- **Effort:** M. **Risk:** medium.
-
-### S4: Revision diff and approval invalidation
-
-- `StrategyArtifactDiff` classifies changes as `Cosmetic | Parameter | Universe | Logic | RiskLimit`.
-  Any non-cosmetic change produces a new `ArtifactHash`, so the E1 gate rejects with
-  `artifact_hash_mismatch` until a new promotion is made.
-- UI: diff panel on the Strategy workspace plus a "requires re-validation" badge.
-- **Effort:** M. **Risk:** low (consumes S1/E1).
-
----
-
-## Phase 3: Runtime governance
-
-### E3: Durable run transitions with posture snapshots
-
-- `StrategyRunTransition { RunId, From, To, Intent, OpenOrders[], NetExposure, CancellationOutcomes, Actor, CorrelationId }`
-  written atomically **before** side effects (intent) and completed after (outcome).
-- Resume path (`RestoredPausedLiveStrategy`, `StrategyRunContinuityService`) must run broker
-  reconciliation (`BrokerOrderSweep`) before re-arming; an unreconciled state stays `Paused:Unreconciled`.
-- **Tests:** crash between intent and outcome; concurrent pause+stop; a resume with a broker-side fill
-  that occurred while paused.
-- **Effort:** L. **Risk:** high.
-
-### E4: Mandate-drift guard
-
-- `MandateDriftMonitor` subscribes to `LiveRunMetricsTracker` and compares the result with the E1 mandate
-  (instrument set, notional, turnover, drawdown). Breaches are classed as **soft** (alert) or **hard**
-  (auto-pause via E3 plus a `GovernanceExceptionService` case with evidence).
-- Thresholds live in Options with validation; no hard-coded limits.
-- **Effort:** M. **Risk:** medium.
-
-### S2: Data/engine version pinning on run requests
-
-- Run requests carry `DataSnapshotRef`, `EngineVersion`, and `ArtifactHash`; the orchestrator rejects
-  stale or ambiguous inputs with a `Blocked | Degraded | Deferred` status and a reason. Results are
-  never recorded without pins.
-- **Effort:** M. **Risk:** low to medium.
-
----
-
-## Phase 4: Surfaces and parity
-
-| Slice | Work | Browser | WPF |
+| # | Proposal | Slice | Roadmap exit criterion served |
 |---|---|---|---|
-| S5 | Merge `StrategyEngineValidationService`/`StrategyDesignService` checks into one `StrategyValidationService` behind a Ui.Shared endpoint | consume endpoint | consume same service |
-| O4 | `OrderWorkbenchReadModel` in `Meridian.Ui.Services`: tickets, working orders, fills, recovery, risk decisions, O2 states, and disabled-control reasons | Trading workspace | `W8-WPF-PARITY-001` parity |
-| S3 | Route capability matrix (Designer / QuantScript / backtest-adapted × backtest/paper/live). Unsupported constructs fail validation with the route named | Strategy workspace | same |
+| F1 | Show what changed between strategy versions | S4 (landed, WPF outstanding) | `W13-STRAT-001` 1, 4 |
+| F2 | Check that a strategy's data is ready before it runs | S2 | `W13-STRAT-001` 2 |
+| F3 | Capability card for each authoring route | S3 | `W13-STRAT-001` 1, 6 |
+| F4 | Test pack with independently calculated results | S6 | `W13-STRAT-001` 3 |
+| F5 | QuantScript-to-Designer converter (exploratory) | S7 | `W13-STRAT-001` 6 |
+| O-1 | Define how manual orders get account authority | O6 | `W13-OMS-001` 2 |
+| O-2 | Test harness that scripts misbehaving brokers | O3 | `W13-OMS-001` 5 |
+| O-3 | Queue for orders in an uncertain state | O7 | `W13-OMS-001` 4 |
+| O-4 | Cancel/replace as its own lifecycle | O2 | `W13-OMS-001` 4 |
+| O-5 | Split `OrderManagementSystem` into clear modules | O5 | `W11-EXEC-001` 2 |
+| E-1 | End-to-end rehearsal as one command | E5 | `W13-STRAT-001` 8 |
+| E-2 | Restart safety on every state change | E3 | `W13-STRAT-001` 7 |
+| E-3 | Live authority expires and is revoked automatically | E1 (remaining) | `W13-STRAT-001` 4 |
+| E-4 | Monitor a running strategy against approved limits | E4 | `W13-STRAT-001` 4 |
+| E-5 | Compare paper results with the backtest | E6 | `W13-STRAT-001` 3 |
 
-Navigation stays within the seven top-level workspaces (Strategy, Trading). Keep docs aligned in
-`docs/engineering/plans/wpf-web-ui-alignment-plan.md`.
+Slices from the 2026-11-18 revision that are not in this list keep their place: E2 (pin the single
+governed order path), O1 (broker/account capability matrix), S5 (one shared validator) and O4
+(shared order-workbench read model).
 
 ---
 
-## Phase 5: Proof and refactor
+## Strategy formulation
 
-### E5: End-to-end governed rehearsal
+### S4: Strategy version comparison (landed 2026-11-30; WPF outstanding)
 
-A scripted, synthetic-only test (`tests/Meridian.Tests/Integration/GovernedStrategyRehearsalTests.cs`)
-covers: Designer strategy → artifact hash (S1) → backtest with pins (S2) → paper run → promotion
-checklist → live authorization (E1) against the **paper** gateway flagged as live-mode simulation →
-fills → reconciliation → accounting handoff. It asserts lineage end to end. It must also prove that
-paper evidence is labelled *paper* and cannot satisfy `LiveAccepted`.
+- **Contract:** `StrategyVersionDiffDto` in `Meridian.Contracts/Workstation/StrategyVersionDiffDtos.cs`:
+  six sections (parameters, universe, decision rules, cost assumptions, risk limits, data
+  dependency), each `changed`, `unchanged` or `not-recorded`.
+- **Logic:** `StrategyArtifactDiff.Compare` reads only what `StrategyArtifact.ComputeId` hashes, so
+  every authoring route is covered and a non-identical artifact always itemizes at least one change.
+  Scripts and code revisions are compared by digest; source text is never returned.
+- **Seam:** `StrategyVersionDiffService` reaches versions only through runs visible to the caller's
+  tenant and company. The default target is the current saved Designer draft under the run's own
+  execution assumptions; a second run can be named instead.
+- **Browser:** `strategy-screen.version-diff.tsx`, after the promotion checklist in run detail.
+- **Remaining:** WPF panel consuming the same endpoint from `StrategyWorkspaceShellPresentationService`
+  (`W8-WPF-PARITY-001`); a revision-history list in the Designer screen.
+- **Effort:** S remaining. **Risk:** low (read-only).
 
-### O5: OMS decomposition
+### S2: Data readiness before a run
 
-Follow the [god-file burn-down](god-file-burn-down-plan.md): extract `RecoveryCoordinator`,
-`KillSwitchController`, and `RetentionService` from the OMS partials behind internal interfaces,
-one extraction per PR, with the O3 harness as the regression net. No behaviour change.
+- **Add** `StrategyDataReadinessService` (Ui.Shared): builds `StrategyEngineDataAvailability` for a
+  run request's symbols, bar size and date range from `DataGapAnalyzer.AnalyzeAsync`,
+  `IStorageCatalogService` and the trading-calendar checks now inline in `DesignerBacktestService`.
+- **Wire** `StrategyEngineValidationService.Validate` into the Designer backtest and paper launch
+  paths. Blocked refuses the run; degraded proceeds only under `AllowDegradedWithEvidence` and is
+  retained on the run.
+- **Registry:** saved drafts need a definition (`StrategyEngineRegistry` knows only templates today).
+- **Tests:** missing symbol, range short at either end, stale against `FreshnessWindow`, interior
+  gap, ambiguous source; a blocked request records no run.
+- **Effort:** M. **Risk:** medium (changes when a backtest is refused).
+
+### S3: Capability card per authoring route
+
+- **Contract:** `StrategyRouteCapabilityCard { Route, Instruments, OrderTypes, ExecutionModes,
+  SupportedFields, Containment, EvidenceLevel }`, one per `StrategyAuthoringRoute`, declared in code
+  beside the route's compiler.
+- **Enforcement:** `DesignerStrategyPlan.TryCompile` and `DesignerLiveFields` refusals become lookups
+  against the card with a stable reason code; `StrategyEngineValidationService` refuses anything the
+  card does not cover. QuantScript stays `Containment = None` and paper/live-deferred until PRD-012.
+- **Acceptance checklist:** replace the hard-coded covered-call check in
+  `StrategyRunReadService.BuildAcceptanceChecklist` with the card's evidence level.
+- **Effort:** S contract, M wiring. **Risk:** low to medium.
+
+### S6: Independently calculated expected results
+
+- **Add** `tests/fixtures/strategy-golden/<family>/` following `tests/fixtures/corporate-actions/golden`:
+  a small synthetic bar set, the strategy inputs, and hand-calculated fills, commissions, P&L and
+  headline metrics with the arithmetic written out in a sibling `.md`.
+- **Test:** `tests/Meridian.Backtesting.Tests/StrategyGoldenResultTests.cs` runs the real engine per
+  family (buy-and-hold, moving-average crossover, Designer equity price filter, covered call) and
+  compares field by field. A deliberate cost-model change must fail it.
+- **Effort:** M. **Risk:** none (tests only).
+
+### S7: QuantScript-to-Designer converter (exploratory)
+
+- Walk the Roslyn syntax tree already parsed in `RoslynScriptCompiler.ExtractParameters`. Convert only
+  an `OnBar` handler that compares supported fields and places one order into filter, risk and trade
+  cells; refuse everything else with a named construct.
+- Lives in `Meridian.Strategies` (the Designer expression types are internal). Proof of equivalence
+  uses the S6 pack: script and converted design must produce the same fills.
+- **Depends on** S3 and S6. **Effort:** M to L. **Risk:** low (opt-in tool, no runtime path).
+
+---
+
+## Order management
+
+### O3: Scripted misbehaving broker
+
+- **Add** `tests/Meridian.TestSupport/Execution/ScriptedBrokerageGateway.cs`: one `IBrokerageGateway`
+  (with connection state, recovery, amendment-recovery and open-order enumeration) driven by a
+  deterministic script: duplicate and reordered reports, dropped acknowledgments, client-order-ID
+  echo collisions, disconnect with a stream gap and a `ConnectionGeneration` change, diverging broker
+  book, and a crash point between journal commit and outcome.
+- **Add** `tests/Meridian.Tests/Execution/OrderLifecycleFaultInjectionTests.cs` over
+  `OrderManagementSystem` + `FileBrokerageOrderRecoveryStore` + `ExecutionJournal` (temp directory).
+- **Invariants** (seeded generator): lifecycle state is monotonic; cumulative fill never exceeds
+  order quantity and each fill ID applies once; no order is dispatched twice across a restart;
+  accounting handoffs equal unique fills.
+- **Effort:** M to L. **Risk:** none (tests only). Each invariant failure becomes its own fix slice.
+
+### O2: Cancel/replace as an explicit lifecycle
+
+- **Add** `OrderAmendmentState { Requested, Acknowledged, Confirmed, Rejected, Abandoned }` owned by
+  `OrderAmendmentBook`, with a retained transition per change.
+- **Surface** the pending amendment on `OrderState` read models and the execution DTOs so an order
+  never appears final on proposed terms before broker confirmation.
+- **Wire** `OrderCancelCommand` / `OrderReplaceCommand` through the OMS so their authority is kept.
+- **Tests:** extend O3 with dropped cancel acknowledgment, replace-reject, fill during cancel.
+- **Effort:** M. **Risk:** medium.
+
+### O7: Uncertain-order worklist
+
+- **Read model:** one per-order list of recovery-required orders, ambiguous submissions, pending
+  amendments, cancel-all outcomes of `Unknown` or `StillWorking`, and untracked or unresolved fills.
+- **Actions:** resolve by broker evidence (through `ReconcileRecoveryOrderAsync`), acknowledge, and
+  escalate, each retained through `IOperationalCaseHistoryStore` and shown in operator triage.
+- **Surfaces:** Trading workspace in the browser; WPF through the same endpoint.
+- **Depends on** O2. **Effort:** M. **Risk:** medium.
+
+### O6: Manual-order account authority
+
+- **Design first:** a reviewed contract for operator-entered orders giving scoped account authority,
+  a readiness snapshot not tied to a run, the same risk checks, and an audit record equivalent to a
+  promoted strategy run. Written as a blueprint and critiqued separately before any code.
+- **Then paper only:** the hard refusal `MANUAL_LIVE_INTENT_CONTRACT_NOT_REVIEWED` stays for live
+  until the contract is accepted and separately authorized.
+- **Effort:** M. **Risk:** high (L3 if it ever reaches live; design and paper are L2).
+
+### O5: OMS decomposition with the ownership test
+
+- **First** the `W11-EXEC-001` dependency test in `tests/Meridian.Tests/Architecture/`: no project
+  outside Execution constructs `ExecutionJournal` / `FileBrokerageOrderRecoveryStore` or calls
+  `ExecutionAuditTrailService.RecordAsync`. Current violations (Strategies, Ui.Shared) start on an
+  explicit allow-list that only shrinks.
+- **Then** one extraction per PR behind internal interfaces (recovery, kill switch, amendments,
+  journal), with O3 as the regression net and the [god-file burn-down](god-file-burn-down-plan.md)
+  as the tracker. No behaviour change; each PR stays under 40 files.
+- **Effort:** L (rolling). **Risk:** low per PR.
+
+---
+
+## Governed strategy execution
+
+### E1 (remaining): Authority that expires and is revoked on drift
+
+- **Add** a readiness-snapshot reference to `StrategyLiveAuthorization` and check it in `AcquireAsync`.
+- **Revoke automatically**, with a retained reason, when the strategy artifact, data version, limits
+  or account scope drift from the grant.
+- **Pause proactively:** a live run whose grant expires or is revoked is paused, not left running
+  with every order refused.
+- **Surfaces:** reason shown in the browser promotion history and a first WPF status view.
+- **Tests:** revoke racing a submit never dispatches after the revoke commits; restart preserves
+  revocation; each drift cause.
+- **Effort:** S to M. **Risk:** high (execution path; separate critique required).
+
+### E3: Restart safety on every transition
+
+- **Test matrix** over `StrategyRunLifecycleEventType`: for start, pause, stop, resume, fault and
+  revision change, inject a crash between intent and outcome and a concurrent second command, then
+  restart and assert the committed outcome and no repeated broker action.
+- **Record** open orders, exposure and cancellation outcomes on each transition.
+- **Reconcile before resume:** a run with an unreconciled broker-side change stays paused.
+- **Depends on** O3. **Effort:** M. **Risk:** high.
+
+### E4: Monitoring against approved limits
+
+- **Mandate** on the grant: exposure, turnover, drawdown and slippage limits recorded at promotion.
+- **Monitor** fed by `LiveRunMetricsTracker` and `LiveRunBook`; a soft breach raises a governance
+  exception, a hard breach pauses the run. `GovernanceExceptionService` gains durable storage first.
+- Thresholds are validated Options, never hard-coded.
+- **Depends on** E1, E3. **Effort:** M. **Risk:** medium.
+
+### E6: Paper versus backtest
+
+- **Extend** `StrategyRunParityService` with tolerance bands and a gap attributed to costs, timing and
+  missed fills, per fill and per symbol; expose it through `StrategyRunReadService`.
+- **Add** the missing C# tests, using S6 fixtures.
+- **Effort:** M. **Risk:** low (read-only).
+
+### E5: End-to-end rehearsal as one command
+
+- **Join** the Designer and governed tests into one scripted path: formulate, backtest, reviewed
+  paper run, authorized run against a paper gateway in live-mode simulation, observed fills,
+  reconciliation, accounting handoff.
+- **Bundle:** one manifest listing artifact, runs, authority, journal, reconciliation and handoff
+  with hashes, labelled `synthetic-verified`, retained locally as well as in CI.
+- **Entrypoint:** a `buildctl` command and Make target.
+- **Depends on** most slices above. **Effort:** M. **Risk:** low.
 
 ---
 
@@ -209,46 +238,54 @@ one extraction per PR, with the O3 harness as the regression net. No behaviour c
 
 | # | Slice | Depends on | Size | Risk |
 |---|---|---|---|---|
-| 1 | O3 fault-injection harness | n/a | M | none |
-| 2 | E2 governed-path pinning | n/a | S | low |
-| 3 | S1 strategy-artifact identity | n/a | L | med |
-| 4 | E1 live authorization record | S1 | L | high |
-| 5 | O1 capability matrix | n/a | M | med |
-| 6 | O2 uncertain-state semantics | O3 | M | med |
-| 7 | S4 approval invalidation | S1, E1 | M | low |
-| 8 | E3 durable transitions | O3, E1 | L | high |
-| 9 | E4 mandate-drift guard | E1, E3 | M | med |
-| 10 | S2 version pinning | S1 | M | low–med |
-| 11 | S5 / O4 / S3 surfaces | S1, O1, O2 | M each | low |
-| 12 | E5 rehearsal | all of the above | M | low |
-| 13 | O5 OMS decomposition | O3 | M (rolling) | low per PR |
+| 1 | S4 version comparison | n/a | S–M | low |
+| 2 | O3 scripted broker | n/a | M–L | none |
+| 3 | S2 data readiness | n/a | M | med |
+| 4 | S3 capability card | n/a | S–M | low–med |
+| 5 | E1 authority expiry and drift | n/a | S–M | high |
+| 6 | O2 cancel/replace lifecycle | O3 | M | med |
+| 7 | O7 uncertain-order worklist | O2 | M | med |
+| 8 | E3 restart safety | O3 | M | high |
+| 9 | E4 limit monitoring | E1, E3 | M | med |
+| 10 | S6 independent results | n/a | M | none |
+| 11 | E6 paper versus backtest | S6 | M | low |
+| 12 | O6 manual-order authority | design review | M | high |
+| 13 | E5 one-command rehearsal | most of the above | M | low |
+| 14 | O5 OMS decomposition | O3 | L (rolling) | low per PR |
+| 15 | S7 QuantScript converter | S3, S6 | M–L | low |
 
-Slices 1, 2, 3, and 5 can run as parallel lanes. If you do, initialize
+Slices 2, 3, 4 and 10 can run as parallel lanes. If you do, initialize
 `docs/ai/parallel-task-manifest-template.md`.
 
 ## Implementation checklist
 
-- [ ] O3: lifecycle fault-injection harness and invariants
-- [ ] E2: governed order-path composition test and live-mode guard
-- [ ] S1: strategy-artifact identity, store, and run binding
-- [ ] E1: live authorization record, service, and gate rejections
-- [ ] O1: broker/account capability matrix in admission and preview
-- [ ] O2: pending/indeterminate amend and cancel semantics, plus cancel-all outcomes
-- [ ] S4: revision diff and approval invalidation
-- [ ] E3: durable run transitions with posture snapshots and reconcile-before-resume
-- [ ] E4: mandate-drift guard with soft/hard breach handling
-- [ ] S2: data/engine version pinning on run requests
-- [ ] S5 / O4 / S3: shared validator, order-workbench read model, route capability matrix (browser and WPF)
-- [ ] E5: end-to-end governed rehearsal test
-- [ ] O5: OMS partial-class decomposition (rolling)
+- [x] S1: strategy-artifact identity, registry, and run binding
+- [x] E1 (first part): expiring, manually revocable live authorization checked per order
+- [x] S4: strategy version comparison (shared seam and browser)
+- [ ] S4: WPF version comparison and Designer revision history
+- [ ] O3: scripted misbehaving broker and lifecycle invariants
+- [ ] S2: data readiness before backtest and paper runs
+- [ ] S3: capability card per authoring route
+- [ ] E1 (remaining): readiness reference, drift revocation, proactive pause, WPF status
+- [ ] O2: explicit cancel/replace lifecycle
+- [ ] O7: uncertain-order worklist
+- [ ] E3: restart safety on every transition
+- [ ] E4: monitoring against approved limits
+- [ ] S6: independently calculated expected results
+- [ ] E6: paper versus backtest attribution
+- [ ] O6: manual-order account authority (design, then paper only)
+- [ ] E5: one-command end-to-end rehearsal
+- [ ] O5: `W11-EXEC-001` dependency test and OMS decomposition (rolling)
+- [ ] S7: QuantScript-to-Designer converter (exploratory)
+- [ ] E2 / O1 / S5 / O4: path pinning, broker capability matrix, shared validator, order-workbench read model
 
 ## Validation per slice
 
 - Targeted tests only:
-  `dotnet test tests/Meridian.Execution.Tests --filter FullyQualifiedName~<Area>` (or the
+  `dotnet test tests/Meridian.Tests/Meridian.Tests.csproj --filter FullyQualifiedName~<Area>` (or the
   `Targeted Test` workflow with `mode=dotnet-filtered` when local runs are unreliable).
 - UI slices: `npm --prefix src/Meridian.Ui/dashboard run test` plus `Meridian.Wpf.Tests` filters.
-- High-risk slices (E1, E3, O2) get a separate AI critique pass for execution/risk, storage, and
+- High-risk slices (E1, E3, O2, O6) get a separate AI critique pass for execution/risk, storage, and
   accounting before merge.
 - `Meridian CI / quality-gate` stays the authoritative merge gate.
 
@@ -256,13 +293,17 @@ Slices 1, 2, 3, and 5 can run as parallel lanes. If you do, initialize
 
 - No live broker activation, credential changes, or release certification.
 - No mobile surfaces.
-- Model-generated suggestions never create or extend a `LiveAuthorization`.
+- Model-generated suggestions never create or extend a live authorization.
 - Arbitrary-code (QuantScript) live execution stays deferred until PRD-012 isolation lands.
+- A comparison, readiness result, or parity report is evidence only; none of them grants approval.
 
 ## Open decisions
 
-1. Default `LiveAuthorization` lifetime (proposal: 1 trading day, renewable) and who may renew
+1. Default live-authorization lifetime (proposal: 1 trading day, renewable) and who may renew
    in the single-operator envelope (see `W14-ATTEST-001`).
-2. Whether S1 hashes cosmetic metadata such as names and descriptions (proposal: exclude it).
-3. Whether a hard mandate breach also cancels open orders or only pauses (proposal: pause only;
+2. Whether a hard limit breach also cancels open orders or only pauses (proposal: pause only;
    cancel stays an explicit operator action).
+3. Whether cost assumptions and risk limits become authored fields on the Designer document
+   (today costs are fixed engine defaults and risk guards are cells).
+4. Whether the uncertain-order worklist reuses the reconciliation break queue or the lighter
+   operator-triage items (proposal: operator triage over `IOperationalCaseHistoryStore`).
