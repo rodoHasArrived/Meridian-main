@@ -237,6 +237,53 @@ public sealed class LedgerSecurityKeyTests
         report.Unmapped.Should().ContainSingle();
     }
 
+    [Fact]
+    public void PaperFill_AfterARename_AddsToTheSameHoldingKeyedBySecurityId()
+    {
+        var portfolio = new PaperTradingPortfolio(100_000m, new Meridian.Ledger.Ledger());
+        portfolio.ApplyFill(Fill("ord-1", "FB", 10m, 300m, Opened));
+
+        portfolio.ApplyFill(Fill("ord-2", "META", 5m, 320m, Renamed.AddDays(1)));
+
+        var position = portfolio.GetPositions().Should().ContainSingle().Subject;
+        position.Symbol.Should().Be("META", "the holding now trades under its new ticker");
+        position.Quantity.Should().Be(15);
+        portfolio.Ledger!.Accounts.Where(a => a.Name == LedgerAccounts.SecuritiesAccountName)
+            .Should().ContainSingle().Which.SecurityId.Should().Be(MetaSecurityId);
+        portfolio.CheckLedgerIntegrity().Should().BeEmpty();
+
+        portfolio.ApplyFill(Fill("ord-3", "META", 15m, 330m, Renamed.AddDays(2), OrderSide.Sell));
+        portfolio.GetPositions().Where(p => p.Quantity != 0).Should().BeEmpty("the whole renamed holding can be sold under the new ticker");
+        portfolio.CheckLedgerIntegrity().Should().BeEmpty();
+    }
+
+    [Fact]
+    public void PaperFill_WithoutASecurityId_DoesNotMergeAcrossTickers()
+    {
+        var portfolio = new PaperTradingPortfolio(100_000m, new Meridian.Ledger.Ledger());
+        portfolio.ApplyFill(Fill("ord-1", "FB", 10m, 300m, Opened));
+
+        portfolio.ApplyFill(Fill("ord-2", "META", 5m, 320m, Renamed.AddDays(1)) with { SecurityId = null });
+
+        portfolio.GetPositions().Select(p => p.Symbol).Should().BeEquivalentTo(["FB", "META"]);
+    }
+
+    private static ExecutionReport Fill(string orderId, string symbol, decimal quantity, decimal price, DateTimeOffset at,
+        OrderSide side = OrderSide.Buy)
+        => new()
+        {
+            OrderId = orderId,
+            ReportType = ExecutionReportType.Fill,
+            Symbol = symbol,
+            Side = side,
+            OrderStatus = OrderStatus.Filled,
+            OrderQuantity = quantity,
+            FilledQuantity = quantity,
+            FillPrice = price,
+            Timestamp = at,
+            SecurityId = MetaSecurityId
+        };
+
     private sealed class EraResolver(IReadOnlyList<(string Symbol, DateTimeOffset From, DateTimeOffset To, Guid SecurityId)> eras)
         : ContractSecurityResolver
     {

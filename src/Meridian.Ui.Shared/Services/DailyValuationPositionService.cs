@@ -141,7 +141,8 @@ public sealed class DailyValuationPositionService
                         position.Symbol,
                         position.Quantity,
                         position.CostBasis,
-                        scope.AccountId)));
+                        scope.AccountId,
+                        SecurityId: position.SecurityId)));
             }
 
             if (blockers.Count > 0)
@@ -274,6 +275,20 @@ public sealed class DailyValuationPositionService
         {
             ct.ThrowIfCancellationRequested();
             var symbol = position.Symbol?.Trim().ToUpperInvariant();
+            if (position.SecurityId is { } heldSecurityId && heldSecurityId != Guid.Empty)
+            {
+                // Keyed by SecurityId (review Priority 2 step 4): the provider edge needs the ticker
+                // in force on the valuation date, which differs from the captured one after a rename.
+                var eraSymbol = await ResolveEraTickerAsync(heldSecurityId, valuationAsOfUtc, ct).ConfigureAwait(false);
+                if (eraSymbol is null)
+                {
+                    blockers.Add($"Security Master record '{heldSecurityId:D}' (captured as '{symbol}') has no ticker in force at {valuationAsOfUtc:O} to price it by.");
+                    continue;
+                }
+
+                symbol = eraSymbol;
+            }
+
             if (string.IsNullOrWhiteSpace(symbol))
             {
                 blockers.Add("A configured position is missing its canonical symbol.");
@@ -346,6 +361,22 @@ public sealed class DailyValuationPositionService
         return blockers.Count > 0
             ? new DailyValuationPositionResolution([], evidence, blockers)
             : new DailyValuationPositionResolution(resolved, evidence, []);
+    }
+
+    /// <summary>The security's ticker in force at <paramref name="asOfUtc"/>, preferring the primary one.</summary>
+    private async Task<string?> ResolveEraTickerAsync(Guid securityId, DateTimeOffset asOfUtc, CancellationToken ct)
+    {
+        if (_securityMaster is null)
+            return null;
+
+        var security = await _securityMaster.GetRecordedByIdAsOfAsync(securityId, asOfUtc, ct).ConfigureAwait(false);
+        return security?.Identifiers
+            .Where(identifier => identifier.Kind == SecurityIdentifierKind.Ticker
+                && identifier.ValidFrom <= asOfUtc
+                && (identifier.ValidTo is null || identifier.ValidTo > asOfUtc))
+            .OrderByDescending(static identifier => identifier.IsPrimary)
+            .Select(static identifier => identifier.Value.Trim().ToUpperInvariant())
+            .FirstOrDefault();
     }
 
     private static string? ValidateFreshness(
