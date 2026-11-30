@@ -1,10 +1,18 @@
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { useOnGlobalRefresh } from "@/lib/global-refresh";
 import { Button } from "@/components/ui/button";
 import { StatusBanner } from "@/components/ui/status-banner";
 import { apiGetJson } from "@/lib/api/http-client";
 import { describeConfigurationApply } from "@/lib/configuration-apply";
 import { formatTimestamp } from "@/lib/format";
+import { WORKSTATION_ROUTE_CATALOG } from "@/lib/workspace";
+
+/** Link to the effective-configuration table filtered to one setting path. */
+export function effectiveConfigurationHref(path: string): string {
+  const query = new URLSearchParams({ setting: path });
+  return `${WORKSTATION_ROUTE_CATALOG.settingsDiagnosticsAdvanced}?${query.toString()}#effective-configuration`;
+}
 
 export type ConfigurationChangeImpact = "Live" | "ReconnectProvider" | "RestartHost";
 export interface ConfigurationFieldChange { path: string; impact: ConfigurationChangeImpact }
@@ -48,7 +56,7 @@ function pendingLabel(change: ConfigurationFieldChange, status: ConfigurationCha
   return status?.canReconnectInProcess ? "Provider reconnect" : "Provider reconnect · host restart required";
 }
 
-const loadConfigurationChanges = (signal: AbortSignal) =>
+export const loadConfigurationChanges = (signal: AbortSignal) =>
   apiGetJson<ConfigurationChangeStatus>("/api/config/changes", { signal, allowDevelopmentFallback: false });
 
 /** Shared saved-versus-applied evidence. Only the host can confirm activation; this banner cannot clear it. */
@@ -118,7 +126,10 @@ export function SettingsChangeImpactBanner({ loadStatus = loadConfigurationChang
                 <summary className="cursor-pointer">Inspect {pending.length} pending {pending.length === 1 ? "setting" : "settings"}</summary>
                 <ul className="mt-2 space-y-1">
                   {pending.map(change => <li key={change.path}>
-                    <code>{change.path}</code> · {pendingLabel(change, status)}
+                    <code>{change.path}</code> · {pendingLabel(change, status)} ·{" "}
+                    <Link className="underline underline-offset-2" to={effectiveConfigurationHref(change.path)}>
+                      See running value<span className="sr-only"> for {change.path}</span>
+                    </Link>
                   </li>)}
                 </ul>
               </details> : null}
