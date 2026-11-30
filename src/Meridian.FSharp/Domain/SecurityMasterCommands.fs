@@ -757,11 +757,14 @@ module SecurityMaster =
         @ validateActiveIdentifierSet command.Identifiers command.EffectiveFrom
 
     let private validateAmend (current: SecurityMasterRecord) (command: AmendTerms) (nextIdentifiers: Identifier list) =
+        // Only primaries this command closes count: one already closed by an earlier amend at the
+        // same instant (a prior rotation) carries ValidTo = EffectiveFrom too, but is not expired here.
         let expiringPrimaries =
-            nextIdentifiers
+            current.Identifiers
             |> List.filter (fun identifier ->
                 identifier.IsPrimary
-                && identifier.ValidTo = Some command.EffectiveFrom)
+                && (identifier.ValidTo.IsNone || identifier.ValidTo.Value > command.EffectiveFrom)
+                && command.IdentifiersToExpire |> List.exists (SecurityIdentifier.sameIdentity identifier))
 
         // Primary-identifier rotation (integrity plan slice 2a): a primary may close at
         // EffectiveFrom only when the same command opens exactly one primary of the same kind at

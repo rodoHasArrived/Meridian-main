@@ -67,6 +67,15 @@ public sealed partial class SecurityMasterWorkbenchCommandService
                         $"Identifier change refused: the security has no {request.Kind} '{request.OldValue}' valid at {request.EffectiveAt:O}.",
                         nameof(request));
                 }
+
+                if (SecurityMasterIdentifierChange.FindActive(
+                        projection.Identifiers, request.Kind, request.NewValue, request.Provider, request.EffectiveAt) is not null)
+                {
+                    throw new ArgumentException(
+                        $"Identifier change refused: the security already carries {request.Kind} '{request.NewValue}' at {request.EffectiveAt:O}; " +
+                        "reconcile that identifier before proposing the change.",
+                        nameof(request));
+                }
             }
         }
 

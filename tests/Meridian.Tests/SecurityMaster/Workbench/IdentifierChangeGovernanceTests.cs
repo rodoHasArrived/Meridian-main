@@ -41,10 +41,12 @@ public sealed class IdentifierChangeGovernanceTests
 
         await harness.SubmitAsync(proposed.RevisionId, submitter: Proposer, reviewer: Reviewer);
         await harness.ApproveAsync(proposed.RevisionId, approver: Reviewer);
+        var versionBeforePublish = harness.CurrentVersion;
         var published = await harness.PublishAsync(proposed.RevisionId);
 
         published.CanonicalMerge!.Outcome.Should().Be(SecurityMasterCanonicalMergeOutcomeKind.Merged);
         harness.Current.SecurityId.Should().Be(TheSecurityId);
+        harness.Current.Version.Should().Be(versionBeforePublish + 1, "publication is one canonical amendment");
         var abc = harness.Current.Identifiers.Single(i => i.Value == "ABC");
         abc.ValidTo.Should().Be(renamedAt);
         var xyz = harness.Current.Identifiers.Single(i => i.Value == "XYZ");
@@ -62,6 +64,68 @@ public sealed class IdentifierChangeGovernanceTests
         var amendment = harness.Appended.Last();
         amendment.Actor.Should().Be("ops.publisher");
         (amendment.Metadata.GetRawText() + amendment.Payload.GetRawText()).Should().Contain(CorporateActionId.ToString("D"), "history shows the corporate-action case");
+    }
+
+    [Fact]
+    public async Task TickerAndCusipChanges_FromOneCorporateAction_BothPublish()
+    {
+        // Both identifiers change at the same instant; the second amend must not be refused because
+        // the first already closed the primary ticker there.
+        var harness = new Harness();
+        await harness.ImportAsync(CreateAbc());
+        var action = SymbolChange("ABC", "XYZ") with
+        {
+            Payload = JsonSerializer.SerializeToElement(new Dictionary<string, string>
+            {
+                [CorporateActionPayloads.SourceSymbol] = "ABC",
+                [CorporateActionPayloads.SuccessorSymbol] = "XYZ",
+                [CorporateActionPayloads.SourceCusip] = "037833100",
+                [CorporateActionPayloads.SuccessorCusip] = "594918104"
+            })
+        };
+
+        var routes = await harness.Router.RouteAsync(action, Proposer);
+
+        routes.Should().HaveCount(2).And.OnlyContain(route => route.Outcome == CorporateActionIdentifierChangeRouteOutcome.Proposed);
+        // The publish gate requires every staged revision for the security to be approved first.
+        foreach (var route in routes)
+        {
+            await harness.SubmitAsync(route.RevisionId!.Value, submitter: Proposer, reviewer: Reviewer);
+            await harness.ApproveAsync(route.RevisionId.Value, approver: Reviewer);
+        }
+
+        foreach (var route in routes)
+        {
+            (await harness.PublishAsync(route.RevisionId!.Value)).CanonicalMerge!.Outcome
+                .Should().Be(SecurityMasterCanonicalMergeOutcomeKind.Merged);
+        }
+
+        var changedAt = new DateTimeOffset(action.ExDate.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+        harness.Current.Identifiers.Single(i => i.Value == "XYZ").ValidFrom.Should().Be(changedAt);
+        harness.Current.Identifiers.Single(i => i.Value == "594918104").ValidFrom.Should().Be(changedAt);
+        harness.Current.Identifiers.Single(i => i.Value == "037833100").ValidTo.Should().Be(changedAt);
+        harness.Current.Identifiers.Where(i => i.IsPrimary && i.ValidTo == null).Select(i => i.Value)
+            .Should().Equal("XYZ");
+    }
+
+    [Fact]
+    public async Task ChangeToAValueTheSecurityAlreadyCarries_IsRefusedAtProposal()
+    {
+        // XYZ is already on the security (for example a non-primary historical window), so publishing
+        // ABC -> XYZ could not be a clean rotation; the proposal is refused before review.
+        var harness = new Harness();
+        var create = CreateAbc();
+        await harness.ImportAsync(create with
+        {
+            Identifiers = [.. create.Identifiers, new SecurityIdentifierDto(SecurityIdentifierKind.Ticker, "XYZ", false, DateTimeOffset.UtcNow)]
+        });
+
+        await harness.Workbench
+            .Invoking(s => s.ProposeIdentifierChangeAsync(AbcToXyz(harness.CurrentVersion, harness.Current.EffectiveFrom.AddMinutes(5))))
+            .Should().ThrowAsync<ArgumentException>().WithMessage("*already carries*");
+        (await harness.Router.RouteAsync(SymbolChange("ABC", "XYZ"), Proposer)).Single().Outcome
+            .Should().Be(CorporateActionIdentifierChangeRouteOutcome.Refused);
+        (await harness.Revisions.ListBySecurityAsync(TheSecurityId)).Should().BeEmpty();
     }
 
     [Fact]
@@ -270,7 +334,10 @@ public sealed class IdentifierChangeGovernanceTests
             "Equity",
             JsonSerializer.SerializeToElement(new { displayName = "Alpha Bravo Corp", currency = "USD" }),
             JsonSerializer.SerializeToElement(new { shareClass = "Common" }),
-            [new SecurityIdentifierDto(SecurityIdentifierKind.Ticker, "ABC", true, DateTimeOffset.UtcNow)],
+            [
+                new SecurityIdentifierDto(SecurityIdentifierKind.Ticker, "ABC", true, DateTimeOffset.UtcNow),
+                new SecurityIdentifierDto(SecurityIdentifierKind.Cusip, "037833100", false, DateTimeOffset.UtcNow)
+            ],
             DateTimeOffset.UtcNow,
             "vendor-file",
             "someone-else",

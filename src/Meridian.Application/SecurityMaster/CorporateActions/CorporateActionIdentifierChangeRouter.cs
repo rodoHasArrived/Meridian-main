@@ -173,10 +173,19 @@ public sealed class CorporateActionIdentifierChangeRouter
                 prior.RevisionId, $"Revision {prior.RevisionId:D} already proposes this change ({prior.State}).");
         }
 
-        if (SecurityMasterIdentifierChange.FindActive(projection.Identifiers, kind, newValue, null, effectiveAt) is not null)
+        if (SecurityMasterIdentifierChange.FindActive(projection.Identifiers, kind, newValue, null, effectiveAt) is { } present)
         {
-            return new(kind, declaredOldValue, newValue, CorporateActionIdentifierChangeRouteOutcome.AlreadyCanonical,
-                null, $"The security already carries {kind} '{newValue}' at {effectiveAt:O}.");
+            // Already applied only when the new value opened at the change instant and, when the old value
+            // is named, the old value closed there; otherwise it is present some other way (for example a
+            // non-primary historical window) and needs an operator.
+            var replaced = present.ValidFrom == effectiveAt
+                && (string.IsNullOrWhiteSpace(declaredOldValue)
+                    || SecurityMasterIdentifierChange.FindClosedAt(projection.Identifiers, kind, declaredOldValue, null, effectiveAt) is not null);
+            return replaced
+                ? new(kind, declaredOldValue, newValue, CorporateActionIdentifierChangeRouteOutcome.AlreadyCanonical,
+                    null, $"The security already carries {kind} '{newValue}' from {effectiveAt:O}.")
+                : new(kind, declaredOldValue, newValue, CorporateActionIdentifierChangeRouteOutcome.Refused,
+                    null, $"The security already carries {kind} '{newValue}' at {effectiveAt:O} without the announced change; reconcile it before proposing.");
         }
 
         var oldValue = declaredOldValue;

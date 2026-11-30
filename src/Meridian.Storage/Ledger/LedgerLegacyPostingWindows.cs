@@ -58,7 +58,9 @@ public static class LedgerLegacyPostingWindows
 
                 foreach (var line in record.Entry.Lines)
                 {
-                    if (!wanted.Contains(line.Account))
+                    // A journal is returned whole when any leg matches the scope, so legs of other
+                    // entities or sleeves must not widen this scope's posting window.
+                    if (!wanted.Contains(line.Account) || !LedgerDimensionScope.Matches(line.Dimensions, lineDimensions))
                         continue;
 
                     windows[line.Account] = windows.TryGetValue(line.Account, out var window)

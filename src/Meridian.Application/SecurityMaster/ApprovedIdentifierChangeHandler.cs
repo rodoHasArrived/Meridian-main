@@ -74,13 +74,28 @@ public sealed class ApprovedIdentifierChangeHandler : ISecurityMasterRevisionPub
                 $"Security '{evt.SecurityId:D}' has no canonical projection to apply the approved identifier change to; " +
                 "the publish can be retried once the projection store is consistent.");
 
+        // Already applied only when the whole rotation is there: the old identifier closed at
+        // EffectiveAt and the new one open from EffectiveAt with the old one's primacy. A new value
+        // that is merely present (for example a non-primary historical window) is not the change.
         var alreadyOpened = SecurityMasterIdentifierChange.FindActive(
             projection.Identifiers, change.Kind, change.NewValue, change.Provider, change.EffectiveAt);
-        if (alreadyOpened is not null && alreadyOpened.ValidFrom == change.EffectiveAt)
+        if (alreadyOpened is not null)
         {
-            Record(evt, SecurityMasterCanonicalMergeOutcomeKind.AlreadyCanonical,
-                "The canonical record already carries the approved identifier change.", projection.Version);
-            return;
+            var closedOld = SecurityMasterIdentifierChange.FindClosedAt(
+                projection.Identifiers, change.Kind, change.OldValue, change.Provider, change.EffectiveAt);
+            if (closedOld is not null
+                && alreadyOpened.ValidFrom == change.EffectiveAt
+                && alreadyOpened.ValidTo is null
+                && alreadyOpened.IsPrimary == closedOld.IsPrimary)
+            {
+                Record(evt, SecurityMasterCanonicalMergeOutcomeKind.AlreadyCanonical,
+                    "The canonical record already carries the approved identifier change.", projection.Version);
+                return;
+            }
+
+            throw new InvalidOperationException(
+                $"Security '{evt.SecurityId:D}' already carries {change.Kind} '{change.NewValue}' at {change.EffectiveAt:O} " +
+                "without the approved rotation; the identifier change cannot be applied. Discard it and reconcile the identifiers first.");
         }
 
         var current = SecurityMasterIdentifierChange.FindActive(

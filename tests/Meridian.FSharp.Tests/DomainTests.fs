@@ -654,6 +654,34 @@ let ``SecurityMaster.amend refuses a rotation that adds two primaries or a diffe
         | Ok events -> failwithf "Expected the rotation %A to be refused, got: %A" command.IdentifiersToAdd events
 
 [<Fact>]
+let ``SecurityMaster.amend accepts a further amend at the instant of an earlier rotation`` () =
+    // A corporate action can rename the ticker and the ISIN at the same instant, published as two
+    // amends. The ticker closed by the first is not expired by the second, so it is not refused.
+    let currentRecord = createSecurityRecord None
+    let rotation = createTickerRotationAmend currentRecord [ renamedTicker "ACPRB" ]
+
+    match SecurityMaster.amend currentRecord rotation with
+    | Ok [ SecurityMasterEvent.TermsAmended(_, rotated) ] ->
+        let second =
+            { rotation with
+                ExpectedVersion = rotated.Version
+                IdentifiersToAdd =
+                    [ { renamedTicker "US0378331005" with
+                          Kind = IdentifierKind.Isin
+                          IsPrimary = false
+                          ValidFrom = rotation.EffectiveFrom } ]
+                IdentifiersToExpire = [] }
+
+        match SecurityMaster.amend rotated second with
+        | Ok [ SecurityMasterEvent.TermsAmended(_, record) ] ->
+            record.Identifiers
+            |> List.filter (fun identifier -> identifier.IsPrimary && SecurityIdentifier.isActiveAt rotation.EffectiveFrom identifier)
+            |> List.map (fun identifier -> identifier.Value)
+            |> should equal [ "ACPRB" ]
+        | other -> failwithf "Expected the second amend at the rotation instant to be accepted, got: %A" other
+    | other -> failwithf "Expected the rotation to be accepted, got: %A" other
+
+[<Fact>]
 let ``SecurityMasterCommandFacade surfaces snapshots on success and errors on validation failure`` () =
     let validResult = SecurityMasterCommandFacade.Create(createEquityCreateCommand None)
     validResult.IsSuccess |> should equal true

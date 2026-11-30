@@ -865,6 +865,14 @@ The owner chose to deliver it in slices, starting with domain rotation; corporat
   that holding, so the rename keeps one position and one ledger account. Canonical-accounting paper
   sessions keep their ticker key because they recover holdings by the retained ticker.
 
+**Review fixes (2026-11-30, Codex on #3839).**
+- The rotation rule counts only primaries the command itself closes, so a second amend at the instant
+  of an earlier rotation (the routed ISIN or CUSIP change after the ticker change) is accepted.
+- An identifier change publishes under an impact receipt: validation expects its own merged version.
+- `AlreadyCanonical` requires the complete rotation; a change to a value the security already carries
+  is refused before review.
+- Legacy posting windows ignore journal legs outside the requested dimension scope.
+
 **Still open after Priority 2.**
 - `LedgerSecurityKeyMigration.ProposeReclass` is not yet submitted by a production workflow; the
   balances it would move are now resolved by era, and carrying values already include them.

@@ -140,6 +140,27 @@ public static class SecurityMasterIdentifierChange
             && (identifier.ValidTo is null || identifier.ValidTo > asOf));
     }
 
+    /// <summary>
+    /// The identifier of <paramref name="kind"/> named <paramref name="value"/> (and
+    /// <paramref name="provider"/>, when given) whose validity ended exactly at <paramref name="closedAt"/>.
+    /// </summary>
+    internal static SecurityIdentifierDto? FindClosedAt(
+        IEnumerable<SecurityIdentifierDto> identifiers,
+        SecurityIdentifierKind kind,
+        string value,
+        string? provider,
+        DateTimeOffset closedAt)
+    {
+        var normalizedValue = SecurityIdentifierNormalizer.NormalizeValue(kind, value);
+        var normalizedProvider = string.IsNullOrWhiteSpace(provider) ? null : SecurityIdentifierNormalizer.NormalizeProvider(provider);
+        return identifiers.FirstOrDefault(identifier =>
+            identifier.Kind == kind
+            && string.Equals(SecurityIdentifierNormalizer.NormalizeValue(identifier.Kind, identifier.Value), normalizedValue, StringComparison.Ordinal)
+            && (normalizedProvider is null
+                || string.Equals(SecurityIdentifierNormalizer.NormalizeProvider(identifier.Provider), normalizedProvider, StringComparison.Ordinal))
+            && identifier.ValidTo == closedAt);
+    }
+
     /// <summary>The reason recorded on the published amendment, naming the case that drove it.</summary>
     internal static string AmendmentReason(SecurityMasterIdentifierChangePayload payload)
     {
