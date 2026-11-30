@@ -4,7 +4,7 @@
 
 | ID | Title | Files | First seen | Last seen | Status | Evidence |
 |---|---|---|---|---|---|---|
-| ai-tooling-004 | Known-errors status field uses free text | docs/ai/ai-known-errors.md (feeds src/Meridian.Mcp/Tools/KnownErrorTools.cs) | 2026-11-25 | 2026-11-30 | open (partly fixed) | #3775 normalized statuses on main (21 fixed, 5 mitigated, 1 open). Still no validator enforcing the enum, and the entry template (ai-known-errors.md:45) lists `open | mitigated | closed` without `fixed`, which most entries use |
+| ai-tooling-004 | Known-errors status field uses free text | docs/ai/ai-known-errors.md (feeds src/Meridian.Mcp/Tools/KnownErrorTools.cs) | 2026-11-25 | 2026-11-30 | open (partly fixed) | #3775 normalized statuses on main (21 fixed, 5 mitigated, 1 open). Still no validator enforcing the enum, and the entry template (ai-known-errors.md:45) lists open, mitigated and closed but not fixed, which most entries use |
 | ai-tooling-005 | apply_repo_edit mutates files over MCP with no visible approval gate | src/Meridian.Mcp/Tools/RepoEditTools.cs:47-68 | 2026-11-25 | 2026-11-30 | open (unchanged; contract gate question unverified) | Unchanged on main 9b2cb6e6: apply_repo_edit (RepoEditTools.cs:47) still forwards any in-root plan path to `apply`; no preview-provenance check |
 | ai-tooling-009 | Claude side lacks accounting and WPF routing | .claude/skills/, .claude/agents/ | 2026-11-25 | 2026-11-30 | open (partly) | Accounting half resolved by #3775 (.claude/skills/meridian-accounting and agent on main). WPF half open: no WPF skill or agent under .claude/ |
 
