@@ -23884,6 +23884,36 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyVersionChange"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyVersionChangeCategory"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyVersionDiffDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyVersionDiffSection"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyVersionDiffTokens"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.StrategyWhatChangedItem"
     },
     {
@@ -61263,6 +61293,30 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategyVersionChange",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyVersionChangeCategory"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategyVersionDiffDto",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyVersionDiffSection"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategyVersionDiffSection",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyVersionChange"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategyVersionDiffSection",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyVersionChangeCategory"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Workstation.StructuredReportingExportDto",
       "target": "contract:Meridian.Contracts.Workstation.GovernanceReportArtifactFormatDto"
     },
@@ -73730,7 +73784,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "02df325f458944e8076949f2c1fb869ee51fe12732c03eacb42f373c8b7d32fe",
+  "fingerprint": "b1d698a716cdac5c4fff465e06cc08fc46941499ce53e0dee9ba721ad7c761e6",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -97665,6 +97719,36 @@
     },
     {
       "classification": "record",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyVersionChange",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyVersionChange"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyVersionChangeCategory",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyVersionChangeCategory"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyVersionDiffDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyVersionDiffDto"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyVersionDiffSection",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyVersionDiffSection"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyVersionDiffTokens",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyVersionDiffTokens"
+    },
+    {
+      "classification": "record",
       "id": "contract:Meridian.Contracts.Workstation.StrategyWhatChangedItem",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.StrategyWhatChangedItem"
@@ -108535,11 +108619,11 @@
     }
   ],
   "summary": {
-    "contract_references": 4489,
-    "contract_set_memberships": 5956,
-    "edges": 12248,
+    "contract_references": 4493,
+    "contract_set_memberships": 5961,
+    "edges": 12257,
     "foreign_keys": 225,
     "logical_references": 6,
-    "nodes": 6056
+    "nodes": 6061
   }
 }

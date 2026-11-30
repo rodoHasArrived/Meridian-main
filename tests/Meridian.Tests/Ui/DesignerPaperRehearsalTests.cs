@@ -322,6 +322,7 @@ public sealed class DesignerPaperRehearsalTests
         builder.Services.AddSingleton<IReconciliationRunService, ReconciliationRunService>();
         builder.Services.AddSingleton<StrategyRunContinuityService>();
         builder.Services.AddSingleton<StrategyRunReviewPacketService>();
+        builder.Services.AddSingleton<StrategyVersionDiffService>();
         builder.Services.AddEvidenceWorkflowFabric();
         builder.Services.AddMeridianBacktesting();
         builder.Services.AddSingleton(sp => new DesignerBacktestService(root,
@@ -391,6 +392,14 @@ public sealed class DesignerPaperRehearsalTests
         fill.FilledQuantity.Should().Be(10);
         fill.Commission.Should().Be(1m);
         sourceRun.Metrics.Metrics.NetPnl.Should().Be(10m * (104m - 102m) - 1m);
+
+        // The reviewer can ask what changed since this backtest; an unedited design answers "nothing".
+        var versionDiffRoute = $"/api/workstation/runs/{sourceRun.RunId}/strategy-version-diff";
+        var versionDiff = (await client.GetFromJsonAsync<StrategyVersionDiffDto>(versionDiffRoute, Json))!;
+        versionDiff.BaseArtifactId.Should().Be(sourceRun.StrategyArtifactId);
+        versionDiff.TargetArtifactId.Should().Be(sourceRun.StrategyArtifactId);
+        versionDiff.ApprovalReusable.Should().BeTrue();
+        (await otherCompany.GetAsync(versionDiffRoute)).StatusCode.Should().Be(HttpStatusCode.NotFound);
 
         // The same synthetic evidence is explicitly refused by ordinary promotion.
         var denied = await promotion.EvaluateAsync(sourceRun.RunId, ReadScope);
