@@ -5,7 +5,7 @@ using Meridian.Contracts.Ledger;
 using Meridian.Contracts.Services;
 using Meridian.FinancialOperations.Intercompany;
 using Meridian.Storage.Ledger;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Tests.FinancialOperations.Intercompany;
 
@@ -67,8 +67,8 @@ public sealed class IntercompanyObligationExpiryChronologyTests
 
         Assert.Contains(Fixture.AsOf.AddDays(10).ToString("yyyy-MM-dd"), finding.Message);
         Assert.Equal(1, finding.AgreementVersion);
-        fixture.Agreements.Verify(x => x.GetAsync(It.IsAny<IntercompanyAgreementCallContext>(), fixture.AgreementId,
-            Fixture.AsOf.AddDays(11), It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()), Times.Never);
+        _ = fixture.Agreements.DidNotReceive().GetAsync(Arg.Any<IntercompanyAgreementCallContext>(), fixture.AgreementId,
+            Fixture.AsOf.AddDays(11), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>());
     }
 
     [Theory]
@@ -158,8 +158,8 @@ public sealed class IntercompanyObligationExpiryChronologyTests
         var fixture = new Fixture(1);
 
         Assert.DoesNotContain((await fixture.RunAsync(0)).Findings, IsExpiring);
-        fixture.Agreements.Verify(x => x.GetAsync(It.IsAny<IntercompanyAgreementCallContext>(), It.IsAny<Guid>(),
-            It.IsAny<DateOnly?>(), It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()), Times.Never);
+        _ = fixture.Agreements.DidNotReceive().GetAsync(Arg.Any<IntercompanyAgreementCallContext>(), Arg.Any<Guid>(),
+            Arg.Any<DateOnly?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>());
     }
 
     [Theory]
@@ -196,7 +196,7 @@ public sealed class IntercompanyObligationExpiryChronologyTests
         public List<IntercompanyAgreementRevisionDto> Revisions { get; } = [];
         public IReadOnlyList<IntercompanyAgreementProposalDto> Proposals { get; set; } = [];
         public Func<DateOnly, IntercompanyAgreementDetailDto?>? BoundaryProjection { get; set; }
-        public Mock<IIntercompanyAgreementService> Agreements { get; } = new();
+        public IIntercompanyAgreementService Agreements { get; } = Substitute.For<IIntercompanyAgreementService>();
         private readonly IntercompanyObligationMonitorService _service;
         private readonly IntercompanyAgreementCallContext _context = new("synthetic-tenant", "reader");
         private readonly Guid _entity = Guid.NewGuid();
@@ -213,7 +213,7 @@ public sealed class IntercompanyObligationExpiryChronologyTests
                 expiryDay is { } day ? AsOf.AddDays(day) : null);
             Revisions.Add(new(AgreementId, 1, null, null, IntercompanyAgreementActionDto.Activate, terms,
                 Guid.NewGuid(), Hash("reviewed-v1"), ["author"], "author", "reviewer", now, "Synthetic review"));
-            var schedules = new Mock<IIntercompanyBalanceScheduleSource>();
+            var schedules = Substitute.For<IIntercompanyBalanceScheduleSource>();
             var row = new IntercompanyBalanceScheduleRowDto(_book.LedgerBookId, _entity, _counterparty,
                 Guid.NewGuid(), Guid.NewGuid(), "Loan", "receivable", IntercompanyAccountRoleDto.Receivable,
                 "USD", "USD", 100m, 100m, true, [Guid.NewGuid()], ["synthetic-line"])
@@ -222,28 +222,31 @@ public sealed class IntercompanyObligationExpiryChronologyTests
                 IntercompanyAgreementVersion = 1,
                 IntercompanyAgreementPayloadHash = Revisions[0].PayloadHash
             };
-            schedules.Setup(x => x.GetAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
-                It.IsAny<Guid?>(), It.IsAny<DateOnly>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new IntercompanyBalanceScheduleDto(_context.TenantId, "synthetic-company",
+            schedules.GetAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>(),
+                Arg.Any<Guid?>(), Arg.Any<DateOnly>(), Arg.Any<CancellationToken>())
+                .Returns(new IntercompanyBalanceScheduleDto(_context.TenantId, "synthetic-company",
                     _book.FundProfileId, _book.LedgerBookId, AsOf, true, [row], [], Hash("posted-schedule")));
-            Agreements.Setup(x => x.ListAsync(It.IsAny<IntercompanyAgreementCallContext>(),
-                It.IsAny<IntercompanyAgreementQueryDto>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(() => new IntercompanyAgreementListDto([Detail(AsOf)], null));
-            Agreements.Setup(x => x.GetAsync(It.IsAny<IntercompanyAgreementCallContext>(), It.IsAny<Guid>(),
-                It.IsAny<DateOnly?>(), It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync((IntercompanyAgreementCallContext _, Guid _, DateOnly? date, DateTimeOffset? _, CancellationToken _) =>
-                    BoundaryProjection is { } projection ? projection(date ?? AsOf) : Detail(date ?? AsOf));
-            var journals = new Mock<ILedgerJournalStore>();
-            journals.Setup(x => x.GetLedgerBookAsync(_book.LedgerBookId, It.IsAny<CancellationToken>())).ReturnsAsync(_book);
-            var access = new Mock<IIntercompanyAgreementAccessAuthority>();
-            access.Setup(x => x.CanAccessEntitiesAsync(It.IsAny<IntercompanyAgreementCallContext>(),
-                It.IsAny<IReadOnlyList<Guid>>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
-            var lifecycle = new Mock<IEntityLifecycleService>();
-            lifecycle.Setup(x => x.GetAsync(It.IsAny<Guid>(), It.IsAny<long?>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync((Guid entity, long? _, CancellationToken _) => EntityLifecycleRevisionIntegrity.Seal(
+            Agreements.ListAsync(Arg.Any<IntercompanyAgreementCallContext>(),
+                Arg.Any<IntercompanyAgreementQueryDto>(), Arg.Any<CancellationToken>())
+                .Returns(_ => new IntercompanyAgreementListDto([Detail(AsOf)], null));
+            Agreements.GetAsync(Arg.Any<IntercompanyAgreementCallContext>(), Arg.Any<Guid>(),
+                Arg.Any<DateOnly?>(), Arg.Any<DateTimeOffset?>(), Arg.Any<CancellationToken>())
+                .Returns(callInfo => { var date = callInfo.ArgAt<DateOnly?>(2); return BoundaryProjection is { } projection ? projection(date ?? AsOf) : Detail(date ?? AsOf); });
+            var journals = Substitute.For<ILedgerJournalStore>();
+            journals.GetLedgerBookAsync(_book.LedgerBookId, Arg.Any<CancellationToken>()).Returns(_book);
+            var access = Substitute.For<IIntercompanyAgreementAccessAuthority>();
+            access.CanAccessEntitiesAsync(Arg.Any<IntercompanyAgreementCallContext>(),
+                Arg.Any<IReadOnlyList<Guid>>(), Arg.Any<CancellationToken>()).Returns(true);
+            var lifecycle = Substitute.For<IEntityLifecycleService>();
+            lifecycle.GetAsync(Arg.Any<Guid>(), Arg.Any<long?>(), Arg.Any<CancellationToken>())
+                .Returns(callInfo =>
+                {
+                    var entity = callInfo.ArgAt<Guid>(0);
+                    return EntityLifecycleRevisionIntegrity.Seal(
                     new(_context.TenantId, entity, 1, now, "operator", "Synthetic baseline", "synthetic:evidence", "", "",
-                        [new(entity, now, null, LegalEntityLifecycleStatusDto.Active, LegalEntityLifecycleEventKindDto.Other)])));
-            _service = new(schedules.Object, Agreements.Object, lifecycle.Object, journals.Object, access.Object);
+                        [new(entity, now, null, LegalEntityLifecycleStatusDto.Active, LegalEntityLifecycleEventKindDto.Other)]));
+                });
+            _service = new(schedules, Agreements, lifecycle, journals, access);
         }
 
         public void Amend(int startDay, int? endDay)

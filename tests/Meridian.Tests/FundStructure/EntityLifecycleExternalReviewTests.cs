@@ -5,7 +5,7 @@ using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Services;
 using Meridian.Contracts.Tenancy;
 using Meridian.Storage.FundStructure;
-using Moq;
+using NSubstitute;
 using Xunit;
 
 namespace Meridian.Tests.FundStructure;
@@ -39,7 +39,7 @@ public sealed class EntityLifecycleExternalReviewTests
         {
             Timeline = [command.Timeline[0] with { Status = LegalEntityLifecycleStatusDto.Dissolved }]
         }, "operator"));
-        var unavailable = new EntityLifecycleService(fixture.Structure.Object, fixture.Store,
+        var unavailable = new EntityLifecycleService(fixture.Structure, fixture.Store,
             new TenantAccessor(), timeProvider: new FixedClock());
         await Assert.ThrowsAsync<InvalidOperationException>(() => unavailable.TransitionAsync(command, "operator"));
         Assert.Empty(await fixture.Store.GetHistoryAsync("tenant-a", fixture.EntityId));
@@ -79,7 +79,7 @@ public sealed class EntityLifecycleExternalReviewTests
     {
         public readonly Guid EntityId = Guid.NewGuid();
         public readonly InMemoryEntityLifecycleStore Store = new();
-        public readonly Mock<IFundStructureService> Structure = new();
+        public readonly IFundStructureService Structure = Substitute.For<IFundStructureService>();
         public readonly IntercompanyAgreementEvidenceDto Evidence = new("vault:entity-review", "artifact-entity-v1", Sha256Digest.ComputeUtf8("legal-review-source"));
         public readonly EntityLifecycleService Service;
 
@@ -87,12 +87,12 @@ public sealed class EntityLifecycleExternalReviewTests
         {
             var entity = new LegalEntitySummaryDto(EntityId, LegalEntityTypeDto.Vehicle, "ENTITY", "Synthetic entity", "US", "USD", true,
                 Now, null);
-            Structure.Setup(x => x.GetOrganizationStructureAsync(It.IsAny<OrganizationStructureQuery>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new OrganizationStructureGraphDto([], [], [], [], [], [], [entity], [], [], [], [], []));
-            var authority = new Mock<IEntityLifecycleExternalReviewEvidenceAuthority>();
-            authority.Setup(x => x.ResolveAsync("tenant-a", "operator", EntityId, It.IsAny<IntercompanyAgreementEvidenceDto>(),
-                It.IsAny<CancellationToken>())).ReturnsAsync(Evidence);
-            Service = new(Structure.Object, Store, new TenantAccessor(), authority.Object, new FixedClock());
+            Structure.GetOrganizationStructureAsync(Arg.Any<OrganizationStructureQuery>(), Arg.Any<CancellationToken>())
+                .Returns(new OrganizationStructureGraphDto([], [], [], [], [], [], [entity], [], [], [], [], []));
+            var authority = Substitute.For<IEntityLifecycleExternalReviewEvidenceAuthority>();
+            authority.ResolveAsync("tenant-a", "operator", EntityId, Arg.Any<IntercompanyAgreementEvidenceDto>(),
+                Arg.Any<CancellationToken>()).Returns(Evidence);
+            Service = new(Structure, Store, new TenantAccessor(), authority, new FixedClock());
         }
 
         public AppendEntityLifecycleRevisionRequestDto Request()

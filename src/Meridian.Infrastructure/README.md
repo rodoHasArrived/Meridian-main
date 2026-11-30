@@ -6,10 +6,30 @@ module_id: SRC-INFRASTRUCTURE
 path: src/Meridian.Infrastructure
 status: active
 owner_lane: Data Confidence and Validation
-last_reviewed: 2026-11-13
+last_reviewed: 2026-11-23
 ---
 
 # src/Meridian.Infrastructure
+
+Historical adapters expose an optional `GetRawAccountingCloseAsync` capability whose default is
+unavailable. Alpaca implements it with a separate `adjustment=raw` request while retaining its
+configured research adjustment and existing HTTP/quota ownership. Complete pagination and valid
+source rows are required. `AccountingClosePrice` retains raw basis, provider, feed, symbol, session,
+price and the original record's SHA-256 in the accounting evidence reference. The adapter's focused
+fixtures are synthetic; this capability remains live-untested.
+
+`DataQualityMonitor` retains the date range and alert threshold with each cached symbol assessment.
+`GetCachedInputEvidence` snapshots the assessment already known when an observation is captured;
+it does not assess a historical fill later or claim that a symbol/range score is a per-row score.
+
+Historical providers declare each complete OHLC set's `HistoricalPriceBasis`. Polygon/Finnhub/
+Twelve Data return split-adjusted history, Yahoo exposes split-adjusted and fully adjusted sets,
+Tiingo/Alpha Vantage expose raw and fully adjusted sets, and Alpaca follows its exact requested mode.
+Unverified feeds and the synthetic model retain Unknown; field names and identical prices never
+establish raw availability. Base wrappers, composite alias binding and queued backfill preserve the
+basis. Polygon rejects contradictory response adjustment flags, while Nasdaq selects complete OHLC
+sets atomically. Synthetic fixtures cover these declarations; live provider compatibility remains
+live-untested. See the [basis contract and provider table](../../docs/development/provider-implementation.md#historical-price-bases).
 
 Host backfill routing retains throttle and rotation counts by provider and UTC date beneath
 `DataRoot/_meta`. It writes the last seven UTC dates atomically and keeps recent individual
@@ -94,7 +114,12 @@ FRED's `GetRateObservationsAsync` series metadata and observation requests and
 attempt timeout starts after quota acquisition, so waiting for pacing or a cooldown does not
 consume the request's network timeout. Throttling
 responses publish a cooldown even when returned to the caller, and `Retry-After` delays subsequent
-attempts. Twelve Data history, symbol search and corporate actions share the `api-requests` budget
+attempts. Historical adapters record each HTTP 429 in the bounded quota history for their request.
+Pinned and composite routes retain the original observation when an adapter translates it to a
+typed failure. Composite routing also records the next provider as a distinct rotation. A host's
+data root retains daily throttle and rotation totals across restarts. Vendor body-level quota
+denials have no HTTP 429 status. This evidence is synthetic-verified and live-untested.
+Twelve Data history, symbol search and corporate actions share the `api-requests` budget
 for the same API credential; different credentials and vendor quota groups retain separate budgets.
 Provider disposal does not discard a shared budget. Credential values are hashed in registry keys.
 Twelve Data counts credits: history/search cost one per request, while each dividends and splits
@@ -106,7 +131,7 @@ Alpha Vantage history/search/corporate actions share five requests per minute an
 25-request rolling 24-hour cap by default; its published daily limit names no reset boundary.
 `ProviderQuotas:AlphaVantage` can declare the actual account limits and `NoDailyLimit`.
 Short and daily admission charge the full cost atomically; cancelled waits charge neither.
-A backfill waiting for capacity releases its admission slot so other calls can use reserved quota.
+A backfill using reserved headroom releases its admission slot while waiting for capacity so other calls can use the reserve.
 Pacing rounds positive waits up to milliseconds, including nonintegral paid-plan intervals.
 Effective account profiles cannot differ across capabilities sharing a credential and quota group.
 Registry state survives provider recreation/disposal within the process. It is not persisted across
@@ -119,7 +144,20 @@ Vendor references checked 2026-11-13: [Twelve Data credits](https://support.twel
 [splits](https://twelvedata.com/docs/fundamentals/splits/), and
 [Alpha Vantage support](https://www.alphavantage.co/support/).
 
-IB historical requests ask for epoch-second bar times (`formatDate = 2`) and send UTC, culture-invariant end times; a zone-less TWS-local timestamp is refused rather than read as UTC. `IBDurableResultStore` publishes an update to memory only after the fsynced atomic file replace succeeds. `ProviderRegistry` availability probes rethrow caller cancellation.
+IB historical requests ask for epoch-second bar times (`formatDate = 2`) and send UTC, culture-invariant end times; a zone-less TWS-local timestamp is refused rather than read as UTC. IB execution times (`yyyyMMdd-HH:mm:ss` UTC, or `yyyyMMdd HH:mm:ss <zone>` including legacy `US/*`
+names) parse through `IBCanonicalPayloadMapper.TryParseExecutionTime`; a zone-less local time keeps the
+receipt-time fallback. Fresh IB execution reports carry the broker `execId` as `ExecutionReport.ExecutionId`
+and deliberately leave `LastFillQuantity` unset, so restart adoption stays off without durable
+execution-ID deduplication. `IBDurableResultStore` publishes an update to memory only after the fsynced atomic file replace succeeds. `ProviderRegistry` availability probes rethrow caller cancellation.
+
+IB streaming unsubscribes (`UnsubscribeMarketDepth`, `UnsubscribeTrades`, `UnsubscribeQuotes`) unregister
+the ticker from `IBCallbackRouter` once TWS accepts the cancel, so late callbacks for a cancelled
+request are dropped instead of writing into a book a resubscription has just reset. Reconnect replay
+resets each depth book before re-sending its request, because TWS replays the full book from
+position 0 and kept levels would otherwise be duplicated. When the connection is lost, the manager
+unregisters every streaming ticker from the router and clears each subscribed depth book, so nothing
+routes and no book sits frozen at its last levels during the outage; each (re)connect replay starts
+from no registrations, so the router routes exactly the retained subscriptions it re-sends.
 
 Statement importers retain parser revision and upstream executed mapping proof; pre-normalized imports without upstream proof remain non-comparable. Immutable match artifacts retain that mapping fingerprint. Source-generated import and match hashing supports exact completed-checkpoint verification without rewriting legacy bytes.
 
@@ -683,6 +721,12 @@ ETL SFTP publishing is an Infrastructure adapter implementation of the Contracts
 only owns transport connection, pinned host-key verification, directory creation, and upload
 mechanics. SFTP source and destination definitions must provide a SHA-256 host-key fingerprint so
 imports and exports fail closed before trusting a remote server identity.
+Uploads go to a temporary remote name and are renamed into place; single-file and directory
+publishes both honour `OverwriteIfExists`, and an upload or rename that fails removes its temporary
+file on a best-effort basis.
+SFTP source file patterns are `;`-separated wildcards (`*`, `?`) matched against the whole file name,
+case-insensitive, the same way the local reader lists files; `*`, `trades_*.csv` and exact names now
+behave the same over SFTP as on disk.
 SFTP imports **and exports** resolve credentials through the same `ISftpCredentialResolver`:
 `ResolveAsync` has source and destination overloads that share one secret model, so an `env:`
 reference resolves identically on both sides. Before this the publisher passed
@@ -768,9 +812,10 @@ Do not add an Infrastructure to Application dependency. Provider abstractions sh
 
 ## Related docs
 
-- `docs/providers/`
+- `docs/development/provider-implementation.md`
+- `docs/reference/provider-capability-matrix.md`
 - `docs/architecture/module-map.md`
-- `docs/status/provider-validation-matrix.md`
+- `docs/reference/provider-validation-matrix.md`
 
 Alpaca statement activity snapshots retain a completeness cursor after successful pagination,
 including newest activity ID, timestamp watermark, page count and retained record count. Failed or

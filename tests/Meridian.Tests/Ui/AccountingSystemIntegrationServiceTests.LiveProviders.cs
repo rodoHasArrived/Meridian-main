@@ -7,7 +7,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Meridian.Tests.DataIntegration.AccountingSystem;
 using Meridian.Ledger;
 using Meridian.Storage.Ledger;
-using Moq;
+using NSubstitute;
 using Xunit;
 
 namespace Meridian.Tests.Ui;
@@ -29,18 +29,22 @@ public sealed partial class AccountingSystemIntegrationServiceTests
         LedgerBookRecord? book = (await fixture.GetLedgerBookAsync(ExternalGlLedgerBookId))! with { AccountingBasis = AccountingBasisKindDto.Gaap };
         var periods = await fixture.ListPeriodsAsync(ExternalGlLedgerBookId, fundProfileId: "default-fund");
         var records = await fixture.GetByPeriodAsync(periods.Single().PeriodId);
-        var ledger = new Mock<ILedgerJournalStore>(MockBehavior.Strict);
-        ledger.Setup(s => s.QueryAsync(It.Is<LedgerJournalEntryQuery>(q => q.LedgerBookId == ExternalGlLedgerBookId), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((LedgerJournalEntryQuery query, CancellationToken _) => (IReadOnlyList<LedgerJournalEntryRecord>)records
+        var ledger = Substitute.For<ILedgerJournalStore>();
+        ledger.QueryAsync(Arg.Is<LedgerJournalEntryQuery>(q => q.LedgerBookId == ExternalGlLedgerBookId), Arg.Any<CancellationToken>())
+            .Returns(callInfo =>
+            {
+                var query = callInfo.ArgAt<LedgerJournalEntryQuery>(0);
+                return (IReadOnlyList<LedgerJournalEntryRecord>)records
                 .Where(record => (!query.JournalEntryId.HasValue || record.Entry.JournalEntryId == query.JournalEntryId)
                     && (!query.EffectiveFrom.HasValue || (record.Entry.Metadata?.EffectiveDate ?? DateOnly.FromDateTime(record.Entry.Timestamp.UtcDateTime)) >= query.EffectiveFrom)
-                    && (!query.EffectiveTo.HasValue || (record.Entry.Metadata?.EffectiveDate ?? DateOnly.FromDateTime(record.Entry.Timestamp.UtcDateTime)) <= query.EffectiveTo)).ToArray());
-        ledger.Setup(s => s.GetLedgerBookAsync(ExternalGlLedgerBookId, It.IsAny<CancellationToken>())).ReturnsAsync(() => book);
-        ledger.Setup(s => s.ListPeriodsAsync(ExternalGlLedgerBookId, null, "default-fund", null, It.IsAny<CancellationToken>())).ReturnsAsync(periods);
-        ledger.Setup(s => s.GetByPeriodAsync(periods.Single().PeriodId, It.IsAny<CancellationToken>())).ReturnsAsync(records);
+                    && (!query.EffectiveTo.HasValue || (record.Entry.Metadata?.EffectiveDate ?? DateOnly.FromDateTime(record.Entry.Timestamp.UtcDateTime)) <= query.EffectiveTo)).ToArray();
+            });
+        ledger.GetLedgerBookAsync(ExternalGlLedgerBookId, Arg.Any<CancellationToken>()).Returns(_ => book);
+        ledger.ListPeriodsAsync(ExternalGlLedgerBookId, null, "default-fund", null, Arg.Any<CancellationToken>()).Returns(periods);
+        ledger.GetByPeriodAsync(periods.Single().PeriodId, Arg.Any<CancellationToken>()).Returns(records);
         using var handler = new ExternalGlTestHandler(ExternalGlTestData.Respond);
         using var client = new HttpClient(handler);
-        var service = CreateService(ledger.Object, ExternalGlTestData.Provider(id, new(id), client));
+        var service = CreateService(ledger, ExternalGlTestData.Provider(id, new(id), client));
         var import = await service.ImportAsync(ExternalGlTestData.Request(id) with { FundProfileId = "default-fund", TenantId = null, CompanyId = null });
         var template = CertifiedQuickBooksMappingProfile();
         var profile = template with

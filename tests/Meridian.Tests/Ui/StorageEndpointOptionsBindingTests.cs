@@ -14,7 +14,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
-using Moq;
+using NSubstitute;
 using Xunit;
 
 namespace Meridian.Tests.Ui;
@@ -88,15 +88,15 @@ public sealed class StorageEndpointOptionsBindingTests : TempDirectoryTestBase
         var trustedRoot = Path.Combine(TestDataRoot, "trusted");
         var outside = Path.Combine(TestDataRoot, "trusted-other");
         var name = await WriteCompletedDayAsync(outside);
-        var migration = new Mock<ITierMigrationService>(MockBehavior.Strict);
-        await using var app = await CreateAppAsync(new StorageOptions { RootPath = trustedRoot }, migration.Object);
+        var migration = Substitute.For<ITierMigrationService>();
+        await using var app = await CreateAppAsync(new StorageOptions { RootPath = trustedRoot }, migration);
         using var client = app.GetTestClient();
 
         using var response = await client.PostAsJsonAsync(UiApiRoutes.StorageTiersMigrate,
             new { TargetTier = "Warm", SourcePath = Path.Combine(outside, name), DeleteSource = true });
 
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        migration.VerifyNoOtherCalls();
+        migration.ReceivedCalls().Should().BeEmpty();
         File.Exists(Path.Combine(outside, name)).Should().BeTrue();
     }
 
@@ -190,9 +190,9 @@ public sealed class StorageEndpointOptionsBindingTests : TempDirectoryTestBase
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Testing" });
         builder.WebHost.UseTestServer();
-        builder.Services.AddSingleton(Mock.Of<IStorageSearchService>());
-        builder.Services.AddSingleton(Mock.Of<IFileMaintenanceService>());
-        builder.Services.AddSingleton(migration ?? Mock.Of<ITierMigrationService>());
+        builder.Services.AddSingleton(Substitute.For<IStorageSearchService>());
+        builder.Services.AddSingleton(Substitute.For<IFileMaintenanceService>());
+        builder.Services.AddSingleton(migration ?? Substitute.For<ITierMigrationService>());
         if (options is not null)
             builder.Services.AddSingleton(options);
         builder.Services.AddRateLimiter(settings => settings.AddPolicy(UiEndpoints.MutationRateLimitPolicy,

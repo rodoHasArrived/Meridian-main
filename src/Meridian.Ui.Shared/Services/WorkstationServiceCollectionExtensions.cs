@@ -771,6 +771,19 @@ public static class WorkstationServiceCollectionExtensions
         services.TryAddSingleton<BacktestToLivePromoter>();
         services.TryAddSingleton<PromotionService>();
         services.TryAddSingleton<ISecurityMasterWorkbenchQueryService, SecurityMasterWorkbenchQueryService>();
+        services.TryAddSingleton<ISecurityMasterImpactScopeAccessor, WorkstationImpactScopeAccessor>();
+        services.TryAddSingleton<ISecurityMasterImpactPreviewStore>(sp =>
+            new FileSecurityMasterImpactPreviewStore(Path.Combine(ResolveWorkstationDataDirectory(sp), "security-master", "impact-previews")));
+        services.TryAddScoped<ISecurityMasterImpactPreviewService>(sp =>
+            sp.GetService<Meridian.Storage.SecurityMaster.ISecurityMasterStore>() is { } securityStore
+                ? new SecurityMasterImpactPreviewService(sp.GetRequiredService<ISecurityMasterRevisionStore>(), securityStore,
+                    sp.GetRequiredService<ISecurityMasterWorkbenchQueryService>(), sp.GetRequiredService<IAffectedLedgerBookResolver>(),
+                    sp.GetRequiredService<ISecurityMasterCashFlowService>(), sp.GetRequiredService<ISecurityMasterImpactPreviewStore>(),
+                    sp.GetRequiredService<IFundProfileTenancyRegistry>(), sp.GetService<Meridian.Storage.Ledger.ILedgerJournalStore>(),
+                    sp.GetService<Meridian.ReferenceData.SecurityMaster.ISecurityAssetProfileCatalog>(),
+                    sp.GetService<ISecurityMasterReleasedReportImpactQuery>())
+                : null!);
+
         // Durable governed-revision lifecycle state is process-wide, so it is a singleton consulted by
         // the scoped command service (publish refuses to run unless the revision is durably Approved).
         services.TryAddSingleton<
@@ -789,6 +802,7 @@ public static class WorkstationServiceCollectionExtensions
         // policy over it on its operator-direct path, the command service reads independent review
         // from it, and the routes consult it so they can refuse before reading the request's security.
         services.AddSecurityMasterGovernanceRequirements();
+        services.AddSecurityMasterOperatorWorkflows();
         // Phase 3 period-aware propagation: the ledger accounting-period status is the lock
         // authority (default-deny → HardClosed when indeterminate). The restatement resolver routes a
         // closed-period edit into a governed restatement proposal rather than a silent mutation; the
@@ -822,6 +836,11 @@ public static class WorkstationServiceCollectionExtensions
         services.TryAddEnumerable(ServiceDescriptor.Scoped<
             Meridian.Application.SecurityMaster.ISecurityMasterRevisionPublishedHandler,
             Meridian.Application.SecurityMaster.ApprovedFieldEditCanonicalMergeHandler>());
+        // Order=6: applies an approved historical identifier window proposal through the same
+        // governed publication amender, keeping the proposed ValidFrom.
+        services.TryAddEnumerable(ServiceDescriptor.Scoped<
+            Meridian.Application.SecurityMaster.ISecurityMasterRevisionPublishedHandler,
+            Meridian.Application.SecurityMaster.ApprovedHistoricalIdentifierWindowHandler>());
         services.TryAddEnumerable(ServiceDescriptor.Scoped<
             Meridian.Application.SecurityMaster.ISecurityMasterRevisionPublishedHandler,
             Meridian.Application.SecurityMaster.Rebuild.SecurityProjectionRebuildHandler>());
@@ -958,14 +977,6 @@ public static class WorkstationServiceCollectionExtensions
                     sp.GetRequiredService<ReportingScheduleStoreOptions>(),
                     sp.GetRequiredService<ILogger<FileReportingScheduleStore>>()));
         }
-#pragma warning disable CS0618
-        services.TryAddSingleton<IReportingScheduleStore>(sp =>
-        {
-            var canonical = sp.GetRequiredService<Meridian.Reporting.IReportingScheduleStore>();
-            return canonical as IReportingScheduleStore
-                ?? new ReportingScheduleStoreCompatibilityAdapter(canonical);
-        });
-#pragma warning restore CS0618
         // Resolve the durable ledger dependencies only when a certification attempt is made. This
         // keeps lightweight hosts startable while preserving fail-closed behavior: a run cannot be
         // certified from fixtures or synthesized rows when the production ledger graph is absent.
@@ -1102,7 +1113,8 @@ public static class WorkstationServiceCollectionExtensions
                 sp.GetService<ILedgerJournalStore>(),
                 sp.GetService<IOperationsContinuityTransactionalCommitStore>(),
                 sp.GetService<ContractSecurityMasterQueryService>(),
-                closeReadinessGuard: sp.GetService<IClosePublicationReadinessGuard>()));
+                closeReadinessGuard: sp.GetService<IClosePublicationReadinessGuard>(),
+                revisionWorkflowAuthority: sp.GetService<ISecurityMasterRevisionWorkflowAuthority>()));
         services.TryAddSingleton<IOperationsApprovalPolicyMatrixService, OperationsApprovalPolicyMatrixService>();
         services.TryAddSingleton<IOperationsCloseCalendarService, OperationsCloseCalendarService>();
         services.TryAddSingleton<IAccountingCloseManagementService, AccountingCloseManagementService>();
@@ -1128,6 +1140,10 @@ public static class WorkstationServiceCollectionExtensions
         services.TryAddSingleton<IExternalStatementSource, NullExternalStatementSource>();
         services.TryAddSingleton<IExternalStatementReconciliationSourceAdapter, ExternalStatementReconciliationSourceAdapter>();
         services.TryAddSingleton<ISecurityMasterAccountingEventService, SecurityMasterAccountingEventService>();
+        // ADR-033: issuer-level concentration on the portfolio exposure report.
+        services.TryAddSingleton(sp => new Meridian.Application.EntityMaster.IssuerConcentrationService(
+            sp.GetService<Meridian.Contracts.EntityMaster.IEntityMasterStore>(),
+            sp.GetService<Meridian.Contracts.SecurityMaster.ISecurityResolver>()));
         services.TryAddSingleton<ISecurityMasterAccountingEventSourceAdapter>(sp =>
             new SecurityMasterAccountingEventSourceAdapter(
                 sp.GetService<ContractSecurityMasterQueryService>(),
@@ -1135,7 +1151,8 @@ public static class WorkstationServiceCollectionExtensions
                 sp.GetService<ISecurityActualCashActivitySource>()
                     ?? (sp.GetService<BrokeragePortfolioSyncService>() is { } brokerageSync
                         ? new BrokerageSyncActualCashActivitySource(brokerageSync.GetActivityForActiveLinkAsync, brokerageSync.GetCashTransactionHistoryAsync)
-                        : null)));
+                        : null),
+                sp.GetService<ISecurityTermsValidTimeReader>()));
         services.TryAddSingleton<FileAccountingConfigurationStore>(sp =>
             new FileAccountingConfigurationStore(
                 Path.Combine(ResolveWorkstationDataDirectory(sp), "accounting", "accounting-configuration.json")));
@@ -1382,7 +1399,8 @@ public static class WorkstationServiceCollectionExtensions
                 sp.GetRequiredService<Meridian.Application.Subscriptions.Services.WatchlistService>(),
                 sp.GetService<ILedgerJournalStore>() is { } importStore
                     ? new PortfolioOpeningBalanceQueue(sp.GetRequiredService<AutomatedJournalDraftIntakeService>(),
-                        sp.GetRequiredService<ConfigStore>(), importStore, sp.GetService<ContractSecurityMasterQueryService>(), sp.GetService<IFundAccountService>())
+                        sp.GetRequiredService<ConfigStore>(), importStore, sp.GetService<ContractSecurityMasterQueryService>(), sp.GetService<IFundAccountService>(),
+                        sp.GetService<Meridian.Contracts.SecurityMaster.ISecurityResolver>())
                     : null));
         services.TryAddSingleton(AutomatedJournalEvidencePolicy.Default);
         services.TryAddSingleton(sp =>
@@ -1413,7 +1431,8 @@ public static class WorkstationServiceCollectionExtensions
                 sp.GetService<IManualJournalEntryWorkbenchService>(),
                 sp.GetService<IPrivateCapitalStore>(),
                 sp.GetService<Meridian.Contracts.Banking.IBankTransactionSource>(),
-                sp.GetService<Meridian.FinancialOperations.FundAdministration.IDistributionRegister>());
+                sp.GetService<Meridian.FinancialOperations.FundAdministration.IDistributionRegister>(),
+                journalStore);
         });
         // Durable ledger and reporting-evidence services are present only when persistence-backed
         // storage is configured. Resolve them optionally so lightweight hosts still compose; when

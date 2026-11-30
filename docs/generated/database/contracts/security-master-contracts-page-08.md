@@ -2,11 +2,129 @@
 
 # `security-master-contracts` data objects - page 8 of 8
 
-Objects 561-607 of 607. References crossing pages remain available in the dependency manifest.
+Objects 561-631 of 631. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% security-master-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_SecurityMaster_SecurityTermsLegacyEventClassifier["SecurityTermsLegacyEventClassifier"] {
+        +IReadOnlyList~string~ ShapeRuleModules
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityTermsProjectionChildRowsDto["SecurityTermsProjectionChildRowsDto"] {
+        +IReadOnlyList~IReadOnlyDictionary~string__JsonElement~~ Rows
+        +string TableName
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityTermsProjectionKind["SecurityTermsProjectionKind"] {
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityTermsProjectionReadDto["SecurityTermsProjectionReadDto"] {
+        +string AssetClass
+        +IReadOnlyList~SecurityTermsProjectionChildRowsDto~ ChildTables
+        +IReadOnlyDictionary~string__JsonElement~ Columns
+        +IReadOnlyList~SecurityTermsProjectionSatelliteRowDto~ SatelliteTables
+        +Guid SecurityId
+        +string TableName
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityTermsProjectionReadJsonContext["SecurityTermsProjectionReadJsonContext"] {
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityTermsProjectionSatelliteRowDto["SecurityTermsProjectionSatelliteRowDto"] {
+        +IReadOnlyDictionary~string__JsonElement~? Row
+        +string TableName
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityTermsUpgradeKind["SecurityTermsUpgradeKind"] {
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityTermsValidTime["SecurityTermsValidTime"] {
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityTermsValidTimeSegment["SecurityTermsValidTimeSegment"] {
+        +SecurityEconomicDefinitionRecord Definition
+        +DateTimeOffset RecordedAt
+        +Guid SecurityId
+        +long StreamVersion
+        +DateTimeOffset ValidFrom
+        +DateTimeOffset? ValidTo
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityUnderlyingGraphDto["SecurityUnderlyingGraphDto"] {
+        +DateTimeOffset AsOfUtc
+        +IReadOnlyList~SecurityUnderlyingLinkDto~ Dependents
+        +IReadOnlyList~string~ Gaps
+        +Guid SecurityId
+        +IReadOnlyList~SecurityUnderlyingLinkDto~ Underlyings
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityUnderlyingLinkDeriver["SecurityUnderlyingLinkDeriver"] {
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityUnderlyingLinkDto["SecurityUnderlyingLinkDto"] {
+        +DateTimeOffset CreatedAt
+        +string CreatedBy
+        +Guid LinkId
+        +string? Notes
+        +string? Reference
+        +SecurityUnderlyingRole Role
+        +Guid SecurityId
+        +SecurityUnderlyingLinkSource Source
+        +Guid? UnderlyingSecurityId
+        +DateTimeOffset ValidFrom
+        +DateTimeOffset? ValidTo
+        +decimal? Weight
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityUnderlyingLinkSource["SecurityUnderlyingLinkSource"] {
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityUnderlyingRole["SecurityUnderlyingRole"] {
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityValidTimeAssertion["SecurityValidTimeAssertion"] {
+        +DateTimeOffset RecordedAt
+        +long StreamVersion
+        +long? SupersededByStreamVersion
+        +DateTimeOffset ValidFrom
+        +DateTimeOffset? ValidTo
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityValidationGateResultDto["SecurityValidationGateResultDto"] {
+        +bool IsBlocked
+        +bool IsResolved
+        +SecurityValidationReportDto Report
+        +Guid? SecurityId
+        +SecurityValidationSnapshotDto? Snapshot
+        +string? Symbol
+        +SecurityValidationWorkflowDto Workflow
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityValidationIssueDto["SecurityValidationIssueDto"] {
+        +IReadOnlyList~string~ AffectedFields
+        +string Code
+        +IReadOnlyList~SecurityEvidenceLinkDto~ EvidenceLinks
+        +string Message
+        +SecurityValidationSeverityDto Severity
+        +string SuggestedAction
+        +string Title
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityValidationReportDto["SecurityValidationReportDto"] {
+        +int CriticalIssueCount
+        +int ErrorIssueCount
+        +DateTimeOffset EvaluatedAtUtc
+        +bool HasBlockingIssues
+        +IReadOnlyList~SecurityValidationIssueDto~ Issues
+        +string Scope
+        +Guid? SecurityId
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityValidationSeverityDto["SecurityValidationSeverityDto"] {
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityValidationSnapshotDto["SecurityValidationSnapshotDto"] {
+        +string? Actor
+        +IReadOnlyList~SecurityEvidenceLinkDto~ EvidenceLinks
+        +string Reason
+        +DateTimeOffset RecordedAtUtc
+        +SecurityValidationReportDto Report
+        +string ReportHashSha256
+        +string Scope
+        +Guid? SecurityId
+        +Guid SnapshotId
+        +SecurityValidationWorkflowDto Workflow
+        +string? WorkflowReference
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityValidationSnapshotRequestDto["SecurityValidationSnapshotRequestDto"] {
+        +string? Actor
+        +IReadOnlyList~SecurityEvidenceLinkDto~ EvidenceLinks
+        +string Reason
+        +SecurityValidationWorkflowDto Workflow
+        +string? WorkflowReference
+    }
     class Meridian_Contracts_SecurityMaster_SecurityValidationWorkflowDto["SecurityValidationWorkflowDto"] {
     }
     class Meridian_Contracts_SecurityMaster_SecurityValuationAccountingTreatment["SecurityValuationAccountingTreatment"] {
@@ -56,6 +174,10 @@ classDiagram
         +string ModelVersion
         +SecurityValuationObservability Observability
         +DateTimeOffset? ObservedAsOf
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityVanillaSwapProfile["SecurityVanillaSwapProfile"] {
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityVersionedScalarTerms["SecurityVersionedScalarTerms"] {
     }
     class Meridian_Contracts_SecurityMaster_SecurityVersionedTermDecoding["SecurityVersionedTermDecoding"] {
         +bool ProfileGoverned
@@ -170,6 +292,11 @@ classDiagram
         +decimal? InflationBaseIndexValue
         +string? InflationIndex
         +decimal? InflationIndexRatio
+    }
+    class Meridian_Contracts_SecurityMaster_StructuredCashFlowTermsPeriod["StructuredCashFlowTermsPeriod"] {
+        +long StreamVersion
+        +DateTimeOffset ValidFrom
+        +DateTimeOffset? ValidTo
     }
     class Meridian_Contracts_SecurityMaster_StructuredCashFlowTermsResolver["StructuredCashFlowTermsResolver"] {
     }
@@ -367,6 +494,19 @@ classDiagram
         +DateTimeOffset ValidFrom
         +DateTimeOffset? ValidTo
     }
+    Meridian_Contracts_SecurityMaster_SecurityTermsProjectionReadDto --> Meridian_Contracts_SecurityMaster_SecurityTermsProjectionChildRowsDto
+    Meridian_Contracts_SecurityMaster_SecurityTermsProjectionReadDto --> Meridian_Contracts_SecurityMaster_SecurityTermsProjectionSatelliteRowDto
+    Meridian_Contracts_SecurityMaster_SecurityUnderlyingGraphDto --> Meridian_Contracts_SecurityMaster_SecurityUnderlyingLinkDto
+    Meridian_Contracts_SecurityMaster_SecurityUnderlyingLinkDto --> Meridian_Contracts_SecurityMaster_SecurityUnderlyingLinkSource
+    Meridian_Contracts_SecurityMaster_SecurityUnderlyingLinkDto --> Meridian_Contracts_SecurityMaster_SecurityUnderlyingRole
+    Meridian_Contracts_SecurityMaster_SecurityValidationGateResultDto --> Meridian_Contracts_SecurityMaster_SecurityValidationReportDto
+    Meridian_Contracts_SecurityMaster_SecurityValidationGateResultDto --> Meridian_Contracts_SecurityMaster_SecurityValidationSnapshotDto
+    Meridian_Contracts_SecurityMaster_SecurityValidationGateResultDto --> Meridian_Contracts_SecurityMaster_SecurityValidationWorkflowDto
+    Meridian_Contracts_SecurityMaster_SecurityValidationIssueDto --> Meridian_Contracts_SecurityMaster_SecurityValidationSeverityDto
+    Meridian_Contracts_SecurityMaster_SecurityValidationReportDto --> Meridian_Contracts_SecurityMaster_SecurityValidationIssueDto
+    Meridian_Contracts_SecurityMaster_SecurityValidationSnapshotDto --> Meridian_Contracts_SecurityMaster_SecurityValidationReportDto
+    Meridian_Contracts_SecurityMaster_SecurityValidationSnapshotDto --> Meridian_Contracts_SecurityMaster_SecurityValidationWorkflowDto
+    Meridian_Contracts_SecurityMaster_SecurityValidationSnapshotRequestDto --> Meridian_Contracts_SecurityMaster_SecurityValidationWorkflowDto
     Meridian_Contracts_SecurityMaster_SecurityValuationRequest --> Meridian_Contracts_SecurityMaster_SecurityValuationCurveInput
     Meridian_Contracts_SecurityMaster_SecurityValuationRequest --> Meridian_Contracts_SecurityMaster_SecurityValuationModelKind
     Meridian_Contracts_SecurityMaster_SecurityValuationResult --> Meridian_Contracts_SecurityMaster_SecurityValuationBlockerDto
@@ -383,6 +523,7 @@ classDiagram
     Meridian_Contracts_SecurityMaster_StructuredCashFlowProjectionDto --> Meridian_Contracts_SecurityMaster_StructuredCashFlowSourceKind
     Meridian_Contracts_SecurityMaster_StructuredCashFlowProjectionDto --> Meridian_Contracts_SecurityMaster_StructuredCashFlowStaleness
     Meridian_Contracts_SecurityMaster_StructuredCashFlowProjectionDto --> Meridian_Contracts_SecurityMaster_StructuredCashFlowTerms
+    Meridian_Contracts_SecurityMaster_StructuredCashFlowProjectionDto --> Meridian_Contracts_SecurityMaster_StructuredCashFlowTermsPeriod
     Meridian_Contracts_SecurityMaster_StructuredCashFlowProjectionDto --> Meridian_Contracts_SecurityMaster_StructuredFactorScheduleEntry
     Meridian_Contracts_SecurityMaster_StructuredCashFlowScheduleEntry --> Meridian_Contracts_SecurityMaster_StructuredCashFlowInterestSegment
     Meridian_Contracts_SecurityMaster_StructuredCashFlowScheduleEvidence --> Meridian_Contracts_SecurityMaster_StructuredCashFlowCalendarEvidence

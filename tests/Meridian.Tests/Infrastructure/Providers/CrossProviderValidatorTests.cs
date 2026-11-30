@@ -2,7 +2,7 @@ using FluentAssertions;
 using Meridian.Contracts.Domain.Models;
 using Meridian.Core.Config;
 using Meridian.Infrastructure.Adapters.Core;
-using Moq;
+using NSubstitute;
 using Serilog;
 using Xunit;
 
@@ -29,14 +29,14 @@ public sealed class CrossProviderValidatorTests
 
     private static CrossProviderValidator Create(CrossProviderTolerancePolicy? policy)
     {
-        var source = new Mock<IHistoricalDataProvider>();
-        source.Setup(p => p.Name).Returns("stooq");
-        var comparison = new Mock<IHistoricalDataProvider>();
-        comparison.Setup(p => p.Name).Returns("tiingo");
-        comparison.Setup(p => p.GetDailyBarsAsync("SPY", It.IsAny<DateOnly?>(), It.IsAny<DateOnly?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(Bars("tiingo", 1.003m)); // every close 0.3% higher
+        var source = Substitute.For<IHistoricalDataProvider>();
+        source.Name.Returns("stooq");
+        var comparison = Substitute.For<IHistoricalDataProvider>();
+        comparison.Name.Returns("tiingo");
+        comparison.GetDailyBarsAsync("SPY", Arg.Any<DateOnly?>(), Arg.Any<DateOnly?>(), Arg.Any<CancellationToken>())
+            .Returns(Bars("tiingo", 1.003m)); // every close 0.3% higher
         return new CrossProviderValidator(
-            [source.Object, comparison.Object],
+            [source, comparison],
             (symbol, _, _) => Task.FromResult(symbol),
             Log.Logger,
             policy is null ? null : () => policy);

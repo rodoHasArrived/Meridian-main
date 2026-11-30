@@ -3,7 +3,7 @@ using Meridian.Contracts.FundStructure;
 using Meridian.Ledger;
 using Meridian.Storage.FundStructure;
 using Meridian.Storage.Ledger;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Tests.Application;
 
@@ -23,16 +23,20 @@ public sealed class IntercompanyAgreementBatchAuthorityTests
             new("IC-1", "Bilateral loan", first, "Lender", second, "Borrower", IntercompanyAgreementTypeDto.Loan,
                 "USD", new(2026, 1, 1)), Guid.NewGuid(), new string('a', 64), ["preparer"], "preparer", "reviewer", start, "approved");
         var state = new IntercompanyAgreementStoreState(agreementId, 1, [], [revision], [], []);
-        var lease = new Mock<IIntercompanyAgreementPostingLease>(MockBehavior.Strict);
-        lease.SetupGet(item => item.Agreements).Returns([state]);
-        lease.Setup(item => item.GetLegalEntityAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Guid id, CancellationToken _) => new LegalEntitySummaryDto(id, LegalEntityTypeDto.Fund,
-                id.ToString("N"), "Entity", "US", "USD", true, start, null));
-        lease.Setup(item => item.DisposeAsync()).Returns(ValueTask.CompletedTask);
-        var store = new Mock<IIntercompanyAgreementStore>(MockBehavior.Strict);
-        store.Setup(item => item.AcquirePostingLeaseAsync("tenant", It.Is<IReadOnlyList<Guid>>(ids => ids.Count == 1 && ids[0] == agreementId),
-            It.IsAny<CancellationToken>())).ReturnsAsync(lease.Object);
-        var authority = new PostgresIntercompanyAgreementPostingAuthority(store.Object);
+        var lease = Substitute.For<IIntercompanyAgreementPostingLease>();
+        lease.Agreements.Returns([state]);
+        lease.GetLegalEntityAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo =>
+            {
+                var id = callInfo.ArgAt<Guid>(0);
+                return new LegalEntitySummaryDto(id, LegalEntityTypeDto.Fund,
+                id.ToString("N"), "Entity", "US", "USD", true, start, null);
+            });
+        lease.DisposeAsync().Returns(ValueTask.CompletedTask);
+        var store = Substitute.For<IIntercompanyAgreementStore>();
+        store.AcquirePostingLeaseAsync("tenant", Arg.Is<IReadOnlyList<Guid>>(ids => ids.Count == 1 && ids[0] == agreementId),
+            Arg.Any<CancellationToken>()).Returns(lease);
+        var authority = new PostgresIntercompanyAgreementPostingAuthority(store);
         IntercompanyAgreementPostingRequest[] requests =
         [
             new("tenant", first, date, "USD", [new(agreementId, 1, first, second, "USD")], false),
@@ -43,10 +47,10 @@ public sealed class IntercompanyAgreementBatchAuthorityTests
         else
         {
             var retained = await authority.AcquireValidatedBatchLeaseAsync(requests);
-            lease.Verify(item => item.DisposeAsync(), Times.Never);
+            _ = lease.DidNotReceive().DisposeAsync();
             await retained.DisposeAsync();
         }
-        store.Verify(item => item.AcquirePostingLeaseAsync("tenant", It.IsAny<IReadOnlyList<Guid>>(), It.IsAny<CancellationToken>()), Times.Once);
-        lease.Verify(item => item.DisposeAsync(), Times.Once);
+        _ = store.Received(1).AcquirePostingLeaseAsync("tenant", Arg.Any<IReadOnlyList<Guid>>(), Arg.Any<CancellationToken>());
+        _ = lease.Received(1).DisposeAsync();
     }
 }

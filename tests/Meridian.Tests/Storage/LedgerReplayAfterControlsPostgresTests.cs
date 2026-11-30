@@ -9,8 +9,8 @@ using Meridian.Entities.FundStructure;
 using Meridian.Ledger;
 using Meridian.Storage.FundStructure;
 using Meridian.Storage.Ledger;
-using Moq;
 using Npgsql;
+using NSubstitute;
 
 namespace Meridian.Tests.Storage;
 
@@ -119,9 +119,9 @@ public sealed class LedgerReplayAfterControlsPostgresTests
                 var entity = new LegalEntitySummaryDto(entityId, LegalEntityTypeDto.Vehicle, "FIXTURE", "Synthetic replay entity",
                     "US", "USD", true, Formed, null);
                 var graph = new OrganizationStructureGraphDto([], [], [], [], [], [], [entity], [], [], [], [], []);
-                var structure = new Mock<IFundStructureService>();
-                structure.Setup(x => x.GetOrganizationStructureAsync(It.IsAny<OrganizationStructureQuery>(), It.IsAny<CancellationToken>())).ReturnsAsync(graph);
-                var lifecycle = new LifecycleLedgerPostingAuthority(structure.Object, history, () => null);
+                var structure = Substitute.For<IFundStructureService>();
+                structure.GetOrganizationStructureAsync(Arg.Any<OrganizationStructureQuery>(), Arg.Any<CancellationToken>()).Returns(graph);
+                var lifecycle = new LifecycleLedgerPostingAuthority(structure, history, () => null);
                 // This test exercises real lifecycle eligibility; intercompany policy is unrelated
                 // to its ordinary cash/equity fixture and receives an explicitly named test decision.
                 var store = new PostgresLedgerJournalStore(database.Options, new FixtureTenant(),

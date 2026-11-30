@@ -3,7 +3,7 @@ using Meridian.Application.SecurityMaster;
 using Meridian.Contracts.Workstation;
 using Meridian.FinancialOperations.OperationsContinuity;
 using Microsoft.Extensions.Options;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Tests.SecurityMaster.Workbench;
 
@@ -24,10 +24,7 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
         await harness.Service.Invoking(s => s.SubmitForApprovalAsync(Submit(revisionId, workflowId, submitter: "ops.submitter", reviewer: "OPS.DRAFTER")))
             .Should().ThrowAsync<ArgumentException>()
             .WithMessage("*drafted the revision*");
-        harness.Workflow.Verify(
-            w => w.SubmitForApprovalAsync(It.IsAny<Guid>(), It.IsAny<OperationsSubmitApprovalRequestDto>(), It.IsAny<CancellationToken>()),
-            Times.Never,
-            "the refusal comes before the approval gate is mutated");
+        _ = harness.Workflow.DidNotReceive().SubmitForApprovalAsync(Arg.Any<Guid>(), Arg.Any<OperationsSubmitApprovalRequestDto>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -36,9 +33,8 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
         var workflowId = Guid.NewGuid();
         var harness = new Harness(currentVersion: 2, workbenchOptions: IndependentReview(false));
         var revisionId = await harness.SeedRevisionAsync(SecurityMasterRevisionStateDto.Draft, actor: "ops.drafter");
-        harness.Workflow
-            .Setup(w => w.SubmitForApprovalAsync(workflowId, It.IsAny<OperationsSubmitApprovalRequestDto>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(SuccessTransition(newVersion: 3));
+        harness.Workflow.SubmitForApprovalAsync(workflowId, Arg.Any<OperationsSubmitApprovalRequestDto>(), Arg.Any<CancellationToken>())
+            .Returns(SuccessTransition(newVersion: 3));
 
         var result = await harness.Service.SubmitForApprovalAsync(Submit(revisionId, workflowId, submitter: "ops.submitter", reviewer: "ops.drafter"));
 
@@ -51,9 +47,8 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
         var workflowId = Guid.NewGuid();
         var harness = new Harness(currentVersion: 2, workbenchOptions: IndependentReview(true));
         var revisionId = await harness.SeedRevisionAsync(SecurityMasterRevisionStateDto.Draft, actor: "ops.drafter");
-        harness.Workflow
-            .Setup(w => w.SubmitForApprovalAsync(workflowId, It.IsAny<OperationsSubmitApprovalRequestDto>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(SuccessTransition(newVersion: 3));
+        harness.Workflow.SubmitForApprovalAsync(workflowId, Arg.Any<OperationsSubmitApprovalRequestDto>(), Arg.Any<CancellationToken>())
+            .Returns(SuccessTransition(newVersion: 3));
 
         var result = await harness.Service.SubmitForApprovalAsync(Submit(revisionId, workflowId, submitter: "ops.drafter", reviewer: "ops.reviewer"));
 
@@ -71,9 +66,7 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
         await harness.Service.Invoking(s => s.ApproveRevisionAsync(Approve(revisionId, workflowId, approver: "Ops.Analyst")))
             .Should().ThrowAsync<ArgumentException>()
             .WithMessage("*submitted the revision*");
-        harness.Workflow.Verify(
-            w => w.ApproveWorkflowAsync(It.IsAny<Guid>(), It.IsAny<OperationsApprovalDecisionRequestDto>(), It.IsAny<CancellationToken>()),
-            Times.Never);
+        _ = harness.Workflow.DidNotReceive().ApproveWorkflowAsync(Arg.Any<Guid>(), Arg.Any<OperationsApprovalDecisionRequestDto>(), Arg.Any<CancellationToken>());
         (await harness.Revisions.GetAsync(revisionId))!.State.Should().Be(SecurityMasterRevisionStateDto.Submitted);
     }
 
@@ -84,9 +77,8 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
         var harness = new Harness(currentVersion: 4, workbenchOptions: IndependentReview(true));
         var revisionId = await harness.SeedRevisionAsync(
             SecurityMasterRevisionStateDto.Submitted, actor: "ops.analyst", workflowId: workflowId);
-        harness.Workflow
-            .Setup(w => w.ApproveWorkflowAsync(workflowId, It.IsAny<OperationsApprovalDecisionRequestDto>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(SuccessTransition(newVersion: 5));
+        harness.Workflow.ApproveWorkflowAsync(workflowId, Arg.Any<OperationsApprovalDecisionRequestDto>(), Arg.Any<CancellationToken>())
+            .Returns(SuccessTransition(newVersion: 5));
 
         var result = await harness.Service.ApproveRevisionAsync(Approve(revisionId, workflowId, approver: "ops.reviewer"));
 
@@ -100,9 +92,8 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
         var harness = new Harness(currentVersion: 4, workbenchOptions: IndependentReview(false));
         var revisionId = await harness.SeedRevisionAsync(
             SecurityMasterRevisionStateDto.Submitted, actor: "ops.analyst", workflowId: workflowId);
-        harness.Workflow
-            .Setup(w => w.ApproveWorkflowAsync(workflowId, It.IsAny<OperationsApprovalDecisionRequestDto>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(SuccessTransition(newVersion: 5));
+        harness.Workflow.ApproveWorkflowAsync(workflowId, Arg.Any<OperationsApprovalDecisionRequestDto>(), Arg.Any<CancellationToken>())
+            .Returns(SuccessTransition(newVersion: 5));
 
         var result = await harness.Service.ApproveRevisionAsync(Approve(revisionId, workflowId, approver: "ops.analyst"));
 
@@ -135,19 +126,20 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task InstitutionalProfile_StillLetsAnIndependentReviewerApprove(bool byProductionComposition)
+    public async Task InstitutionalProfile_IndependentReviewerStillNeedsCurrentImpactEvidence(bool byProductionComposition)
     {
         var workflowId = Guid.NewGuid();
         var harness = new Harness(currentVersion: 4, governanceRequirements: GovernanceRequirementsFor.Institutional(byProductionComposition));
         var revisionId = await harness.SeedRevisionAsync(
             SecurityMasterRevisionStateDto.Submitted, actor: "ops.analyst", workflowId: workflowId);
-        harness.Workflow
-            .Setup(w => w.ApproveWorkflowAsync(workflowId, It.IsAny<OperationsApprovalDecisionRequestDto>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(SuccessTransition(newVersion: 5));
+        harness.Workflow.ApproveWorkflowAsync(workflowId, Arg.Any<OperationsApprovalDecisionRequestDto>(), Arg.Any<CancellationToken>())
+            .Returns(SuccessTransition(newVersion: 5));
 
-        var result = await harness.Service.ApproveRevisionAsync(Approve(revisionId, workflowId, approver: "ops.reviewer"));
-
-        result.State.Should().Be(SecurityMasterRevisionStateDto.Approved, "the profile requires independence, not a dead end");
+        await harness.Service.Invoking(service => service.ApproveRevisionAsync(Approve(revisionId, workflowId, approver: "ops.reviewer")))
+            .Should().ThrowAsync<SecurityMasterImpactPreviewException>().Where(error => error.Code == "ImpactReceiptRequired");
+        _ = harness.Workflow.DidNotReceive().ApproveWorkflowAsync(Arg.Any<Guid>(),
+            Arg.Any<OperationsApprovalDecisionRequestDto>(), Arg.Any<CancellationToken>());
+        (await harness.Revisions.GetAsync(revisionId))!.State.Should().Be(SecurityMasterRevisionStateDto.Submitted);
     }
 
     [Fact]
@@ -207,9 +199,9 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
 
     private static IOptionsMonitor<SecurityMasterWorkbenchOptions> IndependentReview(bool required)
     {
-        var monitor = new Mock<IOptionsMonitor<SecurityMasterWorkbenchOptions>>();
-        monitor.Setup(m => m.CurrentValue).Returns(new SecurityMasterWorkbenchOptions { RequireIndependentReviewer = required });
-        return monitor.Object;
+        var monitor = Substitute.For<IOptionsMonitor<SecurityMasterWorkbenchOptions>>();
+        monitor.CurrentValue.Returns(new SecurityMasterWorkbenchOptions { RequireIndependentReviewer = required });
+        return monitor;
     }
 
     private static SubmitSecurityMasterRevisionRequest Submit(Guid revisionId, Guid workflowId, string submitter, string reviewer)

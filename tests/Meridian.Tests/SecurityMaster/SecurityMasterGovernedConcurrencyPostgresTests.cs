@@ -7,8 +7,8 @@ using Meridian.FinancialOperations.OperationsContinuity;
 using Meridian.ReferenceData.SecurityMaster;
 using Meridian.Storage.SecurityMaster;
 using Microsoft.Extensions.Logging.Abstractions;
-using Moq;
 using Npgsql;
+using NSubstitute;
 
 namespace Meridian.Tests.SecurityMaster;
 
@@ -172,12 +172,19 @@ public sealed partial class SecurityMasterGovernedConcurrencyPostgresTests(Secur
     private ISecurityMasterRevisionStore RevisionProxy(
         Func<Guid, string, string, DateTimeOffset, string, string?, SecurityMasterRevisionFieldValue?, CancellationToken, Task<SecurityMasterRevisionRecord>> create)
     {
-        var mock = new Mock<ISecurityMasterRevisionStore>(MockBehavior.Strict);
-        mock.As<ISecurityMasterMutationParticipant>().SetupGet(s => s.MutationOptions).Returns(fixture.Options);
-        mock.Setup(s => s.CreateDraftAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(),
-            It.IsAny<DateTimeOffset>(), It.IsAny<string>(), It.IsAny<string?>(),
-            It.IsAny<SecurityMasterRevisionFieldValue?>(), It.IsAny<CancellationToken>())).Returns(create);
-        return mock.Object;
+        var mock = Substitute.For<ISecurityMasterRevisionStore, ISecurityMasterMutationParticipant>();
+        ((ISecurityMasterMutationParticipant)mock).MutationOptions.Returns(fixture.Options);
+        mock.CreateDraftAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<string>(),
+            Arg.Any<DateTimeOffset>(), Arg.Any<string>(), Arg.Any<string?>(),
+            Arg.Any<SecurityMasterRevisionFieldValue?>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo => create(
+                callInfo.ArgAt<Guid>(0), callInfo.ArgAt<string>(1), callInfo.ArgAt<string>(2), callInfo.ArgAt<DateTimeOffset>(3),
+                callInfo.ArgAt<string>(4), callInfo.ArgAt<string?>(5), callInfo.ArgAt<SecurityMasterRevisionFieldValue?>(6),
+                callInfo.ArgAt<CancellationToken>(7)));
+        // The per-field staging guard (review P5/D1) reads open revisions before staging.
+        mock.ListBySecurityAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(Array.Empty<SecurityMasterRevisionRecord>());
+        return mock;
     }
 
     private SecurityMasterWorkbenchCommandService Service(Guid id, Func<Task>? beforeValidation = null,
@@ -185,9 +192,9 @@ public sealed partial class SecurityMasterGovernedConcurrencyPostgresTests(Secur
         IOperationsContinuityWorkflowService? approvalWorkflow = null, SecurityMasterOptions? options = null)
     {
         options ??= fixture.Options;
-        var query = new Mock<ISecurityMasterWorkbenchQueryService>();
-        query.Setup(q => q.GetInstrumentPassportAsync(id, It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .Returns(async () =>
+        var query = Substitute.For<ISecurityMasterWorkbenchQueryService>();
+        query.GetInstrumentPassportAsync(id, Arg.Any<string?>(), Arg.Any<CancellationToken>())
+            .Returns(async _ =>
             {
                 if (beforeValidation is not null)
                     await beforeValidation();
@@ -196,9 +203,8 @@ public sealed partial class SecurityMasterGovernedConcurrencyPostgresTests(Secur
                         null, null, null, null, null, null, null, null, null, null),
                     null!, [], [], [], null!, null!, null!, DateTimeOffset.UtcNow);
             });
-        var projection = new Mock<ISecurityMasterStore>();
-        projection.Setup(p => p.GetProjectionAsync(id, It.IsAny<CancellationToken>())).ReturnsAsync(
-            new SecurityProjectionRecord(id, "CustomAsset", SecurityStatusDto.Active, "Dated asset", "USD", "InternalCode", id.ToString("N"),
+        var projection = Substitute.For<ISecurityMasterStore>();
+        projection.GetProjectionAsync(id, Arg.Any<CancellationToken>()).Returns(new SecurityProjectionRecord(id, "CustomAsset", SecurityStatusDto.Active, "Dated asset", "USD", "InternalCode", id.ToString("N"),
                 JsonSerializer.SerializeToElement(new { displayName = "Dated asset", currency = "USD" }),
                 JsonSerializer.SerializeToElement(new
                 {
@@ -215,11 +221,11 @@ public sealed partial class SecurityMasterGovernedConcurrencyPostgresTests(Secur
             [], ["Active"], [], [new("startDate", "endDate", "PF_DATE_ORDER", "startDate must be on or before endDate.")],
             new DateOnly(2026, 1, 1), null, "governance", DateTimeOffset.UtcNow, "test");
         return new SecurityMasterWorkbenchCommandService(new PostgresSecurityMasterEventStore(options),
-            new PostgresOperatorOverridesStore(options), Mock.Of<ISecurityMasterConflictAuthorityPolicy>(),
-            Mock.Of<ISecurityMasterConflictService>(), query.Object, approvalWorkflow ?? Mock.Of<IOperationsContinuityWorkflowService>(),
-            revisions ?? new PostgresSecurityMasterRevisionStore(options), Mock.Of<IPeriodAwareRestatementResolver>(),
-            Mock.Of<IAffectedLedgerBookResolver>(), [], NullLogger<SecurityMasterWorkbenchCommandService>.Instance,
-            fieldProvenance: fieldProvenance, projectionStore: projection.Object,
+            new PostgresOperatorOverridesStore(options), Substitute.For<ISecurityMasterConflictAuthorityPolicy>(),
+            Substitute.For<ISecurityMasterConflictService>(), query, approvalWorkflow ?? Substitute.For<IOperationsContinuityWorkflowService>(),
+            revisions ?? new PostgresSecurityMasterRevisionStore(options), Substitute.For<IPeriodAwareRestatementResolver>(),
+            Substitute.For<IAffectedLedgerBookResolver>(), [], NullLogger<SecurityMasterWorkbenchCommandService>.Instance,
+            fieldProvenance: fieldProvenance, projectionStore: projection,
             assetProfileCatalog: new StaticSecurityAssetProfileCatalog([profile]));
     }
 

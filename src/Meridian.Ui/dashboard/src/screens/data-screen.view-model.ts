@@ -102,7 +102,7 @@ import type {
   ProviderSetupResult
 } from "@/types";
 
-import { formatCount, formatDecimal, formatTimestamp } from "@/lib/format";
+import { formatCount, formatDecimal, formatTimestamp, VALUE_STATE_LABELS } from "@/lib/format";
 export {
   DATA_BACKFILL_ROUTE_FOCUS_CARD_ID,
   buildDataLoadingState,
@@ -913,8 +913,7 @@ export function useDataViewModel(
   pathname: string,
   services: BackfillTriggerServices = defaultBackfillServices,
   providerSetupLifecycle: ProviderSetupLifecycleServices = defaultProviderSetupLifecycle,
-  providerEvidence: DataOperationsProviderEvidence = {},
-  operatorIdentity: string | null = null
+  providerEvidence: DataOperationsProviderEvidence = {}
 ) {
   const [selectedProviderId, setSelectedProviderId] = useState<string | null>(null);
   const [selectedProviderTab, setSelectedProviderTab] = useState<DataOperationsProviderTabId>("overview");
@@ -1692,7 +1691,7 @@ export function useDataViewModel(
 
     try {
       const result = await workstationApi.createPlaidLinkToken({
-        ...(operatorIdentity ? { userId: operatorIdentity } : {}),
+        // No userId: the link-token route uses the authenticated session actor.
         clientName: "Meridian",
         language: "en",
         countryCodes: ["US"],
@@ -1717,8 +1716,8 @@ export function useDataViewModel(
         publicToken: linkResult.publicToken,
         institutionId: linkResult.metadata.institution?.institution_id ?? selectedInstitution.institutionId,
         institutionName: linkResult.metadata.institution?.name ?? selectedInstitution.name,
-        accounts: buildPlaidAccountLinkRequests(linkResult.metadata),
-        ...(operatorIdentity ? { requestedBy: operatorIdentity } : {})
+        accounts: buildPlaidAccountLinkRequests(linkResult.metadata)
+        // No requestedBy: the exchange route uses the authenticated session actor.
       });
       if (plaidLinkTokenRevisionRef.current !== revision) {
         return;
@@ -1739,7 +1738,7 @@ export function useDataViewModel(
       ));
       setPlaidLinkTokenPhase("error");
     }
-  }, [operatorIdentity, plaidInstitutionResults, selectedPlaidInstitutionId]);
+  }, [plaidInstitutionResults, selectedPlaidInstitutionId]);
 
   function buildPlaidAccountLinkRequests(metadata: PlaidLinkSuccessMetadata) {
     return (metadata.accounts ?? []).map((account) => ({
@@ -2968,8 +2967,8 @@ function buildProviderSummaryCards(
   if (!detail) {
     return [
       { id: "health", label: "Connection Health", value: "No provider", detail: "Add or select a provider.", tone: "warning" },
-      { id: "credentials", label: "Credential State", value: "Unavailable", detail: "No credential record loaded.", tone: "warning" },
-      { id: "verification", label: "Verification State", value: "Unavailable", detail: "Verification needs a provider row.", tone: "warning" },
+      { id: "credentials", label: "Credential State", value: VALUE_STATE_LABELS.unavailable, detail: "No credential record loaded.", tone: "warning" },
+      { id: "verification", label: "Verification State", value: VALUE_STATE_LABELS.unavailable, detail: "Verification needs a provider row.", tone: "warning" },
       { id: "latency", label: "Latency / Last Response", value: "Not reported", detail: "No response evidence loaded.", tone: "default" },
       { id: "workflows", label: "Affected Workflows", value: "None", detail: "No downstream workflow impact loaded.", tone: "default" },
       { id: "action", label: "Recommended Action", value: "Add provider", detail: "Configure a provider before routing workflows.", tone: "warning" }

@@ -3,8 +3,8 @@ using Meridian.Contracts.Ledger;
 using Meridian.FinancialOperations.Consolidation;
 using Meridian.FinancialOperations.Ledger;
 using Meridian.Storage.Ledger;
-using Moq;
 using Npgsql;
+using NSubstitute;
 
 namespace Meridian.Tests.Storage;
 
@@ -16,7 +16,7 @@ public sealed class ConsolidationBookCreationTests
         var rows = new List<LedgerBookRecord>();
         var store = Memory(rows);
         var validator = new ConsolidationBookPolicyValidator(new AccountingPolicyService());
-        var service = new PostgresLedgerBookService(store.Object, consolidationPolicies: validator);
+        var service = new PostgresLedgerBookService(store, consolidationPolicies: validator);
         var root = Guid.NewGuid();
         var oldBook = await service.CreateBookAsync(Request(root, "Old reporting"));
         var newBook = await service.CreateBookAsync(Request(root, "New reporting"));
@@ -30,16 +30,16 @@ public sealed class ConsolidationBookCreationTests
     public async Task MissingPolicyAuthorityCannotCreateAdditionalReportingBook()
     {
         var store = Memory([]);
-        var service = new PostgresLedgerBookService(store.Object);
+        var service = new PostgresLedgerBookService(store);
         await Assert.ThrowsAsync<LedgerBookValidationException>(() => service.CreateBookAsync(Request(Guid.NewGuid(), "Unverified reporting")));
-        store.Verify(x => x.SaveLedgerBookAsync(It.IsAny<LedgerBookRecord>(), It.IsAny<CancellationToken>()), Times.Never);
+        _ = store.DidNotReceive().SaveLedgerBookAsync(Arg.Any<LedgerBookRecord>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
     public async Task OrdinaryEntityPrimaryBookRetainsOriginalScopeIdempotence()
     {
         var rows = new List<LedgerBookRecord>();
-        var service = new PostgresLedgerBookService(Memory(rows).Object);
+        var service = new PostgresLedgerBookService(Memory(rows));
         var entity = Guid.NewGuid();
         var request = new CreateLedgerBookRequest("fund", entity, FundStructureNodeKindDto.Entity, "Entity primary", "USD");
         var first = await service.CreateBookAsync(request);
@@ -71,13 +71,13 @@ public sealed class ConsolidationBookCreationTests
 
     private static CreateLedgerBookRequest Request(Guid root, string name)
         => new("fund", root, FundStructureNodeKindDto.Fund, name, "USD", AccountingPolicyId: "consolidation-v2", AccountingPolicyVersion: "w10-v2");
-    private static Mock<ILedgerJournalStore> Memory(List<LedgerBookRecord> rows)
+    private static ILedgerJournalStore Memory(List<LedgerBookRecord> rows)
     {
-        var store = new Mock<ILedgerJournalStore>(MockBehavior.Strict);
-        store.Setup(x => x.ListLedgerBooksAsync(It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<FundStructureNodeKindDto?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((string? fund, Guid? node, FundStructureNodeKindDto? kind, CancellationToken _) => (IReadOnlyList<LedgerBookRecord>)rows.Where(x => x.FundProfileId == fund && x.FundStructureNodeId == node && x.FundStructureNodeKind == kind).ToArray());
-        store.Setup(x => x.SaveLedgerBookAsync(It.IsAny<LedgerBookRecord>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((LedgerBookRecord book, CancellationToken _) => { rows.Add(book); return book; });
+        var store = Substitute.For<ILedgerJournalStore>();
+        store.ListLedgerBooksAsync(Arg.Any<string?>(), Arg.Any<Guid?>(), Arg.Any<FundStructureNodeKindDto?>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo => { var fund = callInfo.ArgAt<string?>(0); var node = callInfo.ArgAt<Guid?>(1); var kind = callInfo.ArgAt<FundStructureNodeKindDto?>(2); return (IReadOnlyList<LedgerBookRecord>)rows.Where(x => x.FundProfileId == fund && x.FundStructureNodeId == node && x.FundStructureNodeKind == kind).ToArray(); });
+        store.SaveLedgerBookAsync(Arg.Any<LedgerBookRecord>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo => { var book = callInfo.ArgAt<LedgerBookRecord>(0); rows.Add(book); return book; });
         return store;
     }
 }

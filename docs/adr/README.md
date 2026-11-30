@@ -12,7 +12,7 @@ Active architectural decisions are routed through:
 
 Historical ADRs 001–016 were migrated to the archive during the documentation rebuild. The
 eleven historical records still referenced by source attributes are available in the
-[local ADR archive](../../archive/docs/adr/README.md), with their original decision status,
+[local ADR archive](historical/README.md), with their original decision status,
 date, and pinned provenance. Other historical records remain available in the complete snapshot:
 
 - [ADR archive index](https://github.com/rodoHasArrived/Meridian-main/blob/8a420730765d99de02c2ac4e9ba6cea062987f9b/archive/docs/adr/README.md)
@@ -41,6 +41,8 @@ record at its stated date.
 | [030: Periodic Compounding of Governed Intercompany Interest](030-intercompany-interest-compounding.md) | Proposed; first increment implemented (rule `intercompany-accrual-v3` compounding on posted accrued interest at each schedule period start, with coverage and staleness controls) |
 | [031: Opt-in, Reviewed Intercompany Accrual Schedules](031-intercompany-accrual-schedules.md) | Proposed; first increment implemented (maker-checker schedules per book and loan-interest profile, a background runner that drafts completed periods only, due-period preview and run-now) |
 | [032: Opt-in, Policy-Governed Close Blocking from Intercompany Balance Confirmation](032-intercompany-confirmation-close-policy.md) | Proposed; first increment implemented (maker-checker close policy per book naming which confirmation findings block close, the `intercompany-confirmation` close-readiness contributor that fails closed, and both workstations); `DEC-IC-CONFIRM-002` awaits owner acceptance |
+| [033: Entity Master as a Separate Bounded Context](033-entity-master-bounded-context.md) | Proposed; first increment implemented (entity_master schema and migration set, legal entities with unique LEI/CIK, valid-dated parent hierarchy and security issuer links, routes); ingest linking and consumer adoption remain |
+| [034: Bitemporal Security Master Terms](034-bitemporal-security-master-terms.md) | Proposed; valid-from stamped on every economic event and the `terms-as-of` bitemporal read implemented; consumer migration to period-correct reads remains |
 
 Use the [ADR template](_template.md) to author a new decision, retain its approval status, and
 separate existing implementation evidence from planned work.

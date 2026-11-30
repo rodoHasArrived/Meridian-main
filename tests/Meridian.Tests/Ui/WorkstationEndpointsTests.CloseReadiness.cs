@@ -7,7 +7,7 @@ using Meridian.FinancialOperations.OperationsContinuity;
 using Meridian.Identity.Auth;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Tests.Ui;
 
@@ -44,15 +44,15 @@ public sealed partial class WorkstationEndpointsTests
     [Fact]
     public async Task CloseReadinessRoute_MissingScopeReturnsBlockingProjection()
     {
-        var workflows = new Mock<IOperationsContinuityWorkflowService>(MockBehavior.Strict);
+        var workflows = Substitute.For<IOperationsContinuityWorkflowService>();
         await using var app = await CreateAppAsync(services => services.AddSingleton<IFinancialOperationsCommandCenterReadService>(
-            new FinancialOperationsCommandCenterReadService(workflows.Object)), currentUserPermissions: UserPermission.AdminMaintenance);
+            new FinancialOperationsCommandCenterReadService(workflows)), currentUserPermissions: UserPermission.AdminMaintenance);
         var response = await app.GetTestClient().GetAsync(UiApiRoutes.FinancialOperationsCommandCenter + "?fundProfileId=fund-alpha");
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         var payload = await response.Content.ReadFromJsonAsync<FinancialOperationsCommandCenterDto>(ServerJsonOptions);
         payload!.IsReadyToComplete.Should().BeFalse();
         payload.CloseReadiness!.Blockers.Should().Contain(b => b.Code == "close.scope.required");
-        workflows.VerifyNoOtherCalls();
+        workflows.ReceivedCalls().Should().BeEmpty();
     }
 
     [Fact]

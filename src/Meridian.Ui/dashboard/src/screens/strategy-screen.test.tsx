@@ -201,6 +201,23 @@ describe("StrategyScreen", () => {
     expect(api.getRunReviewPacket).toHaveBeenCalledWith("run-1");
   });
 
+  it("shows retained source-quality warnings for paper runs", async () => {
+    const packet = buildRunReviewPacket();
+    vi.mocked(api.getRunReviewPacket).mockResolvedValue({ ...packet, run: {
+      ...packet.run,
+      replayProvenance: { sourceMix: [], revisions: [], completedInputHashSha256: null,
+        dataQualityWarnings: [{ kind: "Unknown", message: "Fill source assessments were not retained.", affectedFillCount: 3, evidence: [] }] }
+    } });
+    const user = userEvent.setup();
+    renderWithRouter(<StrategyScreen data={twoRuns} />);
+
+    await user.click(screen.getAllByRole("button", { name: /open/i })[0]);
+
+    const assessment = await screen.findByRole("region", { name: "Replay data-quality assessment" });
+    expect(assessment).toHaveTextContent("Unknown source quality");
+    expect(assessment).toHaveTextContent("Affected fills: 3");
+  });
+
   it("shows replayed bar counts, verified revisions and the provider receipt together", async () => {
     const packet = buildRunReviewPacket();
     vi.mocked(api.getRunReviewPacket).mockResolvedValue({ ...packet, run: {
@@ -614,7 +631,7 @@ describe("StrategyScreen", () => {
     await user.click(screen.getByRole("button", { name: /compare 2 runs/i }));
 
     await waitFor(() => {
-      expect(screen.getAllByText("Unavailable").length).toBeGreaterThanOrEqual(2);
+      expect(screen.getAllByText("Not available").length).toBeGreaterThanOrEqual(2);
     });
   });
 
@@ -774,7 +791,7 @@ describe("StrategyScreen", () => {
       expect(screen.getAllByText("No position changes returned for this diff.").length).toBeGreaterThan(0);
     });
     expect(screen.getByRole("row", { name: "Inspect lookback parameter diff" }))
-      .toHaveTextContent(/lookback\s*Unavailable\s*Unavailable/);
+      .toHaveTextContent(/lookback\s*Not available\s*Not available/);
   });
 
   it("loads and displays promotion history when history button is clicked", async () => {

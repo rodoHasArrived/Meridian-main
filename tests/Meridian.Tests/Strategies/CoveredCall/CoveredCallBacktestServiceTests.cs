@@ -19,7 +19,7 @@ using Meridian.Ui.Shared.Services.CoveredCall;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
-using Moq;
+using NSubstitute;
 using Xunit;
 
 namespace Meridian.Tests.Strategies.CoveredCall;
@@ -62,26 +62,25 @@ public sealed class CoveredCallBacktestServiceTests
     public async Task Scenario_SameScopeEvidenceVaultAuthority_AllowsQueueAndDisposesManifest()
     {
         var manifestContent = new TrackingStream();
-        var evidenceStore = new Mock<IEvidenceArtifactStore>(MockBehavior.Strict);
-        evidenceStore
-            .Setup(store => store.TryOpenManifestByVaultIdAsync(
+        var evidenceStore = Substitute.For<IEvidenceArtifactStore>();
+        evidenceStore.TryOpenManifestByVaultIdAsync(
                 DefaultVaultId,
                 Scope.TenantId,
                 Scope.CompanyId,
-                It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new EvidenceManifestFile(
+                Arg.Any<CancellationToken>())
+            .Returns(new EvidenceManifestFile(
                 manifestContent,
                 "application/json",
                 "manifest.json",
                 DateTimeOffset.UtcNow));
-        var repository = new Mock<IStrategyRepository>(MockBehavior.Strict);
+        var repository = Substitute.For<IStrategyRepository>();
         var timeProvider = new CountingTimeProvider();
         using var cache = new MemoryCache(new MemoryCacheOptions());
         await using var service = CreateService(
             "unused-market-data",
-            repository.Object,
+            repository,
             cache,
-            evidenceStore.Object,
+            evidenceStore,
             timeProvider);
 
         var handle = await service.StartAsync(
@@ -97,18 +96,22 @@ public sealed class CoveredCallBacktestServiceTests
         timeProvider.UtcNowReadCount.Should().BeGreaterThan(0);
         (await service.GetStatusAsync(handle.RunId, Scope)).Should().Match<CoveredCallRunStatusDto>(
             status => status.Phase == "Queued");
-        repository.VerifyNoOtherCalls();
-        evidenceStore.VerifyAll();
+        repository.ReceivedCalls().Should().BeEmpty();
+        _ = evidenceStore.Received().TryOpenManifestByVaultIdAsync(
+            DefaultVaultId,
+            Scope.TenantId,
+            Scope.CompanyId,
+            Arg.Any<CancellationToken>());
     }
 
     [Fact]
     public async Task StartAsync_WithoutCanonicalVaultReference_FailsBeforeQueueOrDurableMutation()
     {
-        var evidenceStore = new Mock<IEvidenceArtifactStore>(MockBehavior.Strict);
+        var evidenceStore = Substitute.For<IEvidenceArtifactStore>();
 
         await AssertAuthorityFailureBeforeMutationAsync(
             CreateRequest(["evidence://strategy-runs/covered-call-overwrite"]),
-            evidenceStore.Object);
+            evidenceStore);
     }
 
     [Theory]
@@ -126,67 +129,68 @@ public sealed class CoveredCallBacktestServiceTests
     public async Task StartAsync_WithMalformedVaultReference_FailsBeforeQueueOrDurableMutation(
         string retainedEvidenceReference)
     {
-        var evidenceStore = new Mock<IEvidenceArtifactStore>(MockBehavior.Strict);
+        var evidenceStore = Substitute.For<IEvidenceArtifactStore>();
 
         await AssertAuthorityFailureBeforeMutationAsync(
             CreateRequest([retainedEvidenceReference]),
-            evidenceStore.Object);
+            evidenceStore);
     }
 
     [Fact]
     public async Task StartAsync_WhenCanonicalManifestIsMissing_FailsBeforeQueueOrDurableMutation()
     {
-        var evidenceStore = new Mock<IEvidenceArtifactStore>(MockBehavior.Strict);
-        evidenceStore
-            .Setup(store => store.TryOpenManifestByVaultIdAsync(
+        var evidenceStore = Substitute.For<IEvidenceArtifactStore>();
+        evidenceStore.TryOpenManifestByVaultIdAsync(
                 DefaultVaultId,
                 Scope.TenantId,
                 Scope.CompanyId,
-                It.IsAny<CancellationToken>()))
-            .ReturnsAsync((EvidenceManifestFile?)null);
+                Arg.Any<CancellationToken>())
+            .Returns((EvidenceManifestFile?)null);
 
-        await AssertAuthorityFailureBeforeMutationAsync(CreateRequest(), evidenceStore.Object);
+        await AssertAuthorityFailureBeforeMutationAsync(CreateRequest(), evidenceStore);
 
-        evidenceStore.VerifyAll();
+        _ = evidenceStore.Received().TryOpenManifestByVaultIdAsync(
+            DefaultVaultId,
+            Scope.TenantId,
+            Scope.CompanyId,
+            Arg.Any<CancellationToken>());
     }
 
     [Fact]
     public async Task StartAsync_WhenManifestExistsOnlyInForeignScope_FailsClosed()
     {
         var foreignContent = new TrackingStream();
-        var evidenceStore = new Mock<IEvidenceArtifactStore>(MockBehavior.Strict);
-        evidenceStore
-            .Setup(store => store.TryOpenManifestByVaultIdAsync(
+        var evidenceStore = Substitute.For<IEvidenceArtifactStore>();
+        evidenceStore.TryOpenManifestByVaultIdAsync(
                 DefaultVaultId,
                 Scope.TenantId,
                 Scope.CompanyId,
-                It.IsAny<CancellationToken>()))
-            .ReturnsAsync((EvidenceManifestFile?)null);
-        evidenceStore
-            .Setup(store => store.TryOpenManifestByVaultIdAsync(
+                Arg.Any<CancellationToken>())
+            .Returns((EvidenceManifestFile?)null);
+        evidenceStore.TryOpenManifestByVaultIdAsync(
                 DefaultVaultId,
                 "tenant-foreign",
                 "company-foreign",
-                It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new EvidenceManifestFile(
+                Arg.Any<CancellationToken>())
+            .Returns(new EvidenceManifestFile(
                 foreignContent,
                 "application/json",
                 "manifest.json",
                 DateTimeOffset.UtcNow));
 
-        await AssertAuthorityFailureBeforeMutationAsync(CreateRequest(), evidenceStore.Object);
+        await AssertAuthorityFailureBeforeMutationAsync(CreateRequest(), evidenceStore);
 
         foreignContent.IsDisposed.Should().BeFalse("foreign-scope evidence must never be opened");
-        evidenceStore.Verify(store => store.TryOpenManifestByVaultIdAsync(
+        _ = evidenceStore.Received(1).TryOpenManifestByVaultIdAsync(
             DefaultVaultId,
             Scope.TenantId,
             Scope.CompanyId,
-            It.IsAny<CancellationToken>()), Times.Once);
-        evidenceStore.Verify(store => store.TryOpenManifestByVaultIdAsync(
+            Arg.Any<CancellationToken>());
+        _ = evidenceStore.DidNotReceive().TryOpenManifestByVaultIdAsync(
             DefaultVaultId,
             "tenant-foreign",
             "company-foreign",
-            It.IsAny<CancellationToken>()), Times.Never);
+            Arg.Any<CancellationToken>());
         foreignContent.Dispose();
     }
 
@@ -194,25 +198,23 @@ public sealed class CoveredCallBacktestServiceTests
     public async Task StartAsync_WhenAnyCanonicalManifestIsMissing_RejectsEntireRequest()
     {
         var manifestContent = new TrackingStream();
-        var evidenceStore = new Mock<IEvidenceArtifactStore>(MockBehavior.Strict);
-        evidenceStore
-            .Setup(store => store.TryOpenManifestByVaultIdAsync(
+        var evidenceStore = Substitute.For<IEvidenceArtifactStore>();
+        evidenceStore.TryOpenManifestByVaultIdAsync(
                 DefaultVaultId,
                 Scope.TenantId,
                 Scope.CompanyId,
-                It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new EvidenceManifestFile(
+                Arg.Any<CancellationToken>())
+            .Returns(new EvidenceManifestFile(
                 manifestContent,
                 "application/json",
                 "manifest.json",
                 DateTimeOffset.UtcNow));
-        evidenceStore
-            .Setup(store => store.TryOpenManifestByVaultIdAsync(
+        evidenceStore.TryOpenManifestByVaultIdAsync(
                 MissingVaultId,
                 Scope.TenantId,
                 Scope.CompanyId,
-                It.IsAny<CancellationToken>()))
-            .ReturnsAsync((EvidenceManifestFile?)null);
+                Arg.Any<CancellationToken>())
+            .Returns((EvidenceManifestFile?)null);
 
         await AssertAuthorityFailureBeforeMutationAsync(
             CreateRequest(
@@ -220,33 +222,40 @@ public sealed class CoveredCallBacktestServiceTests
                 $"evidence://evidence-vault/{DefaultVaultId}",
                 $"evidence://evidence-vault/{MissingVaultId}"
             ]),
-            evidenceStore.Object);
+            evidenceStore);
 
         manifestContent.IsDisposed.Should().BeTrue();
-        evidenceStore.VerifyAll();
+        _ = evidenceStore.Received().TryOpenManifestByVaultIdAsync(
+            DefaultVaultId,
+            Scope.TenantId,
+            Scope.CompanyId,
+            Arg.Any<CancellationToken>());
+        _ = evidenceStore.Received().TryOpenManifestByVaultIdAsync(
+            MissingVaultId,
+            Scope.TenantId,
+            Scope.CompanyId,
+            Arg.Any<CancellationToken>());
     }
 
     [Fact]
     public async Task StartAsync_WhenAuthorityLookupIsCancelled_PropagatesCancellationBeforeMutation()
     {
         var lookupStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var evidenceStore = new Mock<IEvidenceArtifactStore>(MockBehavior.Strict);
-        evidenceStore
-            .Setup(store => store.TryOpenManifestByVaultIdAsync(
+        var evidenceStore = Substitute.For<IEvidenceArtifactStore>();
+        evidenceStore.TryOpenManifestByVaultIdAsync(
                 DefaultVaultId,
                 Scope.TenantId,
                 Scope.CompanyId,
-                It.IsAny<CancellationToken>()))
-            .Returns((string _, string _, string _, CancellationToken ct) =>
-                WaitForCancellationAsync(lookupStarted, ct));
-        var repository = new Mock<IStrategyRepository>(MockBehavior.Strict);
+                Arg.Any<CancellationToken>())
+            .Returns(callInfo => { var ct = callInfo.ArgAt<CancellationToken>(3); return WaitForCancellationAsync(lookupStarted, ct); });
+        var repository = Substitute.For<IStrategyRepository>();
         var timeProvider = new CountingTimeProvider();
         using var cache = new MemoryCache(new MemoryCacheOptions());
         await using var service = CreateService(
             "unused-market-data",
-            repository.Object,
+            repository,
             cache,
-            evidenceStore.Object,
+            evidenceStore,
             timeProvider);
         using var cancellation = new CancellationTokenSource();
 
@@ -257,8 +266,12 @@ public sealed class CoveredCallBacktestServiceTests
         Func<Task> action = async () => await startTask;
         await action.Should().ThrowAsync<OperationCanceledException>();
         timeProvider.UtcNowReadCount.Should().Be(0);
-        repository.VerifyNoOtherCalls();
-        evidenceStore.VerifyAll();
+        repository.ReceivedCalls().Should().BeEmpty();
+        _ = evidenceStore.Received().TryOpenManifestByVaultIdAsync(
+            DefaultVaultId,
+            Scope.TenantId,
+            Scope.CompanyId,
+            Arg.Any<CancellationToken>());
     }
 
     [Theory]
@@ -271,9 +284,9 @@ public sealed class CoveredCallBacktestServiceTests
             .Select(index => $"value-{index}")
             .ToArray();
         var request = WithEvidenceValues(CreateRequest(), category, oversizedValues);
-        var evidenceStore = new Mock<IEvidenceArtifactStore>(MockBehavior.Strict);
+        var evidenceStore = Substitute.For<IEvidenceArtifactStore>();
 
-        await AssertAuthorityFailureBeforeMutationAsync(request, evidenceStore.Object);
+        await AssertAuthorityFailureBeforeMutationAsync(request, evidenceStore);
     }
 
     [Theory]
@@ -286,9 +299,9 @@ public sealed class CoveredCallBacktestServiceTests
             CreateRequest(),
             category,
             [new string('x', maxLength + 1)]);
-        var evidenceStore = new Mock<IEvidenceArtifactStore>(MockBehavior.Strict);
+        var evidenceStore = Substitute.For<IEvidenceArtifactStore>();
 
-        await AssertAuthorityFailureBeforeMutationAsync(request, evidenceStore.Object);
+        await AssertAuthorityFailureBeforeMutationAsync(request, evidenceStore);
     }
 
     [Fact]
@@ -331,7 +344,7 @@ public sealed class CoveredCallBacktestServiceTests
         using var cache = new MemoryCache(new MemoryCacheOptions());
         await using var service = CreateService(
             "unused-market-data",
-            new Mock<IStrategyRepository>(MockBehavior.Strict).Object,
+            Substitute.For<IStrategyRepository>(),
             cache);
 
         var handle = await service.StartAsync(request, Scope);
@@ -369,7 +382,7 @@ public sealed class CoveredCallBacktestServiceTests
         using var cache = new MemoryCache(new MemoryCacheOptions());
         await using var service = CreateService(
             "unused-market-data",
-            new Mock<IStrategyRepository>(MockBehavior.Strict).Object,
+            Substitute.For<IStrategyRepository>(),
             cache);
 
         var handle = await service.StartAsync(request, Scope);
@@ -399,9 +412,9 @@ public sealed class CoveredCallBacktestServiceTests
         {
             OperatorAcceptanceCriteria = criteria
         };
-        var evidenceStore = new Mock<IEvidenceArtifactStore>(MockBehavior.Strict);
+        var evidenceStore = Substitute.For<IEvidenceArtifactStore>();
 
-        await AssertAuthorityFailureBeforeMutationAsync(request, evidenceStore.Object);
+        await AssertAuthorityFailureBeforeMutationAsync(request, evidenceStore);
     }
 
     [Fact]
@@ -642,9 +655,9 @@ public sealed class CoveredCallBacktestServiceTests
     [Fact]
     public async Task StartAsync_WhenQueueIsClosed_ReportsPersistenceDegradedWithoutFailedLifecycleClaim()
     {
-        var repository = new Mock<IStrategyRepository>(MockBehavior.Strict);
+        var repository = Substitute.For<IStrategyRepository>();
         using var cache = new MemoryCache(new MemoryCacheOptions());
-        await using var service = CreateService("unused-market-data", repository.Object, cache);
+        await using var service = CreateService("unused-market-data", repository, cache);
         await service.StartAsync(CancellationToken.None);
         await service.StopAsync(CancellationToken.None);
 
@@ -656,7 +669,7 @@ public sealed class CoveredCallBacktestServiceTests
         status.Phase.Should().NotBe("Failed");
         status.FailureMessage.Should().Contain("not queued");
         status.FailureMessage.Should().Contain("no durable lifecycle entry");
-        repository.VerifyNoOtherCalls();
+        repository.ReceivedCalls().Should().BeEmpty();
     }
 
     [Fact]
@@ -826,32 +839,30 @@ public sealed class CoveredCallBacktestServiceTests
 
     private static IEvidenceArtifactStore CreateAuthorityStore()
     {
-        var evidenceStore = new Mock<IEvidenceArtifactStore>(MockBehavior.Strict);
-        evidenceStore
-            .Setup(store => store.TryOpenManifestByVaultIdAsync(
+        var evidenceStore = Substitute.For<IEvidenceArtifactStore>();
+        evidenceStore.TryOpenManifestByVaultIdAsync(
                 DefaultVaultId,
                 Scope.TenantId,
                 Scope.CompanyId,
-                It.IsAny<CancellationToken>()))
-            .Returns((string _, string _, string _, CancellationToken _) =>
-                Task.FromResult<EvidenceManifestFile?>(new EvidenceManifestFile(
+                Arg.Any<CancellationToken>())
+            .Returns(callInfo => Task.FromResult<EvidenceManifestFile?>(new EvidenceManifestFile(
                     new MemoryStream(),
                     "application/json",
                     "manifest.json",
                     DateTimeOffset.UtcNow)));
-        return evidenceStore.Object;
+        return evidenceStore;
     }
 
     private static async Task AssertAuthorityFailureBeforeMutationAsync(
         CoveredCallBacktestRequest request,
         IEvidenceArtifactStore evidenceArtifactStore)
     {
-        var repository = new Mock<IStrategyRepository>(MockBehavior.Strict);
+        var repository = Substitute.For<IStrategyRepository>();
         var timeProvider = new CountingTimeProvider();
         using var cache = new MemoryCache(new MemoryCacheOptions());
         await using var service = CreateService(
             "unused-market-data",
-            repository.Object,
+            repository,
             cache,
             evidenceArtifactStore,
             timeProvider);
@@ -861,7 +872,7 @@ public sealed class CoveredCallBacktestServiceTests
         await action.Should().ThrowAsync<ArgumentException>();
         timeProvider.UtcNowReadCount.Should().Be(0,
             "authority validation must finish before terminal-run pruning or queue-state creation");
-        repository.VerifyNoOtherCalls();
+        repository.ReceivedCalls().Should().BeEmpty();
     }
 
     private static async Task<EvidenceManifestFile?> WaitForCancellationAsync(

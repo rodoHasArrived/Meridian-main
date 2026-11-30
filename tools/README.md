@@ -23,9 +23,6 @@ remain active; similarly named commands can validate different inputs or produce
 | `build/scripts/ci/` | CI ratchets and lane helpers | God-file, raw-evidence, duplicate-helper and similar ratchets with baselines in `build/config/`; called from `scripts/ci.sh`. |
 | `make/` | Optional GNU Make wrappers | `*.mk` fragments included by the root `Makefile`; each target delegates to `scripts/ci.sh`, `buildctl.py` or a direct `dotnet`/`npm` command. |
 
-`plugins/` is not automation: it holds vendored Copilot plugin snapshots (see
-[plugins/README.md](../plugins/README.md)).
-
 Add shared logic to the owning implementation and keep command wrappers thin. Consolidate
 implementations only after their contract tests establish equivalent behavior; preserve distinct
 fixture, evidence, and output contracts.
@@ -37,7 +34,7 @@ fixture, evidence, and output contracts.
 - `tools/source_docs/`  
   Scripts for source-module README coverage checks and deterministic generated source-doc outputs.
 - `tools/source_reference/`
-  Lexical public C# declaration extraction for the [Source API Reference](../docs/reference/source-api/README.md).
+  Lexical public C# declaration extraction for the Source API Reference, generated into `docs/reference/source-api/` (a CI artifact; run `python build/python/cli/buildctl.py regen --fix --docs-only` to generate it locally).
 - `tools/schema_control/`
   PostgreSQL migration auditing, `pg_catalog` extraction, data-object cataloguing, policy checks,
   and deterministic schema documentation.

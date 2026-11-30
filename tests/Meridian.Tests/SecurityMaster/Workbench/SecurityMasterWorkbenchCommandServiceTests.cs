@@ -7,7 +7,8 @@ using Meridian.Contracts.Workstation;
 using Meridian.FinancialOperations.OperationsContinuity;
 using Meridian.Storage.SecurityMaster;
 using Microsoft.Extensions.Logging.Abstractions;
-using Moq;
+using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 
 namespace Meridian.Tests.SecurityMaster.Workbench;
 
@@ -35,10 +36,7 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
         var ex = await harness.Service.Invoking(s => s.UpdateSecurityFieldAsync(request))
             .Should().ThrowAsync<ArgumentException>();
         ex.Which.Message.Should().Contain("Decimal");
-        harness.Overrides.Verify(
-            o => o.PatchAsync(It.IsAny<Guid>(), It.IsAny<OperatorOverridesPatchRequest>(), It.IsAny<string>(), It.IsAny<CancellationToken>(), It.IsAny<long?>()),
-            Times.Never,
-            "a type-invalid asset-term edit must be rejected before any overlay write");
+        _ = harness.Overrides.DidNotReceive().PatchAsync(Arg.Any<Guid>(), Arg.Any<OperatorOverridesPatchRequest>(), Arg.Any<string>(), Arg.Any<CancellationToken>(), Arg.Any<long?>());
     }
 
     [Fact]
@@ -157,17 +155,14 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
 
         await harness.Service.UpdateSecurityFieldAsync(request);
 
-        harness.Overrides.Verify(
-            o => o.PatchAsync(
+        _ = harness.Overrides.Received(1).PatchAsync(
                 SecurityId,
-                It.Is<OperatorOverridesPatchRequest>(p =>
+                Arg.Is<OperatorOverridesPatchRequest>(p =>
                     p.RemoveKeys != null
                     && p.RemoveKeys.Contains("assetSpecificTerms.profileFields.currentFactor")),
                 "ops.analyst",
-                It.IsAny<CancellationToken>(),
-                It.IsAny<long?>()),
-            Times.Once,
-            "the clear must remove the pinned definition's canonical key, not the casing variant");
+                Arg.Any<CancellationToken>(),
+                Arg.Any<long?>());
     }
 
     [Fact]
@@ -364,9 +359,8 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
         harness.SetProjectionProfileEnvelope(
             "dated-profile", profileVersion: 1,
             profileFields: new { startDate = "2026-01-01", endDate = "2026-12-01" });
-        harness.Overrides
-            .Setup(o => o.GetAsync(SecurityId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new OperatorOverridesDto(
+        harness.Overrides.GetAsync(SecurityId, Arg.Any<CancellationToken>())
+            .Returns(new OperatorOverridesDto(
                 SecurityId,
                 new Dictionary<string, string>
                 {
@@ -427,9 +421,8 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
         harness.SetProjectionProfileEnvelope(
             "dated-profile", profileVersion: 1,
             profileFields: new { startDate = "2026-01-01", endDate = "2026-03-01" });
-        harness.Overrides
-            .Setup(o => o.GetAsync(SecurityId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new OperatorOverridesDto(
+        harness.Overrides.GetAsync(SecurityId, Arg.Any<CancellationToken>())
+            .Returns(new OperatorOverridesDto(
                 SecurityId,
                 new Dictionary<string, string>
                 {
@@ -491,9 +484,8 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
         harness.SetProjectionProfileEnvelope(
             "dated-profile", profileVersion: 1,
             profileFields: new { startDate = "2026-01-01", endDate = "2026-03-01" });
-        harness.Overrides
-            .Setup(o => o.GetAsync(SecurityId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new OperatorOverridesDto(
+        harness.Overrides.GetAsync(SecurityId, Arg.Any<CancellationToken>())
+            .Returns(new OperatorOverridesDto(
                 SecurityId,
                 new Dictionary<string, string>
                 {
@@ -555,8 +547,7 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
         harness.SetProjectionProfileEnvelope(
             "dated-profile", profileVersion: 1,
             profileFields: new { startDate = "2026-01-01", endDate = "2026-12-01" });
-        harness.Overrides
-            .Setup(o => o.GetAsync(SecurityId, It.IsAny<CancellationToken>()))
+        harness.Overrides.GetAsync(SecurityId, Arg.Any<CancellationToken>())
             .ThrowsAsync(new InvalidOperationException("overlay store down"));
 
         var request = new UpdateSecurityFieldRequest(
@@ -571,14 +562,12 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
         await harness.Service.Invoking(s => s.UpdateSecurityFieldAsync(request))
             .Should().ThrowAsync<InvalidOperationException>()
             .WithMessage("*could not be loaded*");
-        harness.Overrides.Verify(
-            o => o.PatchAsync(
-                It.IsAny<Guid>(),
-                It.IsAny<OperatorOverridesPatchRequest>(),
-                It.IsAny<string>(),
-                It.IsAny<CancellationToken>(),
-                It.IsAny<long?>()),
-            Times.Never);
+        _ = harness.Overrides.DidNotReceive().PatchAsync(
+                Arg.Any<Guid>(),
+                Arg.Any<OperatorOverridesPatchRequest>(),
+                Arg.Any<string>(),
+                Arg.Any<CancellationToken>(),
+                Arg.Any<long?>());
     }
 
     [Fact]
@@ -617,9 +606,8 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
         harness.SetProjectionProfileEnvelope(
             "dated-profile", profileVersion: 1,
             profileFields: new { startDate = "2026-01-01", endDate = "2026-12-01" });
-        harness.Overrides
-            .Setup(o => o.GetAsync(SecurityId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new OperatorOverridesDto(
+        harness.Overrides.GetAsync(SecurityId, Arg.Any<CancellationToken>())
+            .Returns(new OperatorOverridesDto(
                 SecurityId,
                 new Dictionary<string, string>
                 {
@@ -719,9 +707,8 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
         harness.SetProjectionProfileEnvelope(
             "dated-profile", profileVersion: 1,
             profileFields: new { startDate = "2026-01-01", endDate = "2026-12-01" });
-        harness.Overrides
-            .Setup(o => o.GetAsync(SecurityId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new OperatorOverridesDto(
+        harness.Overrides.GetAsync(SecurityId, Arg.Any<CancellationToken>())
+            .Returns(new OperatorOverridesDto(
                 SecurityId,
                 new Dictionary<string, string>
                 {
@@ -907,9 +894,8 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
             maturity = "2030-01-01",
             par = 100m
         });
-        harness.Overrides
-            .Setup(o => o.GetAsync(SecurityId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new OperatorOverridesDto(
+        harness.Overrides.GetAsync(SecurityId, Arg.Any<CancellationToken>())
+            .Returns(new OperatorOverridesDto(
                 SecurityId,
                 new Dictionary<string, string> { ["assetSpecificTerms.par"] = "50" },
                 "ops.analyst",
@@ -1011,9 +997,8 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
             revision.RevisionId, SecurityMasterRevisionStateDto.Draft, SecurityMasterRevisionStateDto.Submitted, "ops.analyst");
         await harness.Revisions.TransitionAsync(
             revision.RevisionId, SecurityMasterRevisionStateDto.Submitted, SecurityMasterRevisionStateDto.Approved, "ops.reviewer");
-        harness.Overrides
-            .Setup(o => o.GetAsync(SecurityId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new OperatorOverridesDto(
+        harness.Overrides.GetAsync(SecurityId, Arg.Any<CancellationToken>())
+            .Returns(new OperatorOverridesDto(
                 SecurityId,
                 new Dictionary<string, string> { ["annotations.freeform"] = "legacy note" },
                 "ops.analyst",
@@ -1028,9 +1013,7 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
             .Should().ThrowAsync<InvalidOperationException>()
             .WithMessage("*governed revision workflow*");
 
-        harness.Overrides.Verify(
-            o => o.RecordApprovalDecisionAsync(It.IsAny<Guid>(), It.IsAny<OperatorOverrideDecision>(), It.IsAny<CancellationToken>()),
-            Times.Never);
+        _ = harness.Overrides.DidNotReceive().RecordApprovalDecisionAsync(Arg.Any<Guid>(), Arg.Any<OperatorOverrideDecision>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -1041,8 +1024,7 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
         // invariant-violating value would stage unvalidated for the whole outage.
         var harness = new Harness(currentVersion: 3);
         harness.SetPassportAssetClass("StructuredCredit");
-        harness.ProjectionStore
-            .Setup(p => p.GetProjectionAsync(SecurityId, It.IsAny<CancellationToken>()))
+        harness.ProjectionStore.GetProjectionAsync(SecurityId, Arg.Any<CancellationToken>())
             .ThrowsAsync(new InvalidOperationException("projection store down"));
 
         var request = new UpdateSecurityFieldRequest(
@@ -1057,14 +1039,12 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
         await harness.Service.Invoking(s => s.UpdateSecurityFieldAsync(request))
             .Should().ThrowAsync<InvalidOperationException>()
             .WithMessage("*domain invariants*");
-        harness.Overrides.Verify(
-            o => o.PatchAsync(
-                It.IsAny<Guid>(),
-                It.IsAny<OperatorOverridesPatchRequest>(),
-                It.IsAny<string>(),
-                It.IsAny<CancellationToken>(),
-                It.IsAny<long?>()),
-            Times.Never);
+        _ = harness.Overrides.DidNotReceive().PatchAsync(
+                Arg.Any<Guid>(),
+                Arg.Any<OperatorOverridesPatchRequest>(),
+                Arg.Any<string>(),
+                Arg.Any<CancellationToken>(),
+                Arg.Any<long?>());
     }
 
     [Fact]
@@ -1127,15 +1107,13 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
 
         // The original staging patch plus the compensating revert (removing the key, since no
         // prior override existed for the field).
-        harness.Overrides.Verify(
-            o => o.PatchAsync(
-                It.IsAny<Guid>(),
-                It.Is<OperatorOverridesPatchRequest>(patch =>
+        _ = harness.Overrides.Received(1).PatchAsync(
+                Arg.Any<Guid>(),
+                Arg.Is<OperatorOverridesPatchRequest>(patch =>
                     patch.RemoveKeys != null && patch.RemoveKeys.Contains("assetSpecificTerms.par")),
-                It.IsAny<string>(),
-                It.IsAny<CancellationToken>(),
-                It.IsAny<long?>()),
-            Times.Once);
+                Arg.Any<string>(),
+                Arg.Any<CancellationToken>(),
+                Arg.Any<long?>());
     }
 
     [Fact]
@@ -1167,15 +1145,13 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
         await harness.Service.Invoking(s => s.UpdateSecurityFieldAsync(request))
             .Should().ThrowAsync<OperationCanceledException>();
 
-        harness.Overrides.Verify(
-            o => o.PatchAsync(
-                It.IsAny<Guid>(),
-                It.Is<OperatorOverridesPatchRequest>(patch =>
+        _ = harness.Overrides.Received(1).PatchAsync(
+                Arg.Any<Guid>(),
+                Arg.Is<OperatorOverridesPatchRequest>(patch =>
                     patch.RemoveKeys != null && patch.RemoveKeys.Contains("assetSpecificTerms.par")),
-                It.IsAny<string>(),
-                It.IsAny<CancellationToken>(),
-                It.IsAny<long?>()),
-            Times.Once);
+                Arg.Any<string>(),
+                Arg.Any<CancellationToken>(),
+                Arg.Any<long?>());
     }
 
     private sealed class ThrowingRevisionStore(Exception? toThrow = null) : ISecurityMasterRevisionStore
@@ -1218,9 +1194,8 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
             maturity = "2030-01-01",
             par = 50m
         });
-        harness.Overrides
-            .Setup(o => o.GetAsync(SecurityId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new OperatorOverridesDto(
+        harness.Overrides.GetAsync(SecurityId, Arg.Any<CancellationToken>())
+            .Returns(new OperatorOverridesDto(
                 SecurityId,
                 new Dictionary<string, string>
                 {
@@ -1261,9 +1236,8 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
             maturity = "2030-01-01",
             par = 100m
         });
-        harness.Overrides
-            .Setup(o => o.GetAsync(SecurityId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new OperatorOverridesDto(
+        harness.Overrides.GetAsync(SecurityId, Arg.Any<CancellationToken>())
+            .Returns(new OperatorOverridesDto(
                 SecurityId,
                 new Dictionary<string, string> { ["assetSpecificTerms.maturity"] = "2031-01-01" },
                 "ops.analyst",
@@ -1281,15 +1255,13 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
         var result = await harness.Service.UpdateSecurityFieldAsync(request);
 
         result.Should().NotBeNull();
-        harness.Overrides.Verify(
-            o => o.PatchAsync(
-                It.IsAny<Guid>(),
-                It.Is<OperatorOverridesPatchRequest>(patch =>
+        _ = harness.Overrides.Received(1).PatchAsync(
+                Arg.Any<Guid>(),
+                Arg.Is<OperatorOverridesPatchRequest>(patch =>
                     patch.RemoveKeys != null && patch.RemoveKeys.Contains("assetSpecificTerms.maturity")),
-                It.IsAny<string>(),
-                It.IsAny<CancellationToken>(),
-                It.IsAny<long?>()),
-            Times.Once);
+                Arg.Any<string>(),
+                Arg.Any<CancellationToken>(),
+                Arg.Any<long?>());
     }
 
     [Fact]
@@ -1307,9 +1279,8 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
             maturity = "2030-01-01",
             par = 100m
         });
-        harness.Overrides
-            .Setup(o => o.GetAsync(SecurityId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new OperatorOverridesDto(
+        harness.Overrides.GetAsync(SecurityId, Arg.Any<CancellationToken>())
+            .Returns(new OperatorOverridesDto(
                 SecurityId,
                 new Dictionary<string, string> { ["assetSpecificTerms.couponRate"] = "4.5" },
                 "ops.analyst",
@@ -1332,14 +1303,12 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
             .Should().ThrowAsync<InvalidOperationException>()
             .WithMessage("*staged override was reverted*");
 
-        harness.Overrides.Verify(
-            o => o.RecordApprovalDecisionAsync(
+        _ = harness.Overrides.Received(1).RecordApprovalDecisionAsync(
                 SecurityId,
-                It.Is<OperatorOverrideDecision>(decision =>
+                Arg.Is<OperatorOverrideDecision>(decision =>
                     decision.Decision == SecurityOverrideApprovalStatusDto.Approved
                     && decision.Reviewer == "risk.reviewer"),
-                It.IsAny<CancellationToken>()),
-            Times.Once);
+                Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -1384,14 +1353,11 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
             }
         }
 
-        harness.Overrides
-            .Setup(o => o.GetAsync(SecurityId, It.IsAny<CancellationToken>()))
-            .Returns(() => Tracked(static () => (OperatorOverridesDto?)null));
-        harness.Overrides
-            .Setup(o => o.PatchAsync(
-                It.IsAny<Guid>(), It.IsAny<OperatorOverridesPatchRequest>(), It.IsAny<string>(), It.IsAny<CancellationToken>(), It.IsAny<long?>()))
-            .Returns((Guid id, OperatorOverridesPatchRequest _, string actor, CancellationToken _, long? _) =>
-                Tracked(() => new OperatorOverridesDto(id, new Dictionary<string, string>(), actor, DateTimeOffset.UtcNow)));
+        harness.Overrides.GetAsync(SecurityId, Arg.Any<CancellationToken>())
+            .Returns(_ => Tracked(static () => (OperatorOverridesDto?)null));
+        harness.Overrides.PatchAsync(
+                Arg.Any<Guid>(), Arg.Any<OperatorOverridesPatchRequest>(), Arg.Any<string>(), Arg.Any<CancellationToken>(), Arg.Any<long?>())
+            .Returns(callInfo => { var id = callInfo.ArgAt<Guid>(0); var actor = callInfo.ArgAt<string>(2); return Tracked(() => new OperatorOverridesDto(id, new Dictionary<string, string>(), actor, DateTimeOffset.UtcNow)); });
 
         UpdateSecurityFieldRequest EditWith(string value) => new(
             SecurityId: SecurityId,
@@ -1406,10 +1372,31 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
         await firstStoreCallEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
         var secondEdit = harness.Service.UpdateSecurityFieldAsync(EditWith("70"));
         releaseFirstStoreCall.TrySetResult();
-        await Task.WhenAll(firstEdit, secondEdit);
+        await firstEdit;
 
+        // Review P5/D1: the serialized second edit now sees the first edit's open revision on the
+        // same field and is refused, naming the first stager, instead of overwriting its overlay.
+        var refusal = await FluentActions.Awaiting(() => secondEdit).Should().ThrowAsync<FieldAlreadyStagedException>();
+        refusal.Which.StagedBy.Should().Be("ops.analyst");
         maxConcurrentCalls.Should().Be(1,
             "the second edit's overlay reads must not begin until the first edit's patch completed");
+    }
+
+    [Fact]
+    public async Task UpdateSecurityField_SecondStagingOfAnOpenField_IsRefusedNamingTheFirstStager()
+    {
+        var harness = new Harness(currentVersion: 3);
+        harness.SetPassportAssetClass("Bond");
+        harness.SetProjectionAssetTerms("Bond", new { issueDate = "2026-01-01", maturity = "2030-01-01", par = 100m });
+        UpdateSecurityFieldRequest Edit(string actor, string value) => new(
+            SecurityId, 3, "assetSpecificTerms.par", value, DateTimeOffset.UtcNow, actor, "Par correction.");
+
+        await harness.Service.UpdateSecurityFieldAsync(Edit("analyst.a", "60"));
+        var second = () => harness.Service.UpdateSecurityFieldAsync(Edit("analyst.b", "70"));
+
+        var refusal = await second.Should().ThrowAsync<FieldAlreadyStagedException>();
+        refusal.Which.StagedBy.Should().Be("analyst.a");
+        refusal.Which.FieldPath.Should().Be("assetSpecificTerms.par");
     }
 
     private static void InterlockedMax(ref int target, int candidate)
@@ -1580,17 +1567,14 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
 
         await harness.Service.UpdateSecurityFieldAsync(request);
 
-        harness.Overrides.Verify(
-            o => o.PatchAsync(
+        _ = harness.Overrides.Received(1).PatchAsync(
                 SecurityId,
-                It.Is<OperatorOverridesPatchRequest>(p =>
+                Arg.Is<OperatorOverridesPatchRequest>(p =>
                     p.SetValues != null
                     && p.SetValues.ContainsKey("assetSpecificTerms.profileFields.currentFactor")),
                 "ops.analyst",
-                It.IsAny<CancellationToken>(),
-                It.IsAny<long?>()),
-            Times.Once,
-            "the override must persist under the pinned profile definition's key spelling");
+                Arg.Any<CancellationToken>(),
+                Arg.Any<long?>());
     }
 
     [Fact]
@@ -1672,18 +1656,15 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
         var result = await harness.Service.UpdateSecurityFieldAsync(request);
 
         result.State.Should().Be(SecurityMasterRevisionStateDto.Draft);
-        harness.Overrides.Verify(
-            o => o.PatchAsync(
+        _ = harness.Overrides.Received(1).PatchAsync(
                 SecurityId,
-                It.Is<OperatorOverridesPatchRequest>(p =>
+                Arg.Is<OperatorOverridesPatchRequest>(p =>
                     (p.SetValues == null || p.SetValues.Count == 0)
                     && p.RemoveKeys != null
                     && p.RemoveKeys.Contains("assetSpecificTerms.couponRate")),
                 "ops.analyst",
-                It.IsAny<CancellationToken>(),
-                It.IsAny<long?>()),
-            Times.Once,
-            "a blank edit must remove the overlay key, not upsert an empty value");
+                Arg.Any<CancellationToken>(),
+                Arg.Any<long?>());
     }
 
     [Fact]
@@ -1694,14 +1675,13 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
         var harness = new Harness(currentVersion: 3);
         harness.SetPassportAssetClass("Bond");
         var overrideRecordedAt = new DateTimeOffset(2026, 3, 14, 23, 59, 0, TimeSpan.Zero);
-        harness.Overrides
-            .Setup(o => o.PatchAsync(
-                It.IsAny<Guid>(),
-                It.IsAny<OperatorOverridesPatchRequest>(),
-                It.IsAny<string>(),
-                It.IsAny<CancellationToken>(),
-                It.IsAny<long?>()))
-            .ReturnsAsync(new OperatorOverridesDto(
+        harness.Overrides.PatchAsync(
+                Arg.Any<Guid>(),
+                Arg.Any<OperatorOverridesPatchRequest>(),
+                Arg.Any<string>(),
+                Arg.Any<CancellationToken>(),
+                Arg.Any<long?>())
+            .Returns(new OperatorOverridesDto(
                 SecurityId,
                 new Dictionary<string, string>(),
                 "ops.analyst",
@@ -1718,20 +1698,14 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
 
         await harness.Service.UpdateSecurityFieldAsync(request);
 
-        harness.FieldProvenance.Verify(
-            p => p.RemoveAsync(
+        _ = harness.FieldProvenance.Received(1).RemoveAsync(
                 SecurityId,
                 "assetSpecificTerms.couponRate",
                 SecurityFieldProvenanceOrigins.OperatorFieldEdit,
                 overrideRecordedAt,
-                It.IsAny<long?>(),
-                It.IsAny<CancellationToken>()),
-            Times.Once,
-            "a clear must remove the operator attribution row, ordered by the overlay write time");
-        harness.FieldProvenance.Verify(
-            p => p.UpsertAsync(It.IsAny<SecurityFieldProvenanceRecord>(), It.IsAny<CancellationToken>()),
-            Times.Never,
-            "a clear must not record an OperatorFieldEdit attribution for a value that was withdrawn");
+                Arg.Any<long?>(),
+                Arg.Any<CancellationToken>());
+        _ = harness.FieldProvenance.DidNotReceive().UpsertAsync(Arg.Any<SecurityFieldProvenanceRecord>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -1757,22 +1731,16 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
         result.ChangeEntry.ChangedFields.Should().Equal(
             new[] { "assetSpecificTerms.dayCount" },
             "the audit trail must carry the canonical spelling, not the caller's alias");
-        harness.Overrides.Verify(
-            o => o.PatchAsync(
+        _ = harness.Overrides.Received(1).PatchAsync(
                 SecurityId,
-                It.Is<OperatorOverridesPatchRequest>(p =>
+                Arg.Is<OperatorOverridesPatchRequest>(p =>
                     p.SetValues != null && p.SetValues.ContainsKey("assetSpecificTerms.dayCount")),
                 "ops.analyst",
-                It.IsAny<CancellationToken>(),
-                It.IsAny<long?>()),
-            Times.Once,
-            "the override must be stored under the canonical field key");
-        harness.FieldProvenance.Verify(
-            p => p.UpsertAsync(
-                It.Is<SecurityFieldProvenanceRecord>(r => r.FieldPath == "assetSpecificTerms.dayCount"),
-                It.IsAny<CancellationToken>()),
-            Times.Once,
-            "field lineage must be keyed by the canonical field path");
+                Arg.Any<CancellationToken>(),
+                Arg.Any<long?>());
+        _ = harness.FieldProvenance.Received(1).UpsertAsync(
+                Arg.Is<SecurityFieldProvenanceRecord>(r => r.FieldPath == "assetSpecificTerms.dayCount"),
+                Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -1780,14 +1748,13 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
     {
         var harness = new Harness(currentVersion: 3);
         var overrideRecordedAt = new DateTimeOffset(2026, 3, 14, 23, 59, 0, TimeSpan.Zero);
-        harness.Overrides
-            .Setup(o => o.PatchAsync(
-                It.IsAny<Guid>(),
-                It.IsAny<OperatorOverridesPatchRequest>(),
-                It.IsAny<string>(),
-                It.IsAny<CancellationToken>(),
-                It.IsAny<long?>()))
-            .ReturnsAsync(new OperatorOverridesDto(
+        harness.Overrides.PatchAsync(
+                Arg.Any<Guid>(),
+                Arg.Any<OperatorOverridesPatchRequest>(),
+                Arg.Any<string>(),
+                Arg.Any<CancellationToken>(),
+                Arg.Any<long?>())
+            .Returns(new OperatorOverridesDto(
                 SecurityId,
                 new Dictionary<string, string>(),
                 "ops.analyst",
@@ -1804,26 +1771,22 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
 
         var result = await harness.Service.UpdateSecurityFieldAsync(request);
 
-        harness.FieldProvenance.Verify(
-            p => p.UpsertAsync(
-                It.Is<SecurityFieldProvenanceRecord>(r =>
+        _ = harness.FieldProvenance.Received(1).UpsertAsync(
+                Arg.Is<SecurityFieldProvenanceRecord>(r =>
                     r.SecurityId == SecurityId
                     && r.FieldPath == "EconomicDefinition.Coupon"
                     && r.Origin == SecurityFieldProvenanceOrigins.OperatorFieldEdit
                     && r.UpdatedBy == "ops.analyst"
                     && r.OriginReference == result.RevisionId.ToString("D")
                     && r.RecordedAt == overrideRecordedAt),
-                It.IsAny<CancellationToken>()),
-            Times.Once,
-            "an operator field edit must record its field-level attribution referenced to the draft revision");
+                Arg.Any<CancellationToken>());
     }
 
     [Fact]
     public async Task UpdateSecurityField_ProvenanceWriteFailure_DoesNotFailTheEdit()
     {
         var harness = new Harness(currentVersion: 3);
-        harness.FieldProvenance
-            .Setup(p => p.UpsertAsync(It.IsAny<SecurityFieldProvenanceRecord>(), It.IsAny<CancellationToken>()))
+        harness.FieldProvenance.UpsertAsync(Arg.Any<SecurityFieldProvenanceRecord>(), Arg.Any<CancellationToken>())
             .ThrowsAsync(new InvalidOperationException("provenance store down"));
 
         var request = new UpdateSecurityFieldRequest(
@@ -1849,8 +1812,7 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
         // best-effort lineage write must not surface as a failed edit: the caller would retry or
         // compensate an edit whose staged override and governing draft already exist.
         var harness = new Harness(currentVersion: 3);
-        harness.FieldProvenance
-            .Setup(p => p.UpsertAsync(It.IsAny<SecurityFieldProvenanceRecord>(), It.IsAny<CancellationToken>()))
+        harness.FieldProvenance.UpsertAsync(Arg.Any<SecurityFieldProvenanceRecord>(), Arg.Any<CancellationToken>())
             .ThrowsAsync(new OperationCanceledException("request aborted"));
 
         var request = new UpdateSecurityFieldRequest(
@@ -1925,9 +1887,7 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
 
         await harness.Service.Invoking(s => s.UpdateSecurityFieldAsync(request))
             .Should().ThrowAsync<InvalidOperationException>();
-        harness.Overrides.Verify(
-            o => o.PatchAsync(It.IsAny<Guid>(), It.IsAny<OperatorOverridesPatchRequest>(), It.IsAny<string>(), It.IsAny<CancellationToken>(), It.IsAny<long?>()),
-            Times.Never);
+        _ = harness.Overrides.DidNotReceive().PatchAsync(Arg.Any<Guid>(), Arg.Any<OperatorOverridesPatchRequest>(), Arg.Any<string>(), Arg.Any<CancellationToken>(), Arg.Any<long?>());
     }
 
     [Fact]
@@ -1966,27 +1926,24 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
         // the economic event stream — that stream is replayed verbatim to rebuild the passport, so a
         // partial field-edit payload would corrupt the economic definition on the next reload.
         harness.EventStore.Appends.Should().BeEmpty("overlay edits never enter the economic replay stream");
-        harness.Overrides.Verify(
-            o => o.PatchAsync(
+        _ = harness.Overrides.Received(1).PatchAsync(
                 SecurityId,
-                It.Is<OperatorOverridesPatchRequest>(p => p.SetValues != null && p.SetValues.ContainsKey("EconomicDefinition.Coupon")),
+                Arg.Is<OperatorOverridesPatchRequest>(p => p.SetValues != null && p.SetValues.ContainsKey("EconomicDefinition.Coupon")),
                 "ops.analyst",
-                It.IsAny<CancellationToken>(),
-                7),
-            Times.Once);
+                Arg.Any<CancellationToken>(),
+                7);
     }
 
     [Fact]
     public async Task UpdateSecurityField_CanonicalVersionAdvancesDuringOverlayPatch_ThrowsConcurrency()
     {
         var harness = new Harness(currentVersion: 7);
-        harness.Overrides
-            .Setup(o => o.PatchAsync(
+        harness.Overrides.PatchAsync(
                 SecurityId,
-                It.IsAny<OperatorOverridesPatchRequest>(),
+                Arg.Any<OperatorOverridesPatchRequest>(),
                 "ops.analyst",
-                It.IsAny<CancellationToken>(),
-                7))
+                Arg.Any<CancellationToken>(),
+                7)
             .ThrowsAsync(new OperatorOverrideCanonicalVersionConflictException(SecurityId, 7, 8));
 
         var request = new UpdateSecurityFieldRequest(
@@ -2119,9 +2076,7 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
             .WithMessage("*requires an approval workflow*");
 
         (await harness.Revisions.GetAsync(revisionId))!.State.Should().Be(SecurityMasterRevisionStateDto.Draft);
-        harness.Workflow.Verify(
-            w => w.SubmitForApprovalAsync(It.IsAny<Guid>(), It.IsAny<OperationsSubmitApprovalRequestDto>(), It.IsAny<CancellationToken>()),
-            Times.Never);
+        _ = harness.Workflow.DidNotReceive().SubmitForApprovalAsync(Arg.Any<Guid>(), Arg.Any<OperationsSubmitApprovalRequestDto>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -2130,9 +2085,8 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
         var workflowId = Guid.NewGuid();
         var harness = new Harness(currentVersion: 2);
         var revisionId = await harness.SeedRevisionAsync(SecurityMasterRevisionStateDto.Draft);
-        harness.Workflow
-            .Setup(w => w.SubmitForApprovalAsync(workflowId, It.IsAny<OperationsSubmitApprovalRequestDto>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(SuccessTransition(newVersion: 3));
+        harness.Workflow.SubmitForApprovalAsync(workflowId, Arg.Any<OperationsSubmitApprovalRequestDto>(), Arg.Any<CancellationToken>())
+            .Returns(SuccessTransition(newVersion: 3));
 
         var request = new SubmitSecurityMasterRevisionRequest(
             SecurityId: SecurityId,
@@ -2151,9 +2105,7 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
         var stored = await harness.Revisions.GetAsync(revisionId);
         stored!.State.Should().Be(SecurityMasterRevisionStateDto.Submitted);
         stored.WorkflowId.Should().Be(workflowId, "the submitting workflow is bound so approval is restricted to this lane");
-        harness.Workflow.Verify(
-            w => w.SubmitForApprovalAsync(workflowId, It.IsAny<OperationsSubmitApprovalRequestDto>(), It.IsAny<CancellationToken>()),
-            Times.Once);
+        _ = harness.Workflow.Received(1).SubmitForApprovalAsync(workflowId, Arg.Any<OperationsSubmitApprovalRequestDto>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -2169,13 +2121,11 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
         var workflowId = Guid.NewGuid();
         var harness = new Harness(currentVersion: 2);
         var revisionId = await harness.SeedRevisionAsync(SecurityMasterRevisionStateDto.Draft);
-        harness.Workflow
-            .Setup(w => w.SubmitForApprovalAsync(workflowId, It.IsAny<OperationsSubmitApprovalRequestDto>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new OperationsTransitionResultDto(
+        harness.Workflow.SubmitForApprovalAsync(workflowId, Arg.Any<OperationsSubmitApprovalRequestDto>(), Arg.Any<CancellationToken>())
+            .Returns(new OperationsTransitionResultDto(
                 false, "APPROVAL_ALREADY_SUBMITTED", "Workflow has already been submitted for approval.", null, [], []));
-        harness.Workflow
-            .Setup(w => w.GetAsync(workflowId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(BuildWorkflowDto(
+        harness.Workflow.GetAsync(workflowId, Arg.Any<CancellationToken>())
+            .Returns(BuildWorkflowDto(
                 workflowId, OperationsApprovalStateDto.Submitted, reviewer: "ops.reviewer",
                 submissionRationale: $"Retry after a crashed submission. [security-master-revision:{revisionId:D}]"));
 
@@ -2211,13 +2161,11 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
         var workflowId = Guid.NewGuid();
         var harness = new Harness(currentVersion: 2);
         var revisionId = await harness.SeedRevisionAsync(SecurityMasterRevisionStateDto.Draft);
-        harness.Workflow
-            .Setup(w => w.SubmitForApprovalAsync(workflowId, It.IsAny<OperationsSubmitApprovalRequestDto>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new OperationsTransitionResultDto(
+        harness.Workflow.SubmitForApprovalAsync(workflowId, Arg.Any<OperationsSubmitApprovalRequestDto>(), Arg.Any<CancellationToken>())
+            .Returns(new OperationsTransitionResultDto(
                 false, "APPROVAL_ALREADY_SUBMITTED", "Workflow has already been submitted for approval.", null, [], []));
-        harness.Workflow
-            .Setup(w => w.GetAsync(workflowId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(BuildWorkflowDto(
+        harness.Workflow.GetAsync(workflowId, Arg.Any<CancellationToken>())
+            .Returns(BuildWorkflowDto(
                 workflowId, OperationsApprovalStateDto.Submitted, reviewer: "ops.reviewer",
                 submissionRationale: $"Another edit. [security-master-revision:{Guid.NewGuid():D}]"));
 
@@ -2259,9 +2207,7 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
 
         await harness.Service.Invoking(s => s.SubmitForApprovalAsync(request))
             .Should().ThrowAsync<ArgumentException>();
-        harness.Workflow.Verify(
-            w => w.SubmitForApprovalAsync(It.IsAny<Guid>(), It.IsAny<OperationsSubmitApprovalRequestDto>(), It.IsAny<CancellationToken>()),
-            Times.Never);
+        _ = harness.Workflow.DidNotReceive().SubmitForApprovalAsync(Arg.Any<Guid>(), Arg.Any<OperationsSubmitApprovalRequestDto>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -2284,9 +2230,7 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
 
         await harness.Service.Invoking(s => s.SubmitForApprovalAsync(request))
             .Should().ThrowAsync<ArgumentException>();
-        harness.Workflow.Verify(
-            w => w.SubmitForApprovalAsync(It.IsAny<Guid>(), It.IsAny<OperationsSubmitApprovalRequestDto>(), It.IsAny<CancellationToken>()),
-            Times.Never);
+        _ = harness.Workflow.DidNotReceive().SubmitForApprovalAsync(Arg.Any<Guid>(), Arg.Any<OperationsSubmitApprovalRequestDto>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -2310,9 +2254,7 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
             .Should().ThrowAsync<SecurityMasterRevisionStateException>();
 
         // The approval gate must not be mutated for a stale/mistyped revision id (no orphaned lane).
-        harness.Workflow.Verify(
-            w => w.SubmitForApprovalAsync(It.IsAny<Guid>(), It.IsAny<OperationsSubmitApprovalRequestDto>(), It.IsAny<CancellationToken>()),
-            Times.Never);
+        _ = harness.Workflow.DidNotReceive().SubmitForApprovalAsync(Arg.Any<Guid>(), Arg.Any<OperationsSubmitApprovalRequestDto>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -2333,9 +2275,7 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
 
         await harness.Service.Invoking(s => s.ApproveRevisionAsync(request))
             .Should().ThrowAsync<SecurityMasterRevisionStateException>();
-        harness.Workflow.Verify(
-            w => w.ApproveWorkflowAsync(It.IsAny<Guid>(), It.IsAny<OperationsApprovalDecisionRequestDto>(), It.IsAny<CancellationToken>()),
-            Times.Never);
+        _ = harness.Workflow.DidNotReceive().ApproveWorkflowAsync(Arg.Any<Guid>(), Arg.Any<OperationsApprovalDecisionRequestDto>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -2360,9 +2300,7 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
 
         await harness.Service.Invoking(s => s.ApproveRevisionAsync(request))
             .Should().ThrowAsync<SecurityMasterRevisionStateException>();
-        harness.Workflow.Verify(
-            w => w.ApproveWorkflowAsync(It.IsAny<Guid>(), It.IsAny<OperationsApprovalDecisionRequestDto>(), It.IsAny<CancellationToken>()),
-            Times.Never);
+        _ = harness.Workflow.DidNotReceive().ApproveWorkflowAsync(Arg.Any<Guid>(), Arg.Any<OperationsApprovalDecisionRequestDto>(), Arg.Any<CancellationToken>());
         (await harness.Revisions.GetAsync(revisionId))!.State.Should().Be(SecurityMasterRevisionStateDto.Submitted);
     }
 
@@ -2373,9 +2311,8 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
         var harness = new Harness(currentVersion: 4);
         var revisionId = await harness.SeedRevisionAsync(
             SecurityMasterRevisionStateDto.Submitted, workflowId: workflowId);
-        harness.Workflow
-            .Setup(w => w.ApproveWorkflowAsync(workflowId, It.IsAny<OperationsApprovalDecisionRequestDto>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(SuccessTransition(newVersion: 5));
+        harness.Workflow.ApproveWorkflowAsync(workflowId, Arg.Any<OperationsApprovalDecisionRequestDto>(), Arg.Any<CancellationToken>())
+            .Returns(SuccessTransition(newVersion: 5));
 
         var request = new ApproveSecurityMasterRevisionRequest(
             SecurityId: SecurityId,
@@ -2391,9 +2328,7 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
 
         result.State.Should().Be(SecurityMasterRevisionStateDto.Approved);
         (await harness.Revisions.GetAsync(revisionId))!.State.Should().Be(SecurityMasterRevisionStateDto.Approved);
-        harness.Workflow.Verify(
-            w => w.ApproveWorkflowAsync(workflowId, It.IsAny<OperationsApprovalDecisionRequestDto>(), It.IsAny<CancellationToken>()),
-            Times.Once);
+        _ = harness.Workflow.Received(1).ApproveWorkflowAsync(workflowId, Arg.Any<OperationsApprovalDecisionRequestDto>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -2406,12 +2341,10 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
         var harness = new Harness(currentVersion: 4);
         var revisionId = await harness.SeedRevisionAsync(
             SecurityMasterRevisionStateDto.Submitted, workflowId: workflowId);
-        harness.Workflow
-            .Setup(w => w.ApproveWorkflowAsync(workflowId, It.IsAny<OperationsApprovalDecisionRequestDto>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(SuccessTransition(newVersion: 5));
-        harness.Overrides
-            .Setup(o => o.GetAsync(SecurityId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new OperatorOverridesDto(
+        harness.Workflow.ApproveWorkflowAsync(workflowId, Arg.Any<OperationsApprovalDecisionRequestDto>(), Arg.Any<CancellationToken>())
+            .Returns(SuccessTransition(newVersion: 5));
+        harness.Overrides.GetAsync(SecurityId, Arg.Any<CancellationToken>())
+            .Returns(new OperatorOverridesDto(
                 SecurityId,
                 new Dictionary<string, string> { ["EconomicDefinition.Coupon"] = "4.5" },
                 "ops.analyst",
@@ -2423,14 +2356,12 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
         await harness.Service.ApproveRevisionAsync(new ApproveSecurityMasterRevisionRequest(
             SecurityId, revisionId, workflowId, 4, "ops.actor", "ops.reviewer", "Approved.", "rp-1"));
 
-        harness.Overrides.Verify(
-            o => o.RecordApprovalDecisionAsync(
+        _ = harness.Overrides.Received(1).RecordApprovalDecisionAsync(
                 SecurityId,
-                It.Is<OperatorOverrideDecision>(decision =>
+                Arg.Is<OperatorOverrideDecision>(decision =>
                     decision.Decision == SecurityOverrideApprovalStatusDto.Approved
                     && decision.Reviewer == "ops.reviewer"),
-                It.IsAny<CancellationToken>()),
-            Times.Once);
+                Arg.Any<CancellationToken>());
         (await harness.Revisions.GetAsync(revisionId))!.State.Should().Be(SecurityMasterRevisionStateDto.Approved);
     }
 
@@ -2444,12 +2375,10 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
         var harness = new Harness(currentVersion: 4, handlers: [new RecordingHandler(order: 10)]);
         var revisionId = await harness.SeedRevisionAsync(
             SecurityMasterRevisionStateDto.Submitted, workflowId: workflowId);
-        harness.Workflow
-            .Setup(w => w.ApproveWorkflowAsync(workflowId, It.IsAny<OperationsApprovalDecisionRequestDto>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(SuccessTransition(newVersion: 5));
-        harness.Overrides
-            .Setup(o => o.GetAsync(SecurityId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new OperatorOverridesDto(
+        harness.Workflow.ApproveWorkflowAsync(workflowId, Arg.Any<OperationsApprovalDecisionRequestDto>(), Arg.Any<CancellationToken>())
+            .Returns(SuccessTransition(newVersion: 5));
+        harness.Overrides.GetAsync(SecurityId, Arg.Any<CancellationToken>())
+            .Returns(new OperatorOverridesDto(
                 SecurityId,
                 new Dictionary<string, string> { ["EconomicDefinition.Coupon"] = "4.5" },
                 "ops.analyst",
@@ -2457,8 +2386,7 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
             {
                 ApprovalStatus = SecurityOverrideApprovalStatusDto.Pending
             });
-        harness.Overrides
-            .Setup(o => o.RecordApprovalDecisionAsync(SecurityId, It.IsAny<OperatorOverrideDecision>(), It.IsAny<CancellationToken>()))
+        harness.Overrides.RecordApprovalDecisionAsync(SecurityId, Arg.Any<OperatorOverrideDecision>(), Arg.Any<CancellationToken>())
             .ThrowsAsync(new InvalidOperationException("overlay store down"));
 
         // Approval succeeds despite the decision failure.
@@ -2467,18 +2395,15 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
         (await harness.Revisions.GetAsync(revisionId))!.State.Should().Be(SecurityMasterRevisionStateDto.Approved);
 
         // The overlay store recovers; publish converges the decision before transitioning.
-        harness.Overrides
-            .Setup(o => o.RecordApprovalDecisionAsync(SecurityId, It.IsAny<OperatorOverrideDecision>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new OperatorOverridesDto(SecurityId, new Dictionary<string, string>(), "ops.reviewer", DateTimeOffset.UtcNow));
+        harness.Overrides.RecordApprovalDecisionAsync(SecurityId, Arg.Any<OperatorOverrideDecision>(), Arg.Any<CancellationToken>())
+            .Returns(new OperatorOverridesDto(SecurityId, new Dictionary<string, string>(), "ops.reviewer", DateTimeOffset.UtcNow));
         await harness.Service.PublishRevisionAsync(new PublishSecurityMasterRevisionRequest(
             SecurityId, revisionId, "ops.analyst", "ops.reviewer"));
 
-        harness.Overrides.Verify(
-            o => o.RecordApprovalDecisionAsync(
+        _ = harness.Overrides.Received(2).RecordApprovalDecisionAsync(
                 SecurityId,
-                It.Is<OperatorOverrideDecision>(decision => decision.Decision == SecurityOverrideApprovalStatusDto.Approved),
-                It.IsAny<CancellationToken>()),
-            Times.Exactly(2));
+                Arg.Is<OperatorOverrideDecision>(decision => decision.Decision == SecurityOverrideApprovalStatusDto.Approved),
+                Arg.Any<CancellationToken>());
         (await harness.Revisions.GetAsync(revisionId))!.State.Should().Be(SecurityMasterRevisionStateDto.Published);
     }
 
@@ -2493,12 +2418,10 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
         var revisionId = await harness.SeedRevisionAsync(
             SecurityMasterRevisionStateDto.Submitted, workflowId: workflowId);
         await harness.SeedRevisionAsync(SecurityMasterRevisionStateDto.Draft);
-        harness.Workflow
-            .Setup(w => w.ApproveWorkflowAsync(workflowId, It.IsAny<OperationsApprovalDecisionRequestDto>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(SuccessTransition(newVersion: 5));
-        harness.Overrides
-            .Setup(o => o.GetAsync(SecurityId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new OperatorOverridesDto(
+        harness.Workflow.ApproveWorkflowAsync(workflowId, Arg.Any<OperationsApprovalDecisionRequestDto>(), Arg.Any<CancellationToken>())
+            .Returns(SuccessTransition(newVersion: 5));
+        harness.Overrides.GetAsync(SecurityId, Arg.Any<CancellationToken>())
+            .Returns(new OperatorOverridesDto(
                 SecurityId,
                 new Dictionary<string, string> { ["EconomicDefinition.Coupon"] = "4.5" },
                 "ops.analyst",
@@ -2510,9 +2433,7 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
         await harness.Service.ApproveRevisionAsync(new ApproveSecurityMasterRevisionRequest(
             SecurityId, revisionId, workflowId, 4, "ops.actor", "ops.reviewer", "Approved.", "rp-1"));
 
-        harness.Overrides.Verify(
-            o => o.RecordApprovalDecisionAsync(It.IsAny<Guid>(), It.IsAny<OperatorOverrideDecision>(), It.IsAny<CancellationToken>()),
-            Times.Never);
+        _ = harness.Overrides.DidNotReceive().RecordApprovalDecisionAsync(Arg.Any<Guid>(), Arg.Any<OperatorOverrideDecision>(), Arg.Any<CancellationToken>());
         (await harness.Revisions.GetAsync(revisionId))!.State.Should().Be(SecurityMasterRevisionStateDto.Approved);
     }
 
@@ -2531,15 +2452,13 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
 
         result.State.Should().Be(SecurityMasterRevisionStateDto.Rejected);
         (await harness.Revisions.GetAsync(draft.RevisionId))!.State.Should().Be(SecurityMasterRevisionStateDto.Rejected);
-        harness.Overrides.Verify(
-            o => o.PatchAsync(
+        _ = harness.Overrides.Received(1).PatchAsync(
                 SecurityId,
-                It.Is<OperatorOverridesPatchRequest>(patch =>
+                Arg.Is<OperatorOverridesPatchRequest>(patch =>
                     patch.RemoveKeys != null && patch.RemoveKeys.Contains("assetSpecificTerms.par")),
-                It.IsAny<string>(),
-                It.IsAny<CancellationToken>(),
-                It.IsAny<long?>()),
-            Times.Once);
+                Arg.Any<string>(),
+                Arg.Any<CancellationToken>(),
+                Arg.Any<long?>());
     }
 
     [Fact]
@@ -2558,11 +2477,9 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
             SecurityId, abandoned.RevisionId, "ops.analyst"));
 
         (await harness.Revisions.GetAsync(abandoned.RevisionId))!.State.Should().Be(SecurityMasterRevisionStateDto.Rejected);
-        harness.Overrides.Verify(
-            o => o.PatchAsync(
-                It.IsAny<Guid>(), It.IsAny<OperatorOverridesPatchRequest>(), It.IsAny<string>(),
-                It.IsAny<CancellationToken>(), It.IsAny<long?>()),
-            Times.Never);
+        _ = harness.Overrides.DidNotReceive().PatchAsync(
+                Arg.Any<Guid>(), Arg.Any<OperatorOverridesPatchRequest>(), Arg.Any<string>(),
+                Arg.Any<CancellationToken>(), Arg.Any<long?>());
     }
 
     [Fact]
@@ -2587,12 +2504,9 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
             SecurityId, abandoned.RevisionId, "ops.analyst"));
 
         (await harness.Revisions.GetAsync(abandoned.RevisionId))!.State.Should().Be(SecurityMasterRevisionStateDto.Rejected);
-        harness.Overrides.Verify(
-            o => o.PatchAsync(
-                It.IsAny<Guid>(), It.IsAny<OperatorOverridesPatchRequest>(), It.IsAny<string>(),
-                It.IsAny<CancellationToken>(), It.IsAny<long?>()),
-            Times.Never,
-            "the approved sibling's reviewed value still governs the field path");
+        _ = harness.Overrides.DidNotReceive().PatchAsync(
+                Arg.Any<Guid>(), Arg.Any<OperatorOverridesPatchRequest>(), Arg.Any<string>(),
+                Arg.Any<CancellationToken>(), Arg.Any<long?>());
     }
 
     [Fact]
@@ -2607,12 +2521,10 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
             SecurityMasterRevisionStateDto.Submitted, workflowId: workflowId);
         var sibling = await harness.Revisions.CreateDraftAsync(
             SecurityId, "ops.analyst", "assetSpecificTerms.couponRate", DateTimeOffset.UtcNow, "Abandoned edit.");
-        harness.Workflow
-            .Setup(w => w.ApproveWorkflowAsync(workflowId, It.IsAny<OperationsApprovalDecisionRequestDto>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(SuccessTransition(newVersion: 5));
-        harness.Overrides
-            .Setup(o => o.GetAsync(SecurityId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new OperatorOverridesDto(
+        harness.Workflow.ApproveWorkflowAsync(workflowId, Arg.Any<OperationsApprovalDecisionRequestDto>(), Arg.Any<CancellationToken>())
+            .Returns(SuccessTransition(newVersion: 5));
+        harness.Overrides.GetAsync(SecurityId, Arg.Any<CancellationToken>())
+            .Returns(new OperatorOverridesDto(
                 SecurityId,
                 new Dictionary<string, string> { ["EconomicDefinition.Coupon"] = "4.5" },
                 "ops.analyst",
@@ -2626,13 +2538,11 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
         await harness.Service.ApproveRevisionAsync(new ApproveSecurityMasterRevisionRequest(
             SecurityId, revisionId, workflowId, 4, "ops.actor", "ops.reviewer", "Approved.", "rp-1"));
 
-        harness.Overrides.Verify(
-            o => o.RecordApprovalDecisionAsync(
+        _ = harness.Overrides.Received(1).RecordApprovalDecisionAsync(
                 SecurityId,
-                It.Is<OperatorOverrideDecision>(decision =>
+                Arg.Is<OperatorOverrideDecision>(decision =>
                     decision.Decision == SecurityOverrideApprovalStatusDto.Approved),
-                It.IsAny<CancellationToken>()),
-            Times.Once);
+                Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -2668,15 +2578,13 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
         await harness.Service.DiscardRevisionAsync(new DiscardSecurityMasterRevisionRequest(
             SecurityId, latest.RevisionId, "ops.analyst", "Second edit abandoned."));
 
-        harness.Overrides.Verify(
-            o => o.PatchAsync(
+        _ = harness.Overrides.Received(1).PatchAsync(
                 SecurityId,
-                It.Is<OperatorOverridesPatchRequest>(patch =>
+                Arg.Is<OperatorOverridesPatchRequest>(patch =>
                     patch.RemoveKeys != null && patch.RemoveKeys.Contains("assetSpecificTerms.par")),
-                It.IsAny<string>(),
-                It.IsAny<CancellationToken>(),
-                It.IsAny<long?>()),
-            Times.Once);
+                Arg.Any<string>(),
+                Arg.Any<CancellationToken>(),
+                Arg.Any<long?>());
         (await harness.Revisions.GetAsync(superseded.RevisionId))!.State.Should().Be(
             SecurityMasterRevisionStateDto.Rejected,
             "the superseded draft's unrecoverable value must not stay approvable once the key is withdrawn");
@@ -2704,11 +2612,9 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
 
         (await harness.Revisions.GetAsync(latest.RevisionId))!.State.Should().Be(SecurityMasterRevisionStateDto.Draft,
             "the refused discard must leave the revision untouched");
-        harness.Overrides.Verify(
-            o => o.PatchAsync(
-                It.IsAny<Guid>(), It.IsAny<OperatorOverridesPatchRequest>(), It.IsAny<string>(),
-                It.IsAny<CancellationToken>(), It.IsAny<long?>()),
-            Times.Never);
+        _ = harness.Overrides.DidNotReceive().PatchAsync(
+                Arg.Any<Guid>(), Arg.Any<OperatorOverridesPatchRequest>(), Arg.Any<string>(),
+                Arg.Any<CancellationToken>(), Arg.Any<long?>());
     }
 
     [Fact]
@@ -2739,18 +2645,15 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
         (await harness.Revisions.GetAsync(latest.RevisionId))!.State.Should().Be(SecurityMasterRevisionStateDto.Rejected);
         (await harness.Revisions.GetAsync(approved.RevisionId))!.State.Should().Be(SecurityMasterRevisionStateDto.Approved,
             "the approved predecessor keeps its decision — its exact value is restored, not invalidated");
-        harness.Overrides.Verify(
-            o => o.PatchAsync(
+        _ = harness.Overrides.Received(1).PatchAsync(
                 SecurityId,
-                It.Is<OperatorOverridesPatchRequest>(patch =>
+                Arg.Is<OperatorOverridesPatchRequest>(patch =>
                     patch.SetValues != null
                     && patch.SetValues.ContainsKey("assetSpecificTerms.par")
                     && patch.SetValues["assetSpecificTerms.par"] == "100"),
-                It.IsAny<string>(),
-                It.IsAny<CancellationToken>(),
-                It.IsAny<long?>()),
-            Times.Once,
-            "the discard must restore the approved predecessor's exact recorded value");
+                Arg.Any<string>(),
+                Arg.Any<CancellationToken>(),
+                Arg.Any<long?>());
     }
 
     [Fact]
@@ -2770,17 +2673,14 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
         await harness.Service.DiscardRevisionAsync(new DiscardSecurityMasterRevisionRequest(
             SecurityId, latest.RevisionId, "ops.analyst"));
 
-        harness.Overrides.Verify(
-            o => o.PatchAsync(
+        _ = harness.Overrides.Received(1).PatchAsync(
                 SecurityId,
-                It.Is<OperatorOverridesPatchRequest>(patch =>
+                Arg.Is<OperatorOverridesPatchRequest>(patch =>
                     patch.SetValues == null
                     && patch.RemoveKeys != null && patch.RemoveKeys.Contains("assetSpecificTerms.par")),
-                It.IsAny<string>(),
-                It.IsAny<CancellationToken>(),
-                It.IsAny<long?>()),
-            Times.Once,
-            "the predecessor's recorded clear restores by removing the key");
+                Arg.Any<string>(),
+                Arg.Any<CancellationToken>(),
+                Arg.Any<long?>());
     }
 
     [Fact]
@@ -2810,12 +2710,9 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
         await harness.Service.DiscardRevisionAsync(new DiscardSecurityMasterRevisionRequest(
             SecurityId, rejected.RevisionId, "ops.analyst", "Reconcile the incomplete discard."));
 
-        harness.Overrides.Verify(
-            o => o.PatchAsync(
-                It.IsAny<Guid>(), It.IsAny<OperatorOverridesPatchRequest>(), It.IsAny<string>(),
-                It.IsAny<CancellationToken>(), It.IsAny<long?>()),
-            Times.Never,
-            "the published sibling owns the overlay key; the re-discard must not touch it");
+        _ = harness.Overrides.DidNotReceive().PatchAsync(
+                Arg.Any<Guid>(), Arg.Any<OperatorOverridesPatchRequest>(), Arg.Any<string>(),
+                Arg.Any<CancellationToken>(), Arg.Any<long?>());
     }
 
     [Fact]
@@ -2833,9 +2730,8 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
             fieldValue: new SecurityMasterRevisionFieldValue("100"));
         await harness.Revisions.TransitionAsync(
             rejected.RevisionId, SecurityMasterRevisionStateDto.Draft, SecurityMasterRevisionStateDto.Rejected, "ops.analyst");
-        harness.Overrides
-            .Setup(o => o.GetAsync(SecurityId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new OperatorOverridesDto(
+        harness.Overrides.GetAsync(SecurityId, Arg.Any<CancellationToken>())
+            .Returns(new OperatorOverridesDto(
                 SecurityId,
                 new Dictionary<string, string>
                 {
@@ -2848,11 +2744,10 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
                 ApprovalStatus = SecurityOverrideApprovalStatusDto.Approved,
                 ReviewedBy = "risk.reviewer"
             });
-        harness.Overrides
-            .Setup(o => o.PatchAsync(
-                It.IsAny<Guid>(), It.IsAny<OperatorOverridesPatchRequest>(), It.IsAny<string>(),
-                It.IsAny<CancellationToken>(), It.IsAny<long?>()))
-            .ReturnsAsync(new OperatorOverridesDto(
+        harness.Overrides.PatchAsync(
+                Arg.Any<Guid>(), Arg.Any<OperatorOverridesPatchRequest>(), Arg.Any<string>(),
+                Arg.Any<CancellationToken>(), Arg.Any<long?>())
+            .Returns(new OperatorOverridesDto(
                 SecurityId,
                 new Dictionary<string, string> { ["assetSpecificTerms.couponRate"] = "4.5" },
                 "ops.analyst",
@@ -2864,15 +2759,12 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
         await harness.Service.DiscardRevisionAsync(new DiscardSecurityMasterRevisionRequest(
             SecurityId, rejected.RevisionId, "ops.analyst", "Reconcile the incomplete discard."));
 
-        harness.Overrides.Verify(
-            o => o.RecordApprovalDecisionAsync(
+        _ = harness.Overrides.Received(1).RecordApprovalDecisionAsync(
                 SecurityId,
-                It.Is<OperatorOverrideDecision>(decision =>
+                Arg.Is<OperatorOverrideDecision>(decision =>
                     decision.Decision == SecurityOverrideApprovalStatusDto.Approved
                     && decision.Reviewer == "risk.reviewer"),
-                It.IsAny<CancellationToken>()),
-            Times.Once,
-            "the surviving decided overlay must not be re-gated Pending by the stale key's withdrawal");
+                Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -2891,15 +2783,13 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
             SecurityId, draft.RevisionId, "ops.analyst", "Reconcile incomplete discard."));
 
         result.State.Should().Be(SecurityMasterRevisionStateDto.Rejected);
-        harness.Overrides.Verify(
-            o => o.PatchAsync(
+        _ = harness.Overrides.Received(1).PatchAsync(
                 SecurityId,
-                It.Is<OperatorOverridesPatchRequest>(patch =>
+                Arg.Is<OperatorOverridesPatchRequest>(patch =>
                     patch.RemoveKeys != null && patch.RemoveKeys.Contains("assetSpecificTerms.par")),
-                It.IsAny<string>(),
-                It.IsAny<CancellationToken>(),
-                It.IsAny<long?>()),
-            Times.Once);
+                Arg.Any<string>(),
+                Arg.Any<CancellationToken>(),
+                Arg.Any<long?>());
     }
 
     [Fact]
@@ -2916,25 +2806,21 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
         await harness.Revisions.TransitionAsync(
             draft.RevisionId, SecurityMasterRevisionStateDto.Draft, SecurityMasterRevisionStateDto.Submitted,
             "ops.analyst", workflowIdForSubmit: workflowId);
-        harness.Workflow
-            .Setup(w => w.GetAsync(workflowId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(BuildWorkflowDto(workflowId, OperationsApprovalStateDto.Submitted, reviewer: "ops.reviewer"));
-        harness.Workflow
-            .Setup(w => w.RejectWorkflowAsync(workflowId, It.IsAny<OperationsRejectWorkflowRequestDto>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(SuccessTransition(newVersion: 6));
+        harness.Workflow.GetAsync(workflowId, Arg.Any<CancellationToken>())
+            .Returns(BuildWorkflowDto(workflowId, OperationsApprovalStateDto.Submitted, reviewer: "ops.reviewer"));
+        harness.Workflow.RejectWorkflowAsync(workflowId, Arg.Any<OperationsRejectWorkflowRequestDto>(), Arg.Any<CancellationToken>())
+            .Returns(SuccessTransition(newVersion: 6));
 
         await harness.Service.DiscardRevisionAsync(new DiscardSecurityMasterRevisionRequest(
             SecurityId, draft.RevisionId, "ops.reviewer", "Submission abandoned."));
 
-        harness.Workflow.Verify(
-            w => w.RejectWorkflowAsync(
+        _ = harness.Workflow.Received(1).RejectWorkflowAsync(
                 workflowId,
-                It.Is<OperationsRejectWorkflowRequestDto>(reject =>
+                Arg.Is<OperationsRejectWorkflowRequestDto>(reject =>
                     reject.Actor == "ops.reviewer"
                     && reject.Reviewer == "ops.reviewer"
                     && reject.ReasonCode == "SecurityMasterRevisionDiscarded"),
-                It.IsAny<CancellationToken>()),
-            Times.Once);
+                Arg.Any<CancellationToken>());
         (await harness.Revisions.GetAsync(draft.RevisionId))!.State.Should().Be(SecurityMasterRevisionStateDto.Rejected);
     }
 
@@ -2952,9 +2838,8 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
         await harness.Revisions.TransitionAsync(
             draft.RevisionId, SecurityMasterRevisionStateDto.Draft, SecurityMasterRevisionStateDto.Submitted,
             "ops.analyst", workflowIdForSubmit: workflowId);
-        harness.Workflow
-            .Setup(w => w.GetAsync(workflowId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(BuildWorkflowDto(workflowId, OperationsApprovalStateDto.Submitted, reviewer: "ops.reviewer"));
+        harness.Workflow.GetAsync(workflowId, Arg.Any<CancellationToken>())
+            .Returns(BuildWorkflowDto(workflowId, OperationsApprovalStateDto.Submitted, reviewer: "ops.reviewer"));
 
         await harness.Service.Invoking(s => s.DiscardRevisionAsync(new DiscardSecurityMasterRevisionRequest(
                 SecurityId, draft.RevisionId, "ops.analyst", "Trying to discard someone else's review.")))
@@ -2962,9 +2847,7 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
             .WithMessage("*only the assigned reviewer may discard*");
 
         (await harness.Revisions.GetAsync(draft.RevisionId))!.State.Should().Be(SecurityMasterRevisionStateDto.Submitted);
-        harness.Workflow.Verify(
-            w => w.RejectWorkflowAsync(It.IsAny<Guid>(), It.IsAny<OperationsRejectWorkflowRequestDto>(), It.IsAny<CancellationToken>()),
-            Times.Never);
+        _ = harness.Workflow.DidNotReceive().RejectWorkflowAsync(Arg.Any<Guid>(), Arg.Any<OperationsRejectWorkflowRequestDto>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -3002,9 +2885,8 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
         harness.SetProjectionProfileEnvelope(
             "dated-profile", profileVersion: 1,
             profileFields: new { startDate = "2026-01-01", endDate = "2026-02-01" });
-        harness.Overrides
-            .Setup(o => o.GetAsync(SecurityId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new OperatorOverridesDto(
+        harness.Overrides.GetAsync(SecurityId, Arg.Any<CancellationToken>())
+            .Returns(new OperatorOverridesDto(
                 SecurityId,
                 new Dictionary<string, string>
                 {
@@ -3041,9 +2923,8 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
         await harness.Revisions.TransitionAsync(
             draft.RevisionId, SecurityMasterRevisionStateDto.Draft, SecurityMasterRevisionStateDto.Submitted,
             "ops.analyst", workflowIdForSubmit: workflowId);
-        harness.Workflow
-            .Setup(w => w.GetAsync(workflowId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(BuildWorkflowDto(workflowId, OperationsApprovalStateDto.Approved, reviewer: "ops.reviewer"));
+        harness.Workflow.GetAsync(workflowId, Arg.Any<CancellationToken>())
+            .Returns(BuildWorkflowDto(workflowId, OperationsApprovalStateDto.Approved, reviewer: "ops.reviewer"));
 
         await harness.Service.Invoking(s => s.DiscardRevisionAsync(new DiscardSecurityMasterRevisionRequest(
                 SecurityId, draft.RevisionId, "ops.analyst")))
@@ -3051,9 +2932,7 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
             .WithMessage("*already Approved*");
 
         (await harness.Revisions.GetAsync(draft.RevisionId))!.State.Should().Be(SecurityMasterRevisionStateDto.Submitted);
-        harness.Workflow.Verify(
-            w => w.RejectWorkflowAsync(It.IsAny<Guid>(), It.IsAny<OperationsRejectWorkflowRequestDto>(), It.IsAny<CancellationToken>()),
-            Times.Never);
+        _ = harness.Workflow.DidNotReceive().RejectWorkflowAsync(Arg.Any<Guid>(), Arg.Any<OperationsRejectWorkflowRequestDto>(), Arg.Any<CancellationToken>());
     }
 
     private static OperationsContinuityWorkflowDto BuildWorkflowDto(
@@ -3109,13 +2988,11 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
         var harness = new Harness(currentVersion: 4);
         var revisionId = await harness.SeedRevisionAsync(
             SecurityMasterRevisionStateDto.Submitted, workflowId: workflowId);
-        harness.Workflow
-            .Setup(w => w.ApproveWorkflowAsync(workflowId, It.IsAny<OperationsApprovalDecisionRequestDto>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new OperationsTransitionResultDto(
+        harness.Workflow.ApproveWorkflowAsync(workflowId, Arg.Any<OperationsApprovalDecisionRequestDto>(), Arg.Any<CancellationToken>())
+            .Returns(new OperationsTransitionResultDto(
                 false, "APPROVAL_SUBMISSION_REQUIRED", "Workflow must be submitted for approval before it can be approved.", null, [], []));
-        harness.Workflow
-            .Setup(w => w.GetAsync(workflowId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new OperationsContinuityWorkflowDto(
+        harness.Workflow.GetAsync(workflowId, Arg.Any<CancellationToken>())
+            .Returns(new OperationsContinuityWorkflowDto(
                 workflowId,
                 Guid.NewGuid(),
                 "2026-06",
@@ -3161,16 +3038,13 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
         var harness = new Harness(currentVersion: 4);
         var revisionId = await harness.SeedRevisionAsync(
             SecurityMasterRevisionStateDto.Submitted, workflowId: workflowId);
-        harness.Workflow
-            .Setup(w => w.ApproveWorkflowAsync(workflowId, It.IsAny<OperationsApprovalDecisionRequestDto>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new OperationsTransitionResultDto(
+        harness.Workflow.ApproveWorkflowAsync(workflowId, Arg.Any<OperationsApprovalDecisionRequestDto>(), Arg.Any<CancellationToken>())
+            .Returns(new OperationsTransitionResultDto(
                 false, "APPROVAL_SUBMISSION_REQUIRED", "Workflow must be submitted for approval before it can be approved.", null, [], []));
-        harness.Workflow
-            .Setup(w => w.GetAsync(workflowId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(BuildWorkflowDto(workflowId, OperationsApprovalStateDto.Approved, reviewer: "gate.reviewer"));
-        harness.Overrides
-            .Setup(o => o.GetAsync(SecurityId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new OperatorOverridesDto(
+        harness.Workflow.GetAsync(workflowId, Arg.Any<CancellationToken>())
+            .Returns(BuildWorkflowDto(workflowId, OperationsApprovalStateDto.Approved, reviewer: "gate.reviewer"));
+        harness.Overrides.GetAsync(SecurityId, Arg.Any<CancellationToken>())
+            .Returns(new OperatorOverridesDto(
                 SecurityId,
                 new Dictionary<string, string> { ["EconomicDefinition.Coupon"] = "4.5" },
                 "ops.analyst",
@@ -3182,15 +3056,12 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
         await harness.Service.ApproveRevisionAsync(new ApproveSecurityMasterRevisionRequest(
             SecurityId, revisionId, workflowId, 4, "retrying.caller", "retrying.caller", "Retry.", "rp-1"));
 
-        harness.Overrides.Verify(
-            o => o.RecordApprovalDecisionAsync(
+        _ = harness.Overrides.Received(1).RecordApprovalDecisionAsync(
                 SecurityId,
-                It.Is<OperatorOverrideDecision>(decision =>
+                Arg.Is<OperatorOverrideDecision>(decision =>
                     decision.Decision == SecurityOverrideApprovalStatusDto.Approved
                     && decision.Reviewer == "gate.reviewer"),
-                It.IsAny<CancellationToken>()),
-            Times.Once,
-            "the reconciled override decision must name the workflow's retained reviewer, not the retrying caller");
+                Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -3209,12 +3080,10 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
         await harness.Revisions.TransitionAsync(
             revision.RevisionId, SecurityMasterRevisionStateDto.Draft, SecurityMasterRevisionStateDto.Submitted, "ops.analyst",
             workflowIdForSubmit: workflowId);
-        harness.Workflow
-            .Setup(w => w.ApproveWorkflowAsync(workflowId, It.IsAny<OperationsApprovalDecisionRequestDto>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(SuccessTransition(newVersion: 5));
-        harness.Overrides
-            .Setup(o => o.GetAsync(SecurityId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new OperatorOverridesDto(
+        harness.Workflow.ApproveWorkflowAsync(workflowId, Arg.Any<OperationsApprovalDecisionRequestDto>(), Arg.Any<CancellationToken>())
+            .Returns(SuccessTransition(newVersion: 5));
+        harness.Overrides.GetAsync(SecurityId, Arg.Any<CancellationToken>())
+            .Returns(new OperatorOverridesDto(
                 SecurityId,
                 new Dictionary<string, string>
                 {
@@ -3230,10 +3099,7 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
         await harness.Service.ApproveRevisionAsync(new ApproveSecurityMasterRevisionRequest(
             SecurityId, revision.RevisionId, workflowId, 4, "ops.actor", "ops.reviewer", "Approved.", "rp-1"));
 
-        harness.Overrides.Verify(
-            o => o.RecordApprovalDecisionAsync(It.IsAny<Guid>(), It.IsAny<OperatorOverrideDecision>(), It.IsAny<CancellationToken>()),
-            Times.Never,
-            "an overlay key with no governing revision must defer the security-level decision");
+        _ = harness.Overrides.DidNotReceive().RecordApprovalDecisionAsync(Arg.Any<Guid>(), Arg.Any<OperatorOverrideDecision>(), Arg.Any<CancellationToken>());
         (await harness.Revisions.GetAsync(revision.RevisionId))!.State.Should().Be(SecurityMasterRevisionStateDto.Approved,
             "the revision-side approval itself still completes; only the overlay decision defers");
     }
@@ -3258,16 +3124,14 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
         });
         var revisionId = await harness.SeedRevisionAsync(
             SecurityMasterRevisionStateDto.Submitted, workflowId: workflowId);
-        harness.Workflow
-            .Setup(w => w.ApproveWorkflowAsync(workflowId, It.IsAny<OperationsApprovalDecisionRequestDto>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(SuccessTransition(newVersion: 4));
+        harness.Workflow.ApproveWorkflowAsync(workflowId, Arg.Any<OperationsApprovalDecisionRequestDto>(), Arg.Any<CancellationToken>())
+            .Returns(SuccessTransition(newVersion: 4));
 
         // The overlay turns Pending the moment the edit's patch commits — exactly the state an
         // ungated approval would co-approve.
         var patched = false;
-        harness.Overrides
-            .Setup(o => o.GetAsync(SecurityId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => patched
+        harness.Overrides.GetAsync(SecurityId, Arg.Any<CancellationToken>())
+            .Returns(_ => patched
                 ? new OperatorOverridesDto(
                     SecurityId,
                     new Dictionary<string, string> { ["assetSpecificTerms.par"] = "80" },
@@ -3277,11 +3141,12 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
                     ApprovalStatus = SecurityOverrideApprovalStatusDto.Pending
                 }
                 : null);
-        harness.Overrides
-            .Setup(o => o.PatchAsync(
-                It.IsAny<Guid>(), It.IsAny<OperatorOverridesPatchRequest>(), It.IsAny<string>(), It.IsAny<CancellationToken>(), It.IsAny<long?>()))
-            .ReturnsAsync((Guid id, OperatorOverridesPatchRequest _, string actor, CancellationToken _, long? _) =>
+        harness.Overrides.PatchAsync(
+                Arg.Any<Guid>(), Arg.Any<OperatorOverridesPatchRequest>(), Arg.Any<string>(), Arg.Any<CancellationToken>(), Arg.Any<long?>())
+            .Returns(callInfo =>
             {
+                var id = callInfo.ArgAt<Guid>(0);
+                var actor = callInfo.ArgAt<string>(2);
                 patched = true;
                 return new OperatorOverridesDto(id, new Dictionary<string, string>(), actor, DateTimeOffset.UtcNow);
             });
@@ -3306,9 +3171,7 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
 
         await Task.WhenAll(editTask, approveTask);
 
-        harness.Overrides.Verify(
-            o => o.RecordApprovalDecisionAsync(It.IsAny<Guid>(), It.IsAny<OperatorOverrideDecision>(), It.IsAny<CancellationToken>()),
-            Times.Never);
+        _ = harness.Overrides.DidNotReceive().RecordApprovalDecisionAsync(Arg.Any<Guid>(), Arg.Any<OperatorOverrideDecision>(), Arg.Any<CancellationToken>());
         (await harness.Revisions.GetAsync(revisionId))!.State.Should().Be(SecurityMasterRevisionStateDto.Approved);
     }
 
@@ -3330,9 +3193,8 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
             par = 100m
         });
         var draft = await harness.Revisions.CreateDraftAsync(SecurityId, "ops.analyst");
-        harness.Workflow
-            .Setup(w => w.SubmitForApprovalAsync(workflowId, It.IsAny<OperationsSubmitApprovalRequestDto>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(SuccessTransition(newVersion: 3));
+        harness.Workflow.SubmitForApprovalAsync(workflowId, Arg.Any<OperationsSubmitApprovalRequestDto>(), Arg.Any<CancellationToken>())
+            .Returns(SuccessTransition(newVersion: 3));
 
         revisions.GateFieldEditDrafts = true;
         var editTask = harness.Service.UpdateSecurityFieldAsync(new UpdateSecurityFieldRequest(
@@ -3388,12 +3250,10 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
         var deferring = await harness.Revisions.CreateDraftAsync(
             SecurityId, "ops.analyst", "assetSpecificTerms.couponRate", DateTimeOffset.UtcNow, "Abandoned edit.",
             fieldValue: new SecurityMasterRevisionFieldValue("5"));
-        harness.Workflow
-            .Setup(w => w.GetAsync(workflowId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(BuildWorkflowDto(workflowId, OperationsApprovalStateDto.Approved, reviewer: "gate.reviewer"));
-        harness.Overrides
-            .Setup(o => o.GetAsync(SecurityId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new OperatorOverridesDto(
+        harness.Workflow.GetAsync(workflowId, Arg.Any<CancellationToken>())
+            .Returns(BuildWorkflowDto(workflowId, OperationsApprovalStateDto.Approved, reviewer: "gate.reviewer"));
+        harness.Overrides.GetAsync(SecurityId, Arg.Any<CancellationToken>())
+            .Returns(new OperatorOverridesDto(
                 SecurityId,
                 new Dictionary<string, string> { ["assetSpecificTerms.par"] = "100" },
                 "ops.analyst",
@@ -3405,15 +3265,12 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
         await harness.Service.DiscardRevisionAsync(new DiscardSecurityMasterRevisionRequest(
             SecurityId, deferring.RevisionId, "ops.analyst", "Abandoned."));
 
-        harness.Overrides.Verify(
-            o => o.RecordApprovalDecisionAsync(
+        _ = harness.Overrides.Received(1).RecordApprovalDecisionAsync(
                 SecurityId,
-                It.Is<OperatorOverrideDecision>(decision =>
+                Arg.Is<OperatorOverrideDecision>(decision =>
                     decision.Decision == SecurityOverrideApprovalStatusDto.Approved
                     && decision.Reviewer == "gate.reviewer"),
-                It.IsAny<CancellationToken>()),
-            Times.Once,
-            "removing the last deferring draft must converge the published owner's decision");
+                Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -3439,18 +3296,19 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
         var latest = await harness.Revisions.CreateDraftAsync(
             SecurityId, "ops.analyst", "assetSpecificTerms.par", DateTimeOffset.UtcNow, "Abandoned edit (200).",
             fieldValue: new SecurityMasterRevisionFieldValue("200"));
-        harness.Workflow
-            .Setup(w => w.GetAsync(workflowId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(BuildWorkflowDto(workflowId, OperationsApprovalStateDto.Approved, reviewer: "gate.reviewer"));
+        harness.Workflow.GetAsync(workflowId, Arg.Any<CancellationToken>())
+            .Returns(BuildWorkflowDto(workflowId, OperationsApprovalStateDto.Approved, reviewer: "gate.reviewer"));
         // The overlay tracks the restoration patch: at decision time it must carry the published
         // owner's restored "100" (the value its reviewer approved), not the discarded draft's.
         var overlayPar = "200";
         var decided = false;
-        harness.Overrides
-            .Setup(o => o.PatchAsync(
-                SecurityId, It.IsAny<OperatorOverridesPatchRequest>(), It.IsAny<string>(), It.IsAny<CancellationToken>(), It.IsAny<long?>()))
-            .ReturnsAsync((Guid id, OperatorOverridesPatchRequest patch, string actor, CancellationToken _, long? _) =>
+        harness.Overrides.PatchAsync(
+                SecurityId, Arg.Any<OperatorOverridesPatchRequest>(), Arg.Any<string>(), Arg.Any<CancellationToken>(), Arg.Any<long?>())
+            .Returns(callInfo =>
             {
+                var id = callInfo.ArgAt<Guid>(0);
+                var patch = callInfo.ArgAt<OperatorOverridesPatchRequest>(1);
+                var actor = callInfo.ArgAt<string>(2);
                 if (patch.SetValues is not null && patch.SetValues.TryGetValue("assetSpecificTerms.par", out var restoredValue))
                 {
                     overlayPar = restoredValue;
@@ -3458,9 +3316,8 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
 
                 return new OperatorOverridesDto(id, new Dictionary<string, string>(), actor, DateTimeOffset.UtcNow);
             });
-        harness.Overrides
-            .Setup(o => o.GetAsync(SecurityId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => new OperatorOverridesDto(
+        harness.Overrides.GetAsync(SecurityId, Arg.Any<CancellationToken>())
+            .Returns(_ => new OperatorOverridesDto(
                 SecurityId,
                 new Dictionary<string, string> { ["assetSpecificTerms.par"] = overlayPar },
                 "ops.analyst",
@@ -3470,24 +3327,19 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
                     ? SecurityOverrideApprovalStatusDto.Approved
                     : SecurityOverrideApprovalStatusDto.Pending
             });
-        harness.Overrides
-            .Setup(o => o.RecordApprovalDecisionAsync(SecurityId, It.IsAny<OperatorOverrideDecision>(), It.IsAny<CancellationToken>()))
-            .Callback(() => decided = true)
-            .ReturnsAsync((OperatorOverridesDto)null!);
+        harness.Overrides.RecordApprovalDecisionAsync(SecurityId, Arg.Any<OperatorOverrideDecision>(), Arg.Any<CancellationToken>())
+            .Returns((OperatorOverridesDto)null!).AndDoes(_ => decided = true);
 
         await harness.Service.DiscardRevisionAsync(new DiscardSecurityMasterRevisionRequest(
                 SecurityId, latest.RevisionId, "ops.analyst", "Second edit abandoned."))
             .WaitAsync(TimeSpan.FromSeconds(10));
 
-        harness.Overrides.Verify(
-            o => o.RecordApprovalDecisionAsync(
+        _ = harness.Overrides.Received(1).RecordApprovalDecisionAsync(
                 SecurityId,
-                It.Is<OperatorOverrideDecision>(decision =>
+                Arg.Is<OperatorOverrideDecision>(decision =>
                     decision.Decision == SecurityOverrideApprovalStatusDto.Approved
                     && decision.Reviewer == "gate.reviewer"),
-                It.IsAny<CancellationToken>()),
-            Times.Once,
-            "restoring a published owner's value must re-record its decision without re-acquiring the held gate");
+                Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -3513,12 +3365,10 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
         var deferring = await harness.Revisions.CreateDraftAsync(
             SecurityId, "ops.analyst", "assetSpecificTerms.couponRate", DateTimeOffset.UtcNow, "Abandoned edit.",
             fieldValue: new SecurityMasterRevisionFieldValue("5"));
-        harness.Workflow
-            .Setup(w => w.GetAsync(workflowId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(BuildWorkflowDto(workflowId, OperationsApprovalStateDto.Approved, reviewer: "gate.reviewer"));
-        harness.Overrides
-            .Setup(o => o.GetAsync(SecurityId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new OperatorOverridesDto(
+        harness.Workflow.GetAsync(workflowId, Arg.Any<CancellationToken>())
+            .Returns(BuildWorkflowDto(workflowId, OperationsApprovalStateDto.Approved, reviewer: "gate.reviewer"));
+        harness.Overrides.GetAsync(SecurityId, Arg.Any<CancellationToken>())
+            .Returns(new OperatorOverridesDto(
                 SecurityId,
                 new Dictionary<string, string>
                 {
@@ -3534,10 +3384,7 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
         await harness.Service.DiscardRevisionAsync(new DiscardSecurityMasterRevisionRequest(
             SecurityId, deferring.RevisionId, "ops.analyst", "Abandoned."));
 
-        harness.Overrides.Verify(
-            o => o.RecordApprovalDecisionAsync(It.IsAny<Guid>(), It.IsAny<OperatorOverrideDecision>(), It.IsAny<CancellationToken>()),
-            Times.Never,
-            "an overlay key with no governing revision must keep the convergence deferred");
+        _ = harness.Overrides.DidNotReceive().RecordApprovalDecisionAsync(Arg.Any<Guid>(), Arg.Any<OperatorOverrideDecision>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -3564,12 +3411,10 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
         await harness.Revisions.TransitionAsync(
             revision.RevisionId, SecurityMasterRevisionStateDto.Draft, SecurityMasterRevisionStateDto.Submitted, "ops.analyst",
             workflowIdForSubmit: workflowId);
-        harness.Workflow
-            .Setup(w => w.ApproveWorkflowAsync(workflowId, It.IsAny<OperationsApprovalDecisionRequestDto>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(SuccessTransition(newVersion: 5));
-        harness.Overrides
-            .Setup(o => o.GetAsync(SecurityId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new OperatorOverridesDto(
+        harness.Workflow.ApproveWorkflowAsync(workflowId, Arg.Any<OperationsApprovalDecisionRequestDto>(), Arg.Any<CancellationToken>())
+            .Returns(SuccessTransition(newVersion: 5));
+        harness.Overrides.GetAsync(SecurityId, Arg.Any<CancellationToken>())
+            .Returns(new OperatorOverridesDto(
                 SecurityId,
                 new Dictionary<string, string>
                 {
@@ -3585,10 +3430,7 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
         await harness.Service.ApproveRevisionAsync(new ApproveSecurityMasterRevisionRequest(
             SecurityId, revision.RevisionId, workflowId, 4, "ops.actor", "ops.reviewer", "Approved.", "rp-1"));
 
-        harness.Overrides.Verify(
-            o => o.RecordApprovalDecisionAsync(It.IsAny<Guid>(), It.IsAny<OperatorOverrideDecision>(), It.IsAny<CancellationToken>()),
-            Times.Never,
-            "a historical whole-record revision must not waive the ungoverned-key scan for a field-level decision");
+        _ = harness.Overrides.DidNotReceive().RecordApprovalDecisionAsync(Arg.Any<Guid>(), Arg.Any<OperatorOverrideDecision>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -3603,11 +3445,9 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
         var harness = new Harness(currentVersion: 4);
         var revisionId = await harness.SeedRevisionAsync(
             SecurityMasterRevisionStateDto.Submitted, workflowId: workflowId);
-        harness.Workflow
-            .Setup(w => w.ApproveWorkflowAsync(workflowId, It.IsAny<OperationsApprovalDecisionRequestDto>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(SuccessTransition(newVersion: 5));
-        harness.Overrides
-            .Setup(o => o.GetAsync(SecurityId, It.IsAny<CancellationToken>()))
+        harness.Workflow.ApproveWorkflowAsync(workflowId, Arg.Any<OperationsApprovalDecisionRequestDto>(), Arg.Any<CancellationToken>())
+            .Returns(SuccessTransition(newVersion: 5));
+        harness.Overrides.GetAsync(SecurityId, Arg.Any<CancellationToken>())
             .ThrowsAsync(new OperationCanceledException());
 
         var result = await harness.Service.ApproveRevisionAsync(new ApproveSecurityMasterRevisionRequest(
@@ -3678,11 +3518,9 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
                 RemoveKeys: null),
             "ops.analyst");
 
-        harness.Overrides.Verify(
-            o => o.PatchAsync(
-                SecurityId, It.IsAny<OperatorOverridesPatchRequest>(), "ops.analyst",
-                It.IsAny<CancellationToken>(), It.IsAny<long?>()),
-            Times.Once);
+        _ = harness.Overrides.Received(1).PatchAsync(
+                SecurityId, Arg.Any<OperatorOverridesPatchRequest>(), "ops.analyst",
+                Arg.Any<CancellationToken>(), Arg.Any<long?>());
     }
 
     [Fact]
@@ -3698,9 +3536,8 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
             fieldValue: new SecurityMasterRevisionFieldValue("100"));
         await harness.Revisions.TransitionAsync(
             rejected.RevisionId, SecurityMasterRevisionStateDto.Draft, SecurityMasterRevisionStateDto.Rejected, "ops.analyst");
-        harness.Overrides
-            .Setup(o => o.GetAsync(SecurityId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new OperatorOverridesDto(
+        harness.Overrides.GetAsync(SecurityId, Arg.Any<CancellationToken>())
+            .Returns(new OperatorOverridesDto(
                 SecurityId,
                 new Dictionary<string, string> { ["assetSpecificTerms.par"] = "999" },
                 "ops.analyst",
@@ -3712,12 +3549,9 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
         await harness.Service.DiscardRevisionAsync(new DiscardSecurityMasterRevisionRequest(
             SecurityId, rejected.RevisionId, "ops.analyst", "Reconcile the incomplete discard."));
 
-        harness.Overrides.Verify(
-            o => o.PatchAsync(
-                It.IsAny<Guid>(), It.IsAny<OperatorOverridesPatchRequest>(), It.IsAny<string>(),
-                It.IsAny<CancellationToken>(), It.IsAny<long?>()),
-            Times.Never,
-            "the discard must not delete or overwrite the newer generic replacement it never staged");
+        _ = harness.Overrides.DidNotReceive().PatchAsync(
+                Arg.Any<Guid>(), Arg.Any<OperatorOverridesPatchRequest>(), Arg.Any<string>(),
+                Arg.Any<CancellationToken>(), Arg.Any<long?>());
     }
 
     [Fact]
@@ -3735,12 +3569,10 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
         await harness.Revisions.TransitionAsync(
             revision.RevisionId, SecurityMasterRevisionStateDto.Draft, SecurityMasterRevisionStateDto.Submitted, "ops.analyst",
             workflowIdForSubmit: workflowId);
-        harness.Workflow
-            .Setup(w => w.ApproveWorkflowAsync(workflowId, It.IsAny<OperationsApprovalDecisionRequestDto>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(SuccessTransition(newVersion: 5));
-        harness.Overrides
-            .Setup(o => o.GetAsync(SecurityId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new OperatorOverridesDto(
+        harness.Workflow.ApproveWorkflowAsync(workflowId, Arg.Any<OperationsApprovalDecisionRequestDto>(), Arg.Any<CancellationToken>())
+            .Returns(SuccessTransition(newVersion: 5));
+        harness.Overrides.GetAsync(SecurityId, Arg.Any<CancellationToken>())
+            .Returns(new OperatorOverridesDto(
                 SecurityId,
                 new Dictionary<string, string> { ["assetSpecificTerms.par"] = "999" },
                 "ops.analyst",
@@ -3752,10 +3584,7 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
         await harness.Service.ApproveRevisionAsync(new ApproveSecurityMasterRevisionRequest(
             SecurityId, revision.RevisionId, workflowId, 4, "ops.actor", "ops.reviewer", "Approved.", "rp-1"));
 
-        harness.Overrides.Verify(
-            o => o.RecordApprovalDecisionAsync(It.IsAny<Guid>(), It.IsAny<OperatorOverrideDecision>(), It.IsAny<CancellationToken>()),
-            Times.Never,
-            "an overlay value no revision staged must defer the security-level decision even when the path matches");
+        _ = harness.Overrides.DidNotReceive().RecordApprovalDecisionAsync(Arg.Any<Guid>(), Arg.Any<OperatorOverrideDecision>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -3775,9 +3604,7 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
             .Should().ThrowAsync<InvalidOperationException>()
             .WithMessage("*governed revision workflow*");
 
-        harness.Overrides.Verify(
-            o => o.RecordApprovalDecisionAsync(It.IsAny<Guid>(), It.IsAny<OperatorOverrideDecision>(), It.IsAny<CancellationToken>()),
-            Times.Never);
+        _ = harness.Overrides.DidNotReceive().RecordApprovalDecisionAsync(Arg.Any<Guid>(), Arg.Any<OperatorOverrideDecision>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -3796,9 +3623,8 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
             published.RevisionId, SecurityMasterRevisionStateDto.Submitted, SecurityMasterRevisionStateDto.Approved, "ops.reviewer");
         await harness.Revisions.TransitionAsync(
             published.RevisionId, SecurityMasterRevisionStateDto.Approved, SecurityMasterRevisionStateDto.Published, "ops.analyst");
-        harness.Overrides
-            .Setup(o => o.GetAsync(SecurityId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new OperatorOverridesDto(
+        harness.Overrides.GetAsync(SecurityId, Arg.Any<CancellationToken>())
+            .Returns(new OperatorOverridesDto(
                 SecurityId,
                 new Dictionary<string, string> { ["assetSpecificTerms.par"] = "100" },
                 "ops.analyst",
@@ -3813,9 +3639,7 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
             .Should().ThrowAsync<InvalidOperationException>()
             .WithMessage("*governed revision workflow*");
 
-        harness.Overrides.Verify(
-            o => o.RecordApprovalDecisionAsync(It.IsAny<Guid>(), It.IsAny<OperatorOverrideDecision>(), It.IsAny<CancellationToken>()),
-            Times.Never);
+        _ = harness.Overrides.DidNotReceive().RecordApprovalDecisionAsync(Arg.Any<Guid>(), Arg.Any<OperatorOverrideDecision>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -3824,9 +3648,8 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
         // A pure legacy overlay — free-form values, no revisions anywhere — is exactly what the
         // legacy decision route exists for; the governed seam passes it through under the gate.
         var harness = new Harness(currentVersion: 3);
-        harness.Overrides
-            .Setup(o => o.GetAsync(SecurityId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new OperatorOverridesDto(
+        harness.Overrides.GetAsync(SecurityId, Arg.Any<CancellationToken>())
+            .Returns(new OperatorOverridesDto(
                 SecurityId,
                 new Dictionary<string, string> { ["annotations.freeform"] = "legacy note" },
                 "ops.analyst",
@@ -3839,14 +3662,12 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
             SecurityId,
             new OperatorOverrideDecision(SecurityOverrideApprovalStatusDto.Approved, "ops.reviewer", "Reviewed."));
 
-        harness.Overrides.Verify(
-            o => o.RecordApprovalDecisionAsync(
+        _ = harness.Overrides.Received(1).RecordApprovalDecisionAsync(
                 SecurityId,
-                It.Is<OperatorOverrideDecision>(decision =>
+                Arg.Is<OperatorOverrideDecision>(decision =>
                     decision.Decision == SecurityOverrideApprovalStatusDto.Approved
                     && decision.Reviewer == "ops.reviewer"),
-                It.IsAny<CancellationToken>()),
-            Times.Once);
+                Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -3894,9 +3715,8 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
             par = 100m
         });
         var revisionId = await harness.SeedRevisionAsync(SecurityMasterRevisionStateDto.Approved);
-        harness.Overrides
-            .Setup(o => o.GetAsync(SecurityId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new OperatorOverridesDto(
+        harness.Overrides.GetAsync(SecurityId, Arg.Any<CancellationToken>())
+            .Returns(new OperatorOverridesDto(
                 SecurityId,
                 new Dictionary<string, string> { ["EconomicDefinition.Coupon"] = "4.5" },
                 "ops.analyst",
@@ -3986,9 +3806,8 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
         var harness = new Harness(currentVersion: 4);
         var revisionId = await harness.SeedRevisionAsync(
             SecurityMasterRevisionStateDto.Submitted, workflowId: workflowId);
-        harness.Workflow
-            .Setup(w => w.ApproveWorkflowAsync(workflowId, It.IsAny<OperationsApprovalDecisionRequestDto>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new OperationsTransitionResultDto(false, "BLOCKED", "Independent reviewer required.", null, [], []));
+        harness.Workflow.ApproveWorkflowAsync(workflowId, Arg.Any<OperationsApprovalDecisionRequestDto>(), Arg.Any<CancellationToken>())
+            .Returns(new OperationsTransitionResultDto(false, "BLOCKED", "Independent reviewer required.", null, [], []));
 
         var request = new ApproveSecurityMasterRevisionRequest(
             SecurityId, revisionId, workflowId, 4, "ops.analyst", "ops.analyst", "Approve.", "rp-1");
@@ -4036,8 +3855,7 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
         // (the Approved-state precondition rejects the retry), permanently skipping the decision.
         var harness = new Harness(currentVersion: 4, handlers: [new RecordingHandler(order: 10)]);
         var revisionId = await harness.SeedRevisionAsync(SecurityMasterRevisionStateDto.Approved);
-        harness.Restatement
-            .Setup(r => r.ResolveAsync(It.IsAny<SecurityMasterRevisionPublishedEvent>(), It.IsAny<CancellationToken>()))
+        harness.Restatement.ResolveAsync(Arg.Any<SecurityMasterRevisionPublishedEvent>(), Arg.Any<CancellationToken>())
             .ThrowsAsync(new InvalidOperationException("period-lock index unavailable"));
 
         var request = new PublishSecurityMasterRevisionRequest(
@@ -4052,9 +3870,8 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
             "a failed restatement resolution must leave the publish retryable");
 
         // The resolver recovers and the SAME publish retries to completion (handlers are idempotent).
-        harness.Restatement
-            .Setup(r => r.ResolveAsync(It.IsAny<SecurityMasterRevisionPublishedEvent>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new SecurityMasterRestatementDecision(RestatementRequired: false, Candidates: []));
+        harness.Restatement.ResolveAsync(Arg.Any<SecurityMasterRevisionPublishedEvent>(), Arg.Any<CancellationToken>())
+            .Returns(new SecurityMasterRestatementDecision(RestatementRequired: false, Candidates: []));
         await harness.Service.PublishRevisionAsync(request);
         (await harness.Revisions.GetAsync(revisionId))!.State.Should().Be(SecurityMasterRevisionStateDto.Published);
     }
@@ -4070,9 +3887,8 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
         var harness = new Harness(currentVersion: 4, handlers: [new RecordingHandler(order: 10)]);
         var revisionId = await harness.SeedRevisionAsync(SecurityMasterRevisionStateDto.Approved);
         var stagedDraftId = await harness.SeedRevisionAsync(SecurityMasterRevisionStateDto.Draft);
-        harness.Overrides
-            .Setup(o => o.GetAsync(SecurityId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new OperatorOverridesDto(
+        harness.Overrides.GetAsync(SecurityId, Arg.Any<CancellationToken>())
+            .Returns(new OperatorOverridesDto(
                 SecurityId,
                 new Dictionary<string, string> { ["EconomicDefinition.Coupon"] = "4.5" },
                 "ops.analyst",
@@ -4092,9 +3908,7 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
             .WithMessage("*still staged*");
         (await harness.Revisions.GetAsync(revisionId))!.State.Should().Be(SecurityMasterRevisionStateDto.Approved,
             "a deferred override decision must leave the publish retryable");
-        harness.Overrides.Verify(
-            o => o.RecordApprovalDecisionAsync(It.IsAny<Guid>(), It.IsAny<OperatorOverrideDecision>(), It.IsAny<CancellationToken>()),
-            Times.Never);
+        _ = harness.Overrides.DidNotReceive().RecordApprovalDecisionAsync(Arg.Any<Guid>(), Arg.Any<OperatorOverrideDecision>(), Arg.Any<CancellationToken>());
 
         // The other staged revision is decided (approved through its own gate) and the SAME
         // publish retries to completion, recording the override decision on the way.
@@ -4104,12 +3918,10 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
             stagedDraftId, SecurityMasterRevisionStateDto.Submitted, SecurityMasterRevisionStateDto.Approved, "ops.reviewer");
         await harness.Service.PublishRevisionAsync(request);
         (await harness.Revisions.GetAsync(revisionId))!.State.Should().Be(SecurityMasterRevisionStateDto.Published);
-        harness.Overrides.Verify(
-            o => o.RecordApprovalDecisionAsync(
+        _ = harness.Overrides.Received(1).RecordApprovalDecisionAsync(
                 SecurityId,
-                It.Is<OperatorOverrideDecision>(decision => decision.Decision == SecurityOverrideApprovalStatusDto.Approved),
-                It.IsAny<CancellationToken>()),
-            Times.Once);
+                Arg.Is<OperatorOverrideDecision>(decision => decision.Decision == SecurityOverrideApprovalStatusDto.Approved),
+                Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -4123,12 +3935,10 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
         var harness = new Harness(currentVersion: 4, handlers: [new RecordingHandler(order: 10)]);
         var revisionId = await harness.SeedRevisionAsync(
             SecurityMasterRevisionStateDto.Approved, workflowId: workflowId);
-        harness.Workflow
-            .Setup(w => w.GetAsync(workflowId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(BuildWorkflowDto(workflowId, OperationsApprovalStateDto.Approved, reviewer: "gate.reviewer"));
-        harness.Overrides
-            .Setup(o => o.GetAsync(SecurityId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new OperatorOverridesDto(
+        harness.Workflow.GetAsync(workflowId, Arg.Any<CancellationToken>())
+            .Returns(BuildWorkflowDto(workflowId, OperationsApprovalStateDto.Approved, reviewer: "gate.reviewer"));
+        harness.Overrides.GetAsync(SecurityId, Arg.Any<CancellationToken>())
+            .Returns(new OperatorOverridesDto(
                 SecurityId,
                 new Dictionary<string, string> { ["EconomicDefinition.Coupon"] = "4.5" },
                 "ops.analyst",
@@ -4145,15 +3955,12 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
 
         await harness.Service.PublishRevisionAsync(request);
 
-        harness.Overrides.Verify(
-            o => o.RecordApprovalDecisionAsync(
+        _ = harness.Overrides.Received(1).RecordApprovalDecisionAsync(
                 SecurityId,
-                It.Is<OperatorOverrideDecision>(decision =>
+                Arg.Is<OperatorOverrideDecision>(decision =>
                     decision.Decision == SecurityOverrideApprovalStatusDto.Approved
                     && decision.Reviewer == "gate.reviewer"),
-                It.IsAny<CancellationToken>()),
-            Times.Once,
-            "the recorded reviewer must be the workflow's gate reviewer, never the caller-supplied ApproverActor");
+                Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -4186,9 +3993,8 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
         var handler = new RecordingHandler(order: 10);
         var harness = new Harness(currentVersion: 4, handlers: [handler]);
         var revisionId = await harness.SeedRevisionAsync(SecurityMasterRevisionStateDto.Approved);
-        harness.AffectedBooks
-            .Setup(r => r.ResolveAsync(It.IsAny<SecurityMasterDownstreamImpactDto>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IReadOnlyList<Guid>)[bookA, bookB]);
+        harness.AffectedBooks.ResolveAsync(Arg.Any<SecurityMasterDownstreamImpactDto>(), Arg.Any<CancellationToken>())
+            .Returns((IReadOnlyList<Guid>)[bookA, bookB]);
 
         var request = new PublishSecurityMasterRevisionRequest(
             SecurityId: SecurityId,
@@ -4215,9 +4021,8 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
             PeriodLabel: "2026-P03",
             Summary: "Restate Q1 NAV pack for corrected coupon.",
             ChangedLines: []);
-        harness.Restatement
-            .Setup(r => r.ResolveAsync(It.IsAny<SecurityMasterRevisionPublishedEvent>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new SecurityMasterRestatementDecision(RestatementRequired: true, Candidates: [candidate]));
+        harness.Restatement.ResolveAsync(Arg.Any<SecurityMasterRevisionPublishedEvent>(), Arg.Any<CancellationToken>())
+            .Returns(new SecurityMasterRestatementDecision(RestatementRequired: true, Candidates: [candidate]));
 
         var request = new PublishSecurityMasterRevisionRequest(
             SecurityId: SecurityId,
@@ -4300,9 +4105,7 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
         await harness.Service.PublishRevisionAsync(new PublishSecurityMasterRevisionRequest(
             SecurityId, revisionId, "ops.analyst", "approver.independent"));
 
-        harness.QueryService.Verify(
-            q => q.GetTrustSnapshotAsync(SecurityId, "fund-from-edit", It.IsAny<CancellationToken>()),
-            Times.Once);
+        _ = harness.QueryService.Received(1).GetTrustSnapshotAsync(SecurityId, "fund-from-edit", Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -4316,9 +4119,7 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
         await harness.Service.PublishRevisionAsync(new PublishSecurityMasterRevisionRequest(
             SecurityId, revisionId, "ops.analyst", "approver.independent"));
 
-        harness.QueryService.Verify(
-            q => q.GetTrustSnapshotAsync(SecurityId, null, It.IsAny<CancellationToken>()),
-            Times.Once);
+        _ = harness.QueryService.Received(1).GetTrustSnapshotAsync(SecurityId, null, Arg.Any<CancellationToken>());
     }
 
     // ---- helpers ------------------------------------------------------------------------------
@@ -4329,15 +4130,15 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
     private sealed class Harness
     {
         public FakeEventStore EventStore { get; }
-        public Mock<IOperatorOverridesStore> Overrides { get; } = new(MockBehavior.Loose);
-        public Mock<ISecurityMasterConflictAuthorityPolicy> Policy { get; } = new(MockBehavior.Loose);
-        public Mock<ISecurityMasterConflictService> ConflictService { get; } = new(MockBehavior.Loose);
-        public Mock<ISecurityMasterWorkbenchQueryService> QueryService { get; } = new(MockBehavior.Loose);
-        public Mock<IOperationsContinuityWorkflowService> Workflow { get; } = new(MockBehavior.Loose);
-        public Mock<IPeriodAwareRestatementResolver> Restatement { get; } = new(MockBehavior.Loose);
-        public Mock<IAffectedLedgerBookResolver> AffectedBooks { get; } = new(MockBehavior.Loose);
-        public Mock<ISecurityFieldProvenanceStore> FieldProvenance { get; } = new(MockBehavior.Loose);
-        public Mock<ISecurityMasterStore> ProjectionStore { get; } = new(MockBehavior.Loose);
+        public IOperatorOverridesStore Overrides { get; } = Substitute.For<IOperatorOverridesStore>();
+        public ISecurityMasterConflictAuthorityPolicy Policy { get; } = Substitute.For<ISecurityMasterConflictAuthorityPolicy>();
+        public ISecurityMasterConflictService ConflictService { get; } = Substitute.For<ISecurityMasterConflictService>();
+        public ISecurityMasterWorkbenchQueryService QueryService { get; } = Substitute.For<ISecurityMasterWorkbenchQueryService>();
+        public IOperationsContinuityWorkflowService Workflow { get; } = Substitute.For<IOperationsContinuityWorkflowService>();
+        public IPeriodAwareRestatementResolver Restatement { get; } = Substitute.For<IPeriodAwareRestatementResolver>();
+        public IAffectedLedgerBookResolver AffectedBooks { get; } = Substitute.For<IAffectedLedgerBookResolver>();
+        public ISecurityFieldProvenanceStore FieldProvenance { get; } = Substitute.For<ISecurityFieldProvenanceStore>();
+        public ISecurityMasterStore ProjectionStore { get; } = Substitute.For<ISecurityMasterStore>();
         public FakeTimeProvider Time { get; } = new(DateTimeOffset.UtcNow);
         public ISecurityMasterRevisionStore Revisions { get; }
         public SecurityMasterWorkbenchCommandService Service { get; }
@@ -4360,39 +4161,38 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
 
             EventStore = new FakeEventStore(currentVersion);
 
-            Overrides
-                .Setup(o => o.PatchAsync(It.IsAny<Guid>(), It.IsAny<OperatorOverridesPatchRequest>(), It.IsAny<string>(), It.IsAny<CancellationToken>(), It.IsAny<long?>()))
-                .ReturnsAsync((Guid id, OperatorOverridesPatchRequest _, string actor, CancellationToken _, long? _) =>
-                    new OperatorOverridesDto(id, new Dictionary<string, string>(), actor, DateTimeOffset.UtcNow));
+            Overrides.PatchAsync(Arg.Any<Guid>(), Arg.Any<OperatorOverridesPatchRequest>(), Arg.Any<string>(), Arg.Any<CancellationToken>(), Arg.Any<long?>())
+                .Returns(callInfo => { var id = callInfo.ArgAt<Guid>(0); var actor = callInfo.ArgAt<string>(2); return new OperatorOverridesDto(id, new Dictionary<string, string>(), actor, DateTimeOffset.UtcNow); });
 
-            QueryService
-                .Setup(q => q.GetTrustSnapshotAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync((SecurityMasterTrustSnapshotDto?)null);
+            QueryService.GetTrustSnapshotAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+                .Returns((SecurityMasterTrustSnapshotDto?)null);
 
             // Default: no closed-period exposure. Individual tests override to assert restatement flow-through.
-            Restatement
-                .Setup(r => r.ResolveAsync(It.IsAny<SecurityMasterRevisionPublishedEvent>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new SecurityMasterRestatementDecision(RestatementRequired: false, Candidates: []));
+            Restatement.ResolveAsync(Arg.Any<SecurityMasterRevisionPublishedEvent>(), Arg.Any<CancellationToken>())
+                .Returns(new SecurityMasterRestatementDecision(RestatementRequired: false, Candidates: []));
 
             // Default: no affected ledger books resolved. Individual tests override to assert the feed flows.
-            AffectedBooks
-                .Setup(r => r.ResolveAsync(It.IsAny<SecurityMasterDownstreamImpactDto>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync((IReadOnlyList<Guid>)[]);
+            AffectedBooks.ResolveAsync(Arg.Any<SecurityMasterDownstreamImpactDto>(), Arg.Any<CancellationToken>())
+                .Returns((IReadOnlyList<Guid>)[]);
+            // Publication resolves books through ResolveForSecurityAsync (review P4); forward it to the
+            // ResolveAsync setups (the fund-scoped path), as the interface's default implementation does.
+            AffectedBooks.ResolveForSecurityAsync(Arg.Any<Guid>(), Arg.Any<SecurityMasterDownstreamImpactDto>(), Arg.Any<CancellationToken>())
+                .Returns(call => AffectedBooks.ResolveAsync(call.ArgAt<SecurityMasterDownstreamImpactDto>(1), call.ArgAt<CancellationToken>(2)));
 
             Service = new SecurityMasterWorkbenchCommandService(
                 EventStore,
-                Overrides.Object,
-                Policy.Object,
-                ConflictService.Object,
-                QueryService.Object,
-                Workflow.Object,
+                Overrides,
+                Policy,
+                ConflictService,
+                QueryService,
+                Workflow,
                 Revisions,
-                Restatement.Object,
-                AffectedBooks.Object,
+                Restatement,
+                AffectedBooks,
                 handlers ?? Array.Empty<ISecurityMasterRevisionPublishedHandler>(),
                 NullLogger<SecurityMasterWorkbenchCommandService>.Instance,
-                FieldProvenance.Object,
-                ProjectionStore.Object,
+                FieldProvenance,
+                ProjectionStore,
                 _assetProfileCatalog,
                 // Options reach the service through the governance seam, as in the composed graph.
                 governanceRequirements
@@ -4448,9 +4248,8 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
                     new SecurityIdentifierDto(SecurityIdentifierKind.InternalCode, "CUST-1", true, DateTimeOffset.UtcNow.AddDays(-30))
                 ],
                 Aliases: Array.Empty<SecurityAliasDto>());
-            ProjectionStore
-                .Setup(s => s.GetProjectionAsync(SecurityId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(projection);
+            ProjectionStore.GetProjectionAsync(SecurityId, Arg.Any<CancellationToken>())
+                .Returns(projection);
         }
 
         /// <summary>
@@ -4475,9 +4274,8 @@ public sealed partial class SecurityMasterWorkbenchCommandServiceTests
                 TrustPosture: null!,
                 RetrievedAtUtc: DateTimeOffset.UtcNow);
 
-            QueryService
-                .Setup(q => q.GetInstrumentPassportAsync(It.IsAny<Guid>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(passport);
+            QueryService.GetInstrumentPassportAsync(Arg.Any<Guid>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+                .Returns(passport);
         }
 
         /// <summary>

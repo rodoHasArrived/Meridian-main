@@ -1,6 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { FinancialValue } from "./financial-value";
+import { FinancialValue, FinancialValueConditionGroup } from "./financial-value";
 import type { LedgerAmountSelection } from "@/types/ledger-amount-proof";
 import { createAmountPassport } from "@/test/amount-passport-fixtures";
 import { axe } from "jest-axe";
@@ -11,6 +11,44 @@ vi.mock("@/components/meridian/proof-drawer", () => ({
 }));
 
 describe("FinancialValue", () => {
+  it("groups only unknown conditions while preserving each exact value, accessible reason and passport", async () => {
+    const reference = createAmountPassport(undefined, "Cash", "25").reference;
+    const { container } = render(<FinancialValueConditionGroup description="The selected source has not recorded these conditions.">
+      <FinancialValue value="25.00" currency="USD" amountPassport={reference} reason="Cash condition was not retained." />
+      <FinancialValue value="0" currency="USD" reason="Fee condition was not retained." />
+      <FinancialValue value="3.125" currency="KWD" condition="stale" reason="The observation is old." />
+      <FinancialValue value="10" currency="USD" condition="confirmed" />
+    </FinancialValueConditionGroup>);
+    expect(screen.getAllByText(/Data condition unavailable:/)).toHaveLength(1);
+    const cash = screen.getByRole("group", { name: "25.00 USD · Data condition unavailable" });
+    expect(cash).toHaveAccessibleDescription("Data condition unavailable: The selected source has not recorded these conditions. Cash condition was not retained.");
+    expect(cash).toHaveAttribute("title", "Cash condition was not retained.");
+    expect(screen.getByRole("group", { name: "0.00 USD · Data condition unavailable" })).toBeInTheDocument();
+    expect(screen.getByText("Stale")).toBeInTheDocument();
+    expect(screen.getByText("10.00 USD")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Open Amount passport for financial value: 25.00 USD · Data condition unavailable" })).toBeInTheDocument();
+    expect((await axe(container, { runOnly: { type: "rule", values: ["aria-allowed-attr", "label-content-name-mismatch"] } })).violations).toEqual([]);
+  });
+
+  it("does not add a missing-condition claim for an inactive group", () => {
+    render(<FinancialValueConditionGroup active={false} description="No retained condition."><FinancialValue value="12" condition="confirmed" /></FinancialValueConditionGroup>);
+    expect(screen.queryByText(/Data condition unavailable/)).not.toBeInTheDocument();
+  });
+
+  it("prefers an explicit source condition notice over an inherited group while preserving proof descriptions", () => {
+    const reference = createAmountPassport(undefined, "Cash", "25").reference;
+    render(<FinancialValueConditionGroup description="The wider population has missing conditions.">
+      <p id="cash-condition">Cash reconciliation condition was not supplied.</p>
+      <FinancialValue value="25" currency="USD" conditionContextId="cash-condition" amountPassport={reference} reason="Cash source reason." />
+      <FinancialValue value="10" currency="USD" reason="Other source reason." />
+    </FinancialValueConditionGroup>);
+    const control = screen.getByRole("button", { name: "Open Amount passport for financial value: 25.00 USD · Data condition unavailable" });
+    expect(control).toHaveAccessibleDescription("Cash reconciliation condition was not supplied. Cash source reason.");
+    expect(screen.getByRole("group", { name: "10.00 USD · Data condition unavailable" })).toHaveAccessibleDescription(
+      "Data condition unavailable: The wider population has missing conditions. Other source reason."
+    );
+    expect(control.getAttribute("aria-describedby")?.split(" ")).toContain("cash-condition");
+  });
   it("uses a visible shared notice for unavailable values while retaining each value and reason accessibly", async () => {
     const { container } = render(<>
       <p id="unknown-balances">Data condition unavailable. Reconciliation evidence was not supplied for these balances.</p>
@@ -78,11 +116,41 @@ describe("FinancialValue", () => {
     expect(screen.getByText("Amount passport unavailable")).toBeInTheDocument();
   });
   it("shows missing and zero distinctly and never infers confirmation", () => {
-    render(<><FinancialValue value={null} reason="No retained source row" /><FinancialValue value="0" currency="USD" /></>);
-    expect(screen.getByText("Not recorded")).toBeInTheDocument();
+    const { container } = render(<><FinancialValue value={null} reason="No retained source row" /><FinancialValue value="0" currency="USD" /></>);
+    expect(screen.getByText("Not available")).toBeInTheDocument();
+    expect(container.querySelector('[data-value-state="unavailable"]')).not.toBeNull();
+    expect(container.querySelector('[data-value-state="zero"]')).not.toBeNull();
     expect(screen.getByText("No retained source row")).toBeInTheDocument();
     expect(screen.getByText("0.00 USD")).toBeInTheDocument();
     expect(screen.getByText("Data condition unavailable")).toBeInTheDocument();
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  it("renders an unparseable value as Not available, never as 0", () => {
+    const { container } = render(<FinancialValue value="n/a-from-source" currency="EUR" condition="confirmed" />);
+    expect(screen.getByText("Not available")).toBeInTheDocument();
+    expect(container).not.toHaveTextContent("0.00");
+    expect(container.querySelector('[data-value-state="unavailable"]')).not.toBeNull();
+  });
+
+  it("shows n/a for a not-applicable figure with a spelled-out accessible name", () => {
+    const { container } = render(<FinancialValue value={null} currency="EUR" condition="not-applicable" />);
+    expect(container.querySelector('[data-value-state="not-applicable"]')).not.toBeNull();
+    expect(screen.getByText("n/a")).toHaveAttribute("aria-hidden", "true");
+    expect(screen.getByText("Not applicable")).toHaveClass("sr-only");
+    expect(container).not.toHaveTextContent("Not available");
+  });
+
+  it("shows a lock and No access for a restricted figure and never leaks the value or a passport", () => {
+    const reference = createAmountPassport(undefined, "Cash", "25").reference;
+    const { container } = render(<FinancialValue value="1250.00" currency="EUR" condition="confirmed" amountPassport={reference}
+      restricted restrictedReason="Fund Beta is outside your scope" />);
+    const restricted = container.querySelector('[data-value-state="restricted"]');
+    expect(restricted).not.toBeNull();
+    expect(restricted).toHaveTextContent("No access");
+    expect(restricted?.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+    expect(restricted).toHaveAccessibleDescription("Fund Beta is outside your scope");
+    expect(container).not.toHaveTextContent("1,250");
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
   });
 

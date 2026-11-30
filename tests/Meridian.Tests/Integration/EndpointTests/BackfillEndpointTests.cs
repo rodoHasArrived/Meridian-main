@@ -12,7 +12,7 @@ using Meridian.Identity.Auth;
 using Meridian.Infrastructure.Adapters.Core;
 using Meridian.Ui.Shared.Endpoints;
 using Microsoft.Extensions.DependencyInjection;
-using Moq;
+using NSubstitute;
 using Xunit;
 
 namespace Meridian.Tests.Integration.EndpointTests;
@@ -388,17 +388,17 @@ public sealed class BackfillEndpointTests : IDisposable, IClassFixture<EndpointT
     [Fact]
     public void ProviderPlanning_AlphaVantagePresetDoesNotOptAnAbsentRuntimeProviderIn()
     {
-        var credentials = new Mock<IProviderCredentialResolver>(MockBehavior.Strict);
+        var credentials = Substitute.For<IProviderCredentialResolver>();
         var config = new AppConfig(Backfill: new BackfillConfig(Providers: new BackfillProvidersConfig(
             Alpaca: new(Enabled: false), Yahoo: new(Enabled: false), Nasdaq: new(Enabled: false),
             Stooq: new(Enabled: false), Tiingo: new(Enabled: false), Polygon: new(Enabled: false),
             Finnhub: new(Enabled: false), TwelveData: new(Enabled: false))));
-        var factory = new ProviderFactory(config, credentials.Object);
+        var factory = new ProviderFactory(config, credentials);
 
         var providers = factory.CreateBackfillProviders();
 
         providers.Should().BeEmpty();
-        credentials.VerifyNoOtherCalls();
+        credentials.ReceivedCalls().Should().BeEmpty();
     }
 
     [Fact]
