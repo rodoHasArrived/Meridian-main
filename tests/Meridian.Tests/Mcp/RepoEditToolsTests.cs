@@ -270,7 +270,8 @@ public sealed class RepoEditToolsTests
         using var repo = new TempMeridianRepo();
         InstallEditTool(repo);
         var victim = repo.WriteOutsideFile("victim.txt", "alpha");
-        var tools = CreateTools();
+        var plans = new RepoEditPlanRegistry();
+        var tools = CreateTools(plans);
         var resolvedRoot = new DirectoryInfo(repo.Root).ResolveLinkTarget(returnFinalTarget: true)?.FullName ?? repo.Root;
         var plan = new
         {
@@ -287,13 +288,89 @@ public sealed class RepoEditToolsTests
                 }
             }
         };
-        repo.WriteFile(".codex/tmp/ai-edit-plans/tampered.json", JsonSerializer.Serialize(plan));
+        var tamperedPath = repo.WriteFile(".codex/tmp/ai-edit-plans/tampered.json", JsonSerializer.Serialize(plan));
+        // Register the plan as if a preview had written it, so this exercises the edit tool's own
+        // root check behind the MCP preview check.
+        plans.Record(tamperedPath);
 
         var output = await tools.ApplyRepoEditAsync(".codex/tmp/ai-edit-plans/tampered.json");
 
         ExitCode(output).Should().NotBe(0);
         output.Should().Contain("escapes repo root");
         File.ReadAllText(victim).Should().Be("alpha");
+    }
+
+    // ── Preview provenance ───────────────────────────────────────────────────
+
+    [Fact]
+    public async Task Apply_PlanNotWrittenByPreview_IsRefusedWithoutRunningTool()
+    {
+        using var repo = new TempMeridianRepo();
+        InstallEditTool(repo);
+        repo.WriteFile(TargetRelativePath, OriginalContent);
+        repo.WriteFile(".codex/tmp/ai-edit-plans/hand-written.json", "{}");
+        var before = repo.SnapshotSandbox();
+        var tools = CreateTools();
+
+        var output = await tools.ApplyRepoEditAsync(".codex/tmp/ai-edit-plans/hand-written.json");
+
+        output.Should().StartWith("Plan was not produced by preview_repo_edit in this server session");
+        repo.SnapshotSandbox().Should().BeEquivalentTo(before);
+    }
+
+    [Fact]
+    public async Task Apply_PlanEditedAfterPreview_IsRefusedAndTargetUnchanged()
+    {
+        if (!PythonAvailable())
+            return;
+
+        using var repo = new TempMeridianRepo();
+        InstallEditTool(repo);
+        var target = repo.WriteFile(TargetRelativePath, OriginalContent);
+        var tools = CreateTools();
+        var planPath = PlanPath(await tools.PreviewRepoEditAsync(LiteralRecipe("alpha", "gamma"), Scope("src")));
+        File.WriteAllText(planPath, File.ReadAllText(planPath).Replace("gamma", "delta", StringComparison.Ordinal));
+
+        var output = await tools.ApplyRepoEditAsync(planPath);
+
+        output.Should().StartWith("Plan file changed after preview_repo_edit wrote it");
+        File.ReadAllText(target).Should().Be(OriginalContent);
+    }
+
+    [Fact]
+    public async Task Apply_SamePlanTwice_SecondApplyIsRefused()
+    {
+        if (!PythonAvailable())
+            return;
+
+        using var repo = new TempMeridianRepo();
+        InstallEditTool(repo);
+        repo.WriteFile(TargetRelativePath, OriginalContent);
+        var tools = CreateTools();
+        var planPath = PlanPath(await tools.PreviewRepoEditAsync(LiteralRecipe("alpha", "gamma"), Scope("src")));
+
+        var first = await tools.ApplyRepoEditAsync(planPath);
+        var second = await tools.ApplyRepoEditAsync(planPath);
+
+        ExitCode(first).Should().Be(0, first);
+        second.Should().StartWith("Plan was not produced by preview_repo_edit in this server session, or was already applied");
+    }
+
+    [Fact]
+    public async Task Apply_PlanPreviewedByAnotherServerSession_IsRefused()
+    {
+        if (!PythonAvailable())
+            return;
+
+        using var repo = new TempMeridianRepo();
+        InstallEditTool(repo);
+        var target = repo.WriteFile(TargetRelativePath, OriginalContent);
+        var planPath = PlanPath(await CreateTools().PreviewRepoEditAsync(LiteralRecipe("alpha", "gamma"), Scope("src")));
+
+        var output = await CreateTools().ApplyRepoEditAsync(planPath);
+
+        output.Should().StartWith("Plan was not produced by preview_repo_edit in this server session");
+        File.ReadAllText(target).Should().Be(OriginalContent);
     }
 
     [Fact]
@@ -321,8 +398,8 @@ public sealed class RepoEditToolsTests
 
     // ── Helpers ──────────────────────────────────────────────────────────────
 
-    private static RepoEditTools CreateTools()
-        => new(new RepoPathService(), NullLogger<RepoEditTools>.Instance);
+    private static RepoEditTools CreateTools(RepoEditPlanRegistry? plans = null)
+        => new(new RepoPathService(), plans ?? new RepoEditPlanRegistry(), NullLogger<RepoEditTools>.Instance);
 
     private static void InstallEditTool(TempMeridianRepo repo)
     {

@@ -637,6 +637,7 @@ def check_catalog_drift(root: Path, inventory: Sequence[InventoryItem]) -> list[
     findings.extend(check_ui_platform_policy(root))
     findings.extend(check_stale_operator_surface_language(root, inventory))
     findings.extend(check_missing_workflow_references(root))
+    findings.extend(check_known_error_statuses(root))
 
     return sorted(findings, key=lambda finding: (finding.severity, finding.expected_doc, finding.path))
 
@@ -785,6 +786,55 @@ def check_legacy_canonical_links(root: Path, inventory: Sequence[InventoryItem])
             )
         )
 
+    return findings
+
+
+KNOWN_ERRORS_DOC = "docs/ai/ai-known-errors.md"
+KNOWN_ERROR_STATUSES = ("open", "mitigated", "fixed", "closed")
+_KNOWN_ERROR_STATUS_LINE = re.compile(r"^- \*\*Status\*\*:\s*(.*)$")
+
+
+def check_known_error_statuses(root: Path) -> list[Finding]:
+    """Require each `### AI-` entry to carry exactly one Status line with an allowed value.
+
+    Entries are delimited the same way `load_known_errors` in build/scripts/ai-repo-updater.py
+    reads them, so the entry template above the first `### AI-` heading is not checked.
+    """
+    path = root / KNOWN_ERRORS_DOC
+    if not path.is_file():
+        return []
+
+    entries: list[tuple[str, list[str]]] = []
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        if line.startswith("### AI-"):
+            entries.append((line.lstrip("# ").strip(), []))
+            continue
+        match = _KNOWN_ERROR_STATUS_LINE.match(line)
+        if match and entries:
+            entries[-1][1].append(match.group(1).strip())
+
+    allowed = ", ".join(KNOWN_ERROR_STATUSES)
+    findings: list[Finding] = []
+    for entry_id, statuses in entries:
+        if len(statuses) == 1 and statuses[0] in KNOWN_ERROR_STATUSES:
+            continue
+        if not statuses:
+            problem = "has no Status line"
+        elif len(statuses) > 1:
+            problem = f"has {len(statuses)} Status lines"
+        else:
+            problem = f"has Status '{statuses[0]}'"
+        findings.append(
+            Finding(
+                severity="drift",
+                surface="known-errors",
+                kind="known-error-status",
+                name=entry_id,
+                path=KNOWN_ERRORS_DOC,
+                expected_doc=KNOWN_ERRORS_DOC,
+                message=f"{entry_id} {problem}; use exactly one of: {allowed}.",
+            )
+        )
     return findings
 
 
