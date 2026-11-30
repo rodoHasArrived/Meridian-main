@@ -86,10 +86,29 @@ class MeridianCiCacheContractTests(unittest.TestCase):
                     self.assertEqual(len(re.findall(r"(?m)^        if:", step)), 1)
                 else:
                     self.assertNotRegex(step, r"(?m)^        if:")
-                self.assertRegex(
-                    step,
-                    rf"(?m)^        run: bash scripts/ci\.sh --lane {re.escape(lane)}\s*$",
-                )
+                if lane == "verify-docs":
+                    # Multi-line run: only the ledger-branch exemption may precede the lane.
+                    self.assertRegex(
+                        step,
+                        rf"(?m)^          bash scripts/ci\.sh --lane {re.escape(lane)}\s*$",
+                    )
+                else:
+                    self.assertRegex(
+                        step,
+                        rf"(?m)^        run: bash scripts/ci\.sh --lane {re.escape(lane)}\s*$",
+                    )
+
+    def test_docs_lane_exempts_only_pull_requests_into_the_ledger_branch(self) -> None:
+        step = self._step_block(self._job_block("verify-docs-workflows"), "Run docs/source/AI lane")
+        self.assertIn(
+            "PR_BASE_REF: ${{ github.event_name == 'pull_request' && github.base_ref || '' }}",
+            step,
+        )
+        exemptions = re.findall(r'if \[\[ "\$PR_BASE_REF" == "([^"]+)" \]\]; then', step)
+        self.assertEqual(exemptions, ["claude/scheduled-task-ledger"])
+        exempt_block = step.split("exit 0", 1)[0]
+        self.assertNotIn("scripts/ci.sh", exempt_block)
+        self.assertIn("exit 0", step)
 
     def test_pip_cache_restores_downloads_and_still_installs_dependencies(self) -> None:
         job = self._job_block("verify-docs-workflows")
