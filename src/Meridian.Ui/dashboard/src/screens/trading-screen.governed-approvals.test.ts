@@ -207,6 +207,62 @@ describe("useGovernedApprovalsViewModel", () => {
     expect(result.current.errorText).toBeNull();
   });
 
+  it("keeps a receipt built from the server's record of the decision, not the operator's draft", async () => {
+    const api = services({
+      approveRiskEscalation: vi.fn().mockResolvedValue({
+        escalation: escalation({
+          status: "Released",
+          submittedBy: "trader-a",
+          resolvedBy: "risk-supervisor",
+          resolvedAt: "2026-07-28T12:05:00Z",
+          resolutionReason: "cleared with the desk (server copy)"
+        }),
+        releaseResult: { success: true, orderId: "ord-1", reason: null }
+      })
+    });
+    const { result } = renderHook(() => useGovernedApprovalsViewModel(api));
+    await waitFor(() => expect(result.current.escalations).toHaveLength(1));
+
+    act(() => result.current.setReason("esc-1", "cleared with the desk"));
+    await act(async () => {
+      await result.current.approve("esc-1");
+    });
+
+    expect(result.current.receipt).toMatchObject({
+      escalationId: "esc-1",
+      decision: "Approved",
+      submittedBy: "trader-a",
+      decidedBy: "risk-supervisor",
+      decidedAt: "2026-07-28T12:05:00Z",
+      rationale: "cleared with the desk (server copy)",
+      release: { outcome: "released", orderId: "ord-1", detail: null }
+    });
+  });
+
+  it("records a refused release and a denial in the receipt", async () => {
+    const api = services({
+      approveRiskEscalation: vi.fn().mockResolvedValue({
+        escalation: escalation({ status: "Approved" }),
+        releaseResult: { success: false, orderId: "ord-1", reason: null, errorMessage: "Gross exposure limit exceeded." }
+      }),
+      denyRiskEscalation: vi.fn().mockResolvedValue(escalation({ status: "Denied", resolvedBy: "risk-supervisor" }))
+    });
+    const { result } = renderHook(() => useGovernedApprovalsViewModel(api));
+    await waitFor(() => expect(result.current.escalations).toHaveLength(1));
+
+    act(() => result.current.setReason("esc-1", "cleared"));
+    await act(async () => {
+      await result.current.approve("esc-1");
+    });
+    expect(result.current.receipt?.release).toEqual({ outcome: "refused", orderId: "ord-1", detail: "Gross exposure limit exceeded." });
+
+    act(() => result.current.setReason("esc-1", "withdrawn"));
+    await act(async () => {
+      await result.current.deny("esc-1");
+    });
+    expect(result.current.receipt).toMatchObject({ decision: "Denied", decidedBy: "risk-supervisor", release: null });
+  });
+
   it("reports an approved escalation whose release was still refused", async () => {
     const api = services({
       approveRiskEscalation: vi.fn().mockResolvedValue({

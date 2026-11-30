@@ -1171,6 +1171,22 @@ export interface RiskEscalation {
   positionIntent: string | null;
   optionContract: RiskEscalationOptionContract | null;
   legs: RiskEscalationOrderLeg[] | null;
+  /** Who submitted the parked order; null when the entry predates submitter binding. */
+  submittedBy?: string | null;
+  releasedBy?: string | null;
+  releasedAt?: string | null;
+  /**
+   * The listing caller's approver-separation result, computed by the server from the rule the
+   * approve endpoint enforces. Absent on resolution responses and from older servers.
+   */
+  approverSeparation?: RiskEscalationApproverSeparation | null;
+}
+
+export interface RiskEscalationApproverSeparation {
+  canApprove: boolean;
+  reason: string | null;
+  /** The identity the server resolved for this session. */
+  approver: string;
 }
 
 /** Result of approving a parked escalation, with the release attempt when one was made. */

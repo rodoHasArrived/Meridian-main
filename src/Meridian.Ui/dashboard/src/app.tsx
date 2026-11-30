@@ -66,6 +66,7 @@ import {
   type FundAccountScopeSelection
 } from "@/lib/operating-scope/scope-picker-context";
 import { OperatingScopeLabelProvider } from "@/lib/operating-scope/scope-label-context";
+import { OperatingFundAccountProvider } from "@/lib/operating-scope/operating-fund-account-context";
 import { readRecentScopes, rememberRecentScope } from "@/lib/operating-scope/recent-scopes";
 import { CrossScreenCountsProvider } from "@/lib/cross-screen-counts-context";
 import { PageTrustProvider, usePageTrustRegistry } from "@/lib/page-trust-context";
@@ -1014,6 +1015,7 @@ function AppShell({
     <FundAccountScopeSelectionProvider value={fundAccountScopeSelection}>
     <FundScopeNarrowingProvider value={fundScopeNarrowing}>
     <OperatingScopeLabelProvider value={figureScopeLabel}>
+    <OperatingFundAccountProvider value={normalizeFundAccountGuid(operatingScopeInput.fundAccountId) ?? null}>
     <CrossScreenCountsProvider counts={crossScreenCounts}>
     <ShellStatusSignalsProvider value={shellStatusSignals}>
     <WorkspaceFigureContextProvider value={workspaceFigureContext}>
@@ -1095,7 +1097,7 @@ function AppShell({
                   scopeDimensionsInEffect={scopeDimensionsInEffect}
                   valueLabels={scopeBarValueLabels}
                   // Trading works one fund account at a time, so its account step is in the bar.
-                  accountPicker={pathname.startsWith("/trading") ? <ScopeBarAccountPicker normalize={normalizeFundAccountGuid} invalidMessage="Trading needs a fund account with a GUID id." /> : undefined}
+                  accountPicker={pathname.startsWith("/trading") || pathname.startsWith("/data/quotes") ? <ScopeBarAccountPicker normalize={normalizeFundAccountGuid} invalidMessage="Trading needs a fund account with a GUID id." /> : undefined}
                 />
                 {shell.canRenderRoutes && recordWorkspaceContext ? <RecordWorkspaceHandoff context={recordWorkspaceContext} /> : null}
               </>
@@ -1282,6 +1284,7 @@ function AppShell({
     </WorkspaceFigureContextProvider>
     </ShellStatusSignalsProvider>
     </CrossScreenCountsProvider>
+    </OperatingFundAccountProvider>
     </OperatingScopeLabelProvider>
     </FundScopeNarrowingProvider>
     </FundAccountScopeSelectionProvider>
