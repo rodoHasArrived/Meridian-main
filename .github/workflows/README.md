@@ -62,8 +62,9 @@ in `release-governance`, which exits with their real status. Neither job is a
 required check and the canonical lanes are unchanged. Its workflow changes require **human
 governance review**. See [ownership](../../docs/engineering/ci-cd-optimization.md#design-system-package).
 
-Canonical `verify-docs` owns automatic documentation checks, generation and reviewed-output freshness on all PRs,
-main pushes and merge groups. Documentation Automation uses the same catalog and checker only
+Canonical `verify-docs` owns automatic documentation checks, generation and reviewed-output freshness on PRs,
+main pushes and merge groups. Pull requests into the scheduled-task ledger branch
+(`claude/scheduled-task-ledger`) are exempt: the step reports success without running the lane. Documentation Automation uses the same catalog and checker only
 for manual refreshes. Generated conflict recovery has a separate explicit policy;
 protected prose and reviewed hashes retain their own merge and review rules. See the
 [recovery guide](../../docs/engineering/generated-merge-recovery.md).

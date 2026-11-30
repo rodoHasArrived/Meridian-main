@@ -85,6 +85,12 @@ class BranchCleanupSelectionTests(unittest.TestCase):
                          ["e/merged-old", "d/merged-new", "c/closed", "b/contained", "a/approved"])
 
 
+class RefPathTests(unittest.TestCase):
+    def test_escapes_characters_that_would_truncate_the_request_path(self):
+        path = cleanup.ref_api_path("repos/o/r", "codex/fix-review-issues-for-pr-#2467")
+        self.assertEqual(path, "repos/o/r/git/refs/heads/codex/fix-review-issues-for-pr-%232467")
+
+
 class ApprovedListParsingTests(unittest.TestCase):
     def test_ignores_comments_blank_lines_and_rows_without_a_commit(self):
         text = "# branch\tsha\treason\n\nwip/a\tabc123\tsuperseded by #9\nwip/no-sha\nwip/b\tdef456\n"
