@@ -828,12 +828,45 @@ The owner chose to deliver it in slices, starting with domain rotation; corporat
   postings: since F2 (#3770) per-security accounts, including the amortization bridge's carrying
   account, key by `SecurityId`. Accounts posted with a ticker key before F2 remain the step 3 gap.
 
-**Remaining steps.**
-- Step 2: `POST /api/security-master/{id}/identifier-change` as a governed workbench action, and
-  `SymbolChange` / `IdentifierChanged` corporate actions routed to it as proposals carrying the
-  corporate-action case id.
-- Step 3: a `(symbol, validity) → SecurityId` resolver for legacy ticker-keyed accounts, used by
-  mark-to-market carrying values, and the `LedgerSecurityKeyMigration` reclass wired into a governed
-  workflow.
-- Step 4: mark-to-market snapshots, mark lookups and paper positions keyed by `SecurityId`, with
-  the era symbol resolved only at the provider edge.
+**Step 2 — governed identifier changes (done 2026-11-30).**
+- `POST /api/security-master/{id}/workbench/identifier-change` stages a ticker, CUSIP, ISIN or other
+  identifier change as a Draft revision on the reserved `identifiers.change` path. It requires a
+  justification and either an Evidence Vault reference or the corporate-action id, and refuses an
+  old identifier that is not in force at the change date. The generic field-edit route refuses the
+  reserved path.
+- The change always needs an independent reviewer: the proposer cannot approve it. On publish,
+  `ApprovedIdentifierChangeHandler` (order 7) applies it through the governed publication amender as
+  a step 1 rotation, so the `SecurityId` is kept, and the amendment reason names the corporate action
+  or evidence. A retried publish is idempotent.
+- Accepting a `SymbolChange` or `NameChange` corporate-action source proposal that announces a
+  `successorSymbol`, `successorCusip` or `successorIsin` on the same security opens one such proposal
+  per identifier (`CorporateActionIdentifierChangeRouter`), with the acceptor as proposer. Nothing
+  changes until another operator approves and publishes it. A change to a successor security
+  (`NewSecurityId`) stays an exchange for the accounting projection; cancelled actions are skipped;
+  routing is idempotent, runs again on a replayed acceptance, and never fails the committed
+  acceptance.
+
+**Step 3 — legacy ticker-keyed accounts resolved by era (done 2026-11-30).**
+- `LedgerSecurityKeyMigration.ResolveLegacyTickerAsync` resolves a legacy ticker at its account's
+  first and last posting instants (`LedgerLegacyPostingWindows` reads them from the journal store).
+  A renamed ticker still maps to its security; a ticker reused within the posting window is
+  Ambiguous and stays unmapped. With no window, or no resolution inside it, it falls back to the
+  report instant as before.
+- The mapping report, the re-key plan (`LedgerSecurityKeyRekeyService`) and the mark-to-market
+  carrying-value source use it, so a holding renamed ABC → XYZ carries its ABC-era legacy balance.
+
+**Step 4 — valuation and paper positions keyed by SecurityId (done 2026-11-30).**
+- `PositionRecord` carries an optional `SecurityId` (omitted when null, so retained snapshots are
+  unchanged), stamped at brokerage snapshot capture.
+- Daily valuation resolves a SecurityId-keyed position to the ticker in force on the valuation
+  date, so the mark source is asked for the current ticker after a rename; it fails closed when no
+  ticker is in force.
+- A paper fill whose own `SecurityId` matches an open holding held under an older ticker re-keys
+  that holding, so the rename keeps one position and one ledger account. Canonical-accounting paper
+  sessions keep their ticker key because they recover holdings by the retained ticker.
+
+**Still open after Priority 2.**
+- `LedgerSecurityKeyMigration.ProposeReclass` is not yet submitted by a production workflow; the
+  balances it would move are now resolved by era, and carrying values already include them.
+- Canonical-accounting paper sessions and symbol-keyed snapshots captured before this change
+  (no `SecurityId`) still resolve by their captured ticker.
