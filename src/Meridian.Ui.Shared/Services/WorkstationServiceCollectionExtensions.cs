@@ -1437,7 +1437,8 @@ public static class WorkstationServiceCollectionExtensions
                     ? null
                     : new DailyMarkToMarketService(
                         new RegisteredHistoricalCloseMarkPriceSource(providerRegistry),
-                        new LedgerMarkToMarketCarryingValueSource(journalStore)),
+                        new LedgerMarkToMarketCarryingValueSource(
+                            journalStore, sp.GetService<Meridian.Contracts.SecurityMaster.ISecurityResolver>())),
                 positionService,
                 sp.GetRequiredService<AutomatedJournalEvidencePolicy>(),
                 sp.GetService<IAutomatedJournalCapitalAccountReconciliationResolver>(),

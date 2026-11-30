@@ -1,6 +1,7 @@
 using System.Text.Json;
 using FluentAssertions;
 using Meridian.Application.Accounting;
+using Meridian.Contracts.SecurityMaster;
 using Meridian.Ledger;
 using Meridian.Storage.Ledger;
 using Meridian.Ui.Shared.Services;
@@ -100,6 +101,74 @@ public sealed class LedgerMarkToMarketCarryingValueSourceTests
             draft.Metadata.Tags[ValuationMarkEvidenceGuard.DigestTag], "another-entity").Should().NotBeNull();
         await store.Received(1).QueryAsync(Arg.Is<LedgerJournalEntryQuery>(query => query.LedgerBookId == BookId &&
             query.OccurredTo == AsOf && query.LineDimensions == null), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task GetCarryingValuesAsync_AfterARename_CarriesTheOldTickersLegacyBalance()
+    {
+        // Bought as ABC on a ticker-keyed account before SecurityId keying; renamed ABC -> XYZ since.
+        var renamedAt = AsOf.AddDays(-5);
+        var store = Substitute.For<ILedgerJournalStore>();
+        store.QueryAsync(Arg.Any<LedgerJournalEntryQuery>(), Arg.Any<CancellationToken>())
+            .Returns(new[] { LegacyBuy("ABC", 1_000m, AsOf.AddDays(-10)) });
+        var resolver = Substitute.For<ISecurityResolver>();
+        resolver.ResolveCanonicalAsync(Arg.Any<ResolveCanonicalSecurityRequest>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                var request = call.Arg<ResolveCanonicalSecurityRequest>();
+                var asOf = request.AsOfUtc!.Value;
+                Guid[] owner = (request.IdentifierValue, asOf < renamedAt) switch
+                {
+                    ("ABC", true) or ("XYZ", false) => [SecurityId],
+                    _ => []
+                };
+                return CanonicalSecurityResolution.FromCandidates(request, asOf, owner);
+            });
+        var position = new MarkToMarketPosition("XYZ", 10m, 100m, "broker-a", SecurityId: SecurityId);
+        var request = new MarkToMarketCarryingValueRequest("fund-a", "2026-07", BookId, AsOf, "USD", [position]);
+        var key = MarkToMarketCarryingValueKey.FromPosition(position);
+
+        var withResolver = await new LedgerMarkToMarketCarryingValueSource(store, resolver).GetCarryingValuesAsync(request);
+        var withoutResolver = await new LedgerMarkToMarketCarryingValueSource(store).GetCarryingValuesAsync(request);
+
+        withResolver[key].Amount.Should().Be(1_000m, "ABC named this security when the balance was posted");
+        withoutResolver[key].Amount.Should().BeNull("only the current ticker's legacy account is consulted without a resolver");
+    }
+
+    [Fact]
+    public async Task GetCarryingValuesAsync_DoesNotMergeALegacyTickerThatNamedAnotherSecurity()
+    {
+        var store = Substitute.For<ILedgerJournalStore>();
+        store.QueryAsync(Arg.Any<LedgerJournalEntryQuery>(), Arg.Any<CancellationToken>())
+            .Returns(new[] { LegacyBuy("XYZ", 700m, AsOf.AddDays(-30)) });
+        var otherSecurity = Guid.NewGuid();
+        var resolver = Substitute.For<ISecurityResolver>();
+        resolver.ResolveCanonicalAsync(Arg.Any<ResolveCanonicalSecurityRequest>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                var request = call.Arg<ResolveCanonicalSecurityRequest>();
+                // XYZ belonged to another security when the legacy balance was posted.
+                return CanonicalSecurityResolution.FromCandidates(request, request.AsOfUtc!.Value,
+                    request.AsOfUtc < AsOf.AddDays(-20) ? [otherSecurity] : [SecurityId]);
+            });
+        var position = new MarkToMarketPosition("XYZ", 10m, 100m, "broker-a", SecurityId: SecurityId);
+        var request = new MarkToMarketCarryingValueRequest("fund-a", "2026-07", BookId, AsOf, "USD", [position]);
+
+        var result = await new LedgerMarkToMarketCarryingValueSource(store, resolver).GetCarryingValuesAsync(request);
+
+        result[MarkToMarketCarryingValueKey.FromPosition(position)].Amount.Should().BeNull();
+    }
+
+    private static LedgerJournalEntryRecord LegacyBuy(string ticker, decimal amount, DateTimeOffset occurredAt)
+    {
+        var id = Guid.NewGuid();
+        var entry = new JournalEntry(id, occurredAt, "Retained acquisition",
+        [
+            new LedgerEntry(Guid.NewGuid(), id, occurredAt, LedgerAccounts.Securities(LedgerSecurityKey.Unresolved(ticker), "broker-a"),
+                amount, 0m, "Retained acquisition"),
+            new LedgerEntry(Guid.NewGuid(), id, occurredAt, LedgerAccounts.Cash, 0m, amount, "Retained acquisition")
+        ]);
+        return new LedgerJournalEntryRecord(entry, BookId, Guid.NewGuid(), null, null, 1, occurredAt);
     }
 
     private static LedgerJournalEntryRecord Record(string? entityId, decimal amount)
