@@ -654,6 +654,32 @@ public static partial class WorkstationEndpoints
         .RequireAnyPermission(UserPermission.ViewStrategies, UserPermission.ManageStrategies)
         .AddEndpointFilter(RequireStrategyRunReadAccessAsync);
 
+        group.MapGet(WorkstationSubroute(UiApiRoutes.RunsStrategyVersionDiff), async (string runId, string? againstRunId, HttpContext context) =>
+        {
+            var diffService = context.RequestServices.GetService<StrategyVersionDiffService>();
+            if (diffService is null)
+            {
+                return Results.Problem("Strategy version comparison service is not registered.", statusCode: StatusCodes.Status501NotImplemented);
+            }
+
+            var diff = await diffService.GetAsync(
+                    runId,
+                    againstRunId,
+                    ResolveStrategyRunReadScope(context),
+                    context.RequestAborted)
+                .ConfigureAwait(false);
+            return diff is null
+                ? Results.NotFound()
+                : Results.Json(diff, jsonOptions);
+        })
+        .WithName("GetRunStrategyVersionDiff")
+        .Produces<StrategyVersionDiffDto>(200)
+        .Produces(404)
+        .Produces(501)
+        .RequireWorkstationTenantCompanyScope()
+        .RequireAnyPermission(UserPermission.ViewStrategies, UserPermission.ManageStrategies)
+        .AddEndpointFilter(RequireStrategyRunReadAccessAsync);
+
         group.MapGet(WorkstationSubroute(UiApiRoutes.RunsEquityCurve), async (string runId, HttpContext context) =>
         {
             var readService = context.RequestServices.GetService<StrategyRunReadService>();

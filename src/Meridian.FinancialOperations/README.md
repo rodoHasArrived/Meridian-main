@@ -1403,6 +1403,7 @@ evidence deletion.
 
 - **Statement reconciliation cancellation.** `StatementReconciliationOrchestrator` rethrows caller cancellation instead of writing a durable `Failed` checkpoint. The checkpoint stays at its last completed stage, so the run can resume.
 - **Daily reconciliation runs.** `ReconciliationRunOrchestrator` keys runs as `recon:<yyyy-MM-dd>:<CCY>`, so runs for different base currencies never share a cached result. Capture is serialized per key: concurrent first runs capture once, and a slow capture for one key never blocks cached lookups or captures for another.
+- **Legacy ticker re-key by era.** `LedgerSecurityKeyRekeyService.PlanAsync` reads each legacy ticker-keyed account's posting window (`LedgerLegacyPostingWindows`) and resolves its ticker in that era, so a ticker renamed since the postings still maps to its security, and one reused inside the window stays unmapped (Security Master review Priority 2 step 3).
 
 ## Diagrams
 

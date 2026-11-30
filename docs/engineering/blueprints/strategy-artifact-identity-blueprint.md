@@ -81,7 +81,9 @@ updated, not deleted.
 
 **Out of scope** (each is a separate brainstorm idea)
 
-- The side-by-side version diff (Formulation #3). This blueprint only guarantees the data it needs.
+- The side-by-side version diff (Formulation #3). This blueprint only guarantees the data it needs; the
+  comparison itself landed later as `StrategyVersionDiffService` (see slice S4 in the
+  [governed strategy plan](../plans/governed-strategy-oms-execution-plan.md)).
 - The data-dependency manifest and "will this run?" pre-check (Formulation #2). The manifest reserves a
   `DataDependencies` slot but nothing validates it yet.
 - Revocable live authorization (Execution #1). That idea consumes the artifact binding defined here.

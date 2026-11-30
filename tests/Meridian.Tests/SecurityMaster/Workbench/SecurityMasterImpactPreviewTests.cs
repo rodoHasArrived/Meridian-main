@@ -122,6 +122,35 @@ public sealed class SecurityMasterImpactPreviewTests
     }
 
     [Fact]
+    public async Task IdentifierChangeReceipt_AcceptsItsOwnPublishedRotation_AndRefusesAnyOtherVersion()
+    {
+        // An identifier change leaves the terms unchanged, but publishing it amends the canonical
+        // record, so the reviewed receipt must accept exactly its own merged version.
+        using var fixture = new Fixture(identifierChange: true);
+        var receipt = await fixture.CreateAsync();
+        var reviewed = fixture.Current;
+
+        (await fixture.Service.ValidateAsync(fixture.Revision, fixture.Scope, receipt.ContentSha256))
+            .ContentSha256.Should().Be(receipt.ContentSha256, "before publication the canonical record is unchanged");
+
+        fixture.Current = reviewed with
+        {
+            Version = receipt.CanonicalVersion + 1,
+            Provenance = JsonSerializer.SerializeToElement(new { sourceSystem = SecurityMasterWriteAuthority.WorkbenchSourceSystem, sourceRecordId = fixture.Revision.RevisionId.ToString("D") })
+        };
+        (await fixture.Service.ValidateAsync(fixture.Revision, fixture.Scope, receipt.ContentSha256, canonicalMergeApplied: true))
+            .ContentSha256.Should().Be(receipt.ContentSha256);
+
+        fixture.Current = fixture.Current with
+        {
+            Provenance = JsonSerializer.SerializeToElement(new { sourceSystem = "vendor-file", sourceRecordId = "row-9" })
+        };
+        await FluentActions.Invoking(() => fixture.Service.ValidateAsync(fixture.Revision, fixture.Scope,
+            receipt.ContentSha256, canonicalMergeApplied: true)).Should().ThrowAsync<SecurityMasterImpactPreviewException>()
+            .Where(error => error.Code == "ImpactSecurityChanged", "another writer's amendment is not this revision's merge");
+    }
+
+    [Fact]
     public async Task ChangedPeriodVersionOrLock_RefusesTheReviewedReceipt()
     {
         using var fixture = new Fixture(withLedgerDependencies: true);
@@ -160,12 +189,18 @@ public sealed class SecurityMasterImpactPreviewTests
         internal SecurityProjectionRecord Current;
         internal LedgerAccountingPeriod Period = new(Guid.NewGuid(), Guid.NewGuid(), 2026, 8, "2026-08",
             new(2026, 8, 1), new(2026, 8, 31), "Open", DateTimeOffset.Parse("2026-01-01T00:00:00Z"), null, 1);
-        internal Fixture(bool withLedgerDependencies = false)
+        internal Fixture(bool withLedgerDependencies = false, bool identifierChange = false)
         {
             Current = SecurityAssetTermsSchemaRoundTripTests.LegacyProjection("FxSpot", JsonSerializer.SerializeToElement(new { termsFormat = SecurityTermsFormats.Flat, baseCurrency = "EUR", quoteCurrency = "USD" }));
             Securities.GetProjectionAsync(Current.SecurityId, Arg.Any<CancellationToken>()).Returns(_ => Current);
-            Revision = Revisions.CreateDraftAsync(Current.SecurityId, "maker", "assetSpecificTerms.baseCurrency",
-                DateTimeOffset.Parse("2026-01-01T00:00:00Z"), "Source evidence", fundProfileId: "fund-impact", fieldValue: new("GBP")).GetAwaiter().GetResult();
+            Revision = identifierChange
+                ? Revisions.CreateDraftAsync(Current.SecurityId, "maker", SecurityMasterIdentifierChange.FieldPath,
+                    DateTimeOffset.Parse("2026-01-01T00:00:00Z"), "Exchange notice", fundProfileId: "fund-impact",
+                    fieldValue: new(SecurityMasterIdentifierChange.Serialize(new SecurityMasterIdentifierChangePayload(
+                        SecurityIdentifierKind.Ticker, "EURUSD", "EURUSD.X", null, DateTimeOffset.Parse("2026-01-01T00:00:00Z"),
+                        "evidence-vault://notice", null, "Exchange notice", "maker")))).GetAwaiter().GetResult()
+                : Revisions.CreateDraftAsync(Current.SecurityId, "maker", "assetSpecificTerms.baseCurrency",
+                    DateTimeOffset.Parse("2026-01-01T00:00:00Z"), "Source evidence", fundProfileId: "fund-impact", fieldValue: new("GBP")).GetAwaiter().GetResult();
             Store = new(_directory);
             var ownership = Substitute.For<IFundProfileTenancyRegistry>();
             ownership.IsAccessibleAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns(true);

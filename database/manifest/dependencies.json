@@ -21220,6 +21220,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.ProposeSecurityIdentifierChangeRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.ProviderCorporateActionEvidenceCandidateDto"
     },
     {
@@ -23873,6 +23879,36 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.StrategySweepResultGroup"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyVersionChange"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyVersionChangeCategory"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyVersionDiffDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyVersionDiffSection"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyVersionDiffTokens"
     },
     {
       "kind": "contract-set-member",
@@ -57687,6 +57723,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.ProposeSecurityIdentifierChangeRequest",
+      "target": "contract:Meridian.Contracts.SecurityMaster.SecurityIdentifierKind"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Workstation.ProviderCorporateActionEvidenceCandidateDto",
       "target": "contract:Meridian.Contracts.Workstation.ProviderLedgerReconciliationCheckStatusDto"
     },
@@ -61235,6 +61277,30 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.StrategySweepResultGroup",
       "target": "contract:Meridian.Contracts.Workstation.StrategySweepObjectiveRanking"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategyVersionChange",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyVersionChangeCategory"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategyVersionDiffDto",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyVersionDiffSection"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategyVersionDiffSection",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyVersionChange"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategyVersionDiffSection",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyVersionChangeCategory"
     },
     {
       "kind": "contract-reference",
@@ -73706,7 +73772,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "35aae13f08d736a2b045c2e650cf81a852562a1eb3eefbeb673b3ccd027fff9d",
+  "fingerprint": "f6ad548801e29885747503bb23192267cbf07bb8849e1e34d81ac41baff8485c",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -94976,6 +95042,12 @@
       "label": "Meridian.Contracts.Workstation.ProposeHistoricalIdentifierWindowRequest"
     },
     {
+      "classification": "request",
+      "id": "contract:Meridian.Contracts.Workstation.ProposeSecurityIdentifierChangeRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.ProposeSecurityIdentifierChangeRequest"
+    },
+    {
       "classification": "dto",
       "id": "contract:Meridian.Contracts.Workstation.ProviderCorporateActionEvidenceCandidateDto",
       "kind": "contract-type",
@@ -97632,6 +97704,36 @@
       "id": "contract:Meridian.Contracts.Workstation.StrategySweepResultGroup",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.StrategySweepResultGroup"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyVersionChange",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyVersionChange"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyVersionChangeCategory",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyVersionChangeCategory"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyVersionDiffDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyVersionDiffDto"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyVersionDiffSection",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyVersionDiffSection"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyVersionDiffTokens",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyVersionDiffTokens"
     },
     {
       "classification": "record",
@@ -108505,11 +108607,11 @@
     }
   ],
   "summary": {
-    "contract_references": 4487,
-    "contract_set_memberships": 5954,
-    "edges": 12244,
+    "contract_references": 4492,
+    "contract_set_memberships": 5960,
+    "edges": 12255,
     "foreign_keys": 225,
     "logical_references": 6,
-    "nodes": 6055
+    "nodes": 6061
   }
 }

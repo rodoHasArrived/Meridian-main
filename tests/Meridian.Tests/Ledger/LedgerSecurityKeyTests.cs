@@ -194,6 +194,111 @@ public sealed class LedgerSecurityKeyTests
         portfolio.CheckLedgerIntegrity().Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task MappingReport_ResolvesARenamedTickerInTheEraItWasPosted()
+    {
+        var ledger = new Meridian.Ledger.Ledger();
+        var legacyFb = LedgerAccounts.Securities(LedgerSecurityKey.Unresolved("FB"), "broker-1");
+        ledger.PostLines(Opened, "Legacy FB buy", [(legacyFb, 3_000m, 0m), (LedgerAccounts.CashAccount("broker-1"), 0m, 3_000m)]);
+        // FB named the security until the rename; afterwards it names nothing.
+        var resolver = new EraResolver([("FB", DateTimeOffset.MinValue, Renamed, MetaSecurityId)]);
+        var reportAt = Renamed.AddDays(30);
+
+        var report = await LedgerSecurityKeyMigration.BuildReportAsync(ledger, resolver, reportAt);
+
+        var row = report.Rows.Should().ContainSingle().Subject;
+        row.Resolution.SecurityId.Should().Be(MetaSecurityId, "FB was the security's ticker when the account was posted");
+        row.TargetAccount.Should().Be(LedgerAccounts.Securities(LedgerSecurityKey.Resolved(MetaSecurityId, "FB"), "broker-1"));
+
+        var withoutWindows = await LedgerSecurityKeyMigration.BuildReportAsync(
+            ledger.Accounts.ToDictionary(account => account, ledger.GetBalance), resolver, reportAt);
+        withoutWindows.Rows.Single().Resolution.Status.Should().Be(CanonicalSecurityResolutionStatus.NotFound,
+            "resolving at the report instant alone loses the renamed ticker");
+    }
+
+    [Fact]
+    public async Task MappingReport_LeavesATickerReusedWithinThePostingWindowUnmapped()
+    {
+        var ledger = new Meridian.Ledger.Ledger();
+        var legacy = LedgerAccounts.Securities(LedgerSecurityKey.Unresolved("FB"), "broker-1");
+        ledger.PostLines(Opened, "FB buy", [(legacy, 3_000m, 0m), (LedgerAccounts.CashAccount("broker-1"), 0m, 3_000m)]);
+        ledger.PostLines(Renamed.AddDays(1), "FB buy after reuse", [(legacy, 50m, 0m), (LedgerAccounts.CashAccount("broker-1"), 0m, 50m)]);
+        var resolver = new EraResolver(
+        [
+            ("FB", DateTimeOffset.MinValue, Renamed, MetaSecurityId),
+            ("FB", Renamed, DateTimeOffset.MaxValue, OtherSecurityId)
+        ]);
+
+        var report = await LedgerSecurityKeyMigration.BuildReportAsync(ledger, resolver, Renamed.AddDays(2));
+
+        var row = report.Rows.Should().ContainSingle().Subject;
+        row.Resolution.Status.Should().Be(CanonicalSecurityResolutionStatus.Ambiguous);
+        row.Resolution.Candidates.Should().BeEquivalentTo([MetaSecurityId, OtherSecurityId]);
+        report.Unmapped.Should().ContainSingle();
+    }
+
+    [Fact]
+    public void PaperFill_AfterARename_AddsToTheSameHoldingKeyedBySecurityId()
+    {
+        var portfolio = new PaperTradingPortfolio(100_000m, new Meridian.Ledger.Ledger());
+        portfolio.ApplyFill(Fill("ord-1", "FB", 10m, 300m, Opened));
+
+        portfolio.ApplyFill(Fill("ord-2", "META", 5m, 320m, Renamed.AddDays(1)));
+
+        var position = portfolio.GetPositions().Should().ContainSingle().Subject;
+        position.Symbol.Should().Be("META", "the holding now trades under its new ticker");
+        position.Quantity.Should().Be(15);
+        portfolio.Ledger!.Accounts.Where(a => a.Name == LedgerAccounts.SecuritiesAccountName)
+            .Should().ContainSingle().Which.SecurityId.Should().Be(MetaSecurityId);
+        portfolio.CheckLedgerIntegrity().Should().BeEmpty();
+
+        portfolio.ApplyFill(Fill("ord-3", "META", 15m, 330m, Renamed.AddDays(2), OrderSide.Sell));
+        portfolio.GetPositions().Where(p => p.Quantity != 0).Should().BeEmpty("the whole renamed holding can be sold under the new ticker");
+        portfolio.CheckLedgerIntegrity().Should().BeEmpty();
+    }
+
+    [Fact]
+    public void PaperFill_WithoutASecurityId_DoesNotMergeAcrossTickers()
+    {
+        var portfolio = new PaperTradingPortfolio(100_000m, new Meridian.Ledger.Ledger());
+        portfolio.ApplyFill(Fill("ord-1", "FB", 10m, 300m, Opened));
+
+        portfolio.ApplyFill(Fill("ord-2", "META", 5m, 320m, Renamed.AddDays(1)) with { SecurityId = null });
+
+        portfolio.GetPositions().Select(p => p.Symbol).Should().BeEquivalentTo(["FB", "META"]);
+    }
+
+    private static ExecutionReport Fill(string orderId, string symbol, decimal quantity, decimal price, DateTimeOffset at,
+        OrderSide side = OrderSide.Buy)
+        => new()
+        {
+            OrderId = orderId,
+            ReportType = ExecutionReportType.Fill,
+            Symbol = symbol,
+            Side = side,
+            OrderStatus = OrderStatus.Filled,
+            OrderQuantity = quantity,
+            FilledQuantity = quantity,
+            FillPrice = price,
+            Timestamp = at,
+            SecurityId = MetaSecurityId
+        };
+
+    private sealed class EraResolver(IReadOnlyList<(string Symbol, DateTimeOffset From, DateTimeOffset To, Guid SecurityId)> eras)
+        : ContractSecurityResolver
+    {
+        public Task<Guid?> ResolveAsync(ResolveSecurityRequest request, CancellationToken ct = default)
+            => Task.FromResult<Guid?>(null);
+
+        public Task<CanonicalSecurityResolution> ResolveCanonicalAsync(ResolveCanonicalSecurityRequest request, CancellationToken ct = default)
+        {
+            var asOf = request.AsOfUtc ?? DateTimeOffset.UtcNow;
+            return Task.FromResult(CanonicalSecurityResolution.FromCandidates(request, asOf, eras
+                .Where(era => era.Symbol == request.IdentifierValue && era.From <= asOf && asOf < era.To)
+                .Select(era => era.SecurityId)));
+        }
+    }
+
     private sealed class TableResolver(Dictionary<string, Guid[]> table) : ContractSecurityResolver
     {
         public Task<Guid?> ResolveAsync(ResolveSecurityRequest request, CancellationToken ct = default)
