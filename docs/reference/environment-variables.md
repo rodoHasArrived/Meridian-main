@@ -222,8 +222,21 @@ Configuration values are resolved in this order (last wins):
 
 1. **Default values** — hardcoded in C# record definitions
 2. **`appsettings.json`** — file-based configuration
-3. **Environment variables** — overrides from the environment
-4. **CLI flags** — command-line arguments (highest priority)
+3. **`appsettings.{MDC_ENVIRONMENT}.json`** — environment overlay file, when `MDC_ENVIRONMENT`
+   (or `DOTNET_ENVIRONMENT`) names one that exists next to the base file
+4. **Environment variables** — recognized `MDC_*` overrides
+5. **CLI flags** — command-line arguments (highest priority)
+
+This order applies to the `AppConfig` settings that `ConfigurationPipeline` resolves (the
+settings listed above and reported by `/api/config/effective`).
+
+> **Known exception (desktop API host).** Sections the web host reads directly through ASP.NET
+> configuration binding — for example `ApiHost`, `Execution:Brokerage`, the paper-trading gateway
+> and cost options, `RegTMargin`, and `QuantLab:Enabled` — follow a different order today.
+> `UiServer` adds the config file after ASP.NET's default environment-variable and command-line
+> sources, so for those sections the file wins over `Section__Key` environment variables and
+> `--Section:Key` arguments, and file edits are not reloaded. This is recorded as an open decision
+> rather than changed silently, because reordering would change which value a running host uses.
 
 ## Security Best Practices
 
@@ -237,8 +250,14 @@ Configuration values are resolved in this order (last wins):
 ## Viewing Effective Configuration
 
 The `/api/config/effective` endpoint returns settings in `entries`. Each entry has a `key`,
-displayed `value`, `source` annotation (`default`, `config`, or `env:VAR_NAME`), and activation
-`impact` (`Live`, `ReconnectProvider`, or `RestartHost`). The response also lists active
+`value`, `source` annotation (`default`, `config`, `overlay:FILE_NAME`, or `env:VAR_NAME`), and
+activation `impact` (`Live`, `ReconnectProvider`, or `RestartHost`). The `value` is the one the host
+resolves: the saved file merged with its environment overlay file (named in `overlayFile`), with
+recognized `MDC_*` overrides applied. When an overlay file or environment variable changed a
+non-sensitive setting, `overriddenValue` holds the value it replaced; for example, with
+`MDC_ALPACA_FEED=sip` and `iex` in the file, `alpaca.feed` reports `value: "sip"`,
+`source: "env:MDC_ALPACA_FEED"`, and `overriddenValue: "iex"`. Credential resolution and
+self-healing fixes are not reflected; startup diagnostics report those. The response also lists active
 `environmentOverrides` by variable name, config path, and sensitivity; it never echoes their values.
 It requires `ViewConfig` or `ModifyConfig`; use the
 [authenticated preflight procedure](../operators/preflight-checklist.md#authenticated-evidence-collection)
@@ -252,7 +271,8 @@ The response is a projection of declared configuration fields, not the saved doc
   and partitioning, backfill provider) shows known values and masks anything unrecognized.
 - Dictionaries and the symbol list report only a `.count`; arrays longer than 25 items do the same.
 - Undeclared (extension) sections in `appsettings.json` are left out of the response.
-- A malformed saved configuration returns HTTP `503` instead of partial data.
+- A malformed saved configuration or overlay file, or a recognized environment variable carrying a
+  value the host would refuse at startup, returns HTTP `503` instead of partial data.
 
 For a source checkout, display the CLI configuration summary from the repository root:
 

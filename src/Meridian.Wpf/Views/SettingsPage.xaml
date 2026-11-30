@@ -859,58 +859,6 @@
                     </StackPanel>
                 </Border>
 
-                <!-- Configuration Profiles -->
-                <Border Style="{StaticResource CardStyle}" Margin="0,0,0,24">
-                    <StackPanel>
-                        <StackPanel Orientation="Horizontal" Margin="0,0,0,16">
-                            <TextBlock Text="{StaticResource IconSave}"
-                                       FontFamily="{StaticResource SymbolThemeFontFamily}"
-                                       FontSize="20"
-                                       Foreground="{StaticResource InfoColorBrush}"
-                                       VerticalAlignment="Center" />
-                            <TextBlock Text="Configuration Profiles"
-                                       Style="{StaticResource CardHeaderStyle}"
-                                       Margin="8,0,0,0" />
-                        </StackPanel>
-
-                        <TextBlock Text="Switch between pre-configured settings for different workflows."
-                                   Foreground="{StaticResource ConsoleTextMutedBrush}"
-                                   TextWrapping="Wrap"
-                                   Margin="0,0,0,12" />
-
-                        <ItemsControl x:Name="ProfilesList" ItemsSource="{Binding Profiles}">
-                            <ItemsControl.ItemsPanel>
-                                <ItemsPanelTemplate>
-                                    <UniformGrid Columns="3" />
-                                </ItemsPanelTemplate>
-                            </ItemsControl.ItemsPanel>
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate>
-                                    <Button Margin="0,0,8,8"
-                                            Command="{Binding DataContext.SelectProfileCommand, RelativeSource={RelativeSource AncestorType=Page}}"
-                                            CommandParameter="{Binding Id}"
-                                            Tag="{Binding Id}"
-                                            HorizontalContentAlignment="Stretch">
-                                        <Button.Style>
-                                            <Style TargetType="Button" BasedOn="{StaticResource SecondaryButtonStyle}">
-                                                <Setter Property="Padding" Value="12,10" />
-                                                <Setter Property="HorizontalAlignment" Value="Stretch" />
-                                            </Style>
-                                        </Button.Style>
-                                        <StackPanel>
-                                            <TextBlock Text="{Binding Name}"
-                                                       FontWeight="SemiBold" FontSize="13" />
-                                            <TextBlock Text="{Binding Description}"
-                                                       TextWrapping="Wrap" FontSize="11"
-                                                       Foreground="{StaticResource ConsoleTextMutedBrush}" />
-                                        </StackPanel>
-                                    </Button>
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
-                    </StackPanel>
-                </Border>
-
                 <!-- Appearance -->
                 <Border Style="{StaticResource CardStyle}" Margin="0,0,0,24">
                     <StackPanel>
@@ -1079,7 +1027,8 @@
                     </StackPanel>
                 </Border>
 
-                <!-- Stored Credentials -->
+                <!-- Stored Credentials: status comes from the credential vault card above; testing,
+                     rotation and removal live on the Credential Management page. -->
                 <Border Style="{StaticResource CardStyle}" Margin="0,0,0,24">
                     <StackPanel>
                         <StackPanel Orientation="Horizontal" Margin="0,0,0,16">
@@ -1093,92 +1042,16 @@
                                        Margin="8,0,0,0" />
                         </StackPanel>
 
-                        <!-- Info Banner -->
-                        <Border Background="{StaticResource InfoColorBrush}"
-                                Opacity="0.15"
-                                CornerRadius="6"
-                                Padding="12"
-                                Margin="0,0,0,16">
-                            <StackPanel>
-                                <TextBlock Text="Windows Credential Manager"
-                                           FontWeight="SemiBold"
-                                           Foreground="{StaticResource InfoColorBrush}" />
-                                <TextBlock Text="All API keys and credentials are securely stored in Windows Credential Manager, not in config files."
-                                           Foreground="{StaticResource ConsoleTextSecondaryBrush}"
-                                           TextWrapping="Wrap" />
-                            </StackPanel>
-                        </Border>
-
-                        <TextBlock Text="Stored credentials for this application:"
-                                   Style="{StaticResource FormLabelStyle}"
-                                   Margin="0,0,0,8" />
-
-                        <ListView x:Name="StoredCredentialsList"
-                                  ItemsSource="{Binding StoredCredentials}"
-                                  Background="Transparent"
-                                  BorderThickness="0"
-                                  MaxHeight="300">
-                            <ListView.ItemTemplate>
-                                <DataTemplate>
-                                    <Border Background="{StaticResource ConsoleBackgroundMediumBrush}"
-                                            CornerRadius="8"
-                                            Padding="12"
-                                            Margin="0,4">
-                                        <Grid>
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="Auto" />
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="Auto" />
-                                            </Grid.ColumnDefinitions>
-
-                                            <Ellipse Grid.Column="0" Width="12" Height="12"
-                                                     VerticalAlignment="Center"
-                                                     Fill="{Binding TestStatusColor}" />
-
-                                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="12,0">
-                                                <TextBlock Text="{Binding Name}"
-                                                           FontWeight="SemiBold"
-                                                           Foreground="{StaticResource ConsoleTextPrimaryBrush}" />
-                                                <TextBlock Text="{Binding Status}"
-                                                           Foreground="{StaticResource ConsoleTextSecondaryBrush}"
-                                                           FontSize="12" />
-                                            </StackPanel>
-
-                                            <StackPanel Grid.Column="2" Orientation="Horizontal">
-                                                <Button Content="Test"
-                                                        Style="{StaticResource SecondaryButtonStyle}"
-                                                        Command="{Binding DataContext.TestCredentialCommand, RelativeSource={RelativeSource AncestorType=Page}}"
-                                                        CommandParameter="{Binding Resource}"
-                                                        Margin="0,0,8,0" />
-                                                <Button Style="{StaticResource GhostButtonStyle}"
-                                                        Command="{Binding DataContext.RemoveCredentialCommand, RelativeSource={RelativeSource AncestorType=Page}}"
-                                                        CommandParameter="{Binding Name}">
-                                                    <TextBlock Text="{StaticResource IconDelete}"
-                                                               FontFamily="{StaticResource SymbolThemeFontFamily}"
-                                                               FontSize="14" />
-                                                </Button>
-                                            </StackPanel>
-                                        </Grid>
-                                    </Border>
-                                </DataTemplate>
-                            </ListView.ItemTemplate>
-                        </ListView>
-
-                        <TextBlock x:Name="NoCredentialsText"
-                                   Text="No credentials stored."
-                                   Visibility="{Binding NoCredentialsVisibility}"
+                        <TextBlock Text="The Credential Vault list shows each provider's stored-credential state and its last real test result. Test, rotate, or remove credentials on the Credential Management page."
                                    Foreground="{StaticResource ConsoleTextMutedBrush}"
-                                   Margin="0,8,0,0" />
+                                   TextWrapping="Wrap"
+                                   Margin="0,0,0,12" />
 
-                        <StackPanel Orientation="Horizontal" Margin="0,16,0,0">
-                            <Button Content="Test All Credentials"
-                                    Style="{StaticResource SecondaryButtonStyle}"
-                                    Command="{Binding TestAllCredentialsCommand}"
-                                    Margin="0,0,8,0" />
-                            <Button Content="Clear All Credentials"
-                                    Style="{StaticResource GhostButtonStyle}"
-                                    Command="{Binding ClearAllCredentialsCommand}" />
-                        </StackPanel>
+                        <Button Content="Manage Credentials"
+                                HorizontalAlignment="Left"
+                                Style="{StaticResource SecondaryButtonStyle}"
+                                Command="{Binding ManageCredentialsCommand}"
+                                AutomationProperties.Name="Open Credential Management" />
                     </StackPanel>
                 </Border>
 

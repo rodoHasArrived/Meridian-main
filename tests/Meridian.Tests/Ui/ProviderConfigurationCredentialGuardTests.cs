@@ -219,6 +219,35 @@ public sealed class ProviderConfigurationCredentialGuardTests : IDisposable
     }
 
     [Fact]
+    public async Task EffectiveConfiguration_EnvironmentOverride_ReportsRunningValueAndReplacedFileValue()
+    {
+        const string environmentName = "MDC_ALPACA_FEED";
+        await using var app = await CreateAppAsync("production");
+        var retained = JsonSerializer.Serialize(new AppConfig(Alpaca: new(Feed: "iex")), AppConfigJsonOptions.Write);
+        await File.WriteAllTextAsync(ConfigPath, retained);
+        var previousEnvironment = Environment.GetEnvironmentVariable(environmentName);
+        Environment.SetEnvironmentVariable(environmentName, "sip");
+        try
+        {
+            using var client = app.GetTestClient();
+            using var response = await client.GetAsync(UiApiRoutes.ConfigEffective);
+            response.StatusCode.Should().Be(HttpStatusCode.OK);
+
+            using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            var feed = document.RootElement.GetProperty("entries").EnumerateArray()
+                .Single(entry => entry.GetProperty("key").GetString() == "alpaca.feed");
+            feed.GetProperty("value").GetString().Should().Be("sip", "the endpoint reports what the host uses, not the saved file");
+            feed.GetProperty("source").GetString().Should().Be($"env:{environmentName}");
+            feed.GetProperty("overriddenValue").GetString().Should().Be("iex");
+            (await File.ReadAllTextAsync(ConfigPath)).Should().Be(retained);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(environmentName, previousEnvironment);
+        }
+    }
+
+    [Fact]
     public async Task EffectiveConfiguration_MalformedRetainedSettingsDoNotExposeParserInput()
     {
         const string canary = "fixture-private-invalid-provider";
