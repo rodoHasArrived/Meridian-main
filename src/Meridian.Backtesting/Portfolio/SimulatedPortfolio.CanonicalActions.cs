@@ -1,4 +1,5 @@
 using Meridian.Backtesting.Engine;
+using Meridian.Contracts.SecurityMaster;
 
 namespace Meridian.Backtesting.Portfolio;
 
@@ -47,7 +48,7 @@ internal sealed partial class SimulatedPortfolio
             var amount = shares * item.Action.DividendPerShare!.Value;
             var accountId = account.Account.AccountId;
             PostCanonicalDividend(item, contentHash, "declaration", account,
-                _chart.Resolve(LedgerAccountRole.DividendReceivable, accountId, item.Symbol),
+                _chart.Resolve(LedgerAccountRole.DividendReceivable, accountId, SimulationKey(item.Symbol)),
                 _chart.Resolve(LedgerAccountRole.DividendIncome, accountId), amount, item.Action.ExDate);
             account.DividendEntitlements.Add(item.Action.CorpActId, (amount, shares));
             // Non-cash recognition participates in income attribution, not in cash movement.
@@ -55,7 +56,13 @@ internal sealed partial class SimulatedPortfolio
                 At(item.Action.ExDate), 0m, item.Symbol, AssetEventType.Dividend,
                 shares, item.Action.DividendPerShare.Value,
                 Description: $"Canonical dividend entitlement {item.Action.CorpActId:D}")
-            { AccountId = accountId });
+            {
+                AccountId = accountId,
+                PositionEvidenceVersion = 1,
+                QuantityUnit = _lotConventions.TryGetValue(item.Symbol, out var unit) ? unit.UnitKind : SecurityLotUnitKind.Shares,
+                LotMultiplier = _lotConventions.TryGetValue(item.Symbol, out var multiplier) ? multiplier.Multiplier : 1m,
+                FunctionalCurrency = _ledger?.Policy?.FunctionalCurrency
+            });
         }
     }
 
@@ -71,7 +78,7 @@ internal sealed partial class SimulatedPortfolio
             var accountId = account.Account.AccountId;
             PostCanonicalDividend(item, contentHash, "settlement", account,
                 _chart.Resolve(LedgerAccountRole.Cash, accountId),
-                _chart.Resolve(LedgerAccountRole.DividendReceivable, accountId, item.Symbol), entitlement.Amount, item.Action.PayDate!.Value);
+                _chart.Resolve(LedgerAccountRole.DividendReceivable, accountId, SimulationKey(item.Symbol)), entitlement.Amount, item.Action.PayDate!.Value);
             account.DividendEntitlements.Remove(item.Action.CorpActId);
             account.Cash += entitlement.Amount;
             _cashFlows.Add(new DividendCashFlow(At(item.Action.PayDate.Value), entitlement.Amount,

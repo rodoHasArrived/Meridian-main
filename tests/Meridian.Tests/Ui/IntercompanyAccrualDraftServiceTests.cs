@@ -7,7 +7,7 @@ using Meridian.Storage.FundStructure;
 using Meridian.Storage.Ledger;
 using Meridian.Tests.TestSupport;
 using Meridian.Ui.Shared.Services;
-using Moq;
+using NSubstitute;
 using Data = Meridian.Tests.FinancialOperations.Intercompany.IntercompanyProposalTestData;
 
 namespace Meridian.Tests.Ui;
@@ -144,10 +144,10 @@ public sealed partial class IntercompanyAccrualDraftServiceTests
         IntercompanyAccountingArrangementHistoryDto history, ResolvedIntercompanyAccountingArrangementDto resolved,
         IIntercompanyRateFixingStore? fixings = null)
     {
-        var store = new Mock<IIntercompanyAccountingArrangementStore>();
-        store.Setup(x => x.GetAsync("tenant-a", Interest, It.IsAny<CancellationToken>())).ReturnsAsync(history);
-        return new(store.Object, IntercompanyArrangementTestData.Service(store.Object, resolved), Mock.Of<IIntercompanyAccountBindingStore>(),
-            null!, Mock.Of<ILedgerJournalStore>(), null!, fixings: fixings);
+        var store = Substitute.For<IIntercompanyAccountingArrangementStore>();
+        store.GetAsync("tenant-a", Interest, Arg.Any<CancellationToken>()).Returns(history);
+        return new(store, IntercompanyArrangementTestData.Service(store, resolved), Substitute.For<IIntercompanyAccountBindingStore>(),
+            null!, Substitute.For<ILedgerJournalStore>(), null!, fixings: fixings);
     }
 
     private static IntercompanyAccrualRequestDto Request() => new(Data.BookA, Interest, Principal, From, To);
@@ -163,33 +163,33 @@ public sealed partial class IntercompanyAccrualDraftServiceTests
         var principal = Profile(Principal, IntercompanyAccountingTemplateKindDto.Loan,
             [new(Data.EntityA, Data.BookA, "a-receivable", "a-payable", "a-cash"),
              new(Data.EntityB, Data.BookB, "b-receivable", "b-payable", "b-cash")], structured, compounding, floating);
-        var store = new Mock<IIntercompanyAccountingArrangementStore>();
-        store.Setup(x => x.GetAsync("tenant-a", Interest, It.IsAny<CancellationToken>())).ReturnsAsync(History(interest));
-        store.Setup(x => x.GetAsync("tenant-a", Principal, It.IsAny<CancellationToken>())).ReturnsAsync(History(principal));
+        var store = Substitute.For<IIntercompanyAccountingArrangementStore>();
+        store.GetAsync("tenant-a", Interest, Arg.Any<CancellationToken>()).Returns(History(interest));
+        store.GetAsync("tenant-a", Principal, Arg.Any<CancellationToken>()).Returns(History(principal));
         var book = new LedgerBookRecord(Data.BookA, "source-fund", Data.EntityA, FundStructureNodeKindDto.Entity, "Source", "USD", Data.Now, Data.Now);
-        var journals = new Mock<ILedgerJournalStore>();
-        journals.Setup(x => x.GetLedgerBookAsync(Data.BookA, It.IsAny<CancellationToken>())).ReturnsAsync(book);
-        journals.Setup(x => x.QueryAsync(It.Is<LedgerJournalEntryQuery>(q => q.LineDimensions!.AccountingArrangementId == Principal.ToString("D")),
-            It.IsAny<CancellationToken>())).ReturnsAsync(principalJournals ?? [Journal(new(2026, 5, 15), Principal, "a-receivable", "drawdown", 1_000_000m)]);
-        journals.Setup(x => x.QueryAsync(It.Is<LedgerJournalEntryQuery>(q => q.LineDimensions!.AccountingArrangementId == Interest.ToString("D")),
-            It.IsAny<CancellationToken>())).ReturnsAsync(interestJournals ?? []);
-        journals.Setup(x => x.ListPeriodsAsync(Data.BookA, It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(openPeriod ? [new LedgerAccountingPeriod(Guid.NewGuid(), Data.BookA, 2026, 6, "June", From, new(2026, 6, 30), "Open", Data.Now, null, 1)] : []);
+        var journals = Substitute.For<ILedgerJournalStore>();
+        journals.GetLedgerBookAsync(Data.BookA, Arg.Any<CancellationToken>()).Returns(book);
+        journals.QueryAsync(Arg.Is<LedgerJournalEntryQuery>(q => q.LineDimensions!.AccountingArrangementId == Principal.ToString("D")),
+            Arg.Any<CancellationToken>()).Returns(principalJournals ?? [Journal(new(2026, 5, 15), Principal, "a-receivable", "drawdown", 1_000_000m)]);
+        journals.QueryAsync(Arg.Is<LedgerJournalEntryQuery>(q => q.LineDimensions!.AccountingArrangementId == Interest.ToString("D")),
+            Arg.Any<CancellationToken>()).Returns(interestJournals ?? []);
+        journals.ListPeriodsAsync(Data.BookA, Arg.Any<string?>(), Arg.Any<string?>(), Arg.Any<Guid?>(), Arg.Any<CancellationToken>())
+            .Returns(openPeriod ? [new LedgerAccountingPeriod(Guid.NewGuid(), Data.BookA, 2026, 6, "June", From, new(2026, 6, 30), "Open", Data.Now, null, 1)] : []);
         IReadOnlyList<ChartOfAccountsNodeDto> chart =
         [
             new("a-int-recv", "Assets:Interest receivable", "Assets:Interest receivable", "Asset", IntercompanyRole: IntercompanyAccountRoleDto.Receivable),
             new("a-int-income", "Income:Interest", "Income:Interest", "Revenue", IntercompanyRole: IntercompanyAccountRoleDto.Revenue)
         ];
-        var bindings = new Mock<IIntercompanyAccountBindingStore>();
-        bindings.Setup(x => x.ListAsync(Data.BookA, new DateOnly(2026, 6, 30), It.IsAny<CancellationToken>())).ReturnsAsync(chart
+        var bindings = Substitute.For<IIntercompanyAccountBindingStore>();
+        bindings.ListAsync(Data.BookA, new DateOnly(2026, 6, 30), Arg.Any<CancellationToken>()).Returns(chart
             .Select(account => new IntercompanyAccountBindingDto(Guid.NewGuid(), Guid.NewGuid(), 1, Data.BookA, account.NodeId,
                 account.IntercompanyRole!.Value, account.Path, account.AccountName, account.AccountType, new(2026, 1, 1), null,
                 [], "tenant-a", "company-a", "reviewer", Data.Now, "Synthetic fixture")).ToArray());
-        var configuration = new Mock<IAccountingConfigurationService>();
-        configuration.Setup(x => x.GetWorkspaceAsync("source-fund", Data.BookA, It.IsAny<CancellationToken>(), "tenant-a", "company-a"))
-            .ReturnsAsync(new AccountingConfigurationWorkspaceDto("source-fund", Data.BookA, default, "v1", Data.Now, [], chart, [], [], [], []));
-        return new(IntercompanyArrangementTestData.Service(store.Object, interest), journals.Object, bindings.Object,
-            configuration.Object, new InMemoryManualJournalEntryDraftStore(), null!,
+        var configuration = Substitute.For<IAccountingConfigurationService>();
+        configuration.GetWorkspaceAsync("source-fund", Data.BookA, Arg.Any<CancellationToken>(), "tenant-a", "company-a")
+            .Returns(new AccountingConfigurationWorkspaceDto("source-fund", Data.BookA, default, "v1", Data.Now, [], chart, [], [], [], []));
+        return new(IntercompanyArrangementTestData.Service(store, interest), journals, bindings,
+            configuration, new InMemoryManualJournalEntryDraftStore(), null!,
             new IntercompanyAccrualPreviewService(new StaticBusinessDayCalendarSource([BusinessDayCalendars.WeekendsOnly])),
             time: new FixedClock(Data.Now), fixings: fixings);
     }

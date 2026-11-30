@@ -13,15 +13,20 @@ public sealed class SecurityMasterAccountingEventSourceAdapter : ISecurityMaster
     private readonly ISecurityMasterQueryService? _securityMasterQueryService;
     private readonly IAssetOperationsQueryService? _assetOperationsQueryService;
     private readonly ISecurityActualCashActivitySource? _actualCashActivitySource;
+    private readonly ISecurityTermsValidTimeReader? _validTime;
 
     public SecurityMasterAccountingEventSourceAdapter(
         ISecurityMasterQueryService? securityMasterQueryService = null,
         IAssetOperationsQueryService? assetOperationsQueryService = null,
-        ISecurityActualCashActivitySource? actualCashActivitySource = null)
+        ISecurityActualCashActivitySource? actualCashActivitySource = null,
+        ISecurityTermsValidTimeReader? validTime = null)
     {
         _securityMasterQueryService = securityMasterQueryService;
         _assetOperationsQueryService = assetOperationsQueryService;
         _actualCashActivitySource = actualCashActivitySource;
+        // ADR-034: with a valid-time reader the accrual reads the terms valid at period end; without
+        // one it reads the latest recorded terms, as before.
+        _validTime = validTime;
     }
 
     public async Task<SecurityMasterAccountingEventRequest?> BuildRequestAsync(
@@ -37,17 +42,32 @@ public sealed class SecurityMasterAccountingEventSourceAdapter : ISecurityMaster
             return null;
         }
 
-        var positions = CollectPositions(detail);
-        if (positions.Count == 0)
+        var positions = CollectPositions(detail, out var sourceIssues);
+        if (positions.Count == 0 && sourceIssues.Count == 0)
         {
             return null;
         }
 
         var (periodStart, periodEnd) = ResolvePeriod(detail);
+        if (positions.Count == 0)
+            return new(request.RunId, periodStart, periodEnd, [], [], AmountTolerance: request.AmountTolerance)
+            { SourceCoverageIssues = sourceIssues };
         var definitions = new Dictionary<Guid, SecurityEconomicDefinitionRecord>();
+        var validities = new Dictionary<Guid, SecurityAccountingTermsValidity>();
         foreach (var securityId in positions.Select(static position => position.SecurityId!.Value).Distinct())
         {
             ct.ThrowIfCancellationRequested();
+            var periodCorrect = await ReadPeriodCorrectTermsAsync(securityId, periodStart, periodEnd, ct).ConfigureAwait(false);
+            if (periodCorrect is { } valid)
+            {
+                validities[securityId] = valid.Validity;
+                if (valid.Definition is { } periodDefinition)
+                {
+                    definitions[securityId] = periodDefinition;
+                    continue;
+                }
+            }
+
             var definition = await _securityMasterQueryService
                 .GetEconomicDefinitionByIdAsync(securityId, ct)
                 .ConfigureAwait(false);
@@ -63,7 +83,10 @@ public sealed class SecurityMasterAccountingEventSourceAdapter : ISecurityMaster
         // filtering them out below — would silently suppress expected events AND the break for a
         // held security whose Security Master definition is unavailable.
         var securities = definitions.Values
-            .Select(ToAccountingSecurity)
+            .Select(definition => ToAccountingSecurity(definition) with
+            {
+                TermsValidity = validities.GetValueOrDefault(definition.SecurityId)
+            })
             .ToArray();
 
         var factorSchedule = BuildFactorSchedule(definitions.Values, periodStart, periodEnd);
@@ -76,7 +99,7 @@ public sealed class SecurityMasterAccountingEventSourceAdapter : ISecurityMaster
         var resolvedPositions = positions
             .Where(static position => position.SecurityId is not null)
             .GroupBy(
-                static position => $"{position.SecurityId!.Value:N}|{position.AccountId}|{position.Symbol}|{position.PositionId:N}",
+                static position => $"{position.SecurityId!.Value:N}|{position.AccountId}|{position.Symbol}|{position.PositionId:N}|{position.IsShort}|{position.SourceQuantityUnit}|{position.SourceQuantityMultiplier}|{position.SourceQuantityCurrency}",
                 StringComparer.OrdinalIgnoreCase)
             .Select(static group =>
             {
@@ -92,10 +115,10 @@ public sealed class SecurityMasterAccountingEventSourceAdapter : ISecurityMaster
                     // The durable position's original face is identity-scoped (every row in the
                     // group shares the position id), so it carries through unsummed.
                     OriginalFaceAmount = first.OriginalFaceAmount,
-                    // ParAmount sums absolute magnitudes, so a group mixing long and short rows
-                    // would otherwise read as one large long exposure — any short row fails the
-                    // whole group closed.
-                    IsShort = group.Any(static position => position.IsShort)
+                    SourceQuantityUnit = first.SourceQuantityUnit,
+                    SourceQuantityMultiplier = first.SourceQuantityMultiplier,
+                    SourceQuantityCurrency = first.SourceQuantityCurrency,
+                    IsShort = first.IsShort
                 };
             })
             .Where(static position => position.ParAmount != 0m)
@@ -122,7 +145,51 @@ public sealed class SecurityMasterAccountingEventSourceAdapter : ISecurityMaster
             resolvedPositions,
             FactorSchedule: factorSchedule.Count > 0 ? factorSchedule : null,
             ActualActivity: actualActivity,
-            AmountTolerance: request.AmountTolerance);
+            AmountTolerance: request.AmountTolerance)
+        { SourceCoverageIssues = sourceIssues };
+    }
+
+    /// <summary>
+    /// ADR-034 period-correct read: the terms valid on the last day of the period (as known now), and the
+    /// latest in-period instant at which different economics took over. Null without a reader, or when
+    /// the security has no terms valid at period end, so the caller keeps the latest recorded terms. The
+    /// definition is null when the period-end economics equal the latest recorded economics: the caller
+    /// then reads the projection row exactly as before and only records the validity.
+    /// </summary>
+    private async Task<(SecurityEconomicDefinitionRecord? Definition, SecurityAccountingTermsValidity Validity)?> ReadPeriodCorrectTermsAsync(
+        Guid securityId,
+        DateOnly periodStart,
+        DateOnly periodEnd,
+        CancellationToken ct)
+    {
+        if (_validTime is null)
+            return null;
+
+        var timeline = await _validTime.GetTimelineAsync(securityId, knownAt: null, ct).ConfigureAwait(false);
+        // The period is [PeriodStart, PeriodEnd): ResolvePeriod and the event service treat PeriodEnd as
+        // exclusive, so terms first valid at PeriodEnd never applied to any day of this period.
+        var startOfPeriod = new DateTimeOffset(periodStart.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+        var exclusiveEnd = new DateTimeOffset(periodEnd.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+        var atEnd = timeline.LastOrDefault(segment => segment.ValidFrom < exclusiveEnd);
+        if (atEnd is null)
+            return null;
+
+        // The latest in-period valid-from at which the economics differ from the segment before it.
+        DateTimeOffset? changedAt = null;
+        for (var index = 1; index < timeline.Count; index++)
+        {
+            var segment = timeline[index];
+            if (segment.ValidFrom <= startOfPeriod || segment.ValidFrom >= exclusiveEnd)
+                continue;
+            if (!SecurityTermsValidTime.EconomicallyEqual(timeline[index - 1].Definition, segment.Definition))
+                changedAt = segment.ValidFrom;
+        }
+
+        var validity = new SecurityAccountingTermsValidity(atEnd.StreamVersion, atEnd.ValidFrom, atEnd.ValidTo, changedAt);
+        var latestRecorded = timeline.MaxBy(static segment => segment.StreamVersion)!;
+        return SecurityTermsValidTime.EconomicallyEqual(atEnd.Definition, latestRecorded.Definition)
+            ? (null, validity)
+            : (atEnd.Definition, validity);
     }
 
     private async Task<List<SecurityMasterAccountingPosition>> ResolveDurablePositionsAsync(
@@ -248,61 +315,65 @@ public sealed class SecurityMasterAccountingEventSourceAdapter : ISecurityMaster
         }).ToList();
     }
 
-    private static List<SecurityMasterAccountingPosition> CollectPositions(StrategyRunDetail detail)
+    private static List<SecurityMasterAccountingPosition> CollectPositions(StrategyRunDetail detail,
+        out IReadOnlyList<SecurityMasterAccountingIssueDto> sourceIssues)
     {
         var positions = new List<SecurityMasterAccountingPosition>();
-        if (detail.Portfolio is not null)
+        var issues = new List<SecurityMasterAccountingIssueDto>();
+        sourceIssues = issues;
+        var native = detail.Portfolio is { } portfolio &&
+            (portfolio.HasRetainedAccountingPositionPopulation || portfolio.AccountingPositions.Count > 0)
+                ? portfolio.AccountingPositions : detail.Ledger?.AccountingPositions;
+        if (native is not null && (native.Count > 0 || detail.Portfolio?.HasRetainedAccountingPositionPopulation == true))
         {
-            foreach (var position in detail.Portfolio.Positions)
+            foreach (var position in native)
             {
-                if (position.Security is null || string.IsNullOrWhiteSpace(position.Symbol) || position.Quantity == 0)
-                {
+                if (position.Quantity == 0m && position.MonetaryBasis == 0m && position.CoverageFailure is null)
                     continue;
-                }
-
-                positions.Add(new SecurityMasterAccountingPosition(
-                    position.Symbol.Trim().ToUpperInvariant(),
-                    position.Security.SecurityId,
-                    ResolveAccountId(position.AccountScopeId, detail.Portfolio.AccountScopeId),
-                    Math.Abs((decimal)position.Quantity))
-                {
-                    // ParAmount is an absolute magnitude, so the direction must travel separately:
-                    // dropping it would present a short as a long holding and generate long-side
-                    // income and receivable events for a liability.
-                    IsShort = position.IsShort || position.Quantity < 0
-                });
+                if (position.CoverageFailure is null && position.SecurityId is not null && position.SecurityId != Guid.Empty
+                    && position.Quantity.HasValue && position.Quantity != 0m
+                    && !string.IsNullOrWhiteSpace(position.Symbol) && !string.IsNullOrWhiteSpace(position.FinancialAccountId)
+                    && Enum.TryParse<SecurityLotUnitKind>(position.QuantityUnit, out var unit) && Enum.IsDefined(unit)
+                    && position.Multiplier is > 0m && position.Currency is not null)
+                    positions.Add(new(position.Symbol.Trim().ToUpperInvariant(), position.SecurityId,
+                        position.FinancialAccountId, Math.Abs(position.Quantity.Value))
+                    {
+                        IsShort = position.IsShort || position.Quantity.Value < 0m,
+                        SourceQuantityUnit = unit,
+                        SourceQuantityMultiplier = position.Multiplier,
+                        SourceQuantityCurrency = position.Currency
+                    });
+                else
+                    AddIssue(position.Symbol, position.FinancialAccountId,
+                        position.CoverageFailure ?? "Retained native quantity, unit, multiplier, currency or security identity is incomplete.");
             }
-        }
-
-        if (positions.Count > 0)
-        {
+            var conflicting = positions.GroupBy(static position =>
+                    $"{position.SecurityId:N}|{position.AccountId}|{position.Symbol}|{position.IsShort}", StringComparer.OrdinalIgnoreCase)
+                .Where(static group => group.Select(static position => (position.SourceQuantityUnit,
+                    position.SourceQuantityMultiplier, Currency: position.SourceQuantityCurrency?.ToUpperInvariant())).Distinct().Count() > 1)
+                .ToArray();
+            foreach (var group in conflicting)
+            {
+                var first = group.First();
+                AddIssue(first.Symbol, first.AccountId, "Retained native conventions disagree for the same position; no aggregate quantity was calculated.");
+                foreach (var position in group)
+                    positions.Remove(position);
+            }
             return positions;
         }
-
-        if (detail.Ledger is null)
-        {
-            return positions;
-        }
-
-        foreach (var line in detail.Ledger.TrialBalance)
-        {
-            if (line.Security is null || string.IsNullOrWhiteSpace(line.Symbol) || line.Balance == 0m)
-            {
-                continue;
-            }
-
-            positions.Add(new SecurityMasterAccountingPosition(
-                line.Symbol.Trim().ToUpperInvariant(),
-                line.Security.SecurityId,
-                ResolveAccountId(line.AccountScopeId ?? line.FinancialAccountId, detail.Ledger.AccountScopeId),
-                Math.Abs(line.Balance),
-                PositionId: line.Dimensions?.PositionId)
-            {
-                IsShort = line.Balance < 0m
-            });
-        }
-
+        if (detail.Portfolio is not null)
+            foreach (var position in detail.Portfolio.Positions.Where(static position => position.Quantity != 0))
+                AddIssue(position.Symbol, position.AccountScopeId ?? detail.Portfolio.AccountScopeId,
+                    "Legacy portfolio display quantity has no retained native-unit and security-identity evidence.");
+        if (detail.Ledger is not null)
+            foreach (var line in detail.Ledger.TrialBalance.Where(static line => line.Symbol is not null && line.Balance != 0m))
+                AddIssue(line.Symbol!, line.FinancialAccountId ?? line.AccountScopeId ?? detail.Ledger.AccountScopeId,
+                    "A monetary trial-balance amount cannot establish native units, par or position direction.");
         return positions;
+
+        void AddIssue(string symbol, string? accountId, string reason) => issues.Add(new(
+            "SM_RECON_POSITION_QUANTITY_UNAVAILABLE", "reconciliation-position-coverage", symbol, accountId,
+            $"Expected corporate-action and income-event coverage is unavailable: {reason}", ReconciliationBreakSeverity.High));
     }
 
     private static SecurityMasterAccountingSecurity ToAccountingSecurity(SecurityEconomicDefinitionRecord definition)

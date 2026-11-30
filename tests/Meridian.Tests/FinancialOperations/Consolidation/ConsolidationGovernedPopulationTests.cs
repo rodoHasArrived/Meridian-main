@@ -5,7 +5,7 @@ using Meridian.Contracts.Services;
 using Meridian.FinancialOperations.Consolidation;
 using Meridian.Storage.Ledger;
 using Meridian.Ui.Shared.Services;
-using Moq;
+using NSubstitute;
 using Fixture = Meridian.Tests.FinancialOperations.Consolidation.ConsolidationServiceTests.Fixture;
 
 namespace Meridian.Tests.FinancialOperations.Consolidation;
@@ -66,7 +66,7 @@ public sealed class ConsolidationGovernedPopulationTests
         var draft = await population.Draft(calculation);
         draft.Lines.Should().HaveCount(8);
         await population.Service.ValidateCurrentAsync(draft);
-        population.Engine.Store.Verify(store => store.AppendAsync(It.IsAny<LedgerJournalEntryWrite>(), It.IsAny<CancellationToken>()), Times.Never);
+        _ = population.Engine.Store.DidNotReceive().AppendAsync(Arg.Any<LedgerJournalEntryWrite>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -177,7 +177,7 @@ public sealed class ConsolidationGovernedPopulationTests
         refreshed.Matches.Select(match => match.MatchedAmount).Should().Equal(reviewed.Matches.Select(match => match.MatchedAmount));
         refreshed.Evidence.SourceFingerprint.Should().NotBe(reviewed.Evidence.SourceFingerprint);
         (await population.Draft(refreshed)).JournalEntryId.Should().NotBe(draft.JournalEntryId);
-        population.Engine.Store.Verify(store => store.AppendAsync(It.IsAny<LedgerJournalEntryWrite>(), It.IsAny<CancellationToken>()), Times.Never);
+        _ = population.Engine.Store.DidNotReceive().AppendAsync(Arg.Any<LedgerJournalEntryWrite>(), Arg.Any<CancellationToken>());
     }
 
     [Theory]
@@ -293,8 +293,8 @@ public sealed class ConsolidationGovernedPopulationTests
                         { OwnershipLinkId = Guid.NewGuid(), ChildNodeId = entity }]
                 };
                 engine.Records[book] = [];
-                engine.Store.Setup(store => store.ListLedgerBooksAsync(Fixture.Profile, entity, FundStructureNodeKindDto.Entity, It.IsAny<CancellationToken>()))
-                    .ReturnsAsync([new LedgerBookRecord(book, Fixture.Profile, entity, FundStructureNodeKindDto.Entity, "Population member", "USD", Fixture.Time, Fixture.Time)]);
+                engine.Store.ListLedgerBooksAsync(Fixture.Profile, entity, FundStructureNodeKindDto.Entity, Arg.Any<CancellationToken>())
+                    .Returns([new LedgerBookRecord(book, Fixture.Profile, entity, FundStructureNodeKindDto.Entity, "Population member", "USD", Fixture.Time, Fixture.Time)]);
                 bindings.Add(SourceBinding(book, IntercompanyAccountRoleDto.Receivable));
                 bindings.Add(SourceBinding(book, IntercompanyAccountRoleDto.Payable));
                 members.Add(new(entity, book));
@@ -361,8 +361,8 @@ public sealed class ConsolidationGovernedPopulationTests
         }
 
         private void PublishGraph()
-            => Engine.Structure.Setup(service => service.GetOrganizationStructureAsync(It.IsAny<OrganizationStructureQuery>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(_graph);
+            => Engine.Structure.GetOrganizationStructureAsync(Arg.Any<OrganizationStructureQuery>(), Arg.Any<CancellationToken>())
+                .Returns(_graph);
 
         private static IntercompanyAccountBindingDto SourceBinding(Guid book, IntercompanyAccountRoleDto role)
         {

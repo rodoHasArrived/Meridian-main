@@ -1,3 +1,4 @@
+import type { SecurityMasterChangeHistoryItem } from "@/lib/api/security-master-workbench.api";
 import type { ProviderIntegrationIdentityDecision } from "./provider-integration-identity";
 import type {
   MetricSnapshot,
@@ -122,6 +123,26 @@ export interface SecurityMasterTrustSnapshot {
   corporateActionDescriptors?: CorporateActionDescriptor[] | null;
   governance?: SecurityMasterGovernance | null;
   cashFlowBlocker?: SecurityMasterScheduleBlocker | null;
+  changeHistory?: SecurityMasterChangeHistoryItem[] | null;
+  /** Open source conflicts with the server's policy recommendation (the passport editor's conflict list). */
+  conflictAssessments?: SecurityMasterConflictAssessment[] | null;
+}
+
+/** Mirrors `SecurityMasterConflictAssessmentDto`. */
+export interface SecurityMasterConflictAssessment {
+  conflict: SecurityMasterConflict;
+  currentWinningValue: string | null;
+  challengerValue: string | null;
+  currentWinningSource: string;
+  challengerSource: string;
+  recommendation: "PreserveWinner" | "Challenger" | "DismissAsEquivalent" | "ManualReview" | string;
+  recommendedResolution: string;
+  recommendedWinner: string;
+  impactSeverity: "Unknown" | "None" | "Low" | "Medium" | "High" | string;
+  impactSummary: string;
+  impactDetail: string;
+  isBulkEligible: boolean;
+  bulkIneligibilityReason?: string | null;
 }
 
 /** Effective host requirements; absent means unavailable, never a Standard-profile assumption. */
@@ -655,7 +676,6 @@ export interface ProviderIntegrationQuarantineResolutionRequest {
   syncRunId: string;
   quarantineRecordId: string;
   action: ProviderIntegrationQuarantineResolutionAction;
-  reviewedBy: string;
   reviewedAt: string;
   note?: string | null;
 }
@@ -674,7 +694,6 @@ export interface ProviderIntegrationQuarantineReplayRequest {
   connectionId: string;
   capability: ProviderIntegrationCapabilityKind;
   quarantineRecordIds: string[];
-  requestedBy: string;
   requestedAt: string;
   mode?: ProviderIntegrationReplayMode;
   targetManifestVersion?: number | null;
@@ -810,7 +829,6 @@ export interface ProviderIntegrationReconciliationHandoffRecord {
 export interface ProviderIntegrationReconciliationHandoffRequest {
   connectionId: string;
   stagingRecordIds: string[];
-  requestedBy: string;
   requestedAt: string;
   approvalEvidenceId: string;
   note?: string | null;
@@ -912,7 +930,6 @@ export interface ProviderIntegrationSyncPlan {
 export interface ProviderIntegrationRunDueSyncRequest {
   connectionId: string;
   requestedAt: string;
-  requestedBy: string;
   maxPages: number;
   pathParametersByCapability: Record<string, Record<string, string>>;
   queryParametersByCapability: Record<string, Record<string, string>>;
@@ -956,7 +973,6 @@ export interface ManualCsvProviderIntegrationDryRunRequest {
   capability: ProviderIntegrationCapabilityKind;
   fileName: string;
   csvContent: string;
-  requestedBy: string;
   requestedAt: string;
 }
 
@@ -968,7 +984,6 @@ export interface ProviderIntegrationRestDryRunRequest {
   endpointKey: string;
   pathParameters: Record<string, string>;
   queryParameters: Record<string, string>;
-  requestedBy: string;
   requestedAt: string;
   maxPages: number;
 }
@@ -983,7 +998,6 @@ export interface ProviderIntegrationOpenApiImportRequest {
   scopes: string[];
   capabilities: ProviderIntegrationCapabilityKind[];
   openApiDocumentJson: string;
-  importedBy: string;
   importedAt: string;
   changeReason?: string | null;
   expectedManifestReference?: ProviderIntegrationManifestReference | null;
@@ -1015,7 +1029,6 @@ export interface ProviderIntegrationSchemaDriftCheckRequest {
   endpointKey: string;
   syncRunId: string;
   rawPayloadId: string;
-  checkedBy: string;
   checkedAt: string;
 }
 
@@ -1035,7 +1048,6 @@ export interface ProviderIntegrationSchemaDriftCheckResult {
 export interface ProviderIntegrationSetupSaveRequest {
   manifest: ProviderIntegrationManifest;
   connection: ProviderIntegrationConnection;
-  savedBy: string;
   savedAt: string;
   changeReason?: string | null;
   expectedManifestReference?: ProviderIntegrationManifestReference | null;
@@ -1056,7 +1068,6 @@ export interface ProviderIntegrationSetupSaveResult {
 export interface ProviderIntegrationActivationRequest {
   manifestId: string;
   connectionId: string;
-  approvedBy: string;
   approvedAt: string;
   approvalEvidenceId: string;
   changeReason?: string | null;

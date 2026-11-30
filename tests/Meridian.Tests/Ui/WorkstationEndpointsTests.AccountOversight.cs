@@ -17,7 +17,7 @@ using Meridian.Ui.Shared.Endpoints;
 using Meridian.Ui.Shared.Evidence;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Tests.Ui;
 
@@ -45,8 +45,8 @@ public sealed partial class WorkstationEndpointsTests
         var book = OversightBook(bookId, accountId);
         await using var app = await CreateAppAsync(services =>
         {
-            services.AddSingleton(OversightBooks(bookId, book).Object);
-            services.AddSingleton(OversightOwnership(new("oversight-fund", "tenant-alpha", "company-alpha")).Object);
+            services.AddSingleton(OversightBooks(bookId, book));
+            services.AddSingleton(OversightOwnership(new("oversight-fund", "tenant-alpha", "company-alpha")));
         }, currentUserPermissions: permissions, currentUserTenantId: "tenant-alpha", currentUserCompanyId: "company-alpha",
             currentUserName: "reviewer-session", mapLedgerApi: true);
 
@@ -64,16 +64,16 @@ public sealed partial class WorkstationEndpointsTests
     {
         var bookId = Guid.NewGuid();
         var accountId = Guid.NewGuid();
-        var pricing = new Mock<ISecurityMasterPricingService>(MockBehavior.Strict);
+        var pricing = Substitute.For<ISecurityMasterPricingService>();
         var retained = new SecurityClosePriceSetDto(new SecurityClosePriceSnapshotDto(Guid.NewGuid(),
             accountId.ToString("D"), bookId.ToString("D"), OversightDate, 1, null, null,
             OversightObservedAt, OversightObservedAt, 2m, "preparer", OversightObservedAt, [], []), null);
-        pricing.Setup(service => service.GetClosePriceSetsAsync(accountId.ToString("D"), bookId.ToString("D"),
-            OversightDate, It.IsAny<CancellationToken>())).ReturnsAsync([retained]);
+        pricing.GetClosePriceSetsAsync(accountId.ToString("D"), bookId.ToString("D"),
+            OversightDate, Arg.Any<CancellationToken>()).Returns([retained]);
         await using var app = await CreateAppAsync(services =>
         {
-            services.AddSingleton(OversightBooks(bookId, OversightBook(bookId, accountId)).Object);
-            services.AddSingleton(pricing.Object);
+            services.AddSingleton(OversightBooks(bookId, OversightBook(bookId, accountId)));
+            services.AddSingleton(pricing);
         }, currentUserPermissions: UserPermission.ViewLedgerReports | UserPermission.ViewSecurityMaster, mapLedgerApi: true);
         var client = app.GetTestClient();
         var route = OversightBaseRoute(bookId, accountId) + "/close-price-sets/2026-05-31";
@@ -83,18 +83,18 @@ public sealed partial class WorkstationEndpointsTests
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         var results = await response.Content.ReadFromJsonAsync<SecurityClosePriceSetDto[]>();
         results.Should().ContainSingle().Which.Snapshot.SnapshotId.Should().Be(retained.Snapshot.SnapshotId);
-        var deniedBooks = new Mock<ILedgerBookService>(MockBehavior.Strict);
+        var deniedBooks = Substitute.For<ILedgerBookService>();
         await using var readOnlyApp = await CreateAppAsync(services =>
         {
-            services.AddSingleton(deniedBooks.Object);
-            services.AddSingleton(pricing.Object);
+            services.AddSingleton(deniedBooks);
+            services.AddSingleton(pricing);
         }, currentUserPermissions: UserPermission.ViewLedgerReports, mapLedgerApi: true);
         using var denied = await readOnlyApp.GetTestClient().GetAsync(route);
         denied.StatusCode.Should().Be(HttpStatusCode.Forbidden);
-        deniedBooks.VerifyNoOtherCalls();
-        pricing.Verify(service => service.GetClosePriceSetsAsync(accountId.ToString("D"), bookId.ToString("D"),
-            OversightDate, It.IsAny<CancellationToken>()), Times.Once);
-        pricing.VerifyNoOtherCalls();
+        deniedBooks.ReceivedCalls().Should().BeEmpty();
+        _ = pricing.Received(1).GetClosePriceSetsAsync(accountId.ToString("D"), bookId.ToString("D"),
+            OversightDate, Arg.Any<CancellationToken>());
+        pricing.ReceivedCalls().Should().HaveCount(1, "no calls beyond those verified above are expected");
     }
 
     [Fact]
@@ -112,13 +112,13 @@ public sealed partial class WorkstationEndpointsTests
             [new(securityId, null, [new("dealer", amount, OversightObservedAt, SecurityPriceUnit.CurrencyPerUnit)],
                 manual, amount, SecurityPriceUnit.CurrencyPerUnit)], []), null);
         var digest = SecurityClosePriceEvidence.Digest(retained.Snapshot);
-        var pricing = new Mock<ISecurityMasterPricingService>(MockBehavior.Strict);
-        pricing.Setup(service => service.CreateClosePriceSetAsync(It.IsAny<CreateSecurityClosePriceSetRequest>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(retained);
+        var pricing = Substitute.For<ISecurityMasterPricingService>();
+        pricing.CreateClosePriceSetAsync(Arg.Any<CreateSecurityClosePriceSetRequest>(), Arg.Any<CancellationToken>())
+            .Returns(retained);
         await using var app = await CreateAppAsync(services =>
         {
-            services.AddSingleton(OversightBooks(bookId, OversightBook(bookId, accountId)).Object);
-            services.AddSingleton(pricing.Object);
+            services.AddSingleton(OversightBooks(bookId, OversightBook(bookId, accountId)));
+            services.AddSingleton(pricing);
         }, currentUserPermissions: OversightWritePermissions, currentUserName: "preparer-session", mapLedgerApi: true);
 
         using var response = await app.GetTestClient().PostAsJsonAsync(
@@ -143,9 +143,9 @@ public sealed partial class WorkstationEndpointsTests
         line.GetProperty("closePrice").GetString().Should().Be(exact);
         line.GetProperty("observations")[0].GetProperty("price").GetString().Should().Be(exact);
         line.GetProperty("override").GetProperty("price").GetString().Should().Be(exact);
-        pricing.Verify(service => service.CreateClosePriceSetAsync(It.Is<CreateSecurityClosePriceSetRequest>(request =>
+        _ = pricing.Received(1).CreateClosePriceSetAsync(Arg.Is<CreateSecurityClosePriceSetRequest>(request =>
             request.MaxSourceDispersionPercent == amount && request.Securities[0].Override!.Price == amount
-            && request.CreatedBy == "preparer-session"), It.IsAny<CancellationToken>()), Times.Once);
+            && request.CreatedBy == "preparer-session"), Arg.Any<CancellationToken>());
         SecurityClosePriceEvidence.Digest(retained.Snapshot).Should().Be(digest);
     }
 
@@ -169,16 +169,16 @@ public sealed partial class WorkstationEndpointsTests
             _ => book
         };
         var books = OversightBooks(bookId, book);
-        var ownership = new Mock<IFundProfileTenancyRegistry>(MockBehavior.Strict);
-        var pricing = new Mock<ISecurityMasterPricingService>(MockBehavior.Strict);
-        var forecasts = new Mock<IAccountCashForecastService>(MockBehavior.Strict);
+        var ownership = Substitute.For<IFundProfileTenancyRegistry>();
+        var pricing = Substitute.For<ISecurityMasterPricingService>();
+        var forecasts = Substitute.For<IAccountCashForecastService>();
         using var cash = new OversightCashFixture();
         await using var app = await CreateAppAsync(services =>
         {
-            services.AddSingleton(books.Object);
-            services.AddSingleton(ownership.Object);
-            services.AddSingleton(pricing.Object);
-            services.AddSingleton(forecasts.Object);
+            services.AddSingleton(books);
+            services.AddSingleton(ownership);
+            services.AddSingleton(pricing);
+            services.AddSingleton(forecasts);
             services.AddSingleton(cash.Service);
         }, currentUserPermissions: OversightWritePermissions, mapLedgerApi: true);
 
@@ -188,9 +188,9 @@ public sealed partial class WorkstationEndpointsTests
             response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
         }
 
-        ownership.VerifyNoOtherCalls();
-        pricing.VerifyNoOtherCalls();
-        forecasts.VerifyNoOtherCalls();
+        ownership.ReceivedCalls().Should().BeEmpty();
+        pricing.ReceivedCalls().Should().BeEmpty();
+        forecasts.ReceivedCalls().Should().BeEmpty();
         Directory.Exists(cash.Root).Should().BeFalse("scope rejection must precede cash-store access");
     }
 
@@ -212,15 +212,15 @@ public sealed partial class WorkstationEndpointsTests
             _ => new("oversight-fund", "tenant-alpha", null)
         };
         var ownership = OversightOwnership(owner);
-        var pricing = new Mock<ISecurityMasterPricingService>(MockBehavior.Strict);
-        var forecasts = new Mock<IAccountCashForecastService>(MockBehavior.Strict);
+        var pricing = Substitute.For<ISecurityMasterPricingService>();
+        var forecasts = Substitute.For<IAccountCashForecastService>();
         using var cash = new OversightCashFixture();
         await using var app = await CreateAppAsync(services =>
         {
-            services.AddSingleton(books.Object);
-            services.AddSingleton(ownership.Object);
-            services.AddSingleton(pricing.Object);
-            services.AddSingleton(forecasts.Object);
+            services.AddSingleton(books);
+            services.AddSingleton(ownership);
+            services.AddSingleton(pricing);
+            services.AddSingleton(forecasts);
             services.AddSingleton(cash.Service);
         }, currentUserPermissions: OversightWritePermissions, currentUserTenantId: "tenant-alpha",
             currentUserCompanyId: "company-alpha", mapLedgerApi: true);
@@ -231,10 +231,10 @@ public sealed partial class WorkstationEndpointsTests
             response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
         }
 
-        ownership.Verify(service => service.ResolveAsync("oversight-fund", It.IsAny<CancellationToken>()), Times.Exactly(5));
-        ownership.VerifyNoOtherCalls();
-        pricing.VerifyNoOtherCalls();
-        forecasts.VerifyNoOtherCalls();
+        _ = ownership.Received(5).ResolveAsync("oversight-fund", Arg.Any<CancellationToken>());
+        ownership.ReceivedCalls().Should().HaveCount(5, "no calls beyond those verified above are expected");
+        pricing.ReceivedCalls().Should().BeEmpty();
+        forecasts.ReceivedCalls().Should().BeEmpty();
         Directory.Exists(cash.Root).Should().BeFalse();
     }
 
@@ -245,20 +245,20 @@ public sealed partial class WorkstationEndpointsTests
     public async Task AccountOversight_MissingSessionScopeDeniesBeforeBookLookup(
         string? companyId, string? tenantId, string actor, HttpStatusCode expectedStatus)
     {
-        var books = new Mock<ILedgerBookService>(MockBehavior.Strict);
-        var forecasts = new Mock<IAccountCashForecastService>(MockBehavior.Strict);
+        var books = Substitute.For<ILedgerBookService>();
+        var forecasts = Substitute.For<IAccountCashForecastService>();
         await using var app = await CreateAppAsync(services =>
         {
-            services.AddSingleton(books.Object);
-            services.AddSingleton(forecasts.Object);
+            services.AddSingleton(books);
+            services.AddSingleton(forecasts);
         }, currentUserPermissions: UserPermission.ViewLedgerReports, currentUserCompanyId: companyId,
             currentUserTenantId: tenantId, currentUserName: actor, mapLedgerApi: true);
 
         using var response = await app.GetTestClient().GetAsync(OversightBaseRoute(Guid.NewGuid(), Guid.NewGuid()) + "/cash-forecasts");
 
         response.StatusCode.Should().Be(expectedStatus);
-        books.VerifyNoOtherCalls();
-        forecasts.VerifyNoOtherCalls();
+        books.ReceivedCalls().Should().BeEmpty();
+        forecasts.ReceivedCalls().Should().BeEmpty();
     }
 
     [Fact]
@@ -266,15 +266,15 @@ public sealed partial class WorkstationEndpointsTests
     {
         var bookId = Guid.NewGuid();
         var accountId = Guid.NewGuid();
-        var books = new Mock<ILedgerBookService>(MockBehavior.Strict);
-        var pricing = new Mock<ISecurityMasterPricingService>(MockBehavior.Strict);
-        var forecasts = new Mock<IAccountCashForecastService>(MockBehavior.Strict);
+        var books = Substitute.For<ILedgerBookService>();
+        var pricing = Substitute.For<ISecurityMasterPricingService>();
+        var forecasts = Substitute.For<IAccountCashForecastService>();
         using var cash = new OversightCashFixture();
         await using var app = await CreateAppAsync(services =>
         {
-            services.AddSingleton(books.Object);
-            services.AddSingleton(pricing.Object);
-            services.AddSingleton(forecasts.Object);
+            services.AddSingleton(books);
+            services.AddSingleton(pricing);
+            services.AddSingleton(forecasts);
             services.AddSingleton(cash.Service);
         }, currentUserPermissions: UserPermission.ViewLedgerReports | UserPermission.ModifySecurityMaster, mapLedgerApi: true);
         var route = OversightBaseRoute(bookId, accountId);
@@ -296,21 +296,21 @@ public sealed partial class WorkstationEndpointsTests
             response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
         }
 
-        books.VerifyNoOtherCalls();
-        pricing.VerifyNoOtherCalls();
-        forecasts.VerifyNoOtherCalls();
+        books.ReceivedCalls().Should().BeEmpty();
+        pricing.ReceivedCalls().Should().BeEmpty();
+        forecasts.ReceivedCalls().Should().BeEmpty();
         Directory.Exists(cash.Root).Should().BeFalse();
     }
 
     [Fact]
     public async Task AccountOversight_ProvisionRequiresAdminBeforeBookLookup()
     {
-        var books = new Mock<ILedgerBookService>(MockBehavior.Strict);
+        var books = Substitute.For<ILedgerBookService>();
         using var cash = new OversightCashFixture();
         var forecastStore = new FileAccountCashForecastStore(cash.Root);
         await using var app = await CreateAppAsync(services =>
         {
-            services.AddSingleton(books.Object);
+            services.AddSingleton(books);
             services.AddSingleton(cash.Store);
             services.AddSingleton<IAccountCashForecastStore>(forecastStore);
         }, currentUserPermissions: UserPermission.ManageLedgerReports, mapLedgerApi: true);
@@ -319,7 +319,7 @@ public sealed partial class WorkstationEndpointsTests
             OversightBaseRoute(Guid.NewGuid(), Guid.NewGuid()) + "/oversight/provision", null);
 
         response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
-        books.VerifyNoOtherCalls();
+        books.ReceivedCalls().Should().BeEmpty();
         Directory.Exists(cash.Root).Should().BeFalse();
     }
 
@@ -332,7 +332,7 @@ public sealed partial class WorkstationEndpointsTests
         var forecastStore = new FileAccountCashForecastStore(cash.Root);
         await using var app = await CreateAppAsync(services =>
         {
-            services.AddSingleton(OversightBooks(bookId, OversightBook(bookId, accountId)).Object);
+            services.AddSingleton(OversightBooks(bookId, OversightBook(bookId, accountId)));
             services.AddSingleton(cash.Store);
             services.AddSingleton<IAccountCashForecastStore>(forecastStore);
         }, currentUserPermissions: UserPermission.AdminMaintenance, mapLedgerApi: true);
@@ -364,7 +364,7 @@ public sealed partial class WorkstationEndpointsTests
         var forecastStore = new FileAccountCashForecastStore(cash.Root);
         await using var app = await CreateAppAsync(services =>
         {
-            services.AddSingleton(OversightBooks(bookId, OversightBook(bookId, accountId)).Object);
+            services.AddSingleton(OversightBooks(bookId, OversightBook(bookId, accountId)));
             services.AddSingleton(cash.Store);
             services.AddSingleton<IAccountCashForecastStore>(forecastStore);
         }, currentUserPermissions: UserPermission.AdminMaintenance, mapLedgerApi: true);
@@ -400,13 +400,13 @@ public sealed partial class WorkstationEndpointsTests
     {
         var bookId = Guid.NewGuid();
         var accountId = Guid.NewGuid();
-        var forecasts = new Mock<IAccountCashForecastService>(MockBehavior.Strict);
-        var evidence = new Mock<IEvidenceArtifactStore>(MockBehavior.Strict);
+        var forecasts = Substitute.For<IAccountCashForecastService>();
+        var evidence = Substitute.For<IEvidenceArtifactStore>();
         await using var app = await CreateAppAsync(services =>
         {
-            services.AddSingleton(OversightBooks(bookId, OversightBook(bookId, accountId)).Object);
-            services.AddSingleton(forecasts.Object);
-            services.AddSingleton(evidence.Object);
+            services.AddSingleton(OversightBooks(bookId, OversightBook(bookId, accountId)));
+            services.AddSingleton(forecasts);
+            services.AddSingleton(evidence);
         }, currentUserPermissions: UserPermission.ManageLedgerReports, mapLedgerApi: true);
         var request = OversightForecastRequest(bookId, accountId) with { RecordedAtUtc = DateTimeOffset.UtcNow.AddDays(1) };
 
@@ -414,8 +414,8 @@ public sealed partial class WorkstationEndpointsTests
             OversightBaseRoute(bookId, accountId) + "/cash-forecasts", request);
 
         response.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
-        forecasts.VerifyNoOtherCalls();
-        evidence.VerifyNoOtherCalls();
+        forecasts.ReceivedCalls().Should().BeEmpty();
+        evidence.ReceivedCalls().Should().BeEmpty();
     }
 
     [Theory]
@@ -425,13 +425,13 @@ public sealed partial class WorkstationEndpointsTests
     {
         var bookId = Guid.NewGuid();
         var accountId = Guid.NewGuid();
-        var forecasts = new Mock<IAccountCashForecastService>(MockBehavior.Strict);
-        var evidence = new Mock<IEvidenceArtifactStore>(MockBehavior.Strict);
+        var forecasts = Substitute.For<IAccountCashForecastService>();
+        var evidence = Substitute.For<IEvidenceArtifactStore>();
         await using var app = await CreateAppAsync(services =>
         {
-            services.AddSingleton(OversightBooks(bookId, OversightBook(bookId, accountId)).Object);
-            services.AddSingleton(forecasts.Object);
-            services.AddSingleton(evidence.Object);
+            services.AddSingleton(OversightBooks(bookId, OversightBook(bookId, accountId)));
+            services.AddSingleton(forecasts);
+            services.AddSingleton(evidence);
         }, currentUserPermissions: UserPermission.ManageLedgerReports, mapLedgerApi: true);
         var request = OversightForecastRequest(bookId, accountId);
         request = collection == "flow" ? request with { Flows = [null!] }
@@ -442,8 +442,8 @@ public sealed partial class WorkstationEndpointsTests
 
         response.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
         (await response.Content.ReadAsStringAsync()).Should().Contain("cannot contain null entries");
-        forecasts.VerifyNoOtherCalls();
-        evidence.VerifyNoOtherCalls();
+        forecasts.ReceivedCalls().Should().BeEmpty();
+        evidence.ReceivedCalls().Should().BeEmpty();
     }
 
     [Theory]
@@ -454,11 +454,11 @@ public sealed partial class WorkstationEndpointsTests
     {
         var bookId = Guid.NewGuid();
         var accountId = Guid.NewGuid();
-        var pricing = new Mock<ISecurityMasterPricingService>(MockBehavior.Strict);
+        var pricing = Substitute.For<ISecurityMasterPricingService>();
         await using var app = await CreateAppAsync(services =>
         {
-            services.AddSingleton(OversightBooks(bookId, OversightBook(bookId, accountId)).Object);
-            services.AddSingleton(pricing.Object);
+            services.AddSingleton(OversightBooks(bookId, OversightBook(bookId, accountId)));
+            services.AddSingleton(pricing);
         }, currentUserPermissions: OversightWritePermissions, mapLedgerApi: true);
         var create = OversightCreatePriceRequest(bookId, accountId);
         create = mismatch switch
@@ -477,7 +477,7 @@ public sealed partial class WorkstationEndpointsTests
 
         createResponse.StatusCode.Should().Be(HttpStatusCode.Forbidden);
         approvalResponse.StatusCode.Should().Be(HttpStatusCode.Forbidden);
-        pricing.VerifyNoOtherCalls();
+        pricing.ReceivedCalls().Should().BeEmpty();
     }
 
     [Fact]
@@ -485,11 +485,11 @@ public sealed partial class WorkstationEndpointsTests
     {
         var bookId = Guid.NewGuid();
         var accountId = Guid.NewGuid();
-        var pricing = new Mock<ISecurityMasterPricingService>(MockBehavior.Strict);
+        var pricing = Substitute.For<ISecurityMasterPricingService>();
         await using var app = await CreateAppAsync(services =>
         {
-            services.AddSingleton(OversightBooks(bookId, OversightBook(bookId, accountId)).Object);
-            services.AddSingleton(pricing.Object);
+            services.AddSingleton(OversightBooks(bookId, OversightBook(bookId, accountId)));
+            services.AddSingleton(pricing);
         }, currentUserPermissions: OversightWritePermissions, mapLedgerApi: true);
         var route = OversightBaseRoute(bookId, accountId) + $"/close-price-sets/2026-05-31/{Guid.NewGuid():D}/approval";
         var request = new ApproveSecurityClosePriceSetRequest(accountId.ToString("D"), bookId.ToString("D"),
@@ -498,7 +498,7 @@ public sealed partial class WorkstationEndpointsTests
         using var response = await app.GetTestClient().PostAsJsonAsync(route, request);
 
         response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
-        pricing.VerifyNoOtherCalls();
+        pricing.ReceivedCalls().Should().BeEmpty();
     }
 
     [Theory]
@@ -511,7 +511,7 @@ public sealed partial class WorkstationEndpointsTests
         using var cash = new OversightCashFixture();
         await using var app = await CreateAppAsync(services =>
         {
-            services.AddSingleton(OversightBooks(bookId, OversightBook(bookId, accountId)).Object);
+            services.AddSingleton(OversightBooks(bookId, OversightBook(bookId, accountId)));
             services.AddSingleton(cash.Service);
         }, currentUserPermissions: UserPermission.ManageLedgerReports, mapLedgerApi: true);
         var scope = new AccountCashReconciliationScope("tenant-test", "tenant-test", accountId.ToString("D"), bookId);
@@ -531,18 +531,18 @@ public sealed partial class WorkstationEndpointsTests
         var bookId = Guid.NewGuid();
         var accountId = Guid.NewGuid();
         var snapshotId = Guid.NewGuid();
-        var pricing = new Mock<ISecurityMasterPricingService>(MockBehavior.Strict);
+        var pricing = Substitute.For<ISecurityMasterPricingService>();
         var retained = new SecurityClosePriceSetDto(new SecurityClosePriceSnapshotDto(snapshotId,
             accountId.ToString("D"), bookId.ToString("D"), OversightDate, 1, null, null,
             OversightObservedAt, OversightObservedAt, 2m, "preparer-session", OversightObservedAt, [], []), null);
-        pricing.Setup(service => service.CreateClosePriceSetAsync(It.IsAny<CreateSecurityClosePriceSetRequest>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(retained);
-        pricing.Setup(service => service.ApproveClosePriceSetAsync(It.IsAny<ApproveSecurityClosePriceSetRequest>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(retained);
+        pricing.CreateClosePriceSetAsync(Arg.Any<CreateSecurityClosePriceSetRequest>(), Arg.Any<CancellationToken>())
+            .Returns(retained);
+        pricing.ApproveClosePriceSetAsync(Arg.Any<ApproveSecurityClosePriceSetRequest>(), Arg.Any<CancellationToken>())
+            .Returns(retained);
         await using var app = await CreateAppAsync(services =>
         {
-            services.AddSingleton(OversightBooks(bookId, OversightBook(bookId, accountId)).Object);
-            services.AddSingleton(pricing.Object);
+            services.AddSingleton(OversightBooks(bookId, OversightBook(bookId, accountId)));
+            services.AddSingleton(pricing);
         }, currentUserPermissions: OversightWritePermissions, currentUserName: "preparer-session", mapLedgerApi: true);
         var client = app.GetTestClient();
         var route = OversightBaseRoute(bookId, accountId) + "/close-price-sets/2026-05-31";
@@ -555,12 +555,12 @@ public sealed partial class WorkstationEndpointsTests
 
         created.StatusCode.Should().Be(HttpStatusCode.OK);
         approved.StatusCode.Should().Be(HttpStatusCode.OK);
-        pricing.Verify(service => service.CreateClosePriceSetAsync(It.Is<CreateSecurityClosePriceSetRequest>(request =>
+        _ = pricing.Received(1).CreateClosePriceSetAsync(Arg.Is<CreateSecurityClosePriceSetRequest>(request =>
             request.CreatedBy == "preparer-session" && request.AccountId == accountId.ToString("D") && request.BookId == bookId.ToString("D")),
-            It.IsAny<CancellationToken>()), Times.Once);
-        pricing.Verify(service => service.ApproveClosePriceSetAsync(It.Is<ApproveSecurityClosePriceSetRequest>(request =>
-            request.Reviewer == "reviewer-session" && request.SnapshotId == snapshotId), It.IsAny<CancellationToken>()), Times.Once);
-        pricing.VerifyNoOtherCalls();
+            Arg.Any<CancellationToken>());
+        _ = pricing.Received(1).ApproveClosePriceSetAsync(Arg.Is<ApproveSecurityClosePriceSetRequest>(request =>
+            request.Reviewer == "reviewer-session" && request.SnapshotId == snapshotId), Arg.Any<CancellationToken>());
+        pricing.ReceivedCalls().Should().HaveCount(1 + 1, "no calls beyond those verified above are expected");
     }
 
     [Fact]
@@ -569,16 +569,16 @@ public sealed partial class WorkstationEndpointsTests
         var bookId = Guid.NewGuid();
         var accountId = Guid.NewGuid();
         var expectedScope = new AccountCashForecastScopeDto("tenant-alpha", "company-alpha", accountId.ToString("D"), bookId.ToString("D"), "EUR");
-        var forecasts = new Mock<IAccountCashForecastService>(MockBehavior.Strict);
-        forecasts.Setup(service => service.GetHistoryAsync(expectedScope, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(Array.Empty<AccountCashForecastSnapshotDto>());
-        forecasts.Setup(service => service.GetAsync(expectedScope, "retained-snapshot", It.IsAny<CancellationToken>()))
-            .ReturnsAsync((AccountCashForecastSnapshotDto?)null);
+        var forecasts = Substitute.For<IAccountCashForecastService>();
+        forecasts.GetHistoryAsync(expectedScope, Arg.Any<CancellationToken>())
+            .Returns(Array.Empty<AccountCashForecastSnapshotDto>());
+        forecasts.GetAsync(expectedScope, "retained-snapshot", Arg.Any<CancellationToken>())
+            .Returns((AccountCashForecastSnapshotDto?)null);
         await using var app = await CreateAppAsync(services =>
         {
-            services.AddSingleton(OversightBooks(bookId, OversightBook(bookId, accountId) with { BaseCurrency = "EUR" }).Object);
-            services.AddSingleton(OversightOwnership(new("oversight-fund", "tenant-alpha", "company-alpha")).Object);
-            services.AddSingleton(forecasts.Object);
+            services.AddSingleton(OversightBooks(bookId, OversightBook(bookId, accountId) with { BaseCurrency = "EUR" }));
+            services.AddSingleton(OversightOwnership(new("oversight-fund", "tenant-alpha", "company-alpha")));
+            services.AddSingleton(forecasts);
         }, currentUserPermissions: UserPermission.ViewLedgerReports, currentUserTenantId: "tenant-alpha",
             currentUserCompanyId: "company-alpha", mapLedgerApi: true);
         var route = OversightBaseRoute(bookId, accountId) + "/cash-forecasts";
@@ -589,9 +589,9 @@ public sealed partial class WorkstationEndpointsTests
 
         listed.StatusCode.Should().Be(HttpStatusCode.OK);
         retrieved.StatusCode.Should().Be(HttpStatusCode.NotFound);
-        forecasts.Verify(service => service.GetHistoryAsync(expectedScope, It.IsAny<CancellationToken>()), Times.Once);
-        forecasts.Verify(service => service.GetAsync(expectedScope, "retained-snapshot", It.IsAny<CancellationToken>()), Times.Once);
-        forecasts.VerifyNoOtherCalls();
+        _ = forecasts.Received(1).GetHistoryAsync(expectedScope, Arg.Any<CancellationToken>());
+        _ = forecasts.Received(1).GetAsync(expectedScope, "retained-snapshot", Arg.Any<CancellationToken>());
+        forecasts.ReceivedCalls().Should().HaveCount(1 + 1, "no calls beyond those verified above are expected");
     }
 
     [Fact]
@@ -604,8 +604,8 @@ public sealed partial class WorkstationEndpointsTests
         await cash.Store.InitializeAsync();
         await using var app = await CreateAppAsync(services =>
         {
-            services.AddSingleton(OversightBooks(bookId, OversightBook(bookId, accountId)).Object);
-            services.AddSingleton(OversightOwnership(new("oversight-fund", "tenant-alpha", "company-alpha")).Object);
+            services.AddSingleton(OversightBooks(bookId, OversightBook(bookId, accountId)));
+            services.AddSingleton(OversightOwnership(new("oversight-fund", "tenant-alpha", "company-alpha")));
             services.AddSingleton(cash.Service);
         }, currentUserPermissions: UserPermission.ManageLedgerReports, currentUserTenantId: "tenant-alpha",
             currentUserCompanyId: "company-alpha", currentUserName: "authenticated-assigner", mapLedgerApi: true);
@@ -636,7 +636,7 @@ public sealed partial class WorkstationEndpointsTests
         var accountId = Guid.NewGuid();
         await using var app = await CreateAppAsync(services =>
         {
-            services.AddSingleton(OversightBooks(bookId, OversightBook(bookId, accountId)).Object);
+            services.AddSingleton(OversightBooks(bookId, OversightBook(bookId, accountId)));
             services.AddSingleton<ISecurityMasterPricingService>(new Meridian.Application.SecurityMaster.NullSecurityMasterPricingService());
         }, currentUserPermissions: OversightWritePermissions, currentUserName: "preparer-session", mapLedgerApi: true);
         var client = app.GetTestClient();
@@ -660,12 +660,12 @@ public sealed partial class WorkstationEndpointsTests
         using var cash = new OversightCashFixture();
         var store = new FileAccountCashForecastStore(cash.Root);
         await store.InitializeAsync();
-        var evidence = new Mock<IEvidenceArtifactStore>(MockBehavior.Strict);
+        var evidence = Substitute.For<IEvidenceArtifactStore>();
         await using var app = await CreateAppAsync(services =>
         {
-            services.AddSingleton(OversightBooks(bookId, OversightBook(bookId, accountId)).Object);
+            services.AddSingleton(OversightBooks(bookId, OversightBook(bookId, accountId)));
             services.AddSingleton<IAccountCashForecastService>(new Meridian.Instruments.AssetOperations.AccountCashForecastService(store));
-            services.AddSingleton(evidence.Object);
+            services.AddSingleton(evidence);
         }, currentUserPermissions: UserPermission.ManageLedgerReports, mapLedgerApi: true);
         var request = OversightForecastRequest(bookId, accountId) with { RecordedAtUtc = OversightObservedAt.ToOffset(TimeSpan.FromHours(2)) };
 
@@ -675,7 +675,7 @@ public sealed partial class WorkstationEndpointsTests
         response.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
         (await response.Content.ReadAsStringAsync()).Should().Contain("UTC");
         (await store.GetHistoryAsync(request.Scope)).Should().BeEmpty();
-        evidence.VerifyNoOtherCalls();
+        evidence.ReceivedCalls().Should().BeEmpty();
     }
 
     [Theory]
@@ -688,12 +688,12 @@ public sealed partial class WorkstationEndpointsTests
         using var cash = new OversightCashFixture();
         var store = new FileAccountCashForecastStore(cash.Root);
         await store.InitializeAsync();
-        var evidence = new Mock<IEvidenceArtifactStore>(MockBehavior.Strict);
+        var evidence = Substitute.For<IEvidenceArtifactStore>();
         await using var app = await CreateAppAsync(services =>
         {
-            services.AddSingleton(OversightBooks(bookId, OversightBook(bookId, accountId)).Object);
+            services.AddSingleton(OversightBooks(bookId, OversightBook(bookId, accountId)));
             services.AddSingleton<IAccountCashForecastService>(new Meridian.Instruments.AssetOperations.AccountCashForecastService(store));
-            services.AddSingleton(evidence.Object);
+            services.AddSingleton(evidence);
         }, currentUserPermissions: UserPermission.ManageLedgerReports, mapLedgerApi: true);
         var reviewed = OversightObservedAt.AddHours(-1);
         var provenance = new AccountCashProvenanceDto("bank", "coupon-1.actual.v1", new string('a', 64), AccountCashEvidenceRole.Observation,
@@ -713,23 +713,23 @@ public sealed partial class WorkstationEndpointsTests
         response.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
         (await response.Content.ReadAsStringAsync()).Should().Contain("UTC");
         (await store.GetHistoryAsync(request.Scope)).Should().BeEmpty();
-        evidence.VerifyNoOtherCalls();
+        evidence.ReceivedCalls().Should().BeEmpty();
     }
 
     private static LedgerBookDto OversightBook(Guid bookId, Guid accountId)
         => new(bookId, "oversight-fund", accountId, FundStructureNodeKindDto.Account, "Account book", "USD", OversightObservedAt, OversightObservedAt);
 
-    private static Mock<ILedgerBookService> OversightBooks(Guid bookId, LedgerBookDto? book)
+    private static ILedgerBookService OversightBooks(Guid bookId, LedgerBookDto? book)
     {
-        var service = new Mock<ILedgerBookService>(MockBehavior.Strict);
-        service.Setup(item => item.GetBookAsync(bookId, It.IsAny<CancellationToken>())).ReturnsAsync(book);
+        var service = Substitute.For<ILedgerBookService>();
+        service.GetBookAsync(bookId, Arg.Any<CancellationToken>()).Returns(book);
         return service;
     }
 
-    private static Mock<IFundProfileTenancyRegistry> OversightOwnership(FundProfileOwnership? owner)
+    private static IFundProfileTenancyRegistry OversightOwnership(FundProfileOwnership? owner)
     {
-        var service = new Mock<IFundProfileTenancyRegistry>(MockBehavior.Strict);
-        service.Setup(item => item.ResolveAsync("oversight-fund", It.IsAny<CancellationToken>())).ReturnsAsync(owner);
+        var service = Substitute.For<IFundProfileTenancyRegistry>();
+        service.ResolveAsync("oversight-fund", Arg.Any<CancellationToken>()).Returns(owner);
         return service;
     }
 

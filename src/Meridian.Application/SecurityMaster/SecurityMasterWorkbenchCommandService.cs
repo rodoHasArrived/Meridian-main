@@ -40,7 +40,7 @@ public sealed partial class SecurityMasterWorkbenchCommandService : ISecurityMas
     private const string OperatorSourceSystem = "operator-workbench";
     private static readonly Regex LogUnsafeControlChars = new(@"[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\r\n]+", RegexOptions.Compiled);
 
-    private static string SanitizeForLog(string? value) =>
+    internal static string SanitizeForLog(string? value) =>
         string.IsNullOrEmpty(value) ? string.Empty : LogUnsafeControlChars.Replace(value, " ").Trim();
 
     // Fallback serialization for in-memory stores; PostgreSQL uses a durable generation fence
@@ -55,6 +55,7 @@ public sealed partial class SecurityMasterWorkbenchCommandService : ISecurityMas
     private readonly IOperationsContinuityWorkflowService _approvalWorkflow;
     private readonly ISecurityMasterRevisionStore _revisions;
     private readonly IPeriodAwareRestatementResolver _restatementResolver;
+    private readonly ISecurityMasterChangeOutbox? _changeOutbox;
     private readonly IAffectedLedgerBookResolver _affectedLedgerBookResolver;
     private readonly IReadOnlyList<ISecurityMasterRevisionPublishedHandler> _handlers;
     private readonly ILogger<SecurityMasterWorkbenchCommandService> _logger;
@@ -78,8 +79,15 @@ public sealed partial class SecurityMasterWorkbenchCommandService : ISecurityMas
         ISecurityFieldProvenanceStore? fieldProvenance = null,
         ISecurityMasterStore? projectionStore = null,
         Meridian.ReferenceData.SecurityMaster.ISecurityAssetProfileCatalog? assetProfileCatalog = null,
-        ISecurityMasterGovernanceRequirements? governanceRequirements = null)
+        ISecurityMasterGovernanceRequirements? governanceRequirements = null,
+        ISecurityMasterImpactPreviewService? impactPreview = null,
+        ISecurityMasterImpactScopeAccessor? impactScope = null,
+        ISecurityMasterChangeOutbox? changeOutbox = null)
     {
+        _changeOutbox = changeOutbox;
+        _impactPreview = impactPreview;
+        _impactScope = impactScope;
+        _requireImpactPreview = () => governanceRequirements?.Current.Profile == SecurityMasterGovernanceProfile.Institutional;
         if (governanceRequirements is not null)
         {
             // The effective requirement (its own setting or the Institutional profile), read at each
@@ -105,8 +113,12 @@ public sealed partial class SecurityMasterWorkbenchCommandService : ISecurityMas
         _assetProfileCatalog = assetProfileCatalog;
     }
 
-    public async Task<SecurityMasterEditResultDto> UpdateSecurityFieldAsync(
+    public Task<SecurityMasterEditResultDto> UpdateSecurityFieldAsync(
         UpdateSecurityFieldRequest request, CancellationToken ct = default)
+        => UpdateSecurityFieldCoreAsync(request, null, ct);
+
+    private async Task<SecurityMasterEditResultDto> UpdateSecurityFieldCoreAsync(
+        UpdateSecurityFieldRequest request, SecurityMasterRevisionDraftContext? repairContext, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
         if (string.IsNullOrWhiteSpace(request.Justification))
@@ -114,6 +126,8 @@ public sealed partial class SecurityMasterWorkbenchCommandService : ISecurityMas
             throw new ArgumentException(
                 "Operator field edits require a justification.", nameof(request));
         }
+
+        EnsureFieldEditDoesNotTargetWindowPath(request);
 
         // The passport-displayed security version is an optimistic-concurrency staleness guard: a
         // stale view of the canonical security (it was amended/deactivated since the operator
@@ -159,6 +173,20 @@ public sealed partial class SecurityMasterWorkbenchCommandService : ISecurityMas
                 // casing variant would fork the same term into separate override keys, revisions, and
                 // provenance rows, so every write below uses the canonical path.
                 var validatedPath = await EnsureFieldEditIsSchemaValidAsync(request, ct).ConfigureAwait(false);
+
+                // Review P5/D1: overlay staging never bumped a version, so a second operator staging
+                // the same field silently overwrote the first operator's pending value. An open
+                // (Draft/Submitted/Approved) revision on the field now refuses the second staging and
+                // names its stager; the first revision must be published or discarded first.
+                var openRevision = (await _revisions.ListBySecurityAsync(request.SecurityId, ct).ConfigureAwait(false))
+                    .FirstOrDefault(existing => existing.State is SecurityMasterRevisionStateDto.Draft
+                                                    or SecurityMasterRevisionStateDto.Submitted
+                                                    or SecurityMasterRevisionStateDto.Approved
+                                                && string.Equals(existing.FieldPath, validatedPath, StringComparison.OrdinalIgnoreCase));
+                if (openRevision is not null)
+                {
+                    throw new FieldAlreadyStagedException(request.SecurityId, validatedPath, openRevision.RevisionId, openRevision.Actor, openRevision.State);
+                }
 
                 // Stage the operator value as an override read-model annotation. The override store applies
                 // the patch under the shared, generation-fenced transaction; it does not advance the economic
@@ -239,7 +267,7 @@ public sealed partial class SecurityMasterWorkbenchCommandService : ISecurityMas
                     // CLEAR): without it, discarding a later same-path revision could never restore
                     // this revision's value — an approved predecessor would deadlock unpublishable.
                     draftRevision = await CreateFieldEditDraftAsync(
-                        request, validatedPath, new SecurityMasterRevisionFieldValue(isClear ? null : request.NewValue), currentVersion, ct)
+                        request, validatedPath, new SecurityMasterRevisionFieldValue(isClear ? null : request.NewValue), currentVersion, ct, repairContext)
                         .ConfigureAwait(false);
                 }
                 catch (Exception ex)
@@ -441,7 +469,10 @@ public sealed partial class SecurityMasterWorkbenchCommandService : ISecurityMas
             ?? Array.Empty<InstrumentPassportProviderConfidenceDto>();
 
         var decision = _conflictPolicy.Evaluate(assessment, providerConfidence);
-        var isDeviation = !string.Equals(
+        // A dismissal asserts the candidates are equivalent, so no winner is chosen and there is
+        // nothing to deviate from (review D3).
+        var dismissal = assessment.Recommendation == SecurityMasterConflictRecommendationKind.DismissAsEquivalent;
+        var isDeviation = !dismissal && !string.Equals(
             request.ChosenWinnerSource?.Trim() ?? string.Empty,
             decision.PolicyWinnerSource?.Trim() ?? string.Empty,
             StringComparison.OrdinalIgnoreCase);
@@ -457,13 +488,42 @@ public sealed partial class SecurityMasterWorkbenchCommandService : ISecurityMas
         // so there is no window in which the conflict is resolved but its winner is unrecorded. A
         // null result means another operator already resolved this conflict, so surface it as a
         // concurrency conflict rather than letting the later decision silently win.
-        var resolution = assessment.Recommendation == SecurityMasterConflictRecommendationKind.DismissAsEquivalent
-            ? "Dismiss"
-            : "Resolve";
+        // Review D3 / #3662 2c: choosing the candidate whose value is NOT the current canonical value
+        // used to be refused until someone amended it separately. Stage a governed draft carrying that
+        // value instead; the conflict resolves to the chosen source when the draft publishes.
+        if (!dismissal
+            && !string.Equals(request.ChosenWinnerSource?.Trim(), assessment.CurrentWinningSource?.Trim(), StringComparison.OrdinalIgnoreCase))
+        {
+            var pendingRevisionId = await StageConflictCandidateDraftAsync(request, assessment.Conflict, currentVersion, ct).ConfigureAwait(false);
+            _logger.LogInformation(
+                "Staged revision {RevisionId} adopting {Chosen}'s value for conflict {ConflictId} on {SecurityId}",
+                pendingRevisionId, SanitizeForLog(request.ChosenWinnerSource), request.ConflictId, request.SecurityId);
+            return new SecurityMasterConflictResolutionDto(
+                request.ConflictId,
+                decision.PolicyWinnerSource,
+                request.ChosenWinnerSource!,
+                isDeviation,
+                request.Reason,
+                currentVersion)
+            {
+                PendingRevisionId = pendingRevisionId
+            };
+        }
+
+        var resolution = dismissal ? "Dismiss" : "Resolve";
+        // The policy decision is persisted with the close (review A5) so deviations are auditable
+        // from the database alone rather than only from logs.
         var resolved = await _conflictService
             .ResolveAsync(
                 new ResolveConflictRequest(
-                    request.ConflictId, resolution, request.Actor, request.Reason, request.ChosenWinnerSource),
+                    request.ConflictId,
+                    resolution,
+                    request.Actor,
+                    request.Reason,
+                    request.ChosenWinnerSource,
+                    PolicyWinnerSource: decision.PolicyWinnerSource,
+                    PolicyRule: decision.Rule,
+                    IsPolicyDeviation: dismissal ? null : isDeviation),
                 ct)
             .ConfigureAwait(false);
         if (resolved is null)
@@ -485,10 +545,131 @@ public sealed partial class SecurityMasterWorkbenchCommandService : ISecurityMas
         return new SecurityMasterConflictResolutionDto(
             request.ConflictId,
             decision.PolicyWinnerSource,
+            // For a dismissal this names the acknowledged candidate the persisted value was checked
+            // against; the durable conflict row records no winner and no deviation.
             request.ChosenWinnerSource,
             isDeviation,
             request.Reason,
             currentVersion);
+    }
+
+    /// <summary>
+    /// Review P4: the restatement routing a publish computed is persisted on the change record of the
+    /// economic event this publish produced (the canonical merge), instead of only being returned and
+    /// logged. A publish that changed no canonical term produced no event and therefore no change
+    /// record; best-effort, because the publish itself already committed.
+    /// </summary>
+    private async Task TryPersistRestatementDecisionAsync(
+        PublishSecurityMasterRevisionRequest request, long versionBeforePublish, SecurityMasterRestatementDecision restatement)
+    {
+        if (_changeOutbox is null)
+            return;
+
+        try
+        {
+            var versionAfterPublish = await GetCurrentVersionAsync(request.SecurityId, CancellationToken.None).ConfigureAwait(false);
+            if (versionAfterPublish <= versionBeforePublish)
+                return;
+
+            using var buffer = new MemoryStream();
+            using (var writer = new System.Text.Json.Utf8JsonWriter(buffer))
+            {
+                writer.WriteStartObject();
+                writer.WriteString("revisionId", request.RevisionId);
+                writer.WriteBoolean("restatementRequired", restatement.RestatementRequired);
+                // ADR-034: the valid-time window the routing used, so the persisted decision says which
+                // periods it covered.
+                if (restatement.GovernedFrom is { } governedFrom)
+                    writer.WriteString("governedFrom", governedFrom.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture));
+                if (restatement.GovernedUntil is { } governedUntil)
+                    writer.WriteString("governedUntil", governedUntil.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture));
+                writer.WriteStartArray("candidateReportIds");
+                foreach (var candidate in restatement.Candidates)
+                    writer.WriteStringValue(candidate.ReportId);
+                writer.WriteEndArray();
+                writer.WriteEndObject();
+            }
+
+            await _changeOutbox.RecordRestatementDecisionAsync(
+                    request.SecurityId,
+                    versionAfterPublish,
+                    System.Text.Encoding.UTF8.GetString(buffer.ToArray()),
+                    CancellationToken.None)
+                .ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex,
+                "Persisting the restatement decision of revision {RevisionId} for {SecurityId} failed; the publish committed and the decision was returned to the caller.",
+                request.RevisionId, request.SecurityId);
+        }
+    }
+
+    /// <summary>Justification marker the canonical-merge handler reads to close the adopted conflict.</summary>
+    internal static string ConflictCandidateMarker(Guid conflictId, string source)
+        => $"[adopt-conflict-candidate {conflictId:D} {source.Trim()}]";
+
+    internal static readonly System.Text.RegularExpressions.Regex ConflictCandidateMarkerPattern = new(
+        @"\[adopt-conflict-candidate (?<id>[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}) (?<source>[^\]]+)\]",
+        System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    /// <summary>
+    /// Reads the "Use B" marker from a draft's justification: the conflict the draft adopts a candidate
+    /// for, and that candidate's source. False for every other revision. Lets read surfaces link a pending
+    /// draft to its conflict without each client parsing the justification text.
+    /// </summary>
+    public static bool TryReadConflictCandidate(string? justification, out Guid conflictId, out string source)
+    {
+        conflictId = Guid.Empty;
+        source = string.Empty;
+        if (string.IsNullOrEmpty(justification)
+            || ConflictCandidateMarkerPattern.Match(justification) is not { Success: true } match
+            || !Guid.TryParse(match.Groups["id"].Value, out conflictId))
+        {
+            return false;
+        }
+
+        source = match.Groups["source"].Value.Trim();
+        return true;
+    }
+
+    /// <summary>
+    /// The workbench path a conflict's governed field maps to. Economic terms and pinned profile fields
+    /// live in the asset-specific terms the canonical merge writes; common terms (currency, country of
+    /// risk) have no governed field-edit path yet, so they still need a governed amendment.
+    /// </summary>
+    internal static string? WorkbenchPathForConflictField(string conflictFieldPath)
+    {
+        const string economic = "EconomicTerms.";
+        if (conflictFieldPath.StartsWith(economic, StringComparison.Ordinal))
+            return SecurityAssetTermsFieldEditValidator.AssetSpecificTermsPrefix + conflictFieldPath[economic.Length..];
+        if (conflictFieldPath.StartsWith(SecurityMasterConflictDetection.ProfileFieldPathPrefix, StringComparison.Ordinal))
+            return SecurityAssetTermsFieldEditValidator.AssetSpecificTermsPrefix + "profileFields." + conflictFieldPath[SecurityMasterConflictDetection.ProfileFieldPathPrefix.Length..];
+        return null;
+    }
+
+    private async Task<Guid> StageConflictCandidateDraftAsync(
+        ResolveSourceConflictRequest request, SecurityMasterConflict conflict, long currentVersion, CancellationToken ct)
+    {
+        var chosen = request.ChosenWinnerSource!.Trim();
+        var value = string.Equals(chosen, conflict.ProviderA.Trim(), StringComparison.OrdinalIgnoreCase) ? conflict.ValueA : conflict.ValueB;
+        var path = WorkbenchPathForConflictField(conflict.FieldPath)
+            ?? throw new InvalidOperationException(
+                $"Conflict '{conflict.ConflictId:D}' is on '{conflict.FieldPath}', which has no governed field-edit path. "
+                + $"Apply {chosen}'s value through a governed amendment, then retry the resolution.");
+
+        var edit = await UpdateSecurityFieldAsync(
+            new UpdateSecurityFieldRequest(
+                request.SecurityId,
+                currentVersion,
+                path,
+                value,
+                DateTimeOffset.UtcNow,
+                request.Actor,
+                $"{ConflictCandidateMarker(conflict.ConflictId, chosen)} Adopt {chosen}'s value for {conflict.FieldPath}. {request.Reason}",
+                SourceRecordId: $"conflict:{conflict.ConflictId:D}"),
+            ct).ConfigureAwait(false);
+        return edit.RevisionId;
     }
 
     public async Task<SecurityMasterEditResultDto> SubmitForApprovalAsync(
@@ -558,6 +739,7 @@ public sealed partial class SecurityMasterWorkbenchCommandService : ISecurityMas
             }
 
             EnsureReviewerIsIndependentOfDrafter(request.Reviewer, revision);
+            await EnsureRevisionWorkflowPurposeAsync(revision, workflowId, ct).ConfigureAwait(false);
 
             // The submission rationale carries a durable REVISION-IDENTITY marker into the
             // workflow's approval evidence. Reconciling a stranded half-submission (below) is only
@@ -634,7 +816,7 @@ public sealed partial class SecurityMasterWorkbenchCommandService : ISecurityMas
             nameof(request));
     }
 
-    public async Task<SecurityMasterEditResultDto> ApproveRevisionAsync(
+    private async Task<SecurityMasterEditResultDto> ApproveRevisionCoreAsync(
         ApproveSecurityMasterRevisionRequest request, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -654,6 +836,7 @@ public sealed partial class SecurityMasterWorkbenchCommandService : ISecurityMas
         }
 
         EnsureApproverIsIndependentOfSubmitter(request, revision);
+        await EnsureRevisionWorkflowPurposeAsync(revision, request.WorkflowId, ct).ConfigureAwait(false);
 
         var dto = new OperationsApprovalDecisionRequestDto(
             ExpectedVersion: request.ExpectedWorkflowVersion,
@@ -747,7 +930,7 @@ public sealed partial class SecurityMasterWorkbenchCommandService : ISecurityMas
             "Revision approved through the operations-continuity gate.");
     }
 
-    public async Task<SecurityMasterPublishResultDto> PublishRevisionAsync(
+    private async Task<SecurityMasterPublishResultDto> PublishRevisionCoreAsync(
         PublishSecurityMasterRevisionRequest request, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -765,8 +948,8 @@ public sealed partial class SecurityMasterWorkbenchCommandService : ISecurityMas
         // candidates can be resolved. Publish deliberately does NOT accept a caller-supplied fund scope:
         // a publisher must not be able to resolve impact for a fund the operator did not edit under,
         // which would disclose another scope's affected books/candidates. A null/blank scope yields an
-        // unscoped impact and the period-aware path reports no restatement — publish-time re-scoping and
-        // cross-fund/multi-fund activation are a later slice gated on tenant-scoped holdings discovery.
+        // unscoped impact, which routes to every ledger book that has held the security (review P4,
+        // owner decision 2026-11-25) rather than to none.
         var fundScope = string.IsNullOrWhiteSpace(revision.FundProfileId) ? null : revision.FundProfileId.Trim();
 
         var snapshot = await _queryService
@@ -778,9 +961,9 @@ public sealed partial class SecurityMasterWorkbenchCommandService : ISecurityMas
         // Resolve the durable accounting books the edit could have touched so the period-aware resolver
         // can route each by its accounting-period lock status. Without this feed the resolver sees an
         // empty affected set and short-circuits to no restatement.
-        var affectedLedgerBookIds = await _affectedLedgerBookResolver
-            .ResolveAsync(downstreamImpact, ct)
-            .ConfigureAwait(false);
+        if (revision.ReviewedImpactReceiptId is not null)
+            downstreamImpact = downstreamImpact with { FundProfileId = fundScope, IsScoped = fundScope is not null };
+        var affectedLedgerBookIds = await ResolveReviewedBooksAsync(revision, downstreamImpact, ct).ConfigureAwait(false);
 
         // Carry the edit's effective date and changed field from the durable revision so period-aware
         // / restatement handlers can scope impact analysis to the actual (possibly back-dated) edit
@@ -903,6 +1086,8 @@ public sealed partial class SecurityMasterWorkbenchCommandService : ISecurityMas
                         "staged revisions — or withdraw ungoverned overlay keys — and retry; the revision remains Approved.");
                 }
 
+                await ValidatePublicationImpactAsync(request, ct).ConfigureAwait(false);
+
                 await _revisions.TransitionAsync(
                     request.RevisionId,
                     SecurityMasterRevisionStateDto.Approved,
@@ -919,6 +1104,8 @@ public sealed partial class SecurityMasterWorkbenchCommandService : ISecurityMas
         _logger.LogInformation(
             "Published Security Master revision {RevisionId} for {SecurityId} by {Actor} ({HandlerCount} handlers, restatementRequired={RestatementRequired})",
             request.RevisionId, request.SecurityId, request.Actor, _handlers.Count, restatement.RestatementRequired);
+
+        await TryPersistRestatementDecisionAsync(request, currentVersion, restatement).ConfigureAwait(false);
 
         return new SecurityMasterPublishResultDto(
             request.SecurityId,
@@ -1206,226 +1393,6 @@ public sealed partial class SecurityMasterWorkbenchCommandService : ISecurityMas
     private const string ParTermPath = SecurityAssetTermsFieldEditValidator.AssetSpecificTermsPrefix + "par";
     private const string IssueDateTermPath = SecurityAssetTermsFieldEditValidator.AssetSpecificTermsPrefix + "issueDate";
     private const string MaturityTermPath = SecurityAssetTermsFieldEditValidator.AssetSpecificTermsPrefix + "maturity";
-
-    /// <summary>
-    /// A whole principalSchedule replacement passes the static schema validator on ROW-LOCAL shape
-    /// alone (parseable payment dates, positive amounts), but the canonical Bond contract also
-    /// binds the schedule to the record it overlays: instalments must fall inside the issue/maturity
-    /// window and must not sum past the principal face. The window and par are resolved from the
-    /// EFFECTIVE overlay — a staged override of par/issueDate/maturity is what the record reads
-    /// after approval, so validating against superseded canonical values would let a staged
-    /// <c>par=50</c> coexist with a schedule totaling 80. The check is RECIPROCAL: editing par,
-    /// issueDate, or maturity revalidates the effective principal schedule against the proposed
-    /// value, so neither staging order slips an inconsistent overlay through. Fails CLOSED when
-    /// the retained terms cannot be loaded, matching the reserved namespace's
-    /// validated-writes-only contract.
-    /// </summary>
-    private async Task EnsurePrincipalScheduleFitsEffectiveTermsAsync(
-        UpdateSecurityFieldRequest request, string canonicalFieldPath, CancellationToken ct)
-    {
-        var editsSchedule = string.Equals(canonicalFieldPath, PrincipalSchedulePath, StringComparison.OrdinalIgnoreCase);
-        var editsPar = string.Equals(canonicalFieldPath, ParTermPath, StringComparison.OrdinalIgnoreCase);
-        var editsIssueDate = string.Equals(canonicalFieldPath, IssueDateTermPath, StringComparison.OrdinalIgnoreCase);
-        var editsMaturity = string.Equals(canonicalFieldPath, MaturityTermPath, StringComparison.OrdinalIgnoreCase);
-        if (_projectionStore is null
-            || (!editsSchedule && !editsPar && !editsIssueDate && !editsMaturity))
-        {
-            return;
-        }
-
-        // A CLEAR of a bound term participates too: removing a staged par/issueDate/maturity (or
-        // the schedule itself) reverts that term to the remaining staged/canonical layering, and
-        // the effective schedule must still fit the reverted value — otherwise staging par=100,
-        // staging a schedule totaling 80, then clearing the par override leaves an approvable
-        // overlay whose schedule exceeds the canonical par it now reads against. For a clear the
-        // edited term resolves by SKIPPING both the proposed value and its staged override.
-        var isClear = string.IsNullOrWhiteSpace(request.NewValue);
-
-        SecurityProjectionRecord? projection = null;
-        try
-        {
-            projection = await _projectionStore.GetProjectionAsync(request.SecurityId, ct).ConfigureAwait(false);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            _logger.LogWarning(
-                ex,
-                "Loading the projection for {SecurityId} failed while validating field edit {FieldPath} against the principal schedule.",
-                request.SecurityId, SanitizeForLog(canonicalFieldPath));
-        }
-
-        if (projection is null)
-        {
-            throw new InvalidOperationException(
-                $"The retained terms for security '{request.SecurityId:D}' could not be loaded, so the edit cannot be " +
-                "validated against the record's principal schedule, issue/maturity window, and principal face. Retry " +
-                "once the projection is available; the namespace only accepts validated writes.");
-        }
-
-        var terms = StructuredCashFlowTermsResolver.Resolve(SecurityMasterMapping.ToDetail(projection));
-        var stagedOverrides = await TryGetStagedOverrideValuesAsync(request.SecurityId, ct).ConfigureAwait(false);
-
-        // The EFFECTIVE schedule: the proposed replacement when this edit IS one, else a staged
-        // schedule override, else the canonical schedule. Same layering for each window term —
-        // the proposed value wins for the term being edited.
-        var rows = new List<(DateOnly PaymentDate, decimal Amount)>();
-        var scheduleJson = editsSchedule
-            ? (isClear ? null : request.NewValue)
-            : TryGetStagedOverrideValue(stagedOverrides, PrincipalSchedulePath);
-        if (scheduleJson is not null)
-        {
-            try
-            {
-                using var document = JsonDocument.Parse(scheduleJson);
-                if (document.RootElement.ValueKind == JsonValueKind.Array)
-                {
-                    foreach (var row in document.RootElement.EnumerateArray())
-                    {
-                        if (TryReadScheduleRowDate(row, out var paymentDate) && TryReadScheduleRowAmount(row, out var amount))
-                        {
-                            rows.Add((paymentDate, amount));
-                        }
-                    }
-                }
-            }
-            catch (JsonException)
-            {
-                // The proposed replacement was already shape-validated; a malformed STAGED
-                // override cannot supply the effective schedule and is left to its own guards.
-            }
-        }
-        else if (terms.HasPrincipalSchedule)
-        {
-            foreach (var entry in terms.PrincipalSchedule!)
-            {
-                rows.Add((entry.PaymentDate, entry.Amount));
-            }
-        }
-
-        if (rows.Count == 0)
-        {
-            // No effective contractual schedule — there is nothing for the window or par to bind.
-            return;
-        }
-
-        var effectivePar = editsPar
-            ? (isClear ? terms.PrincipalFace : ParseInvariantDecimal(request.NewValue))
-            : ParseInvariantDecimal(TryGetStagedOverrideValue(stagedOverrides, ParTermPath)) ?? terms.PrincipalFace;
-        var effectiveIssueDate = editsIssueDate
-            ? (isClear ? terms.IssueDate : ParseInvariantDate(request.NewValue))
-            : ParseInvariantDate(TryGetStagedOverrideValue(stagedOverrides, IssueDateTermPath)) ?? terms.IssueDate;
-        var effectiveMaturity = editsMaturity
-            ? (isClear ? terms.MaturityDate : ParseInvariantDate(request.NewValue))
-            : ParseInvariantDate(TryGetStagedOverrideValue(stagedOverrides, MaturityTermPath)) ?? terms.MaturityDate;
-
-        var subject = editsSchedule && !isClear
-            ? "principalSchedule replacement"
-            : isClear
-                ? "the effective principal schedule after clearing this override"
-                : "the effective principal schedule after this edit";
-        var scheduledTotal = 0m;
-        foreach (var (paymentDate, amount) in rows)
-        {
-            scheduledTotal += amount;
-            if (effectiveIssueDate is DateOnly issueDate && paymentDate < issueDate)
-            {
-                throw new ArgumentException(
-                    $"{subject} pays principal on {paymentDate:yyyy-MM-dd}, before the record's effective " +
-                    $"retained issue date {issueDate:yyyy-MM-dd}.",
-                    nameof(request));
-            }
-
-            if (effectiveMaturity is DateOnly maturityDate && paymentDate > maturityDate)
-            {
-                throw new ArgumentException(
-                    $"{subject} pays principal on {paymentDate:yyyy-MM-dd}, after the record's effective " +
-                    $"retained maturity date {maturityDate:yyyy-MM-dd}.",
-                    nameof(request));
-            }
-        }
-
-        if (effectivePar is > 0m && scheduledTotal > effectivePar.Value)
-        {
-            throw new ArgumentException(
-                $"{subject} instalments total {scheduledTotal} and exceed the record's effective retained " +
-                $"principal face {effectivePar.Value}.",
-                nameof(request));
-        }
-    }
-
-    /// <summary>The staged override value at <paramref name="path"/>, matched case-insensitively; null when absent or blank.</summary>
-    private static string? TryGetStagedOverrideValue(IReadOnlyDictionary<string, string>? stagedOverrides, string path)
-    {
-        if (stagedOverrides is null)
-        {
-            return null;
-        }
-
-        foreach (var (overridePath, overrideValue) in stagedOverrides)
-        {
-            if (string.Equals(overridePath, path, StringComparison.OrdinalIgnoreCase)
-                && !string.IsNullOrWhiteSpace(overrideValue))
-            {
-                return overrideValue;
-            }
-        }
-
-        return null;
-    }
-
-    private static decimal? ParseInvariantDecimal(string? value)
-        => value is not null
-           && decimal.TryParse(value.Trim(), System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var parsed)
-            ? parsed
-            : null;
-
-    private static DateOnly? ParseInvariantDate(string? value)
-        => value is not null
-           && DateOnly.TryParse(value.Trim(), System.Globalization.CultureInfo.InvariantCulture, out var parsed)
-            ? parsed
-            : null;
-
-    private static bool TryReadScheduleRowDate(JsonElement row, out DateOnly value)
-    {
-        value = default;
-        if (row.ValueKind != JsonValueKind.Object)
-        {
-            return false;
-        }
-
-        foreach (var property in row.EnumerateObject())
-        {
-            if (string.Equals(property.Name, "paymentDate", StringComparison.OrdinalIgnoreCase)
-                && property.Value.ValueKind == JsonValueKind.String
-                && DateOnly.TryParse(property.Value.GetString(), System.Globalization.CultureInfo.InvariantCulture, out value))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    private static bool TryReadScheduleRowAmount(JsonElement row, out decimal value)
-    {
-        value = default;
-        if (row.ValueKind != JsonValueKind.Object)
-        {
-            return false;
-        }
-
-        foreach (var property in row.EnumerateObject())
-        {
-            if (string.Equals(property.Name, "amount", StringComparison.OrdinalIgnoreCase)
-                && property.Value.ValueKind == JsonValueKind.Number
-                && property.Value.TryGetDecimal(out value))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
 
     /// <summary>
     /// The static asset-terms schema cannot type dynamic profile-governed fields — their contract
@@ -1936,41 +1903,6 @@ public sealed partial class SecurityMasterWorkbenchCommandService : ISecurityMas
         return revision;
     }
 
-    private static SecurityMasterEditResultDto BuildLifecycleResult(
-        Guid securityId, Guid revisionId, long version, SecurityMasterRevisionStateDto state,
-        string actor, string? reason, string eventType, string summary)
-        => new(
-            securityId,
-            revisionId,
-            version,
-            state,
-            BuildChangeEntry(version, eventType, actor, effectiveFrom: null, sourceRecordId: null,
-                reason: reason, summary: summary, changedFields: []));
-
-    private static SecurityMasterChangeHistoryItemDto BuildChangeEntry(
-        long streamVersion,
-        string eventType,
-        string actor,
-        DateTimeOffset? effectiveFrom,
-        string? sourceRecordId,
-        string? reason,
-        string summary,
-        IReadOnlyList<string> changedFields)
-        => new(
-            ChangeId: $"{streamVersion}:{eventType}",
-            StreamVersion: streamVersion,
-            EventType: eventType,
-            ChangedAtUtc: DateTimeOffset.UtcNow,
-            EffectiveAtUtc: effectiveFrom,
-            Actor: actor,
-            Origin: "User",
-            SourceSystem: OperatorSourceSystem,
-            SourceRecordId: sourceRecordId,
-            Reason: reason,
-            Summary: summary,
-            ChangedFields: changedFields,
-            ChangedFieldsSummary: changedFields.Count == 0 ? "No structured field diff." : string.Join(", ", changedFields));
-
     private static SecurityMasterDownstreamImpactDto EmptyDownstreamImpact()
         => new(
             FundProfileId: null,
@@ -1987,4 +1919,32 @@ public sealed partial class SecurityMasterWorkbenchCommandService : ISecurityMas
             ReconciliationExposureCount: 0,
             ReportPackExposureCount: 0,
             Links: []);
+}
+
+/// <summary>
+/// A field edit was refused because another open revision already stages the same field (review
+/// P5/D1). Mapped to HTTP 409 with the first stager's identity.
+/// </summary>
+public sealed class FieldAlreadyStagedException : InvalidOperationException
+{
+    public FieldAlreadyStagedException(Guid securityId, string fieldPath, Guid revisionId, string stagedBy, SecurityMasterRevisionStateDto state)
+        : base($"Field '{fieldPath}' of security '{securityId:D}' is already staged by {stagedBy} in revision '{revisionId:D}' ({state}). "
+               + "Publish or discard that revision before staging the field again.")
+    {
+        SecurityId = securityId;
+        FieldPath = fieldPath;
+        RevisionId = revisionId;
+        StagedBy = stagedBy;
+        State = state;
+    }
+
+    public Guid SecurityId { get; }
+
+    public string FieldPath { get; }
+
+    public Guid RevisionId { get; }
+
+    public string StagedBy { get; }
+
+    public SecurityMasterRevisionStateDto State { get; }
 }

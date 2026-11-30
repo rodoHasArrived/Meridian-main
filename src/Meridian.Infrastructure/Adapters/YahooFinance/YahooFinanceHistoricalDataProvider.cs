@@ -225,7 +225,10 @@ public sealed class YahooFinanceHistoricalDataProvider : BaseHistoricalDataProvi
                 AdjustedClose: adjCloseValue,
                 AdjustedVolume: null,
                 SplitFactor: splitFactor,
-                DividendAmount: dividendAmount));
+                DividendAmount: dividendAmount,
+                // Yahoo's ordinary historical OHLC already incorporates stock splits.
+                PriceBasis: HistoricalPriceBasis.SplitAdjusted,
+                AdjustedPriceBasis: HistoricalPriceBasis.FullyAdjusted));
         }
 
         return bars;
@@ -303,6 +306,9 @@ public sealed class YahooFinanceHistoricalDataProvider : BaseHistoricalDataProvi
         var httpResult = await HandleHttpResponseAsync(response, symbol, $"{granularity.ToDisplayName()} intraday bars", ct).ConfigureAwait(false);
         if (httpResult.IsNotFound)
             return Array.Empty<AggregateBar>();
+        if (httpResult.IsRateLimited)
+            throw CreateRateLimitException($"Yahoo Finance rate limit exceeded for {symbol}", symbol,
+                httpResult.RetryAfter ?? TimeSpan.FromSeconds(60), response);
         if (!httpResult.IsSuccess)
             throw new InvalidOperationException($"Failed to fetch Yahoo Finance data for {symbol}: {httpResult.ErrorMessage ?? "HTTP error"}");
 

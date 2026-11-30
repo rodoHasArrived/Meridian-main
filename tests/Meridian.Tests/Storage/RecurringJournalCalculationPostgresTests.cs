@@ -9,7 +9,7 @@ using Meridian.FinancialOperations.Reconciliation;
 using Meridian.Ledger;
 using Meridian.Storage.Ledger;
 using Meridian.Ui.Shared.Services;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Tests.Storage;
 
@@ -121,7 +121,7 @@ public sealed class RecurringJournalCalculationPostgresTests
             var book = new LedgerBookRecord(Guid.NewGuid(), Fund, Guid.NewGuid(), FundStructureNodeKindDto.Fund,
                 "Golden bond book", "USD", Registered, Registered);
             var scope = new RecurringJournalScope(Fund, book.LedgerBookId, Entity, "USD", Tenant, Company);
-            var carrying = LedgerAccounts.Securities("UST30");
+            var carrying = LedgerAccounts.Securities(LedgerSecurityKey.Unresolved("UST30"));
             using (FundScopeTenantAuthority.Enter(Tenant, "golden-fixture"))
             {
                 await store.SaveLedgerBookAsync(book, ct);
@@ -154,29 +154,34 @@ public sealed class RecurringJournalCalculationPostgresTests
             }
 
             // One semi-annual coupon of 18,100 accruing 100 a day from 2025-12-31 to 2026-06-30.
-            var cashFlows = new Mock<Meridian.Contracts.SecurityMaster.ISecurityMasterCashFlowService>(MockBehavior.Strict);
-            cashFlows.Setup(service => service.GetProjectionAsOfAsync(securityId, Meridian.Contracts.SecurityMaster.StructuredCashFlowScenario.Base,
-                    It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync((Guid id, Meridian.Contracts.SecurityMaster.StructuredCashFlowScenario scenario, DateTimeOffset asOf, CancellationToken _) =>
-                    new Meridian.Contracts.SecurityMaster.StructuredCashFlowProjectionDto(id,
+            var cashFlows = Substitute.For<Meridian.Contracts.SecurityMaster.ISecurityMasterCashFlowService>();
+            cashFlows.GetProjectionAsOfAsync(securityId, Meridian.Contracts.SecurityMaster.StructuredCashFlowScenario.Base,
+                    Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
+                .Returns(callInfo =>
+                {
+                    var id = callInfo.ArgAt<Guid>(0);
+                    var scenario = callInfo.ArgAt<Meridian.Contracts.SecurityMaster.StructuredCashFlowScenario>(1);
+                    var asOf = callInfo.ArgAt<DateTimeOffset>(2);
+                    return new Meridian.Contracts.SecurityMaster.StructuredCashFlowProjectionDto(id,
                         Meridian.Contracts.SecurityMaster.StructuredCashFlowSourceKind.CalculatedBullet, scenario, asOf,
                         [new Meridian.Contracts.SecurityMaster.StructuredCashFlowScheduleEntry(
                             new DateTimeOffset(2026, 6, 30, 0, 0, 0, TimeSpan.Zero), 0m, 18_100m, 1m)
                         { AccrualStart = new DateOnly(2025, 12, 31), AccrualEnd = new DateOnly(2026, 6, 30) }],
                         Meridian.Contracts.SecurityMaster.StructuredCashFlowStaleness.Fresh, asOf,
                         TermsUsed: Meridian.Contracts.SecurityMaster.StructuredCashFlowTerms.Empty with
-                        { MaturityDate = new DateOnly(2026, 12, 31), DayCountConvention = "ACT/365", PrincipalFace = 1_000_000m }));
+                        { MaturityDate = new DateOnly(2026, 12, 31), DayCountConvention = "ACT/365", PrincipalFace = 1_000_000m });
+                });
 
-            var securities = new Mock<Meridian.Contracts.SecurityMaster.ISecurityMasterQueryService>(MockBehavior.Strict);
-            securities.Setup(service => service.GetByIdAsync(securityId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new Meridian.Contracts.SecurityMaster.SecurityDetailDto(securityId, "Bond",
+            var securities = Substitute.For<Meridian.Contracts.SecurityMaster.ISecurityMasterQueryService>();
+            securities.GetByIdAsync(securityId, Arg.Any<CancellationToken>())
+                .Returns(new Meridian.Contracts.SecurityMaster.SecurityDetailDto(securityId, "Bond",
                     Meridian.Contracts.SecurityMaster.SecurityStatusDto.Active, "UST30", "USD", default, default, [], [], 1,
                     DateTimeOffset.UnixEpoch, null));
 
             var fixture = await CreateFixtureAsync(root, database, book, recurring, inputs => new FixedIncomeAccrualCalculation(inputs,
-                new Meridian.Application.SecurityMaster.SecurityMasterAmortizationLedgerBridge(cashFlows.Object,
+                new Meridian.Application.SecurityMaster.SecurityMasterAmortizationLedgerBridge(cashFlows,
                     Microsoft.Extensions.Logging.Abstractions.NullLogger<Meridian.Application.SecurityMaster.SecurityMasterAmortizationLedgerBridge>.Instance),
-                cashFlows.Object, securities.Object));
+                cashFlows, securities));
 
             await fixture.Runner.RunDueAsync(Due(JanuaryEnd), ct: ct);
 
@@ -247,8 +252,8 @@ public sealed class RecurringJournalCalculationPostgresTests
              new("eur-cash", "Assets:Cash EUR", EuroCash.Name, "Asset", FinancialAccountId: EuroCash.FinancialAccountId),
              new("fx-gain", "Revenue:Unrealized FX Gain", LedgerAccounts.UnrealizedFxGain.Name, "Revenue"),
              new("fx-loss", "Expenses:Unrealized FX Loss", LedgerAccounts.UnrealizedFxLoss.Name, "Expense"),
-             new("bond", "Assets:Securities UST30", LedgerAccounts.Securities("UST30").Name, "Asset", Symbol: "UST30"),
-             new("accrued-interest", "Assets:Accrued Interest Receivable UST30", LedgerAccounts.AccruedInterestReceivable("UST30").Name, "Asset", Symbol: "UST30"),
+             new("bond", "Assets:Securities UST30", LedgerAccounts.Securities(LedgerSecurityKey.Unresolved("UST30")).Name, "Asset", Symbol: "UST30"),
+             new("accrued-interest", "Assets:Accrued Interest Receivable UST30", LedgerAccounts.AccruedInterestReceivable(LedgerSecurityKey.Unresolved("UST30")).Name, "Asset", Symbol: "UST30"),
              new("coupon", "Revenue:Coupon Income", LedgerAccounts.CouponIncome.Name, "Revenue")],
             [], [], [], [], TenantId: Tenant, CompanyId: Company));
         var audit = new FileAccountingConfigurationStore(Path.Combine(root, "audit.json"));
@@ -262,13 +267,13 @@ public sealed class RecurringJournalCalculationPostgresTests
         var workbench = new ManualJournalEntryWorkbenchService(drafts, configurationService, audit,
             journalStore: journalStore, recurringStore: recurring);
         var intake = new AutomatedJournalDraftIntakeService(workbench, drafts, configurationService);
-        var tenancy = new Mock<IFundProfileTenancyRegistry>(MockBehavior.Strict);
-        tenancy.Setup(registry => registry.ResolveAsync(Fund, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new FundProfileOwnership(Fund, Tenant, Company));
+        var tenancy = Substitute.For<IFundProfileTenancyRegistry>();
+        tenancy.ResolveAsync(Fund, Arg.Any<CancellationToken>())
+            .Returns(new FundProfileOwnership(Fund, Tenant, Company));
         // Match the runner's first post-close invocation so the bond test must use historical lots.
         var inputs = new LedgerRecurringJournalCalculationInputs(journalStore, new FixedClock(Due(JanuaryEnd)));
         var runner = new RecurringJournalRunner(recurring, intake, drafts,
-            new RecurringJournalPeriodAuthority(journalStore, tenancy.Object, new VerifiedSubject()),
+            new RecurringJournalPeriodAuthority(journalStore, tenancy, new VerifiedSubject()),
         [
             .. extraCalculation is null ? Array.Empty<IRecurringJournalCalculation>() : [extraCalculation(inputs)],
             new ManagementFeeAccrualCalculation(inputs),

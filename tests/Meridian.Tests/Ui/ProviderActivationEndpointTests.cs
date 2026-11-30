@@ -16,7 +16,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
-using Moq;
+using NSubstitute;
 using Serilog;
 using Xunit;
 
@@ -24,6 +24,21 @@ namespace Meridian.Tests.Ui;
 
 public sealed class ProviderActivationEndpointTests
 {
+    // Stands in for an interface mock with CallBase: every default interface member runs as
+    // declared (diagnostics snapshot, metadata, capabilities), and the abstract members return
+    // empty defaults. A substitute would answer the default members with auto values instead.
+    private sealed class DefaultMembersMarketDataClient : IMarketDataClient
+    {
+        public bool IsEnabled => true;
+        public Task ConnectAsync(CancellationToken ct = default) => Task.CompletedTask;
+        public Task DisconnectAsync(CancellationToken ct = default) => Task.CompletedTask;
+        public int SubscribeMarketDepth(SymbolConfig cfg) => 0;
+        public void UnsubscribeMarketDepth(int subscriptionId) { }
+        public int SubscribeTrades(SymbolConfig cfg) => 0;
+        public void UnsubscribeTrades(int subscriptionId) { }
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
     [Fact]
     public async Task SingleSourceToggleReportsNoRuntimeEffectAndPreservesRunningEvidence()
     {
@@ -32,11 +47,11 @@ public sealed class ProviderActivationEndpointTests
         var source = new DataSourceConfig("polygon-stream", "Polygon", DataSourceKind.Polygon);
         await File.WriteAllTextAsync(store.ConfigPath, JsonSerializer.Serialize(
             new AppConfig(DataSources: new DataSourcesConfig(Sources: [source])), AppConfigJsonOptions.Write));
-        using var applier = ConfigurationRuntimeAppliers.Attach(store.ConfigPath, new SingleSourceProviderConfigApplier());
-        var clientMock = new Mock<IMarketDataClient> { CallBase = true };
-        clientMock.SetupGet(client => client.IsEnabled).Returns(true);
+        await using var applier = new CollectorConfigurationRuntime(store, new SingleSourceProviderConfigApplier(),
+            store.LoadRequired(), Log.Logger, CancellationToken.None);
+        var streamingClient = new DefaultMembersMarketDataClient();
         using var activation = new StreamingProviderActivation(store.ConfigPath,
-            new Dictionary<string, IMarketDataClient> { ["ibkr"] = clientMock.Object }, [], null, null);
+            new Dictionary<string, IMarketDataClient> { ["ibkr"] = streamingClient }, [], null, null);
         activation.MarkConnected();
         await using var app = await fixture.CreateAppAsync(UserPermission.ViewConfig);
         using var client = app.GetTestClient();
@@ -45,6 +60,9 @@ public sealed class ProviderActivationEndpointTests
         {
             DataSources = config.DataSources! with { Sources = [source with { Enabled = false }] }
         });
+        var saved = store.GetChangeStatus();
+        saved.CollectorAcknowledgement!.Revision.Should().Be(saved.Revision);
+        saved.CollectorAcknowledgement.Entries.Should().ContainSingle().Which.Kind.Should().Be(ConfigurationApplyKind.NoRuntimeEffect);
         var status = await client.GetFromJsonAsync<ProviderActivationResponse>("/api/providers/activation");
 
         status!.Providers.Should().Contain(entry => entry.ProviderId == "ibkr" &&

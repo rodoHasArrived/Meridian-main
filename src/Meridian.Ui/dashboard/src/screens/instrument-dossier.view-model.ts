@@ -1,6 +1,7 @@
 import type { BrokerageHouseholdPortfolio, ReconciliationBreakQueueItem, TradingPosition } from "@/types";
 import type { AmountPassportReference } from "@/types/amount-passport";
 
+import { VALUE_STATE_LABELS } from "@/lib/format";
 export const INSTRUMENT_DOSSIER_TABS = ["reference", "positions", "ledger", "cases"] as const;
 export type InstrumentDossierTab = typeof INSTRUMENT_DOSSIER_TABS[number];
 
@@ -27,6 +28,7 @@ export interface InstrumentPositionRow {
   currency?: string;
   markStatus: string;
   markReason: string;
+  markPolicyVersion?: string;
   quantityPassport?: AmountPassportReference;
   pricePassport?: AmountPassportReference;
   valuePassport?: AmountPassportReference;
@@ -53,8 +55,9 @@ export function instrumentPositions(
         pricePassport: row.amountPassports?.mark,
         valuePassport: row.amountPassports?.["market-value"],
         currency: row.currency ?? undefined,
-        markStatus: row.markFreshness?.status ?? "Unavailable",
-        markReason: sourceMarkSummary(row.markFreshness)
+        markStatus: row.markFreshness?.status ?? VALUE_STATE_LABELS.unavailable,
+        markReason: sourceMarkSummary(row.markFreshness),
+        markPolicyVersion: row.markFreshness?.policyVersion ?? undefined
       })),
       unlinkedCount: scoped.filter((row) => !row.security?.securityId).length
     };
@@ -63,14 +66,15 @@ export function instrumentPositions(
   return {
     rows: scoped.filter((row) => sameInstrument(row.markFreshness?.securityId, instrumentId)).map((row, index) => ({
       id: row.positionKey ?? `${row.markFreshness?.financialAccountId}:${index}`,
-      account: row.markFreshness?.financialAccountId ?? "Not recorded",
+      account: row.markFreshness?.financialAccountId ?? VALUE_STATE_LABELS.unavailable,
       symbol: row.symbol,
       quantity: row.quantity,
       price: row.markPriceExact ?? row.markPrice,
       value: row.exposureExact ?? row.exposure,
       currency: row.currency ?? undefined,
-      markStatus: row.markFreshness?.status ?? "Unavailable",
-      markReason: sourceMarkSummary(row.markFreshness)
+      markStatus: row.markFreshness?.status ?? VALUE_STATE_LABELS.unavailable,
+      markReason: sourceMarkSummary(row.markFreshness),
+      markPolicyVersion: row.markFreshness?.policyVersion ?? undefined
     })),
     unlinkedCount: positions.filter((row) => !row.markFreshness?.securityId).length
   };
@@ -87,5 +91,5 @@ export function instrumentCases(instrumentId: string, rows: ReconciliationBreakQ
 function sourceMarkSummary(assessment: TradingPosition["markFreshness"]): string {
   if (!assessment) return "Source mark assessment is unavailable.";
   if (assessment.blockReason) return assessment.blockReason;
-  return `Policy ${assessment.policyVersion || "not recorded"} · observed ${assessment.observedOn || "not recorded"} · valuation ${assessment.valuationDate || "not recorded"}`;
+  return `Observed ${assessment.observedOn || "not recorded"} · valuation ${assessment.valuationDate || "not recorded"}`;
 }

@@ -10,7 +10,6 @@ using Meridian.Contracts.Workstation;
 using Meridian.Wpf.Services;
 using Meridian.Wpf.ViewModels;
 using Meridian.Wpf.ViewModels.SecurityMaster;
-using Moq;
 
 namespace Meridian.Wpf.Tests.ViewModels;
 
@@ -22,7 +21,7 @@ public sealed class BondAnalyticsViewModelTests
     [Fact]
     public void PassportEditor_OffersBondToolsOnlyForBondCouponAssetClasses()
     {
-        var editor = new SecurityPassportEditorViewModel(new Mock<IWorkstationSecurityMasterApiClient>().Object);
+        var editor = new SecurityPassportEditorViewModel(Substitute.For<IWorkstationSecurityMasterApiClient>());
 
         editor.Parameter = new SecurityPassportEditorParameter(SecurityId, 7, "ACME 5 2030", "Bond");
         editor.HasBondTools.Should().BeTrue();
@@ -37,12 +36,11 @@ public sealed class BondAnalyticsViewModelTests
     [Fact]
     public async Task Calculate_SendsDatedRequestAndShowsExactServerDecimals()
     {
-        var client = new Mock<IWorkstationSecurityMasterApiClient>();
+        var client = Substitute.For<IWorkstationSecurityMasterApiClient>();
         BondAnalyticsRequest? sent = null;
-        client.Setup(c => c.GetBondAnalyticsAsync(It.IsAny<BondAnalyticsRequest>(), It.IsAny<CancellationToken>()))
-            .Callback<BondAnalyticsRequest, CancellationToken>((request, _) => sent = request)
-            .ReturnsAsync(ApiResponse<BondAnalyticsResult>.Ok(Result(SecurityId)));
-        var view = new BondAnalyticsViewModel(client.Object, SecurityId, 7)
+        client.GetBondAnalyticsAsync(Arg.Any<BondAnalyticsRequest>(), Arg.Any<CancellationToken>())
+            .Returns(ApiResponse<BondAnalyticsResult>.Ok(Result(SecurityId))).AndDoes(callInfo => { var request = callInfo.ArgAt<BondAnalyticsRequest>(0); sent = request; });
+        var view = new BondAnalyticsViewModel(client, SecurityId, 7)
         {
             AsOf = AsOf.UtcDateTime,
             SettlementDate = AsOf.UtcDateTime.AddDays(1),
@@ -73,16 +71,15 @@ public sealed class BondAnalyticsViewModelTests
     [InlineData("bond-analytics-v3")]
     public async Task Calculate_ForwardsTheSelectedVersionWithoutSubstitution(string version)
     {
-        var client = new Mock<IWorkstationSecurityMasterApiClient>();
-        client.Setup(c => c.GetBondAnalyticsAsync(It.IsAny<BondAnalyticsRequest>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((BondAnalyticsRequest request, CancellationToken _) =>
-                ApiResponse<BondAnalyticsResult>.Ok(Result(SecurityId) with { ModelVersion = request.CalculationVersion! }));
-        var view = new BondAnalyticsViewModel(client.Object, SecurityId, 7) { Value = "100", CalculationVersion = version };
+        var client = Substitute.For<IWorkstationSecurityMasterApiClient>();
+        client.GetBondAnalyticsAsync(Arg.Any<BondAnalyticsRequest>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo => { var request = callInfo.ArgAt<BondAnalyticsRequest>(0); return ApiResponse<BondAnalyticsResult>.Ok(Result(SecurityId) with { ModelVersion = request.CalculationVersion! }); });
+        var view = new BondAnalyticsViewModel(client, SecurityId, 7) { Value = "100", CalculationVersion = version };
 
         await view.CalculateCommand.ExecuteAsync(null);
 
-        client.Verify(c => c.GetBondAnalyticsAsync(It.Is<BondAnalyticsRequest>(request => request.CalculationVersion == version),
-            It.IsAny<CancellationToken>()), Times.Once);
+        _ = client.Received(1).GetBondAnalyticsAsync(Arg.Is<BondAnalyticsRequest>(request => request.CalculationVersion == version),
+            Arg.Any<CancellationToken>());
         view.ProvenanceText.Should().Contain(version);
         view.HasFloatingResult.Should().Be(version == "bond-analytics-v3");
     }
@@ -91,12 +88,11 @@ public sealed class BondAnalyticsViewModelTests
     public async Task CalculationVersionChange_CancelsAndDiscardsThePreviousResult()
     {
         var pending = new TaskCompletionSource<ApiResponse<BondAnalyticsResult>>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var client = new Mock<IWorkstationSecurityMasterApiClient>();
+        var client = Substitute.For<IWorkstationSecurityMasterApiClient>();
         CancellationToken token = default;
-        client.Setup(c => c.GetBondAnalyticsAsync(It.IsAny<BondAnalyticsRequest>(), It.IsAny<CancellationToken>()))
-            .Callback<BondAnalyticsRequest, CancellationToken>((_, cancellation) => token = cancellation)
-            .Returns(pending.Task);
-        var view = new BondAnalyticsViewModel(client.Object, SecurityId, 7) { Value = "100", CalculationVersion = "bond-analytics-v3" };
+        client.GetBondAnalyticsAsync(Arg.Any<BondAnalyticsRequest>(), Arg.Any<CancellationToken>())
+            .Returns(pending.Task).AndDoes(callInfo => { var cancellation = callInfo.ArgAt<CancellationToken>(1); token = cancellation; });
+        var view = new BondAnalyticsViewModel(client, SecurityId, 7) { Value = "100", CalculationVersion = "bond-analytics-v3" };
 
         var calculation = view.CalculateCommand.ExecuteAsync(null);
         view.IsBusy.Should().BeTrue();
@@ -116,33 +112,33 @@ public sealed class BondAnalyticsViewModelTests
     [Fact]
     public async Task Calculate_RejectsASubstitutedModelWithoutDisplayingItsValues()
     {
-        var client = new Mock<IWorkstationSecurityMasterApiClient>();
-        client.Setup(c => c.GetBondAnalyticsAsync(It.IsAny<BondAnalyticsRequest>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(ApiResponse<BondAnalyticsResult>.Ok(Result(SecurityId)));
-        var view = new BondAnalyticsViewModel(client.Object, SecurityId, 7) { Value = "100", CalculationVersion = "bond-analytics-v3" };
+        var client = Substitute.For<IWorkstationSecurityMasterApiClient>();
+        client.GetBondAnalyticsAsync(Arg.Any<BondAnalyticsRequest>(), Arg.Any<CancellationToken>())
+            .Returns(ApiResponse<BondAnalyticsResult>.Ok(Result(SecurityId)));
+        var view = new BondAnalyticsViewModel(client, SecurityId, 7) { Value = "100", CalculationVersion = "bond-analytics-v3" };
 
         await view.CalculateCommand.ExecuteAsync(null);
 
         view.HasResult.Should().BeFalse();
         view.StatusText.Should().Contain("different calculation version");
         view.Metrics.Should().BeEmpty();
-        client.Verify(c => c.GetBondAnalyticsAsync(It.IsAny<BondAnalyticsRequest>(), It.IsAny<CancellationToken>()), Times.Once);
+        _ = client.Received(1).GetBondAnalyticsAsync(Arg.Any<BondAnalyticsRequest>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
     public async Task Calculate_RefusesMismatchedSecurityAndSurfacesBlockers()
     {
-        var client = new Mock<IWorkstationSecurityMasterApiClient>();
-        client.Setup(c => c.GetBondAnalyticsAsync(It.IsAny<BondAnalyticsRequest>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(ApiResponse<BondAnalyticsResult>.Ok(Result(Guid.NewGuid())));
-        var view = new BondAnalyticsViewModel(client.Object, SecurityId, 7) { Value = "100" };
+        var client = Substitute.For<IWorkstationSecurityMasterApiClient>();
+        client.GetBondAnalyticsAsync(Arg.Any<BondAnalyticsRequest>(), Arg.Any<CancellationToken>())
+            .Returns(ApiResponse<BondAnalyticsResult>.Ok(Result(Guid.NewGuid())));
+        var view = new BondAnalyticsViewModel(client, SecurityId, 7) { Value = "100" };
 
         await view.CalculateCommand.ExecuteAsync(null);
         view.HasResult.Should().BeFalse();
         view.StatusText.Should().Contain("different security");
 
-        client.Setup(c => c.GetBondAnalyticsAsync(It.IsAny<BondAnalyticsRequest>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(ApiResponse<BondAnalyticsResult>.Ok(Blocked(SecurityId)));
+        client.GetBondAnalyticsAsync(Arg.Any<BondAnalyticsRequest>(), Arg.Any<CancellationToken>())
+            .Returns(ApiResponse<BondAnalyticsResult>.Ok(Blocked(SecurityId)));
         view.Value = "101";
         await view.CalculateCommand.ExecuteAsync(null);
         view.IsBlocked.Should().BeTrue();
@@ -152,21 +148,19 @@ public sealed class BondAnalyticsViewModelTests
     [Fact]
     public async Task MigrationPreview_RequiresCouponUnit_ThenStagesHashesNotAmounts()
     {
-        var client = new Mock<IWorkstationSecurityMasterApiClient>();
+        var client = Substitute.For<IWorkstationSecurityMasterApiClient>();
         BondMigrationPreviewRequest? previewed = null;
-        client.Setup(c => c.PreviewBondMigrationAsync(It.IsAny<BondMigrationPreviewRequest>(), It.IsAny<CancellationToken>()))
-            .Callback<BondMigrationPreviewRequest, CancellationToken>((request, _) => previewed = request)
-            .ReturnsAsync((BondMigrationPreviewRequest request, CancellationToken _) => ApiResponse<BondMigrationPreviewDto>.Ok(
+        client.PreviewBondMigrationAsync(Arg.Any<BondMigrationPreviewRequest>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo => { var request = callInfo.ArgAt<BondMigrationPreviewRequest>(0); return ApiResponse<BondMigrationPreviewDto>.Ok(
                 new BondMigrationPreviewDto(request, "security-hash", "preview-hash", null, null,
-                    [new(new DateOnly(2027, 1, 31), 100m, 100m, 12.5m, 0.125m)], [], true)));
+                    [new(new DateOnly(2027, 1, 31), 100m, 100m, 12.5m, 0.125m)], [], true)); }).AndDoes(callInfo => { var request = callInfo.ArgAt<BondMigrationPreviewRequest>(0); previewed = request; });
         BondMigrationSubmitRequest? staged = null;
-        client.Setup(c => c.StageBondMigrationAsync(It.IsAny<BondMigrationSubmitRequest>(), It.IsAny<CancellationToken>()))
-            .Callback<BondMigrationSubmitRequest, CancellationToken>((request, _) => staged = request)
-            .ReturnsAsync(ApiResponse<SecurityMasterEditResultDto>.Ok(new SecurityMasterEditResultDto(SecurityId, Guid.NewGuid(), 8,
+        client.StageBondMigrationAsync(Arg.Any<BondMigrationSubmitRequest>(), Arg.Any<CancellationToken>())
+            .Returns(ApiResponse<SecurityMasterEditResultDto>.Ok(new SecurityMasterEditResultDto(SecurityId, Guid.NewGuid(), 8,
                 SecurityMasterRevisionStateDto.Draft, new SecurityMasterChangeHistoryItemDto("change-8", 8, "FieldUpdated", AsOf, AsOf,
                     "reviewed-operator", "Workstation", "SecurityMaster", "bond-migration:preview-hash", "Reviewed", "Declared conventions",
-                    ["scheduleConventions"], "scheduleConventions"))));
-        var view = new BondMigrationPreviewViewModel(client.Object, SecurityId, 7) { AsOf = AsOf.UtcDateTime };
+                    ["scheduleConventions"], "scheduleConventions")))).AndDoes(callInfo => { var request = callInfo.ArgAt<BondMigrationSubmitRequest>(0); staged = request; });
+        var view = new BondMigrationPreviewViewModel(client, SecurityId, 7) { AsOf = AsOf.UtcDateTime };
 
         await view.PreviewCommand.ExecuteAsync(null);
         previewed.Should().BeNull();

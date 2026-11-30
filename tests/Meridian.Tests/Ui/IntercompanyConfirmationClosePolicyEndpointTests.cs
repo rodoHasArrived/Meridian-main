@@ -14,7 +14,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Tests.Ui;
 
@@ -67,13 +67,13 @@ public sealed class IntercompanyConfirmationClosePolicyEndpointTests : IDisposab
             RateLimitPartition.GetNoLimiter<string>("intercompany-close-policy-test")));
         builder.Services.AddSingleton(new IntercompanyConfirmationClosePolicyService(
             new FileIntercompanyConfirmationClosePolicyStore(_path, new NoCallerTenant())));
-        var journals = new Mock<ILedgerJournalStore>();
-        journals.Setup(x => x.GetLedgerBookAsync(Book, It.IsAny<CancellationToken>())).ReturnsAsync(new LedgerBookRecord(
+        var journals = Substitute.For<ILedgerJournalStore>();
+        journals.GetLedgerBookAsync(Book, Arg.Any<CancellationToken>()).Returns(new LedgerBookRecord(
             Book, "fund-a", Guid.NewGuid(), FundStructureNodeKindDto.Entity, "Synthetic book", "USD", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow));
-        var owners = new Mock<IFundProfileTenancyRegistry>();
-        owners.Setup(x => x.ResolveAsync("fund-a", It.IsAny<CancellationToken>())).ReturnsAsync(new FundProfileOwnership("fund-a", "tenant-a", "company-a"));
-        builder.Services.AddSingleton(journals.Object);
-        builder.Services.AddSingleton(owners.Object);
+        var owners = Substitute.For<IFundProfileTenancyRegistry>();
+        owners.ResolveAsync("fund-a", Arg.Any<CancellationToken>()).Returns(new FundProfileOwnership("fund-a", "tenant-a", "company-a"));
+        builder.Services.AddSingleton(journals);
+        builder.Services.AddSingleton(owners);
         var app = builder.Build();
         app.Use(async (http, next) =>
         {

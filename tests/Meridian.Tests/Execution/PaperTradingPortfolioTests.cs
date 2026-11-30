@@ -76,7 +76,7 @@ public sealed class PaperTradingPortfolioTests
         ledger.Journal.Should().HaveCount(2);
         var buyEntry = ledger.Journal.Last(e => e.Description.Contains("Buy"));
         buyEntry.Lines.Should().HaveCount(2);
-        buyEntry.Lines.Single(l => l.Account == LedgerAccounts.Securities("AAPL")).Debit.Should().Be(2_000m);
+        buyEntry.Lines.Single(l => l.Account == LedgerAccounts.Securities(LedgerSecurityKey.Unresolved("AAPL"))).Debit.Should().Be(2_000m);
         buyEntry.Lines.Single(l => l.Account == LedgerAccounts.Cash).Credit.Should().Be(2_000m);
     }
 
@@ -158,7 +158,7 @@ public sealed class PaperTradingPortfolioTests
         portfolio.Positions.Should().NotContainKey("AAPL");
 
         var coverEntry = ledger.Journal.Single(e => e.Description.Contains("Cover"));
-        var shortPayable = LedgerAccounts.ShortSecuritiesPayable("AAPL", financialAccountId: null);
+        var shortPayable = LedgerAccounts.ShortSecuritiesPayable(LedgerSecurityKey.Unresolved("AAPL"), financialAccountId: null);
         coverEntry.Lines.Should().Contain(l => l.Account == shortPayable && l.Debit == 2_000m);
         coverEntry.Lines.Should().Contain(l => l.Account == LedgerAccounts.Cash && l.Credit == 1_800m);
         coverEntry.Lines.Should().Contain(l => l.Account == LedgerAccounts.RealizedGain && l.Credit == 200m);
@@ -176,7 +176,7 @@ public sealed class PaperTradingPortfolioTests
         portfolio.RealisedPnl.Should().Be(-200m);
 
         var coverEntry = ledger.Journal.Single(e => e.Description.Contains("Cover"));
-        var shortPayable = LedgerAccounts.ShortSecuritiesPayable("AAPL", financialAccountId: null);
+        var shortPayable = LedgerAccounts.ShortSecuritiesPayable(LedgerSecurityKey.Unresolved("AAPL"), financialAccountId: null);
         coverEntry.Lines.Should().Contain(l => l.Account == shortPayable && l.Debit == 2_000m);
         coverEntry.Lines.Should().Contain(l => l.Account == LedgerAccounts.Cash && l.Credit == 2_200m);
         coverEntry.Lines.Should().Contain(l => l.Account == LedgerAccounts.RealizedLoss && l.Debit == 200m);
@@ -405,20 +405,20 @@ public sealed class PaperTradingPortfolioCorporateActionTests
             Timestamp = DateTimeOffset.UtcNow,
         };
 
-    private sealed class StubCorporateActionAdjuster : Meridian.Application.SecurityMaster.CorporateActions.ILivePositionCorporateActionAdjuster
+    private sealed class StubCorporateActionAdjuster : Meridian.Contracts.SecurityMaster.ILivePositionCorporateActionAdjuster
     {
         private readonly decimal _splitRatio;
         public int CallCount { get; private set; }
 
         public StubCorporateActionAdjuster(decimal splitRatio) => _splitRatio = splitRatio;
 
-        public Task<Meridian.Application.SecurityMaster.CorporateActions.PositionCorporateActionAdjustment> AdjustPositionAsync(
+        public Task<Meridian.Contracts.SecurityMaster.PositionCorporateActionAdjustment> AdjustPositionAsync(
             string ticker, decimal quantity, decimal costBasis, DateTimeOffset positionOpenedAt, CancellationToken ct = default)
         {
             CallCount++;
             var adjustedQty = quantity * _splitRatio;
             var adjustedCb = _splitRatio != 0 ? costBasis / _splitRatio : costBasis;
-            return Task.FromResult(new Meridian.Application.SecurityMaster.CorporateActions.PositionCorporateActionAdjustment(
+            return Task.FromResult(new Meridian.Contracts.SecurityMaster.PositionCorporateActionAdjustment(
                 ticker, quantity, adjustedQty, costBasis, adjustedCb, ActionCount: 1));
         }
     }
@@ -1109,7 +1109,10 @@ public sealed class PaperTradingPortfolioMarginRulesTests
                 portfolio.PortfolioValue.Should().Be(100_000m - expense);
                 ledger.GetBalance(ScopedLedgerAccount(LedgerAccountRole.Cash)).Should().Be(cash);
                 ledger.GetBalance(ScopedLedgerAccount(LedgerAccountRole.MarginLoanPayable)).Should().Be(principal);
-                ledger.GetBalance(ScopedLedgerAccount(LedgerAccountRole.Securities, "AAPL")).Should().Be(securities);
+                // These synthetic fills carry no Security Master identity, so the paper position posts to the
+                // legacy ticker-keyed account (LedgerSecurityKey.Unresolved).
+                ledger.GetBalance(StandardChartOfAccounts.Instance.Resolve(LedgerAccountRole.Securities, "margin-1",
+                    LedgerSecurityKey.Unresolved("AAPL"))).Should().Be(securities);
                 ledger.GetBalance(ScopedLedgerAccount(LedgerAccountRole.MarginInterestExpense)).Should().Be(expense);
                 ledger.Journal.Should().HaveCount(entries).And.OnlyContain(entry => entry.IsBalanced);
                 portfolio.CheckLedgerIntegrity().Should().BeEmpty();

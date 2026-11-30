@@ -6,7 +6,7 @@ using Meridian.Contracts.Workstation;
 using Meridian.Storage.SecurityMaster;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Tests.SecurityMaster.Workbench;
 
@@ -22,7 +22,7 @@ public sealed class SecurityMasterGovernedWriteAuthorityTests
 {
     private static readonly Guid SecurityId = Guid.Parse("6f0d5a59-3f8a-4b1e-9c51-1f0b8f9b7a11");
 
-    private readonly Mock<ISecurityMasterStore> _projectionStore = new(MockBehavior.Loose);
+    private readonly ISecurityMasterStore _projectionStore = Substitute.For<ISecurityMasterStore>();
     private readonly InMemorySecurityMasterRevisionStore _revisions = new();
     private readonly MutableWorkbenchOptions _options = new(new SecurityMasterWorkbenchOptions { RequireGovernedTermAmendments = true });
 
@@ -224,7 +224,7 @@ public sealed class SecurityMasterGovernedWriteAuthorityTests
         await _revisions.TransitionAsync(draft.RevisionId, SecurityMasterRevisionStateDto.Draft, SecurityMasterRevisionStateDto.Submitted, "ops.analyst");
         await _revisions.TransitionAsync(draft.RevisionId, SecurityMasterRevisionStateDto.Submitted, SecurityMasterRevisionStateDto.Approved, "ops.reviewer");
         var merge = new ApprovedFieldEditCanonicalMergeHandler(
-            _revisions, NullLogger<ApprovedFieldEditCanonicalMergeHandler>.Instance, _projectionStore.Object, canonical.Service);
+            _revisions, NullLogger<ApprovedFieldEditCanonicalMergeHandler>.Instance, _projectionStore, canonical.Service);
 
         await merge.HandleAsync(new SecurityMasterRevisionPublishedEvent(
             SecurityId: SecurityId,
@@ -429,9 +429,8 @@ public sealed class SecurityMasterGovernedWriteAuthorityTests
                 new SecurityIdentifierDto(SecurityIdentifierKind.InternalCode, "GOV-1", true, DateTimeOffset.UtcNow.AddDays(-30))
             ],
             Aliases: Array.Empty<SecurityAliasDto>());
-        _projectionStore
-            .Setup(s => s.GetProjectionAsync(SecurityId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(projection);
+        _projectionStore.GetProjectionAsync(SecurityId, Arg.Any<CancellationToken>())
+            .Returns(projection);
     }
 
     private static object BondTerms(decimal? par)

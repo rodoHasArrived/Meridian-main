@@ -20,11 +20,87 @@ internal sealed class PaperPosition(string symbol, decimal marketPrice = 0m)
     private readonly List<PositionLot> _lots = [];
     private readonly Dictionary<string, decimal> _ownerQuantities = new(StringComparer.OrdinalIgnoreCase);
     public string Symbol { get; } = symbol;
+
+    /// <summary>
+    /// Security Master identity pinned when the position opens. Per-security ledger accounts are
+    /// keyed by it for the whole holding (Security Master review F2); a holding opened from a fill
+    /// without an identity stays on its legacy ticker key until flat, so it never splits.
+    /// </summary>
+    public Guid? SecurityId { get; private set; }
+
+    /// <summary>The ledger key for this holding's per-security accounts.</summary>
+    public Meridian.Ledger.LedgerSecurityKey LedgerKey => Meridian.Ledger.LedgerSecurityKey.From(SecurityId, Symbol);
+
+    /// <summary>Pins the holding's identity from a fill; see <see cref="SecurityId"/>.</summary>
+    public void BindSecurity(Guid? securityId)
+    {
+        if (securityId is not { } id || id == Guid.Empty)
+            return;
+        if (SecurityId is { } pinned)
+        {
+            if (pinned != id && !IsFlatWithoutLots)
+                throw new InvalidOperationException(
+                    $"Fill identity {id:D} does not match the open '{Symbol}' holding's Security Master identity {pinned:D}.");
+            if (pinned != id)
+                SecurityId = id;
+            return;
+        }
+        if (IsFlatWithoutLots)
+            SecurityId = id;
+    }
     public decimal Quantity { get; set; }
     public decimal CostBasis { get; set; }
+
+    /// <summary>
+    /// Realised P&amp;L booked against this symbol while the entry has been held. The account
+    /// total stays on <c>AccountState.RealisedPnl</c>; this is the per-symbol share of it, and it
+    /// is lost when a flat entry is dropped or restored from canonical lots (which start at zero).
+    /// </summary>
+    public decimal RealisedPnl { get; set; }
     public decimal MarketPrice { get; set; } = marketPrice;
     public DateTimeOffset? MarkObservedAtUtc { get; set; }
     public string? MarkSource { get; set; }
+    /// <summary>Conservative source history for acquisitions still represented by this position.</summary>
+    public IReadOnlyList<Meridian.Contracts.Operations.MarketDataInputEvidence>? OpeningMarketDataEvidence { get; set; }
+    public Guid? AccountingSecurityId { get; private set; }
+    public string? AccountingRunId { get; private set; }
+    public bool AccountingChronologyKnown { get; private set; }
+    private readonly HashSet<Guid> _accountingFillIds = [];
+    public IReadOnlyCollection<Guid> AccountingFillIds => _accountingFillIds;
+
+    /// <summary>Preserves unknown or mixed attribution until the old exposure is genuinely closed.</summary>
+    public void RetainAccountingIdentity(Guid? securityId, string? runId, Guid fillId,
+        DateTimeOffset occurredAt, bool opensNewHistory)
+    {
+        securityId = securityId is { } id && id != Guid.Empty ? id : null;
+        runId = string.IsNullOrWhiteSpace(runId) ? null : runId.Trim();
+        if (opensNewHistory)
+        {
+            AccountingSecurityId = securityId;
+            AccountingRunId = runId;
+            AccountingChronologyKnown = occurredAt != default;
+            _accountingFillIds.Clear();
+        }
+        else
+        {
+            if (AccountingSecurityId != securityId)
+                AccountingSecurityId = null;
+            if (!string.Equals(AccountingRunId, runId, StringComparison.Ordinal))
+                AccountingRunId = null;
+            AccountingChronologyKnown &= occurredAt != default;
+        }
+        if (fillId != Guid.Empty)
+            _accountingFillIds.Add(fillId);
+    }
+
+    public void RestoreAccountingIdentity(Guid? securityId, string? runId, IEnumerable<Guid> fillIds)
+    {
+        AccountingSecurityId = securityId is { } id && id != Guid.Empty ? id : null;
+        AccountingRunId = string.IsNullOrWhiteSpace(runId) ? null : runId.Trim();
+        AccountingChronologyKnown = true;
+        foreach (var fillId in fillIds.Where(static id => id != Guid.Empty))
+            _accountingFillIds.Add(fillId);
+    }
     public decimal OpenCostBasis { get; private set; }
     public long LotVersion { get; private set; }
 
@@ -411,7 +487,7 @@ internal sealed class PaperPosition(string symbol, decimal marketPrice = 0m)
         (long)Quantity,
         ReportedCostBasis,
         UnrealisedPnl,
-        0m)  // realised P&L is carried at the account level
+        RealisedPnl)
     {
         OwnerQuantities = new Dictionary<string, decimal>(_ownerQuantities, StringComparer.OrdinalIgnoreCase),
         ContractMultiplier = ContractMultiplier,

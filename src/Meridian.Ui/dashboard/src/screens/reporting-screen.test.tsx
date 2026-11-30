@@ -1874,8 +1874,8 @@ describe("ReportingScreen", () => {
     expect(dailySlice).toHaveTextContent("$50.00");
     expect(dailySlice).toHaveTextContent("1 source-backed run(s) in the daily window");
     // No prior published period: the comparison reads as a dash, not a prior of $0.
-    expect(dailySlice).toHaveTextContent("Prior—");
-    expect(dailySlice).toHaveTextContent("Change—");
+    expect(dailySlice).toHaveTextContent("PriorNot available");
+    expect(dailySlice).toHaveTextContent("ChangeNot available");
     expect(within(dailySlice).getByRole("link", { name: "Open Daily P&L P&L slice" })).toHaveAttribute(
       "href",
       "/api/workstation/reporting?pnlSlice=daily"
@@ -1884,7 +1884,7 @@ describe("ReportingScreen", () => {
     const yearlySlice = screen.getByRole("listitem", { name: "Yearly P&L Yearly P&L slice" });
     expect(yearlySlice).toHaveTextContent("2026-01-01 to 2026-04-11");
     expect(yearlySlice).toHaveTextContent("pnl-slice:20260411160000:yearly:sources-1:prior-0");
-    expect(yearlySlice).not.toHaveTextContent("Prior—");
+    expect(yearlySlice).not.toHaveTextContent("PriorNot available");
   });
 
   it("renders Top-N and contribution analytics rows from the shared reporting payload", () => {
@@ -3698,6 +3698,7 @@ describe("ReportingScreen", () => {
     fireEvent.change(screen.getByLabelText("Reporting schedule ledger book ID"), {
       target: { value: "11111111-1111-1111-1111-111111111111" }
     });
+    fireEvent.change(screen.getByLabelText("Reporting schedule presentation currency"), { target: { value: "USD" } });
     await user.click(screen.getByRole("button", { name: "Save reporting schedule" }));
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
@@ -3710,6 +3711,22 @@ describe("ReportingScreen", () => {
       dueAtUtc: "2026-07-20T08:00:00Z",
       periodCadence: { frequency: "Quarterly", dueDaysAfterPeriodEnd: 20 }
     });
+  });
+
+  it("limits weekly period-close due days to the week and previews the due date", () => {
+    renderWithRouter(<ReportingScreen data={accounting} />, { initialEntries: ["/reporting/scheduled"] });
+
+    fireEvent.change(screen.getByLabelText("Reporting schedule next report period end"), {
+      target: { value: "2026-11-29" }
+    });
+    fireEvent.change(screen.getByLabelText("Reporting schedule report period"), { target: { value: "Weekly" } });
+    const dueDays = screen.getByLabelText("Reporting schedule due days after period end");
+    expect(dueDays).toHaveAttribute("max", "6");
+    fireEvent.change(dueDays, { target: { value: "30" } });
+
+    // 30 is clamped to the 6-day weekly limit the server enforces.
+    expect(screen.getByLabelText("Reporting schedule due at UTC")).toHaveValue("2026-12-05T08:00:00Z");
+    expect(screen.getByText(/Runs once per week \(Monday to Sunday\), as of each period end and due 6 days after the period end/)).toBeInTheDocument();
   });
 
   it("converts the schedule due time from the selected time zone to UTC", () => {
@@ -4037,6 +4054,7 @@ describe("ReportingScreen", () => {
     fireEvent.change(screen.getByLabelText("Reporting schedule delivery note"), {
       target: { value: "Email link archive." }
     });
+    fireEvent.change(screen.getByLabelText("Reporting schedule presentation currency"), { target: { value: "USD" } });
     await user.click(screen.getByRole("button", { name: "Save reporting schedule" }));
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
@@ -4077,6 +4095,7 @@ describe("ReportingScreen", () => {
     renderWithRouter(<ReportingScreen data={accounting} />, { initialEntries: ["/reporting/scheduled"] });
 
     expect(screen.getByRole("button", { name: "Stage reporting schedule delivery target" })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("Reporting schedule presentation currency"), { target: { value: "USD" } });
     await user.click(screen.getByRole("button", { name: "Save reporting schedule" }));
 
     expect(fetchMock).not.toHaveBeenCalled();
