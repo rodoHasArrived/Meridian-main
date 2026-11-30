@@ -2,11 +2,17 @@
 
 # `ledger-contracts` data objects - page 6 of 7
 
-Objects 401-480 of 554. References crossing pages remain available in the dependency manifest.
+Objects 401-480 of 555. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% ledger-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_Ledger_LedgerBookQuery["LedgerBookQuery"] {
+        +AccountingBasisKindDto? AccountingBasis
+        +string? FundProfileId
+        +Guid? FundStructureNodeId
+        +FundStructureNodeKindDto? FundStructureNodeKind
+    }
     class Meridian_Contracts_Ledger_LedgerBookRequiredScopeDto["LedgerBookRequiredScopeDto"] {
         +AccountingBasisKindDto AccountingBasis
         +string? DisplayName
@@ -703,20 +709,6 @@ classDiagram
         +Guid LedgerBookId
         +Guid PeriodId
         +DateOnly? ScheduleEndDate
-    }
-    class Meridian_Contracts_Ledger_PrepareFactorPaydownRequestDto["PrepareFactorPaydownRequestDto"] {
-        +AccountingBasisKindDto AccountingBasis
-        +Guid BookPositionId
-        +string CarryingAccountPath
-        +string CashAccountPath
-        +Guid? CorrelationId
-        +DateOnly EffectiveDate
-        +long ExpectedPeriodVersion
-        +IReadOnlyList~RetainedEvidenceIdentityDto~ FactorEvidence
-        +string FundProfileId
-        +Guid LedgerBookId
-        +decimal NewFactor
-        +DateTimeOffset OccurredAtUtc
     }
     Meridian_Contracts_Ledger_LedgerBookRolloutAssessmentDto --> Meridian_Contracts_Ledger_LedgerBookRolloutBookStatusDto
     Meridian_Contracts_Ledger_LedgerBookRolloutAssessmentDto --> Meridian_Contracts_Ledger_LedgerBookRolloutIssueDto
