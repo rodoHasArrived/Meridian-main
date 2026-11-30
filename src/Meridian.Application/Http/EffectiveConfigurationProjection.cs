@@ -7,7 +7,14 @@ using Meridian.Core.Config;
 namespace Meridian.Application.UI;
 
 /// <summary>A setting's displayed value, provenance and activation impact.</summary>
-public sealed record EffectiveConfigurationEntry(string Key, string Value, string Source, ConfigurationChangeImpact Impact);
+public sealed record EffectiveConfigurationEntry(string Key, string Value, string Source, ConfigurationChangeImpact Impact)
+{
+    /// <summary>
+    /// The value from the layer below that this entry's source replaced, when it differs and is not
+    /// sensitive. Null when nothing was overridden or the replaced value is redacted.
+    /// </summary>
+    public string? OverriddenValue { get; init; }
+}
 
 /// <summary>Projects declared configuration settings without traversing operator-defined keys or values.</summary>
 public static class EffectiveConfigurationProjection
@@ -15,6 +22,73 @@ public static class EffectiveConfigurationProjection
     private const int MaxExpandedArrayItems = 25;
     private const string Redacted = "[set]";
 
+    /// <summary>The overlay-file source label for <paramref name="overlayFileName"/>.</summary>
+    public static string OverlaySource(string overlayFileName) => "overlay:" + overlayFileName;
+
+    /// <summary>
+    /// Projects the value the host resolves from the saved file, its environment overlay, and
+    /// environment overrides. Each entry reports the layer that supplied its value and, when that
+    /// layer changed a non-sensitive value, the value it replaced.
+    /// </summary>
+    public static IReadOnlyList<EffectiveConfigurationEntry> Build(
+        EffectiveConfigurationLayers layers,
+        IReadOnlyList<EnvironmentOverrideInfo> environmentVariables)
+    {
+        ArgumentNullException.ThrowIfNull(layers);
+        ArgumentNullException.ThrowIfNull(environmentVariables);
+
+        var effective = Project(layers.Effective);
+        var afterOverlay = ReferenceEquals(layers.AfterOverlay, layers.Effective) ? effective : Project(layers.AfterOverlay);
+        var saved = ReferenceEquals(layers.Saved, layers.AfterOverlay) ? afterOverlay : Project(layers.Saved);
+        var defaults = Project(new AppConfig());
+        var overrides = SetOverrides(environmentVariables);
+        var entries = new List<EffectiveConfigurationEntry>(effective.Count);
+        foreach (var (path, display) in effective.OrderBy(static field => field.Key, StringComparer.Ordinal))
+        {
+            var matchedOverride = MatchOverride(overrides, path);
+            var belowEnvironment = afterOverlay.GetValueOrDefault(path);
+            var savedValue = saved.GetValueOrDefault(path);
+            string source;
+            string? replaced = null;
+            if (matchedOverride is not null)
+            {
+                source = $"env:{matchedOverride.EnvironmentVariable}";
+                if (!matchedOverride.IsSensitive && belowEnvironment is not null && belowEnvironment != display)
+                    replaced = belowEnvironment;
+            }
+            else if (layers.OverlayFileName is not null && savedValue != display)
+            {
+                source = OverlaySource(layers.OverlayFileName);
+                replaced = savedValue;
+            }
+            else
+            {
+                source = defaults.GetValueOrDefault(path) == display ? "default" : "config";
+            }
+
+            var value = matchedOverride?.IsSensitive == true && display != "null" ? Redacted : display;
+            entries.Add(new(path, value, source, ConfigStore.GetSettingImpact(path))
+            {
+                OverriddenValue = replaced is null or Redacted ? null : replaced
+            });
+        }
+
+        return entries;
+    }
+
+    private static (EnvironmentOverrideInfo Variable, string Path)[] SetOverrides(
+        IReadOnlyList<EnvironmentOverrideInfo> environmentVariables)
+        => environmentVariables
+            .Where(static variable => variable.IsSet)
+            .Select(static variable => (Variable: variable, Path: variable.ConfigPath.Replace(':', '.')))
+            .ToArray();
+
+    private static EnvironmentOverrideInfo? MatchOverride((EnvironmentOverrideInfo Variable, string Path)[] overrides, string path)
+        => overrides.FirstOrDefault(candidate =>
+            path.Equals(candidate.Path, StringComparison.OrdinalIgnoreCase)
+            || path.StartsWith(candidate.Path + ".", StringComparison.OrdinalIgnoreCase)).Variable;
+
+    /// <summary>Projects a single configuration without layer information.</summary>
     public static IReadOnlyList<EffectiveConfigurationEntry> Build(
         AppConfig config,
         IReadOnlyList<EnvironmentOverrideInfo> environmentVariables)

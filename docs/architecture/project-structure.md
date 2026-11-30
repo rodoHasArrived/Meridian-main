@@ -2,7 +2,7 @@
 
 **Status:** Active
 **Owner:** Core Team
-**Reviewed:** 2026-11-18
+**Reviewed:** 2026-11-30
 
 Meridian uses a standard repository layout organized around source projects,
 tests, automation, docs, design-system assets, and generated artifacts.
@@ -139,8 +139,11 @@ evidence paths and needs an owner decision:
   and gitleaks configuration, so it should be a dedicated change.
 - `database/manifest/*.json` (about 35 MB, the largest tracked files) and the design-system
   `api/*.json` bundles are candidates for Git LFS or build-time generation.
-- `src/Meridian.Storage.Accounting/` currently carries only `GlobalUsings.cs`; populate it as the
-  accounting-storage seam or fold it back.
+- `src/Meridian.Storage.Accounting/` owns a few files of its own (portable ledger packaging and
+  ledger export extensions) and compiles most of its PostgreSQL adapters as links to
+  `src/Meridian.Storage/` subfolders such as `AssetOperations/`, `Banking/`, and `DirectLending/`.
+  Physically moving those linked sources into the project is still open; it touches migration
+  manifests, so do it as a dedicated change.
 - `tests/Meridian.Execution.Tests/` and `tests/Meridian.Storage.Tests/` intentionally hold no
   sources: they compile focused slices of `tests/Meridian.Tests/` through
   `ExecutionTestSources.props` and `StorageCoreTestSources.props` (see below).

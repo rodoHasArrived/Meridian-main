@@ -40,6 +40,28 @@ public sealed class SecurityDefinitionValidationEquivalenceTests
             $"the definition surface must agree with the kind surface on the valid {assetClass} twin");
     }
 
+    /// <summary>
+    /// Owner decisions of 2026-11-29: negative Deposit, Repo and CashSweep rates and a StructuredNote
+    /// principal protection above 1 are legal, so neither write-admission surface refuses them (the
+    /// application validator only raises a Warning for review).
+    /// </summary>
+    [Theory]
+    [InlineData("Deposit", "interestRate", "-0.0025")]
+    [InlineData("Repo", "repoRate", "-0.0025")]
+    [InlineData("CashSweep", "yieldRate", "-0.0025")]
+    [InlineData("StructuredNote", "principalProtectionPct", "1.05")]
+    public void PolicyAllowedValue_PassesBothValidators(string assetClass, string path, string value)
+    {
+        var twin = JsonNode.Parse(FlatTwin(assetClass).GetRawText())!.AsObject();
+        twin[path] = JsonNode.Parse(value);
+        var (kind, modules) = KindAndModules(assetClass, JsonDocument.Parse(twin.ToJsonString()).RootElement.Clone());
+
+        SecurityMasterCommandFacade.ValidateKindInvariants(kind).Should().BeEmpty(
+            $"{assetClass}.{path} = {value} is legal and must be admitted on create and amend");
+        SecurityMasterCommandFacade.ValidateDefinitionInvariants(assetClass, modules).Should().BeEmpty(
+            $"the definition surface must also admit {assetClass}.{path} = {value}");
+    }
+
     // ── The mutation table: one row per definition-expressible code ─────────────────────────────
 
     public static TheoryData<string, string, string, string> ExpressibleCodeMutations()
@@ -63,7 +85,6 @@ public sealed class SecurityDefinitionValidationEquivalenceTests
         ("CertificateOfDeposit", "cd_callable_date_invalid", "callableDate", "\"2999-01-01\""),
         ("Deposit", "deposit_type_required", "depositType", "\" \""),
         ("Deposit", "deposit_institution_required", "institutionName", "\" \""),
-        ("Deposit", "deposit_interest_rate_invalid", "interestRate", "-1"),
         ("MoneyMarketFund", "mmf_wam_invalid", "weightedAverageMaturityDays", "-1"),
         ("CommercialPaper", "commercial_paper_issuer_required", "issuerName", "\" \""),
         ("CommercialPaper", "commercial_paper_discount_rate_invalid", "discountRate", "-1"),
@@ -71,11 +92,9 @@ public sealed class SecurityDefinitionValidationEquivalenceTests
         ("TreasuryBill", "treasury_bill_discount_rate_invalid", "discountRate", "-1"),
         ("Repo", "repo_counterparty_required", "counterparty", "\" \""),
         ("Repo", "repo_date_range_invalid", "startDate", "\"2999-01-01\""),
-        ("Repo", "repo_rate_invalid", "repoRate", "-1"),
         ("Repo", "repo_haircut_invalid", "haircut", "-1"),
         ("CashSweep", "cash_sweep_program_required", "programName", "\" \""),
         ("CashSweep", "cash_sweep_vehicle_required", "sweepVehicleType", "\" \""),
-        ("CashSweep", "cash_sweep_yield_rate_invalid", "yieldRate", "-1"),
         ("StructuredCredit", "structured_credit_tranche_required", "tranche", "\" \""),
         ("StructuredCredit", "structured_credit_collateral_required", "collateralType", "\" \""),
         ("StructuredCredit", "structured_credit_original_face_invalid", "originalFace", "-1"),
@@ -177,7 +196,7 @@ public sealed class SecurityDefinitionValidationEquivalenceTests
         ("Commodity", "commodity_type_required", "commodityType", "\" \""),
         ("Cfd", "cfd_underlying_asset_class_required", "underlyingAssetClass", "\" \""),
         ("StructuredNote", "structured_note_underlying_required", "underlyingDescription", "\" \""),
-        ("StructuredNote", "structured_note_protection_invalid", "principalProtectionPct", "2"),
+        ("StructuredNote", "structured_note_protection_invalid", "principalProtectionPct", "-0.1"),
         ("StructuredNote", "structured_note_participation_invalid", "participationRate", "-1"),
         ("StructuredNote", "structured_note_return_cap_invalid", "returnCap", "-1"),
         ("StructuredNote", "structured_note_barrier_invalid", "barrierLevel", "0"),

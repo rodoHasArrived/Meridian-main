@@ -125,6 +125,18 @@ none of those fields. The write golden now records the two leg-convention warnin
   Security Master columns (for example the `numeric(12,6)` rate projections) are not changed.
 - Prepayment survival is decimal (`survival-cpr-smm-psa-v2`); v1 runs replay unchanged.
 
+**2026-11-29 (owner decisions):** the step 1 disagreements are resolved and the parity allowlist is
+empty.
+- Negative `Deposit.interestRate`, `Repo.repoRate` and `CashSweep.yieldRate` are legal, as the unit
+  table declares. Each validator rule is now a Warning (`SM_DEPOSIT_INTEREST_RATE_NEGATIVE`,
+  `SM_REPO_RATE_NEGATIVE`, `SM_CASH_SWEEP_YIELD_RATE_NEGATIVE`) instead of an Error.
+- `StructuredNote.principalProtectionPct` above 1 (100%) is legal and the unit table stays
+  unbounded above. A value above 1 raises the Warning `SM_STRUCTURED_NOTE_PROTECTION_ABOVE_FULL`; a
+  negative value is still the Error `SM_STRUCTURED_NOTE_PROTECTION_INVALID`.
+- The parity test compares only Error-severity rules, because a Warning flags a legal value.
+- The OTC precision migration landed as 071 (#3824 took 070; #3806 carries 069). Its
+  `alter-column-type` waiver is approved.
+
 ## Slice 5 — Audit evidence contracts before storage/serialization changes
 
 **Evidence:** D7. Classify each mutable row (cash-flow source, entitlement, field provenance and
@@ -798,3 +810,77 @@ Known follow-ups:
 
 - A legacy account whose open lot names a different instrument than the resolved SecurityId is
   still listed as blocked by `LedgerSecurityKeyRekeyService`.
+
+## Priority 2 — identity changes reach every consumer by SecurityId (started 2026-11-30)
+
+Review Priority 2 (C2 + F1) makes a ticker or identifier change a non-event for every consumer.
+The owner chose to deliver it in slices, starting with domain rotation; corporate-action routing
+(step 2) will create operator-approved proposals, not apply changes automatically.
+
+**Step 1 — primary-identifier rotation (done 2026-11-30, integrity plan slice 2a).**
+- `SecurityMaster.amend` accepts a primary identifier closing at `EffectiveFrom` when the same
+  command adds exactly one primary of the same kind valid from `EffectiveFrom`. Expiring a primary
+  without a replacement, adding two primaries, or replacing with another kind or a non-primary is
+  still refused (`primary_identifier_expiry_forbidden`).
+- `SecurityMasterTickerChangeService` therefore works on a security whose ticker is its primary
+  identifier. Before this change it was always refused there.
+- The review's smallest increment (a rename producing two carrying accounts) is refuted for current
+  postings: since F2 (#3770) per-security accounts, including the amortization bridge's carrying
+  account, key by `SecurityId`. Accounts posted with a ticker key before F2 remain the step 3 gap.
+
+**Step 2 — governed identifier changes (done 2026-11-30).**
+- `POST /api/security-master/{id}/workbench/identifier-change` stages a ticker, CUSIP, ISIN or other
+  identifier change as a Draft revision on the reserved `identifiers.change` path. It requires a
+  justification and either an Evidence Vault reference or the corporate-action id, and refuses an
+  old identifier that is not in force at the change date. The generic field-edit route refuses the
+  reserved path.
+- The change always needs an independent reviewer: the proposer cannot approve it. On publish,
+  `ApprovedIdentifierChangeHandler` (order 7) applies it through the governed publication amender as
+  a step 1 rotation, so the `SecurityId` is kept, and the amendment reason names the corporate action
+  or evidence. A retried publish is idempotent.
+- Accepting a `SymbolChange` or `NameChange` corporate-action source proposal that announces a
+  `successorSymbol`, `successorCusip` or `successorIsin` on the same security opens one such proposal
+  per identifier (`CorporateActionIdentifierChangeRouter`), with the acceptor as proposer. Nothing
+  changes until another operator approves and publishes it. A change to a successor security
+  (`NewSecurityId`) stays an exchange for the accounting projection; cancelled actions are skipped;
+  routing is idempotent, runs again on a replayed acceptance, and never fails the committed
+  acceptance.
+
+**Step 3 — legacy ticker-keyed accounts resolved by era (done 2026-11-30).**
+- `LedgerSecurityKeyMigration.ResolveLegacyTickerAsync` resolves a legacy ticker at its account's
+  first and last posting instants (`LedgerLegacyPostingWindows` reads them from the journal store).
+  A renamed ticker still maps to its security; a ticker reused within the posting window is
+  Ambiguous and stays unmapped. With no window, or no resolution inside it, it falls back to the
+  report instant as before.
+- The mapping report, the re-key plan (`LedgerSecurityKeyRekeyService`) and the mark-to-market
+  carrying-value source use it, so a holding renamed ABC → XYZ carries its ABC-era legacy balance.
+
+**Step 4 — valuation and paper positions keyed by SecurityId (done 2026-11-30).**
+- `PositionRecord` carries an optional `SecurityId` (omitted when null, so retained snapshots are
+  unchanged), stamped at brokerage snapshot capture.
+- Daily valuation resolves a SecurityId-keyed position to the ticker in force on the valuation
+  date, so the mark source is asked for the current ticker after a rename; it fails closed when no
+  ticker is in force.
+- A paper fill whose own `SecurityId` matches an open holding held under an older ticker re-keys
+  that holding, so the rename keeps one position and one ledger account. Canonical-accounting paper
+  sessions keep their ticker key because they recover holdings by the retained ticker.
+
+**Review fixes (2026-11-30, Codex on #3839).**
+- The rotation rule counts only primaries the command itself closes, so a second amend at the instant
+  of an earlier rotation (the routed ISIN or CUSIP change after the ticker change) is accepted.
+- An identifier change publishes under an impact receipt: validation expects its own merged version.
+- `AlreadyCanonical` requires the complete rotation; a change to a value the security already carries
+  is refused before review.
+- Legacy posting windows ignore journal legs outside the requested dimension scope.
+- Only an open-ended identifier can be changed, so a backdated rename cannot open a second identifier
+  beside a later successor.
+- A legacy account whose ticker named this security and another inside its posting window fails the
+  carrying-value read rather than being dropped from it.
+- Valuation keeps the captured canonical symbol for a security that never carries a ticker (ISIN- or
+  CUSIP-only); only a security whose tickers have all lapsed is blocked.
+
+**Still open after Priority 2.**
+- `LedgerSecurityKeyMigration.ProposeReclass` is not yet submitted by a production workflow; the
+  balances it would move are now resolved by era, and carrying values already include them.
+- Canonical-accounting paper sessions and symbol-keyed snapshots captured before this change
+  (no `SecurityId`) still resolve by their captured ticker.

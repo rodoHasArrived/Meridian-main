@@ -57,7 +57,7 @@
   </ItemGroup>
 
   <ItemGroup Label="Logging - Serilog">
-    <PackageVersion Include="Serilog" Version="4.4.0" />
+    <PackageVersion Include="Serilog" Version="4.4.1" />
     <PackageVersion Include="Serilog.Sinks.Console" Version="6.1.1" />
     <PackageVersion Include="Serilog.Sinks.File" Version="7.0.0" />
     <PackageVersion Include="Serilog.Extensions.Logging" Version="10.0.0" />
@@ -71,7 +71,7 @@
 
   <ItemGroup Label="OpenTelemetry">
     <PackageVersion Include="OpenTelemetry" Version="1.15.3" />
-    <PackageVersion Include="OpenTelemetry.Api" Version="1.15.3" />
+    <PackageVersion Include="OpenTelemetry.Api" Version="1.21.0" />
     <PackageVersion Include="OpenTelemetry.Extensions.Hosting" Version="1.15.3" />
     <PackageVersion Include="OpenTelemetry.Instrumentation.AspNetCore" Version="1.15.2" />
     <PackageVersion Include="OpenTelemetry.Instrumentation.Http" Version="1.15.1" />
@@ -95,7 +95,7 @@
   </ItemGroup>
 
   <ItemGroup Label="CLI Tools">
-    <PackageVersion Include="System.CommandLine" Version="2.0.14" />
+    <PackageVersion Include="System.CommandLine" Version="3.0.0" />
   </ItemGroup>
 
   <ItemGroup Label="System Libraries">
@@ -105,7 +105,7 @@
     <PackageVersion Include="System.IO.Compression" Version="4.3.0" />
     <PackageVersion Include="System.Net.WebSockets.Client" Version="4.3.2" />
     <PackageVersion Include="System.Net.Http.Json" Version="10.0.5" />
-    <PackageVersion Include="System.Reactive" Version="6.1.0" />
+    <PackageVersion Include="System.Reactive" Version="7.0.0" />
     <PackageVersion Include="System.Security.Cryptography.ProtectedData" Version="9.0.23" />
   </ItemGroup>
 
@@ -130,7 +130,7 @@
   </ItemGroup>
 
   <ItemGroup Label="Technical Analysis">
-    <PackageVersion Include="Skender.Stock.Indicators" Version="2.7.3" />
+    <PackageVersion Include="Skender.Stock.Indicators" Version="2.7.4" />
   </ItemGroup>
 
   <ItemGroup Label="QuantScript">
@@ -183,7 +183,7 @@
   </ItemGroup>
 
   <ItemGroup Label="Model Context Protocol (MCP)">
-    <PackageVersion Include="ModelContextProtocol" Version="1.2.0" />
+    <PackageVersion Include="ModelContextProtocol" Version="2.4.0" />
   </ItemGroup>
 
   <ItemGroup Label="Security - Transitive Dependency Version Overrides">
@@ -228,7 +228,7 @@
     <!-- Client-grade document rendering for fund-ops deliverables (PDF via QuestPDF, XLSX via
          ClosedXML). Housed in Meridian.Documents so heavy OpenXML/rendering closures stay out of
          the core ledger assembly. -->
-    <PackageVersion Include="QuestPDF" Version="2025.7.4" />
+    <PackageVersion Include="QuestPDF" Version="2026.9.2" />
     <PackageVersion Include="ClosedXML" Version="0.105.1" />
 
     <!-- Microsoft.IdentityModel.JsonWebTokens / System.IdentityModel.Tokens.Jwt:

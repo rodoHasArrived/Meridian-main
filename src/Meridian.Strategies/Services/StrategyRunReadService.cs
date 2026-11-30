@@ -289,6 +289,7 @@ public sealed partial class StrategyRunReadService
             StrategyArtifactId = run.StrategyArtifactId,
             EvidenceLoop = BuildEvidenceLoop(run),
             ProviderProvenance = run.RunType == RunType.Backtest ? run.ProviderProvenance : null,
+            ExecutionAssumptions = BuildExecutionAssumptions(run),
             AcceptanceChecklist = BuildAcceptanceChecklist(run, promotionLookup, promotionTargetRun, scope)
         };
 
@@ -298,6 +299,44 @@ public sealed partial class StrategyRunReadService
             var summary = await BuildRunLedgerSummaryAsync(run, scope, ct, selected).ConfigureAwait(false);
             return (selected, summary);
         }
+    }
+
+    /// <summary>
+    /// Projects the run's execution-realism settings. Prefers the descriptor recorded with the run
+    /// and falls back to the retained backtest request, labelling which one was used.
+    /// </summary>
+    internal static StrategyRunExecutionAssumptionsDto? BuildExecutionAssumptions(StrategyRunEntry run)
+    {
+        ArgumentNullException.ThrowIfNull(run);
+        var origin = StrategyRunExecutionAssumptionsOrigin.Recorded;
+        var realism = run.ExecutionRealism;
+        if (realism is null)
+        {
+            if (run.Metrics?.Request is null)
+                return null;
+            realism = run.Metrics.Request.ToRealismDescriptor();
+            origin = StrategyRunExecutionAssumptionsOrigin.DerivedFromRequest;
+        }
+
+        return new StrategyRunExecutionAssumptionsDto(
+            origin,
+            realism.DefaultExecutionModel.ToString(),
+            realism.FillTiming.ToString(),
+            realism.FillConservatism.ToString(),
+            realism.CommissionKind.ToString(),
+            realism.CommissionRate,
+            realism.CommissionMinimum,
+            realism.CommissionMaximum == decimal.MaxValue ? null : realism.CommissionMaximum,
+            realism.SlippageBasisPoints,
+            realism.MaxParticipationRate,
+            realism.MarketImpactCoefficient,
+            realism.AdjustForCorporateActions,
+            realism.DelistingPolicy.ToString(),
+            realism.DelistingHaircutPercent,
+            realism.DelistingGraceDays,
+            realism.RiskFreeRate,
+            realism.AnnualMarginRate,
+            realism.AnnualShortRebateRate);
     }
 
     private static StrategyRunReplayProvenanceDto? BuildReplayProvenance(StrategyRunEntry run,

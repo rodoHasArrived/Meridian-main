@@ -310,6 +310,10 @@ public static class WorkstationServiceCollectionExtensions
                 sp.GetRequiredService<ILogger<JsonlStrategyDesignRepository>>()));
         services.TryAddSingleton<StrategyDesignService>();
         services.TryAddSingleton<ScopedStrategyDesignStore>();
+        services.TryAddSingleton(sp => new StrategyVersionDiffService(
+            sp.GetRequiredService<IStrategyRepository>(),
+            sp.GetRequiredService<Meridian.Strategies.Artifacts.StrategyArtifactRegistry>(),
+            sp.GetRequiredService<ScopedStrategyDesignStore>()));
         services.TryAddSingleton(sp => new DesignerBacktestService(
             ResolveConfigDataRoot(sp),
             sp.GetRequiredService<Func<BacktestRequest, BacktestEngine>>(),
@@ -841,6 +845,20 @@ public static class WorkstationServiceCollectionExtensions
         services.TryAddEnumerable(ServiceDescriptor.Scoped<
             Meridian.Application.SecurityMaster.ISecurityMasterRevisionPublishedHandler,
             Meridian.Application.SecurityMaster.ApprovedHistoricalIdentifierWindowHandler>());
+        // Order=7: applies an approved identifier change (ticker rename, CUSIP change) as a primary-
+        // identifier rotation through the same governed publication amender.
+        services.TryAddEnumerable(ServiceDescriptor.Scoped<
+            Meridian.Application.SecurityMaster.ISecurityMasterRevisionPublishedHandler,
+            Meridian.Application.SecurityMaster.ApprovedIdentifierChangeHandler>());
+        // Accepted SymbolChange/NameChange corporate actions open identifier-change proposals for an
+        // independent operator to approve (review Priority 2 step 2). Absent without a Security Master store.
+        services.TryAddScoped(sp => sp.GetService<Meridian.Storage.SecurityMaster.ISecurityMasterStore>() is { } routerStore
+            ? new Meridian.Application.SecurityMaster.CorporateActions.CorporateActionIdentifierChangeRouter(
+                sp.GetRequiredService<Meridian.Application.SecurityMaster.ISecurityMasterWorkbenchCommandService>(),
+                sp.GetRequiredService<Meridian.Application.SecurityMaster.ISecurityMasterRevisionStore>(),
+                routerStore,
+                sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<Meridian.Application.SecurityMaster.CorporateActions.CorporateActionIdentifierChangeRouter>>())
+            : null!);
         services.TryAddEnumerable(ServiceDescriptor.Scoped<
             Meridian.Application.SecurityMaster.ISecurityMasterRevisionPublishedHandler,
             Meridian.Application.SecurityMaster.Rebuild.SecurityProjectionRebuildHandler>());
@@ -1423,7 +1441,8 @@ public static class WorkstationServiceCollectionExtensions
                     ? null
                     : new DailyMarkToMarketService(
                         new RegisteredHistoricalCloseMarkPriceSource(providerRegistry),
-                        new LedgerMarkToMarketCarryingValueSource(journalStore)),
+                        new LedgerMarkToMarketCarryingValueSource(
+                            journalStore, sp.GetService<Meridian.Contracts.SecurityMaster.ISecurityResolver>())),
                 positionService,
                 sp.GetRequiredService<AutomatedJournalEvidencePolicy>(),
                 sp.GetService<IAutomatedJournalCapitalAccountReconciliationResolver>(),

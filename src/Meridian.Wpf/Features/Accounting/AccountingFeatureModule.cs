@@ -215,7 +215,8 @@ public sealed class AccountingFeatureModule : IDesktopFeatureModule
                     ? null
                     : new DailyMarkToMarketService(
                         new RegisteredHistoricalCloseMarkPriceSource(providerRegistry),
-                        new LedgerMarkToMarketCarryingValueSource(journalStore)),
+                        new LedgerMarkToMarketCarryingValueSource(
+                            journalStore, sp.GetService<Meridian.Contracts.SecurityMaster.ISecurityResolver>())),
                 sp.GetRequiredService<DailyValuationPositionService>(),
                 sp.GetRequiredService<AutomatedJournalEvidencePolicy>(),
                 sp.GetService<IAutomatedJournalCapitalAccountReconciliationResolver>(),

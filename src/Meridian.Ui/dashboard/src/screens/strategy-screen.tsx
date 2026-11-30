@@ -5,8 +5,10 @@ import { Histogram } from "@/components/charts";
 import { CompareToggle } from "@/components/charts/SelectionCompare";
 import { Sparkline } from "@/components/charts/Sparkline";
 import { StrategyRunParityPanel } from "./strategy-screen.parity";
+import { StrategyVersionDiffPanel } from "./strategy-screen.version-diff";
 import { StrategyReplayProvenance } from "./strategy-screen.replay-provenance";
 import { BiasDisclosurePanel } from "@/components/meridian/bias-disclosure-panel";
+import { RunExecutionAssumptionsPanel } from "@/components/meridian/run-execution-assumptions-panel";
 import { DetailFields } from "@/components/meridian/detail-pane";
 import { DetailRail } from "@/components/meridian/detail-rail";
 import { EntityLink } from "@/components/meridian/entity-inspector";
@@ -296,6 +298,7 @@ function StrategyScreenContent({ data, fundAccountId }: StrategyScreenProps) {
     openedDeepLinkRunId.current = requestedRunId;
     vm.openRunDetailById(requestedRunId);
   }, [requestedRunId, showRuns, vm.openRunDetailById, vm.runs]);
+  const selectedRunStrategyName = vm.runs.find((run) => run.id === vm.selectedRunDetail?.runId)?.strategyName ?? null;
 
   const runColumns = useMemo<TableWorkbenchColumn<StrategyRunTableRow>[]>(() => [
     {
@@ -1246,6 +1249,13 @@ function StrategyScreenContent({ data, fundAccountId }: StrategyScreenProps) {
               )}
             </section>
 
+            <StrategyVersionDiffPanel
+              runId={vm.selectedRunDetail.runId}
+              otherRuns={vm.runs
+                .filter((run) => run.id !== vm.selectedRunDetail?.runId && run.strategyName === selectedRunStrategyName)
+                .map((run) => ({ id: run.id, label: `${run.mode} run ${run.id}` }))}
+            />
+
             <TechnicalDetails
               label="Run references"
               description="Stable identifiers for support, audit, and API tracing."
@@ -1265,6 +1275,12 @@ function StrategyScreenContent({ data, fundAccountId }: StrategyScreenProps) {
               <div className={eyebrowClassName(vm.selectedRunDetail.notesLabel)}>{vm.selectedRunDetail.notesLabel}</div>
               <p className="mt-2 text-sm leading-6 text-muted-foreground">{vm.selectedRunDetail.notesText}</p>
             </section>
+
+            <RunExecutionAssumptionsPanel
+              assumptions={vm.selectedRunDetail.executionAssumptions}
+              loading={vm.selectedRunDetail.replayEvidenceLoading}
+              className="mt-4"
+            />
 
             <BiasDisclosurePanel disclosure={vm.selectedRunDetail.biasDisclosure} className="mt-4" />
           </DialogContent>

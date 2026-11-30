@@ -333,8 +333,8 @@ module SecurityMaster =
             []
             @ requireNotBlank "deposit_type_required" "DepositType" (moduleString (modules.Issuer |> Option.bind (fun i -> i.IssuerProgram)))
             @ requireNotBlank "deposit_institution_required" "InstitutionName" (moduleString (modules.Issuer |> Option.bind (fun i -> i.InstitutionName)))
-            @ require (couponRate |> Option.forall (fun rate -> rate >= 0m))
-                (error "deposit_interest_rate_invalid" "Deposit InterestRate must be zero or greater when present.")
+            // InterestRate is signed (negative-rate deposits are legal; owner decision of 2026-11-29).
+            // The application validator flags a negative rate as a Warning for review.
         | "MoneyMarketFund" ->
             []
             @ require (modules.Fund |> Option.bind (fun f -> f.WeightedAverageMaturityDays) |> Option.forall (fun days -> days >= 0))
@@ -359,8 +359,7 @@ module SecurityMaster =
             @ requireNotBlank "repo_counterparty_required" "Counterparty" (moduleString (modules.Financing |> Option.bind (fun f -> f.Counterparty)))
             @ requireOrderedWhenBoth (modules.Financing |> Option.bind (fun f -> f.OpenDate)) (modules.Financing |> Option.bind (fun f -> f.CloseDate))
                 (error "repo_date_range_invalid" "Repo StartDate must be on or before EndDate.")
-            @ require (yieldRate |> Option.forall (fun rate -> rate >= 0m))
-                (error "repo_rate_invalid" "Repo RepoRate must be zero or greater when present.")
+            // RepoRate is signed (repo specials trade below zero; owner decision of 2026-11-29).
             @ require (modules.Financing |> Option.bind (fun f -> f.Haircut) |> Option.forall (fun haircut -> haircut >= 0m))
                 (error "repo_haircut_invalid" "Repo Haircut must be zero or greater when present.")
         | "CashSweep" ->
@@ -368,8 +367,7 @@ module SecurityMaster =
             @ requireNotBlank "cash_sweep_program_required" "ProgramName" (moduleString (modules.Sweep |> Option.bind (fun s -> s.ProgramName)))
             @ requireNotBlank "cash_sweep_vehicle_required" "SweepVehicleType"
                 (moduleString (modules.Sweep |> Option.bind (fun s -> s.SweepVehicleType) |> Option.map SweepVehicle.label))
-            @ require (yieldRate |> Option.forall (fun rate -> rate >= 0m))
-                (error "cash_sweep_yield_rate_invalid" "CashSweep YieldRate must be zero or greater when present.")
+            // YieldRate is signed (negative-yield sweep vehicles; owner decision of 2026-11-29).
         | "StructuredCredit" ->
             let structured = modules.StructuredProduct
             let factorEntries = structured |> Option.map (fun s -> s.FactorScheduleEntries) |> Option.defaultValue []
@@ -573,8 +571,8 @@ module SecurityMaster =
                 (error "structured_note_denomination_invalid" "StructuredNote Denomination must be greater than zero when present.")
             @ requireNotBlank "structured_note_underlying_required" "UnderlyingDescription"
                 (modules.StructuredPayoff |> Option.map (fun payoff -> payoff.UnderlyingDescription) |> Option.defaultValue String.Empty)
-            @ require (modules.StructuredPayoff |> Option.bind (fun payoff -> payoff.PrincipalProtectionPct) |> Option.forall (fun pct -> pct >= 0m && pct <= 1m))
-                (error "structured_note_protection_invalid" "StructuredNote PrincipalProtectionPct must be between 0 and 1 when present.")
+            @ require (modules.StructuredPayoff |> Option.bind (fun payoff -> payoff.PrincipalProtectionPct) |> Option.forall (fun pct -> pct >= 0m))
+                (error "structured_note_protection_invalid" "StructuredNote PrincipalProtectionPct must be zero or greater when present (1 = fully protected; above 1 is allowed).")
             @ require (modules.StructuredPayoff |> Option.bind (fun payoff -> payoff.ParticipationRate) |> Option.forall (fun rate -> rate >= 0m))
                 (error "structured_note_participation_invalid" "StructuredNote ParticipationRate must be zero or greater when present.")
             @ require (modules.StructuredPayoff |> Option.bind (fun payoff -> payoff.ReturnCap) |> Option.forall (fun cap -> cap >= 0m))
@@ -759,11 +757,33 @@ module SecurityMaster =
         @ validateActiveIdentifierSet command.Identifiers command.EffectiveFrom
 
     let private validateAmend (current: SecurityMasterRecord) (command: AmendTerms) (nextIdentifiers: Identifier list) =
-        let primaryToExpire =
-            nextIdentifiers
-            |> List.filter (fun identifier -> identifier.IsPrimary)
-            |> List.exists (fun identifier ->
-                identifier.ValidTo = Some command.EffectiveFrom)
+        // Only primaries this command closes count: one already closed by an earlier amend at the
+        // same instant (a prior rotation) carries ValidTo = EffectiveFrom too, but is not expired here.
+        let expiringPrimaries =
+            current.Identifiers
+            |> List.filter (fun identifier ->
+                identifier.IsPrimary
+                && (identifier.ValidTo.IsNone || identifier.ValidTo.Value > command.EffectiveFrom)
+                && command.IdentifiersToExpire |> List.exists (SecurityIdentifier.sameIdentity identifier))
+
+        // Primary-identifier rotation (integrity plan slice 2a): a primary may close at
+        // EffectiveFrom only when the same command opens exactly one primary of the same kind at
+        // that instant, so the security never has a gap or an overlap in its primary identity and
+        // keeps the same SecurityId (a ticker change such as ABC -> XYZ). Any other primary expiry
+        // through TermsAmended is still refused.
+        let replacementPrimaries (kind: IdentifierKind) =
+            command.IdentifiersToAdd
+            |> List.filter (fun identifier ->
+                identifier.IsPrimary
+                && identifier.Kind = kind
+                && identifier.ValidFrom = command.EffectiveFrom
+                && identifier.ValidTo.IsNone)
+
+        let primaryExpiryIsRotation =
+            match expiringPrimaries with
+            | [] -> true
+            | [ expiring ] -> (replacementPrimaries expiring.Kind |> List.length) = 1
+            | _ -> false
 
         []
         @ require (current.SecurityId = command.SecurityId)
@@ -774,8 +794,10 @@ module SecurityMaster =
             (error "security_inactive" "Inactive securities cannot be amended.")
         @ require (command.EffectiveFrom >= current.EffectiveFrom)
             (error "amend_effective_from_invalid" "AmendTerms.EffectiveFrom cannot be earlier than the security EffectiveFrom.")
-        @ require (not primaryToExpire)
-            (error "primary_identifier_expiry_forbidden" "Primary identifiers cannot be expired through TermsAmended.")
+        @ require primaryExpiryIsRotation
+            (error
+                "primary_identifier_expiry_forbidden"
+                "A primary identifier can be expired through TermsAmended only by rotating it: the same command must add exactly one primary of the same kind valid from EffectiveFrom.")
         @ (command.Common |> Option.map validateCommonTerms |> Option.defaultValue [])
         @ validateProvenance command.Provenance
         @ (command.Kind |> Option.map validateKind |> Option.defaultValue [])
@@ -835,12 +857,12 @@ module SecurityMaster =
               "bond_inflation_real_rate_invalid"; "bond_inflation_index_required"; "bond_inflation_index_values_invalid" ]
             "OtherSecurity", [ "other_security_category_required"; "other_security_securitized_noncanonical" ]
             "CertificateOfDeposit", [ "required_module_value_missing"; "cd_issuer_required"; "cd_coupon_invalid"; "cd_callable_date_invalid" ]
-            "Deposit", [ "deposit_type_required"; "deposit_institution_required"; "deposit_interest_rate_invalid" ]
+            "Deposit", [ "deposit_type_required"; "deposit_institution_required" ]
             "MoneyMarketFund", [ "mmf_wam_invalid" ]
             "CommercialPaper", [ "required_module_value_missing"; "commercial_paper_issuer_required"; "commercial_paper_discount_rate_invalid" ]
             "TreasuryBill", [ "required_module_value_missing"; "treasury_bill_auction_date_invalid"; "treasury_bill_discount_rate_invalid" ]
-            "Repo", [ "required_module_value_missing"; "repo_counterparty_required"; "repo_date_range_invalid"; "repo_rate_invalid"; "repo_haircut_invalid" ]
-            "CashSweep", [ "cash_sweep_program_required"; "cash_sweep_vehicle_required"; "cash_sweep_yield_rate_invalid" ]
+            "Repo", [ "required_module_value_missing"; "repo_counterparty_required"; "repo_date_range_invalid"; "repo_haircut_invalid" ]
+            "CashSweep", [ "cash_sweep_program_required"; "cash_sweep_vehicle_required" ]
             "StructuredCredit",
             [ "structured_credit_tranche_required"; "structured_credit_collateral_required"
               "structured_credit_original_face_invalid"; "structured_credit_current_factor_invalid"

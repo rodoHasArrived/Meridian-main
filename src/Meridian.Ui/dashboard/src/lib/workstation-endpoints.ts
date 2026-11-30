@@ -1156,6 +1156,10 @@ export function workstationRunReviewPacketEndpoint(runId: string, fundAccountId?
   return `${routeWithParam(UI_API_ROUTES.RunsReviewPacket, "runId", runId)}${queryString({ fundAccountId })}`;
 }
 
+export function workstationRunStrategyVersionDiffEndpoint(runId: string, againstRunId?: string | null): string {
+  return `${routeWithParam(UI_API_ROUTES.RunsStrategyVersionDiff, "runId", runId)}${queryString({ againstRunId: againstRunId ?? undefined })}`;
+}
+
 export function workstationRunReconciliationEndpoint(runId: string): string {
   return routeWithParam(UI_API_ROUTES.RunsReconciliation, "runId", runId);
 }
