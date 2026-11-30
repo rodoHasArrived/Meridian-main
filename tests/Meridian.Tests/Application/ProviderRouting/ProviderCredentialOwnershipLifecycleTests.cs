@@ -7,7 +7,7 @@ using Meridian.Core.Config;
 using Meridian.DataIntegration.Credentials;
 using Meridian.Infrastructure.Adapters.Alpaca;
 using Meridian.Infrastructure.Adapters.Core;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Tests.Application.ProviderRouting;
 
@@ -27,10 +27,10 @@ public sealed class ProviderCredentialOwnershipLifecycleTests : IDisposable
         foreach (var owner in new[] { OwnerA, OwnerB })
             (await setup.ConfigureForConnectionAsync(SetupRequest(owner.ExternalAccountId), owner.ConnectionId,
                 owner.TenantId, "operator")).Success.Should().BeTrue();
-        var fallback = new Mock<IProviderCredentialResolver>(MockBehavior.Strict);
+        var fallback = Substitute.For<IProviderCredentialResolver>();
         var runtime = new ProviderRuntimeCredentialService(Config, vault);
         await runtime.BindAsync("alpaca", OwnerA.ConnectionId, OwnerA.TenantId);
-        var selected = new StoredProviderCredentialResolver(vault, fallback.Object, Config);
+        var selected = new StoredProviderCredentialResolver(vault, fallback, Config);
         selected.CreateContext(typeof(AlpacaHistoricalDataProvider)).Get("ALPACA_KEY_ID").Should().Be("account-a-key");
         var foreignSelection = () => runtime.BindAsync("alpaca", OwnerB.ConnectionId, OwnerB.TenantId);
         await foreignSelection.Should().ThrowAsync<UnauthorizedAccessException>();
@@ -53,10 +53,10 @@ public sealed class ProviderCredentialOwnershipLifecycleTests : IDisposable
 
         // Reconstruct the vault and all credential consumers, as setup and execution do on restart.
         vault = new FileProviderCredentialStore(_root);
-        selected = new StoredProviderCredentialResolver(vault, fallback.Object, Config);
+        selected = new StoredProviderCredentialResolver(vault, fallback, Config);
         selected.CreateContext(typeof(AlpacaHistoricalDataProvider)).Get("ALPACA_KEY_ID").Should().Be("rotated-a");
         (await vault.ReadScopedAsync("alpaca", OwnerB))!.CredentialGeneration.Should().Be(otherBefore.CredentialGeneration);
-        new StoredProviderCredentialResolver(vault, fallback.Object, OwnerB)
+        new StoredProviderCredentialResolver(vault, fallback, OwnerB)
             .CreateContext(typeof(AlpacaHistoricalDataProvider)).Get("ALPACA_KEY_ID").Should().Be("account-b-key");
         await vault.DeleteScopedAsync("alpaca", OwnerA, "operator");
         selected.CreateContext(typeof(AlpacaHistoricalDataProvider)).IsConfigured("ALPACA_KEY_ID").Should().BeFalse();
@@ -64,7 +64,7 @@ public sealed class ProviderCredentialOwnershipLifecycleTests : IDisposable
         Action removedSelection = () => selected.CreateContext(typeof(AlpacaHistoricalDataProvider));
         removedSelection.Should().Throw<UnauthorizedAccessException>();
         (await vault.ReadScopedAsync("alpaca", OwnerB))!.Get("KeyId").Should().Be("account-b-key");
-        fallback.VerifyNoOtherCalls();
+        fallback.ReceivedCalls().Should().BeEmpty();
     }
 
     [Theory]
@@ -84,7 +84,7 @@ public sealed class ProviderCredentialOwnershipLifecycleTests : IDisposable
         await vault.SaveScopedAsync(Credentials("replacement") with { Environment = environment }, replacement);
 
         Action resolve = () => new StoredProviderCredentialResolver(new FileProviderCredentialStore(_root),
-            new Mock<IProviderCredentialResolver>(MockBehavior.Strict).Object, Config)
+            Substitute.For<IProviderCredentialResolver>(), Config)
             .CreateContext(typeof(AlpacaHistoricalDataProvider));
         resolve.Should().Throw<InvalidDataException>().WithMessage("*Bind the current connection explicitly*");
         await new ProviderRuntimeCredentialService(Config, vault).BindAsync("alpaca", OwnerA.ConnectionId, OwnerA.TenantId);
@@ -103,11 +103,11 @@ public sealed class ProviderCredentialOwnershipLifecycleTests : IDisposable
                 RuntimeCredentials = [new("alpaca", OwnerA.TenantId, OwnerA.ConnectionId)]
             }
         });
-        var vault = new Mock<IScopedProviderCredentialStore>(MockBehavior.Strict);
-        var resolver = new StoredProviderCredentialResolver(vault.Object, new EnvironmentCredentialResolver(), Config);
+        var vault = Substitute.For<IScopedProviderCredentialStore>();
+        var resolver = new StoredProviderCredentialResolver(vault, new EnvironmentCredentialResolver(), Config);
         Action resolve = () => resolver.CreateContext(typeof(AlpacaHistoricalDataProvider));
         resolve.Should().Throw<InvalidDataException>();
-        vault.VerifyNoOtherCalls();
+        vault.ReceivedCalls().Should().BeEmpty();
     }
 
     [Theory]

@@ -1,95 +1,92 @@
 using FluentAssertions;
 using Meridian.Storage.Archival;
-using Meridian.Tests.Infrastructure;
 using Xunit;
 
 namespace Meridian.Tests.Storage;
 
 /// <summary>
-/// The WAL does not build on a directory entry it could not make durable: a segment whose entry
-/// failed to sync is not written to, and a segment is not deleted on the strength of an archive
-/// whose entry failed to sync.
+/// WAL steps that acknowledge records or delete the only other copy use the strict directory
+/// sync, so an unconfirmed directory entry fails that step instead of passing silently.
 /// </summary>
-public sealed class WriteAheadLogDirectorySyncTests : TempDirectoryAsyncTestBase
+public sealed class WriteAheadLogDirectorySyncTests : IDisposable
 {
-    private const int Eio = 5;
+    private readonly string _walDir = Path.Combine(Path.GetTempPath(), $"meridian-wal-dirsync-{Guid.NewGuid():N}");
 
-    [Fact]
-    public async Task InitializeAsync_SegmentEntryCannotBeMadeDurable_Throws()
+    public void Dispose()
     {
-        AtomicFileWriter.DirectorySyncFault.Value = _ => Eio;
-        await using var wal = new WriteAheadLog(TestDataRoot, new WalOptions { SyncMode = WalSyncMode.EveryWrite });
-
-        var act = () => wal.InitializeAsync();
-
-        await act.Should().ThrowAsync<IOException>();
+        AtomicFileWriter.DirectorySyncFaultInjector.Value = null;
+        try
+        {
+            Directory.Delete(_walDir, recursive: true);
+        }
+        catch (IOException)
+        {
+            // Best effort.
+        }
     }
 
     [Fact]
-    public async Task Rotation_SegmentEntryCannotBeMadeDurable_FailsTheAppendThenRecoversEveryRecord()
+    public async Task InitializeAsync_SegmentDirectoryCannotBeSynced_FailsInsteadOfAcceptingWrites()
     {
-        var failing = false;
-        AtomicFileWriter.DirectorySyncFault.Value = _ => failing ? Eio : null;
-        await using (var wal = new WriteAheadLog(TestDataRoot, new WalOptions
+        AtomicFileWriter.DirectorySyncFaultInjector.Value = dir => dir == _walDir ? ("fsync", 5) : null;
+        await using (var wal = new WriteAheadLog(_walDir))
         {
-            SyncMode = WalSyncMode.EveryWrite,
-            MaxWalFileSizeBytes = 1
-        }))
-        {
-            await wal.InitializeAsync();
-            await wal.AppendAsync(new { Index = 1 }, "trade");
-
-            failing = true;
-            var act = () => wal.AppendAsync(new { Index = 2 }, "trade");
-            await act.Should().ThrowAsync<IOException>();
-
-            // The disk recovers: the writer abandons the untrusted segment and carries on.
-            failing = false;
-            await wal.AppendAsync(new { Index = 3 }, "trade");
-            await wal.FlushAsync();
+            var initialize = () => wal.InitializeAsync();
+            await initialize.Should().ThrowAsync<DirectorySyncException>();
         }
 
-        await using var recovered = new WriteAheadLog(TestDataRoot, new WalOptions { SyncMode = WalSyncMode.NoSync });
+        AtomicFileWriter.DirectorySyncFaultInjector.Value = null;
+        await using var recovered = new WriteAheadLog(_walDir);
         await recovered.InitializeAsync();
-        var sequences = new List<long>();
-        await foreach (var record in recovered.GetUncommittedRecordsAsync())
-            sequences.Add(record.Sequence);
-
-        sequences.Should().OnlyHaveUniqueItems();
-        sequences.Should().Contain(1, "the record acknowledged before the failure must survive");
-        sequences.Should().HaveCountGreaterThanOrEqualTo(2, "the record appended after recovery must survive too");
+        (await recovered.AppendAsync("after", "Trade")).Sequence.Should().Be(1);
     }
 
     [Fact]
-    public async Task TruncateAsync_ArchiveEntryCannotBeMadeDurable_KeepsTheWalSegment()
+    public async Task Rotation_NewSegmentCannotBeSynced_FaultsAndTheRetryKeepsEveryRecord()
     {
-        var archiveDirectory = Path.Combine(TestDataRoot, "archive");
-        var failing = false;
-        AtomicFileWriter.DirectorySyncFault.Value = directory =>
-            failing && string.Equals(directory, archiveDirectory, StringComparison.Ordinal) ? Eio : null;
-        await using var wal = new WriteAheadLog(TestDataRoot, new WalOptions
+        await using var wal = new WriteAheadLog(_walDir, new WalOptions
+        {
+            SyncMode = WalSyncMode.EveryWrite,
+            MaxWalFileSizeBytes = 1, // every append rotates
+        });
+        await wal.InitializeAsync();
+        await wal.AppendAsync("first", "Trade");
+
+        AtomicFileWriter.DirectorySyncFaultInjector.Value = dir => dir == _walDir ? ("fsync", 5) : null;
+        var append = () => wal.AppendAsync("second", "Trade");
+        await append.Should().ThrowAsync<Exception>("an unconfirmed segment entry must not acknowledge records");
+
+        AtomicFileWriter.DirectorySyncFaultInjector.Value = null;
+        await wal.AppendAsync("second", "Trade");
+
+        var payloads = new List<string>();
+        await foreach (var record in wal.GetUncommittedRecordsAsync())
+            payloads.Add(record.DeserializePayload<string>()!);
+        payloads.Should().Equal("first", "second");
+    }
+
+    [Fact]
+    public async Task TruncateAsync_ArchiveDirectoryCannotBeSynced_KeepsTheOriginalSegment()
+    {
+        // Every append rotates, so the committed record's segment is closed and truncatable.
+        await using var wal = new WriteAheadLog(_walDir, new WalOptions
         {
             SyncMode = WalSyncMode.EveryWrite,
             MaxWalFileSizeBytes = 1,
-            ArchiveAfterTruncate = true
         });
         await wal.InitializeAsync();
-        var first = await wal.AppendAsync(new { Index = 1 }, "trade");
-        await wal.AppendAsync(new { Index = 2 }, "trade");
-        await wal.FlushAsync();
-        await wal.CommitAsync(first.Sequence);
-        var segmentsBefore = Directory.GetFiles(TestDataRoot, "*.wal").Length;
+        var record = await wal.AppendAsync("payload", "Trade");
+        await wal.AppendAsync("later", "Trade");
+        await wal.CommitAsync(record.Sequence);
+        var segmentsBefore = Directory.GetFiles(_walDir, "*.wal");
+        segmentsBefore.Length.Should().BeGreaterThan(1);
 
-        failing = true;
-        await wal.TruncateAsync(first.Sequence);
+        var archiveDir = Path.Combine(_walDir, "archive");
+        AtomicFileWriter.DirectorySyncFaultInjector.Value = dir => dir == archiveDir ? ("fsync", 5) : null;
+        var truncate = () => wal.TruncateAsync(record.Sequence);
+        await truncate.Should().ThrowAsync<DirectorySyncException>();
 
-        Directory.GetFiles(TestDataRoot, "*.wal").Should().HaveCount(segmentsBefore,
-            "a segment must not be deleted while its archive may not survive power loss");
-
-        failing = false;
-        await wal.TruncateAsync(first.Sequence);
-
-        Directory.GetFiles(TestDataRoot, "*.wal").Length.Should().BeLessThan(segmentsBefore,
-            "once the archive can be made durable the committed segment is removed");
+        Directory.GetFiles(_walDir, "*.wal").Should().BeEquivalentTo(segmentsBefore,
+            "a segment is never deleted while its archive copy is unconfirmed");
     }
 }

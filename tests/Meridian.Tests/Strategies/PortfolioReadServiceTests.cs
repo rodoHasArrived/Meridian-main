@@ -6,7 +6,7 @@ using Meridian.Contracts.Workstation;
 using Meridian.Ledger;
 using Meridian.Strategies.Models;
 using Meridian.Strategies.Services;
-using Moq;
+using NSubstitute;
 using Xunit;
 
 using LedgerImpl = Meridian.Ledger.Ledger;
@@ -99,6 +99,31 @@ public sealed class PortfolioReadServiceTests
         // Financing = TotalMarginInterest - TotalShortRebates (from BacktestMetrics)
         // The helper builds with TotalMarginInterest=50m, TotalShortRebates=15m → net 35m
         summary!.Financing.Should().Be(35m);
+    }
+
+    [Fact]
+    public void BuildSummary_UnavailableFinancingCoverage_ReportsNullFinancing_NotAMeasuredZero()
+    {
+        var entry = BuildCompletedRun(
+            finalEquity: 105_000m,
+            realizedPnl: 4_000m,
+            unrealizedPnl: 1_000m);
+        entry = entry with
+        {
+            Metrics = entry.Metrics! with
+            {
+                EngineMetadata = new BacktestEngineMetadata("BrokerPaper")
+                {
+                    FinancingCoverageStatus = BacktestFinancingCoverageStatuses.Unavailable
+                }
+            }
+        };
+
+        var summary = new PortfolioReadService().BuildSummary(entry);
+
+        summary.Should().NotBeNull();
+        summary!.Financing.Should().BeNull("the stored margin interest is a placeholder when coverage is unavailable");
+        summary.FinancingCoverageStatus.Should().Be(BacktestFinancingCoverageStatuses.Unavailable);
     }
 
     [Fact]
@@ -202,12 +227,11 @@ public sealed class PortfolioReadServiceTests
             Status: SecurityStatusDto.Active,
             PrimaryIdentifier: "AAPL");
 
-        var lookup = new Mock<ISecurityReferenceLookup>();
-        lookup
-            .Setup(l => l.GetBySymbolAsync("AAPL", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(reference);
+        var lookup = Substitute.For<ISecurityReferenceLookup>();
+        lookup.GetBySymbolAsync("AAPL", Arg.Any<CancellationToken>())
+            .Returns(reference);
 
-        var service = new PortfolioReadService(lookup.Object);
+        var service = new PortfolioReadService(lookup);
         var summary = await service.BuildSummaryAsync(entry);
 
         summary.Should().NotBeNull();
@@ -225,12 +249,11 @@ public sealed class PortfolioReadServiceTests
             realizedPnl: 10_000m,
             unrealizedPnl: 5_000m);
 
-        var lookup = new Mock<ISecurityReferenceLookup>();
-        lookup
-            .Setup(l => l.GetBySymbolAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((WorkstationSecurityReference?)null);
+        var lookup = Substitute.For<ISecurityReferenceLookup>();
+        lookup.GetBySymbolAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns((WorkstationSecurityReference?)null);
 
-        var service = new PortfolioReadService(lookup.Object);
+        var service = new PortfolioReadService(lookup);
         var summary = await service.BuildSummaryAsync(entry);
 
         summary.Should().NotBeNull();
@@ -254,15 +277,13 @@ public sealed class PortfolioReadServiceTests
             Status: SecurityStatusDto.Active,
             PrimaryIdentifier: "AAPL");
 
-        var lookup = new Mock<ISecurityReferenceLookup>();
-        lookup
-            .Setup(l => l.GetBySymbolAsync("AAPL", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(reference);
-        lookup
-            .Setup(l => l.GetBySymbolAsync("MSFT", It.IsAny<CancellationToken>()))
-            .ReturnsAsync((WorkstationSecurityReference?)null);
+        var lookup = Substitute.For<ISecurityReferenceLookup>();
+        lookup.GetBySymbolAsync("AAPL", Arg.Any<CancellationToken>())
+            .Returns(reference);
+        lookup.GetBySymbolAsync("MSFT", Arg.Any<CancellationToken>())
+            .Returns((WorkstationSecurityReference?)null);
 
-        var service = new PortfolioReadService(lookup.Object);
+        var service = new PortfolioReadService(lookup);
         var summary = await service.BuildSummaryAsync(entry);
 
         summary.Should().NotBeNull();
@@ -300,17 +321,16 @@ public sealed class PortfolioReadServiceTests
             Status: SecurityStatusDto.Active,
             PrimaryIdentifier: "AAPL");
 
-        var lookup = new Mock<ISecurityReferenceLookup>();
-        lookup
-            .Setup(l => l.GetByCanonicalAsync(
-                It.Is<SecurityReferenceLookupRequest>(r =>
+        var lookup = Substitute.For<ISecurityReferenceLookup>();
+        lookup.GetByCanonicalAsync(
+                Arg.Is<SecurityReferenceLookupRequest>(r =>
                     r.Symbol == "AAPL"
                     && r.SecurityId == expectedSecurityId
                     && r.Source == "ledger-metadata-security-id"),
-                It.IsAny<CancellationToken>()))
-            .ReturnsAsync(resolved);
+                Arg.Any<CancellationToken>())
+            .Returns(resolved);
 
-        var service = new PortfolioReadService(lookup.Object);
+        var service = new PortfolioReadService(lookup);
         var summary = await service.BuildSummaryAsync(entry);
 
         summary.Should().NotBeNull();
@@ -330,15 +350,13 @@ public sealed class PortfolioReadServiceTests
             Status: SecurityStatusDto.Active,
             PrimaryIdentifier: "AAPL");
 
-        var lookup = new Mock<ISecurityReferenceLookup>();
-        lookup
-            .Setup(l => l.GetByCanonicalAsync(It.IsAny<SecurityReferenceLookupRequest>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((WorkstationSecurityReference?)null);
-        lookup
-            .Setup(l => l.GetBySymbolAsync("AAPL", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(fallback);
+        var lookup = Substitute.For<ISecurityReferenceLookup>();
+        lookup.GetByCanonicalAsync(Arg.Any<SecurityReferenceLookupRequest>(), Arg.Any<CancellationToken>())
+            .Returns((WorkstationSecurityReference?)null);
+        lookup.GetBySymbolAsync("AAPL", Arg.Any<CancellationToken>())
+            .Returns(fallback);
 
-        var service = new PortfolioReadService(lookup.Object);
+        var service = new PortfolioReadService(lookup);
         var summary = await service.BuildSummaryAsync(entry);
 
         summary.Should().NotBeNull();

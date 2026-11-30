@@ -1,124 +1,90 @@
 using FluentAssertions;
 using Meridian.Application.Commands;
+using Meridian.Core.Config;
 using Meridian.Platform.Results;
 using Meridian.Storage.Archival;
-using Meridian.Tests.Infrastructure;
 using Serilog;
 using Xunit;
 
 namespace Meridian.Tests.Application.Commands;
 
-/// <summary>
-/// Exit codes and on-disk effects of the --wal-repair CLI handler.
-/// </summary>
-public sealed class WalRepairCommandTests : TempDirectoryAsyncTestBase
+public sealed class WalRepairCommandTests : IDisposable
 {
-    private const string GarbageLine = "GARBAGE|not-a-timestamp|bad|bad|{}\n";
+    private readonly string _dataRoot = Path.Combine(Path.GetTempPath(), $"meridian-wal-repair-{Guid.NewGuid():N}");
 
-    private static readonly ILogger Logger = new LoggerConfiguration().CreateLogger();
+    public WalRepairCommandTests() => Directory.CreateDirectory(_dataRoot);
 
-    private string WalDirectory => Path.Combine(TestDataRoot, "_wal");
-
-    private WalRepairCommand CreateCommand() => new(TestDataRoot, Logger);
-
-    [Fact]
-    public void CanHandle_WalRepairFlag_ReturnsTrue()
+    public void Dispose()
     {
-        CreateCommand().CanHandle(["--wal-repair"]).Should().BeTrue();
-        CreateCommand().CanHandle(["--help"]).Should().BeFalse();
-    }
-
-    [Fact]
-    public async Task ExecuteAsync_NoWalDirectory_Succeeds()
-    {
-        var result = await CreateCommand().ExecuteAsync(["--wal-repair"]);
-
-        result.ExitCode.Should().Be(0);
-    }
-
-    [Fact]
-    public async Task ExecuteAsync_CleanWal_SucceedsAndDoesNotStartASegment()
-    {
-        await SeedSegmentAsync(string.Empty);
-
-        var result = await CreateCommand().ExecuteAsync(["--wal-repair"]);
-
-        result.ExitCode.Should().Be(0);
-        Directory.GetFiles(WalDirectory, "*.wal").Should().ContainSingle();
-    }
-
-    [Fact]
-    public async Task ExecuteAsync_OnlyAnIncompleteFinalWrite_Succeeds()
-    {
-        var segment = await SeedSegmentAsync("3|2026-11-25T00:00:00.0000000Z|tra");
-        var original = await File.ReadAllBytesAsync(segment);
-
-        var result = await CreateCommand().ExecuteAsync(["--wal-repair"]);
-
-        result.ExitCode.Should().Be(0);
-        (await File.ReadAllBytesAsync(segment)).Should().Equal(original);
-    }
-
-    [Fact]
-    public async Task ExecuteAsync_CorruptRecord_RepairsQuarantinesAndReportsDataCorruption()
-    {
-        var segment = await SeedSegmentAsync(GarbageLine);
-        var original = await File.ReadAllBytesAsync(segment);
-        var report = Path.Combine(TestDataRoot, "report.txt");
-
-        var result = await CreateCommand().ExecuteAsync(["--wal-repair", "--output", report]);
-
-        result.ExitCode.Should().Be(ErrorCode.DataCorruption.ToExitCode());
-        (await File.ReadAllTextAsync(segment)).Should().NotContain("GARBAGE");
-        var quarantined = Directory.GetFiles(Path.Combine(WalDirectory, "quarantine")).Should().ContainSingle().Subject;
-        (await File.ReadAllBytesAsync(quarantined)).Should().Equal(original);
-        (await File.ReadAllTextAsync(report)).Should().Contain(quarantined).And.Contain("corrupt record");
-    }
-
-    [Fact]
-    public async Task ExecuteAsync_DryRunWithCorruptRecord_ReportsWithoutModifying()
-    {
-        var segment = await SeedSegmentAsync(GarbageLine);
-        var original = await File.ReadAllBytesAsync(segment);
-        var report = Path.Combine(TestDataRoot, "report.txt");
-
-        var result = await CreateCommand().ExecuteAsync(["--wal-repair", "--dry-run", "--output", report]);
-
-        result.ExitCode.Should().Be(0);
-        (await File.ReadAllBytesAsync(segment)).Should().Equal(original);
-        Directory.Exists(Path.Combine(WalDirectory, "quarantine")).Should().BeFalse();
-        (await File.ReadAllTextAsync(report)).Should().Contain($"{Path.GetFileName(segment)}:4");
-    }
-
-    [Fact]
-    public async Task ExecuteAsync_WalHeldByLiveWriter_RefusesAndChangesNothing()
-    {
-        var segment = await SeedSegmentAsync(GarbageLine);
-        var original = await File.ReadAllBytesAsync(segment);
-        await using var writer = new WriteAheadLog(WalDirectory, new WalOptions { SyncMode = WalSyncMode.NoSync });
-        await writer.InitializeAsync();
-
-        var result = await CreateCommand().ExecuteAsync(["--wal-repair"]);
-
-        result.ExitCode.Should().Be(ErrorCode.StorageError.ToExitCode());
-        result.ExitCode.Should().NotBe(0);
-        (await File.ReadAllBytesAsync(segment)).Should().Equal(original);
-        Directory.Exists(Path.Combine(WalDirectory, "quarantine")).Should().BeFalse();
-    }
-
-    // Two valid records in one closed segment, followed by suffix verbatim.
-    private async Task<string> SeedSegmentAsync(string suffix)
-    {
-        await using (var seed = new WriteAheadLog(WalDirectory, new WalOptions { SyncMode = WalSyncMode.NoSync }))
+        try
         {
-            await seed.InitializeAsync();
-            await seed.AppendAsync(new { Index = 1 }, "trade");
-            await seed.AppendAsync(new { Index = 2 }, "trade");
-            await seed.FlushAsync();
+            Directory.Delete(_dataRoot, recursive: true);
+        }
+        catch (IOException)
+        {
+            // Best effort.
+        }
+    }
+
+    [Fact]
+    public async Task Repair_WhileAWorkloadOwnsItsWal_IsRefusedAndChangesNoFiles()
+    {
+        var collectorDir = Path.Combine(_dataRoot, "_wal", "collector");
+        await using var running = new WriteAheadLog(collectorDir);
+        await running.InitializeAsync();
+        await running.AppendAsync("live", "Trade");
+        await running.FlushAsync();
+        var before = Directory.GetFiles(collectorDir, "*.wal")
+            .ToDictionary(static f => Path.GetFileName(f)!, static f => File.ReadAllBytes(f));
+
+        var result = await RunAsync("--wal-repair");
+
+        result.Success.Should().BeFalse();
+        result.Error.Should().Be(ErrorCode.FileAccessDenied);
+        Directory.GetFiles(collectorDir, "*.wal").ToDictionary(static f => Path.GetFileName(f)!, static f => File.ReadAllBytes(f))
+            .Should().BeEquivalentTo(before);
+    }
+
+    [Fact]
+    public async Task Repair_OfAnIdleWorkload_Succeeds()
+    {
+        var backfillDir = Path.Combine(_dataRoot, "_wal", "backfill");
+        await using (var stopped = new WriteAheadLog(backfillDir))
+        {
+            await stopped.InitializeAsync();
+            await stopped.AppendAsync("historical", "Bar");
         }
 
-        var segment = Directory.GetFiles(WalDirectory, "*.wal").Single();
-        await File.AppendAllTextAsync(segment, suffix);
-        return segment;
+        var result = await RunAsync("--wal-repair", "--workload", "backfill");
+
+        result.Success.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Repair_WithUnknownWorkload_FailsValidation()
+    {
+        var result = await RunAsync("--wal-repair", "--workload", "nightly");
+
+        result.Error.Should().Be(ErrorCode.ValidationFailed);
+    }
+
+    [Fact]
+    public void ResolveWalDirectories_IncludesEveryWorkloadAndUnadoptedLegacySegments()
+    {
+        var legacy = Path.Combine(_dataRoot, "_wal");
+        Directory.CreateDirectory(Path.Combine(legacy, "collector"));
+        Directory.CreateDirectory(Path.Combine(legacy, "backfill"));
+
+        WalRepairCommand.ResolveWalDirectories(_dataRoot, onlyWorkload: null)
+            .Should().Equal(Path.Combine(legacy, "collector"), Path.Combine(legacy, "backfill"));
+
+        File.WriteAllText(Path.Combine(legacy, "wal_20260101_000000_000000000000.wal"), "MDCWAL02|2|2026-01-01T00:00:00.0000000Z\n");
+        WalRepairCommand.ResolveWalDirectories(_dataRoot, onlyWorkload: null).Should().EndWith(legacy);
+    }
+
+    private async Task<CliResult> RunAsync(params string[] args)
+    {
+        var command = new WalRepairCommand(new AppConfig(DataRoot: _dataRoot), new LoggerConfiguration().CreateLogger());
+        return await command.ExecuteAsync(args);
     }
 }

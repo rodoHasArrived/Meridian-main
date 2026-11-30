@@ -384,11 +384,21 @@ a book-of-record guard is composed:
 - a shadow book or withdrawn trial is `Blocked`, with clean-period and unexplained-difference figures
 - an unreadable status is `Unavailable`
 
+Both banking services refuse to approve a payment intent bound to a ledger book unless
+`IBookOfRecordGuard` reports that book as the book of record (`PaymentBookOfRecordBinding`, `409`); a bound
+intent on a host without the guard is refused. Unbound legacy intents carry no book to check.
+
 `AccountingSystemIntegrationService.Onboarding` adds a read-only capture seam over an already
 retained import and explicitly selected certified mapping. Existing GL reconciliation runs against
 a private retained ledger snapshot. Mapping content and full decimal payloads are retained without
 using the legacy rounded import hash as the onboarding content identity. See
 [onboarding procedure](../../docs/operators/external-gl-providers.md#bounded-onboarding).
+
+`AccountingReportPackageService.BuildPackageAsync` requires every financial input on the request:
+beginning capital, contributions, distributions, realized gain/loss, NAV and currency. A missing or
+null input throws `ArgumentException` naming each one (the ledger endpoint returns 400) before any
+package is built; it is never filled with 0 or USD. Explicit zero amounts are accepted, and the
+currency is trimmed and upper-cased. Focused proof: `AccountingReportPackageServiceTests`.
 
 `AccountingClosePreparationService` captures immutable versions of close configuration and previews
 them against authoritative ledger books and periods. Deadline rules specify a period anchor,

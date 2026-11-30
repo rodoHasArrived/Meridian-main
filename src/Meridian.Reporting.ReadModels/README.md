@@ -73,3 +73,9 @@ retained population hashes, and exact posted-journal identities.
 
 - `docs/architecture/module-map.md`
 - `docs/engineering/plans/review-remediation-2026-11-12.md`
+
+## Valid-time window narrowing (PR #3757)
+
+`ReportPeriodRange.IsEntirelyOnOrAfter` reports whether a period label lies entirely on or after a
+date. Restatement candidate location uses it to drop report packs a term change no longer governs
+(ADR-034). Like `IsEntirelyBefore`, it fails open on labels it cannot parse.

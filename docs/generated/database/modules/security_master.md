@@ -2,9 +2,9 @@
 
 # `security_master` schema
 
-- Relations: 138
-- Functions/procedures: 15
-- Triggers: 37
+- Relations: 145
+- Functions/procedures: 19
+- Triggers: 45
 - Row-level security policies: 0
 
 The SQL migrations and the PostgreSQL catalog are authoritative. Object identifiers and hashes are normalized for review.
@@ -967,11 +967,11 @@ erDiagram
         uuid collateral_agreement_id PK
         uuid master_agreement_id FK
         text currency
-        numeric_28_10_ threshold_ours
-        numeric_28_10_ threshold_theirs
-        numeric_28_10_ minimum_transfer_amount
-        numeric_28_10_ independent_amount
-        numeric_28_10_ rounding_amount
+        numeric threshold_ours
+        numeric threshold_theirs
+        numeric minimum_transfer_amount
+        numeric independent_amount
+        numeric rounding_amount
         text valuation_frequency
         jsonb eligible_collateral
         date effective_date
@@ -989,10 +989,10 @@ erDiagram
         text eligible_collateral_description
         uuid security_id FK
         text currency
-        numeric_28_10_ quantity
-        numeric_28_10_ unit_value
-        numeric_28_10_ valued_amount
-        numeric_28_10_ haircut_percent
+        numeric quantity
+        numeric unit_value
+        numeric valued_amount
+        numeric haircut_percent
         date valued_as_of
         text reference
         text notes
@@ -1017,7 +1017,7 @@ erDiagram
         uuid netting_set_id FK
         text external_trade_id
         text direction
-        numeric_28_10_ notional
+        numeric notional
         text notional_currency
         date trade_date
         date effective_date
@@ -1040,9 +1040,9 @@ erDiagram
         text netting_basis
         text status
         text provenance
-        numeric_28_10_ net_exposure
-        numeric_28_10_ gross_positive
-        numeric_28_10_ gross_negative
+        numeric net_exposure
+        numeric gross_positive
+        numeric gross_negative
         jsonb payload
         integer payload_version
         text payload_sha256
@@ -1057,14 +1057,14 @@ erDiagram
         text movement_kind
         text mover
         text currency
-        numeric_28_10_ amount_called
-        numeric_28_10_ amount_agreed
+        numeric amount_called
+        numeric amount_agreed
         text status
         date issued_on
         date due_on
         text dispute_reason
         date settled_on
-        numeric_28_10_ settled_amount
+        numeric settled_amount
         text notes
         bigint version
         text updated_by
@@ -1407,6 +1407,16 @@ erDiagram
     security_master_security_events_global_sequence_seq {
         text catalogued_object
     }
+    security_master_security_factor_observations {
+        uuid observation_id PK
+        uuid security_id
+        date effective_date
+        numeric_20_12_ factor
+        text source
+        text evidence_ref
+        timestamp_with_time_zone recorded_at
+        text recorded_by
+    }
     security_master_security_field_provenance {
         uuid security_id PK
         text field_path PK
@@ -1465,6 +1475,18 @@ erDiagram
         text normalized_identifier_value
         text normalized_provider
     }
+    security_master_security_master_change_outbox {
+        uuid change_id PK
+        uuid security_id
+        bigint stream_version
+        text event_type
+        text actor
+        timestamp_with_time_zone recorded_at
+        jsonb restatement_decision
+        text claimed_by
+        timestamp_with_time_zone claimed_at
+        timestamp_with_time_zone processed_at
+    }
     security_master_security_master_conflicts {
         uuid conflict_id PK
         uuid security_id
@@ -1480,6 +1502,39 @@ erDiagram
         text resolved_by
         text resolved_reason
         timestamp_with_time_zone resolved_at
+        text policy_winner_source
+        text policy_rule
+        boolean is_policy_deviation
+    }
+    security_master_security_master_exception_cases {
+        uuid case_id PK
+        text case_key
+        text category
+        text rule_code
+        uuid security_id
+        text severity
+        text title
+        text detail
+        text status
+        text assignee
+        timestamp_with_time_zone opened_at
+        timestamp_with_time_zone last_seen_at
+        timestamp_with_time_zone sla_due_at
+        timestamp_with_time_zone closed_at
+        text closed_reason
+    }
+    security_master_security_master_held_amendments {
+        uuid held_amendment_id PK
+        uuid security_id
+        text source_system
+        jsonb request_json
+        text[] dominated_field_paths
+        uuid[] conflict_ids
+        bigint held_at_version
+        timestamp_with_time_zone held_at
+        text status
+        text closed_by
+        timestamp_with_time_zone closed_at
     }
     security_master_security_master_quality_reports {
         bigint id PK
@@ -1488,6 +1543,13 @@ erDiagram
     }
     security_master_security_master_quality_reports_id_seq {
         text catalogued_object
+    }
+    security_master_security_master_redirects {
+        uuid retired_security_id PK
+        uuid survivor_security_id
+        timestamp_with_time_zone merged_at
+        text merged_by
+        text reason
     }
     security_master_security_master_revisions {
         uuid revision_id PK
@@ -1506,6 +1568,13 @@ erDiagram
         bigint base_version
         text field_base_value
         boolean field_base_recorded
+        text drafted_by
+        text submitted_by
+        uuid repair_batch_id
+        text repair_evidence_id
+        text repair_evidence_sha256
+        text reviewed_impact_receipt_id
+        bigint reviewed_canonical_version
     }
     security_master_security_master_terms_capability_floor {
         boolean singleton PK
@@ -1549,6 +1618,20 @@ erDiagram
         timestamp_with_time_zone as_of PK
         text updated_by
         timestamp_with_time_zone recorded_at
+    }
+    security_master_security_rate_repair_batches {
+        uuid batch_id PK
+        text tenant_id
+        text company_id
+        text command_sha256
+        text created_by
+        timestamp_with_time_zone created_at
+        jsonb manifest_json
+    }
+    security_master_security_rate_repair_state {
+        uuid batch_id PK,FK
+        bigint version
+        jsonb state_json
     }
     security_master_security_raw_prices {
         uuid security_id PK,FK
@@ -1939,6 +2022,7 @@ erDiagram
     security_master_security_close_price_snapshots ||--o{ security_master_security_close_price_approvals : "security_close_price_approvals_snapshot_id_fkey"
     security_master_security_close_price_snapshots ||--o{ security_master_security_close_price_snapshots : "security_close_price_snapshot_corrects_snapshot_id_account_fkey"
     security_master_security_curves ||--o{ security_master_security_curve_versions : "security_curve_versions_curve_id_fkey"
+    security_master_security_rate_repair_batches ||--o{ security_master_security_rate_repair_state : "security_rate_repair_state_batch_id_fkey"
     security_master_servicer_report_batch ||--o{ security_master_servicer_position_report_line : "servicer_position_report_line_servicer_report_batch_id_fkey"
     security_master_servicer_report_batch ||--o{ security_master_servicer_statement_import_batch : "servicer_statement_import_batch_servicer_report_batch_id_fkey"
     security_master_servicer_report_batch ||--o{ security_master_servicer_transaction_report_line : "servicer_transaction_report_line_servicer_report_batch_id_fkey"
@@ -2054,20 +2138,27 @@ erDiagram
 | `security_curves` | table | 13 | `curve_id` | 0 | 3 | Write-once identity of a stored market curve (discount, forward or inflation): key, kind, currency, index, tenor, day count, interpolation and source. |
 | `security_events` | table | 12 | `global_sequence` | 0 | 4 | - |
 | `security_events_global_sequence_seq` | sequence | 0 | - | 0 | 0 | - |
+| `security_factor_observations` | table | 8 | `observation_id` | 0 | 2 | Review C3: append-only pool-factor observations; a restatement is a later row for the same effective date. |
 | `security_field_provenance` | table | 10 | `security_id`, `field_path`, `origin` | 0 | 2 | - |
 | `security_governance_events` | table | 8 | `global_sequence` | 0 | 3 | Append-only log of Security Master governance writes (operator overrides, alias changes, projection rebuilds, declared underlying-graph links, stored curves, OTC exposure snapshots, collateral balances and margin calls), written in the same transaction as the state change. |
 | `security_governance_events_global_sequence_seq` | sequence | 0 | - | 0 | 0 | - |
 | `security_identifier_revisions` | table | 17 | `security_id`, `identifier_kind`, `identifier_value`, `valid_from`, `revision` | 1 | 2 | Append-only recorded history of security_identifiers rows. Each projection replacement appends Added/Amended/Expired/Removed revisions in the same transaction; recorded-as-of reads select the latest revision per row identity at or before the cutoff. Pre-migration rows are Baseline revisions available only from history_available_from. |
 | `security_identifiers` | table | 12 | `security_id`, `identifier_kind`, `identifier_value`, `valid_from` | 1 | 3 | - |
-| `security_master_conflicts` | table | 14 | `conflict_id` | 0 | 2 | - |
+| `security_master_change_outbox` | table | 10 | `change_id` | 0 | 3 | - |
+| `security_master_conflicts` | table | 17 | `conflict_id` | 0 | 3 | - |
+| `security_master_exception_cases` | table | 15 | `case_id` | 0 | 3 | Review D2: deployment-global Security Master exception cases, one open case per rule and subject. |
+| `security_master_held_amendments` | table | 11 | `held_amendment_id` | 0 | 2 | - |
 | `security_master_quality_reports` | table | 3 | `id` | 0 | 2 | - |
 | `security_master_quality_reports_id_seq` | sequence | 0 | - | 0 | 0 | - |
-| `security_master_revisions` | table | 16 | `revision_id` | 0 | 2 | - |
+| `security_master_redirects` | table | 5 | `retired_security_id` | 0 | 2 | - |
+| `security_master_revisions` | table | 23 | `revision_id` | 0 | 2 | - |
 | `security_master_terms_capability_floor` | table | 6 | `singleton` | 0 | 1 | One reviewed minimum declared-mapping/kernel capability floor for configured Security Master writers. Empty during 5b-1; activated only after the fleet inventory and data gates, before 5b-2. Server and WPF writer startup refuse unknown/newer active floors. Does not enable declared terms or authorize deployment. |
 | `security_operator_overrides` | table | 9 | `security_id` | 1 | 1 | - |
 | `security_price_selection_receipts` | table | 6 | `receipt_id` | 1 | 2 | Immutable golden-copy evaluation result, exact hierarchy snapshot, and quote comparisons; scoped receipt replay is the reproducibility authority. |
 | `security_pricing_hierarchy` | table | 6 | `security_id`, `account_id` | 1 | 2 | - |
 | `security_pricing_hierarchy_history` | table | 6 | `security_id`, `account_id`, `as_of` | 1 | 1 | Dated account-specific pricing hierarchy evidence, retaining source priorities, effective timestamp, author, and recording timestamp for historical price selection. |
+| `security_rate_repair_batches` | table | 7 | `batch_id` | 0 | 2 | Immutable rate-unit repair manifest retaining the exact selected roster, base versions, declared interpretation and evidence scope for an authenticated batch. |
+| `security_rate_repair_state` | table | 3 | `batch_id` | 1 | 1 | Versioned compare-and-swap progress for a frozen repair batch, retaining each record draft, workflow, impact receipt and explicit item outcome while manifest authority remains immutable. |
 | `security_raw_prices` | table | 9 | `security_id`, `source_id`, `price_as_of` | 1 | 2 | - |
 | `security_snapshots` | table | 4 | `security_id` | 0 | 1 | - |
 | `security_underlying_links` | table | 12 | `link_id` | 1 | 3 | The underlying graph: one edge per row from an instrument to the security or named reference it depends on, in a stated role, with its validity window. Derived rows follow the terms; declared rows are governed through the graph API. |

@@ -3,6 +3,7 @@ using System.IO.Compression;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
+using Meridian.Core.IO;
 using Meridian.Core.Logging;
 using Meridian.Core.Serialization;
 using Meridian.Domain.Events;
@@ -17,6 +18,12 @@ namespace Meridian.Storage.Archival;
 /// </summary>
 public sealed class WriteAheadLog : IAsyncDisposable
 {
+    /// <summary>
+    /// Name of the lock file that marks a WAL directory as owned by one live instance. Its
+    /// extension is not <c>.wal</c>, so segment listings, recovery and retention never see it.
+    /// </summary>
+    public const string OwnerLockFileName = ".owner.lock";
+
     private readonly ILogger _log = LoggingSetup.ForContext<WriteAheadLog>();
     private readonly string _walDirectory;
     private readonly WalOptions _options;
@@ -58,11 +65,16 @@ public sealed class WriteAheadLog : IAsyncDisposable
     // Guarded by _writeLock.
     private readonly List<WalRecord> _unflushedRecords = new();
     private readonly bool _walDirectoryCreated;
-    // The cross-process single-writer lock, held from InitializeAsync until disposal.
-    private FileStream? _directoryLock;
     private bool _walDirectoryParentSynced;
     private long _corruptedRecordCount;
     private long _skippedRecordCount;
+
+    // Exclusive handle on OwnerLockFileName, held from the first InitializeAsync/RepairAsync
+    // until dispose. Recovery, rotation and truncation all assume no other instance writes or
+    // deletes segments in this directory; without it, a second instance treats the live segment
+    // as closed and archives it away. A crashed holder releases when the OS closes its handles.
+    private FileStream? _ownerLock;
+    private readonly object _ownerLockGate = new();
 
     // WAL file header constants
     private const string LegacyWalMagic = "MDCWAL01";
@@ -76,6 +88,8 @@ public sealed class WriteAheadLog : IAsyncDisposable
         _walDirectory = walDirectory;
         _options = options ?? new WalOptions();
         _walDirectoryCreated = !Directory.Exists(_walDirectory);
+        // Not locked here: a host may compose a WAL it never initializes (for example the UI
+        // host's pipeline graph). Ownership is taken by InitializeAsync and RepairAsync.
         Directory.CreateDirectory(_walDirectory);
         WarmChecksumPath();
     }
@@ -145,42 +159,22 @@ public sealed class WriteAheadLog : IAsyncDisposable
     /// </summary>
     public event Action<long>? CorruptionDetected;
 
+    /// <summary>The directory this instance owns.</summary>
+    public string WalDirectory => _walDirectory;
+
     /// <summary>
     /// Initialize the WAL, recovering any uncommitted transactions.
     /// </summary>
-    /// <exception cref="WalDirectoryInUseException">
-    /// Another writer or a running repair holds this WAL directory.
-    /// </exception>
+    /// <exception cref="WalDirectoryInUseException">Another live instance owns the directory.</exception>
     public async Task InitializeAsync(CancellationToken ct = default)
     {
-        // Recovery, commit and truncation all assume this instance is the only writer: a second
-        // one would hide this one's records behind its commit markers and delete its segments.
-        _directoryLock ??= await WalDirectoryLock
-            .AcquireAsync(_walDirectory, _options.WriterLockTimeout, ct)
-            .ConfigureAwait(false);
-        try
-        {
-            await InitializeCoreAsync(ct).ConfigureAwait(false);
-        }
-        catch
-        {
-            // A failed start-up (for example Halt-mode corruption) leaves no writer behind, so
-            // the directory must stay available to a repair or to a later attempt.
-            if (_currentWriter is null)
-                ReleaseDirectoryLock();
-            throw;
-        }
-    }
-
-    private void ReleaseDirectoryLock()
-    {
-        _directoryLock?.Dispose();
-        _directoryLock = null;
-    }
-
-    private async Task InitializeCoreAsync(CancellationToken ct)
-    {
+        AcquireOwnership();
         _log.Information("Initializing WAL in {WalDirectory}", _walDirectory);
+
+        if (!string.IsNullOrWhiteSpace(_options.LegacySegmentDirectory))
+        {
+            await AdoptLegacySegmentsAsync(_options.LegacySegmentDirectory, ct).ConfigureAwait(false);
+        }
 
         var recoveryStopwatch = System.Diagnostics.Stopwatch.StartNew();
         long totalRecoveredEvents = 0;
@@ -758,18 +752,7 @@ public sealed class WriteAheadLog : IAsyncDisposable
 
                         // Persist the archive rename and verify the archive actually landed before
                         // deleting the only remaining copy of the records.
-                        try
-                        {
-                            await AtomicFileWriter.SyncDirectoryStrictAsync(archiveDir, ct);
-                        }
-                        catch (IOException ex)
-                        {
-                            _log.Error(
-                                ex,
-                                "Refusing to delete WAL file {File}: archive {Archive} could not be made durable",
-                                walFile, archivePath);
-                            continue;
-                        }
+                        await AtomicFileWriter.SyncDirectoryOrThrowAsync(archiveDir, ct);
 
                         var archiveInfo = new FileInfo(archivePath);
                         if (!archiveInfo.Exists || archiveInfo.Length == 0)
@@ -935,9 +918,9 @@ public sealed class WriteAheadLog : IAsyncDisposable
             // post-create, so it must not observe cancellation.
             await _currentWalFile.FlushAsync(CancellationToken.None).ConfigureAwait(false);
             _currentWalFile.Flush(flushToDisk: true);
-            // Strict: records fsynced into a segment whose entry is not durable are not durable
-            // either, so a failure here must stop the writer rather than be logged and ignored.
-            await AtomicFileWriter.SyncDirectoryStrictAsync(_walDirectory, CancellationToken.None).ConfigureAwait(false);
+            // Strict: records are acknowledged against this segment, so an unconfirmed entry must
+            // fault it (rotation/fault recovery then delete the stub and retry) rather than pass.
+            await AtomicFileWriter.SyncDirectoryOrThrowAsync(_walDirectory, CancellationToken.None).ConfigureAwait(false);
 
             if (_walDirectoryCreated && !_walDirectoryParentSynced)
             {
@@ -945,7 +928,7 @@ public sealed class WriteAheadLog : IAsyncDisposable
                 // treatment or the whole directory can vanish.
                 var parent = Path.GetDirectoryName(Path.GetFullPath(_walDirectory));
                 if (!string.IsNullOrEmpty(parent))
-                    await AtomicFileWriter.SyncDirectoryStrictAsync(parent, CancellationToken.None).ConfigureAwait(false);
+                    await AtomicFileWriter.SyncDirectoryOrThrowAsync(parent, CancellationToken.None).ConfigureAwait(false);
                 _walDirectoryParentSynced = true;
             }
         }
@@ -1097,7 +1080,13 @@ public sealed class WriteAheadLog : IAsyncDisposable
             walFile, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
         // A record is framed by a newline. A crash can leave a partial final write;
         // distinguish that uncommitted suffix from corruption of a complete record.
-        var terminatedTail = IsTailTerminated(stream);
+        var terminatedTail = true;
+        if (stream.Length > 0)
+        {
+            stream.Position = stream.Length - 1;
+            terminatedTail = stream.ReadByte() == '\n';
+            stream.Position = 0;
+        }
         using var reader = new StreamReader(stream);
 
         // Skip header
@@ -1250,69 +1239,20 @@ public sealed class WriteAheadLog : IAsyncDisposable
         return header == null || TryParseWalHeader(header, out _);
     }
 
-    // The highest sequence any segment can have used, so new records never reuse one.
-    // Checksum-valid records give the exact answer for healthy segments. A damaged segment may
-    // have held higher sequences in lines that no longer validate, and their content cannot be
-    // trusted to say which, so it is bounded structurally instead: a segment's records are
-    // numbered consecutively after the base sequence in its name, hence none can exceed
-    // base + number of record lines. A damaged segment with a foreign name has no base, so its
-    // line count is added on top of everything else. Healthy segments never take this path, so
-    // an undamaged WAL keeps contiguous numbering.
     private async Task<long> GetLastSequenceNumberAsync(CancellationToken ct)
     {
         long maxSequence = 0;
-        long unanchoredLines = 0;
 
         var walFiles = Directory.GetFiles(_walDirectory, "*.wal");
         foreach (var walFile in walFiles)
         {
-            var hasBase = TryParseSegmentBaseSequence(walFile, out var baseSequence);
-            if (hasBase)
-                maxSequence = Math.Max(maxSequence, baseSequence);
-
-            var corruptedBefore = CorruptedRecordCount;
             await foreach (var record in ReadWalFileAsync(walFile, ct))
             {
                 maxSequence = Math.Max(maxSequence, record.Sequence);
             }
-
-            if (CorruptedRecordCount == corruptedBefore)
-                continue;
-
-            var recordLines = await CountRecordLinesAsync(walFile, ct).ConfigureAwait(false);
-            if (hasBase)
-                maxSequence = Math.Max(maxSequence, baseSequence + recordLines);
-            else
-                unanchoredLines += recordLines;
         }
 
-        return maxSequence + unanchoredLines;
-    }
-
-    // Non-empty lines after the first: every line that is, or once was, a record. For a file
-    // whose header is unreadable the first line is still not counted, which is the safe side
-    // only by one; such a file's line count is an upper bound in every other respect.
-    private static async Task<long> CountRecordLinesAsync(string walFile, CancellationToken ct)
-    {
-        await using var stream = new FileStream(
-            walFile, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-        using var reader = new StreamReader(stream);
-
-        long lines = 0;
-        var first = true;
-        while (await reader.ReadLineAsync(ct).ConfigureAwait(false) is { } line)
-        {
-            if (first)
-            {
-                first = false;
-                continue;
-            }
-
-            if (!string.IsNullOrWhiteSpace(line))
-                lines++;
-        }
-
-        return lines;
+        return maxSequence;
     }
 
     private static bool TryParseWalHeader(string header, out int version)
@@ -1332,83 +1272,33 @@ public sealed class WriteAheadLog : IAsyncDisposable
     private static void ComputeChecksumCore(long sequence, DateTime timestamp, string recordType, string payload,
         Span<byte> destination) => WalChecksum.ComputeCore(sequence, timestamp, recordType, payload, destination);
 
-    // Whether the file ends on a record boundary. Records are newline-framed, so a file whose
-    // last byte is not a newline ends in a write the crash interrupted. Leaves the stream at 0.
-    private static bool IsTailTerminated(FileStream stream)
-    {
-        var terminated = true;
-        if (stream.Length > 0)
-        {
-            stream.Position = stream.Length - 1;
-            terminated = stream.ReadByte() == '\n';
-            stream.Position = 0;
-        }
-
-        return terminated;
-    }
-
-    private const string QuarantineDirectoryName = "quarantine";
-    private const string RepairTempSuffix = ".repair";
-    private const int MaxRepairFindings = 1000;
-
     /// <summary>
     /// Repairs all WAL files by scanning every record, validating checksums,
-    /// and rewriting segments that contain corrupted records with only their valid records.
-    /// The original of every rewritten segment is first copied to the <c>quarantine</c>
-    /// subdirectory, so the corrupt bytes stay available for inspection.
+    /// and rewriting only valid records into new WAL files.
+    /// Corrupted records are discarded and counted in the result.
     /// </summary>
-    /// <remarks>
-    /// An interrupted final write (an unterminated, unparseable last line) is reported as an
-    /// incomplete tail, not as corruption, and does not cause a rewrite: recovery already
-    /// ignores it. An instance that was never initialized takes the directory's single-writer
-    /// lock for the duration of the repair.
-    /// </remarks>
-    /// <exception cref="WalDirectoryInUseException">
-    /// A live writer or another repair holds this WAL directory.
-    /// </exception>
-    public Task<WalRepairResult> RepairAsync(CancellationToken ct = default) =>
-        RepairAsync(dryRun: false, ct);
-
-    /// <summary>
-    /// Runs the repair scan. With <paramref name="dryRun"/> set, every record is still
-    /// checksum-validated but no file is rewritten, nothing is quarantined and no lock is taken,
-    /// so it is safe beside a live writer.
-    /// </summary>
-    public async Task<WalRepairResult> RepairAsync(bool dryRun, CancellationToken ct = default)
+    /// <exception cref="WalDirectoryInUseException">Another live instance owns the directory.</exception>
+    public async Task<WalRepairResult> RepairAsync(CancellationToken ct = default)
     {
+        // A repair rewrites segments in place, which is only safe when no other process can be
+        // writing them; an instance that never initialized cannot tell which segment is live.
+        AcquireOwnership();
         // Truncation deletes and rewrites committed segments. Rewriting a segment while a
         // truncation runs could restore records it has just removed, so they would replay.
         await _truncateLock.WaitAsync(ct).ConfigureAwait(false);
-        FileStream? repairLock = null;
         try
         {
-            // An initialized instance already owns the directory and protects its own active
-            // segment below. Any other caller must exclude live writers first: renaming a
-            // repaired file over a segment another process has open would strand that writer
-            // on an unlinked file and lose everything it appends afterwards.
-            if (!dryRun && _directoryLock is null)
-                repairLock = WalDirectoryLock.Acquire(_walDirectory);
-
-            return await RepairCoreAsync(dryRun, ct).ConfigureAwait(false);
+            return await RepairCoreAsync(ct).ConfigureAwait(false);
         }
         finally
         {
-            repairLock?.Dispose();
             _truncateLock.Release();
         }
     }
 
-    private async Task<WalRepairResult> RepairCoreAsync(bool dryRun, CancellationToken ct)
+    private async Task<WalRepairResult> RepairCoreAsync(CancellationToken ct)
     {
-        _log.Information("Starting WAL repair in {WalDirectory} (dry run: {DryRun})", _walDirectory, dryRun);
-
-        if (!dryRun)
-        {
-            // A repair that died between writing its temp file and the rename leaves the temp
-            // behind. The original segment is intact, so the leftover is only clutter.
-            foreach (var stale in Directory.GetFiles(_walDirectory, "*.wal" + RepairTempSuffix))
-                File.Delete(stale);
-        }
+        _log.Information("Starting WAL repair in {WalDirectory}", _walDirectory);
 
         var walFiles = Directory.GetFiles(_walDirectory, "*.wal")
             .OrderBy(f => f, StringComparer.Ordinal)
@@ -1417,16 +1307,7 @@ public sealed class WriteAheadLog : IAsyncDisposable
         int totalRecords = 0;
         int validRecords = 0;
         int corruptedRecords = 0;
-        int incompleteTails = 0;
         int repairedFiles = 0;
-        var quarantined = new List<string>();
-        var findings = new List<WalRepairFinding>();
-
-        void AddFinding(string file, int lineNumber, WalRepairFindingKind kind, long? sequence)
-        {
-            if (findings.Count < MaxRepairFindings)
-                findings.Add(new WalRepairFinding(Path.GetFileName(file), lineNumber, kind, sequence));
-        }
 
         foreach (var walFile in walFiles)
         {
@@ -1454,89 +1335,66 @@ public sealed class WriteAheadLog : IAsyncDisposable
             await using (var stream = new FileStream(
                 walFile, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
             {
-                var terminatedTail = IsTailTerminated(stream);
                 using var reader = new StreamReader(stream);
 
                 // Read and validate header
-                var header = await reader.ReadLineAsync(ct).ConfigureAwait(false);
+                var header = await reader.ReadLineAsync();
                 if (header == null || !TryParseWalHeader(header, out var version))
                 {
                     _log.Warning("Skipping WAL file with invalid or unsupported header during repair: {File}", walFile);
-                    AddFinding(walFile, 1, WalRepairFindingKind.InvalidHeader, null);
                     continue;
                 }
                 retainedHeader = header;
 
-                var lineNumber = 1;
-                while (!reader.EndOfStream)
+                while (!reader.EndOfStream && !ct.IsCancellationRequested)
                 {
-                    // Cancellation must throw, never end the scan early: a partial list of
-                    // valid records would otherwise be written back as the whole segment.
-                    ct.ThrowIfCancellationRequested();
-
-                    var line = await reader.ReadLineAsync(ct).ConfigureAwait(false);
-                    lineNumber++;
+                    var line = await reader.ReadLineAsync();
                     if (string.IsNullOrWhiteSpace(line))
                         continue;
 
-                    // Same rule as recovery: an invalid, unterminated final line is a write the
-                    // crash interrupted before it was acknowledged, not a damaged record.
-                    var incompleteTail = !terminatedTail && reader.EndOfStream;
-
-                    long? parsedSequence = null;
-                    WalRecord? record = null;
-                    var parts = line.Split('|', 5);
-                    if (parts.Length >= 5 &&
-                        long.TryParse(parts[0], out var sequence) &&
-                        DateTime.TryParse(parts[1], CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var timestamp))
-                    {
-                        parsedSequence = sequence;
-                        var expectedChecksum = WalChecksum.Compute(sequence, timestamp, parts[2], parts[4], version);
-                        if (string.Equals(parts[3], expectedChecksum, StringComparison.Ordinal))
-                        {
-                            record = new WalRecord
-                            {
-                                Sequence = sequence,
-                                Timestamp = timestamp,
-                                RecordType = parts[2],
-                                Checksum = parts[3],
-                                Payload = parts[4]
-                            };
-                        }
-                    }
-
-                    if (record is not null)
-                    {
-                        totalRecords++;
-                        validRecords++;
-                        fileValidRecords.Add(record);
-                        continue;
-                    }
-
-                    if (incompleteTail)
-                    {
-                        incompleteTails++;
-                        AddFinding(walFile, lineNumber, WalRepairFindingKind.IncompleteTail, null);
-                        _log.Information(
-                            "Repair: incomplete final write in {File} is not corruption and is left in place",
-                            walFile);
-                        continue;
-                    }
-
                     totalRecords++;
-                    fileCorruptedCount++;
-                    corruptedRecords++;
-                    AddFinding(walFile, lineNumber, WalRepairFindingKind.CorruptRecord, parsedSequence);
-                    _log.Warning(
-                        "Repair: corrupted record at line {Line} (sequence {Sequence}) in {File}",
-                        lineNumber, parsedSequence, walFile);
+
+                    var parts = line.Split('|', 5);
+                    if (parts.Length < 5 ||
+                        !long.TryParse(parts[0], out var sequence) ||
+                        !DateTime.TryParse(parts[1], CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var timestamp))
+                    {
+                        fileCorruptedCount++;
+                        corruptedRecords++;
+                        continue;
+                    }
+
+                    var recordType = parts[2];
+                    var checksum = parts[3];
+                    var payload = parts[4];
+
+                    var expectedChecksum = WalChecksum.Compute(sequence, timestamp, recordType, payload, version);
+                    if (!string.Equals(checksum, expectedChecksum, StringComparison.Ordinal))
+                    {
+                        _log.Warning(
+                            "Repair: corrupted record with sequence {Sequence} in {File}",
+                            sequence, walFile);
+                        fileCorruptedCount++;
+                        corruptedRecords++;
+                        continue;
+                    }
+
+                    validRecords++;
+                    fileValidRecords.Add(new WalRecord
+                    {
+                        Sequence = sequence,
+                        Timestamp = timestamp,
+                        RecordType = recordType,
+                        Checksum = checksum,
+                        Payload = payload
+                    });
                 }
             }
 
             // Only rewrite files that are eligible for in-place repair and actually contain corruption.
-            if (fileCorruptedCount > 0 && canRewriteInPlace && !dryRun)
+            if (fileCorruptedCount > 0 && canRewriteInPlace)
             {
-                var tempPath = walFile + RepairTempSuffix;
+                var tempPath = walFile + ".repair";
 
                 await using (var outStream = new FileStream(
                     tempPath, FileMode.Create, FileAccess.Write, FileShare.None,
@@ -1564,21 +1422,6 @@ public sealed class WriteAheadLog : IAsyncDisposable
                     outStream.Flush(flushToDisk: true);
                 }
 
-                // The rename below destroys the corrupt lines. Keep the original first, as
-                // recovery and truncation do for files they cannot trust; if the copy cannot be
-                // made durable the segment is left exactly as it was.
-                string quarantinePath;
-                try
-                {
-                    quarantinePath = await QuarantineOriginalAsync(walFile, ct).ConfigureAwait(false);
-                }
-                catch
-                {
-                    File.Delete(tempPath);
-                    throw;
-                }
-                quarantined.Add(quarantinePath);
-
                 // Replace the original with the repaired file in a single atomic rename.
                 // A prior File.Delete + File.Move sequence had a crash window between the two
                 // calls in which the WAL file could be lost entirely; File.Move(overwrite: true)
@@ -1593,10 +1436,10 @@ public sealed class WriteAheadLog : IAsyncDisposable
                 repairedFiles++;
 
                 _log.Information(
-                    "Repaired WAL file {File}: kept {ValidCount} records, removed {CorruptedCount} corrupted; original kept at {QuarantinePath}",
-                    walFile, fileValidRecords.Count, fileCorruptedCount, quarantinePath);
+                    "Repaired WAL file {File}: kept {ValidCount} records, removed {CorruptedCount} corrupted",
+                    walFile, fileValidRecords.Count, fileCorruptedCount);
             }
-            else if (fileCorruptedCount > 0 && !dryRun)
+            else if (fileCorruptedCount > 0)
             {
                 _log.Information(
                     "Scanned WAL file {File}: kept {ValidCount} records and found {CorruptedCount} corrupted, but skipped in-place rewrite because it was the last recovered file",
@@ -1604,51 +1447,13 @@ public sealed class WriteAheadLog : IAsyncDisposable
             }
         }
 
-        var result = new WalRepairResult(totalRecords, validRecords, corruptedRecords, repairedFiles)
-        {
-            IncompleteTailRecords = incompleteTails,
-            QuarantinedFiles = quarantined,
-            Findings = findings
-        };
+        var result = new WalRepairResult(totalRecords, validRecords, corruptedRecords, repairedFiles);
 
         _log.Information(
-            "WAL repair complete: {TotalRecords} total, {ValidRecords} valid, {CorruptedRecords} corrupted, {IncompleteTails} incomplete tails, {RepairedFiles} files repaired",
-            result.TotalRecords, result.ValidRecords, result.CorruptedRecords, result.IncompleteTailRecords, result.RepairedFiles);
+            "WAL repair complete: {TotalRecords} total, {ValidRecords} valid, {CorruptedRecords} corrupted, {RepairedFiles} files repaired",
+            result.TotalRecords, result.ValidRecords, result.CorruptedRecords, result.RepairedFiles);
 
         return result;
-    }
-
-    // Copies a segment that is about to be rewritten into the quarantine subdirectory and makes
-    // the copy durable. Top-level "*.wal" listings never see it: it lives one level down and
-    // does not carry the segment extension.
-    private async Task<string> QuarantineOriginalAsync(string walFile, CancellationToken ct)
-    {
-        var quarantineDirectory = Path.Combine(_walDirectory, QuarantineDirectoryName);
-        var created = !Directory.Exists(quarantineDirectory);
-        Directory.CreateDirectory(quarantineDirectory);
-
-        var baseName = $"{Path.GetFileName(walFile)}.{DateTime.UtcNow:yyyyMMdd'T'HHmmssfff'Z'}";
-        var quarantinePath = Path.Combine(quarantineDirectory, baseName + ".quarantined");
-        for (var disambiguator = 1; File.Exists(quarantinePath); disambiguator++)
-            quarantinePath = Path.Combine(quarantineDirectory, $"{baseName}_{disambiguator}.quarantined");
-
-        await using (var source = new FileStream(
-            walFile, FileMode.Open, FileAccess.Read, FileShare.ReadWrite,
-            bufferSize: 64 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan))
-        await using (var destination = new FileStream(
-            quarantinePath, FileMode.CreateNew, FileAccess.Write, FileShare.None,
-            bufferSize: 64 * 1024, FileOptions.Asynchronous))
-        {
-            await source.CopyToAsync(destination, ct).ConfigureAwait(false);
-            await destination.FlushAsync(ct).ConfigureAwait(false);
-            destination.Flush(flushToDisk: true);
-        }
-
-        await AtomicFileWriter.SyncDirectoryStrictAsync(quarantineDirectory, ct).ConfigureAwait(false);
-        if (created)
-            await AtomicFileWriter.SyncDirectoryStrictAsync(_walDirectory, ct).ConfigureAwait(false);
-
-        return quarantinePath;
     }
 
     public async ValueTask DisposeAsync()
@@ -1715,8 +1520,95 @@ public sealed class WriteAheadLog : IAsyncDisposable
             _writeLock.Dispose();
             _truncateLock.Dispose();
             _flushLoopCts?.Dispose();
-            // Released last: the segment is flushed and closed before another writer may start.
-            ReleaseDirectoryLock();
+            ReleaseOwnership();
+        }
+    }
+
+    private void AcquireOwnership()
+    {
+        lock (_ownerLockGate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (_ownerLock is not null)
+                return;
+
+            _ownerLock = AcquireDirectoryLock(_walDirectory);
+        }
+    }
+
+    private void ReleaseOwnership()
+    {
+        lock (_ownerLockGate)
+        {
+            _ownerLock?.Dispose();
+            _ownerLock = null;
+        }
+    }
+
+    /// <summary>
+    /// Takes the owner lock of <paramref name="directory"/> without waiting: a WAL directory is
+    /// owned for a process's lifetime, so contention means a second writer, not a brief overlap.
+    /// </summary>
+    private static FileStream AcquireDirectoryLock(string directory)
+    {
+        var lockPath = Path.Combine(directory, OwnerLockFileName);
+        try
+        {
+            return ExclusiveFileLock.Acquire(lockPath, TimeSpan.Zero);
+        }
+        catch (TimeoutException ex)
+        {
+            throw new WalDirectoryInUseException(directory, ex);
+        }
+    }
+
+    /// <summary>
+    /// Moves segments left by the pre-ownership layout (one shared WAL directory) into this
+    /// instance's directory so they are recovered here. Holds the legacy directory's owner lock
+    /// while moving so no other adopter, or a WAL still opened directly on that directory, can
+    /// race the move. A segment whose name already exists here is left in place and reported.
+    /// </summary>
+    private async Task AdoptLegacySegmentsAsync(string legacyDirectory, CancellationToken ct)
+    {
+        if (!Directory.Exists(legacyDirectory) ||
+            string.Equals(Path.GetFullPath(legacyDirectory), Path.GetFullPath(_walDirectory), StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        var legacySegments = Directory.GetFiles(legacyDirectory, "*.wal");
+        if (legacySegments.Length == 0)
+            return;
+
+        using var legacyLock = AcquireDirectoryLock(legacyDirectory);
+        var moved = 0;
+        foreach (var segment in legacySegments.OrderBy(static f => f, StringComparer.Ordinal))
+        {
+            ct.ThrowIfCancellationRequested();
+            var destination = Path.Combine(_walDirectory, Path.GetFileName(segment));
+            if (File.Exists(destination))
+            {
+                _log.Error(
+                    "Legacy WAL segment {Segment} was not adopted because {Destination} already exists; it stays in place and is not recovered",
+                    segment,
+                    destination);
+                continue;
+            }
+
+            File.Move(segment, destination, overwrite: false);
+            moved++;
+        }
+
+        if (moved > 0)
+        {
+            // Both directory entries changed; make the move durable before recovering from it.
+            await AtomicFileWriter.SyncDirectoryOrThrowAsync(_walDirectory, CancellationToken.None).ConfigureAwait(false);
+            await AtomicFileWriter.SyncDirectoryOrThrowAsync(legacyDirectory, CancellationToken.None).ConfigureAwait(false);
+            _log.Information(
+                "Adopted {Count} WAL segments from legacy directory {LegacyDirectory} into {WalDirectory}",
+                moved,
+                legacyDirectory,
+                _walDirectory);
         }
     }
 
@@ -1788,6 +1680,14 @@ public sealed class WalRecord
 public sealed class WalOptions
 {
     /// <summary>
+    /// A directory that held WAL segments under an earlier layout. When set, initialization moves
+    /// any <c>*.wal</c> segments found there into this WAL's directory (under that directory's
+    /// owner lock) before recovery, so they are replayed rather than stranded. Only one workload
+    /// should adopt a given legacy directory.
+    /// </summary>
+    public string? LegacySegmentDirectory { get; set; }
+
+    /// <summary>
     /// Maximum WAL file size before rotation.
     /// </summary>
     public long MaxWalFileSizeBytes { get; set; } = 100 * 1024 * 1024; // 100MB
@@ -1822,14 +1722,6 @@ public sealed class WalOptions
     /// Default is 50MB.
     /// </summary>
     public long UncommittedSizeWarningThreshold { get; set; } = 50 * 1024 * 1024;
-
-    /// <summary>
-    /// How long <see cref="WriteAheadLog.InitializeAsync"/> waits for the directory's
-    /// single-writer lock before failing with <see cref="WalDirectoryInUseException"/>. The wait
-    /// covers a predecessor that is still flushing on shutdown; it is not a queue for a second
-    /// live writer.
-    /// </summary>
-    public TimeSpan WriterLockTimeout { get; set; } = TimeSpan.FromSeconds(2);
 
     /// <summary>
     /// Controls how the WAL behaves when corrupted records are detected during recovery.
@@ -1893,37 +1785,24 @@ public sealed record WalRepairResult(
     int TotalRecords,
     int ValidRecords,
     int CorruptedRecords,
-    int RepairedFiles)
+    int RepairedFiles);
+
+/// <summary>
+/// Thrown when a WAL directory is already owned by another live <see cref="WriteAheadLog"/>, in
+/// this process or another. Two owners would hand out the same sequence numbers and archive each
+/// other's live segments, so the second one is refused instead.
+/// </summary>
+public sealed class WalDirectoryInUseException : IOException
 {
-    /// <summary>
-    /// Interrupted final writes found: an unterminated, unparseable last line. These are not
-    /// corruption, are not counted in <see cref="TotalRecords"/>, and are left in place.
-    /// </summary>
-    public int IncompleteTailRecords { get; init; }
+    public WalDirectoryInUseException(string walDirectory, Exception? innerException = null)
+        : base(
+            $"WAL directory '{walDirectory}' is owned by another running process or WAL instance. " +
+            "Stop that process first, or run this workload against a different data root.",
+            innerException)
+    {
+        WalDirectory = walDirectory;
+    }
 
-    /// <summary>Full paths of the original segments copied aside before being rewritten.</summary>
-    public IReadOnlyList<string> QuarantinedFiles { get; init; } = [];
-
-    /// <summary>Where each problem was found, capped at the first 1000.</summary>
-    public IReadOnlyList<WalRepairFinding> Findings { get; init; } = [];
+    /// <summary>The directory whose owner lock is held elsewhere.</summary>
+    public string WalDirectory { get; }
 }
-
-/// <summary>What a repair scan found at one location.</summary>
-public enum WalRepairFindingKind
-{
-    /// <summary>A complete line that is malformed or fails its checksum.</summary>
-    CorruptRecord,
-
-    /// <summary>An interrupted final write; harmless and ignored by recovery.</summary>
-    IncompleteTail,
-
-    /// <summary>The segment header is missing, invalid or an unsupported version; the file was not scanned.</summary>
-    InvalidHeader
-}
-
-/// <summary>One location reported by a repair scan.</summary>
-/// <param name="File">Segment file name.</param>
-/// <param name="LineNumber">1-based line number in the segment; the header is line 1.</param>
-/// <param name="Kind">What was found.</param>
-/// <param name="Sequence">The record's sequence number when it could still be parsed.</param>
-public sealed record WalRepairFinding(string File, int LineNumber, WalRepairFindingKind Kind, long? Sequence);

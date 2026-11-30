@@ -10,7 +10,7 @@ using Meridian.Storage.SecurityMaster;
 using Meridian.Tests.SecurityMaster;
 using Meridian.Ui.Shared.Services;
 using Microsoft.Extensions.Logging.Abstractions;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Tests.Ui;
 
@@ -122,14 +122,14 @@ public sealed partial class RecurringJournalCalculationTests
         await fixture.Runner.RunDueAsync(Due(JanuaryEnd));
         var original = (await fixture.Drafts.ListAsync(Fund, Book)).Single();
         await File.WriteAllBytesAsync(statePath, beforePin);
-        var unavailable = new Mock<ISecurityMasterCashFlowService>(MockBehavior.Strict);
-        var restarted = await CreateFixtureAsync(cashFlows: unavailable.Object);
+        var unavailable = Substitute.For<ISecurityMasterCashFlowService>();
+        var restarted = await CreateFixtureAsync(cashFlows: unavailable);
 
         var retried = (await restarted.Runner.RunDueAsync(Due(JanuaryEnd).AddHours(1))).Single();
 
         retried.State.Should().Be(AutomatedJournalScheduleStateDto.Blocked);
         retried.Blockers.Should().Contain(reason => reason.Contains("economic obligations differ", StringComparison.Ordinal));
-        unavailable.VerifyNoOtherCalls();
+        unavailable.ReceivedCalls().Should().BeEmpty();
         var submit = () => restarted.Workbench.SubmitApprovalAsync(new(original.JournalEntryId, Fund, "controller", original.Version,
             LedgerBookId: Book, TenantId: Tenant, CompanyId: Company));
         await submit.Should().ThrowAsync<InvalidOperationException>().WithMessage("*economic obligations differ*");
@@ -146,20 +146,19 @@ public sealed partial class RecurringJournalCalculationTests
     {
         var security = SecurityRecurringAccrualPolicyTests.Security() with
         { Identifiers = [new(SecurityIdentifierKind.Ticker, Ticker, true, Registered)] };
-        var query = new Mock<ISecurityMasterQueryService>(MockBehavior.Strict);
-        query.Setup(value => value.GetByIdAsync(SecurityId, It.IsAny<CancellationToken>())).ReturnsAsync(security);
-        query.Setup(value => value.GetByIdAsOfAsync(SecurityId, It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>())).ReturnsAsync(security);
-        var source = new Mock<ISecurityMasterCashFlowStore>(MockBehavior.Strict);
-        source.Setup(value => value.GetSourceAsync(SecurityId, It.IsAny<CancellationToken>())).ReturnsAsync(
-            new SecurityCashFlowSourceDto(SecurityId, StructuredCashFlowSourceKind.CalculatedBullet,
+        var query = Substitute.For<ISecurityMasterQueryService>();
+        query.GetByIdAsync(SecurityId, Arg.Any<CancellationToken>()).Returns(security);
+        query.GetByIdAsOfAsync(SecurityId, Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>()).Returns(security);
+        var source = Substitute.For<ISecurityMasterCashFlowStore>();
+        source.GetSourceAsync(SecurityId, Arg.Any<CancellationToken>()).Returns(new SecurityCashFlowSourceDto(SecurityId, StructuredCashFlowSourceKind.CalculatedBullet,
                 DateTimeOffset.UtcNow, false, null, null));
-        var flows = new SecurityMasterCashFlowService(source.Object, [], query.Object,
+        var flows = new SecurityMasterCashFlowService(source, [], query,
             NullLogger<SecurityMasterCashFlowService>.Instance,
             receiptStore: new FileSecurityCashFlowReceiptStore(Path.Combine(_root, "cd-receipts")));
         var lot = new FaceValueLot("cd-par-lot", SecurityId, new(2025, 12, 31), 10_000m, 100m);
         var holdings = Enumerable.Range(0, 60).Select(day => new FaceValueAccrualHolding(
             new DateOnly(2025, 12, 31).AddDays(day), lot, 1m, 1m,
             AmortizationMethod: BondAmortizationMethod.NoAmortization)).ToArray();
-        return CreateFixtureAsync(cashFlows: flows, securities: query.Object, accrualHoldings: holdings);
+        return CreateFixtureAsync(cashFlows: flows, securities: query, accrualHoldings: holdings);
     }
 }

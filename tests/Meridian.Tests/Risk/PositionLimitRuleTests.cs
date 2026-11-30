@@ -3,7 +3,7 @@ using Meridian.Execution;
 using Meridian.Execution.Sdk;
 using Meridian.Risk.Rules;
 using Microsoft.Extensions.Logging.Abstractions;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Tests.Risk;
 
@@ -16,7 +16,7 @@ public sealed class PositionLimitRuleTests
         IPositionTracker? positionTracker = null,
         decimal maxPositionSize = DefaultMaxPositionSize)
     {
-        positionTracker ??= new Mock<IPositionTracker>().Object;
+        positionTracker ??= Substitute.For<IPositionTracker>();
         return new PositionLimitRule(
             positionTracker,
             maxPositionSize,
@@ -54,13 +54,13 @@ public sealed class PositionLimitRuleTests
 
     private static IPositionTracker TrackerWithPosition(string symbol, decimal quantity)
     {
-        var tracker = new Mock<IPositionTracker>();
-        tracker.Setup(t => t.GetPosition(symbol)).Returns(new PositionState
+        var tracker = Substitute.For<IPositionTracker>();
+        tracker.GetPosition(symbol).Returns(new PositionState
         {
             Symbol = symbol,
             Quantity = quantity,
         });
-        return tracker.Object;
+        return tracker;
     }
 
     [Fact]
@@ -86,7 +86,7 @@ public sealed class PositionLimitRuleTests
     public void Constructor_WithNullLogger_ThrowsArgumentNullException()
     {
         var act = () => new PositionLimitRule(
-            new Mock<IPositionTracker>().Object,
+            Substitute.For<IPositionTracker>(),
             DefaultMaxPositionSize,
             null!);
 
@@ -192,17 +192,17 @@ public sealed class PositionLimitRuleTests
     public async Task EvaluateAsync_UsesCorrectSymbolForPositionLookup()
     {
         const string symbol = "MSFT";
-        var trackerMock = new Mock<IPositionTracker>();
-        trackerMock.Setup(t => t.GetPosition(symbol)).Returns(new PositionState
+        var trackerMock = Substitute.For<IPositionTracker>();
+        trackerMock.GetPosition(symbol).Returns(new PositionState
         {
             Symbol = symbol,
             Quantity = 0m,
         });
-        var sut = CreateSut(trackerMock.Object);
+        var sut = CreateSut(trackerMock);
 
         await sut.EvaluateAsync(CreateBuyOrder(quantity: 10m, symbol: symbol));
 
-        trackerMock.Verify(t => t.GetPosition(symbol), Times.Once);
+        trackerMock.Received(1).GetPosition(symbol);
     }
 
     [Fact]
@@ -233,13 +233,13 @@ public sealed class PositionLimitRuleTests
 
     private static PositionLimitRule CreateSutWithBook(params OrderState[] book)
     {
-        var orderManager = new Mock<IOrderManager>();
-        orderManager.Setup(m => m.GetUnitReservingOrders()).Returns(book);
+        var orderManager = Substitute.For<IOrderManager>();
+        orderManager.GetUnitReservingOrders().Returns(book);
         return new PositionLimitRule(
-            new Mock<IPositionTracker>().Object,
+            Substitute.For<IPositionTracker>(),
             () => DefaultMaxPositionSize,
             NullLogger<PositionLimitRule>.Instance,
-            () => orderManager.Object);
+            () => orderManager);
     }
 
     [Fact]
@@ -305,9 +305,8 @@ public sealed class PositionLimitRuleTests
     {
         // Long 100 protected by a take-profit and a stop-loss leg of the same entry. Summing the
         // legs would read the worst case as -100 and refuse any manual partial exit.
-        var orderManager = new Mock<IOrderManager>();
-        orderManager.Setup(m => m.GetUnitReservingOrders()).Returns(
-        [
+        var orderManager = Substitute.For<IOrderManager>();
+        orderManager.GetUnitReservingOrders().Returns([
             WorkingOrder("tp", OrderSide.Sell, 100m) with { ParentOrderId = "entry-1" },
             WorkingOrder("sl", OrderSide.Sell, 100m) with { ParentOrderId = "entry-1" },
         ]);
@@ -315,7 +314,7 @@ public sealed class PositionLimitRuleTests
             TrackerWithPosition(DefaultSymbol, 100m),
             () => DefaultMaxPositionSize,
             NullLogger<PositionLimitRule>.Instance,
-            () => orderManager.Object);
+            () => orderManager);
 
         (await sut.EvaluateAsync(CreateSellOrder(quantity: 50m))).IsApproved.Should().BeTrue();
         // Worst case with one leg filling is flat; a further sell beyond the limit opens a short.

@@ -9,7 +9,7 @@ using Meridian.Strategies.Promotions;
 using Meridian.Strategies.Services;
 using Meridian.Strategies.Storage;
 using Microsoft.Extensions.Logging.Abstractions;
-using Moq;
+using NSubstitute;
 using Xunit;
 
 namespace Meridian.Tests.Strategies;
@@ -51,20 +51,20 @@ public sealed class StrategyRunReadServiceTests
         posted.PostLines(time, "retained fee", [(LedgerAccounts.CommissionExpense, 1m, 0m), (LedgerAccounts.Cash, 0m, 1m)],
             new JournalEntryMetadata(FillId: postedFill, Tags: tags));
         var scope = new StrategyRunReadScope("tenant-alpha", "company-alpha");
-        var source = new Mock<IStrategyRunLedgerSource>(MockBehavior.Strict);
-        source.Setup(service => service.ReadAsync(It.Is<StrategyRunEntry>(entry => entry.RunId == run.RunId), scope,
-            It.IsAny<CancellationToken>())).ReturnsAsync(posted);
-        source.Setup(service => service.GetPostingChart(posted, It.IsAny<DateTimeOffset?>())).Returns(StandardChartOfAccounts.Instance);
-        source.Setup(service => service.GetBalanceComparisonUnavailableReason(posted)).Returns("Run activity is not an account balance.");
+        var source = Substitute.For<IStrategyRunLedgerSource>();
+        source.ReadAsync(Arg.Is<StrategyRunEntry>(entry => entry.RunId == run.RunId), scope,
+            Arg.Any<CancellationToken>()).Returns(posted);
+        source.GetPostingChart(posted, Arg.Any<DateTimeOffset?>()).Returns(StandardChartOfAccounts.Instance);
+        source.GetBalanceComparisonUnavailableReason(posted).Returns("Run activity is not an account balance.");
         var store = new StrategyRunStore();
         await store.RecordRunAsync(run);
-        var reader = new StrategyRunReadService(store, new PortfolioReadService(), new LedgerReadService(), postedLedgerSource: source.Object);
+        var reader = new StrategyRunReadService(store, new PortfolioReadService(), new LedgerReadService(), postedLedgerSource: source);
 
         var warnings = (await reader.GetRunDetailAsync(run.RunId, scope))!.ReplayProvenance!.DataQualityWarnings!;
 
         warnings.Should().ContainSingle().Which.Kind.Should().Be(matchesExpectedFill ? "Repaired" : "Unknown");
         warnings[0].AffectedFillCount.Should().Be(1, "fee journals cannot duplicate a fill and another fill cannot replace missing evidence");
-        source.Verify(service => service.ReadAsync(It.IsAny<StrategyRunEntry>(), scope, It.IsAny<CancellationToken>()), Times.Once);
+        _ = source.Received(1).ReadAsync(Arg.Any<StrategyRunEntry>(), scope, Arg.Any<CancellationToken>());
     }
 
     [Theory]
@@ -316,6 +316,42 @@ public sealed class StrategyRunReadServiceTests
         repository.Query.RunTypes.Should().Equal(RunType.Backtest);
         repository.Scope.Should().Be(new StrategyRunRepositoryScope(" tenant-a ", " company-a "));
         repository.UnscopedQueryWasUsed.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task GetRunDetailAsync_UnavailableFinancingCoverage_ReportsNullMarginInterestAndFinancing()
+    {
+        var store = new StrategyRunStore();
+        var run = BuildCompletedRun(
+            runId: "run-unmeasured-financing",
+            strategyId: "momentum-1",
+            strategyName: "Momentum",
+            finalEquity: 125_000m,
+            netPnl: 25_000m,
+            totalReturn: 0.25m,
+            realizedPnl: 9_000m,
+            unrealizedPnl: 16_000m,
+            fillCount: 2,
+            sharpeRatio: 1.42,
+            maxDrawdown: 5_500m);
+        run = run with
+        {
+            Metrics = run.Metrics! with
+            {
+                EngineMetadata = new BacktestEngineMetadata("BrokerPaper")
+                {
+                    FinancingCoverageStatus = BacktestFinancingCoverageStatuses.Unavailable
+                }
+            }
+        };
+        await store.RecordRunAsync(run);
+        var service = new StrategyRunReadService(store, new PortfolioReadService(), new LedgerReadService());
+
+        var detail = await service.GetRunDetailAsync("run-unmeasured-financing");
+
+        detail!.Summary.Execution!.TotalMarginInterest.Should().BeNull();
+        detail.Summary.Execution.FinancingCoverageStatus.Should().Be(BacktestFinancingCoverageStatuses.Unavailable);
+        detail.Portfolio!.Financing.Should().BeNull();
     }
 
     [Fact]

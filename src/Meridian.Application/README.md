@@ -68,6 +68,36 @@ source requires an explicit Raw basis and records `basis=Raw` in new evidence re
 or unknown latest observations produce an unavailable mark rather than an older raw substitution.
 This guard does not supply the dedicated raw accounting-close capability or expand its provider
 coverage. Legacy `IsAdjusted=false` alone cannot qualify an accounting mark.
+
+`SecurityRateRepairService` governs bulk repair of a missing scalar `rateUnit`. Discovery is a
+bounded, paged live scan that reports projection gaps and per-record blockers instead of treating
+them as zero records. A frozen batch retains the exact security IDs and base versions, source
+system/field/schema, rate role, declared unit, effective date and server-hashed Evidence Vault
+identity; a matching request ID recovers the same roster instead of reselecting current data, and the
+numeric scalar is never changed. Stage, Submit, Approve and Publish are separate versioned commands
+under a cross-host command lease, with a resumable per-item outcome. Each item gets its own governed
+revision, retained impact receipt and subject-scoped approval workflow whose authority
+(`SecurityRateRepairWorkflowAuthority`) is resolved from the retained batch, revision and ledger
+scope. Only the original maker stages; the reviewer must differ from maker and submitter; the maker
+cannot approve. The service requires PostgreSQL Security Master, revision and ledger stores. See the
+[operator procedure](../../docs/operators/security-master-repairs-and-evidence.md).
+
+`SecurityMasterImpactPreviewService` retains an immutable, content-addressed impact receipt for a
+governed Security Master draft: full previous and proposed terms (built by the shared
+`SecurityMasterProposedTermsBuilder` that publication also uses), typed before/after cash-flow
+projections where calculable, conservative candidate ledger books for the draft's fund, known
+accounting periods and an explicit `LotImpactUnverified` issue. Unavailable evidence stays
+unavailable; it is never reported as zero impact. No released-report lineage query is registered
+in this increment, so the receipt records report impact as `Unavailable`. Approval binds the
+reviewed receipt to the revision once, and approval and publication revalidate canonical terms and
+the dependency fingerprint. A stale approved receipt requires a fresh draft and workflow. A receipt
+is required under the Institutional governance profile, for a revision that carries repair context,
+or whenever the caller supplies one. Finalization then requires PostgreSQL revision, canonical and
+cash-flow source stores on one database plus the ledger dependency guard; canonical publication
+joins the ambient mutation transaction and derived cache/conflict work runs after commit. Revisions
+retain their immutable maker (`DraftedBy`), first submitter and optional repair batch/evidence
+context, and a repair revision's reviewer must differ from both maker and submitter.
+
 Security Master validation composes one built-in contribution for each of the 32 asset classes
 through `SecurityAssetValidationModules` (`SecurityMaster/Validation/Modules/`). Each class-owned
 factory keeps the rules the class had in `AssetClassValidatorRegistry`; the registry keeps shared
@@ -391,12 +421,19 @@ Backfill resume depends on verified date coverage: `HistoricalBackfillService` s
 
 Backfill resume checkpoints are written only after the final pipeline flush succeeds, and a flush failure fails the run, so a crash or flush error can no longer skip dates on resume that never reached disk. `PersistentDedupLedger` rolls its cache entry back when the ledger write fails or is cancelled (a retry is no longer dropped as a duplicate) and fsyncs compacted ledgers before the rename. Scheduled catch-up skips an empty window instead of queueing From > To.
 
-`--wal-repair` operates on `_wal` under the resolved storage root the pipeline writes to. It refuses
-to run, with a storage error exit code and no changes, while a Meridian process holds that WAL
-directory. A repair keeps the original of every segment it rewrites under `_wal/quarantine/`,
-reports interrupted final writes separately from corruption, and exits with the data-corruption
-code only when corrupt records were found. `--wal-repair --dry-run` validates every record's
-checksum, changes nothing, exits zero, and may be used while Meridian is running.
+`PersistentDedupLedger.CommitDurableAsync` fsyncs committed (version-2) lines before publishing
+them, and syncs the ledger directory on first commit and after each compaction rename, because WAL
+recovery trusts those lines to suppress replay. A failed fsync or directory sync fails the commit
+and leaves the claims pending, so the caller retries instead of publishing unconfirmed entries.
+`BackfillScheduleManager.DeleteScheduleAsync` acknowledges a deletion only once the tombstone rename
+is synced; on a sync failure it renames the schedule back and rethrows, so a retry starts clean.
+Pipeline durability state is split per `PipelineWorkload`: `CompositionOptions.PipelineWorkload` (`Collector` by default, `Backfill` for
+`CompositionOptions.BackfillOnly`) selects `_wal/{collector|backfill}` and
+`_dedup/{collector|backfill}` through `PipelineDurabilityPaths`, so a collector and a backfill can
+share a data root while a second instance of the same workload is refused by the WAL owner lock.
+The collector adopts segments and the ledger left in the legacy shared `_wal/` and `_dedup/`
+locations. `--wal-repair` visits every workload directory (`--workload` selects one) and refuses a
+directory a running process owns.
 
 Backfill runs publish into an `EventPipeline` with `BoundedChannelFullMode.Wait`, so a
 provider that outpaces the JSONL sink is back-pressured instead of silently evicting queued bars.
@@ -415,6 +452,18 @@ Current unsigned Security Master cash-flow readers return `NegativeInterestUnsup
 schedule when effective interest is negative, after contractual caps and floors. Ledger gates reject
 an entire signed-interest schedule before any period posts. Calculation-only signed-interest
 previews keep their existing signed model; explicit v1/v2 receipt replay retains its original arithmetic.
+
+Hand-written asset-class validators (the per-class modules under `SecurityMaster/Validation/Modules/`) must agree with the declared
+sign and fraction range of each rate field in `SecurityRateFieldUnits`;
+`SecurityRateFieldUnitsValidatorParityTests` enforces this and lists the disagreements still waiting
+on an owner ruling. A negative Bond `spreadBps` therefore validates, as the unit table declares.
+DirectLoan and Swap also carry Warning-level economic consistency rules (spread without an index,
+principal and notional schedule order, swap-leg index, fixed rate, day count and payment frequency);
+they surface issues for review without blocking a write. `SM_CURRENCY_NOT_ISO4217` is a Warning
+for currency codes that are not ISO 4217 (record currency, schema-declared pair, settlement and NAV
+currencies, swap-leg currencies; crypto pair tickers are skipped). The asset-position market-value
+service blocks Balance-quoted classes (Deposit, Repo) with `BalanceValuationUnavailable` instead of
+pricing them as a percent of par.
 
 ## Configured direct-lending accounting
 
@@ -681,6 +730,12 @@ Direct-lending storage falls back to the Security Master connection string, so i
 without a ledger database. `LoanAccountingProjector` therefore resolves the ledger journal store
 optionally and fails closed on every ledger-impacting event when none is composed; no substitute
 ledger store is registered. Proof is in `StorageFeatureRegistrationTests`.
+
+When the ledger database is configured, `StorageFeatureRegistration` registers the governed
+`IGovernedLedgerPostingTarget` but does not bind `IAutomatedJournalPostingTarget`. Automated journal
+drafts reach the ledger only through `AutomatedJournalIntakeRunner`, which queues manual journal
+workbench drafts; the workbench lifecycle owns approval and posting, so no second automated posting
+path is composed.
 
 `LoanAccountingProjector` fails closed on amounts: a ledger-impacting loan event whose payload is
 missing its required amount, carries a non-numeric amount member, or produces a negative amount
@@ -1483,7 +1538,16 @@ Core workstation host. Do not introduce a second listener or independent monitor
   Reconciliation governance exception classification now lives in
   `Meridian.Strategies.Services.GovernanceExceptionService`. Report-pack generation and NAV
   attribution live in `Meridian.Reporting` rather than Application-local services.
-- `Monitoring/` - application monitoring adapters and status server support. Shared pipeline
+- `Monitoring/` - application monitoring adapters and status server support. `PrometheusMetrics`
+  also exports, on the scrape, pipeline backlog and consumer health (`mdc_pipeline_*`), backfill
+  run outcomes (`mdc_backfill_*`; each run counts into its own `RunScopedEventMetrics`) and
+  data-root disk space (`mdc_disk_*`); `ErrorLogRecorder` feeds `/api/errors` from Error/Fatal
+  log events. `QualityMonitoringPublisher` also feeds the composition's `ProviderLatencyService`
+  from one in sixteen timed trade/quote samples, on its consumer task rather than the publish
+  path. Without streaming failover, `CollectorModeRunner` feeds a `ConnectionHealthMonitor` from
+  the client's transport diagnostics through `ConnectionDiagnosticsHealthFeed` (only for clients
+  that report a real lifecycle) and, with or without failover, publishes the monitor through
+  `ConnectionHealthRegistry`. Shared pipeline
   composition records live price/order-book ingress in `DataFreshnessSlaMonitor`, independent of
   storage acceptance and the bounded quality-sample queue. Configured enabled symbols start with
   one freshness threshold of grace; missing first events then violate the SLA. Subscription
@@ -1899,11 +1963,12 @@ direct-lending and amortization gates are ungated when no verifier is registered
   - Limit: the profile adds no recheck of records that carry no maker. Revisions submitted before the drafter check, and profile drafts without `DraftedBy`, are handled as described below.
 - **Governed term amendments.** `IGovernedTermAmendmentPolicy` (`GovernedTermAmendmentPolicy`) is the single source of the governed-amendment refusal. It refuses when `SecurityMasterWorkbench:RequireGovernedTermAmendments` is on or the Institutional profile is in force. `SecurityMasterService` enforces it itself, so every in-process caller is covered: while it refuses, `ISecurityMasterService.AmendTermsAsync` and the preferred, convertible and term-block amendments throw `GovernedTermAmendmentRequiredException`. Two other typed paths are not blocked by it:
   - `ISecurityMasterAmender` is the system-ingest path, used by Polygon trading-parameter backfill, EDGAR ingest and ticker changes. It refuses operator source systems (`SecurityMasterWriteAuthority`).
-  - `IGovernedPublicationAmender` is the publication path, used only by `ApprovedFieldEditCanonicalMergeHandler`. It requires `SourceRecordId` to name a revision the revision store holds as Approved or Published for the same security. With no revision store composed, it refuses while governance is on.
+  - `IGovernedPublicationAmender` is the publication path, used only by the published-revision handlers `ApprovedFieldEditCanonicalMergeHandler` and `ApprovedHistoricalIdentifierWindowHandler`. It requires `SourceRecordId` to name a revision the revision store holds as Approved or Published for the same security. With no revision store composed, it refuses while governance is on.
 
   The setting still defaults to off; a production composition refuses direct amendments regardless.
 - **Stale field proposals.** A staged `assetSpecificTerms.*` edit records its canonical base: the version plus a `SecurityAssetTermsFieldSnapshot` of the keys the merge overwrites (migration `060`). At publish, `ApprovedFieldEditCanonicalMergeHandler` refuses a proposal whose field changed since the draft by throwing `StaleFieldProposalException`; the revision stays Approved and must be re-staged. Changes to other fields still merge, a field already holding the value converges, and revisions without a base publish as before. The publish result's `CanonicalMerge` reports whether the golden record changed.
 - **Independent field-edit review.** With `SecurityMasterWorkbench:RequireIndependentReviewer` on, or under the Institutional profile, a governed field-edit revision cannot be submitted naming its drafter as reviewer, and cannot be approved by its submitter. The effective value is read at each call. The code default is false; the sample configuration turns it on.
+- **Governed historical identifier windows (review F1).** `SecurityMasterImportService` still restamps every imported identifier's `ValidFrom` with the ingest time, so a file cannot backdate history. `ISecurityMasterWorkbenchCommandService.ProposeHistoricalIdentifierWindowAsync` stages an identifier window (kind, value, provider, `ValidFrom`, `ValidTo`) with an Evidence Vault reference and a justification as a Draft revision on the reserved path `identifiers.historicalWindow` (`SecurityMasterHistoricalIdentifierWindow`, whose public `Validate` is the single rule set clients pre-check with). It stages no overlay value; the field-edit route refuses the reserved path, and discarding the proposal only rejects the revision. Submission and approval always require an independent reviewer for these revisions, whatever `RequireIndependentReviewer` says, and the proposer recorded in the window can neither review nor approve it. On publish, `ApprovedHistoricalIdentifierWindowHandler` (order 6) adds the identifier as non-primary through `IGovernedPublicationAmender`, keeping the proposed `ValidFrom`/`ValidTo`; the amendment itself is effective at publish time, and a retried publish finds the window already present (`AlreadyCanonical`). `HistoricalIdentifierWindowGovernanceTests` covers the path from import to as-of resolution.
 - **Independent profile approval.** `SecurityAssetProfileGovernanceService` refuses an asset-profile approval by any actor who drafted that version when `SecurityMasterWorkbench:RequireIndependentProfileApprover` is on or the Institutional profile is in force. A drafter is identified by the recorded `DraftedBy`, by the drafted audit events for that version, or, for a legacy draft without `DraftedBy`, by its recorded author. The setting defaults to off and the effective value is read at approval time.
 - **Classification labels.** `SecurityEconomicDefinitionAdapter` stores asset-class, family and sub-type labels from the F# domain's explicit name functions rather than union `ToString()`, which would emit payload syntax such as `OtherFamily "x"` or `Some(...)`. Labels retained before that change are decoded at read time by `Meridian.Contracts.SecurityMaster.ClassificationLabelReader` (preferred-equity replay guard, workbench DTO mapping, accounting sub-type and certified-report rows). Each label is decoded once, where a stored record becomes a DTO or row; downstream consumers such as the WPF display, the passport summaries and the CSV/XLSX export use that decoded value; retained events are not rewritten. Create and terms amendment refuse an `OtherSecurity` `subType`/`category` that would read back differently (`None`, `Some(Equity)`, a quoted literal or a union payload) with `SecurityMasterWriteRefusedException` (`SecurityMasterService.ClassificationText.cs`).
 - **Removed prototype.** The unused Application-side `SecurityMaster/CashFlow/ScheduleSpecFactory` prototype was deleted; production uses `Meridian.Contracts.SecurityMaster.ScheduleSpecFactory`.
@@ -1922,7 +1987,16 @@ blocking read on the thread pool. See
 
 **Pipeline.** `EventPipeline` counts events the channel evicts in DropOldest/DropNewest mode as
 dropped. `PersistentDedupLedger` offers a synchronous `Initialize` for dependency-injection
-factories, and `AutoResubscribePolicy` awaits `SubscriptionOrchestrator.ApplyAsync`.
+factories, and `AutoResubscribePolicy` awaits `SubscriptionOrchestrator.ApplyAsync` for
+configuration-driven resubscription.
+
+**Depth recovery.** The collector runner hooks `MarketDepthCollector.IntegrityDetected` into an
+`AutoResubscribePolicy` (except under `--simulate-feed`, which resets its own stale book). Depth
+events go through `SubscriptionOrchestrator.ResubscribeDepthAsync`, which cancels the symbol's depth
+request, resets its book and re-requests depth with the last applied configuration; an
+unchanged-config `ApplyAsync` would keep the stale request. The policy's per-symbol cooldown,
+minimum interval and circuit breakers bound retries, a symbol this process does not hold is skipped
+without counting as a failure, and the runner keeps at most one recovery in flight per symbol.
 
 ## Diagrams
 
@@ -1971,6 +2045,57 @@ posts. See [contractual projections](../../docs/domain/contractual-cash-flow-pro
 | `W12-ICPAIR-001` | Durable reviewed counterpart proposals and aged intercompany breaks |
 | `W12-ICINCOME-001` | Policy-governed intercompany revenue and expense elimination |
 <!-- source-roadmap-traceability:end -->
+
+## Review queues and actor flags (2026-11-25)
+
+- `SecurityMasterWorkbenchCommandService.TryReadConflictCandidate` is public and static. It reads the
+  conflict id and candidate source from a revision justification, and both the pending-revision route
+  and `ApprovedFieldEditCanonicalMergeHandler` use it, so the inbox and the publish-time conflict
+  resolution agree on which conflict a draft came from.
+- `Integrations/ProviderIntegrationActorFlagService.ScanAsync` scans the tenant's integration store and
+  appends a flag for each actor value the classifier does not accept as a person, recording the
+  authenticated operator who ran the scan. Re-running it appends nothing new.
+
+## Security Master architecture-review backlog (2026-11-25)
+
+The 2026-11-24 Security Master review backlog (PR #3736) added these Application services under
+`SecurityMaster/`. Each refuses rather than guesses.
+
+- **Canonical resolution (P1).** `SecurityResolver` answers a provider-less request through
+  `ResolveCanonicalAsync` and returns `Resolved`, `Ambiguous`, `NotFound` or `Inactive`. With the
+  redirect store composed, an inactive merged-away security resolves to its survivor.
+- **Source admission (P2).** `SecurityMasterService` holds a whole amendment when a field's value
+  comes from a source the conflict-authority policy ranks above the amending source
+  (`SourcePrecedenceAdmissionPolicy`, ranked per source). The held amendment is stored and surfaced
+  as a refusal with a 409 status; approved workbench publications are not held.
+- **Conflict decisions and "Use B" (A5, D3).** Conflict resolution records the policy winner, rule and
+  whether the operator deviated from it; a dismissal records no winner. Adopting a conflict candidate
+  stages a pending governed draft. When that draft is published, the canonical-merge handler resolves
+  the conflict.
+- **Change record (P4, A6).** Publishing a workbench revision writes a durable restatement decision.
+  A revision with no ledger-book scope routes to every book holding the security. Corporate-action
+  normalization sets the database switch that the append-only guard checks.
+- **Review inbox and staging guard (P5, D1).** Pending revisions list by state. Staging a field
+  already held by another open revision raises `FieldAlreadyStagedException`.
+- **Merge (C1).** `SecurityMasterMergeService` retires a duplicate into a survivor through a redirect.
+- **Import dry run (C4).** `SecurityMasterImportPlanner` reports what an import would create, amend or
+  refuse, without writing anything.
+- **Valid time (E1).** Create, amend and deactivate stamp `validFrom` metadata.
+  `SecurityMasterValidTimeQuery` reads "terms valid at V, as known at T"
+  ([ADR-034](../../docs/adr/034-bitemporal-security-master-terms.md)).
+- **Exception queue (D2).** `SecurityMasterExceptionCaseSync` opens and closes global cases for
+  conflicts, identifier ambiguity and data quality.
+- **Factor observations (C3).** `SecurityFactorObservationService` appends pool-factor observations.
+  A restated observation raises a `FactorRestatement` case, and the factor-history projector ranks
+  observations first.
+- **Economics (P3).** The cash-flow service raises `HistoricalFixingMissingException` when a
+  historical fixing is absent, instead of projecting a zero. The new cash-flow engine is
+  shadow-compared against the existing one (`CashFlowEngineShadowComparer`) and does not replace it.
+
+To keep each file under the 2,000-line ratchet, the bond coupon round-trip guards live in
+`SecurityMasterService.BondCouponRoundTrip.cs` and the principal-schedule checks live in
+`SecurityMasterWorkbenchCommandService.PrincipalSchedule.cs`; both are partial-class splits with no
+behavior change.
 
 ## TODO checklist
 
@@ -2043,3 +2168,22 @@ and commitment-fee accrual use one-day kernel periods. Formula-version-one amoun
 remain unchanged. Automatic capitalization/reset policy and formula-version rollout remain separate
 work because payment cadence does not establish capitalization or reset dates; manual resets retain
 the requested effective date.
+
+## Valid-time consumers and entity-master adopters (PR #3757)
+
+ADR-034 and ADR-033 consumers added by PR #3757.
+
+- **Valid-time reader:** `SecurityMasterValidTimeQuery` implements `ISecurityTermsValidTimeReader`
+  (`GetValidAtAsync`, `GetTimelineAsync`). `StorageFeatureRegistration` registers it on the PostgreSQL
+  composition only, so other hosts keep latest-recorded reads.
+- **Cash flows:** `SecurityMasterCashFlowService.ValidTime.cs` composes a calculated schedule from the
+  valid-time periods; each row takes the terms valid at its accrual start. A blocked period, or a leg
+  set that differs between periods, blocks the projection with `ValidTimeCompositionUnsupported`.
+- **Restatement routing:** `PeriodAwareRestatementResolver` bounds a term change by the next later
+  valid-from and reports `GovernedFrom` and `GovernedUntil`. The workbench persists both on the
+  change-outbox decision.
+- **EDGAR ingest:** `EdgarIngestOrchestrator` matches securities by ticker. A CIK matches only a
+  CIK-only record with a single claimant. Issuers are found or registered by CIK in the entity master
+  and linked with a valid-dated issuer link.
+- **Issuer concentration:** `EntityMaster/IssuerConcentrationService` groups gross exposure by linked
+  issuer as of the report date and reports unlinked exposure separately.

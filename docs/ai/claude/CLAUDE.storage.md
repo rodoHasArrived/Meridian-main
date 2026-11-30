@@ -78,6 +78,12 @@ The actual WAL API includes `InitializeAsync`, `AppendAsync<T>(data, recordType,
 owned by the pipeline's `RecoverAsync`; there is no basis for copying the former standalone
 `WriteAheadLog.RecoverAsync` recipe.
 
+A WAL directory has one live owner: `InitializeAsync`/`RepairAsync` take `.owner.lock` and throw
+`WalDirectoryInUseException` for a second instance, including one in the same process. Pipeline
+WAL and dedup state are split per `PipelineWorkload` (`_wal/{collector|backfill}`,
+`_dedup/{collector|backfill}`; see `PipelineDurabilityPaths`). In tests that model a restart,
+dispose the first WAL owner (or its pipeline or host) before initializing the next one.
+
 Initialization scans and validates records; it does not prove that they have been replayed and
 flushed to the final sink. Use the real WAL implementation and caller when designing recovery,
 not a shortened disposal method that commits the last seen sequence unconditionally.
@@ -116,39 +122,6 @@ Cumulative recovery acknowledgment is particularly sensitive: check
 rollback or foreign segment names can make enumeration order differ from sequence order. Do not
 commit a higher sequence while lower records remain unreplayed. Truncation must preserve active
 segments and files with invalid headers rather than deleting a scan that appears empty.
-
-### WAL Single Writer And Repair
-
-A WAL directory has one writer. `WriteAheadLog.InitializeAsync` takes an exclusive handle on
-`writer.lock` inside the directory and holds it until disposal; a second writer fails with
-`WalDirectoryInUseException` after `WalOptions.WriterLockTimeout`. The operating system releases
-the lock when a holder crashes. Read-only use that never initializes (for example
-`GetUncommittedRecordsAsync` on a fresh instance) takes no lock. Do not add a second
-`WriteAheadLog` over a directory another component already owns.
-
-`RepairAsync` on an uninitialized instance takes the same lock for the repair, so `--wal-repair`
-refuses to run beside a live writer; `RepairAsync(dryRun: true)` scans with full checksum
-validation, changes nothing and takes no lock. Before a repair rewrites a segment it copies the
-original to `<wal>/quarantine/<segment>.<utc>.quarantined`. An unterminated, unparseable final
-line is an incomplete tail (`WalRepairResult.IncompleteTailRecords`), not corruption, and never
-causes a rewrite.
-
-### Directory Durability Barriers
-
-`AtomicFileWriter.SyncDirectoryAsync` is best effort: a failed directory fsync is logged and
-counted, never thrown, because the write methods call it after their rename has already committed.
-`AtomicFileWriter.SyncDirectoryStrictAsync` throws `IOException` and is for the step *before* code
-relies on an entry being durable: a new WAL segment's entry before records are written to it, the
-archive before its WAL segment is deleted, a new JSONL file's entry before the sink flush returns
-(the barrier `EventPipeline` awaits before committing the WAL), a repair quarantine copy, and a
-snapshot's rename before the WAL behind it is committed and truncated. A filesystem that cannot
-fsync directories at all (EINVAL/ENOTSUP) is logged and counted but not refused. Use the strict
-form for any new delete-or-truncate-after-publish sequence. Tests inject failures through the
-async-local `AtomicFileWriter.DirectorySyncFault` seam.
-
-Sequence recovery never reuses a sequence: healthy segments contribute their highest valid record,
-and a segment with corrupt lines contributes `base sequence in its name + record line count`, so
-damaged high-numbered records still push the next sequence past them.
 
 ### WAL Sync Modes
 
@@ -225,9 +198,6 @@ existing suites and record results; listing these scenarios is not a claim that 
 The recovery-events counter is the valid-record scan tally, not a durable sink-replay count. The
 implementation explicitly distinguishes it from `mdc_wal_replayed_events_total` reported by replay
 consumers. Do not recreate old metric names or arbitrary thresholds without checking instrumentation.
-
-`AtomicFileWriter` declares `mdc_storage_dir_fsync_failures_total`, incremented for every directory
-fsync that fails, whether or not the caller treats it as fatal.
 
 ## Related Documentation
 

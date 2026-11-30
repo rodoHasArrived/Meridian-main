@@ -4,7 +4,7 @@ using Meridian.Execution.Events;
 using Meridian.Ledger;
 using Meridian.Storage.Ledger;
 using Microsoft.Extensions.Logging.Abstractions;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Tests.Execution.Enhancements;
 
@@ -41,9 +41,9 @@ public sealed partial class EventDrivenDecouplingTests
         var retained = (await CaptureCanonicalWritesAsync(legacyEvent)).Select(ToRetainedFillRecord).ToList();
         var originalBytes = JsonSerializer.Serialize(retained);
         var journalStore = ReplayJournalStore(retained);
-        using var governed = new DurableLedgerPostingTarget(journalStore.Object);
+        using var governed = new DurableLedgerPostingTarget(journalStore);
         var consumer = new LedgerPostingConsumer(
-            new GovernedTradeFillLedgerPostingTarget(governed, journalStore.Object),
+            new GovernedTradeFillLedgerPostingTarget(governed, journalStore),
             NullLogger<LedgerPostingConsumer>.Instance,
             new InMemoryTradeFillPostingStore(TestPostingScope),
             TestPostingContext,
@@ -53,6 +53,6 @@ public sealed partial class EventDrivenDecouplingTests
         await consumer.DisposeAsync();
 
         JsonSerializer.Serialize(retained).Should().Be(originalBytes, "replay must never rewrite retained history");
-        journalStore.Verify(store => store.AppendAsync(It.IsAny<LedgerJournalEntryWrite>(), It.IsAny<CancellationToken>()), Times.Never);
+        _ = journalStore.DidNotReceive().AppendAsync(Arg.Any<LedgerJournalEntryWrite>(), Arg.Any<CancellationToken>());
     }
 }

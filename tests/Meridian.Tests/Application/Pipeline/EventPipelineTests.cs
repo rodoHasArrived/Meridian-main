@@ -7,7 +7,7 @@ using Meridian.Contracts.Domain.Models;
 using Meridian.Domain.Events;
 using Meridian.Domain.Models;
 using Meridian.Storage.Interfaces;
-using Moq;
+using NSubstitute;
 using Xunit;
 
 namespace Meridian.Tests.Pipeline;

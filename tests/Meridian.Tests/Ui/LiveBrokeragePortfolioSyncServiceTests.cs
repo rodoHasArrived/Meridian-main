@@ -7,7 +7,7 @@ using Meridian.Risk.Rules;
 using Meridian.Strategies.Services;
 using Meridian.Ui.Shared.Services;
 using Microsoft.Extensions.Logging.Abstractions;
-using Moq;
+using NSubstitute;
 using Xunit;
 
 namespace Meridian.Tests.Ui;
@@ -20,9 +20,8 @@ public sealed class LiveBrokeragePortfolioSyncServiceTests
         var fixture = new Fixture();
         var originalPortfolio = fixture.Current;
         var reads = 0;
-        fixture.Gateway.As<IBrokeragePortfolioSync>()
-            .Setup(gateway => gateway.GetPortfolioSnapshotAsync("broker-a", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() =>
+        ((IBrokeragePortfolioSync)fixture.Gateway).GetPortfolioSnapshotAsync("broker-a", Arg.Any<CancellationToken>())
+            .Returns(_ =>
             {
                 if (++reads == 2)
                     fixture.BrokerOrders = [Broker(fixture.Order() with { OrderId = "externally-accepted-order" })];
@@ -40,8 +39,8 @@ public sealed class LiveBrokeragePortfolioSyncServiceTests
             breakItem.Kind == BrokerageExecutionReconciliationBreakKind.MissingInOrderManager
             && breakItem.ClientOrderId == "externally-accepted-order");
         result.BlockingReasons.Should().Contain(reason => reason.Contains("Broker open orders changed"));
-        fixture.Gateway.Verify(gateway => gateway.GetOpenOrdersAsync(It.IsAny<CancellationToken>()), Times.Exactly(2));
-        fixture.Gateway.Verify(gateway => gateway.SubmitOrderAsync(It.IsAny<OrderRequest>(), It.IsAny<CancellationToken>()), Times.Never);
+        _ = fixture.Gateway.Received(2).GetOpenOrdersAsync(Arg.Any<CancellationToken>());
+        _ = fixture.Gateway.DidNotReceive().SubmitOrderAsync(Arg.Any<OrderRequest>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -51,9 +50,8 @@ public sealed class LiveBrokeragePortfolioSyncServiceTests
         fixture.LocalOrders = [fixture.Order()];
         fixture.BrokerOrders = [Broker(fixture.LocalOrders[0])];
         var reads = 0;
-        fixture.Gateway.As<IBrokeragePortfolioSync>()
-            .Setup(gateway => gateway.GetPortfolioSnapshotAsync("broker-a", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() =>
+        ((IBrokeragePortfolioSync)fixture.Gateway).GetPortfolioSnapshotAsync("broker-a", Arg.Any<CancellationToken>())
+            .Returns(_ =>
             {
                 if (++reads == 2)
                     fixture.BrokerOrders = [fixture.BrokerOrders[0] with { LimitPrice = 110m }];
@@ -72,9 +70,10 @@ public sealed class LiveBrokeragePortfolioSyncServiceTests
     public async Task FinalBrokerOrderReadFails_CannotReuseEarlierCleanReconciliation()
     {
         var fixture = new Fixture();
-        fixture.Gateway.SetupSequence(gateway => gateway.GetOpenOrdersAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(Array.Empty<BrokerOrder>())
-            .ThrowsAsync(new HttpRequestException("The final broker observation is unavailable."));
+        // The first read is clean; the final read before publication fails as a faulted task.
+        fixture.Gateway.GetOpenOrdersAsync(Arg.Any<CancellationToken>()).Returns(
+            _ => Task.FromResult<IReadOnlyList<BrokerOrder>>(Array.Empty<BrokerOrder>()),
+            _ => Task.FromException<IReadOnlyList<BrokerOrder>>(new HttpRequestException("The final broker observation is unavailable.")));
 
         var result = await fixture.Service.SynchronizeAsync(fixture.AccountId, "broker-a");
 
@@ -93,8 +92,8 @@ public sealed class LiveBrokeragePortfolioSyncServiceTests
         fixture.LocalOrders = [fixture.Order(), fixture.Order() with { OrderId = "second-order" }];
         var brokerOrders = fixture.LocalOrders.Select(Broker).ToArray();
         var reads = 0;
-        fixture.Gateway.Setup(gateway => gateway.GetOpenOrdersAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => ++reads == 1 ? brokerOrders : brokerOrders.Reverse().ToArray());
+        fixture.Gateway.GetOpenOrdersAsync(Arg.Any<CancellationToken>())
+            .Returns(_ => ++reads == 1 ? brokerOrders : brokerOrders.Reverse().ToArray());
 
         (await fixture.Service.SynchronizeAsync(fixture.AccountId, "broker-a")).IsReady.Should().BeTrue();
         reads.Should().Be(2);
@@ -103,7 +102,7 @@ public sealed class LiveBrokeragePortfolioSyncServiceTests
     [Fact]
     public async Task AcknowledgedWorkingOrder_MissedTerminalFillIsRecoveredWithoutRestartOrResubmission()
     {
-        var fixture = new Fixture();
+        var fixture = new Fixture(typeof(IBrokerageOrderRecoveryGateway), typeof(IExecutionGatewayModeProvider));
         const string orderId = "acknowledged-before-stream-outage";
         var accepted = new ExecutionReport
         {
@@ -125,23 +124,23 @@ public sealed class LiveBrokeragePortfolioSyncServiceTests
             FilledQuantity = 4m,
             FillPrice = 100m
         };
-        var recovery = fixture.Gateway.As<IBrokerageOrderRecoveryGateway>();
-        recovery.Setup(gateway => gateway.GetOrderForRecoveryAsync(orderId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(filled);
-        fixture.Gateway.As<IExecutionGatewayModeProvider>().SetupGet(gateway => gateway.ExecutionMode)
+        var recovery = ((IBrokerageOrderRecoveryGateway)fixture.Gateway);
+        recovery.GetOrderForRecoveryAsync(orderId, Arg.Any<CancellationToken>())
+            .Returns(filled);
+        ((IExecutionGatewayModeProvider)fixture.Gateway).ExecutionMode
             .Returns(ExecutionMode.Paper);
-        fixture.Gateway.Setup(gateway => gateway.SubmitOrderAsync(It.IsAny<OrderRequest>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(accepted);
+        fixture.Gateway.SubmitOrderAsync(Arg.Any<OrderRequest>(), Arg.Any<CancellationToken>())
+            .Returns(accepted);
         // Keep the normal report consumer alive, but deliver no fill: its notification was lost
         // during the stream outage. Only the original-client-ID lookup can recover that fill.
         var reports = Channel.CreateUnbounded<ExecutionReport>();
-        fixture.Gateway.Setup(gateway => gateway.StreamExecutionReportsAsync(It.IsAny<CancellationToken>()))
-            .Returns((CancellationToken ct) => reports.Reader.ReadAllAsync(ct));
+        fixture.Gateway.StreamExecutionReportsAsync(Arg.Any<CancellationToken>())
+            .Returns(callInfo => { var ct = callInfo.ArgAt<CancellationToken>(0); return reports.Reader.ReadAllAsync(ct); });
         var localPortfolio = new PaperTradingPortfolio(2000m);
-        await using var oms = new OrderManagementSystem(fixture.Gateway.Object,
+        await using var oms = new OrderManagementSystem(fixture.Gateway,
             NullLogger<OrderManagementSystem>.Instance, portfolioState: localPortfolio);
         await oms.StartAsync();
-        var synchronization = new LiveBrokeragePortfolioSyncService(() => fixture.Gateway.Object, () => oms,
+        var synchronization = new LiveBrokeragePortfolioSyncService(() => fixture.Gateway, () => oms,
             new BrokerageExecutionReconciliationService(NullLogger<BrokerageExecutionReconciliationService>.Instance),
             fixture.Clock);
         var request = new OrderRequest
@@ -163,14 +162,14 @@ public sealed class LiveBrokeragePortfolioSyncServiceTests
         var result = await synchronization.SynchronizeAsync(fixture.AccountId, "broker-a");
 
         result.IsReady.Should().BeTrue();
-        recovery.Verify(gateway => gateway.GetOrderForRecoveryAsync(orderId, It.IsAny<CancellationToken>()), Times.Once);
+        _ = recovery.Received(1).GetOrderForRecoveryAsync(orderId, Arg.Any<CancellationToken>());
         oms.GetOrder(orderId)!.Status.Should().Be(OrderStatus.Filled);
         oms.GetOrder(orderId)!.FilledQuantity.Should().Be(4m);
         oms.GetOpenOrders().Should().BeEmpty();
         localPortfolio.Positions["AAPL"].ExactQuantity.Should().Be(4m);
         localPortfolio.Cash.Should().Be(1600m);
         result.Snapshot!.Positions.Single().Quantity.Should().Be(4m);
-        var exposure = new AggregatePortfolioExposureProvider(Mock.Of<IAggregatePortfolioService>(),
+        var exposure = new AggregatePortfolioExposureProvider(Substitute.For<IAggregatePortfolioService>(),
             orderManagerAccessor: () => oms, livePortfolioAccessor: () => synchronization);
         exposure.GetSnapshot(fixture.AccountId).GrossExposure.Should().Be(400m);
 
@@ -178,7 +177,7 @@ public sealed class LiveBrokeragePortfolioSyncServiceTests
         (await oms.PlaceOrderAsync(request)).Success.Should().BeFalse();
         localPortfolio.Positions["AAPL"].ExactQuantity.Should().Be(4m);
         localPortfolio.Cash.Should().Be(1600m);
-        fixture.Gateway.Verify(gateway => gateway.SubmitOrderAsync(It.IsAny<OrderRequest>(), It.IsAny<CancellationToken>()), Times.Once);
+        _ = fixture.Gateway.Received(1).SubmitOrderAsync(Arg.Any<OrderRequest>(), Arg.Any<CancellationToken>());
     }
 
     [Theory]
@@ -211,9 +210,9 @@ public sealed class LiveBrokeragePortfolioSyncServiceTests
         status.Snapshot.Balance.BuyingPower.Should().Be(800m);
         status.Snapshot.Balance.Currency.Should().Be("USD");
 
-        var aggregate = new Mock<IAggregatePortfolioService>(MockBehavior.Strict);
-        var provider = new AggregatePortfolioExposureProvider(aggregate.Object,
-            orderManagerAccessor: () => fixture.Oms.Object, livePortfolioAccessor: () => fixture.Service);
+        var aggregate = Substitute.For<IAggregatePortfolioService>();
+        var provider = new AggregatePortfolioExposureProvider(aggregate,
+            orderManagerAccessor: () => fixture.Oms, livePortfolioAccessor: () => fixture.Service);
         var exposure = provider.GetSnapshot(fixture.AccountId);
         exposure.GrossExposure.Should().Be(100m);
         exposure.PortfolioValue.Should().Be(1000m);
@@ -222,7 +221,7 @@ public sealed class LiveBrokeragePortfolioSyncServiceTests
         exposure.GetSymbolExposure("AAPL").AccountNetNotional![fixture.AccountId.ToString("D")].Should().Be(100m);
         provider.GetSnapshot(Guid.NewGuid()).IsComplete.Should().BeFalse();
         provider.GetSnapshot().IsComplete.Should().BeFalse();
-        aggregate.VerifyNoOtherCalls();
+        aggregate.ReceivedCalls().Should().BeEmpty();
     }
 
     [Fact]
@@ -234,8 +233,8 @@ public sealed class LiveBrokeragePortfolioSyncServiceTests
         fixture.Current = fixture.Snapshot(quantity: 4m, cash: 600m);
         var result = await fixture.Service.SynchronizeAsync(fixture.AccountId, "broker-a");
         result.IsReady.Should().BeTrue();
-        var provider = new AggregatePortfolioExposureProvider(Mock.Of<IAggregatePortfolioService>(),
-            orderManagerAccessor: () => fixture.Oms.Object, livePortfolioAccessor: () => fixture.Service);
+        var provider = new AggregatePortfolioExposureProvider(Substitute.For<IAggregatePortfolioService>(),
+            orderManagerAccessor: () => fixture.Oms, livePortfolioAccessor: () => fixture.Service);
         provider.GetSnapshot(fixture.AccountId).GrossExposure.Should().Be(1000m, "four held shares plus six still working");
 
         fixture.LocalOrders = [fixture.LocalOrders[0] with { FilledQuantity = 6m }];
@@ -255,8 +254,8 @@ public sealed class LiveBrokeragePortfolioSyncServiceTests
         await fixture.Service.SynchronizeAsync(fixture.AccountId, "broker-a");
         fixture.CompletedOrders = [fixture.Order() with { FilledQuantity = 1m, Status = OrderStatus.Filled }];
         fixture.Service.GetStatus(fixture.AccountId).IsReady.Should().BeFalse();
-        var provider = new AggregatePortfolioExposureProvider(Mock.Of<IAggregatePortfolioService>(),
-            orderManagerAccessor: () => fixture.Oms.Object, livePortfolioAccessor: () => fixture.Service);
+        var provider = new AggregatePortfolioExposureProvider(Substitute.For<IAggregatePortfolioService>(),
+            orderManagerAccessor: () => fixture.Oms, livePortfolioAccessor: () => fixture.Service);
         provider.GetSnapshot(fixture.AccountId).GrossExposure.Should().Be(200m, "the newly completed fill remains reserved until broker holdings include it");
         fixture.CreateService().GetStatus(fixture.AccountId).IsReady.Should().BeFalse();
     }
@@ -327,7 +326,7 @@ public sealed class LiveBrokeragePortfolioSyncServiceTests
         else
             result.Snapshot.Should().NotBeNull();
         result.BlockingReasons.Should().NotBeEmpty();
-        fixture.Gateway.Verify(g => g.SubmitOrderAsync(It.IsAny<OrderRequest>(), It.IsAny<CancellationToken>()), Times.Never);
+        _ = fixture.Gateway.DidNotReceive().SubmitOrderAsync(Arg.Any<OrderRequest>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -335,9 +334,8 @@ public sealed class LiveBrokeragePortfolioSyncServiceTests
     {
         var fixture = new Fixture();
         var read = 0;
-        fixture.Gateway.As<IBrokeragePortfolioSync>()
-            .Setup(g => g.GetPortfolioSnapshotAsync("broker-a", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => ++read == 1 ? fixture.Snapshot() : fixture.Snapshot(quantity: 2m, cash: 800m));
+        ((IBrokeragePortfolioSync)fixture.Gateway).GetPortfolioSnapshotAsync("broker-a", Arg.Any<CancellationToken>())
+            .Returns(_ => ++read == 1 ? fixture.Snapshot() : fixture.Snapshot(quantity: 2m, cash: 800m));
         var result = await fixture.Service.SynchronizeAsync(fixture.AccountId, "broker-a");
         result.IsReady.Should().BeFalse();
         result.BlockingReasons.Should().Contain(r => r.Contains("changed during synchronization"));
@@ -347,10 +345,9 @@ public sealed class LiveBrokeragePortfolioSyncServiceTests
     public async Task ExplicitSync_ConnectsSelectedGatewayBeforeReadingPortfolio()
     {
         var fixture = new Fixture { Connected = false };
-        fixture.Gateway.Setup(g => g.ConnectAsync(It.IsAny<CancellationToken>()))
-            .Callback(() => fixture.Connected = true).Returns(Task.CompletedTask);
+        fixture.Gateway.ConnectAsync(Arg.Any<CancellationToken>()).Returns(Task.CompletedTask).AndDoes(_ => fixture.Connected = true);
         (await fixture.Service.SynchronizeAsync(fixture.AccountId, "broker-a")).IsReady.Should().BeTrue();
-        fixture.Gateway.Verify(g => g.ConnectAsync(It.IsAny<CancellationToken>()), Times.Once);
+        _ = fixture.Gateway.Received(1).ConnectAsync(Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -369,9 +366,8 @@ public sealed class LiveBrokeragePortfolioSyncServiceTests
     public async Task RelinkDuringRead_PreventsSnapshotPublicationAsReady()
     {
         var fixture = new Fixture();
-        fixture.Gateway.As<IBrokeragePortfolioSync>()
-            .Setup(g => g.GetPortfolioSnapshotAsync("broker-a", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() =>
+        ((IBrokeragePortfolioSync)fixture.Gateway).GetPortfolioSnapshotAsync("broker-a", Arg.Any<CancellationToken>())
+            .Returns(_ =>
             {
                 fixture.Service.InvalidateAccountBinding(fixture.AccountId, "alpaca", "broker-b");
                 return fixture.Current;
@@ -398,8 +394,8 @@ public sealed class LiveBrokeragePortfolioSyncServiceTests
     public async Task RiskGate_EnforcesBrokerBuyingPowerWithoutConfiguredCeilings()
     {
         var fixture = new Fixture();
-        var provider = new AggregatePortfolioExposureProvider(Mock.Of<IAggregatePortfolioService>(),
-            orderManagerAccessor: () => fixture.Oms.Object, livePortfolioAccessor: () => fixture.Service);
+        var provider = new AggregatePortfolioExposureProvider(Substitute.For<IAggregatePortfolioService>(),
+            orderManagerAccessor: () => fixture.Oms, livePortfolioAccessor: () => fixture.Service);
         var rule = new BrokeragePortfolioStateRule(provider);
         var order = new OrderRequest
         {
@@ -435,8 +431,8 @@ public sealed class LiveBrokeragePortfolioSyncServiceTests
             fixture.BrokerOrders = [Broker(fixture.LocalOrders[0])];
         }
         (await fixture.Service.SynchronizeAsync(fixture.AccountId, "broker-a")).IsReady.Should().BeTrue();
-        var provider = new AggregatePortfolioExposureProvider(Mock.Of<IAggregatePortfolioService>(),
-            orderManagerAccessor: () => fixture.Oms.Object, livePortfolioAccessor: () => fixture.Service);
+        var provider = new AggregatePortfolioExposureProvider(Substitute.For<IAggregatePortfolioService>(),
+            orderManagerAccessor: () => fixture.Oms, livePortfolioAccessor: () => fixture.Service);
         var rule = new BrokeragePortfolioStateRule(provider);
         var order = new OrderRequest
         {
@@ -471,18 +467,16 @@ public sealed class LiveBrokeragePortfolioSyncServiceTests
     [Fact]
     public async Task SynchronizeAsync_LinkUnderAnAliasOfTheConnectedAccount_IsRecognizedAndCannotBindTwice()
     {
-        var fixture = new Fixture();
-        fixture.Gateway.As<IBrokerageAccountIdentity>()
-            .Setup(gateway => gateway.IdentifiesConnectedAccount(It.IsAny<string>()))
-            .Returns((string id) => id is "broker-a" or "broker-a-uuid");
+        var fixture = new Fixture(typeof(IBrokerageAccountIdentity));
+        ((IBrokerageAccountIdentity)fixture.Gateway).IdentifiesConnectedAccount(Arg.Any<string>())
+            .Returns(callInfo => { var id = callInfo.ArgAt<string>(0); return id is "broker-a" or "broker-a-uuid"; });
         // The gateway answers under the name the caller used.
-        fixture.Gateway.As<IBrokeragePortfolioSync>()
-            .Setup(gateway => gateway.GetPortfolioSnapshotAsync("broker-a-uuid", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => fixture.Current with
-            {
-                Account = fixture.Current.Account with { AccountId = "broker-a-uuid" },
-                AccountSnapshot = fixture.Current.AccountSnapshot! with { AccountId = "broker-a-uuid" }
-            });
+        ((IBrokeragePortfolioSync)fixture.Gateway).GetPortfolioSnapshotAsync("broker-a-uuid", Arg.Any<CancellationToken>())
+    .Returns(_ => fixture.Current with
+    {
+        Account = fixture.Current.Account with { AccountId = "broker-a-uuid" },
+        AccountSnapshot = fixture.Current.AccountSnapshot! with { AccountId = "broker-a-uuid" }
+    });
 
         var aliased = await fixture.Service.SynchronizeAsync(fixture.AccountId, "broker-a-uuid");
         var second = await fixture.Service.SynchronizeAsync(Guid.NewGuid(), "broker-a");
@@ -493,9 +487,9 @@ public sealed class LiveBrokeragePortfolioSyncServiceTests
         // read: both are rejected before any portfolio evidence is requested for them.
         second.IsReady.Should().BeFalse("two names for one broker account must not bind it twice");
         stranger.IsReady.Should().BeFalse("an identifier the gateway does not recognize is not the connected account");
-        var portfolio = fixture.Gateway.As<IBrokeragePortfolioSync>();
-        portfolio.Verify(gateway => gateway.GetPortfolioSnapshotAsync("broker-a", It.IsAny<CancellationToken>()), Times.Never);
-        portfolio.Verify(gateway => gateway.GetPortfolioSnapshotAsync("someone-else", It.IsAny<CancellationToken>()), Times.Never);
+        var portfolio = ((IBrokeragePortfolioSync)fixture.Gateway);
+        _ = portfolio.DidNotReceive().GetPortfolioSnapshotAsync("broker-a", Arg.Any<CancellationToken>());
+        _ = portfolio.DidNotReceive().GetPortfolioSnapshotAsync("someone-else", Arg.Any<CancellationToken>());
         fixture.Service.GetStatus(fixture.AccountId).IsReady.Should().BeTrue("the refused attempts leave the first binding intact");
     }
 
@@ -503,8 +497,8 @@ public sealed class LiveBrokeragePortfolioSyncServiceTests
     {
         public Guid AccountId { get; } = Guid.NewGuid();
         public TestClock Clock { get; } = new();
-        public Mock<IBrokerageGateway> Gateway { get; } = new();
-        public Mock<IOrderManager> Oms { get; } = new();
+        public IBrokerageGateway Gateway { get; }
+        public IOrderManager Oms { get; } = Substitute.For<IOrderManager>();
         public BrokeragePortfolioSnapshotDto Current { get; set; }
         public IReadOnlyList<OrderState> LocalOrders { get; set; } = [];
         public IReadOnlyList<OrderState> CompletedOrders { get; set; } = [];
@@ -513,27 +507,32 @@ public sealed class LiveBrokeragePortfolioSyncServiceTests
         public long Generation { get; set; } = 1;
         public LiveBrokeragePortfolioSyncService Service { get; }
 
-        public Fixture()
+        // Every gateway is portfolio-sync and connection-state capable; tests opt into the other
+        // capability interfaces the service probes for, so the rest keep the plain gateway.
+        public Fixture(params Type[] extraGatewayInterfaces)
         {
+            Gateway = (IBrokerageGateway)Substitute.For(
+                [typeof(IBrokerageGateway), typeof(IBrokeragePortfolioSync), typeof(IBrokerageConnectionState), .. extraGatewayInterfaces],
+                []);
             Current = Snapshot();
-            Gateway.As<IBrokeragePortfolioSync>().Setup(g => g.GetPortfolioSnapshotAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(() => Current);
-            var state = Gateway.As<IBrokerageConnectionState>();
-            state.SetupGet(g => g.ConnectionGeneration).Returns(() => Generation);
-            state.SetupGet(g => g.IsExecutionStreamHealthy).Returns(() => Connected);
-            state.SetupGet(g => g.ScopeIdentity).Returns("paper:broker-a");
-            Gateway.SetupGet(g => g.GatewayId).Returns("alpaca");
-            Gateway.SetupGet(g => g.IsConnected).Returns(() => Connected);
-            Gateway.SetupGet(g => g.BrokerDisplayName).Returns("Alpaca");
-            Gateway.Setup(g => g.CheckHealthAsync(It.IsAny<CancellationToken>())).ReturnsAsync(BrokerHealthStatus.Healthy());
-            Gateway.Setup(g => g.GetOpenOrdersAsync(It.IsAny<CancellationToken>())).ReturnsAsync(() => BrokerOrders);
-            Oms.Setup(o => o.GetOpenOrders()).Returns(() => LocalOrders);
-            Oms.Setup(o => o.GetExposureReservingOrders()).Returns(() => LocalOrders);
-            Oms.Setup(o => o.GetCompletedOrders(It.IsAny<int>())).Returns(() => CompletedOrders);
-            Oms.Setup(o => o.GetOrder(It.IsAny<string>())).Returns((string id) => LocalOrders.Concat(CompletedOrders).FirstOrDefault(o => o.OrderId == id));
+            ((IBrokeragePortfolioSync)Gateway).GetPortfolioSnapshotAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(_ => Current);
+            var state = ((IBrokerageConnectionState)Gateway);
+            state.ConnectionGeneration.Returns(_ => Generation);
+            state.IsExecutionStreamHealthy.Returns(_ => Connected);
+            state.ScopeIdentity.Returns("paper:broker-a");
+            Gateway.GatewayId.Returns("alpaca");
+            Gateway.IsConnected.Returns(_ => Connected);
+            Gateway.BrokerDisplayName.Returns("Alpaca");
+            Gateway.CheckHealthAsync(Arg.Any<CancellationToken>()).Returns(BrokerHealthStatus.Healthy());
+            Gateway.GetOpenOrdersAsync(Arg.Any<CancellationToken>()).Returns(_ => BrokerOrders);
+            Oms.GetOpenOrders().Returns(_ => LocalOrders);
+            Oms.GetExposureReservingOrders().Returns(_ => LocalOrders);
+            Oms.GetCompletedOrders(Arg.Any<int>()).Returns(_ => CompletedOrders);
+            Oms.GetOrder(Arg.Any<string>()).Returns(callInfo => { var id = callInfo.ArgAt<string>(0); return LocalOrders.Concat(CompletedOrders).FirstOrDefault(o => o.OrderId == id); });
             Service = CreateService();
         }
 
-        public LiveBrokeragePortfolioSyncService CreateService() => new(() => Gateway.Object, () => Oms.Object,
+        public LiveBrokeragePortfolioSyncService CreateService() => new(() => Gateway, () => Oms,
             new BrokerageExecutionReconciliationService(NullLogger<BrokerageExecutionReconciliationService>.Instance), Clock);
 
         public BrokeragePortfolioSnapshotDto Snapshot(decimal quantity = 1m, decimal cash = 900m) => new(

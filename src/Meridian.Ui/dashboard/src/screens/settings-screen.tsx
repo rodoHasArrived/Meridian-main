@@ -1,4 +1,5 @@
 import { PageHeading } from "@/components/ui/page-heading";
+import { useSignedInUsername } from "@/hooks/use-signed-in-username";
 import { KpiProvider, useKpiModels } from "@/lib/kpi-context";
 import { ExecutionAlertSettingsPanel } from "./settings-screen.execution-alerts";
 import { ProviderSetupPanel } from "@/components/data/provider-setup-panel";
@@ -184,8 +185,10 @@ function SettingsScreenContent({
   const sharedCounts = useSharedCrossScreenCounts();
   const providerHealth = selectSharedProviderHealth(sharedCounts, data?.providers);
   const kpiModels = useKpiModels();
+  const signedInUsername = useSignedInUsername();
   const vm = buildSettingsScreenViewModel({
     session,
+    signedInUsername,
     overview,
     crossScreenCounts: sharedCounts,
     strategy,
@@ -670,10 +673,10 @@ function SettingsScreenContent({
     });
   }, [providerRowIdsSignature]);
 
-  const { revokeScopedAccess, scopedAccessActiveCount, scopedAccessRevokedCount, selectScopedAccessRole, submitScopedAccessAssignment, toggleScopedAccessPermission } = useSettingsScopedAccessSectionState({ onRefresh, rolePermissionCatalog, scopedAccess, scopedAccessAssignments, session, setMutationConfirmation, setScopedAccess, setScopedAccessAssignments });
-  const { selectApprovalPolicyRule, selectCloseCalendarItem, submitApprovalPolicyRule, submitCloseCalendarItem, submitLedgerMappingAssignment, submitRolePermissionProfile, toggleRoleProfilePermission } = useSettingsOperationsSectionState({ approvalPolicyDraft, approvalPolicyRule, closeCalendarDraft, closeCalendarItem, ledgerMappingAssignment, onRefresh, rolePermissionProfile, roleProfileDraft, session, setApprovalPolicyRule, setCloseCalendarItem, setLedgerMappingAssignment, setRolePermissionProfile });
-  const { additionalRequiredIdentifierPreferences, approveAssetProfileDraft, loadAssetProfileLineage, rollbackAssetProfile, selectAssetProfileStarter, selectProfileBackedSecurityProfile, selectedDraftStarterProfile, selectedProfileBackedSecurityProfile, submitAssetProfileDraft, submitProfileBackedSecurity, updateProfileBackedSecurityField } = useSettingsAssetProfileSectionState({ approvedAssetProfiles, assetProfileDraft, firstApprovedAssetProfile, onRefresh, profileBackedSecurity, session, setAssetProfileDraft, setProfileBackedSecurity, vm });
-  const { activeProviderDisplayName, createProviderRuntimeHandoff, inlineProviderManagementEnabled, loadProviderRuntimeEvidence, providerCapabilityFilter, providerHealthFilter, providerRuntimeState, providerSearch, providerSort, providerVerificationFilter, replayProviderRuntimeQuarantine, resolveProviderRuntimeQuarantineRecord, runProviderRuntimeDueSync, setProviderCapabilityFilter, setProviderHealthFilter, setProviderSearch, setProviderSort, setProviderVerificationFilter, showProviderAdvancedControls, showProviderFilters, submitProviderOpenApiImport, updateProviderOpenApiImportState, visibleProviderGroups } = useSettingsProviderSectionState({ activeProviderId, activeTaskView, allProviderRows, featureCapabilities, legacyEmbeddedSettingsView, providerOpenApiImportState, session, setProviderOpenApiImportState, vm });
+  const { revokeScopedAccess, scopedAccessActiveCount, scopedAccessRevokedCount, selectScopedAccessRole, submitScopedAccessAssignment, toggleScopedAccessPermission } = useSettingsScopedAccessSectionState({ onRefresh, rolePermissionCatalog, scopedAccess, scopedAccessAssignments, setMutationConfirmation, setScopedAccess, setScopedAccessAssignments });
+  const { selectApprovalPolicyRule, selectCloseCalendarItem, submitApprovalPolicyRule, submitCloseCalendarItem, submitLedgerMappingAssignment, submitRolePermissionProfile, toggleRoleProfilePermission } = useSettingsOperationsSectionState({ approvalPolicyDraft, approvalPolicyRule, closeCalendarDraft, closeCalendarItem, ledgerMappingAssignment, onRefresh, rolePermissionProfile, roleProfileDraft, setApprovalPolicyRule, setCloseCalendarItem, setLedgerMappingAssignment, setRolePermissionProfile });
+  const { additionalRequiredIdentifierPreferences, approveAssetProfileDraft, loadAssetProfileLineage, rollbackAssetProfile, selectAssetProfileStarter, selectProfileBackedSecurityProfile, selectedDraftStarterProfile, selectedProfileBackedSecurityProfile, submitAssetProfileDraft, submitProfileBackedSecurity, updateProfileBackedSecurityField } = useSettingsAssetProfileSectionState({ approvedAssetProfiles, assetProfileDraft, firstApprovedAssetProfile, onRefresh, profileBackedSecurity, setAssetProfileDraft, setProfileBackedSecurity, vm });
+  const { activeProviderDisplayName, createProviderRuntimeHandoff, inlineProviderManagementEnabled, loadProviderRuntimeEvidence, providerCapabilityFilter, providerHealthFilter, providerRuntimeState, providerSearch, providerSort, providerVerificationFilter, replayProviderRuntimeQuarantine, resolveProviderRuntimeQuarantineRecord, runProviderRuntimeDueSync, setProviderCapabilityFilter, setProviderHealthFilter, setProviderSearch, setProviderSort, setProviderVerificationFilter, showProviderAdvancedControls, showProviderFilters, submitProviderOpenApiImport, updateProviderOpenApiImportState, visibleProviderGroups } = useSettingsProviderSectionState({ activeProviderId, activeTaskView, allProviderRows, featureCapabilities, legacyEmbeddedSettingsView, providerOpenApiImportState, setProviderOpenApiImportState, vm });
 
   return (
     <div className="flex flex-col gap-3">

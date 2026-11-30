@@ -15,7 +15,7 @@ using Meridian.Strategies.Models;
 using Meridian.Strategies.Services;
 using Meridian.Strategies.Storage;
 using Microsoft.Extensions.Logging.Abstractions;
-using Moq;
+using NSubstitute;
 using Xunit;
 using ExecutionSdk = Meridian.Execution.Sdk;
 
@@ -74,33 +74,37 @@ public sealed class LiveStrategyRunSessionFillPriceTests
         {
             var run = StrategyRunEntry.Start("ordering-strategy", "Ordering strategy", RunType.Paper);
             var repository = new StrategyRunStore(new FileOperationalCaseHistoryStore(_dataRoot));
-            var gateway = new Mock<IOrderGateway>();
-            gateway.SetupGet(item => item.BrokerName).Returns("Paper");
-            var context = new LiveStrategyExecutionContext(gateway.Object, new LiveMarketDataCache(),
+            var gateway = Substitute.For<IOrderGateway>();
+            gateway.BrokerName.Returns("Paper");
+            var context = new LiveStrategyExecutionContext(gateway, new LiveMarketDataCache(),
                 new PaperTradingPortfolio(100_000m), new HashSet<string> { "AAPL" });
 
-            var orders = new Mock<ExecutionSdk.IOrderManager>();
-            orders.Setup(manager => manager.PlaceOrderAsync(It.IsAny<ExecutionSdk.OrderRequest>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync((ExecutionSdk.OrderRequest request, CancellationToken _) => new ExecutionSdk.OrderResult
+            var orders = Substitute.For<ExecutionSdk.IOrderManager>();
+            orders.PlaceOrderAsync(Arg.Any<ExecutionSdk.OrderRequest>(), Arg.Any<CancellationToken>())
+                .Returns(callInfo =>
                 {
-                    Success = true,
-                    OrderId = request.ClientOrderId!,
-                    OrderState = new ExecutionSdk.OrderState
+                    var request = callInfo.ArgAt<ExecutionSdk.OrderRequest>(0);
+                    return new ExecutionSdk.OrderResult
                     {
+                        Success = true,
                         OrderId = request.ClientOrderId!,
-                        Symbol = request.Symbol,
-                        Side = request.Side,
-                        Type = request.Type,
-                        Quantity = request.Quantity,
-                        FilledQuantity = request.Quantity,
-                        Status = ExecutionSdk.OrderStatus.Filled,
-                        AverageFillPrice = averageFillPrice,
-                        LastUpdatedAt = DateTimeOffset.UtcNow
-                    }
+                        OrderState = new ExecutionSdk.OrderState
+                        {
+                            OrderId = request.ClientOrderId!,
+                            Symbol = request.Symbol,
+                            Side = request.Side,
+                            Type = request.Type,
+                            Quantity = request.Quantity,
+                            FilledQuantity = request.Quantity,
+                            Status = ExecutionSdk.OrderStatus.Filled,
+                            AverageFillPrice = averageFillPrice,
+                            LastUpdatedAt = DateTimeOffset.UtcNow
+                        }
+                    };
                 });
 
             Session = new LiveStrategyRunSession(run, Strategy, context, new OneEventFeed(),
-                orders.Object, repository, auditTrail: null,
+                orders, repository, auditTrail: null,
                 NullLogger.Instance, useSynchronousFillFallback: true, fillReportQueueCapacity: 2);
         }
 

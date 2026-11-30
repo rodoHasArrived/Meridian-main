@@ -266,7 +266,8 @@ This module belongs to the Design Module layer. Keep changes within that ownersh
   `Monitoring/ClockSkewEstimator.cs`, `Monitoring/SpreadMonitor.cs`,
   `Monitoring/DataLossAccounting.cs`, `Monitoring/SchemaValidationService.cs`,
   `Monitoring/ProviderLatencyService.cs`, `Monitoring/ProviderMetricsStatus.cs`,
-  `Monitoring/ConnectionHealthMonitor.cs`, `Monitoring/ConnectionStatusWebhook.cs`,
+  `Monitoring/ConnectionHealthMonitor.cs`, `Monitoring/ConnectionHealthRegistry.cs` (process-wide
+  hand-off of the streaming collector's monitor to the API host), `Monitoring/ConnectionStatusWebhook.cs`,
   `Monitoring/ProviderDegradationScorer.cs`,
   `Monitoring/ProviderDegradationConfig.cs`, and
   `Monitoring/ProviderDegradationCalibration.cs` - provider data-quality validation filters,
@@ -523,3 +524,9 @@ The immutable statement match artifact retains the executed tolerance policy, th
 evidence, and the exact operands of accepted match groups. The recovery checkpoint binds these
 fields through the artifact hash. Legacy artifacts preserve their original byte shape when these
 fields are absent. Recovery adopts a verified older artifact as written.
+Match artifacts, casework commit envelopes and completion markers are acknowledged only after a
+strict directory sync, which also runs when an earlier identical record is returned, so a retry
+confirms an interrupted publication. Statement source evidence is synced the same way before its
+import is published. The create-once import and recovery-checkpoint claims stay best effort: a retry
+would report them as duplicates. `FileProviderCredentialStore` strictly syncs its audit journal
+before each vault write; audit appends and post-commit journal updates stay best effort.

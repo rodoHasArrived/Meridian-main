@@ -1,3 +1,5 @@
+using Meridian.Application.Composition;
+using Meridian.Core.Config;
 using Meridian.Platform.Results;
 using Meridian.Storage.Archival;
 using Serilog;
@@ -6,27 +8,17 @@ namespace Meridian.Application.Commands;
 
 /// <summary>
 /// Handles the --wal-repair CLI command.
-/// Scans all WAL files for corrupted records and rewrites affected segments with only their
-/// valid records, after copying each original into the WAL's quarantine folder.
+/// Scans all WAL files for corrupted records, rewrites valid records only,
+/// and optionally dumps corrupted record sequences for manual inspection.
 /// </summary>
-/// <remarks>
-/// A repair needs the WAL directory to itself: it refuses to run while a Meridian process is
-/// writing there. <c>--dry-run</c> runs the same checksum-validating scan without modifying
-/// anything and may be used beside a running process.
-/// </remarks>
 internal sealed class WalRepairCommand : ICliCommand
 {
-    private const int MaxLocationsShown = 20;
-
-    private readonly string _walDirectory;
+    private readonly AppConfig _cfg;
     private readonly ILogger _log;
 
-    /// <param name="dataRoot">The resolved data root the pipeline writes under.</param>
-    /// <param name="log">Logger.</param>
-    public WalRepairCommand(string dataRoot, ILogger log)
+    public WalRepairCommand(AppConfig cfg, ILogger log)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(dataRoot);
-        _walDirectory = Path.Combine(dataRoot, "_wal");
+        _cfg = cfg;
         _log = log;
     }
 
@@ -36,17 +28,67 @@ internal sealed class WalRepairCommand : ICliCommand
 
     public async Task<CliResult> ExecuteAsync(string[] args, CancellationToken ct = default)
     {
-        var walDir = _walDirectory;
+        var workloadArg = CliArguments.GetValue(args, "--workload");
+        PipelineWorkload? onlyWorkload = null;
+        if (workloadArg is not null)
+        {
+            if (!PipelineDurabilityPaths.TryParse(workloadArg, out var parsed))
+            {
+                Console.WriteLine();
+                Console.WriteLine($"  Unknown --workload '{workloadArg}'. Expected one of: " +
+                    string.Join(", ", PipelineDurabilityPaths.AllWorkloads.Select(PipelineDurabilityPaths.DirectoryName)));
+                Console.WriteLine();
+                return CliResult.Fail(ErrorCode.ValidationFailed);
+            }
 
-        if (!Directory.Exists(walDir))
+            onlyWorkload = parsed;
+        }
+
+        var walDirs = ResolveWalDirectories(_cfg.DataRoot, onlyWorkload);
+        if (walDirs.Count == 0)
         {
             Console.WriteLine();
-            Console.WriteLine($"  WAL directory not found: {walDir}");
+            Console.WriteLine($"  No WAL directories found under: {PipelineDurabilityPaths.LegacyWalDirectory(_cfg.DataRoot)}");
             Console.WriteLine("  Nothing to repair.");
             Console.WriteLine();
             return CliResult.Ok();
         }
 
+        CliResult? failure = null;
+        foreach (var walDir in walDirs)
+        {
+            var result = await RepairDirectoryAsync(walDir, args, ct).ConfigureAwait(false);
+            if (!result.Success)
+                failure ??= result;
+        }
+
+        return failure ?? CliResult.Ok();
+    }
+
+    /// <summary>
+    /// Every workload's WAL directory that exists, plus the pre-workload shared directory while it
+    /// still holds segments a collector has not adopted yet.
+    /// </summary>
+    internal static IReadOnlyList<string> ResolveWalDirectories(string dataRoot, PipelineWorkload? onlyWorkload)
+    {
+        if (onlyWorkload is { } workload)
+        {
+            var dir = PipelineDurabilityPaths.WalDirectory(dataRoot, workload);
+            return Directory.Exists(dir) ? [dir] : [];
+        }
+
+        var dirs = PipelineDurabilityPaths.AllWorkloads
+            .Select(w => PipelineDurabilityPaths.WalDirectory(dataRoot, w))
+            .Where(Directory.Exists)
+            .ToList();
+        var legacy = PipelineDurabilityPaths.LegacyWalDirectory(dataRoot);
+        if (Directory.Exists(legacy) && Directory.GetFiles(legacy, "*.wal").Length > 0)
+            dirs.Add(legacy);
+        return dirs;
+    }
+
+    private async Task<CliResult> RepairDirectoryAsync(string walDir, string[] args, CancellationToken ct)
+    {
         var outputPath = CliArguments.GetValue(args, "--output");
         var dryRun = CliArguments.HasFlag(args, "--dry-run");
 
@@ -71,147 +113,181 @@ internal sealed class WalRepairCommand : ICliCommand
         Console.WriteLine($"  Found {walFiles.Length} WAL file(s).");
         Console.WriteLine();
 
+        if (dryRun)
+        {
+            // In dry-run mode, just scan and report without rewriting files
+            return await RunDryRepairAsync(walDir, walFiles, outputPath, ct);
+        }
+
         var walOptions = new WalOptions
         {
             SyncMode = WalSyncMode.NoSync,
             CorruptionMode = WalCorruptionMode.Alert
         };
 
-        // Deliberately never initialized: initializing would start a new segment. RepairAsync
-        // takes the directory's single-writer lock itself for a real repair.
         await using var wal = new WriteAheadLog(walDir, walOptions);
+        long corruptedDetected = 0;
+        wal.CorruptionDetected += count => corruptedDetected += count;
 
-        _log.Information("Starting WAL repair in {WalDir} (dry run: {DryRun})", walDir, dryRun);
+        _log.Information("Starting WAL repair in {WalDir}", walDir);
 
         WalRepairResult result;
         try
         {
-            result = await wal.RepairAsync(dryRun, ct);
+            // RepairAsync takes the directory's owner lock, so a repair never rewrites segments
+            // a running collector or backfill is still writing.
+            result = await wal.RepairAsync(ct);
         }
-        catch (WalDirectoryInUseException)
+        catch (WalDirectoryInUseException ex)
         {
-            Console.WriteLine("  ERROR: the WAL directory is in use by a running Meridian process.");
-            Console.WriteLine("  Stop that process before repairing, or use --dry-run to scan without changes.");
-            Console.WriteLine("  No files were modified.");
+            _log.Error(ex, "WAL repair refused for {WalDir}: the directory is owned by a running process", walDir);
+            Console.WriteLine("  ERROR: this WAL directory is in use by a running Meridian process.");
+            Console.WriteLine("  Stop that process before repairing. No files were changed.");
             Console.WriteLine();
-            return CliResult.Fail(ErrorCode.StorageError);
+            return CliResult.Fail(ErrorCode.FileAccessDenied);
         }
 
-        Console.WriteLine(dryRun ? "  Dry-Run Scan Results" : "  Repair Results");
+        Console.WriteLine("  Repair Results");
         Console.WriteLine("  " + new string('-', 50));
         Console.WriteLine($"  Total records scanned:   {result.TotalRecords:N0}");
-        Console.WriteLine($"  Valid records:           {result.ValidRecords:N0}");
+        Console.WriteLine($"  Valid records kept:      {result.ValidRecords:N0}");
         Console.WriteLine($"  Corrupted records found: {result.CorruptedRecords:N0}");
-        Console.WriteLine($"  Incomplete final writes: {result.IncompleteTailRecords:N0}");
-        if (!dryRun)
-            Console.WriteLine($"  WAL files repaired:      {result.RepairedFiles}");
+        Console.WriteLine($"  WAL files repaired:      {result.RepairedFiles}");
         Console.WriteLine();
-
-        foreach (var finding in result.Findings.Where(f => f.Kind == WalRepairFindingKind.InvalidHeader))
-            Console.WriteLine($"  WARNING: {finding.File} has an invalid or unsupported header and was not scanned.");
-
-        if (result.IncompleteTailRecords > 0)
-        {
-            Console.WriteLine("  Incomplete final writes are interrupted, unacknowledged appends.");
-            Console.WriteLine("  Recovery ignores them; they are not corruption and were left in place.");
-            Console.WriteLine();
-        }
 
         if (result.CorruptedRecords > 0)
         {
-            Console.WriteLine("  Corrupted locations:");
-            var corrupt = result.Findings.Where(f => f.Kind == WalRepairFindingKind.CorruptRecord).ToList();
-            foreach (var finding in corrupt.Take(MaxLocationsShown))
-                Console.WriteLine("    " + Describe(finding));
-            if (result.CorruptedRecords > MaxLocationsShown)
-                Console.WriteLine($"    ... and {result.CorruptedRecords - MaxLocationsShown} more");
+            Console.WriteLine($"  WARNING: {result.CorruptedRecords} corrupted record(s) were discarded.");
+            Console.WriteLine("  These records could not be recovered and have been permanently removed.");
             Console.WriteLine();
 
-            if (dryRun)
+            if (!string.IsNullOrWhiteSpace(outputPath))
             {
-                Console.WriteLine("  Run without --dry-run (with Meridian stopped) to perform the repair.");
-            }
-            else if (result.RepairedFiles > 0)
-            {
-                Console.WriteLine($"  WARNING: {result.CorruptedRecords} corrupted record(s) were removed from the WAL.");
-                Console.WriteLine("  The original segment(s) were kept for inspection:");
-                foreach (var path in result.QuarantinedFiles)
-                    Console.WriteLine($"    {path}");
+                await WriteRepairReportAsync(outputPath, result, ct);
+                Console.WriteLine($"  Repair report written to: {outputPath}");
+                Console.WriteLine();
             }
             else
             {
-                Console.WriteLine("  The affected segment was the most recently written one and was not rewritten.");
+                Console.WriteLine("  Tip: use --output <path> to save a detailed repair report.");
+                Console.WriteLine();
             }
-
-            Console.WriteLine();
         }
         else
         {
-            Console.WriteLine("  All complete WAL records are valid. No corruption found.");
+            Console.WriteLine("  All WAL records are valid. No corruption found.");
             Console.WriteLine();
         }
 
-        if (!string.IsNullOrWhiteSpace(outputPath))
-        {
-            await WriteRepairReportAsync(outputPath, result, dryRun, ct);
-            Console.WriteLine($"  {(dryRun ? "Dry-run" : "Repair")} report written to: {outputPath}");
-            Console.WriteLine();
-        }
-        else if (result.CorruptedRecords > 0)
-        {
-            Console.WriteLine("  Tip: use --output <path> to save a detailed report.");
-            Console.WriteLine();
-        }
-
-        // A dry run is a diagnostic and reports through its output; only a real repair that
-        // found damaged records signals corruption through the exit code.
-        return !dryRun && result.CorruptedRecords > 0
+        return result.CorruptedRecords > 0
             ? CliResult.Fail(ErrorCode.DataCorruption)
             : CliResult.Ok();
     }
 
-    private static string Describe(WalRepairFinding finding)
+    private static async Task<CliResult> RunDryRepairAsync(
+        string walDir,
+        string[] walFiles,
+        string? outputPath,
+        CancellationToken ct)
     {
-        var what = finding.Kind switch
+        int totalRecords = 0;
+        int corruptedRecords = 0;
+        var corruptedInfo = new List<string>();
+
+        foreach (var walFile in walFiles.OrderBy(f => f))
         {
-            WalRepairFindingKind.CorruptRecord => "corrupt record",
-            WalRepairFindingKind.IncompleteTail => "incomplete final write",
-            _ => "invalid header"
-        };
-        return finding.Sequence is { } sequence
-            ? $"{finding.File}:{finding.LineNumber} — {what} (sequence {sequence})"
-            : $"{finding.File}:{finding.LineNumber} — {what}";
+            ct.ThrowIfCancellationRequested();
+
+            await using var stream = new FileStream(
+                walFile, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            using var reader = new StreamReader(stream);
+
+            var header = await reader.ReadLineAsync(ct);
+            if (header == null ||
+                (!header.StartsWith("MDCWAL01|", StringComparison.Ordinal) &&
+                 !header.StartsWith("MDCWAL02|", StringComparison.Ordinal)))
+            {
+                Console.WriteLine($"  WARNING: {Path.GetFileName(walFile)} has an invalid header.");
+                continue;
+            }
+
+            int lineNum = 1;
+            while (!reader.EndOfStream && !ct.IsCancellationRequested)
+            {
+                var line = await reader.ReadLineAsync(ct);
+                lineNum++;
+                if (string.IsNullOrWhiteSpace(line))
+                    continue;
+
+                totalRecords++;
+                var parts = line.Split('|', 5);
+                if (parts.Length < 5 ||
+                    !long.TryParse(parts[0], out _) ||
+                    !DateTime.TryParse(parts[1], System.Globalization.CultureInfo.InvariantCulture,
+                        System.Globalization.DateTimeStyles.RoundtripKind, out _))
+                {
+                    corruptedRecords++;
+                    corruptedInfo.Add($"    {Path.GetFileName(walFile)}:{lineNum} — malformed record");
+                    continue;
+                }
+
+                // We don't re-validate checksums in dry-run; we just count structural parse errors
+                // for a quick diagnostic. A full repair is needed to validate checksums.
+            }
+        }
+
+        Console.WriteLine("  Dry-Run Scan Results");
+        Console.WriteLine("  " + new string('-', 50));
+        Console.WriteLine($"  Total records scanned:      {totalRecords:N0}");
+        Console.WriteLine($"  Structurally corrupt lines: {corruptedRecords:N0}");
+        Console.WriteLine();
+
+        if (corruptedRecords > 0)
+        {
+            Console.WriteLine("  Corrupted locations:");
+            foreach (var info in corruptedInfo.Take(20))
+                Console.WriteLine(info);
+            if (corruptedInfo.Count > 20)
+                Console.WriteLine($"    ... and {corruptedInfo.Count - 20} more");
+            Console.WriteLine();
+            Console.WriteLine("  Run without --dry-run to perform the actual repair.");
+        }
+        else
+        {
+            Console.WriteLine("  No structural corruption found in dry-run scan.");
+            Console.WriteLine("  Run without --dry-run for full checksum validation.");
+        }
+
+        Console.WriteLine();
+
+        if (!string.IsNullOrWhiteSpace(outputPath))
+        {
+            await AtomicFileWriter.WriteAsync(outputPath, string.Join(Environment.NewLine, corruptedInfo) + Environment.NewLine, ct);
+            Console.WriteLine($"  Dry-run report written to: {outputPath}");
+            Console.WriteLine();
+        }
+
+        return CliResult.Ok();
     }
 
     private static async Task WriteRepairReportAsync(
         string outputPath,
         WalRepairResult result,
-        bool dryRun,
         CancellationToken ct)
     {
         var lines = new List<string>
         {
-            $"WAL {(dryRun ? "Dry-Run Scan" : "Repair")} Report — {DateTime.UtcNow:O}",
+            $"WAL Repair Report — {DateTime.UtcNow:O}",
             new string('=', 60),
             $"Total records scanned:   {result.TotalRecords}",
-            $"Valid records:           {result.ValidRecords}",
+            $"Valid records kept:      {result.ValidRecords}",
             $"Corrupted records:       {result.CorruptedRecords}",
-            $"Incomplete final writes: {result.IncompleteTailRecords}",
             $"WAL files repaired:      {result.RepairedFiles}",
             string.Empty,
-            "Findings:"
+            "Corrupted records were permanently discarded during repair.",
+            "Recovery from primary storage may be required if these sequences",
+            "represent data that was not yet committed to primary storage."
         };
-        lines.AddRange(result.Findings.Select(f => "  " + Describe(f)));
-
-        if (result.QuarantinedFiles.Count > 0)
-        {
-            lines.Add(string.Empty);
-            lines.Add("Original segments kept for inspection:");
-            lines.AddRange(result.QuarantinedFiles.Select(path => "  " + path));
-            lines.Add(string.Empty);
-            lines.Add("Corrupted records were removed from the WAL. Recovery from primary storage");
-            lines.Add("may be required if those sequences were not yet committed to primary storage.");
-        }
 
         await AtomicFileWriter.WriteAsync(outputPath, string.Join(Environment.NewLine, lines) + Environment.NewLine, ct);
     }

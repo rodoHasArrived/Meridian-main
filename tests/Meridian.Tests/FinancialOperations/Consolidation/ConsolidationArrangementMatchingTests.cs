@@ -6,7 +6,7 @@ using Meridian.Ledger;
 using Meridian.Storage.FundStructure;
 using Meridian.Storage.Ledger;
 using Meridian.Tests.TestSupport;
-using Moq;
+using NSubstitute;
 using Fixture = Meridian.Tests.FinancialOperations.Consolidation.ConsolidationServiceTests.Fixture;
 
 namespace Meridian.Tests.FinancialOperations.Consolidation;
@@ -93,15 +93,14 @@ public sealed class ConsolidationArrangementMatchingTests
         if (splitRevisions)
             events.Add(new(Guid.NewGuid(), "second-approval", IntercompanyAccountingArrangementActionDto.Approve,
             "reviewer", second.EffectiveFrom, "Approved successor", second.Arrangement with { SupersedesRevisionId = first.RevisionId }));
-        var store = new Mock<IIntercompanyAccountingArrangementStore>();
-        store.Setup(x => x.GetAsync("tenant-test", arrangementId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new IntercompanyAccountingArrangementHistoryDto(events));
-        var legal = new Mock<IIntercompanyAccountingArrangementLegalAuthority>();
-        legal.Setup(x => x.GetEffectiveRevisionAsync("tenant-test", It.IsAny<IntercompanyCanonicalAgreementReferenceDto>(),
-            It.IsAny<DateOnly>(), It.IsAny<CancellationToken>())).Returns((string _, IntercompanyCanonicalAgreementReferenceDto pin,
-                DateOnly _, CancellationToken _) => Task.FromResult(pin.AgreementVersion == 1 ? first.LegalRevision : second.LegalRevision));
-        var arrangements = new IntercompanyAccountingArrangementService(store.Object,
-            Mock.Of<IIntercompanyAccountingArrangementScopeAuthority>(), legal.Object);
+        var store = Substitute.For<IIntercompanyAccountingArrangementStore>();
+        store.GetAsync("tenant-test", arrangementId, Arg.Any<CancellationToken>())
+            .Returns(new IntercompanyAccountingArrangementHistoryDto(events));
+        var legal = Substitute.For<IIntercompanyAccountingArrangementLegalAuthority>();
+        legal.GetEffectiveRevisionAsync("tenant-test", Arg.Any<IntercompanyCanonicalAgreementReferenceDto>(),
+            Arg.Any<DateOnly>(), Arg.Any<CancellationToken>()).Returns(callInfo => { var pin = callInfo.ArgAt<IntercompanyCanonicalAgreementReferenceDto>(1); return Task.FromResult(pin.AgreementVersion == 1 ? first.LegalRevision : second.LegalRevision); });
+        var arrangements = new IntercompanyAccountingArrangementService(store,
+            Substitute.For<IIntercompanyAccountingArrangementScopeAuthority>(), legal);
         var (_, service, _) = await ConsolidationGovernedServiceTests.Governed(fixture, arrangements: arrangements);
         RewriteSource(fixture, Fixture.FirstBookId, dimensions => Pins(dimensions, first), splitRevisions ? Fixture.Date.AddDays(-1) : null);
         RewriteSource(fixture, Fixture.SecondBookId, dimensions => Pins(dimensions, second));

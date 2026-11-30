@@ -985,7 +985,7 @@ This source reference records literal `MapGet`, `MapPost`, `MapPut`, `MapDelete`
 
 Handler parameters retain C# binding types, including injected services and infrastructure parameters; they are not all request-body fields. Body-read operations list explicitly decoded types. Response entries quote declared `.Produces*` metadata and observed `Results`/`TypedResults` factories, not an exhaustive response schema or status guarantee. A dash means the declaration supplies no extractable metadata; follow the source and detailed contracts above.
 
-**499 declarations** from **63 source files**.
+**506 declarations** from **65 source files**.
 
 
 ### HostAdapters
@@ -1036,14 +1036,14 @@ Source: [src/Meridian.Ui.Shared/Endpoints/BankingEndpoints.cs](../../src/Meridia
 
 | Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata | Source |
 | --- | --- | --- | --- | --- | --- |
-| `/api/banking/payments` | POST | `async (JsonElement body, HttpContext context) => …` | `Produces<PendingPaymentDto>(StatusCodes.Status201Created)`; `Produces(StatusCodes.Status400BadRequest)`; `Results.Problem`; `Results.Json` | `WithName("InitiatePayment")` | [L25](../../src/Meridian.Ui.Shared/Endpoints/BankingEndpoints.cs#L25) |
-| `/api/banking/payments/pending` | GET | `async (HttpContext context) => …` | `Produces<IReadOnlyList<PendingPaymentDto>>(StatusCodes.Status200OK)`; `Results.Json` | `WithName("GetPendingPayments")` | [L64](../../src/Meridian.Ui.Shared/Endpoints/BankingEndpoints.cs#L64) |
-| `/api/banking/payments/{pendingPaymentId}/currency-remediation` | POST | `async (Guid pendingPaymentId, JsonElement body, HttpContext context) => …` | `Produces<PendingPaymentDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status400BadRequest)`; `Produces(StatusCodes.Status401Unauthorized)`; `Produces(StatusCodes.Status403Forbidden)`; `Produces(StatusCodes.Status404NotFound)`; `Produces(StatusCodes.Status409Conflict)`; `Produces(StatusCodes.Status422UnprocessableEntity)`; `Results.Problem`; `Results.NotFound`; `Results.Json` | `WithName("RemediatePaymentCurrency")` | [L84](../../src/Meridian.Ui.Shared/Endpoints/BankingEndpoints.cs#L84) |
-| `/api/banking/payments/{pendingPaymentId}/approve` | POST | `async (Guid pendingPaymentId, JsonElement body, HttpContext context) => …` | `Produces<PendingPaymentDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status400BadRequest)`; `Produces(StatusCodes.Status409Conflict)`; `Produces(StatusCodes.Status404NotFound)`; `Results.Problem`; `Results.NotFound`; `Results.Json` | `WithName("ApprovePayment")` | [L140](../../src/Meridian.Ui.Shared/Endpoints/BankingEndpoints.cs#L140) |
-| `/api/banking/payments/{pendingPaymentId}/reject` | POST | `async (Guid pendingPaymentId, JsonElement body, HttpContext context) => …` | `Produces<PendingPaymentDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status400BadRequest)`; `Produces(StatusCodes.Status409Conflict)`; `Produces(StatusCodes.Status404NotFound)`; `Results.Problem`; `Results.NotFound`; `Results.Json` | `WithName("RejectPayment")` | [L193](../../src/Meridian.Ui.Shared/Endpoints/BankingEndpoints.cs#L193) |
-| `/api/banking/payments/{pendingPaymentId}/bank-evidence` | POST | `async (Guid pendingPaymentId, JsonElement body, HttpContext context) => …` | `Produces<BankTransactionDto>(StatusCodes.Status201Created)`; `Produces(StatusCodes.Status400BadRequest)`; `Produces(StatusCodes.Status409Conflict)`; `Produces(StatusCodes.Status404NotFound)`; `Results.Problem`; `Results.NotFound`; `Results.Json` | `WithName("RecordPaymentBankEvidence")` | [L250](../../src/Meridian.Ui.Shared/Endpoints/BankingEndpoints.cs#L250) |
-| `/api/banking/transactions` | GET | `async (HttpContext context) => …` | `Produces<IReadOnlyList<BankTransactionDto>>(StatusCodes.Status200OK)`; `Results.Json` | `WithName("GetBankTransactions")` | [L311](../../src/Meridian.Ui.Shared/Endpoints/BankingEndpoints.cs#L311) |
-| `/api/dev/seed/bank-transactions` | POST | `async (JsonElement body, HttpContext context) => …` | `Produces<BankTransactionSeedResultDto>(StatusCodes.Status201Created)`; `Produces(StatusCodes.Status400BadRequest)`; `Results.Problem`; `Results.Json` | `WithName("SeedBankTransactions")` | [L339](../../src/Meridian.Ui.Shared/Endpoints/BankingEndpoints.cs#L339) |
+| `/api/banking/payments` | POST | `async (JsonElement body, HttpContext context) => …` | `Produces<PendingPaymentDto>(StatusCodes.Status201Created)`; `Produces(StatusCodes.Status400BadRequest)`; `Produces(StatusCodes.Status403Forbidden)`; `Results.Problem`; `Results.Json` | `WithName("InitiatePayment")` | [L27](../../src/Meridian.Ui.Shared/Endpoints/BankingEndpoints.cs#L27) |
+| `/api/banking/payments/pending` | GET | `async (HttpContext context) => …` | `Produces<IReadOnlyList<PendingPaymentDto>>(StatusCodes.Status200OK)`; `Results.Json` | `WithName("GetPendingPayments")` | [L83](../../src/Meridian.Ui.Shared/Endpoints/BankingEndpoints.cs#L83) |
+| `/api/banking/payments/{pendingPaymentId}/currency-remediation` | POST | `async (Guid pendingPaymentId, JsonElement body, HttpContext context) => …` | `Produces<PendingPaymentDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status400BadRequest)`; `Produces(StatusCodes.Status401Unauthorized)`; `Produces(StatusCodes.Status403Forbidden)`; `Produces(StatusCodes.Status404NotFound)`; `Produces(StatusCodes.Status409Conflict)`; `Produces(StatusCodes.Status422UnprocessableEntity)`; `Results.Problem`; `Results.NotFound`; `Results.Json` | `WithName("RemediatePaymentCurrency")` | [L103](../../src/Meridian.Ui.Shared/Endpoints/BankingEndpoints.cs#L103) |
+| `/api/banking/payments/{pendingPaymentId}/approve` | POST | `async (Guid pendingPaymentId, JsonElement body, HttpContext context) => …` | `Produces<PendingPaymentDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status400BadRequest)`; `Produces(StatusCodes.Status409Conflict)`; `Produces(StatusCodes.Status404NotFound)`; `Results.Problem`; `Results.NotFound`; `Results.Json` | `WithName("ApprovePayment")` | [L159](../../src/Meridian.Ui.Shared/Endpoints/BankingEndpoints.cs#L159) |
+| `/api/banking/payments/{pendingPaymentId}/reject` | POST | `async (Guid pendingPaymentId, JsonElement body, HttpContext context) => …` | `Produces<PendingPaymentDto>(StatusCodes.Status200OK)`; `Produces(StatusCodes.Status400BadRequest)`; `Produces(StatusCodes.Status409Conflict)`; `Produces(StatusCodes.Status404NotFound)`; `Results.Problem`; `Results.NotFound`; `Results.Json` | `WithName("RejectPayment")` | [L212](../../src/Meridian.Ui.Shared/Endpoints/BankingEndpoints.cs#L212) |
+| `/api/banking/payments/{pendingPaymentId}/bank-evidence` | POST | `async (Guid pendingPaymentId, JsonElement body, HttpContext context) => …` | `Produces<BankTransactionDto>(StatusCodes.Status201Created)`; `Produces(StatusCodes.Status400BadRequest)`; `Produces(StatusCodes.Status409Conflict)`; `Produces(StatusCodes.Status404NotFound)`; `Results.Problem`; `Results.NotFound`; `Results.Json` | `WithName("RecordPaymentBankEvidence")` | [L269](../../src/Meridian.Ui.Shared/Endpoints/BankingEndpoints.cs#L269) |
+| `/api/banking/transactions` | GET | `async (HttpContext context) => …` | `Produces<IReadOnlyList<BankTransactionDto>>(StatusCodes.Status200OK)`; `Results.Json` | `WithName("GetBankTransactions")` | [L330](../../src/Meridian.Ui.Shared/Endpoints/BankingEndpoints.cs#L330) |
+| `/api/dev/seed/bank-transactions` | POST | `async (JsonElement body, HttpContext context) => …` | `Produces<BankTransactionSeedResultDto>(StatusCodes.Status201Created)`; `Produces(StatusCodes.Status400BadRequest)`; `Results.Problem`; `Results.Json` | `WithName("SeedBankTransactions")` | [L358](../../src/Meridian.Ui.Shared/Endpoints/BankingEndpoints.cs#L358) |
 
 ### BrokerageConnectionEndpoints
 
@@ -1904,8 +1904,8 @@ Source: [src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs](../../src/Mer
 
 | Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata | Source |
 | --- | --- | --- | --- | --- | --- |
-| `/workstation` | GET | `(IWebHostEnvironment environment) => …` | — | — | [L1253](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1253) |
-| `/workstation/{*path}` | GET | `(string? path, IWebHostEnvironment environment) => …` | `Results.NotFound`; `Results.File` | — | [L1256](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1256) |
+| `/workstation` | GET | `(IWebHostEnvironment environment) => …` | — | — | [L1254](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1254) |
+| `/workstation/{*path}` | GET | `(string? path, IWebHostEnvironment environment) => …` | `Results.NotFound`; `Results.File` | — | [L1257](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1257) |
 
 ### WorkstationEndpoints.OperatorTriage
 
@@ -1917,15 +1917,36 @@ Source: [src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.OperatorTriage.cs
 | `/operator/triage/{workItemId}/actions` (relative declaration on `group`)<br>Caller-derived mounts: `/api/workstation/operator/triage/{workItemId}/actions` | POST | `async (string workItemId, OperatorTriageCommand request, HttpContext context) => …` | `Results.Json` | `WithName("ApplyOperatorInboxTriage")` | [L53](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.OperatorTriage.cs#L53) |
 | `/operator/triage/bulk` (relative declaration on `group`)<br>Caller-derived mounts: `/api/workstation/operator/triage/bulk` | POST | `async (OperatorTriageBulkCommand request, HttpContext context) => …` | `Results.BadRequest`; `Results.Json` | `WithName("BulkAssignOperatorInboxTriage")` | [L69](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.OperatorTriage.cs#L69) |
 
+### WorkstationEndpoints.SecurityMasterImpact
+
+Source: [src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityMasterImpact.cs](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityMasterImpact.cs)
+
+| Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata | Source |
+| --- | --- | --- | --- | --- | --- |
+| `/api/security-master/{securityId}/revisions/{revisionId}/impact-preview` | POST | `async (Guid securityId, Guid revisionId, CreateSecurityMasterImpactPreviewRequest request, HttpContext context) => …` | — | — | [L16](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityMasterImpact.cs#L16) |
+| `/api/security-master/impact-previews/{receiptId}` | GET | `async (string receiptId, HttpContext context) => …` | `Results.NotFound`; `Results.Json`; `Results.Problem` | — | [L25](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityMasterImpact.cs#L25) |
+
+### WorkstationEndpoints.SecurityRateRepairs
+
+Source: [src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityRateRepairs.cs](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityRateRepairs.cs)
+
+| Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata | Source |
+| --- | --- | --- | --- | --- | --- |
+| `/api/security-master/rate-repairs/candidates` | GET | `async (int? skip, int? pageSize, HttpContext context, [FromServices]SecurityRateRepairService? service) => …` | — | `WithName("SecurityRateRepairCandidates")` | [L19](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityRateRepairs.cs#L19) |
+| `/api/security-master/rate-repairs` | GET | `async (HttpContext context, [FromServices]SecurityRateRepairService? service) => …` | — | `WithName("SecurityRateRepairBatches")` | [L29](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityRateRepairs.cs#L29) |
+| `/api/security-master/rate-repairs/{batchId}` | GET | `async (Guid batchId, HttpContext context, [FromServices]SecurityRateRepairService? service) => …` | — | `WithName("SecurityRateRepairBatch")` | [L38](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityRateRepairs.cs#L38) |
+| `/api/security-master/rate-repairs` | POST | `async (CreateSecurityRateRepairBatchRequest? request, HttpContext context, [FromServices]SecurityRateRepairService? service, [FromServices]IFundProfileTenantGuard? guard, [FromServices]IFundProfileTenancyRegistry? registry) => …` | — | `WithName("SecurityRateRepairCreate")` | [L48](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityRateRepairs.cs#L48) |
+| `/api/security-master/rate-repairs/{{batchId}}/{command.ToLowerInvariant()}` | POST | `async (Guid batchId, SecurityRateRepairBatchCommandRequest? request, HttpContext context, [FromServices]SecurityRateRepairService? service, [FromServices]IFundProfileTenantGuard? guard, [FromServices]IFundProfileTenancyRegistry? registry) => …` | `Results.NotFound` | `WithName($"SecurityRateRepair{command}")` | [L66](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityRateRepairs.cs#L66) |
+
 ### UiServer
 
 Source: [src/Meridian/UiServer.cs](../../src/Meridian/UiServer.cs)
 
 | Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata | Source |
 | --- | --- | --- | --- | --- | --- |
-| `/api/system/lifecycle` | GET | `(HttpContext context) => …` | `Results.Ok` | — | [L690](../../src/Meridian/UiServer.cs#L690) |
-| `/api/system/shutdown` | POST | `async (HttpContext context) => …`<br>Body reads: `DeserializeAsync` | `Results.Json` | — | [L724](../../src/Meridian/UiServer.cs#L724) |
-| `/api/system/shutdown/{operationId}` | GET | `(string operationId, HttpContext context) => …` | `Results.Ok` | — | [L778](../../src/Meridian/UiServer.cs#L778) |
-| `/api/system/shutdown/receipts/latest` | GET | `async (HttpContext context) => …` | `Results.Ok` | — | [L799](../../src/Meridian/UiServer.cs#L799) |
+| `/api/system/lifecycle` | GET | `(HttpContext context) => …` | `Results.Ok` | — | [L775](../../src/Meridian/UiServer.cs#L775) |
+| `/api/system/shutdown` | POST | `async (HttpContext context) => …`<br>Body reads: `DeserializeAsync` | `Results.Json` | — | [L809](../../src/Meridian/UiServer.cs#L809) |
+| `/api/system/shutdown/{operationId}` | GET | `(string operationId, HttpContext context) => …` | `Results.Ok` | — | [L863](../../src/Meridian/UiServer.cs#L863) |
+| `/api/system/shutdown/receipts/latest` | GET | `async (HttpContext context) => …` | `Results.Ok` | — | [L884](../../src/Meridian/UiServer.cs#L884) |
 
 <!-- END GENERATED HTTP DECLARATION REFERENCE -->

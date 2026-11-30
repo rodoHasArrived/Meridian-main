@@ -113,7 +113,7 @@ submission authority and durable intent claim metadata. Legacy null identities a
 JSON and preserve existing fingerprints; reusing an intent key with a different artifact is refused
 by the existing authority fingerprint check.
 
-`PaperSessionPersistenceService.GetSessionFillHistory` exposes cloned retained execution reports for order investigation without rebuilding portfolio/ledger views. Consumers initialize retained sessions before reading and keep canonical report identity, source event time, cumulative-versus-last quantity and price basis explicit; completed-order workspace summaries are not individual fills.
+`PaperSessionPersistenceService.GetSessionFillHistory` exposes cloned retained execution reports for order investigation without rebuilding portfolio/ledger views. `GetSessionFinancingCharges` returns the session's retained financing charges (`null` for a session that is not loaded, an empty list for none); a strategy run that owns its session reports them as its measured financing. Consumers initialize retained sessions before reading and keep canonical report identity, source event time, cumulative-versus-last quantity and price basis explicit; completed-order workspace summaries are not individual fills.
 
 Failed execution probes use bounded, single-line diagnostic fields, including provider error text.
 The original symbol remains authoritative for probing and order validation, and a failed probe
@@ -165,6 +165,11 @@ including values below 1, and a fill whose multiplier differs from the open posi
 `TradeExecutedEvent` carries the booked `ContractMultiplier`, so its `GrossValue` and the multiplied
 realized P&L reach the ledger handoff in the same money terms; events serialized before the member
 existed read as 1.
+Each paper position carries the realised P&L booked against its own symbol, so the aggregated
+`PaperTradingPortfolio.Positions` view sums to the account total instead of repeating it per symbol;
+a symbol held in several accounts reports a quantity-weighted cost basis. Per-position realised P&L
+starts at zero after canonical recovery and leaves with a removed flat entry; the account total stays
+authoritative.
 When the gateway supplies no lot multiplier, the OMS stamps its resolved multiplier onto the fill
 report before booking, so session projection and restart replay apply the same multiplier as the live
 book.
@@ -287,12 +292,6 @@ If confirmation fails, the current session refuses further fills, settlements an
 the same source is successfully retried or startup recovers the pending assessment. Order history
 and cancellation evidence remain recordable while recovery is pending.
 
-The paper-financing and trade-fill posting stores make their snapshot's directory entry durable
-with a strict directory sync before they commit and truncate the WAL behind it; if that sync fails
-the WAL records stay in place and replay on the next start. Each store's WAL directory, and the
-execution audit WAL, admit a single live writer: a second store or host opening the same scope
-fails at initialization instead of sharing the log.
-
 New sessions created with this composition retain the exact book, period, aggregate and
 policy binding, plus their local `default` account identity. A missing accounting owner makes
 that session's portfolio unavailable instead of silently omitting financing. Legacy sessions remain
@@ -392,7 +391,9 @@ portfolio application, accounting acceptance, session persistence, authoritative
 observer publication. Accepted fills and their required handoffs drain before shutdown completes.
 
 These boundaries preserve public APIs, durable recovery formats, order and fill identities,
-comparison rules, and lock ordering. Command/risk/amendment coordination still spans the facade
+comparison rules, and lock ordering. A fill that carries the broker's `ExecutionReport.ExecutionId` takes its canonical
+`FillId` from that identity alone (`PaperSessionFillRecord.ComputeCanonicalFillId`); fills without one keep
+the original content-derived identity, so every retained record still validates. Command/risk/amendment coordination still spans the facade
 and its collaborators; the extraction does not move the whole order state machine into one new
 service.
 
@@ -431,6 +432,11 @@ identity the caller put in metadata (`actor`, `runId`, `correlationId`, `session
   Security Master (`SECURITY_MASTER_REJECTED_AT_DISPATCH`). A refusal releases risk reservations and
   consumed approvals, the same way an operator-control refusal does. Untyped orders have no dispatch
   recheck.
+- **Security Master identity.** `SecurityMasterGate` resolves the order's ticker through the
+  canonical `ISecurityResolver.ResolveCanonicalAsync` path, active securities only. Besides an
+  unregistered ticker, it refuses one claimed by more than one active security (the reason lists the
+  candidate IDs) and one registered only to inactive securities. When the resolver is composed with
+  the merge redirect store, a ticker of a merged-away security resolves to its survivor.
 
 The live authorization lease binds the active run, retained artifact, and account through the
 broker send. Scoped Designer paper intents retain the exact strategy version, review, and
@@ -741,6 +747,17 @@ deployment enables the production composition with
 `MERIDIAN_LEDGER_CONNECTION_STRING`, and composes the governed target, WAL store, independent
 handoff-failure store, and OMS together. Changing book or period requires updating that scope and
 restarting the host rather than replaying retained fills into a new accounting context.
+Setting `Execution:TradeFillLedgerPosting:Store=File` removes the Postgres requirement for the
+journal-only (v1) protocol. `FileTradeFillLedger.CreatePostingTarget` wraps a
+`FileTradeFillLedgerJournalStore` in the same `DurableLedgerPostingTarget` →
+`GovernedTradeFillLedgerPostingTarget` chain, so identity collisions, equivalent retries and
+replay comparison behave as on Postgres. `FileTradeFillLedger.VerifyBeforeHostStartupAsync`
+rebuilds and verifies the journal before host start. `BuildContext` refuses `Store=File` with
+`CanonicalAccounting`. `TradeFillLedgerBackendBinding.Ensure` records the backend for each exact
+posting scope in its handoff directory and refuses a later switch, because the handoff store replays
+only pending fills. `PaperSessionPersistenceService` takes the posting scope as an optional
+`accountingContext` when no financing service is composed. Sessions therefore keep their scope
+binding, and prior-scope sessions stay read-only after a rollover.
 The independent `ITradeFillHandoffFailureStore` must declare the same exact posting scope as the
 ledger consumer; composition fails before startup when the scopes differ, so restart recovery cannot
 route a prior book or period's fill into the current ledger. Exact identities compare the scope label,

@@ -10,7 +10,7 @@ using Meridian.Ledger;
 using Meridian.Strategies.Models;
 using Meridian.Strategies.Services;
 using Meridian.Strategies.Storage;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Tests.Strategies;
 
@@ -40,7 +40,7 @@ public sealed class RetainedAccountingPopulationTests
 
         portfolio.ApplyCanonicalActions(date.AddDays(1));
         AssertPosition(1, 10m, 1000m);
-        ledger.GetBalance(LedgerAccounts.DividendReceivable("TEST", accountId)).Should().Be(20m);
+        ledger.GetBalance(LedgerAccounts.DividendReceivable(LedgerSecurityKey.Unresolved("TEST"), accountId)).Should().Be(20m);
         if (sellBeforeSettlement)
         {
             portfolio.ProcessFill(new(Guid.NewGuid(), Guid.NewGuid(), "TEST", -4, 100m, 0m, at.AddDays(2).AddHours(12)));
@@ -49,7 +49,7 @@ public sealed class RetainedAccountingPopulationTests
 
         portfolio.ApplyCanonicalActions(date.AddDays(3));
         AssertPosition(3, sellBeforeSettlement ? 6m : 10m, sellBeforeSettlement ? 600m : 1000m);
-        ledger.GetBalance(LedgerAccounts.DividendReceivable("TEST", accountId)).Should().Be(0m);
+        ledger.GetBalance(LedgerAccounts.DividendReceivable(LedgerSecurityKey.Unresolved("TEST"), accountId)).Should().Be(0m);
         cashFlows.OfType<DividendCashFlow>().Should().ContainSingle().Which.Amount.Should().Be(20m,
             "settlement retains the ex-date entitlement even after a partial sale");
 
@@ -85,7 +85,7 @@ public sealed class RetainedAccountingPopulationTests
         var metadata = SecurityTradePositionEvidence.WithPostings(new(Symbol: "TEST", FinancialAccountId: "account"),
             legs, SecurityLotUnitKind.Shares, 1m);
         ledger.PostLines(at, "Synthetic source position", legs.SelectMany(leg =>
-            SecurityTradePostingProjector.Project(leg, "TEST", "account")).ToArray(), metadata);
+            SecurityTradePostingProjector.Project(leg, LedgerSecurityKey.From(metadata.SecurityId, "TEST"), "account")).ToArray(), metadata);
         var receipt = new AssetEventCashFlow(at.AddDays(1), 0m, "TEST", AssetEventType.Split, 10, 0m, PositionFactor: 2m)
         { AccountId = "account" };
 
@@ -160,22 +160,22 @@ public sealed class RetainedAccountingPopulationTests
             portfolio.AccountingPositions.Should().BeEmpty();
             projection.BuildChecks(inputs).Should().NotContain(check => check.CheckId == "long-SIBLING");
             projection.BuildPositionChecks(inputs, new(run.RunId)).Should().BeEmpty();
-            var gate = new Mock<ISecurityValidationGateService>(MockBehavior.Strict);
+            var gate = Substitute.For<ISecurityValidationGateService>();
             var service = new ReconciliationRunService(reads, new(), new InMemoryReconciliationRunRepository(),
-                securityValidationGate: gate.Object);
+                securityValidationGate: gate);
             var reconciled = (await service.RunAsync(new(run.RunId)))!;
             reconciled.Summary.SecurityIssueCount.Should().Be(0, "sibling account holdings are outside the retained empty run population");
-            gate.VerifyNoOtherCalls();
+            gate.ReceivedCalls().Should().BeEmpty();
             var siblingReference = new WorkstationSecurityReference(Guid.NewGuid(), "Sibling display reference", "Equity", "USD",
                 SecurityStatusDto.Active, "SIBLING");
             var enrichedDisplay = detail with
             {
                 Portfolio = detail.Portfolio with { Positions = detail.Portfolio.Positions.Select(position => position with { Security = siblingReference }).ToArray() }
             };
-            var securitySource = new Mock<ISecurityMasterQueryService>(MockBehavior.Strict);
-            (await new SecurityMasterAccountingEventSourceAdapter(securitySource.Object).BuildRequestAsync(enrichedDisplay, new(run.RunId)))
+            var securitySource = Substitute.For<ISecurityMasterQueryService>();
+            (await new SecurityMasterAccountingEventSourceAdapter(securitySource).BuildRequestAsync(enrichedDisplay, new(run.RunId)))
                 .Should().BeNull("a captured empty run population cannot generate sibling corporate-action expectations");
-            securitySource.VerifyNoOtherCalls();
+            securitySource.ReceivedCalls().Should().BeEmpty();
             var bankInputs = inputs with { InternalCashMovements = [new("synthetic-bank-flow", 100m, at, false, "bank")] };
             var bankComparison = projection.BuildChecks(bankInputs).Should().ContainSingle(check => check.CheckId == "bank-net-vs-ledger-cash").Which;
             bankComparison.HasExpectedAmount.Should().BeFalse();
@@ -203,7 +203,7 @@ public sealed class RetainedAccountingPopulationTests
         var metadata = SecurityTradePositionEvidence.WithPostings(new JournalEntryMetadata(Symbol: "TEST",
             FinancialAccountId: "account", SecurityId: retainedId), legs, SecurityLotUnitKind.Shares, 1m);
         ledger.PostLines(at, "Synthetic native trade", legs.SelectMany(leg => SecurityTradePostingProjector.Project(leg,
-            "TEST", "account")).ToArray(), metadata);
+            LedgerSecurityKey.From(metadata.SecurityId, "TEST"), "account")).ToArray(), metadata);
         ledger.PostLines(at, "Synthetic commission", SecurityTradePostingProjector.Commission(1m, "account"),
             new JournalEntryMetadata(Symbol: "TEST", FinancialAccountId: "account"));
         var snapshot = new PortfolioSnapshot(at, day, 1000m, 0m, 0m, 0m, 1000m, 0m,
@@ -241,7 +241,7 @@ public sealed class RetainedAccountingPopulationTests
         if (nativeUnitsRetained)
             metadata = SecurityTradePositionEvidence.WithPostings(metadata, legs, SecurityLotUnitKind.Shares, 1m);
         ledger.PostLines(at, "Synthetic source facts", legs.SelectMany(leg =>
-            SecurityTradePostingProjector.Project(leg, "TEST", "account")).ToArray(), metadata);
+            SecurityTradePostingProjector.Project(leg, LedgerSecurityKey.From(metadata.SecurityId, "TEST"), "account")).ToArray(), metadata);
         var snapshot = new PortfolioSnapshot(at, day, 0m, 0m, 1000m, 0m, 1000m, 0m,
             new Dictionary<string, Position>(), new Dictionary<string, FinancialAccountSnapshot>(), []);
         var request = new BacktestRequest(day, day, InitialCash: 1000m);
@@ -259,12 +259,12 @@ public sealed class RetainedAccountingPopulationTests
                 TrialBalance = detail.Ledger!.TrialBalance.Select(line => line.Symbol == "TEST" ? line with { Security = reference } : line).ToArray()
             }
         };
-        var query = new Mock<ISecurityMasterQueryService>(MockBehavior.Strict);
+        var query = Substitute.For<ISecurityMasterQueryService>();
         if (nativeUnitsRetained)
-            query.Setup(item => item.GetEconomicDefinitionByIdAsync(securityId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync((SecurityEconomicDefinitionRecord?)null);
+            query.GetEconomicDefinitionByIdAsync(securityId, Arg.Any<CancellationToken>())
+                .Returns((SecurityEconomicDefinitionRecord?)null);
 
-        var source = (await new SecurityMasterAccountingEventSourceAdapter(query.Object).BuildRequestAsync(detail, new(run.RunId)))!;
+        var source = (await new SecurityMasterAccountingEventSourceAdapter(query).BuildRequestAsync(detail, new(run.RunId)))!;
 
         if (nativeUnitsRetained)
         {
@@ -273,7 +273,7 @@ public sealed class RetainedAccountingPopulationTests
             position.SourceQuantityUnit.Should().Be(SecurityLotUnitKind.Shares);
             position.SourceQuantityMultiplier.Should().Be(1m);
             source.SourceCoverageIssues.Should().BeEmpty();
-            query.Verify(item => item.GetEconomicDefinitionByIdAsync(securityId, It.IsAny<CancellationToken>()), Times.Once);
+            _ = query.Received(1).GetEconomicDefinitionByIdAsync(securityId, Arg.Any<CancellationToken>());
             var face = new StrategyPositionAccountingEvidence("TEST", "account", securityId, false, 10m, 1000m, "FaceValue", 1m, "USD");
             var conflicting = detail with
             {
@@ -283,11 +283,11 @@ public sealed class RetainedAccountingPopulationTests
                     AccountingPositions = [face, face with { QuantityUnit = "Contracts", Multiplier = 100m }]
                 }
             };
-            var strict = new Mock<ISecurityMasterQueryService>(MockBehavior.Strict);
-            var unavailable = (await new SecurityMasterAccountingEventSourceAdapter(strict.Object).BuildRequestAsync(conflicting, new(run.RunId)))!;
+            var strict = Substitute.For<ISecurityMasterQueryService>();
+            var unavailable = (await new SecurityMasterAccountingEventSourceAdapter(strict).BuildRequestAsync(conflicting, new(run.RunId)))!;
             unavailable.Positions.Should().BeEmpty();
             unavailable.SourceCoverageIssues.Should().Contain(issue => issue.Reason.Contains("conventions disagree"));
-            strict.VerifyNoOtherCalls();
+            strict.ReceivedCalls().Should().BeEmpty();
         }
         else
         {
@@ -296,7 +296,7 @@ public sealed class RetainedAccountingPopulationTests
             var calculated = new SecurityMasterAccountingEventService().Generate(source);
             calculated.ExpectedEvents.Should().BeEmpty();
             calculated.Issues.Should().Contain(issue => issue.Code == "SM_RECON_POSITION_QUANTITY_UNAVAILABLE");
-            query.VerifyNoOtherCalls();
+            query.ReceivedCalls().Should().BeEmpty();
         }
     }
 

@@ -12,7 +12,7 @@ messages:
 
       ## Testing Framework
       - xUnit for test framework
-      - Moq for mocking
+      - NSubstitute for mocking
       - FluentAssertions for assertions
       - Bogus for fake data generation
 

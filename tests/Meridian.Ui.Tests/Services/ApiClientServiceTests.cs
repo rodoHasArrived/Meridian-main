@@ -3,8 +3,6 @@ using System.Net.Http;
 using System.Text.Json;
 using FluentAssertions;
 using Meridian.Ui.Services;
-using Moq;
-using Moq.Protected;
 using UiAppSettings = Meridian.Ui.Services.AppSettings;
 
 namespace Meridian.Ui.Tests.Services;
@@ -15,13 +13,13 @@ namespace Meridian.Ui.Tests.Services;
 [Collection("ApiClientService singleton serial")]
 public sealed class ApiClientServiceTests
 {
-    private readonly Mock<HttpMessageHandler> _httpHandlerMock;
+    private readonly HttpMessageHandler _httpHandler;
     private readonly HttpClient _httpClient;
 
     public ApiClientServiceTests()
     {
-        _httpHandlerMock = new Mock<HttpMessageHandler>();
-        _httpClient = new HttpClient(_httpHandlerMock.Object)
+        _httpHandler = new UnconfiguredHandler();
+        _httpClient = new HttpClient(_httpHandler)
         {
             BaseAddress = new Uri("http://localhost:8080")
         };
@@ -250,6 +248,13 @@ public sealed class ApiClientServiceTests
 
         // Assert
         uiApiClient.Should().NotBeNull();
+    }
+
+    // No test configures a response, so every request gets none, as the unconfigured mock gave.
+    private sealed class UnconfiguredHandler : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            => Task.FromResult<HttpResponseMessage>(null!);
     }
 }
 

@@ -187,6 +187,7 @@ the former `meridian-navigation` and `meridian-user-panel` aliases were pruned h
 
 | Agent | Purpose |
 | ------ | --------- |
+| [`meridian-accounting.md`](../../../.claude/agents/meridian-accounting.md) | Event-based accounting design, posting-control and projection/replay review, and read-only ledger data questions through the ledger MCP tools |
 | [`meridian-blueprint.md`](../../../.claude/agents/meridian-blueprint.md) | Blueprint and design specialist |
 | [`meridian-brainstorm.md`](../../../.claude/agents/meridian-brainstorm.md) | Generate Meridian-native product and architecture ideas |
 | [`meridian-browser-workstation.md`](../../../.claude/agents/meridian-browser-workstation.md) | Route and implement browser workstation TypeScript/React tasks |

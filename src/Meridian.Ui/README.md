@@ -6,7 +6,7 @@ module_id: SRC-UI
 path: src/Meridian.Ui
 status: active
 owner_lane: Workstation Shell and UX
-last_reviewed: 2026-11-23
+last_reviewed: 2026-11-25
 ---
 
 # src/Meridian.Ui
@@ -15,6 +15,11 @@ The existing Posted Ledger view downloads complete-period journal CSV files from
 shared snapshot route. Strategy run detail shows retained source-quality warnings, and reconciliation
 views retain quantity and monetary units separately. Missing comparison evidence remains unavailable.
 The dashboard and shared-service READMEs document the source and validation boundaries.
+
+The browser source now includes paged governed Security Master rate-unit repair and retained
+impact inspection on the existing Accounting Security Master route. Rebuild the served workstation
+assets after integration. See [repairs and evidence](../../docs/operators/security-master-repairs-and-evidence.md).
+These browser workflows add no WPF implementation.
 
 Trading → Risk now includes retained cancel-all incident history for the selected execution
 account. The browser reopens complete per-order observations, shows uncertainty and broker coverage,
@@ -298,6 +303,10 @@ This folder owns browser workstation packaging and host-served assets. Active so
 
 ## Important workflows
 
+Workstation amounts follow the dashboard README's value-state rules: an amount is a value, a confirmed
+zero, "Not available", "n/a" or "No access", and is never rendered as 0 or `$` when the source did not
+supply it. The browser close cockpit refuses to send a report-package request with missing inputs.
+
 Use `dashboard/` for source changes and generated `wwwroot/workstation/` assets only when rebuilding the host-served workstation bundle is part of the task.
 Browser workflow target routing keeps desktop compatibility page tags aligned to the canonical operator lanes under `dashboard/`.
 The browser Data workspace exposes provider catalog/onboarding discovery through `/data/providers`
@@ -306,6 +315,9 @@ Fixed-income task aliases in command search open the existing Security Master, A
 cash-ladder, account-oversight, factor-paydown and cutover routes. Reference probes wait for the
 authoritative selected instrument's currency and identifiers, including ladder selections outside
 search results. The rebuilt host-served bundle carries the same routing and selection behavior.
+The host-served bundle includes Asset detail's Passport-tab form for proposing a governed historical
+identifier window (Security Master review F1); see the dashboard README for its rules and the
+`e2e:historical-window` end-to-end check.
 The browser app shell projects the design-document primary operator workflow
 (`Import`, `Validate`, `Reconcile`, `Investigate`, `Approve`, `Report`) from dashboard view-model
 state so host-served workstation assets retain the same financial-operations flow after rebuilds.
@@ -346,6 +358,24 @@ endpoints, and the workstation identifier-kind union includes `LoanX` and `Clip`
 
 The generated route table includes the income cash-flow, factor-history and term-block
 Security Master routes.
+
+The Accounting screen hosts the Security Master review inbox (`security-master-review-inbox.tsx`),
+which lists pending workbench revisions from the shared `GET /api/security-master/workbench/revisions`
+route and discards a revision through the governed workbench API. A `field-already-staged` refusal
+names who already staged the field. Below the inbox, the held-amendments panel
+(`security-master-held-amendments.tsx`) and the exception-queue panel
+(`security-master-exception-queue.tsx`) read `GET /api/security-master/held-amendments` and
+`GET /api/security-master/exception-cases`. The exception queue pre-fills its assignee with the
+signed-in username from `/api/auth/me`.
+
+The passport editor shows its security's open conflicts from the trust snapshot. A conflict that
+already has a staged "Use B" draft is marked "Awaiting draft …", and **Continue draft** opens that
+draft. Settings' advanced provider route has an "Unverified actors" panel over
+`/api/workstation/provider-integrations/actor-flags`.
+
+The shell, Settings, and the Accounting and Data screens name the operator by the signed-in
+username, read once through `useSignedInUsername()`. The session `displayName` is a desk label and is
+shown only as the desk.
 
 The host-served bundle includes Trading's governed approvals panel showing each parked order's
 economic terms from the shared escalation contract. Rebuild it from `dashboard/` after source changes.
@@ -438,3 +468,11 @@ Do not create mobile product surfaces here. Keep browser operator UI work under 
 - `docs/reference/accounting-report-packs.md`
 - `docs/operators/governed-reporting-operations.md`
 - `docs/source/generated/source-module-index.md`
+
+Financing figures that the host reports as `null` (unmeasured run financing) render as
+"Unavailable" in the accounting cash-flow evidence rows, never as $0.
+
+## Security Master change history (PR #3757)
+
+The browser workstation adds a Security Master change-history panel that shows each economic event's
+valid time (ADR-034). See `dashboard/README.md`.

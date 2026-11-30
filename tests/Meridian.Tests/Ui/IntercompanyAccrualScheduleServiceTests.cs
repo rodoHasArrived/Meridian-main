@@ -9,7 +9,7 @@ using Meridian.Tests.TestSupport;
 using Meridian.Ui.Shared.Services;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
-using Moq;
+using NSubstitute;
 using Data = Meridian.Tests.FinancialOperations.Intercompany.IntercompanyProposalTestData;
 
 namespace Meridian.Tests.Ui;
@@ -142,13 +142,13 @@ public sealed class IntercompanyAccrualScheduleServiceTests : IDisposable
         profile = profile with { LegalRevision = profile.LegalRevision with { Terms = profile.LegalRevision.Terms with { PartyOneRole = "Lender", PartyTwoRole = "Borrower", Terms = terms } } };
         var history = new IntercompanyAccountingArrangementHistoryDto([new(Guid.NewGuid(), "digest", IntercompanyAccountingArrangementActionDto.Approve,
             "mapping-reviewer", profile.EffectiveFrom, null, profile.Arrangement)]);
-        var arrangements = new Mock<IIntercompanyAccountingArrangementStore>();
-        arrangements.Setup(x => x.GetAsync(It.IsAny<string>(), Interest, It.IsAny<CancellationToken>())).ReturnsAsync(history);
-        var journals = new Mock<ILedgerJournalStore>();
-        journals.Setup(x => x.GetLedgerBookAsync(Data.BookA, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new LedgerBookRecord(Data.BookA, "source-fund", Data.EntityA, FundStructureNodeKindDto.Entity, "Source", "USD", Data.Now, Data.Now));
-        return new(_store, _drafter, IntercompanyArrangementTestData.Service(arrangements.Object, profile),
-            new StaticBusinessDayCalendarSource([BusinessDayCalendars.WeekendsOnly]), journals.Object, _drafts, _clock);
+        var arrangements = Substitute.For<IIntercompanyAccountingArrangementStore>();
+        arrangements.GetAsync(Arg.Any<string>(), Interest, Arg.Any<CancellationToken>()).Returns(history);
+        var journals = Substitute.For<ILedgerJournalStore>();
+        journals.GetLedgerBookAsync(Data.BookA, Arg.Any<CancellationToken>())
+            .Returns(new LedgerBookRecord(Data.BookA, "source-fund", Data.EntityA, FundStructureNodeKindDto.Entity, "Source", "USD", Data.Now, Data.Now));
+        return new(_store, _drafter, IntercompanyArrangementTestData.Service(arrangements, profile),
+            new StaticBusinessDayCalendarSource([BusinessDayCalendars.WeekendsOnly]), journals, _drafts, _clock);
     }
 
     /// <summary>Ready unless the window starts on <see cref="Refuse"/>; a created draft is saved so later runs see it.</summary>

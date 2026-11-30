@@ -197,15 +197,37 @@ public sealed class UiServer : IAsyncDisposable
                 ?? new TradeFillLedgerPostingHostOptions();
             if (tradeFillPostingOptions.Enabled)
             {
-                if (!LedgerStartup.IsConfigured())
+                var useFileLedger = tradeFillPostingOptions.Store == TradeFillLedgerStoreKind.File;
+                if (!useFileLedger && !LedgerStartup.IsConfigured())
                 {
                     throw new InvalidOperationException(
                         $"{TradeFillLedgerPostingHostOptions.SectionKey}:Enabled requires {LedgerStartup.ConnectionStringVariable} " +
-                        $"(or {Meridian.Storage.MeridianDatabaseEnvironment.UnifiedVariable}) so accepted fills have an authoritative ledger target.");
+                        $"(or {Meridian.Storage.MeridianDatabaseEnvironment.UnifiedVariable}) so accepted fills have an authoritative ledger target, " +
+                        $"or {TradeFillLedgerPostingHostOptions.SectionKey}:Store=File for the file-backed journal.");
                 }
 
                 var postingContext = tradeFillPostingOptions.BuildContext();
                 var tradeFillStoreRoot = Path.Combine(resolvedDataRoot, "execution", "trade-fill-ledger");
+                // Before any handoff store opens: a scope stays on the backend that acknowledged
+                // its fills, so switching Store cannot silently split one scope across journals.
+                TradeFillLedgerBackendBinding.Ensure(
+                    new TradeFillPostingStoreOptions(tradeFillStoreRoot, postingContext),
+                    tradeFillPostingOptions.Store);
+                // Paper sessions bind to this scope even when no financing service is composed.
+                builder.Services.AddSingleton(postingContext);
+                if (useFileLedger)
+                {
+                    // The file journal is the authoritative store for this posting scope only. It is
+                    // deliberately not registered as ILedgerJournalStore: books, periods and lots
+                    // stay Postgres-only, and features probing for that store must not light up.
+                    builder.Services.AddSingleton(_ => new FileTradeFillLedgerJournalStore(
+                        FileTradeFillLedgerJournalStore.DirectoryFor(
+                            Path.Combine(tradeFillStoreRoot, "file-ledger"), postingContext.PostingScope),
+                        postingContext.PostingScope,
+                        // Journal-only fill postings carry no per-line currency detail, so they
+                        // post to an unbound ledger exactly as the Postgres store accepts them.
+                        policy: null));
+                }
                 if (tradeFillPostingOptions.CanonicalAccounting is { } canonicalAccounting)
                 {
                     if (canonicalAccounting.Grant is null)
@@ -223,9 +245,11 @@ public sealed class UiServer : IAsyncDisposable
                 }
                 builder.Services.AddTradeFillLedgerPosting(
                     postingContext,
-                    sp => new GovernedTradeFillLedgerPostingTarget(
-                        sp.GetRequiredService<IGovernedLedgerPostingTarget>(),
-                        sp.GetRequiredService<ILedgerJournalStore>()),
+                    useFileLedger
+                        ? sp => FileTradeFillLedger.CreatePostingTarget(sp.GetRequiredService<FileTradeFillLedgerJournalStore>())
+                        : sp => new GovernedTradeFillLedgerPostingTarget(
+                            sp.GetRequiredService<IGovernedLedgerPostingTarget>(),
+                            sp.GetRequiredService<ILedgerJournalStore>()),
                     sp => new WalTradeFillPostingStore(
                         new TradeFillPostingStoreOptions(tradeFillStoreRoot, postingContext),
                         sp.GetRequiredService<ILogger<WalTradeFillPostingStore>>()),
@@ -239,11 +263,21 @@ public sealed class UiServer : IAsyncDisposable
                         options.DrainTimeout = tradeFillPostingOptions.DrainTimeout;
                         options.CancellationTimeout = tradeFillPostingOptions.CancellationTimeout;
                     });
-                builder.Services.AddSingleton(sp => new PaperFinancingPostingService(
-                    tradeFillStoreRoot, postingContext,
-                    sp.GetRequiredService<ITradeFillLedgerPostingTarget>(),
-                    sp.GetRequiredService<ILedgerJournalStore>().GetPeriodAsync,
-                    sp.GetRequiredService<ILedgerJournalStore>().GetLedgerBookAsync));
+                if (useFileLedger)
+                {
+                    // Financing accruals validate against Postgres periods and books.
+                    Serilog.Log.Warning(
+                        "Trade-fill ledger posting uses the file-backed journal for scope {PostingScope}; paper financing accruals are not posted in this mode",
+                        postingContext.PostingScope);
+                }
+                else
+                {
+                    builder.Services.AddSingleton(sp => new PaperFinancingPostingService(
+                        tradeFillStoreRoot, postingContext,
+                        sp.GetRequiredService<ITradeFillLedgerPostingTarget>(),
+                        sp.GetRequiredService<ILedgerJournalStore>().GetPeriodAsync,
+                        sp.GetRequiredService<ILedgerJournalStore>().GetLedgerBookAsync));
+                }
             }
 
             builder.Services.AddSingleton(new StrategyDesignStoreOptions(Path.Combine(resolvedDataRoot, "strategies", "designer")));
@@ -277,17 +311,60 @@ public sealed class UiServer : IAsyncDisposable
                 builder.Services.AddSingleton<IRuntimeReadinessService, RuntimeReadinessService>();
             }
 
+            // Disk-space and memory probes for /health/detailed and mdc_disk_free_bytes. The checker
+            // samples on its own timer, so neither the health endpoint nor the scrape touches the
+            // disk; the data root also holds the WAL, so it is the one volume to watch.
+            builder.Services.AddSingleton(_ =>
+            {
+                var checker = new Meridian.Platform.Diagnostics.SystemHealthChecker();
+                checker.AddMonitoredPath(resolvedDataRoot);
+                return checker;
+            });
+            builder.Services.AddSingleton(sp =>
+            {
+                var detailed = new DetailedHealthCheck();
+                detailed.RegisterProviders(
+                    pipelineStats: sp.GetRequiredService<EventPipeline>().GetStatistics,
+                    systemHealth: sp.GetRequiredService<Meridian.Platform.Diagnostics.SystemHealthChecker>().GetSnapshot);
+                return detailed;
+            });
+            // Recent Error/Fatal log events for /api/errors.
+            builder.Services.AddSingleton(_ => new ErrorLogRecorder(new Meridian.Platform.Diagnostics.ErrorRingBuffer()));
+            // Queue-utilization backpressure for /api/backpressure. It samples the pipeline on its
+            // own timer and logs warning/critical transitions; no webhook is configured here.
+            builder.Services.AddSingleton(sp =>
+            {
+                var backpressure = new Meridian.Platform.Monitoring.BackpressureAlertService(
+                    logger: sp.GetService<ILogger<Meridian.Platform.Monitoring.BackpressureAlertService>>());
+                backpressure.RegisterPipelineProvider(sp.GetRequiredService<EventPipeline>().GetStatistics);
+                return backpressure;
+            });
+
             builder.Services.AddSingleton<StatusEndpointHandlers>(sp =>
             {
                 var pipeline = sp.GetRequiredService<EventPipeline>();
                 var depthCollector = sp.GetRequiredService<MarketDepthCollector>();
+                var errors = sp.GetRequiredService<ErrorLogRecorder>();
+                var detailed = sp.GetRequiredService<DetailedHealthCheck>();
+                var systemHealth = sp.GetRequiredService<Meridian.Platform.Diagnostics.SystemHealthChecker>();
+                var backpressure = sp.GetRequiredService<Meridian.Platform.Monitoring.BackpressureAlertService>();
+                var latency = sp.GetRequiredService<Meridian.DataIntegration.Monitoring.ProviderLatencyService>();
 
-                return new StatusEndpointHandlers(
+                var handlers = new StatusEndpointHandlers(
                     Metrics.GetSnapshot,
                     pipeline.GetStatistics,
                     () => depthCollector.GetRecentIntegrityEvents(),
-                    () => null,
+                    () => errors.Buffer,
                     degradedModeProvider: () => EvaluateDegradedMode(sp));
+                handlers.RegisterExtendedProviders(
+                    detailedHealth: () => detailed.GetDetailedHealthAsync(),
+                    backpressure: backpressure.GetStatus,
+                    providerLatency: latency.GetSummary,
+                    // Served while a collector streams in this process (--mode desktop); otherwise
+                    // the registry is empty and the endpoint reports "not configured".
+                    connectionHealth: () => Meridian.DataIntegration.Monitoring.ConnectionHealthRegistry.Process.Monitor?.GetSnapshot(),
+                    diskSpace: () => systemHealth.GetSnapshot().DiskInfo);
+                return handlers;
             });
 
             builder.Services.AddSingleton<IReconciliationGovernanceAuditStore>(_ =>
@@ -573,6 +650,11 @@ public sealed class UiServer : IAsyncDisposable
             _app = builtApp;
             appBuildStopwatch.Stop();
             _logger = _app.Services.GetRequiredService<ILoggerFactory>().CreateLogger<UiServer>();
+            // Start recording errors and sampling disk space now rather than on the first request
+            // that happens to resolve them, so /api/errors and mdc_disk_free_bytes cover startup.
+            _app.Services.GetRequiredService<ErrorLogRecorder>();
+            _app.Services.GetRequiredService<Meridian.Platform.Diagnostics.SystemHealthChecker>();
+            _app.Services.GetRequiredService<Meridian.Platform.Monitoring.BackpressureAlertService>();
             _logger.LogInformation(
                 "UiServer service graph built (ServiceRegistrationMs={ServiceRegistrationMs}, AppBuildMs={AppBuildMs})",
                 serviceRegistrationStopwatch.ElapsedMilliseconds,
@@ -581,6 +663,9 @@ public sealed class UiServer : IAsyncDisposable
             // Standardize fail-closed endpoint failures before authentication and other
             // middleware can short-circuit the request pipeline.
             _app.UseExceptionHandler();
+            // Time every request (mdc_http_request_duration_seconds) and log slow ones; placed
+            // before authentication and rate limiting so the duration covers the whole pipeline.
+            _app.UseRequestTiming(TimeSpan.FromMilliseconds(_apiHostOptions.SlowRequestThresholdMs));
             _app.UseWhen(
                 context => context.Request.Path.StartsWithSegments("/api"),
                 apiPipeline => apiPipeline.UseStatusCodePages(async statusCodeContext =>
@@ -869,10 +954,19 @@ public sealed class UiServer : IAsyncDisposable
     ];
 
     /// <summary>
+    /// The category prefix whose Warning-and-above lines reach the process's Serilog logger, so the
+    /// pipeline, storage and provider failures a supervised host writes land in <c>_logs</c>.
+    /// </summary>
+    internal const string MeridianLogCategoryPrefix = "Meridian";
+
+    /// <summary>
     /// The host's logging. Every category stops below Warning through the default providers, as
-    /// before; the startup inventory categories alone also reach <paramref name="serilogLogger"/>, the
-    /// process's Serilog logger and its file sink, from Information, so the rollout can read the
-    /// capability and calendar lines from a workstation-mode host's log file.
+    /// before. <paramref name="serilogLogger"/>, the process's Serilog logger and its file sink,
+    /// receives Warning and above from <c>Meridian.*</c> categories, so a supervised host (whose
+    /// console output is not kept) still records pipeline backpressure, flush failures and consumer
+    /// faults in its log file; the startup inventory categories also reach it from Information, so the
+    /// rollout can read the capability and calendar lines. ASP.NET Core and other framework
+    /// categories never reach it.
     /// </summary>
     internal static void ConfigureLogging(ILoggingBuilder logging, Serilog.ILogger serilogLogger)
     {
@@ -883,9 +977,12 @@ public sealed class UiServer : IAsyncDisposable
         logging.SetMinimumLevel(LogLevel.Warning);
 
         // Provider-specific rules beat the global level and configured rules, so the Serilog provider
-        // receives these categories and nothing else; it never disposes the process logger.
+        // receives Meridian warnings and the inventory lines and nothing else; the longest matching
+        // category prefix wins, so the inventory categories keep their Information floor. It never
+        // disposes the process logger.
         Serilog.SerilogLoggingBuilderExtensions.AddSerilog(logging, serilogLogger, dispose: false);
         logging.AddFilter<SerilogLoggerProvider>(category: null, LogLevel.None);
+        logging.AddFilter<SerilogLoggerProvider>(MeridianLogCategoryPrefix, LogLevel.Warning);
         foreach (var category in StartupInventoryLogCategories)
         {
             logging.AddFilter<SerilogLoggerProvider>(category, LogLevel.Information);
@@ -1309,6 +1406,8 @@ public sealed class UiServer : IAsyncDisposable
             await EnsureDatabaseReadinessAsync(ct).ConfigureAwait(false);
             try
             {
+                if (_app.Services.GetService<FileTradeFillLedgerJournalStore>() is { } fileTradeFillLedger)
+                    await FileTradeFillLedger.VerifyBeforeHostStartupAsync(fileTradeFillLedger, ct).ConfigureAwait(false);
                 if (_app.Services.GetService<CanonicalPaperPortfolioBootstrapper>() is { } canonicalPaper)
                     await canonicalPaper.InitializeAsync(ct).ConfigureAwait(false);
                 _applicationStartBegan = true;

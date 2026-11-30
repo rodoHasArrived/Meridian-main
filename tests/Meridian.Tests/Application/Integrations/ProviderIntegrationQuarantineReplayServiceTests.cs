@@ -3,7 +3,7 @@ using FluentAssertions;
 using Meridian.Application.Integrations;
 using Meridian.Contracts.Integrations;
 using Meridian.Storage.Integrations;
-using Moq;
+using NSubstitute;
 
 namespace Meridian.Tests.Application.Integrations;
 
@@ -262,15 +262,15 @@ public sealed class ProviderIntegrationQuarantineReplayServiceTests : IDisposabl
         };
         await store.SaveManifestAsync(manifest);
         await store.SaveConnectionAsync(CreateConnection());
-        var transport = new Mock<IProviderIntegrationHttpTransport>();
-        transport.Setup(candidate => candidate.SendAsync(It.IsAny<ProviderIntegrationHttpRequest>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new ProviderIntegrationHttpResponse(200, new Dictionary<string, string>(),
+        var transport = Substitute.For<IProviderIntegrationHttpTransport>();
+        transport.SendAsync(Arg.Any<ProviderIntegrationHttpRequest>(), Arg.Any<CancellationToken>())
+            .Returns(new ProviderIntegrationHttpResponse(200, new Dictionary<string, string>(),
                 """
                 {"fileName":"positions.csv","contentType":"text/csv","records":[
                     {"rowNumber":2,"fields":{"account_id":"A-100","quantity":"invalid","as_of_date":"2026-06-16","position_id":"POS-1"}}
                 ]}
                 """));
-        var ingestion = await new ProviderIntegrationRestDryRunService(store, transport.Object).RunRestDryRunAsync(
+        var ingestion = await new ProviderIntegrationRestDryRunService(store, transport).RunRestDryRunAsync(
             new ProviderIntegrationRestDryRunRequestDto(
                 "rest-source-run", manifest.ManifestId, "connection-alpha", ProviderCapabilityKindDto.Positions,
                 "manual-csv-upload", new Dictionary<string, string>(), new Dictionary<string, string>(),
@@ -372,9 +372,8 @@ public sealed class ProviderIntegrationQuarantineReplayServiceTests : IDisposabl
         if (history == "malformed-csv-envelope")
         {
             replayStore = ForwardReplayStore(restarted, restarted.GetSyncRunAsync);
-            Mock.Get(replayStore)
-                .Setup(candidate => candidate.GetRawPayloadAsync(ingestion.SyncRunId, ingestion.RawPayloadId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(sourcePayload with { RawPayload = Json("{}") });
+            (replayStore).GetRawPayloadAsync(ingestion.SyncRunId, ingestion.RawPayloadId, Arg.Any<CancellationToken>())
+                .Returns(sourcePayload with { RawPayload = Json("{}") });
         }
 
         var service = new ProviderIntegrationQuarantineReplayService(replayStore);
@@ -494,23 +493,23 @@ public sealed class ProviderIntegrationQuarantineReplayServiceTests : IDisposabl
                 break;
         }
 
-        var damaged = new Mock<IProviderIntegrationManifestStore>(MockBehavior.Strict);
-        damaged.Setup(candidate => candidate.GetSyncRunAsync("sync-run-replay-1", It.IsAny<CancellationToken>()))
-            .ReturnsAsync((ProviderIntegrationSyncRunDto?)null);
-        damaged.Setup(candidate => candidate.GetSyncRunAsync(sourceRun.SyncRunId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(sourceRun);
-        damaged.Setup(candidate => candidate.GetConnectionAsync("connection-alpha", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(CreateConnection());
-        damaged.Setup(candidate => candidate.GetRawPayloadAsync(sourceRun.SyncRunId, "payload-1", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(corruption == "missing-payload" ? null : sourcePayload);
-        damaged.Setup(candidate => candidate.GetManifestVersionAsync(manifest.ManifestId, manifest.ManifestVersion, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(corruption == "missing-original-snapshot" ? null : manifest);
+        var damaged = Substitute.For<IProviderIntegrationManifestStore>();
+        damaged.GetSyncRunAsync("sync-run-replay-1", Arg.Any<CancellationToken>())
+            .Returns((ProviderIntegrationSyncRunDto?)null);
+        damaged.GetSyncRunAsync(sourceRun.SyncRunId, Arg.Any<CancellationToken>())
+            .Returns(sourceRun);
+        damaged.GetConnectionAsync("connection-alpha", Arg.Any<CancellationToken>())
+            .Returns(CreateConnection());
+        damaged.GetRawPayloadAsync(sourceRun.SyncRunId, "payload-1", Arg.Any<CancellationToken>())
+            .Returns(corruption == "missing-payload" ? null : sourcePayload);
+        damaged.GetManifestVersionAsync(manifest.ManifestId, manifest.ManifestVersion, Arg.Any<CancellationToken>())
+            .Returns(corruption == "missing-original-snapshot" ? null : manifest);
 
-        var act = () => new ProviderIntegrationQuarantineReplayService(damaged.Object).ReplayAsync(CreateRequest());
+        var act = () => new ProviderIntegrationQuarantineReplayService(damaged).ReplayAsync(CreateRequest());
 
         await act.Should().ThrowAsync<InvalidOperationException>();
-        damaged.Verify(candidate => candidate.SaveRawPayloadAsync(It.IsAny<RawIngestionPayloadDto>(), It.IsAny<CancellationToken>()), Times.Never);
-        damaged.Verify(candidate => candidate.SaveSyncRunAsync(It.IsAny<ProviderIntegrationSyncRunDto>(), It.IsAny<CancellationToken>()), Times.Never);
+        _ = damaged.DidNotReceive().SaveRawPayloadAsync(Arg.Any<RawIngestionPayloadDto>(), Arg.Any<CancellationToken>());
+        _ = damaged.DidNotReceive().SaveSyncRunAsync(Arg.Any<ProviderIntegrationSyncRunDto>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -849,27 +848,28 @@ public sealed class ProviderIntegrationQuarantineReplayServiceTests : IDisposabl
         IProviderIntegrationManifestStore underlying,
         Func<string, CancellationToken, Task<ProviderIntegrationSyncRunDto?>> readRun)
     {
-        var proxy = new Mock<IProviderIntegrationManifestStore>(MockBehavior.Strict);
-        proxy.Setup(store => store.GetSyncRunAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).Returns(readRun);
-        proxy.Setup(store => store.GetConnectionAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .Returns((string id, CancellationToken ct) => underlying.GetConnectionAsync(id, ct));
-        proxy.Setup(store => store.GetRawPayloadAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .Returns((string run, string id, CancellationToken ct) => underlying.GetRawPayloadAsync(run, id, ct));
-        proxy.Setup(store => store.GetManifestVersionAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .Returns((string id, int version, CancellationToken ct) => underlying.GetManifestVersionAsync(id, version, ct));
-        proxy.Setup(store => store.ListQuarantinedRecordsAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .Returns((string id, CancellationToken ct) => underlying.ListQuarantinedRecordsAsync(id, ct));
-        proxy.Setup(store => store.TryCreateSyncRunAsync(It.IsAny<ProviderIntegrationSyncRunDto>(), It.IsAny<CancellationToken>()))
-            .Returns((ProviderIntegrationSyncRunDto run, CancellationToken ct) => underlying.TryCreateSyncRunAsync(run, ct));
-        proxy.Setup(store => store.SaveSyncRunAsync(It.IsAny<ProviderIntegrationSyncRunDto>(), It.IsAny<CancellationToken>()))
-            .Returns((ProviderIntegrationSyncRunDto run, CancellationToken ct) => underlying.SaveSyncRunAsync(run, ct));
-        proxy.Setup(store => store.SaveRawPayloadAsync(It.IsAny<RawIngestionPayloadDto>(), It.IsAny<CancellationToken>()))
-            .Returns((RawIngestionPayloadDto payload, CancellationToken ct) => underlying.SaveRawPayloadAsync(payload, ct));
-        proxy.Setup(store => store.SaveStagingRecordAsync(It.IsAny<IntegrationStagingRecordDto>(), It.IsAny<CancellationToken>()))
-            .Returns((IntegrationStagingRecordDto record, CancellationToken ct) => underlying.SaveStagingRecordAsync(record, ct));
-        proxy.Setup(store => store.SaveQuarantinedRecordAsync(It.IsAny<QuarantinedRecordDto>(), It.IsAny<CancellationToken>()))
-            .Returns((QuarantinedRecordDto record, CancellationToken ct) => underlying.SaveQuarantinedRecordAsync(record, ct));
-        return proxy.Object;
+        var proxy = Substitute.For<IProviderIntegrationManifestStore>();
+        proxy.GetSyncRunAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo => readRun(callInfo.ArgAt<string>(0), callInfo.ArgAt<CancellationToken>(1)));
+        proxy.GetConnectionAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo => { var id = callInfo.ArgAt<string>(0); var ct = callInfo.ArgAt<CancellationToken>(1); return underlying.GetConnectionAsync(id, ct); });
+        proxy.GetRawPayloadAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo => { var run = callInfo.ArgAt<string>(0); var id = callInfo.ArgAt<string>(1); var ct = callInfo.ArgAt<CancellationToken>(2); return underlying.GetRawPayloadAsync(run, id, ct); });
+        proxy.GetManifestVersionAsync(Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo => { var id = callInfo.ArgAt<string>(0); var version = callInfo.ArgAt<int>(1); var ct = callInfo.ArgAt<CancellationToken>(2); return underlying.GetManifestVersionAsync(id, version, ct); });
+        proxy.ListQuarantinedRecordsAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo => { var id = callInfo.ArgAt<string>(0); var ct = callInfo.ArgAt<CancellationToken>(1); return underlying.ListQuarantinedRecordsAsync(id, ct); });
+        proxy.TryCreateSyncRunAsync(Arg.Any<ProviderIntegrationSyncRunDto>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo => { var run = callInfo.ArgAt<ProviderIntegrationSyncRunDto>(0); var ct = callInfo.ArgAt<CancellationToken>(1); return underlying.TryCreateSyncRunAsync(run, ct); });
+        proxy.SaveSyncRunAsync(Arg.Any<ProviderIntegrationSyncRunDto>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo => { var run = callInfo.ArgAt<ProviderIntegrationSyncRunDto>(0); var ct = callInfo.ArgAt<CancellationToken>(1); return underlying.SaveSyncRunAsync(run, ct); });
+        proxy.SaveRawPayloadAsync(Arg.Any<RawIngestionPayloadDto>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo => { var payload = callInfo.ArgAt<RawIngestionPayloadDto>(0); var ct = callInfo.ArgAt<CancellationToken>(1); return underlying.SaveRawPayloadAsync(payload, ct); });
+        proxy.SaveStagingRecordAsync(Arg.Any<IntegrationStagingRecordDto>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo => { var record = callInfo.ArgAt<IntegrationStagingRecordDto>(0); var ct = callInfo.ArgAt<CancellationToken>(1); return underlying.SaveStagingRecordAsync(record, ct); });
+        proxy.SaveQuarantinedRecordAsync(Arg.Any<QuarantinedRecordDto>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo => { var record = callInfo.ArgAt<QuarantinedRecordDto>(0); var ct = callInfo.ArgAt<CancellationToken>(1); return underlying.SaveQuarantinedRecordAsync(record, ct); });
+        return proxy;
     }
 
     private static async Task SeedQuarantineAsync(

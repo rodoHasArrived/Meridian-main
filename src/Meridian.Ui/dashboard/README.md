@@ -11,6 +11,21 @@ last_reviewed: 2026-11-25
 
 # src/Meridian.Ui/dashboard
 
+The existing Accounting Security Master route opens governed rate-unit repair on demand
+(`?rateRepair=queue`): paged live discovery exposes source gaps, compatible evidence cohorts preserve
+exact scalar strings, and freeze/stage/submit/review/publish are separate real server commands with
+no development fallback. History navigation cannot apply a late acknowledgement to another selected
+batch. Each approval requires inspection of the matching retained impact receipt; server
+assignment/version/action refusals remain visible. No AI suggestion or automatic publication is
+added. See the [operator procedure](../../../docs/operators/security-master-repairs-and-evidence.md).
+
+The Security Master passport editor requires an explicit fund profile before staging a draft and
+freezes it with the draft. It can create a retained impact receipt for the working revision and
+shows its books, periods, before/after projections and typed gaps. Approve and Publish stay disabled
+until the receipt matching that security, revision and fund has been loaded and inspected. A
+displayed identifier does not establish inspection, and the server rechecks canonical and dependency
+authority. Server `Impact*` refusals render as an impact-review banner.
+
 ## Cancel-all incident history
 
 Trading → Risk includes account-scoped retained cancel-all history, with recent incident selection
@@ -32,6 +47,15 @@ governed Passport editing, and cash-flow scenarios. The selected tab is URL-back
 `tab=details-lots` selects Holdings & Lots. Same-asset form inputs remain mounted across visited
 tabs; switching assets resets inputs, aborts supported reads, and rejects stale responses. Search and bounded, clearable recent
 history keep the tab and route scope. Security Master links carry the exact security ID.
+
+The Passport tab's editor can also propose a governed historical identifier window
+(`security-passport-historical-window.tsx` with its pure view-model): identifier kind, value,
+provider, valid from/to, Evidence Vault reference and justification, checked against the same rules
+the server applies. Staging it sets the editor's working revision, so Submit, Approve and Publish
+carry it through the maker-checker gate; a second proposal waits until that revision is published or
+discarded. `npm run e2e:historical-window` (`scripts/e2e-historical-identifier-window.mjs`) drives
+this flow end to end in Chromium against the Vite dev server, mocking only the API edge; set
+`MERIDIAN_CHROMIUM_PATH` when the installed Chromium does not match the dashboard's Playwright.
 
 The Instrument Dossier embeds the same asset panel with path-owned instrument identity. Its
 outer tab remains in `tab`; embedded asset tabs use `assetTab` and retain book/account/date scope.
@@ -924,7 +948,7 @@ source recovery in the shared status control.
 Use `SectionDescription` only for instructional copy, with a stable `descriptionKey` and an
 accessible label. `ScreenLayout` and `WorkspaceSection` opt in using `descriptionKey`; dynamic
 financial state, warnings, source evidence, and scope must never use remembered help. The shell
-scopes browser-local reading preferences to the session environment, operator name and role.
+scopes browser-local reading preferences to the session environment, signed-in username and role.
 Descriptions show as a line of text on every visit. One operator setting, "Page descriptions"
 under Settings > Preferences (`useSectionDescriptionsHidden`), moves all of them behind an
 information icon instead; there is no per-section "Hide" link and a description no longer
@@ -947,7 +971,9 @@ changes. Overrides follow the signed-in operator to other browsers through the h
 below; they do not reach the WPF desktop.
 
 Operator presentation preferences follow the operator across browsers and machines
-(`lib/operator-preferences-sync.ts`, started from `app.tsx` once a non-fixture session is known):
+(`lib/operator-preferences-sync.ts`, started from `app.tsx` once a non-fixture session is known; its
+operator key uses the signed-in username, falling back to the session desk label only without a
+named session):
 appearance, density, display time zone, the page-descriptions setting and the shortcut overrides are
 read from `GET /api/workstation/operator/preferences`. A value the host holds wins and is written to
 this browser's store without announcing a change; a value the host lacks keeps this browser's value,
@@ -1358,6 +1384,12 @@ test-file roster and of how files are dealt to shards, and `scripts/merge-vitest
 is the lane's verdict: it rejects a run unless the shard(s) together ran every test file in the
 checkout exactly once with no failure.
 
+Tests run under jsdom by default. A test file that needs no DOM (view models, API clients,
+formatters, and other pure modules) starts with `// @vitest-environment node`, which skips
+building a jsdom window for that file; 181 files carry the marker, and the full suite fell from
+550 to 486 seconds locally with the same 7,219 tests passing. Remove the marker when a file starts
+to render components or read `window`, `document`, or browser storage.
+
 `AmountPassportTrigger` opens the shared Amount passport rail from Ledger Explorer, posted journal
 detail, retained brokerage positions, and retained trial-balance amounts in governed reports. Each
 trigger passes its displayed value and the server-issued amount reference. The compact markers pair
@@ -1481,6 +1513,35 @@ not been recorded.
     `formatMoney`), and an SVG coordinate or CSS length uses the ungrouped `formatFixed`.
     `localMoneyFormatters` counts money and P&L formatters defined in a screen instead of
     imported from `@/lib/format`.
+  - *One meaning per value*: an amount is a value, a confirmed zero (`0.00`), or one of the
+    `VALUE_STATE_LABELS` states: "Not available" (not loaded or not supplied), "n/a" (not
+    applicable) or "No access" (restricted). Missing is never rendered or sent as `0`, and an
+    unknown currency is never `$` or `USD`. `formatCurrencyAmount(value, currency)` takes the
+    currency as a required argument (`null` renders a bare amount; `showCode` gives
+    `1,250.00 EUR`); `formatUnknownCurrencyAmount` gives `1,250 (currency unavailable)`.
+    `formatPrefixedCurrency`, `formatSignedCurrency` and `formatCompactCurrency`, which always print
+    `$`, are deprecated and have no screen callers; use `formatCurrencyAmount` with `signed` or
+    `compact`. The `prefixedCurrency` ratchet counts all three and its baseline is empty, so a new
+    caller fails the ratchet test.
+    `sharedCurrency(codes)` labels a total only when every line agrees on one currency. The
+    `assumedMoneyDefaults` ratchet (`balance ?? 0`, `?? "USD"`) also has an empty baseline: a
+    missing currency is required from the operator or refused, never defaulted. The
+    `placeholderVocabulary` ratchet's baseline is also empty: screens render a missing value as
+    `VALUE_STATE_LABELS.unavailable` ("Not available"), and the shared formatters' default fallback
+    is the same text. Ad hoc `"—"`, `"Unavailable"`, `"Not supplied"`, `"Not recorded"` and
+    `"Not retained"` literals and JSX text fail the ratchet. Compare a rendered label with
+    `isUnavailableLabel(label)`, never a literal. Comparisons and `case` labels are not counted
+    (they match server statuses), and a server status value assigned in a screen carries a
+    `placeholder-vocabulary-ignore` comment. The accounting `zeroDash` option still prints `—` for
+    an exact zero; that is a confirmed zero, not a missing value. The
+    `accounting.non-usd` scenario rebooks the accounting payload in EUR for screenshots.
+    `FinancialValue` renders each state with its own look and accessible text and exposes it as
+    `data-value-state`: a value, a confirmed zero, a dashed "Not available" chip (missing or
+    unparseable), "n/a" (`condition="not-applicable"`, read as "Not applicable"), or a lock with
+    "No access" (`restricted`, which never displays the supplied value or offers its passport).
+  - *Value origin*: Amount passport triggers show worded tags (Source, Calculated, Override,
+    Estimate, Zero, Stale, Blocked, No access), never `?` or abbreviations; an unknown origin
+    shows no tag and reads "Origin unknown" inside the passport.
 - **Headline figures.** `StatStrip` and `MetricCard` apply the rules in `@/lib/metric-trust`
   to every `MetricSnapshot`, so a screen cannot opt out by accident:
   - *Source*: a figure states where it comes from. `provenance` carries source, as-of time
@@ -2927,7 +2988,12 @@ names for `Group` principals and usernames for `User` principals (when the calle
 accounts) on first focus, while still accepting typed IDs. Source fields come from the shared report-writer field catalog when present, so the browser
 palette can include source-backed portfolio, analytics, consolidation, and generated contribution
 fields even when a saved grid has not already placed those fields. The designer also renders a live layout summary from the current draft zones so operators
-can confirm dimension, metric, formula, filter, and Top-N posture before preview or save. Operators can save the current grid layout as a
+can confirm dimension, metric, formula, filter, and Top-N posture before preview or save. Auto preview is on by default for each grid:
+after an edit the last preview stays visible but dimmed, and the grid re-renders through the same render endpoint 600 ms after the
+last change, cancelling any older in-flight render. A polite live-region badge reports the preview state; failures show a quiet
+error row with Retry (held back while the operator is typing a formula or custom dataset), and datasets over 200 rows pause auto
+preview until the operator previews manually. The per-grid "Auto preview" checkbox turns it off; the Preview button keeps the global
+status panel. Operators can save the current grid layout as a
 governed template draft through
 `/api/fund-structure/reporting/templates/drafts`, including company-wide, restricted group/company,
 or user-locked access policy metadata. Placed row, column, metric, and formula tokens can be
@@ -2945,7 +3011,7 @@ shared renderer still owns pivot, Top-N, contribution, filter, and formula outpu
 source-backed option posts the selected payload-owned rows to the render endpoint; the browser also
 renders the source-owned field catalog with role and data-type metadata before preview. Formula
 preview row generation recognizes brace references, bare identifiers, `total(...)`, and shared
-formula functions such as `abs(...)`, `min(...)`, `max(...)`, `safeDivide(...)`, `percent(...)`,
+formula functions such as `abs(...)`, `min(...)`, `max(...)`, `median(...)`, `stdev(...)`, `safeDivide(...)`, `percent(...)`,
 `basisPoints(...)`, `round(...)`, and `if(...)`, so local sample rows include the same formula source fields
 the shared renderer will evaluate. The
 certified operational data-mart option is server-projected with row-lineage keys, lineage manifest
@@ -3813,6 +3879,16 @@ its supporting facts. Existing service permission checks, operator identity, rat
 casework outcomes and financial calculations remain authoritative. Exceptions reuses the queue
 pattern without constraining its cross-run casework to one run.
 
+Operator identity in the browser is the signed-in username from `GET /api/auth/me`
+(`lib/api/auth.api.ts`, `hooks/use-signed-in-username.ts`), never the session `displayName`, which
+the host fills with a desk label shared by every operator on the desk. The username keys
+per-operator recovery state: reconciliation decision and batch recovery, retained asset-accounting
+commands, the journal workbench session identity and the keys that remount per-operator panels.
+Request bodies carry no actor; the reconciliation review/resolve, Plaid, Settings governance
+(ledger mapping, role profiles, scoped access, approval policy, close calendar, asset profiles,
+Security Master create) and provider-integration routes take it from the authenticated session.
+`settings-screen.test.tsx` fails any Settings call that puts an actor field in its request.
+
 `accounting-screen.reconciliation-workbench.tsx` owns the work surface.
 `accounting-screen.reconciliation-resolve-dialog.ts` owns rationale and confirmation state;
 existing view-model exports remain compatible. Supporting account
@@ -3976,3 +4052,63 @@ physical source line is labelled unavailable rather than inferred from normalize
 
 For the coordinated implementation and validation record, see
 [Browser workstation UX implementation](../../../docs/engineering/plans/browser-workstation-ux-roadmap-2026-11.md).
+
+## Security Master review inbox
+
+`components/meridian/security-master-review-inbox.tsx`, mounted on the Accounting screen, lists
+pending Security Master workbench revisions from `listPendingSecurityMasterRevisions`. An operator
+can discard a revision through `discardSecurityMasterRevision`. Both functions are in
+`lib/api/security-master-workbench.api.ts` and use endpoint helpers in `workstation-endpoints.ts`.
+The passport editor's banner view model names the first stager when the server refuses with
+`field-already-staged`.
+
+Below the inbox, two more panels read the shared review-queue routes through
+`lib/api/security-master-review-queues.api.ts`. Their types mirror the C# contracts in
+`Meridian.Contracts/Workstation/SecurityMasterReviewQueueDtos.cs`.
+
+- `security-master-held-amendments.tsx` lists held amendments by status. It opens the security and
+  discards Held rows.
+- `security-master-exception-queue.tsx` shows the server's SLA verdict and breach count, and offers
+  sync and assign.
+- `describeReviewQueueFailure` turns a refusal into the same sentence the desktop shows.
+
+The passport editor (`security-passport-editor.tsx`, mounted through
+`security-passport-editor-launcher.tsx`) gets its conflicts from the trust snapshot's open
+`conflictAssessments`. `defaultLoadPassport` makes one snapshot read, then calls
+`listPendingSecurityMasterRevisions` with the security's id. `attachPendingDrafts` links each review D3
+"Use B" draft to its conflict by `conflictId`. Such a conflict shows "Awaiting draft …", Accept and
+Override are disabled, and **Continue draft** makes that draft the working revision.
+`classifyConflictResolution` adopts a `pendingRevisionId` returned by a resolution in the same way.
+
+The workbench and review-queue route helpers live in
+`src/lib/workstation-endpoints.security-master-review.ts` and are re-exported from
+`workstation-endpoints.ts`, which keeps that file under the 2,000-line ratchet.
+
+## Operator identity
+
+The workstation session's `displayName` is a desk label ("Meridian Operator", "<strategy> Desk"), not
+the person. `hooks/use-signed-in-username.ts` reads the signed-in username once per page load from
+`/api/auth/me` (`lib/api/auth.api.ts`); a failed read is retried rather than cached as nobody.
+
+- **Who acts:** the hook's value keys the Accounting and Data screens' recovery drafts, fills request
+  hints such as `requestedBy`, and names the operator in Settings, the masthead, the workspace header
+  and the trust strip.
+- **Recorded actor:** the server still takes the actor from the session; a name sent in a body is a
+  hint only.
+- **Unverified actors:** Settings' advanced provider route has an "Unverified actors" panel
+  (`screens/settings-provider-integration-actor-flags.tsx`). It lists and scans append-only flags on
+  provider-integration records stored under a desk label. A flag with no recorded time shows the shared
+  `VALUE_STATE_LABELS.unavailable` label, per the placeholder-vocabulary ratchet.
+
+Financing figures that the host reports as `null` (unmeasured run financing) render as
+"Unavailable" in the accounting cash-flow evidence rows, never as $0.
+
+## Security Master change history (PR #3757)
+
+- `SecurityMasterTrustSnapshot.changeHistory` and the history item's `validFromUtc`, `validToUtc` and
+  `supersededByStreamVersion` fields mirror the server read model.
+- `buildSecurityChangeHistoryViewState` (presenters) maps the history newest recording first; valid to
+  reads an end date, "open", or "superseded by vN". A missing valid time, actor or field list shows the
+  shared `VALUE_STATE_LABELS.unavailable` label.
+- `SecurityChangeHistoryPanel` renders it read-only in the Security Master schedules tab, with loading,
+  error and empty states. Tests: `screens/security-master-change-history.test.tsx`.
