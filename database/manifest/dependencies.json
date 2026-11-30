@@ -10846,12 +10846,6 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Ledger.CreateIntercompanyConfirmationAdjustmentDraftRequest"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Ledger.CreateIntercompanyFeeAccrualDraftRequest"
     },
     {
@@ -16637,6 +16631,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.SecurityInterestSupport"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.SecurityLegCurrencySupport"
     },
     {
       "kind": "contract-set-member",
@@ -30010,12 +30010,6 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:ledger-contracts",
-      "target": "contract:Meridian.Contracts.Ledger.CreateIntercompanyConfirmationAdjustmentDraftRequest"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:ledger-contracts",
       "target": "contract:Meridian.Contracts.Ledger.CreateIntercompanyFeeAccrualDraftRequest"
     },
     {
@@ -34799,6 +34793,12 @@
       "label": "",
       "source": "contract-set:security-master-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.SecurityInterestSupport"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:security-master-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.SecurityLegCurrencySupport"
     },
     {
       "kind": "contract-set-member",
@@ -46859,18 +46859,6 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Ledger.CreateIntercompanyAccrualDraftRequest",
       "target": "contract:Meridian.Contracts.Ledger.IntercompanyAccrualRequestDto"
-    },
-    {
-      "kind": "contract-reference",
-      "label": "",
-      "source": "contract:Meridian.Contracts.Ledger.CreateIntercompanyConfirmationAdjustmentDraftRequest",
-      "target": "contract:Meridian.Contracts.Ledger.IntercompanyAccountRoleDto"
-    },
-    {
-      "kind": "contract-reference",
-      "label": "",
-      "source": "contract:Meridian.Contracts.Ledger.CreateIntercompanyConfirmationAdjustmentDraftRequest",
-      "target": "contract:Meridian.Contracts.Ledger.IntercompanyBalanceConfirmationPartyDto"
     },
     {
       "kind": "contract-reference",
@@ -73718,7 +73706,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "31a122ece3e6de9f89fe04279be21d74c2ca877d14ed953e216049f99238b16a",
+  "fingerprint": "35aae13f08d736a2b045c2e650cf81a852562a1eb3eefbeb673b3ccd027fff9d",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -84615,12 +84603,6 @@
     },
     {
       "classification": "request",
-      "id": "contract:Meridian.Contracts.Ledger.CreateIntercompanyConfirmationAdjustmentDraftRequest",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Ledger.CreateIntercompanyConfirmationAdjustmentDraftRequest"
-    },
-    {
-      "classification": "request",
       "id": "contract:Meridian.Contracts.Ledger.CreateIntercompanyFeeAccrualDraftRequest",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Ledger.CreateIntercompanyFeeAccrualDraftRequest"
@@ -90408,6 +90390,12 @@
       "id": "contract:Meridian.Contracts.SecurityMaster.SecurityInterestSupport",
       "kind": "contract-type",
       "label": "Meridian.Contracts.SecurityMaster.SecurityInterestSupport"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.SecurityMaster.SecurityLegCurrencySupport",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.SecurityMaster.SecurityLegCurrencySupport"
     },
     {
       "classification": "record",
@@ -108517,9 +108505,9 @@
     }
   ],
   "summary": {
-    "contract_references": 4489,
+    "contract_references": 4487,
     "contract_set_memberships": 5954,
-    "edges": 12246,
+    "edges": 12244,
     "foreign_keys": 225,
     "logical_references": 6,
     "nodes": 6055

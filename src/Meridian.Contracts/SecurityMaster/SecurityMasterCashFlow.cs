@@ -246,6 +246,13 @@ public sealed record StructuredCashFlowLeg(
 
     [JsonIgnore]
     public SecurityCouponRateUnit RateUnit { get; init; }
+
+    /// <summary>
+    /// The currency the leg's amounts are in, as the record declares it; null when the leg declares
+    /// none and the security's currency applies. Read to refuse cross-currency netting, never to convert.
+    /// </summary>
+    [JsonIgnore]
+    public string? Currency { get; init; }
     [JsonIgnore]
     public bool HasDeclaredResetSchedule { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
