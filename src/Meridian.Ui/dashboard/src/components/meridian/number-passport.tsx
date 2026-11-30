@@ -25,7 +25,8 @@ export const amountPassportStatusLabels: Record<string, string> = {
   blocked: "Blocked", superseded: "Superseded", current: "Current",
   sourced: "Sourced", calculated: "Calculated", overridden: "Overridden", estimated: "Estimated",
   unavailable: "Unavailable", allowed: "View allowed", "read-only": "Cannot amend",
-  "scope-mismatch": "Scope mismatch", restricted: "Permission denied", missing: "Source unavailable"
+  "scope-mismatch": "Scope mismatch", restricted: "Permission denied", missing: "Source unavailable",
+  "unsupported-version": "Unsupported passport version"
 };
 
 export function PassportFacts({ facts }: { facts: Array<[string, string | null | undefined]> }) {
@@ -91,6 +92,8 @@ export function AmountPassportFactsView({ passport, onFollow, baseline = false }
     <PassportRecords title="Source records" regionLabel={regionLabel("Source records")} records={passport.sources} onFollow={onFollow} />
     <PassportRecords title="Evidence links" regionLabel={regionLabel("Evidence links")} records={passport.evidence} onFollow={onFollow} />
     <PassportRecords title="History" regionLabel={regionLabel("History")} records={passport.history} onFollow={onFollow} />
+    <PassportRecords title="Accounting decisions" regionLabel={regionLabel("Accounting decisions")} records={passport.approvals ?? []} onFollow={onFollow} />
+    <PassportRecords title="Reconciliation" regionLabel={regionLabel("Reconciliation")} records={passport.reconciliations ?? []} onFollow={onFollow} />
     <section aria-label={regionLabel("Permissions")}>
       <h3 className="font-semibold">Permissions</h3>
       <PassportFacts facts={[
