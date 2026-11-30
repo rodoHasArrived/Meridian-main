@@ -1,6 +1,7 @@
 using System.Text.Json;
 using FluentAssertions;
 using Meridian.Application.SecurityMaster;
+using Meridian.Application.SecurityMaster.CorporateActions;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Workstation;
 using Meridian.Core.Serialization;
@@ -146,6 +147,109 @@ public sealed class IdentifierChangeGovernanceTests
         harness.Appended.Should().HaveCount(appendedAfterPublish);
     }
 
+    [Fact]
+    public async Task AcceptedSymbolChange_OpensAProposal_ThatAnIndependentOperatorPublishes()
+    {
+        var harness = new Harness();
+        await harness.ImportAsync(CreateAbc());
+        var action = SymbolChange(sourceSymbol: "ABC", successorSymbol: "XYZ");
+
+        var routes = await harness.Router.RouteAsync(action, Proposer);
+
+        var route = routes.Should().ContainSingle().Subject;
+        route.Outcome.Should().Be(CorporateActionIdentifierChangeRouteOutcome.Proposed);
+        route.Kind.Should().Be(SecurityIdentifierKind.Ticker);
+        harness.Current.Identifiers.Should().NotContain(i => i.Value == "XYZ", "routing only proposes");
+
+        (await harness.Router.RouteAsync(action, Proposer)).Should().ContainSingle()
+            .Which.Outcome.Should().Be(CorporateActionIdentifierChangeRouteOutcome.AlreadyProposed, "a replayed acceptance reuses the proposal");
+        (await harness.Revisions.ListBySecurityAsync(TheSecurityId)).Should().ContainSingle();
+
+        var revisionId = route.RevisionId!.Value;
+        await harness.SubmitAsync(revisionId, submitter: Proposer, reviewer: Reviewer);
+        await harness.Invoking(h => h.ApproveAsync(revisionId, approver: Proposer))
+            .Should().ThrowAsync<ArgumentException>("the operator who accepted the corporate action proposed the change");
+        await harness.ApproveAsync(revisionId, approver: Reviewer);
+        await harness.PublishAsync(revisionId);
+
+        var renamedAt = new DateTimeOffset(action.ExDate.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+        harness.Current.SecurityId.Should().Be(TheSecurityId);
+        harness.Current.Identifiers.Single(i => i.Value == "XYZ").ValidFrom.Should().Be(renamedAt);
+        harness.Current.Identifiers.Single(i => i.Value == "ABC").ValidTo.Should().Be(renamedAt);
+        (await harness.Router.RouteAsync(action, Proposer)).Should().ContainSingle()
+            .Which.Outcome.Should().Be(CorporateActionIdentifierChangeRouteOutcome.AlreadyProposed);
+    }
+
+    [Fact]
+    public async Task SymbolChange_WithoutTheOldSymbol_ChangesTheTickerInForce()
+    {
+        var harness = new Harness();
+        await harness.ImportAsync(CreateAbc());
+
+        var route = (await harness.Router.RouteAsync(SymbolChange(sourceSymbol: null, successorSymbol: "XYZ"), Proposer)).Single();
+
+        route.Outcome.Should().Be(CorporateActionIdentifierChangeRouteOutcome.Proposed);
+        route.OldValue.Should().Be("ABC");
+    }
+
+    [Fact]
+    public async Task SymbolChange_NamingAnotherTicker_IsReportedNotThrown()
+    {
+        var harness = new Harness();
+        await harness.ImportAsync(CreateAbc());
+
+        var route = (await harness.Router.RouteAsync(SymbolChange(sourceSymbol: "QQQ", successorSymbol: "XYZ"), Proposer)).Single();
+
+        route.Outcome.Should().Be(CorporateActionIdentifierChangeRouteOutcome.Refused);
+        route.Detail.Should().Contain("QQQ");
+        (await harness.Revisions.ListBySecurityAsync(TheSecurityId)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void ChangesToASuccessorSecurity_CancelledActions_AndOtherEvents_AreNotRouted()
+    {
+        CorporateActionIdentifierChangeRouter.IsRoutable(SymbolChange("ABC", "XYZ")).Should().BeTrue();
+        CorporateActionIdentifierChangeRouter.IsRoutable(SymbolChange("ABC", "XYZ") with { NewSecurityId = Guid.NewGuid() })
+            .Should().BeFalse("a successor security is an exchange, handled by the accounting projection");
+        CorporateActionIdentifierChangeRouter.IsRoutable(SymbolChange("ABC", "XYZ") with { LifecycleState = CorporateActionLifecycleStates.Cancelled })
+            .Should().BeFalse();
+        CorporateActionIdentifierChangeRouter.IsRoutable(SymbolChange("ABC", "XYZ") with { EventType = CorporateActionEventTypes.Dividend })
+            .Should().BeFalse();
+        CorporateActionIdentifierChangeRouter.IsRoutable(SymbolChange("ABC", successorSymbol: null)).Should().BeFalse();
+    }
+
+    private static CorporateActionDto SymbolChange(string? sourceSymbol, string? successorSymbol)
+    {
+        var payload = new Dictionary<string, string?>();
+        if (sourceSymbol is not null)
+        {
+            payload[CorporateActionPayloads.SourceSymbol] = sourceSymbol;
+        }
+
+        if (successorSymbol is not null)
+        {
+            payload[CorporateActionPayloads.SuccessorSymbol] = successorSymbol;
+        }
+
+        return new CorporateActionDto(
+            CorpActId: CorporateActionId,
+            SecurityId: TheSecurityId,
+            EventType: CorporateActionEventTypes.SymbolChange,
+            ExDate: DateOnly.FromDateTime(DateTime.UtcNow.AddDays(2)),
+            PayDate: null,
+            DividendPerShare: null,
+            Currency: null,
+            SplitRatio: null,
+            NewSecurityId: null,
+            DistributionRatio: null,
+            AcquirerSecurityId: null,
+            ExchangeRatio: null,
+            SubscriptionPricePerShare: null,
+            RightsPerShare: null,
+            LifecycleState: CorporateActionLifecycleStates.Confirmed,
+            Payload: JsonSerializer.SerializeToElement(payload));
+    }
+
     private static ProposeSecurityIdentifierChangeRequest AbcToXyz(long expectedVersion, DateTimeOffset effectiveAt)
         => new(
             SecurityId: TheSecurityId,
@@ -261,6 +365,9 @@ public sealed class IdentifierChangeGovernanceTests
                 NullLogger<SecurityMasterWorkbenchCommandService>.Instance,
                 projectionStore: _store);
 
+            Router = new CorporateActionIdentifierChangeRouter(
+                Workbench, Revisions, _store, NullLogger<CorporateActionIdentifierChangeRouter>.Instance);
+
             var resolver = new SecurityResolver(_store);
             Resolver = resolver;
             Timeline = new SecurityMasterHistoricalSymbolTimelineResolver(
@@ -276,6 +383,8 @@ public sealed class IdentifierChangeGovernanceTests
         public ApprovedIdentifierChangeHandler ChangeHandler { get; }
 
         public SecurityMasterWorkbenchCommandService Workbench { get; }
+
+        public CorporateActionIdentifierChangeRouter Router { get; }
 
         public ISecurityResolver Resolver { get; }
 

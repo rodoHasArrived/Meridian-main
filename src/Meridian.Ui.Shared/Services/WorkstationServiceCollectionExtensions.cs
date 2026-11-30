@@ -846,6 +846,15 @@ public static class WorkstationServiceCollectionExtensions
         services.TryAddEnumerable(ServiceDescriptor.Scoped<
             Meridian.Application.SecurityMaster.ISecurityMasterRevisionPublishedHandler,
             Meridian.Application.SecurityMaster.ApprovedIdentifierChangeHandler>());
+        // Accepted SymbolChange/NameChange corporate actions open identifier-change proposals for an
+        // independent operator to approve (review Priority 2 step 2). Absent without a Security Master store.
+        services.TryAddScoped(sp => sp.GetService<Meridian.Storage.SecurityMaster.ISecurityMasterStore>() is { } routerStore
+            ? new Meridian.Application.SecurityMaster.CorporateActions.CorporateActionIdentifierChangeRouter(
+                sp.GetRequiredService<Meridian.Application.SecurityMaster.ISecurityMasterWorkbenchCommandService>(),
+                sp.GetRequiredService<Meridian.Application.SecurityMaster.ISecurityMasterRevisionStore>(),
+                routerStore,
+                sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<Meridian.Application.SecurityMaster.CorporateActions.CorporateActionIdentifierChangeRouter>>())
+            : null!);
         services.TryAddEnumerable(ServiceDescriptor.Scoped<
             Meridian.Application.SecurityMaster.ISecurityMasterRevisionPublishedHandler,
             Meridian.Application.SecurityMaster.Rebuild.SecurityProjectionRebuildHandler>());
