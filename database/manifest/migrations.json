@@ -1567,6 +1567,15 @@
       "sha256": "5f7aabf163d44d18b85ff4cf6a0e875d81ab4073ed7191edf7dfac7789f0e863"
     },
     {
+      "filename": "V_ledger_087__intercompany_confirmation_party_companies.sql",
+      "immutable": true,
+      "migration_set_id": "ledger",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_087__intercompany_confirmation_party_companies.sql",
+      "schema": "ledger",
+      "sha256": "c769ecfb59fa17921b5e641ff86e3263ab70128d460926795a62e747cc3e9044"
+    },
+    {
       "filename": "001_fund_structure.sql",
       "immutable": true,
       "migration_set_id": "fund-structure",
@@ -1928,7 +1937,7 @@
     }
   ],
   "findings": [],
-  "fingerprint": "5bedac250124705dbedfc73e593f2ee78e373bed0e7227af6d69f60ddfb3eb6c",
+  "fingerprint": "dba7715957bf7e4ac785cf320712ae0005a2f19d7b2dac65bb4a65b97ff017ca",
   "format": "meridian.migration-manifest.v1",
   "migration_sets": [
     {
@@ -2212,7 +2221,7 @@
   ],
   "summary": {
     "errors": 0,
-    "files": 214,
+    "files": 215,
     "migration_sets": 12,
     "waivers": 64,
     "warnings": 0
