@@ -109,5 +109,5 @@ rates. Each fits the existing rule-versioning pattern and can be added on demand
 
 ## Next step
 
-Turn P2 (or P4 once P1 is done) into a code-ready design under
-[`../blueprints/`](../blueprints/README.md).
+P2 is designed in [P2: Intercompany Agreement Overview](../blueprints/intercompany-agreement-overview.md).
+P4 follows once the P1 decisions are made.
