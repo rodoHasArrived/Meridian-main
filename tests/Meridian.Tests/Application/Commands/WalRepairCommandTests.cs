@@ -61,6 +61,36 @@ public sealed class WalRepairCommandTests : IDisposable
     }
 
     [Fact]
+    public async Task Repair_OfACorruptRecord_QuarantinesTheOriginalAndReportsDataCorruption()
+    {
+        var segment = await SeedClosedSegmentAsync("GARBAGE|not-a-timestamp|bad|bad|{}\n");
+        var original = await File.ReadAllBytesAsync(segment);
+        var report = Path.Combine(_dataRoot, "report.txt");
+
+        var result = await RunAsync("--wal-repair", "--workload", "backfill", "--output", report);
+
+        result.Error.Should().Be(ErrorCode.DataCorruption);
+        (await File.ReadAllTextAsync(segment)).Should().NotContain("GARBAGE");
+        var quarantined = Directory.GetFiles(Path.Combine(Path.GetDirectoryName(segment)!, "quarantine"))
+            .Should().ContainSingle().Subject;
+        (await File.ReadAllBytesAsync(quarantined)).Should().Equal(original);
+        (await File.ReadAllTextAsync(report)).Should().Contain(quarantined);
+    }
+
+    [Fact]
+    public async Task Repair_OfOnlyAnIncompleteFinalWrite_SucceedsAndLeavesTheSegmentUntouched()
+    {
+        var segment = await SeedClosedSegmentAsync("3|2026-11-25T00:00:00.0000000Z|tra");
+        var original = await File.ReadAllBytesAsync(segment);
+
+        var result = await RunAsync("--wal-repair", "--workload", "backfill");
+
+        result.Success.Should().BeTrue("an interrupted final write is not corruption");
+        (await File.ReadAllBytesAsync(segment)).Should().Equal(original);
+        Directory.Exists(Path.Combine(Path.GetDirectoryName(segment)!, "quarantine")).Should().BeFalse();
+    }
+
+    [Fact]
     public async Task Repair_WithUnknownWorkload_FailsValidation()
     {
         var result = await RunAsync("--wal-repair", "--workload", "nightly");
@@ -86,5 +116,22 @@ public sealed class WalRepairCommandTests : IDisposable
     {
         var command = new WalRepairCommand(new AppConfig(DataRoot: _dataRoot), new LoggerConfiguration().CreateLogger());
         return await command.ExecuteAsync(args);
+    }
+
+    // Two valid records in one closed backfill segment, followed by suffix verbatim.
+    private async Task<string> SeedClosedSegmentAsync(string suffix)
+    {
+        var backfillDir = Path.Combine(_dataRoot, "_wal", "backfill");
+        await using (var seed = new WriteAheadLog(backfillDir, new WalOptions { SyncMode = WalSyncMode.NoSync }))
+        {
+            await seed.InitializeAsync();
+            await seed.AppendAsync("one", "Bar");
+            await seed.AppendAsync("two", "Bar");
+            await seed.FlushAsync();
+        }
+
+        var segment = Directory.GetFiles(backfillDir, "*.wal").Single();
+        await File.AppendAllTextAsync(segment, suffix);
+        return segment;
     }
 }
