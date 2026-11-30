@@ -1176,7 +1176,7 @@ export interface RiskEscalation {
   releasedBy?: string | null;
   releasedAt?: string | null;
   /**
-   * The listing caller's approver-separation result, computed by the server from the rule the
+   * Approver-separation result for the listing caller, computed by the server from the rule the
    * approve endpoint enforces. Absent on resolution responses and from older servers.
    */
   approverSeparation?: RiskEscalationApproverSeparation | null;
