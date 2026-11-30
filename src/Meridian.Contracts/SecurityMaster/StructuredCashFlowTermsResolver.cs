@@ -25,6 +25,7 @@ public static class StructuredCashFlowTermsResolver
         ["legs"] = ["legs", "swapLegs", "cashFlowLegs"],
         ["legs.legId"] = ["legId", "id", "name"],
         ["legs.legType"] = ["legType", "rateType", "type"],
+        ["legs.currency"] = ["currency"],
         ["legs.direction"] = ["direction", "payReceive", "payOrReceive", "side"],
         ["legs.fixedRate"] = ["fixedRate", "rate", "couponRate"],
         ["legs.index"] = ["index", "indexName", "referenceIndex"],
@@ -47,6 +48,7 @@ public static class StructuredCashFlowTermsResolver
     private static readonly string[] LegContainerAliases = LegSpellingsByPath["legs"];
     private static readonly string[] LegIdAliases = LegSpellingsByPath["legs.legId"];
     private static readonly string[] LegRateKindAliases = LegSpellingsByPath["legs.legType"];
+    private static readonly string[] LegCurrencyAliases = LegSpellingsByPath["legs.currency"];
     private static readonly string[] LegDirectionAliases = LegSpellingsByPath["legs.direction"];
     private static readonly string[] LegFixedRateAliases = LegSpellingsByPath["legs.fixedRate"];
     private static readonly string[] LegIndexAliases = LegSpellingsByPath["legs.index"];
@@ -254,7 +256,10 @@ public static class StructuredCashFlowTermsResolver
                 .Select(static item => (Date: SecurityTermReader.ReadDate(item, ResetDateAliases), Fixing: SecurityTermReader.ReadDecimal(item, ResetFixingAliases)))
                 .Where(static entry => entry.Date is not null)
                 .Select(static entry => new StructuredCashFlowResetFixing(entry.Date!.Value, entry.Fixing))
-                .ToArray());
+                .ToArray())
+        {
+            Currency = SecurityTermReader.ReadString(leg, LegCurrencyAliases)
+        };
     }
 
     // Read-side tolerance: an entry that cannot be typed is skipped (the write path refuses it).

@@ -84,6 +84,13 @@ WAL and dedup state are split per `PipelineWorkload` (`_wal/{collector|backfill}
 `_dedup/{collector|backfill}`; see `PipelineDurabilityPaths`). In tests that model a restart,
 dispose the first WAL owner (or its pipeline or host) before initializing the next one.
 
+`RepairAsync` copies each segment it is about to rewrite to `<wal>/quarantine/` first, reports an
+unterminated, unparseable final line as `WalRepairResult.IncompleteTailRecords` instead of
+corruption, and throws on cancellation instead of rewriting a partial scan. Sequence recovery
+bounds a segment with corrupt lines by its name's base sequence plus its record line count, so a
+restart never reuses a sequence. Stores that truncate a WAL after publishing a snapshot call
+`SyncDirectoryOrThrowAsync` on the snapshot's directory first.
+
 Initialization scans and validates records; it does not prove that they have been replayed and
 flushed to the final sink. Use the real WAL implementation and caller when designing recovery,
 not a shortened disposal method that commits the last seen sequence unconditionally.

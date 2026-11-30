@@ -5,6 +5,7 @@ import { useQuotesStream } from "@/hooks/use-quotes-stream";
 import { useRequestLifecycle, type RequestLifecycleStatus } from "@/hooks/use-request-lifecycle";
 import type { ApiRequestOptions } from "@/lib/api";
 import { useQuickTradeTicket, type QuickTradeTicketViewModel } from "./live-quotes-screen.quick-trade";
+import type { QuickTradePreviewOrder } from "./live-quotes-screen.quick-trade-preview";
 import { liveQuoteTradeId, liveTradeChartEvidence } from "./live-quotes-screen.trade-evidence";
 import type {
   OrderBookLevelDto,
@@ -375,6 +376,10 @@ export interface LiveQuotesApi {
   getLiveOrderbook: (symbol: string, depth: number, options?: ApiRequestOptions) => Promise<OrderBookResponse>;
   getLiveQuotesSnapshot: (symbols?: readonly string[], options?: ApiRequestOptions) => Promise<QuotesSnapshotResponse>;
   submitOrder: (request: OrderSubmitRequest) => Promise<OrderResult>;
+  /** The execution preview endpoint; the quick ticket can be acknowledged only against its result. */
+  previewOrder?: QuickTradePreviewOrder;
+  /** The operating fund account the quick ticket submits under; null refuses submission. */
+  fundAccountId?: string | null;
   /**
    * The operator's watchlist. When the route names no symbols and nothing is pinned, the quote
    * list starts from it (before the starter set), and a later edit by the operator always wins.
@@ -479,7 +484,11 @@ export function useLiveQuotesScreenViewModel(
       }
     }
   });
-  const quickTrade = useQuickTradeTicket(activeSymbol, { submitOrder: api.submitOrder });
+  const quickTradeApi = useMemo(
+    () => ({ submitOrder: api.submitOrder, previewOrder: api.previewOrder }),
+    [api.previewOrder, api.submitOrder]
+  );
+  const quickTrade = useQuickTradeTicket(activeSymbol, quickTradeApi, api.fundAccountId ?? null);
 
   const resetMarketState = useCallback(() => {
     setQuote({ data: null, error: null });

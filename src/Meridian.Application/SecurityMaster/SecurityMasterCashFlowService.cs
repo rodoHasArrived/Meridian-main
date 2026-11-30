@@ -284,7 +284,7 @@ public sealed partial class SecurityMasterCashFlowService : ISecurityMasterCashF
         IBusinessDayCalendarSource? calendars,
         IReadOnlyDictionary<string, SecurityForwardCurve>? forwardCurves = null,
         StructuredCashFlowTerms? resolvedTerms = null, bool unifiedEconomics = true, bool rejectNegativeInterest = true,
-        bool factorAwareEconomics = true, bool reviewedAccrualProfiles = true)
+        bool factorAwareEconomics = true, bool reviewedAccrualProfiles = true, bool refuseMixedCurrencyLegs = true)
     {
         var terms = resolvedTerms ?? StructuredCashFlowTermsResolver.Resolve(security);
         if (!unifiedEconomics && terms.Legs is not null)
@@ -352,7 +352,7 @@ public sealed partial class SecurityMasterCashFlowService : ISecurityMasterCashF
                     terms, declared, asOf, asOfDate, forwardCurves, unifiedEconomics, rejectNegativeInterest);
             return BuildLegBasedProjection(
                 security, sourceKind, scenario, staleness, sourceLastUpdatedUtc,
-                terms, factorSchedule, issueDate, maturity, asOf, asOfDate, forwardCurves, rejectNegativeInterest);
+                terms, factorSchedule, issueDate, maturity, asOf, asOfDate, forwardCurves, rejectNegativeInterest, refuseMixedCurrencyLegs);
         }
 
         if (terms.HasStepCouponSchedule || terms.InflationIndex is not null)
@@ -595,9 +595,25 @@ public sealed partial class SecurityMasterCashFlowService : ISecurityMasterCashF
         DateOnly maturity,
         DateTimeOffset asOf,
         DateOnly asOfDate,
-        IReadOnlyDictionary<string, SecurityForwardCurve>? forwardCurves, bool rejectNegativeInterest)
+        IReadOnlyDictionary<string, SecurityForwardCurve>? forwardCurves, bool rejectNegativeInterest,
+        bool refuseMixedCurrencyLegs = true)
     {
         var legs = terms.Legs!;
+        // Leg schedules carry amounts without a currency, so legs in different currencies can be
+        // neither netted nor posted. A leg without its own currency is in the security's. Only the
+        // replay of a receipt retained before this refusal existed turns it off.
+        var legCurrencies = legs
+            .Select(leg => (leg.LegId, Currency: (string.IsNullOrWhiteSpace(leg.Currency) ? security.Currency : leg.Currency).Trim().ToUpperInvariant()))
+            .ToArray();
+        if (refuseMixedCurrencyLegs && legCurrencies.Select(static leg => leg.Currency).Distinct(StringComparer.Ordinal).Count() > 1)
+        {
+            var blocker = SecurityLegCurrencySupport.MixedCurrencyLegsBlocker(legCurrencies);
+            return new StructuredCashFlowProjectionDto(
+                security.SecurityId, sourceKind, scenario, asOf, [], staleness,
+                sourceLastUpdatedUtc, factorSchedule, terms, BlockedReason: blocker.Reason)
+            { Blocker = blocker };
+        }
+
         var missingLegRate = legs.Any(leg => IsLegRateMissing(leg, ResolveCurve(leg, forwardCurves)));
         var legSchedules = new List<StructuredCashFlowLegSchedule>(legs.Count);
         try

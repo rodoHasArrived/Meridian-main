@@ -1,11 +1,11 @@
 {
-  "total_files": 1064,
+  "total_files": 1065,
   "orphaned_count": 399,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 298,
   "health_score": 81,
-  "signal_digest": "sha256:11c8a856465d6fdc204ecf3b60cccfd41542c01c332e1cecef5d58fd0e76d6d7",
+  "signal_digest": "sha256:702efdd93e086e61d9c3ae6ae3c03e79d9b139329a2a98f456041ef269b4f38a",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -2828,6 +2828,13 @@
     },
     {
       "path": "docs/engineering/plans/web-workstation-ux-review-plan-2026-11.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/engineering/plans/workstation-review-step-plan-2026-11.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",

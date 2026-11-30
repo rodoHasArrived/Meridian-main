@@ -4522,6 +4522,24 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Configuration.EffectiveConfigurationEntryDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Configuration.EffectiveConfigurationEnvironmentOverrideDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Configuration.EffectiveConfigurationResponseDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Configuration.ExtendedSymbolConfigDto"
     },
     {
@@ -16618,6 +16636,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.SecurityLegCurrencySupport"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.SecurityListItemBinding"
     },
     {
@@ -23698,6 +23722,18 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRunExecutionAssumptionsDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRunExecutionAssumptionsOrigin"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.StrategyRunExecutionSummary"
     },
     {
@@ -23837,6 +23873,36 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.StrategySweepResultGroup"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyVersionChange"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyVersionChangeCategory"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyVersionDiffDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyVersionDiffSection"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyVersionDiffTokens"
     },
     {
       "kind": "contract-set-member",
@@ -34762,6 +34828,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:security-master-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.SecurityLegCurrencySupport"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:security-master-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.SecurityListItemBinding"
     },
     {
@@ -40295,6 +40367,24 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Configuration.DerivativesConfigDto",
       "target": "contract:Meridian.Contracts.Configuration.IndexOptionsConfigDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Configuration.EffectiveConfigurationEntryDto",
+      "target": "contract:Meridian.Contracts.Configuration.ConfigurationChangeImpact"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Configuration.EffectiveConfigurationResponseDto",
+      "target": "contract:Meridian.Contracts.Configuration.EffectiveConfigurationEntryDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Configuration.EffectiveConfigurationResponseDto",
+      "target": "contract:Meridian.Contracts.Configuration.EffectiveConfigurationEnvironmentOverrideDto"
     },
     {
       "kind": "contract-reference",
@@ -60880,6 +60970,12 @@
       "kind": "contract-reference",
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.StrategyRunDetail",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRunExecutionAssumptionsDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategyRunDetail",
       "target": "contract:Meridian.Contracts.Workstation.StrategyRunExecutionSummary"
     },
     {
@@ -60947,6 +61043,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.StrategyRunDiff",
       "target": "contract:Meridian.Contracts.Workstation.StrategyRunMode"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategyRunExecutionAssumptionsDto",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRunExecutionAssumptionsOrigin"
     },
     {
       "kind": "contract-reference",
@@ -61163,6 +61265,30 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.StrategySweepResultGroup",
       "target": "contract:Meridian.Contracts.Workstation.StrategySweepObjectiveRanking"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategyVersionChange",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyVersionChangeCategory"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategyVersionDiffDto",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyVersionDiffSection"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategyVersionDiffSection",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyVersionChange"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategyVersionDiffSection",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyVersionChangeCategory"
     },
     {
       "kind": "contract-reference",
@@ -73634,7 +73760,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "2656e3293ad74d186b44d76c717a1acdbe075dae11e407b355028fea89398a85",
+  "fingerprint": "757e6b5810bda8def46657080770e2abb9f90da49f719dec99b86274ba96ff68",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -78204,6 +78330,24 @@
       "id": "contract:Meridian.Contracts.Configuration.DerivativesConfigDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Configuration.DerivativesConfigDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Configuration.EffectiveConfigurationEntryDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Configuration.EffectiveConfigurationEntryDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Configuration.EffectiveConfigurationEnvironmentOverrideDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Configuration.EffectiveConfigurationEnvironmentOverrideDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Configuration.EffectiveConfigurationResponseDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Configuration.EffectiveConfigurationResponseDto"
     },
     {
       "classification": "dto",
@@ -90302,6 +90446,12 @@
       "label": "Meridian.Contracts.SecurityMaster.SecurityInterestSupport"
     },
     {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.SecurityMaster.SecurityLegCurrencySupport",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.SecurityMaster.SecurityLegCurrencySupport"
+    },
+    {
       "classification": "record",
       "id": "contract:Meridian.Contracts.SecurityMaster.SecurityListItemBinding",
       "kind": "contract-type",
@@ -97382,6 +97532,18 @@
       "label": "Meridian.Contracts.Workstation.StrategyRunEvidenceLoop"
     },
     {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyRunExecutionAssumptionsDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyRunExecutionAssumptionsDto"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyRunExecutionAssumptionsOrigin",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyRunExecutionAssumptionsOrigin"
+    },
+    {
       "classification": "record",
       "id": "contract:Meridian.Contracts.Workstation.StrategyRunExecutionSummary",
       "kind": "contract-type",
@@ -97524,6 +97686,36 @@
       "id": "contract:Meridian.Contracts.Workstation.StrategySweepResultGroup",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.StrategySweepResultGroup"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyVersionChange",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyVersionChange"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyVersionChangeCategory",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyVersionChangeCategory"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyVersionDiffDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyVersionDiffDto"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyVersionDiffSection",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyVersionDiffSection"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyVersionDiffTokens",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyVersionDiffTokens"
     },
     {
       "classification": "record",
@@ -108397,11 +108589,11 @@
     }
   ],
   "summary": {
-    "contract_references": 4482,
-    "contract_set_memberships": 5947,
-    "edges": 12232,
+    "contract_references": 4491,
+    "contract_set_memberships": 5959,
+    "edges": 12253,
     "foreign_keys": 225,
     "logical_references": 6,
-    "nodes": 6049
+    "nodes": 6060
   }
 }
