@@ -35,6 +35,15 @@ Meridian is a .NET 10 trading and operational-finance platform with fund operati
     authoritative merge gate.
 11. Before opening a PR, list open PRs touching the same `src/<Project>/` directory; if one exists,
     build on its branch or name it in the body under `Overlaps`.
+12. Keep hand-authored changes under ~40 files per PR; split larger work into stacked PRs and say
+    in the body which part of the stack this is. Generated files do not count toward the limit.
+13. A PR that removes a package, type, or code pattern must merge current `main` and get a green
+    run immediately before merging, and must check open PR branches for new uses of what it removes.
+14. Before the first push, run the test project for every touched `src/` project (see
+    `python build/python/cli/buildctl.py recommend-validation`) and list it under "Checks actually
+    run". Known CI ratchets and their fixes are in `docs/ai/ai-known-errors.md`.
+15. The session that lands a PR or an integration stack closes every PR it includes or supersedes,
+    with a one-line pointer to where the work landed.
 
 ## Current Product Direction
 
@@ -64,7 +73,10 @@ Meridian is a .NET 10 trading and operational-finance platform with fund operati
 **Before every push:** `dotnet format whitespace Meridian.sln --verify-no-changes`,
 `python build/python/cli/buildctl.py regen --fix`, then `make verify-fast` (or the touched lane).
 Commit the regenerated reviewed files in the same push. The `.githooks/pre-push` hook installed by
-`bash scripts/dev/install-git-hooks.sh` enforces the whitespace part for pushed C#/VB files.
+`bash scripts/dev/install-git-hooks.sh` enforces the whitespace part for pushed C#/VB files, and
+blocks a push that changes `src/`, `docs/`, `tests/`, `build/` or `.github/` unless `regen` last ran
+on exactly the pushed tree. If it blocks, rerun `regen --fix` and commit; agents must not set
+`MERIDIAN_SKIP_REGEN_CHECK`.
 
 Use the narrowest relevant command:
 
