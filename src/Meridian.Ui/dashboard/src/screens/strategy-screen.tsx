@@ -987,6 +987,27 @@ function StrategyScreenContent({ data, fundAccountId }: StrategyScreenProps) {
                 <p className="mt-2 text-xs text-muted-foreground">No compatibility warnings.</p>
               )}
             </section>
+            <section aria-label="Run diff cost and fill assumptions" className="rounded-lg border border-border/70 bg-secondary/20 px-3 py-3">
+              <div className="eyebrow-label eyebrow-label--sentence">Cost and fill assumptions</div>
+              <p className="mt-2 text-sm leading-6 text-muted-foreground">{vm.diffPanel.assumptionSummary}</p>
+              {vm.diffPanel.assumptionChanges.length > 0 ? (
+                <dl className="mt-2 grid gap-2" aria-label="Assumption changes">
+                  {vm.diffPanel.assumptionChanges.map((change) => (
+                    <div
+                      key={change.key}
+                      data-testid={`run-diff-assumption-${change.key}`}
+                      className="grid gap-1 sm:grid-cols-[11rem_minmax(0,1fr)] sm:items-baseline"
+                    >
+                      <dt className="text-xs font-medium text-muted-foreground">{change.label}</dt>
+                      <dd className="font-mono text-sm text-foreground">
+                        {change.baseValue} <span aria-hidden="true">→</span>
+                        <span className="sr-only"> changed to </span> {change.targetValue}
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+              ) : null}
+            </section>
             <div className="grid gap-4 2xl:grid-cols-2">
               <section aria-label={vm.diffPanel.positionSectionLabel} className="rounded-lg border border-border/70 bg-secondary/20 p-4">
                 <div className="flex items-center justify-between gap-3">

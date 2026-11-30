@@ -22,6 +22,7 @@ import json
 import os
 import subprocess
 import sys
+import urllib.parse
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -61,6 +62,11 @@ def latest_closed_pulls(pulls: list[ClosedPull]) -> dict[str, ClosedPull]:
         if current is None or pull.closed_at > current.closed_at:
             latest[pull.head_ref] = pull
     return latest
+
+
+def ref_api_path(api: str, branch: str) -> str:
+    """Build the ref path; characters such as ``#`` and ``?`` in a branch name must be escaped."""
+    return f"{api}/git/refs/heads/{urllib.parse.quote(branch, safe='/')}"
 
 
 def parse_approved(text: str) -> dict[str, str]:
@@ -208,7 +214,7 @@ def main() -> int:
     if options.delete:
         consecutive_refusals = 0
         for candidate in selected:
-            result = run(["gh", "api", "-X", "DELETE", f"{api}/git/refs/heads/{candidate.branch}"], check=False)
+            result = run(["gh", "api", "-X", "DELETE", ref_api_path(api, candidate.branch)], check=False)
             if result.returncode == 0:
                 outcomes[candidate.branch] = "deleted"
                 consecutive_refusals = 0
