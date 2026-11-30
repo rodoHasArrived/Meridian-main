@@ -985,7 +985,7 @@ This source reference records literal `MapGet`, `MapPost`, `MapPut`, `MapDelete`
 
 Handler parameters retain C# binding types, including injected services and infrastructure parameters; they are not all request-body fields. Body-read operations list explicitly decoded types. Response entries quote declared `.Produces*` metadata and observed `Results`/`TypedResults` factories, not an exhaustive response schema or status guarantee. A dash means the declaration supplies no extractable metadata; follow the source and detailed contracts above.
 
-**506 declarations** from **65 source files**.
+**507 declarations** from **66 source files**.
 
 
 ### HostAdapters
@@ -1549,12 +1549,20 @@ Source: [src/Meridian.Ui.Shared/Endpoints/IntercompanyAgreementEndpoints.cs](../
 | --- | --- | --- | --- | --- | --- |
 | `/api/fund-structure/intercompany-agreements` | GET | `async (HttpContext http, Guid? entityId, IntercompanyAgreementTypeDto? agreementType, IntercompanyAgreementStatusDto? status, DateOnly? asOf, DateTimeOffset? knownAtUtc, string? cursor, int? pageSize) => …` | `Results.Json` | `WithName("ListIntercompanyAgreements")` | [L47](../../src/Meridian.Ui.Shared/Endpoints/IntercompanyAgreementEndpoints.cs#L47) |
 | `/api/fund-structure/intercompany-agreements/{id}` | GET | `async (Guid id, HttpContext http, DateOnly? asOf, DateTimeOffset? knownAtUtc) => …` | `Results.NotFound`; `Results.Json` | `WithName("GetIntercompanyAgreement")` | [L72](../../src/Meridian.Ui.Shared/Endpoints/IntercompanyAgreementEndpoints.cs#L72) |
-| `/api/fund-structure/intercompany-agreements/{id}/versions/{version}` | GET | `async (Guid id, int version, HttpContext http) => …` | `Results.NotFound`; `Results.Json` | `WithName("GetIntercompanyAgreementVersion")` | [L81](../../src/Meridian.Ui.Shared/Endpoints/IntercompanyAgreementEndpoints.cs#L81) |
-| `/api/fund-structure/intercompany-agreements/{id}/history` | GET | `async (Guid id, HttpContext http) => …` | `Results.NotFound`; `Results.Json` | `WithName("GetIntercompanyAgreementHistory")` | [L90](../../src/Meridian.Ui.Shared/Endpoints/IntercompanyAgreementEndpoints.cs#L90) |
-| `/api/fund-structure/intercompany-agreements/{id}/journal-lines` | GET | `async (Guid id, Guid ledgerBookId, DateOnly? asOf, string? cursor, int? pageSize, HttpContext http) => …` | `Results.Problem`; `Results.NotFound`; `Results.Json` | `WithName("GetIntercompanyAgreementJournalLines")` | [L98](../../src/Meridian.Ui.Shared/Endpoints/IntercompanyAgreementEndpoints.cs#L98) |
-| `/api/fund-structure/intercompany-agreements` | POST | `async (IntercompanyAgreementCommandDto command, HttpContext http) => …` | `Results.Json` | `WithName("CreateIntercompanyAgreement")` | [L127](../../src/Meridian.Ui.Shared/Endpoints/IntercompanyAgreementEndpoints.cs#L127) |
-| `/api/fund-structure/intercompany-agreements/{id}/proposals` | POST | `async (Guid id, IntercompanyAgreementCommandDto command, HttpContext http) => …` | `Results.Json` | `WithName("CreateIntercompanyAgreementProposal")` | [L131](../../src/Meridian.Ui.Shared/Endpoints/IntercompanyAgreementEndpoints.cs#L131) |
-| `/api/fund-structure/intercompany-agreements/{id}/proposals/{proposalId}` | PUT | `async (Guid id, Guid proposalId, IntercompanyAgreementCommandDto command, HttpContext http) => …` | `Results.Json` | `WithName("SaveIntercompanyAgreementDraft")` | [L135](../../src/Meridian.Ui.Shared/Endpoints/IntercompanyAgreementEndpoints.cs#L135) |
+| `/api/fund-structure/intercompany-agreements/{id}/versions/{version}` | GET | `async (Guid id, int version, HttpContext http) => …` | `Results.NotFound`; `Results.Json` | `WithName("GetIntercompanyAgreementVersion")` | [L83](../../src/Meridian.Ui.Shared/Endpoints/IntercompanyAgreementEndpoints.cs#L83) |
+| `/api/fund-structure/intercompany-agreements/{id}/history` | GET | `async (Guid id, HttpContext http) => …` | `Results.NotFound`; `Results.Json` | `WithName("GetIntercompanyAgreementHistory")` | [L92](../../src/Meridian.Ui.Shared/Endpoints/IntercompanyAgreementEndpoints.cs#L92) |
+| `/api/fund-structure/intercompany-agreements/{id}/journal-lines` | GET | `async (Guid id, Guid ledgerBookId, DateOnly? asOf, string? cursor, int? pageSize, HttpContext http) => …` | `Results.Problem`; `Results.NotFound`; `Results.Json` | `WithName("GetIntercompanyAgreementJournalLines")` | [L100](../../src/Meridian.Ui.Shared/Endpoints/IntercompanyAgreementEndpoints.cs#L100) |
+| `/api/fund-structure/intercompany-agreements` | POST | `async (IntercompanyAgreementCommandDto command, HttpContext http) => …` | `Results.Json` | `WithName("CreateIntercompanyAgreement")` | [L129](../../src/Meridian.Ui.Shared/Endpoints/IntercompanyAgreementEndpoints.cs#L129) |
+| `/api/fund-structure/intercompany-agreements/{id}/proposals` | POST | `async (Guid id, IntercompanyAgreementCommandDto command, HttpContext http) => …` | `Results.Json` | `WithName("CreateIntercompanyAgreementProposal")` | [L133](../../src/Meridian.Ui.Shared/Endpoints/IntercompanyAgreementEndpoints.cs#L133) |
+| `/api/fund-structure/intercompany-agreements/{id}/proposals/{proposalId}` | PUT | `async (Guid id, Guid proposalId, IntercompanyAgreementCommandDto command, HttpContext http) => …` | `Results.Json` | `WithName("SaveIntercompanyAgreementDraft")` | [L137](../../src/Meridian.Ui.Shared/Endpoints/IntercompanyAgreementEndpoints.cs#L137) |
+
+### IntercompanyAgreementOverviewEndpoints
+
+Source: [src/Meridian.Ui.Shared/Endpoints/IntercompanyAgreementOverviewEndpoints.cs](../../src/Meridian.Ui.Shared/Endpoints/IntercompanyAgreementOverviewEndpoints.cs)
+
+| Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata | Source |
+| --- | --- | --- | --- | --- | --- |
+| `/{id}/overview` (relative declaration on `group`) | GET | `async (Guid id, HttpContext http, DateOnly? asOf, DateTimeOffset? knownAtUtc, Guid? ledgerBookId, int? itemLimit) => …` | `Results.BadRequest`; `Results.NotFound`; `Results.Json` | `WithName("GetIntercompanyAgreementOverview")` | [L51](../../src/Meridian.Ui.Shared/Endpoints/IntercompanyAgreementOverviewEndpoints.cs#L51) |
 
 ### IntercompanyAgreementWorkQueueEndpoints
 
