@@ -5,7 +5,8 @@
       xmlns:converters="clr-namespace:Meridian.Wpf.Converters"
       Title="Batch Backtest"
       Background="{DynamicResource ShellWindowBackgroundBrush}"
-      AutomationProperties.Name="BatchBacktest">
+      AutomationProperties.Name="BatchBacktest"
+      Validation.Error="OnDraftValidationError">
 
     <Page.Resources>
         <converters:StringToVisibilityConverter x:Key="StringToVisibilityConverter" />
@@ -78,7 +79,24 @@
                     <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
 
-                <StackPanel Grid.Column="0">
+                <StackPanel Grid.Column="0" IsEnabled="{Binding CanEditDraft}">
+                    <Border Style="{StaticResource CardStyle}" Margin="0,0,0,16">
+                        <StackPanel>
+                            <TextBlock Text="Personal sensitivity setups" Style="{StaticResource CardHeaderStyle}" />
+                            <TextBlock Text="Save local research assumptions. Opening a setup restores an editable draft and never launches a run."
+                                       TextWrapping="Wrap" Margin="0,8,0,12" />
+                            <TextBox Text="{Binding SetupName, UpdateSourceTrigger=PropertyChanged}"
+                                     AutomationProperties.Name="Sensitivity setup name" MaxLength="100"
+                                     Style="{StaticResource FormTextBoxStyle}" />
+                            <Button Content="Save as new setup" Command="{Binding SaveSetupCommand}"
+                                    Style="{StaticResource SecondaryButtonStyle}" Margin="0,8,0,12" />
+                            <ComboBox ItemsSource="{Binding SavedSetups}" SelectedItem="{Binding SelectedSavedSetup}"
+                                      DisplayMemberPath="Name" AutomationProperties.Name="Saved sensitivity setups"
+                                      Style="{StaticResource FormComboBoxStyle}" />
+                            <Button Content="Open as draft" Command="{Binding RestoreSetupCommand}"
+                                    Style="{StaticResource SecondaryButtonStyle}" Margin="0,8,0,0" />
+                        </StackPanel>
+                    </Border>
                     <Border Style="{StaticResource CardStyle}" Margin="0,0,0,16">
                         <StackPanel>
                             <TextBlock Text="Base Request" Style="{StaticResource CardHeaderStyle}" Margin="0,0,0,16" />
@@ -96,21 +114,21 @@
                                 </Grid.ColumnDefinitions>
                                 <StackPanel Grid.Column="0">
                                     <TextBlock Text="From" Style="{StaticResource FormLabelStyle}" />
-                                    <DatePicker SelectedDate="{Binding FromDate, UpdateSourceTrigger=PropertyChanged}" />
+                                <DatePicker SelectedDate="{Binding FromDate, UpdateSourceTrigger=PropertyChanged, NotifyOnValidationError=True, ValidatesOnDataErrors=True}" />
                                 </StackPanel>
                                 <StackPanel Grid.Column="2">
                                     <TextBlock Text="To" Style="{StaticResource FormLabelStyle}" />
-                                    <DatePicker SelectedDate="{Binding ToDate, UpdateSourceTrigger=PropertyChanged}" />
+                                    <DatePicker SelectedDate="{Binding ToDate, UpdateSourceTrigger=PropertyChanged, NotifyOnValidationError=True, ValidatesOnDataErrors=True}" />
                                 </StackPanel>
                             </Grid>
 
                             <TextBlock Text="Initial Capital" Style="{StaticResource FormLabelStyle}" />
-                            <TextBox Text="{Binding InitialCash, UpdateSourceTrigger=PropertyChanged}"
+                            <TextBox Text="{Binding InitialCash, UpdateSourceTrigger=PropertyChanged, NotifyOnValidationError=True, ValidatesOnDataErrors=True}"
                                      Style="{StaticResource FormTextBoxStyle}"
                                      Margin="0,0,0,12" />
 
                             <TextBlock Text="Annual Margin Rate" Style="{StaticResource FormLabelStyle}" />
-                            <TextBox Text="{Binding AnnualMarginRate, UpdateSourceTrigger=PropertyChanged}"
+                            <TextBox Text="{Binding AnnualMarginRate, UpdateSourceTrigger=PropertyChanged, NotifyOnValidationError=True, ValidatesOnDataErrors=True}"
                                      Style="{StaticResource FormTextBoxStyle}"
                                      Margin="0,0,0,12" />
 
@@ -142,23 +160,23 @@
 
                                 <StackPanel Grid.Column="0">
                                     <TextBlock Text="Start" Style="{StaticResource FormLabelStyle}" />
-                                    <TextBox Text="{Binding SweepStart, UpdateSourceTrigger=PropertyChanged}"
+                                    <TextBox Text="{Binding SweepStart, UpdateSourceTrigger=PropertyChanged, NotifyOnValidationError=True, ValidatesOnDataErrors=True}"
                                              Style="{StaticResource FormTextBoxStyle}" />
                                 </StackPanel>
                                 <StackPanel Grid.Column="2">
                                     <TextBlock Text="Stop" Style="{StaticResource FormLabelStyle}" />
-                                    <TextBox Text="{Binding SweepStop, UpdateSourceTrigger=PropertyChanged}"
+                                    <TextBox Text="{Binding SweepStop, UpdateSourceTrigger=PropertyChanged, NotifyOnValidationError=True, ValidatesOnDataErrors=True}"
                                              Style="{StaticResource FormTextBoxStyle}" />
                                 </StackPanel>
                                 <StackPanel Grid.Column="4">
                                     <TextBlock Text="Step" Style="{StaticResource FormLabelStyle}" />
-                                    <TextBox Text="{Binding SweepStep, UpdateSourceTrigger=PropertyChanged}"
+                                    <TextBox Text="{Binding SweepStep, UpdateSourceTrigger=PropertyChanged, NotifyOnValidationError=True, ValidatesOnDataErrors=True}"
                                              Style="{StaticResource FormTextBoxStyle}" />
                                 </StackPanel>
                             </Grid>
 
                             <TextBlock Text="Max Concurrency" Style="{StaticResource FormLabelStyle}" />
-                            <TextBox Text="{Binding MaxConcurrency, UpdateSourceTrigger=PropertyChanged}"
+                            <TextBox Text="{Binding MaxConcurrency, UpdateSourceTrigger=PropertyChanged, NotifyOnValidationError=True, ValidatesOnDataErrors=True}"
                                      Style="{StaticResource FormTextBoxStyle}"
                                      Margin="0,0,0,12" />
 
@@ -166,6 +184,13 @@
                                        Foreground="{StaticResource ConsoleTextMutedBrush}"
                                        FontSize="12"
                                        TextWrapping="Wrap" />
+
+                            <TextBlock Text="{Binding ParameterUnits}" TextWrapping="Wrap" Margin="0,8,0,0" />
+                            <Button Content="Review draft assumptions" Command="{Binding ReviewDraftCommand}"
+                                    Style="{StaticResource SecondaryButtonStyle}" Margin="0,12,0,8" />
+                            <TextBox Text="{Binding ReviewMessage, Mode=OneWay}" IsReadOnly="True"
+                                     TextWrapping="Wrap" MaxHeight="260" VerticalScrollBarVisibility="Auto"
+                                     AutomationProperties.Name="Sensitivity review and mismatches" />
 
                             <TextBlock Text="{Binding ValidationSummary}"
                                        Foreground="{StaticResource ErrorColorBrush}"
@@ -260,6 +285,9 @@
                                 <TextBlock Text="Sweep Results"
                                            Style="{StaticResource CardHeaderStyle}"
                                            VerticalAlignment="Center" />
+                                <Button DockPanel.Dock="Right" Content="Open retained evidence"
+                                        Command="{Binding LoadRetainedResultsCommand}"
+                                        Style="{StaticResource SecondaryButtonStyle}" Margin="12,0,0,0" />
                                 <TextBlock DockPanel.Dock="Right"
                                            Text="{Binding SummaryText}"
                                            Foreground="{StaticResource ConsoleTextMutedBrush}"
@@ -267,7 +295,7 @@
                                            VerticalAlignment="Center" />
                             </DockPanel>
 
-                            <DataGrid ItemsSource="{Binding Results}"
+                            <DataGrid ItemsSource="{Binding Results}" SelectedItem="{Binding SelectedResult}"
                                       AutoGenerateColumns="False"
                                       CanUserAddRows="False"
                                       CanUserDeleteRows="False"
@@ -279,6 +307,7 @@
                                       AutomationProperties.AutomationId="BatchBacktestResultsGrid">
                                 <DataGrid.Columns>
                                     <DataGridTextColumn Header="Parameters" Binding="{Binding ParametersSummary}" Width="220" />
+                                    <DataGridTextColumn Header="Effective value" Binding="{Binding EffectiveValueText}" Width="120" />
                                     <DataGridTextColumn Header="Status" Binding="{Binding Status}" Width="90" />
                                     <DataGridTextColumn Header="Return" Binding="{Binding TotalReturnText}" Width="90" />
                                     <DataGridTextColumn Header="Sharpe" Binding="{Binding SharpeRatioText}" Width="80" />
@@ -290,6 +319,11 @@
                                     <DataGridTextColumn Header="Error" Binding="{Binding ErrorMessage}" Width="*" />
                                 </DataGrid.Columns>
                             </DataGrid>
+
+                            <TextBlock Text="Selected run: actual request and retained assumptions" Margin="0,12,0,8" />
+                            <TextBox Text="{Binding SelectedResult.EvidenceSummary, Mode=OneWay}"
+                                     IsReadOnly="True" TextWrapping="Wrap" MaxHeight="300"
+                                     VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Selected sensitivity run evidence" />
 
                             <Border MinHeight="420"
                                     Background="{DynamicResource ConsoleBackgroundLightBrush}"
@@ -331,3 +365,4 @@
         </StackPanel>
     </ScrollViewer>
 </Page>
+

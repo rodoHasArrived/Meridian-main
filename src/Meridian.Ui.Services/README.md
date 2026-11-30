@@ -412,3 +412,11 @@ shared projections over browser-only or WPF-only product logic.
 - `docs/source/generated/source-module-index.md`
 
 - Reconciliation API service projections expose statement runs, open breaks, account queue status, case summaries, and calibration KPIs for break trend, auto-match rate, T+0 closure rate, and alert thresholds shared by desktop and browser operators.
+
+## Personal sensitivity persistence
+
+`Services/BatchSensitivityStore.cs` owns the shared, OS-user-local batch draft and per-attempt
+assumption records. It uses typed allowlists rather than serializing host/provider configuration.
+GUID filenames are independent of user names; flushed temporary files are renamed without
+replacement. Malformed reads surface an error and do not rewrite existing records. This store is
+personal planning/research evidence and carries no host policy, promotion or live-trading authority.

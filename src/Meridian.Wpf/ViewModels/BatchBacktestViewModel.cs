@@ -1,5 +1,7 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.Text.Json;
+using Meridian.Ui.Services.Services;
 using CommunityToolkit.Mvvm.Input;
 using Meridian.Backtesting;
 using Meridian.Backtesting.Sdk;
@@ -21,7 +23,7 @@ public sealed record BatchSweepParameterOption(
 /// <summary>
 /// Result item for display in the batch backtest results grid.
 /// </summary>
-public sealed class BatchRunResultItem
+public sealed partial class BatchRunResultItem
 {
     public required string ParametersSummary { get; init; }
     public required string Status { get; init; }
@@ -39,10 +41,15 @@ public sealed class BatchRunResultItem
     {
         var result = run.Result;
         var metrics = result?.Metrics;
+        var effective = run.EffectiveRequest ?? result?.Request;
+        var key = run.Parameters.Keys.FirstOrDefault() ?? string.Empty;
 
         return new BatchRunResultItem
         {
             ParametersSummary = FormatParameterLabel(run.Parameters),
+            EffectiveValueText = BatchBacktestViewModel.EffectiveValue(effective, key)?.ToString("G29") ?? "Unverified",
+            EvidenceSummary = effective is null ? "Effective request unavailable; requested values are not execution evidence."
+                : JsonSerializer.Serialize(BatchBacktestViewModel.Snapshot(effective), new JsonSerializerOptions { WriteIndented = true }),
             Status = result is null ? "Failed" : "Complete",
             TotalReturnText = metrics is null ? "-" : $"{metrics.TotalReturn:P2}",
             SharpeRatioText = metrics is null ? "-" : $"{metrics.SharpeRatio:F3}",
@@ -63,9 +70,9 @@ public sealed class BatchRunResultItem
     private static string FormatValue(object value)
         => value switch
         {
-            decimal decimalValue => decimalValue.ToString("0.####"),
-            double doubleValue => doubleValue.ToString("0.####"),
-            float floatValue => floatValue.ToString("0.####"),
+            decimal decimalValue => decimalValue.ToString("G29"),
+            double doubleValue => doubleValue.ToString("R"),
+            float floatValue => floatValue.ToString("R"),
             _ => value.ToString() ?? string.Empty
         };
 
@@ -78,7 +85,7 @@ public sealed class BatchRunResultItem
 /// <summary>
 /// ViewModel for real batch backtest execution with request parameter sweeps.
 /// </summary>
-public sealed class BatchBacktestViewModel : BindableBase, IDisposable, IDataErrorInfo
+public sealed partial class BatchBacktestViewModel : BindableBase, IDisposable, IDataErrorInfo
 {
     private const int MaxGeneratedRuns = 250;
     private readonly IBatchBacktestService _batchBacktestService;
@@ -108,7 +115,7 @@ public sealed class BatchBacktestViewModel : BindableBase, IDisposable, IDataErr
     private string _totalDurationText = "-";
     private bool _isRunning;
 
-    public BatchBacktestViewModel(IBatchBacktestService batchBacktestService)
+    public BatchBacktestViewModel(IBatchBacktestService batchBacktestService, IBatchSensitivityStore? sensitivityStore = null)
     {
         _batchBacktestService = batchBacktestService ?? throw new ArgumentNullException(nameof(batchBacktestService));
 
@@ -125,6 +132,7 @@ public sealed class BatchBacktestViewModel : BindableBase, IDisposable, IDataErr
         CancelCommand = new RelayCommand(CancelBatch, () => IsRunning);
         ClearResultsCommand = new RelayCommand(ClearResults, () => !IsRunning && Results.Count > 0);
 
+        InitializeSensitivity(sensitivityStore);
         SelectedSweepParameter = SweepParameters[0];
         UpdateValidationSummary();
     }
@@ -213,11 +221,14 @@ public sealed class BatchBacktestViewModel : BindableBase, IDisposable, IDataErr
         get => _selectedSweepParameter;
         set
         {
-            if (SetProperty(ref _selectedSweepParameter, value) && value is not null)
+            if (SetProperty(ref _selectedSweepParameter, value))
             {
-                SweepStart = value.DefaultStart;
-                SweepStop = value.DefaultStop;
-                SweepStep = value.DefaultStep;
+                if (value is not null)
+                {
+                    SweepStart = value.DefaultStart;
+                    SweepStop = value.DefaultStop;
+                    SweepStep = value.DefaultStep;
+                }
                 RaisePropertyChanged(nameof(ParameterPreviewText));
                 UpdateValidationSummary();
             }
@@ -379,6 +390,7 @@ public sealed class BatchBacktestViewModel : BindableBase, IDisposable, IDataErr
             if (SetProperty(ref _isRunning, value))
             {
                 RaisePropertyChanged(nameof(CanStartBatch));
+                RaisePropertyChanged(nameof(CanEditDraft));
                 StartBatchCommand.NotifyCanExecuteChanged();
                 CancelCommand.NotifyCanExecuteChanged();
                 ClearResultsCommand.NotifyCanExecuteChanged();
@@ -387,7 +399,9 @@ public sealed class BatchBacktestViewModel : BindableBase, IDisposable, IDataErr
         }
     }
 
-    public bool CanStartBatch => !IsRunning && string.IsNullOrWhiteSpace(ValidationSummary);
+    public bool CanStartBatch => !IsRunning && !_isReviewing && !HasDraftInputErrors && !ReviewRequired && string.IsNullOrWhiteSpace(ValidationSummary);
+
+    public bool CanEditDraft => !IsRunning && !_isReviewing;
 
     public bool HasResults => Results.Count > 0;
 
@@ -467,7 +481,7 @@ public sealed class BatchBacktestViewModel : BindableBase, IDisposable, IDataErr
 
             return values.Count == 0
                 ? "No valid runs generated."
-                : $"{values.Count} run{(values.Count == 1 ? string.Empty : "s")} from {FormatSweepValue(values[0])} to {FormatSweepValue(values[^1])}";
+                : $"{values.Count} run{(values.Count == 1 ? string.Empty : "s")} from {FormatSweepValue(values[0])} to {FormatSweepValue(values[^1])}; {ParameterUnits}";
         }
     }
 
@@ -477,7 +491,7 @@ public sealed class BatchBacktestViewModel : BindableBase, IDisposable, IDataErr
     {
         nameof(FromDate) or nameof(ToDate) when FromDate.Date > ToDate.Date => "Start date must be on or before end date.",
         nameof(InitialCash) when InitialCash <= 0 => "Initial capital must be greater than zero.",
-        nameof(AnnualMarginRate) when AnnualMarginRate < 0 => "Annual margin rate cannot be negative.",
+        nameof(AnnualMarginRate) when !double.IsFinite(AnnualMarginRate) || AnnualMarginRate < 0 => "Annual margin rate cannot be negative.",
         nameof(DataRoot) when string.IsNullOrWhiteSpace(DataRoot) => "Data root is required.",
         nameof(SweepStep) when SweepStep <= 0 => "Sweep step must be greater than zero.",
         nameof(SweepStart) or nameof(SweepStop) when SweepStart > SweepStop => "Sweep start must be less than or equal to stop.",
@@ -494,20 +508,29 @@ public sealed class BatchBacktestViewModel : BindableBase, IDisposable, IDataErr
             return;
         }
 
-        var request = BuildBatchRequest();
         _runCts = new CancellationTokenSource();
 
-        ResetRunState(request.ParameterGrid.Count);
         IsRunning = true;
 
         try
         {
+            var request = BuildBatchRequest(retainEvidence: true);
+            var token = DraftToken();
+            var dataset = await Task.Run(() => _sensitivityStore.FingerprintDataset(request.BaseRequest.DataRoot));
+            if (HasDraftInputErrors || dataset != _reviewedDataset || token != _reviewedDraft || token != DraftToken())
+            {
+                ReviewRequired = true;
+                ReviewMessage = "Dataset or draft changed since review. Fresh review is required.";
+                return;
+            }
+            ResetRunState(request.ParameterGrid.Count);
             var progress = new Progress<BatchBacktestProgress>(ApplyProgress);
             var summary = await _batchBacktestService
                 .RunBatchAsync(request, progress, _runCts.Token)
                 .ConfigureAwait(true);
 
             ApplySummary(summary);
+            SelectedResult = Results.FirstOrDefault();
         }
         catch (OperationCanceledException)
         {
@@ -546,6 +569,7 @@ public sealed class BatchBacktestViewModel : BindableBase, IDisposable, IDataErr
         }
 
         Results.Clear();
+        SelectedResult = null;
         RaiseResultsStateChanged();
         CompletedRuns = 0;
         SucceededRuns = 0;
@@ -558,7 +582,7 @@ public sealed class BatchBacktestViewModel : BindableBase, IDisposable, IDataErr
         ClearResultsCommand.NotifyCanExecuteChanged();
     }
 
-    private BatchBacktestRequest BuildBatchRequest()
+    private BatchBacktestRequest BuildBatchRequest(bool retainEvidence = false)
     {
         var symbols = string.IsNullOrWhiteSpace(SymbolsText)
             ? null
@@ -581,6 +605,7 @@ public sealed class BatchBacktestViewModel : BindableBase, IDisposable, IDataErr
             BaseRequest = baseRequest,
             ParameterGrid = BuildParameterGrid(),
             MaxConcurrency = MaxConcurrency,
+            RetainRunAsync = retainEvidence ? CreateEvidenceSink(baseRequest) : null,
             StrategyDescriptor = "NoOp",
             StrategyFactory = static _ => new NoOpBatchSweepStrategy()
         };
@@ -619,6 +644,24 @@ public sealed class BatchBacktestViewModel : BindableBase, IDisposable, IDataErr
         values = [];
         error = string.Empty;
 
+        if (SelectedSweepParameter is null)
+        {
+            error = "Select a supported sweep parameter.";
+            return false;
+        }
+
+        if (SweepStart < 0 || (SelectedSweepParameter.Key == nameof(BacktestRequest.InitialCash) && SweepStart == 0))
+        {
+            error = "Sweep values must be non-negative; initial capital must be positive.";
+            return false;
+        }
+
+        if (SelectedSweepParameter.Key is nameof(BacktestRequest.RiskFreeRate) or nameof(BacktestRequest.MaxParticipationRate) && SweepStop > 1)
+        {
+            error = "Fractional rate sweeps must not exceed 1 (100%).";
+            return false;
+        }
+
         if (SweepStep <= 0)
         {
             error = "Sweep step must be greater than zero.";
@@ -631,7 +674,7 @@ public sealed class BatchBacktestViewModel : BindableBase, IDisposable, IDataErr
             return false;
         }
 
-        for (var value = SweepStart; value <= SweepStop; value += SweepStep)
+        for (var value = SweepStart; value <= SweepStop;)
         {
             values.Add(value);
             if (values.Count > MaxGeneratedRuns)
@@ -639,6 +682,10 @@ public sealed class BatchBacktestViewModel : BindableBase, IDisposable, IDataErr
                 error = $"Sweep generates more than {MaxGeneratedRuns:N0} runs.";
                 return false;
             }
+            // Avoid decimal overflow when the final increment would exceed Stop or MaxValue.
+            if (value > decimal.MaxValue - SweepStep || value + SweepStep > SweepStop)
+                break;
+            value += SweepStep;
         }
 
         if (values.Count == 0)
@@ -698,6 +745,7 @@ public sealed class BatchBacktestViewModel : BindableBase, IDisposable, IDataErr
 
     private void UpdateValidationSummary()
     {
+        InvalidateSensitivityReview();
         var errors = new[]
         {
             this[nameof(FromDate)],
@@ -724,14 +772,7 @@ public sealed class BatchBacktestViewModel : BindableBase, IDisposable, IDataErr
     }
 
     private string FormatSweepValue(decimal value)
-        => SelectedSweepParameter?.Format switch
-        {
-            "C0" => value.ToString("C0"),
-            "P2" => value.ToString("P2"),
-            "0.##" => value.ToString("0.##"),
-            "0.####" => value.ToString("0.####"),
-            _ => value.ToString("0.####")
-        };
+        => value.ToString("G29");
 
     private static object NormalizeParameterValue(string key, decimal value)
         => key switch
@@ -766,3 +807,4 @@ public sealed class BatchBacktestViewModel : BindableBase, IDisposable, IDataErr
         _runCts?.Dispose();
     }
 }
+

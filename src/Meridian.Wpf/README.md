@@ -1516,3 +1516,36 @@ coverage is unavailable), rather than a measured-looking $0.
 The History grid on `SecurityMasterPage` adds Valid from and Valid to columns. `Models/SecurityMasterChangeHistoryRow`
 wraps the shared change-history item and formats valid time: an end date, "open", or "superseded by vN";
 entries with no valid time show a dash. Tests: `Models/SecurityMasterChangeHistoryRowTests`.
+
+## Personal batch sensitivity setups
+
+Batch Backtest can save named personal setups and reopen them as editable drafts. Save as new
+never replaces an earlier setup and opening never starts execution. Review shows the generated
+run count, parameter units, fixed NoOp strategy identity, price-adjustment and execution assumptions.
+The panel continues to use its existing NoOp strategy; these setups do not select Designer strategies.
+Slippage is a simulation assumption; Auto chooses a fill model, so selecting bps does not assert
+that every available model applies the same adjustment.
+
+Restoration compares strategy/SDK build identities, supported parameter contract, base defaults
+and a SHA-256 observation of the local dataset. Any mismatch requires fresh review. All drafts
+require explicit review, and editing reviewed inputs invalidates it. Submission rechecks dataset
+content and the draft. Fingerprinting covers all files below the selected data root conservatively,
+rejects linked paths and requires personal storage outside that root. This is observed preflight
+evidence, not an immutable dataset snapshot or a guarantee against concurrent writes during replay.
+
+The shared `BatchSensitivityStore` retains allowlisted assumptions under the OS user's local
+application data. It reads no provider credentials or host configuration. Each produced batch run
+is published independently before completion progress, with requested and effective values, exact
+base/effective realism descriptors, strategy/build identity, observed dataset digest, and failure
+text where applicable. Missing effective evidence is shown as Unverified. Open retained evidence
+works after restart and does not execute. These are personal research records, not host-authoritative
+strategy-run registrations or promotion evidence. Reopened records show assumption evidence;
+performance metrics remain in the current in-memory batch summary.
+
+Invalid numeric text blocks review/submission instead of using the last valid bound value. Failed
+review/save leaves the draft and previous files intact. Clear removes displayed rows only. Disk
+publication failures fail the batch; earlier independently published records can still be reopened.
+Cancelled/abandoned dependency work that returns no produced record is not claimed as retained.
+
+Tests: `BatchBacktestViewModelTests` (including the sensitivity partial) and
+`BatchBacktestServiceTests` (including `BatchSensitivityEvidenceTests`).

@@ -8,7 +8,7 @@ using Meridian.Backtesting.Sdk;
 
 namespace Meridian.Backtesting.Tests;
 
-public sealed class BatchBacktestServiceTests
+public sealed partial class BatchBacktestServiceTests
 {
     [Fact]
     public async Task RunBatchAsync_UsesStrategyFactoryPerParameterSet_AndProducesDifferentiatedResults()
@@ -508,3 +508,4 @@ public sealed class BatchBacktestServiceTests
         public void Report(T value) => report(value);
     }
 }
+

@@ -7,7 +7,7 @@ using Meridian.Wpf.ViewModels;
 
 namespace Meridian.Wpf.Tests.ViewModels;
 
-public sealed class BatchBacktestViewModelTests
+public sealed partial class BatchBacktestViewModelTests
 {
     [Fact]
     public void StartBatchCommand_BuildsRequestSweepAndDisplaysReturnedResults()
@@ -45,7 +45,7 @@ public sealed class BatchBacktestViewModelTests
                 });
             });
 
-            var viewModel = new BatchBacktestViewModel(service)
+            var viewModel = new BatchBacktestViewModel(service, new MemorySensitivityStore())
             {
                 SymbolsText = "spy, aapl",
                 FromDate = new DateTime(2026, 1, 1),
@@ -58,6 +58,7 @@ public sealed class BatchBacktestViewModelTests
                 MaxConcurrency = 2
             };
 
+            await viewModel.ReviewDraftCommand.ExecuteAsync(null);
             await viewModel.StartBatchCommand.ExecuteAsync(null);
 
             service.CapturedRequest.Should().NotBeNull();
@@ -89,13 +90,14 @@ public sealed class BatchBacktestViewModelTests
         {
             var service = new CapturingBatchBacktestService((_, _, _) =>
                 throw new InvalidOperationException("batch service unavailable"));
-            var viewModel = new BatchBacktestViewModel(service)
+            var viewModel = new BatchBacktestViewModel(service, new MemorySensitivityStore())
             {
                 SweepStart = 100_000m,
                 SweepStop = 100_000m,
                 SweepStep = 100_000m
             };
 
+            await viewModel.ReviewDraftCommand.ExecuteAsync(null);
             await viewModel.StartBatchCommand.ExecuteAsync(null);
 
             viewModel.IsRunning.Should().BeFalse();
@@ -115,13 +117,14 @@ public sealed class BatchBacktestViewModelTests
         WpfTestThread.Run(async () =>
         {
             var service = new BlockingBatchBacktestService();
-            var viewModel = new BatchBacktestViewModel(service)
+            var viewModel = new BatchBacktestViewModel(service, new MemorySensitivityStore())
             {
                 SweepStart = 100_000m,
                 SweepStop = 100_000m,
                 SweepStep = 100_000m
             };
 
+            await viewModel.ReviewDraftCommand.ExecuteAsync(null);
             var runTask = viewModel.StartBatchCommand.ExecuteAsync(null);
             await service.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
@@ -151,7 +154,7 @@ public sealed class BatchBacktestViewModelTests
                     Runs = [],
                     TotalDuration = TimeSpan.Zero
                 }));
-            var viewModel = new BatchBacktestViewModel(service)
+            var viewModel = new BatchBacktestViewModel(service, new MemorySensitivityStore())
             {
                 SweepStart = 100_000m,
                 SweepStop = 100_000m,
@@ -223,13 +226,14 @@ public sealed class BatchBacktestViewModelTests
                     ],
                     TotalDuration = TimeSpan.FromMilliseconds(125)
                 }));
-            var viewModel = new BatchBacktestViewModel(service)
+            var viewModel = new BatchBacktestViewModel(service, new MemorySensitivityStore())
             {
                 SweepStart = 100_000m,
                 SweepStop = 100_000m,
                 SweepStep = 100_000m
             };
 
+            await viewModel.ReviewDraftCommand.ExecuteAsync(null);
             await viewModel.StartBatchCommand.ExecuteAsync(null);
 
             viewModel.HasResults.Should().BeTrue();
@@ -327,3 +331,4 @@ public sealed class BatchBacktestViewModelTests
         }
     }
 }
+

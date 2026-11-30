@@ -121,3 +121,8 @@ If the user’s question is mainly about finding the right owner, files, docs, o
 The generated artifacts in `../generated/` are governed by the same generated-doc policy as other registry outputs. Do not hand-edit them.
 
 _Last Updated: 2026-05-31_
+
+For WPF personal batch sensitivity drafts, start with
+`src/Meridian.Wpf/ViewModels/BatchBacktestViewModel.Sensitivity.cs` and the shared
+`src/Meridian.Ui.Services/Services/BatchSensitivityStore.cs`. Effective per-attempt request evidence
+is produced by `BatchBacktestService`; personal records do not grant host run or promotion authority.

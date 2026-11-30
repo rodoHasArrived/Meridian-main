@@ -28,6 +28,9 @@ public sealed class BatchBacktestRun
     /// <summary>Backtest result, or null if the run failed.</summary>
     public BacktestResult? Result { get; init; }
 
+    /// <summary>Effective request passed to the executor, including failed attempts.</summary>
+    public BacktestRequest? EffectiveRequest { get; init; }
+
     /// <summary>Duration in milliseconds.</summary>
     public long DurationMs { get; init; }
 
@@ -78,6 +81,9 @@ public sealed class BatchBacktestRequest
 
     /// <summary>Human-readable descriptor for the strategy used in each run.</summary>
     public required string StrategyDescriptor { get; init; }
+
+    /// <summary>Optional durable evidence sink, called for each produced run before completion is reported.</summary>
+    public Func<BatchBacktestRun, Task>? RetainRunAsync { get; init; }
 
     /// <summary>Builds a strategy instance for each parameter set in the sweep.</summary>
     public required Func<IReadOnlyDictionary<string, object>, IBacktestStrategy> StrategyFactory { get; init; }
@@ -145,7 +151,7 @@ public sealed class BatchBacktestService : IBatchBacktestService
             total, request.StrategyDescriptor, request.MaxConcurrency);
 
         var tasks = request.ParameterGrid.Select((paramSet, index) =>
-            RunSingleBacktestAsync(index, paramSet, request, semaphore, runs, progressCoordinator, total, ct)
+            RunSingleBacktestAsync(index, new Dictionary<string, object>(paramSet), request, semaphore, runs, progressCoordinator, total, ct)
         ).ToList();
 
         await Task.WhenAll(tasks).ConfigureAwait(false);
@@ -188,6 +194,7 @@ public sealed class BatchBacktestService : IBatchBacktestService
             var runSw = Stopwatch.StartNew();
             var label = string.Create(CultureInfo.InvariantCulture, $"run-{index + 1}");
             BacktestResult? result = null;
+            BacktestRequest? effectiveRequest = null;
             string? errorMessage = null;
 
             try
@@ -221,6 +228,7 @@ public sealed class BatchBacktestService : IBatchBacktestService
                             () =>
                             {
                                 var runRequest = ApplyParameters(request.BaseRequest, paramSet);
+                                effectiveRequest = runRequest;
                                 var engine = _engineFactory(runRequest);
                                 var strategy = request.StrategyFactory(paramSet);
                                 return _runExecutor(engine, runRequest, strategy, ct);
@@ -232,8 +240,6 @@ public sealed class BatchBacktestService : IBatchBacktestService
                                 index + 1,
                                 total))
                         .ConfigureAwait(false);
-                    ct.ThrowIfCancellationRequested();
-
                     _logger.LogInformation("Run {Index}/{Total} succeeded in {Duration}ms",
                         index + 1, total, runSw.ElapsedMilliseconds);
                 }
@@ -248,16 +254,19 @@ public sealed class BatchBacktestService : IBatchBacktestService
                 }
             }
 
-            ct.ThrowIfCancellationRequested();
             runSw.Stop();
             runs[index] = new BatchBacktestRun
             {
-                Parameters = paramSet,
+                Parameters = new Dictionary<string, object>(paramSet),
+                EffectiveRequest = result?.Request ?? effectiveRequest,
                 Result = result,
                 DurationMs = runSw.ElapsedMilliseconds,
                 ErrorMessage = errorMessage
             };
+            if (request.RetainRunAsync is not null)
+                await request.RetainRunAsync(runs[index]!).ConfigureAwait(false);
             progressCoordinator.ReportCompleted(label);
+            ct.ThrowIfCancellationRequested();
         }
         finally
         {
@@ -510,3 +519,4 @@ internal static class BacktestDependencyRunner
             TaskScheduler.Default);
     }
 }
+

@@ -8,6 +8,18 @@ namespace Meridian.Wpf.Views;
 /// </summary>
 public partial class BatchBacktestPage : Page
 {
+    private readonly HashSet<ValidationError> _draftErrors = [];
+
+    private void OnDraftValidationError(object sender, ValidationErrorEventArgs e)
+    {
+        if (e.Action == ValidationErrorEventAction.Added)
+            _draftErrors.Add(e.Error);
+        else
+            _draftErrors.Remove(e.Error);
+        if (DataContext is BatchBacktestViewModel viewModel)
+            viewModel.HasDraftInputErrors = _draftErrors.Count > 0;
+    }
+
     public BatchBacktestPage()
     {
         InitializeComponent();
@@ -18,3 +30,4 @@ public partial class BatchBacktestPage : Page
         DataContext = viewModel;
     }
 }
+

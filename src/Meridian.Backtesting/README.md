@@ -413,3 +413,11 @@ Keep backtesting deterministic and separate from live broker actions.
 ## Retained input-quality snapshots
 
 Replayed prices retain repair and range-level quality facts from the existing verified backfill batch receipt. The receipt address includes optional quality evidence before rows are stamped; legacy absent evidence retains its previous hash. Equal-time duplicate rows pin a deterministic verified revision before strategy execution, so file enumeration order cannot select a different quality assessment for identical prices. Later unverified marks do not inherit an earlier bar's repair claim. The quality assessment range, calculation time and threshold remain inspectable; missing or out-of-range assessments stay unknown. `BacktestInputQualityEvidenceTests` covers the capture boundary.
+
+## Batch sensitivity run evidence
+
+`BatchBacktestRun.EffectiveRequest` carries the request actually delivered to execution, including
+attempts that fail after request construction. The optional `BatchBacktestRequest.RetainRunAsync`
+sink publishes each produced record before completion progress. A failed sink fails the batch,
+rather than reporting unretained success. Callers without a sink keep the existing in-memory
+summary contract. Parameters are copied before asynchronous execution and when recorded.
