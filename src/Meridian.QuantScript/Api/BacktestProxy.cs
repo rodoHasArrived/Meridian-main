@@ -34,6 +34,7 @@ public sealed class BacktestProxy
     private bool _adjustForCorporateActions = true;
     private BacktestCorporateActionMode _corporateActionMode;
     private double _riskFreeRate = 0.04;
+    private IReadOnlyList<AssetEvent>? _assetEvents;
     private readonly LambdaBacktestStrategy _strategy = new();
     private Func<CancellationToken> _cancellationTokenProvider;
 
@@ -209,6 +210,19 @@ public sealed class BacktestProxy
         return this;
     }
 
+    /// <summary>
+    /// Supplies dividends, coupons, splits, and other asset events to apply during the run, for
+    /// instruments whose corporate actions are not in the Security Master. Cash events need raw
+    /// prices: combine with <c>WithCorporateActionAdjustment(false)</c> so income is not counted
+    /// both in the event and in back-adjusted prices.
+    /// </summary>
+    public BacktestProxy WithAssetEvents(IEnumerable<AssetEvent> events)
+    {
+        ArgumentNullException.ThrowIfNull(events);
+        _assetEvents = events.ToArray();
+        return this;
+    }
+
     public BacktestProxy OnInitialize(Action<IBacktestContext> handler) { _strategy.SetOnInitialize(handler); return this; }
     public BacktestProxy OnBar(Action<HistoricalBar, IBacktestContext> handler) { _strategy.SetOnBar(handler); return this; }
     public BacktestProxy OnTrade(Action<Trade, IBacktestContext> handler) { _strategy.SetOnTrade(handler); return this; }
@@ -264,6 +278,7 @@ public sealed class BacktestProxy
         Symbols: _symbols.Length > 0 ? _symbols : null,
         InitialCash: _initialCash,
         DataRoot: _dataRoot ?? _options.DefaultDataRoot,
+        AssetEvents: _assetEvents,
         DefaultExecutionModel: _fillModel,
         SlippageBasisPoints: _slippageBasisPoints,
         CommissionKind: _commissionKind,

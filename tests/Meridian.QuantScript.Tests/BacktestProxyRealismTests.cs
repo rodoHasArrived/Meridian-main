@@ -207,6 +207,18 @@ public sealed class BacktestProxyRealismTests
     }
 
     [Fact]
+    public void WithAssetEvents_ReachesTheEngineRequest()
+    {
+        var dividend = new AssetEvent(
+            new DateTimeOffset(2016, 2, 15, 0, 0, 0, TimeSpan.Zero), "PCG-PA", AssetEventType.Dividend, CashPerShare: 0.375m);
+
+        var request = CreateProxy().WithAssetEvents([dividend]).BuildRequest();
+
+        request.AssetEvents.Should().ContainSingle().Which.Should().Be(dividend);
+        CreateProxy().BuildRequest().AssetEvents.Should().BeNull("no events are supplied unless the script asks");
+    }
+
+    [Fact]
     public void WithoutCommission_SelectsFreeCommission()
     {
         var request = CreateProxy().WithoutCommission().BuildRequest();

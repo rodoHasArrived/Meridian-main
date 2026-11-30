@@ -33,6 +33,35 @@ opposite directions cannot net. Existing governed successor-component checks rem
 Binding does not grant posting authority or infer short-sale tax character.
 
 
+## Preferred pair rotation
+
+`Strategies/PreferredRotation/PreferredPairRotationStrategy` is a long-only yield-spread rotation
+between two preferred shares of one issuer (defaults: `PCG-PA` / `PCG-PB`). It holds both legs as a
+base position and, when the 30-trading-day z-score of the current-yield spread passes ±2.0, moves a
+slice from the rich leg into the cheap one; it unwinds inside ±0.5, after 15 trading days, or at a
+−2.5% pair-level stop. Entries are blocked while the window is warming up, when the spread
+deviation is outside 15–80bp, on a day either leg prints no volume, and after a price gap longer
+than three trading days (which also discards the window). Rotation size is capped at
+`ParticipationRate × min(median daily dollar volume of each leg) × TargetFillDays`.
+
+- Windows and the holding clock count trading days on which a leg printed a bar; `OnDayEnd` calls
+  for weekends and holidays are ignored.
+- `Journal` holds one `PairRotationObservation` per trading day: prices, spread, rolling mean and
+  deviation, z-score, the action taken, and the filter or exit reason.
+- `RollingWindowStatistics` is the reusable rolling mean / sample deviation / z-score helper.
+- `PreferredDividendSchedule.Create` generates fixed-coupon `AssetEvent`s. It is a schedule, not a
+  record of payments: pass the suspension dates for issuers that stopped paying.
+- Orders are good-til-cancelled market orders decided at the close and filled from the next bar.
+  Both legs are ordered together, so the gap between signal and fill is absorbed by the cash left
+  outside `BaseInvestedFraction`.
+
+Run it on raw (unadjusted) bars with `AdjustForCorporateActions: false`, explicit `AssetEvents`,
+`MaxParticipationRate` set (for example `0.10`), and `DelistingPolicy.Hold` or a longer
+`DelistingGraceDays`, because thin preferreds have multi-day gaps that the default grace period
+treats as a delisting. Daily history for symbols no provider covers is loaded with
+`--import-bars-csv` (see [`docs/HELP.md`](../../docs/HELP.md)). The put-hedge layer of the source
+strategy is not modelled: the engine does not hold option positions.
+
 ## Shared close and lot convergence
 
 `CanonicalOpenLotAdapter` checks backtest/ledger identity and economics against the shared canonical lot contract. It compares exact component basis after validating a governed unit successor's immediate predecessor, component quantities, acquisition dates and internally consistent source fills. Components must represent one source pool, with positive quantities and nonnegative basis that reconcile exactly to the retained current open quantity and carrying basis. Ordinary lots cannot use components to override their entry quote. It preserves ticker-rename continuity while rejecting quantity, basis, date, or durable-ID differences. Explicit direction must match the retained lot, matching the Execution adapter; simulation does not become ledger authority.
