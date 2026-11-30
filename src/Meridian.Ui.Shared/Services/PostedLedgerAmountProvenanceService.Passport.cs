@@ -30,7 +30,7 @@ public sealed partial class PostedLedgerAmountProvenanceService
                 : "Complete supporting evidence could not be verified.", evidenceAt);
         var (history, historyAvailable) = await ReadHistoryAsync(record, line, proof.Scope, ct).ConfigureAwait(false);
         var journal = Journal("journal", record.Entry.JournalEntryId, record.PeriodId, "Posted journal");
-        return Build(reference, $"{line.Account.Name} {(debit ? "debit" : "credit")}", proof.Amount,
+        return WithControl(Build(reference, $"{line.Account.Name} {(debit ? "debit" : "credit")}", proof.Amount,
             Date(record.Entry.Metadata.EffectiveDate ?? DateOnly.FromDateTime(record.Entry.Timestamp.UtcDateTime)),
             calculation, exchangeRate, freshness,
             new("allowed", "read-only", period.Status == "Open" ? "Posted amounts are immutable. Corrections use a new journal."
@@ -45,9 +45,7 @@ public sealed partial class PostedLedgerAmountProvenanceService
                 Component("permissions", true, "Inspection is allowed. Posted amounts are read-only.")
             ],
             [journal, new("journal-line", line.EntryId.ToString("D"), "Posting line")], support, history,
-            proof.Warnings, proof.Status == EvidenceStatusDto.Blocked)
-            with
-        { AccountingPreparerAttestations = proof.AccountingPreparerAttestations };
+            proof.Warnings, proof.Status == EvidenceStatusDto.Blocked), proof);
     }
 
     private async Task<(AmountPassportRecordDto[] History, bool Available)> ReadHistoryAsync(

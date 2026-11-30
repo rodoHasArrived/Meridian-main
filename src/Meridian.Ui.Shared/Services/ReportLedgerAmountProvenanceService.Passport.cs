@@ -30,7 +30,7 @@ public sealed partial class ReportLedgerAmountProvenanceService
                 ? "The certified ledger checkpoint and every contributing source were verified."
                 : "The retained population or supporting evidence could not be fully verified.", source.CapturedAtUtc);
         const string calculation = "Ledger trial-balance normal-side balance, rolled up across the account's hierarchy from retained functional postings through the certified cutoff.";
-        var passport = Build(reference, packet.Subject.Label, value, Date(source.AsOfDate),
+        var passport = WithControl(Build(reference, packet.Subject.Label, value, Date(source.AsOfDate),
             value is null ? null : calculation, value is null ? null :
                 "Functional amounts are read from the certified ledger population. Any retained conversion belongs to its original posting.",
             freshness, new("allowed", "read-only", "The retained report revision is inspectable. Changes require a new governed revision."),
@@ -43,9 +43,7 @@ public sealed partial class ReportLedgerAmountProvenanceService
                 Component("history", history.Count > 0, history.Count > 0 ? "Accessible revisions were checked." : "Report revision history is unavailable."),
                 Component("permissions", true, "Inspection is allowed. The retained revision is read-only.")
             ],
-            sources, EvidenceLinks(proof), history, proof.Warnings, !verified)
-            with
-        { AccountingPreparerAttestations = proof.AccountingPreparerAttestations };
+            sources, EvidenceLinks(proof), history, proof.Warnings, !verified), proof);
         return packet with { LedgerAmount = proof with { AmountPassport = passport } };
     }
 }

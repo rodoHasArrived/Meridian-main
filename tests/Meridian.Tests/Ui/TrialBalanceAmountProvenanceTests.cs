@@ -64,6 +64,40 @@ public sealed class TrialBalanceAmountProvenanceTests
             .Should().Be(EvidenceStatusDto.Blocked, "every contributor needs verified retained support");
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Passport_IsVersionedServerDerivedAndNeverReadyWithoutVerifiedContributors(bool retainSources)
+    {
+        using var fixture = new Fixture();
+        await fixture.AddJournalAsync(125m, retainSources);
+        fixture.Records[0] = AccountingPreparerAttestationTestData.Attach(fixture.Records[0], fixture.Scope);
+        var row = (await fixture.BindAsync()).Single(value => value.AccountName == "Cash");
+        var last = fixture.Records[^1];
+        var identity = new AmountPassportIdentityDto("ledger-amount", row.BalanceProofSubjectId!,
+            new(fixture.Scope.TenantId, fixture.Scope.CompanyId, last.AccountingBasis.ToString(), fixture.Scope.FundProfileId,
+                fixture.Scope.LedgerBookId, fixture.Scope.PeriodId),
+            last.Entry.Timestamp.ToUniversalTime().ToString("O", System.Globalization.CultureInfo.InvariantCulture),
+            last.GlobalSequence.ToString(System.Globalization.CultureInfo.InvariantCulture));
+
+        var passport = await fixture.Service.GetPassportAsync(identity, fixture.Scope);
+
+        passport.Should().NotBeNull();
+        passport!.SchemaVersion.Should().Be(NumberPassportContract.CurrentVersion);
+        passport.Reference.Identity.Should().Be(identity);
+        passport.ExactValue.Should().Be("125");
+        passport.EvidenceStatus.Should().Be(retainSources ? EvidenceStatusDto.Ready : EvidenceStatusDto.Blocked);
+        passport.Status.Should().Be(retainSources ? "complete" : "blocked");
+        passport.Approvals.Should().ContainSingle().Which.Kind
+            .Should().Be($"accounting-decision:{LedgerAmountApprovalClassification.PreparerAttestation}");
+        if (!retainSources)
+            passport.Gaps.Should().NotBeEmpty();
+
+        await fixture.Invoking(value => value.Service.GetPassportAsync(identity with { Revision = "999" }, fixture.Scope))
+            .Should().ThrowAsync<Exception>().Where(error => error.GetType().Name == "AmountPassportScopeMismatchException");
+        (await fixture.Service.GetPassportAsync(identity, fixture.Scope with { CompanyId = "other" })).Should().BeNull();
+    }
+
     [Fact]
     public async Task ScopeAndPopulationTampering_CannotBorrowAnotherAmountProof()
     {

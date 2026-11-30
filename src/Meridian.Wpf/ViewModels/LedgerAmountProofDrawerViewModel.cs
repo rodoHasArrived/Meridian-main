@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Text.Json;
 using CommunityToolkit.Mvvm.Input;
+using Meridian.Contracts.Api;
 using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Workstation;
 using Meridian.Ui.Services.Services.Accounting;
@@ -24,6 +25,8 @@ public sealed class LedgerAmountProofDrawerViewModel : BindableBase
     private string _manifestText = string.Empty;
     private string _preparerAttestationSummaryText = "Preparer evidence classification was not returned.";
     private string _accountingAttestationSummaryText = "Accounting review classification was not returned.";
+    private string _passportStatusText = PassportNotIssued;
+    private const string PassportNotIssued = "No Number Passport reference was issued for this amount.";
     private LedgerAmountScopeDto? _scope;
     private readonly Dictionary<string, string> _artifactSubjects = new(StringComparer.Ordinal);
 
@@ -40,6 +43,11 @@ public sealed class LedgerAmountProofDrawerViewModel : BindableBase
     public ObservableCollection<string> Warnings { get; } = [];
     public ObservableCollection<string> PreparerAttestationDisclosures { get; } = [];
     public ObservableCollection<string> AccountingAttestationDisclosures { get; } = [];
+    /// <summary>Number Passport verdict for the same amount, read from the shared passport route.</summary>
+    public string PassportStatusText { get => _passportStatusText; private set => SetProperty(ref _passportStatusText, value); }
+    public ObservableCollection<string> PassportApprovals { get; } = [];
+    public ObservableCollection<string> PassportReconciliations { get; } = [];
+    public ObservableCollection<string> PassportGaps { get; } = [];
     public string AccountingAttestationSummaryText { get => _accountingAttestationSummaryText; private set => SetProperty(ref _accountingAttestationSummaryText, value); }
     public string PreparerAttestationSummaryText { get => _preparerAttestationSummaryText; private set => SetProperty(ref _preparerAttestationSummaryText, value); }
 
@@ -60,6 +68,10 @@ public sealed class LedgerAmountProofDrawerViewModel : BindableBase
         Warnings.Clear();
         PreparerAttestationDisclosures.Clear();
         AccountingAttestationDisclosures.Clear();
+        PassportApprovals.Clear();
+        PassportReconciliations.Clear();
+        PassportGaps.Clear();
+        PassportStatusText = PassportNotIssued;
         AccountingAttestationSummaryText = "Accounting review classification was not returned. No ordinary or independent approval is inferred.";
         PreparerAttestationSummaryText = "Preparer evidence classification was not returned. Evidence-task receipts are not financial approvals or Verified Coverage.";
         ScopeText = string.Empty;
@@ -81,7 +93,8 @@ public sealed class LedgerAmountProofDrawerViewModel : BindableBase
 
     public Task OpenAsync(PostedLedgerAmountSelection selection, CancellationToken ct = default)
         => OpenCoreAsync(new AmountProofSelection(selection.SubjectId, selection.LedgerBookId, selection.PeriodId,
-            selection.FundProfileId, selection.Side, selection.Amount, selection.Currency, selection.AccountName), ct);
+            selection.FundProfileId, selection.Side, selection.Amount, selection.Currency, selection.AccountName,
+            Passport: selection.Passport), ct);
 
     public Task OpenReportAsync(ReportLedgerAmountSelection selection, CancellationToken ct = default)
         => OpenCoreAsync(new AmountProofSelection(selection.SubjectId, selection.Scope.LedgerBookId, selection.Scope.PeriodId,
@@ -234,6 +247,10 @@ public sealed class LedgerAmountProofDrawerViewModel : BindableBase
                 _artifactSubjects[item.EvidenceId] = artifacts[0].CanonicalSubjectId!;
             }
             OpenManifestCommand.NotifyCanExecuteChanged();
+            if (selection.Passport is { } passportReference)
+            {
+                await LoadPassportAsync(passportReference, selection, revision, ct).ConfigureAwait(true);
+            }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -263,7 +280,73 @@ public sealed class LedgerAmountProofDrawerViewModel : BindableBase
     private sealed record AmountProofSelection(string SubjectId, Guid LedgerBookId, Guid PeriodId,
         string FundProfileId, string Side, decimal Amount, string Currency, string AccountName,
         LedgerAmountScopeDto? ReportScope = null, IReadOnlyList<Guid>? JournalEntryIds = null,
-        IReadOnlyList<Guid>? LedgerEntryIds = null);
+        IReadOnlyList<Guid>? LedgerEntryIds = null, AmountPassportReferenceDto? Passport = null);
+
+    private async Task LoadPassportAsync(AmountPassportReferenceDto reference, AmountProofSelection selection, int revision,
+        CancellationToken ct)
+    {
+        PassportStatusText = "Review required · loading Number Passport";
+        ApiResponse<AmountPassportDto> response;
+        try
+        {
+            response = await _client!.GetAmountPassportAsync(reference.Identity, ct).ConfigureAwait(true);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            // A passport failure never discards the verified packet evidence already shown.
+            if (revision == _revision)
+                PassportStatusText = "Blocked · the Number Passport request failed. Refresh to retry.";
+            return;
+        }
+        if (revision != _revision || ct.IsCancellationRequested)
+        {
+            return;
+        }
+
+        var passport = response.Data;
+        if (!response.Success || passport is null)
+        {
+            PassportStatusText = "Blocked · the Number Passport is unavailable in the declared scope.";
+            return;
+        }
+
+        if (passport.SchemaVersion != NumberPassportContract.CurrentVersion)
+        {
+            PassportStatusText = "Blocked · unsupported Number Passport version. The amount is not shown as proven.";
+            return;
+        }
+
+        // The passport must address the exact selected amount and agree with its own lifecycle.
+        if (passport.Reference.Identity != reference.Identity || passport.Reference.Identity.SubjectId != selection.SubjectId ||
+            passport.ExactValue != selection.Amount.ToString("G29", CultureInfo.InvariantCulture) ||
+            passport.EvidenceStatus != ExpectedVerdict(passport.Status))
+        {
+            PassportStatusText = "Blocked · the Number Passport does not match the selected amount and its exact scope.";
+            return;
+        }
+
+        foreach (var approval in passport.Approvals) PassportApprovals.Add($"{approval.Label} ({approval.Kind})");
+        foreach (var reconciliation in passport.Reconciliations) PassportReconciliations.Add($"{reconciliation.Label} · {reconciliation.Id}");
+        foreach (var gap in passport.Gaps) PassportGaps.Add(gap);
+        PassportStatusText = passport.EvidenceStatus switch
+        {
+            EvidenceStatusDto.Ready => "Ready",
+            EvidenceStatusDto.Stale => "Stale",
+            EvidenceStatusDto.Blocked => "Blocked",
+            EvidenceStatusDto.Missing => "Missing",
+            _ => "Review required"
+        };
+
+        static EvidenceStatusDto ExpectedVerdict(string status) => status switch
+        {
+            "complete" => EvidenceStatusDto.Ready,
+            "review-required" or "superseded" => EvidenceStatusDto.ReviewRequired,
+            "stale" => EvidenceStatusDto.Stale,
+            "unavailable" => EvidenceStatusDto.Missing,
+            "blocked" => EvidenceStatusDto.Blocked,
+            _ => (EvidenceStatusDto)(-1)
+        };
+    }
 
     private static bool ReportContributorsMatch(AmountProofSelection selection, LedgerAmountProofDto proof)
     {

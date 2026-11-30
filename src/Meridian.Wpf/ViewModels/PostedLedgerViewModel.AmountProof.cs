@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.Input;
 using Meridian.Contracts.Ledger;
+using Meridian.Contracts.Workstation;
 using Meridian.Ui.Services.Services.Accounting;
 
 namespace Meridian.Wpf.ViewModels;
@@ -96,7 +97,11 @@ public sealed partial class PostedLedgerViewModel
                 PostedLedgerAmountSelection? Selection(string side, decimal amount)
                     => amount == 0m || journal.LedgerBookId is not { } bookId ? null : new(
                         journal.JournalEntryId, line.EntryId, bookId, journal.PeriodId,
-                        fundId, side, amount, BaseCurrency, line.AccountName);
+                        fundId, side, amount, BaseCurrency, line.AccountName,
+                        // Only the server-issued reference for this exact side addresses the passport.
+                        line.AmountPassport is { } reference &&
+                        reference.Identity.SubjectId == $"{journal.JournalEntryId:D}:{line.EntryId:D}:{side}"
+                            ? reference : null);
 
                 JournalLines.Add(new(
                     journal.JournalEntryId,
@@ -165,7 +170,8 @@ public sealed record PostedLedgerAmountSelection(
     string Side,
     decimal Amount,
     string Currency,
-    string AccountName)
+    string AccountName,
+    AmountPassportReferenceDto? Passport = null)
 {
     public string SubjectId => $"{JournalEntryId:D}:{EntryId:D}:{Side}";
 }
