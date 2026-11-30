@@ -54,6 +54,11 @@ label alone will update this file.
 > must repeat rather than replace what the field line says. Verify with the `known-errors` command
 > above after adding an entry.
 
+> **Status is checked.** Each `### AI-` entry needs exactly one `- **Status**:` line whose value is
+> exactly `open`, `mitigated`, `fixed`, or `closed`, with nothing after it; put detail in a separate
+> `- **Fixed in**:` line. `python3 build/scripts/docs/check-ai-inventory.py --summary` reports any
+> other value as `known-error-status` drift and exits non-zero.
+
 ---
 
 ## Known issues
