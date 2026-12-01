@@ -141,6 +141,18 @@ evidence. Use the roadmap registry for current delivery state and the
 [desktop testing guide](../../development/desktop-testing-guide.md) for current validation commands;
 this routing update does not re-certify the matrix below.
 
+## Strategy run and version comparison delta — 2026-12-01
+
+Two browser-only Strategy surfaces landed without a WPF consumer (PRs #3840 and #3864). Both read
+shared contracts, so the desktop work is presentation only. `Views/StrategyRunsPage.xaml`
+(`ViewModels/StrategyRunBrowserViewModel`) still compares two runs as metric rows through
+`StrategyRunWorkspaceService.CompareRunsAsync` (`RunComparisonDto`). It calls neither route below.
+
+| Shared seam | Browser | WPF |
+| --- | --- | --- |
+| Run diff: `POST /api/workstation/runs/diff` (`StrategyRunDiff`, built by `StrategyRunComparisonService.BuildDiffAsync`). `AssumptionChanges` lists the execution-assumption settings that differ; it is empty when they match and null when either run recorded none. The compatibility warnings name the differing settings, or the run that has no assumptions. | `strategy-screen.tsx` diff panel: "Version, engine, and artifact context" and "Cost and fill assumptions" (base → target per setting) | Not ported. Show the server's warnings and assumption rows; do not recompute them. |
+| Strategy version comparison: `GET /api/workstation/runs/{runId}/strategy-version-diff[?againstRunId=…]` (`StrategyVersionDiffDto`, `StrategyVersionDiffService`). It compares the strategy version a run retained with the current saved design or with another run of the same strategy, grouped by parameters, universe, decision rules, cost assumptions, risk limits and data dependency. Read-only. It is reached only through runs visible to the caller's scope. | `strategy-screen.version-diff.tsx` (`StrategyVersionDiffPanel`) beside the promotion checklist | Not ported. Place it beside the desktop promotion checklist. It explains the existing promotion refusal and does not change it. |
+
 ## Reactivation Summary
 
 - The WPF app (`src/Meridian.Wpf/`) already projects the seven canonical workspaces — Trading,

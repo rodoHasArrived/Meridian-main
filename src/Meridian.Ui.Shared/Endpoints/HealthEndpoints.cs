@@ -153,41 +153,45 @@ public static class HealthEndpoints
         // Storage health
         group.MapGet(UiApiRoutes.HealthStorage, async (
             [FromServices] StorageOptions? storageOptions,
-            [FromServices] IFileMaintenanceService? fileMaint,
+            [FromServices] SystemHealthChecker? healthChecker,
             CancellationToken ct) =>
         {
             var rootPath = storageOptions?.RootPath ?? "data";
-            var exists = Directory.Exists(rootPath);
-            long totalBytes = 0;
-            int fileCount = 0;
-            DateTimeOffset? usageAsOf = null;
+            var response = new StorageHealthResponse
+            {
+                RootPath = rootPath,
+                Exists = Directory.Exists(rootPath),
+                NamingConvention = storageOptions?.NamingConvention.ToString() ?? "BySymbol",
+                CompressionEnabled = storageOptions?.Compress ?? false,
+            };
 
-            if (exists)
+            if (response.Exists)
             {
                 // Size and file count come from a shared scan reused for up to a minute, so a
                 // polling client no longer walks the whole data root on every request.
                 var usage = await Meridian.Ui.Shared.Services.StorageUsageCache.Shared
                     .GetAsync(rootPath, ct).ConfigureAwait(false);
-                totalBytes = usage.TotalBytes;
-                fileCount = usage.FileCount;
-                usageAsOf = usage.ScannedAt;
+                response.TotalBytes = usage.TotalBytes;
+                response.FileCount = usage.FileCount;
+                response.UsageAsOf = usage.ScannedAt;
             }
 
-            return Results.Json(new
+            if (healthChecker is not null)
             {
-                rootPath,
-                exists,
-                totalBytes,
-                fileCount,
-                usageAsOf,
-                namingConvention = storageOptions?.NamingConvention.ToString() ?? "BySymbol",
-                compressionEnabled = storageOptions?.Compress ?? false,
-                timestamp = DateTimeOffset.UtcNow
-            }, jsonOptions);
+                // The checker samples on its own timer; fall back to a direct read only before its
+                // first sample. Either way this is a volume-stats call, not a directory walk.
+                var disks = healthChecker.GetSnapshot().DiskInfo;
+                if (disks.Count == 0)
+                    disks = healthChecker.GetDiskSpaceInfo();
+                ApplyDataRootDisk(response, rootPath, disks);
+            }
+
+            response.Timestamp = DateTimeOffset.UtcNow;
+            return Results.Json(response, jsonOptions);
         })
         .WithName("GetHealthStorage").RequirePermission(UserPermission.ViewDiagnostics)
-        .WithDescription("Returns storage health including root path existence, total size, and file count. Size and count come from a scan reused for up to 60 seconds; usageAsOf is when it ran.")
-        .Produces(200);
+        .WithDescription("Returns storage health including root path existence, total size, file count, and the free and total space of the volume that holds the root. Size and count come from a scan reused for up to 60 seconds; usageAsOf is when it ran.")
+        .Produces<StorageHealthResponse>(200);
 
         // Event stream health
         group.MapGet(UiApiRoutes.HealthEvents, ([FromServices] IEventMetrics? metrics) =>
@@ -280,5 +284,45 @@ public static class HealthEndpoints
         .WithDescription("Generates and returns a comprehensive diagnostics bundle for troubleshooting.")
         .Produces(200)
         .Produces(503);
+    }
+
+    /// <summary>
+    /// Copies the reading for the volume that holds <paramref name="rootPath"/> onto
+    /// <paramref name="response"/>. Leaves the disk fields null when no reading matches that volume,
+    /// so a client never shows another drive's usage as the data root's.
+    /// </summary>
+    public static void ApplyDataRootDisk(
+        StorageHealthResponse response,
+        string rootPath,
+        IReadOnlyList<DiskSpaceInfo> disks)
+    {
+        ArgumentNullException.ThrowIfNull(response);
+        ArgumentNullException.ThrowIfNull(disks);
+
+        string? volume;
+        try
+        {
+            volume = Path.GetPathRoot(Path.GetFullPath(rootPath));
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return;
+        }
+
+        if (string.IsNullOrEmpty(volume))
+            return;
+
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        foreach (var disk in disks)
+        {
+            if (!string.Equals(disk.DriveName, volume, comparison) || disk.TotalSpaceGb <= 0)
+                continue;
+
+            const double BytesPerGb = 1024d * 1024d * 1024d;
+            response.DiskTotalBytes = (long)Math.Round(disk.TotalSpaceGb * BytesPerGb);
+            response.DiskAvailableBytes = (long)Math.Round(disk.FreeSpaceGb * BytesPerGb);
+            response.DiskUsedPercent = Math.Clamp(disk.UsedPercent, 0d, 100d);
+            return;
+        }
     }
 }

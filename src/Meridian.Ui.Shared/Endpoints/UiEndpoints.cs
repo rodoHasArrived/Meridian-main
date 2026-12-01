@@ -118,6 +118,7 @@ public static class UiEndpoints
                 ConsolidationTransitionJsonContext.Default,
                 Meridian.Contracts.Workstation.WorkstationScopeOptionsJsonContext.Default,
                 Meridian.Contracts.Workstation.NumberPassportJsonContext.Default,
+                Meridian.Contracts.Api.StorageHealthJsonContext.Default,
                 new DefaultJsonTypeInfoResolver())
         };
 
