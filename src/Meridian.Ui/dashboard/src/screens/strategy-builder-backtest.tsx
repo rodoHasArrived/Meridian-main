@@ -8,18 +8,25 @@ import { DenseDataTable, type DenseDataTableColumn } from "@/components/meridian
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
+import { Checkbox } from "@/components/ui/checkbox";
+import { RadioGroup } from "@/components/ui/radio-group";
+import { StatusBadge } from "@/design-system/status";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { LocalDateText } from "@/components/ui/local-date-text";
 import { formatQuantity } from "@/lib/format";
 import type { StrategyBuilderBacktestResponse, StrategyBuilderFill } from "@/types";
-import { RESEARCH_BACKTEST_NOTICE } from "@/screens/strategy-builder-screen.copy";
+import { RESEARCH_BACKTEST_NOTICE, SECURITY_MASTER_UNAVAILABLE_TITLE } from "@/screens/strategy-builder-screen.copy";
 import { AddButton, RowActions } from "@/screens/strategy-builder-fields";
 import type { BuilderCommand } from "@/screens/strategy-builder-screen.state";
 import {
   buildBacktestTiles,
   buildDecisionRows,
   buildEquityChart,
+  buildInstrumentStatusLines,
+  cashEventsAllowed,
+  cashEventsDescription,
+  CORPORATE_ACTION_OPTIONS,
   decisionSeriesNames,
   formatAmount,
   formatPrice,
@@ -44,7 +51,7 @@ interface BacktestPanelProps {
   onRun: () => void;
 }
 
-type ScalarField = Exclude<keyof BacktestForm, "cashEvents">;
+type ScalarField = Exclude<keyof BacktestForm, "cashEvents" | "corporateActions" | "requireSecurityMaster">;
 
 function FormField({ id, field, label, hint, type = "text", form, errors, onFormChange }: {
   id: string;
@@ -80,6 +87,7 @@ function FormField({ id, field, label, hint, type = "text", form, errors, onForm
 
 function CashEventsEditor({ form, errors, onFormChange }: Pick<BacktestPanelProps, "form" | "onFormChange"> & { errors: Record<string, string> }) {
   const headingId = useId();
+  const allowed = cashEventsAllowed(form.corporateActions);
   const update = (index: number, patch: Partial<CashEventDraft>) =>
     onFormChange((current) => ({
       ...current,
@@ -89,13 +97,17 @@ function CashEventsEditor({ form, errors, onFormChange }: Pick<BacktestPanelProp
     <section aria-labelledby={headingId} className="min-w-0 space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
-          <h4 id={headingId} className="text-sm font-semibold text-foreground">Cash events (optional)</h4>
-          <p className="text-xs leading-5 text-muted-foreground">
-            Dividends or other cash paid per share held. Supplying any makes the run use unadjusted prices.
+          <h4 id={headingId} className="text-sm font-semibold text-foreground">
+            {form.corporateActions === "SecurityMaster" ? "Additional cash events (optional)" : "Cash events (optional)"}
+          </h4>
+          <p className={allowed ? "text-xs leading-5 text-muted-foreground" : "text-xs leading-5 text-warning"} data-testid="cash-events-description">
+            {cashEventsDescription(form.corporateActions)}
           </p>
         </div>
-        <AddButton label="Add cash event"
-          onClick={() => onFormChange((current) => ({ ...current, cashEvents: [...current.cashEvents, { symbol: "", date: "", cashPerShare: "" }] }))} />
+        {allowed ? (
+          <AddButton label="Add cash event"
+            onClick={() => onFormChange((current) => ({ ...current, cashEvents: [...current.cashEvents, { symbol: "", date: "", cashPerShare: "" }] }))} />
+        ) : null}
       </div>
       {form.cashEvents.length === 0 ? <p className="text-sm text-muted-foreground">No cash events.</p> : null}
       {form.cashEvents.map((event, index) => {
@@ -107,12 +119,12 @@ function CashEventsEditor({ form, errors, onFormChange }: Pick<BacktestPanelProp
           <div key={`${index}/${form.cashEvents.length}`} className="rounded-[var(--radius-card)] border border-border/70 bg-secondary/15 p-3">
             <div className="flex items-start gap-2">
               <div className="grid min-w-0 flex-1 grid-cols-1 gap-2 sm:grid-cols-3">
-                <Input aria-label={`${subject} symbol`} placeholder="Symbol" className="font-mono" value={event.symbol} autoComplete="off"
+                <Input aria-label={`${subject} symbol`} placeholder="Symbol" className="font-mono" value={event.symbol} autoComplete="off" disabled={!allowed}
                   error={Boolean(errors[`cashEvents[${index}].symbol`])} onChange={(change) => update(index, { symbol: change.target.value })} />
-                <Input aria-label={`${subject} date`} type="date" value={event.date}
+                <Input aria-label={`${subject} date`} type="date" value={event.date} disabled={!allowed}
                   error={Boolean(errors[`cashEvents[${index}].date`])} onChange={(change) => update(index, { date: change.target.value })} />
                 <Input aria-label={`${subject} cash per share`} placeholder="Cash per share" inputMode="decimal" className="font-mono"
-                  value={event.cashPerShare} autoComplete="off" error={Boolean(errors[`cashEvents[${index}].cashPerShare`])}
+                  value={event.cashPerShare} autoComplete="off" disabled={!allowed} error={Boolean(errors[`cashEvents[${index}].cashPerShare`])}
                   onChange={(change) => update(index, { cashPerShare: change.target.value })} />
               </div>
               <RowActions subject={subject.toLowerCase()}
@@ -132,6 +144,7 @@ function BacktestResults({ result, stale }: { result: StrategyBuilderBacktestRes
   const decisions = useMemo(() => buildDecisionRows(result.journal), [result.journal]);
   const seriesNames = useMemo(() => decisionSeriesNames(result.seriesNames, decisions), [result.seriesNames, decisions]);
   const fills = useMemo(() => (result.fills ?? []).map((fill, index) => ({ ...fill, id: `${fill.date}:${index}` })), [result.fills]);
+  const instruments = useMemo(() => buildInstrumentStatusLines(result.validation), [result.validation]);
   const blockingFindings = result.validation.diagnostics.filter((diagnostic) => diagnostic.severity === "Error");
 
   const decisionColumns = useMemo<DenseDataTableColumn<DecisionRow>[]>(() => [
@@ -176,9 +189,27 @@ function BacktestResults({ result, stale }: { result: StrategyBuilderBacktestRes
           The definition has changed since this backtest ran. Run it again to see results for what is in the editor now.
         </Callout>
       ) : null}
+      {result.validation.securityMasterAvailable === false ? (
+        <Callout tone="warning" title={SECURITY_MASTER_UNAVAILABLE_TITLE}>
+          This run did not check instruments against the Security Master and applied no recorded dividends or splits.
+        </Callout>
+      ) : null}
+      {instruments.length > 0 ? (
+        <section aria-label="Instruments in this run" className="min-w-0">
+          <h4 className="text-sm font-semibold text-foreground">Instruments as the Security Master saw them</h4>
+          <ul className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+            {instruments.map((line) => (
+              <li key={line.id} className="flex items-center gap-2">
+                <code className="font-mono text-foreground">{line.alias ? `${line.alias} · ${line.symbol}` : line.symbol}</code>
+                <StatusBadge status={line.severity} label={line.label} />
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
       {(result.warnings ?? []).length > 0 ? (
         <section aria-label="Backtest warnings" className="rounded-[2px] border border-border border-l-[3px] border-l-warning bg-warning/10 px-3.5 py-3">
-          <h4 className="text-sm font-semibold text-foreground">Warnings that limit how far this result can be trusted</h4>
+          <h4 className="text-sm font-semibold text-foreground">What was applied, and what limits how far this result can be trusted</h4>
           <ul className="mt-1 list-disc space-y-0.5 pl-5 text-sm leading-5 text-foreground">
             {(result.warnings ?? []).map((warning, index) => <li key={`${index}-${warning}`}>{warning}</li>)}
           </ul>
@@ -269,6 +300,27 @@ export function StrategyBuilderBacktestPanel({ form, formErrors, summary, busy, 
             <FormField {...field} field="commissionPerShare" label="Commission per share" hint="0 for none." />
             <FormField {...field} field="commissionMinimum" label="Minimum commission per order" />
           </div>
+          <fieldset className="min-w-0 rounded-[var(--radius-card)] border border-border/70 p-3">
+            <legend className="px-1 text-sm font-semibold text-foreground">Corporate actions</legend>
+            <p className="mb-2 text-xs leading-5 text-muted-foreground">Where dividends and splits come from in this run.</p>
+            <RadioGroup
+              aria-label="Corporate actions"
+              value={form.corporateActions}
+              options={CORPORATE_ACTION_OPTIONS.map((option) => ({ value: option.value, label: option.label, hint: option.hint }))}
+              onChange={(value) => {
+                const chosen = CORPORATE_ACTION_OPTIONS.find((option) => option.value === value);
+                if (chosen) onFormChange((current) => ({ ...current, corporateActions: chosen.value }));
+              }}
+            />
+            <div className="mt-3">
+              <Checkbox
+                checked={form.requireSecurityMaster}
+                label="Require every instrument to be in the Security Master"
+                hint="The run is refused unless every instrument resolves."
+                onCheckedChange={(checked) => onFormChange((current) => ({ ...current, requireSecurityMaster: checked }))}
+              />
+            </div>
+          </fieldset>
           <CashEventsEditor form={form} errors={formErrors} onFormChange={onFormChange} />
           <div className="flex flex-wrap items-center gap-3">
             <Button type="submit" busy={running} busyLabel="Running backtest" disabled={blocker !== null} disabledReason={blocker}>
