@@ -74,6 +74,10 @@
     <ProjectReference Include="..\..\src\Meridian.Workflow\Meridian.Workflow.csproj" />
     <ProjectReference Include="..\Meridian.TestSupport\Meridian.TestSupport.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- One in-memory Security Master for strategy tests, shared with the backtesting test project. -->
+    <Compile Include="..\Meridian.Backtesting.Tests\FakeSecurityMaster.cs" Link="Support\FakeSecurityMaster.cs" />
+  </ItemGroup>
 
   <ItemGroup>
     <Compile Include="..\Shared\CorporateActions\*.cs" Link="Shared\CorporateActions\%(Filename)%(Extension)" />

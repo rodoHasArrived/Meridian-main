@@ -317,6 +317,15 @@ export const STRATEGY_DESIGNER_API_ENDPOINTS = {
   runBacktest: UI_API_ROUTES.WorkstationStrategyDesignerRunBacktest
 } as const;
 
+export const STRATEGY_BUILDER_API_ENDPOINTS = {
+  catalog: UI_API_ROUTES.WorkstationStrategyBuilderCatalog,
+  examples: UI_API_ROUTES.WorkstationStrategyBuilderExamples,
+  validate: UI_API_ROUTES.WorkstationStrategyBuilderValidate,
+  definitions: UI_API_ROUTES.WorkstationStrategyBuilderDefinitions,
+  definitionById: UI_API_ROUTES.WorkstationStrategyBuilderDefinitionById,
+  runBacktest: UI_API_ROUTES.WorkstationStrategyBuilderRunBacktest
+} as const;
+
 export const STRATEGY_ENGINE_API_ENDPOINTS = {
   definitions: UI_API_ROUTES.WorkstationStrategyEngineDefinitions,
   validateRun: UI_API_ROUTES.WorkstationStrategyEngineValidateRun
@@ -1367,6 +1376,12 @@ export function strategyDesignerDraftEndpoint(documentId?: string): string {
   return documentId
     ? `${STRATEGY_DESIGNER_API_ENDPOINTS.drafts}/${pathSegment(documentId, "documentId")}`
     : STRATEGY_DESIGNER_API_ENDPOINTS.drafts;
+}
+
+/** One saved strategy definition; `revision` names the revision a delete applies to. */
+export function strategyBuilderDefinitionEndpoint(definitionId: string, revision?: string): string {
+  const path = STRATEGY_BUILDER_API_ENDPOINTS.definitionById.replace("{definitionId}", pathSegment(definitionId, "definitionId"));
+  return `${path}${queryString({ revision })}`;
 }
 
 export function replaySessionActionEndpoint(
