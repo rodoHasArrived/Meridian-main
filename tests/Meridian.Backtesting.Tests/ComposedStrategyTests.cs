@@ -76,14 +76,14 @@ public sealed class ComposedStrategyTests
             Series =
             [
                 new() { Name = "z", Expression = "zscore(X.close, lookback, lookback)" },
-                new() { Name = "drawdown", Expression = "X.close / highest(X.close, lookback) - 1" }
+                new() { Name = "pullback", Expression = "X.close / highest(X.close, lookback) - 1" }
             ],
             Rules =
             [
                 new()
                 {
                     Name = "buy_dip",
-                    Entry = "z < -2 && drawdown < -0.05",
+                    Entry = "z < -2 && pullback < -0.05",
                     Notional = "0.5 * portfolio_value",
                     Legs = [new() { Instrument = "X", Side = TradeLegSide.Buy }],
                     Exits = [new() { Reason = "time", When = "holding_days >= 5" }]
@@ -182,17 +182,20 @@ public sealed class ComposedStrategyTests
 
     public static TheoryData<string, Func<StrategyDefinition, StrategyDefinition>, string> InvalidDefinitions => new()
     {
-        { "unknown name", d => d with { Series = [new() { Name = "s", Expression = "X.close + nope" }] }, "unknown name 'nope'" },
-        { "unknown field", d => d with { Series = [new() { Name = "s", Expression = "X.vwap" }] }, "unknown field 'vwap'" },
-        { "unknown instrument", d => d with { Series = [new() { Name = "s", Expression = "Q.close" }] }, "unknown instrument 'Q'" },
-        { "unknown function", d => d with { Series = [new() { Name = "s", Expression = "ema(X.close, 3)" }] }, "unknown function 'ema'" },
+        { "unknown name", d => d with { Series = [new() { Name = "s", Expression = "X.close + nope" }] }, "Unknown name 'nope'" },
+        { "unknown field", d => d with { Series = [new() { Name = "s", Expression = "X.vwap" }] }, "Unknown field 'vwap'" },
+        { "unknown instrument", d => d with { Series = [new() { Name = "s", Expression = "Q.close" }] }, "Unknown instrument 'Q'" },
+        { "unknown function", d => d with { Series = [new() { Name = "s", Expression = "wavelet(X.close, 3)" }] }, "Unknown function 'wavelet'" },
         { "forward reference", d => d with { Series = [new() { Name = "a", Expression = "b + 1" }, new() { Name = "b", Expression = "X.close" }] }, "used before it is defined" },
-        { "non-constant window", d => d with { Series = [new() { Name = "s", Expression = "mean(X.close, X.close)" }] }, "must be a whole number" },
-        { "syntax", d => d with { Series = [new() { Name = "s", Expression = "(X.close + " }] }, "ends unexpectedly" },
-        { "rolling in rule", d => d with { Rules = [d.Rules[0] with { Entry = "zscore(X.close, 5) > 2" }] }, "can only be used in a series" },
+        { "non-constant window", d => d with { Series = [new() { Name = "s", Expression = "mean(X.close, X.close)" }] }, "must be a number or a parameter" },
+        { "syntax", d => d with { Series = [new() { Name = "s", Expression = "(X.close + " }] }, "The expression ends unexpectedly" },
+        { "rolling in rule", d => d with { Rules = [d.Rules[0] with { Entry = "zscore(X.close, 5) > 2" }] }, "it can only be used in a series" },
         { "trade variable in entry", d => d with { Rules = [d.Rules[0] with { Entry = "holding_days > 2" }] }, "only available in exit conditions" },
         { "no exits", d => d with { Rules = [d.Rules[0] with { Exits = [] }] }, "at least one exit" },
-        { "unknown leg instrument", d => d with { Rules = [d.Rules[0] with { Legs = [new() { Instrument = "Q" }] }] }, "unknown instrument 'Q'" },
+        { "unknown leg instrument", d => d with { Rules = [d.Rules[0] with { Legs = [new() { Instrument = "Q" }] }] }, "Unknown instrument 'Q'" },
+        { "built-in name", d => d with { Series = [new() { Name = "drawdown", Expression = "X.close" }] }, "already a built-in name" },
+        { "bad window", d => d with { Series = [new() { Name = "s", Expression = "zscore(X.close, 1)" }] }, "window must be between 2" },
+        { "bad order offset", d => d with { Rules = [d.Rules[0] with { EntryOrder = new() { Type = StrategyOrderType.Limit, LimitOffsetBps = 20_000m } }] }, "LimitOffsetBps" },
         { "duplicate name", d => d with { Parameters = new Dictionary<string, double> { ["X"] = 1 } }, "used more than once" },
         { "base over 100%", d => d with { BaseAllocations = [new() { Instrument = "X", Weight = 1.2m }] }, "between 0 and 1" },
         { "no instruments", d => d with { Instruments = [] }, "at least one instrument" }

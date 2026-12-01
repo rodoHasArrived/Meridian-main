@@ -28,6 +28,20 @@ public static class StrategyDefinitionJson
         }
     }
 
+    /// <summary>Writes validation findings as JSON, for a builder UI or an API response.</summary>
+    public static string Serialize(IReadOnlyList<StrategyDefinitionDiagnostic> diagnostics)
+    {
+        ArgumentNullException.ThrowIfNull(diagnostics);
+        return JsonSerializer.Serialize(diagnostics, StrategyDefinitionJsonContext.Default.IReadOnlyListStrategyDefinitionDiagnostic);
+    }
+
+    /// <summary>Writes the builder catalog as JSON.</summary>
+    public static string Serialize(StrategyBuilderCatalog catalog)
+    {
+        ArgumentNullException.ThrowIfNull(catalog);
+        return JsonSerializer.Serialize(catalog, StrategyDefinitionJsonContext.Default.StrategyBuilderCatalog);
+    }
+
     /// <summary>Writes a definition as indented JSON.</summary>
     public static string Serialize(StrategyDefinition definition)
     {
@@ -45,4 +59,6 @@ public static class StrategyDefinitionJson
     UseStringEnumConverter = true,
     UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow)]
 [JsonSerializable(typeof(StrategyDefinition))]
+[JsonSerializable(typeof(StrategyBuilderCatalog))]
+[JsonSerializable(typeof(IReadOnlyList<StrategyDefinitionDiagnostic>))]
 internal sealed partial class StrategyDefinitionJsonContext : JsonSerializerContext;

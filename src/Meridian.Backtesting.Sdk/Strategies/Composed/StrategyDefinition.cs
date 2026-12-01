@@ -16,8 +16,8 @@ namespace Meridian.Backtesting.Sdk.Strategies.Composed;
 /// order declared, so their windows always advance one observation per day.
 /// </para>
 /// <para>
-/// The model is long-only: sell legs are capped at the shares held. A trading day is a day on
-/// which at least one declared instrument printed a bar.
+/// Sell legs are capped at the shares held unless <see cref="AllowShort"/> is set. A trading
+/// day is a day on which at least one declared instrument printed a bar.
 /// </para>
 /// <para>
 /// Properties are settable so that a setting omitted from JSON keeps its default; a strategy
@@ -28,6 +28,9 @@ public sealed record StrategyDefinition
 {
     /// <summary>Display name of the strategy.</summary>
     public string Name { get; set; } = "";
+
+    /// <summary>Free-text description of what the strategy is for.</summary>
+    public string Description { get; set; } = "";
 
     /// <summary>Author-assigned version of this definition.</summary>
     public string Version { get; set; } = "1";
@@ -46,6 +49,18 @@ public sealed record StrategyDefinition
 
     /// <summary>Rules that open and close trades.</summary>
     public IReadOnlyList<TradeRule> Rules { get; set; } = [];
+
+    /// <summary>Rules that move the portfolio to target weights.</summary>
+    public IReadOnlyList<RebalanceRule> Rebalances { get; set; } = [];
+
+    /// <summary>Conditions that stop the strategy from opening new positions.</summary>
+    public IReadOnlyList<HaltRule> Halts { get; set; } = [];
+
+    /// <summary>
+    /// When true, a sell leg may sell more than is held, opening a short position that the
+    /// trade's exit buys back. The account must permit short selling.
+    /// </summary>
+    public bool AllowShort { get; set; }
 
     /// <summary>How missing bars are handled.</summary>
     public DataPolicy Data { get; set; } = new();
@@ -128,9 +143,9 @@ public sealed record TradeRule
     public string Notional { get; set; } = "";
 
     /// <summary>
-    /// What the trade buys and sells. Sell legs are sized from <see cref="Notional"/> and capped
-    /// at shares held; when there are sell legs, buy legs spend what the sells are expected to
-    /// raise, so a rotation is self-funding.
+    /// What the trade buys and sells. Sell legs are sized from <see cref="Notional"/> and, unless
+    /// short selling is allowed, capped at shares held; when there are sell legs, buy legs spend
+    /// what the sells are expected to raise, so a rotation is self-funding.
     /// </summary>
     public IReadOnlyList<TradeLeg> Legs { get; set; } = [];
 
@@ -145,6 +160,96 @@ public sealed record TradeRule
     /// means entry orders work until filled. Exit orders are never cancelled.
     /// </summary>
     public int EntryOrderWorkingDays { get; set; } = 3;
+
+    /// <summary>Trading days after closing a trade before the rule may open another.</summary>
+    public int CooldownDays { get; set; }
+
+    /// <summary>How entry orders are priced.</summary>
+    public OrderStyle EntryOrder { get; set; } = new();
+
+    /// <summary>How exit orders are priced.</summary>
+    public OrderStyle ExitOrder { get; set; } = new();
+}
+
+/// <summary>How an order is priced.</summary>
+public enum StrategyOrderType
+{
+    /// <summary>Fill at the market from the next bar.</summary>
+    Market,
+
+    /// <summary>Rest at a limit set from the signal-day close.</summary>
+    Limit
+}
+
+/// <summary>Order pricing for a rule.</summary>
+public sealed record OrderStyle
+{
+    /// <summary>Market or limit.</summary>
+    public StrategyOrderType Type { get; set; }
+
+    /// <summary>
+    /// For limit orders, how far the limit sits from the signal-day close, in basis points, on
+    /// the patient side: a buy rests below the close and a sell above it. Zero rests at the
+    /// close; a negative value is willing to pay through it.
+    /// </summary>
+    public decimal LimitOffsetBps { get; set; }
+}
+
+/// <summary>
+/// Moves the portfolio to target weights whenever its condition holds, no more often than its
+/// interval allows.
+/// </summary>
+public sealed record RebalanceRule
+{
+    /// <summary>Name recorded in the journal.</summary>
+    public string Name { get; set; } = "";
+
+    /// <summary>Condition that permits a rebalance; <c>true</c> rebalances whenever the interval allows.</summary>
+    public string When { get; set; } = "true";
+
+    /// <summary>Minimum trading days between rebalances; zero allows one on any day the condition holds.</summary>
+    public int EveryDays { get; set; }
+
+    /// <summary>Target weights. Instruments not listed are left alone.</summary>
+    public IReadOnlyList<RebalanceTarget> Targets { get; set; } = [];
+
+    /// <summary>
+    /// Smallest difference worth trading, as a fraction of portfolio value. An instrument closer
+    /// than this to its target is not touched.
+    /// </summary>
+    public decimal Tolerance { get; set; } = 0.01m;
+
+    /// <summary>How rebalance orders are priced.</summary>
+    public OrderStyle Order { get; set; } = new();
+}
+
+/// <summary>A target weight for one instrument.</summary>
+public sealed record RebalanceTarget
+{
+    /// <summary>Alias of the instrument.</summary>
+    public string Instrument { get; set; } = "";
+
+    /// <summary>Target position value as a fraction of portfolio value; an expression.</summary>
+    public string Weight { get; set; } = "";
+}
+
+/// <summary>
+/// A condition that halts the strategy: while halted it opens no trades and does not rebalance.
+/// Open trades keep their own exits unless <see cref="CloseOpenTrades"/> is set.
+/// </summary>
+public sealed record HaltRule
+{
+    /// <summary>Reason recorded in the journal.</summary>
+    public string Reason { get; set; } = "";
+
+    /// <summary>Condition that triggers the halt.</summary>
+    public string When { get; set; } = "";
+
+    /// <summary>Trading days the halt lasts; zero halts for the rest of the run.</summary>
+    public int ResumeAfterDays { get; set; }
+
+    /// <summary>When true, every open trade is closed as the halt begins.</summary>
+    public bool CloseOpenTrades { get; set; }
 }
 
 /// <summary>A requirement an entry must meet, with the reason journalled when it does not.</summary>
@@ -189,6 +294,3 @@ public sealed record TradeLeg
     /// <summary>Share of the trade's size given to this leg, relative to other legs on the same side.</summary>
     public decimal Weight { get; set; } = 1m;
 }
-
-/// <summary>Raised when a strategy definition cannot be compiled into a runnable strategy.</summary>
-public sealed class StrategyDefinitionException(string message) : Exception(message);
