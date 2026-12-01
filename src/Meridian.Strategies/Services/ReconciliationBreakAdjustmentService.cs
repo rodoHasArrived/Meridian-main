@@ -2,25 +2,8 @@ using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Ledger;
 using Meridian.Contracts.Operations;
 using Meridian.Contracts.Workstation;
-using Meridian.Strategies.Services;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 
-namespace Meridian.Ui.Shared.Services;
-
-/// <summary>Composition for <see cref="ReconciliationBreakAdjustmentService"/>.</summary>
-public static class ReconciliationBreakAdjustmentServiceRegistration
-{
-    public static IServiceCollection AddReconciliationBreakAdjustment(this IServiceCollection services)
-    {
-        services.TryAddSingleton(sp => new ReconciliationBreakAdjustmentService(
-            sp.GetRequiredService<IReconciliationBreakQueueRepository>(),
-            sp.GetRequiredService<IManualJournalEntryWorkbenchService>(),
-            sp.GetRequiredService<IManualJournalEntryDraftStore>(),
-            sp.GetService<IStatementReconciliationCaseworkHandoffService>()));
-        return services;
-    }
-}
+namespace Meridian.Strategies.Services;
 
 /// <summary>A break or journal state that prevents preparing or relying on an adjustment.</summary>
 public sealed class ReconciliationBreakAdjustmentConflictException(string message) : InvalidOperationException(message);
@@ -42,20 +25,27 @@ public sealed class ReconciliationBreakAdjustmentService
     private const string CommandSource = "reconciliation-break-adjustment";
 
     private readonly IReconciliationBreakQueueRepository _breaks;
-    private readonly IManualJournalEntryWorkbenchService _workbench;
     private readonly IManualJournalEntryDraftStore _drafts;
-    private readonly IStatementReconciliationCaseworkHandoffService? _casework;
+    private readonly Func<SaveManualJournalEntryDraftRequest, CancellationToken, Task<ManualJournalEntryDraftDto>> _saveDraft;
+    private readonly Func<ReconciliationBreakQueueScope, ReconciliationCaseworkCommand, CancellationToken, Task<ReconciliationBreakQueueTransitionResult>> _applyCasework;
 
+    /// <param name="saveDraft">
+    /// The workbench save that may state the server-retained break link. The host supplies its
+    /// trusted automated-intake save; an ordinary client save would drop the link.
+    /// </param>
+    /// <param name="applyCasework">
+    /// The host's authoritative casework path. Defaults to the break queue's own command handler.
+    /// </param>
     public ReconciliationBreakAdjustmentService(
         IReconciliationBreakQueueRepository breaks,
-        IManualJournalEntryWorkbenchService workbench,
         IManualJournalEntryDraftStore drafts,
-        IStatementReconciliationCaseworkHandoffService? casework = null)
+        Func<SaveManualJournalEntryDraftRequest, CancellationToken, Task<ManualJournalEntryDraftDto>> saveDraft,
+        Func<ReconciliationBreakQueueScope, ReconciliationCaseworkCommand, CancellationToken, Task<ReconciliationBreakQueueTransitionResult>>? applyCasework = null)
     {
         _breaks = breaks ?? throw new ArgumentNullException(nameof(breaks));
-        _workbench = workbench ?? throw new ArgumentNullException(nameof(workbench));
         _drafts = drafts ?? throw new ArgumentNullException(nameof(drafts));
-        _casework = casework;
+        _saveDraft = saveDraft ?? throw new ArgumentNullException(nameof(saveDraft));
+        _applyCasework = applyCasework ?? ((scope, command, ct) => breaks.ApplyCaseworkCommandAsync(scope, command, ct));
     }
 
     public static string BuildJournalLink(string fundProfileId, Guid journalEntryId)
@@ -170,10 +160,7 @@ public sealed class ReconciliationBreakAdjustmentService
             var save = new SaveManualJournalEntryDraftRequest(
                 prepared, actor, CorrelationId: idempotencyKey, EvidenceLinks: [breakLink],
                 LedgerBookId: ledgerBookId, TenantId: tenantId, CompanyId: companyId);
-            // Only the trusted path may state the server-retained break link.
-            draft = _workbench is ManualJournalEntryWorkbenchService trusted
-                ? await trusted.SaveAutomatedDraftAsync(save, ct).ConfigureAwait(false)
-                : await _workbench.SaveDraftAsync(save, ct).ConfigureAwait(false);
+            draft = await _saveDraft(save, ct).ConfigureAwait(false);
         }
 
         // Link second: a failure here leaves a draft that names its break, and a repeat call
@@ -193,9 +180,7 @@ public sealed class ReconciliationBreakAdjustmentService
                 Note: $"Adjusting journal {draft.JournalEntryId:D} prepared for this break.",
                 EvidenceLinks: [journalLink],
                 ActionOrigin: actionOrigin);
-            var transition = _casework is not null
-                ? await _casework.ApplyAsync(scope, command, ct).ConfigureAwait(false)
-                : await _breaks.ApplyCaseworkCommandAsync(scope, command, ct).ConfigureAwait(false);
+            var transition = await _applyCasework(scope, command, ct).ConfigureAwait(false);
             if (transition.Status != ReconciliationBreakQueueTransitionStatus.Success || transition.Item is null)
                 throw new ReconciliationBreakAdjustmentConflictException(
                     $"Adjusting journal {draft.JournalEntryId:D} was prepared, but linking it to break '{item.BreakId}' failed: " +

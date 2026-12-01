@@ -4,7 +4,6 @@ using Meridian.Application.Accounting;
 using Meridian.Contracts.Ledger;
 using Meridian.Contracts.Workstation;
 using Meridian.Ledger;
-using Meridian.Ui.Shared.Services;
 using NSubstitute;
 using Xunit;
 

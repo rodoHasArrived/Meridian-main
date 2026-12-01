@@ -1,10 +1,9 @@
 using System.Globalization;
 using System.Text.Json;
-using Meridian.Application.Accounting;
 using Meridian.Contracts.Ledger;
 using Meridian.Ledger;
 
-namespace Meridian.Ui.Shared.Services;
+namespace Meridian.Application.Accounting;
 
 /// <summary>Posted valuation marks to re-check, by valuation date.</summary>
 public sealed record ValuationMarkCorrectionRequest(

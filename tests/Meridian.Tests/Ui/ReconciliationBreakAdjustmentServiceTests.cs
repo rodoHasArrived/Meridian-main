@@ -38,7 +38,7 @@ public sealed class ReconciliationBreakAdjustmentServiceTests : IDisposable
                 _drafts[draft.JournalEntryId] = draft;
                 return draft;
             });
-        _service = new ReconciliationBreakAdjustmentService(_queue, workbench, store);
+        _service = new ReconciliationBreakAdjustmentService(_queue, store, workbench.SaveDraftAsync);
     }
 
     public void Dispose()
