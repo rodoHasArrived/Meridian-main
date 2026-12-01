@@ -2668,7 +2668,14 @@ reported back to the caller. Two producers feed it: `CorporateActionDividendEven
 effective (non-cancelled, amendment-collapsed) Security Master dividend actions with an in-window
 ex-date into dividend-declared events priced by held quantity, and
 `FeeScheduleAccrualEventProducer` accrues management/performance fees using the same conventions
-as `PartnershipInvestorAccountingProjector`. `AutomatedJournalIntakeRunner` chains producer →
+as `PartnershipInvestorAccountingProjector`. The dividend run also settles on pay date:
+`DividendSettlementEventProducer` reads the workbench's posted `corp-act-dividend|…` accruals —
+never a recomputed entitlement — and, once the action's pay date is inside the window and not
+after the run's as-of, drafts `DividendReceived` (Dr Cash / Cr Dividend Receivable) for the booked
+amount. A posted withholding accrual is treated as retained at source: cash is drafted net and
+`DividendWithholdingSettled` clears the payable against the receivable. Unposted accruals are left
+alone; a cancelled or undated action, a pay date before the window, or a withholding accrual still
+awaiting posting is reported as a skip. `AutomatedJournalIntakeRunner` chains producer →
 intake and is exposed at `/api/ledger/journal-automation/dividend-intake` and
 `/api/ledger/journal-automation/fee-accrual-intake` (ledger-mutation permission, fund-scoped
 write tenant, mutation rate limit); the dividend lane returns a conflict when the Security Master

@@ -1467,7 +1467,11 @@ public static class WorkstationServiceCollectionExtensions
                 sp.GetService<IPrivateCapitalStore>(),
                 sp.GetService<Meridian.Contracts.Banking.IBankTransactionSource>(),
                 sp.GetService<Meridian.FinancialOperations.FundAdministration.IDistributionRegister>(),
-                journalStore);
+                journalStore,
+                securityMaster is null
+                    ? null
+                    : new DividendSettlementEventProducer(
+                        sp.GetRequiredService<IManualJournalEntryDraftStore>(), securityMaster));
         });
         // Durable ledger and reporting-evidence services are present only when persistence-backed
         // storage is configured. Resolve them optionally so lightweight hosts still compose; when

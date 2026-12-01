@@ -119,6 +119,11 @@ public static class AutomatedJournalDraftProjector
                 (withholdingTaxExpense, amount, 0m),
                 (withholdingTaxPayable, 0m, amount),
             ],
+            AutomatedJournalEventKind.DividendWithholdingSettled =>
+            [
+                (withholdingTaxPayable, amount, 0m),
+                (dividendReceivable, 0m, amount),
+            ],
             _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unsupported automated journal event kind."),
         };
     }
@@ -143,6 +148,7 @@ public static class AutomatedJournalDraftProjector
             AutomatedJournalEventKind.PerformanceFeeAccrued => $"Performance fee accrued for {symbol}",
             AutomatedJournalEventKind.CommissionAccrued => $"Commission accrued for {symbol}",
             AutomatedJournalEventKind.WithholdingTaxAccrued => $"Withholding tax accrued for {symbol}",
+            AutomatedJournalEventKind.DividendWithholdingSettled => $"Dividend withholding settled at source for {symbol}",
             _ => $"Automated journal event for {symbol}",
         };
 

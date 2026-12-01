@@ -144,6 +144,7 @@ public sealed partial class AutomatedJournalIntakeRunner
     private readonly AutomatedJournalDraftIntakeService _intake;
     private readonly FeeScheduleAccrualEventProducer _feeProducer;
     private readonly CorporateActionDividendEventProducer? _dividendProducer;
+    private readonly DividendSettlementEventProducer? _dividendSettlementProducer;
     private readonly ILedgerBookService? _ledgerBookService;
     private readonly DailyMarkToMarketService? _dailyMarkToMarketService;
     private readonly DailyValuationPositionService? _dailyValuationPositionService;
@@ -170,8 +171,10 @@ public sealed partial class AutomatedJournalIntakeRunner
         IPrivateCapitalStore? privateCapitalStore = null,
         Meridian.Contracts.Banking.IBankTransactionSource? bankTransactionSource = null,
         Meridian.FinancialOperations.FundAdministration.IDistributionRegister? distributionRegister = null,
-        Meridian.Storage.Ledger.ILedgerJournalStore? ledgerJournalStore = null)
+        Meridian.Storage.Ledger.ILedgerJournalStore? ledgerJournalStore = null,
+        DividendSettlementEventProducer? dividendSettlementProducer = null)
     {
+        _dividendSettlementProducer = dividendSettlementProducer;
         _distributionRegister = distributionRegister;
         _ledgerJournalStore = ledgerJournalStore;
         _intake = intake ?? throw new ArgumentNullException(nameof(intake));
@@ -203,17 +206,41 @@ public sealed partial class AutomatedJournalIntakeRunner
                 "Corporate-action dividend intake requires the Security Master query service, which is not configured.");
         }
 
+        var asOf = request.AsOf ?? DateTimeOffset.UtcNow;
         var production = await _dividendProducer.ProduceAsync(
             new CorporateActionDividendRequest(
                 request.Positions,
                 request.Currency,
                 request.WindowStart,
                 request.WindowEnd,
-                request.AsOf ?? DateTimeOffset.UtcNow,
+                asOf,
                 request.WithholdingTaxRate,
                 request.MinimumEvidenceConfidence,
                 request.MaximumPositionAgeDays),
             ct).ConfigureAwait(false);
+
+        // Pay-date leg: receivables accrued by earlier runs and since posted are settled here,
+        // so a dividend does not stay an open receivable after its cash arrives.
+        if (_dividendSettlementProducer is not null)
+        {
+            var settlement = await _dividendSettlementProducer.ProduceAsync(
+                new DividendSettlementRequest(
+                    request.FundProfileId,
+                    request.Currency,
+                    request.WindowStart,
+                    request.WindowEnd,
+                    asOf,
+                    request.LedgerBookId,
+                    request.EntityId,
+                    request.TenantId,
+                    request.CompanyId),
+                ct).ConfigureAwait(false);
+            production = production with
+            {
+                Events = [.. production.Events, .. settlement.Events],
+                Skipped = [.. production.Skipped, .. settlement.Skipped]
+            };
+        }
 
         var intake = production.Events.Count == 0
             ? EmptyIntake

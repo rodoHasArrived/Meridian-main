@@ -34,6 +34,7 @@ public static class LedgerInventoryAccountRoleClassifier
             return LedgerInventoryAccountRole.KnownNonLotAsset;
         var dividendKind = metadata.ActivityType is nameof(AutomatedJournalEventKind.DividendDeclared)
                 or nameof(AutomatedJournalEventKind.DividendReceived)
+                or nameof(AutomatedJournalEventKind.DividendWithholdingSettled)
             || CorporateActionTypeDescriptorCatalog.TryNormalize(metadata.ActivityType, out var action)
                 && action.LedgerPostingKind == CorporateActionLedgerPostingKind.DividendDeclaration;
         var dividendSource = metadata.LedgerView == LedgerViewKind.SecurityMaster
