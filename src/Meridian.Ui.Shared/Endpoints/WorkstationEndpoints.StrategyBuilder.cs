@@ -173,6 +173,132 @@ public static partial class WorkstationEndpoints
         .Produces<StrategyBuilderBacktestResponse>(400)
         .Produces(403)
         .Produces(501);
+
+        MapStrategyBuilderStudy(
+            group, jsonOptions, UiApiRoutes.WorkstationStrategyBuilderSweep, "RunStrategyBuilderSweep",
+            StrategyBuilderJsonContext.Default.StrategyBuilderSweepRequest,
+            StrategyBuilderJsonContext.Default.StrategyBuilderSweepResponse,
+            (service, request, ct) => service.SweepAsync(request, ct),
+            response => response.Runs is not null);
+
+        MapStrategyBuilderStudy(
+            group, jsonOptions, UiApiRoutes.WorkstationStrategyBuilderWalkForward, "RunStrategyBuilderWalkForward",
+            StrategyBuilderJsonContext.Default.StrategyBuilderWalkForwardRequest,
+            StrategyBuilderJsonContext.Default.StrategyBuilderWalkForwardResponse,
+            (service, request, ct) => service.WalkForwardAsync(request, ct),
+            response => response.Windows is not null);
+
+        MapStrategyBuilderStudy(
+            group, jsonOptions, UiApiRoutes.WorkstationStrategyBuilderCostSensitivity, "RunStrategyBuilderCostSensitivity",
+            StrategyBuilderJsonContext.Default.StrategyBuilderCostSensitivityRequest,
+            StrategyBuilderJsonContext.Default.StrategyBuilderCostSensitivityResponse,
+            (service, request, ct) => service.CostSensitivityAsync(request, ct),
+            response => response.Runs is not null);
+
+        group.MapGet(WorkstationSubroute(UiApiRoutes.WorkstationStrategyBuilderDividends), async (HttpContext context) =>
+        {
+            if (context.RequestServices.GetService<StrategyBuilderDividendStore>() is not { } store)
+                return StrategyBuilderUnavailable(jsonOptions);
+            return Results.Json(
+                await store.ListAsync(context.RequestAborted).ConfigureAwait(false),
+                StrategyBuilderJsonContext.Default.IReadOnlyListStrategyBuilderDividendSummary);
+        })
+        .WithName("GetStrategyBuilderDividends").RequireAnyPermission(UserPermission.ViewStrategies, UserPermission.ManageStrategies)
+        .Produces<IReadOnlyList<StrategyBuilderDividendSummary>>(200)
+        .Produces(501);
+
+        group.MapGet(WorkstationSubroute(UiApiRoutes.WorkstationStrategyBuilderDividendsBySymbol), async (string symbol, HttpContext context) =>
+        {
+            if (context.RequestServices.GetService<StrategyBuilderDividendStore>() is not { } store)
+                return StrategyBuilderUnavailable(jsonOptions);
+            var history = await store.GetAsync(symbol, context.RequestAborted).ConfigureAwait(false);
+            return history is null
+                ? StrategyBuilderProblem(StatusCodes.Status404NotFound, "No dividend history is recorded for that symbol.")
+                : Results.Json(history, StrategyBuilderJsonContext.Default.StrategyBuilderDividendHistory);
+        })
+        .WithName("GetStrategyBuilderDividendHistory").RequireAnyPermission(UserPermission.ViewStrategies, UserPermission.ManageStrategies)
+        .Produces<StrategyBuilderDividendHistory>(200)
+        .Produces(404)
+        .Produces(501);
+
+        group.MapPut(WorkstationSubroute(UiApiRoutes.WorkstationStrategyBuilderDividendsBySymbol), async (string symbol, HttpContext context) =>
+        {
+            if (!HasPermission(context, UserPermission.ManageStrategies))
+                return Results.StatusCode(StatusCodes.Status403Forbidden);
+            var (request, problem) = await ReadStrategyBuilderBodyAsync(context, StrategyBuilderJsonContext.Default.StrategyBuilderDividendImportRequest).ConfigureAwait(false);
+            if (request is null)
+                return problem!;
+            if (context.RequestServices.GetService<StrategyBuilderDividendStore>() is not { } store)
+                return StrategyBuilderUnavailable(jsonOptions);
+            if (!EndpointAuthorization.TryResolveActor(context, out var actor))
+                return Results.Unauthorized();
+
+            var result = await store.SaveAsync(symbol, request, actor, context.RequestAborted).ConfigureAwait(false);
+            return Results.Json(
+                result,
+                StrategyBuilderJsonContext.Default.StrategyBuilderDividendImportResult,
+                statusCode: result.History is null ? StatusCodes.Status400BadRequest : StatusCodes.Status200OK);
+        })
+        .WithName("SaveStrategyBuilderDividendHistory").RequirePermission(UserPermission.ManageStrategies)
+        .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
+        .Produces<StrategyBuilderDividendImportResult>(200)
+        .Produces<StrategyBuilderDividendImportResult>(400)
+        .Produces(403)
+        .Produces(501);
+
+        group.MapDelete(WorkstationSubroute(UiApiRoutes.WorkstationStrategyBuilderDividendsBySymbol), async (string symbol, HttpContext context) =>
+        {
+            if (!HasPermission(context, UserPermission.ManageStrategies))
+                return Results.StatusCode(StatusCodes.Status403Forbidden);
+            if (context.RequestServices.GetService<StrategyBuilderDividendStore>() is not { } store)
+                return StrategyBuilderUnavailable(jsonOptions);
+            return await store.DeleteAsync(symbol, context.RequestAborted).ConfigureAwait(false)
+                ? Results.NoContent()
+                : StrategyBuilderProblem(StatusCodes.Status404NotFound, "No dividend history is recorded for that symbol.");
+        })
+        .WithName("DeleteStrategyBuilderDividendHistory").RequirePermission(UserPermission.ManageStrategies)
+        .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
+        .Produces(204)
+        .Produces(403)
+        .Produces(404)
+        .Produces(501);
+    }
+
+    /// <summary>Maps one research study: a posted request answered from repeated in-memory backtests.</summary>
+    private static void MapStrategyBuilderStudy<TRequest, TResponse>(
+        RouteGroupBuilder group,
+        JsonSerializerOptions jsonOptions,
+        string route,
+        string name,
+        JsonTypeInfo<TRequest> requestType,
+        JsonTypeInfo<TResponse> responseType,
+        Func<StrategyBuilderResearchService, TRequest, CancellationToken, Task<TResponse>> run,
+        Func<TResponse, bool> succeeded)
+        where TRequest : class
+    {
+        group.MapPost(WorkstationSubroute(route), async (HttpContext context, CancellationToken ct) =>
+        {
+            if (!HasPermission(context, UserPermission.ManageStrategies))
+                return Results.StatusCode(StatusCodes.Status403Forbidden);
+            var (request, problem) = await ReadStrategyBuilderBodyAsync(context, requestType).ConfigureAwait(false);
+            if (request is null)
+                return problem!;
+            if (context.RequestServices.GetService<StrategyBuilderResearchService>() is not { } service)
+                return StrategyBuilderUnavailable(jsonOptions);
+
+            var response = await run(service, request, ct).ConfigureAwait(false);
+            return Results.Json(
+                response, responseType,
+                statusCode: succeeded(response) ? StatusCodes.Status200OK : StatusCodes.Status400BadRequest);
+        })
+        .WithName(name)
+        .DeclareNonMutating("Replays stored daily bars through the posted strategy definition repeatedly in memory and returns the comparison; StrategyBuilderResearchService writes nothing, records no run, and grants no trading authority.")
+        .RequirePermission(UserPermission.ManageStrategies)
+        .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
+        .Produces<TResponse>(200)
+        .Produces<TResponse>(400)
+        .Produces(403)
+        .Produces(501);
     }
 
     private static IResult StrategyBuilderUnavailable(JsonSerializerOptions jsonOptions) =>

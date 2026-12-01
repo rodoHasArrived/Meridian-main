@@ -8,6 +8,7 @@ import {
   getStrategyBuilderCatalog,
   getStrategyBuilderDefinition,
   getStrategyBuilderDefinitions,
+  getStrategyBuilderDividends,
   getStrategyBuilderExamples,
   runStrategyBuilderBacktest,
   saveStrategyBuilderDefinition,
@@ -34,6 +35,7 @@ vi.mock("@/lib/api", async () => {
     getStrategyBuilderCatalog: vi.fn(),
     getStrategyBuilderDefinition: vi.fn(),
     getStrategyBuilderDefinitions: vi.fn(),
+    getStrategyBuilderDividends: vi.fn(),
     getStrategyBuilderExamples: vi.fn(),
     readStrategyBuilderSaveConflict: actual.readStrategyBuilderSaveConflict,
     runStrategyBuilderBacktest: vi.fn(),
@@ -239,6 +241,7 @@ beforeEach(() => {
     { exampleId: "pair", title: "Pair rotation", summary: "A two-instrument spread rotation.", definition: exampleDefinition }
   ]);
   vi.mocked(getStrategyBuilderDefinitions).mockResolvedValue([savedSummary]);
+  vi.mocked(getStrategyBuilderDividends).mockResolvedValue([]);
   vi.mocked(validateStrategyBuilderDefinition).mockImplementation(async (definition) => validate(definition));
   vi.spyOn(window, "confirm").mockReturnValue(true);
 });
@@ -281,7 +284,8 @@ describe("StrategyBuilderScreen", () => {
     await waitFor(() => expect(runStrategyBuilderBacktest).toHaveBeenCalledTimes(1));
     expect(vi.mocked(runStrategyBuilderBacktest).mock.calls[0][0]).toEqual({
       definition: exampleDefinition, from: "2024-01-02", to: "2024-01-04", initialCash: 100000, maxParticipationRate: 0.1,
-      slippageBasisPoints: 5, commissionPerShare: 0.005, commissionMinimum: 1, corporateActions: "SecurityMaster"
+      slippageBasisPoints: 5, commissionPerShare: 0.005, commissionMinimum: 1, corporateActions: "SecurityMaster",
+      useStoredDividends: true
     });
 
     const results = within(await screen.findByTestId("strategy-builder-backtest-results"));

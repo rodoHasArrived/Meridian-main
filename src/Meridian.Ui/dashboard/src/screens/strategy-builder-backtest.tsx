@@ -17,7 +17,12 @@ import { Input } from "@/components/ui/input";
 import { LocalDateText } from "@/components/ui/local-date-text";
 import { formatCount, formatDecimal, formatQuantity, pluralizeCount } from "@/lib/format";
 import type { StrategyBuilderBacktestResponse, StrategyBuilderFill } from "@/types";
-import { RESEARCH_BACKTEST_NOTICE, SECURITY_MASTER_UNAVAILABLE_TITLE } from "@/screens/strategy-builder-screen.copy";
+import {
+  RESEARCH_BACKTEST_NOTICE,
+  SECURITY_MASTER_UNAVAILABLE_TITLE,
+  STUDY_RUNNING_BLOCKER,
+  USE_STORED_DIVIDENDS_HINT
+} from "@/screens/strategy-builder-screen.copy";
 import { AddButton, RowActions } from "@/screens/strategy-builder-fields";
 import type { BuilderCommand } from "@/screens/strategy-builder-screen.state";
 import {
@@ -67,7 +72,7 @@ interface BacktestPanelProps {
   onRun: () => void;
 }
 
-type ScalarField = Exclude<keyof BacktestForm, "cashEvents" | "corporateActions" | "requireSecurityMaster">;
+type ScalarField = Exclude<keyof BacktestForm, "cashEvents" | "corporateActions" | "requireSecurityMaster" | "useStoredDividends">;
 
 function FormField({ id, field, label, hint, type = "text", form, errors, onFormChange }: {
   id: string;
@@ -449,6 +454,7 @@ export function StrategyBuilderBacktestPanel({ form, formErrors, summary, busy, 
   const id = useId();
   const running = busy === "running";
   const blocker = running ? "The backtest is running."
+    : busy === "studying" ? STUDY_RUNNING_BLOCKER
     : busy !== null ? "Wait for the current request to finish."
     : summary.checking ? "Wait for the definition to be checked."
     : !summary.runnable ? "The definition is not runnable. Fix its errors first."
@@ -499,6 +505,14 @@ export function StrategyBuilderBacktestPanel({ form, formErrors, summary, busy, 
                 label="Require every instrument to be in the Security Master"
                 hint="The run is refused unless every instrument resolves."
                 onCheckedChange={(checked) => onFormChange((current) => ({ ...current, requireSecurityMaster: checked }))}
+              />
+            </div>
+            <div className="mt-3">
+              <Checkbox
+                checked={form.useStoredDividends}
+                label="Use imported dividend histories"
+                hint={USE_STORED_DIVIDENDS_HINT}
+                onCheckedChange={(checked) => onFormChange((current) => ({ ...current, useStoredDividends: checked }))}
               />
             </div>
           </fieldset>

@@ -284,10 +284,28 @@ definition model) to the workstation:
 - `StrategyBuilderJsonContext` is the API's wire format: camelCase, enums as strings, unknown
   request properties rejected. The endpoints use it for both directions instead of the host's
   serializer options.
+- `StrategyBuilderResearchService` runs studies made of repeated backtests of one definition,
+  each with the same baseline, trade ledger and data checks as a single run:
+  - **Sweep** (`/sweep`): every combination of values for the definition's named parameters
+    (at most 200), ranked by an objective. The default objective is the rule contribution, the
+    net result less the rules-off baseline.
+  - **Walk-forward** (`/walk-forward`): picks the best combination on each training period and
+    scores it on the period after it, then totals the out-of-sample results. Each period starts
+    cold, so short periods understate how often rules trade.
+  - **Cost sensitivity** (`/cost-sensitivity`): the same run at several slippage levels, with
+    the interpolated level at which the rule contribution reaches zero.
+- `StrategyBuilderDividendStore` keeps cash dividends imported per symbol from CSV (a date column
+  and an amount-per-share column) under `{dataRoot}/strategies/builder/dividends/`
+  (`/dividends`, `/dividends/{symbol}`). An import replaces the symbol's history. A backtest
+  uses it for an instrument only when the Security Master records no distributions for it and
+  the request carries no cash events for its symbol: the payments are credited as cash and feed
+  the dividend fields (`dividend_yield` and the like), so a yield comes from what was paid.
+  Cash events in the request feed those fields the same way. `useStoredDividends: false` turns
+  the lookup off.
 
-The routes are `/api/workstation/strategy/builder/{catalog,examples,validate,definitions,run-backtest}`.
-Reads need `ViewStrategies` or `ManageStrategies`; saving, deleting and running need
-`ManageStrategies`. A builder backtest is research: it records no run and grants no authority to
+The routes are `/api/workstation/strategy/builder/{catalog,examples,validate,definitions,run-backtest,sweep,walk-forward,cost-sensitivity,dividends}`.
+Reads need `ViewStrategies` or `ManageStrategies`; saving, deleting, importing dividends and
+running backtests or studies need `ManageStrategies`. A builder backtest is research: it records no run and grants no authority to
 trade.
 
 ## Execution realism and result trustworthiness
