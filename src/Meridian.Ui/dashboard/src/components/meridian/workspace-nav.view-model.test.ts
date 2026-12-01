@@ -330,6 +330,7 @@ describe("workspace nav view model", () => {
     expect(strategy?.subItems.map((item) => item.route)).toEqual([
       "/strategy",
       "/strategy/designer",
+      "/strategy/builder",
       "/strategy/covered-call",
       "/strategy/promotions",
       "/strategy/lab",
