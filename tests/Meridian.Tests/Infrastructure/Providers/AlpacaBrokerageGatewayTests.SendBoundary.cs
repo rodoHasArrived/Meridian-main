@@ -65,7 +65,9 @@ public sealed partial class AlpacaBrokerageGatewayTests
         patches.Should().Be(0);
         oms.GetExposureReservingOrders().Single().Quantity.Should().Be(10m, "the unsent amendment released its reservation");
         var retried = await oms.ModifyOrderAsync("local", new OrderModification { NewQuantity = 20m });
+        // If the retry ever fails to reach the PATCH again, say why instead of only a count.
         patches.Should().Be(1,
-            "neither the OMS nor the gateway retained the unsent attempt (retry reported: {0})", retried.ErrorMessage);
+            "neither the OMS nor the gateway retained the unsent attempt (retry: success={0}, error=\"{1}\"; first attempt error=\"{2}\"; order={3})",
+            retried.Success, retried.ErrorMessage, cancelled.ErrorMessage, oms.GetOrder("local"));
     }
 }
