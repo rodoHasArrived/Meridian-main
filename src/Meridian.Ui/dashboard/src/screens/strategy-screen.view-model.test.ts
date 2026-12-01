@@ -648,6 +648,23 @@ describe("strategy-screen view model", () => {
     expect(detail.executionAssumptions).toBe(assumptions);
   });
 
+  it("shows assumption changes and never claims identical assumptions without both runs", () => {
+    const changed = buildDiffPanel({
+      ...diff,
+      assumptionChanges: [{ key: "slippageBasisPoints", label: "Slippage", baseValue: "5 bps", targetValue: "0 bps" }]
+    });
+    const same = buildDiffPanel({ ...diff, assumptionChanges: [] });
+    const unavailable = buildDiffPanel({ ...diff, assumptionChanges: null });
+
+    expect(changed.assumptionChanges).toEqual([{ key: "slippageBasisPoints", label: "Slippage", baseValue: "5 bps", targetValue: "0 bps" }]);
+    expect(changed.assumptionSummary).toBe("1 cost and fill setting differs between the runs.");
+    expect(same.assumptionSummary).toBe("Both runs used the same cost and fill assumptions.");
+    expect(unavailable.assumptionChanges).toEqual([]);
+    expect(unavailable.assumptionSummary).toBe(
+      "Cost and fill assumptions are unavailable for at least one run, so differences cannot be shown or ruled out.");
+    expect(buildDiffPanel({ ...diff, assumptionChanges: undefined }).assumptionSummary).toBe(unavailable.assumptionSummary);
+  });
+
   it("derives accessible diff rows for position and parameter changes", () => {
     const panel = buildDiffPanel({
       ...diff,
