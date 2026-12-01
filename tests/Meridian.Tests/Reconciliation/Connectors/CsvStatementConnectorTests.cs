@@ -88,6 +88,24 @@ public sealed class CsvStatementConnectorTests : IDisposable
     }
 
     [Fact]
+    public async Task Parse_QuotedUnmappedFieldWithEmbeddedNewline_KeepsOneLogicalRecord()
+    {
+        var content = "account,symbol,quantity,price,cashAmount,activityType,tradeDate,currency,externalTransactionId,memo\n" +
+                      "FUND-A,AAPL,1,10,-10,BUY,2026-06-01,USD,T-1,\"first line\nsecond line\"\n";
+        var document = new StatementSourceDocument("embedded-newline.csv", Encoding.UTF8.GetBytes(content));
+
+        var result = await _connector.ParseAsync(document);
+
+        result.Issues.Where(issue => issue.Severity == StatementParseIssue.ErrorSeverity)
+            .Select(issue => $"{issue.Code}: {issue.Message}")
+            .Should().BeEmpty();
+        result.HasErrors.Should().BeFalse();
+        result.Records.Should().ContainSingle();
+        result.Records[0].Symbol.Should().Be("AAPL");
+        result.Issues.Should().NotContain(issue => issue.Code == "COLUMN_COUNT_MISMATCH");
+    }
+
+    [Fact]
     public async Task Parse_SemicolonDelimitedAliasHeaders_SniffsDelimiterAndMapsWithAliasConfidence()
     {
         var document = new StatementSourceDocument(
