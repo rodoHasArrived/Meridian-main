@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Globalization;
 using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
 
@@ -173,6 +174,36 @@ public sealed class ContainedProcess : IAsyncDisposable, IDisposable
         {
             return new ContainedProcessResourceSnapshot(0, 0, TimeSpan.Zero, 0, _hardLimitsApplied);
         }
+    }
+
+    /// <summary>
+    /// Describes what a resource observation measured, for limit diagnostics. On Linux it lists the
+    /// resident memory of every process in the contained tree, so a tripped limit names the process
+    /// that carried the reading. Other platforms report the aggregate snapshot only.
+    /// </summary>
+    public string DescribeResourceUsage()
+    {
+        if (OperatingSystem.IsLinux() && (_windowsJob is null || _windowsJob.IsInvalid))
+        {
+            var breakdown = new List<(int ProcessId, long ResidentBytes)>();
+            if (LinuxProcessTree.TryReadResourceSnapshot(Process.Id, out var linuxSnapshot, breakdown))
+            {
+                var processes = string.Join(
+                    ", ",
+                    breakdown.Select(entry => string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"pid {entry.ProcessId} = {entry.ResidentBytes}")));
+                return string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"{linuxSnapshot.ActiveProcessCount} process(es), {linuxSnapshot.CurrentMemoryBytes} bytes resident: {processes}");
+            }
+        }
+
+        var snapshot = GetResourceSnapshot();
+        return string.Create(
+            CultureInfo.InvariantCulture,
+            $"{snapshot.ActiveProcessCount} process(es), current {snapshot.CurrentMemoryBytes} bytes, " +
+            $"peak {snapshot.PeakMemoryBytes} bytes");
     }
 
     /// <summary>Requests termination of the complete contained child tree.</summary>
@@ -475,7 +506,8 @@ public sealed class ContainedProcess : IAsyncDisposable, IDisposable
 
         public static bool TryReadResourceSnapshot(
             int rootProcessId,
-            out ContainedProcessResourceSnapshot snapshot)
+            out ContainedProcessResourceSnapshot snapshot,
+            List<(int ProcessId, long ResidentBytes)>? breakdown = null)
         {
             snapshot = default;
             var pending = new Stack<int>();
@@ -494,7 +526,9 @@ public sealed class ContainedProcess : IAsyncDisposable, IDisposable
                 if (TryReadStat(processId, out var residentPages, out var processCpuTicks))
                 {
                     liveProcesses++;
-                    memory = SaturatingAdd(memory, SaturatingMultiply(residentPages, Environment.SystemPageSize));
+                    var residentBytes = SaturatingMultiply(residentPages, Environment.SystemPageSize);
+                    breakdown?.Add((processId, residentBytes));
+                    memory = SaturatingAdd(memory, residentBytes);
                     cpuTicks = SaturatingAdd(cpuTicks, processCpuTicks);
                 }
 

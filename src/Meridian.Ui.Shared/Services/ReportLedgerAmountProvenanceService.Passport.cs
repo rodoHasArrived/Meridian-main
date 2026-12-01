@@ -17,6 +17,46 @@ public sealed partial class ReportLedgerAmountProvenanceService
         => new(ReportIdentity(subjectId, amount.Scope, source), amount.Currency, CurrencyUnit, "calculated",
             amount.Amount == 0m, ExactValue: Exact(amount.Amount));
 
+    /// <summary>
+    /// The comparative prior-period binding for the same statement row and measure in the same retained
+    /// population, or null. Comparative rows themselves have no comparative.
+    /// </summary>
+    internal static ReportLedgerAmountBindingDto? Comparative(ReportLedgerAmountBindingDto amount,
+        ReportingLedgerPopulationSnapshot population, IReadOnlyDictionary<string, ReportAmountStatementRowDto> rows)
+    {
+        if (population.Request.StatementControl?.Comparison is not { } prior
+            || !rows.TryGetValue(amount.AmountId, out var row) || row.ComparisonPeriodId is not null)
+            return null;
+        var priorId = ReportAmountBindingBuilder.ComparativeIdentity(row, prior.PeriodId);
+        var matches = population.ReportAmounts.Where(candidate => candidate.AmountId == priorId).ToArray();
+        return matches.Length == 1 && matches[0].Currency == amount.Currency && matches[0].Scope == amount.Scope
+            ? matches[0] : null;
+    }
+
+    /// <summary>Adds the Change group from the retained comparative figure; nothing is recomputed live.</summary>
+    private static EvidencePacketDto WithRetainedChange(EvidencePacketDto packet, string runId,
+        ReportLedgerAmountBindingDto amount, ReportingLedgerPopulationSnapshot population,
+        ReportingAuthoritativeSourceCheckpoint source)
+    {
+        if (packet.LedgerAmount?.AmountPassport is not { ExactValue: not null } passport
+            || RetainedChange(runId, amount, population, source) is not { } change)
+            return packet;
+        return packet with { LedgerAmount = packet.LedgerAmount with { AmountPassport = passport with { Change = change } } };
+    }
+
+    /// <summary>The Change group for a current-period amount, or null without a retained comparative.</summary>
+    internal static AmountPassportChangeDto? RetainedChange(string runId, ReportLedgerAmountBindingDto amount,
+        ReportingLedgerPopulationSnapshot population, ReportingAuthoritativeSourceCheckpoint source)
+    {
+        if (population.Request.StatementControl?.Comparison is not { } prior
+            || Comparative(amount, population, ReportAmountBindingBuilder.DescribeStatementRows(population)) is not { } comparative)
+            return null;
+        return new AmountPassportChangeDto("retained-comparative", Exact(comparative.Amount),
+            Exact(amount.Amount - comparative.Amount), prior.PeriodId.ToString("D"), Date(prior.StartDate),
+            Date(prior.EndDate), prior.CloseSnapshotVersion, prior.CloseSnapshotHashSha256,
+            ReportIdentity($"report:{runId}:{comparative.AmountId}", comparative.Scope, source));
+    }
+
     private static EvidencePacketDto WithPassport(EvidencePacketDto packet, AmountPassportReferenceDto reference,
         ReportingAuthoritativeSourceCheckpoint source, decimal? value, IReadOnlyList<AmountPassportRecordDto> sources,
         IReadOnlyList<AmountPassportRecordDto> history, bool allContributors, bool staleSupport)

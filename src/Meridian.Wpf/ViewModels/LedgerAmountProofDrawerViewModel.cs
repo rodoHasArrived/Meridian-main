@@ -26,6 +26,7 @@ public sealed class LedgerAmountProofDrawerViewModel : BindableBase
     private string _preparerAttestationSummaryText = "Preparer evidence classification was not returned.";
     private string _accountingAttestationSummaryText = "Accounting review classification was not returned.";
     private string _passportStatusText = PassportNotIssued;
+    private string _passportChangeText = string.Empty;
     private const string PassportNotIssued = "No Number Passport reference was issued for this amount.";
     private LedgerAmountScopeDto? _scope;
     private readonly Dictionary<string, string> _artifactSubjects = new(StringComparer.Ordinal);
@@ -46,6 +47,9 @@ public sealed class LedgerAmountProofDrawerViewModel : BindableBase
     /// <summary>Number Passport verdict for the same amount, read from the shared passport route.</summary>
     public string PassportStatusText { get => _passportStatusText; private set => SetProperty(ref _passportStatusText, value); }
     public ObservableCollection<string> PassportApprovals { get; } = [];
+
+    /// <summary>Retained prior-period change for the amount; empty when the passport carries none.</summary>
+    public string PassportChangeText { get => _passportChangeText; private set => SetProperty(ref _passportChangeText, value); }
     public ObservableCollection<string> PassportReconciliations { get; } = [];
     public ObservableCollection<string> PassportGaps { get; } = [];
     public string AccountingAttestationSummaryText { get => _accountingAttestationSummaryText; private set => SetProperty(ref _accountingAttestationSummaryText, value); }
@@ -72,6 +76,7 @@ public sealed class LedgerAmountProofDrawerViewModel : BindableBase
         PassportReconciliations.Clear();
         PassportGaps.Clear();
         PassportStatusText = PassportNotIssued;
+        PassportChangeText = string.Empty;
         AccountingAttestationSummaryText = "Accounting review classification was not returned. No ordinary or independent approval is inferred.";
         PreparerAttestationSummaryText = "Preparer evidence classification was not returned. Evidence-task receipts are not financial approvals or Verified Coverage.";
         ScopeText = string.Empty;
@@ -99,7 +104,7 @@ public sealed class LedgerAmountProofDrawerViewModel : BindableBase
     public Task OpenReportAsync(ReportLedgerAmountSelection selection, CancellationToken ct = default)
         => OpenCoreAsync(new AmountProofSelection(selection.SubjectId, selection.Scope.LedgerBookId, selection.Scope.PeriodId,
             selection.Scope.FundProfileId, "report balance", selection.Amount, selection.Currency, selection.Label,
-            selection.Scope, selection.JournalEntryIds, selection.LedgerEntryIds), ct);
+            selection.Scope, selection.JournalEntryIds, selection.LedgerEntryIds, selection.Passport), ct);
 
     private async Task OpenCoreAsync(AmountProofSelection selection, CancellationToken ct)
     {
@@ -328,6 +333,12 @@ public sealed class LedgerAmountProofDrawerViewModel : BindableBase
         foreach (var approval in passport.Approvals) PassportApprovals.Add($"{approval.Label} ({approval.Kind})");
         foreach (var reconciliation in passport.Reconciliations) PassportReconciliations.Add($"{reconciliation.Label} · {reconciliation.Id}");
         foreach (var gap in passport.Gaps) PassportGaps.Add(gap);
+        PassportChangeText = passport.Change is { } change
+            && change.PriorPassport.Revision == passport.Reference.Identity.Revision
+            && change.PriorPassport.Scope == passport.Reference.Identity.Scope
+            ? $"Prior period {change.PriorStartDate} to {change.PriorEndDate}: {change.PriorExactValue}; change {change.ChangeExactValue} "
+              + $"(retained comparative, close snapshot version {change.CloseSnapshotVersion} · {change.CloseSnapshotHashSha256})"
+            : string.Empty;
         PassportStatusText = passport.EvidenceStatus switch
         {
             EvidenceStatusDto.Ready => "Ready",
@@ -434,4 +445,4 @@ public sealed class LedgerAmountProofDrawerViewModel : BindableBase
 /// <summary>An exact generated amount selected from the governed report's retained catalogue.</summary>
 public sealed record ReportLedgerAmountSelection(string SubjectId, LedgerAmountScopeDto Scope,
     decimal Amount, string Currency, string Label, IReadOnlyList<Guid> JournalEntryIds,
-    IReadOnlyList<Guid> LedgerEntryIds);
+    IReadOnlyList<Guid> LedgerEntryIds, AmountPassportReferenceDto? Passport = null);
