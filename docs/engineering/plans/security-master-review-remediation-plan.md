@@ -884,3 +884,22 @@ The owner chose to deliver it in slices, starting with domain rotation; corporat
   balances it would move are now resolved by era, and carrying values already include them.
 - Canonical-accounting paper sessions and symbol-keyed snapshots captured before this change
   (no `SecurityId`) still resolve by their captured ticker.
+
+## Priority 3 — governed onboarding for every class (started 2026-11-30)
+
+The owner chose the full slice (validated dry run, create-as-draft, browser form and economic summary)
+and decided that a new security needs independent approval only under the Institutional governance
+profile; the Standard profile keeps the direct create path for urgent onboarding. It is delivered as two
+PRs: server first, then the browser.
+
+**PR A — validated dry run and creation drafts (server).**
+- The import plan validates each create row as the create itself would and reports `Refused` rows with
+  their codes; rows repeating an earlier row of the file are `Duplicate`. The review's acceptance file
+  (10 rows, 2 duplicates, 1 bad row) plans 7 create, 2 skip and 1 refuse and writes nothing.
+- `POST /api/security-master/workbench/create` stages a creation draft; submit, approve and publish
+  govern it, and publish creates the security. Under Institutional the direct create and import routes
+  refuse (`GovernedCreationRequired`), and `import/plan?stageDrafts=true` stages one draft per valid row.
+
+**PR B — browser (next).** A schema-driven create-draft form, the plain-language economic summary on
+the review step, "Master this" and data-quality findings opening the draft or editor. WPF parity follows.
+

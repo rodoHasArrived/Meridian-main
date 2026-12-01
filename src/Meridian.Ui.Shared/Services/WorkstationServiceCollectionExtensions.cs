@@ -847,6 +847,11 @@ public static class WorkstationServiceCollectionExtensions
             Meridian.Application.SecurityMaster.ApprovedHistoricalIdentifierWindowHandler>());
         // Order=7: applies an approved identifier change (ticker rename, CUSIP change) as a primary-
         // identifier rotation through the same governed publication amender.
+        // Review Priority 3: an approved creation draft creates the security (Order 4, before every
+        // handler that needs the canonical record).
+        services.TryAddEnumerable(ServiceDescriptor.Scoped<
+            Meridian.Application.SecurityMaster.ISecurityMasterRevisionPublishedHandler,
+            Meridian.Application.SecurityMaster.ApprovedSecurityCreationHandler>());
         services.TryAddEnumerable(ServiceDescriptor.Scoped<
             Meridian.Application.SecurityMaster.ISecurityMasterRevisionPublishedHandler,
             Meridian.Application.SecurityMaster.ApprovedIdentifierChangeHandler>());
