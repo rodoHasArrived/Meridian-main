@@ -908,3 +908,21 @@ PRs: server first, then the browser.
   coupon field preselected.
 - WPF parity follows.
 
+## Priority 4 — corrections are routed and their consumers known (started 2026-12-01)
+
+The review endorses the #3662 plan's Phases 3–4 (transactional outbox and lineage) as already planned
+there; they stay in that plan, and lineage waits on the D-LIN decision. The review's own addition is C3,
+a receipt-diff preview, delivered first.
+
+**PR 1 — bond cash-flow receipt diff (C3).**
+- `SecurityCashFlowReceiptDiffCalculator.Compare` compares an impact receipt's retained Before and After
+  calculations per payment date: old and new interest and principal, their deltas, the change kind, and
+  whether the date was already paid at the receipt's economic date. It is derived on read; the receipt
+  and its digest are unchanged.
+- It refuses, with a status and reason and no periods, for a non-bond, a missing or blocked side, or a
+  `MarketInputsDiffer` receipt, so no zero delta is implied.
+- `GET /api/security-master/impact-previews/{receiptId}/cash-flow-diff` serves it under the receipt
+  route's scope and permissions, and the browser impact panel shows it as a table.
+- Acceptance: a quarterly bond corrected from 5.00% to 5.25% shows every coupon date changed from
+  12,500.00 to 13,125.00 and no principal change; identical terms show every date unchanged.
+- WPF parity follows; the comparison is a shared contract the desktop can consume.

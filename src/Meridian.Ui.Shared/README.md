@@ -54,6 +54,9 @@ stores are present; otherwise the endpoints report the service unavailable.
 Tenant-scoped endpoints create a retained Security Master impact receipt for a draft or submitted
 revision (`POST /api/security-master/{securityId}/revisions/{revisionId}/impact-preview`, Modify
 permission) and read one back by content hash (`GET /api/security-master/impact-previews/{receiptId}`).
+`GET /api/security-master/impact-previews/{receiptId}/cash-flow-diff` reads the same retained receipt
+through the same scope and permissions and returns its read-only per-payment-date bond comparison
+(`SecurityCashFlowReceiptDiff`).
 The scope comes from the authenticated workstation tenant/company through
 `WorkstationImpactScopeAccessor`; refusals surface as typed `Impact*` problem responses. Receipts
 are stored under the workstation data directory, separated by scope.

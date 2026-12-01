@@ -53,7 +53,7 @@
 
   <ItemGroup Label="ASP.NET Core">
     <PackageVersion Include="Microsoft.AspNetCore.OpenApi" Version="10.0.15" />
-    <PackageVersion Include="Swashbuckle.AspNetCore" Version="10.2.3" />
+    <PackageVersion Include="Swashbuckle.AspNetCore" Version="10.3.1" />
   </ItemGroup>
 
   <ItemGroup Label="Logging - Serilog">
@@ -99,12 +99,12 @@
   </ItemGroup>
 
   <ItemGroup Label="System Libraries">
-    <PackageVersion Include="SSH.NET" Version="2026.0.0" />
-    <PackageVersion Include="System.Threading.Channels" Version="10.0.5" />
+    <PackageVersion Include="SSH.NET" Version="2026.0.1" />
+    <PackageVersion Include="System.Threading.Channels" Version="10.0.15" />
     <PackageVersion Include="System.IO.Pipelines" Version="10.0.7" />
     <PackageVersion Include="System.IO.Compression" Version="4.3.0" />
     <PackageVersion Include="System.Net.WebSockets.Client" Version="4.3.2" />
-    <PackageVersion Include="System.Net.Http.Json" Version="10.0.5" />
+    <PackageVersion Include="System.Net.Http.Json" Version="10.0.15" />
     <PackageVersion Include="System.Reactive" Version="7.0.0" />
     <PackageVersion Include="System.Security.Cryptography.ProtectedData" Version="9.0.23" />
   </ItemGroup>
@@ -191,10 +191,10 @@
     
     <!-- System.Drawing.Common: Fix GHSA-rxg9-xrhp-64gj (Critical) - CVE-2021-24112 RCE 
          Fixed in 4.7.2+ and 5.0.3+ -->
-    <PackageVersion Include="System.Drawing.Common" Version="8.0.11" />
+    <PackageVersion Include="System.Drawing.Common" Version="8.0.34" />
     
     <!-- System.Net.Http.WinHttpHandler: Fix GHSA-6xh7-4v2w-36q6 (High) - CVE-2017-0247 -->
-    <PackageVersion Include="System.Net.Http.WinHttpHandler" Version="8.0.0" />
+    <PackageVersion Include="System.Net.Http.WinHttpHandler" Version="8.0.3" />
     
     <!-- System.Net.Security: Fix GHSA-ch6p-4jcm-h8vh, GHSA-6xh7-4v2w-36q6, GHSA-qhqf-ghgh-x2m4, GHSA-j8f4-2w4p-mhjc
          Multiple CVEs fixed in 4.3.1+. Using 4.3.2 for compatibility with .NET Framework dependencies -->
@@ -210,11 +210,11 @@
     
     <!-- System.Formats.Asn1: Fix GHSA-447r-wph3-92pm (High) - CVE-2024-38095
          Fixed in 6.0.1+ for .NET 6, 8.0.1+ for .NET 8 -->
-    <PackageVersion Include="System.Formats.Asn1" Version="8.0.1" />
+    <PackageVersion Include="System.Formats.Asn1" Version="8.0.2" />
     
     <!-- System.Security.Cryptography.Pkcs: Fix GHSA-555c-2p6r-68mm (High) - CVE-2023-29331 DoS
          Fixed in 6.0.3+ for .NET 6, 7.0.2+ for .NET 7 -->
-    <PackageVersion Include="System.Security.Cryptography.Pkcs" Version="8.0.1" />
+    <PackageVersion Include="System.Security.Cryptography.Pkcs" Version="8.0.2" />
     
     <!-- System.Text.RegularExpressions: Fix GHSA-cmhx-cq75-c4mj (High) - ReDoS (CVE-2019-0820)
          Transitive dependency from several packages resolving to 4.3.0.
@@ -234,11 +234,11 @@
     <!-- Microsoft.IdentityModel.JsonWebTokens / System.IdentityModel.Tokens.Jwt:
          Fix GHSA-59j7-ghrg-fj52 (Moderate) - DoS from transitive Microsoft.Data.SqlClient 4.0.5.
          Fixed in 6.34.0+ on the 6.x line. Pin the related IdentityModel family together. -->
-    <PackageVersion Include="Microsoft.IdentityModel.JsonWebTokens" Version="6.35.0" />
-    <PackageVersion Include="Microsoft.IdentityModel.Logging" Version="6.35.0" />
-    <PackageVersion Include="Microsoft.IdentityModel.Protocols" Version="6.35.0" />
-    <PackageVersion Include="Microsoft.IdentityModel.Protocols.OpenIdConnect" Version="6.35.0" />
-    <PackageVersion Include="Microsoft.IdentityModel.Tokens" Version="6.35.0" />
-    <PackageVersion Include="System.IdentityModel.Tokens.Jwt" Version="6.35.0" />
+    <PackageVersion Include="Microsoft.IdentityModel.JsonWebTokens" Version="6.36.0" />
+    <PackageVersion Include="Microsoft.IdentityModel.Logging" Version="6.36.0" />
+    <PackageVersion Include="Microsoft.IdentityModel.Protocols" Version="6.36.0" />
+    <PackageVersion Include="Microsoft.IdentityModel.Protocols.OpenIdConnect" Version="6.36.0" />
+    <PackageVersion Include="Microsoft.IdentityModel.Tokens" Version="6.36.0" />
+    <PackageVersion Include="System.IdentityModel.Tokens.Jwt" Version="6.36.0" />
   </ItemGroup>
 </Project>
