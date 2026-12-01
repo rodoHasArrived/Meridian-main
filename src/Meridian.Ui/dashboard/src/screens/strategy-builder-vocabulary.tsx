@@ -50,6 +50,7 @@ export function StrategyBuilderVocabulary({ catalog, error, focusedExpression, o
           {groups.map((group) => (
             <section key={group.id} aria-label={group.title}>
               <h4 className="mb-1 text-xs font-semibold text-muted-foreground">{group.title}</h4>
+              {group.note ? <p className="mb-1 text-xs leading-5 text-muted-foreground">{group.note}</p> : null}
               <ul className="space-y-1">
                 {group.entries.map((entry) => (
                   <li key={entry.id}>

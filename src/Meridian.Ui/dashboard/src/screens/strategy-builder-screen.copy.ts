@@ -25,3 +25,8 @@ export const ID_TAKEN_DETAIL =
 export const NO_EXPRESSION_FOCUS_HINT = "Click into an expression field first, then choose an entry to insert it at the cursor.";
 
 export const DEFINITION_ID_RULE = "Use lower-case letters, digits and hyphens, at most 64 characters.";
+
+export const SECURITY_MASTER_UNAVAILABLE_TITLE = "The Security Master is not available";
+
+export const SECURITY_MASTER_UNAVAILABLE_DETAIL =
+  "Instruments are not being checked against it, and no recorded terms or dividends are available. Expressions that read recorded values have nothing to read, and a backtest applies only the cash events you enter.";

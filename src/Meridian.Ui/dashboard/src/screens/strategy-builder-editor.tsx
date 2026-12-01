@@ -1,8 +1,11 @@
 // The Strategy Builder form: one section per part of the definition model. Sections only lay out
 // fields; values, edits and findings all flow through the path-addressed field primitives.
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { Callout } from "@/components/ui/callout";
+import { InstrumentReferenceCard, InstrumentSymbolField } from "@/screens/strategy-builder-instruments";
+import { SECURITY_MASTER_UNAVAILABLE_DETAIL, SECURITY_MASTER_UNAVAILABLE_TITLE } from "@/screens/strategy-builder-screen.copy";
 import { pluralizeCount } from "@/lib/format";
 import {
   CheckboxField,
@@ -134,12 +137,18 @@ function BasicsSection({ counts }: SectionProps) {
 }
 
 function InstrumentsSection({ counts }: SectionProps) {
-  const { definition } = useBuilderEditor();
+  const { definition, securityMasterUnavailable } = useBuilderEditor();
   const list = useList("instruments");
   const rows = definition.instruments;
+  // Search refused for lack of permission is refused for every row, so it is said once, here.
+  const [searchBlocked, setSearchBlocked] = useState<string | null>(null);
   return (
     <Section id="instruments" counts={counts}
-      description="The symbols the strategy trades. Expressions read them by alias, such as A.close, and read a constant as A.constantName.">
+      description="The symbols the strategy trades. Expressions read them by alias, such as A.close. A constant typed here is read as A.constantName and overrides a value of the same name recorded in the Security Master. A recorded date is read as A.days_to_name: calendar days until it, negative once passed. Dividend fields never look ahead.">
+      {securityMasterUnavailable ? (
+        <Callout tone="warning" title={SECURITY_MASTER_UNAVAILABLE_TITLE}>{SECURITY_MASTER_UNAVAILABLE_DETAIL}</Callout>
+      ) : null}
+      {searchBlocked ? <p role="status" className="text-sm text-muted-foreground">{searchBlocked}</p> : null}
       <RowList path="instruments" title="Declared instruments" addLabel="Add instrument" empty="No instruments yet."
         onAdd={() => list.add(createInstrument())}>
         {rows.map((_, index) => {
@@ -150,9 +159,11 @@ function InstrumentsSection({ counts }: SectionProps) {
               actions={<RowActions subject={`instrument ${index + 1}`} onRemove={() => list.remove(index)} />}>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <TextField path={`${path}.alias`} label="Alias" context={context} placeholder="A" />
-                <TextField path={`${path}.symbol`} label="Symbol" context={context} placeholder="SPY" />
+                <InstrumentSymbolField index={index} context={context} searchBlocked={searchBlocked !== null} onSearchBlocked={setSearchBlocked} />
               </div>
+              <InstrumentReferenceCard index={index} />
               <NameValueRows mapPath={`${path}.constants`} title="Constants" addLabel="Add constant" prefix="constant"
+                description="Optional. A constant with the same name as a recorded value replaces it for this definition."
                 subject={`${context} constant`} empty="No constants." />
             </Row>
           );

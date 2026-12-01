@@ -39,8 +39,14 @@ export function StrategyBuilderScreen() {
     aliases: builder.aliases,
     setField: builder.setField,
     editStructure: builder.editStructure,
-    noteExpressionFocus: builder.noteExpressionFocus
-  }), [builder.aliases, builder.definition, builder.diagnostics, builder.editStructure, builder.noteExpressionFocus, builder.setField]);
+    noteExpressionFocus: builder.noteExpressionFocus,
+    insertExpressionText: builder.insertExpressionText,
+    instrumentCards: builder.instrumentCards,
+    securityMasterUnavailable: builder.securityMasterUnavailable
+  }), [
+    builder.aliases, builder.definition, builder.diagnostics, builder.editStructure, builder.insertExpressionText,
+    builder.instrumentCards, builder.noteExpressionFocus, builder.securityMasterUnavailable, builder.setField
+  ]);
 
   return (
     <div className="min-w-0 space-y-6" data-testid="strategy-builder-screen">
