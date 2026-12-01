@@ -36,7 +36,7 @@ Binding does not grant posting authority or infer short-sale tax character.
 ## Strategy definitions
 
 `Strategies/Composed` runs a strategy described as data. A `StrategyDefinition` names the
-instruments, derives daily series from them, and lists rules that open and close trades;
+instruments, derives daily series from them, and lists what acts on those series;
 `ComposedStrategy` compiles and runs it, and `StrategyDefinitionJson` reads and writes it as JSON.
 
 ```json
@@ -44,9 +44,7 @@ instruments, derives daily series from them, and lists rules that open and close
   "name": "Dip buyer",
   "instruments": [ { "alias": "X", "symbol": "XYZ" } ],
   "parameters": { "lookback": 20 },
-  "series": [
-    { "name": "z", "expression": "zscore(X.close, lookback, lookback)" }
-  ],
+  "series": [ { "name": "z", "expression": "zscore(X.close, lookback, lookback)" } ],
   "rules": [ {
     "name": "buy_dip",
     "entry": "z < -2",
@@ -58,33 +56,56 @@ instruments, derives daily series from them, and lists rules that open and close
       { "reason": "time", "when": "holding_days >= 10" },
       { "reason": "stop", "when": "trade_return <= -0.05" }
     ]
-  } ]
+  } ],
+  "halts": [ { "reason": "daily_loss", "when": "daily_return < -0.015", "resumeAfterDays": 1 } ]
 }
 ```
 
-- **Instruments** carry an alias and optional constants, read as `A.close`, `A.volume`,
-  `A.dollar_volume`, `A.traded`, `A.position_value`, `A.coupon`, and so on.
-- **Series** are evaluated once per trading day, in order. Rolling functions (`mean`, `stdev`,
-  `zscore`, `median`, `sum`, `highest`, `lowest`, `count`, `lag`) are allowed only here, so every
-  window advances exactly one observation per day.
-- **Rules** have an entry condition, ordered filters with a journalled reason, a dollar size, legs
-  to buy or sell, and ordered exit conditions that may read `holding_days` and `trade_return`. A
-  rule with both sell and buy legs is a self-funding rotation.
-- **Base allocations** are long-held positions bought once before any rule trades.
-- **Missing data**: a value that cannot be computed is missing, never triggers an entry or exit,
-  and never satisfies a filter. Prices carry forward for `data.maxStaleDays`; a longer gap
-  discards every rolling window.
-- `Journal` holds every series value and every decision (entered, exited, or blocked and why) for
-  each trading day.
-- The full grammar is documented on `StrategyExpression`. A definition that cannot run is refused
-  when the strategy is constructed, with a message naming the element at fault.
+What a definition can contain:
 
-Limits: daily bars only, long-only (sell legs are capped at shares held), market orders decided at
-the close and filled from the next bar, and no option legs.
-`StrategyDefinitionExamples.PreferredPairRotation()` expresses the rotation below as a definition;
-tests hold it to the same orders and fills as the hand-written class. In QuantScript, run one with
-`Backtest.UseStrategy(new ComposedStrategy(StrategyDefinitionJson.Parse(json)))`. Definitions are
-not yet connected to the Strategy Designer or to paper and live promotion.
+- **Instruments** with an alias and optional constants, read as `A.close`, `A.dollar_volume`,
+  `A.traded`, `A.position_value`, `A.coupon`.
+- **Parameters**: named numbers usable in any expression.
+- **Series**: daily values evaluated in order. Functions that remember earlier days (rolling
+  statistics, indicators) are allowed only here, so each advances exactly once per trading day.
+- **Base allocations**: long-held positions bought once before anything else trades.
+- **Trade rules**: an entry condition, ordered filters with a journalled reason, a dollar size,
+  buy and sell legs, ordered exits that may read `holding_days` and `trade_return`, a cooldown,
+  and market or limit order styles. A rule with a sell leg and a buy leg is a self-funding
+  rotation.
+- **Rebalances**: target weights (each an expression) applied when a condition holds, no more
+  often than an interval, ignoring differences inside a tolerance.
+- **Halts**: conditions such as a daily loss or drawdown limit that stop new positions for a
+  number of days or for the rest of the run, optionally closing open trades.
+- `allowShort` lets a sell leg open a short that the trade's exit buys back.
+
+How it is put together:
+
+| Piece | Role |
+| --- | --- |
+| `StrategyExtensions` | The vocabulary: functions, instrument fields, variables. `CreateDefault()` holds the built-ins; `Register(...)` adds more without touching the engine. |
+| `ScalarStrategyFunction` / `StatefulStrategyFunction` | The two kinds of function. A stateful one supplies an `IStatefulStrategyFunctionInstance` per place it is written. |
+| `StrategyExpression` | Grammar and binding. `if`, `coalesce`, `is_null` and the operators are the only fixed parts. |
+| `StrategyDefinitionValidator` | Returns every error and warning with a path such as `rules[0].exits[1].when`, without running anything. |
+| `StrategyBuilderCatalog` | Describes the vocabulary as data for a builder UI. |
+| `ComposedStrategy` | The runtime. `Journal` records every series value and decision per trading day; `JournalToCsv()` exports it. |
+
+Built-in functions include `mean`, `stdev`, `zscore`, `median`, `sum`, `highest`, `lowest`,
+`count`, `percent_rank`, `slope`, `half_life`, `lag`, `change`, `pct_change`, `corr`, `beta`, `ema`,
+`rsi`, `atr`, `cross_above`, `cross_below`, `days_since`, and common math. Variables include
+`portfolio_value`, `cash`, `daily_return`, `drawdown`, and calendar parts.
+
+A value that cannot be computed is missing: it never triggers an entry or exit and never
+satisfies a filter. Prices carry forward for `data.maxStaleDays`; a longer gap discards every
+rolling window.
+
+Limits: daily bars only, market or limit orders decided at the close and filled from the next
+bar, and no option legs. `StrategyDefinitionExamples` holds three starting points; tests hold the
+preferred rotation definition to the same orders and fills as the hand-written class below.
+
+The workstation exposes definitions through `src/Meridian.Backtesting/StrategyBuilder`
+(scoped storage and research backtests) and the `/api/workstation/strategy/builder/*` routes.
+Definitions are research artifacts: they are not connected to paper or live promotion.
 
 ## Preferred pair rotation
 

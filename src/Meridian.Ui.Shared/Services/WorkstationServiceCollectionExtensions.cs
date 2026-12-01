@@ -1739,6 +1739,11 @@ public static class WorkstationServiceCollectionExtensions
         // ISecurityMasterQueryService the extension resolves.
         services.AddMeridianBacktesting();
 
+        services.TryAddSingleton(sp => new Meridian.Backtesting.StrategyBuilder.StrategyDefinitionStore(ResolveConfigDataRoot(sp)));
+        services.TryAddSingleton(sp => new Meridian.Backtesting.StrategyBuilder.StrategyBuilderBacktestService(
+            sp.GetRequiredService<Func<BacktestRequest, BacktestEngine>>(),
+            ResolveConfigDataRoot(sp)));
+
         services.TryAddSingleton<CoveredCallBacktestService>(sp => new CoveredCallBacktestService(
             engineFactory: sp.GetRequiredService<Func<BacktestRequest, BacktestEngine>>(),
             chainFactory: sp.GetRequiredService<ICoveredCallChainProviderFactory>(),

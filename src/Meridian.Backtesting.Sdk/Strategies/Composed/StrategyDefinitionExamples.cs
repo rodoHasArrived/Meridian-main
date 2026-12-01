@@ -104,4 +104,68 @@ public static class StrategyDefinitionExamples
             MaxOpenTrades = 1
         };
     }
+
+    /// <summary>
+    /// One instrument, bought when its close is far below its recent mean and sold when it
+    /// reverts, after a time limit, or at a loss limit.
+    /// </summary>
+    public static StrategyDefinition MeanReversionDip(string symbol = "SPY") => new()
+    {
+        Name = $"Mean reversion {symbol.Trim().ToUpperInvariant()}",
+        Description = "Buys a close more than two deviations below its 20-day mean.",
+        Instruments = [new() { Alias = "X", Symbol = symbol }],
+        Parameters = new Dictionary<string, double>
+        {
+            ["lookback"] = 20,
+            ["entry_z"] = 2,
+            ["max_hold_days"] = 10,
+            ["stop_loss"] = 0.05
+        },
+        Series = [new() { Name = "z", Expression = "zscore(X.close, lookback, lookback)" }],
+        Rules =
+        [
+            new()
+            {
+                Name = "buy_dip",
+                Entry = "z < -entry_z",
+                Filters = [new() { Reason = "no_volume", Require = "X.traded" }],
+                Notional = "0.5 * portfolio_value",
+                Legs = [new() { Instrument = "X", Side = TradeLegSide.Buy }],
+                Exits =
+                [
+                    new() { Reason = "reverted", When = "z > 0" },
+                    new() { Reason = "time", When = "holding_days >= max_hold_days" },
+                    new() { Reason = "stop", When = "trade_return <= -stop_loss" }
+                ]
+            }
+        ]
+    };
+
+    /// <summary>
+    /// Holds a risk asset while it trades above its long average and a defensive asset
+    /// otherwise, rebalancing on an interval, and stops adding risk in a deep drawdown.
+    /// </summary>
+    public static StrategyDefinition TrendAllocation(string riskSymbol = "SPY", string defensiveSymbol = "TLT") => new()
+    {
+        Name = $"Trend allocation {riskSymbol.Trim().ToUpperInvariant()}/{defensiveSymbol.Trim().ToUpperInvariant()}",
+        Description = "Risk asset above its 100-day average, defensive asset below it.",
+        Instruments = [new() { Alias = "R", Symbol = riskSymbol }, new() { Alias = "D", Symbol = defensiveSymbol }],
+        Parameters = new Dictionary<string, double> { ["trend_days"] = 100, ["invested"] = 0.95, ["max_drawdown"] = 0.2 },
+        Series = [new() { Name = "uptrend", Expression = "R.close > mean(R.close, trend_days, trend_days)" }],
+        Rebalances =
+        [
+            new()
+            {
+                Name = "weekly",
+                EveryDays = 5,
+                Targets =
+                [
+                    new() { Instrument = "R", Weight = "if(uptrend, invested, 0)" },
+                    new() { Instrument = "D", Weight = "if(uptrend, 0, invested)" }
+                ],
+                Tolerance = 0.02m
+            }
+        ],
+        Halts = [new() { Reason = "drawdown", When = "drawdown < -max_drawdown", ResumeAfterDays = 20 }]
+    };
 }

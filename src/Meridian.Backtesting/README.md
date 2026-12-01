@@ -239,6 +239,28 @@ strategy formulation and validation are planned under `W13-STRAT-001`, with shar
 tracked by `PRD-106`; the scope decision does not close these implementation or acceptance gaps.
 See the [expanded objectives](../../docs/product/implementation-todo-list.md#expanded-strategy-and-order-management-objectives).
 
+### Strategy builder
+
+`StrategyBuilder/` serves strategies described as data (see the Backtesting SDK README for the
+definition model) to the workstation:
+
+- `StrategyDefinitionStore` keeps one JSON file per definition under
+  `{dataRoot}/strategies/builder/`, partitioned by a hash of tenant and company. A revision is
+  the hash of the definition; overwriting or deleting needs the revision the change started
+  from, so a concurrent edit is refused rather than lost. Drafts with errors can be saved.
+- `StrategyBuilderBacktestService` validates a definition, replays stored daily bars through
+  `ComposedStrategy`, and returns a summary, the equity curve, fills, and the journal of
+  decisions. Supplying cash events (preferred dividends, for example) runs on unadjusted prices
+  so income is not counted twice. A symbol with no stored bars is reported by name.
+- `StrategyBuilderJsonContext` is the API's wire format: camelCase, enums as strings, unknown
+  request properties rejected. The endpoints use it for both directions instead of the host's
+  serializer options.
+
+The routes are `/api/workstation/strategy/builder/{catalog,examples,validate,definitions,run-backtest}`.
+Reads need `ViewStrategies` or `ManageStrategies`; saving, deleting and running need
+`ManageStrategies`. A builder backtest is research: it records no run and grants no authority to
+trade.
+
 ## Execution realism and result trustworthiness
 
 - `SecurityMasterBacktestAssetEventSource` connects the existing provider ingest/proposal pipeline

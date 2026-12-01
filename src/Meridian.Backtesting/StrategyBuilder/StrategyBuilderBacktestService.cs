@@ -1,0 +1,156 @@
+using Meridian.Backtesting.Engine;
+using Meridian.Backtesting.Sdk;
+using Meridian.Backtesting.Sdk.Strategies.Composed;
+
+namespace Meridian.Backtesting.StrategyBuilder;
+
+/// <summary>Backtests strategy definitions over the daily bars stored under the data root.</summary>
+/// <remarks>
+/// This is research: it reads stored market data and returns a result, and grants no authority
+/// to trade. Promotion to paper or live remains the governed Strategy Designer path.
+/// </remarks>
+public sealed class StrategyBuilderBacktestService(Func<BacktestRequest, BacktestEngine> engineFactory, string dataRoot)
+{
+    /// <summary>Longest window a single request may cover.</summary>
+    public const int MaxYears = 40;
+
+    /// <summary>Most fills returned in one response; the summary still counts them all.</summary>
+    public const int MaxReturnedFills = 5_000;
+
+    /// <summary>Starter definitions offered by the builder.</summary>
+    public static IReadOnlyList<StrategyBuilderExample> Examples { get; } =
+    [
+        new(
+            "preferred-pair-rotation",
+            "Preferred pair rotation",
+            "Holds two preferred shares of one issuer and rotates into whichever has the abnormally high yield, using a rolling z-score of their yield spread, deviation filters, a time stop, a stop loss, and sizing capped by the thinner leg's liquidity.",
+            StrategyDefinitionExamples.PreferredPairRotation()),
+        new(
+            "mean-reversion-dip",
+            "Single-instrument mean reversion",
+            "Buys one instrument when its close is more than two deviations below its 20-day mean, and exits on reversion, after ten days, or at a 5% loss.",
+            StrategyDefinitionExamples.MeanReversionDip()),
+        new(
+            "trend-allocation",
+            "Trend-following allocation",
+            "Holds a risk asset while it is above its 100-day average and a defensive asset otherwise, rebalancing weekly, with a drawdown halt.",
+            StrategyDefinitionExamples.TrendAllocation())
+    ];
+
+    /// <summary>Runs <paramref name="request"/> and returns its result, or the reason it could not run.</summary>
+    public async Task<StrategyBuilderBacktestResponse> RunAsync(StrategyBuilderBacktestRequest request, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (request.Definition is null)
+            return Refused(new StrategyBuilderValidation(false, []), "A strategy definition is required.");
+
+        var validation = StrategyBuilderValidation.Of(request.Definition);
+        if (!validation.IsRunnable)
+            return new StrategyBuilderBacktestResponse(validation, Error: "The definition has errors and cannot be run.");
+
+        if (RequestError(request) is { } requestError)
+            return Refused(validation, requestError);
+
+        var strategy = new ComposedStrategy(request.Definition);
+        var cashEvents = (request.CashEvents ?? [])
+            .Select(cashEvent => new AssetEvent(
+                new DateTimeOffset(cashEvent.Date.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc)),
+                cashEvent.Symbol.Trim().ToUpperInvariant(),
+                AssetEventType.Dividend,
+                CashPerShare: cashEvent.CashPerShare,
+                Description: "Strategy builder cash event"))
+            .ToArray();
+
+        var engineRequest = new BacktestRequest(
+            request.From,
+            request.To,
+            Symbols: strategy.Symbols,
+            InitialCash: request.InitialCash,
+            DataRoot: dataRoot,
+            AssetEvents: cashEvents.Length > 0 ? cashEvents : null,
+            SlippageBasisPoints: request.SlippageBasisPoints,
+            CommissionKind: request.CommissionPerShare > 0m ? BacktestCommissionKind.PerShare : BacktestCommissionKind.Free,
+            CommissionRate: request.CommissionPerShare,
+            CommissionMinimum: request.CommissionMinimum,
+            // Cash events are only correct against unadjusted prices: adjusted prices already
+            // contain the payments, and applying both would count the income twice.
+            AdjustForCorporateActions: cashEvents.Length == 0,
+            MaxParticipationRate: request.MaxParticipationRate,
+            // Thin instruments have multi-day gaps; a gap is not a delisting.
+            DelistingPolicy: DelistingPolicy.Hold);
+
+        BacktestResult result;
+        try
+        {
+            result = await engineFactory(engineRequest).RunAsync(engineRequest, strategy, ct: ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or InvalidDataException or IOException)
+        {
+            return Refused(validation, $"The backtest could not run: {ex.Message}");
+        }
+
+        var missing = strategy.Symbols.Where(symbol => !result.Universe.Contains(symbol)).ToArray();
+        if (missing.Length > 0)
+        {
+            return Refused(validation,
+                $"No stored daily bars for {string.Join(", ", missing)} between {request.From:yyyy-MM-dd} and {request.To:yyyy-MM-dd}. " +
+                "Backfill them or import them with --import-bars-csv.");
+        }
+
+        var warnings = new List<string>(result.EngineMetadata?.CoverageWarnings ?? []);
+        if (result.Fills.Count > MaxReturnedFills)
+            warnings.Add($"Only the first {MaxReturnedFills} of {result.Fills.Count} fills are listed.");
+        if (cashEvents.Length == 0)
+            warnings.Add("No cash events were supplied, so prices are adjusted for corporate actions where adjustment data exists; yield-based series read adjusted prices.");
+
+        var metrics = result.Metrics;
+        var summary = new StrategyBuilderBacktestSummary(
+            metrics.InitialCapital,
+            metrics.FinalEquity,
+            metrics.NetPnl,
+            metrics.TotalReturn,
+            metrics.AnnualizedReturn,
+            Finite(metrics.SharpeRatio),
+            metrics.MaxDrawdownPercent,
+            metrics.TotalTrades,
+            Finite(metrics.WinRate),
+            metrics.TotalCommissions,
+            result.CashFlows.OfType<AssetEventCashFlow>().Sum(flow => flow.Amount),
+            result.Fills.Count,
+            strategy.Journal.Count);
+
+        return new StrategyBuilderBacktestResponse(
+            validation,
+            summary,
+            [.. result.Snapshots.Select(snapshot => new StrategyBuilderEquityPoint(snapshot.Date, snapshot.TotalEquity))],
+            [.. result.Fills.Take(MaxReturnedFills).Select(fill => new StrategyBuilderFill(
+                DateOnly.FromDateTime(fill.FilledAt.UtcDateTime), fill.Symbol, fill.FilledQuantity, fill.FillPrice, fill.Commission))],
+            [.. strategy.Journal.Where(row => row.Events.Count > 0)],
+            [.. request.Definition.Series.Select(series => series.Name)],
+            warnings);
+    }
+
+    private static string? RequestError(StrategyBuilderBacktestRequest request)
+    {
+        if (request.To < request.From)
+            return "The end date is before the start date.";
+        if (request.To.DayNumber - request.From.DayNumber > MaxYears * 366)
+            return $"The window is longer than {MaxYears} years.";
+        if (request.InitialCash <= 0m)
+            return "Initial cash must be positive.";
+        if (request.MaxParticipationRate is < 0m or > 1m)
+            return "The participation rate must be between 0 and 1.";
+        if (request.SlippageBasisPoints is < 0m or > 1_000m)
+            return "Slippage must be between 0 and 1000 basis points.";
+        if (request.CommissionPerShare < 0m || request.CommissionMinimum < 0m)
+            return "Commissions cannot be negative.";
+        if ((request.CashEvents ?? []).Any(cashEvent => string.IsNullOrWhiteSpace(cashEvent.Symbol) || cashEvent.CashPerShare == 0m))
+            return "Every cash event needs a symbol and a non-zero amount per share.";
+        return null;
+    }
+
+    private static StrategyBuilderBacktestResponse Refused(StrategyBuilderValidation validation, string error) =>
+        new(validation, Error: error);
+
+    private static double? Finite(double value) => double.IsFinite(value) ? value : null;
+}
