@@ -132,6 +132,10 @@ internal static class CommandServiceRegistration
         services.AddSingleton<ICliCommand>(sp => new PackageCommands(
             sp.GetRequiredService<AppConfig>(),
             sp.GetRequiredService<ILogger>()));
+        services.AddSingleton<ICliCommand>(sp => new BarImportCommand(
+            sp.GetRequiredService<AppConfig>(),
+            sp.GetRequiredService<ILogger>(),
+            sp.GetService<StorageCatalogService>()));
         services.AddSingleton<ICliCommand>(sp => new EtlCommands(
             sp.GetRequiredService<CommandServicePaths>().ConfigPath,
             sp.GetRequiredService<ILogger>()));
