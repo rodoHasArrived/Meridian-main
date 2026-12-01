@@ -12,8 +12,9 @@ public sealed partial class AtomicTaxLotJournalStoreTests
     [Trait("Category", "Integration")]
     public async Task CorporateActionSuccessors_SeparateDeferralRegardlessOfCarryOrSaleDate_RefusesWithoutAnyWrite()
     {
-        foreach (var (carryOffset, saleOffset) in new[] { (-1, -1), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 1) })
+        await IndependentLedgerScenarios.RunAsync(new[] { (-1, -1), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 1) }, async values =>
         {
+            var (carryOffset, saleOffset) = values;
             await using var fixture = await AmortFixture.CreateAsync(premium: true);
             var command = await SuccessorCommandAsync(fixture, advanceRefunding: true);
             var carry = SuccessorCarry(fixture, fixture.Lot,
@@ -26,7 +27,7 @@ public sealed partial class AtomicTaxLotJournalStoreTests
             await AssertSuccessorUnchangedAsync(fixture, command);
             (await fixture.Store.ListWashSaleDeferralsAsync(fixture.BookId, DateOnly.MinValue, DateOnly.MaxValue))
                 .Should().ContainSingle().Which.Should().BeEquivalentTo(carry);
-        }
+        });
     }
 
     [LedgerDatabaseFact]
