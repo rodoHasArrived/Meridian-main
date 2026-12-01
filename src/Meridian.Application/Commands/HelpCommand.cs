@@ -531,6 +531,7 @@ MODES:
     --package               Create a portable data package
     ledger -f <file> <report> Read a Ledger-compatible journal and run a report
     --import-package <path> Import a package into storage
+    --import-bars-csv <path> Import daily OHLCV bars from a CSV file (needs --import-bars-symbol)
     --list-package <path>   List contents of a package
     --validate-package <path> Validate a package
     --selftest              Run system self-tests
@@ -597,6 +598,13 @@ BACKFILL OPTIONS:
     --backfill-to <date>            End date (YYYY-MM-DD)
     --backfill-granularity <value>  Daily, Hourly, 1Min, 5Min, 15Min, 30Min, 4Hour
     --resume                        Resume interrupted backfill from last checkpoint
+
+CSV BAR IMPORT OPTIONS:
+    --import-bars-csv <path>            CSV with a header row: date, close (open/high/low/volume optional)
+    --import-bars-symbol <symbol>       Symbol to store the bars under (e.g., PCG-PA)
+    --import-bars-price-basis <basis>   raw, split-adjusted, dividend-adjusted, fully-adjusted, unknown (default)
+    --import-bars-source <name>         Source label recorded on each bar (default: csv-import)
+    --import-bars-data-root <path>      Destination data root (default: configured DataRoot)
 
 PACKAGING OPTIONS:
     --package-name <name>           Package name (default: market-data-YYYYMMDD)
