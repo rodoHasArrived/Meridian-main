@@ -239,6 +239,13 @@ strategy formulation and validation are planned under `W13-STRAT-001`, with shar
 tracked by `PRD-106`; the scope decision does not close these implementation or acceptance gaps.
 See the [expanded objectives](../../docs/product/implementation-todo-list.md#expanded-strategy-and-order-management-objectives).
 
+### Order cancellation
+
+`IBacktestContext.CancelOrder` and `CancelContingentOrders` stop an order whether it was placed
+during the current event or is already working in the engine: a cancelled order cannot fill on a
+later event. (Earlier, only orders the engine had not yet picked up were removed, so the unfilled
+remainder of a participation-capped order kept trading after the strategy cancelled it.)
+
 ### Strategy builder
 
 `StrategyBuilder/` serves strategies described as data (see the Backtesting SDK README for the

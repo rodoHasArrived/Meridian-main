@@ -77,6 +77,40 @@ public sealed class ComposedStrategyLedgerTests
     }
 
     [Fact]
+    public void RotationWhoseBuyCostMoreThanItsSaleRaised_ReturnsTheDifferenceToCashOnExit()
+    {
+        var definition = new StrategyDefinition
+        {
+            Name = "Rotation",
+            Instruments = [new() { Alias = "A", Symbol = "AAA" }, new() { Alias = "B", Symbol = "BBB" }],
+            BaseAllocations = [new() { Instrument = "B", Weight = 0.8m }],
+            Rules =
+            [
+                new()
+                {
+                    Name = "into_a",
+                    Entry = "trading_day == 3",
+                    Notional = "5000",
+                    Legs = [new() { Instrument = "B", Side = TradeLegSide.Sell }, new() { Instrument = "A", Side = TradeLegSide.Buy }],
+                    Exits = [new() { Reason = "time", When = "holding_days >= 2" }]
+                }
+            ]
+        };
+        var strategy = new ComposedStrategy(definition);
+
+        // Sized at A = 100 but filled at 120: 100 B sold for 5,000, 50 A bought for 6,000, the
+        // extra 1,000 drawn from cash. A is then flat, so reversing must leave B where it started.
+        Drive(strategy, Days(("AAA", [100m, 100m, 100m, 120m, 120m, 120m, 120m, 120m]), ("BBB", [50m, 50m, 50m, 50m, 50m, 50m, 50m, 50m])));
+
+        var trade = strategy.Trades.Should().ContainSingle().Subject;
+        trade.Notional.Should().Be(6_000m, "the larger side is the money the trade moved");
+        trade.RelativePnl.Should().Be(0m);
+        trade.Legs.Select(leg => (leg.Instrument, leg.EntryQuantity, leg.ExitQuantity)).Should().Equal(
+            ("B", 100L, 100L), // not 120: the 1,000 the entry drew from cash goes back to cash
+            ("A", 50L, 50L));
+    }
+
+    [Fact]
     public void LosingAndUnfinishedTrades_AreReportedHonestly()
     {
         var strategy = new ComposedStrategy(OneInstrument() with

@@ -471,7 +471,8 @@ public sealed class ComposedStrategy : BacktestStrategyBase, IBacktestOrderTermi
 
     /// <summary>
     /// Return of the trade against not having traded: the gain on what was bought, less the
-    /// gain forgone on what was sold, over the money moved. Null until something has filled.
+    /// gain forgone on what was sold, over the money moved (the larger side when legs filled
+    /// unevenly). Null until something has filled.
     /// </summary>
     private double? TradeReturn(OpenTrade trade)
     {
@@ -495,14 +496,14 @@ public sealed class ComposedStrategy : BacktestStrategyBase, IBacktestOrderTermi
             }
         }
 
-        var moved = sold > 0m ? sold : bought;
+        var moved = Math.Max(sold, bought);
         return moved <= 0m ? null : (double)(pnl / moved);
     }
 
     /// <summary>
     /// Reverses whatever part of the trade filled. Long-only: sells what was bought and buys
-    /// back what was sold with those proceeds, capped at the cash on hand so an entry that cost
-    /// more than its sale raised is repaid here. With short selling allowed, each leg is simply
+    /// back what was sold with those proceeds less whatever the entry drew from cash, so an entry
+    /// that cost more than its sale raised is repaid here. With short selling allowed, each leg is simply
     /// reversed share for share, which also covers any short the entry opened.
     /// </summary>
     private void Unwind(TradeRuleState state, IBacktestContext ctx, string reason)
@@ -542,8 +543,11 @@ public sealed class ComposedStrategy : BacktestStrategyBase, IBacktestOrderTermi
             return;
 
         var boughtNotional = trade.Legs.Where(leg => leg.Leg.Side == TradeLegSide.Buy).Sum(leg => leg.FilledNotional);
+        // Legs can fill unevenly (a thin sell leg beside a liquid buy leg). Whatever the entry
+        // spent beyond what its sales raised came out of cash and goes back to cash, so only the
+        // remainder buys back the sold legs; an entry that raised more than it spent redeploys that too.
         var redeploy = Math.Max(0m, Math.Min(
-            proceeds + Math.Max(0m, soldNotional - boughtNotional),
+            proceeds + soldNotional - boughtNotional,
             proceeds + _context.Cash));
         foreach (var leg in sold)
         {
@@ -612,7 +616,7 @@ public sealed class ComposedStrategy : BacktestStrategyBase, IBacktestOrderTermi
             trade.ExitReason,
             trade.ClosedDate,
             trade.ExitTradingDay is { } exitDay ? exitDay - trade.EntryTradingDay : null,
-            sold > 0m ? sold : bought,
+            Math.Max(sold, bought),
             trade.ClosedDate is not null ? trade.FinalPnl : RelativePnl(trade),
             trade.Legs.Sum(leg => leg.Commission),
             [

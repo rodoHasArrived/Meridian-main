@@ -42,7 +42,7 @@ public sealed record ComposedTradeLeg(
 /// <param name="ExitReason">Which exit condition fired.</param>
 /// <param name="ClosedDate">Day the last closing order filled.</param>
 /// <param name="HoldingDays">Trading days from the entry decision to the exit decision.</param>
-/// <param name="Notional">Money the entry moved: what it sold, or what it bought when it sold nothing.</param>
+/// <param name="Notional">Money the entry moved: the larger of what it sold and what it bought.</param>
 /// <param name="RelativePnl">
 /// Gain or loss against not having traded, after commissions: the trade's net cash flow plus the
 /// value of any shares it left the portfolio holding more or fewer of. Final once

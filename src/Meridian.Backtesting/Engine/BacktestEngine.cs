@@ -311,6 +311,7 @@ public sealed class BacktestEngine(
             DispatchEvent(strategy, ctx, evt);
 
             // Collect new orders placed by strategy
+            ctx.ApplyCancellations(pendingOrders);
             var newOrders = ctx.DrainPendingOrders();
             pendingOrders.AddRange(newOrders);
 
