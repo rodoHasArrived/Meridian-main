@@ -57,6 +57,23 @@ discarded. `npm run e2e:historical-window` (`scripts/e2e-historical-identifier-w
 this flow end to end in Chromium against the Vite dev server, mocking only the API edge; set
 `MERIDIAN_CHROMIUM_PATH` when the installed Chromium does not match the dashboard's Playwright.
 
+A `field` query parameter (`?tab=passport&field=assetSpecificTerms.couponRate`) preselects that term in
+the Passport editor. The Security Master exception queue links findings that name one term there
+(`security-master-finding-links.ts`: MA001 maturity, MA002 coupon), so "missing coupon" opens the coupon
+field ready for a governed edit (review Priority 3).
+
+## Governed security creation
+
+`SecurityCreateDraftPanel` (`security-create-draft.tsx` with its pure view-model) stages a new security as a
+governed creation draft through `POST /api/security-master/workbench/create` (review Priority 3). Term
+fields come from the served asset-class schema and are pre-checked with the shared schema-field validator;
+the review step shows `buildEconomicSummary` (`security-economic-summary.ts`), a plain-language term
+sheet that names each rate's unit, reads spreads in basis points, and flags a rate whose unit the record
+does not declare instead of guessing. The Data screen's Security Master coverage card offers "New
+security", and a "Master this" proposal can be staged prefilled. Staging creates nothing canonical: the
+draft is submitted, approved (independently under the Institutional profile) and published from the
+review inbox.
+
 The Instrument Dossier embeds the same asset panel with path-owned instrument identity. Its
 outer tab remains in `tab`; embedded asset tabs use `assetTab` and retain book/account/date scope.
 The dossier owns instrument switching and recovery navigation. Delayed reads for an earlier

@@ -17,6 +17,7 @@ import {
   type SecurityMasterExceptionCaseStatus,
   type SecurityMasterExceptionSyncResult
 } from "@/lib/api/security-master-review-queues.api";
+import { findingPassportHref } from "./security-master-finding-links";
 
 /**
  * The deployment-global Security Master exception queue (review D2): conflicts, identifier ambiguities and
@@ -243,6 +244,15 @@ export function SecurityMasterExceptionQueuePanel({
                             Open security
                           </Button>
                         )}
+                        {item.row.securityId && findingPassportHref(item.row.securityId, item.row.ruleCode) ? (
+                          <a
+                            className="ml-2 text-sm underline"
+                            href={findingPassportHref(item.row.securityId, item.row.ruleCode) as string}
+                            aria-label={`Fix ${item.row.ruleCode} in the passport editor`}
+                          >
+                            Fix in passport
+                          </a>
+                        ) : null}
                       </td>
                     </tr>
                   ))}

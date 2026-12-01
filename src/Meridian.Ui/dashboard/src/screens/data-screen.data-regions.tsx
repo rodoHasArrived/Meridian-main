@@ -1,3 +1,6 @@
+import { useState } from "react";
+import { SecurityCreateDraftPanel } from "@/components/meridian/security-create-draft";
+import { createDraftFormFromCoverageDraft } from "@/components/meridian/security-create-draft.view-model";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { PanelReload } from "@/components/ui/panel-reload";
@@ -34,6 +37,9 @@ function revealCapabilityMatrix(toast: ToastApi, symbol?: string) {
 
 export function CoverageGapsRegion({ panel }: { panel: CoverageGapsViewModel }) {
   const toast = useToast();
+  // Review Priority 3: "Master this" and "New security" open the governed creation draft. Null is closed,
+  // "" is a blank new security, and a symbol is the draft prefilled from that symbol's coverage draft.
+  const [creating, setCreating] = useState<string | null>(null);
   const cellActions = useCellActions({
     toast,
     onMasterSymbol: (symbol) => void panel.requestDraft(symbol),
@@ -51,9 +57,19 @@ export function CoverageGapsRegion({ panel }: { panel: CoverageGapsViewModel }) 
               {panel.model ? ` ${panel.model.summary} Last quality run: ${panel.model.runAtLabel}.` : null}
             </CardDescription>
           </div>
-          <PanelReload reload={panel.refresh} failed={Boolean(panel.error)} busy={panel.loading} what="security master coverage" />
+          <div className="flex items-center gap-2">
+            <Button type="button" variant="outline" size="sm" onClick={() => setCreating("")} disabled={creating !== null}>
+              New security
+            </Button>
+            <PanelReload reload={panel.refresh} failed={Boolean(panel.error)} busy={panel.loading} what="security master coverage" />
+          </div>
         </CardHeader>
         <CardContent>
+          {creating === "" ? (
+            <div className="mb-3">
+              <SecurityCreateDraftPanel onCancel={() => setCreating(null)} />
+            </div>
+          ) : null}
           {panel.error ? (
             <StatusBanner tone="danger" title="Coverage report unavailable" detail={panel.error} />
           ) : !panel.model ? (
@@ -122,6 +138,26 @@ export function CoverageGapsRegion({ panel }: { panel: CoverageGapsViewModel }) 
                         {draft.notes ? (
                           <p className="mt-1.5 text-xs text-muted-foreground">{draft.notes}</p>
                         ) : null}
+                        {creating === row.symbol ? (
+                          <div className="mt-2">
+                            <SecurityCreateDraftPanel
+                              initial={createDraftFormFromCoverageDraft(draft)}
+                              onCancel={() => setCreating(null)}
+                            />
+                          </div>
+                        ) : (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="mt-2"
+                            onClick={() => setCreating(row.symbol)}
+                            disabled={creating !== null}
+                            aria-label={`Stage a creation draft for ${row.symbol}`}
+                          >
+                            Stage creation draft
+                          </Button>
+                        )}
                       </div>
                     ) : null}
                   </li>

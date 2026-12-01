@@ -8,6 +8,7 @@ using System.Windows;
 using System.Windows.Media;
 using System.Windows.Threading;
 using CommunityToolkit.Mvvm.Input;
+using Meridian.Contracts.Api;
 using Meridian.Ui.Services;
 using Meridian.Wpf.Models;
 using Meridian.Wpf.Workstation.Models;
@@ -483,28 +484,24 @@ public sealed class SystemHealthViewModel : BindableBase, IDisposable
                 if (storage == null)
                     return;
 
-                StorageTotalText = FormatHelpers.FormatBytes(storage.TotalBytes);
-                StorageFilesText = storage.TotalFiles.ToString("N0");
+                var card = BuildStorageCard(storage);
+                StorageTotalText = card.TotalText;
+                StorageFilesText = card.FilesText;
                 _hasStorageSnapshot = true;
-                _storageCorruptedFiles = Math.Max(0, storage.CorruptedFiles);
-                _storageOrphanedFiles = Math.Max(0, storage.OrphanedFiles);
-                _storageIssueCount = Math.Max(0, storage.Issues?.Count ?? 0) + _storageCorruptedFiles + _storageOrphanedFiles;
+                // /api/health/storage reports size, file count and volume space; it has no
+                // corruption or orphan scan (that is /api/storage/health/check), so those stay zero.
+                _storageCorruptedFiles = 0;
+                _storageOrphanedFiles = 0;
+                _storageIssueCount = 0;
 
-                if (storage.TotalBytes > 0 && storage.AvailableBytes > 0)
+                DiskUsageText = card.DiskUsageText;
+                DiskUsageValue = card.DiskUsedPercent ?? 0;
+                _diskUsagePercent = card.DiskUsedPercent ?? 0;
+                if (card.DiskUsedPercent is { } usedPercent)
                 {
-                    var usedPercent = (double)(storage.TotalBytes - storage.AvailableBytes) / storage.TotalBytes * 100;
-                    DiskUsageText = $"{usedPercent:F1}%";
-                    DiskUsageValue = usedPercent;
-                    _diskUsagePercent = usedPercent;
                     DiskUsageForeground = usedPercent > 90 ? ErrorBrush
                         : usedPercent > 75 ? WarningBrush
                         : InfoBrush;
-                }
-                else
-                {
-                    DiskUsageText = "--";
-                    DiskUsageValue = 0;
-                    _diskUsagePercent = Math.Max(0, storage.UsedPercent);
                 }
 
                 UpdateSystemTriage();
@@ -655,6 +652,33 @@ public sealed class SystemHealthViewModel : BindableBase, IDisposable
             : new(
                 "Event scan pending",
                 "Refresh health data to confirm whether desktop workstation events are available.");
+
+    /// <summary>
+    /// Maps the <c>/api/health/storage</c> response onto the storage card's display values.
+    /// Disk usage is the share of the volume that holds the data root; it is unavailable ("--")
+    /// when the host reports no reading for that volume.
+    /// </summary>
+    public static SystemHealthStorageCard BuildStorageCard(StorageHealthResponse storage)
+    {
+        ArgumentNullException.ThrowIfNull(storage);
+
+        double? usedPercent = storage.DiskUsedPercent;
+        if (usedPercent is null
+            && storage.DiskTotalBytes is > 0 and var total
+            && storage.DiskAvailableBytes is >= 0 and var available)
+        {
+            usedPercent = (double)(total - Math.Min(available, total)) / total * 100;
+        }
+
+        if (usedPercent is { } value)
+            usedPercent = Math.Clamp(value, 0d, 100d);
+
+        return new SystemHealthStorageCard(
+            TotalText: FormatHelpers.FormatBytes(Math.Max(0, storage.TotalBytes)),
+            FilesText: Math.Max(0, storage.FileCount).ToString("N0"),
+            DiskUsageText: usedPercent is { } percent ? $"{percent:F1}%" : "--",
+            DiskUsedPercent: usedPercent);
+    }
 
     public static SystemHealthTriageState BuildSystemTriage(
         int providerCount,
@@ -968,6 +992,13 @@ public enum SystemHealthTriageTone
     Warning,
     Critical
 }
+
+/// <summary>Display values for the System Health storage card.</summary>
+public sealed record SystemHealthStorageCard(
+    string TotalText,
+    string FilesText,
+    string DiskUsageText,
+    double? DiskUsedPercent);
 
 public sealed record SystemHealthTriageState(
     SystemHealthTriageTone Tone,

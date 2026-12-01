@@ -2434,6 +2434,18 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Api.StorageHealthJsonContext"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Api.StorageHealthResponse"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Api.StorageProfileResponse"
     },
     {
@@ -10906,19 +10918,7 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Ledger.DecideIntercompanyObligationHorizonRequest"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Ledger.DimensionMappingProfileDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Ledger.DraftIntercompanyProfileRepinsRequest"
     },
     {
       "kind": "contract-set-member",
@@ -11134,19 +11134,7 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Ledger.IIntercompanyObligationHorizonStore"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Ledger.IIntercompanyObligationMonitorService"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Ledger.IIntercompanyProfileCoverageSource"
     },
     {
       "kind": "contract-set-member",
@@ -11320,12 +11308,6 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Ledger.IntercompanyAgreementFieldChangeDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Ledger.IntercompanyAgreementOverviewBookDto"
     },
     {
@@ -11345,18 +11327,6 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Ledger.IntercompanyAgreementOverviewJsonContext"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Ledger.IntercompanyAgreementProposalChangesDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Ledger.IntercompanyAgreementTermsComparer"
     },
     {
       "kind": "contract-set-member",
@@ -11417,12 +11387,6 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Ledger.IntercompanyAgreementWorkQueueUpdateRequestDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Ledger.IntercompanyAmendmentJsonContext"
     },
     {
       "kind": "contract-set-member",
@@ -11602,42 +11566,6 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Ledger.IntercompanyObligationHorizonActionDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Ledger.IntercompanyObligationHorizonDefaults"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Ledger.IntercompanyObligationHorizonDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Ledger.IntercompanyObligationHorizonEventDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Ledger.IntercompanyObligationHorizonSettingDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Ledger.IntercompanyObligationHorizonStatusDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Ledger.IntercompanyObligationMonitorDto"
     },
     {
@@ -11717,30 +11645,6 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Ledger.IntercompanyOverviewWorkItemsSectionDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Ledger.IntercompanyProfileCoverageDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Ledger.IntercompanyProfileCoverageGapDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Ledger.IntercompanyProfileRepinOutcomeDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Ledger.IntercompanyProfileRepinResultDto"
     },
     {
       "kind": "contract-set-member",
@@ -12647,12 +12551,6 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Ledger.ProposeIntercompanyConfirmationClosePolicyRequest"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Ledger.ProposeIntercompanyObligationHorizonRequest"
     },
     {
       "kind": "contract-set-member",
@@ -30334,19 +30232,7 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:ledger-contracts",
-      "target": "contract:Meridian.Contracts.Ledger.DecideIntercompanyObligationHorizonRequest"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:ledger-contracts",
       "target": "contract:Meridian.Contracts.Ledger.DimensionMappingProfileDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:ledger-contracts",
-      "target": "contract:Meridian.Contracts.Ledger.DraftIntercompanyProfileRepinsRequest"
     },
     {
       "kind": "contract-set-member",
@@ -30562,19 +30448,7 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:ledger-contracts",
-      "target": "contract:Meridian.Contracts.Ledger.IIntercompanyObligationHorizonStore"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:ledger-contracts",
       "target": "contract:Meridian.Contracts.Ledger.IIntercompanyObligationMonitorService"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:ledger-contracts",
-      "target": "contract:Meridian.Contracts.Ledger.IIntercompanyProfileCoverageSource"
     },
     {
       "kind": "contract-set-member",
@@ -30748,12 +30622,6 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:ledger-contracts",
-      "target": "contract:Meridian.Contracts.Ledger.IntercompanyAgreementFieldChangeDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:ledger-contracts",
       "target": "contract:Meridian.Contracts.Ledger.IntercompanyAgreementOverviewBookDto"
     },
     {
@@ -30773,18 +30641,6 @@
       "label": "",
       "source": "contract-set:ledger-contracts",
       "target": "contract:Meridian.Contracts.Ledger.IntercompanyAgreementOverviewJsonContext"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:ledger-contracts",
-      "target": "contract:Meridian.Contracts.Ledger.IntercompanyAgreementProposalChangesDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:ledger-contracts",
-      "target": "contract:Meridian.Contracts.Ledger.IntercompanyAgreementTermsComparer"
     },
     {
       "kind": "contract-set-member",
@@ -30845,12 +30701,6 @@
       "label": "",
       "source": "contract-set:ledger-contracts",
       "target": "contract:Meridian.Contracts.Ledger.IntercompanyAgreementWorkQueueUpdateRequestDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:ledger-contracts",
-      "target": "contract:Meridian.Contracts.Ledger.IntercompanyAmendmentJsonContext"
     },
     {
       "kind": "contract-set-member",
@@ -31030,42 +30880,6 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:ledger-contracts",
-      "target": "contract:Meridian.Contracts.Ledger.IntercompanyObligationHorizonActionDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:ledger-contracts",
-      "target": "contract:Meridian.Contracts.Ledger.IntercompanyObligationHorizonDefaults"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:ledger-contracts",
-      "target": "contract:Meridian.Contracts.Ledger.IntercompanyObligationHorizonDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:ledger-contracts",
-      "target": "contract:Meridian.Contracts.Ledger.IntercompanyObligationHorizonEventDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:ledger-contracts",
-      "target": "contract:Meridian.Contracts.Ledger.IntercompanyObligationHorizonSettingDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:ledger-contracts",
-      "target": "contract:Meridian.Contracts.Ledger.IntercompanyObligationHorizonStatusDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:ledger-contracts",
       "target": "contract:Meridian.Contracts.Ledger.IntercompanyObligationMonitorDto"
     },
     {
@@ -31145,30 +30959,6 @@
       "label": "",
       "source": "contract-set:ledger-contracts",
       "target": "contract:Meridian.Contracts.Ledger.IntercompanyOverviewWorkItemsSectionDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:ledger-contracts",
-      "target": "contract:Meridian.Contracts.Ledger.IntercompanyProfileCoverageDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:ledger-contracts",
-      "target": "contract:Meridian.Contracts.Ledger.IntercompanyProfileCoverageGapDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:ledger-contracts",
-      "target": "contract:Meridian.Contracts.Ledger.IntercompanyProfileRepinOutcomeDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:ledger-contracts",
-      "target": "contract:Meridian.Contracts.Ledger.IntercompanyProfileRepinResultDto"
     },
     {
       "kind": "contract-set-member",
@@ -32075,12 +31865,6 @@
       "label": "",
       "source": "contract-set:ledger-contracts",
       "target": "contract:Meridian.Contracts.Ledger.ProposeIntercompanyConfirmationClosePolicyRequest"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:ledger-contracts",
-      "target": "contract:Meridian.Contracts.Ledger.ProposeIntercompanyObligationHorizonRequest"
     },
     {
       "kind": "contract-set-member",
@@ -47385,12 +47169,6 @@
     {
       "kind": "contract-reference",
       "label": "",
-      "source": "contract:Meridian.Contracts.Ledger.DecideIntercompanyObligationHorizonRequest",
-      "target": "contract:Meridian.Contracts.Ledger.IntercompanyObligationHorizonActionDto"
-    },
-    {
-      "kind": "contract-reference",
-      "label": "",
       "source": "contract:Meridian.Contracts.Ledger.DimensionMappingProfileDto",
       "target": "contract:Meridian.Contracts.Ledger.AccountingCertificationStateDto"
     },
@@ -47805,12 +47583,6 @@
     {
       "kind": "contract-reference",
       "label": "",
-      "source": "contract:Meridian.Contracts.Ledger.IntercompanyAgreementProposalChangesDto",
-      "target": "contract:Meridian.Contracts.Ledger.IntercompanyAgreementFieldChangeDto"
-    },
-    {
-      "kind": "contract-reference",
-      "label": "",
       "source": "contract:Meridian.Contracts.Ledger.IntercompanyAgreementWorkItemDto",
       "target": "contract:Meridian.Contracts.Ledger.IntercompanyAgreementWorkItemHistoryDto"
     },
@@ -47985,30 +47757,6 @@
     {
       "kind": "contract-reference",
       "label": "",
-      "source": "contract:Meridian.Contracts.Ledger.IntercompanyObligationHorizonDto",
-      "target": "contract:Meridian.Contracts.Ledger.IntercompanyObligationHorizonSettingDto"
-    },
-    {
-      "kind": "contract-reference",
-      "label": "",
-      "source": "contract:Meridian.Contracts.Ledger.IntercompanyObligationHorizonEventDto",
-      "target": "contract:Meridian.Contracts.Ledger.IntercompanyObligationHorizonActionDto"
-    },
-    {
-      "kind": "contract-reference",
-      "label": "",
-      "source": "contract:Meridian.Contracts.Ledger.IntercompanyObligationHorizonSettingDto",
-      "target": "contract:Meridian.Contracts.Ledger.IntercompanyObligationHorizonEventDto"
-    },
-    {
-      "kind": "contract-reference",
-      "label": "",
-      "source": "contract:Meridian.Contracts.Ledger.IntercompanyObligationHorizonSettingDto",
-      "target": "contract:Meridian.Contracts.Ledger.IntercompanyObligationHorizonStatusDto"
-    },
-    {
-      "kind": "contract-reference",
-      "label": "",
       "source": "contract:Meridian.Contracts.Ledger.IntercompanyObligationMonitorDto",
       "target": "contract:Meridian.Contracts.FundStructure.IntercompanyAgreementDetailDto"
     },
@@ -48119,36 +47867,6 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Ledger.IntercompanyOverviewWorkItemsSectionDto",
       "target": "contract:Meridian.Contracts.Ledger.IntercompanyOverviewSectionStatusDto"
-    },
-    {
-      "kind": "contract-reference",
-      "label": "",
-      "source": "contract:Meridian.Contracts.Ledger.IntercompanyProfileCoverageDto",
-      "target": "contract:Meridian.Contracts.Ledger.IntercompanyObligationSourceVersionDto"
-    },
-    {
-      "kind": "contract-reference",
-      "label": "",
-      "source": "contract:Meridian.Contracts.Ledger.IntercompanyProfileCoverageDto",
-      "target": "contract:Meridian.Contracts.Ledger.IntercompanyProfileCoverageGapDto"
-    },
-    {
-      "kind": "contract-reference",
-      "label": "",
-      "source": "contract:Meridian.Contracts.Ledger.IntercompanyProfileCoverageGapDto",
-      "target": "contract:Meridian.Contracts.FundStructure.IntercompanyAccountingTemplateKindDto"
-    },
-    {
-      "kind": "contract-reference",
-      "label": "",
-      "source": "contract:Meridian.Contracts.Ledger.IntercompanyProfileRepinOutcomeDto",
-      "target": "contract:Meridian.Contracts.FundStructure.IntercompanyAccountingTemplateKindDto"
-    },
-    {
-      "kind": "contract-reference",
-      "label": "",
-      "source": "contract:Meridian.Contracts.Ledger.IntercompanyProfileRepinResultDto",
-      "target": "contract:Meridian.Contracts.Ledger.IntercompanyProfileRepinOutcomeDto"
     },
     {
       "kind": "contract-reference",
@@ -66532,24 +66250,6 @@
       "target": "database:ledger.intercompany_proposals_pkey"
     },
     {
-      "kind": "normal",
-      "label": "",
-      "source": "database:ledger.intercompany_obligation_horizon_setti_expiry_horizon_days_check on ledger.intercompany_obligation_horizon_settings",
-      "target": "database:ledger.intercompany_obligation_horizon_settings.expiry_horizon_days"
-    },
-    {
-      "kind": "normal",
-      "label": "",
-      "source": "database:ledger.intercompany_obligation_horizon_settings_tenant_id_check on ledger.intercompany_obligation_horizon_settings",
-      "target": "database:ledger.intercompany_obligation_horizon_settings.tenant_id"
-    },
-    {
-      "kind": "normal",
-      "label": "",
-      "source": "database:ledger.intercompany_obligation_horizon_settings_version_check on ledger.intercompany_obligation_horizon_settings",
-      "target": "database:ledger.intercompany_obligation_horizon_settings.version"
-    },
-    {
       "constraint": "intercompany_proposal_links_proposal_id_fkey",
       "kind": "foreign-key",
       "label": "proposal_id",
@@ -73164,12 +72864,6 @@
       "kind": "contains",
       "label": "",
       "source": "schema:ledger",
-      "target": "database:ledger.intercompany_obligation_horizon_settings"
-    },
-    {
-      "kind": "contains",
-      "label": "",
-      "source": "schema:ledger",
       "target": "database:ledger.intercompany_proposal_links"
     },
     {
@@ -74498,7 +74192,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "5deddb4fbd2360b69222d65d52ce951836e1327a0c3401e57ac10aa4cdcf9491",
+  "fingerprint": "174e416d975e6c2c25e3a67c016960193f3597a714907528b04ce3fe743c8693",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -76980,6 +76674,18 @@
       "id": "contract:Meridian.Contracts.Api.StorageAnalytics",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Api.StorageAnalytics"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.Api.StorageHealthJsonContext",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Api.StorageHealthJsonContext"
+    },
+    {
+      "classification": "response",
+      "id": "contract:Meridian.Contracts.Api.StorageHealthResponse",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Api.StorageHealthResponse"
     },
     {
       "classification": "response",
@@ -85454,22 +85160,10 @@
       "label": "Meridian.Contracts.Ledger.DecideIntercompanyConfirmationClosePolicyRequest"
     },
     {
-      "classification": "request",
-      "id": "contract:Meridian.Contracts.Ledger.DecideIntercompanyObligationHorizonRequest",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Ledger.DecideIntercompanyObligationHorizonRequest"
-    },
-    {
       "classification": "dto",
       "id": "contract:Meridian.Contracts.Ledger.DimensionMappingProfileDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Ledger.DimensionMappingProfileDto"
-    },
-    {
-      "classification": "request",
-      "id": "contract:Meridian.Contracts.Ledger.DraftIntercompanyProfileRepinsRequest",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Ledger.DraftIntercompanyProfileRepinsRequest"
     },
     {
       "classification": "dto",
@@ -85683,21 +85377,9 @@
     },
     {
       "classification": "service_contract",
-      "id": "contract:Meridian.Contracts.Ledger.IIntercompanyObligationHorizonStore",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Ledger.IIntercompanyObligationHorizonStore"
-    },
-    {
-      "classification": "service_contract",
       "id": "contract:Meridian.Contracts.Ledger.IIntercompanyObligationMonitorService",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Ledger.IIntercompanyObligationMonitorService"
-    },
-    {
-      "classification": "service_contract",
-      "id": "contract:Meridian.Contracts.Ledger.IIntercompanyProfileCoverageSource",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Ledger.IIntercompanyProfileCoverageSource"
     },
     {
       "classification": "service_contract",
@@ -85869,12 +85551,6 @@
     },
     {
       "classification": "dto",
-      "id": "contract:Meridian.Contracts.Ledger.IntercompanyAgreementFieldChangeDto",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Ledger.IntercompanyAgreementFieldChangeDto"
-    },
-    {
-      "classification": "dto",
       "id": "contract:Meridian.Contracts.Ledger.IntercompanyAgreementOverviewBookDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Ledger.IntercompanyAgreementOverviewBookDto"
@@ -85896,18 +85572,6 @@
       "id": "contract:Meridian.Contracts.Ledger.IntercompanyAgreementOverviewJsonContext",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Ledger.IntercompanyAgreementOverviewJsonContext"
-    },
-    {
-      "classification": "dto",
-      "id": "contract:Meridian.Contracts.Ledger.IntercompanyAgreementProposalChangesDto",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Ledger.IntercompanyAgreementProposalChangesDto"
-    },
-    {
-      "classification": "class",
-      "id": "contract:Meridian.Contracts.Ledger.IntercompanyAgreementTermsComparer",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Ledger.IntercompanyAgreementTermsComparer"
     },
     {
       "classification": "enum",
@@ -85968,12 +85632,6 @@
       "id": "contract:Meridian.Contracts.Ledger.IntercompanyAgreementWorkQueueUpdateRequestDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Ledger.IntercompanyAgreementWorkQueueUpdateRequestDto"
-    },
-    {
-      "classification": "class",
-      "id": "contract:Meridian.Contracts.Ledger.IntercompanyAmendmentJsonContext",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Ledger.IntercompanyAmendmentJsonContext"
     },
     {
       "classification": "enum",
@@ -86150,42 +85808,6 @@
       "label": "Meridian.Contracts.Ledger.IntercompanyObligationFindingDto"
     },
     {
-      "classification": "enum",
-      "id": "contract:Meridian.Contracts.Ledger.IntercompanyObligationHorizonActionDto",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Ledger.IntercompanyObligationHorizonActionDto"
-    },
-    {
-      "classification": "class",
-      "id": "contract:Meridian.Contracts.Ledger.IntercompanyObligationHorizonDefaults",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Ledger.IntercompanyObligationHorizonDefaults"
-    },
-    {
-      "classification": "dto",
-      "id": "contract:Meridian.Contracts.Ledger.IntercompanyObligationHorizonDto",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Ledger.IntercompanyObligationHorizonDto"
-    },
-    {
-      "classification": "dto",
-      "id": "contract:Meridian.Contracts.Ledger.IntercompanyObligationHorizonEventDto",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Ledger.IntercompanyObligationHorizonEventDto"
-    },
-    {
-      "classification": "dto",
-      "id": "contract:Meridian.Contracts.Ledger.IntercompanyObligationHorizonSettingDto",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Ledger.IntercompanyObligationHorizonSettingDto"
-    },
-    {
-      "classification": "enum",
-      "id": "contract:Meridian.Contracts.Ledger.IntercompanyObligationHorizonStatusDto",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Ledger.IntercompanyObligationHorizonStatusDto"
-    },
-    {
       "classification": "dto",
       "id": "contract:Meridian.Contracts.Ledger.IntercompanyObligationMonitorDto",
       "kind": "contract-type",
@@ -86268,30 +85890,6 @@
       "id": "contract:Meridian.Contracts.Ledger.IntercompanyOverviewWorkItemsSectionDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Ledger.IntercompanyOverviewWorkItemsSectionDto"
-    },
-    {
-      "classification": "dto",
-      "id": "contract:Meridian.Contracts.Ledger.IntercompanyProfileCoverageDto",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Ledger.IntercompanyProfileCoverageDto"
-    },
-    {
-      "classification": "dto",
-      "id": "contract:Meridian.Contracts.Ledger.IntercompanyProfileCoverageGapDto",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Ledger.IntercompanyProfileCoverageGapDto"
-    },
-    {
-      "classification": "dto",
-      "id": "contract:Meridian.Contracts.Ledger.IntercompanyProfileRepinOutcomeDto",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Ledger.IntercompanyProfileRepinOutcomeDto"
-    },
-    {
-      "classification": "dto",
-      "id": "contract:Meridian.Contracts.Ledger.IntercompanyProfileRepinResultDto",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Ledger.IntercompanyProfileRepinResultDto"
     },
     {
       "classification": "dto",
@@ -87198,12 +86796,6 @@
       "id": "contract:Meridian.Contracts.Ledger.ProposeIntercompanyConfirmationClosePolicyRequest",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Ledger.ProposeIntercompanyConfirmationClosePolicyRequest"
-    },
-    {
-      "classification": "request",
-      "id": "contract:Meridian.Contracts.Ledger.ProposeIntercompanyObligationHorizonRequest",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Ledger.ProposeIntercompanyObligationHorizonRequest"
     },
     {
       "classification": "dto",
@@ -102910,42 +102502,6 @@
       "label": "ledger.intercompany_counterpart_reservations_proposal_id_fkey on ledger.intercompany_counterpart_reservations"
     },
     {
-      "id": "database:ledger.intercompany_obligation_horizon_setti_expiry_horizon_days_check on ledger.intercompany_obligation_horizon_settings",
-      "kind": "database-object",
-      "label": "ledger.intercompany_obligation_horizon_setti_expiry_horizon_days_check on ledger.intercompany_obligation_horizon_settings"
-    },
-    {
-      "id": "database:ledger.intercompany_obligation_horizon_settings",
-      "kind": "database-table",
-      "label": "ledger.intercompany_obligation_horizon_settings",
-      "schema": "ledger"
-    },
-    {
-      "id": "database:ledger.intercompany_obligation_horizon_settings.expiry_horizon_days",
-      "kind": "database-object",
-      "label": "ledger.intercompany_obligation_horizon_settings.expiry_horizon_days"
-    },
-    {
-      "id": "database:ledger.intercompany_obligation_horizon_settings.tenant_id",
-      "kind": "database-object",
-      "label": "ledger.intercompany_obligation_horizon_settings.tenant_id"
-    },
-    {
-      "id": "database:ledger.intercompany_obligation_horizon_settings.version",
-      "kind": "database-object",
-      "label": "ledger.intercompany_obligation_horizon_settings.version"
-    },
-    {
-      "id": "database:ledger.intercompany_obligation_horizon_settings_tenant_id_check on ledger.intercompany_obligation_horizon_settings",
-      "kind": "database-object",
-      "label": "ledger.intercompany_obligation_horizon_settings_tenant_id_check on ledger.intercompany_obligation_horizon_settings"
-    },
-    {
-      "id": "database:ledger.intercompany_obligation_horizon_settings_version_check on ledger.intercompany_obligation_horizon_settings",
-      "kind": "database-object",
-      "label": "ledger.intercompany_obligation_horizon_settings_version_check on ledger.intercompany_obligation_horizon_settings"
-    },
-    {
       "id": "database:ledger.intercompany_proposal_links",
       "kind": "database-table",
       "label": "ledger.intercompany_proposal_links",
@@ -109597,11 +109153,11 @@
     }
   ],
   "summary": {
-    "contract_references": 4537,
-    "contract_set_memberships": 6032,
-    "edges": 12376,
+    "contract_references": 4526,
+    "contract_set_memberships": 5996,
+    "edges": 12325,
     "foreign_keys": 225,
     "logical_references": 6,
-    "nodes": 6106
+    "nodes": 6082
   }
 }

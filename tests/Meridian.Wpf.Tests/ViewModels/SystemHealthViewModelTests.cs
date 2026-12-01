@@ -1,3 +1,5 @@
+using Meridian.Contracts.Api;
+using Meridian.Ui.Services;
 using Meridian.Wpf.Tests.Support;
 using Meridian.Wpf.ViewModels;
 
@@ -5,6 +7,53 @@ namespace Meridian.Wpf.Tests.ViewModels;
 
 public sealed class SystemHealthViewModelTests
 {
+    [Fact]
+    public void BuildStorageCard_WithHostResponse_ShowsFileCountAndVolumeUsage()
+    {
+        var card = SystemHealthViewModel.BuildStorageCard(new StorageHealthResponse
+        {
+            RootPath = "/var/lib/meridian/data",
+            Exists = true,
+            TotalBytes = 5_368_709_120,
+            FileCount = 18_432,
+            DiskTotalBytes = 1_099_511_627_776,
+            DiskAvailableBytes = 274_877_906_944,
+            DiskUsedPercent = 75,
+        });
+
+        card.FilesText.Should().Be(18_432.ToString("N0"));
+        card.TotalText.Should().Be(FormatHelpers.FormatBytes(5_368_709_120));
+        card.DiskUsedPercent.Should().Be(75);
+        card.DiskUsageText.Should().Be($"{75d:F1}%");
+    }
+
+    [Fact]
+    public void BuildStorageCard_WithOnlyVolumeBytes_DerivesUsageFromThem()
+    {
+        var card = SystemHealthViewModel.BuildStorageCard(new StorageHealthResponse
+        {
+            DiskTotalBytes = 1_000,
+            DiskAvailableBytes = 250,
+        });
+
+        card.DiskUsedPercent.Should().BeApproximately(75, 0.001);
+    }
+
+    [Fact]
+    public void BuildStorageCard_WithoutVolumeReading_ShowsUsageAsUnavailable()
+    {
+        var card = SystemHealthViewModel.BuildStorageCard(new StorageHealthResponse
+        {
+            Exists = true,
+            TotalBytes = 1_024,
+            FileCount = 3,
+        });
+
+        card.FilesText.Should().Be(3.ToString("N0"));
+        card.DiskUsedPercent.Should().BeNull();
+        card.DiskUsageText.Should().Be("--");
+    }
+
     [Fact]
     public void BuildSystemTriage_WithUnhealthyProviders_PrioritizesProviderReview()
     {

@@ -34,6 +34,17 @@ const onTime = item("c2222222-2222-2222-2222-222222222222", "Ambiguous ticker", 
 const noSignedInUser = () => Promise.resolve(null);
 
 describe("SecurityMasterExceptionQueuePanel", () => {
+  it("links a missing-coupon finding (MA002) to the passport editor on the coupon field", async () => {
+    const missingCoupon = item("c3333333-3333-3333-3333-333333333333", "Missing coupon", false, "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
+    missingCoupon.row.ruleCode = "MA002";
+    render(<SecurityMasterExceptionQueuePanel load={() => Promise.resolve([missingCoupon, breached])} loadSignedInUser={noSignedInUser} />);
+
+    const link = await screen.findByRole("link", { name: "Fix MA002 in the passport editor" });
+    expect(link.getAttribute("href")).toBe(
+      "/portfolio/asset-detail?securityId=bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb&tab=passport&field=assetSpecificTerms.couponRate");
+    expect(screen.queryByRole("link", { name: "Fix SM-CONFLICT in the passport editor" })).toBeNull();
+  });
+
   it("shows the server's SLA verdict, the breach count and an open-security action", async () => {
     const onOpenSecurity = vi.fn();
     render(<SecurityMasterExceptionQueuePanel load={() => Promise.resolve([breached, onTime])} onOpenSecurity={onOpenSecurity} loadSignedInUser={noSignedInUser} />);
