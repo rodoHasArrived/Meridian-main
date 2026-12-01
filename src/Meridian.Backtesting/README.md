@@ -354,7 +354,7 @@ request defaults (5 bps slippage; $0.005 per share, $1 minimum, uncapped). Every
 immutable version or moves the default, requires a reason, records the actor in the audit list,
 and refuses a stale `ExpectedVersion`. Earlier versions are never rewritten, so a run that recorded
 a version keeps meaning the same settings. Presets are host policy, never per-user preferences:
-`GET /api/strategy/cost-and-fill-presets` needs strategy access; creating, revising and changing the
+`GET /api/strategies/cost-and-fill-presets` needs strategy access; creating, revising and changing the
 default need `ModifyConfig`.
 
 Designer backtests resolve the chosen preset (or the host default) and record `costPresetId`,
