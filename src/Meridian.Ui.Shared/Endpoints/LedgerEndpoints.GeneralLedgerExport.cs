@@ -52,8 +52,10 @@ public static partial class LedgerEndpoints
                     return EndpointHelpers.Forbidden();
                 var unrealized = canReadMarks
                     ? await ResolveGeneralLedgerMarksAsync(context, book, snapshot, closePriceSnapshotId).ConfigureAwait(false) : null;
-                var package = await GeneralLedgerExportBuilder.BuildAsync(book, snapshot, context.RequestAborted, unrealized).ConfigureAwait(false);
+                var closeSnapshot = await ResolveExportCloseSnapshotAsync(store, snapshot.Period, context.RequestAborted).ConfigureAwait(false);
+                var package = await GeneralLedgerExportBuilder.BuildAsync(book, snapshot, context.RequestAborted, unrealized, closeSnapshot).ConfigureAwait(false);
                 context.Response.Headers["X-Ledger-Snapshot-Sha256"] = package.SnapshotSha256;
+                context.Response.Headers["X-Ledger-Close-Binding"] = GeneralLedgerCloseBinding.For(snapshot.Period, closeSnapshot).State;
                 return Results.File(package.Bytes, "application/zip", $"general-ledger.v1-{periodId:D}.zip");
             }
             catch (KeyNotFoundException) { return Results.NotFound(); }
@@ -72,6 +74,27 @@ public static partial class LedgerEndpoints
         .Produces(StatusCodes.Status404NotFound)
         .Produces(StatusCodes.Status409Conflict)
         .Produces(StatusCodes.Status501NotImplemented);
+    }
+
+    /// <summary>
+    /// The close snapshot for the exact exported period version, when the period is hard-closed
+    /// and the store retains one. Stores without close snapshots yield null, which the export
+    /// reports as closed-but-unbound instead of failing the download.
+    /// </summary>
+    private static async Task<LedgerPeriodCloseSnapshot?> ResolveExportCloseSnapshotAsync(
+        ILedgerJournalStore store, LedgerAccountingPeriod period, CancellationToken ct)
+    {
+        if (!string.Equals(period.Status, "HardClosed", StringComparison.Ordinal)
+            || store is not IAtomicLedgerPeriodCloseStore closeStore)
+            return null;
+        try
+        {
+            return await closeStore.GetCloseSnapshotAsync(period.PeriodId, period.Version, ct).ConfigureAwait(false);
+        }
+        catch (NotSupportedException)
+        {
+            return null;
+        }
     }
 
     private static async Task<GeneralLedgerUnrealizedInputs?> ResolveGeneralLedgerMarksAsync(HttpContext context,
