@@ -3704,6 +3704,21 @@ edits a strategy definition as data and is a sibling of the Strategy Designer. I
   currency, so amounts are grouped decimals without a symbol. The run records nothing and grants no
   authority to trade.
 
+- **Security Master.** The symbol field searches the Security Master through the existing
+  `searchSecurities` client and fills the symbol (and an empty alias); typing any symbol always
+  works, and a refused search (401/403) is reported once and not retried. Each instrument shows the
+  reference card the latest validation returned (`validation.instruments`): status, descriptive
+  facts, identifiers, recorded values and dates, dividend history and corporate actions a backtest
+  cannot apply. A recorded value inserts `Alias.name` and a recorded date `Alias.days_to_name` into
+  the expression field last worked in. A typed constant overrides a recorded value of the same
+  name; the card shows both and can remove the typed one. A card is withdrawn as soon as the alias
+  or symbol typed no longer matches it. When `securityMasterAvailable` is false one notice replaces
+  the cards. The trailing-365-day dividend total is computed in the browser for display only.
+- **Corporate actions.** The backtest form sends `corporateActions` (Security Master by default)
+  and, when ticked, `requireSecurityMaster`. Cash events are sent for the first two sources and
+  withheld for adjusted prices, which the service refuses them with. `instruments` and
+  `securityMasterAvailable` are response-only and never part of a request.
+
 Pure logic is in `strategy-builder-screen.view-model.ts`; state and requests are in
 `strategy-builder-screen.state.ts`. There are no development fixtures for these routes, so the
 screen needs a running host.

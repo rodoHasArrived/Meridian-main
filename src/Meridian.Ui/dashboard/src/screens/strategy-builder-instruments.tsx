@@ -153,9 +153,10 @@ function InsertButton({ text }: { text: string | null }) {
 
 /** What the Security Master holds for the instrument, from the latest validation. Renders nothing when that is unknown. */
 export function InstrumentReferenceCard({ index }: { index: number }) {
-  const { instrumentCards, editStructure } = useBuilderEditor();
+  const { instrumentCards, editStructure, securityMasterUnavailable } = useBuilderEditor();
   const card = instrumentCards[index];
-  if (!card) return null;
+  // With no Security Master every card would say the same thing; the section says it once instead.
+  if (!card || securityMasterUnavailable) return null;
   const context = `Instrument ${index + 1}`;
   const constantsPath = `instruments[${index}].constants`;
   const empty = card.facts.length === 0 && card.values.length === 0 && card.dates.length === 0 && !card.dividends;
