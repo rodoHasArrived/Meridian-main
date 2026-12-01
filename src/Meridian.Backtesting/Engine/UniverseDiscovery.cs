@@ -1,3 +1,4 @@
+using Meridian.Contracts.Domain.Enums;
 using Meridian.Storage.Services;
 
 namespace Meridian.Backtesting.Engine;
@@ -92,11 +93,28 @@ internal static class UniverseDiscovery
                 if (dirName is not null && IsValidSymbol(dirName))
                     symbols.Add(dirName);
             }
+
+            // Standard by-symbol store layout: {root}/{symbol}/{eventType}/{prefix}{date}.jsonl,
+            // which is what provider backfills and CSV bar imports write.
+            var segments = Path.GetRelativePath(dataRoot, file)
+                .Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            if (segments.Length == 3 &&
+                !int.TryParse(segments[1], out _) &&
+                Enum.TryParse<MarketEventType>(segments[1], ignoreCase: true, out _))
+            {
+                var storeSymbol = segments[0].ToUpperInvariant();
+                if (IsValidSymbol(storeSymbol))
+                    symbols.Add(storeSymbol);
+            }
         }
 
         return symbols;
     }
 
+    // A hyphen is allowed for share-class and preferred tickers such as BRK-B or PCG-PA, but only
+    // in a name that starts with a letter: date-partition directories (2024-01-05) are not symbols.
     private static bool IsValidSymbol(string s) =>
-        s.Length is >= 1 and <= 10 && s.All(c => char.IsLetterOrDigit(c) || c == '.' || c == '/');
+        s.Length is >= 1 and <= 10
+        && s.All(c => char.IsLetterOrDigit(c) || c == '.' || c == '/' || c == '-')
+        && (!s.Contains('-') || (char.IsLetter(s[0]) && s[^1] != '-'));
 }

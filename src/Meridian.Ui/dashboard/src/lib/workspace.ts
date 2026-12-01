@@ -74,6 +74,7 @@ export const WORKSTATION_ROUTE_CATALOG = {
   reportingGovernance: "/reporting/governance",
   strategy: "/strategy",
   strategyDesigner: "/strategy/designer",
+  strategyBuilder: "/strategy/builder",
   strategyFormulaWorkbenchLegacy: "/strategy/formula-workbench",
   strategyCoveredCall: "/strategy/covered-call",
   strategyPromotions: "/strategy/promotions",
@@ -401,6 +402,7 @@ export function workspaceForPath(pathname: string): WorkspaceSummary {
 export const WORKSTATION_ROUTE_SEGMENT_LABELS: Readonly<Record<string, string>> = {
   alerts: "Alerts",
   approvals: "Approvals",
+  builder: "Builder",
   "asset-detail": "Asset Detail",
   "accounting-systems": "Accounting Systems",
   "capital-accounts": "Capital Accounts",
