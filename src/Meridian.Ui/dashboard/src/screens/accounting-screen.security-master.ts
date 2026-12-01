@@ -212,6 +212,10 @@ export interface SecurityIdentityDrillInViewState {
 }
 
 
+export type SecurityConflictResolutionResult =
+  | { ok: true; conflict: SecurityMasterConflict }
+  | { ok: false; error: unknown };
+
 export interface SecurityConflictActionViewModel {
   resolution: SecurityConflictResolution;
   label: string;
@@ -647,19 +651,23 @@ export function useSecurityMasterViewModel(
 
   const resolveConflict = useCallback(async (
     conflictId: string,
-    resolution: ResolveConflictRequest["resolution"]
-  ) => {
+    resolution: ResolveConflictRequest["resolution"],
+    reason: string
+  ): Promise<SecurityConflictResolutionResult> => {
     conflictResolvingIdRef.current = conflictId;
     setConflictResolvingId(conflictId);
     setConflictActionError(null);
 
     try {
-      const updated = await services.resolveConflict({ conflictId, resolution, resolvedBy: "operator", reason: `${resolution} action from the shared conflict queue.` });
+      // The reason is the operator's own text from the review step; the server records who decided.
+      const updated = await services.resolveConflict({ conflictId, resolution, resolvedBy: "operator", reason: reason.trim() });
       setConflicts((current) => current?.map((conflict) => (
         conflict.conflictId === conflictId ? updated : conflict
       )) ?? current);
+      return { ok: true, conflict: updated };
     } catch (err) {
       setConflictActionError(describeApiError(err, "Conflict resolution failed."));
+      return { ok: false, error: err };
     } finally {
       conflictResolvingIdRef.current = null;
       setConflictResolvingId(null);

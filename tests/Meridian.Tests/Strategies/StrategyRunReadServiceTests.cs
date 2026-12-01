@@ -472,6 +472,29 @@ public sealed class StrategyRunReadServiceTests
     }
 
     [Fact]
+    public async Task GetRunDetailAsync_RunLaunchedFromPreset_NamesThePresetVersion()
+    {
+        var store = new StrategyRunStore();
+        var baseline = BuildCompletedRun("run-assumptions-preset", "designer-1", "Designer", 125_000m, 25_000m,
+            0.25m, 9_000m, 16_000m, 2, 1.42, 5_500m);
+        var run = baseline with
+        {
+            ParameterSet = new Dictionary<string, string>
+            {
+                [CostAndFillPresetParameterKeys.PresetId] = "high-friction",
+                [CostAndFillPresetParameterKeys.PresetName] = "High friction",
+                [CostAndFillPresetParameterKeys.PresetVersion] = "3"
+            }
+        };
+        await store.RecordRunAsync(run);
+        var service = new StrategyRunReadService(store, new PortfolioReadService(), new LedgerReadService());
+
+        var assumptions = (await service.GetRunDetailAsync(run.RunId))!.ExecutionAssumptions;
+
+        assumptions!.CostPreset.Should().Be(new CostAndFillPresetReferenceDto("high-friction", "High friction", 3));
+    }
+
+    [Fact]
     public async Task GetRunDetailAsync_WithoutRequestOrRecordedRealism_OmitsAssumptions()
     {
         var store = new StrategyRunStore();
