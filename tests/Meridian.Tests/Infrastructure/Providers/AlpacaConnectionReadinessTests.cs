@@ -253,6 +253,30 @@ public sealed class AlpacaConnectionReadinessTests
         client.GetConnectionDiagnosticsSnapshot().IsConnected.Should().BeFalse();
     }
 
+    [Fact]
+    public async Task Connect_AuthenticationIsNotBoundByTheSubscriptionAcknowledgmentDeadline()
+    {
+        var subscriptionDeadline = TimeSpan.FromMilliseconds(200);
+        await using var server = await LoopbackServer.StartAsync();
+        await using var client = CreateClient(server.Uri, subscriptionDeadline);
+        client.SubscribeTrades(new("AAPL"));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var connecting = client.ConnectAsync(timeout.Token);
+        var connection = await server.AcceptAsync(timeout.Token);
+        AssertAction(await connection.ReadAsync(timeout.Token), "auth");
+
+        // Acknowledge authentication only after the subscription deadline has fully elapsed.
+        await Task.Delay(subscriptionDeadline * 2, timeout.Token);
+        await connection.SendAsync("[{\"T\":\"success\",\"msg\":\"authenticated\"}]", timeout.Token);
+
+        // Authentication succeeded, so the client sends its subscription. It is never acknowledged,
+        // so only the subscription deadline (not the authentication one) can end initialization.
+        AssertSymbols(await connection.ReadAsync(timeout.Token), "subscribe", "trades", "AAPL");
+        await FluentActions.Awaiting(() => connecting).Should().ThrowAsync<TimeoutException>()
+            .WithMessage("*subscription state*");
+        client.GetConnectionDiagnosticsSnapshot().IsConnected.Should().BeFalse();
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
