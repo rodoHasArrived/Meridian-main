@@ -51,6 +51,7 @@ class TrackedAgentDefinitionsTests(unittest.TestCase):
             "meridian-test-writer",
             "meridian-provider-builder",
             "meridian-browser-workstation",
+            "meridian-wpf-workstation",
             "meridian-cleanup",
             "meridian-docs",
             "meridian-implementation-assurance",

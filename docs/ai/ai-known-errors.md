@@ -42,7 +42,7 @@ label alone will update this file.
 - **Verification commands**: `command-1`; then `command-2`. — *one line, as above*
   - `command` with commentary for human readers
 - **Source issue**: #123
-- **Status**: open | mitigated | closed
+- **Status**: open | mitigated | fixed | closed
 
 > **Put every field's substance on the `- **Field**:` line itself.** `load_known_errors`
 > (`build/scripts/ai-repo-updater.py:1141-1150`) matches `- \*\*(\w[\w\s]*)\*\*:\s*(.*)` per line and
@@ -53,6 +53,11 @@ label alone will update this file.
 > still welcome for human readers — but it is invisible to the agents this file exists to serve, so it
 > must repeat rather than replace what the field line says. Verify with the `known-errors` command
 > above after adding an entry.
+
+> **Status is checked.** Each `### AI-` entry needs exactly one `- **Status**:` line whose value is
+> exactly `open`, `mitigated`, `fixed`, or `closed`, with nothing after it; put detail in a separate
+> `- **Fixed in**:` line. `python3 build/scripts/docs/check-ai-inventory.py --summary` reports any
+> other value as `known-error-status` drift and exits non-zero.
 
 ---
 
