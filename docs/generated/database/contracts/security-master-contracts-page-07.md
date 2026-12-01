@@ -2,11 +2,22 @@
 
 # `security-master-contracts` data objects - page 7 of 8
 
-Objects 481-560 of 632. References crossing pages remain available in the dependency manifest.
+Objects 481-560 of 636. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% security-master-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_SecurityMaster_SecurityInterestSupport["SecurityInterestSupport"] {
+        +SecurityCashFlowBlockerDto NegativeInterestBlocker
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityLegCurrencySupport["SecurityLegCurrencySupport"] {
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityListItemBinding["SecurityListItemBinding"] {
+        +string Key
+        +string Member
+    }
+    class Meridian_Contracts_SecurityMaster_SecurityListingIdentity["SecurityListingIdentity"] {
+    }
     class Meridian_Contracts_SecurityMaster_SecurityListingIdentityFinding["SecurityListingIdentityFinding"] {
         +string Code
         +string FieldPath
@@ -393,16 +404,6 @@ classDiagram
     }
     class Meridian_Contracts_SecurityMaster_SecurityTermConventions["SecurityTermConventions"] {
     }
-    class Meridian_Contracts_SecurityMaster_SecurityTermRead["SecurityTermRead"] {
-    }
-    class Meridian_Contracts_SecurityMaster_SecurityTermReader["SecurityTermReader"] {
-    }
-    class Meridian_Contracts_SecurityMaster_SecurityTermsEnvelope["SecurityTermsEnvelope"] {
-        +IReadOnlySet~string~ ReservedKeys
-    }
-    class Meridian_Contracts_SecurityMaster_SecurityTermsFormatUndeclaredException["SecurityTermsFormatUndeclaredException"] {
-        +JsonValueKind PayloadKind
-    }
     Meridian_Contracts_SecurityMaster_SecurityLotUnitDescriptor --> Meridian_Contracts_SecurityMaster_SecurityLotUnitKind
     Meridian_Contracts_SecurityMaster_SecurityMasterCorporateActionAppendResultDto --> Meridian_Contracts_SecurityMaster_SecurityMasterCorporateActionAuditDto
     Meridian_Contracts_SecurityMaster_SecurityMasterCorporateActionAppendResultDto --> Meridian_Contracts_SecurityMaster_SecurityMasterCorporateActionRestatementDto
@@ -433,5 +434,5 @@ classDiagram
     Meridian_Contracts_SecurityMaster_SecurityScheduleParseResult --> Meridian_Contracts_SecurityMaster_SecuritySchedulePresence
     Meridian_Contracts_SecurityMaster_SecurityScheduleValidationException --> Meridian_Contracts_SecurityMaster_SecurityScheduleDiagnostic
     Meridian_Contracts_SecurityMaster_SecuritySummaryDto --> Meridian_Contracts_SecurityMaster_SecurityStatusDto
-    Meridian_Contracts_SecurityMaster_SecurityTermBinding --> Meridian_Contracts_SecurityMaster_SecurityTermRead
+    Meridian_Contracts_SecurityMaster_SecurityTermBinding --> Meridian_Contracts_SecurityMaster_SecurityListItemBinding
 ```
