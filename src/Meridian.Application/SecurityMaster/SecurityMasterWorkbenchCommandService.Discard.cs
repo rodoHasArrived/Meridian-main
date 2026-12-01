@@ -115,7 +115,8 @@ public sealed partial class SecurityMasterWorkbenchCommandService
                 // the transition alone: there is no key to withdraw, restore, or re-attribute.
                 var governsOverlayValue = !string.IsNullOrWhiteSpace(revision.FieldPath)
                     && !SecurityMasterHistoricalIdentifierWindow.IsWindowRevision(revision)
-                    && !SecurityMasterIdentifierChange.IsChangeRevision(revision);
+                    && !SecurityMasterIdentifierChange.IsChangeRevision(revision)
+                    && !SecurityMasterSecurityCreation.IsCreationRevision(revision);
 
                 // Overlay ownership resolves BEFORE any transition so sibling preconditions can fail
                 // the discard closed while the revision is still untouched. Ownership follows staging

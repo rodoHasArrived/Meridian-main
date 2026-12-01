@@ -120,6 +120,9 @@ public sealed class NullSecurityMasterService : Meridian.Contracts.SecurityMaste
     public Task<SecurityDetailDto> AmendApprovedRevisionAsync(AmendSecurityTermsRequest request, CancellationToken ct = default)
         => NotConfigured<SecurityDetailDto>();
 
+    public Task<SecurityDetailDto> CreateApprovedRevisionAsync(CreateSecurityRequest request, CancellationToken ct = default)
+        => NotConfigured<SecurityDetailDto>();
+
     public Task<SecurityDetailDto> AmendPreferredEquityTermsAsync(Guid securityId, AmendPreferredEquityTermsRequest request, CancellationToken ct = default)
         => NotConfigured<SecurityDetailDto>();
 

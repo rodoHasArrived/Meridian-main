@@ -487,6 +487,10 @@ internal sealed class StorageFeatureRegistration : IServiceFeatureRegistration
             // Security Master bulk import services
             services.AddSingleton<SecurityMasterCsvParser>();
             services.AddSingleton<ISecurityMasterImportService, SecurityMasterImportService>();
+            // Review Priority 3: the dry run validates create rows as the create itself would.
+            services.AddSingleton<ISecurityMasterCreateValidator>(sp => new SecurityMasterCreateValidator(
+                (SecurityMasterService)sp.GetRequiredService<ISecurityMasterService>(),
+                sp.GetService<Meridian.Application.SecurityMaster.Validation.ISecurityValidationService>()));
             services.AddSingleton<SecurityMasterImportPlanner>();
             // ADR-034 bitemporal term reads.
             services.AddSingleton<SecurityMasterValidTimeQuery>();
