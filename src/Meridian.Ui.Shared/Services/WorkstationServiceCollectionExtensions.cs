@@ -315,6 +315,7 @@ public static class WorkstationServiceCollectionExtensions
             sp.GetRequiredService<IStrategyRepository>(),
             sp.GetRequiredService<Meridian.Strategies.Artifacts.StrategyArtifactRegistry>(),
             sp.GetRequiredService<ScopedStrategyDesignStore>()));
+        services.TryAddSingleton(sp => new CostAndFillPresetStore(ResolveConfigDataRoot(sp)));
         services.TryAddSingleton(sp => new DesignerBacktestService(
             ResolveConfigDataRoot(sp),
             sp.GetRequiredService<Func<BacktestRequest, BacktestEngine>>(),
@@ -325,7 +326,8 @@ public static class WorkstationServiceCollectionExtensions
                 new Meridian.Platform.Scheduling.TradingCalendar(),
             sp.GetService<ISecurityIdentityQueryService>() ?? sp.GetService<ISecurityMasterQueryService>(),
             sp.GetService<ISecurityCorporateActionsQueryService>() ?? sp.GetService<ISecurityMasterQueryService>(),
-            sp.GetRequiredService<Meridian.Strategies.Artifacts.StrategyArtifactRegistry>()));
+            sp.GetRequiredService<Meridian.Strategies.Artifacts.StrategyArtifactRegistry>(),
+            sp.GetService<CostAndFillPresetStore>()));
         services.TryAddSingleton<StrategyEngineRegistry>();
         services.TryAddSingleton<StrategyEngineValidationService>();
         services.TryAddSingleton<ISecurityReferenceLookup, SecurityMasterSecurityReferenceLookup>();

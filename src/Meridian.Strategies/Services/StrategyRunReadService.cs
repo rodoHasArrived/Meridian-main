@@ -336,7 +336,20 @@ public sealed partial class StrategyRunReadService
             realism.DelistingGraceDays,
             realism.RiskFreeRate,
             realism.AnnualMarginRate,
-            realism.AnnualShortRebateRate);
+            realism.AnnualShortRebateRate,
+            ReadCostPreset(run.ParameterSet));
+    }
+
+    private static CostAndFillPresetReferenceDto? ReadCostPreset(IReadOnlyDictionary<string, string>? parameters)
+    {
+        if (parameters is null
+            || !parameters.TryGetValue(CostAndFillPresetParameterKeys.PresetId, out var id)
+            || !parameters.TryGetValue(CostAndFillPresetParameterKeys.PresetName, out var name)
+            || !parameters.TryGetValue(CostAndFillPresetParameterKeys.PresetVersion, out var versionText)
+            || !int.TryParse(versionText, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var version)
+            || string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(name) || version < 1)
+            return null;
+        return new CostAndFillPresetReferenceDto(id, name, version);
     }
 
     private static StrategyRunReplayProvenanceDto? BuildReplayProvenance(StrategyRunEntry run,
