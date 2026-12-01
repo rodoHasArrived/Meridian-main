@@ -7574,7 +7574,7 @@
       "positionSide": "Long",
       "modelKey": "quoted-price",
       "modelVersion": "1",
-      "calculationBasis": "Retained share quantity \u00d7 selected currency-per-unit price.",
+      "calculationBasis": "Retained share quantity × selected currency-per-unit price.",
       "unrealizedPnlBasis": "Market value less retained carrying amount. This is a mark-to-carrying comparison, not total-return or tax-cost P/L.",
       "quantity": "100",
       "carryingAmount": "18025.00",
@@ -7598,6 +7598,1614 @@
       ],
       "diagnostics": [],
       "blockers": []
+    },
+    "/api/workstation/strategy/builder/catalog": {
+      "functions": [
+        {
+          "name": "cross_above",
+          "category": "Event",
+          "signature": "cross_above(value, level)",
+          "description": "1 on the day the value moves from at or below the level to above it, otherwise 0.",
+          "parameters": [
+            {
+              "name": "value",
+              "description": "Value to measure, evaluated each trading day.",
+              "optional": false,
+              "constant": false
+            },
+            {
+              "name": "level",
+              "description": "Value to cross, evaluated each trading day.",
+              "optional": false,
+              "constant": false
+            }
+          ],
+          "seriesOnly": true
+        },
+        {
+          "name": "cross_below",
+          "category": "Event",
+          "signature": "cross_below(value, level)",
+          "description": "1 on the day the value moves from at or above the level to below it, otherwise 0.",
+          "parameters": [
+            {
+              "name": "value",
+              "description": "Value to measure, evaluated each trading day.",
+              "optional": false,
+              "constant": false
+            },
+            {
+              "name": "level",
+              "description": "Value to cross, evaluated each trading day.",
+              "optional": false,
+              "constant": false
+            }
+          ],
+          "seriesOnly": true
+        },
+        {
+          "name": "days_since",
+          "category": "Event",
+          "signature": "days_since(condition)",
+          "description": "Trading days since the condition last held (0 on a day it holds); missing until it first holds.",
+          "parameters": [
+            {
+              "name": "condition",
+              "description": "Condition, evaluated each trading day.",
+              "optional": false,
+              "constant": false
+            }
+          ],
+          "seriesOnly": true
+        },
+        {
+          "name": "atr",
+          "category": "Indicator",
+          "signature": "atr(high, low, close, window)",
+          "description": "Wilder's average true range from a high, a low, and a close.",
+          "parameters": [
+            {
+              "name": "high",
+              "description": "Daily high.",
+              "optional": false,
+              "constant": false
+            },
+            {
+              "name": "low",
+              "description": "Daily low.",
+              "optional": false,
+              "constant": false
+            },
+            {
+              "name": "close",
+              "description": "Daily close.",
+              "optional": false,
+              "constant": false
+            },
+            {
+              "name": "window",
+              "description": "Number of trading days, including today.",
+              "optional": false,
+              "constant": true
+            }
+          ],
+          "seriesOnly": true
+        },
+        {
+          "name": "ema",
+          "category": "Indicator",
+          "signature": "ema(value, window, [min_observations])",
+          "description": "Exponential moving average with smoothing 2 / (window + 1), reported once a full window has been seen.",
+          "parameters": [
+            {
+              "name": "value",
+              "description": "Value to measure, evaluated each trading day.",
+              "optional": false,
+              "constant": false
+            },
+            {
+              "name": "window",
+              "description": "Number of trading days, including today.",
+              "optional": false,
+              "constant": true
+            },
+            {
+              "name": "min_observations",
+              "description": "Observations required before a value is reported.",
+              "optional": true,
+              "constant": true
+            }
+          ],
+          "seriesOnly": true
+        },
+        {
+          "name": "rsi",
+          "category": "Indicator",
+          "signature": "rsi(value, window)",
+          "description": "Wilder's relative strength index (0 to 100) of day-to-day changes.",
+          "parameters": [
+            {
+              "name": "value",
+              "description": "Value to measure, evaluated each trading day.",
+              "optional": false,
+              "constant": false
+            },
+            {
+              "name": "window",
+              "description": "Number of trading days, including today.",
+              "optional": false,
+              "constant": true
+            }
+          ],
+          "seriesOnly": true
+        },
+        {
+          "name": "coalesce",
+          "category": "Logic",
+          "signature": "coalesce(value, fallback)",
+          "description": "The value, or the fallback when the value is missing.",
+          "parameters": [],
+          "seriesOnly": false
+        },
+        {
+          "name": "if",
+          "category": "Logic",
+          "signature": "if(condition, when_true, when_false)",
+          "description": "One of two values, chosen by a condition; missing when the condition is missing.",
+          "parameters": [],
+          "seriesOnly": false
+        },
+        {
+          "name": "is_null",
+          "category": "Logic",
+          "signature": "is_null(value)",
+          "description": "1 when the value is missing, otherwise 0.",
+          "parameters": [],
+          "seriesOnly": false
+        },
+        {
+          "name": "abs",
+          "category": "Math",
+          "signature": "abs(x)",
+          "description": "Absolute value.",
+          "parameters": [
+            {
+              "name": "x",
+              "description": "A number.",
+              "optional": false,
+              "constant": false
+            }
+          ],
+          "seriesOnly": false
+        },
+        {
+          "name": "ceil",
+          "category": "Math",
+          "signature": "ceil(x)",
+          "description": "Smallest whole number not below x.",
+          "parameters": [
+            {
+              "name": "x",
+              "description": "A number.",
+              "optional": false,
+              "constant": false
+            }
+          ],
+          "seriesOnly": false
+        },
+        {
+          "name": "clamp",
+          "category": "Math",
+          "signature": "clamp(x, low, high)",
+          "description": "x limited to the range low..high.",
+          "parameters": [
+            {
+              "name": "x",
+              "description": "A number.",
+              "optional": false,
+              "constant": false
+            },
+            {
+              "name": "low",
+              "description": "Lower bound.",
+              "optional": false,
+              "constant": false
+            },
+            {
+              "name": "high",
+              "description": "Upper bound.",
+              "optional": false,
+              "constant": false
+            }
+          ],
+          "seriesOnly": false
+        },
+        {
+          "name": "exp",
+          "category": "Math",
+          "signature": "exp(x)",
+          "description": "e raised to x.",
+          "parameters": [
+            {
+              "name": "x",
+              "description": "A number.",
+              "optional": false,
+              "constant": false
+            }
+          ],
+          "seriesOnly": false
+        },
+        {
+          "name": "floor",
+          "category": "Math",
+          "signature": "floor(x)",
+          "description": "Largest whole number not above x.",
+          "parameters": [
+            {
+              "name": "x",
+              "description": "A number.",
+              "optional": false,
+              "constant": false
+            }
+          ],
+          "seriesOnly": false
+        },
+        {
+          "name": "log",
+          "category": "Math",
+          "signature": "log(x)",
+          "description": "Natural logarithm.",
+          "parameters": [
+            {
+              "name": "x",
+              "description": "A number.",
+              "optional": false,
+              "constant": false
+            }
+          ],
+          "seriesOnly": false
+        },
+        {
+          "name": "max",
+          "category": "Math",
+          "signature": "max(a, b, ...)",
+          "description": "Largest of the arguments.",
+          "parameters": [
+            {
+              "name": "a",
+              "description": "A number.",
+              "optional": false,
+              "constant": false
+            },
+            {
+              "name": "b",
+              "description": "A number.",
+              "optional": false,
+              "constant": false
+            }
+          ],
+          "seriesOnly": false
+        },
+        {
+          "name": "min",
+          "category": "Math",
+          "signature": "min(a, b, ...)",
+          "description": "Smallest of the arguments.",
+          "parameters": [
+            {
+              "name": "a",
+              "description": "A number.",
+              "optional": false,
+              "constant": false
+            },
+            {
+              "name": "b",
+              "description": "A number.",
+              "optional": false,
+              "constant": false
+            }
+          ],
+          "seriesOnly": false
+        },
+        {
+          "name": "pow",
+          "category": "Math",
+          "signature": "pow(x, power)",
+          "description": "x raised to a power.",
+          "parameters": [
+            {
+              "name": "x",
+              "description": "A number.",
+              "optional": false,
+              "constant": false
+            },
+            {
+              "name": "power",
+              "description": "Exponent.",
+              "optional": false,
+              "constant": false
+            }
+          ],
+          "seriesOnly": false
+        },
+        {
+          "name": "round",
+          "category": "Math",
+          "signature": "round(x, [digits])",
+          "description": "Rounds x to a number of decimal places (default 0).",
+          "parameters": [
+            {
+              "name": "x",
+              "description": "A number.",
+              "optional": false,
+              "constant": false
+            },
+            {
+              "name": "digits",
+              "description": "Decimal places, 0 to 15.",
+              "optional": true,
+              "constant": false
+            }
+          ],
+          "seriesOnly": false
+        },
+        {
+          "name": "sign",
+          "category": "Math",
+          "signature": "sign(x)",
+          "description": "-1, 0, or 1 according to the sign of x.",
+          "parameters": [
+            {
+              "name": "x",
+              "description": "A number.",
+              "optional": false,
+              "constant": false
+            }
+          ],
+          "seriesOnly": false
+        },
+        {
+          "name": "sqrt",
+          "category": "Math",
+          "signature": "sqrt(x)",
+          "description": "Square root.",
+          "parameters": [
+            {
+              "name": "x",
+              "description": "A number.",
+              "optional": false,
+              "constant": false
+            }
+          ],
+          "seriesOnly": false
+        },
+        {
+          "name": "beta",
+          "category": "Rolling",
+          "signature": "beta(value, other, window, [min_observations])",
+          "description": "Slope of the first value regressed on the second over the window.",
+          "parameters": [
+            {
+              "name": "value",
+              "description": "Value to measure, evaluated each trading day.",
+              "optional": false,
+              "constant": false
+            },
+            {
+              "name": "other",
+              "description": "Second value, evaluated each trading day.",
+              "optional": false,
+              "constant": false
+            },
+            {
+              "name": "window",
+              "description": "Number of trading days, including today.",
+              "optional": false,
+              "constant": true
+            },
+            {
+              "name": "min_observations",
+              "description": "Observations required before a value is reported.",
+              "optional": true,
+              "constant": true
+            }
+          ],
+          "seriesOnly": true
+        },
+        {
+          "name": "change",
+          "category": "Rolling",
+          "signature": "change(value, periods)",
+          "description": "Today's value minus the value a number of trading days ago.",
+          "parameters": [
+            {
+              "name": "value",
+              "description": "Value to measure, evaluated each trading day.",
+              "optional": false,
+              "constant": false
+            },
+            {
+              "name": "periods",
+              "description": "Trading days back.",
+              "optional": false,
+              "constant": true
+            }
+          ],
+          "seriesOnly": true
+        },
+        {
+          "name": "corr",
+          "category": "Rolling",
+          "signature": "corr(value, other, window, [min_observations])",
+          "description": "Correlation of two values over the window.",
+          "parameters": [
+            {
+              "name": "value",
+              "description": "Value to measure, evaluated each trading day.",
+              "optional": false,
+              "constant": false
+            },
+            {
+              "name": "other",
+              "description": "Second value, evaluated each trading day.",
+              "optional": false,
+              "constant": false
+            },
+            {
+              "name": "window",
+              "description": "Number of trading days, including today.",
+              "optional": false,
+              "constant": true
+            },
+            {
+              "name": "min_observations",
+              "description": "Observations required before a value is reported.",
+              "optional": true,
+              "constant": true
+            }
+          ],
+          "seriesOnly": true
+        },
+        {
+          "name": "count",
+          "category": "Rolling",
+          "signature": "count(value, window, [min_observations])",
+          "description": "Number of observations currently in the window.",
+          "parameters": [
+            {
+              "name": "value",
+              "description": "Value to measure, evaluated each trading day.",
+              "optional": false,
+              "constant": false
+            },
+            {
+              "name": "window",
+              "description": "Number of trading days, including today.",
+              "optional": false,
+              "constant": true
+            },
+            {
+              "name": "min_observations",
+              "description": "Observations required before a value is reported.",
+              "optional": true,
+              "constant": true
+            }
+          ],
+          "seriesOnly": true
+        },
+        {
+          "name": "half_life",
+          "category": "Rolling",
+          "signature": "half_life(value, window, [min_observations])",
+          "description": "Mean-reversion half-life in trading days, from an AR(1) fit over the window; missing when the series is not mean-reverting.",
+          "parameters": [
+            {
+              "name": "value",
+              "description": "Value to measure, evaluated each trading day.",
+              "optional": false,
+              "constant": false
+            },
+            {
+              "name": "window",
+              "description": "Number of trading days, including today.",
+              "optional": false,
+              "constant": true
+            },
+            {
+              "name": "min_observations",
+              "description": "Observations required before a value is reported.",
+              "optional": true,
+              "constant": true
+            }
+          ],
+          "seriesOnly": true
+        },
+        {
+          "name": "highest",
+          "category": "Rolling",
+          "signature": "highest(value, window, [min_observations])",
+          "description": "Largest value in the window.",
+          "parameters": [
+            {
+              "name": "value",
+              "description": "Value to measure, evaluated each trading day.",
+              "optional": false,
+              "constant": false
+            },
+            {
+              "name": "window",
+              "description": "Number of trading days, including today.",
+              "optional": false,
+              "constant": true
+            },
+            {
+              "name": "min_observations",
+              "description": "Observations required before a value is reported.",
+              "optional": true,
+              "constant": true
+            }
+          ],
+          "seriesOnly": true
+        },
+        {
+          "name": "lag",
+          "category": "Rolling",
+          "signature": "lag(value, periods)",
+          "description": "The value a number of trading days ago.",
+          "parameters": [
+            {
+              "name": "value",
+              "description": "Value to measure, evaluated each trading day.",
+              "optional": false,
+              "constant": false
+            },
+            {
+              "name": "periods",
+              "description": "Trading days back.",
+              "optional": false,
+              "constant": true
+            }
+          ],
+          "seriesOnly": true
+        },
+        {
+          "name": "lowest",
+          "category": "Rolling",
+          "signature": "lowest(value, window, [min_observations])",
+          "description": "Smallest value in the window.",
+          "parameters": [
+            {
+              "name": "value",
+              "description": "Value to measure, evaluated each trading day.",
+              "optional": false,
+              "constant": false
+            },
+            {
+              "name": "window",
+              "description": "Number of trading days, including today.",
+              "optional": false,
+              "constant": true
+            },
+            {
+              "name": "min_observations",
+              "description": "Observations required before a value is reported.",
+              "optional": true,
+              "constant": true
+            }
+          ],
+          "seriesOnly": true
+        },
+        {
+          "name": "mean",
+          "category": "Rolling",
+          "signature": "mean(value, window, [min_observations])",
+          "description": "Average over the window.",
+          "parameters": [
+            {
+              "name": "value",
+              "description": "Value to measure, evaluated each trading day.",
+              "optional": false,
+              "constant": false
+            },
+            {
+              "name": "window",
+              "description": "Number of trading days, including today.",
+              "optional": false,
+              "constant": true
+            },
+            {
+              "name": "min_observations",
+              "description": "Observations required before a value is reported.",
+              "optional": true,
+              "constant": true
+            }
+          ],
+          "seriesOnly": true
+        },
+        {
+          "name": "median",
+          "category": "Rolling",
+          "signature": "median(value, window, [min_observations])",
+          "description": "Median over the window.",
+          "parameters": [
+            {
+              "name": "value",
+              "description": "Value to measure, evaluated each trading day.",
+              "optional": false,
+              "constant": false
+            },
+            {
+              "name": "window",
+              "description": "Number of trading days, including today.",
+              "optional": false,
+              "constant": true
+            },
+            {
+              "name": "min_observations",
+              "description": "Observations required before a value is reported.",
+              "optional": true,
+              "constant": true
+            }
+          ],
+          "seriesOnly": true
+        },
+        {
+          "name": "pct_change",
+          "category": "Rolling",
+          "signature": "pct_change(value, periods)",
+          "description": "Fractional change from the value a number of trading days ago.",
+          "parameters": [
+            {
+              "name": "value",
+              "description": "Value to measure, evaluated each trading day.",
+              "optional": false,
+              "constant": false
+            },
+            {
+              "name": "periods",
+              "description": "Trading days back.",
+              "optional": false,
+              "constant": true
+            }
+          ],
+          "seriesOnly": true
+        },
+        {
+          "name": "percent_rank",
+          "category": "Rolling",
+          "signature": "percent_rank(value, window, [min_observations])",
+          "description": "Fraction of the window's values at or below today's value.",
+          "parameters": [
+            {
+              "name": "value",
+              "description": "Value to measure, evaluated each trading day.",
+              "optional": false,
+              "constant": false
+            },
+            {
+              "name": "window",
+              "description": "Number of trading days, including today.",
+              "optional": false,
+              "constant": true
+            },
+            {
+              "name": "min_observations",
+              "description": "Observations required before a value is reported.",
+              "optional": true,
+              "constant": true
+            }
+          ],
+          "seriesOnly": true
+        },
+        {
+          "name": "slope",
+          "category": "Rolling",
+          "signature": "slope(value, window, [min_observations])",
+          "description": "Least-squares slope of the value per trading day over the window.",
+          "parameters": [
+            {
+              "name": "value",
+              "description": "Value to measure, evaluated each trading day.",
+              "optional": false,
+              "constant": false
+            },
+            {
+              "name": "window",
+              "description": "Number of trading days, including today.",
+              "optional": false,
+              "constant": true
+            },
+            {
+              "name": "min_observations",
+              "description": "Observations required before a value is reported.",
+              "optional": true,
+              "constant": true
+            }
+          ],
+          "seriesOnly": true
+        },
+        {
+          "name": "stdev",
+          "category": "Rolling",
+          "signature": "stdev(value, window, [min_observations])",
+          "description": "Sample standard deviation over the window.",
+          "parameters": [
+            {
+              "name": "value",
+              "description": "Value to measure, evaluated each trading day.",
+              "optional": false,
+              "constant": false
+            },
+            {
+              "name": "window",
+              "description": "Number of trading days, including today.",
+              "optional": false,
+              "constant": true
+            },
+            {
+              "name": "min_observations",
+              "description": "Observations required before a value is reported.",
+              "optional": true,
+              "constant": true
+            }
+          ],
+          "seriesOnly": true
+        },
+        {
+          "name": "sum",
+          "category": "Rolling",
+          "signature": "sum(value, window, [min_observations])",
+          "description": "Total over the window.",
+          "parameters": [
+            {
+              "name": "value",
+              "description": "Value to measure, evaluated each trading day.",
+              "optional": false,
+              "constant": false
+            },
+            {
+              "name": "window",
+              "description": "Number of trading days, including today.",
+              "optional": false,
+              "constant": true
+            },
+            {
+              "name": "min_observations",
+              "description": "Observations required before a value is reported.",
+              "optional": true,
+              "constant": true
+            }
+          ],
+          "seriesOnly": true
+        },
+        {
+          "name": "zscore",
+          "category": "Rolling",
+          "signature": "zscore(value, window, [min_observations])",
+          "description": "Today's value in standard deviations from the window mean.",
+          "parameters": [
+            {
+              "name": "value",
+              "description": "Value to measure, evaluated each trading day.",
+              "optional": false,
+              "constant": false
+            },
+            {
+              "name": "window",
+              "description": "Number of trading days, including today.",
+              "optional": false,
+              "constant": true
+            },
+            {
+              "name": "min_observations",
+              "description": "Observations required before a value is reported.",
+              "optional": true,
+              "constant": true
+            }
+          ],
+          "seriesOnly": true
+        }
+      ],
+      "fields": [
+        {
+          "name": "close",
+          "description": "Last close, carried forward while the instrument is not stale."
+        },
+        {
+          "name": "days_since_ex_dividend",
+          "description": "Calendar days since the most recent ex-date; missing when none is on record."
+        },
+        {
+          "name": "dividend_yield",
+          "description": "Trailing-year distributions divided by the close, as a fraction."
+        },
+        {
+          "name": "dollar_volume",
+          "description": "Close times shares traded today; 0 on a day without a print."
+        },
+        {
+          "name": "high",
+          "description": "High of the last bar, carried forward while the instrument is not stale."
+        },
+        {
+          "name": "last_dividend",
+          "description": "Most recent cash distribution per share that has gone ex; missing when none is on record."
+        },
+        {
+          "name": "low",
+          "description": "Low of the last bar, carried forward while the instrument is not stale."
+        },
+        {
+          "name": "open",
+          "description": "Open of the last bar, carried forward while the instrument is not stale."
+        },
+        {
+          "name": "position",
+          "description": "Shares held; negative when short."
+        },
+        {
+          "name": "position_value",
+          "description": "Market value of the shares held; negative when short."
+        },
+        {
+          "name": "stale_days",
+          "description": "Trading days since the instrument last printed."
+        },
+        {
+          "name": "traded",
+          "description": "1 when the instrument printed volume today, otherwise 0."
+        },
+        {
+          "name": "trailing_dividend",
+          "description": "Cash distributed per share over the year ending today; missing when none is on record yet."
+        },
+        {
+          "name": "volume",
+          "description": "Shares traded today; 0 on a day without a print."
+        },
+        {
+          "name": "weight",
+          "description": "Position value as a fraction of portfolio value."
+        }
+      ],
+      "variables": [
+        {
+          "name": "cash",
+          "description": "Cash at today's close."
+        },
+        {
+          "name": "daily_return",
+          "description": "Portfolio return since the previous trading day's close."
+        },
+        {
+          "name": "day_of_month",
+          "description": "Day of the month, 1 to 31."
+        },
+        {
+          "name": "day_of_week",
+          "description": "1 for Monday through 7 for Sunday."
+        },
+        {
+          "name": "days_since_exit",
+          "description": "Trading days since this rule last closed a trade; missing if it never has."
+        },
+        {
+          "name": "drawdown",
+          "description": "Portfolio value against its highest close so far, as a fraction (0 or negative)."
+        },
+        {
+          "name": "holding_days",
+          "description": "Trading days the rule's trade has been open. Exit conditions only."
+        },
+        {
+          "name": "month",
+          "description": "Month, 1 to 12."
+        },
+        {
+          "name": "portfolio_value",
+          "description": "Portfolio value at today's close."
+        },
+        {
+          "name": "trade_return",
+          "description": "Return of the rule's trade against not having traded, as a fraction of the money moved. Exit conditions only."
+        },
+        {
+          "name": "trading_day",
+          "description": "Count of trading days seen so far, starting at 1."
+        },
+        {
+          "name": "year",
+          "description": "Calendar year."
+        }
+      ],
+      "operators": [
+        {
+          "name": "||",
+          "description": "Either condition holds."
+        },
+        {
+          "name": "&&",
+          "description": "Both conditions hold."
+        },
+        {
+          "name": "< <= > >= == !=",
+          "description": "Comparison; the result is 1 or 0."
+        },
+        {
+          "name": "+ -",
+          "description": "Addition and subtraction."
+        },
+        {
+          "name": "* /",
+          "description": "Multiplication and division; dividing by zero is missing."
+        },
+        {
+          "name": "- !",
+          "description": "Negation and logical not."
+        }
+      ],
+      "referenceFields": [
+        {
+          "name": "dividend_rate",
+          "description": "Stated dividend rate of a preferred share, as recorded."
+        },
+        {
+          "name": "annual_dividend",
+          "description": "Annual cash dividend per share, as recorded in the dividend schedule."
+        },
+        {
+          "name": "is_cumulative",
+          "description": "1 when a preferred share's dividends are cumulative, otherwise 0."
+        },
+        {
+          "name": "redemption_price",
+          "description": "Redemption price per share of a preferred share."
+        },
+        {
+          "name": "liquidation_multiple",
+          "description": "Liquidation preference multiple of a preferred share."
+        },
+        {
+          "name": "conversion_ratio",
+          "description": "Shares of the underlying received per convertible share."
+        },
+        {
+          "name": "conversion_price",
+          "description": "Conversion price of a convertible share."
+        },
+        {
+          "name": "tick_size",
+          "description": "Minimum price increment."
+        },
+        {
+          "name": "lot_size",
+          "description": "Standard trading lot."
+        },
+        {
+          "name": "is_investment_grade",
+          "description": "1 when the composite credit rating is investment grade, otherwise 0."
+        },
+        {
+          "name": "days_to_call",
+          "description": "Calendar days until the first call date; negative once callable."
+        },
+        {
+          "name": "days_to_redemption",
+          "description": "Calendar days until the redemption date."
+        },
+        {
+          "name": "days_to_conversion_start",
+          "description": "Calendar days until conversion becomes possible."
+        },
+        {
+          "name": "days_to_conversion_end",
+          "description": "Calendar days until conversion stops being possible."
+        }
+      ]
+    },
+    "/api/workstation/strategy/builder/examples": [
+      {
+        "exampleId": "preferred-pair-rotation",
+        "title": "Preferred pair rotation",
+        "summary": "Holds two preferred shares of one issuer and rotates into whichever has the abnormally high yield, using a rolling z-score of their yield spread, deviation filters, a time stop, a stop loss, and sizing capped by the thinner leg's liquidity.",
+        "definition": {
+          "name": "Preferred Pair Rotation PCG-PA/PCG-PB",
+          "description": "",
+          "version": "1",
+          "instruments": [
+            {
+              "alias": "A",
+              "symbol": "PCG-PA",
+              "constants": {
+                "coupon": 1.5
+              }
+            },
+            {
+              "alias": "B",
+              "symbol": "PCG-PB",
+              "constants": {
+                "coupon": 1.375
+              }
+            }
+          ],
+          "parameters": {
+            "window": 30,
+            "min_observations": 10,
+            "entry_z": 2,
+            "exit_z": 0.5,
+            "min_deviation": 15,
+            "max_deviation": 80,
+            "max_hold_days": 15,
+            "stop_loss": 0.025,
+            "participation": 0.1,
+            "fill_days": 3,
+            "liquidity_days": 20
+          },
+          "series": [
+            {
+              "name": "spread",
+              "expression": "(A.coupon / A.close - B.coupon / B.close) * 10000"
+            },
+            {
+              "name": "z",
+              "expression": "zscore(spread, window, min_observations)"
+            },
+            {
+              "name": "deviation",
+              "expression": "stdev(spread, window, min_observations)"
+            },
+            {
+              "name": "observations",
+              "expression": "count(spread, window)"
+            },
+            {
+              "name": "liquidity_a",
+              "expression": "median(A.dollar_volume, liquidity_days)"
+            },
+            {
+              "name": "liquidity_b",
+              "expression": "median(B.dollar_volume, liquidity_days)"
+            },
+            {
+              "name": "liquidity_observations",
+              "expression": "min(count(A.dollar_volume, liquidity_days), count(B.dollar_volume, liquidity_days))"
+            },
+            {
+              "name": "capacity",
+              "expression": "participation * min(liquidity_a, liquidity_b) * fill_days"
+            }
+          ],
+          "baseAllocations": [
+            {
+              "instrument": "A",
+              "weight": 0.475
+            },
+            {
+              "instrument": "B",
+              "weight": 0.475
+            }
+          ],
+          "rules": [
+            {
+              "name": "into_a",
+              "entry": "z > entry_z",
+              "filters": [
+                {
+                  "reason": "window_warming_up",
+                  "require": "observations >= window"
+                },
+                {
+                  "reason": "deviation_too_low",
+                  "require": "deviation >= min_deviation"
+                },
+                {
+                  "reason": "deviation_too_high",
+                  "require": "deviation <= max_deviation"
+                },
+                {
+                  "reason": "no_volume",
+                  "require": "A.traded && B.traded"
+                },
+                {
+                  "reason": "liquidity_warming_up",
+                  "require": "liquidity_observations >= liquidity_days"
+                }
+              ],
+              "notional": "capacity",
+              "legs": [
+                {
+                  "instrument": "B",
+                  "side": "Sell",
+                  "weight": 1
+                },
+                {
+                  "instrument": "A",
+                  "side": "Buy",
+                  "weight": 1
+                }
+              ],
+              "exits": [
+                {
+                  "reason": "z_reverted",
+                  "when": "abs(z) < exit_z"
+                },
+                {
+                  "reason": "max_hold",
+                  "when": "holding_days >= max_hold_days"
+                },
+                {
+                  "reason": "stop_loss",
+                  "when": "trade_return <= -stop_loss"
+                }
+              ],
+              "entryOrderWorkingDays": 3,
+              "cooldownDays": 0,
+              "entryOrder": {
+                "type": "Market",
+                "limitOffsetBps": 0
+              },
+              "exitOrder": {
+                "type": "Market",
+                "limitOffsetBps": 0
+              }
+            },
+            {
+              "name": "into_b",
+              "entry": "z < -entry_z",
+              "filters": [
+                {
+                  "reason": "window_warming_up",
+                  "require": "observations >= window"
+                },
+                {
+                  "reason": "deviation_too_low",
+                  "require": "deviation >= min_deviation"
+                },
+                {
+                  "reason": "deviation_too_high",
+                  "require": "deviation <= max_deviation"
+                },
+                {
+                  "reason": "no_volume",
+                  "require": "A.traded && B.traded"
+                },
+                {
+                  "reason": "liquidity_warming_up",
+                  "require": "liquidity_observations >= liquidity_days"
+                }
+              ],
+              "notional": "capacity",
+              "legs": [
+                {
+                  "instrument": "A",
+                  "side": "Sell",
+                  "weight": 1
+                },
+                {
+                  "instrument": "B",
+                  "side": "Buy",
+                  "weight": 1
+                }
+              ],
+              "exits": [
+                {
+                  "reason": "z_reverted",
+                  "when": "abs(z) < exit_z"
+                },
+                {
+                  "reason": "max_hold",
+                  "when": "holding_days >= max_hold_days"
+                },
+                {
+                  "reason": "stop_loss",
+                  "when": "trade_return <= -stop_loss"
+                }
+              ],
+              "entryOrderWorkingDays": 3,
+              "cooldownDays": 0,
+              "entryOrder": {
+                "type": "Market",
+                "limitOffsetBps": 0
+              },
+              "exitOrder": {
+                "type": "Market",
+                "limitOffsetBps": 0
+              }
+            }
+          ],
+          "rebalances": [],
+          "halts": [],
+          "allowShort": false,
+          "data": {
+            "maxStaleDays": 3,
+            "resetWindowsOnGap": true
+          },
+          "maxOpenTrades": 1
+        }
+      },
+      {
+        "exampleId": "preferred-pair-rotation-recorded-dividends",
+        "title": "Preferred pair rotation from recorded dividends",
+        "summary": "The same rotation with nothing typed in: each leg's yield comes from the Security Master's dividend history, and a leg within 90 days of its call date is not rotated into.",
+        "definition": {
+          "name": "Preferred Pair Rotation PCG-PA/PCG-PB (recorded dividends)",
+          "description": "Rotates on the spread between each leg's trailing dividend yield, read from recorded dividends.",
+          "version": "1",
+          "instruments": [
+            {
+              "alias": "A",
+              "symbol": "PCG-PA",
+              "constants": {}
+            },
+            {
+              "alias": "B",
+              "symbol": "PCG-PB",
+              "constants": {}
+            }
+          ],
+          "parameters": {
+            "window": 30,
+            "min_observations": 10,
+            "entry_z": 2,
+            "exit_z": 0.5,
+            "min_deviation": 15,
+            "max_deviation": 80,
+            "max_hold_days": 15,
+            "stop_loss": 0.025,
+            "participation": 0.1,
+            "fill_days": 3,
+            "liquidity_days": 20
+          },
+          "series": [
+            {
+              "name": "spread",
+              "expression": "(A.dividend_yield - B.dividend_yield) * 10000"
+            },
+            {
+              "name": "z",
+              "expression": "zscore(spread, window, min_observations)"
+            },
+            {
+              "name": "deviation",
+              "expression": "stdev(spread, window, min_observations)"
+            },
+            {
+              "name": "observations",
+              "expression": "count(spread, window)"
+            },
+            {
+              "name": "liquidity_a",
+              "expression": "median(A.dollar_volume, liquidity_days)"
+            },
+            {
+              "name": "liquidity_b",
+              "expression": "median(B.dollar_volume, liquidity_days)"
+            },
+            {
+              "name": "liquidity_observations",
+              "expression": "min(count(A.dollar_volume, liquidity_days), count(B.dollar_volume, liquidity_days))"
+            },
+            {
+              "name": "capacity",
+              "expression": "participation * min(liquidity_a, liquidity_b) * fill_days"
+            }
+          ],
+          "baseAllocations": [
+            {
+              "instrument": "A",
+              "weight": 0.475
+            },
+            {
+              "instrument": "B",
+              "weight": 0.475
+            }
+          ],
+          "rules": [
+            {
+              "name": "into_a",
+              "entry": "z > entry_z",
+              "filters": [
+                {
+                  "reason": "window_warming_up",
+                  "require": "observations >= window"
+                },
+                {
+                  "reason": "deviation_too_low",
+                  "require": "deviation >= min_deviation"
+                },
+                {
+                  "reason": "deviation_too_high",
+                  "require": "deviation <= max_deviation"
+                },
+                {
+                  "reason": "no_volume",
+                  "require": "A.traded && B.traded"
+                },
+                {
+                  "reason": "liquidity_warming_up",
+                  "require": "liquidity_observations >= liquidity_days"
+                },
+                {
+                  "reason": "near_call",
+                  "require": "coalesce(A.days_to_call, 100000) > 90"
+                }
+              ],
+              "notional": "capacity",
+              "legs": [
+                {
+                  "instrument": "B",
+                  "side": "Sell",
+                  "weight": 1
+                },
+                {
+                  "instrument": "A",
+                  "side": "Buy",
+                  "weight": 1
+                }
+              ],
+              "exits": [
+                {
+                  "reason": "z_reverted",
+                  "when": "abs(z) < exit_z"
+                },
+                {
+                  "reason": "max_hold",
+                  "when": "holding_days >= max_hold_days"
+                },
+                {
+                  "reason": "stop_loss",
+                  "when": "trade_return <= -stop_loss"
+                }
+              ],
+              "entryOrderWorkingDays": 3,
+              "cooldownDays": 0,
+              "entryOrder": {
+                "type": "Market",
+                "limitOffsetBps": 0
+              },
+              "exitOrder": {
+                "type": "Market",
+                "limitOffsetBps": 0
+              }
+            },
+            {
+              "name": "into_b",
+              "entry": "z < -entry_z",
+              "filters": [
+                {
+                  "reason": "window_warming_up",
+                  "require": "observations >= window"
+                },
+                {
+                  "reason": "deviation_too_low",
+                  "require": "deviation >= min_deviation"
+                },
+                {
+                  "reason": "deviation_too_high",
+                  "require": "deviation <= max_deviation"
+                },
+                {
+                  "reason": "no_volume",
+                  "require": "A.traded && B.traded"
+                },
+                {
+                  "reason": "liquidity_warming_up",
+                  "require": "liquidity_observations >= liquidity_days"
+                },
+                {
+                  "reason": "near_call",
+                  "require": "coalesce(B.days_to_call, 100000) > 90"
+                }
+              ],
+              "notional": "capacity",
+              "legs": [
+                {
+                  "instrument": "A",
+                  "side": "Sell",
+                  "weight": 1
+                },
+                {
+                  "instrument": "B",
+                  "side": "Buy",
+                  "weight": 1
+                }
+              ],
+              "exits": [
+                {
+                  "reason": "z_reverted",
+                  "when": "abs(z) < exit_z"
+                },
+                {
+                  "reason": "max_hold",
+                  "when": "holding_days >= max_hold_days"
+                },
+                {
+                  "reason": "stop_loss",
+                  "when": "trade_return <= -stop_loss"
+                }
+              ],
+              "entryOrderWorkingDays": 3,
+              "cooldownDays": 0,
+              "entryOrder": {
+                "type": "Market",
+                "limitOffsetBps": 0
+              },
+              "exitOrder": {
+                "type": "Market",
+                "limitOffsetBps": 0
+              }
+            }
+          ],
+          "rebalances": [],
+          "halts": [],
+          "allowShort": false,
+          "data": {
+            "maxStaleDays": 3,
+            "resetWindowsOnGap": true
+          },
+          "maxOpenTrades": 1
+        }
+      },
+      {
+        "exampleId": "mean-reversion-dip",
+        "title": "Single-instrument mean reversion",
+        "summary": "Buys one instrument when its close is more than two deviations below its 20-day mean, and exits on reversion, after ten days, or at a 5% loss.",
+        "definition": {
+          "name": "Mean reversion SPY",
+          "description": "Buys a close more than two deviations below its 20-day mean.",
+          "version": "1",
+          "instruments": [
+            {
+              "alias": "X",
+              "symbol": "SPY",
+              "constants": {}
+            }
+          ],
+          "parameters": {
+            "lookback": 20,
+            "entry_z": 2,
+            "max_hold_days": 10,
+            "stop_loss": 0.05
+          },
+          "series": [
+            {
+              "name": "z",
+              "expression": "zscore(X.close, lookback, lookback)"
+            }
+          ],
+          "baseAllocations": [],
+          "rules": [
+            {
+              "name": "buy_dip",
+              "entry": "z < -entry_z",
+              "filters": [
+                {
+                  "reason": "no_volume",
+                  "require": "X.traded"
+                }
+              ],
+              "notional": "0.5 * portfolio_value",
+              "legs": [
+                {
+                  "instrument": "X",
+                  "side": "Buy",
+                  "weight": 1
+                }
+              ],
+              "exits": [
+                {
+                  "reason": "reverted",
+                  "when": "z > 0"
+                },
+                {
+                  "reason": "time",
+                  "when": "holding_days >= max_hold_days"
+                },
+                {
+                  "reason": "stop",
+                  "when": "trade_return <= -stop_loss"
+                }
+              ],
+              "entryOrderWorkingDays": 3,
+              "cooldownDays": 0,
+              "entryOrder": {
+                "type": "Market",
+                "limitOffsetBps": 0
+              },
+              "exitOrder": {
+                "type": "Market",
+                "limitOffsetBps": 0
+              }
+            }
+          ],
+          "rebalances": [],
+          "halts": [],
+          "allowShort": false,
+          "data": {
+            "maxStaleDays": 3,
+            "resetWindowsOnGap": true
+          },
+          "maxOpenTrades": 1
+        }
+      },
+      {
+        "exampleId": "trend-allocation",
+        "title": "Trend-following allocation",
+        "summary": "Holds a risk asset while it is above its 100-day average and a defensive asset otherwise, rebalancing weekly, with a drawdown halt.",
+        "definition": {
+          "name": "Trend allocation SPY/TLT",
+          "description": "Risk asset above its 100-day average, defensive asset below it.",
+          "version": "1",
+          "instruments": [
+            {
+              "alias": "R",
+              "symbol": "SPY",
+              "constants": {}
+            },
+            {
+              "alias": "D",
+              "symbol": "TLT",
+              "constants": {}
+            }
+          ],
+          "parameters": {
+            "trend_days": 100,
+            "invested": 0.95,
+            "max_drawdown": 0.2
+          },
+          "series": [
+            {
+              "name": "uptrend",
+              "expression": "R.close > mean(R.close, trend_days, trend_days)"
+            }
+          ],
+          "baseAllocations": [],
+          "rules": [],
+          "rebalances": [
+            {
+              "name": "weekly",
+              "when": "true",
+              "everyDays": 5,
+              "targets": [
+                {
+                  "instrument": "R",
+                  "weight": "if(uptrend, invested, 0)"
+                },
+                {
+                  "instrument": "D",
+                  "weight": "if(uptrend, 0, invested)"
+                }
+              ],
+              "tolerance": 0.02,
+              "order": {
+                "type": "Market",
+                "limitOffsetBps": 0
+              }
+            }
+          ],
+          "halts": [
+            {
+              "reason": "drawdown",
+              "when": "drawdown < -max_drawdown",
+              "resumeAfterDays": 20,
+              "closeOpenTrades": false
+            }
+          ],
+          "allowShort": false,
+          "data": {
+            "maxStaleDays": 3,
+            "resetWindowsOnGap": true
+          },
+          "maxOpenTrades": 1
+        }
+      }
+    ],
+    "/api/workstation/strategy/builder/definitions": [],
+    "/api/workstation/strategy/builder/validate": {
+      "isRunnable": true,
+      "diagnostics": [],
+      "securityMasterAvailable": false,
+      "instruments": []
     }
   }
 }

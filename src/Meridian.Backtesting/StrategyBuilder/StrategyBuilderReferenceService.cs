@@ -1,0 +1,350 @@
+using System.Text.Json;
+using Meridian.Backtesting.Sdk.Strategies.Composed;
+using Meridian.Contracts.SecurityMaster;
+
+namespace Meridian.Backtesting.StrategyBuilder;
+
+/// <summary>How an instrument's symbol resolved against the Security Master.</summary>
+public enum StrategyBuilderInstrumentStatus
+{
+    /// <summary>Found and active.</summary>
+    Resolved,
+
+    /// <summary>Found, but recorded as inactive.</summary>
+    Inactive,
+
+    /// <summary>No security carries this ticker.</summary>
+    NotFound,
+
+    /// <summary>The Security Master is not configured on this host, so nothing could be looked up.</summary>
+    Unavailable
+}
+
+/// <summary>An identifier a security is known by.</summary>
+public sealed record StrategyBuilderIdentifier(string Kind, string Value);
+
+/// <summary>
+/// What the Security Master records about one of a definition's instruments: who it is, its
+/// terms, and the values and dates a strategy expression can read for it.
+/// </summary>
+/// <param name="Alias">Alias in the definition.</param>
+/// <param name="Symbol">Symbol in the definition.</param>
+/// <param name="Status">How the symbol resolved.</param>
+/// <param name="ReferenceConstants">Values readable as <c>Alias.name</c>.</param>
+/// <param name="ReferenceDates">Dates readable as <c>Alias.days_to_name</c>.</param>
+/// <param name="Distributions">Confirmed cash distributions per share, oldest first, that feed the dividend fields.</param>
+/// <param name="UnsupportedActions">
+/// Corporate actions on record that a backtest cannot apply (a spin-off, for example), as
+/// <c>type on date</c>. A run whose window contains one is refused by the engine.
+/// </param>
+public sealed record StrategyBuilderInstrumentCard(
+    string Alias,
+    string Symbol,
+    StrategyBuilderInstrumentStatus Status,
+    IReadOnlyDictionary<string, double> ReferenceConstants,
+    IReadOnlyDictionary<string, DateOnly> ReferenceDates,
+    IReadOnlyList<StrategyCashDistribution> Distributions,
+    IReadOnlyList<string> UnsupportedActions)
+{
+    /// <summary>Security Master identifier.</summary>
+    public Guid? SecurityId { get; init; }
+
+    /// <summary>Recorded name.</summary>
+    public string? DisplayName { get; init; }
+
+    /// <summary>Asset class, for example <c>Equity</c>.</summary>
+    public string? AssetClass { get; init; }
+
+    /// <summary>Equity classification, for example <c>Preferred</c>.</summary>
+    public string? Classification { get; init; }
+
+    /// <summary>Trading currency.</summary>
+    public string? Currency { get; init; }
+
+    /// <summary>Issuer name.</summary>
+    public string? Issuer { get; init; }
+
+    /// <summary>Exchange or primary listing venue.</summary>
+    public string? Exchange { get; init; }
+
+    /// <summary>Country of risk.</summary>
+    public string? Country { get; init; }
+
+    /// <summary>Dividend type of a preferred share: fixed, floating or cumulative.</summary>
+    public string? DividendType { get; init; }
+
+    /// <summary>Recorded dividend frequency.</summary>
+    public string? DividendFrequency { get; init; }
+
+    /// <summary>Composite credit rating.</summary>
+    public string? CreditRating { get; init; }
+
+    /// <summary>Identifiers currently on record (ticker, CUSIP, ISIN, FIGI and others).</summary>
+    public IReadOnlyList<StrategyBuilderIdentifier> Identifiers { get; init; } = [];
+}
+
+/// <summary>Everything looked up for a definition's instruments.</summary>
+/// <param name="SecurityMasterAvailable">False when no Security Master is configured.</param>
+/// <param name="Instruments">One card per instrument, in declaration order.</param>
+/// <param name="Data">The same values in the form the engine compiles against.</param>
+/// <param name="Diagnostics">Findings about the instruments, addressed like validation findings.</param>
+public sealed record StrategyBuilderReferenceResult(
+    bool SecurityMasterAvailable,
+    IReadOnlyList<StrategyBuilderInstrumentCard> Instruments,
+    StrategyReferenceData Data,
+    IReadOnlyList<StrategyDefinitionDiagnostic> Diagnostics);
+
+/// <summary>
+/// Looks a definition's instruments up in the Security Master and turns what it records into
+/// reference data for the strategy engine and cards for the builder.
+/// </summary>
+/// <remarks>
+/// <para>
+/// Identity is resolved as of the date asked for, so a ticker that has since been reassigned
+/// still resolves to the security that carried it then. Preferred and convertible terms,
+/// trading parameters, dividend schedule and credit rating are read as currently recorded: the
+/// Security Master exposes no history for them, and a warning says so whenever such a value is
+/// supplied to a backtest.
+/// </para>
+/// <para>
+/// Only confirmed, uncancelled corporate actions are used, matching what the backtest engine
+/// itself applies.
+/// </para>
+/// </remarks>
+public sealed class StrategyBuilderReferenceService(ISecurityMasterQueryService? securityMaster)
+{
+    /// <summary>Asset classes whose positions are plain share counts, which is what the engine can hold.</summary>
+    private static readonly HashSet<string> ShareLikeAssetClasses = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Equity", "InvestmentFund", "Fund", "Etf", "DepositaryReceipt"
+    };
+
+    private static readonly HashSet<string> CashDistributionTypes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        CorporateActionEventTypes.Dividend, CorporateActionEventTypes.SpecialDividend, CorporateActionEventTypes.ReturnOfCapital
+    };
+
+    /// <summary>Action types the backtest engine applies or safely ignores; anything else stops a run.</summary>
+    private static readonly HashSet<string> AppliedActionTypes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        CorporateActionEventTypes.Dividend, CorporateActionEventTypes.SpecialDividend, CorporateActionEventTypes.ReturnOfCapital,
+        CorporateActionEventTypes.StockSplit, CorporateActionEventTypes.ReverseStockSplit,
+        CorporateActionEventTypes.MergerAbsorption, CorporateActionEventTypes.SymbolChange, CorporateActionEventTypes.NameChange
+    };
+
+    /// <summary>True when a Security Master is configured and answering.</summary>
+    public bool IsAvailable => securityMaster is not null and not ISecurityMasterRuntimeStatus { IsAvailable: false };
+
+    /// <summary>Resolves every instrument of <paramref name="definition"/> as of <paramref name="asOf"/>.</summary>
+    public async Task<StrategyBuilderReferenceResult> ResolveAsync(
+        StrategyDefinition definition, DateOnly asOf, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(definition);
+        var cards = new List<StrategyBuilderInstrumentCard>();
+        var diagnostics = new List<StrategyDefinitionDiagnostic>();
+        var byAlias = new Dictionary<string, StrategyInstrumentReference>(StringComparer.OrdinalIgnoreCase);
+
+        if (!IsAvailable)
+        {
+            if (definition.Instruments.Count > 0)
+            {
+                diagnostics.Add(Warning("instruments",
+                    "The Security Master is not configured on this host, so instruments are not checked and no recorded terms or dividends are available."));
+            }
+
+            cards.AddRange(definition.Instruments.Select(instrument => Empty(instrument, StrategyBuilderInstrumentStatus.Unavailable)));
+            return new StrategyBuilderReferenceResult(false, cards, StrategyReferenceData.Empty, diagnostics);
+        }
+
+        var asOfUtc = new DateTimeOffset(asOf.ToDateTime(TimeOnly.MaxValue, DateTimeKind.Utc));
+        var usesCurrentOnlyTerms = false;
+        for (var i = 0; i < definition.Instruments.Count; i++)
+        {
+            var instrument = definition.Instruments[i];
+            var symbol = (instrument.Symbol ?? "").Trim().ToUpperInvariant();
+            var path = $"instruments[{i}].symbol";
+            if (symbol.Length == 0)
+            {
+                cards.Add(Empty(instrument, StrategyBuilderInstrumentStatus.NotFound));
+                continue; // the definition validator already reports the missing symbol
+            }
+
+            var detail = await securityMaster!
+                .GetByIdentifierAsync(SecurityIdentifierKind.Ticker, symbol, provider: null, ct, asOfUtc)
+                .ConfigureAwait(false);
+            if (detail is null)
+            {
+                diagnostics.Add(Warning(path,
+                    $"'{symbol}' is not in the Security Master as of {asOf:yyyy-MM-dd}: its terms, dividends and corporate actions are unknown, and a backtest will treat it as an unverified symbol."));
+                cards.Add(Empty(instrument, StrategyBuilderInstrumentStatus.NotFound));
+                continue;
+            }
+
+            var card = await BuildCardAsync(instrument, symbol, detail, asOfUtc, ct).ConfigureAwait(false);
+            cards.Add(card);
+            usesCurrentOnlyTerms |= card.ReferenceConstants.Count > 0 || card.ReferenceDates.Count > 0;
+            if (!string.IsNullOrWhiteSpace(instrument.Alias))
+                byAlias[instrument.Alias] = new StrategyInstrumentReference(card.ReferenceConstants, card.ReferenceDates, card.Distributions);
+
+            if (card.Status == StrategyBuilderInstrumentStatus.Inactive)
+                diagnostics.Add(Warning(path, $"'{symbol}' ({card.DisplayName}) is recorded as inactive in the Security Master."));
+            if (card.AssetClass is { } assetClass && !ShareLikeAssetClasses.Contains(assetClass))
+            {
+                diagnostics.Add(new StrategyDefinitionDiagnostic(StrategyDiagnosticSeverity.Error, path,
+                    $"'{symbol}' is a {assetClass}. The backtest engine holds plain share positions only, so contracts with a multiplier or face value cannot be traded by a definition."));
+            }
+
+            if (card.Currency is { } currency && !currency.Equals("USD", StringComparison.OrdinalIgnoreCase))
+            {
+                diagnostics.Add(Warning(path,
+                    $"'{symbol}' trades in {currency}. Backtests assume USD: prices are not converted, and a non-USD cash distribution on record stops the run."));
+            }
+
+            foreach (var unsupported in card.UnsupportedActions)
+            {
+                diagnostics.Add(Warning(path,
+                    $"'{symbol}' has a corporate action the backtest engine cannot apply ({unsupported}); a run whose window includes it will be refused."));
+            }
+        }
+
+        if (usesCurrentOnlyTerms)
+        {
+            diagnostics.Add(Warning("instruments",
+                "Recorded terms (dividend rate, call and redemption terms, tick and lot size, rating) are read as they stand today; the Security Master keeps no history for them, so a backtest sees today's terms on every past date."));
+        }
+
+        return new StrategyBuilderReferenceResult(true, cards, new StrategyReferenceData(byAlias), diagnostics);
+    }
+
+    private async Task<StrategyBuilderInstrumentCard> BuildCardAsync(
+        InstrumentDefinition instrument, string symbol, SecurityDetailDto detail, DateTimeOffset asOfUtc, CancellationToken ct)
+    {
+        var constants = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+        var dates = new Dictionary<string, DateOnly>(StringComparer.OrdinalIgnoreCase);
+
+        void Constant(string name, decimal? value)
+        {
+            if (value is { } number)
+                constants[name] = (double)number;
+        }
+
+        void Date(string name, DateOnly? value)
+        {
+            if (value is { } date)
+                dates[name] = date;
+        }
+
+        string? dividendType = null;
+        if (await securityMaster!.GetPreferredEquityTermsAsync(detail.SecurityId, ct).ConfigureAwait(false) is { } preferred)
+        {
+            Constant("dividend_rate", preferred.DividendRate);
+            Constant("redemption_price", preferred.RedemptionPrice);
+            Constant("liquidation_multiple", preferred.LiquidationPreferenceMultiple);
+            if (preferred.IsCumulative is { } cumulative)
+                constants["is_cumulative"] = cumulative ? 1d : 0d;
+            Date("call", preferred.CallableDate);
+            Date("redemption", preferred.RedemptionDate);
+            dividendType = preferred.DividendType;
+        }
+
+        if (await securityMaster.GetConvertibleEquityTermsAsync(detail.SecurityId, ct).ConfigureAwait(false) is { } convertible)
+        {
+            Constant("conversion_ratio", convertible.ConversionRatio);
+            Constant("conversion_price", convertible.ConversionPrice);
+            Date("conversion_start", convertible.ConversionStartDate);
+            Date("conversion_end", convertible.ConversionEndDate);
+        }
+
+        if (await securityMaster.GetTradingParametersAsync(detail.SecurityId, asOfUtc, ct).ConfigureAwait(false) is { } trading)
+        {
+            Constant("tick_size", trading.TickSize ?? trading.PriceIncrement);
+            Constant("lot_size", trading.LotSize);
+        }
+
+        string? dividendFrequency = null;
+        string? creditRating = null;
+        if (await securityMaster.GetEconomicDefinitionByIdAsync(detail.SecurityId, ct).ConfigureAwait(false) is { } economic
+            && economic.EconomicTerms.ValueKind == JsonValueKind.Object)
+        {
+            if (SecurityTermReader.TryGetProperty(economic.EconomicTerms, "dividendSchedule", out var schedule) && schedule.ValueKind == JsonValueKind.Object)
+            {
+                Constant("annual_dividend", SecurityTermReader.ReadDecimal(schedule, "annualDividendRate"));
+                dividendFrequency = SecurityTermReader.ReadString(schedule, "dividendFrequency");
+            }
+
+            if (SecurityTermReader.TryGetProperty(economic.EconomicTerms, "creditRating", out var rating) && rating.ValueKind == JsonValueKind.Object)
+            {
+                creditRating = SecurityTermReader.ReadString(rating, "compositeRating");
+                if (SecurityTermReader.TryGetProperty(rating, "isInvestmentGrade", out var investmentGrade)
+                    && investmentGrade.ValueKind is JsonValueKind.True or JsonValueKind.False)
+                {
+                    constants["is_investment_grade"] = investmentGrade.GetBoolean() ? 1d : 0d;
+                }
+            }
+        }
+
+        // The same eligibility the engine applies: the effective, uncancelled, confirmed action.
+        var actions = CorporateActionEffectiveStateProjector
+            .ProjectEffectiveActions(
+                await securityMaster.GetCorporateActionsAsync(detail.SecurityId, ct).ConfigureAwait(false), asOfUtc)
+            .Where(action => action.LifecycleState is null or CorporateActionLifecycleStates.Confirmed)
+            .ToArray();
+        var distributions = actions
+            .Where(action => CashDistributionTypes.Contains(action.EventType) && action.DividendPerShare is > 0m)
+            .Select(action => new StrategyCashDistribution(action.ExDate, action.DividendPerShare!.Value))
+            .OrderBy(distribution => distribution.ExDate)
+            .ToArray();
+        var unsupported = actions
+            .Where(action => !AppliedActionTypes.Contains(action.EventType))
+            .OrderBy(action => action.ExDate)
+            .Select(action => $"{action.EventType} on {action.ExDate:yyyy-MM-dd}")
+            .ToArray();
+
+        var common = detail.CommonTerms.ValueKind == JsonValueKind.Object ? detail.CommonTerms : default;
+        var hasCommon = common.ValueKind == JsonValueKind.Object;
+        return new StrategyBuilderInstrumentCard(
+            instrument.Alias,
+            symbol,
+            detail.Status == SecurityStatusDto.Inactive ? StrategyBuilderInstrumentStatus.Inactive : StrategyBuilderInstrumentStatus.Resolved,
+            constants,
+            dates,
+            distributions,
+            unsupported)
+        {
+            SecurityId = detail.SecurityId,
+            DisplayName = detail.DisplayName,
+            AssetClass = detail.AssetClass,
+            Classification = detail.AssetSpecificTerms.ValueKind == JsonValueKind.Object
+                ? SecurityTermReader.ReadEquityClassification(detail.AssetSpecificTerms)
+                : null,
+            Currency = detail.Currency,
+            Issuer = hasCommon ? SecurityTermReader.ReadString(common, "issuerName") : null,
+            Exchange = hasCommon ? SecurityTermReader.ReadString(common, "exchange", "primaryListingMic") : null,
+            Country = hasCommon ? SecurityTermReader.ReadString(common, "countryOfRisk") : null,
+            DividendType = dividendType,
+            DividendFrequency = dividendFrequency,
+            CreditRating = creditRating,
+            Identifiers =
+            [
+                .. detail.Identifiers
+                    .Where(identifier => identifier.ValidTo is null || identifier.ValidTo > asOfUtc)
+                    .OrderByDescending(identifier => identifier.IsPrimary)
+                    .ThenBy(identifier => identifier.Kind)
+                    .Select(identifier => new StrategyBuilderIdentifier(identifier.Kind.ToString(), identifier.Value))
+            ]
+        };
+    }
+
+    private static StrategyBuilderInstrumentCard Empty(InstrumentDefinition instrument, StrategyBuilderInstrumentStatus status) =>
+        new(
+            instrument.Alias,
+            (instrument.Symbol ?? "").Trim().ToUpperInvariant(),
+            status,
+            new Dictionary<string, double>(),
+            new Dictionary<string, DateOnly>(),
+            [],
+            []);
+
+    private static StrategyDefinitionDiagnostic Warning(string path, string message) =>
+        new(StrategyDiagnosticSeverity.Warning, path, message);
+}

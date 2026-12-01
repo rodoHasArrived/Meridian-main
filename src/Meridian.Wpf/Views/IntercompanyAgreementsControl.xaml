@@ -67,6 +67,50 @@
             <Expander Header="Latest retained comparison (local edits are preserved)">
                 <TextBox Text="{Binding ConflictSummary, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" AutomationProperties.Name="Latest retained agreement comparison" />
             </Expander>
+            <Expander Header="Agreement overview" DataContext="{Binding AgreementOverview}" IsExpanded="{Binding IsExpanded}"
+                      Margin="0,8,0,4" AutomationProperties.Name="Agreement overview">
+                <StackPanel>
+                    <WrapPanel>
+                        <TextBlock Text="{Binding HeaderSummary}" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,12,0"
+                                   AutomationProperties.Name="Agreement overview status" />
+                        <Button Content="Refresh overview" Command="{Binding RefreshCommand}" />
+                    </WrapPanel>
+                    <TextBlock Text="{Binding StatusText}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"
+                               AutomationProperties.Name="Agreement overview load status" />
+                    <TextBlock Text="Upcoming dates" FontWeight="SemiBold" Margin="0,8,0,0" />
+                    <ItemsControl ItemsSource="{Binding UpcomingDates}" AutomationProperties.Name="Upcoming agreement dates">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <TextBlock TextWrapping="Wrap">
+                                    <Run Text="{Binding Date, StringFormat='{}{0:yyyy-MM-dd}', Mode=OneWay}" /><Run Text=" · " /><Run Text="{Binding Kind, Mode=OneWay}" /><Run Text=" · " /><Run Text="{Binding Description, Mode=OneWay}" />
+                                </TextBlock>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <DataGrid ItemsSource="{Binding Books}" SelectedItem="{Binding SelectedBook}" MaxHeight="220"
+                              AutomationProperties.Name="Agreement overview books">
+                        <DataGrid.RowStyle>
+                            <Style TargetType="DataGridRow"><Setter Property="ToolTip" Value="{Binding Reasons}" /></Style>
+                        </DataGrid.RowStyle>
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Party" Binding="{Binding PartyRole}" Width="90" />
+                            <DataGridTextColumn Header="Book" Binding="{Binding Book}" Width="160" />
+                            <DataGridTextColumn Header="Profiles" Binding="{Binding Profiles}" Width="90" />
+                            <DataGridTextColumn Header="Accrual schedules" Binding="{Binding AccrualSchedules}" Width="110" />
+                            <DataGridTextColumn Header="Proposals" Binding="{Binding Proposals}" Width="90" />
+                            <DataGridTextColumn Header="Aged breaks" Binding="{Binding Breaks}" Width="90" />
+                            <DataGridTextColumn Header="Confirmations" Binding="{Binding Confirmations}" Width="100" />
+                            <DataGridTextColumn Header="Cases" Binding="{Binding Cases}" Width="80" />
+                            <DataGridTextColumn Header="Cited journal lines" Binding="{Binding JournalLines}" Width="120" />
+                        </DataGrid.Columns>
+                    </DataGrid>
+                    <TextBox Text="{Binding SelectedBookDetail, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" MaxHeight="240"
+                             VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Agreement overview book detail" />
+                    <TextBox Text="{Binding Diagnostics, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap"
+                             AutomationProperties.Name="Agreement overview diagnostics" />
+                    <TextBlock Text="{Binding ReadOnlyNotice}" TextWrapping="Wrap" Margin="0,4,0,0" />
+                </StackPanel>
+            </Expander>
             <StackPanel Visibility="{Binding IsEditing, Converter={StaticResource AgreementBooleanVisibility}}">
                 <TextBlock Text="{Binding EditorAction, StringFormat='Proposal: {0}'}" FontWeight="SemiBold" Margin="0,10" />
                 <TextBlock Text="Party identities, roles, type and currency are fixed after activation. Retrospective changes require a rationale; posted references remain unchanged." TextWrapping="Wrap" />

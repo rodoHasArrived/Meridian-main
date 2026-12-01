@@ -99,3 +99,38 @@ export interface AgreementExternalReview {
   externalReviewer: string; reviewerReference: string; reviewedOn: string; evidence: AgreementEvidence; rationale: string; submittedHash: string;
 }
 export interface AgreementExternalReviewAttestation extends AgreementExternalReview { operator: string; recordedAtUtc: string }
+
+// Read-only agreement overview (Agreement 360). Mirrors IntercompanyAgreementOverviewDto; decimals arrive as exact strings.
+export type OverviewSectionState = "Available" | "Empty" | "NotPermitted" | "Unavailable" | "NotApplicable";
+export interface OverviewSectionStatus { state: OverviewSectionState; totalCount: number; isTruncated: boolean; reason?: string | null; sourceRoute: string }
+export interface OverviewSection<T> { status: OverviewSectionStatus; items: T[] }
+export interface AgreementOverviewHeader {
+  agreementId: string; aggregateVersion: number; code: string; name: string;
+  partyOneId: string; partyOneRole: string; partyTwoId: string; partyTwoRole: string;
+  agreementType: AgreementType; currency: string; asOf: string; effectiveStatus: AgreementStatus;
+  applicableVersion?: number | null; latestApprovedVersion?: number | null;
+  pendingProposalState?: AgreementProposalState | null; pendingProposalAction?: AgreementAction | null;
+  effectiveTo?: string | null; terminationEffectiveDate?: string | null; daysToExpiry?: number | null; migrationWarnings: string[];
+}
+export interface AgreementOverviewUpcomingDate { date: string; kind: "Expiry" | "Termination" | "Payment" | string; description: string }
+export interface AgreementOverviewProfile { arrangement: { arrangementId: string; arrangementReference: string; status: string; revisionNumber: number } }
+export interface AgreementOverviewSchedule { scheduleId: string; kind: string; status: string; profileArrangementId: string; activeFrom?: string | null }
+export interface AgreementOverviewProposal { source: { proposalId: string; transactionId: string; effectiveDate: string }; status: string; recordedAt: string; dueDate?: string | null }
+export interface AgreementOverviewBreak { proposalId: string; transactionId: string; classification: string; ageDays: number; agingBasis: string; detail: string }
+export interface AgreementOverviewConfirmation { confirmationId: string; asOf: string; status: string; netTransactionBalance: string | number; version: number }
+export interface AgreementOverviewConfirmationFinding { code: string; message: string; accountingArrangementId: string; confirmationId?: string | null }
+export interface AgreementOverviewWorkItem { caseId: string; findingCode: string; severity: string; message: string; state: string; dueDate?: string | null; daysOverdue?: number | null; owner?: string | null }
+export interface AgreementOverviewBook {
+  ledgerBookId: string; fundProfileId: string; entityId: string; partyRole: string; bookName?: string | null;
+  profiles: OverviewSection<AgreementOverviewProfile>;
+  accrualSchedules: OverviewSection<AgreementOverviewSchedule>;
+  proposals: OverviewSection<AgreementOverviewProposal>;
+  breaks: OverviewSection<AgreementOverviewBreak>;
+  confirmations: OverviewSection<AgreementOverviewConfirmation> & { findings: AgreementOverviewConfirmationFinding[] };
+  workItems: OverviewSection<AgreementOverviewWorkItem>;
+  journalCoverage: { status: OverviewSectionStatus; citedLineCount: number; coverageState?: string | null };
+}
+export interface AgreementOverview {
+  header: AgreementOverviewHeader; upcomingDates: AgreementOverviewUpcomingDate[]; books: AgreementOverviewBook[];
+  booksTruncated: boolean; evaluatedAtUtc: string; diagnostics: string[];
+}

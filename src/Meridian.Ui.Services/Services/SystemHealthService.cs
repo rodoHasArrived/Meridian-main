@@ -60,11 +60,12 @@ public sealed class SystemHealthService
     }
 
     /// <summary>
-    /// Gets storage health status.
+    /// Gets storage health status: data-root size and file count plus the free and total space of
+    /// the volume that holds it, in the shape the host endpoint returns.
     /// </summary>
-    public async Task<StorageHealth?> GetStorageHealthAsync(CancellationToken ct = default)
+    public async Task<StorageHealthResponse?> GetStorageHealthAsync(CancellationToken ct = default)
     {
-        return (await _apiClient.GetWithResponseAsync<StorageHealth>(UiApiRoutes.HealthStorage, ct).ConfigureAwait(false)).DataOrLoggedNull("Get storage health");
+        return (await _apiClient.GetWithResponseAsync<StorageHealthResponse>(UiApiRoutes.HealthStorage, ct).ConfigureAwait(false)).DataOrLoggedNull("Get storage health");
     }
 
     /// <summary>
@@ -238,23 +239,6 @@ public sealed class DiagnosticIssue
     public string Severity { get; set; } = string.Empty;
     public string Description { get; set; } = string.Empty;
     public string? Recommendation { get; set; }
-}
-
-/// <summary>
-/// Summarizes storage capacity, utilization, corrupt or orphaned files, and current issues.
-/// </summary>
-public sealed class StorageHealth
-{
-    public bool IsHealthy { get; set; }
-    public long TotalBytes { get; set; }
-    public long UsedBytes { get; set; }
-    public long AvailableBytes { get; set; }
-    public double UsedPercent { get; set; }
-    public int TotalFiles { get; set; }
-    public int CorruptedFiles { get; set; }
-    public int OrphanedFiles { get; set; }
-    public DateTime LastChecked { get; set; }
-    public List<string> Issues { get; set; } = new();
 }
 
 /// <summary>

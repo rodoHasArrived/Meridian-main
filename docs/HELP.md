@@ -86,6 +86,18 @@ dotnet run --project src/Meridian/Meridian.csproj -- --list-package ./packages/d
 dotnet run --project src/Meridian/Meridian.csproj -- --validate-package ./packages/data.zip
 ```
 
+To backtest symbols no configured provider covers, import daily OHLCV history from a CSV file. The
+file needs a header row with `date` and `close`; `open`, `high`, `low`, and `volume` are optional.
+The import is all-or-nothing, keeps zero-volume sessions, refuses to add a second set of bars for a
+symbol, and refreshes the storage catalog so the symbol is visible to backtests:
+
+```bash
+dotnet run --project src/Meridian/Meridian.csproj -- --import-bars-csv ./pcg-pa.csv --import-bars-symbol PCG-PA --import-bars-price-basis raw
+```
+
+Declare `--import-bars-price-basis raw` only for unadjusted prices; the default is `unknown`, which
+raw-price corporate-action replay will not accept.
+
 For ETL local-file workflows, use the `--etl-source-kind` and `--etl-source-path` arguments exposed
 by `src/Meridian.Application/Commands/EtlCommands.cs`.
 

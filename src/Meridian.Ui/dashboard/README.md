@@ -57,6 +57,23 @@ discarded. `npm run e2e:historical-window` (`scripts/e2e-historical-identifier-w
 this flow end to end in Chromium against the Vite dev server, mocking only the API edge; set
 `MERIDIAN_CHROMIUM_PATH` when the installed Chromium does not match the dashboard's Playwright.
 
+A `field` query parameter (`?tab=passport&field=assetSpecificTerms.couponRate`) preselects that term in
+the Passport editor. The Security Master exception queue links findings that name one term there
+(`security-master-finding-links.ts`: MA001 maturity, MA002 coupon), so "missing coupon" opens the coupon
+field ready for a governed edit (review Priority 3).
+
+## Governed security creation
+
+`SecurityCreateDraftPanel` (`security-create-draft.tsx` with its pure view-model) stages a new security as a
+governed creation draft through `POST /api/security-master/workbench/create` (review Priority 3). Term
+fields come from the served asset-class schema and are pre-checked with the shared schema-field validator;
+the review step shows `buildEconomicSummary` (`security-economic-summary.ts`), a plain-language term
+sheet that names each rate's unit, reads spreads in basis points, and flags a rate whose unit the record
+does not declare instead of guessing. The Data screen's Security Master coverage card offers "New
+security", and a "Master this" proposal can be staged prefilled. Staging creates nothing canonical: the
+draft is submitted, approved (independently under the Institutional profile) and published from the
+review inbox.
+
 The Instrument Dossier embeds the same asset panel with path-owned instrument identity. Its
 outer tab remains in `tab`; embedded asset tabs use `assetTab` and retain book/account/date scope.
 The dossier owns instrument switching and recovery navigation. Delayed reads for an earlier
@@ -3675,6 +3692,53 @@ The private-capital retained source and election-calendar companion formats are 
 
 See `DIA-BROWSER-WORKSTATION` and `DIA-PAPER-SESSION-REPLAY` in
 `docs/source/data/diagram-index.yml`.
+
+## Strategy Builder
+
+`/strategy/builder` (`src/screens/strategy-builder-screen.tsx`, nav label `Builder` under `Strategy`)
+edits a strategy definition as data and is a sibling of the Strategy Designer. It talks only to the
+`/api/workstation/strategy/builder/*` routes through `STRATEGY_BUILDER_API_ENDPOINTS` and
+`src/lib/api/strategy-builder.api.ts`; the wire types are in `src/types/strategy-builder.types.ts`.
+
+- **Editor.** One section per part of the model (basics, instruments, parameters, series, base
+  allocations, trade rules, rebalances, halts). Every control is addressed by the path the validator
+  reports (`rules[0].exits[1].when`), so edits and findings share one addressing scheme.
+- **Validation.** Each change is checked after a 400 ms pause; only the newest response is applied.
+  A finding renders beside the field its path addresses, or on the nearest enclosing row or list
+  when that field does not exist; findings with no location are listed in the summary. A result for
+  an older version of the definition stays visible but never counts as runnable.
+- **Vocabulary.** The catalog is searchable and grouped; choosing an entry inserts it at the cursor
+  of the expression field last worked in.
+- **Saved definitions.** Save sends the revision the definition was opened at. A 409 is shown as a
+  conflict with a reload choice and never retried without it; Save as creates under a new identifier
+  and never sends a revision. A definition imported from a file is detached from whatever was open.
+- **JSON view.** The definition can be edited as text; unknown properties are dropped and named
+  before applying, because the service rejects them.
+- **Research backtest.** Run is available only for a runnable, checked definition. The service
+  answers 400 with the ordinary response shape when it declines a run; that body is rendered, not
+  treated as a transport failure. `totalReturn`, `annualizedReturn`, `maxDrawdownPercent` and
+  `winRate` are fractions and are shown through `formatRatioAsPercent`. The response carries no
+  currency, so amounts are grouped decimals without a symbol. The run records nothing and grants no
+  authority to trade.
+
+- **Security Master.** The symbol field searches the Security Master through the existing
+  `searchSecurities` client and fills the symbol (and an empty alias); typing any symbol always
+  works, and a refused search (401/403) is reported once and not retried. Each instrument shows the
+  reference card the latest validation returned (`validation.instruments`): status, descriptive
+  facts, identifiers, recorded values and dates, dividend history and corporate actions a backtest
+  cannot apply. A recorded value inserts `Alias.name` and a recorded date `Alias.days_to_name` into
+  the expression field last worked in. A typed constant overrides a recorded value of the same
+  name; the card shows both and can remove the typed one. A card is withdrawn as soon as the alias
+  or symbol typed no longer matches it. When `securityMasterAvailable` is false one notice replaces
+  the cards. The trailing-365-day dividend total is computed in the browser for display only.
+- **Corporate actions.** The backtest form sends `corporateActions` (Security Master by default)
+  and, when ticked, `requireSecurityMaster`. Cash events are sent for the first two sources and
+  withheld for adjusted prices, which the service refuses them with. `instruments` and
+  `securityMasterAvailable` are response-only and never part of a request.
+
+Pure logic is in `strategy-builder-screen.view-model.ts`; state and requests are in
+`strategy-builder-screen.state.ts`. There are no development fixtures for these routes, so the
+screen needs a running host.
 
 ## Vanilla interest-rate swap preview
 

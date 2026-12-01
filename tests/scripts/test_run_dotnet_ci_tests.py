@@ -82,6 +82,7 @@ class RunDotnetCiTestsTests(unittest.TestCase):
                 "contracts-unit",
                 "core-unit",
                 "demo",
+                "rehearsal",
                 "fsharp",
                 "ui",
                 "backtesting",
@@ -260,7 +261,7 @@ class RunDotnetCiTestsTests(unittest.TestCase):
             self.assertEqual(solution["projects"], [
                 project.path.replace("/", "\\") for project in MODULE.get_unique_build_projects(projects)
             ])
-            self.assertEqual(len(solution["projects"]), 14)
+            self.assertEqual(len(solution["projects"]), 15)
             self.assertTrue(all((resolved_solution.parent / path.replace("\\", "/")).is_file()
                                 for path in solution["projects"]))
 

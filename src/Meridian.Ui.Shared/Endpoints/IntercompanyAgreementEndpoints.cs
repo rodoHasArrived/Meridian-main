@@ -78,6 +78,8 @@ public static class IntercompanyAgreementEndpoints
             .RequireAnyPermission(UserPermission.ManageFundStructure, UserPermission.ManageDirectLending, UserPermission.ManageCompliance,
                 UserPermission.ViewLedgerReports, UserPermission.ManageLedgerReports, UserPermission.AdminMaintenance);
 
+        group.MapIntercompanyAgreementOverview(jsonOptions);
+
         group.MapGet("/{id:guid}/versions/{version:int}", async (Guid id, int version, HttpContext http) =>
         {
             var detail = await Service(http).GetAsync(Context(http), id, ct: http.RequestAborted).ConfigureAwait(false);
@@ -106,22 +108,17 @@ public static class IntercompanyAgreementEndpoints
             var detail = await Service(http).GetAsync(Context(http), id, date, ct: http.RequestAborted).ConfigureAwait(false);
             if (detail is null)
                 return Results.NotFound();
-            var book = await ledger.GetLedgerBookAsync(ledgerBookId, http.RequestAborted).ConfigureAwait(false);
-            if (book is null || book.FundStructureNodeKind != FundStructureNodeKindDto.Entity
-                || book.FundStructureNodeId != detail.PartyOneId && book.FundStructureNodeId != detail.PartyTwoId)
-                return Results.NotFound();
-            var scope = HttpContextWorkstationTenantContextAccessor.Resolve(http);
-            var owner = await tenancy.ResolveAsync(book.FundProfileId, http.RequestAborted).ConfigureAwait(false);
-            if (owner is null || !owner.IsHeldBy(scope.TenantId)
-                || !string.Equals(owner.FundProfileId, book.FundProfileId, StringComparison.OrdinalIgnoreCase)
-                || !string.Equals(owner.CompanyId, scope.CompanyId, StringComparison.Ordinal))
-                return Results.NotFound();
-            var permission = EndpointAuthorization.HasPermission(http, UserPermission.ManageLedgerReports)
-                ? UserPermission.ManageLedgerReports : UserPermission.ViewLedgerReports;
-            if (!EndpointAuthorization.HasPermission(http, UserPermission.AdminMaintenance)
-                && !await EndpointAuthorization.HasScopedPermissionAsync(http, permission,
-                    AccessScopeKindDto.LegalEntity, book.FundStructureNodeId, http.RequestAborted).ConfigureAwait(false))
-                return EndpointHelpers.Forbidden();
+            var gate = await IntercompanyReadGates.AgreementJournalBookAsync(http, detail, ledgerBookId).ConfigureAwait(false);
+            switch (gate.Outcome)
+            {
+                case IntercompanyBookGateOutcome.NotFound:
+                    return Results.NotFound();
+                case IntercompanyBookGateOutcome.Forbidden:
+                    return EndpointHelpers.Forbidden();
+                case IntercompanyBookGateOutcome.Unavailable:
+                    return Results.Problem("Authoritative ledger coverage is unavailable.", statusCode: 503);
+            }
+            var book = gate.Book!;
             var records = await ledger.QueryAsync(new LedgerJournalEntryQuery(LedgerBookId: ledgerBookId, EffectiveTo: date),
                 http.RequestAborted).ConfigureAwait(false);
             return Results.Json(IntercompanyAgreementJournalProjection.Project(detail, book, records, date, cursor, pageSize ?? 100), jsonOptions);

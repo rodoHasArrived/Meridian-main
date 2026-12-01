@@ -1,0 +1,128 @@
+using System.Text.Json;
+using Meridian.Contracts.SecurityMaster;
+
+namespace Meridian.Backtesting.Tests;
+
+/// <summary>
+/// An in-memory Security Master for strategy tests: seed securities by ticker with terms,
+/// trading parameters and corporate actions, then hand it to anything that reads the query
+/// service. Lookups ignore the as-of date; history is not modelled.
+/// </summary>
+internal sealed class FakeSecurityMaster : ISecurityMasterQueryService, ISecurityMasterRuntimeStatus
+{
+    private readonly Dictionary<string, Guid> _tickers = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<Guid, SecurityDetailDto> _details = [];
+    private readonly Dictionary<Guid, PreferredEquityTermsDto> _preferred = [];
+    private readonly Dictionary<Guid, ConvertibleEquityTermsDto> _convertible = [];
+    private readonly Dictionary<Guid, TradingParametersDto> _trading = [];
+    private readonly Dictionary<Guid, SecurityEconomicDefinitionRecord> _economic = [];
+    private readonly Dictionary<Guid, List<CorporateActionDto>> _actions = [];
+
+    public bool IsAvailable { get; set; } = true;
+
+    public string AvailabilityDescription => IsAvailable ? "available" : "not configured";
+
+    /// <summary>Adds a security and returns its identifier.</summary>
+    public Guid Add(
+        string ticker,
+        string assetClass = "Equity",
+        string classification = "Common",
+        string currency = "USD",
+        SecurityStatusDto status = SecurityStatusDto.Active,
+        string? issuer = null,
+        string? cusip = null)
+    {
+        var id = Guid.NewGuid();
+        _tickers[ticker] = id;
+        var identifiers = new List<SecurityIdentifierDto>
+        {
+            new(SecurityIdentifierKind.Ticker, ticker, true, DateTimeOffset.MinValue)
+        };
+        if (cusip is not null)
+            identifiers.Add(new SecurityIdentifierDto(SecurityIdentifierKind.Cusip, cusip, false, DateTimeOffset.MinValue));
+
+        _details[id] = new SecurityDetailDto(
+            id, assetClass, status, $"{ticker} security", currency,
+            JsonSerializer.SerializeToElement(new { issuerName = issuer, exchange = "NYSE", countryOfRisk = "US" }),
+            JsonSerializer.SerializeToElement(new { classification }),
+            identifiers, [], 1, DateTimeOffset.MinValue, null);
+        return id;
+    }
+
+    /// <summary>Records preferred terms for a security.</summary>
+    public FakeSecurityMaster WithPreferredTerms(
+        Guid id, decimal dividendRate, DateOnly? callable = null, decimal? redemptionPrice = 25m, bool cumulative = true)
+    {
+        _preferred[id] = new PreferredEquityTermsDto(
+            id, "Preferred", dividendRate, cumulative ? "Cumulative" : "Fixed", cumulative, redemptionPrice, null, callable,
+            false, null, "Senior", 1m, 1);
+        return this;
+    }
+
+    /// <summary>Records tick and lot size for a security.</summary>
+    public FakeSecurityMaster WithTrading(Guid id, decimal tickSize, decimal lotSize = 1m)
+    {
+        _trading[id] = new TradingParametersDto(id, lotSize, tickSize, null, null, null, null, DateTimeOffset.UnixEpoch);
+        return this;
+    }
+
+    /// <summary>Records a dividend schedule and credit rating for a security.</summary>
+    public FakeSecurityMaster WithEconomicTerms(Guid id, decimal annualDividend, string frequency, string rating, bool investmentGrade)
+    {
+        var detail = _details[id];
+        _economic[id] = new SecurityEconomicDefinitionRecord(
+            id, detail.AssetClass, null, "Preferred", "PreferredEquity", null, "US", detail.Status, detail.DisplayName, detail.Currency,
+            default, detail.CommonTerms,
+            JsonSerializer.SerializeToElement(new
+            {
+                dividendSchedule = new { annualDividendRate = annualDividend, dividendFrequency = frequency },
+                creditRating = new { compositeRating = rating, isInvestmentGrade = investmentGrade }
+            }),
+            default, 1, DateTimeOffset.MinValue, null, detail.Identifiers, null, null);
+        return this;
+    }
+
+    /// <summary>Records a corporate action for a security.</summary>
+    public FakeSecurityMaster WithAction(
+        Guid id, string type, DateOnly exDate, decimal? cashPerShare = null, decimal? splitRatio = null,
+        string? state = CorporateActionLifecycleStates.Confirmed, string currency = "USD")
+    {
+        if (!_actions.TryGetValue(id, out var list))
+            _actions[id] = list = [];
+        list.Add(new CorporateActionDto(
+            Guid.NewGuid(), id, type, exDate, exDate, cashPerShare, currency, splitRatio, null, null, null, null, null, null,
+            LifecycleState: state));
+        return this;
+    }
+
+    public Task<SecurityDetailDto?> GetByIdentifierAsync(
+        SecurityIdentifierKind kind, string value, string? provider, CancellationToken ct = default, DateTimeOffset? asOfUtc = null) =>
+        Task.FromResult(IsAvailable && kind == SecurityIdentifierKind.Ticker && _tickers.TryGetValue(value, out var id) ? _details[id] : null);
+
+    public Task<SecurityDetailDto?> GetByIdAsync(Guid securityId, CancellationToken ct = default) =>
+        Task.FromResult(_details.GetValueOrDefault(securityId));
+
+    public Task<SecurityDetailDto?> GetByIdAsOfAsync(Guid securityId, DateTimeOffset asOfUtc, CancellationToken ct = default) =>
+        Task.FromResult(_details.GetValueOrDefault(securityId));
+
+    public Task<IReadOnlyList<SecuritySummaryDto>> SearchAsync(SecuritySearchRequest request, CancellationToken ct = default) =>
+        Task.FromResult<IReadOnlyList<SecuritySummaryDto>>([]);
+
+    public Task<IReadOnlyList<SecurityMasterEventEnvelope>> GetHistoryAsync(SecurityHistoryRequest request, CancellationToken ct = default) =>
+        Task.FromResult<IReadOnlyList<SecurityMasterEventEnvelope>>([]);
+
+    public Task<SecurityEconomicDefinitionRecord?> GetEconomicDefinitionByIdAsync(Guid securityId, CancellationToken ct = default) =>
+        Task.FromResult(_economic.GetValueOrDefault(securityId));
+
+    public Task<PreferredEquityTermsDto?> GetPreferredEquityTermsAsync(Guid securityId, CancellationToken ct = default) =>
+        Task.FromResult(_preferred.GetValueOrDefault(securityId));
+
+    public Task<ConvertibleEquityTermsDto?> GetConvertibleEquityTermsAsync(Guid securityId, CancellationToken ct = default) =>
+        Task.FromResult(_convertible.GetValueOrDefault(securityId));
+
+    public Task<TradingParametersDto?> GetTradingParametersAsync(Guid securityId, DateTimeOffset asOf, CancellationToken ct = default) =>
+        Task.FromResult(_trading.GetValueOrDefault(securityId));
+
+    public Task<IReadOnlyList<CorporateActionDto>> GetCorporateActionsAsync(Guid securityId, CancellationToken ct = default) =>
+        Task.FromResult<IReadOnlyList<CorporateActionDto>>(_actions.GetValueOrDefault(securityId) ?? []);
+}

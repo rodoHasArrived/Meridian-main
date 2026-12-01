@@ -140,6 +140,14 @@ describe("SecurityPassportEditor", () => {
     expect(onReloadRequested).toHaveBeenCalledWith(9);
   });
 
+  it("preselects the field a data-quality finding opened the editor for", () => {
+    render(
+      <SecurityPassportEditor securityId={SECURITY_ID} symbol="ACME" version={7} service={{}}
+        initialFieldPath="assetSpecificTerms.couponRate" />
+    );
+    expect(screen.getByPlaceholderText("EconomicDefinition.Coupon")).toHaveValue("assetSpecificTerms.couponRate");
+  });
+
   it("keeps publish disabled until the revision is approved", () => {
     renderEditor({});
     expect(screen.getByRole("button", { name: /publish/i })).toBeDisabled();

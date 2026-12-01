@@ -77,6 +77,9 @@ internal sealed class RecordingAmender(IGovernedPublicationAmender inner) : IGov
             throw;
         }
     }
+
+    public Task<SecurityDetailDto> CreateApprovedRevisionAsync(CreateSecurityRequest request, CancellationToken ct = default)
+        => inner.CreateApprovedRevisionAsync(request, ct);
 }
 
 /// <summary>

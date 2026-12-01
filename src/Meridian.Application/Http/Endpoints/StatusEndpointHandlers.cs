@@ -28,6 +28,7 @@ public sealed class StatusEndpointHandlers
     private readonly Func<IReadOnlyList<DepthIntegrityEvent>> _integrityProvider;
     private readonly Func<ErrorRingBuffer?> _errorBufferProvider;
     private readonly Func<DegradedModeStatus?>? _degradedModeProvider;
+    private readonly Func<bool>? _marketSessionActive;
 
     // Optional extended providers
     private Func<Task<DetailedHealthReport>>? _detailedHealthProvider;
@@ -47,7 +48,8 @@ public sealed class StatusEndpointHandlers
         Func<IReadOnlyList<DepthIntegrityEvent>> integrityProvider,
         Func<ErrorRingBuffer?>? errorBufferProvider = null,
         DateTimeOffset? startTime = null,
-        Func<DegradedModeStatus?>? degradedModeProvider = null)
+        Func<DegradedModeStatus?>? degradedModeProvider = null,
+        Func<bool>? marketSessionActive = null)
     {
         _metricsProvider = metricsProvider ?? throw new ArgumentNullException(nameof(metricsProvider));
         _pipelineProvider = pipelineProvider ?? throw new ArgumentNullException(nameof(pipelineProvider));
@@ -55,6 +57,7 @@ public sealed class StatusEndpointHandlers
         _errorBufferProvider = errorBufferProvider ?? (() => null);
         _startTime = startTime ?? DateTimeOffset.UtcNow;
         _degradedModeProvider = degradedModeProvider;
+        _marketSessionActive = marketSessionActive;
     }
 
     /// <summary>
@@ -155,14 +158,53 @@ public sealed class StatusEndpointHandlers
             });
         }
 
-        // Check 3: Data freshness
-        if (metrics.Published > 0 && pipeline.TimeSinceLastFlush.TotalSeconds > StaleDataThresholdSeconds)
+        // Check 3: Data freshness, keyed off the last accepted event. It used to read the periodic
+        // flush timestamp, which the flusher refreshes every interval whether or not events
+        // arrive, so a stalled feed never showed here. A quiet feed outside every market session
+        // is expected and reported as healthy; without a session signal every gap counts.
+        var sinceLastEvent = pipeline.TimeSinceLastPublish;
+        if (sinceLastEvent is null)
+        {
+            checks.Add(new HealthCheckDto
+            {
+                Name = "data_freshness",
+                Status = "healthy",
+                Message = "No events published yet"
+            });
+        }
+        else if (sinceLastEvent.Value.TotalSeconds > StaleDataThresholdSeconds && IsMarketSessionActive())
         {
             checks.Add(new HealthCheckDto
             {
                 Name = "data_freshness",
                 Status = "degraded",
-                Message = $"No events for {pipeline.TimeSinceLastFlush.TotalSeconds:F0}s"
+                Message = $"No events for {sinceLastEvent.Value.TotalSeconds:F0}s"
+            });
+            if (overallStatus == HealthStatus.Healthy)
+                overallStatus = HealthStatus.Degraded;
+        }
+        else
+        {
+            var sessionNote = sinceLastEvent.Value.TotalSeconds > StaleDataThresholdSeconds
+                ? " (no market session active)"
+                : string.Empty;
+            checks.Add(new HealthCheckDto
+            {
+                Name = "data_freshness",
+                Status = "healthy",
+                Message = $"Last event {sinceLastEvent.Value.TotalSeconds:F0}s ago{sessionNote}"
+            });
+        }
+
+        // Check 3b: Flush liveness. The periodic flusher stamps the flush time on every interval,
+        // so a stale value means the flusher has hung or keeps failing, whatever the feed is doing.
+        if (metrics.Published > 0 && pipeline.TimeSinceLastFlush.TotalSeconds > StaleDataThresholdSeconds)
+        {
+            checks.Add(new HealthCheckDto
+            {
+                Name = "flush",
+                Status = "degraded",
+                Message = $"Last flush {pipeline.TimeSinceLastFlush.TotalSeconds:F0}s ago"
             });
             if (overallStatus == HealthStatus.Healthy)
                 overallStatus = HealthStatus.Degraded;
@@ -171,9 +213,9 @@ public sealed class StatusEndpointHandlers
         {
             checks.Add(new HealthCheckDto
             {
-                Name = "data_freshness",
+                Name = "flush",
                 Status = "healthy",
-                Message = $"Last flush: {pipeline.TimeSinceLastFlush.TotalSeconds:F0}s ago"
+                Message = $"Last flush {pipeline.TimeSinceLastFlush.TotalSeconds:F0}s ago"
             });
         }
 
@@ -229,6 +271,25 @@ public sealed class StatusEndpointHandlers
             Uptime = Uptime,
             Checks = checks.ToArray()
         };
+    }
+
+    /// <summary>
+    /// Whether any market session is active; true when no session signal is registered or it fails.
+    /// </summary>
+    private bool IsMarketSessionActive()
+    {
+        if (_marketSessionActive is null)
+            return true;
+
+        try
+        {
+            return _marketSessionActive();
+        }
+        catch (Exception)
+        {
+            // A broken session signal must not hide a stalled feed.
+            return true;
+        }
     }
 
     /// <summary>

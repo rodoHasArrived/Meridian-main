@@ -134,9 +134,9 @@ class ServiceBackedIntegrationsWorkflowTests(unittest.TestCase):
         self.assertEqual(self.job["env"]["MERIDIAN_DISABLE_DOCKER_TESTS"], "false")
 
     def test_restore_and_test_failures_never_short_circuit_the_other_projects(self):
-        ordered = ["restore-meridian", "restore-direct-lending", "restore-demo",
+        ordered = ["restore-meridian", "restore-direct-lending", "restore-demo", "restore-rehearsal",
                    "build-meridian", "database-meridian",
-                   "test-meridian", "test-direct-lending", "test-demo"]
+                   "test-meridian", "test-direct-lending", "test-demo", "test-rehearsal"]
         independent = [step for step in self.steps if step.get("id") in set(ordered)]
         self.assertEqual([step["id"] for step in independent], ordered)
         for step in independent:
@@ -150,6 +150,7 @@ class ServiceBackedIntegrationsWorkflowTests(unittest.TestCase):
             "meridian": "tests/Meridian.Tests/Meridian.Tests.csproj",
             "direct-lending": "tests/Meridian.DirectLending.Tests/Meridian.DirectLending.Tests.csproj",
             "demo": "tests/Meridian.Demo.Tests/Meridian.Demo.Tests.csproj",
+            "rehearsal": "tests/Meridian.Rehearsal.Tests/Meridian.Rehearsal.Tests.csproj",
         }
         for name, path in projects.items():
             for action in ("restore", "test"):
@@ -248,6 +249,16 @@ class ServiceBackedIntegrationsWorkflowTests(unittest.TestCase):
         self.assertIn('--logger "trx;LogFilePrefix=demo-integrations"', demo["run"])
         self.assertIn("--no-restore", demo["run"])
 
+    def test_rehearsal_bundles_are_written_inside_the_bound_evidence_directory(self):
+        rehearsal = next(step for step in self.steps if step.get("id") == "test-rehearsal")
+        results = "artifacts/test-results/production-certification/rehearsal-integrations"
+        self.assertIn('--filter "Category=Integration"', rehearsal["run"])
+        self.assertIn('--collect:"XPlat Code Coverage"', rehearsal["run"])
+        self.assertIn(f"--results-directory {results} ", rehearsal["run"])
+        self.assertIn('--logger "trx;LogFilePrefix=rehearsal-integrations"', rehearsal["run"])
+        self.assertIn("--no-restore", rehearsal["run"])
+        self.assertEqual(rehearsal["env"], {"MERIDIAN_REHEARSAL_OUTPUT": f"{results}/acceptance-rehearsal"})
+
     def test_validation_and_evidence_run_even_after_test_failure(self):
         # The docs-only guard sits on each caller's action step; inside the action these steps
         # run whatever happened to the suites.
@@ -258,7 +269,8 @@ class ServiceBackedIntegrationsWorkflowTests(unittest.TestCase):
         validate = next(step for step in self.steps if "validate-test-results.py" in step.get("run", ""))
         self.assertEqual(validate["if"], guard)
         for prefix in ("meridian-integrations", "meridian-integrations-tax-lot-journal",
-                       "meridian-integrations-remainder", "direct-lending-integrations", "demo-integrations"):
+                       "meridian-integrations-remainder", "direct-lending-integrations", "demo-integrations",
+                       "rehearsal-integrations"):
             self.assertIn(f"--require-trx-prefix {prefix}", validate["run"])
         evidence = next(step for step in self.steps if "pg_dump" in step.get("run", ""))
         upload = next(step for step in self.steps if step.get("uses", "").startswith("actions/upload-artifact@"))

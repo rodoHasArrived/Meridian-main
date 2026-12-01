@@ -12,6 +12,7 @@ import { apiGetJson, apiPostJson } from "@/lib/api";
 import { isApiError } from "@/lib/api-errors";
 import {
   securityMasterWorkbenchApproveEndpoint,
+  securityMasterWorkbenchCreateEndpoint,
   securityMasterWorkbenchDiscardEndpoint,
   securityMasterWorkbenchFieldEndpoint,
   securityMasterWorkbenchPendingRevisionsEndpoint,
@@ -189,6 +190,52 @@ export interface PublishSecurityMasterRevisionInput {
   revisionId: string;
   correlationId?: string | null;
   impactReceiptId?: string | null;
+}
+
+/** One identifier of a security to create. */
+export interface SecurityCreationIdentifierInput {
+  kind: string;
+  value: string;
+  isPrimary: boolean;
+  validFrom: string;
+  provider?: string | null;
+}
+
+/**
+ * The create request a governed creation draft applies (review Priority 3). Common and asset-specific
+ * terms are plain JSON documents, as the create route takes them.
+ */
+export interface SecurityCreationInput {
+  securityId?: string | null;
+  assetClass: string;
+  commonTerms: Record<string, unknown>;
+  assetSpecificTerms: Record<string, unknown>;
+  identifiers: SecurityCreationIdentifierInput[];
+  effectiveFrom: string;
+  sourceSystem: string;
+  updatedBy: string;
+  sourceRecordId?: string | null;
+  reason?: string | null;
+}
+
+/** Stage a new security as a governed creation draft. `actor` is server-derived. */
+export interface ProposeSecurityCreationInput {
+  security: SecurityCreationInput;
+  evidenceReference?: string | null;
+  justification: string;
+  fundProfileId?: string | null;
+}
+
+/**
+ * Stages a new security as a governed creation draft (`POST /api/security-master/workbench/create`). The
+ * server validates the terms as the create would; the draft then follows submit → approve → publish.
+ */
+export function proposeSecurityCreation(
+  input: ProposeSecurityCreationInput,
+  signal?: AbortSignal
+): Promise<SecurityMasterEditResult> {
+  // The server binds the proposer from the session; an empty actor keeps the body well-formed.
+  return apiPostJson<SecurityMasterEditResult>(securityMasterWorkbenchCreateEndpoint(), { ...input, actor: "" }, { signal });
 }
 
 export function updateSecurityField(

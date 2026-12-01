@@ -797,6 +797,8 @@ describe("buildPortfolioScreenViewModel", () => {
         mode: "Paper",
         totalFills: 2,
         totalCommissions: 5,
+        fillRowsRetained: true,
+        retainedFillCount: 2,
         fills: [
           {
             fillId: "fill-older",
@@ -856,6 +858,43 @@ describe("buildPortfolioScreenViewModel", () => {
         filledAt: "May 7, 2026, 11:45 UTC"
       })
     ]);
+    expect(summary.tradeEvidenceNotice).toBeNull();
+  });
+
+  it("says the fill rows were not retained for a trimmed research run instead of reporting zero", () => {
+    const vm = buildPortfolioScreenViewModel({ portfolio: portfolioFromTrading(trading, strategy), trading, strategy, accounting });
+    const summary = buildPortfolioRunDrillInSummary(vm.runRows[0], {
+      runId: "run-1",
+      attribution: null,
+      drawdownProfile: null,
+      cashFlow: null,
+      trades: {
+        runId: "run-1",
+        mode: "Backtest",
+        totalFills: 1200,
+        totalCommissions: 480,
+        fills: [],
+        fillRowsRetained: false,
+        retainedFillCount: 1200
+      },
+      isLoading: false,
+      error: null
+    });
+
+    expect(summary.cards).toContainEqual(expect.objectContaining({
+      id: "trades",
+      value: "1,200",
+      detail: "Fill rows not retained for this research run (1200 fills). Run-level commissions 480.",
+      tone: "warning"
+    }));
+    expect(summary.bridgeRows).toContainEqual(expect.objectContaining({
+      id: "trade-evidence",
+      value: "1200 fills",
+      detail: "Fill rows not retained for this research run (1200 fills). Order, account, and fill-price review is unavailable.",
+      tone: "warning"
+    }));
+    expect(summary.tradeEvidenceRows).toEqual([]);
+    expect(summary.tradeEvidenceNotice).toBe("Fill rows not retained for this research run (1200 fills).");
   });
 
   it("surfaces cash-flow summary from accounting data", () => {

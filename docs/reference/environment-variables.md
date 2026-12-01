@@ -230,13 +230,17 @@ Configuration values are resolved in this order (last wins):
 This order applies to the `AppConfig` settings that `ConfigurationPipeline` resolves (the
 settings listed above and reported by `/api/config/effective`).
 
-> **Known exception (desktop API host).** Sections the web host reads directly through ASP.NET
-> configuration binding — for example `ApiHost`, `Execution:Brokerage`, the paper-trading gateway
-> and cost options, `RegTMargin`, and `QuantLab:Enabled` — follow a different order today.
-> `UiServer` adds the config file after ASP.NET's default environment-variable and command-line
-> sources, so for those sections the file wins over `Section__Key` environment variables and
-> `--Section:Key` arguments, and file edits are not reloaded. This is recorded as an open decision
-> rather than changed silently, because reordering would change which value a running host uses.
+Sections the desktop API host reads directly through ASP.NET configuration binding — for example
+`ApiHost`, `Execution:Brokerage`, the paper-trading gateway and cost options, `RegTMargin`, and
+`QuantLab:Enabled` — follow the same order: ASP.NET defaults and `appsettings*.json`, then the
+Meridian config file, then `Section__Key` environment variables, then `--Section:Key` arguments.
+These sections read the file once at startup, so restart the host after editing it. At startup the
+host logs a warning naming (never valuing) each file key that an environment variable or argument
+replaces.
+
+> Before this ordering was fixed, the file came last for these sections and silently won over
+> environment variables and arguments. If a deployment set such a variable and relied on the file
+> value, the variable now applies; check the startup warning after upgrading.
 
 ## Security Best Practices
 
