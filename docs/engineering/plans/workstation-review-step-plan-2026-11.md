@@ -1,6 +1,6 @@
 # Workstation Review Step and Consolidation Plan (2026-11-30)
 
-> **Status:** In progress (Phase 0 first slice landed 2026-11-30) · **Created:** 2026-11-30 ·
+> **Status:** In progress (Phase 0 slices landed 2026-11-30 and 2026-12-01) · **Created:** 2026-11-30 ·
 > **Owner lane:** Workstation Shell and UX
 > **Builds on:** [Browser Workstation UX Implementation (2026-11)](browser-workstation-ux-roadmap-2026-11.md)
 > and [Browser Workstation UX Consolidation Plan](workstation-ux-consolidation-plan-2026-11.md).
@@ -56,12 +56,27 @@ Every consequential action presents the same five parts, in this order:
   Approve with the server's reason when separation fails (Deny stays available), and keeps a
   decision receipt from the server's response.
 
-**Open in Phase 0:**
+**Landed 2026-12-01:**
 
-- Quick-trade rationale: `OrderRequest` has no operator-rationale field; adding one is a server
-  contract change, not a browser change.
-- The other governed actions (journal lifecycle, report approval, reconciliation resolution) adopt
-  the same five-part component once it is extracted from these two surfaces.
+- **Order rationale.** Order metadata key `operatorRationale` (`ExecutionOrderMetadataPolicy`)
+  carries the reason the operator gave; the submit endpoint refuses one over 1000 characters. The
+  execution journal projects it as `JournalOrder.Rationale` and risk escalations as
+  `SubmitterRationale`. The quick ticket requires a reason (editing it neither re-previews nor
+  withdraws the acknowledgement), records it in the receipt, and the approvals panel shows it to
+  the approver.
+
+**Open in Phase 0 — approval audit (2026-12-01):**
+
+| Action | Gap against the review step |
+|---|---|
+| Pending payment approve/reject | No maker-checker possible: the initiator is never retained; no payee, bank account or initiator shown; approval note optional; toast instead of receipt |
+| Posting-rule promotion approval | Requester comes from the client and falls back to the approver, so self-approval passes; canned notes and actor; no receipt |
+| Private-capital commitment approval | No server maker-checker and no rationale accepted; generic toast |
+| Operations-continuity workflow approve/reject | Server maker-checker sound; UI sends canned rationale and a placeholder reviewer, checks eligibility client-side; no receipt |
+| Daily valuation approve-and-post, manual journal approval | Server maker-checker present; canned notes; separation failures only after the click |
+
+Already at or near the review step: governed reporting run approval (server `actionAvailability`),
+close price set approval, Security Master revision approval (inspected impact receipt).
 
 ### Phase 1: one case inspector and one money display (proposals 2 and 4)
 
@@ -73,4 +88,5 @@ Every consequential action presents the same five parts, in this order:
 
 | Date | Change | Validation |
 |---|---|---|
+| 2026-12-01 | Phase 0: order rationale through submit, journal, escalation and quick ticket | `RiskEndpointsTests` (17 passed); Vitest live-quotes and approvals (80 passed) |
 | 2026-11-30 | Phase 0: quick trade through server preview with fund-account scope and receipt; approvals show submitter, server separation result and decision receipt | `RiskEndpointsTests` (16 passed); Vitest live-quotes, governed-approvals panel and view model (78 passed) |
