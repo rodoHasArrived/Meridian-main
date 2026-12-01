@@ -6,6 +6,7 @@ namespace Meridian.Contracts.Api;
 public static class UiApiRoutes
 {
     public const string IntercompanyAgreements = "/api/fund-structure/intercompany-agreements";
+    public const string IntercompanyAgreementOverview = "/api/fund-structure/intercompany-agreements/{id:guid}/overview";
 
     // Bounded accounting onboarding; retained comparisons and readiness never transfer authority.
     public const string OnboardingWorkspaces = "/api/accounting/onboarding/workspaces";

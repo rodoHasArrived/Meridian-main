@@ -307,16 +307,7 @@ public static class IntercompanyOperationsEndpoints
 
     private static IResult Unavailable() => Results.Problem("Durable intercompany proposal delivery is unavailable.", statusCode: 503);
 
-    internal static async Task<bool> BookAllowedAsync(HttpContext context, Guid bookId)
-    {
-        var journals = context.RequestServices.GetService<ILedgerJournalStore>();
-        var registry = context.RequestServices.GetService<IFundProfileTenancyRegistry>();
-        if (journals is null || registry is null)
-            return false;
-        var book = await journals.GetLedgerBookAsync(bookId, context.RequestAborted).ConfigureAwait(false);
-        var owner = book is null ? null : await registry.ResolveAsync(book.FundProfileId, context.RequestAborted).ConfigureAwait(false);
-        var scope = HttpContextWorkstationTenantContextAccessor.Resolve(context);
-        return owner is not null && owner.IsHeldBy(scope.TenantId)
-            && (owner.CompanyId is null || string.Equals(owner.CompanyId, scope.CompanyId, StringComparison.OrdinalIgnoreCase));
-    }
+    /// <summary>Forwarder kept for one release; the check lives in <see cref="IntercompanyReadGates.TenantHeldBookAsync"/>.</summary>
+    internal static Task<bool> BookAllowedAsync(HttpContext context, Guid bookId)
+        => IntercompanyReadGates.TenantHeldBookAsync(context, bookId);
 }

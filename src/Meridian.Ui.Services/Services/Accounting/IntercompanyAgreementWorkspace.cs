@@ -30,6 +30,7 @@ public sealed partial class IntercompanyAgreementWorkspace : ObservableObject, I
     private IReadOnlyList<IntercompanyAgreementEvidenceDto> _additionalEvidence = [];
     private IntercompanyAgreementRevisionDto? _selectedRevision;
     private IntercompanyAgreementDetailDto? _conflictDetail;
+    private IntercompanyAgreementOverviewWorkspace? _agreementOverview;
 
     public IntercompanyAgreementWorkspace(IWorkstationIntercompanyAgreementApiClient client)
     {
@@ -79,7 +80,10 @@ public sealed partial class IntercompanyAgreementWorkspace : ObservableObject, I
     public string EntityFilter { get => _entity; set => ChangeScope(ref _entity, value); }
     public string AsOf { get => _asOf; set => ChangeScope(ref _asOf, value); }
     public IntercompanyAgreementDetailDto? SelectedRow { get => _selectedRow; set { SetProperty(ref _selectedRow, value); NotifyCommands(); } }
-    public IntercompanyAgreementDetailDto? Detail { get => _detail; private set { SetProperty(ref _detail, value); OnPropertyChanged(nameof(MigrationWarnings)); OnPropertyChanged(nameof(RetainedStructuredTermsSummary)); NotifyCommands(); } }
+    public IntercompanyAgreementDetailDto? Detail { get => _detail; private set { SetProperty(ref _detail, value); OnPropertyChanged(nameof(MigrationWarnings)); OnPropertyChanged(nameof(RetainedStructuredTermsSummary)); AgreementOverview.Select(value?.AgreementId, value?.AsOf ?? default); NotifyCommands(); } }
+
+    /// <summary>Read-only overview of the open agreement, over the same shared endpoint as the browser.</summary>
+    public IntercompanyAgreementOverviewWorkspace AgreementOverview => _agreementOverview ??= new(_client);
     public string MigrationWarnings => string.Join(Environment.NewLine, Detail?.MigrationWarnings ?? []);
     public IntercompanyAgreementRevisionDto? SelectedRevision
     {
@@ -453,6 +457,7 @@ public sealed partial class IntercompanyAgreementWorkspace : ObservableObject, I
         _disposed = true;
         _sessionCancellation.Cancel();
         _sessionCancellation.Dispose();
+        _agreementOverview?.Dispose();
     }
 
     private static T Require<T>(ApiResponse<T> response) where T : class
