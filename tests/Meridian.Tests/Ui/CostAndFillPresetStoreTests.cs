@@ -1,7 +1,7 @@
 using FluentAssertions;
 using Meridian.Backtesting.Sdk;
 using Meridian.Contracts.Workstation;
-using Meridian.Ui.Shared.Services;
+using Meridian.Strategies.Services;
 using Xunit;
 
 namespace Meridian.Tests.Ui;

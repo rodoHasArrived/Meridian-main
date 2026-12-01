@@ -6,7 +6,7 @@ using Meridian.Contracts.Workstation;
 using Meridian.Core.IO;
 using Meridian.Storage.Archival;
 
-namespace Meridian.Ui.Shared.Services;
+namespace Meridian.Strategies.Services;
 
 /// <summary>A preset request the store refuses; <see cref="Code"/> is stable for clients.</summary>
 public sealed class CostAndFillPresetException(string code, string message) : InvalidOperationException(message)
