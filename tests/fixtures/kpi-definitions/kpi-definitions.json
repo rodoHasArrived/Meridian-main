@@ -38,12 +38,6 @@
       "comparisonBasis": null
     },
     {
-      "id": "data.exports-ready",
-      "label": "Exports ready",
-      "population": "Data operations",
-      "comparisonBasis": null
-    },
-    {
       "id": "data.kernel-critical-jumps",
       "label": "Kernel jump alerts",
       "population": "Data operations",

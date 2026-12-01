@@ -777,6 +777,8 @@ export function LotsTrackerPanel({ securityId, currency }: LotsTrackerPanelProps
           <Briefcase className="h-4 w-4 text-primary" />
           {vm.title}
         </CardTitle>
+        {/* Stated as a label beside the figures, not only in the description below. */}
+        <div><Badge variant="warning" data-testid="lots-local-only-badge">Browser only · not in ledger</Badge></div>
         <CardDescription>
           {vm.description}
         </CardDescription>
