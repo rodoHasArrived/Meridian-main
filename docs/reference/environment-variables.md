@@ -127,6 +127,12 @@ executions: no cycle has completed within the staleness window, or Robinhood rej
 token. A rejected token blocks at once and stays blocked until a later read succeeds. With the
 poll off, orders are not refused for lack of observation.
 
+After a restart, a retained order is looked up by the broker order identities the order manager
+kept with it, because Robinhood does not link a replacement to the order it replaced. An order
+whose acknowledgement was never retained is looked up by its client reference instead. A lookup
+whose evidence does not match the retained instrument, side and quantity stays unresolved, and
+synchronization remains blocked for a retained terminal order that cannot be verified.
+
 The gateway reports the connected account as its order-recovery scope (`live:<account number>`).
 A retained order-recovery file written before the gateway reported a scope, and still holding
 orders, is refused at startup, not adopted: reconcile those orders with the broker and remove
