@@ -908,7 +908,8 @@ public sealed partial class LedgerReportingAuthoritativeSourceTests
         long sequence,
         string? fundId = null,
         string? debitCostCenterId = "cost-center-a",
-        string? creditCostCenterId = "cost-center-a")
+        string? creditCostCenterId = "cost-center-a",
+        string? equityFinancialAccountId = null)
     {
         var journalId = Guid.NewGuid();
         var debitDimensions = new LedgerLineDimensionSet(
@@ -935,7 +936,7 @@ public sealed partial class LedgerReportingAuthoritativeSourceTests
                     Guid.NewGuid(),
                     journalId,
                     timestamp,
-                    new LedgerAccount("Equity:Capital", LedgerAccountType.Equity),
+                    new LedgerAccount("Equity:Capital", LedgerAccountType.Equity, FinancialAccountId: equityFinancialAccountId),
                     0m,
                     125m,
                     "Reporting source line",
