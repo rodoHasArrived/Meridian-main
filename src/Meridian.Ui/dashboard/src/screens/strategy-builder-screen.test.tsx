@@ -11,15 +11,18 @@ import {
   getStrategyBuilderExamples,
   runStrategyBuilderBacktest,
   saveStrategyBuilderDefinition,
+  searchSecurities,
   validateStrategyBuilderDefinition
 } from "@/lib/api";
 import { ApiError } from "@/lib/api-errors";
 import type {
+  SecurityMasterEntry,
   StrategyBuilderBacktestResponse,
   StrategyBuilderCatalog,
   StrategyBuilderDefinitionSummary,
   StrategyBuilderValidation,
-  StrategyDefinition
+  StrategyDefinition,
+  StrategyInstrumentCard
 } from "@/types";
 import { CONFLICT_TITLE, RESEARCH_BACKTEST_NOTICE } from "./strategy-builder-screen.copy";
 import { StrategyBuilderScreen } from "./strategy-builder-screen";
@@ -35,6 +38,7 @@ vi.mock("@/lib/api", async () => {
     readStrategyBuilderSaveConflict: actual.readStrategyBuilderSaveConflict,
     runStrategyBuilderBacktest: vi.fn(),
     saveStrategyBuilderDefinition: vi.fn(),
+    searchSecurities: vi.fn(),
     validateStrategyBuilderDefinition: vi.fn()
   };
 });
@@ -112,6 +116,49 @@ const backtestResponse: StrategyBuilderBacktestResponse = {
   warnings: ["AAA has 2 days without volume in the period."]
 };
 
+const recordedCard: StrategyInstrumentCard = {
+  alias: "A", symbol: "AAA", status: "Resolved",
+  referenceConstants: { coupon: 1.375, dividend_rate: 0.055 },
+  referenceDates: { call: "2027-03-15" },
+  distributions: [{ exDate: "2026-08-14", amountPerShare: 0.25 }, { exDate: "2026-11-13", amountPerShare: 0.25 }],
+  unsupportedActions: ["Merger on 2026-07-01 cannot be applied."],
+  securityId: "sec-a", displayName: "AAA Preferred Series A", assetClass: "Equity", classification: "Preferred share",
+  currency: "USD", issuer: "AAA Corp", exchange: "NYSE", country: "US", dividendType: "Fixed", dividendFrequency: "Quarterly",
+  creditRating: "BBB-", identifiers: [{ kind: "Isin", value: "US0000000001" }]
+};
+const missingCard: StrategyInstrumentCard = {
+  ...recordedCard, alias: "B", symbol: "BBB", status: "NotFound", referenceConstants: {}, referenceDates: {}, distributions: [],
+  unsupportedActions: [], securityId: null, displayName: null, assetClass: null, classification: null, currency: null, issuer: null,
+  exchange: null, country: null, dividendType: null, dividendFrequency: null, creditRating: null, identifiers: []
+};
+
+/** A validator with a Security Master: A resolves with recorded terms, B is unknown. */
+function validateWithSecurityMaster(definition: StrategyDefinition): StrategyBuilderValidation {
+  const base = validate(definition);
+  const diagnostics = [...base.diagnostics];
+  definition.instruments.forEach((instrument, index) => {
+    if (instrument.symbol === "BBB") diagnostics.push({ severity: "Warning", path: `instruments[${index}].symbol`, message: "BBB is not in the Security Master." });
+    if (instrument.symbol === "AAA" && "coupon" in instrument.constants) {
+      diagnostics.push({ severity: "Warning", path: `instruments[${index}].constants.coupon`, message: "The typed coupon differs from the recorded 1.375." });
+    }
+  });
+  diagnostics.push({ severity: "Warning", path: "instruments", message: "Recorded terms are read as they stand today." });
+  return {
+    isRunnable: base.isRunnable, diagnostics, securityMasterAvailable: true,
+    instruments: definition.instruments.map((instrument) => (instrument.symbol === "AAA"
+      ? { ...recordedCard, alias: instrument.alias }
+      : { ...missingCard, alias: instrument.alias, symbol: instrument.symbol }))
+  };
+}
+
+function securityEntry(securityId: string, ticker: string, displayName: string): SecurityMasterEntry {
+  return {
+    securityId, displayName, status: "Active",
+    classification: { assetClass: "Equity", subType: null, primaryIdentifierKind: "Ticker", primaryIdentifierValue: ticker },
+    economicDefinition: { currency: "USD", version: 1, effectiveFrom: null, effectiveTo: null } as SecurityMasterEntry["economicDefinition"]
+  };
+}
+
 function deferred<T>() {
   let resolve!: (value: T) => void;
   const promise = new Promise<T>((yes) => { resolve = yes; });
@@ -184,7 +231,7 @@ describe("StrategyBuilderScreen", () => {
     await waitFor(() => expect(runStrategyBuilderBacktest).toHaveBeenCalledTimes(1));
     expect(vi.mocked(runStrategyBuilderBacktest).mock.calls[0][0]).toEqual({
       definition: exampleDefinition, from: "2024-01-02", to: "2024-01-04", initialCash: 100000, maxParticipationRate: 0.1,
-      slippageBasisPoints: 5, commissionPerShare: 0.005, commissionMinimum: 1
+      slippageBasisPoints: 5, commissionPerShare: 0.005, commissionMinimum: 1, corporateActions: "SecurityMaster"
     });
 
     const results = within(await screen.findByTestId("strategy-builder-backtest-results"));
@@ -489,10 +536,198 @@ describe("StrategyBuilderScreen", () => {
     expect(await screen.findByText(/cannot save, delete or backtest them/)).toBeInTheDocument();
   });
 
+  it("shows the Security Master card for an instrument and places its findings on the symbol, the constant and the list", async () => {
+    const user = userEvent.setup();
+    vi.mocked(validateStrategyBuilderDefinition).mockImplementation(async (definition) => validateWithSecurityMaster(definition));
+    renderScreen();
+    await loadExample(user);
+
+    const card = within(await screen.findByTestId("instrument-card-0"));
+    expect(card.getByText("Resolved")).toBeInTheDocument();
+    expect(card.getByText("AAA Preferred Series A")).toBeInTheDocument();
+    expect(card.getByText("Equity · Preferred share")).toBeInTheDocument();
+    expect(card.getByText("AAA Corp")).toBeInTheDocument();
+    expect(card.getByText("NYSE")).toBeInTheDocument();
+    expect(card.getByText("BBB-")).toBeInTheDocument();
+    expect(card.getByText("Fixed · Quarterly")).toBeInTheDocument();
+    expect(card.getByText("US0000000001")).toBeInTheDocument();
+    expect(card.getByText("0.055")).toBeInTheDocument();
+    expect(card.getByText(/2 distributions on record\. Most recent ex-date/)).toHaveTextContent("2026-11-13, 0.25 per share");
+    expect(card.getByText("Merger on 2026-07-01 cannot be applied.")).toBeInTheDocument();
+    expect(within(screen.getByTestId("instrument-card-1")).getByText("Not found")).toBeInTheDocument();
+
+    expect(screen.getByTestId("findings-instruments[1].symbol")).toHaveTextContent("Warning: BBB is not in the Security Master.");
+    expect(screen.getByLabelText("Instrument 2 symbol").getAttribute("aria-describedby")).toContain(screen.getByTestId("findings-instruments[1].symbol").id);
+    expect(screen.getByTestId("findings-instruments[0].constants.coupon")).toHaveTextContent("differs from the recorded 1.375");
+    expect(screen.getByTestId("findings-instruments")).toHaveTextContent("Recorded terms are read as they stand today.");
+    expect(screen.queryByText("The Security Master is not available")).not.toBeInTheDocument();
+
+    // A typed constant with a recorded twin: both are shown, and the typed one can be dropped.
+    expect(card.getByText("The constant typed above (1.5) overrides the recorded 1.375.")).toBeInTheDocument();
+    await user.click(card.getByRole("button", { name: "Use recorded value for coupon" }));
+    expect(screen.queryByLabelText("Instrument 1 constant coupon value")).not.toBeInTheDocument();
+    await waitFor(() => expect(vi.mocked(validateStrategyBuilderDefinition).mock.calls.at(-1)?.[0].instruments[0].constants).toEqual({}));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Use recorded value for coupon" })).not.toBeInTheDocument());
+
+    // The card follows the symbol: once it is retyped the old card is withdrawn until the next check.
+    await user.type(screen.getByLabelText("Instrument 1 symbol"), "X");
+    expect(screen.queryByTestId("instrument-card-0")).not.toBeInTheDocument();
+  });
+
+  it("inserts a recorded value and a recorded date into the last-focused expression", async () => {
+    const user = userEvent.setup();
+    vi.mocked(validateStrategyBuilderDefinition).mockImplementation(async (definition) => validateWithSecurityMaster(definition));
+    renderScreen();
+    await loadExample(user);
+    const card = within(await screen.findByTestId("instrument-card-0"));
+
+    const expression = screen.getByLabelText("Series 1 expression") as HTMLTextAreaElement;
+    await user.clear(expression);
+    await user.click(card.getByRole("button", { name: "Insert A.dividend_rate" }));
+    expect(expression).toHaveValue("A.dividend_rate");
+    await waitFor(() => expect(expression).toHaveFocus());
+
+    await user.type(expression, " / ");
+    await user.click(within(screen.getByTestId("instrument-card-0")).getByRole("button", { name: "Insert A.days_to_call" }));
+    expect(expression).toHaveValue("A.dividend_rate / A.days_to_call");
+  });
+
+  it("says once that the Security Master is unavailable and shows no per-instrument cards", async () => {
+    const user = userEvent.setup();
+    vi.mocked(validateStrategyBuilderDefinition).mockImplementation(async (definition) => ({
+      ...validate(definition), securityMasterAvailable: false,
+      instruments: definition.instruments.map((instrument) => ({ ...missingCard, alias: instrument.alias, symbol: instrument.symbol, status: "Unavailable" as const }))
+    }));
+    renderScreen();
+    await loadExample(user);
+
+    expect(await screen.findAllByText("The Security Master is not available")).toHaveLength(1);
+    expect(screen.queryByTestId("instrument-card-0")).not.toBeInTheDocument();
+    expect(screen.queryByText("Security Master unavailable")).not.toBeInTheDocument();
+    // It is a notice, not a blocker.
+    expect(await validationRegion().findByText("Runnable")).toBeInTheDocument();
+  });
+
+  it("fills the symbol and a missing alias from a Security Master search, and still allows any typed symbol", async () => {
+    const user = userEvent.setup();
+    vi.mocked(searchSecurities).mockResolvedValue([securityEntry("sec-1", "PFF", "iShares Preferred ETF"), securityEntry("sec-2", "PFFD", "Global X Preferred ETF")]);
+    renderScreen();
+    await loadExample(user);
+
+    await user.click(screen.getByRole("button", { name: "Add instrument" }));
+    const symbol = screen.getByLabelText("Instrument 3 symbol");
+    await user.type(symbol, "pf");
+    const matches = within(await screen.findByRole("group", { name: "Instrument 3 Security Master matches" }));
+    await user.click(await matches.findByRole("button", { name: "Use PFF: iShares Preferred ETF" }));
+    expect(searchSecurities).toHaveBeenCalledWith("pf", 8, true, expect.objectContaining({ signal: expect.any(AbortSignal) }));
+    expect(symbol).toHaveValue("PFF");
+    expect(screen.getByLabelText("Instrument 3 alias")).toHaveValue("C");
+    expect(screen.queryByRole("group", { name: "Instrument 3 Security Master matches" })).not.toBeInTheDocument();
+
+    // An existing alias is kept, and a symbol the Security Master does not know stays as typed.
+    vi.mocked(searchSecurities).mockResolvedValue([]);
+    const first = screen.getByLabelText("Instrument 1 symbol");
+    await user.clear(first);
+    await user.type(first, "UNLISTED");
+    expect(await screen.findByText("No match in the Security Master. You can still use this symbol.")).toBeInTheDocument();
+    expect(first).toHaveValue("UNLISTED");
+    expect(screen.getByLabelText("Instrument 1 alias")).toHaveValue("A");
+  });
+
+  it("keeps the symbol input working and says search is unavailable when the search is refused", async () => {
+    const user = userEvent.setup();
+    vi.mocked(searchSecurities).mockRejectedValue(new ApiError({ path: "/api/workstation/security-master/search", status: 403 }));
+    renderScreen();
+    await loadExample(user);
+
+    const symbol = screen.getByLabelText("Instrument 1 symbol");
+    await user.clear(symbol);
+    await user.type(symbol, "PFF");
+    expect(await screen.findByText(/Security Master search is not available with your permissions/)).toBeInTheDocument();
+    expect(symbol).toHaveValue("PFF");
+    const calls = vi.mocked(searchSecurities).mock.calls.length;
+
+    // Refused once is refused for every row: no further requests, and typing still edits the symbol.
+    await user.type(screen.getByLabelText("Instrument 2 symbol"), "ZZ");
+    expect(screen.getByLabelText("Instrument 2 symbol")).toHaveValue("BBBZZ");
+    await waitFor(() => expect(vi.mocked(validateStrategyBuilderDefinition).mock.calls.at(-1)?.[0].instruments[1].symbol).toBe("BBBZZ"));
+    expect(searchSecurities).toHaveBeenCalledTimes(calls);
+    expect(screen.getAllByText(/Security Master search is not available with your permissions/)).toHaveLength(1);
+    expect(screen.queryByRole("group", { name: /Security Master matches/ })).not.toBeInTheDocument();
+  });
+
+  it("sends the corporate-action source and requirement, and withholds cash events with adjusted prices", async () => {
+    const user = userEvent.setup();
+    vi.mocked(validateStrategyBuilderDefinition).mockImplementation(async (definition) => validateWithSecurityMaster(definition));
+    vi.mocked(runStrategyBuilderBacktest).mockImplementation(async () => ({
+      ...backtestResponse,
+      validation: validateWithSecurityMaster(exampleDefinition),
+      warnings: ["Applied 2 dividends for AAA from the Security Master."]
+    }));
+    renderScreen();
+    await loadExample(user);
+    await validationRegion().findByText("Runnable");
+    fireEvent.change(screen.getByLabelText("From date"), { target: { value: "2024-01-02" } });
+    fireEvent.change(screen.getByLabelText("To date"), { target: { value: "2024-01-04" } });
+
+    const sources = within(screen.getByRole("radiogroup", { name: "Corporate actions" }));
+    expect(sources.getByRole("radio", { name: /^Security Master/ })).toBeChecked();
+    expect(screen.getByRole("heading", { name: "Additional cash events (optional)" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Add cash event" }));
+    await user.type(screen.getByLabelText("Cash event 1 symbol"), "AAA");
+    fireEvent.change(screen.getByLabelText("Cash event 1 date"), { target: { value: "2024-01-03" } });
+    await user.type(screen.getByLabelText("Cash event 1 cash per share"), "0.4");
+    await user.click(screen.getByRole("checkbox", { name: /Require every instrument to be in the Security Master/ }));
+
+    const run = screen.getByRole("button", { name: /Run research backtest/ });
+    await waitFor(() => expect(run).toBeEnabled());
+    await user.click(run);
+    await waitFor(() => expect(runStrategyBuilderBacktest).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(runStrategyBuilderBacktest).mock.calls[0][0]).toMatchObject({
+      corporateActions: "SecurityMaster", requireSecurityMaster: true, cashEvents: [{ symbol: "AAA", date: "2024-01-03", cashPerShare: 0.4 }]
+    });
+
+    const results = within(await screen.findByTestId("strategy-builder-backtest-results"));
+    const statuses = within(results.getByRole("region", { name: "Instruments in this run" }));
+    expect(statuses.getByText("A · AAA")).toBeInTheDocument();
+    expect(statuses.getByText("Resolved")).toBeInTheDocument();
+    expect(statuses.getByText("Not found")).toBeInTheDocument();
+    expect(results.getByText("Applied 2 dividends for AAA from the Security Master.")).toBeInTheDocument();
+
+    // Adjusted prices: the rows are kept but disabled, explained, and left out of the request.
+    await user.click(sources.getByRole("radio", { name: /^Adjusted prices/ }));
+    expect(screen.getByLabelText("Cash event 1 symbol")).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Add cash event" })).not.toBeInTheDocument();
+    expect(screen.getByTestId("cash-events-description")).toHaveTextContent("Not used with adjusted prices");
+    await waitFor(() => expect(run).toBeEnabled());
+    await user.click(run);
+    await waitFor(() => expect(runStrategyBuilderBacktest).toHaveBeenCalledTimes(2));
+    const adjusted = vi.mocked(runStrategyBuilderBacktest).mock.calls[1][0];
+    expect(adjusted.corporateActions).toBe("AdjustedPrices");
+    expect("cashEvents" in adjusted).toBe(false);
+  });
+
+  it("offers recorded reference fields in the vocabulary with their caveat", async () => {
+    const user = userEvent.setup();
+    vi.mocked(getStrategyBuilderCatalog).mockResolvedValue({ ...catalog, referenceFields: [{ name: "dividend_rate", description: "Stated dividend rate, as recorded." }] });
+    renderScreen();
+    await loadExample(user);
+    const group = within(await screen.findByRole("region", { name: "Reference data" }));
+    expect(group.getByText(/Each exists only for an instrument that has it on record/)).toBeInTheDocument();
+
+    const expression = screen.getByLabelText("Series 1 expression") as HTMLTextAreaElement;
+    await user.clear(expression);
+    await user.type(expression, "B");
+    await user.click(group.getByRole("button", { name: "Insert dividend_rate" }));
+    expect(expression).toHaveValue("B.dividend_rate");
+  });
+
   it("has no detectable accessibility violations with an example loaded", async () => {
     const user = userEvent.setup();
+    vi.mocked(validateStrategyBuilderDefinition).mockImplementation(async (definition) => validateWithSecurityMaster(definition));
     const view = renderScreen();
     await loadExample(user);
+    await screen.findByTestId("instrument-card-0");
     await validationRegion().findByText("Runnable");
     const results = await axe(view.container);
     expect(results.violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(" ")).join(", ")}`)).toEqual([]);

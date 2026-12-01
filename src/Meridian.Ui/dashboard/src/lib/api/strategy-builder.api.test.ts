@@ -7,7 +7,8 @@ import {
   readStrategyBuilderBacktestRefusal,
   readStrategyBuilderSaveConflict,
   runStrategyBuilderBacktest,
-  saveStrategyBuilderDefinition
+  saveStrategyBuilderDefinition,
+  validateStrategyBuilderDefinition
 } from "./strategy-builder.api";
 
 const definition = { name: "Pair" } as StrategyDefinition;
@@ -61,6 +62,43 @@ describe("runStrategyBuilderBacktest", () => {
     expect(readStrategyBuilderBacktestRefusal(new ApiError({ path: "/x", status: 500, responseBody: refusal.responseBody }))).toBeNull();
     expect(readStrategyBuilderBacktestRefusal(new ApiError({ path: "/x", status: 400, responseBody: "not json" }))).toBeNull();
     expect(readStrategyBuilderBacktestRefusal(new Error("offline"))).toBeNull();
+  });
+});
+
+describe("Security Master additions", () => {
+  it("sends the corporate-action source and requirement, and returns instrument cards from the validation", async () => {
+    const validation = {
+      isRunnable: true, diagnostics: [], securityMasterAvailable: true,
+      instruments: [{ alias: "A", symbol: "AAA", status: "Resolved", referenceConstants: { dividend_rate: 0.055 } }]
+    };
+    const fetchMock = respond(200, { validation, summary: { finalEquity: 1 }, warnings: ["Applied 4 dividends for AAA."] });
+    vi.stubGlobal("fetch", fetchMock);
+    const result = await runStrategyBuilderBacktest({
+      definition, from: "2024-01-02", to: "2024-02-02", corporateActions: "CashEventsOnly", requireSecurityMaster: true
+    });
+    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(JSON.parse(String(init.body))).toMatchObject({ corporateActions: "CashEventsOnly", requireSecurityMaster: true });
+    expect(result.validation.securityMasterAvailable).toBe(true);
+    expect(result.validation.instruments?.[0]).toMatchObject({ status: "Resolved", referenceConstants: { dividend_rate: 0.055 } });
+  });
+
+  it("returns the refusal when cash events are sent with adjusted prices or an instrument is required and missing", async () => {
+    const body = {
+      validation: { isRunnable: true, diagnostics: [], securityMasterAvailable: true, instruments: [{ alias: "B", symbol: "BBB", status: "NotFound" }] },
+      error: "Every instrument must be in the Security Master: BBB was not found."
+    };
+    vi.stubGlobal("fetch", respond(400, body));
+    await expect(runStrategyBuilderBacktest({ definition, from: "2024-01-02", to: "2024-02-02", requireSecurityMaster: true })).resolves.toEqual(body);
+  });
+
+  it("posts only the definition to validate and passes the Security Master fields of the answer through", async () => {
+    const fetchMock = respond(200, { isRunnable: true, diagnostics: [], securityMasterAvailable: false, instruments: null });
+    vi.stubGlobal("fetch", fetchMock);
+    const result = await validateStrategyBuilderDefinition(definition);
+    const [path, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(path).toBe(STRATEGY_BUILDER_API_ENDPOINTS.validate);
+    expect(JSON.parse(String(init.body))).toEqual(definition);
+    expect(result).toMatchObject({ securityMasterAvailable: false, instruments: null });
   });
 });
 

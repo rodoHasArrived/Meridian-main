@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ApiError } from "@/lib/api-errors";
-import type { StrategyBuilderCatalog, StrategyBuilderValidation, StrategyDefinition } from "@/types";
+import type { SecurityMasterEntry, StrategyBuilderCatalog, StrategyBuilderValidation, StrategyDefinition, StrategyInstrumentCard } from "@/types";
 import {
   addMapEntry,
   appendDefinitionItem,
@@ -8,6 +8,18 @@ import {
   buildBacktestTiles,
   buildDecisionRows,
   buildEquityChart,
+  buildInstrumentCards,
+  buildInstrumentStatusLines,
+  buildSecuritySearchOptions,
+  cashEventsAllowed,
+  cashEventsDescription,
+  CORPORATE_ACTION_OPTIONS,
+  describeSecuritySearchFailure,
+  instrumentStatusPresentation,
+  isSecurityMasterUnavailable,
+  REFERENCE_DATA_NOTE,
+  suggestAlias,
+  summarizeDistributions,
   buildSaveRequest,
   buildVocabularyGroups,
   countDiagnosticsBySection,
@@ -344,6 +356,17 @@ describe("vocabulary", () => {
     expect(groups[2].entries[0]).toMatchObject({ signature: "Alias.close", kind: "field" });
   });
 
+  it("adds a reference-data group with its caveat, inserted through the alias like a field", () => {
+    const groups = buildVocabularyGroups({ ...catalog, referenceFields: [{ name: "dividend_rate", description: "Stated dividend rate." }] }, "");
+    expect(groups.map((group) => group.title)).toEqual(["Math functions", "Rolling functions", "Fields", "Reference data", "Variables", "Operators"]);
+    const reference = groups[3];
+    expect(reference.note).toBe(REFERENCE_DATA_NOTE);
+    expect(reference.entries[0]).toMatchObject({ kind: "reference", name: "dividend_rate", signature: "Alias.dividend_rate" });
+    expect(vocabularyInsertText(reference.entries[0], "B", ["A", "B"])).toBe(".dividend_rate");
+    expect(vocabularyInsertText(reference.entries[0], "", ["A", "B"])).toBe("A.dividend_rate");
+    expect(buildVocabularyGroups(catalog, "").some((group) => group.title === "Reference data")).toBe(false);
+  });
+
   it("searches names, signatures, descriptions and categories, dropping empty groups", () => {
     expect(buildVocabularyGroups(catalog, "ROLLING").map((group) => group.title)).toEqual(["Rolling functions"]);
     expect(buildVocabularyGroups(catalog, "closing").flatMap((group) => group.entries.map((entry) => entry.name))).toEqual(["close"]);
@@ -400,7 +423,8 @@ describe("backtest requests", () => {
 
   it("starts from the service defaults", () => {
     expect(createBacktestForm()).toMatchObject({
-      initialCash: "100000", maxParticipationRate: "0.10", slippageBasisPoints: "5", commissionPerShare: "0.005", commissionMinimum: "1", cashEvents: []
+      initialCash: "100000", maxParticipationRate: "0.10", slippageBasisPoints: "5", commissionPerShare: "0.005", commissionMinimum: "1", cashEvents: [],
+      corporateActions: "SecurityMaster", requireSecurityMaster: false
     });
   });
 
@@ -409,9 +433,44 @@ describe("backtest requests", () => {
       ok: true,
       request: {
         definition, from: "2024-01-02", to: "2024-06-28", initialCash: 100000, maxParticipationRate: 0.1,
-        slippageBasisPoints: 5, commissionPerShare: 0.005, commissionMinimum: 1
+        slippageBasisPoints: 5, commissionPerShare: 0.005, commissionMinimum: 1, corporateActions: "SecurityMaster"
       }
     });
+  });
+
+  it("sends the chosen corporate-action source and the Security Master requirement only when asked for", () => {
+    const result = buildBacktestRequest(definition, { ...dated, corporateActions: "CashEventsOnly", requireSecurityMaster: true });
+    expect(result.ok === true && result.request).toMatchObject({ corporateActions: "CashEventsOnly", requireSecurityMaster: true });
+    const plain = buildBacktestRequest(definition, dated);
+    expect(plain.ok === true && "requireSecurityMaster" in plain.request).toBe(false);
+  });
+
+  it("neither checks nor sends cash events with adjusted prices, which the service would refuse", () => {
+    const result = buildBacktestRequest(definition, {
+      ...dated, corporateActions: "AdjustedPrices",
+      cashEvents: [{ symbol: "AAA", date: "2024-03-15", cashPerShare: "0.42" }, { symbol: "AAA", date: "", cashPerShare: "x" }]
+    });
+    expect(result.ok).toBe(true);
+    expect(result.ok === true && result.request.corporateActions).toBe("AdjustedPrices");
+    expect(result.ok === true && "cashEvents" in result.request).toBe(false);
+    expect(cashEventsAllowed("AdjustedPrices")).toBe(false);
+    expect(cashEventsAllowed("SecurityMaster")).toBe(true);
+    expect(cashEventsDescription("SecurityMaster")).toMatch(/on top of the dividends and splits the Security Master supplies/);
+    expect(CORPORATE_ACTION_OPTIONS.map((option) => option.value)).toEqual(["SecurityMaster", "CashEventsOnly", "AdjustedPrices"]);
+  });
+
+  it("never carries response-only Security Master data in a request", () => {
+    const wrapped = normalizeDefinition({
+      definition,
+      validation: { isRunnable: true, diagnostics: [], securityMasterAvailable: true, instruments: [{ alias: "A", symbol: "AAA", status: "Resolved" }] }
+    });
+    expect(wrapped.ok === true && wrapped.definition).toEqual(definition);
+    const polluted = normalizeDefinition({ ...definition, securityMasterAvailable: true, instruments: [{ ...definition.instruments[0], status: "Resolved", referenceConstants: { coupon: 1 } }] });
+    expect(polluted).toMatchObject({ ok: true, ignored: ["securityMasterAvailable", "instruments[0].status", "instruments[0].referenceConstants"] });
+    const built = buildBacktestRequest(polluted.ok === true ? polluted.definition : definition, dated);
+    const sent = JSON.stringify(built.ok === true ? built.request : null);
+    expect(sent).not.toMatch(/securityMasterAvailable|referenceConstants|"status"/);
+    expect(JSON.stringify(buildSaveRequest(polluted.ok === true ? polluted.definition : definition, {}))).not.toMatch(/securityMasterAvailable|referenceConstants/);
   });
 
   it("includes complete cash events and skips blank rows", () => {
@@ -505,6 +564,129 @@ describe("backtest results", () => {
     expect(long?.points).toHaveLength(500);
     expect(long?.accessibleData.rows.length).toBeLessThanOrEqual(61);
     expect(long?.accessibleData.rows.at(-1)?.[0]).toBe("day-499");
+  });
+});
+
+describe("Security Master", () => {
+  const card: StrategyInstrumentCard = {
+    alias: "A", symbol: "AAA", status: "Resolved",
+    referenceConstants: { coupon: 1.375, dividend_rate: 0.055 },
+    referenceDates: { call: "2027-03-15" },
+    distributions: [
+      { exDate: "2025-11-14", amountPerShare: 0.34 }, { exDate: "2026-02-13", amountPerShare: 0.34375 },
+      { exDate: "2026-05-15", amountPerShare: 0.34375 }, { exDate: "2026-08-14", amountPerShare: 0.34375 },
+      { exDate: "2026-11-13", amountPerShare: 0.34375 }, { exDate: "2027-02-12", amountPerShare: 0.34375 }
+    ],
+    unsupportedActions: ["Merger on 2026-07-01"],
+    securityId: "sec-1", displayName: "AAA Preferred Series A", assetClass: "Equity", classification: "Preferred share",
+    currency: "USD", issuer: "AAA Corp", exchange: "NYSE", country: "US", dividendType: "Fixed", dividendFrequency: "Quarterly",
+    creditRating: null, identifiers: [{ kind: "Ticker", value: "AAA" }, { kind: "Isin", value: "US0000000001" }]
+  };
+  const validation: StrategyBuilderValidation = {
+    isRunnable: true, diagnostics: [], securityMasterAvailable: true,
+    instruments: [card, { ...card, alias: "B", symbol: "BBB", status: "NotFound", referenceConstants: {}, referenceDates: {}, distributions: [], unsupportedActions: [], displayName: null, identifiers: [] }]
+  };
+
+  it("builds a card with recorded values, dates, facts and insertion text", () => {
+    const [first, second] = buildInstrumentCards(pairDefinition(), validation, "2026-12-01");
+    expect(first).toMatchObject({
+      index: 0, alias: "A", symbol: "AAA", displayName: "AAA Preferred Series A", status: { label: "Resolved", severity: "ready" },
+      unsupportedActions: ["Merger on 2026-07-01"]
+    });
+    expect(first?.facts).toEqual([
+      { label: "Asset class", value: "Equity · Preferred share" }, { label: "Currency", value: "USD" }, { label: "Issuer", value: "AAA Corp" },
+      { label: "Exchange", value: "NYSE" }, { label: "Country", value: "US" }, { label: "Dividends", value: "Fixed · Quarterly" }
+    ]);
+    // The definition types coupon = 1.5, which overrides the recorded 1.375.
+    expect(first?.values).toEqual([
+      { name: "coupon", value: "1.375", insertText: "A.coupon", typedValue: "1.5", typedDiffers: true },
+      { name: "dividend_rate", value: "0.055", insertText: "A.dividend_rate", typedValue: null, typedDiffers: false }
+    ]);
+    expect(first?.dates).toEqual([{ name: "call", date: "2027-03-15", insertText: "A.days_to_call" }]);
+    expect(second).toMatchObject({ status: { label: "Not found", severity: "blocked" }, displayName: null, values: [], dividends: null });
+  });
+
+  it("totals the trailing year from ex-dates up to today, leaving out announced future ones", () => {
+    expect(summarizeDistributions(card.distributions, "2026-12-01")).toEqual({
+      count: 6, lastExDate: "2027-02-12", lastAmount: "0.34375", trailingYearTotal: "1.375", trailingYearCount: 4
+    });
+    expect(summarizeDistributions([], "2026-12-01")).toBeNull();
+    expect(summarizeDistributions(null, "2026-12-01")).toBeNull();
+  });
+
+  it("drops a card once the symbol or alias typed no longer matches it, and when nothing is known", () => {
+    const retyped = setDefinitionValue(pairDefinition(), "instruments[0].symbol", "ZZZ");
+    expect(buildInstrumentCards(retyped, validation, "2026-12-01")[0]).toBeNull();
+    expect(buildInstrumentCards(setDefinitionValue(pairDefinition(), "instruments[0].symbol", " aaa "), validation, "2026-12-01")[0]).not.toBeNull();
+    expect(buildInstrumentCards(setDefinitionValue(pairDefinition(), "instruments[0].alias", "X"), validation, "2026-12-01")[0]).toBeNull();
+    expect(buildInstrumentCards(pairDefinition(), { isRunnable: true, diagnostics: [], instruments: null }, "2026-12-01")).toEqual([null, null]);
+    expect(buildInstrumentCards(pairDefinition(), null, "2026-12-01")).toEqual([null, null]);
+  });
+
+  it("offers no insertion text while the instrument has no alias", () => {
+    const unnamed = setDefinitionValue(pairDefinition(), "instruments[0].alias", "");
+    const cards = buildInstrumentCards(unnamed, { ...validation, instruments: [{ ...card, alias: "" }] }, "2026-12-01");
+    expect(cards[0]?.values[0].insertText).toBeNull();
+    expect(cards[0]?.dates[0].insertText).toBeNull();
+  });
+
+  it("treats only an explicit false as unavailable", () => {
+    expect(isSecurityMasterUnavailable({ isRunnable: true, diagnostics: [], securityMasterAvailable: false })).toBe(true);
+    expect(isSecurityMasterUnavailable({ isRunnable: true, diagnostics: [] })).toBe(false);
+    expect(isSecurityMasterUnavailable(validation)).toBe(false);
+    expect(isSecurityMasterUnavailable(null)).toBe(false);
+  });
+
+  it("labels each status and summarizes them for a backtest result", () => {
+    expect(instrumentStatusPresentation("Inactive")).toEqual({ label: "Inactive", severity: "review" });
+    expect(instrumentStatusPresentation("Unavailable")).toEqual({ label: "Security Master unavailable", severity: "info" });
+    expect(buildInstrumentStatusLines(validation).map((line) => [line.alias, line.symbol, line.label])).toEqual([
+      ["A", "AAA", "Resolved"], ["B", "BBB", "Not found"]
+    ]);
+    expect(buildInstrumentStatusLines({ isRunnable: true, diagnostics: [], instruments: null })).toEqual([]);
+  });
+
+  it("places the Security Master findings on the symbol, the constant row and the instruments list", () => {
+    const grouped = groupDiagnostics(pairDefinition(), [
+      { severity: "Warning", path: "instruments", message: "Terms are read as they stand today." },
+      { severity: "Error", path: "instruments[1].symbol", message: "BBB is not in the Security Master." },
+      { severity: "Warning", path: "instruments[0].constants.coupon", message: "Typed 1.5 differs from the recorded 1.375." }
+    ]);
+    expect(Object.keys(grouped.byPath)).toEqual(["instruments", "instruments[1].symbol", "instruments[0].constants.coupon"]);
+    expect(grouped.unmapped).toEqual([]);
+    expect(countDiagnosticsBySection(grouped).instruments).toEqual({ errors: 1, warnings: 2 });
+  });
+
+  it("turns search hits into symbols, preferring the matched ticker and flagging a non-ticker", () => {
+    const entry = (id: string, classification: Partial<SecurityMasterEntry["classification"]>, status: SecurityMasterEntry["status"] = "Active"): SecurityMasterEntry => ({
+      securityId: id, displayName: `Security ${id}`, status,
+      classification: { assetClass: "Equity", subType: null, primaryIdentifierKind: null, primaryIdentifierValue: null, ...classification },
+      economicDefinition: { currency: "USD", version: 1, effectiveFrom: null, effectiveTo: null } as SecurityMasterEntry["economicDefinition"]
+    });
+    expect(buildSecuritySearchOptions([
+      entry("1", { primaryIdentifierKind: "Ticker", primaryIdentifierValue: "AAA" }),
+      entry("2", { primaryIdentifierKind: "Isin", primaryIdentifierValue: "US0000000002", matchedIdentifierKind: "Ticker", matchedIdentifierValue: "BBB" }),
+      entry("3", { primaryIdentifierKind: "Isin", primaryIdentifierValue: "US0000000003" }, "Inactive"),
+      entry("4", {}),
+      entry("1", { primaryIdentifierKind: "Ticker", primaryIdentifierValue: "DUP" })
+    ])).toEqual([
+      { securityId: "1", symbol: "AAA", symbolKind: null, displayName: "Security 1", detail: "Equity · USD" },
+      { securityId: "2", symbol: "BBB", symbolKind: null, displayName: "Security 2", detail: "Equity · USD" },
+      { securityId: "3", symbol: "US0000000003", symbolKind: "Isin", displayName: "Security 3", detail: "Equity · USD · Inactive" }
+    ]);
+    expect(buildSecuritySearchOptions(null)).toEqual([]);
+  });
+
+  it("suggests the first unused alias", () => {
+    expect(suggestAlias(createBlankDefinition())).toBe("A");
+    expect(suggestAlias(pairDefinition())).toBe("C");
+  });
+
+  it("stops searching after a refusal but not after a transient failure", () => {
+    expect(describeSecuritySearchFailure(new ApiError({ path: "/x", status: 403 }))).toMatchObject({ permanent: true });
+    expect(describeSecuritySearchFailure(new ApiError({ path: "/x", status: 403 })).message).toMatch(/not available with your permissions/);
+    expect(describeSecuritySearchFailure(new ApiError({ path: "/x", status: 503 }))).toMatchObject({ permanent: false });
+    expect(describeSecuritySearchFailure(new Error("offline")).message).toMatch(/unavailable right now/);
   });
 });
 
