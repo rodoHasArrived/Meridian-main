@@ -80,7 +80,10 @@ public static class StatementMappingProfileLoader
                 continue;
             }
 
-            if (string.IsNullOrWhiteSpace(field.SourceColumn))
+            // Compare trimmed names: the runtime profile maps the trimmed column, so " Acct # " and
+            // "Acct #" would otherwise pass validation and then both bind to the same source column.
+            var sourceColumn = field.SourceColumn?.Trim();
+            if (string.IsNullOrWhiteSpace(sourceColumn))
             {
                 errors.Add($"Field '{field.CanonicalField}' must name a source column.");
                 continue;
@@ -91,9 +94,9 @@ public static class StatementMappingProfileLoader
                 errors.Add($"Canonical field '{canonical}' is mapped more than once.");
             }
 
-            if (!seenColumns.Add(field.SourceColumn))
+            if (!seenColumns.Add(sourceColumn))
             {
-                errors.Add($"Source column '{field.SourceColumn}' is mapped more than once.");
+                errors.Add($"Source column '{sourceColumn}' is mapped more than once.");
             }
         }
 
