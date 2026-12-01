@@ -3760,6 +3760,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Banking.PaymentApproverSeparationDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Banking.PendingPaymentDto"
     },
     {
@@ -26074,6 +26080,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:banking-contracts",
+      "target": "contract:Meridian.Contracts.Banking.PaymentApproverSeparationDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:banking-contracts",
       "target": "contract:Meridian.Contracts.Banking.PendingPaymentDto"
     },
     {
@@ -39797,6 +39809,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Banking.PendingPaymentDto",
       "target": "contract:Meridian.Contracts.Banking.PaymentApprovalStatus"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Banking.PendingPaymentDto",
+      "target": "contract:Meridian.Contracts.Banking.PaymentApproverSeparationDto"
     },
     {
       "kind": "contract-reference",
@@ -74192,7 +74210,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "174e416d975e6c2c25e3a67c016960193f3597a714907528b04ce3fe743c8693",
+  "fingerprint": "d0d60caf77fd3cd495ceabb0a9239dc171dcbe2332f98266411246e1c06ab994",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -78000,6 +78018,12 @@
       "id": "contract:Meridian.Contracts.Banking.PaymentApprovalStatus",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Banking.PaymentApprovalStatus"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Banking.PaymentApproverSeparationDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Banking.PaymentApproverSeparationDto"
     },
     {
       "classification": "dto",
@@ -109153,11 +109177,11 @@
     }
   ],
   "summary": {
-    "contract_references": 4526,
-    "contract_set_memberships": 5996,
-    "edges": 12325,
+    "contract_references": 4527,
+    "contract_set_memberships": 5998,
+    "edges": 12328,
     "foreign_keys": 225,
     "logical_references": 6,
-    "nodes": 6082
+    "nodes": 6083
   }
 }
