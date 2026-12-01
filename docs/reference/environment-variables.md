@@ -118,7 +118,19 @@ execution and its report.
 | `ROBINHOOD_ORDER_POLL_INTERVAL_SECONDS` | Seconds between poll cycles, above 0 and at most 3600. After throttling or a failed read the delay doubles up to one minute. | No | `2` |
 | `ROBINHOOD_ORDER_POLL_MAX_ORDERS_PER_CYCLE` | Most working orders read in one cycle; the least recently read go first. | No | `50` |
 
+| `ROBINHOOD_ORDER_POLL_STALE_AFTER_SECONDS` | How long the gateway may go without a completed poll cycle before it refuses new orders and replacements. It cannot be shorter than the interval. Cancellations are never refused. | No | `30` |
+
 An invalid value stops the gateway from being created; it is not replaced with the default.
+
+While the poll is on, the gateway refuses a new order or a replacement when it cannot observe
+executions: no cycle has completed within the staleness window, or Robinhood rejected the access
+token. A rejected token blocks at once and stays blocked until a later read succeeds. With the
+poll off, orders are not refused for lack of observation.
+
+The gateway reports the connected account as its order-recovery scope (`live:<account number>`).
+A retained order-recovery file written before the gateway reported a scope, and still holding
+orders, is refused at startup, not adopted: reconcile those orders with the broker and remove
+the file before restarting.
 
 ## Interactive Brokers
 

@@ -15,7 +15,13 @@ public sealed record RobinhoodOrderPollOptions
     /// <summary>Configuration key for <see cref="MaxOrdersPerCycle"/>.</summary>
     public const string MaxOrdersPerCycleKey = "ROBINHOOD_ORDER_POLL_MAX_ORDERS_PER_CYCLE";
 
-    /// <summary>When false no background poll runs and later fills are not observed.</summary>
+    /// <summary>Configuration key for <see cref="StaleAfter"/>, in seconds.</summary>
+    public const string StaleAfterSecondsKey = "ROBINHOOD_ORDER_POLL_STALE_AFTER_SECONDS";
+
+    /// <summary>
+    /// When false no background poll runs, later fills are not observed, and the gateway does
+    /// not refuse orders for lack of observation.
+    /// </summary>
     public bool Enabled { get; init; } = true;
 
     /// <summary>Delay between poll cycles while the broker is answering normally.</summary>
@@ -23,6 +29,12 @@ public sealed record RobinhoodOrderPollOptions
 
     /// <summary>Most orders read in one cycle; the least recently read go first.</summary>
     public int MaxOrdersPerCycle { get; init; } = 50;
+
+    /// <summary>
+    /// How long the gateway may go without a completed poll cycle before it refuses new orders
+    /// and replacements. Cancellations are never refused.
+    /// </summary>
+    public TimeSpan StaleAfter { get; init; } = TimeSpan.FromSeconds(30);
 
     /// <summary>Longest delay between cycles after repeated throttling or failures.</summary>
     public TimeSpan MaxBackoff { get; init; } = TimeSpan.FromMinutes(1);
@@ -59,6 +71,18 @@ public sealed record RobinhoodOrderPollOptions
                     ? count
                     : throw new InvalidOperationException($"{MaxOrdersPerCycleKey} must be a positive whole number.")
             };
+        if (getValue(StaleAfterSecondsKey) is { Length: > 0 } stale)
+            options = options with
+            {
+                StaleAfter = double.TryParse(stale, System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture, out var staleSeconds)
+                    && staleSeconds > 0 && staleSeconds <= 86400
+                    ? TimeSpan.FromSeconds(staleSeconds)
+                    : throw new InvalidOperationException($"{StaleAfterSecondsKey} must be a number of seconds between 0 and 86400.")
+            };
+        // A window shorter than the interval would refuse every order between two healthy cycles.
+        if (options.StaleAfter < options.Interval)
+            throw new InvalidOperationException($"{StaleAfterSecondsKey} cannot be shorter than {IntervalSecondsKey}.");
         return options.Validate();
     }
 
@@ -68,6 +92,8 @@ public sealed record RobinhoodOrderPollOptions
             throw new ArgumentOutOfRangeException(nameof(Interval), "The poll interval must be positive.");
         if (MaxOrdersPerCycle <= 0)
             throw new ArgumentOutOfRangeException(nameof(MaxOrdersPerCycle), "The per-cycle order ceiling must be positive.");
+        if (StaleAfter < Interval)
+            throw new ArgumentOutOfRangeException(nameof(StaleAfter), "The staleness window cannot be shorter than the interval.");
         if (MaxBackoff < Interval)
             throw new ArgumentOutOfRangeException(nameof(MaxBackoff), "The maximum backoff cannot be shorter than the interval.");
         return this;

@@ -6,6 +6,7 @@ using FluentAssertions;
 using Meridian.Execution.Sdk;
 using Meridian.Infrastructure.Adapters.Robinhood;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 using Xunit;
 
 namespace Meridian.Tests.Infrastructure.Providers;
@@ -265,11 +266,146 @@ public sealed class RobinhoodBrokerageGatewayPollingTests
         }
     }
 
+    // ── Health and fail-closed submission ────────────────────────────────
+
+    // The background loop is on, so health is tracked, but its interval is far beyond any test:
+    // cycles are driven explicitly and time is advanced by hand.
+    private static readonly RobinhoodOrderPollOptions TrackedHealth = new()
+    {
+        Interval = TimeSpan.FromHours(1),
+        StaleAfter = TimeSpan.FromHours(2),
+        MaxBackoff = TimeSpan.FromHours(4)
+    };
+
+    [Fact]
+    public async Task ConnectionState_NamesTheAccount_AndChangesGenerationOnReconnect()
+    {
+        var broker = new FakeBroker();
+        await using var sut = CreateSut(broker, TrackedHealth, new FakeTimeProvider());
+        IBrokerageConnectionState state = sut;
+        state.ScopeIdentity.Should().BeNull("no account has been verified before connecting");
+        state.IsExecutionStreamHealthy.Should().BeFalse();
+
+        await sut.ConnectAsync();
+        state.ScopeIdentity.Should().Be("live:TEST123");
+        state.IsExecutionStreamHealthy.Should().BeTrue();
+        var first = state.ConnectionGeneration;
+        state.ConnectionGeneration.Should().Be(first, "reading the generation does not change it");
+
+        await sut.DisconnectAsync();
+        state.ScopeIdentity.Should().BeNull();
+        state.IsExecutionStreamHealthy.Should().BeFalse();
+        await sut.ConnectAsync();
+        state.ConnectionGeneration.Should().BeGreaterThan(first);
+        state.ScopeIdentity.Should().Be("live:TEST123");
+    }
+
+    [Fact]
+    public async Task StalePoll_RefusesSubmissionAndAmendment_ButNotCancellation_UntilACycleCompletes()
+    {
+        var broker = new FakeBroker();
+        var clock = new FakeTimeProvider();
+        await using var sut = CreateSut(broker, TrackedHealth, clock);
+        await sut.ConnectAsync();
+        var resting = await sut.SubmitOrderAsync(LimitBuy(quantity: 5m, clientOrderId: "resting"));
+        var healthyGeneration = sut.ConnectionGeneration;
+
+        // Every read is throttled, so no cycle completes while the window runs out.
+        broker.OrderReadFailure = HttpStatusCode.TooManyRequests;
+        (await sut.PollWorkingOrdersOnceAsync()).Interrupted.Should().Be("throttled");
+        sut.IsExecutionStreamHealthy.Should().BeTrue("one interrupted cycle inside the window is not yet a loss of observation");
+        clock.Advance(TrackedHealth.StaleAfter + TimeSpan.FromSeconds(1));
+
+        sut.IsExecutionStreamHealthy.Should().BeFalse();
+        sut.UnhealthyReason.Should().Contain("No working-order poll has completed").And.Contain("throttled");
+        sut.ConnectionGeneration.Should().BeGreaterThan(healthyGeneration);
+        var posts = broker.OrderPosts;
+
+        var submit = () => sut.SubmitOrderAsync(LimitBuy(clientOrderId: "refused"));
+        (await submit.Should().ThrowAsync<InvalidOperationException>()).WithMessage("*submission is blocked*");
+        var amend = () => sut.ModifyOrderAsync(resting.GatewayOrderId!, new OrderModification { NewLimitPrice = 99m });
+        (await amend.Should().ThrowAsync<BrokerageRequestNotSentException>()).WithMessage("*amendment is blocked*");
+        broker.OrderPosts.Should().Be(posts, "a refused order or replacement sends nothing");
+        broker.Cancels.Should().Be(0, "a refused amendment must not cancel the order it would replace");
+
+        // Reducing exposure never depends on observing fills.
+        broker.OrderReadFailure = null;
+        broker.OnCancel = id => broker.Update(id, state: "cancelled", filled: "0", averagePrice: null);
+        (await sut.CancelOrderAsync(resting.GatewayOrderId!)).OrderStatus.Should().Be(OrderStatus.Cancelled);
+
+        var unhealthyGeneration = sut.ConnectionGeneration;
+        (await sut.PollWorkingOrdersOnceAsync()).Interrupted.Should().BeNull();
+        sut.IsExecutionStreamHealthy.Should().BeTrue();
+        sut.ConnectionGeneration.Should().BeGreaterThan(unhealthyGeneration);
+        (await sut.SubmitOrderAsync(LimitBuy(clientOrderId: "accepted"))).OrderStatus.Should().Be(OrderStatus.Accepted);
+    }
+
+    [Fact]
+    public async Task RejectedToken_BlocksAtOnce_AndAnIdleBookDoesNotClearIt()
+    {
+        var broker = new FakeBroker();
+        await using var sut = CreateSut(broker, TrackedHealth, new FakeTimeProvider());
+        await sut.ConnectAsync();
+        var resting = await sut.SubmitOrderAsync(LimitBuy(clientOrderId: "resting"));
+
+        broker.Unauthorized = true;
+        (await sut.PollWorkingOrdersOnceAsync()).Interrupted.Should().Be("unauthorized");
+        sut.IsExecutionStreamHealthy.Should().BeFalse("a rejected token is not waited out");
+        sut.UnhealthyReason.Should().Contain("ROBINHOOD_ACCESS_TOKEN");
+
+        // The order leaves the working book through a cancel, which is not a poll cycle and so
+        // does not restore health by itself.
+        broker.Unauthorized = false;
+        broker.OnCancel = id => broker.Update(id, state: "cancelled", filled: "0", averagePrice: null);
+        (await sut.CancelOrderAsync(resting.GatewayOrderId!)).OrderStatus.Should().Be(OrderStatus.Cancelled);
+        sut.IsExecutionStreamHealthy.Should().BeFalse();
+
+        // With nothing left to read, an empty cycle is not evidence that the token works: the
+        // account is read instead, and it is still refused.
+        broker.Unauthorized = true;
+        (await sut.PollWorkingOrdersOnceAsync()).Should().Be(new RobinhoodOrderPollCycle(0, 0, "unauthorized"));
+        sut.IsExecutionStreamHealthy.Should().BeFalse();
+
+        broker.Unauthorized = false;
+        (await sut.PollWorkingOrdersOnceAsync()).Should().Be(new RobinhoodOrderPollCycle(0, 0, null));
+        sut.IsExecutionStreamHealthy.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task DisabledPoll_DoesNotRefuseOrders()
+    {
+        var broker = new FakeBroker();
+        var clock = new FakeTimeProvider();
+        await using var sut = CreateSut(broker, RobinhoodOrderPollOptions.Disabled, clock);
+        await sut.ConnectAsync();
+        clock.Advance(TimeSpan.FromDays(1));
+
+        sut.IsExecutionStreamHealthy.Should().BeTrue("the operator turned fill observation off explicitly");
+        (await sut.SubmitOrderAsync(LimitBuy())).OrderStatus.Should().Be(OrderStatus.Accepted);
+    }
+
+    [Fact]
+    public void StaleWindow_ShorterThanTheInterval_IsRejected()
+    {
+        var values = new Dictionary<string, string?>
+        {
+            [RobinhoodOrderPollOptions.IntervalSecondsKey] = "10",
+            [RobinhoodOrderPollOptions.StaleAfterSecondsKey] = "5"
+        };
+        var act = () => RobinhoodOrderPollOptions.FromConfiguration(name => values.GetValueOrDefault(name));
+        act.Should().Throw<InvalidOperationException>().WithMessage($"{RobinhoodOrderPollOptions.StaleAfterSecondsKey}*");
+
+        values[RobinhoodOrderPollOptions.StaleAfterSecondsKey] = "45";
+        RobinhoodOrderPollOptions.FromConfiguration(name => values.GetValueOrDefault(name))
+            .StaleAfter.Should().Be(TimeSpan.FromSeconds(45));
+    }
+
     // ── Helpers ──────────────────────────────────────────────────────────
 
-    private static RobinhoodBrokerageGateway CreateSut(FakeBroker broker, RobinhoodOrderPollOptions? options = null) =>
+    private static RobinhoodBrokerageGateway CreateSut(
+        FakeBroker broker, RobinhoodOrderPollOptions? options = null, TimeProvider? clock = null) =>
         new(new FakeClientFactory(broker), NullLogger<RobinhoodBrokerageGateway>.Instance,
-            accessToken: "test-token", pollOptions: options ?? RobinhoodOrderPollOptions.Disabled);
+            accessToken: "test-token", pollOptions: options ?? RobinhoodOrderPollOptions.Disabled, timeProvider: clock);
 
     private static OrderRequest LimitBuy(decimal quantity = 1m, string clientOrderId = "client-1") => new()
     {
@@ -326,12 +462,17 @@ public sealed class RobinhoodBrokerageGatewayPollingTests
         private readonly ConcurrentDictionary<string, FakeOrder> _orders = new(StringComparer.Ordinal);
         private int _nextId;
         private int _orderReads;
+        private int _orderPosts;
+        private int _cancels;
 
         public string InitialState { get; init; } = "confirmed";
         public HttpStatusCode? OrderReadFailure { get; set; }
         public Action<string>? OnCancel { get; set; }
         public ConcurrentQueue<string> Requests { get; } = new();
+        public bool Unauthorized { get; set; }
         public int OrderReads => Volatile.Read(ref _orderReads);
+        public int OrderPosts => Volatile.Read(ref _orderPosts);
+        public int Cancels => Volatile.Read(ref _cancels);
 
         public void Update(string id, string state, string? filled, string? averagePrice) =>
             _orders[id] = _orders[id] with { State = state, Filled = filled, AveragePrice = averagePrice };
@@ -341,6 +482,8 @@ public sealed class RobinhoodBrokerageGatewayPollingTests
             ct.ThrowIfCancellationRequested();
             var path = request.RequestUri!.AbsolutePath;
             Requests.Enqueue(request.RequestUri.AbsoluteUri);
+            if (Unauthorized)
+                return new HttpResponseMessage(HttpStatusCode.Unauthorized);
 
             if (path == "/accounts/")
                 return Json(new
@@ -368,6 +511,7 @@ public sealed class RobinhoodBrokerageGatewayPollingTests
             var tail = option ? segments.Skip(2).ToArray() : segments.Skip(1).ToArray();
             if (request.Method == HttpMethod.Post && tail.Length == 0)
             {
+                Interlocked.Increment(ref _orderPosts);
                 using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(ct));
                 var order = new FakeOrder(
                     $"{(option ? "option" : "order")}-{Interlocked.Increment(ref _nextId)}",
@@ -379,6 +523,7 @@ public sealed class RobinhoodBrokerageGatewayPollingTests
 
             if (request.Method == HttpMethod.Post && tail is [var cancelId, "cancel"])
             {
+                Interlocked.Increment(ref _cancels);
                 OnCancel?.Invoke(cancelId);
                 return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{}", Encoding.UTF8, "application/json") };
             }
