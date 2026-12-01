@@ -87,6 +87,7 @@ export const WORKSPACE_NAVIGATION_FEATURES: Readonly<Record<WorkspaceKey, readon
   strategy: [
     feature("strategy", "Overview", "Review strategy runs, comparisons, and research progress.", [], { match: "exact" }),
     feature("strategyDesigner", "Designer", "Build and review a strategy definition before testing it.", ["design strategy", "create strategy", "strategy builder"]),
+    feature("strategyBuilder", "Builder", "Describe a strategy as data, check it as you type, and run a research backtest.", ["strategy definition", "strategy rules", "research backtest", "rule builder"], { paletteLabel: "Strategy Builder" }),
     feature("strategyCoveredCall", "Covered call", "Configure covered-call chain preview, run backtests, and review payoff evidence.", ["covered call backtest", "options strategy", "payoff"], { paletteLabel: "Covered call backtest" }),
     feature("strategyPromotions", "Promotions", "Review the evidence gates for advancing a tested strategy to paper trading.", ["strategy promotion", "paper trading approval", "promote strategy"]),
     feature("strategyLab", "Strategy Lab", "Test a strategy with reproducible inputs and review the results.", ["backtest", "test strategy", "research strategies"]),
