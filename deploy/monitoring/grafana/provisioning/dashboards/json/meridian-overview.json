@@ -211,8 +211,50 @@
       ]
     },
     {
+      "datasource": { "type": "prometheus", "uid": "PBFA97CFB590B2093" },
+      "description": "Channel fill level per pipeline, refreshed on each scrape. MeridianPipelineBacklogHigh fires above 0.7 for 2 minutes, before events are dropped.",
+      "fieldConfig": {
+        "defaults": {
+          "custom": { "drawStyle": "line", "lineInterpolation": "smooth", "fillOpacity": 10, "lineWidth": 2, "thresholdsStyle": { "mode": "line+area" } },
+          "unit": "percentunit",
+          "min": 0,
+          "max": 1,
+          "thresholds": { "mode": "absolute", "steps": [ { "color": "green", "value": null }, { "color": "orange", "value": 0.7 }, { "color": "red", "value": 0.9 } ] }
+        }
+      },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 22 },
+      "id": 14,
+      "options": { "legend": { "calcs": ["mean", "max"], "displayMode": "table", "placement": "bottom" }, "tooltip": { "mode": "multi", "sort": "desc" } },
+      "title": "Pipeline Queue Utilization",
+      "type": "timeseries",
+      "targets": [
+        { "expr": "mdc_pipeline_queue_utilization_ratio", "legendFormat": "{{pipeline}}", "refId": "A" }
+      ]
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "PBFA97CFB590B2093" },
+      "description": "Queued events against channel capacity, with the peak depth seen since the pipeline started.",
+      "fieldConfig": {
+        "defaults": {
+          "custom": { "drawStyle": "line", "lineInterpolation": "smooth", "fillOpacity": 10, "lineWidth": 2 },
+          "unit": "short",
+          "min": 0
+        }
+      },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 22 },
+      "id": 15,
+      "options": { "legend": { "calcs": ["mean", "max"], "displayMode": "table", "placement": "bottom" }, "tooltip": { "mode": "multi", "sort": "desc" } },
+      "title": "Pipeline Queue Depth",
+      "type": "timeseries",
+      "targets": [
+        { "expr": "mdc_pipeline_queue_depth", "legendFormat": "{{pipeline}} depth", "refId": "A" },
+        { "expr": "mdc_pipeline_peak_queue_depth", "legendFormat": "{{pipeline}} peak", "refId": "B" },
+        { "expr": "mdc_pipeline_queue_capacity", "legendFormat": "{{pipeline}} capacity", "refId": "C" }
+      ]
+    },
+    {
       "collapsed": false,
-      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 22 },
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 30 },
       "id": 102,
       "title": "Provider Health",
       "type": "row"
@@ -225,7 +267,7 @@
           "unit": "short"
         }
       },
-      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 23 },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 31 },
       "id": 20,
       "options": { "legend": { "calcs": ["sum"], "displayMode": "table", "placement": "bottom" }, "tooltip": { "mode": "multi", "sort": "desc" } },
       "title": "Provider Reconnection Attempts",
@@ -243,7 +285,7 @@
           "unit": "short"
         }
       },
-      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 23 },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 31 },
       "id": 21,
       "options": { "legend": { "calcs": ["mean", "max"], "displayMode": "table", "placement": "bottom" }, "tooltip": { "mode": "multi", "sort": "desc" } },
       "title": "Resubscription Metrics",
@@ -266,7 +308,7 @@
           "color": { "mode": "thresholds" }
         }
       },
-      "gridPos": { "h": 4, "w": 4, "x": 0, "y": 31 },
+      "gridPos": { "h": 4, "w": 4, "x": 0, "y": 39 },
       "id": 22,
       "options": { "colorMode": "background", "graphMode": "none", "justifyMode": "auto", "orientation": "auto", "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "textMode": "auto" },
       "title": "Circuit Breaker State",
@@ -282,7 +324,7 @@
           "color": { "mode": "thresholds" }
         }
       },
-      "gridPos": { "h": 4, "w": 4, "x": 4, "y": 31 },
+      "gridPos": { "h": 4, "w": 4, "x": 4, "y": 39 },
       "id": 23,
       "options": { "colorMode": "value", "graphMode": "area", "justifyMode": "auto", "orientation": "auto", "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "textMode": "auto" },
       "title": "Symbols in Cooldown",
@@ -299,7 +341,7 @@
           "max": 100
         }
       },
-      "gridPos": { "h": 4, "w": 4, "x": 8, "y": 31 },
+      "gridPos": { "h": 4, "w": 4, "x": 8, "y": 39 },
       "id": 24,
       "options": { "colorMode": "value", "graphMode": "area", "justifyMode": "auto", "orientation": "auto", "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "textMode": "auto" },
       "title": "Resubscribe Success Rate",
@@ -315,7 +357,7 @@
           "color": { "mode": "thresholds" }
         }
       },
-      "gridPos": { "h": 4, "w": 4, "x": 12, "y": 31 },
+      "gridPos": { "h": 4, "w": 4, "x": 12, "y": 39 },
       "id": 25,
       "options": { "colorMode": "value", "graphMode": "area", "justifyMode": "auto", "orientation": "auto", "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "textMode": "auto" },
       "title": "Avg Resubscribe Time",
@@ -324,7 +366,7 @@
     },
     {
       "collapsed": false,
-      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 35 },
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 43 },
       "id": 103,
       "title": "SLA & Data Quality",
       "type": "row"
@@ -337,7 +379,7 @@
           "unit": "short"
         }
       },
-      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 36 },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 44 },
       "id": 30,
       "options": { "legend": { "calcs": ["lastNotNull"], "displayMode": "table", "placement": "bottom" }, "tooltip": { "mode": "multi", "sort": "desc" } },
       "title": "SLA Status",
@@ -356,7 +398,7 @@
           "unit": "short"
         }
       },
-      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 36 },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 44 },
       "id": 31,
       "options": { "legend": { "calcs": ["mean", "max"], "displayMode": "table", "placement": "bottom" }, "tooltip": { "mode": "multi", "sort": "desc" } },
       "title": "SLA Violations Over Time",
@@ -368,7 +410,7 @@
     },
     {
       "collapsed": false,
-      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 44 },
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 52 },
       "id": 104,
       "title": "Runtime & Resources",
       "type": "row"
@@ -381,7 +423,7 @@
           "unit": "decmbytes"
         }
       },
-      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 45 },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 53 },
       "id": 40,
       "options": { "legend": { "calcs": ["mean", "max"], "displayMode": "table", "placement": "bottom" }, "tooltip": { "mode": "multi", "sort": "desc" } },
       "title": "Memory Usage (MB)",
@@ -399,7 +441,7 @@
           "unit": "short"
         }
       },
-      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 45 },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 53 },
       "id": 41,
       "options": { "legend": { "calcs": ["sum"], "displayMode": "table", "placement": "bottom" }, "tooltip": { "mode": "multi", "sort": "desc" } },
       "title": "GC Collections (rate/min)",
@@ -412,7 +454,7 @@
     },
     {
       "collapsed": false,
-      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 53 },
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 61 },
       "id": 105,
       "title": "Canonicalization",
       "type": "row"
@@ -425,7 +467,7 @@
           "unit": "short"
         }
       },
-      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 54 },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 62 },
       "id": 50,
       "options": { "legend": { "calcs": ["sum"], "displayMode": "table", "placement": "bottom" }, "tooltip": { "mode": "multi", "sort": "desc" } },
       "title": "Canonicalization Events (rate/s)",
@@ -446,7 +488,7 @@
           "color": { "mode": "thresholds" }
         }
       },
-      "gridPos": { "h": 4, "w": 4, "x": 12, "y": 54 },
+      "gridPos": { "h": 4, "w": 4, "x": 12, "y": 62 },
       "id": 51,
       "options": { "colorMode": "value", "graphMode": "none", "justifyMode": "auto", "orientation": "auto", "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "textMode": "auto" },
       "title": "Active Mapping Version",
@@ -455,7 +497,7 @@
     },
     {
       "collapsed": false,
-      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 62 },
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 70 },
       "id": 106,
       "title": "WAL Recovery",
       "type": "row"
@@ -469,7 +511,7 @@
           "color": { "mode": "thresholds" }
         }
       },
-      "gridPos": { "h": 4, "w": 6, "x": 0, "y": 63 },
+      "gridPos": { "h": 4, "w": 6, "x": 0, "y": 71 },
       "id": 60,
       "options": { "colorMode": "value", "graphMode": "none", "justifyMode": "auto", "orientation": "auto", "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "textMode": "auto" },
       "title": "WAL Recovery Events",
@@ -485,7 +527,7 @@
           "color": { "mode": "thresholds" }
         }
       },
-      "gridPos": { "h": 4, "w": 6, "x": 6, "y": 63 },
+      "gridPos": { "h": 4, "w": 6, "x": 6, "y": 71 },
       "id": 61,
       "options": { "colorMode": "value", "graphMode": "none", "justifyMode": "auto", "orientation": "auto", "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "textMode": "auto" },
       "title": "WAL Recovery Duration",

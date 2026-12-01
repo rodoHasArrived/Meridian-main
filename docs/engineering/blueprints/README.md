@@ -37,6 +37,7 @@ remains in the [roadmap registry](../../roadmap/README.md) and
 | Blueprint | Home | Lane | Design scope |
 |---|---|---|---|
 | [P1: Intercompany Agreement Registry](intercompany-agreement-registry.md) | `docs/engineering/blueprints/` | Entity management / Accounting and Ledger | Implemented source slice: approved revisions, effective-dated authority, evidence, guarded journal provenance and shared operator workflows; focused validation tracked in the blueprint |
+| [P2: Intercompany Agreement Overview (Agreement 360)](intercompany-agreement-overview.md) | `docs/engineering/blueprints/` | Accounting and Ledger / shared workstation | Draft: read-only per-agreement overview endpoint, shared section gates with authorization parity tests, browser and WPF surfaces |
 | [Repo Engine, Depreciation Schedule, and Borrower-Side Debt](financing-liabilities-depreciation-blueprint.md) | `docs/engineering/blueprints/` | Ledger / financing | Repo agreements, fixed-asset depreciation, and borrower-side debt workflows |
 | [Direct Lending: Term-Driven Excess Payment Application](direct-lending-excess-payment-application.md) | `docs/engineering/blueprints/` | Direct lending / ledger | Excess-payment rule on loan terms, prepaid-interest and unapplied-cash balances, split payment journals (`PRD-115`) |
 | [Direct Lending: PIK Capitalization Policy and Floating-Rate Reset Scheduling](direct-lending-pik-capitalization-and-rate-resets.md) | `docs/engineering/blueprints/` | Direct lending / ledger | Declared-unit PIK capitalization policy and reset schedule on loan terms, index-fixing store, worker ordering, PIK receivable journals (direct-lending migration 011) |
@@ -61,6 +62,7 @@ remains in the [roadmap registry](../../roadmap/README.md) and
 |---|---|---|---|
 | [Intercompany Contracts and Entity Controls](../plans/intercompany-entity-controls.md) | `docs/engineering/plans/` | Accounting and Ledger | Adopted staged implementation; financial, browser and Windows evidence remains explicit |
 | [Carta-Inspired Commitment-to-Cash](../plans/carta-inspired-capital-lifecycle.md) | `docs/engineering/plans/` | Accounting and Ledger | Active first-slice delivery plan; later capabilities remain candidates; roadmap registry owns delivery status |
+| [Intercompany Gaps and Proposals (2026-11)](../plans/intercompany-gaps-and-proposals-2026-11.md) | `docs/engineering/plans/` | Accounting and Ledger | Draft; read-only gap review and ranked proposals; roadmap registry owns status |
 
 | [Browser Workstation UX Implementation (2026-11)](../plans/browser-workstation-ux-roadmap-2026-11.md) | `docs/engineering/plans/` | Browser / shared financial controls | Active implementation evidence; source limitations remain explicit |
 | [Security Master Review Remediation](../plans/security-master-review-remediation-plan.md) | `docs/engineering/plans/` | Security Master / audit | Draft; consolidates dated review evidence; domain-policy and migration approvals remain open |

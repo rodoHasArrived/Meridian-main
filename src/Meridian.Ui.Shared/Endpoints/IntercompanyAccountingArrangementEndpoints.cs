@@ -29,27 +29,10 @@ public static class IntercompanyAccountingArrangementEndpoints
                     if (book is null)
                         return EndpointHelpers.Forbidden();
                     var date = asOf ?? DateOnly.FromDateTime(DateTime.UtcNow);
-                    var resolved = new List<ResolvedIntercompanyAccountingArrangementDto>();
                     var store = context.RequestServices.GetRequiredService<Meridian.Storage.FundStructure.IIntercompanyAccountingArrangementStore>();
-                    foreach (var arrangement in await store.ListAsync(tenant, ct: context.RequestAborted).ConfigureAwait(false))
-                    {
-                        var history = await store.GetAsync(tenant, arrangement.ArrangementId, context.RequestAborted).ConfigureAwait(false);
-                        if (history is null)
-                            continue;
-                        foreach (var revision in history.Events.Where(item => item.Action == IntercompanyAccountingArrangementActionDto.Approve)
-                            .Select(item => item.AffectedRevision).Where(item => item.PartyMappings.Any(map => map.LedgerBookId == selectedBook)))
-                        {
-                            try
-                            {
-                                var effective = await service.ResolveApprovedRevisionAsync(tenant, arrangement.ArrangementId, revision.RevisionId,
-                                    new(date.ToDateTime(TimeOnly.MaxValue), TimeSpan.Zero), context.RequestAborted).ConfigureAwait(false);
-                                if (effective.PartyMappings.Any(map => map.LedgerBookId == selectedBook && map.EntityId == book.FundStructureNodeId))
-                                    resolved.Add(effective);
-                            }
-                            catch (InvalidOperationException) { /* Inactive/superseded/legal-version changes are not selectable. */ }
-                        }
-                    }
-                    return Results.Json(resolved.OrderBy(item => item.ArrangementReference).ThenBy(item => item.ArrangementId).ToArray(),
+                    var resolved = await IntercompanyArrangementBookReader.ResolveAsync(store, service, tenant, book, date,
+                        context.RequestAborted).ConfigureAwait(false);
+                    return Results.Json(resolved,
                         IntercompanyAccountingArrangementsJsonContext.Default.ResolvedIntercompanyAccountingArrangementDtoArray);
                 }
                 if (!CanManage(context))
@@ -170,26 +153,7 @@ public static class IntercompanyAccountingArrangementEndpoints
             AccessScopeKindDto.LegalEntity, [first, second], context.RequestAborted).ConfigureAwait(false);
         return organizations.Contains(organization) && entities.Contains(first) && entities.Contains(second);
     }
-    private static async Task<LedgerBookRecord?> AuthorizedBookAsync(HttpContext context, Guid bookId)
-    {
-        if (!EndpointAuthorization.HasAnyPermission(context, UserPermission.ManageLedgerReports, UserPermission.AdminMaintenance))
-            return null;
-        var journals = context.RequestServices.GetService<ILedgerJournalStore>();
-        var owners = context.RequestServices.GetService<IFundProfileTenancyRegistry>();
-        if (journals is null || owners is null)
-            return null;
-        var book = await journals.GetLedgerBookAsync(bookId, context.RequestAborted).ConfigureAwait(false);
-        if (book is null || book.FundStructureNodeKind != FundStructureNodeKindDto.Entity)
-            return null;
-        var owner = await owners.ResolveAsync(book.FundProfileId, context.RequestAborted).ConfigureAwait(false);
-        var scope = HttpContextWorkstationTenantContextAccessor.Resolve(context);
-        if (owner is null || !owner.IsHeldBy(scope.TenantId)
-            || !string.Equals(owner.CompanyId, scope.CompanyId, StringComparison.Ordinal))
-            return null;
-        if (!EndpointAuthorization.HasPermission(context, UserPermission.AdminMaintenance)
-            && !await EndpointAuthorization.HasScopedPermissionAsync(context, UserPermission.ManageLedgerReports,
-                AccessScopeKindDto.LegalEntity, book.FundStructureNodeId, context.RequestAborted).ConfigureAwait(false))
-            return null;
-        return book;
-    }
+    /// <summary>Forwarder kept for one release; the check lives in <see cref="IntercompanyReadGates.EntityScopedManageBookAsync"/>.</summary>
+    private static Task<LedgerBookRecord?> AuthorizedBookAsync(HttpContext context, Guid bookId)
+        => IntercompanyReadGates.EntityScopedManageBookAsync(context, bookId);
 }

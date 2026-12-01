@@ -422,6 +422,41 @@ public class EventPipelineTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task TimeSinceLastPublish_IsNullUntilAnEventIsAccepted_ThenTracksTheLastOne()
+    {
+        var time = new FakeTimeProvider();
+        await using var sink = new MockStorageSink();
+        await using var pipeline = new EventPipeline(sink, enablePeriodicFlush: false, timeProvider: time);
+
+        pipeline.TimeSinceLastPublish.Should().BeNull("nothing has been published yet");
+
+        pipeline.TryPublish(CreateTradeEvent("SPY")).Should().BeTrue();
+        time.Advance(TimeSpan.FromSeconds(30));
+        await pipeline.PublishAsync(CreateTradeEvent("QQQ"));
+        time.Advance(TimeSpan.FromSeconds(90));
+
+        pipeline.TimeSinceLastPublish.Should().Be(TimeSpan.FromSeconds(90));
+        pipeline.GetStatistics().TimeSinceLastPublish.Should().Be(TimeSpan.FromSeconds(90));
+    }
+
+    [Fact]
+    public async Task TimeSinceLastPublish_KeepsGrowingWhileFlushesContinue()
+    {
+        // The flush timestamp is refreshed on every flush whether or not events arrive, which is
+        // why it cannot detect a stalled feed; the publish timestamp is not.
+        var time = new FakeTimeProvider();
+        await using var sink = new MockStorageSink();
+        await using var pipeline = new EventPipeline(sink, enablePeriodicFlush: false, timeProvider: time);
+        pipeline.TryPublish(CreateTradeEvent("SPY"));
+
+        time.Advance(TimeSpan.FromMinutes(5));
+        await pipeline.FlushAsync();
+
+        pipeline.TimeSinceLastFlush.Should().Be(TimeSpan.Zero);
+        pipeline.TimeSinceLastPublish.Should().Be(TimeSpan.FromMinutes(5));
+    }
+
+    [Fact]
     public async Task PeriodicFlush_WhenEnabled_FlushesAutomatically()
     {
         var time = new FakeTimeProvider();

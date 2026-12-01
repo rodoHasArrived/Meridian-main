@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { listIntercompanyAgreements, mutateIntercompanyAgreement, previewIntercompanyAgreementSchedule } from "./intercompany-agreements.api";
+import { getIntercompanyAgreementOverview, listIntercompanyAgreements, mutateIntercompanyAgreement, previewIntercompanyAgreementSchedule } from "./intercompany-agreements.api";
 import type { AgreementCommand } from "@/types/intercompany-agreements";
 
 describe("agreement API authority", () => {
@@ -37,3 +37,19 @@ it.each([{ version: 4 }, { proposalId: "proposal/a" }])("previews exact retained
     expect(options.method ?? "GET").toBe("GET"); expect(options.body).toBeUndefined(); expect(options.signal).toBe(controller.signal);
   } finally { vi.unstubAllGlobals(); }
 });
+
+it("reads the agreement overview with an encoded id, date, optional book and cancellation", async () => {
+  const fetch = vi.fn().mockResolvedValue(new Response('{"header":{},"upcomingDates":[],"books":[],"booksTruncated":false,"diagnostics":[]}'));
+  vi.stubGlobal("fetch", fetch); const controller = new AbortController();
+  try {
+    await getIntercompanyAgreementOverview("agreement/a", { asOf: "2026-11-30", ledgerBookId: "book-a" }, { signal: controller.signal });
+    const [path, options] = fetch.mock.calls[0];
+    const url = new URL(path, "https://meridian.invalid");
+    expect(url.pathname).toBe("/api/fund-structure/intercompany-agreements/agreement%2Fa/overview");
+    expect(url.searchParams.get("asOf")).toBe("2026-11-30");
+    expect(url.searchParams.get("ledgerBookId")).toBe("book-a");
+    expect(options.method ?? "GET").toBe("GET");
+    expect(options.signal).toBe(controller.signal);
+  } finally { vi.unstubAllGlobals(); }
+});
+
