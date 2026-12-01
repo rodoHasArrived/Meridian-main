@@ -554,6 +554,13 @@ public static partial class WorkstationEndpoints
                 ActionOrigin = EndpointAuthorization.DeriveActionOriginFromPrincipal(context)
             };
 
+            // Dismissing is not a claim that the books were corrected, so only Resolved is held.
+            if (trustedRequest.Status == ReconciliationBreakQueueStatus.Resolved &&
+                await FindAdjustmentResolutionBlockerAsync(context, queueScope, [breakId], context.RequestAborted).ConfigureAwait(false) is { } adjustmentBlocker)
+            {
+                return Results.BadRequest(new { error = adjustmentBlocker });
+            }
+
             var transition = await ResolveBreakAsync(repository, queueScope, trustedRequest, context.RequestAborted).ConfigureAwait(false);
             return transition.Status switch
             {

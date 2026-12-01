@@ -1634,6 +1634,24 @@ returns the visit it replaced as `previousVisitAt`; reading records nothing. A s
 lowercase slug of at most 64 characters. Both routes require an authenticated session and only
 touch the caller's own records.
 
+## Break adjusting journals
+
+`POST /api/workstation/reconciliation/break-queue/{breakId}/adjusting-journal` prepares the
+journal that corrects a break and ties the two together. `ReconciliationBreakAdjustmentService`
+saves a two-line adjusting draft through the manual journal workbench (amount defaults to the
+break's absolute variance; the caller names the debit and credit account paths, date, period and
+reason) and then links the break to it with an audited `LinkEvidence` casework command.
+The link runs both ways: the draft retains `ReconciliationBreakId` and a
+`reconciliation-break://{breakId}` evidence link, and the break retains a
+`manual-journal://{fundProfileId}/{journalEntryId}` evidence link. `ReconciliationBreakId` is
+server-retained like the other draft control facts: only governed preparation can state it, and a
+client resave cannot set, change or clear it. Preparation is idempotent per break and never
+approves, posts or resolves anything; the break must be open or in review and retain a fund
+profile and ledger book. While a linked adjustment is still Draft, NeedsFix, Submitted or Approved,
+the single-case resolve route and the casework Resolve and SignOff routes (single and bulk) refuse
+the break; a posted, rejected, reversed or rebooked adjustment does not block. The legacy
+`break-queue/bulk` route and the Operations Continuity break-resolve route are not yet guarded.
+
 ## Bulk break triage
 
 The break queue's bulk assign, route and resolve actions use

@@ -1191,6 +1191,7 @@ public static class UiApiRoutes
     public const string ReconciliationBreakResolution = "/api/workstation/reconciliation/break-queue/{breakId}/resolution";
     public const string ReconciliationBreakSignOff = "/api/workstation/reconciliation/break-queue/{breakId}/sign-off";
     public const string ReconciliationBreakReopen = "/api/workstation/reconciliation/break-queue/{breakId}/reopen";
+    public const string ReconciliationBreakAdjustingJournal = "/api/workstation/reconciliation/break-queue/{breakId}/adjusting-journal";
     public const string ReconciliationBreakBulkDryRun = "/api/workstation/reconciliation/break-queue/bulk/dry-run";
     public const string ReconciliationBreakBulkExecute = "/api/workstation/reconciliation/break-queue/bulk/execute";
     public const string ReconciliationBreakBulkStatus = "/api/workstation/reconciliation/break-queue/bulk/{bulkActionId}";

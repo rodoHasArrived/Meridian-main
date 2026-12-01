@@ -5,7 +5,7 @@
 
 ## Overall Coverage
 
-**12303 / 12303** items documented (**100.0%**) &mdash; Grade: **A**
+**12307 / 12307** items documented (**100.0%**) &mdash; Grade: **A**
 
 ```text
 [====================] 100.0%
@@ -15,7 +15,7 @@
 
 | Category | Documented | Total | Coverage | Grade |
 | ---------- | ----------- | ------- | ---------- | ------- |
-| Public Classes / Interfaces | 11675 | 11675 | 100.0% | A |
+| Public Classes / Interfaces | 11679 | 11679 | 100.0% | A |
 | API Endpoints | 469 | 469 | 100.0% | A |
 | Configuration Options | 148 | 148 | 100.0% | A |
 | Provider Implementations | 0 | 0 | 100.0% | A |

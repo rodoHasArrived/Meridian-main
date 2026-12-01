@@ -1597,6 +1597,11 @@ public static class WorkstationServiceCollectionExtensions
                 sp.GetService<IOperationsContinuityWorkflowService>(),
                 sp.GetService<ILedgerJournalStore>(),
                 sp.GetRequiredService<Meridian.DataIntegration.Reconciliation.IStatementCaseworkCommitStore>()));
+        services.TryAddSingleton(sp => new ReconciliationBreakAdjustmentService(
+            sp.GetRequiredService<IReconciliationBreakQueueRepository>(),
+            sp.GetRequiredService<IManualJournalEntryWorkbenchService>(),
+            sp.GetRequiredService<IManualJournalEntryDraftStore>(),
+            sp.GetService<IStatementReconciliationCaseworkHandoffService>()));
         services.TryAddSingleton<SecurityMasterExceptionCaseworkService>(sp =>
             new SecurityMasterExceptionCaseworkService(
                 sp.GetService<IReconciliationBreakQueueRepository>(),

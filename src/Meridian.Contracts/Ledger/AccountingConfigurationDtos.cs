@@ -892,6 +892,14 @@ public sealed record ManualJournalEntryDraftDto(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? DistributionDeclarationJson { get; init; }
 
+    /// <summary>
+    /// Reconciliation break this adjusting entry was prepared to correct. Server-retained: set only
+    /// by governed preparation from the break queue, so the journal-to-break link cannot be forged
+    /// or cleared by a client resave.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ReconciliationBreakId { get; init; }
+
     public IReadOnlyList<JournalEntryLifecycleTransitionDto> LifecycleTransitions { get; init; } =
         LifecycleTransitions ?? [];
 
