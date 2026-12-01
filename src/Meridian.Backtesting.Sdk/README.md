@@ -33,6 +33,121 @@ opposite directions cannot net. Existing governed successor-component checks rem
 Binding does not grant posting authority or infer short-sale tax character.
 
 
+## Strategy definitions
+
+`Strategies/Composed` runs a strategy described as data. A `StrategyDefinition` names the
+instruments, derives daily series from them, and lists what acts on those series;
+`ComposedStrategy` compiles and runs it, and `StrategyDefinitionJson` reads and writes it as JSON.
+
+```json
+{
+  "name": "Dip buyer",
+  "instruments": [ { "alias": "X", "symbol": "XYZ" } ],
+  "parameters": { "lookback": 20 },
+  "series": [ { "name": "z", "expression": "zscore(X.close, lookback, lookback)" } ],
+  "rules": [ {
+    "name": "buy_dip",
+    "entry": "z < -2",
+    "filters": [ { "reason": "no_volume", "require": "X.traded" } ],
+    "notional": "0.5 * portfolio_value",
+    "legs": [ { "instrument": "X", "side": "buy" } ],
+    "exits": [
+      { "reason": "reverted", "when": "z > 0" },
+      { "reason": "time", "when": "holding_days >= 10" },
+      { "reason": "stop", "when": "trade_return <= -0.05" }
+    ]
+  } ],
+  "halts": [ { "reason": "daily_loss", "when": "daily_return < -0.015", "resumeAfterDays": 1 } ]
+}
+```
+
+What a definition can contain:
+
+- **Instruments** with an alias and optional constants, read as `A.close`, `A.dollar_volume`,
+  `A.traded`, `A.position_value`, `A.coupon`.
+- **Parameters**: named numbers usable in any expression.
+- **Series**: daily values evaluated in order. Functions that remember earlier days (rolling
+  statistics, indicators) are allowed only here, so each advances exactly once per trading day.
+- **Base allocations**: long-held positions bought once before anything else trades.
+- **Trade rules**: an entry condition, ordered filters with a journalled reason, a dollar size,
+  buy and sell legs, ordered exits that may read `holding_days` and `trade_return`, a cooldown,
+  and market or limit order styles. A rule with a sell leg and a buy leg is a self-funding
+  rotation.
+- **Rebalances**: target weights (each an expression) applied when a condition holds, no more
+  often than an interval, ignoring differences inside a tolerance.
+- **Halts**: conditions such as a daily loss or drawdown limit that stop new positions for a
+  number of days or for the rest of the run, optionally closing open trades.
+- `allowShort` lets a sell leg open a short that the trade's exit buys back.
+
+How it is put together:
+
+| Piece | Role |
+| --- | --- |
+| `StrategyExtensions` | The vocabulary: functions, instrument fields, variables. `CreateDefault()` holds the built-ins; `Register(...)` adds more without touching the engine. |
+| `ScalarStrategyFunction` / `StatefulStrategyFunction` | The two kinds of function. A stateful one supplies an `IStatefulStrategyFunctionInstance` per place it is written. |
+| `StrategyExpression` | Grammar and binding. `if`, `coalesce`, `is_null` and the operators are the only fixed parts. |
+| `StrategyDefinitionValidator` | Returns every error and warning with a path such as `rules[0].exits[1].when`, without running anything. |
+| `StrategyBuilderCatalog` | Describes the vocabulary as data for a builder UI. |
+| `ComposedStrategy` | The runtime. `Journal` records every series value and decision per trading day; `JournalToCsv()` exports it. |
+
+Built-in functions include `mean`, `stdev`, `zscore`, `median`, `sum`, `highest`, `lowest`,
+`count`, `percent_rank`, `slope`, `half_life`, `lag`, `change`, `pct_change`, `corr`, `beta`, `ema`,
+`rsi`, `atr`, `cross_above`, `cross_below`, `days_since`, and common math. Variables include
+`portfolio_value`, `cash`, `daily_return`, `drawdown`, and calendar parts.
+
+**Reference data.** A definition can be compiled with a `StrategyReferenceData`: recorded terms
+and dividend history per instrument, normally supplied from the Security Master by
+`StrategyBuilderReferenceService`. Recorded constants are read as `A.dividend_rate`, recorded
+dates as a day count (`A.days_to_call`, negative once passed), and dividend history through
+`A.last_dividend`, `A.days_since_ex_dividend`, `A.trailing_dividend` and `A.dividend_yield`, which
+only use distributions already ex on the day being evaluated. A constant declared on the
+instrument overrides the recorded one of the same name (with a warning when they differ). A
+recognised reference name with nothing on record reads as missing and raises a warning, so a
+definition written against the Security Master still loads where one is not configured.
+`StrategyDefinitionExamples.PreferredPairRotationFromReferenceData()` is the rotation with no
+typed-in coupons.
+
+A value that cannot be computed is missing: it never triggers an entry or exit and never
+satisfies a filter. Prices carry forward for `data.maxStaleDays`; a longer gap discards every
+rolling window.
+
+Limits: daily bars only, market or limit orders decided at the close and filled from the next
+bar, and no option legs. `StrategyDefinitionExamples` holds three starting points; tests hold the
+preferred rotation definition to the same orders and fills as the hand-written class below.
+
+The workstation exposes definitions through `src/Meridian.Backtesting/StrategyBuilder`
+(scoped storage and research backtests) and the `/api/workstation/strategy/builder/*` routes.
+Definitions are research artifacts: they are not connected to paper or live promotion.
+
+## Preferred pair rotation
+
+`Strategies/PreferredRotation/PreferredPairRotationStrategy` is a long-only yield-spread rotation
+between two preferred shares of one issuer (defaults: `PCG-PA` / `PCG-PB`). It holds both legs as a
+base position and, when the 30-trading-day z-score of the current-yield spread passes ±2.0, moves a
+slice from the rich leg into the cheap one; it unwinds inside ±0.5, after 15 trading days, or at a
+−2.5% pair-level stop. Entries are blocked while the window is warming up, when the spread
+deviation is outside 15–80bp, on a day either leg prints no volume, and after a price gap longer
+than three trading days (which also discards the window). Rotation size is capped at
+`ParticipationRate × min(median daily dollar volume of each leg) × TargetFillDays`.
+
+- Windows and the holding clock count trading days on which a leg printed a bar; `OnDayEnd` calls
+  for weekends and holidays are ignored.
+- `Journal` holds one `PairRotationObservation` per trading day: prices, spread, rolling mean and
+  deviation, z-score, the action taken, and the filter or exit reason.
+- `RollingWindowStatistics` is the reusable rolling mean / sample deviation / z-score helper.
+- `PreferredDividendSchedule.Create` generates fixed-coupon `AssetEvent`s. It is a schedule, not a
+  record of payments: pass the suspension dates for issuers that stopped paying.
+- Orders are good-til-cancelled market orders decided at the close and filled from the next bar.
+  Both legs are ordered together, so the gap between signal and fill is absorbed by the cash left
+  outside `BaseInvestedFraction`.
+
+Run it on raw (unadjusted) bars with `AdjustForCorporateActions: false`, explicit `AssetEvents`,
+`MaxParticipationRate` set (for example `0.10`), and `DelistingPolicy.Hold` or a longer
+`DelistingGraceDays`, because thin preferreds have multi-day gaps that the default grace period
+treats as a delisting. Daily history for symbols no provider covers is loaded with
+`--import-bars-csv` (see [`docs/HELP.md`](../../docs/HELP.md)). The put-hedge layer of the source
+strategy is not modelled: the engine does not hold option positions.
+
 ## Shared close and lot convergence
 
 `CanonicalOpenLotAdapter` checks backtest/ledger identity and economics against the shared canonical lot contract. It compares exact component basis after validating a governed unit successor's immediate predecessor, component quantities, acquisition dates and internally consistent source fills. Components must represent one source pool, with positive quantities and nonnegative basis that reconcile exactly to the retained current open quantity and carrying basis. Ordinary lots cannot use components to override their entry quote. It preserves ticker-rename continuity while rejecting quantity, basis, date, or durable-ID differences. Explicit direction must match the retained lot, matching the Execution adapter; simulation does not become ledger authority.

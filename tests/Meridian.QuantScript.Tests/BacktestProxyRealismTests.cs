@@ -1,4 +1,5 @@
 using Meridian.Backtesting.Sdk;
+using Meridian.Contracts.Domain.Models;
 
 namespace Meridian.QuantScript.Tests;
 
@@ -204,6 +205,47 @@ public sealed class BacktestProxyRealismTests
         var act = () => CreateProxy().WithRiskFreeRate(double.NaN);
 
         act.Should().Throw<ArgumentOutOfRangeException>();
+    }
+
+    [Fact]
+    public void WithAssetEvents_ReachesTheEngineRequest()
+    {
+        var dividend = new AssetEvent(
+            new DateTimeOffset(2016, 2, 15, 0, 0, 0, TimeSpan.Zero), "PCG-PA", AssetEventType.Dividend, CashPerShare: 0.375m);
+
+        var request = CreateProxy().WithAssetEvents([dividend]).BuildRequest();
+
+        request.AssetEvents.Should().ContainSingle().Which.Should().Be(dividend);
+        CreateProxy().BuildRequest().AssetEvents.Should().BeNull("no events are supplied unless the script asks");
+    }
+
+    [Fact]
+    public void UseStrategy_ForwardsEngineCallbacksToTheGivenStrategy()
+    {
+        var strategy = new RecordingStrategy();
+        var engineStrategy = CreateProxy().UseStrategy(strategy).EngineStrategy;
+        var date = new DateOnly(2016, 1, 4);
+        var bar = new HistoricalBar("XYZ", date, 10m, 10m, 10m, 10m, 100);
+        var fill = new FillEvent(Guid.NewGuid(), Guid.NewGuid(), "XYZ", 5, 10m, 0m, DateTimeOffset.UnixEpoch);
+
+        engineStrategy.Initialize(null!);
+        engineStrategy.OnBar(bar, null!);
+        engineStrategy.OnOrderFill(fill, null!);
+        engineStrategy.OnDayEnd(date, null!);
+        engineStrategy.OnFinished(null!);
+
+        strategy.Calls.Should().Equal("Initialize", "OnBar:XYZ", "OnOrderFill:5", $"OnDayEnd:{date:yyyy-MM-dd}", "OnFinished");
+    }
+
+    private sealed class RecordingStrategy : BacktestStrategyBase
+    {
+        public List<string> Calls { get; } = [];
+        public override string Name => "Recording";
+        public override void Initialize(IBacktestContext ctx) => Calls.Add("Initialize");
+        public override void OnBar(HistoricalBar bar, IBacktestContext ctx) => Calls.Add($"OnBar:{bar.Symbol}");
+        public override void OnOrderFill(FillEvent fill, IBacktestContext ctx) => Calls.Add($"OnOrderFill:{fill.FilledQuantity}");
+        public override void OnDayEnd(DateOnly date, IBacktestContext ctx) => Calls.Add($"OnDayEnd:{date:yyyy-MM-dd}");
+        public override void OnFinished(IBacktestContext ctx) => Calls.Add("OnFinished");
     }
 
     [Fact]
