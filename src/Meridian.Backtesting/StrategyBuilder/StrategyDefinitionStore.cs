@@ -1,7 +1,7 @@
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Meridian.Backtesting.Sdk.Strategies.Composed;
+using Meridian.Contracts.Integrity;
 using Meridian.Storage.Archival;
 
 namespace Meridian.Backtesting.StrategyBuilder;
@@ -155,7 +155,7 @@ public sealed class StrategyDefinitionStore
 
     /// <summary>Content hash that identifies a definition's revision.</summary>
     public static string ComputeRevision(StrategyDefinition definition) =>
-        Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(StrategyDefinitionJson.Serialize(definition))));
+        Sha256Digest.ComputeUtf8(StrategyDefinitionJson.Serialize(definition));
 
     /// <summary>Lower-case letters, digits and hyphens, 1 to 64 characters, not starting or ending with a hyphen.</summary>
     public static bool IsValidId(string? id) =>
@@ -212,7 +212,7 @@ public sealed class StrategyDefinitionStore
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
         ArgumentException.ThrowIfNullOrWhiteSpace(companyId);
-        var hash = SHA256.HashData(Encoding.UTF8.GetBytes($"{tenantId.Length}:{tenantId}|{companyId.Length}:{companyId}"));
-        return Path.Combine(_root, Convert.ToHexStringLower(hash)[..32]);
+        var hash = Sha256Digest.ComputeUtf8($"{tenantId.Length}:{tenantId}|{companyId.Length}:{companyId}");
+        return Path.Combine(_root, hash[..32]);
     }
 }

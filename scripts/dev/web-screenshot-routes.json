@@ -1207,6 +1207,23 @@
       ]
     },
     {
+      "id": "W05E",
+      "name": "web-strategy-builder",
+      "path": "/strategy/builder",
+      "docLabel": "Strategy — Builder",
+      "waitForText": "Research only",
+      "requiredApiRoutes": [
+        "/api/workstation/strategy",
+        "/api/workstation/strategy/builder/catalog",
+        "/api/workstation/strategy/builder/examples",
+        "/api/workstation/strategy/builder/definitions"
+      ],
+      "waitForTexts": [
+        "Research only",
+        "Preferred pair rotation"
+      ]
+    },
+    {
       "id": "W05F",
       "name": "web-strategy-covered-call",
       "path": "/strategy/covered-call",
