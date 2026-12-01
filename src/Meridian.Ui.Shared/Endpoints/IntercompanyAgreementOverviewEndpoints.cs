@@ -280,6 +280,8 @@ internal static class IntercompanyAgreementOverviewEndpoints
                 }
                 return IntercompanyAgreementOverviewComposer.JournalCoverage(null, null, count, cursor is not null, coverage, route);
             }
+            catch (OperationCanceledException) when (http.RequestAborted.IsCancellationRequested)
+            { throw; }
             catch (Exception error) when (Classify(error, false) is { } state)
             {
                 Log(error, "JournalCoverage", book.LedgerBookId);
@@ -294,6 +296,8 @@ internal static class IntercompanyAgreementOverviewEndpoints
                 return Unavailable<T>(TimeoutReason, route);
             try
             { return await load().ConfigureAwait(false); }
+            catch (OperationCanceledException) when (http.RequestAborted.IsCancellationRequested)
+            { throw; }
             catch (Exception error) when (Classify(error, sourceMapsConflicts) is { } state)
             {
                 Log(error, section, bookId);
