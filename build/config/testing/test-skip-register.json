@@ -238,6 +238,24 @@
       "tracking": "W9-ASSET-010",
       "review_by": "2027-01-15",
       "review_note": "Extended 2026-11-25 from 2026-12-01: the rewrites depend on an undecided tenant-admin certification-artifact/retained-evidence contract (W9-ASSET-010); re-adjudicate once that DTO+merge design is settled."
+    },
+    {
+      "path": "tests/Meridian.Rehearsal.Tests/Hosting/RehearsalDatabaseTheoryAttribute.cs",
+      "test": "RehearsalDatabaseTheoryAttribute",
+      "reason": "$\"Acceptance rehearsals are skipped because {DisableDockerVariable}=true. Set {ConnectionStringVariable} \" + \"to an external PostgreSQL instance, or make Docker available and unset that variable.\"",
+      "owner": "Storage",
+      "category": "environment-gated",
+      "tracking": "W9-REHEARSAL-012",
+      "review_by": "2027-02-01"
+    },
+    {
+      "path": "tests/Meridian.Rehearsal.Tests/Hosting/RehearsalDatabaseTheoryAttribute.cs",
+      "test": "RehearsalDatabaseTheoryAttribute",
+      "reason": "$\"Acceptance rehearsals are skipped because Docker is unavailable. Start Docker or set {ConnectionStringVariable} \" + \"to an external PostgreSQL instance.\"",
+      "owner": "Storage",
+      "category": "environment-gated",
+      "tracking": "W9-REHEARSAL-012",
+      "review_by": "2027-02-01"
     }
   ]
 }

@@ -48,6 +48,12 @@ SUITES = {
         "project": "tests/Meridian.Demo.Tests/Meridian.Demo.Tests.csproj",
         "filter": "Category=Integration&Category!=LiveProvider",
     },
+    # Acceptance rehearsal scenarios (W9-REHEARSAL-012). Their evidence bundles are written under
+    # this suite's results directory, so the receipt's file inventory binds them to the commit.
+    "rehearsal-integrations": {
+        "project": "tests/Meridian.Rehearsal.Tests/Meridian.Rehearsal.Tests.csproj",
+        "filter": "Category=Integration",
+    },
 }
 # One set per database a test process used. Tests create and remove their own schemas, so
 # these record what each database retained once its process finished.
