@@ -1635,6 +1635,11 @@ function PortfolioScreenContent({
                         ))}
                       </div>
                     </div>
+                  ) : vm.runDrillInSummary.tradeEvidenceNotice ? (
+                    <div className="mt-3 rounded-md border border-border/60 bg-background/45 px-3 py-2" aria-label="Recent trade evidence">
+                      <div className="eyebrow-label eyebrow-label--sentence">Recent trade evidence</div>
+                      <p className="mt-1 text-xs leading-5 text-muted-foreground">{vm.runDrillInSummary.tradeEvidenceNotice}</p>
+                    </div>
                   ) : null}
                 </section>
                 <div className="grid gap-4 xl:grid-cols-[1.25fr_0.75fr]">

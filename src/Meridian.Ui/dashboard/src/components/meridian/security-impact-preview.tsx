@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { SecurityCashFlowDiff } from "@/components/meridian/security-cash-flow-diff";
 import { getSecurityImpactPreview, type SecurityImpactPreviewReceipt, type SecurityImpactProjection } from "@/lib/api/security-impact-preview.api";
 
 export function SecurityImpactPreview({ receiptId, onInspected }: { receiptId: string; onInspected?: (receipt: SecurityImpactPreviewReceipt) => void }) {
@@ -30,6 +31,7 @@ export function SecurityImpactPreview({ receiptId, onInspected }: { receiptId: s
         <pre aria-label="Proposed terms" className="max-h-64 overflow-auto">{JSON.stringify(receipt.proposedTerms.assetSpecificTerms, null, 2)}</pre>
       </div> : <p>Full contractual term evidence is unavailable.</p>}
     </details>
+    <SecurityCashFlowDiff receiptId={receipt.contentSha256} />
     <div className="grid grid-cols-2 gap-3"><Projection label="Before" value={receipt.before} /><Projection label="Proposed" value={receipt.after} /></div>
     <ul>{[...receipt.books.issues, ...receipt.reports.issues, ...receipt.issues].map((issue, index) => <li key={`${issue.code}:${index}`}><strong>{issue.code}</strong>: {issue.reason}</li>)}</ul>
     <p>If publication reports stale evidence after approval, create a fresh governed draft and approval workflow. The existing approval and receipt remain retained.</p>
