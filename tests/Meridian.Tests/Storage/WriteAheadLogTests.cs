@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using FluentAssertions;
 using Meridian.Storage.Archival;
 using Meridian.Tests.Infrastructure;
@@ -456,16 +457,28 @@ public sealed class WriteAheadLogTests : TempDirectoryAsyncTestBase
         await wal.InitializeAsync();
 
         await wal.AppendAsync(new { marker = "idle-single-append" }, "TEST");
-        await Task.Delay(TimeSpan.FromMilliseconds(250));
 
+        // No further append or explicit flush: only the delayed flush loop can put the record on
+        // disk. Poll to a generous deadline instead of sleeping a fixed multiple of MaxFlushDelay,
+        // because a loaded CI runner can delay the 50 ms timer tick well past 250 ms.
         var walPath = Directory.GetFiles(root, "*.wal").Should().ContainSingle().Subject;
-        await using var stream = new FileStream(
-            walPath,
-            FileMode.Open,
-            FileAccess.Read,
-            FileShare.ReadWrite | FileShare.Delete);
-        using var reader = new StreamReader(stream);
-        (await reader.ReadToEndAsync()).Should().Contain("idle-single-append");
+        var deadline = Stopwatch.StartNew();
+        string contents;
+        do
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(25));
+            await using var stream = new FileStream(
+                walPath,
+                FileMode.Open,
+                FileAccess.Read,
+                FileShare.ReadWrite | FileShare.Delete);
+            using var reader = new StreamReader(stream);
+            contents = await reader.ReadToEndAsync();
+        }
+        while (!contents.Contains("idle-single-append", StringComparison.Ordinal) &&
+               deadline.Elapsed < TimeSpan.FromSeconds(10));
+
+        contents.Should().Contain("idle-single-append");
     }
 
     private async Task Scenario_WalReplay_GeneratedUncommittedStreamsReplayOnceInSequenceAsync(
