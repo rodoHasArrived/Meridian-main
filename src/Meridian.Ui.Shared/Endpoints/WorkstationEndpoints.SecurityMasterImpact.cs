@@ -38,5 +38,24 @@ public static partial class WorkstationEndpoints
             catch (SecurityMasterImpactPreviewException ex)
             { return Results.Problem(statusCode: StatusCodes.Status403Forbidden, title: ex.Code, detail: ex.Message); }
         }).RequireAnyPermission(UserPermission.ViewSecurityMaster, UserPermission.ModifySecurityMaster);
+        group.MapGet("/impact-previews/{receiptId}/cash-flow-diff", async (string receiptId, HttpContext context) =>
+        {
+            var service = context.RequestServices.GetService<ISecurityMasterImpactPreviewService>();
+            var scope = context.RequestServices.GetService<ISecurityMasterImpactScopeAccessor>();
+            if (service is null || scope is null)
+                return WorkbenchServiceUnavailable();
+            try
+            {
+                // Derived on read from the retained receipt; the receipt and its digest are unchanged.
+                var receipt = await service.GetAsync(scope.GetRequired(), receiptId, context.RequestAborted).ConfigureAwait(false);
+                return receipt is null
+                    ? Results.NotFound()
+                    : Results.Json(SecurityCashFlowReceiptDiffCalculator.Compare(receipt), jsonOptions);
+            }
+            catch (ArgumentException)
+            { return WorkbenchUnprocessable("invalid-impact-receipt", "A canonical impact receipt digest is required."); }
+            catch (SecurityMasterImpactPreviewException ex)
+            { return Results.Problem(statusCode: StatusCodes.Status403Forbidden, title: ex.Code, detail: ex.Message); }
+        }).RequireAnyPermission(UserPermission.ViewSecurityMaster, UserPermission.ModifySecurityMaster);
     }
 }
