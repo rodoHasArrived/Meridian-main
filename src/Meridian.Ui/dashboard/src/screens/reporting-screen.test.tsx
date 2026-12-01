@@ -2172,7 +2172,7 @@ describe("ReportingScreen", () => {
         version: 2,
         displayName: "Custom Exposure Draft",
         status: "InReview",
-        rationale: "Ready for controller review."
+        rationale: "Added exposure columns; check the currency split."
       }))
     });
     const customDraft = withReportTemplate({
@@ -2215,6 +2215,11 @@ describe("ReportingScreen", () => {
     await user.click(screen.getByRole("button", {
       name: "Submit Custom Exposure Draft template version 2 for review"
     }));
+    const submitReview = screen.getByRole("dialog", { name: "Submit report template for review" });
+    expect(fetchMock).not.toHaveBeenCalled();
+    await user.type(within(submitReview).getByRole("textbox", { name: "Rationale (required)" }), "Added exposure columns; check the currency split.");
+    await user.click(within(submitReview).getByRole("button", { name: "Submit Custom Exposure Draft v2" }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
 
     expect(fetchMock).toHaveBeenCalledWith(
       "/api/fund-structure/reporting/templates/custom-exposure-draft/versions/2/submit",
@@ -2222,7 +2227,7 @@ describe("ReportingScreen", () => {
     );
     const [, request] = fetchMock.mock.calls[0];
     expect(JSON.parse((request as RequestInit).body as string)).toEqual({
-      rationale: "Ready for controller review."
+      rationale: "Added exposure columns; check the currency split."
     });
     await waitFor(() => {
       expect(screen.getByRole("status", { name: "Report template lifecycle status" })).toHaveTextContent(
@@ -2278,7 +2283,7 @@ describe("ReportingScreen", () => {
           version: 3,
           displayName: "Custom Exposure Review",
           status: "Approved",
-          rationale: "Approved from browser Reporting workspace.",
+          rationale: "Section order matches the signed-off layout.",
           approvalReference: "browser-template-approval:custom-exposure-review:v3"
         }))
       })
@@ -2289,7 +2294,7 @@ describe("ReportingScreen", () => {
           version: 3,
           displayName: "Custom Exposure Review",
           status: "Rejected",
-          rationale: "Returned from browser Reporting workspace."
+          rationale: "Exposure section is missing the currency split."
         }))
       });
     const customReview = withReportTemplate({
@@ -2309,10 +2314,25 @@ describe("ReportingScreen", () => {
     await user.click(screen.getByRole("button", {
       name: "Approve Custom Exposure Review template version 3"
     }));
+    // Nothing is sent until the review is confirmed, and it cannot be confirmed without typed text.
+    const approveReview = screen.getByRole("dialog", { name: "Approve report template" });
+    expect(fetchMock).not.toHaveBeenCalled();
+    const approveConfirm = within(approveReview).getByRole("button", { name: "Approve Custom Exposure Review v3" });
+    expect(within(approveReview).getByRole("textbox", { name: "Rationale (required)" })).toHaveValue("");
+    expect(approveConfirm).toBeDisabled();
+    await user.type(within(approveReview).getByRole("textbox", { name: "Rationale (required)" }), "Section order matches the signed-off layout.");
+    await user.click(approveConfirm);
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    expect(await screen.findByTestId("decision-review-receipt")).toHaveTextContent("Section order matches the signed-off layout.");
+    await user.click(screen.getByRole("button", { name: "Close" }));
+
     await user.click(screen.getByRole("button", {
       name: "Reject Custom Exposure Review template version 3"
     }));
+    const rejectReview = screen.getByRole("dialog", { name: "Reject report template" });
+    await user.type(within(rejectReview).getByRole("textbox", { name: "Rationale (required)" }), "Exposure section is missing the currency split.");
+    await user.click(within(rejectReview).getByRole("button", { name: "Reject Custom Exposure Review v3" }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
 
     expect(fetchMock).toHaveBeenNthCalledWith(
       1,
@@ -2320,7 +2340,7 @@ describe("ReportingScreen", () => {
       expect.objectContaining({ method: "POST" })
     );
     expect(JSON.parse((fetchMock.mock.calls[0]?.[1] as RequestInit).body as string)).toEqual({
-      rationale: "Approved from browser Reporting workspace.",
+      rationale: "Section order matches the signed-off layout.",
       approvalReference: "browser-template-approval:custom-exposure-review:v3"
     });
     expect(fetchMock).toHaveBeenNthCalledWith(
@@ -2329,7 +2349,7 @@ describe("ReportingScreen", () => {
       expect.objectContaining({ method: "POST" })
     );
     expect(JSON.parse((fetchMock.mock.calls[1]?.[1] as RequestInit).body as string)).toEqual({
-      rationale: "Returned from browser Reporting workspace."
+      rationale: "Exposure section is missing the currency split."
     });
     await waitFor(() => {
       expect(screen.getByRole("status", { name: "Report template lifecycle status" })).toHaveTextContent(

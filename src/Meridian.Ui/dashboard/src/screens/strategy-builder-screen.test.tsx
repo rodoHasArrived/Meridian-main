@@ -116,6 +116,56 @@ const backtestResponse: StrategyBuilderBacktestResponse = {
   warnings: ["AAA has 2 days without volume in the period."]
 };
 
+/** The same run as the service now reports it: with a baseline, attribution, trades and data quality. */
+const attributedResponse: StrategyBuilderBacktestResponse = {
+  ...backtestResponse,
+  equity: [
+    { date: "2024-01-02", equity: 100000, baselineEquity: 100000 },
+    { date: "2024-01-03", equity: 99000, baselineEquity: 100400 },
+    { date: "2024-01-04", equity: 112345.68, baselineEquity: 104200 }
+  ],
+  warnings: ["Applied 1 dividend from the Security Master.", "BBB closes rarely fall on a whole cent in 2019: prices look back-adjusted."],
+  baseline: {
+    initialCapital: 100000, finalEquity: 104200, netPnl: 4200, totalReturn: 0.042, annualizedReturn: 0.09,
+    sharpeRatio: 0.8, maxDrawdownPercent: 0.03, totalTrades: 0, winRate: null, totalCommissions: 2,
+    cashEventIncome: 150, fillCount: 1, tradingDays: 3
+  },
+  attribution: {
+    netPnl: 12345.68, baselineNetPnl: 4200, ruleContribution: 8145.68, closedTradePnl: 7650.25,
+    cashEventIncome: 90, baselineCashEventIncome: 150, commissions: 12.5, baselineCommissions: 2
+  },
+  trades: [
+    {
+      rule: "rotate", status: "Closed", entryDate: "2024-01-03", exitDate: "2024-01-04", exitReason: "reverted", closedDate: "2024-01-04",
+      holdingDays: 1, notional: 25000, relativePnl: 7650.25, commissions: 8, return: 0.30601,
+      legs: [
+        { instrument: "A", symbol: "AAA", side: "Sell", entryQuantity: 1000, entryNotional: 25000, exitQuantity: 1000, exitNotional: 24000, commission: 4 },
+        { instrument: "B", symbol: "BBB", side: "Buy", entryQuantity: 790, entryNotional: 24885, exitQuantity: 790, exitNotional: 31500, commission: 4 }
+      ]
+    },
+    {
+      rule: "rotate", status: "Open", entryDate: "2024-01-04", exitDate: null, exitReason: null, closedDate: null,
+      holdingDays: null, notional: 26000, relativePnl: -130, commissions: 4.5, return: -0.005,
+      legs: [{ instrument: "A", symbol: "AAA", side: "Sell", entryQuantity: 1040, entryNotional: 26000, exitQuantity: 0, exitNotional: 0, commission: 4.5 }]
+    }
+  ],
+  tradeStatistics: {
+    closedTrades: 1, unfinishedTrades: 1, wins: 1, winRate: 1, totalRelativePnl: 7650.25, averageReturn: 0.30601, medianReturn: 0.30601,
+    bestReturn: 0.30601, worstReturn: 0.30601, averageHoldingDays: 1, totalCommissions: 8,
+    byExitReason: [{ reason: "reverted", trades: 1, wins: 1, relativePnl: 7650.25, averageReturn: 0.30601 }]
+  },
+  dataQuality: {
+    tradingDays: 3, daysWithCarriedPrice: 1,
+    instruments: [
+      { instrument: "A", symbol: "AAA", tradingDays: 3, printedDays: 3, carriedForwardDays: 0, staleDays: 0, daysBeforeFirstBar: 0,
+        zeroVolumeDays: 2, firstBar: "2024-01-02", lastBar: "2024-01-04", wholeCentCloseShare: 0.99, suspectAdjustedYears: [] },
+      { instrument: "B", symbol: "BBB", tradingDays: 3, printedDays: 2, carriedForwardDays: 1, staleDays: 0, daysBeforeFirstBar: 0,
+        zeroVolumeDays: 0, firstBar: "2024-01-02", lastBar: "2024-01-04", wholeCentCloseShare: 0.12, suspectAdjustedYears: [2019] }
+    ],
+    warnings: ["BBB closes rarely fall on a whole cent in 2019: prices look back-adjusted."]
+  }
+};
+
 const recordedCard: StrategyInstrumentCard = {
   alias: "A", symbol: "AAA", status: "Resolved",
   referenceConstants: { coupon: 1.375, dividend_rate: 0.055 },
@@ -248,6 +298,116 @@ describe("StrategyBuilderScreen", () => {
     expect(decisions.getByText("1.75")).toBeInTheDocument();
     const fills = within(results.getByRole("table", { name: "Backtest fills" }));
     expect(fills.getByText("25.125")).toBeInTheDocument();
+    expect(results.getByText("AAA has 2 days without volume in the period.")).toBeInTheDocument();
+
+    // A response without the newer fields (an older service or fixture) shows none of their sections.
+    for (const name of ["Strategy and baseline", "Attribution", "Trade statistics", "Trades", "Data quality", "Data quality warnings"]) {
+      expect(results.queryByRole("region", { name })).not.toBeInTheDocument();
+    }
+    expect(results.queryByText(/Baseline/)).not.toBeInTheDocument();
+  });
+
+  async function runBacktest(user: ReturnType<typeof userEvent.setup>, response: StrategyBuilderBacktestResponse) {
+    vi.mocked(runStrategyBuilderBacktest).mockResolvedValue(response);
+    renderScreen();
+    await loadExample(user);
+    await validationRegion().findByText("Runnable");
+    fireEvent.change(screen.getByLabelText("From date"), { target: { value: "2024-01-02" } });
+    fireEvent.change(screen.getByLabelText("To date"), { target: { value: "2024-01-04" } });
+    const run = screen.getByRole("button", { name: /Run research backtest/ });
+    await waitFor(() => expect(run).toBeEnabled());
+    await user.click(run);
+    return within(await screen.findByTestId("strategy-builder-backtest-results"));
+  }
+
+  it("shows the baseline, attribution, trades and data quality a backtest returns", async () => {
+    const user = userEvent.setup();
+    const results = await runBacktest(user, attributedResponse);
+
+    // Data-quality findings get their own block and are not repeated among the other warnings.
+    const quality = within(results.getByRole("region", { name: "Data quality warnings" }));
+    expect(quality.getByRole("heading", { name: "1 data quality finding to weigh before trusting this result" })).toBeInTheDocument();
+    expect(quality.getByText("BBB closes rarely fall on a whole cent in 2019: prices look back-adjusted.")).toBeInTheDocument();
+    const other = within(results.getByRole("region", { name: "Backtest warnings" }));
+    expect(other.getByText("Applied 1 dividend from the Security Master.")).toBeInTheDocument();
+    expect(other.queryByText(/back-adjusted/)).not.toBeInTheDocument();
+
+    // Baseline beside the strategy, and as a second line on the chart with a legend.
+    const comparison = within(results.getByRole("table", { name: "Strategy and baseline figures" }));
+    const netPnl = within(comparison.getByRole("rowheader", { name: "Net P&L" }).closest("tr") as HTMLElement);
+    expect(netPnl.getByText("+12,345.68")).toBeInTheDocument();
+    expect(netPnl.getByText("+4,200.00")).toBeInTheDocument();
+    expect(netPnl.getByText("+8,145.68")).toBeInTheDocument();
+    expect(results.getByRole("img", { name: "Backtest equity curve" })).toBeInTheDocument();
+    expect(results.getByText("Strategy", { selector: "span" })).toBeInTheDocument();
+    expect(results.getByText("Baseline (without trade rules)")).toBeInTheDocument();
+
+    const attribution = within(results.getByRole("region", { name: "Attribution" }));
+    expect(attribution.getByRole("group", { name: "Net P&L: +12,345.68" })).toBeInTheDocument();
+    expect(attribution.getByRole("group", { name: "Baseline net P&L: +4,200.00" })).toBeInTheDocument();
+    expect(attribution.getByRole("group", { name: "Rule contribution: +8,145.68" })).toBeInTheDocument();
+    expect(attribution.getByRole("group", { name: "Closed-trade P&L: +7,650.25" })).toBeInTheDocument();
+    expect(attribution.getByRole("group", { name: "Cash event income: 90.00, Baseline 150.00" })).toBeInTheDocument();
+    expect(attribution.getByRole("group", { name: "Commissions: 12.50, Baseline 2.00" })).toBeInTheDocument();
+
+    const statistics = within(results.getByRole("region", { name: "Trade statistics" }));
+    expect(statistics.getByRole("group", { name: "Closed trades: 1" })).toBeInTheDocument();
+    expect(statistics.getByRole("group", { name: "Unfinished trades: 1" })).toBeInTheDocument();
+    expect(statistics.getByRole("group", { name: "Win rate: 100.00%" })).toBeInTheDocument();
+    expect(statistics.getByRole("group", { name: "Average return: +30.60%" })).toBeInTheDocument();
+    expect(statistics.getByRole("group", { name: "Median return: +30.60%" })).toBeInTheDocument();
+    expect(statistics.getByRole("group", { name: "Best trade: +30.60%" })).toBeInTheDocument();
+    expect(statistics.getByRole("group", { name: "Worst trade: +30.60%" })).toBeInTheDocument();
+    expect(statistics.getByRole("group", { name: "Average holding days: 1.0" })).toBeInTheDocument();
+    const reasons = within(statistics.getByRole("table", { name: "Closed trades by exit reason" }));
+    expect(reasons.getByRole("rowheader", { name: "reverted" })).toBeInTheDocument();
+
+    const trades = within(results.getByRole("table", { name: "Backtest trades" }));
+    // Sortable headers carry a trailing sort indicator.
+    const headers = trades.getAllByRole("columnheader").map((cell) => (cell.textContent ?? "").replace(/[↑↓↕]$/, "").trim());
+    expect(headers).toEqual(["Rule", "Status", "Entry", "Exit", "Exit reason", "Holding days", "Notional", "Relative P&L", "Return", "Commissions", "Legs"]);
+    const [closed, open] = trades.getAllByRole("row").slice(1).map((row) => within(row));
+    expect(closed.getByText("Closed")).toBeInTheDocument();
+    expect(closed.getByText("reverted")).toBeInTheDocument();
+    expect(closed.getByText("+7,650.25")).toBeInTheDocument();
+    expect(closed.getByText("+30.60%")).toBeInTheDocument();
+    expect(closed.getByText("25,000.00")).toBeInTheDocument();
+    const legs = closed.getAllByRole("listitem").map((item) => item.textContent);
+    expect(legs).toEqual(["A · AAA Sell · entry 1,000 / exit 1,000", "B · BBB Buy · entry 790 / exit 790"]);
+    expect(open.getByText("Open")).toBeInTheDocument();
+    expect(open.getByText("-130.00")).toBeInTheDocument();
+    expect(open.getByText("(marked)")).toBeInTheDocument();
+    expect(open.getByRole("listitem")).toHaveTextContent("A · AAA Sell · entry 1,040 / exit 0");
+
+    const dataQuality = within(results.getByRole("region", { name: "Data quality" }));
+    expect(dataQuality.getByText(/3 trading days in the run; on 1 of\s+them/)).toBeInTheDocument();
+    const bbb = within(dataQuality.getByRole("rowheader", { name: "B · BBB" }).closest("tr") as HTMLElement);
+    expect(bbb.getByText("66.7%")).toBeInTheDocument();
+    expect(bbb.getByText("2 of 3")).toBeInTheDocument();
+    expect(bbb.getByText("12.0%")).toBeInTheDocument();
+    expect(bbb.getByText("2019")).toBeInTheDocument();
+
+    const audit = await axe(screen.getByTestId("strategy-builder-backtest-results"));
+    expect(audit.violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(" ")).join(", ")}`)).toEqual([]);
+  });
+
+  it("shows no baseline or attribution for a definition without trade rules", async () => {
+    const user = userEvent.setup();
+    const results = await runBacktest(user, {
+      ...backtestResponse, baseline: null, attribution: null, trades: [],
+      tradeStatistics: {
+        closedTrades: 0, unfinishedTrades: 0, wins: 0, winRate: null, totalRelativePnl: 0, averageReturn: null, medianReturn: null,
+        bestReturn: null, worstReturn: null, averageHoldingDays: null, totalCommissions: 0, byExitReason: []
+      },
+      dataQuality: { tradingDays: 3, daysWithCarriedPrice: 0, instruments: [], warnings: [] }
+    });
+
+    expect(results.getByRole("img", { name: "Backtest equity curve" })).toBeInTheDocument();
+    expect(results.queryByText(/Baseline/)).not.toBeInTheDocument();
+    for (const name of ["Strategy and baseline", "Attribution", "Trade statistics", "Data quality", "Data quality warnings"]) {
+      expect(results.queryByRole("region", { name })).not.toBeInTheDocument();
+    }
+    expect(within(results.getByRole("table", { name: "Backtest trades" })).getByText("The rules opened no trades in this period.")).toBeInTheDocument();
     expect(results.getByText("AAA has 2 days without volume in the period.")).toBeInTheDocument();
   });
 

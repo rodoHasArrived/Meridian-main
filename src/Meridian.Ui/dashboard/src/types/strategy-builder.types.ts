@@ -276,6 +276,126 @@ export interface StrategyBuilderBacktestSummary {
 export interface StrategyBuilderEquityPoint {
   date: string;
   equity: number;
+  /** The same definition with its trade rules switched off; null or absent when no baseline was run. */
+  baselineEquity?: number | null;
+}
+
+/**
+ * Where a backtest's result came from. The baseline is the same definition with its trade rules
+ * switched off (base allocation, rebalances and halts kept), over the same window and costs.
+ */
+export interface StrategyBuilderAttribution {
+  netPnl: number;
+  baselineNetPnl: number;
+  /** `netPnl` less `baselineNetPnl`. */
+  ruleContribution: number;
+  /**
+   * Sum of the closed trades' gain or loss against not having traded. It need not equal
+   * `ruleContribution`: trades shift positions, which changes later income and price exposure.
+   */
+  closedTradePnl: number;
+  cashEventIncome: number;
+  baselineCashEventIncome: number;
+  commissions: number;
+  baselineCommissions: number;
+}
+
+/** `Exiting`: an exit condition fired and its closing orders are still filling. */
+export type StrategyBuilderTradeStatus = "Open" | "Exiting" | "Closed";
+
+export interface StrategyBuilderTradeLeg {
+  instrument: string;
+  symbol: string;
+  side: StrategyLegSide;
+  entryQuantity: number;
+  entryNotional: number;
+  exitQuantity: number;
+  exitNotional: number;
+  /** Commission on this leg's fills, entry and exit. */
+  commission: number;
+}
+
+/** One trade opened by a rule, from the decision to enter to the last closing fill. */
+export interface StrategyBuilderTrade {
+  rule: string;
+  status: StrategyBuilderTradeStatus;
+  /** Day the rule decided to enter (yyyy-MM-dd). */
+  entryDate: string;
+  /** Day an exit condition fired. */
+  exitDate: string | null;
+  exitReason: string | null;
+  /** Day the last closing order filled. */
+  closedDate: string | null;
+  /** Trading days from the entry decision to the exit decision. */
+  holdingDays: number | null;
+  /** Money the entry moved: the larger of what it sold and what it bought. */
+  notional: number;
+  /**
+   * Gain or loss against not having traded, after commissions. Final once `status` is `Closed`;
+   * otherwise marked at the latest close. Dividends while the trade was open are not included.
+   */
+  relativePnl: number | null;
+  commissions: number;
+  legs: StrategyBuilderTradeLeg[];
+  /** `relativePnl` as a fraction of `notional`; null when either is missing or notional is zero. */
+  return?: number | null;
+}
+
+export interface StrategyBuilderExitReasonStatistics {
+  reason: string;
+  trades: number;
+  wins: number;
+  relativePnl: number;
+  /** Fraction of notional. */
+  averageReturn: number | null;
+}
+
+/** Summary of a run's closed trades. Returns are fractions of notional; the win rate a fraction of closed trades. */
+export interface StrategyBuilderTradeStatistics {
+  closedTrades: number;
+  /** Still open or still exiting when the run ended; excluded from the statistics. */
+  unfinishedTrades: number;
+  wins: number;
+  winRate: number | null;
+  totalRelativePnl: number;
+  averageReturn: number | null;
+  medianReturn: number | null;
+  bestReturn: number | null;
+  worstReturn: number | null;
+  averageHoldingDays: number | null;
+  totalCommissions: number;
+  byExitReason: StrategyBuilderExitReasonStatistics[];
+}
+
+/** How complete and how trustworthy one instrument's price history was during a run. */
+export interface StrategyBuilderInstrumentDataQuality {
+  instrument: string;
+  symbol: string;
+  tradingDays: number;
+  /** Days the instrument had a bar. */
+  printedDays: number;
+  /** Days it had no bar and its last price stood in for a current one. */
+  carriedForwardDays: number;
+  /** Days it had no bar and its last price was too old to use. */
+  staleDays: number;
+  daysBeforeFirstBar: number;
+  /** Days it had a bar that traded no shares. */
+  zeroVolumeDays: number;
+  firstBar: string | null;
+  lastBar: string | null;
+  /** Fraction of closes that fall on a whole cent. */
+  wholeCentCloseShare: number | null;
+  /** Years whose closes so rarely fall on a whole cent that the prices are probably back-adjusted. */
+  suspectAdjustedYears: number[];
+}
+
+export interface StrategyBuilderDataQualityReport {
+  tradingDays: number;
+  /** Days on which at least one instrument's price was carried forward. */
+  daysWithCarriedPrice: number;
+  instruments: StrategyBuilderInstrumentDataQuality[];
+  /** Plain-language findings worth acting on before trusting the result; the response's `warnings` repeats them. */
+  warnings: string[];
 }
 
 export interface StrategyBuilderFill {
@@ -318,4 +438,12 @@ export interface StrategyBuilderBacktestResponse {
   seriesNames?: string[] | null;
   warnings?: string[] | null;
   error?: string | null;
+  /** Headline results of the baseline run; null when the definition has no trade rules. */
+  baseline?: StrategyBuilderBacktestSummary | null;
+  /** Null when no baseline was run. */
+  attribution?: StrategyBuilderAttribution | null;
+  /** Every trade the rules opened, in entry order. */
+  trades?: StrategyBuilderTrade[] | null;
+  tradeStatistics?: StrategyBuilderTradeStatistics | null;
+  dataQuality?: StrategyBuilderDataQualityReport | null;
 }

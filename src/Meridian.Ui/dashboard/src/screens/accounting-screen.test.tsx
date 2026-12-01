@@ -5882,12 +5882,27 @@ describe("AccountingScreen", () => {
 
     await user.click(useBloomberg);
 
-    expect(api.resolveSecurityConflict).toHaveBeenCalledWith({
+    // The decision is reviewed first: nothing is sent, and no reason is filled in for the operator.
+    const review = screen.getByRole("dialog", { name: "Resolve identifier conflict" });
+    expect(api.resolveSecurityConflict).not.toHaveBeenCalled();
+    expect(within(review).getByTestId("decision-review-subject")).toHaveTextContent("Bloomberg → security sec-1");
+    expect(within(review).getByTestId("decision-review-subject")).toHaveTextContent("Refinitiv → security sec-2");
+    expect(within(review).getByTestId("decision-review-consequence")).toHaveTextContent("The Bloomberg value becomes the retained value");
+    const reason = within(review).getByRole("textbox", { name: "Reason (required)" });
+    expect(reason).toHaveValue("");
+    const confirm = within(review).getByRole("button", { name: "Use Bloomberg" });
+    expect(confirm).toBeDisabled();
+
+    await user.type(reason, "Bloomberg CUSIP matches the custodian statement.");
+    await user.click(confirm);
+
+    expect(api.resolveSecurityConflict).toHaveBeenCalledExactlyOnceWith({
       conflictId: "conflict-1",
       resolution: "AcceptA",
       resolvedBy: "operator",
-      reason: "AcceptA action from the shared conflict queue."
+      reason: "Bloomberg CUSIP matches the custodian statement."
     });
+    expect(await screen.findByTestId("decision-review-receipt")).toHaveTextContent("Bloomberg CUSIP matches the custodian statement.");
   });
 
   it("surfaces Security Master conflict action disabled reasons while resolving", async () => {
@@ -5911,6 +5926,9 @@ describe("AccountingScreen", () => {
     });
 
     await user.click(useBloomberg);
+    const review = screen.getByRole("dialog", { name: "Resolve identifier conflict" });
+    await user.type(within(review).getByRole("textbox", { name: "Reason (required)" }), "Bloomberg CUSIP matches the custodian statement.");
+    await user.click(within(review).getByRole("button", { name: "Use Bloomberg" }));
 
     const disabledReason = "Resolution is already in progress for identifier conflict conflict-1.";
     const disabledUseBloomberg = await screen.findByRole("button", {
@@ -5983,6 +6001,16 @@ describe("AccountingScreen", () => {
     await user.click(await screen.findByRole("button", {
       name: "Resolve identifier conflict conflict-1 on identifiers.CUSIP with Bloomberg value sec-1"
     }));
+    const review = screen.getByRole("dialog", { name: "Resolve identifier conflict" });
+    await user.type(within(review).getByRole("textbox", { name: "Reason (required)" }), "Bloomberg CUSIP matches the custodian statement.");
+    await user.click(within(review).getByRole("button", { name: "Use Bloomberg" }));
+
+    // The review reports the failure and asks for a refreshed queue; it does not retry.
+    const failed = await within(review).findByTestId("decision-review-failed");
+    expect(failed).toHaveTextContent("Resolution requires a newer conflict snapshot.");
+    expect(failed).toHaveTextContent("refresh the conflict queue");
+    expect(api.resolveSecurityConflict).toHaveBeenCalledOnce();
+    await user.click(within(review).getByRole("button", { name: "Cancel" }));
 
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("Resolution requires a newer conflict snapshot.");

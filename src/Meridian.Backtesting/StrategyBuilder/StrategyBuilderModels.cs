@@ -152,7 +152,33 @@ public sealed record StrategyBuilderBacktestSummary(
 public sealed record StrategyBuilderFill(DateOnly Date, string Symbol, long Quantity, decimal Price, decimal Commission);
 
 /// <summary>Portfolio value at one day's close.</summary>
-public sealed record StrategyBuilderEquityPoint(DateOnly Date, decimal Equity);
+/// <param name="Date">The day.</param>
+/// <param name="Equity">Portfolio value running the definition.</param>
+/// <param name="BaselineEquity">Portfolio value running the same definition with its trade rules switched off; null when no baseline was run.</param>
+public sealed record StrategyBuilderEquityPoint(DateOnly Date, decimal Equity, decimal? BaselineEquity = null);
+
+/// <summary>
+/// Where a backtest's result came from. The baseline is the same definition with its trade
+/// rules switched off (base allocation, rebalances and halts kept), run over the same window
+/// with the same costs.
+/// </summary>
+/// <param name="NetPnl">Final portfolio value less starting cash.</param>
+/// <param name="BaselineNetPnl">The same for the baseline.</param>
+/// <param name="RuleContribution">What the trade rules added or cost: <see cref="NetPnl"/> less <see cref="BaselineNetPnl"/>.</param>
+/// <param name="ClosedTradePnl">Sum of the closed trades' own gain or loss against not having traded. It need not equal <see cref="RuleContribution"/>: trades shift positions, which changes later income and price exposure.</param>
+/// <param name="CashEventIncome">Dividends and other cash events credited in the run.</param>
+/// <param name="BaselineCashEventIncome">The same for the baseline.</param>
+/// <param name="Commissions">Commission paid in the run.</param>
+/// <param name="BaselineCommissions">The same for the baseline.</param>
+public sealed record StrategyBuilderAttribution(
+    decimal NetPnl,
+    decimal BaselineNetPnl,
+    decimal RuleContribution,
+    decimal ClosedTradePnl,
+    decimal CashEventIncome,
+    decimal BaselineCashEventIncome,
+    decimal Commissions,
+    decimal BaselineCommissions);
 
 /// <summary>Result of a backtest request.</summary>
 /// <param name="Validation">Findings about the definition. When it is not runnable nothing else is populated.</param>
@@ -161,8 +187,13 @@ public sealed record StrategyBuilderEquityPoint(DateOnly Date, decimal Equity);
 /// <param name="Fills">Every fill, in order; truncated to <see cref="StrategyBuilderBacktestService.MaxReturnedFills"/>.</param>
 /// <param name="Journal">Per-day series values and decisions, restricted to days on which something was decided.</param>
 /// <param name="SeriesNames">Names of the definition's series, in declared order.</param>
-/// <param name="Warnings">Things that limit how far the result can be trusted.</param>
+/// <param name="Warnings">Things that limit how far the result can be trusted, including findings about the input data.</param>
 /// <param name="Error">Why the run could not be completed, when it could not.</param>
+/// <param name="Baseline">Headline results of the baseline run; null when the definition has no trade rules.</param>
+/// <param name="Attribution">Where the result came from; null when no baseline was run.</param>
+/// <param name="Trades">Every trade the rules opened, in entry order.</param>
+/// <param name="TradeStatistics">Summary of the closed trades.</param>
+/// <param name="DataQuality">How complete each instrument's history was and whether its prices look as traded.</param>
 public sealed record StrategyBuilderBacktestResponse(
     StrategyBuilderValidation Validation,
     StrategyBuilderBacktestSummary? Summary = null,
@@ -171,4 +202,9 @@ public sealed record StrategyBuilderBacktestResponse(
     IReadOnlyList<ComposedStrategyObservation>? Journal = null,
     IReadOnlyList<string>? SeriesNames = null,
     IReadOnlyList<string>? Warnings = null,
-    string? Error = null);
+    string? Error = null,
+    StrategyBuilderBacktestSummary? Baseline = null,
+    StrategyBuilderAttribution? Attribution = null,
+    IReadOnlyList<ComposedTrade>? Trades = null,
+    ComposedTradeStatistics? TradeStatistics = null,
+    ComposedDataQualityReport? DataQuality = null);

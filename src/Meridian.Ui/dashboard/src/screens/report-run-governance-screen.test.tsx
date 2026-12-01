@@ -1,6 +1,7 @@
 import { axe } from "jest-axe";
-import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ApiError } from "@/lib/api-errors";
 import * as governanceApi from "@/lib/reporting-governance-api";
 import { getReportAmountBindings } from "@/lib/report-amount-proof-api";
 import { getReportRunReview, type ReportRunReview } from "@/lib/report-run-review-api";
@@ -135,6 +136,94 @@ describe("ReportRunGovernanceScreen", () => {
     expect(getReportRunReview).toHaveBeenCalledExactlyOnceWith(run.runId, expect.objectContaining({ signal: expect.any(AbortSignal) }));
     expect(screen.queryByText("Loading retained review evidence…")).not.toBeInTheDocument();
     expect(governanceApi.approveGovernedReportingRun).not.toHaveBeenCalled();
+  });
+
+  describe("release review step", () => {
+    const approvedRun = () => buildRun({
+      governanceState: "Approved",
+      actionAvailability: [{ action: "release", isAllowed: true, blockedReason: null, expectedVersion: 7 }]
+    });
+
+    async function openReleaseReview(run = approvedRun()) {
+      vi.mocked(governanceApi.getGovernedReportingRun).mockResolvedValue(run);
+      renderGovernance();
+      const trigger = await screen.findByRole("button", { name: "Release" });
+      await waitFor(() => expect(trigger).toBeEnabled());
+      fireEvent.click(trigger);
+      return { run, dialog: await screen.findByRole("dialog", { name: "Release report run" }) };
+    }
+
+    it("does not release until the reviewed version is confirmed, then shows the server receipt", async () => {
+      const run = approvedRun();
+      vi.mocked(governanceApi.releaseGovernedReportingRun).mockResolvedValue(buildRun({
+        governanceState: "Released",
+        version: 8,
+        actionAvailability: [],
+        release: {
+          authority: { ...run.creationAuthority, actorId: "releaser-1" },
+          releasedAtUtc: "2026-07-16T09:30:00Z",
+          manifestId: "manifest-1",
+          manifestHash: "c".repeat(64),
+          artifacts: [{ artifactId: "artifact-1", artifactHash: "d".repeat(64), byteLength: 2048, fileName: "statement.pdf" }],
+          evidenceIds: []
+        }
+      }));
+      const { dialog } = await openReleaseReview(run);
+
+      expect(governanceApi.releaseGovernedReportingRun).not.toHaveBeenCalled();
+      expect(within(dialog).getByTestId("decision-review-subject")).toHaveTextContent("v7");
+      expect(within(dialog).getByTestId("decision-review-subject")).toHaveTextContent("2026-06");
+      expect(within(dialog).getByTestId("decision-review-consequence")).toHaveTextContent("becomes immutable");
+      expect(within(dialog).queryByRole("textbox")).not.toBeInTheDocument();
+      expect((await axe(dialog)).violations).toEqual([]);
+
+      fireEvent.click(within(dialog).getByRole("button", { name: "Release v7" }));
+
+      await waitFor(() => expect(governanceApi.releaseGovernedReportingRun).toHaveBeenCalledExactlyOnceWith(
+        "run-1", 7, expect.objectContaining({ signal: expect.any(AbortSignal) })));
+      const receipt = await screen.findByTestId("decision-review-receipt");
+      expect(receipt).toHaveTextContent("releaser-1");
+      expect(receipt).toHaveTextContent("Released");
+    });
+
+    it("cancels without sending a command", async () => {
+      const { dialog } = await openReleaseReview();
+      fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(governanceApi.releaseGovernedReportingRun).not.toHaveBeenCalled();
+    });
+
+    it("shows a version conflict as a stale review and does not retry", async () => {
+      vi.mocked(governanceApi.releaseGovernedReportingRun).mockRejectedValue(
+        new ApiError({ path: "/release", status: 409, detail: "The run version changed." }));
+      const { dialog } = await openReleaseReview();
+      vi.mocked(governanceApi.getGovernedReportingRun).mockResolvedValue(buildRun({
+        governanceState: "Approved",
+        version: 8,
+        actionAvailability: [{ action: "release", isAllowed: true, blockedReason: null, expectedVersion: 8 }]
+      }));
+
+      fireEvent.click(within(dialog).getByRole("button", { name: "Release v7" }));
+
+      const stale = await screen.findByTestId("decision-review-stale");
+      await waitFor(() => expect(stale).toHaveTextContent("Reviewed v7, current v8."));
+      expect(governanceApi.releaseGovernedReportingRun).toHaveBeenCalledOnce();
+
+      fireEvent.click(screen.getByRole("button", { name: "Review current version" }));
+      expect(await screen.findByRole("button", { name: "Release v8" })).toBeEnabled();
+      expect(governanceApi.releaseGovernedReportingRun).toHaveBeenCalledOnce();
+    });
+
+    it("shows the server's refusal when the approver tries to release", async () => {
+      vi.mocked(governanceApi.releaseGovernedReportingRun).mockRejectedValue(
+        new ApiError({ path: "/release", status: 403, detail: "The run approver cannot release the same run." }));
+      const { dialog } = await openReleaseReview();
+
+      fireEvent.click(within(dialog).getByRole("button", { name: "Release v7" }));
+
+      expect(await screen.findByTestId("decision-review-denied")).toHaveTextContent("The run approver cannot release the same run.");
+      expect(screen.getByRole("button", { name: "Release v7" })).toBeDisabled();
+    });
   });
 
   it("loads the exact query run and enables only server-authorized lifecycle actions", async () => {

@@ -83,6 +83,9 @@ public sealed class ComposedStrategy : BacktestStrategyBase, IBacktestOrderTermi
     private readonly StrategyEvaluationContext _context;
     private readonly Dictionary<Guid, WorkingOrder> _orders = [];
     private readonly List<ComposedStrategyObservation> _journal = [];
+    private readonly List<OpenTrade> _trades = [];
+    private readonly InstrumentCoverage[] _coverage;
+    private int _daysWithCarriedPrice;
     private bool _baseOrdered;
     private int? _haltedUntilDay;
     private bool _haltedForGood;
@@ -108,6 +111,7 @@ public sealed class ComposedStrategy : BacktestStrategyBase, IBacktestOrderTermi
         _rules = [.. _compiled.Rules.Select(rule => new TradeRuleState(rule))];
         _rebalances = [.. _compiled.Rebalances.Select(rebalance => new RebalanceState(rebalance))];
         _context = new StrategyEvaluationContext(_instruments, _compiled.Series.Length);
+        _coverage = [.. _instruments.Select(_ => new InstrumentCoverage())];
     }
 
     /// <inheritdoc/>
@@ -124,6 +128,18 @@ public sealed class ComposedStrategy : BacktestStrategyBase, IBacktestOrderTermi
 
     /// <summary>Symbols the definition declares, for <see cref="BacktestRequest.Symbols"/>.</summary>
     public IReadOnlyList<string> Symbols => [.. _instruments.Select(instrument => instrument.Symbol)];
+
+    /// <summary>
+    /// Every trade the rules opened, in entry order. A trade that had not finished closing when
+    /// this is read is marked at the latest close.
+    /// </summary>
+    public IReadOnlyList<ComposedTrade> Trades => [.. _trades.Select(ToRecord)];
+
+    /// <summary>Summary statistics over <see cref="Trades"/>.</summary>
+    public ComposedTradeStatistics TradeStatistics => ComposedTradeStatistics.From(Trades);
+
+    /// <summary>How complete each instrument's history was, and whether its prices look as traded.</summary>
+    public ComposedDataQualityReport DataQuality => BuildDataQuality();
 
     /// <summary>Names of the rules that currently have an open trade.</summary>
     public IReadOnlyList<string> OpenTrades => [.. _rules.Where(rule => rule.Open is not null).Select(rule => rule.Rule.Name)];
@@ -177,6 +193,13 @@ public sealed class ComposedStrategy : BacktestStrategyBase, IBacktestOrderTermi
         {
             leg.FilledQuantity += quantity;
             leg.FilledNotional += quantity * fill.FillPrice;
+            leg.Commission += fill.Commission;
+        }
+        else if (order.ExitLeg is { } exitLeg)
+        {
+            exitLeg.ExitQuantity += quantity;
+            exitLeg.ExitNotional += quantity * fill.FillPrice;
+            exitLeg.Commission += fill.Commission;
         }
 
         order.Remaining -= quantity;
@@ -194,6 +217,7 @@ public sealed class ComposedStrategy : BacktestStrategyBase, IBacktestOrderTermi
             return; // weekend, holiday, or a day outside every instrument's data
 
         BeginDay(date, ctx);
+        CloseFinishedTrades(date);
         CancelExpiredEntryOrders(ctx);
         EvaluateSeries();
 
@@ -246,11 +270,18 @@ public sealed class ComposedStrategy : BacktestStrategyBase, IBacktestOrderTermi
         _context.TradeReturn = null;
         _context.DaysSinceExit = null;
 
-        foreach (var instrument in _instruments)
+        var carried = false;
+        for (var i = 0; i < _instruments.Length; i++)
         {
-            instrument.CloseDay(instrument.PendingBarDate == date);
+            var instrument = _instruments[i];
+            var printed = instrument.PendingBarDate == date;
+            instrument.CloseDay(printed);
             instrument.Position = 0;
+            carried |= _coverage[i].Record(instrument, printed, date);
         }
+
+        if (carried)
+            _daysWithCarriedPrice++;
 
         foreach (var (symbol, position) in ctx.Positions)
         {
@@ -306,7 +337,7 @@ public sealed class ComposedStrategy : BacktestStrategyBase, IBacktestOrderTermi
             {
                 foreach (var rule in _rules.Where(rule => rule.Open is not null))
                 {
-                    Unwind(rule, ctx);
+                    Unwind(rule, ctx, $"halt:{halt.Reason}");
                     events.Add(new ComposedStrategyEvent(rule.Rule.Name, ComposedStrategyAction.Exit, $"halt:{halt.Reason}"));
                 }
             }
@@ -333,7 +364,7 @@ public sealed class ComposedStrategy : BacktestStrategyBase, IBacktestOrderTermi
                 if (reason is null)
                     return null;
 
-                Unwind(state, ctx);
+                Unwind(state, ctx, reason);
                 return new ComposedStrategyEvent(rule.Name, ComposedStrategyAction.Exit, reason);
             }
 
@@ -423,8 +454,9 @@ public sealed class ComposedStrategy : BacktestStrategyBase, IBacktestOrderTermi
         if (planned.Any(plan => plan.Quantity < 1))
             return null;
 
-        var trade = new OpenTrade(_context.TradingDay);
+        var trade = new OpenTrade(rule.Name, _context.TradingDay, _context.Date);
         state.Open = trade;
+        _trades.Add(trade);
         foreach (var (leg, quantity) in planned)
         {
             var filled = new FilledLeg(leg);
@@ -439,7 +471,8 @@ public sealed class ComposedStrategy : BacktestStrategyBase, IBacktestOrderTermi
 
     /// <summary>
     /// Return of the trade against not having traded: the gain on what was bought, less the
-    /// gain forgone on what was sold, over the money moved. Null until something has filled.
+    /// gain forgone on what was sold, over the money moved (the larger side when legs filled
+    /// unevenly). Null until something has filled.
     /// </summary>
     private double? TradeReturn(OpenTrade trade)
     {
@@ -463,22 +496,25 @@ public sealed class ComposedStrategy : BacktestStrategyBase, IBacktestOrderTermi
             }
         }
 
-        var moved = sold > 0m ? sold : bought;
+        var moved = Math.Max(sold, bought);
         return moved <= 0m ? null : (double)(pnl / moved);
     }
 
     /// <summary>
     /// Reverses whatever part of the trade filled. Long-only: sells what was bought and buys
-    /// back what was sold with those proceeds, capped at the cash on hand so an entry that cost
-    /// more than its sale raised is repaid here. With short selling allowed, each leg is simply
+    /// back what was sold with those proceeds less whatever the entry drew from cash, so an entry
+    /// that cost more than its sale raised is repaid here. With short selling allowed, each leg is simply
     /// reversed share for share, which also covers any short the entry opened.
     /// </summary>
-    private void Unwind(TradeRuleState state, IBacktestContext ctx)
+    private void Unwind(TradeRuleState state, IBacktestContext ctx, string reason)
     {
         var rule = state.Rule;
         var trade = state.Open!;
         state.Open = null;
         state.LastExitDay = _context.TradingDay;
+        trade.ExitTradingDay = _context.TradingDay;
+        trade.ExitDate = _context.Date;
+        trade.ExitReason = reason;
         foreach (var (orderId, order) in _orders.ToArray())
         {
             if (order.EntryLeg is not null && order.Owner == state)
@@ -497,7 +533,7 @@ public sealed class ComposedStrategy : BacktestStrategyBase, IBacktestOrderTermi
                 : Math.Min(leg.FilledQuantity, Math.Max(0L, instrument.Position));
             if (quantity <= 0 || instrument.LastBar is not { } bar)
                 continue;
-            Place(ctx, leg.Leg.Instrument, -quantity, rule.ExitOrder, state, entryLeg: null, expires: false);
+            Place(ctx, leg.Leg.Instrument, -quantity, rule.ExitOrder, state, entryLeg: null, expires: false, exitLeg: leg);
             proceeds += quantity * bar.Close;
         }
 
@@ -507,8 +543,11 @@ public sealed class ComposedStrategy : BacktestStrategyBase, IBacktestOrderTermi
             return;
 
         var boughtNotional = trade.Legs.Where(leg => leg.Leg.Side == TradeLegSide.Buy).Sum(leg => leg.FilledNotional);
+        // Legs can fill unevenly (a thin sell leg beside a liquid buy leg). Whatever the entry
+        // spent beyond what its sales raised came out of cash and goes back to cash, so only the
+        // remainder buys back the sold legs; an entry that raised more than it spent redeploys that too.
         var redeploy = Math.Max(0m, Math.Min(
-            proceeds + Math.Max(0m, soldNotional - boughtNotional),
+            proceeds + soldNotional - boughtNotional,
             proceeds + _context.Cash));
         foreach (var leg in sold)
         {
@@ -518,8 +557,140 @@ public sealed class ComposedStrategy : BacktestStrategyBase, IBacktestOrderTermi
                 ? leg.FilledQuantity
                 : (long)Math.Floor(redeploy * leg.FilledNotional / soldNotional / bar.Close);
             if (quantity > 0)
-                Place(ctx, leg.Leg.Instrument, quantity, rule.ExitOrder, state, entryLeg: null, expires: false);
+                Place(ctx, leg.Leg.Instrument, quantity, rule.ExitOrder, state, entryLeg: null, expires: false, exitLeg: leg);
         }
+    }
+
+    // ------------------------------------------------------------------ //
+    //  Trade ledger and data quality                                       //
+    // ------------------------------------------------------------------ //
+
+    /// <summary>A trade is finished once an exit has fired and none of its closing orders is still working.</summary>
+    private void CloseFinishedTrades(DateOnly date)
+    {
+        foreach (var trade in _trades)
+        {
+            if (trade.ExitDate is null || trade.ClosedDate is not null)
+                continue;
+            if (_orders.Values.Any(order => order.ExitLeg is { } leg && trade.Legs.Contains(leg)))
+                continue;
+
+            trade.ClosedDate = date;
+            trade.FinalPnl = RelativePnl(trade);
+        }
+    }
+
+    /// <summary>
+    /// Gain or loss against not having traded, after commissions: net cash flow, plus the value
+    /// at the latest close of shares the trade left the portfolio long or short of where it began.
+    /// </summary>
+    private decimal? RelativePnl(OpenTrade trade)
+    {
+        var pnl = 0m;
+        foreach (var leg in trade.Legs)
+        {
+            if (_instruments[leg.Leg.Instrument].LastBar is not { } bar)
+                return null;
+
+            var residual = (leg.FilledQuantity - leg.ExitQuantity) * bar.Close;
+            pnl += leg.Leg.Side == TradeLegSide.Buy
+                ? leg.ExitNotional - leg.FilledNotional + residual
+                : leg.FilledNotional - leg.ExitNotional - residual;
+            pnl -= leg.Commission;
+        }
+
+        return pnl;
+    }
+
+    private ComposedTrade ToRecord(OpenTrade trade)
+    {
+        var sold = trade.Legs.Where(leg => leg.Leg.Side == TradeLegSide.Sell).Sum(leg => leg.FilledNotional);
+        var bought = trade.Legs.Where(leg => leg.Leg.Side == TradeLegSide.Buy).Sum(leg => leg.FilledNotional);
+        return new ComposedTrade(
+            trade.Rule,
+            trade.ClosedDate is not null ? ComposedTradeStatus.Closed
+                : trade.ExitDate is not null ? ComposedTradeStatus.Exiting
+                : ComposedTradeStatus.Open,
+            trade.EntryDate,
+            trade.ExitDate,
+            trade.ExitReason,
+            trade.ClosedDate,
+            trade.ExitTradingDay is { } exitDay ? exitDay - trade.EntryTradingDay : null,
+            Math.Max(sold, bought),
+            trade.ClosedDate is not null ? trade.FinalPnl : RelativePnl(trade),
+            trade.Legs.Sum(leg => leg.Commission),
+            [
+                .. trade.Legs.Select(leg => new ComposedTradeLeg(
+                    _instruments[leg.Leg.Instrument].Alias,
+                    _instruments[leg.Leg.Instrument].Symbol,
+                    leg.Leg.Side,
+                    leg.FilledQuantity,
+                    leg.FilledNotional,
+                    leg.ExitQuantity,
+                    leg.ExitNotional,
+                    leg.Commission))
+            ]);
+    }
+
+    private ComposedDataQualityReport BuildDataQuality()
+    {
+        var days = _context.TradingDay;
+        var warnings = new List<string>();
+        var instruments = new List<ComposedInstrumentDataQuality>();
+        for (var i = 0; i < _instruments.Length; i++)
+        {
+            var instrument = _instruments[i];
+            var coverage = _coverage[i];
+            var suspect = coverage.SuspectAdjustedYears();
+            instruments.Add(new ComposedInstrumentDataQuality(
+                instrument.Alias,
+                instrument.Symbol,
+                days,
+                coverage.Printed,
+                coverage.Carried,
+                coverage.Stale,
+                coverage.BeforeFirstBar,
+                coverage.ZeroVolume,
+                coverage.FirstBar,
+                coverage.LastBar,
+                coverage.Printed == 0 ? null : (double)coverage.WholeCentCloses / coverage.Printed,
+                suspect));
+
+            var missing = days - coverage.Printed;
+            if (days > 0 && missing * 10 > days)
+            {
+                warnings.Add(
+                    $"{instrument.Symbol} had no bar on {missing} of {days} trading days ({missing * 100.0 / days:0}%): {coverage.Carried} used a carried-forward price, {coverage.Stale} were too stale to use, {coverage.BeforeFirstBar} came before its first bar.");
+            }
+
+            if (suspect.Count > 0)
+            {
+                warnings.Add(
+                    $"{instrument.Symbol} prices in {DescribeYears(suspect)} look back-adjusted rather than as traded (few closes fall on a whole cent). Yields and price levels computed from them are unreliable.");
+            }
+        }
+
+        if (days > 0 && _daysWithCarriedPrice * 20 > days)
+        {
+            warnings.Add(
+                $"On {_daysWithCarriedPrice} of {days} trading days ({_daysWithCarriedPrice * 100.0 / days:0}%) at least one instrument's price was carried forward, so series that combine instruments mixed a current price with an old one on those days.");
+        }
+
+        return new ComposedDataQualityReport(days, _daysWithCarriedPrice, instruments, warnings);
+    }
+
+    private static string DescribeYears(IReadOnlyList<int> years)
+    {
+        var ranges = new List<string>();
+        for (var i = 0; i < years.Count; i++)
+        {
+            var start = years[i];
+            while (i + 1 < years.Count && years[i + 1] == years[i] + 1)
+                i++;
+            ranges.Add(start == years[i] ? $"{start}" : $"{start}-{years[i]}");
+        }
+
+        return string.Join(", ", ranges);
     }
 
     // ------------------------------------------------------------------ //
@@ -599,7 +770,8 @@ public sealed class ComposedStrategy : BacktestStrategyBase, IBacktestOrderTermi
     }
 
     private void Place(
-        IBacktestContext ctx, int instrument, long signedQuantity, OrderStyle style, object? owner, FilledLeg? entryLeg, bool expires)
+        IBacktestContext ctx, int instrument, long signedQuantity, OrderStyle style, object? owner, FilledLeg? entryLeg, bool expires,
+        FilledLeg? exitLeg = null)
     {
         var snapshot = _instruments[instrument];
         decimal? limit = null;
@@ -620,7 +792,8 @@ public sealed class ComposedStrategy : BacktestStrategyBase, IBacktestOrderTermi
             TimeInForce: TimeInForce.GoodTilCancelled));
         _orders[orderId] = new WorkingOrder(instrument, owner, entryLeg, expires, _context.TradingDay)
         {
-            Remaining = Math.Abs(signedQuantity)
+            Remaining = Math.Abs(signedQuantity),
+            ExitLeg = exitLeg
         };
     }
 
@@ -637,10 +810,17 @@ public sealed class ComposedStrategy : BacktestStrategyBase, IBacktestOrderTermi
         public int? LastDay { get; set; }
     }
 
-    private sealed class OpenTrade(int entryTradingDay)
+    private sealed class OpenTrade(string rule, int entryTradingDay, DateOnly entryDate)
     {
+        public string Rule { get; } = rule;
         public int EntryTradingDay { get; } = entryTradingDay;
+        public DateOnly EntryDate { get; } = entryDate;
         public List<FilledLeg> Legs { get; } = [];
+        public int? ExitTradingDay { get; set; }
+        public DateOnly? ExitDate { get; set; }
+        public string? ExitReason { get; set; }
+        public DateOnly? ClosedDate { get; set; }
+        public decimal? FinalPnl { get; set; }
     }
 
     private sealed class FilledLeg(CompiledLeg leg)
@@ -648,6 +828,67 @@ public sealed class ComposedStrategy : BacktestStrategyBase, IBacktestOrderTermi
         public CompiledLeg Leg { get; } = leg;
         public long FilledQuantity { get; set; }
         public decimal FilledNotional { get; set; }
+        public long ExitQuantity { get; set; }
+        public decimal ExitNotional { get; set; }
+        public decimal Commission { get; set; }
+    }
+
+    /// <summary>Running tally of one instrument's bar coverage and price granularity.</summary>
+    private sealed class InstrumentCoverage
+    {
+        /// <summary>Closes needed in a year before its whole-cent share says anything.</summary>
+        private const int MinimumClosesPerYear = 40;
+
+        /// <summary>As-traded US prices are quoted in cents; below this share something rescaled them.</summary>
+        private const double SuspectWholeCentShare = 0.4;
+
+        private readonly SortedDictionary<int, (int Closes, int WholeCent)> _byYear = [];
+
+        public int Printed { get; private set; }
+        public int Carried { get; private set; }
+        public int Stale { get; private set; }
+        public int BeforeFirstBar { get; private set; }
+        public int ZeroVolume { get; private set; }
+        public int WholeCentCloses { get; private set; }
+        public DateOnly? FirstBar { get; private set; }
+        public DateOnly? LastBar { get; private set; }
+
+        /// <summary>Counts the day and returns true when the instrument's price was carried forward.</summary>
+        public bool Record(StrategyInstrumentSnapshot instrument, bool printed, DateOnly date)
+        {
+            if (!printed)
+            {
+                if (instrument.LastBar is null)
+                    BeforeFirstBar++;
+                else if (instrument.IsStale)
+                    Stale++;
+                else
+                    Carried++;
+                return instrument.LastBar is not null && !instrument.IsStale;
+            }
+
+            var bar = instrument.LastBar!;
+            Printed++;
+            FirstBar ??= date;
+            LastBar = date;
+            if (bar.Volume == 0)
+                ZeroVolume++;
+
+            var wholeCent = bar.Close * 100m == decimal.Truncate(bar.Close * 100m);
+            if (wholeCent)
+                WholeCentCloses++;
+            var year = _byYear.GetValueOrDefault(date.Year);
+            _byYear[date.Year] = (year.Closes + 1, year.WholeCent + (wholeCent ? 1 : 0));
+            return false;
+        }
+
+        public IReadOnlyList<int> SuspectAdjustedYears() =>
+        [
+            .. _byYear
+                .Where(year => year.Value.Closes >= MinimumClosesPerYear
+                    && (double)year.Value.WholeCent / year.Value.Closes < SuspectWholeCentShare)
+                .Select(year => year.Key)
+        ];
     }
 
     private sealed class WorkingOrder(int instrument, object? owner, FilledLeg? entryLeg, bool expires, int placedTradingDay)
@@ -655,6 +896,7 @@ public sealed class ComposedStrategy : BacktestStrategyBase, IBacktestOrderTermi
         public int Instrument { get; } = instrument;
         public object? Owner { get; } = owner;
         public FilledLeg? EntryLeg { get; } = entryLeg;
+        public FilledLeg? ExitLeg { get; init; }
         public bool Expires { get; } = expires;
         public int PlacedTradingDay { get; } = placedTradingDay;
         public long Remaining { get; set; }

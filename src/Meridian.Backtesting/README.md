@@ -239,6 +239,16 @@ strategy formulation and validation are planned under `W13-STRAT-001`, with shar
 tracked by `PRD-106`; the scope decision does not close these implementation or acceptance gaps.
 See the [expanded objectives](../../docs/product/implementation-todo-list.md#expanded-strategy-and-order-management-objectives).
 
+### Order cancellation
+
+`IBacktestContext.CancelOrder` and `CancelContingentOrders` stop an order whether it was placed
+during the current event or is already working in the engine: a cancelled order cannot fill on a
+later event. A cancellation requested while an event is being dispatched does not pre-empt the
+fills that same event produces, because the order traded during the bar before the strategy saw
+its close; one requested at day end takes effect before the next event. A strategy implementing
+`IBacktestOrderTerminationObserver` is told when a cancelled order ends. (Earlier, only orders the engine had not yet picked up were removed, so the unfilled
+remainder of a participation-capped order kept trading after the strategy cancelled it.)
+
 ### Strategy builder
 
 `StrategyBuilder/` serves strategies described as data (see the Backtesting SDK README for the
@@ -252,6 +262,12 @@ definition model) to the workstation:
   `ComposedStrategy`, and returns a summary, the equity curve, fills, and the journal of
   decisions. Supplying cash events (preferred dividends, for example) runs on unadjusted prices
   so income is not counted twice. A symbol with no stored bars is reported by name.
+- Every backtest of a definition with trade rules also runs a baseline: the same definition with
+  those rules switched off (base allocation, rebalances and halts kept), over the same window
+  with the same costs. The response carries the baseline's summary and equity curve, an
+  attribution (net result, baseline result, the rules' contribution, the closed trades' own gain
+  or loss, cash-event income and commissions for both), the trade ledger with its statistics,
+  and the data-quality report, whose warnings are added to the run's warnings.
 - `StrategyBuilderReferenceService` is the builder's use of the Security Master. For each
   instrument it resolves the ticker as of a date and reads identity, asset class and equity
   classification, currency, issuer, venue, identifiers, preferred and convertible terms, tick and
