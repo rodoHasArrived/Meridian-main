@@ -1,6 +1,4 @@
 using System.Globalization;
-using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Integrity;
@@ -235,10 +233,7 @@ public sealed class IntercompanyAmendmentService(
 
     /// <summary>One deterministic revision request per profile, so a retried batch returns the same drafts.</summary>
     private static Guid StableId(Guid requestId, Guid arrangementId)
-    {
-        var bytes = SHA256.HashData(Encoding.UTF8.GetBytes($"intercompany-profile-repin:{requestId:D}:{arrangementId:D}"));
-        return new Guid(bytes.AsSpan(0, 16));
-    }
+        => Guid.ParseExact(Sha256Digest.ComputeUtf8($"intercompany-profile-repin:{requestId:D}:{arrangementId:D}")[..32], "N");
 
     private static string Tenant(IntercompanyAgreementCallContext context) =>
         string.IsNullOrWhiteSpace(context.TenantId) || context.TenantId.Trim().Equals("all", StringComparison.OrdinalIgnoreCase)

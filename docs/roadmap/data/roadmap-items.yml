@@ -3720,8 +3720,8 @@ items:
     status_note: "First increment implemented on the P3 branch: finding actions, field-level proposal changes, accounting profile coverage gaps, re-pinned profile drafts and a reviewed per-tenant expiry horizon in both workstations. DEC-IC-AMEND-001 is proposed and awaits owner acceptance. Synthetic evidence only."
     decision_ids:
       - DEC-IC-AMEND-001
-    pr_references: []
-    status_detail: docs/adr/036-intercompany-amendment-and-renewal-workflow.md
+    pr_references:
+      - 3870
     exit_criteria:
       - Expiring and expired-exposure findings open a pre-filled amendment draft in both workstations; nothing is saved or submitted until the operator does so, and an open proposal is reported as an advisory amendment-pending finding.
       - A pending proposal's field-level changes against its base version are listed from one shared comparer in both workstations.

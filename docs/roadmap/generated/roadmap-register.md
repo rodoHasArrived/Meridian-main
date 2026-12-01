@@ -3003,8 +3003,7 @@ W12-ICAMEND-001: in_progress; health green; evidence partial. First increment im
 ### Status References
 
 - Decisions: DEC-IC-AMEND-001
-- PR references (not inferred acceptance): none recorded
-- [Retained implementation detail and boundaries](../../adr/036-intercompany-amendment-and-renewal-workflow.md)
+- PR references (not inferred acceptance): [#3870](https://github.com/rodoHasArrived/Meridian-main/pull/3870)
 - Evidence: [docs/adr/036-intercompany-amendment-and-renewal-workflow.md](../../adr/036-intercompany-amendment-and-renewal-workflow.md)
 - Evidence: [src/Meridian.FinancialOperations/Intercompany/IntercompanyAmendmentService.cs](../../../src/Meridian.FinancialOperations/Intercompany/IntercompanyAmendmentService.cs)
 - Evidence: [src/Meridian.FinancialOperations/Intercompany/IntercompanyObligationHorizonService.cs](../../../src/Meridian.FinancialOperations/Intercompany/IntercompanyObligationHorizonService.cs)
