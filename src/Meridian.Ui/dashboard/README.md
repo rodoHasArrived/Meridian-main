@@ -62,6 +62,14 @@ the Passport editor. The Security Master exception queue links findings that nam
 (`security-master-finding-links.ts`: MA001 maturity, MA002 coupon), so "missing coupon" opens the coupon
 field ready for a governed edit (review Priority 3).
 
+## Structured credit factor drift
+
+The Accounting screen's Security Master area mounts `SecurityFactorDriftPanel`
+(`security-factor-drift-panel.tsx`, review Priority 5). Opening it reads `GET /api/security-master/factor-drift`
+and lists each StructuredCredit factor date where the terms schedule disagrees with a paydown, the current
+factor or a recorded observation, with the largest gap and a link to the record's passport. It says when the
+scan stopped at its limit, and a load failure implies no drift-free result.
+
 ## Bond correction cash-flow comparison
 
 `SecurityImpactPreview` shows `SecurityCashFlowDiff` (`security-cash-flow-diff.tsx`) for a retained impact
