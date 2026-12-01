@@ -1,5 +1,13 @@
+import { useState } from "react";
 import { DecisionReviewDialog } from "@/components/meridian/decision-review";
-import type { DecisionReviewOutcome } from "@/components/meridian/decision-review.view-model";
+import {
+  classifyDecisionFailure,
+  IDLE_DECISION_REVIEW,
+  type DecisionReviewOutcome
+} from "@/components/meridian/decision-review.view-model";
+import { approveReportTemplateDraft, rejectReportTemplateDraft, submitReportTemplateDraft } from "@/lib/api";
+import { describeApiError } from "@/lib/api-errors";
+import type { ReportingCommandStatus } from "@/screens/reporting-screen.shared-components";
 import type { DetailField } from "@/components/meridian/detail-pane.view-model";
 import type {
   ReportingTemplateLifecycleActionRow,
@@ -90,6 +98,76 @@ export function buildTemplateDecisionReceiptFields(
     { label: "Rationale", value: record.decisionRationale ?? "Not returned by the server", kind: "text" },
     { label: "Approval reference", value: record.approvalReference ?? "", kind: "code" }
   ];
+}
+
+function executeTemplateLifecycleAction(
+  template: ReportingTemplateRow,
+  action: ReportingTemplateLifecycleActionRow,
+  request: ReportTemplateDecisionRequest
+) {
+  if (action.kind === "approve") {
+    return approveReportTemplateDraft(template.templateName, template.versionNumber, request);
+  }
+  if (action.kind === "reject") {
+    return rejectReportTemplateDraft(template.templateName, template.versionNumber, request);
+  }
+  return submitReportTemplateDraft(template.templateName, template.versionNumber, request);
+}
+
+/**
+ * Owns a template decision from opening the review to its receipt. `blocked` is the screen's
+ * reason no decision may start (access scope unavailable, or another decision running);
+ * `onStatus` feeds the screen's lifecycle status line.
+ */
+export function useReportingTemplateDecision({
+  blocked,
+  onStatus
+}: {
+  blocked: boolean;
+  onStatus: (status: ReportingCommandStatus) => void;
+}) {
+  const [decision, setDecision] = useState<ReportingTemplateDecision | null>(null);
+
+  const open = (template: ReportingTemplateRow, action: ReportingTemplateLifecycleActionRow) => {
+    if (blocked || !action.isEnabled) return;
+    setDecision({ template, action, rationale: "", outcome: IDLE_DECISION_REVIEW });
+  };
+
+  const confirm = () => {
+    if (!decision || blocked || !decision.action.isEnabled || !decision.rationale.trim()) return;
+    const { template, action, rationale } = decision;
+    const settle = (outcome: DecisionReviewOutcome) => setDecision((current) =>
+      current && current.template.id === template.id && current.action.id === action.id ? { ...current, outcome } : current);
+    const status = (state: ReportingCommandStatus["state"], message: string, details: string[]) =>
+      onStatus({ id: action.id, label: "Report template lifecycle", state, message, details });
+    const fallback = `${action.label} ${template.name} failed.`;
+
+    settle({ kind: "pending" });
+    status("running", `${action.label} is running for ${template.name}.`, []);
+    void executeTemplateLifecycleAction(template, action, buildReportTemplateDecisionRequest(template, action, rationale))
+      .then((result) => {
+        const summary = `${template.name} moved to ${result.status}.`;
+        settle({ kind: "recorded", summary, receipt: buildTemplateDecisionReceiptFields(result, action) });
+        status("success", summary, [
+          `Template: ${result.definition.templateId.name}@v${result.definition.templateId.version}`,
+          `Action: ${action.label}`,
+          result.decisionRationale ? `Rationale: ${result.decisionRationale}` : `Target: ${action.targetStatus}`
+        ]);
+      })
+      .catch((error: unknown) => {
+        const display = describeApiError(error, fallback);
+        settle(classifyDecisionFailure(error, { fallback, reviewedVersion: `v${template.versionNumber}` }));
+        status("error", display.summary, display.details);
+      });
+  };
+
+  return {
+    decision,
+    open,
+    confirm,
+    setRationale: (rationale: string) => setDecision((current) => current ? { ...current, rationale } : current),
+    close: () => setDecision(null)
+  };
 }
 
 export function ReportingTemplateDecisionReview({
