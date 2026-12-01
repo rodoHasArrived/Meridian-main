@@ -145,18 +145,22 @@ internal sealed class BacktestContext(
 
     /// <summary>
     /// Removes from the engine's working orders everything the strategy cancelled since the
-    /// last call, so a cancelled order cannot fill on a later event.
+    /// last call, so a cancelled order cannot fill on a later event, and returns what was removed.
     /// </summary>
-    internal void ApplyCancellations(List<Order> workingOrders)
+    internal IReadOnlyList<Order> ApplyCancellations(List<Order> workingOrders)
     {
         if (_cancelledOrderIds.Count == 0 && _cancelledParentOrderIds.Count == 0)
-            return;
+            return [];
 
-        workingOrders.RemoveAll(o =>
-            _cancelledOrderIds.Contains(o.OrderId) ||
-            (o.ParentOrderId is { } parent && _cancelledParentOrderIds.Contains(parent)));
+        var cancelled = workingOrders
+            .Where(o => _cancelledOrderIds.Contains(o.OrderId)
+                || (o.ParentOrderId is { } parent && _cancelledParentOrderIds.Contains(parent)))
+            .ToArray();
         _cancelledOrderIds.Clear();
         _cancelledParentOrderIds.Clear();
+        if (cancelled.Length > 0)
+            workingOrders.RemoveAll(o => cancelled.Contains(o));
+        return cancelled;
     }
 
     internal IReadOnlyList<Order> DrainPendingOrders()

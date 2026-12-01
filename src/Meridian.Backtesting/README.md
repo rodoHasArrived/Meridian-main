@@ -243,7 +243,10 @@ See the [expanded objectives](../../docs/product/implementation-todo-list.md#exp
 
 `IBacktestContext.CancelOrder` and `CancelContingentOrders` stop an order whether it was placed
 during the current event or is already working in the engine: a cancelled order cannot fill on a
-later event. (Earlier, only orders the engine had not yet picked up were removed, so the unfilled
+later event. A cancellation requested while an event is being dispatched does not pre-empt the
+fills that same event produces, because the order traded during the bar before the strategy saw
+its close; one requested at day end takes effect before the next event. A strategy implementing
+`IBacktestOrderTerminationObserver` is told when a cancelled order ends. (Earlier, only orders the engine had not yet picked up were removed, so the unfilled
 remainder of a participation-capped order kept trading after the strategy cancelled it.)
 
 ### Strategy builder
