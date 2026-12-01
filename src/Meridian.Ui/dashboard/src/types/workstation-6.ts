@@ -1,3 +1,4 @@
+import type { ReportLedgerAmountBinding } from "./report-amount-proof";
 import type {
   AssetPostedJournalReceipt,
   AccountingActionAuditEvent,
@@ -741,6 +742,8 @@ export interface CapitalAccountWorkbenchInvestorAccount {
   reportOutputs: PrivateCapitalReportOutput[];
   validationIssues: AccountingConfigurationValidationIssue[];
   paymentIntentEvidence?: PrivateCapitalPaymentIntentEvidence | null;
+  /** Retained Partners' Capital amounts from the certified run; set only for callers who may open proof. */
+  certifiedCapitalAmounts?: ReportLedgerAmountBinding[] | null;
 }
 
 export interface CapitalAccountWorkbenchAllocationRule {
@@ -854,6 +857,8 @@ export interface CapitalAccountWorkbench {
   validationIssues: AccountingConfigurationValidationIssue[];
   liveCapabilities: string[];
   plannedCapabilities: string[];
+  /** The released certified run backing certifiedCapitalAmounts; absent when none or ambiguous. */
+  certifiedCapitalRunId?: string | null;
 }
 
 export interface ManualJournalEntryWorkbench {
@@ -1350,9 +1355,15 @@ export interface RunFillEntry {
 export interface RunFillSummary {
   runId: string;
   mode: StrategyRunMode;
+  /** True fill count; for a run whose rows were not retained this comes from retention metadata. */
   totalFills: number;
+  /** For a run whose rows were not retained this is the run-level total from retained metrics. */
   totalCommissions: number;
   fills: RunFillEntry[];
+  /** False when the run was size-bounded before storage and its fill rows were dropped. */
+  fillRowsRetained: boolean;
+  /** Number of fills the run actually produced, whether or not the rows were retained. */
+  retainedFillCount: number;
 }
 
 export interface CashFlowEntry {

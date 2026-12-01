@@ -111,6 +111,33 @@ public sealed partial class WorkstationEndpointsTests
     }
 
     [Fact]
+    public async Task MapWorkstationEndpoints_FillsRoute_ShouldKeepRunTotalsWhenFillRowsWereNotRetained()
+    {
+        await using var app = await CreateAppAsync(services => RegisterRunReadServices(services), currentUserPermissions: UserPermission.ViewStrategies);
+        var store = app.Services.GetRequiredService<IStrategyRepository>();
+        var untrimmed = StrategyRunDrillInTests_BuildRunWithFills("drillfills-trimmed", 4);
+        var trimmed = untrimmed with
+        {
+            Metrics = untrimmed.Metrics! with { Fills = [] },
+            OutputMetadata = new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                [StrategyRunEntry.RetainedFillCountMetadataKey] = "4"
+            }
+        };
+        await store.RecordRunAsync(trimmed);
+
+        var client = app.GetTestClient();
+        var response = await client.GetAsync("/api/workstation/runs/drillfills-trimmed/fills?symbol=MSFT");
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var doc = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync());
+        doc.RootElement.GetProperty("fillRowsRetained").GetBoolean().Should().BeFalse();
+        doc.RootElement.GetProperty("retainedFillCount").GetInt32().Should().Be(4);
+        doc.RootElement.GetProperty("totalFills").GetInt32().Should().Be(4, "a symbol filter over dropped rows must not report zero fills");
+        doc.RootElement.GetProperty("fills").GetArrayLength().Should().Be(0);
+    }
+
+    [Fact]
     public async Task MapWorkstationEndpoints_AttributionRoute_ShouldReturnSymbolBreakdown()
     {
         await using var app = await CreateAppAsync(services => RegisterRunReadServices(services), currentUserPermissions: UserPermission.ViewStrategies);

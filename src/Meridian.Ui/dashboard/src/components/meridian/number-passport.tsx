@@ -92,6 +92,20 @@ export function AmountPassportFactsView({ passport, onFollow, baseline = false }
     <PassportRecords title="Source records" regionLabel={regionLabel("Source records")} records={passport.sources} onFollow={onFollow} />
     <PassportRecords title="Evidence links" regionLabel={regionLabel("Evidence links")} records={passport.evidence} onFollow={onFollow} />
     <PassportRecords title="History" regionLabel={regionLabel("History")} records={passport.history} onFollow={onFollow} />
+    {passport.change ? <section aria-label={regionLabel("Change from prior period")}>
+      <h3 className="font-semibold">Change from prior period</h3>
+      <PassportFacts facts={[
+        ["Prior period", `${passport.change.priorStartDate} to ${passport.change.priorEndDate}`],
+        ["Prior retained value", passport.change.priorExactValue],
+        ["Change", passport.change.changeExactValue],
+        ["Basis", passport.change.basis === "retained-comparative"
+          ? "Retained comparative figure in the same certified snapshot" : passport.change.basis],
+        ["Prior close snapshot", `Version ${passport.change.closeSnapshotVersion} · ${passport.change.closeSnapshotHashSha256}`]
+      ]} />
+      <PassportRecords title="Prior-period passport" regionLabel={regionLabel("Prior-period passport")} onFollow={onFollow}
+        records={[{ kind: "prior-period", id: passport.change.priorPassport.subjectId,
+          label: "Open the prior-period figure", passport: passport.change.priorPassport }]} />
+    </section> : null}
     <PassportRecords title="Accounting decisions" regionLabel={regionLabel("Accounting decisions")} records={passport.approvals ?? []} onFollow={onFollow} />
     <PassportRecords title="Reconciliation" regionLabel={regionLabel("Reconciliation")} records={passport.reconciliations ?? []} onFollow={onFollow} />
     <section aria-label={regionLabel("Permissions")}>

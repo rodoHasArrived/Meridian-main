@@ -170,6 +170,7 @@ classDiagram
         +int AuditDrillThroughCount
         +IReadOnlyList~CapitalAccountWorkbenchAuditDrillThroughDto~ AuditDrillThroughs
         +string? CapitalAccountId
+        +string? CertifiedCapitalRunId
         +string Currency
         +int FundEventCount
         +string FundProfileId
@@ -177,13 +178,13 @@ classDiagram
         +IReadOnlyList~CapitalAccountWorkbenchInvestorAccountDto~ InvestorAccounts
         +string? InvestorId
         +Guid? LedgerBookId
-        +IReadOnlyList~string~ LiveCapabilities
     }
     class Meridian_Contracts_Ledger_CapitalAccountWorkbenchInvestorAccountDto["CapitalAccountWorkbenchInvestorAccountDto"] {
         +string AccountKey
         +string ActivityRoute
         +int ApprovalQueueCount
         +string CapitalAccountId
+        +IReadOnlyList~Meridian_Contracts_Workstation_ReportLedgerAmountBindingDto~? CertifiedCapitalAmounts
         +decimal Contributions
         +string Currency
         +decimal Distributions
@@ -191,7 +192,6 @@ classDiagram
         +IReadOnlyList~PrivateCapitalEvidenceCategoryDto~ EvidenceCategories
         +string EvidenceCategorySummary
         +int EvidenceLinkCount
-        +IReadOnlyList~string~ EvidenceLinks
     }
     class Meridian_Contracts_Ledger_CapitalAccountWorkbenchRestatementChangedLineDto["CapitalAccountWorkbenchRestatementChangedLineDto"] {
         +string CurrentValue

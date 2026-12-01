@@ -1,0 +1,47 @@
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { getSecurityCashFlowDiff, type SecurityCashFlowReceiptDiff } from "@/lib/api/security-impact-preview.api";
+import { SecurityCashFlowDiff } from "./security-cash-flow-diff";
+
+vi.mock("@/lib/api/security-impact-preview.api", () => ({ getSecurityCashFlowDiff: vi.fn() }));
+const receiptId = "a".repeat(64);
+const period = (paymentDate: string, beforeInterest: number, afterInterest: number, paid = false) => ({
+  paymentDate, accrualStart: null, accrualEnd: null, beforeInterest, afterInterest, interestDelta: afterInterest - beforeInterest,
+  beforePrincipal: 0, afterPrincipal: 0, principalDelta: 0, change: beforeInterest === afterInterest ? "Unchanged" : "Changed", paid
+}) as SecurityCashFlowReceiptDiff["periods"][number];
+const available = (): SecurityCashFlowReceiptDiff => ({
+  receiptId, status: "Available", asOf: "2026-08-01T00:00:00Z",
+  periods: [period("2026-04-01", 12500, 12500, true), period("2026-10-01", 12500, 13125), period("2027-01-01", 12500, 13125)],
+  totalInterestDelta: 1250, totalPrincipalDelta: 0, changedPeriodCount: 2
+});
+beforeEach(() => vi.resetAllMocks());
+
+describe("SecurityCashFlowDiff", () => {
+  it("shows changed payment dates with old and new interest and hides unchanged ones until asked", async () => {
+    vi.mocked(getSecurityCashFlowDiff).mockResolvedValue(available());
+    render(<SecurityCashFlowDiff receiptId={receiptId} />);
+    const table = await screen.findByRole("table", { name: "Cash flows by payment date" });
+    expect(screen.getByText(/2 of 3 payment dates change/)).toBeInTheDocument();
+    expect(within(table).getByText("2026-10-01")).toBeInTheDocument();
+    expect(within(table).getAllByText("13,125.00")).toHaveLength(2);
+    expect(within(table).getAllByText("+625.00")).toHaveLength(2);
+    expect(within(table).queryByText("2026-04-01")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByLabelText(/Show 1 unchanged payment dates/));
+    expect(within(table).getByText("2026-04-01")).toBeInTheDocument();
+    expect(within(table).getByText(/already paid/)).toBeInTheDocument();
+  });
+
+  it("states the reason and implies no change when the comparison is unavailable", async () => {
+    vi.mocked(getSecurityCashFlowDiff).mockResolvedValue({ ...available(), status: "MarketInputsDiffer", reason: "A shared index resolved to different market inputs.", periods: [], changedPeriodCount: 0 });
+    render(<SecurityCashFlowDiff receiptId={receiptId} />);
+    expect(await screen.findByText(/different market inputs\. No change is implied\./)).toBeInTheDocument();
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+  });
+
+  it("reports a load failure without implying a zero change", async () => {
+    vi.mocked(getSecurityCashFlowDiff).mockRejectedValue(new Error("boom"));
+    render(<SecurityCashFlowDiff receiptId={receiptId} />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("no change is implied");
+  });
+});

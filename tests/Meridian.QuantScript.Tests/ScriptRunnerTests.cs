@@ -14,6 +14,15 @@ public sealed class ScriptRunnerTests
 {
     // ── Helpers ───────────────────────────────────────────────────────────────
 
+    /// <summary>
+    /// Names the worker outcome in an assertion message, so a CI failure of a success or limit
+    /// assertion shows which terminal state the isolated worker actually reached.
+    /// </summary>
+    private static string Describe(ScriptRunResult result)
+        => $"the run reported RuntimeError='{result.RuntimeError}', " +
+           $"diagnostics=[{string.Join(" | ", result.RuntimeDiagnostics.Select(d => $"{d.Severity}: {d.Message}"))}], " +
+           $"compilation errors=[{string.Join(" | ", result.CompilationErrors.Select(d => d.Message))}]";
+
     private static ScriptRunner BuildRunner(
         IQuantScriptCompiler? compiler = null,
         IQuantDataContext? dataContext = null,
@@ -101,7 +110,7 @@ public sealed class ScriptRunnerTests
 
         var result = await runner.RunAsync(source, NoParams);
 
-        result.Success.Should().BeTrue();
+        result.Success.Should().BeTrue("{0}", Describe(result));
         result.ConsoleOutput.Should().Contain("hello world");
     }
 
@@ -113,7 +122,7 @@ public sealed class ScriptRunnerTests
 
         var result = await runner.RunAsync(source, NoParams);
 
-        result.Success.Should().BeTrue();
+        result.Success.Should().BeTrue("{0}", Describe(result));
         result.Metrics.Should().Contain(kv => kv.Key == "Sharpe");
     }
 
@@ -124,7 +133,7 @@ public sealed class ScriptRunnerTests
 
         var result = await runner.RunAsync("var x = 1 + 1;", NoParams);
 
-        result.Success.Should().BeTrue();
+        result.Success.Should().BeTrue("{0}", Describe(result));
         result.Elapsed.Should().BeGreaterThanOrEqualTo(TimeSpan.Zero);
         result.CompileTime.Should().BeGreaterThanOrEqualTo(TimeSpan.Zero);
     }
@@ -134,7 +143,7 @@ public sealed class ScriptRunnerTests
     {
         var runner = BuildRunner();
         var result = await runner.RunAsync("// empty", NoParams);
-        result.Success.Should().BeTrue();
+        result.Success.Should().BeTrue("{0}", Describe(result));
         result.RuntimeError.Should().BeNull();
     }
 
@@ -276,7 +285,7 @@ public sealed class ScriptRunnerTests
         var result = await runner.RunAsync("System.Threading.Thread.Sleep(25);", NoParams);
 
         result.Success.Should().BeFalse();
-        result.RuntimeError.Should().Be("Script exceeded configured elapsed-time limit.");
+        result.RuntimeError.Should().Be("Script exceeded configured elapsed-time limit.", "{0}", Describe(result));
         result.RuntimeDiagnostics.Should().ContainSingle(x => x.Severity == "RuntimeLimit");
     }
 
@@ -309,6 +318,9 @@ public sealed class ScriptRunnerTests
         result.PeakMemoryBytes.Should().BeGreaterThan(memoryLimit);
         result.RuntimeDiagnostics.Should().ContainSingle(x =>
             x.Severity == "RuntimeLimit" && x.Message.Contains("Worker-tree memory limit exceeded"));
+        result.RuntimeDiagnostics.Should().Contain(
+            x => x.Severity == "RuntimeLimit" && x.Message.Contains("baseline"),
+            "a memory-limit outcome reports the measurement that tripped it");
     }
 
     [Fact]
@@ -624,7 +636,7 @@ public sealed class ScriptRunnerTests
 
         var result = await runner.RunAsync(source, NoParams);
 
-        result.Success.Should().BeTrue();
+        result.Success.Should().BeTrue("{0}", Describe(result));
         result.ConsoleOutput.Should().Contain("Bars:");
     }
 
@@ -642,7 +654,7 @@ public sealed class ScriptRunnerTests
 
         var result = await runner.RunAsync(source, parameters);
 
-        result.Success.Should().BeTrue();
+        result.Success.Should().BeTrue("{0}", Describe(result));
         result.ConsoleOutput.Should().Contain("Lookback=50");
     }
 
@@ -665,7 +677,7 @@ public sealed class ScriptRunnerTests
 
         var result = await runner.RunAsync(source, parameters);
 
-        result.Success.Should().BeTrue();
+        result.Success.Should().BeTrue("{0}", Describe(result));
         result.ConsoleOutput.Should().Contain("ctx=SPY|2024-01-02|2024-02-03|daily");
     }
 
@@ -716,7 +728,7 @@ public sealed class ScriptRunnerTests
 
         var result = await runner.RunAsync("Print(\"ok\");", null!);
 
-        result.Success.Should().BeTrue();
+        result.Success.Should().BeTrue("{0}", Describe(result));
     }
 
     [Fact]
@@ -728,7 +740,7 @@ public sealed class ScriptRunnerTests
         var second = await runner.ContinueWithAsync("x += 1; var y = x + 1; Print(y);", first.Checkpoint!, NoParams);
 
         first.Checkpoint.Should().NotBeNull();
-        second.Success.Should().BeTrue();
+        second.Success.Should().BeTrue("{0}", Describe(second));
         second.CompilationErrors.Should().BeEmpty();
         second.CompileTime.Should().BeGreaterThanOrEqualTo(TimeSpan.Zero);
         second.ConsoleOutput.Should().Contain("43");
@@ -745,7 +757,7 @@ public sealed class ScriptRunnerTests
             first.Checkpoint!,
             NoParams);
 
-        second.Success.Should().BeTrue();
+        second.Success.Should().BeTrue("{0}", Describe(second));
         second.CompileTime.Should().Be(TimeSpan.Zero);
         second.Elapsed.Should().BeGreaterThan(second.CompileTime);
     }
@@ -764,7 +776,7 @@ public sealed class ScriptRunnerTests
         second.Checkpoint.Should().BeSameAs(first.Checkpoint);
 
         var third = await runner.ContinueWithAsync("x += 1; Print(x);", first.Checkpoint!, NoParams);
-        third.Success.Should().BeTrue();
+        third.Success.Should().BeTrue("{0}", Describe(third));
         third.ConsoleOutput.Should().Contain("42");
     }
 
@@ -800,7 +812,7 @@ public sealed class ScriptRunnerTests
         var runner = BuildRunner(plotQueue: injectedQueue);
         var result = await runner.RunAsync("Print(\"no plots\")", NoParams);
 
-        result.Success.Should().BeTrue();
+        result.Success.Should().BeTrue("{0}", Describe(result));
         result.Plots.Should().BeEmpty();
     }
 
@@ -819,9 +831,9 @@ public sealed class ScriptRunnerTests
         var first = await runner.RunAsync(emitPlotSource, NoParams);
         var second = await runner.RunAsync("Print(\"second\")", NoParams);
 
-        first.Success.Should().BeTrue();
+        first.Success.Should().BeTrue("{0}", Describe(first));
         first.Plots.Should().ContainSingle(p => p.Title == "run1");
-        second.Success.Should().BeTrue();
+        second.Success.Should().BeTrue("{0}", Describe(second));
         second.Plots.Should().BeEmpty();
     }
 
