@@ -1496,7 +1496,9 @@ describe("PortfolioScreen", () => {
       mode: "Paper",
       totalFills: 2,
       totalCommissions: 5,
-      fills: []
+      fills: [],
+      fillRowsRetained: true,
+      retainedFillCount: 2
     });
     const user = userEvent.setup();
 
@@ -1515,6 +1517,70 @@ describe("PortfolioScreen", () => {
     expect(api.getRunEquityCurve).toHaveBeenCalledWith("run-1");
     expect(api.getRunCashFlows).toHaveBeenCalledWith("run-1");
     expect(api.getRunFills).toHaveBeenCalledWith("run-1");
+  });
+
+  it("tells the operator a research run's fill rows were not retained", async () => {
+    vi.spyOn(api, "getRunAttribution").mockResolvedValue({
+      runId: "run-1",
+      mode: "Paper",
+      totalRealizedPnl: 120,
+      totalUnrealizedPnl: 80,
+      totalCommissions: 5,
+      bySymbol: []
+    });
+    vi.spyOn(api, "getRunEquityCurve").mockResolvedValue({
+      runId: "run-1",
+      initialEquity: 100000,
+      finalEquity: 101250,
+      maxDrawdown: 1250,
+      maxDrawdownPercent: 0.0125,
+      maxDrawdownRecoveryDays: 3,
+      sharpeRatio: 1.41,
+      sortinoRatio: 1.8,
+      points: [
+        { date: "2026-05-01", totalEquity: 100000, cash: 50000, dailyReturn: 0, drawdownFromPeak: 0, drawdownFromPeakPercent: 0 }
+      ]
+    });
+    vi.spyOn(api, "getRunCashFlows").mockResolvedValue({
+      runId: "run-1",
+      asOf: "2026-05-07T12:00:00Z",
+      currency: "USD",
+      totalEntries: 2,
+      totalInflows: 1500,
+      totalOutflows: 300,
+      netCashFlow: 1200,
+      entries: [],
+      ladder: {
+        asOf: "2026-05-07T12:00:00Z",
+        currency: "USD",
+        bucketDays: 7,
+        totalProjectedInflows: 1500,
+        totalProjectedOutflows: 300,
+        netPosition: 1200,
+        buckets: []
+      }
+    });
+    vi.spyOn(api, "getRunFills").mockResolvedValue({
+      runId: "run-1",
+      mode: "Backtest",
+      totalFills: 1200,
+      totalCommissions: 480,
+      fills: [],
+      fillRowsRetained: false,
+      retainedFillCount: 1200
+    });
+    const user = userEvent.setup();
+
+    await renderPortfolioScreen(<PortfolioScreen portfolio={portfolioFromTrading(trading, strategy)} trading={trading} strategy={strategy} accounting={accounting} />, {
+      initialEntries: ["/portfolio/attribution"]
+    });
+
+    await user.click(screen.getByRole("button", { name: "Load portfolio drill-in evidence for Mean Reversion" }));
+
+    const drillIn = await screen.findByLabelText("Selected run portfolio drill-in evidence");
+    const tradeEvidence = await within(drillIn).findByLabelText("Recent trade evidence");
+    expect(tradeEvidence).toHaveTextContent("Fill rows not retained for this research run (1200 fills).");
+    expect(drillIn).toHaveTextContent("Run-level commissions 480.");
   });
 
   it("charts the daily-return distribution from a multi-point drill-in equity curve", async () => {
@@ -1567,7 +1633,9 @@ describe("PortfolioScreen", () => {
       mode: "Paper",
       totalFills: 0,
       totalCommissions: 0,
-      fills: []
+      fills: [],
+      fillRowsRetained: true,
+      retainedFillCount: 0
     });
     const user = userEvent.setup();
 

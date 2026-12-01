@@ -22708,6 +22708,36 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.SecurityCashFlowDiffStatus"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.SecurityCashFlowPeriodChange"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.SecurityCashFlowPeriodDiff"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.SecurityCashFlowReceiptDiff"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.SecurityCashFlowReceiptDiffCalculator"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.SecurityClassificationSummaryDto"
     },
     {
@@ -60129,6 +60159,24 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.SecurityCashFlowPeriodDiff",
+      "target": "contract:Meridian.Contracts.Workstation.SecurityCashFlowPeriodChange"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.SecurityCashFlowReceiptDiff",
+      "target": "contract:Meridian.Contracts.Workstation.SecurityCashFlowDiffStatus"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.SecurityCashFlowReceiptDiff",
+      "target": "contract:Meridian.Contracts.Workstation.SecurityCashFlowPeriodDiff"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Workstation.SecurityIdentityDrillInDto",
       "target": "contract:Meridian.Contracts.SecurityMaster.SecurityAliasDto"
     },
@@ -74228,7 +74276,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "d470bdd28dea2926585462a6f3fa8d2a2fc81d00195dfba7c6264f889ef76e23",
+  "fingerprint": "4b87270997b9c698aa75c4b37af1fd526d3d2fda02fd0a53e405d0aab343419a",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -96986,6 +97034,36 @@
       "label": "Meridian.Contracts.Workstation.SecurityAffectedLedgerBooksResult"
     },
     {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.Workstation.SecurityCashFlowDiffStatus",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.SecurityCashFlowDiffStatus"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.Workstation.SecurityCashFlowPeriodChange",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.SecurityCashFlowPeriodChange"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Workstation.SecurityCashFlowPeriodDiff",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.SecurityCashFlowPeriodDiff"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Workstation.SecurityCashFlowReceiptDiff",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.SecurityCashFlowReceiptDiff"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.Workstation.SecurityCashFlowReceiptDiffCalculator",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.SecurityCashFlowReceiptDiffCalculator"
+    },
+    {
       "classification": "dto",
       "id": "contract:Meridian.Contracts.Workstation.SecurityClassificationSummaryDto",
       "kind": "contract-type",
@@ -109201,11 +109279,11 @@
     }
   ],
   "summary": {
-    "contract_references": 4530,
-    "contract_set_memberships": 5998,
-    "edges": 12331,
+    "contract_references": 4533,
+    "contract_set_memberships": 6003,
+    "edges": 12339,
     "foreign_keys": 225,
     "logical_references": 6,
-    "nodes": 6084
+    "nodes": 6089
   }
 }

@@ -48,6 +48,13 @@ tenant/company scope, exact revision and canonical version, previous and propose
 coverage with an explicit `Complete`/`Partial`/`Unavailable` completeness, periods, report impact,
 optional before/after calculation receipts and typed issues. Approve and publish requests accept an
 optional `ImpactReceiptId`; omitted requests keep their previous JSON shape.
+`SecurityCashFlowReceiptDiffCalculator.Compare` (Security Master review Priority 4, C3) turns a
+retained bond receipt's Before and After calculations into a per-payment-date
+`SecurityCashFlowReceiptDiff`: old and new interest and principal, their deltas, the change
+(`Unchanged`/`Changed`/`Added`/`Removed`) and whether the date was already paid at the receipt's
+economic date. It is pure and derived on read, so the receipt's digest is unchanged. A missing or
+blocked side, differing market inputs or a non-bond class return a status and reason with no periods,
+so no zero delta is implied.
 `ISecurityMasterCashFlowService.EvaluateProjectionAsync` evaluates selected terms against one frozen
 source without retaining calculation evidence. These contracts add no posting authority.
 

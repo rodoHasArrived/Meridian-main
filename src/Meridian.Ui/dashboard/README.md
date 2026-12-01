@@ -62,6 +62,15 @@ the Passport editor. The Security Master exception queue links findings that nam
 (`security-master-finding-links.ts`: MA001 maturity, MA002 coupon), so "missing coupon" opens the coupon
 field ready for a governed edit (review Priority 3).
 
+## Bond correction cash-flow comparison
+
+`SecurityImpactPreview` shows `SecurityCashFlowDiff` (`security-cash-flow-diff.tsx`) for a retained impact
+receipt (review Priority 4, C3). It reads `GET /api/security-master/impact-previews/{receiptId}/cash-flow-diff`
+and lists each changed payment date with its accrual window, old and new interest, and interest and
+principal change; unchanged dates are hidden behind a toggle, and dates already paid at the receipt's
+economic date are marked. When the server reports the comparison unavailable (a non-bond, a missing or
+blocked calculation, or differing market inputs) the panel shows its reason and implies no change.
+
 ## Governed security creation
 
 `SecurityCreateDraftPanel` (`security-create-draft.tsx` with its pure view-model) stages a new security as a
