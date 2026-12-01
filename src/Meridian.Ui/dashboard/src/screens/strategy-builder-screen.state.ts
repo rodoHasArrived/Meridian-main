@@ -13,6 +13,7 @@ import {
   validateStrategyBuilderDefinition
 } from "@/lib/api";
 import { isAbortError } from "@/lib/api-errors";
+import { utcToday } from "@/lib/local-date";
 import type {
   StrategyBuilderBacktestResponse,
   StrategyBuilderCatalog,
@@ -24,6 +25,7 @@ import type {
 import { DISCARD_CHANGES_PROMPT, NO_EXPRESSION_FOCUS_HINT } from "@/screens/strategy-builder-screen.copy";
 import {
   buildBacktestRequest,
+  buildInstrumentCards,
   buildSaveRequest,
   createBacktestForm,
   createBlankDefinition,
@@ -35,6 +37,7 @@ import {
   groupDiagnostics,
   insertAtCursor,
   isDefinitionDirty,
+  isSecurityMasterUnavailable,
   normalizeDefinition,
   setDefinitionValue,
   summarizeValidation,
@@ -194,6 +197,8 @@ export function useStrategyBuilder() {
     () => groupDiagnostics(definition, validation?.diagnostics ?? []),
     [definition, validation]
   );
+  const instrumentCards = useMemo(() => buildInstrumentCards(definition, validation, utcToday()), [definition, validation]);
+  const securityMasterUnavailable = isSecurityMasterUnavailable(validation);
 
   // --- Editing ---
 
@@ -213,19 +218,28 @@ export function useStrategyBuilder() {
     setFocusedExpression(path);
   }, []);
 
-  const insertVocabulary = useCallback((entry: VocabularyEntry) => {
+  /** Writes at the cursor of the expression field last worked in; `compose` sees the text before the cursor. */
+  const insertIntoExpression = useCallback((compose: (before: string) => string) => {
     const focus = expressionFocus.current;
     const current = focus ? getDefinitionValue(definition, focus.path) : undefined;
     if (!focus || typeof current !== "string") {
       setNotice({ tone: "info", text: NO_EXPRESSION_FOCUS_HINT });
       return;
     }
-    const insert = vocabularyInsertText(entry, current.slice(0, focus.start), aliases);
+    const insert = compose(current.slice(0, focus.start));
     const next = insertAtCursor(current, focus.start, focus.end, insert);
     setDefinition((value) => setDefinitionValue(value, focus.path, next.text));
     expressionFocus.current = { path: focus.path, start: next.caret, end: next.caret };
     setPendingCaret({ path: focus.path, caret: next.caret });
-  }, [aliases, definition]);
+  }, [definition]);
+
+  const insertVocabulary = useCallback(
+    (entry: VocabularyEntry) => insertIntoExpression((before) => vocabularyInsertText(entry, before, aliases)),
+    [aliases, insertIntoExpression]
+  );
+
+  /** Inserts complete text such as `A.dividend_rate` from an instrument's reference card. */
+  const insertExpressionText = useCallback((text: string) => insertIntoExpression(() => text), [insertIntoExpression]);
 
   useEffect(() => {
     if (!pendingCaret) return;
@@ -410,13 +424,13 @@ export function useStrategyBuilder() {
   return {
     definition, dirty, identity, origin, aliases, fingerprint,
     catalog, catalogError, examples, examplesError, saved, savedError,
-    summary, diagnostics,
+    summary, diagnostics, instrumentCards, securityMasterUnavailable,
     busy, notice, conflict,
     backtestForm, backtestFormErrors, backtestError,
     backtestResult: backtest?.response ?? null,
     backtestStale: backtest !== null && backtest.fingerprint !== fingerprint,
     focusedExpression,
-    setField, editStructure, noteExpressionFocus, insertVocabulary,
+    setField, editStructure, noteExpressionFocus, insertVocabulary, insertExpressionText,
     newBlank, loadExample, applyDefinition, importDefinition, confirmDiscard,
     openSaved, save, reloadLatest, dismissConflict, removeSaved, refreshSaved,
     updateBacktestForm, runBacktest,

@@ -17,7 +17,8 @@ import {
   removeMapEntry,
   renameMapEntry,
   setMapEntryValue,
-  type GroupedDiagnostics
+  type GroupedDiagnostics,
+  type InstrumentCardModel
 } from "@/screens/strategy-builder-screen.view-model";
 
 export interface BuilderEditorContextValue {
@@ -27,6 +28,12 @@ export interface BuilderEditorContextValue {
   setField: (path: string, value: unknown) => void;
   editStructure: (update: (current: StrategyDefinition) => StrategyDefinition) => void;
   noteExpressionFocus: (path: string, start: number, end: number) => void;
+  /** Inserts complete text at the cursor of the expression field last worked in. */
+  insertExpressionText: (text: string) => void;
+  /** Security Master card per instrument, by index; null where nothing current is known. */
+  instrumentCards: ReadonlyArray<InstrumentCardModel | null>;
+  /** The service reported that no Security Master is configured. */
+  securityMasterUnavailable: boolean;
 }
 
 const BuilderEditorContext = createContext<BuilderEditorContextValue | null>(null);
@@ -65,7 +72,7 @@ export function FieldDiagnostics({ path, className }: { path: string; className?
   );
 }
 
-interface FieldFrameProps {
+export interface FieldFrameProps {
   path: string;
   label: string;
   /** Names the row for assistive technology, e.g. "Series 2"; the accessible name becomes "Series 2 name". */
@@ -75,7 +82,7 @@ interface FieldFrameProps {
   children: (control: { id: string; ariaLabel: string | undefined; describedBy: string | undefined; invalid: boolean }) => ReactNode;
 }
 
-function FieldFrame({ path, label, context, hint, className, children }: FieldFrameProps) {
+export function FieldFrame({ path, label, context, hint, className, children }: FieldFrameProps) {
   const findings = useFindings(path);
   const id = fieldDomId(path);
   const hintId = `${id}-hint`;
@@ -106,7 +113,7 @@ interface FieldProps {
   placeholder?: string;
 }
 
-function readText(definition: StrategyDefinition, path: string): string {
+export function readText(definition: StrategyDefinition, path: string): string {
   const value = getDefinitionValue(definition, path);
   return typeof value === "string" ? value : "";
 }

@@ -2,6 +2,7 @@
 // paths the validator reports, diagnostic placement, JSON import, request building and result
 // formatting. Nothing here touches React, the DOM or the network.
 import { isApiError } from "@/lib/api-errors";
+import type { SecurityMasterEntry } from "@/types";
 import { formatCount, formatDecimal, formatNumber, formatRatioAsPercent, pluralizeCount, VALUE_STATE_LABELS } from "@/lib/format";
 import type { ChartAccessibleData } from "@/components/charts/chart-a11y";
 import type {
@@ -10,6 +11,7 @@ import type {
   StrategyBuilderBacktestSummary,
   StrategyBuilderCashEvent,
   StrategyBuilderCatalog,
+  StrategyBuilderCorporateActionSource,
   StrategyBuilderEquityPoint,
   StrategyBuilderJournalAction,
   StrategyBuilderJournalDay,
@@ -22,6 +24,8 @@ import type {
   StrategyExitCondition,
   StrategyHalt,
   StrategyInstrument,
+  StrategyInstrumentCard,
+  StrategyInstrumentStatus,
   StrategyLegSide,
   StrategyOrderSettings,
   StrategyOrderType,
@@ -662,7 +666,7 @@ export function fieldDomId(path: string): string {
 
 // --- Vocabulary ---
 
-export type VocabularyKind = "function" | "field" | "variable" | "operator";
+export type VocabularyKind = "function" | "field" | "reference" | "variable" | "operator";
 
 export interface VocabularyEntry {
   id: string;
@@ -676,8 +680,13 @@ export interface VocabularyEntry {
 export interface VocabularyGroup {
   id: string;
   title: string;
+  /** A caveat that applies to every entry in the group. */
+  note?: string;
   entries: VocabularyEntry[];
 }
+
+export const REFERENCE_DATA_NOTE =
+  "Read from the Security Master. Each exists only for an instrument that has it on record; a constant typed on the instrument with the same name overrides it.";
 
 /** Functions grouped by category (in catalog order), then fields, variables and operators; filtered by `query`. */
 export function buildVocabularyGroups(catalog: StrategyBuilderCatalog | null, query: string): VocabularyGroup[] {
@@ -701,15 +710,17 @@ export function buildVocabularyGroups(catalog: StrategyBuilderCatalog | null, qu
     groups.push({ id: `functions:${category}`, title: `${category} functions`, entries });
   }
 
-  const terms: Array<[VocabularyKind, string, StrategyBuilderCatalog["fields"], (name: string) => string]> = [
+  const terms: Array<[VocabularyKind, string, StrategyBuilderCatalog["fields"], (name: string) => string, string?]> = [
     ["field", "Fields", catalog.fields ?? [], (name) => `Alias.${name}`],
+    ["reference", "Reference data", catalog.referenceFields ?? [], (name) => `Alias.${name}`, REFERENCE_DATA_NOTE],
     ["variable", "Variables", catalog.variables ?? [], (name) => name],
     ["operator", "Operators", catalog.operators ?? [], (name) => name]
   ];
-  for (const [kind, title, items, signature] of terms) {
+  for (const [kind, title, items, signature, note] of terms) {
     groups.push({
       id: `${kind}s`,
       title,
+      ...(note ? { note } : {}),
       entries: items
         .filter((item) => matches(item.name, item.description, title))
         .map((item) => ({ id: `${kind}:${item.name}`, kind, name: item.name, signature: signature(item.name), description: item.description, seriesOnly: false }))
@@ -740,7 +751,8 @@ export function vocabularyInsertText(entry: Pick<VocabularyEntry, "kind" | "name
   switch (entry.kind) {
     case "function":
       return `${entry.name}(`;
-    case "field": {
+    case "field":
+    case "reference": {
       if (/[A-Za-z0-9_]$/.test(before)) return `.${entry.name}`;
       if (before.endsWith(".")) return entry.name;
       return aliases.length > 0 ? `${aliases[0]}.${entry.name}` : `.${entry.name}`;
@@ -806,6 +818,42 @@ export interface BacktestForm {
   commissionPerShare: string;
   commissionMinimum: string;
   cashEvents: CashEventDraft[];
+  corporateActions: StrategyBuilderCorporateActionSource;
+  requireSecurityMaster: boolean;
+}
+
+export const CORPORATE_ACTION_OPTIONS: ReadonlyArray<{ value: StrategyBuilderCorporateActionSource; label: string; hint: string }> = [
+  {
+    value: "SecurityMaster",
+    label: "Security Master",
+    hint: "Unadjusted prices, with the confirmed dividends and splits on record applied. Cash events below are added on top."
+  },
+  {
+    value: "CashEventsOnly",
+    label: "Cash events only",
+    hint: "Unadjusted prices, with only the cash events entered below. Nothing is taken from the Security Master."
+  },
+  {
+    value: "AdjustedPrices",
+    label: "Adjusted prices",
+    hint: "Back-adjusted prices. No cash is credited, so cash events cannot be used."
+  }
+];
+
+/** Whether the chosen source accepts cash events; the service refuses them with adjusted prices. */
+export function cashEventsAllowed(source: StrategyBuilderCorporateActionSource): boolean {
+  return source !== "AdjustedPrices";
+}
+
+export function cashEventsDescription(source: StrategyBuilderCorporateActionSource): string {
+  switch (source) {
+    case "SecurityMaster":
+      return "Optional additions on top of the dividends and splits the Security Master supplies. Do not repeat a dividend that is already on record.";
+    case "CashEventsOnly":
+      return "The only cash credited in this run: dividends or other cash paid per share held.";
+    default:
+      return "Not used with adjusted prices: the price history already reflects distributions, so crediting cash would count them twice. Rows entered here are kept but not sent.";
+  }
 }
 
 /** Starts from the service's defaults so the operator sees the assumptions the run will use. */
@@ -818,7 +866,9 @@ export function createBacktestForm(): BacktestForm {
     slippageBasisPoints: "5",
     commissionPerShare: "0.005",
     commissionMinimum: "1",
-    cashEvents: []
+    cashEvents: [],
+    corporateActions: "SecurityMaster",
+    requireSecurityMaster: false
   };
 }
 
@@ -871,7 +921,8 @@ export function buildBacktestRequest(definition: StrategyDefinition, form: Backt
   const commissionMinimum = numeric("commissionMinimum", "the minimum commission", nonNegative("Minimum commission"));
 
   const cashEvents: StrategyBuilderCashEvent[] = [];
-  form.cashEvents.forEach((draft, index) => {
+  // With adjusted prices the rows are neither checked nor sent; the service would refuse them.
+  (cashEventsAllowed(form.corporateActions) ? form.cashEvents : []).forEach((draft, index) => {
     const symbol = draft.symbol.trim();
     const date = draft.date.trim();
     if (!symbol && !date && !draft.cashPerShare.trim()) return;
@@ -894,6 +945,8 @@ export function buildBacktestRequest(definition: StrategyDefinition, form: Backt
       slippageBasisPoints,
       commissionPerShare,
       commissionMinimum,
+      corporateActions: form.corporateActions,
+      ...(form.requireSecurityMaster ? { requireSecurityMaster: true } : {}),
       ...(cashEvents.length > 0 ? { cashEvents } : {})
     }
   };
@@ -1054,6 +1107,231 @@ export function buildEquityChart(equity: readonly StrategyBuilderEquityPoint[] |
       rows: sampled.map((point) => [point.date, amountText(point.equity)])
     }
   };
+}
+
+// --- Security Master ---
+
+const INSTRUMENT_STATUS: Record<StrategyInstrumentStatus, { label: string; severity: "ready" | "review" | "blocked" | "info" }> = {
+  Resolved: { label: "Resolved", severity: "ready" },
+  Inactive: { label: "Inactive", severity: "review" },
+  NotFound: { label: "Not found", severity: "blocked" },
+  Unavailable: { label: "Security Master unavailable", severity: "info" }
+};
+
+export function instrumentStatusPresentation(status: StrategyInstrumentStatus | string) {
+  return INSTRUMENT_STATUS[status as StrategyInstrumentStatus] ?? { label: String(status), severity: "info" as const };
+}
+
+/** True only when the service said so; an older response that omits the flag is "unknown", not "unavailable". */
+export function isSecurityMasterUnavailable(validation: StrategyBuilderValidation | null): boolean {
+  return validation?.securityMasterAvailable === false;
+}
+
+export interface RecordedValueModel {
+  name: string;
+  value: string;
+  /** `A.dividend_rate`; null while the instrument has no alias to read it through. */
+  insertText: string | null;
+  /** The constant typed on the instrument under the same name, which overrides the recorded value. */
+  typedValue: string | null;
+  typedDiffers: boolean;
+}
+
+export interface RecordedDateModel {
+  name: string;
+  date: string;
+  /** `A.days_to_call`; null while the instrument has no alias. */
+  insertText: string | null;
+}
+
+export interface DividendHistoryModel {
+  count: number;
+  lastExDate: string;
+  lastAmount: string;
+  /** Sum of amounts with an ex-date in the 365 days up to `today`; a display aid computed here, not by the engine. */
+  trailingYearTotal: string;
+  trailingYearCount: number;
+}
+
+export interface InstrumentCardModel {
+  /** Index of the instrument in the definition. */
+  index: number;
+  alias: string;
+  symbol: string;
+  status: { label: string; severity: "ready" | "review" | "blocked" | "info" };
+  displayName: string | null;
+  facts: Array<{ label: string; value: string }>;
+  identifiers: Array<{ kind: string; value: string }>;
+  values: RecordedValueModel[];
+  dates: RecordedDateModel[];
+  dividends: DividendHistoryModel | null;
+  unsupportedActions: string[];
+}
+
+function sameText(left: string, right: string): boolean {
+  return left.trim().toLowerCase() === right.trim().toLowerCase();
+}
+
+function referenceValueText(value: number): string {
+  return formatNumber(value, { maximumFractionDigits: 6 });
+}
+
+function daysBefore(day: string, days: number): string {
+  const date = new Date(`${day}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() - days);
+  return date.toISOString().slice(0, 10);
+}
+
+/** `today` is yyyy-MM-dd. Distributions dated after it are announced, not paid, and are left out of the trailing total. */
+export function summarizeDistributions(distributions: StrategyInstrumentCard["distributions"] | null | undefined, today: string): DividendHistoryModel | null {
+  const sorted = [...(distributions ?? [])]
+    .filter((item) => ISO_DATE.test(item.exDate) && Number.isFinite(item.amountPerShare))
+    .sort((left, right) => left.exDate.localeCompare(right.exDate));
+  if (sorted.length === 0) return null;
+  const last = sorted[sorted.length - 1];
+  const from = daysBefore(today, 365);
+  const trailing = sorted.filter((item) => item.exDate > from && item.exDate <= today);
+  return {
+    count: sorted.length,
+    lastExDate: last.exDate,
+    lastAmount: referenceValueText(last.amountPerShare),
+    trailingYearTotal: referenceValueText(trailing.reduce((total, item) => total + item.amountPerShare, 0)),
+    trailingYearCount: trailing.length
+  };
+}
+
+/**
+ * Cards for the instruments in the editor, from the latest validation. A card is matched by
+ * position and kept only while its alias and symbol still match what is typed, so a card never
+ * describes a symbol the operator has since changed. Returns one entry per instrument; null where
+ * nothing current is known.
+ */
+export function buildInstrumentCards(
+  definition: StrategyDefinition,
+  validation: StrategyBuilderValidation | null,
+  today: string
+): Array<InstrumentCardModel | null> {
+  const cards = validation?.instruments ?? null;
+  return definition.instruments.map((instrument, index) => {
+    const card = cards?.[index];
+    if (!card || !sameText(card.symbol ?? "", instrument.symbol) || (card.alias ?? "").trim() !== instrument.alias.trim()) return null;
+    const alias = instrument.alias.trim();
+    const typed = instrument.constants ?? {};
+    const facts: Array<[string, string | null | undefined]> = [
+      ["Asset class", [card.assetClass, card.classification].filter(Boolean).join(" · ") || null],
+      ["Currency", card.currency],
+      ["Issuer", card.issuer],
+      ["Exchange", card.exchange],
+      ["Country", card.country],
+      ["Credit rating", card.creditRating],
+      ["Dividends", [card.dividendType, card.dividendFrequency].filter(Boolean).join(" · ") || null]
+    ];
+    return {
+      index,
+      alias,
+      symbol: card.symbol,
+      status: instrumentStatusPresentation(card.status),
+      displayName: card.displayName?.trim() || null,
+      facts: facts.filter((fact): fact is [string, string] => Boolean(fact[1]?.trim())).map(([label, value]) => ({ label, value })),
+      identifiers: (card.identifiers ?? []).filter((identifier) => identifier.value),
+      values: Object.entries(card.referenceConstants ?? {}).map(([name, value]) => ({
+        name,
+        value: referenceValueText(value),
+        insertText: alias ? `${alias}.${name}` : null,
+        typedValue: name in typed ? referenceValueText(typed[name]) : null,
+        typedDiffers: name in typed && typed[name] !== value
+      })),
+      dates: Object.entries(card.referenceDates ?? {}).map(([name, date]) => ({
+        name,
+        date,
+        insertText: alias ? `${alias}.days_to_${name}` : null
+      })),
+      dividends: summarizeDistributions(card.distributions, today),
+      unsupportedActions: card.unsupportedActions ?? []
+    };
+  });
+}
+
+export interface InstrumentStatusLine {
+  id: string;
+  alias: string;
+  symbol: string;
+  label: string;
+  severity: "ready" | "review" | "blocked" | "info";
+}
+
+/** Status of each instrument as the service saw it for a backtest. Empty when the response does not say. */
+export function buildInstrumentStatusLines(validation: StrategyBuilderValidation | null | undefined): InstrumentStatusLine[] {
+  return (validation?.instruments ?? []).map((card, index) => ({
+    id: `${index}:${card.alias}`,
+    alias: card.alias,
+    symbol: card.symbol,
+    ...instrumentStatusPresentation(card.status)
+  }));
+}
+
+export interface SecuritySearchOption {
+  securityId: string;
+  symbol: string;
+  /** Kind of identifier `symbol` is, when it is not a ticker (so the operator can judge it). */
+  symbolKind: string | null;
+  displayName: string;
+  detail: string;
+}
+
+/**
+ * Search hits that can fill a symbol. The ticker is preferred: the one the query matched, else the
+ * primary identifier. A hit with no identifier at all cannot fill anything and is dropped.
+ */
+export function buildSecuritySearchOptions(entries: readonly SecurityMasterEntry[] | null | undefined): SecuritySearchOption[] {
+  const seen = new Set<string>();
+  const options: SecuritySearchOption[] = [];
+  for (const entry of entries ?? []) {
+    const classification = entry.classification;
+    const matchedTicker = classification?.matchedIdentifierKind === "Ticker" ? classification.matchedIdentifierValue : null;
+    const symbol = (matchedTicker ?? classification?.primaryIdentifierValue ?? "").trim();
+    if (!symbol || seen.has(entry.securityId)) continue;
+    seen.add(entry.securityId);
+    const kind = matchedTicker ? "Ticker" : classification?.primaryIdentifierKind ?? null;
+    options.push({
+      securityId: entry.securityId,
+      symbol,
+      symbolKind: kind && kind !== "Ticker" ? kind : null,
+      displayName: entry.displayName,
+      detail: [classification?.assetClass, entry.economicDefinition?.currency, entry.status !== "Active" ? entry.status : null]
+        .filter(Boolean)
+        .join(" · ")
+    });
+  }
+  return options;
+}
+
+/** The first unused single letter (A, B, ...), then `I27`, `I28`, ... */
+export function suggestAlias(definition: StrategyDefinition): string {
+  const used = new Set(definition.instruments.map((instrument) => instrument.alias.trim().toUpperCase()));
+  for (let code = 65; code <= 90; code += 1) {
+    const letter = String.fromCharCode(code);
+    if (!used.has(letter)) return letter;
+  }
+  let counter = definition.instruments.length + 1;
+  while (used.has(`I${counter}`)) counter += 1;
+  return `I${counter}`;
+}
+
+export interface SecuritySearchFailure {
+  /** True when retrying cannot help (not signed in, or no permission): stop searching for this visit. */
+  permanent: boolean;
+  message: string;
+}
+
+export function describeSecuritySearchFailure(error: unknown): SecuritySearchFailure {
+  if (isApiError(error) && (error.status === 401 || error.status === 403)) {
+    return {
+      permanent: true,
+      message: "Security Master search is not available with your permissions. Type the symbol instead; it is still checked when the definition is validated."
+    };
+  }
+  return { permanent: false, message: "Security Master search is unavailable right now. Type the symbol instead." };
 }
 
 // --- Errors ---

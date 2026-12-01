@@ -107,9 +107,47 @@ export interface StrategyDefinitionDiagnostic {
   message: string;
 }
 
+export type StrategyInstrumentStatus = "Resolved" | "Inactive" | "NotFound" | "Unavailable";
+
+export interface StrategyInstrumentDistribution {
+  /** yyyy-MM-dd */
+  exDate: string;
+  amountPerShare: number;
+}
+
+/** What the Security Master holds for one declared instrument. Response-only: never sent back. */
+export interface StrategyInstrumentCard {
+  alias: string;
+  symbol: string;
+  status: StrategyInstrumentStatus;
+  /** Recorded values, read in expressions as `Alias.name`. */
+  referenceConstants: Record<string, number>;
+  /** Recorded dates (yyyy-MM-dd), read in expressions as `Alias.days_to_name`. */
+  referenceDates: Record<string, string>;
+  distributions: StrategyInstrumentDistribution[];
+  /** Corporate actions on record that the engine cannot apply. */
+  unsupportedActions: string[];
+  securityId: string | null;
+  displayName: string | null;
+  assetClass: string | null;
+  classification: string | null;
+  currency: string | null;
+  issuer: string | null;
+  exchange: string | null;
+  country: string | null;
+  dividendType: string | null;
+  dividendFrequency: string | null;
+  creditRating: string | null;
+  identifiers: { kind: string; value: string }[];
+}
+
 export interface StrategyBuilderValidation {
   isRunnable: boolean;
   diagnostics: StrategyDefinitionDiagnostic[];
+  /** False when no Security Master is configured: instruments are unchecked and carry no recorded terms. */
+  securityMasterAvailable?: boolean;
+  /** One per declared instrument, in declaration order; null or absent means unknown. */
+  instruments?: StrategyInstrumentCard[] | null;
 }
 
 export interface StrategyBuilderFunctionParameter {
@@ -139,6 +177,8 @@ export interface StrategyBuilderCatalog {
   fields: StrategyBuilderCatalogTerm[];
   variables: StrategyBuilderCatalogTerm[];
   operators: StrategyBuilderCatalogTerm[];
+  /** Read as `Alias.name`; each exists only for instruments that have it on record. */
+  referenceFields?: StrategyBuilderCatalogTerm[];
 }
 
 export interface StrategyBuilderExample {
@@ -187,6 +227,13 @@ export interface StrategyBuilderCashEvent {
   cashPerShare: number;
 }
 
+/**
+ * `SecurityMaster`: unadjusted prices with the Security Master's confirmed dividends and splits,
+ * plus any cash events supplied. `CashEventsOnly`: unadjusted prices with only the request's cash
+ * events. `AdjustedPrices`: back-adjusted prices, no cash credited; cash events are refused.
+ */
+export type StrategyBuilderCorporateActionSource = "SecurityMaster" | "CashEventsOnly" | "AdjustedPrices";
+
 export interface StrategyBuilderBacktestRequest {
   definition: StrategyDefinition;
   /** yyyy-MM-dd, inclusive. */
@@ -200,6 +247,10 @@ export interface StrategyBuilderBacktestRequest {
   commissionPerShare?: number;
   commissionMinimum?: number;
   cashEvents?: StrategyBuilderCashEvent[];
+  /** Defaults to `SecurityMaster` on the server. */
+  corporateActions?: StrategyBuilderCorporateActionSource;
+  /** Refuse the run unless every instrument resolves in the Security Master. */
+  requireSecurityMaster?: boolean;
 }
 
 export interface StrategyBuilderBacktestSummary {
