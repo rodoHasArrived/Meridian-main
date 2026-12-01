@@ -18,7 +18,7 @@ This is a source inventory of public DTOs and related contract objects. Database
 | `enum` | 549 |
 | `event` | 7 |
 | `payload` | 64 |
-| `record` | 587 |
+| `record` | 588 |
 | `record_struct` | 10 |
 | `request` | 253 |
 | `response` | 93 |

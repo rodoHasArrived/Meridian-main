@@ -1,3 +1,4 @@
+using System.Globalization;
 using Meridian.Contracts.Workstation;
 using Meridian.Strategies.Services;
 
@@ -168,6 +169,11 @@ public sealed class StrategyRunComparisonService
         var targetStrategyVersion = ResolveStrategyVersion(targetDetail.Parameters);
         var compatibilityWarnings = BuildDiffWarnings(baseDetail, targetDetail, baseCompleteness, targetCompleteness)
             .ToList();
+        var assumptionChanges = BuildAssumptionChanges(baseDetail.ExecutionAssumptions, targetDetail.ExecutionAssumptions);
+        var assumptionWarning = DescribeAssumptionDifference(
+            baseDetail.ExecutionAssumptions, targetDetail.ExecutionAssumptions, assumptionChanges);
+        if (assumptionWarning is not null)
+            compatibilityWarnings.Add(assumptionWarning);
         if (!string.Equals(baseStrategyVersion, targetStrategyVersion, StringComparison.Ordinal))
         {
             compatibilityWarnings.Add(
@@ -196,7 +202,80 @@ public sealed class StrategyRunComparisonService
             BaseStrategyVersion: baseStrategyVersion,
             TargetStrategyVersion: targetStrategyVersion,
             LineageRelation: ResolveLineageRelation(baseDetail, targetDetail),
-            CompatibilityLevel: ResolveCompatibilityLevel(baseDetail, targetDetail, baseCompleteness, targetCompleteness));
+            CompatibilityLevel: ResolveCompatibilityLevel(baseDetail, targetDetail, baseCompleteness, targetCompleteness))
+        {
+            AssumptionChanges = assumptionChanges
+        };
+    }
+
+    /// <summary>
+    /// Lists the execution-assumption settings that differ. Returns null when either run has no
+    /// assumptions, because a difference can then be neither shown nor ruled out.
+    /// </summary>
+    internal static IReadOnlyList<ExecutionAssumptionChange>? BuildAssumptionChanges(
+        StrategyRunExecutionAssumptionsDto? baseline,
+        StrategyRunExecutionAssumptionsDto? target)
+    {
+        if (baseline is null || target is null)
+            return null;
+
+        var baseFields = DescribeAssumptions(baseline);
+        var targetFields = DescribeAssumptions(target);
+        var changes = new List<ExecutionAssumptionChange>();
+        for (var i = 0; i < baseFields.Length; i++)
+        {
+            var (key, label, baseValue) = baseFields[i];
+            var targetValue = targetFields[i].Value;
+            if (!string.Equals(baseValue, targetValue, StringComparison.Ordinal))
+                changes.Add(new ExecutionAssumptionChange(key, label, baseValue, targetValue));
+        }
+
+        return changes;
+    }
+
+    internal static string? DescribeAssumptionDifference(
+        StrategyRunExecutionAssumptionsDto? baseline,
+        StrategyRunExecutionAssumptionsDto? target,
+        IReadOnlyList<ExecutionAssumptionChange>? changes)
+    {
+        if (baseline is null && target is null)
+            return "Neither run recorded cost and fill assumptions; results may differ for reasons this diff cannot show.";
+        if (baseline is null || target is null)
+            return $"The {(baseline is null ? "base" : "target")} run has no recorded cost and fill assumptions; results may differ for reasons this diff cannot show.";
+        if (changes is not { Count: > 0 })
+            return null;
+
+        var named = string.Join(", ", changes.Take(3).Select(static change =>
+            $"{change.Label.ToLowerInvariant()} {change.BaseValue} → {change.TargetValue}"));
+        var more = changes.Count > 3 ? $" and {changes.Count - 3} more" : string.Empty;
+        return $"Runs used different cost and fill assumptions ({named}{more}); part of the result difference comes from these settings, not the strategy.";
+    }
+
+    private static (string Key, string Label, string Value)[] DescribeAssumptions(StrategyRunExecutionAssumptionsDto a)
+    {
+        static string Number(decimal value) => value.ToString("0.############", CultureInfo.InvariantCulture);
+        static string Double(double value) => value.ToString("0.############", CultureInfo.InvariantCulture);
+
+        return
+        [
+            ("commissionKind", "Commission type", a.CommissionKind),
+            ("commissionRate", "Commission rate", Number(a.CommissionRate)),
+            ("commissionMinimum", "Commission minimum", Number(a.CommissionMinimum)),
+            ("commissionMaximum", "Commission maximum", a.CommissionMaximum is { } maximum ? Number(maximum) : "Uncapped"),
+            ("slippageBasisPoints", "Slippage", $"{Number(a.SlippageBasisPoints)} bps"),
+            ("fillTiming", "Fill timing", a.FillTiming),
+            ("fillConservatism", "Limit and stop fills", a.FillConservatism),
+            ("executionModel", "Fill model", a.ExecutionModel),
+            ("maxParticipationRate", "Volume cap", a.MaxParticipationRate > 0 ? Number(a.MaxParticipationRate) : "None"),
+            ("marketImpactCoefficient", "Market impact coefficient", Number(a.MarketImpactCoefficient)),
+            ("adjustForCorporateActions", "Corporate actions", a.AdjustForCorporateActions ? "Adjusted" : "Raw prices"),
+            ("delistingPolicy", "Delisting policy", a.DelistingPolicy),
+            ("delistingHaircutPercent", "Delisting haircut", $"{Number(a.DelistingHaircutPercent)}%"),
+            ("delistingGraceDays", "Delisting grace days", a.DelistingGraceDays.ToString(CultureInfo.InvariantCulture)),
+            ("riskFreeRate", "Risk-free rate", Double(a.RiskFreeRate)),
+            ("annualMarginRate", "Margin rate", Double(a.AnnualMarginRate)),
+            ("annualShortRebateRate", "Short rebate rate", Double(a.AnnualShortRebateRate)),
+        ];
     }
 
     private static decimal? SubtractNullable(decimal? target, decimal? baseline) =>
