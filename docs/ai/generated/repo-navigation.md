@@ -1,6 +1,6 @@
 # Meridian AI Repo Navigation
 
-> Auto-generated on 2026-11-29T15:53:39Z by `build/scripts/docs/generate-ai-navigation.py`. Do not edit manually.
+> Auto-generated on 2026-11-30T22:04:27Z by `build/scripts/docs/generate-ai-navigation.py`. Do not edit manually.
 
 ## Quick Start
 
@@ -11,7 +11,7 @@ Use this file when an assistant needs fast orientation before reading subsystem-
 | Consumer launcher, lifecycle supervisor, and installation | `Meridian.Launcher`, `Meridian.LifecycleSupervisor`, `Meridian.Setup` | `docs/reference/lifecycle-control-plane.md`, `docs/reference/verified-operation-outcomes.md`, `docs/operators/browser-workstation-installer.md` |
 | Provider implementation and provider bugs | `Meridian.ProviderSdk`, `Meridian.Infrastructure`, `Meridian.Storage` | `docs/ai/claude/CLAUDE.providers.md`, `docs/development/provider-implementation.md`, `docs/ai/ai-known-errors.md` |
 | Browser workstation and dashboard UI issues | `Meridian.Ui.Dashboard`, `Meridian.Ui.Services`, `Meridian.Ui.Shared` | `docs/ai/navigation/README.md`, `docs/ai/ai-known-errors.md` |
-| WPF and workstation workflow issues | `Meridian.Wpf`, `Meridian.Ui.Services`, `Meridian.Ui.Shared`, `Meridian` | `docs/engineering/plans/wpf-web-ui-alignment-plan.md`, `docs/ai/ai-known-errors.md` |
+| WPF and workstation workflow issues | `Meridian.Wpf`, `Meridian.Ui.Services`, `Meridian.Ui.Shared`, `Meridian` | `docs/engineering/plans/wpf-web-ui-alignment-plan.md`, `docs/development/desktop-testing-guide.md`, `docs/ai/ai-known-errors.md` |
 | Storage and WAL investigations | `Meridian.Storage`, `Meridian.Application` | `docs/ai/claude/CLAUDE.storage.md`, `docs/ai/ai-known-errors.md` |
 | MCP tools, prompts, and resources | `Meridian.Mcp` | `docs/ai/navigation/README.md`, `docs/ai/README.md` |
 | Accounting, posting controls, and ledger reads | `Meridian.Mcp`, `Meridian.Ledger` | `src/Meridian.Mcp/README.md`, `docs/ai/context/accounting-context.md` |
@@ -217,19 +217,19 @@ Recent source-file activity from the last 14 days.
 
 | File | Subsystem | Last commit | Touches |
 |---|---|---|---|
-| `src/Meridian.Ledger/LedgerSecurityKeyMigration.cs` | Domain, Ledger, and F# | `9cad07822` (2026-11-29T02:54:39+00:00) | 2 |
-| `src/Meridian.Ui.Shared/Endpoints/WorkstationTenantContext.cs` | Desktop and UI Workflows | `b4279ee6f` (2026-11-28T21:23:59-07:00) | 3 |
-| `src/Meridian.Ui.Shared/Meridian.Ui.Shared.csproj` | Desktop and UI Workflows | `b4279ee6f` (2026-11-28T21:23:59-07:00) | 3 |
-| `src/Meridian.Ui.Shared/WorkstationAbstractionsTypeForwarders.cs` | Desktop and UI Workflows | `b4279ee6f` (2026-11-28T21:23:59-07:00) | 1 |
-| `src/Meridian.Workstation.Abstractions/Contracts/CoveredCallContracts.cs` | Unmapped | `b4279ee6f` (2026-11-28T21:23:59-07:00) | 1 |
-| `src/Meridian.Workstation.Abstractions/Contracts/FamilyOfficeContracts.cs` | Unmapped | `b4279ee6f` (2026-11-28T21:23:59-07:00) | 1 |
-| `src/Meridian.Workstation.Abstractions/Contracts/Integrations/OmsIntegrationContracts.cs` | Unmapped | `b4279ee6f` (2026-11-28T21:23:59-07:00) | 1 |
-| `src/Meridian.Workstation.Abstractions/Contracts/Simulation/ExecutionSimulationContracts.cs` | Unmapped | `b4279ee6f` (2026-11-28T21:23:59-07:00) | 1 |
-| `src/Meridian.Workstation.Abstractions/Contracts/WorkstationOperationsContracts.cs` | Unmapped | `b4279ee6f` (2026-11-28T21:23:59-07:00) | 1 |
-| `src/Meridian.Workstation.Abstractions/Endpoints/WorkstationTenantContextSeam.cs` | Unmapped | `b4279ee6f` (2026-11-28T21:23:59-07:00) | 1 |
-| `src/Meridian.Workstation.Abstractions/Meridian.Workstation.Abstractions.csproj` | Unmapped | `b4279ee6f` (2026-11-28T21:23:59-07:00) | 1 |
-| `src/Meridian.Workstation.Abstractions/README.md` | Unmapped | `b4279ee6f` (2026-11-28T21:23:59-07:00) | 1 |
-| `src/Meridian.Workstation.Abstractions/Serialization/CoveredCallJsonContext.cs` | Unmapped | `b4279ee6f` (2026-11-28T21:23:59-07:00) | 1 |
-| `src/Meridian.Workstation.Abstractions/Serialization/DirectLendingJsonContext.cs` | Unmapped | `b4279ee6f` (2026-11-28T21:23:59-07:00) | 1 |
-| `src/Meridian.Workstation.Abstractions/Serialization/FamilyOfficeJsonContext.cs` | Unmapped | `b4279ee6f` (2026-11-28T21:23:59-07:00) | 1 |
+| `src/Meridian.Mcp/Services/RepoEditPlanRegistry.cs` | MCP Integration | `4b1fc462` (2026-11-30T21:06:09+00:00) | 2 |
+| `src/Meridian.Ui/dashboard/package.json` | Desktop and UI Workflows | `ec733493` (2026-11-30T20:39:28+00:00) | 22 |
+| `src/Meridian.Ui/dashboard/package-lock.json` | Desktop and UI Workflows | `ec733493` (2026-11-30T20:39:28+00:00) | 21 |
+| `src/Meridian.Mcp/README.md` | MCP Integration | `c5cee760` (2026-11-30T20:30:54+00:00) | 12 |
+| `src/Meridian.Mcp/Tools/RepoEditTools.cs` | MCP Integration | `c5cee760` (2026-11-30T20:30:54+00:00) | 12 |
+| `src/Meridian.Mcp/Program.cs` | MCP Integration | `c5cee760` (2026-11-30T20:30:54+00:00) | 11 |
+| `src/Meridian.Application/SecurityMaster/SecurityMasterWorkbenchCommandService.IdentifierChange.cs` | Host and Composition | `b20c0934` (2026-11-30T20:11:08+00:00) | 5 |
+| `src/Meridian.Application/README.md` | Host and Composition | `ce21566f` (2026-11-30T18:27:01+00:00) | 34 |
+| `src/Meridian.Ui.Shared/README.md` | Desktop and UI Workflows | `ce21566f` (2026-11-30T18:27:01+00:00) | 27 |
+| `src/Meridian.Ui.Shared/Services/LedgerMarkToMarketCarryingValueSource.cs` | Desktop and UI Workflows | `ce21566f` (2026-11-30T18:27:01+00:00) | 13 |
+| `src/Meridian.Ui.Shared/Services/DailyValuationPositionService.cs` | Desktop and UI Workflows | `ce21566f` (2026-11-30T18:27:01+00:00) | 12 |
+| `src/Meridian.Application/SecurityMaster/ApprovedIdentifierChangeHandler.cs` | Host and Composition | `ce21566f` (2026-11-30T18:27:01+00:00) | 3 |
+| `src/Meridian.Storage/README.md` | Providers and Storage | `d42bc596` (2026-11-30T18:06:05+00:00) | 30 |
+| `src/Meridian.FSharp/README.md` | Domain, Ledger, and F# | `d42bc596` (2026-11-30T18:06:05+00:00) | 16 |
+| `src/Meridian.FSharp/Domain/SecurityMasterCommands.fs` | Domain, Ledger, and F# | `d42bc596` (2026-11-30T18:06:05+00:00) | 13 |
 

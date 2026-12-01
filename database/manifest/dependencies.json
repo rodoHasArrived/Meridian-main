@@ -18958,6 +18958,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.ExecutionAssumptionChange"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.ExpectedAccountingEventDto"
     },
     {
@@ -20062,7 +20068,19 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.NumberPassportContract"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.NumberPassportDeclaredScopeDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.NumberPassportJsonContext"
     },
     {
       "kind": "contract-set-member",
@@ -53439,6 +53457,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.AmountPassportDto",
+      "target": "contract:Meridian.Contracts.Workstation.EvidenceStatusDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Workstation.AmountPassportIdentityDto",
       "target": "contract:Meridian.Contracts.Workstation.AmountPassportScopeDto"
     },
@@ -61043,6 +61067,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.StrategyRunDetail",
       "target": "contract:Meridian.Contracts.Workstation.StrategyRunSummary"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategyRunDiff",
+      "target": "contract:Meridian.Contracts.Workstation.ExecutionAssumptionChange"
     },
     {
       "kind": "contract-reference",
@@ -73796,7 +73826,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "ad4ece7a215a033be44590c4c4f72787131bf7b7cd25e7b48703d94349caa53b",
+  "fingerprint": "bc1c6a82611f5d58f8148eb540e8b866f684605490e045c233adf41db4ade012",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -92804,6 +92834,12 @@
       "label": "Meridian.Contracts.Workstation.EvidenceVaultRequestListQueryDto"
     },
     {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Workstation.ExecutionAssumptionChange",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.ExecutionAssumptionChange"
+    },
+    {
       "classification": "dto",
       "id": "contract:Meridian.Contracts.Workstation.ExpectedAccountingEventDto",
       "kind": "contract-type",
@@ -93908,10 +93944,22 @@
       "label": "Meridian.Contracts.Workstation.NullReportingRunNotifier"
     },
     {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.Workstation.NumberPassportContract",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.NumberPassportContract"
+    },
+    {
       "classification": "dto",
       "id": "contract:Meridian.Contracts.Workstation.NumberPassportDeclaredScopeDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.NumberPassportDeclaredScopeDto"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.Workstation.NumberPassportJsonContext",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.NumberPassportJsonContext"
     },
     {
       "classification": "dto",
@@ -108637,11 +108685,11 @@
     }
   ],
   "summary": {
-    "contract_references": 4494,
-    "contract_set_memberships": 5962,
-    "edges": 12259,
+    "contract_references": 4496,
+    "contract_set_memberships": 5965,
+    "edges": 12264,
     "foreign_keys": 225,
     "logical_references": 6,
-    "nodes": 6062
+    "nodes": 6065
   }
 }

@@ -51,6 +51,13 @@ public static partial class EvidenceEndpoints
                 if (ReportLedgerAmountProvenanceService.IsReportSubject(subjectId))
                     return await FundStructureEndpoints.ReadReportAmountPassportAsync(identity, scope, BuildAmountReportAccess(context), context, jsonOptions)
                         .ConfigureAwait(false);
+                if (TrialBalanceAmountProvenanceService.IsSubject(subjectId))
+                {
+                    var trialBalance = context.RequestServices.GetService<TrialBalanceAmountProvenanceService>();
+                    if (trialBalance is null)
+                        return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+                    return PassportResult(await trialBalance.GetPassportAsync(identity, scope, context.RequestAborted).ConfigureAwait(false));
+                }
                 var posted = context.RequestServices.GetRequiredService<PostedLedgerAmountProvenanceService>();
                 var packet = await posted.GetPacketAsync(subjectId, scope, context.RequestAborted, identity).ConfigureAwait(false);
                 return PassportResult(packet?.LedgerAmount?.AmountPassport);
