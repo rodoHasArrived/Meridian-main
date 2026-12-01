@@ -30,7 +30,7 @@ import {
   type PaymentDecisionReceipt
 } from "@/screens/accounting-screen.payment-approvals.view-model";
 import { DetailFields } from "@/components/meridian/detail-pane";
-import { formatTimestamp } from "@/lib/format";
+import { formatTimestamp, VALUE_STATE_LABELS } from "@/lib/format";
 import type { BankTransaction, PendingPayment } from "@/types/banking-payments.types";
 import { cn } from "@/lib/utils";
 import { usesTrackedCaps } from "@/design-system/label-case";
@@ -269,7 +269,7 @@ function EntityPaymentApprovalsPanel({ entityId }: { entityId?: string }) {
 function PaymentDecisionReceiptPanel({ receipt }: { receipt: PaymentDecisionReceipt }) {
   const decidedAt = receipt.decidedAt && !Number.isNaN(Date.parse(receipt.decidedAt))
     ? formatTimestamp(receipt.decidedAt, { precision: "second" })
-    : "Not recorded";
+    : VALUE_STATE_LABELS.unavailable;
   return (
     <section aria-label="Payment decision receipt" className="space-y-2 rounded-md border border-border/70 bg-muted/30 px-3 py-2 text-sm" data-testid="payment-decision-receipt">
       <h3 className="text-sm font-medium">Receipt</h3>

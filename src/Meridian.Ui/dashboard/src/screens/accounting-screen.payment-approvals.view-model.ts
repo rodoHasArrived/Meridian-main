@@ -163,9 +163,9 @@ export function buildPaymentDecisionReceipt(payment: PendingPayment): PaymentDec
     amount: formatAmount(payment.amount),
     currencyLabel: payment.currency ?? "Currency not retained",
     initiatedBy: payment.initiatedBy ?? "Initiator not recorded",
-    decidedBy: payment.reviewedBy ?? "Not recorded",
+    decidedBy: payment.reviewedBy ?? VALUE_STATE_LABELS.unavailable,
     decidedAt: payment.reviewedAt ?? "",
-    notes: payment.reviewNotes ?? "Not recorded"
+    notes: payment.reviewNotes ?? VALUE_STATE_LABELS.unavailable
   };
 }
 
