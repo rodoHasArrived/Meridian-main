@@ -55,7 +55,7 @@ namespace Meridian.Infrastructure.Adapters.Robinhood;
 [ImplementsAdr("ADR-005", "Attribute-based provider discovery")]
 [ImplementsAdr("ADR-010", "Uses IHttpClientFactory for HTTP connections")]
 public sealed partial class RobinhoodBrokerageGateway : IBrokerageGateway, IBrokerageOrderAmendmentRecoveryGateway,
-    IPreassignedReplacementReferenceGateway, IBrokerageConnectionState
+    IPreassignedReplacementReferenceGateway, IBrokerageConnectionState, IBrokerageChainOrderRecoveryGateway
 {
     private const string BaseUrl = "https://api.robinhood.com";
     private const string OptionsPositionsUrl = BaseUrl + "/options/positions/?nonzero=true";
