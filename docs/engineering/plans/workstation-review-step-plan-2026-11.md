@@ -1,6 +1,6 @@
 # Workstation Review Step and Consolidation Plan (2026-11-30)
 
-> **Status:** In progress (Phase 0 first slice landed 2026-11-30) · **Created:** 2026-11-30 ·
+> **Status:** In progress (Phase 0 slices landed 2026-11-30 and 2026-12-01) · **Created:** 2026-11-30 ·
 > **Owner lane:** Workstation Shell and UX
 > **Builds on:** [Browser Workstation UX Implementation (2026-11)](browser-workstation-ux-roadmap-2026-11.md)
 > and [Browser Workstation UX Consolidation Plan](workstation-ux-consolidation-plan-2026-11.md).
@@ -56,12 +56,43 @@ Every consequential action presents the same five parts, in this order:
   Approve with the server's reason when separation fails (Deny stays available), and keeps a
   decision receipt from the server's response.
 
+**Landed 2026-12-01 (shared component and three adoptions):**
+
+- **Shared review step.** `DecisionReviewDialog` (`components/meridian/decision-review.tsx`, state
+  rules in `decision-review.view-model.ts`) renders subject and scope, consequence, the server's
+  approver-separation answer, an operator-typed rationale and a receipt. It never sends a command:
+  the host reports back a `pending`, `stale` (HTTP 409), `denied` (HTTP 403, or a route's policy
+  refusal), `failed` or `recorded` outcome. A stale review shows the reviewed and current version
+  and has to be reopened; nothing is retried.
+- **Report run Release.** Release opened no review and completed on one click. It now shows the
+  run, version, fund, book and period, the audience, the approver and the material-change count,
+  and binds to the reviewed version. The release contract (`ReportingGovernanceVersionRequestDto`)
+  carries no rationale and the server writes the audit note, so the review has no rationale field.
+  Artifacts and checksums exist only after release, so they appear on the receipt.
+- **Report template approve, reject and submit.** Each sent a fixed rationale string
+  ("Approved from browser Reporting workspace."). The rationale is now required and is exactly
+  what the operator typed. The approval reference stays generated.
+- **Security Master identifier conflicts** (Use provider A, Use provider B, Dismiss). Each sent a
+  fixed reason. The reason is now required and typed. A conflict carries no version, so a
+  concurrent change is reported as a failure that asks for a refreshed queue.
+- **Ratchet.** `literalDecisionRationale` in `scripts/design-system-ratchets.mjs` counts a
+  `rationale:` set to a non-empty string or template literal in `src/screens`. The baseline holds
+  the 15 that remain (Settings and operations continuity) and can only shrink.
+
 **Open in Phase 0:**
 
 - Quick-trade rationale: `OrderRequest` has no operator-rationale field; adding one is a server
   contract change, not a browser change.
-- The other governed actions (journal lifecycle, report approval, reconciliation resolution) adopt
-  the same five-part component once it is extracted from these two surfaces.
+- Quick trade and risk approvals still render their own review parts; moving them onto
+  `DecisionReviewDialog` is a separate, behavior-preserving change.
+- Still to adopt: journal lifecycle (it has its own confirm dialog, without separation or a
+  receipt), reconciliation resolution, Accounting approvals (which still builds a fixed rationale
+  in a local variable, a form the ratchet does not count), and the 15 baselined literals.
+- Need server support first: Lock period (a preview of what the lock freezes), late-adjustment
+  decisions (no version token) and statement import commit (no outcome preview).
+- **Not a gap:** the Trading promotion gate was reviewed as a one-click action and is not one. It
+  requires an Evaluate step, a typed approval reason and keyed evidence, and the server replaces
+  the typed approver with the signed-in user.
 
 ### Phase 1: one case inspector and one money display (proposals 2 and 4)
 

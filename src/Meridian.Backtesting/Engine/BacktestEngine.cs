@@ -307,6 +307,10 @@ public sealed class BacktestEngine(
             // Update last known price from event
             UpdateLastPrice(portfolio, evt);
 
+            // Cancellations requested at an earlier day end take effect before this event can
+            // fill anything.
+            ApplyStrategyCancellations(ctx, pendingOrders, strategy);
+
             // Dispatch to strategy
             DispatchEvent(strategy, ctx, evt);
 
@@ -316,6 +320,12 @@ public sealed class BacktestEngine(
 
             // Try to fill pending orders against current event
             ProcessPendingOrders(pendingOrders, evt, orderBookFillModel, barFillModel, marketImpactFillModel, commissionModel, portfolio, strategy, ctx, allFills, logger, rollingState, request.DefaultExecutionModel, request.FillTiming);
+
+            // A cancellation requested while this event was being dispatched was decided on
+            // seeing the event, so it cannot pre-empt the fills the event itself produced: an
+            // order already working traded during the bar, before its close was known. It stops
+            // whatever is left from here on.
+            ApplyStrategyCancellations(ctx, pendingOrders, strategy);
         }
 
         // Final day-end for the last processed day and any remaining asset-event-only dates.
@@ -969,6 +979,20 @@ public sealed class BacktestEngine(
             filled.Contains(o.OrderId) ||
             o.Status is OrderStatus.Cancelled or OrderStatus.Expired or OrderStatus.Rejected ||
             (o.Status == OrderStatus.Filled && o.IsComplete));
+    }
+
+    /// <summary>
+    /// Stops the working orders the strategy cancelled and tells a strategy that tracks order
+    /// outcomes that each has ended.
+    /// </summary>
+    private static void ApplyStrategyCancellations(BacktestContext ctx, List<Order> pendingOrders, IBacktestStrategy strategy)
+    {
+        var cancelled = ctx.ApplyCancellations(pendingOrders);
+        if (cancelled.Count > 0 && strategy is Meridian.Backtesting.Sdk.Strategies.IBacktestOrderTerminationObserver observer)
+        {
+            foreach (var order in cancelled)
+                observer.OnOrderTerminated(order.OrderId);
+        }
     }
 
     private static void ProcessDayEnd(

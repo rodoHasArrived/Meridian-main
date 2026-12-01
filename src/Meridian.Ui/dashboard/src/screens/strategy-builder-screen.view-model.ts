@@ -7,15 +7,20 @@ import { formatCount, formatDecimal, formatNumber, formatRatioAsPercent, plurali
 import type { ChartAccessibleData } from "@/components/charts/chart-a11y";
 import type {
   StrategyBaseAllocation,
+  StrategyBuilderAttribution,
   StrategyBuilderBacktestRequest,
   StrategyBuilderBacktestSummary,
   StrategyBuilderCashEvent,
   StrategyBuilderCatalog,
   StrategyBuilderCorporateActionSource,
+  StrategyBuilderDataQualityReport,
   StrategyBuilderEquityPoint,
   StrategyBuilderJournalAction,
   StrategyBuilderJournalDay,
   StrategyBuilderSaveRequest,
+  StrategyBuilderTrade,
+  StrategyBuilderTradeStatistics,
+  StrategyBuilderTradeStatus,
   StrategyBuilderValidation,
   StrategyDataPolicy,
   StrategyDefinition,
@@ -1075,6 +1080,8 @@ const MAX_ACCESSIBLE_EQUITY_ROWS = 60;
 
 export interface EquityChartModel {
   points: number[];
+  /** Baseline equity aligned to `points`; null when the run has no baseline for every drawn day. */
+  baselinePoints: number[] | null;
   labels: string[];
   description: string;
   accessibleData: ChartAccessibleData;
@@ -1095,18 +1102,280 @@ export function buildEquityChart(equity: readonly StrategyBuilderEquityPoint[] |
   // Every point is drawn; the screen-reader table samples long runs so it stays readable.
   const step = Math.max(1, Math.ceil(points.length / MAX_ACCESSIBLE_EQUITY_ROWS));
   const sampled = points.filter((_, index) => index % step === 0 || index === points.length - 1);
+  // The two lines share an x axis, so the baseline is drawn only when every drawn day has one.
+  const hasBaseline = points.every((point) => isFiniteNumber(point.baselineEquity));
+  const baselinePoints = hasBaseline ? points.map((point) => point.baselineEquity as number) : null;
+  const description =
+    `Equity from ${amountText(first.equity)} on ${first.date} to ${amountText(last.equity)} on ${last.date}; ` +
+    `low ${amountText(low.equity)} on ${low.date}, high ${amountText(high.equity)} on ${high.date}.`;
   return {
     points: points.map((point) => point.equity),
+    baselinePoints,
     labels: points.map((point) => point.date),
-    description:
-      `Equity from ${amountText(first.equity)} on ${first.date} to ${amountText(last.equity)} on ${last.date}; ` +
-      `low ${amountText(low.equity)} on ${low.date}, high ${amountText(high.equity)} on ${high.date}.`,
+    description: baselinePoints
+      ? `${description} ${BASELINE_LABEL} from ${amountText(baselinePoints[0])} to ${amountText(baselinePoints[baselinePoints.length - 1])}.`
+      : description,
     accessibleData: {
       caption: step > 1 ? `Backtest equity, every ${step} trading days` : "Backtest equity by day",
-      columns: ["Date", "Equity"],
-      rows: sampled.map((point) => [point.date, amountText(point.equity)])
+      columns: baselinePoints ? ["Date", "Equity", BASELINE_LABEL] : ["Date", "Equity"],
+      rows: sampled.map((point) => (baselinePoints
+        ? [point.date, amountText(point.equity), amountText(point.baselineEquity)]
+        : [point.date, amountText(point.equity)]))
     }
   };
+}
+
+// --- Baseline, attribution, trades and data quality ---
+
+/** The baseline is the same definition with its trade rules switched off. */
+export const BASELINE_LABEL = "Baseline";
+export const BASELINE_EXPLANATION =
+  "The baseline is the same strategy without its trade rules: base allocation, rebalances and halts kept, over the same period with the same costs.";
+
+function isFiniteNumber(value: number | null | undefined): value is number {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
+function signedAmountText(value: number | null | undefined): string {
+  return formatDecimal(value, 2, { signed: true });
+}
+
+function toneOf(value: number | null | undefined): BacktestTile["tone"] {
+  return isFiniteNumber(value) ? signTone(value) : "neutral";
+}
+
+export interface BaselineComparisonRow {
+  id: string;
+  label: string;
+  strategy: string;
+  baseline: string;
+  /** Strategy less baseline, where a difference means something; null otherwise. */
+  difference: string | null;
+}
+
+/** The strategy's headline figures beside the baseline's. */
+export function buildBaselineComparison(
+  summary: StrategyBuilderBacktestSummary,
+  baseline: StrategyBuilderBacktestSummary | null | undefined
+): BaselineComparisonRow[] {
+  if (!baseline) return [];
+  const diff = (a: number | null | undefined, b: number | null | undefined) => (isFiniteNumber(a) && isFiniteNumber(b) ? a - b : null);
+  const amount = (id: string, label: string, pick: (s: StrategyBuilderBacktestSummary) => number, signed = false): BaselineComparisonRow => ({
+    id, label,
+    strategy: signed ? signedAmountText(pick(summary)) : amountText(pick(summary)),
+    baseline: signed ? signedAmountText(pick(baseline)) : amountText(pick(baseline)),
+    difference: signedAmountText(diff(pick(summary), pick(baseline)))
+  });
+  // A difference between two percentages is in percentage points, not percent.
+  const points = (value: number | null) => (value === null ? NOT_AVAILABLE : `${formatDecimal(value * 100, 2, { signed: true })} pts`);
+  const ratio = (id: string, label: string, pick: (s: StrategyBuilderBacktestSummary) => number, signed: boolean): BaselineComparisonRow => ({
+    id, label, strategy: ratioText(pick(summary), signed), baseline: ratioText(pick(baseline), signed),
+    difference: points(diff(pick(summary), pick(baseline)))
+  });
+  return [
+    amount("final-equity", "Final equity", (s) => s.finalEquity),
+    amount("net-pnl", "Net P&L", (s) => s.netPnl, true),
+    ratio("total-return", "Total return", (s) => s.totalReturn, true),
+    ratio("annualized-return", "Annualized return", (s) => s.annualizedReturn, true),
+    {
+      id: "sharpe", label: "Sharpe ratio", strategy: formatDecimal(summary.sharpeRatio, 2), baseline: formatDecimal(baseline.sharpeRatio, 2),
+      difference: formatDecimal(diff(summary.sharpeRatio, baseline.sharpeRatio), 2, { signed: true })
+    },
+    ratio("max-drawdown", "Max drawdown", (s) => Math.abs(s.maxDrawdownPercent), false),
+    amount("commissions", "Commissions", (s) => s.totalCommissions),
+    amount("cash-event-income", "Cash event income", (s) => s.cashEventIncome),
+    { id: "fills", label: "Fills", strategy: formatCount(summary.fillCount), baseline: formatCount(baseline.fillCount), difference: null }
+  ];
+}
+
+export interface AttributionTile extends BacktestTile {
+  /** The baseline's figure for the same measure, where there is one. */
+  context?: string;
+}
+
+export function buildAttributionTiles(attribution: StrategyBuilderAttribution | null | undefined): AttributionTile[] {
+  if (!attribution) return [];
+  return [
+    { id: "net-pnl", label: "Net P&L", value: signedAmountText(attribution.netPnl), tone: toneOf(attribution.netPnl) },
+    { id: "baseline-net-pnl", label: "Baseline net P&L", value: signedAmountText(attribution.baselineNetPnl), tone: toneOf(attribution.baselineNetPnl) },
+    { id: "rule-contribution", label: "Rule contribution", value: signedAmountText(attribution.ruleContribution), tone: toneOf(attribution.ruleContribution) },
+    { id: "closed-trade-pnl", label: "Closed-trade P&L", value: signedAmountText(attribution.closedTradePnl), tone: toneOf(attribution.closedTradePnl) },
+    {
+      id: "cash-event-income", label: "Cash event income", value: amountText(attribution.cashEventIncome), tone: "neutral",
+      context: `Baseline ${amountText(attribution.baselineCashEventIncome)}`
+    },
+    {
+      id: "commissions", label: "Commissions", value: amountText(attribution.commissions), tone: "neutral",
+      context: `Baseline ${amountText(attribution.baselineCommissions)}`
+    }
+  ];
+}
+
+/** Trade returns are fractions of the trade's notional. */
+export function formatTradeReturn(value: number | null | undefined): string {
+  return ratioText(value, true);
+}
+
+export function buildTradeStatisticTiles(statistics: StrategyBuilderTradeStatistics | null | undefined): BacktestTile[] {
+  if (!statistics) return [];
+  return [
+    { id: "closed-trades", label: "Closed trades", value: formatCount(statistics.closedTrades), tone: "neutral" },
+    { id: "unfinished-trades", label: "Unfinished trades", value: formatCount(statistics.unfinishedTrades), tone: "neutral" },
+    { id: "win-rate", label: "Win rate", value: ratioText(statistics.winRate, false), tone: "neutral" },
+    { id: "average-return", label: "Average return", value: formatTradeReturn(statistics.averageReturn), tone: toneOf(statistics.averageReturn) },
+    { id: "median-return", label: "Median return", value: formatTradeReturn(statistics.medianReturn), tone: toneOf(statistics.medianReturn) },
+    { id: "best-return", label: "Best trade", value: formatTradeReturn(statistics.bestReturn), tone: toneOf(statistics.bestReturn) },
+    { id: "worst-return", label: "Worst trade", value: formatTradeReturn(statistics.worstReturn), tone: toneOf(statistics.worstReturn) },
+    { id: "average-holding-days", label: "Average holding days", value: formatDecimal(statistics.averageHoldingDays, 1), tone: "neutral" }
+  ];
+}
+
+export interface ExitReasonRow {
+  id: string;
+  reason: string;
+  trades: number;
+  wins: number;
+  winRate: number | null;
+  relativePnl: number;
+  averageReturn: number | null;
+}
+
+export function buildExitReasonRows(statistics: StrategyBuilderTradeStatistics | null | undefined): ExitReasonRow[] {
+  return (statistics?.byExitReason ?? []).map((entry, index) => ({
+    id: `${index}:${entry.reason}`,
+    reason: entry.reason || "No reason recorded",
+    trades: entry.trades,
+    wins: entry.wins,
+    winRate: entry.trades > 0 ? entry.wins / entry.trades : null,
+    relativePnl: entry.relativePnl,
+    averageReturn: entry.averageReturn ?? null
+  }));
+}
+
+const TRADE_STATUS: Record<StrategyBuilderTradeStatus, { label: string; variant: DecisionRow["variant"] }> = {
+  Open: { label: "Open", variant: "warning" },
+  Exiting: { label: "Exiting", variant: "warning" },
+  Closed: { label: "Closed", variant: "outline" }
+};
+
+export interface TradeLegLine {
+  id: string;
+  /** `alias · symbol`, or just the symbol when they are the same. */
+  instrument: string;
+  side: string;
+  entryQuantity: string;
+  exitQuantity: string;
+}
+
+export interface TradeRow {
+  id: string;
+  rule: string;
+  status: string;
+  statusVariant: DecisionRow["variant"];
+  /** False while the trade is open or exiting: its P&L is marked at the latest close, not final. */
+  final: boolean;
+  entryDate: string;
+  exitDate: string | null;
+  exitReason: string | null;
+  holdingDays: number | null;
+  notional: number | null;
+  relativePnl: number | null;
+  /** Fraction of notional. */
+  return: number | null;
+  commissions: number | null;
+  legs: TradeLegLine[];
+}
+
+export function buildTradeRows(trades: readonly StrategyBuilderTrade[] | null | undefined): TradeRow[] {
+  return (trades ?? []).map((trade, index) => {
+    const status = TRADE_STATUS[trade.status] ?? { label: String(trade.status), variant: "outline" as const };
+    const relativePnl = isFiniteNumber(trade.relativePnl) ? trade.relativePnl : null;
+    const notional = isFiniteNumber(trade.notional) ? trade.notional : null;
+    // The service sends the return; a body without it gets the same definition, P&L over notional.
+    const computed = relativePnl !== null && notional !== null && notional > 0 ? relativePnl / notional : null;
+    return {
+      id: `${index}:${trade.rule}:${trade.entryDate}`,
+      rule: trade.rule,
+      status: status.label,
+      statusVariant: status.variant,
+      final: trade.status === "Closed",
+      entryDate: trade.entryDate,
+      exitDate: trade.exitDate ?? null,
+      exitReason: trade.exitReason ?? null,
+      holdingDays: trade.holdingDays ?? null,
+      notional,
+      relativePnl,
+      return: isFiniteNumber(trade.return) ? trade.return : computed,
+      commissions: isFiniteNumber(trade.commissions) ? trade.commissions : null,
+      legs: (trade.legs ?? []).map((leg, legIndex) => ({
+        id: `${legIndex}:${leg.instrument}`,
+        instrument: leg.instrument && leg.instrument !== leg.symbol ? `${leg.instrument} · ${leg.symbol}` : leg.symbol,
+        side: leg.side,
+        entryQuantity: formatCount(leg.entryQuantity),
+        exitQuantity: formatCount(leg.exitQuantity)
+      }))
+    };
+  });
+}
+
+export interface DataQualityRow {
+  id: string;
+  instrument: string;
+  tradingDays: number;
+  printedDays: number;
+  /** Printed days as a fraction of trading days; null when the run had no trading days. */
+  coverage: number | null;
+  carriedForwardDays: number;
+  staleDays: number;
+  daysBeforeFirstBar: number;
+  zeroVolumeDays: number;
+  firstBar: string | null;
+  lastBar: string | null;
+  wholeCentCloseShare: number | null;
+  suspectAdjustedYears: string;
+}
+
+export function buildDataQualityRows(report: StrategyBuilderDataQualityReport | null | undefined): DataQualityRow[] {
+  return (report?.instruments ?? []).map((entry, index) => ({
+    id: `${index}:${entry.instrument}`,
+    instrument: entry.instrument && entry.instrument !== entry.symbol ? `${entry.instrument} · ${entry.symbol}` : entry.symbol,
+    tradingDays: entry.tradingDays,
+    printedDays: entry.printedDays,
+    coverage: entry.tradingDays > 0 ? entry.printedDays / entry.tradingDays : null,
+    carriedForwardDays: entry.carriedForwardDays,
+    staleDays: entry.staleDays,
+    daysBeforeFirstBar: entry.daysBeforeFirstBar,
+    zeroVolumeDays: entry.zeroVolumeDays,
+    firstBar: entry.firstBar ?? null,
+    lastBar: entry.lastBar ?? null,
+    wholeCentCloseShare: entry.wholeCentCloseShare ?? null,
+    suspectAdjustedYears: (entry.suspectAdjustedYears ?? []).join(", ")
+  }));
+}
+
+/** Coverage and whole-cent shares are fractions; one decimal is enough to tell 99.6% from 100%. */
+export function formatShare(value: number | null | undefined): string {
+  return formatRatioAsPercent(value, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+}
+
+export interface BacktestWarnings {
+  /** Findings about the input data, from the data-quality report. */
+  dataQuality: string[];
+  /** Everything else the run reported. */
+  other: string[];
+}
+
+/**
+ * The response's `warnings` repeats the data-quality report's findings. They are shown once, under
+ * their own heading, so the remaining list is what the run itself reported.
+ */
+export function splitBacktestWarnings(
+  warnings: readonly string[] | null | undefined,
+  report: StrategyBuilderDataQualityReport | null | undefined
+): BacktestWarnings {
+  const dataQuality = [...new Set(report?.warnings ?? [])];
+  const repeated = new Set(dataQuality);
+  return { dataQuality, other: (warnings ?? []).filter((warning) => !repeated.has(warning)) };
 }
 
 // --- Security Master ---

@@ -13,6 +13,8 @@ internal sealed class BacktestContext(
     string defaultBrokerageAccountId) : IBacktestContext
 {
     private readonly List<Order> _pendingOrders = [];
+    private readonly HashSet<Guid> _cancelledOrderIds = [];
+    private readonly HashSet<Guid> _cancelledParentOrderIds = [];
 
     public IReadOnlySet<string> Universe => universe;
     public DateTimeOffset CurrentTime { get; internal set; }
@@ -127,11 +129,39 @@ internal sealed class BacktestContext(
             AccountId: accountId));
     }
 
-    public void CancelOrder(Guid orderId) =>
-        _pendingOrders.RemoveAll(o => o.OrderId == orderId);
+    public void CancelOrder(Guid orderId)
+    {
+        // An order not yet handed to the engine is simply dropped; one already working is
+        // remembered so the engine stops working it before its next fill attempt.
+        if (_pendingOrders.RemoveAll(o => o.OrderId == orderId) == 0)
+            _cancelledOrderIds.Add(orderId);
+    }
 
-    public void CancelContingentOrders(Guid parentOrderId) =>
+    public void CancelContingentOrders(Guid parentOrderId)
+    {
         _pendingOrders.RemoveAll(o => o.ParentOrderId == parentOrderId);
+        _cancelledParentOrderIds.Add(parentOrderId);
+    }
+
+    /// <summary>
+    /// Removes from the engine's working orders everything the strategy cancelled since the
+    /// last call, so a cancelled order cannot fill on a later event, and returns what was removed.
+    /// </summary>
+    internal IReadOnlyList<Order> ApplyCancellations(List<Order> workingOrders)
+    {
+        if (_cancelledOrderIds.Count == 0 && _cancelledParentOrderIds.Count == 0)
+            return [];
+
+        var cancelled = workingOrders
+            .Where(o => _cancelledOrderIds.Contains(o.OrderId)
+                || (o.ParentOrderId is { } parent && _cancelledParentOrderIds.Contains(parent)))
+            .ToArray();
+        _cancelledOrderIds.Clear();
+        _cancelledParentOrderIds.Clear();
+        if (cancelled.Length > 0)
+            workingOrders.RemoveAll(o => cancelled.Contains(o));
+        return cancelled;
+    }
 
     internal IReadOnlyList<Order> DrainPendingOrders()
     {
