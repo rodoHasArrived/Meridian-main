@@ -1,0 +1,205 @@
+// Strategy Builder: a form editor for a strategy described as data, with live validation, a
+// vocabulary reference, saved definitions and a research backtest. Sibling of the Strategy
+// Designer; state lives in `useStrategyBuilder`, decisions in the view-model.
+import { useMemo, useState } from "react";
+import { Braces, Workflow } from "lucide-react";
+import { StatusBadge } from "@/design-system/status";
+import { Button } from "@/components/ui/button";
+import { Callout } from "@/components/ui/callout";
+import { StrategyBuilderBacktestPanel } from "@/screens/strategy-builder-backtest";
+import { sectionDomId, StrategyBuilderEditor } from "@/screens/strategy-builder-editor";
+import { BuilderEditorProvider, type BuilderEditorContextValue } from "@/screens/strategy-builder-fields";
+import {
+  DefinitionFileActions,
+  DefinitionJsonView,
+  SaveControls,
+  SavedDefinitionsPanel,
+  StartFromPanel
+} from "@/screens/strategy-builder-library";
+import {
+  CONFLICT_DETAIL,
+  CONFLICT_GONE_DETAIL,
+  CONFLICT_TITLE,
+  ID_TAKEN_DETAIL,
+  ID_TAKEN_TITLE,
+  RESEARCH_BACKTEST_NOTICE
+} from "@/screens/strategy-builder-screen.copy";
+import { useStrategyBuilder, type StrategyBuilderState } from "@/screens/strategy-builder-screen.state";
+import { BUILDER_SECTIONS, countDiagnosticsBySection } from "@/screens/strategy-builder-screen.view-model";
+import { StrategyBuilderVocabulary } from "@/screens/strategy-builder-vocabulary";
+import { pluralizeCount } from "@/lib/format";
+
+export function StrategyBuilderScreen() {
+  const builder = useStrategyBuilder();
+  const [jsonView, setJsonView] = useState(false);
+  const counts = useMemo(() => countDiagnosticsBySection(builder.diagnostics), [builder.diagnostics]);
+  const editor = useMemo<BuilderEditorContextValue>(() => ({
+    definition: builder.definition,
+    diagnostics: builder.diagnostics,
+    aliases: builder.aliases,
+    setField: builder.setField,
+    editStructure: builder.editStructure,
+    noteExpressionFocus: builder.noteExpressionFocus,
+    insertExpressionText: builder.insertExpressionText,
+    instrumentCards: builder.instrumentCards,
+    securityMasterUnavailable: builder.securityMasterUnavailable
+  }), [
+    builder.aliases, builder.definition, builder.diagnostics, builder.editStructure, builder.insertExpressionText,
+    builder.instrumentCards, builder.noteExpressionFocus, builder.securityMasterUnavailable, builder.setField
+  ]);
+
+  return (
+    <div className="min-w-0 space-y-6" data-testid="strategy-builder-screen">
+      <section className="space-y-3" aria-labelledby="strategy-builder-screen-title">
+        <div className="min-w-0">
+          <div className="eyebrow-label">Strategy workspace</div>
+          <h2 id="strategy-builder-screen-title" className="flex items-center gap-2 text-2xl font-semibold tracking-normal text-foreground">
+            <Workflow className="h-6 w-6 text-primary" aria-hidden="true" />
+            Strategy Builder
+          </h2>
+          <p className="mt-2 max-w-3xl text-sm leading-6 text-muted-foreground">
+            Describe a strategy as data: instruments, series, trade rules, rebalances and halts. The definition is checked as you
+            type. {builder.origin}.
+          </p>
+        </div>
+        <Callout tone="info" title="Research only">{RESEARCH_BACKTEST_NOTICE}</Callout>
+        <SaveControls definition={builder.definition} identity={builder.identity} dirty={builder.dirty} busy={builder.busy} onSave={builder.save} />
+        <CommandFeedback builder={builder} />
+      </section>
+
+      <div className="grid min-w-0 gap-4 xl:grid-cols-2">
+        <StartFromPanel examples={builder.examples} error={builder.examplesError} busy={builder.busy}
+          onLoadExample={builder.loadExample} onNewBlank={builder.newBlank} />
+        <SavedDefinitionsPanel saved={builder.saved} error={builder.savedError} busy={builder.busy} identity={builder.identity}
+          onOpen={builder.openSaved} onDelete={builder.removeSaved} />
+      </div>
+
+      <ValidationSummaryPanel builder={builder} counts={counts} listAll={jsonView} />
+
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <Button type="button" variant={jsonView ? "secondary" : "outline"} aria-pressed={jsonView} onClick={() => setJsonView((value) => !value)}>
+          <Braces className="h-4 w-4" aria-hidden="true" />
+          <span className="ml-1.5">{jsonView ? "Back to the form" : "Edit as JSON"}</span>
+        </Button>
+        <DefinitionFileActions definition={builder.definition} dirty={builder.dirty} onImport={builder.importDefinition} />
+      </div>
+
+      {jsonView ? (
+        <DefinitionJsonView definition={builder.definition} onApply={builder.applyDefinition} />
+      ) : (
+        <div className="grid min-w-0 gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
+          <BuilderEditorProvider value={editor}>
+            <StrategyBuilderEditor counts={counts} />
+          </BuilderEditorProvider>
+          <div className="min-w-0 xl:sticky xl:top-4 xl:self-start">
+            <StrategyBuilderVocabulary catalog={builder.catalog} error={builder.catalogError}
+              focusedExpression={builder.focusedExpression} onInsert={builder.insertVocabulary} />
+          </div>
+        </div>
+      )}
+
+      <StrategyBuilderBacktestPanel
+        form={builder.backtestForm}
+        formErrors={builder.backtestFormErrors}
+        summary={builder.summary}
+        busy={builder.busy}
+        result={builder.backtestResult}
+        stale={builder.backtestStale}
+        error={builder.backtestError}
+        onFormChange={builder.updateBacktestForm}
+        onRun={builder.runBacktest}
+      />
+    </div>
+  );
+}
+
+function CommandFeedback({ builder }: { builder: StrategyBuilderState }) {
+  const { conflict, notice } = builder;
+  return (
+    <div className="space-y-2">
+      <div aria-live="polite">
+        {notice ? (
+          <p role={notice.tone === "danger" ? "alert" : "status"}
+            className={notice.tone === "danger" ? "text-sm text-danger" : notice.tone === "warning" ? "text-sm text-warning" : "text-sm text-muted-foreground"}>
+            {notice.text}
+          </p>
+        ) : null}
+      </div>
+      {conflict ? (
+        <div role="alert" className="space-y-2 rounded-[2px] border border-danger/60 border-l-[3px] bg-danger/10 px-3.5 py-3" data-testid="strategy-builder-conflict">
+          <p className="font-semibold text-foreground">{conflict.kind === "taken" ? ID_TAKEN_TITLE : CONFLICT_TITLE}</p>
+          <p className="text-sm leading-5 text-foreground">
+            {conflict.kind === "taken" ? ID_TAKEN_DETAIL : conflict.currentRevision ? CONFLICT_DETAIL : CONFLICT_GONE_DETAIL}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {conflict.kind === "changed" && conflict.currentRevision ? (
+              <Button type="button" size="sm" variant="secondary" disabled={builder.busy !== null}
+                disabledReason={builder.busy ? "Wait for the current request to finish." : null} onClick={builder.reloadLatest}>
+                Reload latest and discard my edits
+              </Button>
+            ) : null}
+            <Button type="button" size="sm" variant="ghost" onClick={builder.dismissConflict}>Keep editing</Button>
+          </div>
+          <p className="text-xs leading-5 text-muted-foreground">To keep your edits, use Save as and give them a new identifier.</p>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * The runnable / errors / warnings summary. In the form, findings sit beside their fields and only
+ * those with no field are listed here; in the JSON view there are no fields, so all are listed.
+ */
+function ValidationSummaryPanel({ builder, counts, listAll }: {
+  builder: StrategyBuilderState;
+  counts: ReturnType<typeof countDiagnosticsBySection>;
+  listAll: boolean;
+}) {
+  const { summary, diagnostics } = builder;
+  const flagged = listAll ? [] : BUILDER_SECTIONS.filter((section) => counts[section.id].errors + counts[section.id].warnings > 0);
+  const placed = listAll ? Object.values(diagnostics.byPath).flat() : [];
+  const listed = [...diagnostics.unmapped, ...placed];
+  return (
+    <section aria-label="Validation" className="min-w-0 rounded-[var(--radius-card)] border border-border bg-card p-4" data-testid="strategy-builder-validation">
+      <div role="status" aria-live="polite" aria-atomic="true" className="flex flex-wrap items-center gap-2">
+        <StatusBadge status={summary.status} label={summary.label} />
+        <span className="text-sm text-foreground">{summary.detail}</span>
+      </div>
+      {summary.checking && summary.label !== "Checking" ? (
+        <p className="mt-1 text-xs text-muted-foreground" aria-hidden="true">Checking your latest change.</p>
+      ) : null}
+      {flagged.length > 0 ? (
+        <nav aria-label="Sections with findings" className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+          {flagged.map((section) => {
+            const count = counts[section.id];
+            const parts = [
+              count.errors > 0 ? pluralizeCount(count.errors, "error") : null,
+              count.warnings > 0 ? pluralizeCount(count.warnings, "warning") : null
+            ].filter(Boolean).join(", ");
+            return (
+              <a key={section.id} href={`#${sectionDomId(section.id)}`}
+                className="text-[var(--interaction-link)] underline-offset-2 hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-[var(--interaction-focus)]">
+                {section.title}: {parts}
+              </a>
+            );
+          })}
+        </nav>
+      ) : null}
+      {listed.length > 0 ? (
+        <div className="mt-3">
+          <h3 className="text-xs font-semibold text-muted-foreground">{listAll ? "Findings" : "Findings about the definition as a whole"}</h3>
+          <ul className="mt-1 space-y-0.5 text-sm leading-5">
+            {listed.map((finding, index) => (
+              <li key={`${index}-${finding.message}`} className={finding.severity === "Error" ? "text-danger" : "text-warning"}>
+                <span className="font-semibold">{finding.severity === "Error" ? "Error: " : "Warning: "}</span>
+                {finding.path ? <code className="font-mono">{finding.path}: </code> : null}
+                {finding.message}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+    </section>
+  );
+}
