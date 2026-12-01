@@ -28,16 +28,14 @@ import { deleteReportingSchedule, disableReportingSchedule } from "@/lib/reporti
 import { resolveReportingScheduleDueAtUtc, resolveReportingSchedulePeriodDueAtUtc } from "@/lib/reporting-schedule-due";
 import { ReportingIncomeComparisonPanel } from "@/screens/reporting-income-comparison";
 import {
-  approveReportTemplateDraft,
   pauseReportingSchedule,
   provisionReportingStarterKit,
-  rejectReportTemplateDraft,
   resumeReportingSchedule,
   runReportingScheduleNow,
-  saveReportingSchedule,
-  submitReportTemplateDraft
+  saveReportingSchedule
 } from "@/lib/api";
 import { describeApiError } from "@/lib/api-errors";
+import { ReportingTemplateDecisionReview, useReportingTemplateDecision } from "@/screens/reporting-template-decision-review";
 import { cn } from "@/lib/utils";
 import { useQueueKeyboard } from "@/lib/use-queue-keyboard";
 import { buildReportingHubModel, formatReportingFamilyLabel } from "@/lib/reporting-hub";
@@ -129,7 +127,6 @@ import type {
   AccountingWorkspaceResponse,
   GovernanceReportArtifactFormat,
   ReportPackDeliveryMode,
-  ReportTemplateDecisionRequest,
   ReportTemplateDraftRequest,
   ReportingRunParameters,
   ReportingRunRequest,
@@ -452,47 +449,11 @@ export function ReportingScreen({ data, accounting, onRefreshLivePortfolioViews 
     vm.selectAdjacentReportPackProfile(command);
   }
 
-  async function handleTemplateLifecycleAction(
-    template: ReportingTemplateRow,
-    action: ReportingTemplateLifecycleActionRow
-  ) {
-    if (governanceScopeUnavailable || !action.isEnabled || runningTemplateLifecycleActionId) {
-      return;
-    }
-
-    setTemplateLifecycleStatus({
-      id: action.id,
-      label: "Report template lifecycle",
-      state: "running",
-      message: `${action.label} is running for ${template.name}.`,
-      details: []
-    });
-
-    try {
-      const request = buildReportTemplateDecisionRequest(template, action);
-      const result = await executeTemplateLifecycleAction(template, action, request);
-      setTemplateLifecycleStatus({
-        id: action.id,
-        label: "Report template lifecycle",
-        state: "success",
-        message: `${template.name} moved to ${result.status}.`,
-        details: [
-          `Template: ${result.definition.templateId.name}@v${result.definition.templateId.version}`,
-          `Action: ${action.label}`,
-          result.decisionRationale ? `Rationale: ${result.decisionRationale}` : `Target: ${action.targetStatus}`
-        ]
-      });
-    } catch (error) {
-      const display = describeApiError(error, `${action.label} ${template.name} failed.`);
-      setTemplateLifecycleStatus({
-        id: action.id,
-        label: "Report template lifecycle",
-        state: "error",
-        message: display.summary,
-        details: display.details
-      });
-    }
-  }
+  // A template decision is reviewed first; the rationale sent is the text typed in that review.
+  const templateDecision = useReportingTemplateDecision({
+    blocked: governanceScopeUnavailable || Boolean(runningTemplateLifecycleActionId),
+    onStatus: setTemplateLifecycleStatus
+  });
 
   useScreenPaletteActions("reporting", [{
     id: "reporting.refresh-live-portfolio-views",
@@ -1692,7 +1653,7 @@ export function ReportingScreen({ data, accounting, onRefreshLivePortfolioViews 
                           : action.disabledReason}
                         busy={runningTemplateLifecycleActionId === action.id}
                         busyLabel={buildTemplateLifecycleBusyLabel(action.kind)}
-                        onClick={() => void handleTemplateLifecycleAction(template, action)}
+                        onClick={() => templateDecision.open(template, action)}
                       >
                         <TemplateLifecycleActionIcon action={action.kind} />
                         {action.label}
@@ -1707,6 +1668,12 @@ export function ReportingScreen({ data, accounting, onRefreshLivePortfolioViews 
                 ) : null}
               </div>
             ))}
+            <ReportingTemplateDecisionReview
+              decision={isGovernanceTaskMode ? templateDecision.decision : null}
+              onRationaleChange={templateDecision.setRationale}
+              onConfirm={templateDecision.confirm}
+              onClose={templateDecision.close}
+            />
             {isGovernanceTaskMode && templateLifecycleStatus ? (
               <ReportingCommandStatusView status={templateLifecycleStatus} />
             ) : null}
@@ -2956,44 +2923,6 @@ function formatHeatMapWidth(value: number): string {
   }
 
   return `${Math.min(100, Math.max(2, value))}%`;
-}
-
-function buildReportTemplateDecisionRequest(
-  template: ReportingTemplateRow,
-  action: ReportingTemplateLifecycleActionRow
-): ReportTemplateDecisionRequest {
-  if (action.kind === "approve") {
-    return {
-      rationale: "Approved from browser Reporting workspace.",
-      approvalReference: `browser-template-approval:${template.templateName}:v${template.versionNumber}`
-    };
-  }
-
-  if (action.kind === "reject") {
-    return {
-      rationale: "Returned from browser Reporting workspace."
-    };
-  }
-
-  return {
-    rationale: "Ready for controller review."
-  };
-}
-
-function executeTemplateLifecycleAction(
-  template: ReportingTemplateRow,
-  action: ReportingTemplateLifecycleActionRow,
-  request: ReportTemplateDecisionRequest
-) {
-  if (action.kind === "approve") {
-    return approveReportTemplateDraft(template.templateName, template.versionNumber, request);
-  }
-
-  if (action.kind === "reject") {
-    return rejectReportTemplateDraft(template.templateName, template.versionNumber, request);
-  }
-
-  return submitReportTemplateDraft(template.templateName, template.versionNumber, request);
 }
 
 function buildTemplateLifecycleBusyLabel(action: ReportingTemplateLifecycleActionRow["kind"]): string {

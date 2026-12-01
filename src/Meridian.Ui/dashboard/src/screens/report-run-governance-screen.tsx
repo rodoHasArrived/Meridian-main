@@ -36,6 +36,7 @@ import {
 } from "@/lib/reporting-governance-api";
 import { secureReportingArtifactDownloadPath } from "@/lib/reporting-governance-routes";
 import { ReportReviewPanel } from "@/screens/report-review-panel";
+import { ReportRunReleaseReview, type ReportRunReleaseResult } from "@/screens/report-run-release-review";
 import type { ReportRunReview } from "@/lib/report-run-review-api";
 import { ReportingIncomeComparisonPanel } from "@/screens/reporting-income-comparison";
 import { ReportingRetainedAmountsPanel } from "@/screens/reporting-retained-amounts";
@@ -134,6 +135,7 @@ export function ReportRunGovernanceScreen() {
   const [grantRevocationReason, setGrantRevocationReason] = useState("");
   const [selectedArtifactIds, setSelectedArtifactIds] = useState<string[] | null>(null);
   const [issuedGrant, setIssuedGrant] = useState<SecureReportingIssuedAccessGrant | null>(null);
+  const [releaseReviewVersion, setReleaseReviewVersion] = useState<number | null>(null);
   const mutationControllerRef = useRef<AbortController | null>(null);
 
   const refresh = useCallback(() => setRefreshSequence((current) => current + 1), []);
@@ -144,6 +146,7 @@ export function ReportRunGovernanceScreen() {
     setSelectedArtifactIds(null);
     setIssuedGrant(null);
     setMutation(emptyMutation);
+    setReleaseReviewVersion(null);
   }, [runId]);
 
   useEffect(() => {
@@ -298,13 +301,26 @@ export function ReportRunGovernanceScreen() {
     );
   };
 
+  // Release is reviewed before it is sent; the review owns the command and reports back here.
   const onRelease = () => {
     if (!run || !releaseDecision.allowed) return;
-    void runMutation(
-      "Release report run",
-      (signal) => releaseGovernedReportingRun(run.runId, run.version, { signal }),
-      "The immutable report package was released and is eligible for controlled distribution."
-    );
+    setReleaseReviewVersion(run.version);
+  };
+
+  const onReleaseSettled = (result: ReportRunReleaseResult) => {
+    const label = "Release report run";
+    setMutation(result.kind === "recorded"
+      ? { phase: "success", label, message: result.message }
+      : {
+          phase: "error",
+          label,
+          message: result.kind === "stale"
+            ? `${result.message} The retained version changed; refresh and review the current audit trail before retrying.`.trim()
+            : result.message
+        });
+    if (result.kind === "recorded" || result.kind === "stale") {
+      refresh();
+    }
   };
 
   const onRequestRestatement = () => {
@@ -513,6 +529,17 @@ export function ReportRunGovernanceScreen() {
         onSubmit={onSubmit}
         onApprove={onApprove}
         onRelease={onRelease}
+      />
+      <ReportRunReleaseReview
+        run={run}
+        reviewedVersion={releaseReviewVersion}
+        onClose={() => setReleaseReviewVersion(null)}
+        decision={releaseDecision}
+        review={review?.runId === run.runId && review.version === run.version ? review : null}
+        grantCount={loadState.grants.phase === "ready" ? loadState.grants.data.length : null}
+        refreshing={loadState.phase === "loading"}
+        release={(expectedVersion, signal) => releaseGovernedReportingRun(run.runId, expectedVersion, { signal })}
+        onSettled={onReleaseSettled}
       />
 
       <section className="grid gap-4 xl:grid-cols-2" aria-label="Immutable certification evidence">

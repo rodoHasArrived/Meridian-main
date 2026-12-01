@@ -38,6 +38,15 @@ describe("design-system ratchets", () => {
     expect(count('<span>{VALUE_STATE_LABELS.unavailable}</span>')).toBe(0);
   });
 
+  it("counts a rationale sent as a fixed string, but not typed text or an empty form field", () => {
+    const count = RATCHETS.literalDecisionRationale.count;
+    expect(count('return { rationale: "Approved from browser Reporting workspace." };')).toBe(1);
+    expect(count("return { rationale: `Approved ${name}` };")).toBe(1);
+    expect(count("return { rationale: typed.trim() };")).toBe(0);
+    expect(count('setDecision({ template, rationale: "" });')).toBe(0);
+    expect(count("interface Request { rationale: string }")).toBe(0);
+  });
+
   it("counts hand-styled native selects", () => {
     expect(RATCHETS.rawSelects.count("<Select id=\"a\"><option /></Select>")).toBe(0);
     expect(RATCHETS.rawSelects.count("<select\n  id=\"a\">")).toBe(1);
