@@ -1,11 +1,11 @@
 {
-  "total_files": 1053,
+  "total_files": 1054,
   "orphaned_count": 384,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 298,
   "health_score": 81,
-  "signal_digest": "sha256:4c8243b6d8279cdd3b9be12456bf39fc172c3fae3923d9c3152a39478e0e8b48",
+  "signal_digest": "sha256:ddfc60230f7558213b21a9fe0e16e82f59b53b82ebfd98ce39742bd2516c5209",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -1279,13 +1279,6 @@
       "stale": false
     },
     {
-      "path": "docs/adr/036-intercompany-amendment-and-renewal-workflow.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
       "path": "docs/adr/_template.md",
       "has_heading": true,
       "todo_count": 4,
@@ -1958,6 +1951,13 @@
       "stale": false
     },
     {
+      "path": "docs/development/acceptance-rehearsal.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/development/adding-custom-rules.md",
       "has_heading": true,
       "todo_count": 0,
@@ -2484,6 +2484,13 @@
     },
     {
       "path": "docs/engineering/archive-compression-replay-safety.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/engineering/blueprints/acceptance-rehearsal-runner-blueprint.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
@@ -3086,13 +3093,6 @@
     },
     {
       "path": "docs/generated/database/contracts/ledger-contracts-page-07.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
-      "path": "docs/generated/database/contracts/ledger-contracts-page-08.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
@@ -7883,6 +7883,13 @@
       "path": "src/README.md",
       "has_heading": true,
       "todo_count": 4,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "tests/fixtures/acceptance-rehearsal/README.md",
+      "has_heading": true,
+      "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },

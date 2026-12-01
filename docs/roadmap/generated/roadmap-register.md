@@ -1514,6 +1514,53 @@ W9-CORPACT-011: accepted; health green; evidence complete. Unsupported branches 
 - `SRC-STORAGE`
 - `SRC-UI-SHARED`
 
+## W9-REHEARSAL-012 - Declarative acceptance rehearsal runner with retained evidence bundles
+| Field | Value |
+| --- | --- |
+| Wave | W9 |
+| Status | in_progress |
+| Health | green |
+| Priority | high |
+| Owner lane | Platform Security and Governance |
+| Evidence posture | in_progress |
+| Last reviewed | 2026-11-30 |
+
+### Current Summary
+
+W9-REHEARSAL-012: in_progress; health green; evidence in_progress. Phase 1 implemented on PR 3859: runner, PostgreSQL host and one intercompany scenario (149 steps, 42 checkpoints) verified locally; hosted integration-gate evidence is pending. Synthetic evidence only; it changes no other row. Phases 2 and 3 are design only.
+
+### Status References
+
+- Decisions: none recorded
+- PR references (not inferred acceptance): [#3859](https://github.com/rodoHasArrived/Meridian-main/pull/3859)
+- Evidence: [docs/engineering/blueprints/acceptance-rehearsal-runner-blueprint.md](../../engineering/blueprints/acceptance-rehearsal-runner-blueprint.md)
+- Evidence: [tests/Meridian.Tests/Integration/EndpointTests/PilotAcceptanceHarnessTests.cs](../../../tests/Meridian.Tests/Integration/EndpointTests/PilotAcceptanceHarnessTests.cs)
+- Evidence: [tests/Meridian.Rehearsal.Tests/Runner/RehearsalRunner.cs](../../../tests/Meridian.Rehearsal.Tests/Runner/RehearsalRunner.cs)
+- Evidence: [tests/Meridian.Rehearsal.Tests/Hosting/RehearsalHost.cs](../../../tests/Meridian.Rehearsal.Tests/Hosting/RehearsalHost.cs)
+- Evidence: [tests/Meridian.Rehearsal.Tests/Evidence/RehearsalEvidenceBundleWriter.cs](../../../tests/Meridian.Rehearsal.Tests/Evidence/RehearsalEvidenceBundleWriter.cs)
+- Evidence: [tests/Meridian.Rehearsal.Tests/AcceptanceRehearsalScenarioTests.cs](../../../tests/Meridian.Rehearsal.Tests/AcceptanceRehearsalScenarioTests.cs)
+- Evidence: [tests/Meridian.Rehearsal.Tests/RoadmapCoverageTests.cs](../../../tests/Meridian.Rehearsal.Tests/RoadmapCoverageTests.cs)
+- Evidence: [tests/fixtures/acceptance-rehearsal/scenarios/ic-two-entity-month.json](../../../tests/fixtures/acceptance-rehearsal/scenarios/ic-two-entity-month.json)
+- Evidence: [tests/fixtures/acceptance-rehearsal/README.md](../../../tests/fixtures/acceptance-rehearsal/README.md)
+
+
+### Exit Criteria
+
+- A scenario is a reviewed declarative fixture of ordered steps and named checkpoints, and each checkpoint names the roadmap items and exit criteria it covers; a scenario that cites an unknown item or criterion fails validation.
+- Scenarios run against PostgreSQL-backed stores through the same shared routes the browser and WPF workstations use, with governed actions performed by explicit synthetic maker and checker steps and no approval bypass.
+- Each run retains an evidence bundle whose manifest binds the scenario, commit, inputs, checkpoint responses, retained evidence hashes and the ledger audit-integrity result, and a changed file is detected.
+- Two runs of one scenario on one commit produce the same checkpoint results, and checkpoints assert business dates, exact decimal strings, statuses and hashes rather than wall-clock values.
+- A first scenario exercises the intercompany loan-interest, floating-rate, compounding, schedule and fixed management-fee flows end to end, with hand-checked expected amounts documented beside the fixture.
+- Bundles are labelled synthetic evidence; the runner changes no roadmap status, and acceptance of any covered item remains the owner's decision.
+- Roadmap status remains planned until this item links the scenario contract, the rehearsal host, the bundle writer, the first scenario and their tests.
+
+### Source Modules
+
+- `SRC-CONTRACTS`
+- `SRC-UI-SHARED`
+- `SRC-DESIGN-FINANCIAL-OPERATIONS`
+- `SRC-STORAGE`
+
 ## W10-BOND-001 - Bond analytics, declared-schedule migration and contractual cash-flow projection
 | Field | Value |
 | --- | --- |
@@ -2917,6 +2964,8 @@ W12-ICACCRUAL-001: ready_for_acceptance; health green; evidence complete. Ready 
 - Evidence: [src/Meridian.Wpf/Views/IntercompanyInterestAccrualControl.xaml](../../../src/Meridian.Wpf/Views/IntercompanyInterestAccrualControl.xaml)
 - Evidence: [tests/Meridian.Ui.Tests/Services/IntercompanyInterestAccrualWorkspaceTests.cs](../../../tests/Meridian.Ui.Tests/Services/IntercompanyInterestAccrualWorkspaceTests.cs)
 - Evidence: [tests/Meridian.Tests/Storage/IntercompanyAccrualPostAndDeliverPostgresTests.cs](../../../tests/Meridian.Tests/Storage/IntercompanyAccrualPostAndDeliverPostgresTests.cs)
+- Evidence: [tests/fixtures/acceptance-rehearsal/scenarios/ic-two-entity-month.json](../../../tests/fixtures/acceptance-rehearsal/scenarios/ic-two-entity-month.json)
+- Evidence: [tests/Meridian.Rehearsal.Tests/AcceptanceRehearsalScenarioTests.cs](../../../tests/Meridian.Rehearsal.Tests/AcceptanceRehearsalScenarioTests.cs)
 
 
 ### Exit Criteria
@@ -2985,54 +3034,6 @@ W12-ICAGREE-001: accepted; health green; evidence complete. Accepted by the repo
 - `SRC-STORAGE`
 - `SRC-UI-SHARED`
 
-## W12-ICAMEND-001 - Intercompany amendment and renewal workflow from obligation findings
-| Field | Value |
-| --- | --- |
-| Wave | W12 |
-| Status | in_progress |
-| Health | green |
-| Priority | medium |
-| Owner lane | Accounting and Ledger |
-| Evidence posture | partial |
-| Last reviewed | 2026-11-30 |
-
-### Current Summary
-
-W12-ICAMEND-001: in_progress; health green; evidence partial. First increment implemented on the P3 branch: finding actions, field-level proposal changes, accounting profile coverage gaps, re-pinned profile drafts and a reviewed per-tenant expiry horizon in both workstations. DEC-IC-AMEND-001 is proposed and awaits owner acceptance. Synthetic evidence only.
-
-### Status References
-
-- Decisions: DEC-IC-AMEND-001
-- PR references (not inferred acceptance): [#3870](https://github.com/rodoHasArrived/Meridian-main/pull/3870)
-- Evidence: [docs/adr/036-intercompany-amendment-and-renewal-workflow.md](../../adr/036-intercompany-amendment-and-renewal-workflow.md)
-- Evidence: [src/Meridian.FinancialOperations/Intercompany/IntercompanyAmendmentService.cs](../../../src/Meridian.FinancialOperations/Intercompany/IntercompanyAmendmentService.cs)
-- Evidence: [src/Meridian.FinancialOperations/Intercompany/IntercompanyObligationHorizonService.cs](../../../src/Meridian.FinancialOperations/Intercompany/IntercompanyObligationHorizonService.cs)
-- Evidence: [src/Meridian.Storage/Ledger/Migrations/V_ledger_088__intercompany_obligation_horizon_settings.sql](../../../src/Meridian.Storage/Ledger/Migrations/V_ledger_088__intercompany_obligation_horizon_settings.sql)
-- Evidence: [src/Meridian.Ui.Shared/Endpoints/IntercompanyAmendmentEndpoints.cs](../../../src/Meridian.Ui.Shared/Endpoints/IntercompanyAmendmentEndpoints.cs)
-- Evidence: [src/Meridian.Ui/dashboard/src/components/accounting/intercompany-amendment-tools.tsx](../../../src/Meridian.Ui/dashboard/src/components/accounting/intercompany-amendment-tools.tsx)
-- Evidence: [src/Meridian.Wpf/Views/IntercompanyAgreementsControl.xaml](../../../src/Meridian.Wpf/Views/IntercompanyAgreementsControl.xaml)
-- Evidence: [tests/Meridian.Tests/FinancialOperations/Intercompany/IntercompanyAmendmentServiceTests.cs](../../../tests/Meridian.Tests/FinancialOperations/Intercompany/IntercompanyAmendmentServiceTests.cs)
-- Evidence: [tests/Meridian.Ui.Tests/Services/IntercompanyAgreementWorkspaceTests.Amendments.cs](../../../tests/Meridian.Ui.Tests/Services/IntercompanyAgreementWorkspaceTests.Amendments.cs)
-
-
-### Exit Criteria
-
-- Expiring and expired-exposure findings open a pre-filled amendment draft in both workstations; nothing is saved or submitted until the operator does so, and an open proposal is reported as an advisory amendment-pending finding.
-- A pending proposal's field-level changes against its base version are listed from one shared comparer in both workstations.
-- For a ledger book and window, the days on which an active agreement has no single approved accounting profile revision pinned to the version in force are listed by reason, and the monitor reports those within its horizon as advisory findings.
-- After legal approval, one action drafts a re-pinned successor revision for every dependent profile; submitted, open-draft and retired profiles are skipped with a reason, every profile must be within the operator's grants first, a retry returns the same drafts, and nothing is submitted or approved.
-- A tenant default expiry horizon is proposed by one operator and approved by another, retained append-only, and used only when a request names no horizon; without an active setting the default stays 30 days.
-
-### Source Modules
-
-- `SRC-CONTRACTS`
-- `SRC-DESIGN-FINANCIAL-OPERATIONS`
-- `SRC-STORAGE`
-- `SRC-UI-SHARED`
-- `SRC-UI-SERVICES`
-- `SRC-WPF`
-- `SRC-UI-DASHBOARD`
-
 ## W12-ICCOMPOUND-001 - Periodic compounding of governed intercompany interest on posted accruals
 | Field | Value |
 | --- | --- |
@@ -3060,6 +3061,8 @@ W12-ICCOMPOUND-001: ready_for_acceptance; health green; evidence complete. Ready
 - Evidence: [tests/Meridian.FundStructure.Tests/IntercompanyCompoundingAccrualPreviewTests.cs](../../../tests/Meridian.FundStructure.Tests/IntercompanyCompoundingAccrualPreviewTests.cs)
 - Evidence: [tests/Meridian.Tests/FinancialOperations/Intercompany/IntercompanyCompoundingSourceTests.cs](../../../tests/Meridian.Tests/FinancialOperations/Intercompany/IntercompanyCompoundingSourceTests.cs)
 - Evidence: [tests/Meridian.Tests/Ui/IntercompanyAccrualDraftServiceTests.Compounding.cs](../../../tests/Meridian.Tests/Ui/IntercompanyAccrualDraftServiceTests.Compounding.cs)
+- Evidence: [tests/fixtures/acceptance-rehearsal/scenarios/ic-two-entity-month.json](../../../tests/fixtures/acceptance-rehearsal/scenarios/ic-two-entity-month.json)
+- Evidence: [tests/Meridian.Rehearsal.Tests/AcceptanceRehearsalScenarioTests.cs](../../../tests/Meridian.Rehearsal.Tests/AcceptanceRehearsalScenarioTests.cs)
 
 
 ### Exit Criteria
@@ -3169,6 +3172,8 @@ W12-ICFEE-001: ready_for_acceptance; health green; evidence complete. Ready for 
 - Evidence: [tests/Meridian.Tests/FinancialOperations/Intercompany/IntercompanyFeeAccrualSourceBuilderTests.cs](../../../tests/Meridian.Tests/FinancialOperations/Intercompany/IntercompanyFeeAccrualSourceBuilderTests.cs)
 - Evidence: [src/Meridian.Wpf/Views/IntercompanyManagementFeeControl.xaml](../../../src/Meridian.Wpf/Views/IntercompanyManagementFeeControl.xaml)
 - Evidence: [tests/Meridian.Ui.Tests/Services/IntercompanyManagementFeeWorkspaceTests.cs](../../../tests/Meridian.Ui.Tests/Services/IntercompanyManagementFeeWorkspaceTests.cs)
+- Evidence: [tests/fixtures/acceptance-rehearsal/scenarios/ic-two-entity-month.json](../../../tests/fixtures/acceptance-rehearsal/scenarios/ic-two-entity-month.json)
+- Evidence: [tests/Meridian.Rehearsal.Tests/AcceptanceRehearsalScenarioTests.cs](../../../tests/Meridian.Rehearsal.Tests/AcceptanceRehearsalScenarioTests.cs)
 
 
 ### Exit Criteria
@@ -3222,6 +3227,8 @@ W12-ICFLOAT-001: ready_for_acceptance; health green; evidence complete. Ready fo
 - Evidence: [tests/Meridian.Tests/Ui/IntercompanyRateFixingEndpointTests.cs](../../../tests/Meridian.Tests/Ui/IntercompanyRateFixingEndpointTests.cs)
 - Evidence: [src/Meridian.Wpf/Views/IntercompanyRateFixingsControl.xaml](../../../src/Meridian.Wpf/Views/IntercompanyRateFixingsControl.xaml)
 - Evidence: [tests/Meridian.Ui.Tests/Services/IntercompanyRateFixingWorkspaceTests.cs](../../../tests/Meridian.Ui.Tests/Services/IntercompanyRateFixingWorkspaceTests.cs)
+- Evidence: [tests/fixtures/acceptance-rehearsal/scenarios/ic-two-entity-month.json](../../../tests/fixtures/acceptance-rehearsal/scenarios/ic-two-entity-month.json)
+- Evidence: [tests/Meridian.Rehearsal.Tests/AcceptanceRehearsalScenarioTests.cs](../../../tests/Meridian.Rehearsal.Tests/AcceptanceRehearsalScenarioTests.cs)
 
 
 ### Exit Criteria
@@ -3364,6 +3371,8 @@ W12-ICSCHEDULE-001: ready_for_acceptance; health green; evidence complete. Ready
 - Evidence: [tests/Meridian.Tests/Storage/IntercompanyAccrualScheduleStoreTests.cs](../../../tests/Meridian.Tests/Storage/IntercompanyAccrualScheduleStoreTests.cs)
 - Evidence: [tests/Meridian.Tests/Ui/IntercompanyAccrualScheduleServiceTests.cs](../../../tests/Meridian.Tests/Ui/IntercompanyAccrualScheduleServiceTests.cs)
 - Evidence: [tests/Meridian.Tests/Ui/IntercompanyAccrualScheduleEndpointTests.cs](../../../tests/Meridian.Tests/Ui/IntercompanyAccrualScheduleEndpointTests.cs)
+- Evidence: [tests/fixtures/acceptance-rehearsal/scenarios/ic-two-entity-month.json](../../../tests/fixtures/acceptance-rehearsal/scenarios/ic-two-entity-month.json)
+- Evidence: [tests/Meridian.Rehearsal.Tests/AcceptanceRehearsalScenarioTests.cs](../../../tests/Meridian.Rehearsal.Tests/AcceptanceRehearsalScenarioTests.cs)
 
 
 ### Exit Criteria
