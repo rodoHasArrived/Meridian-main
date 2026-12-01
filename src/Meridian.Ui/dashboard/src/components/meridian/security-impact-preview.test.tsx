@@ -2,7 +2,8 @@ import { render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { getSecurityImpactPreview, type SecurityImpactPreviewReceipt } from "@/lib/api/security-impact-preview.api";
 import { SecurityImpactPreview } from "./security-impact-preview";
-vi.mock("@/lib/api/security-impact-preview.api", () => ({ getSecurityImpactPreview: vi.fn() }));
+// The cash-flow comparison loads on its own; it stays pending here so this case covers the receipt.
+vi.mock("@/lib/api/security-impact-preview.api", () => ({ getSecurityImpactPreview: vi.fn(), getSecurityCashFlowDiff: () => new Promise(() => {}) }));
 describe("impact evidence inspection", () => {
   it("shows unavailable prior calculation and incomplete coverage without a zero delta", async () => {
     const receipt: SecurityImpactPreviewReceipt = {
