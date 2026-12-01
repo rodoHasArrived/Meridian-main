@@ -157,4 +157,30 @@ describe("Amount passport rail", () => {
     expect(decisions).toHaveTextContent("Preparer attested; not independent approval.");
     expect(screen.getByRole("region", { name: "Reconciliation" })).toHaveTextContent("No records supplied.");
   });
+
+  it("shows a retained prior-period change and follows it to the prior figure's passport", async () => {
+    const proof = createAmountPassport();
+    const prior = { ...proof.reference.identity, subjectId: "report:run:prior" };
+    proof.change = { basis: "retained-comparative", priorExactValue: "100", changeExactValue: "25.50", priorPeriodId: "prior-period",
+      priorStartDate: "2026-06-01", priorEndDate: "2026-06-30", closeSnapshotVersion: 3, closeSnapshotHashSha256: "b".repeat(64),
+      priorPassport: prior };
+    vi.mocked(getAmountPassport).mockResolvedValue(proof);
+    render(<AmountPassportTrigger selection={{ label: "Posting", displayValue: "$125.50", reference: proof.reference }} />);
+    await userEvent.click(screen.getByRole("button", { name: /Inspect Posting/ }));
+    const change = await screen.findByRole("region", { name: "Change from prior period" });
+    expect(change).toHaveTextContent("2026-06-01 to 2026-06-30");
+    expect(change).toHaveTextContent("25.50");
+    expect(within(change).getByRole("link", { name: "Open the prior-period figure" })).toHaveAttribute("href", expect.stringContaining("report%3Arun%3Aprior"));
+  });
+
+  it("does not display proof whose change points at a different revision or scope", async () => {
+    const proof = createAmountPassport();
+    proof.change = { basis: "retained-comparative", priorExactValue: "100", changeExactValue: "25.50", priorPeriodId: "prior-period",
+      priorStartDate: "2026-06-01", priorEndDate: "2026-06-30", closeSnapshotVersion: 3, closeSnapshotHashSha256: "b".repeat(64),
+      priorPassport: { ...proof.reference.identity, subjectId: "report:run:prior", revision: "other-revision" } };
+    vi.mocked(getAmountPassport).mockResolvedValue(proof);
+    render(<AmountPassportTrigger selection={{ label: "Posting", displayValue: "$125.50", reference: proof.reference }} />);
+    await userEvent.click(screen.getByRole("button", { name: /Inspect Posting/ }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Scope mismatch");
+  });
 });

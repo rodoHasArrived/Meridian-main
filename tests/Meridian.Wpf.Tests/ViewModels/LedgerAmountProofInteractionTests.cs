@@ -64,6 +64,37 @@ public sealed class LedgerAmountProofInteractionTests
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task PassportChange_IsShownOnlyWhenThePriorFigureSharesTheRetainedRevision(bool sameRevision)
+    {
+        var client = new Client
+        {
+            IssuePassport = true,
+            PassportTransform = passport => passport with
+            {
+                Change = new AmountPassportChangeDto("retained-comparative", "75", "25", Guid.NewGuid().ToString("D"),
+                    "2026-08-01", "2026-08-31", 3, new string('b', 64),
+                    passport.Reference.Identity with
+                    {
+                        SubjectId = "prior-subject",
+                        Revision = sameRevision ? passport.Reference.Identity.Revision : "other-revision"
+                    })
+            }
+        };
+        using var model = new PostedLedgerViewModel(client);
+        await model.RefreshAsync();
+
+        await model.OpenAmountProofCommand.ExecuteAsync(model.JournalLines.Single().DebitProof);
+
+        model.ProofDrawer.PassportStatusText.Should().Be("Ready");
+        if (sameRevision)
+            model.ProofDrawer.PassportChangeText.Should().Contain("2026-08-01 to 2026-08-31").And.Contain("75").And.Contain("change 25");
+        else
+            model.ProofDrawer.PassportChangeText.Should().BeEmpty();
+    }
+
+    [Theory]
     [InlineData("version")]
     [InlineData("verdict")]
     [InlineData("identity")]
