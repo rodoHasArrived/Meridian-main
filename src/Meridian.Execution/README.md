@@ -756,6 +756,16 @@ deployment enables the production composition with
 `MERIDIAN_LEDGER_CONNECTION_STRING`, and composes the governed target, WAL store, independent
 handoff-failure store, and OMS together. Changing book or period requires updating that scope and
 restarting the host rather than replaying retained fills into a new accounting context.
+A fill whose ledger post fails stays pending and is retried by the running consumer:
+`Execution:TradeFillLedgerPosting:FailedPostingRetryInterval` sets the first delay (default one
+minute), which doubles up to fifteen minutes while the same fills keep failing; `00:00:00` restores
+restart-only replay. A retry is the same idempotent replay startup recovery uses. Fills the
+consumer never accepted stay in the OMS handoff-failure store and still replay only at restart.
+`ITradeFillAccountingHandoffStatusSource` reports the handoff to operators and is registered in
+both postures: `NotConnected` when posting is off, otherwise `Healthy`, `Degraded` (unbooked fills,
+each with its last failure), `Stopped` or `Unavailable`. `TradingOperatorReadinessService` projects
+it as `TradingOperatorReadinessDto.AccountingHandoff` and raises an `accounting-handoff-*` work
+item, so the browser and WPF readiness surfaces show it through the shared contract.
 Setting `Execution:TradeFillLedgerPosting:Store=File` removes the Postgres requirement for the
 journal-only (v1) protocol. `FileTradeFillLedger.CreatePostingTarget` wraps a
 `FileTradeFillLedgerJournalStore` in the same `DurableLedgerPostingTarget` →

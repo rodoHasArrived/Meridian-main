@@ -198,11 +198,17 @@ public static class BrokerageServiceRegistration
                 requireSecurityMasterPostingGate: true,
                 drainTimeout: options.DrainTimeout,
                 cancellationTimeout: options.CancellationTimeout,
+                failedPostingRetryInterval: options.FailedPostingRetryInterval,
                 automatedAccounting: postingContext.AccountingProtocolVersion == 2
                     ? sp.GetRequiredService<IAutomatedTradeFillAccountingService>() : null);
         });
         services.AddSingleton<ITradeEventPublisher>(sp =>
             sp.GetRequiredService<LedgerPostingConsumer>());
+        services.AddSingleton<ITradeFillAccountingHandoffStatusSource>(sp =>
+            new TradeFillAccountingHandoffStatusSource(
+                sp.GetRequiredService<LedgerPostingConsumer>(),
+                sp.GetRequiredService<ITradeFillPostingStore>(),
+                sp.GetRequiredService<ITradeFillHandoffFailureStore>()));
 
         return services;
     }
@@ -275,6 +281,14 @@ public sealed class TradeFillLedgerPostingOptions
     public TimeSpan? DrainTimeout { get; set; }
 
     public TimeSpan? CancellationTimeout { get; set; }
+
+    /// <summary>
+    /// First delay before a failed fill posting is retried in-process; it doubles up to fifteen
+    /// minutes while the same fills keep failing. Null uses
+    /// <see cref="LedgerPostingConsumer.DefaultFailedPostingRetryInterval"/>;
+    /// <see cref="TimeSpan.Zero"/> restores restart-only replay.
+    /// </summary>
+    public TimeSpan? FailedPostingRetryInterval { get; set; }
 }
 
 /// <summary>Authoritative journal store for execution trade-fill postings.</summary>
@@ -325,6 +339,9 @@ public sealed class TradeFillLedgerPostingHostOptions
     public TimeSpan? DrainTimeout { get; set; }
 
     public TimeSpan? CancellationTimeout { get; set; }
+
+    /// <inheritdoc cref="TradeFillLedgerPostingOptions.FailedPostingRetryInterval"/>
+    public TimeSpan? FailedPostingRetryInterval { get; set; }
 
     public TradeFillLedgerPostingContext BuildContext()
     {
