@@ -45,3 +45,35 @@ function assertReceipt(receipt: SecurityImpactPreviewReceipt): void {
     || !receipt.books || !receipt.reports || !Array.isArray(receipt.periods) || !Array.isArray(receipt.issues))
     throw new Error("Impact evidence has missing or inconsistent retained authority.");
 }
+
+/** One payment date of a bond correction's retained Before/After comparison (Security Master Priority 4, C3). */
+export interface SecurityCashFlowPeriodDiff {
+  paymentDate: string;
+  accrualStart?: string | null;
+  accrualEnd?: string | null;
+  beforeInterest?: number | null;
+  afterInterest?: number | null;
+  interestDelta: number;
+  beforePrincipal?: number | null;
+  afterPrincipal?: number | null;
+  principalDelta: number;
+  change: "Unchanged" | "Changed" | "Added" | "Removed";
+  paid: boolean;
+}
+export interface SecurityCashFlowReceiptDiff {
+  receiptId: string;
+  status: "Available" | "NotBond" | "Unavailable" | "MarketInputsDiffer";
+  reason?: string | null;
+  asOf: string;
+  periods: SecurityCashFlowPeriodDiff[];
+  totalInterestDelta: number;
+  totalPrincipalDelta: number;
+  changedPeriodCount: number;
+}
+/** Read-only; derived from the retained receipt on the server, so the receipt's digest is unchanged. */
+export function getSecurityCashFlowDiff(receiptId: string, signal?: AbortSignal): Promise<SecurityCashFlowReceiptDiff> {
+  return apiGetJson<SecurityCashFlowReceiptDiff>(`/api/security-master/impact-previews/${encodeURIComponent(receiptId)}/cash-flow-diff`, { signal, allowDevelopmentFallback: false }).then(diff => {
+    if (!diff || diff.receiptId !== receiptId || !Array.isArray(diff.periods)) throw new Error("Cash-flow comparison does not match the requested evidence.");
+    return diff;
+  });
+}

@@ -1350,9 +1350,15 @@ export interface RunFillEntry {
 export interface RunFillSummary {
   runId: string;
   mode: StrategyRunMode;
+  /** True fill count; for a run whose rows were not retained this comes from retention metadata. */
   totalFills: number;
+  /** For a run whose rows were not retained this is the run-level total from retained metrics. */
   totalCommissions: number;
   fills: RunFillEntry[];
+  /** False when the run was size-bounded before storage and its fill rows were dropped. */
+  fillRowsRetained: boolean;
+  /** Number of fills the run actually produced, whether or not the rows were retained. */
+  retainedFillCount: number;
 }
 
 export interface CashFlowEntry {

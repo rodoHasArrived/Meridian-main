@@ -524,6 +524,54 @@ public sealed class StrategyRunResearchRecorderTests
     }
 
     [Fact]
+    public async Task GetFills_FlagsTheDroppedRowsOfATrimmedResearchRunInsteadOfReportingZero()
+    {
+        var recorder = CreateRecorder(out var store);
+        var fills = Enumerable.Range(0, 3)
+            .Select(i => new FillEvent(
+                Guid.NewGuid(), Guid.NewGuid(), "SPY", 10L, 400m + i, 1m,
+                DateTimeOffset.UtcNow.AddSeconds(i), "acct-1"))
+            .ToList();
+        var runId = await recorder.RecordAsync(
+            new ResearchRunDescriptor("strat-fills", "Fills"),
+            Result() with { Fills = fills });
+
+        var summary = await new StrategyRunReadService(store, new PortfolioReadService(), new LedgerReadService())
+            .GetFillsAsync(runId!);
+
+        summary.Should().NotBeNull();
+        summary!.Fills.Should().BeEmpty("research retention trims the fill rows");
+        summary.FillRowsRetained.Should().BeFalse();
+        summary.RetainedFillCount.Should().Be(3);
+        summary.TotalFills.Should().Be(3, "the true count survives the trim and must not read as zero");
+        summary.TotalCommissions.Should().Be(50m, "the run-level commission total survives in the retained metrics");
+    }
+
+    [Fact]
+    public async Task GetFills_KeepsRowDerivedTotalsForAnUntrimmedRun()
+    {
+        var fills = new List<FillEvent>
+        {
+            new(Guid.NewGuid(), Guid.NewGuid(), "SPY", 10L, 400m, 1.25m, DateTimeOffset.UtcNow, "acct-1"),
+            new(Guid.NewGuid(), Guid.NewGuid(), "SPY", -10L, 401m, 0.75m, DateTimeOffset.UtcNow.AddSeconds(1), "acct-1")
+        };
+        var entry = StrategyRunEntry
+            .Start("strat-studio", "Studio", RunType.Backtest)
+            .Complete(Result() with { Fills = fills });
+        var store = new StrategyRunStore();
+        await store.RecordRunAsync(entry);
+
+        var summary = await new StrategyRunReadService(store, new PortfolioReadService(), new LedgerReadService())
+            .GetFillsAsync(entry.RunId);
+
+        summary!.FillRowsRetained.Should().BeTrue();
+        summary.RetainedFillCount.Should().Be(2);
+        summary.TotalFills.Should().Be(2);
+        summary.Fills.Should().HaveCount(2);
+        summary.TotalCommissions.Should().Be(2m, "untrimmed runs keep summing the retained rows");
+    }
+
+    [Fact]
     public async Task ParityReport_KeepsTheCollectionCountForAnUntrimmedRun()
     {
         var fills = new List<FillEvent>

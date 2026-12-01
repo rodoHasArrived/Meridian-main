@@ -722,7 +722,9 @@ public static partial class WorkstationEndpoints
                 return Results.NotFound();
             }
 
-            if (!string.IsNullOrWhiteSpace(symbol))
+            // Without retained rows there is nothing to filter, and counting the empty list would
+            // report zero fills as fact; return the run-level totals with FillRowsRetained = false.
+            if (!string.IsNullOrWhiteSpace(symbol) && summary.FillRowsRetained)
             {
                 var filtered = summary with
                 {
