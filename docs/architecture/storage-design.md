@@ -88,7 +88,7 @@ The storage layer currently delivers:
 - Plugin-based sink discovery (`StorageSinkRegistry`)
 - Storage catalog with manifest generation and integrity verification (`StorageCatalogService`)
 - Data quality scoring across 6 dimensions (`DataQualityScoringService`)
-- Data lineage tracking (`DataLineageService`)
+- Data lineage tracking (`DataLineageService`; implemented and tested, but not registered in the host, so nothing records lineage at runtime yet)
 - File metadata tagging (`MetadataTagService`)
 - Archive maintenance scheduling with cron support (`ScheduledArchiveMaintenanceService`)
 - Portable data packaging with import/export scripts (`PortableDataPackager`)
@@ -111,7 +111,7 @@ The storage layer currently delivers:
 | File health checks | ✅ Implemented | `FileMaintenanceService` |
 | Quality scoring | ✅ Implemented | `DataQualityScoringService`, `DataQualityService` |
 | Storage search & discovery | ✅ Implemented | `StorageSearchService`, `StorageCatalogService` |
-| Rich metadata & lineage | ✅ Implemented | `MetadataTagService`, `DataLineageService` |
+| Rich metadata & lineage | 🔄 Partial | `MetadataTagService`; `DataLineageService` is implemented and tested but not registered in the host (see PRD-102) |
 | Maintenance scheduling | ✅ Implemented | `ScheduledArchiveMaintenanceService` |
 | Cross-source reconciliation | 🔄 Partial | `DataQualityService`, cross-provider comparisons, `CrossSourceBackfillReconciliationService` |
 | Natural language query parser | ✅ Implemented | `StorageSearchService` |
