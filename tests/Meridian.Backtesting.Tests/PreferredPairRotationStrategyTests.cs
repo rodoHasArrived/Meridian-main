@@ -159,7 +159,7 @@ public sealed class PreferredPairRotationStrategyTests
 
     private sealed record DayBars(decimal? PriceA, long VolumeA, decimal? PriceB, long VolumeB);
 
-    private sealed record RunResult(PreferredPairRotationStrategy Strategy, ScriptedContext Context)
+    private sealed record RunResult(PreferredPairRotationStrategy Strategy, ScriptedBacktestContext Context)
     {
         public IEnumerable<PairRotationAction> Actions() => Strategy.Journal.Select(row => row.Action);
 
@@ -181,7 +181,7 @@ public sealed class PreferredPairRotationStrategyTests
     private static RunResult Run(IReadOnlyList<DayBars?> days)
     {
         var strategy = new PreferredPairRotationStrategy();
-        var context = new ScriptedContext(25_000m);
+        var context = new ScriptedBacktestContext(25_000m, A, B);
         var date = new DateOnly(2016, 1, 4);
         strategy.Initialize(context);
 
@@ -204,7 +204,7 @@ public sealed class PreferredPairRotationStrategyTests
     }
 
     private static void Deliver(
-        PreferredPairRotationStrategy strategy, ScriptedContext context, string symbol, decimal? price, long volume, DateOnly date)
+        PreferredPairRotationStrategy strategy, ScriptedBacktestContext context, string symbol, decimal? price, long volume, DateOnly date)
     {
         if (price is null)
             return;
@@ -214,62 +214,5 @@ public sealed class PreferredPairRotationStrategyTests
         foreach (var fill in context.FillPending(symbol, rounded))
             strategy.OnOrderFill(fill, context);
         strategy.OnBar(new HistoricalBar(symbol, date, rounded, rounded, rounded, rounded, volume, "test"), context);
-    }
-
-    private sealed class ScriptedContext(decimal cash) : IBacktestContext
-    {
-        private readonly Dictionary<string, Position> _positions = new(StringComparer.OrdinalIgnoreCase);
-        private readonly Dictionary<string, decimal> _prices = new(StringComparer.OrdinalIgnoreCase);
-        private readonly List<(Guid Id, OrderRequest Request)> _pending = [];
-
-        public List<OrderRequest> Orders { get; } = [];
-        public IReadOnlySet<string> Universe { get; } = new HashSet<string>([A, B], StringComparer.OrdinalIgnoreCase);
-        public DateTimeOffset CurrentTime => new(CurrentDate.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc));
-        public DateOnly CurrentDate { get; set; }
-        public decimal Cash { get; private set; } = cash;
-        public decimal PortfolioValue => Cash + _positions.Values.Sum(p => p.Quantity * _prices[p.Symbol]);
-        public IReadOnlyDictionary<string, Position> Positions => _positions;
-        public IReadOnlyDictionary<string, FinancialAccountSnapshot> Accounts => throw new NotSupportedException();
-        public IReadOnlyLedger Ledger => throw new NotSupportedException();
-
-        public void SetPrice(string symbol, decimal price) => _prices[symbol] = price;
-
-        public decimal? GetLastPrice(string symbol) => _prices.TryGetValue(symbol, out var price) ? price : null;
-
-        public List<FillEvent> FillPending(string symbol, decimal price)
-        {
-            var fills = new List<FillEvent>();
-            foreach (var (id, request) in _pending.Where(order => order.Request.Symbol == symbol).ToArray())
-            {
-                _pending.Remove((id, request));
-                var held = _positions.TryGetValue(symbol, out var position) ? position.Quantity : 0L;
-                _positions[symbol] = new Position(symbol, held + request.Quantity, price, 0m, 0m);
-                Cash -= request.Quantity * price;
-                fills.Add(new FillEvent(Guid.NewGuid(), id, symbol, request.Quantity, price, 0m, CurrentTime));
-            }
-
-            return fills;
-        }
-
-        public Guid PlaceOrder(OrderRequest request)
-        {
-            var id = Guid.NewGuid();
-            Orders.Add(request);
-            _pending.Add((id, request));
-            return id;
-        }
-
-        public void CancelOrder(Guid orderId) => _pending.RemoveAll(order => order.Id == orderId);
-
-        public Guid PlaceBracketOrder(BracketOrderRequest request) => throw new NotSupportedException();
-        public Guid PlaceMarketOrder(string symbol, long quantity) => throw new NotSupportedException();
-        public Guid PlaceMarketOrder(string symbol, long quantity, string accountId) => throw new NotSupportedException();
-        public Guid PlaceLimitOrder(string symbol, long quantity, decimal limitPrice) => throw new NotSupportedException();
-        public Guid PlaceLimitOrder(string symbol, long quantity, decimal limitPrice, string accountId) => throw new NotSupportedException();
-        public Guid PlaceStopMarketOrder(string symbol, long quantity, decimal stopPrice) => throw new NotSupportedException();
-        public Guid PlaceStopMarketOrder(string symbol, long quantity, decimal stopPrice, string accountId) => throw new NotSupportedException();
-        public Guid PlaceStopLimitOrder(string symbol, long quantity, decimal stopPrice, decimal limitPrice) => throw new NotSupportedException();
-        public Guid PlaceStopLimitOrder(string symbol, long quantity, decimal stopPrice, decimal limitPrice, string accountId) => throw new NotSupportedException();
-        public void CancelContingentOrders(Guid parentOrderId) => throw new NotSupportedException();
     }
 }

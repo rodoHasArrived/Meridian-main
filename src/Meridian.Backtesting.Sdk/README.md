@@ -33,6 +33,59 @@ opposite directions cannot net. Existing governed successor-component checks rem
 Binding does not grant posting authority or infer short-sale tax character.
 
 
+## Strategy definitions
+
+`Strategies/Composed` runs a strategy described as data. A `StrategyDefinition` names the
+instruments, derives daily series from them, and lists rules that open and close trades;
+`ComposedStrategy` compiles and runs it, and `StrategyDefinitionJson` reads and writes it as JSON.
+
+```json
+{
+  "name": "Dip buyer",
+  "instruments": [ { "alias": "X", "symbol": "XYZ" } ],
+  "parameters": { "lookback": 20 },
+  "series": [
+    { "name": "z", "expression": "zscore(X.close, lookback, lookback)" }
+  ],
+  "rules": [ {
+    "name": "buy_dip",
+    "entry": "z < -2",
+    "filters": [ { "reason": "no_volume", "require": "X.traded" } ],
+    "notional": "0.5 * portfolio_value",
+    "legs": [ { "instrument": "X", "side": "buy" } ],
+    "exits": [
+      { "reason": "reverted", "when": "z > 0" },
+      { "reason": "time", "when": "holding_days >= 10" },
+      { "reason": "stop", "when": "trade_return <= -0.05" }
+    ]
+  } ]
+}
+```
+
+- **Instruments** carry an alias and optional constants, read as `A.close`, `A.volume`,
+  `A.dollar_volume`, `A.traded`, `A.position_value`, `A.coupon`, and so on.
+- **Series** are evaluated once per trading day, in order. Rolling functions (`mean`, `stdev`,
+  `zscore`, `median`, `sum`, `highest`, `lowest`, `count`, `lag`) are allowed only here, so every
+  window advances exactly one observation per day.
+- **Rules** have an entry condition, ordered filters with a journalled reason, a dollar size, legs
+  to buy or sell, and ordered exit conditions that may read `holding_days` and `trade_return`. A
+  rule with both sell and buy legs is a self-funding rotation.
+- **Base allocations** are long-held positions bought once before any rule trades.
+- **Missing data**: a value that cannot be computed is missing, never triggers an entry or exit,
+  and never satisfies a filter. Prices carry forward for `data.maxStaleDays`; a longer gap
+  discards every rolling window.
+- `Journal` holds every series value and every decision (entered, exited, or blocked and why) for
+  each trading day.
+- The full grammar is documented on `StrategyExpression`. A definition that cannot run is refused
+  when the strategy is constructed, with a message naming the element at fault.
+
+Limits: daily bars only, long-only (sell legs are capped at shares held), market orders decided at
+the close and filled from the next bar, and no option legs.
+`StrategyDefinitionExamples.PreferredPairRotation()` expresses the rotation below as a definition;
+tests hold it to the same orders and fills as the hand-written class. In QuantScript, run one with
+`Backtest.UseStrategy(new ComposedStrategy(StrategyDefinitionJson.Parse(json)))`. Definitions are
+not yet connected to the Strategy Designer or to paper and live promotion.
+
 ## Preferred pair rotation
 
 `Strategies/PreferredRotation/PreferredPairRotationStrategy` is a long-only yield-spread rotation

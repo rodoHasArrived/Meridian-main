@@ -60,6 +60,17 @@ public sealed class RollingWindowStatistics
         _next = 0;
     }
 
+    /// <summary>Retained observations, oldest first.</summary>
+    public IEnumerable<double> Values
+    {
+        get
+        {
+            var start = IsFull ? _next : 0;
+            for (var i = 0; i < Count; i++)
+                yield return _values[(start + i) % Capacity];
+        }
+    }
+
     /// <summary>Arithmetic mean of the retained observations, or <c>null</c> when empty.</summary>
     public double? Mean
     {

@@ -223,6 +223,24 @@ public sealed class BacktestProxy
         return this;
     }
 
+    /// <summary>
+    /// Runs a ready-made strategy, such as a <c>ComposedStrategy</c> built from a strategy
+    /// definition, instead of script lambdas. It replaces every callback set so far.
+    /// </summary>
+    public BacktestProxy UseStrategy(IBacktestStrategy strategy)
+    {
+        ArgumentNullException.ThrowIfNull(strategy);
+        _strategy.SetOnInitialize(strategy.Initialize);
+        _strategy.SetOnBar(strategy.OnBar);
+        _strategy.SetOnTrade(strategy.OnTrade);
+        _strategy.SetOnQuote(strategy.OnQuote);
+        _strategy.SetOnOrderBook(strategy.OnOrderBook);
+        _strategy.SetOnFill(strategy.OnOrderFill);
+        _strategy.SetOnDayEnd(strategy.OnDayEnd);
+        _strategy.SetOnFinished((ctx, _) => strategy.OnFinished(ctx));
+        return this;
+    }
+
     public BacktestProxy OnInitialize(Action<IBacktestContext> handler) { _strategy.SetOnInitialize(handler); return this; }
     public BacktestProxy OnBar(Action<HistoricalBar, IBacktestContext> handler) { _strategy.SetOnBar(handler); return this; }
     public BacktestProxy OnTrade(Action<Trade, IBacktestContext> handler) { _strategy.SetOnTrade(handler); return this; }
@@ -231,6 +249,9 @@ public sealed class BacktestProxy
     public BacktestProxy OnFill(Action<FillEvent, IBacktestContext> handler) { _strategy.SetOnFill(handler); return this; }
     public BacktestProxy OnDayEnd(Action<DateOnly, IBacktestContext> handler) { _strategy.SetOnDayEnd(handler); return this; }
     public BacktestProxy OnFinished(Action<IBacktestContext, BacktestResult> handler) { _strategy.SetOnFinished(handler); return this; }
+
+    /// <summary>The strategy handed to the engine: the script's callbacks, or the one given to <see cref="UseStrategy"/>.</summary>
+    internal IBacktestStrategy EngineStrategy => _strategy;
 
     /// <summary>Fills produced by the most recent backtest run.</summary>
     public IReadOnlyList<FillEvent> CapturedFills => _capturedFills;

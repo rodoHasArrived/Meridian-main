@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using FluentAssertions;
 using Meridian.Backtesting.Engine;
+using Meridian.Backtesting.Sdk.Strategies.Composed;
 using Meridian.Backtesting.Sdk.Strategies.PreferredRotation;
 using Meridian.Contracts.Domain.Models;
 using Meridian.Storage;
@@ -38,23 +39,7 @@ public sealed class PreferredPairRotationEngineTests : IDisposable
         await ImportAsync("PCG-PB", sessions, _ => 23m);
 
         var strategy = new PreferredPairRotationStrategy();
-        var request = new BacktestRequest(
-            From: sessions[0],
-            To: sessions[^1],
-            Symbols: ["PCG-PA", "PCG-PB"],
-            InitialCash: 25_000m,
-            DataRoot: _dataRoot,
-            AssetEvents:
-            [
-                .. PreferredDividendSchedule.Create("PCG-PA", 1.50m, sessions[0], sessions[^1]),
-                .. PreferredDividendSchedule.Create("PCG-PB", 1.375m, sessions[0], sessions[^1])
-            ],
-            AdjustForCorporateActions: false,
-            MaxParticipationRate: 0.10m,
-            DelistingPolicy: DelistingPolicy.Hold);
-
-        var catalog = new StorageCatalogService(_dataRoot, new StorageOptions());
-        var result = await new BacktestEngine(NullLogger<BacktestEngine>.Instance, catalog).RunAsync(request, strategy);
+        var result = await RunAsync(strategy, sessions);
 
         result.Universe.Should().BeEquivalentTo(["PCG-PA", "PCG-PB"]);
         strategy.Journal.Should().HaveCount(sessions.Count, "one journal row is written per trading day and none for weekends");
@@ -77,6 +62,47 @@ public sealed class PreferredPairRotationEngineTests : IDisposable
         result.CashFlows.OfType<AssetEventCashFlow>()
             .Should().Contain(flow => flow.EventType == AssetEventType.Dividend && flow.Amount > 0m,
                 "the February coupon date falls inside the run and both legs are held by then");
+    }
+
+    [Fact]
+    public async Task RunAsync_DefinitionLoadedFromJson_FillsExactlyLikeTheHandWrittenStrategy()
+    {
+        var sessions = Weekdays(new DateOnly(2016, 1, 4), 70);
+        await ImportAsync("PCG-PA", sessions, i => i == 50 ? 21.00m : 25m + 1.2m * (decimal)Math.Sin(i * 1.3));
+        await ImportAsync("PCG-PB", sessions, _ => 23m);
+        var json = StrategyDefinitionJson.Serialize(StrategyDefinitionExamples.PreferredPairRotation());
+        var composed = new ComposedStrategy(StrategyDefinitionJson.Parse(json));
+
+        var expected = await RunAsync(new PreferredPairRotationStrategy(), sessions);
+        var actual = await RunAsync(composed, sessions);
+
+        actual.Fills.Select(fill => (fill.Symbol, fill.FilledQuantity, fill.FillPrice, fill.FilledAt))
+            .Should().Equal(expected.Fills.Select(fill => (fill.Symbol, fill.FilledQuantity, fill.FillPrice, fill.FilledAt)));
+        actual.Fills.Should().NotBeEmpty();
+        actual.Metrics.FinalEquity.Should().Be(expected.Metrics.FinalEquity);
+        composed.Journal.SelectMany(row => row.Events).Select(e => e.Action)
+            .Should().ContainInOrder(ComposedStrategyAction.EstablishBase, ComposedStrategyAction.Enter, ComposedStrategyAction.Exit);
+    }
+
+    private async Task<BacktestResult> RunAsync(IBacktestStrategy strategy, IReadOnlyList<DateOnly> sessions)
+    {
+        var request = new BacktestRequest(
+            From: sessions[0],
+            To: sessions[^1],
+            Symbols: ["PCG-PA", "PCG-PB"],
+            InitialCash: 25_000m,
+            DataRoot: _dataRoot,
+            AssetEvents:
+            [
+                .. PreferredDividendSchedule.Create("PCG-PA", 1.50m, sessions[0], sessions[^1]),
+                .. PreferredDividendSchedule.Create("PCG-PB", 1.375m, sessions[0], sessions[^1])
+            ],
+            AdjustForCorporateActions: false,
+            MaxParticipationRate: 0.10m,
+            DelistingPolicy: DelistingPolicy.Hold);
+
+        var catalog = new StorageCatalogService(_dataRoot, new StorageOptions());
+        return await new BacktestEngine(NullLogger<BacktestEngine>.Instance, catalog).RunAsync(request, strategy);
     }
 
     private async Task ImportAsync(string symbol, IReadOnlyList<DateOnly> sessions, Func<int, decimal> close)
