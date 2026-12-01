@@ -46,6 +46,7 @@ These variables control auth, mutation safety, runtime mode, and diagnostics beh
 | `MDC_SYNTHETIC_MODE` | `DataSource` convenience toggle | Forces synthetic/offline provider posture. | Can hide live-provider failures if accidentally left enabled. |
 | `MDC_DEBUG` | `Serilog:MinimumLevel` override path | Raises logging verbosity for troubleshooting. | Can increase sensitive log exposure and operational noise. |
 | `MDC_LOG_LEVEL` | `Serilog:MinimumLevel:Default` | Explicit minimum log level override. | Overly verbose output can leak operational details and overwhelm alerting. |
+| `MDC_LOG_JSON` | `Serilog:JsonFile` | `true` also writes newline-delimited JSON log events (all properties, `TraceId`, `SpanId`) to `<DataRoot>/_logs/meridian-.json`, with the same rolling bounds as the text log. | Doubles log disk usage; the JSON file carries the same operational detail as the text log. |
 | `MDC_SHUTDOWN_TOKEN` | Internal host shutdown guard | Supervisor-to-host fallback capability. Installed releases generate it, store it only in a current-user DPAPI sidecar, and never expose it through runtime JSON. It is not user configuration. | Manually setting, logging, or sharing it breaks the intended current-user capability boundary. |
 | `MDC_LIFECYCLE_PIPE` | Internal supervisor bridge | Per-install current-user named-pipe name injected into the host by the lifecycle supervisor. It is not user configuration. | Pointing a host at an unrelated pipe breaks status/restart coordination and session evidence. |
 

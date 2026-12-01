@@ -16,7 +16,7 @@ Object rows introduce the child keys below them. Array-object fields retain thei
 (for example `DataSources.Sources[0].Id`); the index identifies an example, not a fixed runtime slot.
 Sensitive-key values are redacted. Only the tracked sample is read; local configuration and environment values are never read.
 
-Explicit sample keys: **342**. Regenerate with:
+Explicit sample keys: **332**. Regenerate with:
 
 ```bash
 python3 build/scripts/docs/generate-configuration-reference.py
@@ -453,35 +453,25 @@ python3 build/scripts/docs/generate-configuration-reference.py --check
 
 | Key | Sample JSON type | Sample value | Source comment | Source |
 | --- | --- | --- | --- | --- |
-| `Serilog` | object | `object (2 keys)` | — | [line 960](../../config/appsettings.sample.json#L960) |
-| `Serilog.MinimumLevel` | object | `object (2 keys)` | — | [line 961](../../config/appsettings.sample.json#L961) |
-| `Serilog.MinimumLevel.Default` | string | `"Information"` | — | [line 962](../../config/appsettings.sample.json#L962) |
-| `Serilog.MinimumLevel.Override` | object | `object (2 keys)` | — | [line 963](../../config/appsettings.sample.json#L963) |
-| `Serilog.MinimumLevel.Override.Microsoft` | string | `"Warning"` | — | [line 964](../../config/appsettings.sample.json#L964) |
-| `Serilog.MinimumLevel.Override.System` | string | `"Warning"` | — | [line 965](../../config/appsettings.sample.json#L965) |
-| `Serilog.WriteTo` | array | `array (2 items; fields below)` | — | [line 968](../../config/appsettings.sample.json#L968) |
-| `Serilog.WriteTo[0].Name` | string | `"Console"` | — | [line 970](../../config/appsettings.sample.json#L970) |
-| `Serilog.WriteTo[0].Args` | object | `object (1 keys)` | — | [line 971](../../config/appsettings.sample.json#L971) |
-| `Serilog.WriteTo[0].Args.outputTemplate` | string | `"[{Timestamp:HH:mm:ss} {Level:u3}] {Message:lj}{NewLine}{Exception}"` | — | [line 972](../../config/appsettings.sample.json#L972) |
-| `Serilog.WriteTo[1].Name` | string | `"File"` | — | [line 976](../../config/appsettings.sample.json#L976) |
-| `Serilog.WriteTo[1].Args` | object | `object (5 keys)` | — | [line 977](../../config/appsettings.sample.json#L977) |
-| `Serilog.WriteTo[1].Args.path` | string | `"data/_logs/meridian-.log"` | — | [line 978](../../config/appsettings.sample.json#L978) |
-| `Serilog.WriteTo[1].Args.rollingInterval` | string | `"Day"` | — | [line 979](../../config/appsettings.sample.json#L979) |
-| `Serilog.WriteTo[1].Args.retainedFileCountLimit` | integer | `30` | — | [line 980](../../config/appsettings.sample.json#L980) |
-| `Serilog.WriteTo[1].Args.fileSizeLimitBytes` | integer | `16777216` | — | [line 981](../../config/appsettings.sample.json#L981) |
-| `Serilog.WriteTo[1].Args.rollOnFileSizeLimit` | boolean | `true` | — | [line 982](../../config/appsettings.sample.json#L982) |
+| `Serilog` | object | `object (2 keys)` | Read at startup. Sinks are configured in code (console, &lt;DataRoot&gt;/_logs/meridian-.log with daily rolling, 16 MiB / 30-file bounds); a WriteTo block here is ignored with a warning. MDC_DEBUG and MDC_LOG_LEVEL override Default. | [line 963](../../config/appsettings.sample.json#L963) |
+| `Serilog.MinimumLevel` | object | `object (2 keys)` | — | [line 964](../../config/appsettings.sample.json#L964) |
+| `Serilog.MinimumLevel.Default` | string | `"Information"` | — | [line 965](../../config/appsettings.sample.json#L965) |
+| `Serilog.MinimumLevel.Override` | object | `object (2 keys)` | — | [line 966](../../config/appsettings.sample.json#L966) |
+| `Serilog.MinimumLevel.Override.Microsoft` | string | `"Warning"` | — | [line 967](../../config/appsettings.sample.json#L967) |
+| `Serilog.MinimumLevel.Override.System` | string | `"Warning"` | — | [line 968](../../config/appsettings.sample.json#L968) |
+| `Serilog.JsonFile` | boolean | `false` | true also writes newline-delimited JSON (all properties, TraceId, SpanId) to &lt;DataRoot&gt;/_logs/meridian-.json for log shippers. MDC_LOG_JSON=true does the same. | [line 973](../../config/appsettings.sample.json#L973) |
 
 ## `ProviderQuotas`
 
 | Key | Sample JSON type | Sample value | Source comment | Source |
 | --- | --- | --- | --- | --- |
-| `ProviderQuotas` | object | `object (2 keys)` | Restart-required vendor account declarations; no credential values belong here. Capabilities sharing a credential share these limits. Set actual paid account limits explicitly. | [line 990](../../config/appsettings.sample.json#L990) |
-| `ProviderQuotas.TwelveData` | object | `object (4 keys)` | Basic: 8 credits/minute and 800 credits per UTC day. Fundamentals endpoints each cost 20. FundamentalsEntitled must be explicit for Grow/Venture access; more capacity alone grants none. Set NoDailyLimit only for an account whose vendor plan has no daily limit. | [line 994](../../config/appsettings.sample.json#L994) |
-| `ProviderQuotas.TwelveData.CreditsPerMinute` | integer | `8` | — | [line 995](../../config/appsettings.sample.json#L995) |
-| `ProviderQuotas.TwelveData.DailyCredits` | integer | `800` | — | [line 996](../../config/appsettings.sample.json#L996) |
-| `ProviderQuotas.TwelveData.FundamentalsEntitled` | boolean | `false` | — | [line 997](../../config/appsettings.sample.json#L997) |
-| `ProviderQuotas.TwelveData.NoDailyLimit` | boolean | `false` | — | [line 998](../../config/appsettings.sample.json#L998) |
-| `ProviderQuotas.AlphaVantage` | object | `object (3 keys)` | Free defaults. The daily limit is conservative rolling 24 hours; no vendor reset is assumed. | [line 1001](../../config/appsettings.sample.json#L1001) |
-| `ProviderQuotas.AlphaVantage.RequestsPerMinute` | integer | `5` | — | [line 1002](../../config/appsettings.sample.json#L1002) |
-| `ProviderQuotas.AlphaVantage.DailyRequests` | integer | `25` | — | [line 1003](../../config/appsettings.sample.json#L1003) |
-| `ProviderQuotas.AlphaVantage.NoDailyLimit` | boolean | `false` | — | [line 1004](../../config/appsettings.sample.json#L1004) |
+| `ProviderQuotas` | object | `object (2 keys)` | Restart-required vendor account declarations; no credential values belong here. Capabilities sharing a credential share these limits. Set actual paid account limits explicitly. | [line 978](../../config/appsettings.sample.json#L978) |
+| `ProviderQuotas.TwelveData` | object | `object (4 keys)` | Basic: 8 credits/minute and 800 credits per UTC day. Fundamentals endpoints each cost 20. FundamentalsEntitled must be explicit for Grow/Venture access; more capacity alone grants none. Set NoDailyLimit only for an account whose vendor plan has no daily limit. | [line 982](../../config/appsettings.sample.json#L982) |
+| `ProviderQuotas.TwelveData.CreditsPerMinute` | integer | `8` | — | [line 983](../../config/appsettings.sample.json#L983) |
+| `ProviderQuotas.TwelveData.DailyCredits` | integer | `800` | — | [line 984](../../config/appsettings.sample.json#L984) |
+| `ProviderQuotas.TwelveData.FundamentalsEntitled` | boolean | `false` | — | [line 985](../../config/appsettings.sample.json#L985) |
+| `ProviderQuotas.TwelveData.NoDailyLimit` | boolean | `false` | — | [line 986](../../config/appsettings.sample.json#L986) |
+| `ProviderQuotas.AlphaVantage` | object | `object (3 keys)` | Free defaults. The daily limit is conservative rolling 24 hours; no vendor reset is assumed. | [line 989](../../config/appsettings.sample.json#L989) |
+| `ProviderQuotas.AlphaVantage.RequestsPerMinute` | integer | `5` | — | [line 990](../../config/appsettings.sample.json#L990) |
+| `ProviderQuotas.AlphaVantage.DailyRequests` | integer | `25` | — | [line 991](../../config/appsettings.sample.json#L991) |
+| `ProviderQuotas.AlphaVantage.NoDailyLimit` | boolean | `false` | — | [line 992](../../config/appsettings.sample.json#L992) |

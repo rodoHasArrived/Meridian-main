@@ -34,7 +34,7 @@ Use this page when you need to map configuration sections to high-impact operati
 | `IB`, `IBClientPortal` | Controls broker connectivity and execution-adjacent account surfaces. | Explicit aliases such as `MDC_IB_HOST`, `MDC_IB_PORT`, `MDC_IB_CLIENT_PORTAL_ENABLED`, and `MDC_IB_CLIENT_PORTAL_BASE_URL`. |
 | `Alpaca`, provider blocks under `Backfill:Providers` | Provider-specific data/credential posture. | `MDC_ALPACA_*`, provider-specific keys |
 | `SecurityMasterWorkbench` | Controls governed-write conflict-authority source precedence for Security Master passport edits. | n/a |
-| `Serilog` | Logging signal/noise and sensitive-output posture. | `MDC_DEBUG`, `MDC_LOG_LEVEL` |
+| `Serilog` | Logging levels (`MinimumLevel` as a level, or `Default` plus `Override` by source prefix) and `JsonFile`, which adds a newline-delimited JSON log. Sinks are configured in code; `WriteTo` is ignored with a startup warning. | `MDC_DEBUG`, `MDC_LOG_LEVEL`, `MDC_LOG_JSON` |
 | `Tracing` | Explicit opt-in tracing, exporter destinations, sampling, and shutdown flush. Requires restart. | Runtime `Tracing` section; exporters are not enabled by `OTEL_*` variables. |
 
 The supported aliases and their precedence are listed in [Environment Variables](environment-variables.md)
