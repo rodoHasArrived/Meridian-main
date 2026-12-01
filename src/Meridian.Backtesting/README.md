@@ -252,6 +252,12 @@ definition model) to the workstation:
   `ComposedStrategy`, and returns a summary, the equity curve, fills, and the journal of
   decisions. Supplying cash events (preferred dividends, for example) runs on unadjusted prices
   so income is not counted twice. A symbol with no stored bars is reported by name.
+- Every backtest of a definition with trade rules also runs a baseline: the same definition with
+  those rules switched off (base allocation, rebalances and halts kept), over the same window
+  with the same costs. The response carries the baseline's summary and equity curve, an
+  attribution (net result, baseline result, the rules' contribution, the closed trades' own gain
+  or loss, cash-event income and commissions for both), the trade ledger with its statistics,
+  and the data-quality report, whose warnings are added to the run's warnings.
 - `StrategyBuilderReferenceService` is the builder's use of the Security Master. For each
   instrument it resolves the ticker as of a date and reads identity, asset class and equity
   classification, currency, issuer, venue, identifiers, preferred and convertible terms, tick and
