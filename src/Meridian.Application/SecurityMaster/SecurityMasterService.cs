@@ -121,8 +121,20 @@ public sealed partial class SecurityMasterService : ISecurityMasterService, ISec
     public async Task<SecurityDetailDto> AmendApprovedRevisionAsync(AmendSecurityTermsRequest request, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        await EnsureApprovedRevisionAuthorityAsync(request, ct).ConfigureAwait(false);
+        await EnsureApprovedRevisionAuthorityAsync(request.SecurityId, request.SourceRecordId, "a term amendment", ct).ConfigureAwait(false);
         return await AmendTermsInternalAsync(request, eventType: "TermsAmended", ct, approvedPublication: true).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Creates the security an approved creation revision proposed (Security Master review Priority 3).
+    /// <c>request.SourceRecordId</c> must name that revision, Approved (or Published, for a retried
+    /// publish) for the same security id.
+    /// </summary>
+    public async Task<SecurityDetailDto> CreateApprovedRevisionAsync(CreateSecurityRequest request, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        await EnsureApprovedRevisionAuthorityAsync(request.SecurityId, request.SourceRecordId, "a new security", ct).ConfigureAwait(false);
+        return await ExecuteCreateAsync(request, ct).ConfigureAwait(false);
     }
 
     private void EnsureDirectAmendmentPermitted()
@@ -139,7 +151,7 @@ public sealed partial class SecurityMasterService : ISecurityMasterService, ISec
     /// store skips the check while governance is off (the store is what makes it checkable) and refuses
     /// while governance is on, so turning the setting on fails closed.
     /// </summary>
-    private async Task EnsureApprovedRevisionAuthorityAsync(AmendSecurityTermsRequest request, CancellationToken ct)
+    private async Task EnsureApprovedRevisionAuthorityAsync(Guid securityId, string? sourceRecordId, string publishing, CancellationToken ct)
     {
         if (_revisionStore is null)
         {
@@ -153,7 +165,7 @@ public sealed partial class SecurityMasterService : ISecurityMasterService, ISec
             return;
         }
 
-        if (!Guid.TryParse(request.SourceRecordId, out var revisionId))
+        if (!Guid.TryParse(sourceRecordId, out var revisionId))
         {
             throw new SecurityMasterWriteRefusedException(
                 "Governed publication must name the approved revision in SourceRecordId.");
@@ -161,13 +173,13 @@ public sealed partial class SecurityMasterService : ISecurityMasterService, ISec
 
         var revision = await _revisionStore.GetAsync(revisionId, ct).ConfigureAwait(false);
         if (revision is null
-            || revision.SecurityId != request.SecurityId
+            || revision.SecurityId != securityId
             || revision.State is not (Meridian.Contracts.Workstation.SecurityMasterRevisionStateDto.Approved
                 or Meridian.Contracts.Workstation.SecurityMasterRevisionStateDto.Published))
         {
             throw new SecurityMasterWriteRefusedException(
-                $"Revision '{revisionId:D}' is not an approved revision of security '{request.SecurityId:D}', "
-                + "so it cannot publish a term amendment.");
+                $"Revision '{revisionId:D}' is not an approved revision of security '{securityId:D}', "
+                + $"so it cannot publish {publishing}.");
         }
     }
 

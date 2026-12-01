@@ -15,6 +15,7 @@ state. Plans are working inputs, not status sources; live roadmap status stays i
 |---|---|
 | [Intercompany Contracts and Entity Controls](intercompany-entity-controls.md) | Adopted P1–P5 stages, evidence-preserving migration, authority and verification boundaries |
 | [Carta-Inspired Commitment-to-Cash](carta-inspired-capital-lifecycle.md) | Bounded W12-CAPITAL-001 delivery contract, operator sequence and later capability candidates |
+| [Intercompany Gaps and Proposals (2026-11)](intercompany-gaps-and-proposals-2026-11.md) | Read-only gap review with P1–P5 proposals: acceptance backlog, Agreement 360, entity master, settlement and netting, consolidation depth |
 
 | [Browser Workstation UX Implementation (2026-11)](browser-workstation-ux-roadmap-2026-11.md) | Casework, financial-value provenance, Close/Today, dossiers, report review and import dispositions with scoped verification |
 | [Security Master Review Remediation](security-master-review-remediation-plan.md) | Draft slices consuming the consolidated October review; policy, unit and migration decisions remain explicit |

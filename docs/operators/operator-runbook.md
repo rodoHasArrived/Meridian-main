@@ -229,6 +229,12 @@ outage.
 3. Test provider connectivity directly before restarting anything.
 4. Re-subscribe if the connection is up but no subscriptions are active.
 
+`GET /health` reports the same condition: the `data_freshness` check turns `degraded` when no
+event has been accepted for 60 seconds while a US equity session (pre-market through after-hours)
+is open, and states "no market session active" otherwise. A separate `flush` check turns
+`degraded` when the periodic flusher has not completed for 60 seconds, which points at storage
+rather than the feed.
+
 ## Provider Disconnected
 
 Alert: `MeridianProviderDisconnected` — severity warning, priority P2, objective

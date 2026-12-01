@@ -20,6 +20,13 @@ export const strategyHubRoutes = [
     action: "Open Designer"
   },
   {
+    id: "builder",
+    title: "Build a strategy definition",
+    description: "Describe rules as data, check them as you type, and run a research backtest.",
+    href: "/strategy/builder",
+    action: "Open Builder"
+  },
+  {
     id: "lab",
     title: "Inspect PlotTool",
     description: "Review retained notebooks, scatter observations, and statistical evidence.",

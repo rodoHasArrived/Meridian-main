@@ -6,6 +6,7 @@ namespace Meridian.Contracts.Api;
 public static class UiApiRoutes
 {
     public const string IntercompanyAgreements = "/api/fund-structure/intercompany-agreements";
+    public const string IntercompanyAgreementOverview = "/api/fund-structure/intercompany-agreements/{id:guid}/overview";
 
     // Bounded accounting onboarding; retained comparisons and readiness never transfer authority.
     public const string OnboardingWorkspaces = "/api/accounting/onboarding/workspaces";
@@ -480,6 +481,7 @@ public static class UiApiRoutes
     // Passport Workbench governed-write surface (see docs/engineering/blueprints/security-master-passport-workbench.md).
     public const string SecurityMasterWorkbenchField = "/api/security-master/{securityId:guid}/workbench/field";
     public const string SecurityMasterWorkbenchHistoricalIdentifierWindow = "/api/security-master/{securityId:guid}/workbench/historical-identifier-window";
+    public const string SecurityMasterWorkbenchCreate = "/api/security-master/workbench/create";
     public const string SecurityMasterWorkbenchIdentifierChange = "/api/security-master/{securityId:guid}/workbench/identifier-change";
     public const string SecurityMasterWorkbenchResolveConflict = "/api/security-master/{securityId:guid}/workbench/resolve-conflict";
     public const string SecurityMasterWorkbenchSubmit = "/api/security-master/{securityId:guid}/workbench/submit";
@@ -1153,6 +1155,14 @@ public static class UiApiRoutes
     public const string WorkstationStrategyDesignerValidate = "/api/workstation/strategy/designer/validate";
     public const string WorkstationStrategyDesignerPreview = "/api/workstation/strategy/designer/preview";
     public const string WorkstationStrategyDesignerRunBacktest = "/api/workstation/strategy/designer/run-backtest";
+
+    // Workstation strategy builder endpoints (strategies described as data)
+    public const string WorkstationStrategyBuilderCatalog = "/api/workstation/strategy/builder/catalog";
+    public const string WorkstationStrategyBuilderExamples = "/api/workstation/strategy/builder/examples";
+    public const string WorkstationStrategyBuilderValidate = "/api/workstation/strategy/builder/validate";
+    public const string WorkstationStrategyBuilderDefinitions = "/api/workstation/strategy/builder/definitions";
+    public const string WorkstationStrategyBuilderDefinitionById = "/api/workstation/strategy/builder/definitions/{definitionId}";
+    public const string WorkstationStrategyBuilderRunBacktest = "/api/workstation/strategy/builder/run-backtest";
 
     // Workstation strategy engine endpoints
     public const string WorkstationStrategyEngineDefinitions = "/api/workstation/strategy/engine/definitions";

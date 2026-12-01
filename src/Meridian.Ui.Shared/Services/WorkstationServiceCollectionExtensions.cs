@@ -145,7 +145,8 @@ public static class WorkstationServiceCollectionExtensions
             var registry = sp.GetService<ProviderRegistry>();
             var factory = sp.GetService<ProviderFactory>();
             return new BackfillCoordinator(configStore, registry, factory,
-                providerCatalog: sp.GetService<Meridian.Contracts.Api.IProviderCatalog>());
+                providerCatalog: sp.GetService<Meridian.Contracts.Api.IProviderCatalog>(),
+                loggerFactory: sp.GetService<Microsoft.Extensions.Logging.ILoggerFactory>());
         });
 
         if (services.Any(descriptor => descriptor.ServiceType == typeof(Meridian.Application.Scheduling.BackfillExecutionHistory)) &&
@@ -847,6 +848,11 @@ public static class WorkstationServiceCollectionExtensions
             Meridian.Application.SecurityMaster.ApprovedHistoricalIdentifierWindowHandler>());
         // Order=7: applies an approved identifier change (ticker rename, CUSIP change) as a primary-
         // identifier rotation through the same governed publication amender.
+        // Review Priority 3: an approved creation draft creates the security (Order 4, before every
+        // handler that needs the canonical record).
+        services.TryAddEnumerable(ServiceDescriptor.Scoped<
+            Meridian.Application.SecurityMaster.ISecurityMasterRevisionPublishedHandler,
+            Meridian.Application.SecurityMaster.ApprovedSecurityCreationHandler>());
         services.TryAddEnumerable(ServiceDescriptor.Scoped<
             Meridian.Application.SecurityMaster.ISecurityMasterRevisionPublishedHandler,
             Meridian.Application.SecurityMaster.ApprovedIdentifierChangeHandler>());
@@ -1738,6 +1744,14 @@ public static class WorkstationServiceCollectionExtensions
         // TryAdd throughout, and ContractSecurityMasterQueryService is a using alias for the same
         // ISecurityMasterQueryService the extension resolves.
         services.AddMeridianBacktesting();
+
+        services.TryAddSingleton(sp => new Meridian.Backtesting.StrategyBuilder.StrategyDefinitionStore(ResolveConfigDataRoot(sp)));
+        services.TryAddSingleton(sp => new Meridian.Backtesting.StrategyBuilder.StrategyBuilderReferenceService(
+            sp.GetService<Meridian.Contracts.SecurityMaster.ISecurityMasterQueryService>()));
+        services.TryAddSingleton(sp => new Meridian.Backtesting.StrategyBuilder.StrategyBuilderBacktestService(
+            sp.GetRequiredService<Func<BacktestRequest, BacktestEngine>>(),
+            ResolveConfigDataRoot(sp),
+            sp.GetRequiredService<Meridian.Backtesting.StrategyBuilder.StrategyBuilderReferenceService>()));
 
         services.TryAddSingleton<CoveredCallBacktestService>(sp => new CoveredCallBacktestService(
             engineFactory: sp.GetRequiredService<Func<BacktestRequest, BacktestEngine>>(),

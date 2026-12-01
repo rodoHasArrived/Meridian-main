@@ -7,7 +7,13 @@ namespace Meridian.Application.SecurityMaster;
 
 public sealed partial class SecurityMasterService
 {
-    private async Task<SecurityDetailDto> ExecuteCreateAsync(CreateSecurityRequest request, CancellationToken ct)
+    /// <summary>
+    /// Everything a create checks before it writes: the canonical class, unambiguous classification
+    /// text, the profile override, the F# domain invariants, profile-catalog validity and asset-pack
+    /// admission. Each refusal throws <see cref="SecurityMasterWriteRefusedException"/>. Shared by the
+    /// create itself and its dry run (<see cref="ValidateCreateAsync"/>), so the two cannot drift.
+    /// </summary>
+    private async Task<PreparedCreate> PrepareCreateAsync(CreateSecurityRequest request, CancellationToken ct)
     {
         await _termsCapabilityVerifier.VerifyAsync(ct).ConfigureAwait(false);
         // A registered alias names its catalog class: canonicalize once at the boundary so the
@@ -25,6 +31,39 @@ public sealed partial class SecurityMasterService
             assetTermsOverride);
         EnsureProfileBackedTermsAreCatalogValid(projection, request.EffectiveFrom);
         SecurityAssetPackAdmission.EnsureAdmitted(projection, request.EffectiveFrom);
+        return new PreparedCreate(request, result, assetClassOverride, assetTermsOverride, projection);
+    }
+
+    private sealed record PreparedCreate(
+        CreateSecurityRequest Request,
+        SecurityMasterCommandResultWrapper Result,
+        string? AssetClassOverride,
+        System.Text.Json.JsonElement? AssetTermsOverride,
+        SecurityProjectionRecord Projection);
+
+    /// <summary>
+    /// Dry run of <see cref="CreateAsync"/> (Security Master review Priority 3): runs every refusal the
+    /// create would and returns the projection it would write, or the refusal. Writes nothing.
+    /// </summary>
+    public async Task<SecurityMasterCreateDryRun> DryRunCreateAsync(CreateSecurityRequest request, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        try
+        {
+            var prepared = await PrepareCreateAsync(request, ct).ConfigureAwait(false);
+            return new SecurityMasterCreateDryRun(prepared.Projection, null);
+        }
+        catch (SecurityMasterWriteRefusedException refusal)
+        {
+            return new SecurityMasterCreateDryRun(null, refusal.Message);
+        }
+    }
+
+    private async Task<SecurityDetailDto> ExecuteCreateAsync(CreateSecurityRequest request, CancellationToken ct)
+    {
+        var (preparedRequest, result, assetClassOverride, assetTermsOverride, projection) =
+            await PrepareCreateAsync(request, ct).ConfigureAwait(false);
+        request = preparedRequest;
         // S2-B3: with no profile-backed override the projection's flat document is exactly the
         // codec serialization of the command result's typed record, so the economic record derives
         // from that record directly instead of re-decoding the document it just produced. An
@@ -99,3 +138,9 @@ public sealed partial class SecurityMasterService
     }
 
 }
+
+/// <summary>
+/// The outcome of <see cref="SecurityMasterService.DryRunCreateAsync"/>: the projection the create would
+/// write, or the refusal message (one or more <c>[code] message</c> parts) that would stop it.
+/// </summary>
+public sealed record SecurityMasterCreateDryRun(SecurityProjectionRecord? Projection, string? Refusal);

@@ -81,6 +81,18 @@ public sealed record ProposeHistoricalIdentifierWindowRequest(
 /// approved and published. It must cite an Evidence Vault reference or the corporate action that
 /// announced the change (<see cref="CorporateActionId"/>), which is recorded on the amendment.
 /// </summary>
+/// <summary>
+/// Request to stage a new security as a governed creation draft (Security Master review Priority 3).
+/// <c>Security</c> is the create request the published draft applies; its <c>SecurityId</c> is the id
+/// the security will have (generated when empty). <c>Actor</c> is server-derived.
+/// </summary>
+public sealed record ProposeSecurityCreationRequest(
+    Meridian.Contracts.SecurityMaster.CreateSecurityRequest Security,
+    string? EvidenceReference,
+    string Justification,
+    string Actor,
+    string? FundProfileId = null);
+
 public sealed record ProposeSecurityIdentifierChangeRequest(
     Guid SecurityId,
     long ExpectedVersion,

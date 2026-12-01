@@ -40,6 +40,14 @@ public interface ISecurityMasterWorkbenchCommandService
         ProposeSecurityIdentifierChangeRequest request, CancellationToken ct = default);
 
     /// <summary>
+    /// Stages a new security as a governed creation draft (Security Master review Priority 3). The terms
+    /// are validated as the create would validate them; the draft follows the submit → approve → publish
+    /// lifecycle, and publish creates the security.
+    /// </summary>
+    Task<SecurityMasterEditResultDto> ProposeSecurityCreationAsync(
+        ProposeSecurityCreationRequest request, CancellationToken ct = default);
+
+    /// <summary>
     /// Records an operator's resolution of a source conflict. The conflict-authority policy computes
     /// the default winner; if the operator's choice diverges, the deviation must be acknowledged and
     /// is retained as the audited artifact.
