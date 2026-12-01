@@ -315,7 +315,10 @@ internal sealed class PipelineFeatureRegistration : IServiceFeatureRegistration
             var configStore = sp.GetRequiredService<ConfigStore>();
             var config = configStore.Load();
             if (config.Canonicalization is { Enabled: true })
+            {
+                PrometheusMetrics.RegisterCanonicalizationSource(canonPublisher.GetMetricsSnapshot);
                 return canonPublisher;
+            }
         }
 
         var metrics = sp.GetRequiredService<IEventMetrics>();
@@ -349,8 +352,10 @@ internal sealed class PipelineFeatureRegistration : IServiceFeatureRegistration
 
             CanonicalizationMetrics.SetActiveVersion(canonConfig.Version);
 
-            publisher = new CanonicalizingPublisher(
+            var canonicalizing = new CanonicalizingPublisher(
                 publisher, canonicalizer, canonConfig.PilotSymbols, canonConfig.EnableDualWrite);
+            PrometheusMetrics.RegisterCanonicalizationSource(canonicalizing.GetMetricsSnapshot);
+            publisher = canonicalizing;
 
             Log.ForContext<EventPipeline>().Information(
                 "Canonicalization enabled (version={Version}, pilotSymbols={PilotCount}, dualWrite={DualWrite})",
