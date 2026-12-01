@@ -1057,12 +1057,32 @@ public sealed record RunFillEntry(
     string? AccountId);
 
 /// <summary>Trade-level fill list for one run.</summary>
+/// <param name="RunId">The run the fills belong to.</param>
+/// <param name="Mode">The run mode.</param>
+/// <param name="TotalFills">
+/// Number of fills the run produced. For a run whose fill rows were not retained this is the
+/// true count recorded at retention time, not the (empty) length of <paramref name="Fills"/>.
+/// </param>
+/// <param name="TotalCommissions">
+/// Commissions across the run's fills. For a run whose fill rows were not retained this is the
+/// run-level commission total from the retained metrics, not a sum of <paramref name="Fills"/>.
+/// </param>
+/// <param name="Fills">The retained fill rows, ordered by fill time. Empty when rows were not retained.</param>
+/// <param name="FillRowsRetained">
+/// <c>false</c> when the run was size-bounded before storage (research runs) and its fill rows
+/// were dropped; <paramref name="Fills"/> is then empty even though the run filled.
+/// </param>
+/// <param name="RetainedFillCount">
+/// The number of fills the run actually produced, whether or not the rows were retained.
+/// </param>
 public sealed record RunFillSummary(
     string RunId,
     StrategyRunMode Mode,
     int TotalFills,
     decimal TotalCommissions,
-    IReadOnlyList<RunFillEntry> Fills);
+    IReadOnlyList<RunFillEntry> Fills,
+    bool FillRowsRetained,
+    int RetainedFillCount);
 
 /// <summary>Per-symbol P&amp;L attribution for one run.</summary>
 public sealed record SymbolAttributionEntry(

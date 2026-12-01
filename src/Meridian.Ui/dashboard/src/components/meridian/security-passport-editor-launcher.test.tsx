@@ -4,7 +4,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { defaultLoadPassport, SecurityPassportEditorLauncher } from "@/components/meridian/security-passport-editor-launcher";
 import { createSecurityImpactPreview, getSecurityImpactPreview, type SecurityImpactPreviewReceipt } from "@/lib/api/security-impact-preview.api";
 
-vi.mock("@/lib/api/security-impact-preview.api", () => ({ createSecurityImpactPreview: vi.fn(), getSecurityImpactPreview: vi.fn() }));
+// The cash-flow comparison loads on its own; it stays pending here so these cases cover the receipt.
+vi.mock("@/lib/api/security-impact-preview.api", () => ({ createSecurityImpactPreview: vi.fn(), getSecurityImpactPreview: vi.fn(), getSecurityCashFlowDiff: () => new Promise(() => {}) }));
 
 const SECURITY_ID = "11111111-1111-1111-1111-111111111111";
 

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { apiGetJson, apiPostJson } from "@/lib/api";
-import { createSecurityImpactPreview, getSecurityImpactPreview } from "./security-impact-preview.api";
+import { createSecurityImpactPreview, getSecurityCashFlowDiff, getSecurityImpactPreview } from "./security-impact-preview.api";
 
 vi.mock("@/lib/api", () => ({ apiGetJson: vi.fn(), apiPostJson: vi.fn() }));
 const receipt = () => ({ contentSha256: "a".repeat(64), dependencyFingerprint: "b".repeat(64),
@@ -27,5 +27,17 @@ describe("retained impact evidence", () => {
     await expect(createSecurityImpactPreview("security-1", "revision-1", "2026-11-01T00:00:00Z", "reviewed-fund")).rejects.toThrow("retained fund profile");
     vi.mocked(apiPostJson).mockResolvedValue({ ...receipt(), fundProfileId: "reviewed-fund" });
     await expect(createSecurityImpactPreview("security-1", "revision-1", "2026-11-01T00:00:00Z", "reviewed-fund")).resolves.toMatchObject({ fundProfileId: "reviewed-fund" });
+  });
+});
+describe("retained cash-flow comparison", () => {
+  it("reads the comparison for the receipt with development fallback disabled", async () => {
+    vi.mocked(apiGetJson).mockResolvedValue({ receiptId: "a".repeat(64), status: "Available", periods: [] });
+    await getSecurityCashFlowDiff("a".repeat(64));
+    expect(apiGetJson).toHaveBeenCalledWith(`/api/security-master/impact-previews/${"a".repeat(64)}/cash-flow-diff`,
+      expect.objectContaining({ allowDevelopmentFallback: false }));
+  });
+  it("rejects a comparison for another receipt", async () => {
+    vi.mocked(apiGetJson).mockResolvedValue({ receiptId: "c".repeat(64), status: "Available", periods: [] });
+    await expect(getSecurityCashFlowDiff("a".repeat(64))).rejects.toThrow("does not match");
   });
 });

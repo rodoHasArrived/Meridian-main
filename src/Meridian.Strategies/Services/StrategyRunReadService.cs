@@ -1707,12 +1707,22 @@ public sealed partial class StrategyRunReadService
                 AccountId: fill.AccountId))
             .ToArray();
 
+        // Research runs are size-bounded before storage: the fill rows are dropped and the true
+        // count lives in OutputMetadata. Report that count and the run-level commission total
+        // instead of summing the empty row list, and flag that the rows are not available.
+        var retainedFillCount = run.RetainedFillCount;
+        var fillRowsRetained = retainedFillCount <= entries.Length;
+
         return new RunFillSummary(
             RunId: run.RunId,
             Mode: MapMode(run.RunType),
-            TotalFills: entries.Length,
-            TotalCommissions: entries.Sum(static entry => entry.Commission),
-            Fills: entries);
+            TotalFills: fillRowsRetained ? entries.Length : retainedFillCount,
+            TotalCommissions: fillRowsRetained
+                ? entries.Sum(static entry => entry.Commission)
+                : run.Metrics?.Metrics?.TotalCommissions ?? 0m,
+            Fills: entries,
+            FillRowsRetained: fillRowsRetained,
+            RetainedFillCount: retainedFillCount);
     }
 
     /// <summary>
