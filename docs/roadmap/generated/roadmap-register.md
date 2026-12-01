@@ -3047,7 +3047,7 @@ W12-ICAGREE-001: accepted; health green; evidence complete. Accepted by the repo
 
 ### Current Summary
 
-W12-ICAMEND-001: in_progress; health green; evidence partial. First increment implemented on the P3 branch: finding actions, field-level proposal changes, accounting profile coverage gaps, re-pinned profile drafts and a reviewed per-tenant expiry horizon in both workstations. DEC-IC-AMEND-001 is proposed and awaits owner acceptance. Synthetic evidence only.
+W12-ICAMEND-001: in_progress; health green; evidence partial. First increment implemented on the P3 branch: finding actions, field-level proposal changes, accounting profile coverage gaps, re-pinned profile drafts and a reviewed per-tenant expiry horizon in both workstations. DEC-IC-AMEND-001 was accepted by the owner on 2026-12-01. Synthetic evidence only.
 
 ### Status References
 

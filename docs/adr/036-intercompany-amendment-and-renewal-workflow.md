@@ -1,10 +1,10 @@
 # ADR-036: Intercompany Amendment and Renewal Workflow from Obligation Findings
 
-**Status:** Proposed; first increment implemented, awaiting owner acceptance
+**Status:** Accepted (2026-12-01); first increment implemented
 **Date:** 2026-11-30
 **Owner:** Accounting and Ledger
 **Reviewed:** 2026-11-30
-**Deciders:** Repository owner (`DEC-IC-AMEND-001`, proposed)
+**Deciders:** Repository owner (`DEC-IC-AMEND-001`, accepted 2026-12-01)
 **Supersedes:** None. It extends the obligation monitor and work queue, and works beside ADR-028 and ADR-031.
 **Superseded by:** None
 

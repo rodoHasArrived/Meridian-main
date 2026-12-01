@@ -3775,7 +3775,7 @@ items:
     health: green
     priority: medium
     evidence_posture: partial
-    status_note: "First increment implemented on the P3 branch: finding actions, field-level proposal changes, accounting profile coverage gaps, re-pinned profile drafts and a reviewed per-tenant expiry horizon in both workstations. DEC-IC-AMEND-001 is proposed and awaits owner acceptance. Synthetic evidence only."
+    status_note: "First increment implemented on the P3 branch: finding actions, field-level proposal changes, accounting profile coverage gaps, re-pinned profile drafts and a reviewed per-tenant expiry horizon in both workstations. DEC-IC-AMEND-001 was accepted by the owner on 2026-12-01. Synthetic evidence only."
     decision_ids:
       - DEC-IC-AMEND-001
     pr_references:

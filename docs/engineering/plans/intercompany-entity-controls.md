@@ -284,7 +284,7 @@ Management-fee schedules follow once governed fee drafting is composed on main.
 
 ## Amendment and renewal workflow (2026-11-30)
 
-ADR-036 and `DEC-IC-AMEND-001` (proposed) connect obligation findings to the fix. Roadmap row: `W12-ICAMEND-001`.
+ADR-036 and `DEC-IC-AMEND-001` (accepted 2026-12-01) connect obligation findings to the fix. Roadmap row: `W12-ICAMEND-001`.
 
 | Step | What it does | Where |
 |---|---|---|

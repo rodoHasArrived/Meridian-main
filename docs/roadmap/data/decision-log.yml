@@ -547,10 +547,11 @@ decisions:
       - W12-ICCONFIRM-001
   - id: DEC-IC-AMEND-001
     title: "Intercompany amendment and renewal workflow from obligation findings (ADR-036)"
-    status: proposed
+    status: accepted
+    decided_on: 2026-12-01
     owner_lane: Accounting and Ledger
     summary: >-
-      Proposed 2026-11-30, awaiting owner acceptance. Expiring and expired-exposure obligation findings open the
+      Accepted by the repository owner on 2026-12-01. Expiring and expired-exposure obligation findings open the
       existing pre-filled amendment draft, and an open amendment or termination proposal is reported as an advisory
       finding. A proposal's field-level changes against its base version come from one shared comparer. A read model
       lists, per ledger book, the days on which an active agreement has no single approved accounting profile revision
