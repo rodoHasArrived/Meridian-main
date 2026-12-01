@@ -2,7 +2,7 @@
 
 # `security-master-contracts` data objects - page 8 of 8
 
-Objects 561-636 of 636. References crossing pages remain available in the dependency manifest.
+Objects 561-637 of 637. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
@@ -305,6 +305,8 @@ classDiagram
         +decimal? InflationBaseIndexValue
         +string? InflationIndex
         +decimal? InflationIndexRatio
+    }
+    class Meridian_Contracts_SecurityMaster_StructuredCashFlowTermsFactorObservations["StructuredCashFlowTermsFactorObservations"] {
     }
     class Meridian_Contracts_SecurityMaster_StructuredCashFlowTermsPeriod["StructuredCashFlowTermsPeriod"] {
         +long StreamVersion
