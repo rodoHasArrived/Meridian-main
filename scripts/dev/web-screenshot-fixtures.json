@@ -2996,6 +2996,13 @@
         "canDelete": true
       }
     },
+    "/api/quality/drops": {
+      "configured": true,
+      "totalDropped": 0,
+      "dropsBySymbol": {},
+      "auditRecordsNotWritten": 0,
+      "timestamp": "2026-07-13T18:55:00Z"
+    },
     "/api/quality/dashboard": {
       "overallScore": 98.7,
       "completenessScore": 99.2,
