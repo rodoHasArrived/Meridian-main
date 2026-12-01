@@ -41,6 +41,12 @@ namespace Meridian.Infrastructure.Adapters.Robinhood;
 /// Order modification is implemented as cancel + resubmit (Robinhood does not support
 /// in-place order modification via the unofficial API).
 /// </para>
+///
+/// <para>
+/// Robinhood has no order stream, so the gateway re-reads every working order on an interval
+/// (<see cref="RobinhoodOrderPollOptions"/>) and publishes a report whenever its status or
+/// cumulative filled quantity changes. A fill is therefore reported up to one interval late.
+/// </para>
 /// </summary>
 [DataSource("robinhood-brokerage", "Robinhood Brokerage", DataSourceType.Realtime, DataSourceCategory.Broker,
     Priority = 35, Description = "Robinhood order execution via unofficial API (requires personal access token)")]
@@ -48,8 +54,8 @@ namespace Meridian.Infrastructure.Adapters.Robinhood;
 [ImplementsAdr("ADR-004", "All async methods support CancellationToken")]
 [ImplementsAdr("ADR-005", "Attribute-based provider discovery")]
 [ImplementsAdr("ADR-010", "Uses IHttpClientFactory for HTTP connections")]
-public sealed class RobinhoodBrokerageGateway : IBrokerageGateway, IBrokerageOrderAmendmentRecoveryGateway,
-    IPreassignedReplacementReferenceGateway
+public sealed partial class RobinhoodBrokerageGateway : IBrokerageGateway, IBrokerageOrderAmendmentRecoveryGateway,
+    IPreassignedReplacementReferenceGateway, IBrokerageConnectionState, IBrokerageChainOrderRecoveryGateway
 {
     private const string BaseUrl = "https://api.robinhood.com";
     private const string OptionsPositionsUrl = BaseUrl + "/options/positions/?nonzero=true";
@@ -60,16 +66,26 @@ public sealed class RobinhoodBrokerageGateway : IBrokerageGateway, IBrokerageOrd
     private readonly string? _accessToken;
     private readonly Channel<ExecutionReport> _reportChannel;
     private readonly ConcurrentDictionary<string, OrderChain> _orderChains = new(StringComparer.Ordinal);
+    private readonly RobinhoodOrderPollOptions _pollOptions;
+    private readonly TimeProvider _timeProvider;
+    private readonly Lock _pollLifecycle = new();
+    private CancellationTokenSource? _pollCancellation;
+    private Task _pollTask = Task.CompletedTask;
+    private long _pollSequence;
     private volatile bool _connected;
     private bool _disposed;
 
     public RobinhoodBrokerageGateway(
         IHttpClientFactory httpClientFactory,
         ILogger<RobinhoodBrokerageGateway> logger,
-        string? accessToken = null)
+        string? accessToken = null,
+        RobinhoodOrderPollOptions? pollOptions = null,
+        TimeProvider? timeProvider = null)
     {
         _httpClientFactory = httpClientFactory ?? throw new ArgumentNullException(nameof(httpClientFactory));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _pollOptions = (pollOptions ?? new RobinhoodOrderPollOptions()).Validate();
+        _timeProvider = timeProvider ?? TimeProvider.System;
         _accessToken = accessToken ?? Environment.GetEnvironmentVariable(EnvAccessToken);
 
         if (string.IsNullOrWhiteSpace(_accessToken))
@@ -115,23 +131,33 @@ public sealed class RobinhoodBrokerageGateway : IBrokerageGateway, IBrokerageOrd
 
         // Validate token by fetching accounts.
         var account = await GetAccountInfoAsync(ct).ConfigureAwait(false);
+        BeginConnection(account.AccountId);
         _connected = true;
+        StartOrderPoll();
         _logger.LogInformation(
             "Robinhood brokerage connected: account {AccountId}, equity {Equity:C}",
             account.AccountId, account.Equity);
     }
 
     /// <inheritdoc />
-    public Task DisconnectAsync(CancellationToken ct = default)
+    public async Task DisconnectAsync(CancellationToken ct = default)
     {
         _connected = false;
+        await StopOrderPollAsync().WaitAsync(ct).ConfigureAwait(false);
         _logger.LogInformation("Robinhood brokerage disconnected");
-        return Task.CompletedTask;
     }
 
     /// <inheritdoc />
-    public Task<ExecutionReport> SubmitOrderAsync(OrderRequest request, CancellationToken ct = default)
-        => SubmitOrderCoreAsync(request, ct, publishReports: true);
+    public async Task<ExecutionReport> SubmitOrderAsync(OrderRequest request, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        EnsureConnected();
+        // An order whose fills cannot be observed must not be accepted. Cancellation stays
+        // available while unhealthy: reducing exposure never depends on observing fills.
+        EnsureFillsObservable("submission");
+        return await SubmitOrderCoreAsync(request, ct, publishReports: true).ConfigureAwait(false);
+    }
 
     private async Task<ExecutionReport> SubmitOrderCoreAsync(
         OrderRequest request, CancellationToken ct, bool publishReports, SendBoundary? boundary = null)
@@ -316,6 +342,8 @@ public sealed class RobinhoodBrokerageGateway : IBrokerageGateway, IBrokerageOrd
         var cancelBoundary = new SendBoundary();
         try
         {
+            // A replacement is a new order; refuse it before the predecessor is cancelled.
+            EnsureFillsObservable("amendment");
             return await ModifyOrderCoreAsync(orderId, modification, cancelBoundary, ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (!cancelBoundary.Crossed && ex is not BrokerageRequestNotSentException)
@@ -823,14 +851,16 @@ public sealed class RobinhoodBrokerageGateway : IBrokerageGateway, IBrokerageOrd
     }
 
     /// <inheritdoc />
-    public ValueTask DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
         if (_disposed)
-            return ValueTask.CompletedTask;
+            return;
         _disposed = true;
         _connected = false;
+        // The poll is stopped before the channel completes so an in-flight cycle never writes
+        // to a completed channel.
+        await StopOrderPollAsync().ConfigureAwait(false);
         _reportChannel.Writer.TryComplete();
-        return ValueTask.CompletedTask;
     }
 
     // ── Private helpers ───────────────────────────────────────────────────
@@ -875,6 +905,7 @@ public sealed class RobinhoodBrokerageGateway : IBrokerageGateway, IBrokerageOrd
         public bool HasUnconfirmedReplacement => PendingReplacement is not null || RetainedAmendmentUnresolved;
         public string? UnconfirmedReplacementRefId => PendingReplacement?.RefId ?? RetainedReplacementRefId;
         public OrderSnapshot Snapshot { get; set; } = snapshot;
+        public long LastPollSequence { get; set; }
         public SemaphoreSlim OperationGate { get; } = new(1, 1);
     }
 

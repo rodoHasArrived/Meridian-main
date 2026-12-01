@@ -105,6 +105,39 @@ packaged/customer builds; a stored or scoped credential record is not overwritte
 | `POLYGON_API_KEY` | `Backfill:Providers:Polygon:ApiKey` | Polygon.io API key | When using Polygon | — |
 | `POLYGON__APIKEY` | `Polygon:ApiKey` | .NET config binding format | — | — |
 
+## Robinhood Execution Gateway
+
+Robinhood has no order stream, so the execution gateway re-reads each working order on an interval
+and reports a change in status or filled quantity. The interval is the worst-case delay between an
+execution and its report.
+
+| Variable | Description | Required | Default |
+|----------|-------------|----------|---------|
+| `ROBINHOOD_ACCESS_TOKEN` | Personal access token for the unofficial trading API. The gateway cannot connect without it. | When routing to Robinhood | — |
+| `ROBINHOOD_ORDER_POLL_ENABLED` | `false` turns the working-order poll off. Later fills of resting orders are then not observed. | No | `true` |
+| `ROBINHOOD_ORDER_POLL_INTERVAL_SECONDS` | Seconds between poll cycles, above 0 and at most 3600. After throttling or a failed read the delay doubles up to one minute. | No | `2` |
+| `ROBINHOOD_ORDER_POLL_MAX_ORDERS_PER_CYCLE` | Most working orders read in one cycle; the least recently read go first. | No | `50` |
+
+| `ROBINHOOD_ORDER_POLL_STALE_AFTER_SECONDS` | How long the gateway may go without a completed poll cycle before it refuses new orders and replacements. It cannot be shorter than the interval. Cancellations are never refused. | No | `30` |
+
+An invalid value stops the gateway from being created; it is not replaced with the default.
+
+While the poll is on, the gateway refuses a new order or a replacement when it cannot observe
+executions: no cycle has completed within the staleness window, or Robinhood rejected the access
+token. A rejected token blocks at once and stays blocked until a later read succeeds. With the
+poll off, orders are not refused for lack of observation.
+
+After a restart, a retained order is looked up by the broker order identities the order manager
+kept with it, because Robinhood does not link a replacement to the order it replaced. An order
+whose acknowledgement was never retained is looked up by its client reference instead. A lookup
+whose evidence does not match the retained instrument, side and quantity stays unresolved, and
+synchronization remains blocked for a retained terminal order that cannot be verified.
+
+The gateway reports the connected account as its order-recovery scope (`live:<account number>`).
+A retained order-recovery file written before the gateway reported a scope, and still holding
+orders, is refused at startup, not adopted: reconcile those orders with the broker and remove
+the file before restarting.
+
 ## Interactive Brokers
 
 IB *credentials* are managed via TWS/Gateway, not environment variables. The *connection* settings
