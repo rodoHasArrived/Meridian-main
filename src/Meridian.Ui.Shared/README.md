@@ -4251,7 +4251,10 @@ reviewer staged the values being approved.
 
 Security Master also serves `GET /api/security-master/{securityId}/income-cash-flows`
 (declared dividends and distributions, with `from`/`to` pay-date bounds),
-`GET /api/security-master/{securityId}/factor-history`, and
+`GET /api/security-master/{securityId}/factor-history`,
+`GET /api/security-master/factor-drift` (read-only; every StructuredCredit record whose declared factor
+schedule disagrees with a paydown, the dated current factor or a recorded observation, with a `take`
+scan cap and a `truncated` flag; both factor routes assemble history through `SecurityFactorHistoryReader`), and
 `PUT /api/security-master/{securityId}/terms/{blockKey}` (governed like the generic amend route;
 400 for an undeclared block or JSON kind, and 400 with the not-yet-writable reason for a block the
 class only reads, such as swap-leg `scheduleConventions` while Swap writes version 1). Bond/CD

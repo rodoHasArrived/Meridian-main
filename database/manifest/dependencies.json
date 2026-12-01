@@ -16552,6 +16552,30 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.SecurityFactorDriftAnalyzer"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.SecurityFactorDriftDate"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.SecurityFactorDriftReport"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.SecurityFactorDriftRow"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.SecurityFactorHistoryConflict"
     },
     {
@@ -34930,6 +34954,30 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:security-master-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.SecurityFactorDriftAnalyzer"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:security-master-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.SecurityFactorDriftDate"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:security-master-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.SecurityFactorDriftReport"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:security-master-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.SecurityFactorDriftRow"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:security-master-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.SecurityFactorHistoryConflict"
     },
     {
@@ -52883,6 +52931,18 @@
       "label": "",
       "source": "contract:Meridian.Contracts.SecurityMaster.SecurityEconomicTermsV2ToAssetSpecificTermsUpcaster",
       "target": "contract:Meridian.Contracts.SecurityMaster.SecurityAssetSpecificTerms"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.SecurityMaster.SecurityFactorDriftReport",
+      "target": "contract:Meridian.Contracts.SecurityMaster.SecurityFactorDriftRow"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.SecurityMaster.SecurityFactorDriftRow",
+      "target": "contract:Meridian.Contracts.SecurityMaster.SecurityFactorDriftDate"
     },
     {
       "kind": "contract-reference",
@@ -74324,7 +74384,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "25e24a4fe335cb2783ed40f383590f4c49421d0331a9b691e12bb5296f7a2f0a",
+  "fingerprint": "47720b6b5472b6cf6cb942202f0ad53a2a198a47eba8292485e5e69280b122b6",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -90924,6 +90984,30 @@
       "id": "contract:Meridian.Contracts.SecurityMaster.SecurityEvidenceLinkDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.SecurityMaster.SecurityEvidenceLinkDto"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.SecurityMaster.SecurityFactorDriftAnalyzer",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.SecurityMaster.SecurityFactorDriftAnalyzer"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.SecurityMaster.SecurityFactorDriftDate",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.SecurityMaster.SecurityFactorDriftDate"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.SecurityMaster.SecurityFactorDriftReport",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.SecurityMaster.SecurityFactorDriftReport"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.SecurityMaster.SecurityFactorDriftRow",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.SecurityMaster.SecurityFactorDriftRow"
     },
     {
       "classification": "record",
@@ -109351,11 +109435,11 @@
     }
   ],
   "summary": {
-    "contract_references": 4537,
-    "contract_set_memberships": 6007,
-    "edges": 12347,
+    "contract_references": 4539,
+    "contract_set_memberships": 6015,
+    "edges": 12357,
     "foreign_keys": 225,
     "logical_references": 6,
-    "nodes": 6093
+    "nodes": 6097
   }
 }
