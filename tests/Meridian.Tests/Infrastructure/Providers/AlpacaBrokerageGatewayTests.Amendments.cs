@@ -385,6 +385,27 @@ public sealed partial class AlpacaBrokerageGatewayTests
         public Task<ExecutionReport> CancelOrderAsync(OrderCancellationIdentifier id, CancellationToken ct = default) => gateway.CancelOrderAsync(id, ct);
         public Task<ExecutionReport> ModifyOrderAsync(string id, OrderModification change, CancellationToken ct = default) => gateway.ModifyOrderAsync(id, change, ct);
         public Task<ExecutionReport> ModifyOrderAsync(OrderCancellationIdentifier id, OrderModification change, CancellationToken ct = default) => gateway.ModifyOrderAsync(id, change, ct);
-        public IAsyncEnumerable<ExecutionReport> StreamExecutionReportsAsync(CancellationToken ct = default) => gateway.StreamExecutionReportsAsync(ct);
+        private readonly SemaphoreSlim _streamReportsApplied = new(0);
+
+        public async IAsyncEnumerable<ExecutionReport> StreamExecutionReportsAsync(
+            [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct = default)
+        {
+            await foreach (var report in gateway.StreamExecutionReportsAsync(ct).ConfigureAwait(false))
+            {
+                yield return report;
+                // The OMS pump applies each report before asking for the next one, so resuming
+                // here means the report just yielded has been applied.
+                _streamReportsApplied.Release();
+            }
+        }
+
+        /// <summary>
+        /// Waits until the OMS has applied one more report from the gateway's stream. The gateway
+        /// both returns a placement report and publishes it to the stream; a test that amends right
+        /// after placing must let the stream's copy land first, or it can arrive mid-amendment.
+        /// </summary>
+        public async Task WaitForStreamReportAppliedAsync()
+            => (await _streamReportsApplied.WaitAsync(TimeSpan.FromSeconds(30)))
+                .Should().BeTrue("the OMS report pump applies every report the gateway streams");
     }
 }

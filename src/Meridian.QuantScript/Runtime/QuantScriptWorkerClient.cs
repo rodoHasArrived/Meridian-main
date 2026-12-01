@@ -120,6 +120,7 @@ internal sealed class QuantScriptWorkerClient(ILogger logger) : IQuantScriptWork
             var baselineResources = contained.GetResourceSnapshot();
             var baselineWorkingSet = baselineResources.CurrentMemoryBytes;
             var peakMemoryBytes = 0L;
+            string? memoryLimitDetail = null;
             var terminal = new TaskCompletionSource<WorkerCompletionKind>(
                 TaskCreationOptions.RunContinuationsAsynchronously);
             using var ioCts = new CancellationTokenSource();
@@ -155,6 +156,8 @@ internal sealed class QuantScriptWorkerClient(ILogger logger) : IQuantScriptWork
                 options.MaxWorkerProcessCount,
                 options.WorkerMemoryPollIntervalMilliseconds,
                 value => InterlockedExtensions.Max(ref peakMemoryBytes, value),
+                detail => Volatile.Write(ref memoryLimitDetail, detail),
+                logger,
                 terminal,
                 monitorCts.Token);
 
@@ -253,7 +256,15 @@ internal sealed class QuantScriptWorkerClient(ILogger logger) : IQuantScriptWork
                     if (finalResources.CpuTime >= TimeSpan.FromSeconds(options.MaxWorkerCpuTimeSeconds))
                         completion = WorkerCompletionKind.CpuLimitExceeded;
                     else if (finalResources.PeakMemoryBytes >= options.MaxWorkerMemoryBytes)
+                    {
                         completion = WorkerCompletionKind.MemoryLimitExceeded;
+                        Volatile.Write(
+                            ref memoryLimitDetail,
+                            string.Create(
+                                System.Globalization.CultureInfo.InvariantCulture,
+                                $"Worker exited (code {process.ExitCode}) and its final resource snapshot reported a peak of " +
+                                $"{finalResources.PeakMemoryBytes} bytes; baseline {baselineWorkingSet} bytes."));
+                    }
                 }
 
                 if (completion != WorkerCompletionKind.Completed)
@@ -276,7 +287,9 @@ internal sealed class QuantScriptWorkerClient(ILogger logger) : IQuantScriptWork
 
                 var stdout = await AwaitCaptureAsync(stdoutTask).ConfigureAwait(false);
                 var stderr = await AwaitCaptureAsync(stderrTask).ConfigureAwait(false);
-                var detail = protocolFailure ?? SelectDiagnosticDetail(stderr, stdout);
+                var detail = completion == WorkerCompletionKind.MemoryLimitExceeded
+                    ? Volatile.Read(ref memoryLimitDetail) ?? protocolFailure ?? SelectDiagnosticDetail(stderr, stdout)
+                    : protocolFailure ?? SelectDiagnosticDetail(stderr, stdout);
                 if (!string.IsNullOrWhiteSpace(detail))
                     logger.LogDebug("QuantScript worker diagnostic: {Detail}", detail);
                 return new WorkerExecutionOutcome(completion, null, peakMemoryBytes, detail);
@@ -551,21 +564,50 @@ internal sealed class QuantScriptWorkerClient(ILogger logger) : IQuantScriptWork
         int maxProcessCount,
         int pollIntervalMilliseconds,
         Action<long> observePeak,
+        Action<string> reportMemoryLimitDetail,
+        ILogger logger,
         TaskCompletionSource<WorkerCompletionKind> terminal,
         CancellationToken ct)
     {
+        bool ExceedsMemoryLimit(long observedBytes)
+            => (maxMemoryBytes > 0 && observedBytes > maxMemoryBytes) ||
+               (maxMemoryDeltaBytes > 0 && Math.Max(0, observedBytes - baselineWorkingSet) > maxMemoryDeltaBytes);
+
         while (!contained.Process.HasExited && !terminal.Task.IsCompleted)
         {
             var resources = contained.GetResourceSnapshot();
             var observed = Math.Max(resources.CurrentMemoryBytes, resources.PeakMemoryBytes);
-            var delta = Math.Max(0, observed - baselineWorkingSet);
-            observePeak(observed);
-            if ((maxMemoryBytes > 0 && observed > maxMemoryBytes) ||
-                (maxMemoryDeltaBytes > 0 && delta > maxMemoryDeltaBytes))
+            if (ExceedsMemoryLimit(observed))
             {
-                terminal.TrySetResult(WorkerCompletionKind.MemoryLimitExceeded);
-                return;
+                // Read the tree a second time before killing the worker. A genuine overrun is still
+                // there microseconds later; a reading that is gone was not the worker's own memory.
+                // Either way the measurement is recorded, so a limit outcome names what was measured.
+                var firstReading = contained.DescribeResourceUsage();
+                var confirmation = contained.GetResourceSnapshot();
+                var confirmed = Math.Max(confirmation.CurrentMemoryBytes, confirmation.PeakMemoryBytes);
+                if (ExceedsMemoryLimit(confirmed))
+                {
+                    observePeak(Math.Max(observed, confirmed));
+                    reportMemoryLimitDetail(string.Create(
+                        System.Globalization.CultureInfo.InvariantCulture,
+                        $"Resource monitor observed {observed} bytes, then {confirmed} bytes on confirmation; " +
+                        $"baseline {baselineWorkingSet} bytes; tree: {firstReading}."));
+                    terminal.TrySetResult(WorkerCompletionKind.MemoryLimitExceeded);
+                    return;
+                }
+
+                logger.LogWarning(
+                    "QuantScript worker memory reading of {ObservedBytes} bytes exceeded a limit but was not " +
+                    "confirmed ({ConfirmedBytes} bytes on re-read, baseline {BaselineBytes} bytes); tree: {Tree}",
+                    observed,
+                    confirmed,
+                    baselineWorkingSet,
+                    firstReading);
+                resources = confirmation;
+                observed = confirmed;
             }
+
+            observePeak(observed);
             if (maxCpuTime > TimeSpan.Zero && resources.CpuTime >= maxCpuTime)
             {
                 terminal.TrySetResult(WorkerCompletionKind.CpuLimitExceeded);

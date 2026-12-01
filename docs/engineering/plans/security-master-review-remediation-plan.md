@@ -926,3 +926,22 @@ a receipt-diff preview, delivered first.
 - Acceptance: a quarterly bond corrected from 5.00% to 5.25% shows every coupon date changed from
   12,500.00 to 13,125.00 and no principal change; identical terms show every date unchanged.
 - WPF parity follows; the comparison is a shared contract the desktop can consume.
+
+## Priority 5 — separate market observations from reference data, starting with factors (started 2026-12-01)
+
+Owner decisions (2026-12-01): published factors are observations kept in the Security Master database
+(D-FIX for factors), and the terms keep their contractual `factorScheduleEntries`. `main` already has an
+append-only factor observation store (migration 078, `SecurityFactorObservationService`) whose
+observations outrank paydowns and the schedule in `SecurityFactorHistoryProjector`.
+
+**PR 1 — factor-drift report (read-only).**
+- `SecurityFactorDriftAnalyzer` keeps each factor history's conflicts that involve the declared schedule:
+  per date, the schedule, paydown (with its corporate action), current and observed factors and the
+  largest gap. Conflicts between other sources are not terms drift.
+- `GET /api/security-master/factor-drift` scans StructuredCredit records (capped by `take`, reporting
+  `truncated`); the per-security factor-history route and the report share `SecurityFactorHistoryReader`.
+- The Accounting screen's Security Master area shows it as a table linking to each passport.
+
+**Next — known-at factor reads.** Observations read as known at a given time (`recorded_at`), so an
+accrual run with known-at November 1 uses October's 0.874 and one with known-at November 5 uses the
+0.861 recorded on November 3.

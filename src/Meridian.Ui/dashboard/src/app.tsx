@@ -70,6 +70,7 @@ import { OperatingFundAccountProvider } from "@/lib/operating-scope/operating-fu
 import { readRecentScopes, rememberRecentScope } from "@/lib/operating-scope/recent-scopes";
 import { CrossScreenCountsProvider } from "@/lib/cross-screen-counts-context";
 import { PageTrustProvider, usePageTrustRegistry } from "@/lib/page-trust-context";
+import { useDroppedEvents } from "@/lib/use-dropped-events";
 import { ShellStatusSignalsProvider } from "@/lib/shell-status-signals-context";
 import { deriveWorkspaceFigureContext, WorkspaceFigureContextProvider } from "@/lib/workspace-figure-context";
 import { buildLayoutRestorePlan, readUserLayouts, type LayoutRestorePlan } from "@/lib/saved-layouts";
@@ -790,6 +791,7 @@ function AppShell({
   }, []);
 
   const { registry: pageTrustRegistry, pageFreshness } = usePageTrustRegistry();
+  const droppedEvents = useDroppedEvents();
   // The shared operator inbox is read once, here, so the sidebar badges, the masthead pill and
   // Today's queue count the same attention list. Today receives this same state for triage.
   const triageInbox = useOperatorTriageInbox({
@@ -1222,7 +1224,8 @@ function AppShell({
           refreshing: loading || refreshStatus.inFlight,
           hasError: Boolean(error),
           pageFreshness,
-          shellFreshness: resolveShellFreshness(shell.trustStrip)
+          shellFreshness: resolveShellFreshness(shell.trustStrip),
+          droppedEvents
         })}
       />
 

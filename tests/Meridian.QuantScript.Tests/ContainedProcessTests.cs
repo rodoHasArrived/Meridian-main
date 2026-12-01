@@ -239,6 +239,28 @@ public sealed class ContainedProcessTests
     }
 
     [Fact]
+    public async Task DescribeResourceUsage_Linux_ListsEveryProcessInTheContainedTree()
+    {
+        if (!OperatingSystem.IsLinux() || !HasPosixShell())
+            return;
+
+        await using var contained = ContainedProcess.Start(
+            ShellStartInfo("sleep 120 & sleep 120 & echo ready; wait"),
+            new ContainedProcessLimits(256L * 1024 * 1024, TimeSpan.FromSeconds(30), 4));
+        (await contained.Process.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(10)))
+            .Should().Be("ready");
+        (await WaitUntilAsync(
+            () => contained.GetResourceSnapshot().ActiveProcessCount >= 3,
+            TimeSpan.FromSeconds(10))).Should().BeTrue();
+
+        var description = contained.DescribeResourceUsage();
+
+        description.Should().StartWith("3 process(es), ");
+        description.Should().Contain($"pid {contained.Process.Id} = ");
+        description.Split("pid ").Should().HaveCount(4, "the shell and both sleepers are each listed once");
+    }
+
+    [Fact]
     public async Task GetResourceSnapshot_Linux_ExitedChildReportsNoActiveProcesses()
     {
         if (!OperatingSystem.IsLinux() || !HasPosixShell())

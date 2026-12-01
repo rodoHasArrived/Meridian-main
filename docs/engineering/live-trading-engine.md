@@ -75,6 +75,41 @@ extend `LiveStrategyBase`. The trading universe comes from the run parameters `s
   the session's daily equity series) so paper → live promotion evaluation has honest metrics;
   unavailable closed-trade statistics are reported as coverage warnings, not fabricated.
 
+## Fill drain before report admission closes
+
+The OMS publishes accepted fills to the engine through one lossless report pump. The engine admits
+each run's reports into a bounded per-run channel, and a delivery worker moves them into the
+session's inbox. Once a run closes report admission, a later report for it cannot reach the
+session and is accounted as undeliverable, which fails the run. Admission closes in three ways:
+
+- **Operator or lifecycle stop.** The engine closes outbound order admission, then waits (bounded
+  by `Execution:LiveTradingEngine:StopFillDrainTimeout`, default 10 s) until every fill the OMS has
+  already accepted for the run's orders has been admitted for the session, then closes admission,
+  drains admitted reports, and completes the run.
+- **Self-finish.** When the session ends by itself (its live feed ends, or the run fails), it waits
+  the same way, bounded by the same timeout, before it closes admission. It skips the wait when
+  admission is already closed, the run is failing on an undeliverable report, or the run is
+  suspending.
+- **Host shutdown.** Shutdown suspends runs for resume. It drains the OMS and the report pump, then
+  closes admission without the accepted-fill wait.
+
+Both drains use one count. For each order it placed, the session records the fill quantity the
+engine has admitted into its delivery path and compares it with the OMS-accepted
+`FilledQuantity`. Because an admitted report is always delivered before the session's inbox
+completes, the drain does not depend on the session's event loop still running. Fills the venue
+has not produced yet are not waited for. If the drain times out, the engine logs a warning, and a
+fill that arrives later is undeliverable.
+
+A report the pump cannot admit is undeliverable: the engine records a `LiveRunFillDeliveryFailed`
+execution-audit entry and retains `Failed` on the run when the run can still take that transition.
+The reason is one of:
+
+| Reason | Meaning |
+| --- | --- |
+| `Run '<id>' closed report admission before the report reached its session.` | The report arrived after a stop, self-finish, or earlier delivery failure closed admission. |
+| `Run '<id>' reached its bounded delivery capacity.` | Admission was open but the run's bounded channel (`FillReportQueueCapacity`) was full. |
+| `Run '<id>' retired before the report reached its session.` | The run was no longer active on the engine. |
+
 ## Configuration
 
 ```jsonc
@@ -103,5 +138,9 @@ by design.
 
 - `tests/Meridian.Tests/Strategies/LiveTradingEngineTests.cs` — closed-circuit loop, launch
   gating, resume sweep, promotion → launcher handoff.
+- `tests/Meridian.Tests/Strategies/LiveTradingEngineTests.StopFillDrain.cs` and
+  `LiveTradingEngineTests.SelfFinishFillDrain.cs` — accepted-fill drain on operator stop and
+  self-finish, including the bounded timeout; `LiveTradingEngineTests.UndeliverableReason.cs` —
+  undeliverable-report reasons.
 - `tests/Meridian.Tests/Execution/PaperGatewayLiveFeedPricingTests.cs` — feed-priced paper fills.
 - `tests/Meridian.Tests/Ui/LiveTradingEngineHostRegistrationTests.cs` — host tap composition.

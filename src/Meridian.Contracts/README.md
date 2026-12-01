@@ -2695,6 +2695,10 @@ results carry no number),
 names the model a class is valued with when a request names none (`DiscountedCashFlow` for Bond and
 Swap, `QuotedPrice` otherwise). `SecurityFactorHistoryProjector` merges the declared factor schedule, paydown
 factors and the dated scalar factor into one dated history with same-day conflicts.
+`SecurityFactorDriftAnalyzer.Analyze` (review Priority 5, B1) keeps the conflicts that involve the declared
+schedule, giving per date the schedule, paydown, current and observed factors and the largest gap;
+`SecurityFactorDriftReport` collects them across StructuredCredit records to size the drift before an
+observation store becomes the factor's authority.
 `CorporateActionTerms.From` reads a `CorporateActionDto` into its event family's typed terms
 (cash distribution, split, exchange, redemption, principal paydown and others); a coverage test
 holds every catalog event type to a family. `SecurityTermBlocks` lists each class's writable nested

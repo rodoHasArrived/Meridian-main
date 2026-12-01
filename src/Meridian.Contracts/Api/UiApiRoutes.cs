@@ -416,6 +416,7 @@ public static class UiApiRoutes
     public const string SecurityMasterIncomeCashFlows = "/api/security-master/{securityId:guid}/income-cash-flows";
     public const string SecurityMasterInstrumentTerms = "/api/security-master/{securityId:guid}/instrument-terms";
     public const string SecurityMasterFactorHistory = "/api/security-master/{securityId:guid}/factor-history";
+    public const string SecurityMasterFactorDrift = "/api/security-master/factor-drift";
     public const string SecurityMasterUnderlyings = "/api/security-master/{securityId:guid}/underlyings";
     public const string SecurityMasterUnderlyingLink = "/api/security-master/{securityId:guid}/underlyings/{linkId:guid}";
     public const string SecurityMasterContracts = "/api/security-master/{securityId:guid}/contracts";

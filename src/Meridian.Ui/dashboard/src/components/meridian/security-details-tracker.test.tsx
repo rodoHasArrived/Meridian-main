@@ -127,6 +127,7 @@ describe("LotsTrackerPanel", () => {
     render(<LotsTrackerPanel securityId="AAPL" currency="USD" />);
 
     expect(screen.getByRole("heading", { name: "Local lot tracker" })).toBeInTheDocument();
+    expect(screen.getByTestId("lots-local-only-badge")).toHaveTextContent("Browser only · not in ledger");
     expect(screen.getByText(/stored in this browser per security, without account or book scope/)).toBeInTheDocument();
     expect(screen.getByText(/Manual valuation price: 192.00 USD per unit/)).toBeInTheDocument();
     expect(screen.getByText("Estimated unrealised P/L")).toBeInTheDocument();
