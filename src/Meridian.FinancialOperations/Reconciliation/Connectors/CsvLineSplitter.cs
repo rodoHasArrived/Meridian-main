@@ -72,7 +72,8 @@ public static class CsvLineSplitter
 
     /// <summary>
     /// Splits statement text into logical lines, tolerating \r\n and \r endings and a UTF-8 BOM.
-    /// Blank lines are preserved so callers keep stable row numbers.
+    /// Blank lines are preserved so callers keep stable row numbers. A line break inside a quoted field
+    /// (using the default <c>"</c> quote) belongs to that field, so one logical CSV record stays one line.
     /// </summary>
     public static IReadOnlyList<string> SplitLines(string content)
         => SplitLines(content, maxLines: int.MaxValue);
@@ -98,6 +99,14 @@ public static class CsvLineSplitter
     /// <paramref name="lineTooLong"/> whether any discovered line exceeded <paramref name="maxLineLength"/>.
     /// Discovery stops at the first such line, so a caller never pays to split its fields.
     /// </summary>
+    /// <param name="quote">
+    /// The CSV quote character. A line break between an opening and closing quote is part of the quoted
+    /// field rather than a record boundary, so a field such as a multi-line memo keeps its record intact
+    /// instead of being cut into rows that fail the column-count check. A doubled quote inside a quoted
+    /// field toggles the state twice and so leaves it unchanged. Malformed quoting is not judged here:
+    /// <see cref="Split"/> still rejects a quote that does not open a field, and an unterminated quote
+    /// leaves the remainder as one logical line that the byte bound and <see cref="Split"/> refuse.
+    /// </param>
     /// <remarks>
     /// A line count alone does not bound a CSV. One line can carry the entire document, and splitting its
     /// fields then materializes a list entry and a string per delimiter - a single-line exhaustion path
@@ -114,7 +123,8 @@ public static class CsvLineSplitter
         string content,
         int maxLines,
         int maxLineLength,
-        out bool lineTooLong)
+        out bool lineTooLong,
+        char quote = '"')
     {
         ArgumentOutOfRangeException.ThrowIfNegative(maxLines);
         ArgumentOutOfRangeException.ThrowIfNegative(maxLineLength);
@@ -124,11 +134,17 @@ public static class CsvLineSplitter
         var lines = new List<string>();
         var index = start;
         var lineStart = start;
+        var inQuotes = false;
 
         while (index < content.Length)
         {
             var current = content[index];
-            if (current is not ('\r' or '\n'))
+            if (current == quote)
+            {
+                inQuotes = !inQuotes;
+            }
+
+            if (inQuotes || current is not ('\r' or '\n'))
             {
                 index++;
                 continue;

@@ -960,7 +960,27 @@ public sealed record StrategyRunDiff(
     string? BaseStrategyVersion = null,
     string? TargetStrategyVersion = null,
     string LineageRelation = "Unrelated",
-    string CompatibilityLevel = "Compatible");
+    string CompatibilityLevel = "Compatible")
+{
+    /// <summary>
+    /// Cost, fill, and corporate-action settings that differ between the two runs, in display order.
+    /// Empty when both runs used the same assumptions; null when either run has none recorded or
+    /// derivable, so a difference cannot be ruled out. Kept outside the primary constructor so the
+    /// established CLR constructor and deconstruction signatures remain compatible.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<ExecutionAssumptionChange>? AssumptionChanges { get; init; }
+}
+
+/// <summary>
+/// One execution-assumption setting that differs between two runs. Values are invariant-culture
+/// display text (for example <c>5 bps</c> or <c>Uncapped</c>) so both clients show them unchanged.
+/// </summary>
+public sealed record ExecutionAssumptionChange(
+    string Key,
+    string Label,
+    string BaseValue,
+    string TargetValue);
 
 /// <summary>A single position change between two runs.</summary>
 public sealed record PositionDiffEntry(
