@@ -1272,7 +1272,7 @@ describe("App", () => {
       loading: false
     });
 
-    renderWithRouter(<App />, { initialEntries: ["/data/providers?fundAccountId=fund-1"] });
+    renderWithRouter(<App />, { initialEntries: ["/data?fundAccountId=fund-1"] });
 
     const footnote = (await screen.findAllByTestId("stat-strip-provenance", {}, { timeout: 10_000 }))[0]!;
     // Data figures cover loaded accounts and must not borrow the selected account scope.

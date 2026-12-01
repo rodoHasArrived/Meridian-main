@@ -109,8 +109,11 @@ public sealed class ReportRetainedAmountsViewModel : BindableBase
             return Task.CompletedTask;
         }
         var binding = row.Binding;
+        // Only a server-issued reference for this exact subject addresses the Number Passport.
+        var passport = binding.AmountPassport is { } reference && reference.Identity.SubjectId == binding.SubjectId
+            ? reference : null;
         return ProofDrawer.OpenReportAsync(new(binding.SubjectId!, scope!, binding.Amount, binding.Currency,
-            binding.Label, binding.JournalEntryIds, binding.LedgerEntryIds));
+            binding.Label, binding.JournalEntryIds, binding.LedgerEntryIds, passport));
     }
 
     private void Invalidate()
