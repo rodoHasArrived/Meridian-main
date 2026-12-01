@@ -28,5 +28,6 @@ public readonly record struct PipelineStatistics(
     int ActiveConsumers = 0,
     int FaultedConsumers = 0,
     long ConsumerIterationFailures = 0,
-    DateTimeOffset? LastConsumerFaultAtUtc = null
+    DateTimeOffset? LastConsumerFaultAtUtc = null,
+    TimeSpan? TimeSinceLastPublish = null
 );

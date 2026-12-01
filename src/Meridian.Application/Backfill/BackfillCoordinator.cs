@@ -46,6 +46,8 @@ public sealed partial class BackfillCoordinator : IDisposable
     private readonly IProviderCatalog _providerCatalog;
     private readonly IEventMetrics? _injectedPipelineMetrics;
     private readonly ILogger _log = LoggingSetup.ForContext<BackfillCoordinator>();
+    private readonly Microsoft.Extensions.Logging.ILoggerFactory _loggerFactory;
+    private readonly Microsoft.Extensions.Logging.ILoggerFactory? _ownedLoggerFactory;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly BackfillProgressTracker _progressTracker = new();
     private readonly RateLimiterRegistry _quotaLimiters = new();
@@ -80,6 +82,11 @@ public sealed partial class BackfillCoordinator : IDisposable
     ///     spanning a ticker rename query the provider with the era-correct symbol.
     /// </param>
     /// <param name="providerCatalog">Provider metadata owned by this application's service provider.</param>
+    /// <param name="loggerFactory">
+    ///     Host logger factory for each run's pipeline and storage sink. When null, a factory over the
+    ///     process Serilog logger is used, so run-scoped flush, backpressure and sink failures are never
+    ///     discarded into a NullLogger.
+    /// </param>
     public BackfillCoordinator(
         ConfigStore store,
         ProviderRegistry? registry = null,
@@ -89,9 +96,16 @@ public sealed partial class BackfillCoordinator : IDisposable
         Meridian.Contracts.SecurityMaster.IHistoricalSymbolTimelineResolver? symbolTimelineResolver = null,
         IProviderCatalog? providerCatalog = null,
         IScopedProviderCredentialStore? cloneCredentials = null,
-        BackfillRoutingRuntime? routingRuntime = null)
+        BackfillRoutingRuntime? routingRuntime = null,
+        Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null)
 
     {
+        if (loggerFactory is null)
+        {
+            _ownedLoggerFactory = new Serilog.Extensions.Logging.SerilogLoggerFactory(_log, dispose: false);
+        }
+
+        _loggerFactory = loggerFactory ?? _ownedLoggerFactory!;
         _store = store;
         _registry = registry;
         _factory = factory;
@@ -319,7 +333,10 @@ public sealed partial class BackfillCoordinator : IDisposable
             var storageOpt = CreateStorageOptionsForRequest(baseStorageOptions, request);
 
             var policy = new JsonlStoragePolicy(storageOpt);
-            await using var sink = new JsonlStorageSink(storageOpt, policy);
+            await using var sink = new JsonlStorageSink(
+                storageOpt,
+                policy,
+                Microsoft.Extensions.Logging.LoggerFactoryExtensions.CreateLogger<JsonlStorageSink>(_loggerFactory));
             // Backfill is a persistence run, not a live feed: when the provider outpaces the sink the
             // producer must wait rather than evict queued bars. DropOldest here silently left
             // permanent gaps on disk while bar counts (and the run's Success flag) still included them.
@@ -329,6 +346,7 @@ public sealed partial class BackfillCoordinator : IDisposable
             await using var pipeline = new EventPipeline(
                 sink,
                 new EventPipelinePolicy(Capacity: 20_000, FullMode: BoundedChannelFullMode.Wait),
+                logger: Microsoft.Extensions.Logging.LoggerFactoryExtensions.CreateLogger<EventPipeline>(_loggerFactory),
                 enablePeriodicFlush: false,
                 metrics: _injectedPipelineMetrics ?? new RunScopedEventMetrics());
 
@@ -729,6 +747,7 @@ public sealed partial class BackfillCoordinator : IDisposable
         _disposed = true;
 
         _ownedSymbolResolver?.Dispose();
+        _ownedLoggerFactory?.Dispose();
         _progressTracker.Dispose();
         _quotaLimiters.Dispose();
         _gate.Dispose();

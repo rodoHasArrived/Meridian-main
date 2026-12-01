@@ -145,7 +145,8 @@ public static class WorkstationServiceCollectionExtensions
             var registry = sp.GetService<ProviderRegistry>();
             var factory = sp.GetService<ProviderFactory>();
             return new BackfillCoordinator(configStore, registry, factory,
-                providerCatalog: sp.GetService<Meridian.Contracts.Api.IProviderCatalog>());
+                providerCatalog: sp.GetService<Meridian.Contracts.Api.IProviderCatalog>(),
+                loggerFactory: sp.GetService<Microsoft.Extensions.Logging.ILoggerFactory>());
         });
 
         if (services.Any(descriptor => descriptor.ServiceType == typeof(Meridian.Application.Scheduling.BackfillExecutionHistory)) &&
