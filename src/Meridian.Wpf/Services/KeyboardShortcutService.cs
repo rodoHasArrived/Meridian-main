@@ -571,9 +571,6 @@ public sealed class KeyboardShortcutService
             "Select All", ShortcutCategory.Symbols);
 
         // View shortcuts
-        RegisterShortcut("ToggleTheme", Key.T, ModifierKeys.Control | ModifierKeys.Shift,
-            "Toggle Theme", ShortcutCategory.View);
-
         RegisterShortcut("ViewLogs", Key.L, ModifierKeys.Control,
             "View Logs", ShortcutCategory.View);
 
