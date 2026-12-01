@@ -265,7 +265,7 @@ public sealed class PreferredPairRotationStrategy : BacktestStrategyBase, IBackt
             return "max_hold";
 
         var (source, destination) = rotation.Direction == PairRotationDirection.IntoA ? (_b, _a) : (_a, _b);
-        var notional = rotation.SoldProceeds > 0m ? rotation.SoldProceeds : rotation.BoughtCost;
+        var notional = Math.Max(rotation.SoldProceeds, rotation.BoughtCost);
         if (notional <= 0m)
             return null;
 
@@ -300,13 +300,13 @@ public sealed class PreferredPairRotationStrategy : BacktestStrategyBase, IBackt
         if (sellQuantity > 0)
             Place(ctx, destination.Symbol, -sellQuantity, OrderKind.Exit);
 
-        // Buy back the source leg with the unwind proceeds plus any entry proceeds that were
-        // never redeployed because the entry buy filled short. Legs are sized at the signal
-        // close but fill on later bars, so an entry can cost more than its sale raised; capping
-        // the buy-back at the cash actually on hand repays that shortfall here.
+        // Buy back the source leg with the unwind proceeds, adjusted for how unevenly the entry
+        // filled: proceeds the entry never redeployed are added, and whatever the entry spent
+        // beyond what its sale raised (legs fill on later bars, and a thin leg fills short) goes
+        // back to cash. The buy-back is also capped at the cash actually on hand.
         var unwindProceeds = sellQuantity * destination.LastClose!.Value;
         var cashToRedeploy = Math.Min(
-            unwindProceeds + Math.Max(0m, rotation.SoldProceeds - rotation.BoughtCost),
+            unwindProceeds + rotation.SoldProceeds - rotation.BoughtCost,
             unwindProceeds + ctx.Cash);
         var buyQuantity = (long)Math.Floor(Math.Max(0m, cashToRedeploy) / source.LastClose!.Value);
         if (buyQuantity > 0)
