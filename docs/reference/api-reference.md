@@ -1912,8 +1912,8 @@ Source: [src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs](../../src/Mer
 
 | Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata | Source |
 | --- | --- | --- | --- | --- | --- |
-| `/workstation` | GET | `(IWebHostEnvironment environment) => …` | — | — | [L1281](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1281) |
-| `/workstation/{*path}` | GET | `(string? path, IWebHostEnvironment environment) => …` | `Results.NotFound`; `Results.File` | — | [L1284](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1284) |
+| `/workstation` | GET | `(IWebHostEnvironment environment) => …` | — | — | [L1283](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1283) |
+| `/workstation/{*path}` | GET | `(string? path, IWebHostEnvironment environment) => …` | `Results.NotFound`; `Results.File` | — | [L1286](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1286) |
 
 ### WorkstationEndpoints.OperatorTriage
 
