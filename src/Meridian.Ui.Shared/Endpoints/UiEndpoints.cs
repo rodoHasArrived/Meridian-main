@@ -315,6 +315,7 @@ public static class UiEndpoints
 
         // Strategy lifecycle control endpoints (pause/stop/status)
         app.MapStrategyLifecycleEndpoints(jsonOptions);
+        app.MapCostAndFillPresetEndpoints(jsonOptions);
 
         // Covered-call strategy backtest endpoints (slice 1)
         app.MapCoveredCallEndpoints(jsonOptions);

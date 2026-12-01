@@ -129,6 +129,11 @@ function RunExecutionAssumptionsPanelComponent({
           ? "Read from the backtest request kept with this run's result; the run did not store its own copy."
           : "Cost and fill settings recorded when this run was created."}
       </p>
+      {assumptions.costPreset ? (
+        <p className="mt-2 text-xs text-muted-foreground" data-testid="run-assumption-preset">
+          Preset: <span className="font-medium text-foreground">{assumptions.costPreset.name}</span> (version {assumptions.costPreset.version})
+        </p>
+      ) : null}
       <dl className="mt-3 grid gap-2">
         {buildExecutionAssumptionRows(assumptions).map((row) => (
           <div

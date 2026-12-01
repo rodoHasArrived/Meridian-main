@@ -31,7 +31,8 @@ public sealed class DesignerBacktestService(
     IOperationalTradingCalendar calendar,
     ISecurityIdentityQueryService? securities,
     ISecurityCorporateActionsQueryService? corporateActions,
-    StrategyArtifactRegistry artifacts)
+    StrategyArtifactRegistry artifacts,
+    CostAndFillPresetStore? costPresets = null)
 {
     private const string DailyEquityDataset = "provider-bars/equities/daily";
     private const int MaxReplayDays = 366;
@@ -45,7 +46,8 @@ public sealed class DesignerBacktestService(
         DateOnly from,
         DateOnly to,
         StrategyRunEvidenceLoop evidenceLoop,
-        CancellationToken ct)
+        CancellationToken ct,
+        string? costPresetId = null)
     {
         if (!string.Equals(document.DatasetReference, DailyEquityDataset, StringComparison.Ordinal))
             throw new DesignerBacktestBlockedException("Choose the daily equity bars dataset.");
@@ -59,7 +61,7 @@ public sealed class DesignerBacktestService(
 
         try
         {
-            return await ExecuteAsync(document, scope, actor, accountId, from, to, evidenceLoop, ct)
+            return await ExecuteAsync(document, scope, actor, accountId, from, to, evidenceLoop, costPresetId, ct)
                 .ConfigureAwait(false);
         }
         finally
@@ -76,6 +78,7 @@ public sealed class DesignerBacktestService(
         DateOnly from,
         DateOnly to,
         StrategyRunEvidenceLoop evidenceLoop,
+        string? costPresetId,
         CancellationToken ct)
     {
         var validation = designs.Validate(document);
@@ -99,6 +102,10 @@ public sealed class DesignerBacktestService(
         if (manifests.Count == 0)
             throw new DesignerBacktestBlockedException("Select at least one retained Evidence Vault manifest.");
 
+        // Costs come from the chosen (or default) host preset, so Designer runs no longer differ
+        // silently from other launch routes. The fill model stays Designer's bar-midpoint replay.
+        var (costSettings, costPreset) = await ResolveCostPresetAsync(costPresetId, ct).ConfigureAwait(false);
+
         var symbol = document.Universe.Single();
         var snapshot = await CaptureReplayAsync(scope, symbol, from, to, ct).ConfigureAwait(false);
         using var replayDirectory = new ReplayDirectory(snapshot, symbol);
@@ -108,10 +115,9 @@ public sealed class DesignerBacktestService(
             Symbols: [symbol],
             DataRoot: replayDirectory.Root,
             DefaultExecutionModel: ExecutionModel.BarMidpoint,
-            SlippageBasisPoints: 0m,
             AdjustForCorporateActions: false,
-            FailOnUnknownSymbols: true,
-            FillTiming: FillTiming.NextBar);
+            FailOnUnknownSymbols: true);
+        request = costSettings.ApplyTo(request);
         var realism = request.ToRealismDescriptor();
         var realismHash = DesignerStrategyVersion.ComputeRealismHash(realism);
         var provenance = DataProvenance.Simulated.Token();
@@ -132,6 +138,13 @@ public sealed class DesignerBacktestService(
             ["manifestHashes"] = JsonSerializer.Serialize(manifests.OrderBy(static pair => pair.Key, StringComparer.Ordinal)),
             ["engineVersion"] = typeof(BacktestEngine).Module.ModuleVersionId.ToString("D")
         };
+        if (costPreset is not null)
+        {
+            parameters[CostAndFillPresetParameterKeys.PresetId] = costPreset.PresetId;
+            parameters[CostAndFillPresetParameterKeys.PresetName] = costPreset.Name;
+            parameters[CostAndFillPresetParameterKeys.PresetVersion] =
+                costPreset.Version.ToString(CultureInfo.InvariantCulture);
+        }
 
         // A stored bar's provider text alone cannot attest its origin. This bounded replay lane
         // carries simulation provenance until the dataset has independently verified authority.
@@ -182,6 +195,27 @@ public sealed class DesignerBacktestService(
             await runs.RecordRunAsync(entry.Fail(reason: "The native replay did not complete."), CancellationToken.None)
                 .ConfigureAwait(false);
             throw new DesignerBacktestBlockedException("The native replay could not complete. Check the retained run and input data.", ex);
+        }
+    }
+
+    private async Task<(CostAndFillSettings Settings, CostAndFillPresetReferenceDto? Reference)> ResolveCostPresetAsync(
+        string? costPresetId, CancellationToken ct)
+    {
+        if (costPresets is null)
+        {
+            if (!string.IsNullOrWhiteSpace(costPresetId))
+                throw new DesignerBacktestBlockedException("Cost and fill presets are unavailable on this host.");
+            return (CostAndFillSettings.RequestDefaults, null);
+        }
+
+        try
+        {
+            var (settings, reference) = await costPresets.ResolveAsync(costPresetId, ct).ConfigureAwait(false);
+            return (settings, reference);
+        }
+        catch (CostAndFillPresetException failure)
+        {
+            throw new DesignerBacktestBlockedException(failure.Message);
         }
     }
 

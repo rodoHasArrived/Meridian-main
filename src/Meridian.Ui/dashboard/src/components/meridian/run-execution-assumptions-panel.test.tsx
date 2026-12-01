@@ -50,6 +50,19 @@ describe("RunExecutionAssumptionsPanel", () => {
     expect(designerRows.find((row) => row.id === "commission")?.value).toBe("None");
   });
 
+  it("names the preset and version a run used", () => {
+    render(<RunExecutionAssumptionsPanel
+      assumptions={{ ...quantLabDefaults, costPreset: { presetId: "default-us-equities", name: "Default US equities", version: 2 } }} />);
+
+    expect(screen.getByTestId("run-assumption-preset")).toHaveTextContent("Preset: Default US equities (version 2)");
+  });
+
+  it("omits the preset line when the run was not launched from a preset", () => {
+    render(<RunExecutionAssumptionsPanel assumptions={quantLabDefaults} />);
+
+    expect(screen.queryByTestId("run-assumption-preset")).toBeNull();
+  });
+
   it("labels assumptions derived from the stored request", () => {
     render(<RunExecutionAssumptionsPanel assumptions={{ ...quantLabDefaults, origin: "DerivedFromRequest" }} />);
 

@@ -456,7 +456,8 @@ public static partial class WorkstationEndpoints
         preview = preview with { Trace = preview.Trace.Where(static step => step.StepId != "quant-script").ToArray() };
         try
         {
-            var run = await service.RunAsync(document, scope, actor, accountId, from, to, evidenceLoop, ct).ConfigureAwait(false);
+            var run = await service.RunAsync(document, scope, actor, accountId, from, to, evidenceLoop, ct,
+                request.CostPresetId).ConfigureAwait(false);
             var runMetrics = run.Metrics!.Metrics;
             var metrics = new Dictionary<string, string>
             {
