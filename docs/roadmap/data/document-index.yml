@@ -166,3 +166,10 @@ documents:
     owner_lane: Workstation Shell and UX
     roadmap_items:
       - W8-UX-TRUST-001
+  - id: DOC-ACCEPTANCE-REHEARSAL-RUNNER
+    path: docs/engineering/blueprints/acceptance-rehearsal-runner-blueprint.md
+    title: Acceptance rehearsal runner blueprint
+    role: planning_interpretation
+    owner_lane: Platform Security and Governance
+    roadmap_items:
+      - W9-REHEARSAL-012

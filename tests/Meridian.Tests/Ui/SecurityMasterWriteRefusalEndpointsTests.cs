@@ -10,6 +10,7 @@ using Meridian.Identity.Auth;
 using Meridian.Storage.SecurityMaster;
 using Meridian.Tests.TestHelpers;
 using Meridian.Ui.Shared.Endpoints;
+using Meridian.Contracts.Api;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.TestHost;
@@ -891,14 +892,35 @@ public sealed class SecurityMasterWriteRefusalEndpointsTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task CreateRoute_InstitutionalProfile_IsNotATermAmendmentAndStillReachesTheService(bool byProductionComposition)
+    public async Task CreateRoute_InstitutionalProfile_RequiresAGovernedCreationDraft(bool byProductionComposition)
+    {
+        // Security Master review Priority 3 (owner decision): under Institutional a new security needs
+        // independent approval, so the direct create refuses before the service and points to the draft.
+        var queryService = Substitute.For<ISecurityMasterQueryService>();
+        var service = Substitute.For<ISecurityMasterService>();
+        using var request = ArrangeServiceThrowing(
+            CreateRoute, queryService, service, new InvalidOperationException("the service must not be reached"));
+        await using var app = await CreateAppAsync(
+            queryService, service, institutionalByProductionComposition: byProductionComposition);
+
+        using var response = await app.GetTestClient().SendAsync(request);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        // The host's Problem Details writer normalizes a 403 title, so the detail carries the reason.
+        problem.RootElement.GetProperty("detail").GetString()
+            .Should().Contain("Institutional").And.Contain(UiApiRoutes.SecurityMasterWorkbenchCreate);
+        service.ReceivedCalls().Should().BeEmpty("the route refuses before the create");
+    }
+
+    [Fact]
+    public async Task CreateRoute_StandardProfile_KeepsTheDirectCreate()
     {
         var queryService = Substitute.For<ISecurityMasterQueryService>();
         var service = Substitute.For<ISecurityMasterService>();
         using var request = ArrangeServiceThrowing(
             CreateRoute, queryService, service, new SecurityMasterWriteRefusedException("refusal reason"));
-        await using var app = await CreateAppAsync(
-            queryService, service, institutionalByProductionComposition: byProductionComposition);
+        await using var app = await CreateAppAsync(queryService, service);
 
         using var response = await app.GetTestClient().SendAsync(request);
 
