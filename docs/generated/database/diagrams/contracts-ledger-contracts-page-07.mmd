@@ -1,43 +1,5 @@
 classDiagram
     %% ledger-contracts: module mapping, not DTO/table equivalence
-    class Meridian_Contracts_Ledger_PaymentIntentBankEvidenceDto["PaymentIntentBankEvidenceDto"] {
-        +decimal? Amount
-        +Guid? BankTransactionId
-        +string? Currency
-        +DateOnly? EffectiveDate
-        +string EvidenceId
-        +string EvidenceKind
-        +string? EvidenceRoute
-        +string? ExternalRef
-        +DateTimeOffset? RecordedAtUtc
-        +string? RecordedBy
-        +string Status
-        +string Summary
-    }
-    class Meridian_Contracts_Ledger_PaymentIntentCashDirectionDto["PaymentIntentCashDirectionDto"] {
-    }
-    class Meridian_Contracts_Ledger_PaymentIntentExpectedCashMovementDto["PaymentIntentExpectedCashMovementDto"] {
-        +string? AccountScope
-        +decimal Amount
-        +string? ApprovalPolicy
-        +string? BusinessPurpose
-        +string? CapitalAccountId
-        +string Currency
-        +PaymentIntentCashDirectionDto Direction
-        +DateOnly EffectiveDate
-        +string? FundEventId
-        +string? FundEventType
-        +string? InvestorId
-        +string? Payee
-    }
-    class Meridian_Contracts_Ledger_PaymentIntentReconciliationLinkDto["PaymentIntentReconciliationLinkDto"] {
-        +string? EvidenceRoute
-        +string LinkId
-        +string? ReconciliationCaseId
-        +string? ReconciliationRunId
-        +string Status
-        +string Summary
-    }
     class Meridian_Contracts_Ledger_PaymentIntentWorkflowDto["PaymentIntentWorkflowDto"] {
         +IReadOnlyList~PaymentIntentApprovalStepDto~ ApprovalChain
         +IReadOnlyList~PaymentIntentAuditEventDto~ AuditHistory
@@ -651,11 +613,6 @@ classDiagram
         +string Reason
         +Guid RequestId
     }
-    class Meridian_Contracts_Ledger_ProposeIntercompanyObligationHorizonRequest["ProposeIntercompanyObligationHorizonRequest"] {
-        +int ExpiryHorizonDays
-        +string Reason
-        +Guid RequestId
-    }
     class Meridian_Contracts_Ledger_RealizedGainLossReportDto["RealizedGainLossReportDto"] {
         +AccountingCertificationStateDto CertificationState
         +string Currency
@@ -807,10 +764,59 @@ classDiagram
         +string RequestId
         +Guid WorkflowId
     }
-    Meridian_Contracts_Ledger_PaymentIntentExpectedCashMovementDto --> Meridian_Contracts_Ledger_PaymentIntentCashDirectionDto
-    Meridian_Contracts_Ledger_PaymentIntentWorkflowDto --> Meridian_Contracts_Ledger_PaymentIntentBankEvidenceDto
-    Meridian_Contracts_Ledger_PaymentIntentWorkflowDto --> Meridian_Contracts_Ledger_PaymentIntentExpectedCashMovementDto
-    Meridian_Contracts_Ledger_PaymentIntentWorkflowDto --> Meridian_Contracts_Ledger_PaymentIntentReconciliationLinkDto
+    class Meridian_Contracts_Ledger_RevokeAutomatedPostingGrantRequest["RevokeAutomatedPostingGrantRequest"] {
+        +OperationsActionOriginDto ActionOrigin
+        +long ExpectedVersion
+    }
+    class Meridian_Contracts_Ledger_RuleDryRunRequestDto["RuleDryRunRequestDto"] {
+        +string Actor
+        +string? CompanyId
+        +string? CorrelationId
+        +string? CounterpartyId
+        +string Currency
+        +LedgerDimensionSetDto? Dimensions
+        +DateOnly EffectiveDate
+        +decimal EventAmount
+        +string FundProfileId
+        +string? InstrumentSymbol
+        +Guid? LedgerBookId
+        +IReadOnlyDictionary~string__decimal~? LotMutationComponents
+    }
+    class Meridian_Contracts_Ledger_RuleDryRunResultDto["RuleDryRunResultDto"] {
+        +string Currency
+        +DateOnly EffectiveDate
+        +decimal EventAmount
+        +string FundProfileId
+        +IReadOnlyList~AccountingJournalPreviewLineDto~ GeneratedLines
+        +IReadOnlyList~GeneratedPostingLineDto~ GeneratedPostingLines
+        +bool IsPostingBalanced
+        +Guid? LedgerBookId
+        +IReadOnlyList~AccountingRuleDryRunMatchDto~ RuleMatches
+        +string? SelectedRuleId
+        +string SourceEventType
+        +IReadOnlyList~AccountingConfigurationValidationIssueDto~ ValidationIssues
+    }
+    class Meridian_Contracts_Ledger_RulePromotionApprovalDto["RulePromotionApprovalDto"] {
+        +string ApprovalId
+        +ManualJournalEntryStatusDto ApprovalState
+        +DateTimeOffset? ApprovedAtUtc
+        +string? ApprovedBy
+        +IReadOnlyList~string~ EvidenceLinks
+        +string? Notes
+        +DateTimeOffset RequestedAtUtc
+        +string RequestedBy
+    }
+    class Meridian_Contracts_Ledger_SaveManualJournalEntryDraftRequest["SaveManualJournalEntryDraftRequest"] {
+        +string Actor
+        +string? CompanyId
+        +string? CorrelationId
+        +ManualJournalEntryDraftDto Draft
+        +IReadOnlyList~string~? EvidenceLinks
+        +Guid? LedgerBookId
+        +bool PeriodIsLocked
+        +IReadOnlyList~string~? ReportGroupPrincipalIds
+        +string? TenantId
+    }
     Meridian_Contracts_Ledger_PaymentIntentWorkflowDto --> Meridian_Contracts_Ledger_PaymentIntentWorkflowStatusDto
     Meridian_Contracts_Ledger_PostPostingRuleJournalCandidateRequestDto --> Meridian_Contracts_Ledger_PostingRuleJournalCandidateRequestDto
     Meridian_Contracts_Ledger_PostedPeriodComparisonDto --> Meridian_Contracts_Ledger_PostedComparisonMeasureDto
@@ -818,7 +824,9 @@ classDiagram
     Meridian_Contracts_Ledger_PostedPeriodComparisonDto --> Meridian_Contracts_Ledger_PostedPeriodComparisonRangeDto
     Meridian_Contracts_Ledger_PostedPostingRuleJournalCandidateResultDto --> Meridian_Contracts_Ledger_PostedLedgerJournalEntryResultDto
     Meridian_Contracts_Ledger_PostedPostingRuleJournalCandidateResultDto --> Meridian_Contracts_Ledger_PostingRuleJournalCandidateResultDto
+    Meridian_Contracts_Ledger_PostingRuleDto --> Meridian_Contracts_Ledger_RulePromotionApprovalDto
     Meridian_Contracts_Ledger_PostingRuleJournalCandidateResultDto --> Meridian_Contracts_Ledger_PostingRuleJournalCandidateIssueDto
+    Meridian_Contracts_Ledger_PostingRuleJournalCandidateResultDto --> Meridian_Contracts_Ledger_RuleDryRunResultDto
     Meridian_Contracts_Ledger_PriorPeriodAdjustmentSourceDto --> Meridian_Contracts_Ledger_PriorPeriodAdjustmentCorrectionDto
     Meridian_Contracts_Ledger_PrivateCapitalActivityProjectionDto --> Meridian_Contracts_Ledger_PaymentIntentWorkflowDto
     Meridian_Contracts_Ledger_PrivateCapitalActivityProjectionDto --> Meridian_Contracts_Ledger_PrivateCapitalCapitalAccountActivityDto
@@ -853,7 +861,6 @@ classDiagram
     Meridian_Contracts_Ledger_PrivateCapitalFundEventLedgerRecordDto --> Meridian_Contracts_Ledger_PrivateCapitalPaymentIntentEvidenceDto
     Meridian_Contracts_Ledger_PrivateCapitalFundEventLedgerRecordDto --> Meridian_Contracts_Ledger_PrivateCapitalReportOutputDto
     Meridian_Contracts_Ledger_PrivateCapitalLedgerImpactDto --> Meridian_Contracts_Ledger_PrivateCapitalLedgerLineImpactDto
-    Meridian_Contracts_Ledger_PrivateCapitalPaymentIntentEvidenceDto --> Meridian_Contracts_Ledger_PaymentIntentCashDirectionDto
     Meridian_Contracts_Ledger_PrivateCapitalPaymentIntentEvidenceDto --> Meridian_Contracts_Ledger_PrivateCapitalPaymentIntentEvidenceStatusDto
     Meridian_Contracts_Ledger_PrivateCapitalPostingAuthorityDto --> Meridian_Contracts_Ledger_PrivateCapitalScopeDto
     Meridian_Contracts_Ledger_PrivateCapitalPostingReceiptDto --> Meridian_Contracts_Ledger_PrivateCapitalScopeDto

@@ -13,6 +13,7 @@ import { ContractualDatePreview, StructuredTermsSummary } from "@/components/acc
 import { ExternalLegalReviewFields, ExternalLegalReviewReceipt, isCompleteExternalReview, newExternalReviewInput } from "@/components/accounting/intercompany-external-review";
 import { IntercompanyAgreementJournals } from "@/components/accounting/intercompany-agreement-journals";
 import { ProfileRepinPanel, ProposalFieldChanges } from "@/components/accounting/intercompany-amendment-tools";
+import { IntercompanyAgreementOverview } from "@/components/accounting/intercompany-agreement-overview";
 import * as api from "@/lib/api/intercompany-agreements.api";
 import type { AgreementMutation } from "@/lib/api/intercompany-agreements.api";
 import { ApiError } from "@/lib/api-errors";
@@ -181,6 +182,7 @@ export function IntercompanyAgreementsPanel({ initialEntityId = "", initialAgree
         <h3 className="font-semibold">{detail.code} · {detail.name}</h3>
         <p className="text-sm">{detail.effectiveStatus} as of {detail.asOf} · {detail.currency} · Applicable version {detail.applicableRevision?.agreementVersion ?? "none"}; latest approved version {detail.latestApprovedVersion ?? "none"}</p>
         {detail.migrationWarnings?.length ? <div role="status" className="space-y-1 rounded border border-warning/40 bg-warning/10 p-3 text-sm" aria-label="Legal agreement migration warnings"><p className="font-semibold">Lifecycle migration evidence needs review</p><ul className="list-disc space-y-1 pl-5">{detail.migrationWarnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul></div> : null}
+        <IntercompanyAgreementOverview key={`${detail.agreementId}:${detail.asOf}`} agreementId={detail.agreementId} asOf={detail.asOf} initialLedgerBookId={initialLedgerBookId} load={services.getIntercompanyAgreementOverview} />
         {detail.applicableRevision ? <RevisionSummary revision={detail.applicableRevision} /> : <p className="text-sm text-muted-foreground">There is no approved revision effective on this date.</p>}
         {detail.applicableRevision ? <Button type="button" variant="outline" disabled={busy || Boolean(editor)} onClick={() => void previewDates(detail.applicableRevision!.agreementVersion)}>Preview approved contractual dates</Button> : null}
         {datePreview ? <ContractualDatePreview preview={datePreview} /> : null}

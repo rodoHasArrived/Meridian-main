@@ -205,6 +205,21 @@ Agreement coverage and source-line drill-through are advisory. They do not chang
 [consolidation](intercompany-consolidation.md) calculation, determine settled amounts, infer a
 contract from matching amounts, or authorize netting between different agreements.
 
+## Agreement overview
+
+`GET /api/fund-structure/intercompany-agreements/{id}/overview` returns one read-only view of an
+agreement: its status, applicable and pending versions, upcoming expiry, termination and payment
+dates, and, for each ledger book of either party that the tenant holds, seven sections (accounting
+profiles, accrual schedules, counterpart proposals, aged breaks, balance confirmations, work-queue
+cases and cited journal lines). Each section applies the same access check as the endpoint it
+summarizes and reports `Available`, `Empty`, `NotPermitted`, `Unavailable` or `NotApplicable`
+independently, so one unreadable source never hides another. Sections that need accounting-profile
+access to match rows to the agreement are `NotApplicable` without it. The overview holds no state,
+offers no commands and grants no approval, posting, settlement or close authority. Section rows,
+books and total time are bounded by the `IntercompanyAgreementOverview` options (`DefaultItemLimit`,
+`MaxBooks`, `ExpiryHorizonDays`, `OverviewTimeout`). Both workstations show it inside the agreement
+detail. See the [design](../engineering/blueprints/intercompany-agreement-overview.md).
+
 ## Configuration and operator surfaces
 
 The registry uses the configured PostgreSQL fund-structure store and its additive migration `006`.

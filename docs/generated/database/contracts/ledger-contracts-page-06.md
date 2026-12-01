@@ -2,49 +2,11 @@
 
 # `ledger-contracts` data objects - page 6 of 8
 
-Objects 401-480 of 574. References crossing pages remain available in the dependency manifest.
+Objects 401-480 of 569. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% ledger-contracts: module mapping, not DTO/table equivalence
-    class Meridian_Contracts_Ledger_JournalEntryLifecycleActionRequestDto["JournalEntryLifecycleActionRequestDto"] {
-        +JournalEntryLifecycleActionDto Action
-        +OperationsActionOriginDto ActionOrigin
-        +string Actor
-        +string? AuthenticatedActorAssertion
-        +string? CompanyId
-        +string? CorrelationId
-        +IReadOnlyList~string~ EvidenceLinks
-        +string FundProfileId
-        +Guid JournalEntryId
-        +Guid? LedgerBookId
-        +string? Notes
-        +bool PeriodIsLocked
-    }
-    class Meridian_Contracts_Ledger_JournalEntryLifecycleActionResultDto["JournalEntryLifecycleActionResultDto"] {
-        +IReadOnlyList~ManualJournalEntryDraftDto~ GeneratedJournalEntries
-        +ManualJournalEntryDraftDto JournalEntry
-        +PostedLedgerJournalEntryResultDto? PostedJournal
-        +JournalEntryLifecycleTransitionDto Transition
-    }
-    class Meridian_Contracts_Ledger_JournalEntryLifecycleTransitionDto["JournalEntryLifecycleTransitionDto"] {
-        +JournalEntryLifecycleActionDto Action
-        +string Actor
-        +string? CorrelationId
-        +IReadOnlyList~string~ EvidenceLinks
-        +ManualJournalEntryStatusDto FromStatus
-        +string? Notes
-        +DateTimeOffset RecordedAtUtc
-        +ManualJournalEntryStatusDto ToStatus
-        +string TransitionId
-    }
-    class Meridian_Contracts_Ledger_JournalEntryRebookDto["JournalEntryRebookDto"] {
-        +DateTimeOffset CreatedAtUtc
-        +string CreatedBy
-        +Guid OriginalJournalEntryId
-        +string Reason
-        +Guid RebookJournalEntryId
-    }
     class Meridian_Contracts_Ledger_JournalEntryReversalDto["JournalEntryReversalDto"] {
         +DateTimeOffset CreatedAtUtc
         +string CreatedBy
@@ -665,10 +627,44 @@ classDiagram
         +DateTimeOffset RecordedAtUtc
         +string Summary
     }
-    Meridian_Contracts_Ledger_JournalEntryLifecycleActionRequestDto --> Meridian_Contracts_Ledger_ManualJournalEntryLineDto
-    Meridian_Contracts_Ledger_JournalEntryLifecycleActionResultDto --> Meridian_Contracts_Ledger_JournalEntryLifecycleTransitionDto
-    Meridian_Contracts_Ledger_JournalEntryLifecycleActionResultDto --> Meridian_Contracts_Ledger_ManualJournalEntryDraftDto
-    Meridian_Contracts_Ledger_JournalEntryLifecycleTransitionDto --> Meridian_Contracts_Ledger_ManualJournalEntryStatusDto
+    class Meridian_Contracts_Ledger_PaymentIntentBankEvidenceDto["PaymentIntentBankEvidenceDto"] {
+        +decimal? Amount
+        +Guid? BankTransactionId
+        +string? Currency
+        +DateOnly? EffectiveDate
+        +string EvidenceId
+        +string EvidenceKind
+        +string? EvidenceRoute
+        +string? ExternalRef
+        +DateTimeOffset? RecordedAtUtc
+        +string? RecordedBy
+        +string Status
+        +string Summary
+    }
+    class Meridian_Contracts_Ledger_PaymentIntentCashDirectionDto["PaymentIntentCashDirectionDto"] {
+    }
+    class Meridian_Contracts_Ledger_PaymentIntentExpectedCashMovementDto["PaymentIntentExpectedCashMovementDto"] {
+        +string? AccountScope
+        +decimal Amount
+        +string? ApprovalPolicy
+        +string? BusinessPurpose
+        +string? CapitalAccountId
+        +string Currency
+        +PaymentIntentCashDirectionDto Direction
+        +DateOnly EffectiveDate
+        +string? FundEventId
+        +string? FundEventType
+        +string? InvestorId
+        +string? Payee
+    }
+    class Meridian_Contracts_Ledger_PaymentIntentReconciliationLinkDto["PaymentIntentReconciliationLinkDto"] {
+        +string? EvidenceRoute
+        +string LinkId
+        +string? ReconciliationCaseId
+        +string? ReconciliationRunId
+        +string Status
+        +string Summary
+    }
     Meridian_Contracts_Ledger_JournalEntryTemplateDto --> Meridian_Contracts_Ledger_JournalEntryTemplateLineDto
     Meridian_Contracts_Ledger_LateAdjustmentRequestDto --> Meridian_Contracts_Ledger_ManualJournalEntryStatusDto
     Meridian_Contracts_Ledger_LateAdjustmentRequestDto --> Meridian_Contracts_Ledger_MaterialityPolicyDto
@@ -707,8 +703,6 @@ classDiagram
     Meridian_Contracts_Ledger_LedgerTrialBalanceReportDto --> Meridian_Contracts_Ledger_LedgerPeriodTrialBalanceLineDto
     Meridian_Contracts_Ledger_LedgerTrialBalanceReportDto --> Meridian_Contracts_Ledger_LedgerReportSignatureDto
     Meridian_Contracts_Ledger_LegacyIntercompanyAttributionDto --> Meridian_Contracts_Ledger_LegacyIntercompanyReviewModeDto
-    Meridian_Contracts_Ledger_ManualJournalEntryDraftDto --> Meridian_Contracts_Ledger_JournalEntryLifecycleTransitionDto
-    Meridian_Contracts_Ledger_ManualJournalEntryDraftDto --> Meridian_Contracts_Ledger_JournalEntryRebookDto
     Meridian_Contracts_Ledger_ManualJournalEntryDraftDto --> Meridian_Contracts_Ledger_JournalEntryReversalDto
     Meridian_Contracts_Ledger_ManualJournalEntryDraftDto --> Meridian_Contracts_Ledger_LedgerDimensionSetDto
     Meridian_Contracts_Ledger_ManualJournalEntryDraftDto --> Meridian_Contracts_Ledger_ManualJournalEntryEvidenceAttachmentDto
@@ -728,4 +722,5 @@ classDiagram
     Meridian_Contracts_Ledger_OperationalFinanceScopeDto --> Meridian_Contracts_Ledger_OperationalFinanceScopeKindDto
     Meridian_Contracts_Ledger_OperationalFinanceTraceNodeDto --> Meridian_Contracts_Ledger_LedgerDimensionSetDto
     Meridian_Contracts_Ledger_OperationalFinanceTraceNodeDto --> Meridian_Contracts_Ledger_OperationalFinanceTraceStageDto
+    Meridian_Contracts_Ledger_PaymentIntentExpectedCashMovementDto --> Meridian_Contracts_Ledger_PaymentIntentCashDirectionDto
 ```

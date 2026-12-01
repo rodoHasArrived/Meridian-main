@@ -56,12 +56,8 @@ public static class IntercompanyAgreementWorkQueueEndpoints
 
         try
         {
-            var book = await journals.GetLedgerBookAsync(bookId, http.RequestAborted);
-            var owner = book is null ? null : await ownership.ResolveAsync(book.FundProfileId, http.RequestAborted);
-            if (book is null || owner is null || !owner.IsHeldBy(caller.TenantId)
-                || !string.Equals(owner.CompanyId, caller.CompanyId, StringComparison.Ordinal)
-                || fundProfileId is not null && !string.Equals(fundProfileId, book.FundProfileId, StringComparison.Ordinal)
-                || entityId.HasValue && entityId != book.FundStructureNodeId)
+            var book = await IntercompanyReadGates.WorkQueueBookAsync(http, journals, ownership, bookId, fundProfileId, entityId);
+            if (book is null)
                 return EndpointHelpers.Forbidden();
 
             using var reportingAccess = IntercompanyLedgerReadPermissionScope.TryEnter(http);

@@ -1,11 +1,11 @@
 {
-  "total_files": 1056,
+  "total_files": 1057,
   "orphaned_count": 384,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 298,
   "health_score": 81,
-  "signal_digest": "sha256:4577bb864009ad80d59fa4c88a8ab7a1ef108927d650d43d8d10274509bb4775",
+  "signal_digest": "sha256:c8219dfa9d88d21207c305466f94b9180ffb08da32d61163eb2957e089793f95",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -1273,13 +1273,6 @@
     },
     {
       "path": "docs/adr/035-intercompany-confirmation-cross-company-and-adjustments.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
-      "path": "docs/adr/036-intercompany-amendment-and-renewal-workflow.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
@@ -2567,6 +2560,13 @@
       "stale": false
     },
     {
+      "path": "docs/engineering/blueprints/intercompany-agreement-overview.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/engineering/blueprints/intercompany-agreement-registry.md",
       "has_heading": true,
       "todo_count": 0,
@@ -2785,6 +2785,13 @@
     },
     {
       "path": "docs/engineering/plans/intercompany-entity-controls.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/engineering/plans/intercompany-gaps-and-proposals-2026-11.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",

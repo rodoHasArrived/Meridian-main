@@ -83,6 +83,8 @@ public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IB
     private long _peakQueueSize;
     private long _totalProcessingTimeNs;
     private long _lastFlushTimestamp;
+    // Stamped on every accepted publish; meaningful only once _publishedCount > 0.
+    private long _lastPublishTimestamp;
     private bool _highWaterMarkWarned;
 
     // WAL tracking: last sequence committed to primary storage
@@ -363,6 +365,22 @@ public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IB
         {
             var lastTs = Interlocked.Read(ref _lastFlushTimestamp);
             return _timeProvider.GetElapsedTime(lastTs);
+        }
+    }
+
+    /// <summary>
+    /// Gets the time since an event was last accepted into the channel, or <c>null</c> when nothing
+    /// has been published yet. Unlike <see cref="TimeSinceLastFlush"/>, which the periodic flusher
+    /// refreshes on every interval whether or not events arrived, this grows while a feed is stalled.
+    /// </summary>
+    public TimeSpan? TimeSinceLastPublish
+    {
+        get
+        {
+            if (Interlocked.Read(ref _publishedCount) == 0)
+                return null;
+
+            return _timeProvider.GetElapsedTime(Volatile.Read(ref _lastPublishTimestamp));
         }
     }
 
@@ -693,6 +711,7 @@ public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IB
 
         if (written)
         {
+            Volatile.Write(ref _lastPublishTimestamp, _timeProvider.GetTimestamp());
             var count = Interlocked.Increment(ref _publishedCount);
             if (_metricsEnabled)
             {
@@ -772,6 +791,7 @@ public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IB
     public async ValueTask PublishAsync(MarketEvent evt, CancellationToken ct = default)
     {
         await _channel.Writer.WriteAsync(CaptureTraceContext(evt), ct).ConfigureAwait(false);
+        Volatile.Write(ref _lastPublishTimestamp, _timeProvider.GetTimestamp());
         var count = Interlocked.Increment(ref _publishedCount);
         if (_metricsEnabled)
         {
@@ -925,7 +945,8 @@ public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IB
             ActiveConsumers: Volatile.Read(ref _activeConsumers),
             FaultedConsumers: _consumers.Count(static t => t.IsFaulted),
             ConsumerIterationFailures: Interlocked.Read(ref _consumerIterationFailures),
-            LastConsumerFaultAtUtc: lastFaultTicks > 0 ? new DateTimeOffset(lastFaultTicks, TimeSpan.Zero) : null
+            LastConsumerFaultAtUtc: lastFaultTicks > 0 ? new DateTimeOffset(lastFaultTicks, TimeSpan.Zero) : null,
+            TimeSinceLastPublish: TimeSinceLastPublish
         );
     }
 

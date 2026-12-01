@@ -26,11 +26,12 @@ public sealed class BackfillCoordinator : IDisposable
     /// <param name="factory">Optional provider factory for creating providers if registry is empty.</param>
     /// <param name="providerCatalog">Optional host-owned provider metadata.</param>
     public BackfillCoordinator(ConfigStore store, ProviderRegistry? registry = null, ProviderFactory? factory = null,
-        IProviderCatalog? providerCatalog = null)
+        IProviderCatalog? providerCatalog = null,
+        Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null)
     {
         // Convert Ui.Shared.ConfigStore wrapper to the core ConfigStore for the core coordinator
         var coreStore = store.CoreStore;
-        _core = new CoreBackfillCoordinator(coreStore, registry, factory, providerCatalog: providerCatalog);
+        _core = new CoreBackfillCoordinator(coreStore, registry, factory, providerCatalog: providerCatalog, loggerFactory: loggerFactory);
         _ownsCore = true;
     }
 

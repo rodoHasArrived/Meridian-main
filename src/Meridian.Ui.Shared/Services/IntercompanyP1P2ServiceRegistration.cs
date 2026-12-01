@@ -19,6 +19,7 @@ internal static class IntercompanyP1P2ServiceRegistration
 {
     internal static void AddIntercompanyP1P2Services(this IServiceCollection services)
     {
+        services.AddOptions<IntercompanyAgreementOverviewOptions>().BindConfiguration(IntercompanyAgreementOverviewOptions.SectionName);
         services.TryAddSingleton<IEntityLifecycleExternalReviewEvidenceAuthority, WorkstationEntityLifecycleExternalReviewEvidenceAuthority>();
         services.TryAddSingleton<IIntercompanyStructuredTermsPreviewService>(sp =>
             sp.GetService<IBusinessDayCalendarSource>() is { } calendars
