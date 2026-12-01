@@ -112,6 +112,11 @@ export function isApiError(error: unknown): error is ApiError {
   return error instanceof ApiError;
 }
 
+/** True when the server refused a command because the record's version moved on (HTTP 409). */
+export function isVersionConflict(error: unknown): boolean {
+  return isApiError(error) && error.status === 409;
+}
+
 export function readOrderSubmissionRefusal(error: unknown): string | null {
   if (!isApiError(error) || error.path !== EXECUTION_API_ENDPOINTS.ordersSubmit) {
     return null;

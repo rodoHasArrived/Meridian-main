@@ -88,7 +88,7 @@ How it is put together:
 | `StrategyExpression` | Grammar and binding. `if`, `coalesce`, `is_null` and the operators are the only fixed parts. |
 | `StrategyDefinitionValidator` | Returns every error and warning with a path such as `rules[0].exits[1].when`, without running anything. |
 | `StrategyBuilderCatalog` | Describes the vocabulary as data for a builder UI. |
-| `ComposedStrategy` | The runtime. `Journal` records every series value and decision per trading day; `JournalToCsv()` exports it. |
+| `ComposedStrategy` | The runtime. `Journal` records every series value and decision per trading day; `JournalToCsv()` exports it. `Trades` and `TradeStatistics` are the trade ledger; `DataQuality` describes the inputs. |
 
 Built-in functions include `mean`, `stdev`, `zscore`, `median`, `sum`, `highest`, `lowest`,
 `count`, `percent_rank`, `slope`, `half_life`, `lag`, `change`, `pct_change`, `corr`, `beta`, `ema`,
@@ -106,6 +106,21 @@ recognised reference name with nothing on record reads as missing and raises a w
 definition written against the Security Master still loads where one is not configured.
 `StrategyDefinitionExamples.PreferredPairRotationFromReferenceData()` is the rotation with no
 typed-in coupons.
+
+**Trade ledger.** `Trades` holds one record per trade a rule opened: entry and exit dates, the
+exit reason, what each leg filled, commissions, and `RelativePnl`, the gain or loss against not
+having traded (net cash flow plus the value of any shares the trade left the portfolio long or
+short of where it started). It is final once the trade's closing orders have filled and marked at
+the latest close before that. Dividends received or forgone while a trade was open are not in it.
+`TradeStatistics` summarises closed trades: win rate, average and median return on notional,
+holding period, and a split by exit reason.
+
+**Data quality.** `DataQuality` reports, per instrument, the days with a bar, days whose price
+was carried forward, days too stale to use, zero-volume days, and the share of closes on a whole
+cent. A year in which under 40% of at least 40 closes are whole cents is flagged as probably
+back-adjusted, because as-traded US prices are quoted in cents. To count a cross-instrument
+observation only when every leg traded that day, set `data.maxStaleDays` to 0 and
+`data.resetWindowsOnGap` to false.
 
 A value that cannot be computed is missing: it never triggers an entry or exit and never
 satisfies a filter. Prices carry forward for `data.maxStaleDays`; a longer gap discards every
