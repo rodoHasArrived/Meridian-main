@@ -263,15 +263,13 @@ threshold rather than on equality with `Open`. Per-symbol breaker counts are exp
 Recorded here rather than hidden because a metric that exists but is never updated looks identical,
 to a validator, to one that works.
 
-SLO-ING-001's histogram is now written. The live pipeline reports one persisted event in eight,
-measured from its publish to the end of its batch's WAL append, sink append and flush, into both
-`mdc_processing_latency_microseconds` (buckets from 1 µs to 1 s) and the mean/min/max gauges.
-Before this, neither had an event-path writer. Backfill runs use run-scoped metrics and are
-excluded. What remains open is the alert, not the measurement:
-
-| Metric | Status | Consequence |
-| --- | --- | --- |
-| `mdc_processing_latency_microseconds` | Written, sampled 1 in 8 | `MeridianHighProviderLatency` still fires on `mdc_average_latency_microseconds > 5000`, a mean, not the documented P99. Read the P99 from `histogram_quantile(0.99, rate(mdc_processing_latency_microseconds_bucket[5m]))`; moving the alert onto it is a separate rule change with its own promtool cases. |
+SLO-ING-001 is now measured and alerted as declared. The live pipeline reports one persisted event
+in eight, from its publish to the end of its batch's WAL append, sink append and flush, into
+`mdc_processing_latency_microseconds` (buckets from 1 µs to 1 s) and the mean/min/max gauges;
+backfill runs use run-scoped metrics and are excluded. `MeridianHighProviderLatency` fires when
+`histogram_quantile(0.99, …[5m])` stays above 5000 µs for 5 minutes, with a guard of at least 0.1
+samples per second so a quiet feed does not page on a handful of samples. Below that rate the
+objective is not alerted on.
 
 Two further objectives are measured over the wrong window: `mdc_drop_rate_percent` and
 `mdc_validation_pass_rate_percent` are computed from process-lifetime totals, not the rolling
