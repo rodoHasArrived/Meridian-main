@@ -96,13 +96,7 @@ public static class ReportAmountBindingBuilder
             if (matches.Length == 0)
                 continue;
 
-            var identity = Sha256Digest.ComputeUtf8(JsonSerializer.Serialize(new
-            {
-                artifact = LedgerStatementControlPack.ArtifactName,
-                row.Statement,
-                RowKey = prior is null ? row.RowKey : $"{prior.PeriodId:D}:{row.RowKey}",
-                row.Measure
-            }));
+            var identity = StatementRowIdentity(row, prior);
             var label = $"{row.Statement} / {row.Label} / {row.Measure}";
             if (prior is not null)
                 label = FormattableString.Invariant($"Comparative {prior.StartDate:yyyy-MM-dd} to {prior.EndDate:yyyy-MM-dd} / {label}");
@@ -111,6 +105,50 @@ public static class ReportAmountBindingBuilder
                 matches.Select(static map => map.LedgerEntryId).ToArray()));
         }
     }
+
+    private static string StatementRowIdentity(LedgerStatementControlRow row, LedgerStatementComparisonDefinition? prior)
+        => Sha256Digest.ComputeUtf8(JsonSerializer.Serialize(new
+        {
+            artifact = LedgerStatementControlPack.ArtifactName,
+            row.Statement,
+            RowKey = prior is null ? row.RowKey : $"{prior.PeriodId:D}:{row.RowKey}",
+            row.Measure
+        }));
+
+    /// <summary>
+    /// Describes every statement-control amount identity in the retained population: its statement row,
+    /// whether it is the comparative prior period, and for Partners' Capital the investor it belongs to.
+    /// Derived from the replayed pack only; the retained bindings are not changed.
+    /// </summary>
+    public static IReadOnlyDictionary<string, ReportAmountStatementRowDto> DescribeStatementRows(
+        ReportingLedgerPopulationSnapshot snapshot, LedgerFinancialReportPack? replayedPack = null)
+    {
+        ArgumentNullException.ThrowIfNull(snapshot);
+        var pack = replayedPack ?? snapshot.Replay();
+        var result = new Dictionary<string, ReportAmountStatementRowDto>(StringComparer.Ordinal);
+        if (pack.StatementControl is not { } statements)
+            return result;
+        // Only a row key that one investor account produces is attributed; ambiguity attributes nothing.
+        var investors = (pack.Statements.PartnersCapital?.Accounts ?? [])
+            .GroupBy(account => LedgerStatementControlPack.PartnersCapitalRowKey(account.CapitalAccount, account.InvestorId),
+                StringComparer.Ordinal)
+            .Where(static group => group.Count() == 1 && !string.IsNullOrWhiteSpace(group.Single().InvestorId))
+            .ToDictionary(static group => group.Key, static group => group.Single().InvestorId!, StringComparer.Ordinal);
+        foreach (var row in statements.Rows)
+            result.TryAdd(StatementRowIdentity(row, null), new(row.Statement, row.RowKey, row.Measure,
+                CapitalInvestorId: row.Statement == "Partners' Capital" && investors.TryGetValue(row.RowKey, out var investor)
+                    ? investor : null));
+        if (statements.Comparison is { } comparison && statements.Definition.Comparison is { } prior)
+            foreach (var row in comparison.Prior.Rows)
+                result.TryAdd(StatementRowIdentity(row, prior),
+                    new(row.Statement, row.RowKey, row.Measure, prior.PeriodId.ToString("D")));
+        return result;
+    }
+
+    /// <summary>The retained comparative identity for a current-period statement row, when one exists.</summary>
+    public static string ComparativeIdentity(ReportAmountStatementRowDto current, Guid priorPeriodId)
+        => StatementRowIdentity(new LedgerStatementControlRow(current.Statement, current.RowKey, "", current.Measure, 0m),
+            new LedgerStatementComparisonDefinition(priorPeriodId, default, default, 0, "", []));
 
     private static IEnumerable<LedgerStatementControlLineMapping> RelatedCapitalInputs(
         LedgerStatementControlRow row, IEnumerable<LedgerStatementControlLineMapping> accountLines,
@@ -135,6 +173,7 @@ public static class ReportAmountBindingBuilder
             && pair.First.Amount == pair.Second.Amount && pair.First.Currency == pair.Second.Currency
             && pair.First.Scope == pair.Second.Scope && pair.Second.SubjectId is null
             && pair.Second.SourceSnapshotHash is null
+            && pair.Second.StatementRow is null && pair.Second.ComparativeAmountId is null
             && pair.First.JournalEntryIds.SequenceEqual(pair.Second.JournalEntryIds)
             && pair.First.LedgerEntryIds.SequenceEqual(pair.Second.LedgerEntryIds));
     }

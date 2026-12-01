@@ -1,3 +1,4 @@
+import type { ReportLedgerAmountBinding } from "@/types/report-amount-proof";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   getCapitalAccountWorkbench,
@@ -89,6 +90,34 @@ const CAPITAL_ACCOUNT_ROLLFORWARD_VERDICT_LABEL: Record<Exclude<RollforwardVerdi
 export interface CapitalAccountWorkbenchInvestorAccountProofRowViewModel
   extends CapitalAccountWorkbenchInvestorAccountRowViewModel {
   rollforward: CapitalAccountRollforwardViewModel;
+  /** Certified Partners' Capital figures that open a Number Passport, in statement order. */
+  certifiedAmounts: CapitalAccountCertifiedAmountViewModel[];
+}
+
+/** One retained Partners' Capital figure from the released certified run, with its server-issued passport. */
+export interface CapitalAccountCertifiedAmountViewModel {
+  id: string;
+  measure: string;
+  binding: ReportLedgerAmountBinding;
+}
+
+const CERTIFIED_CAPITAL_MEASURE_ORDER = ["Opening", "Contributions", "Distributions", "Allocated income and gains",
+  "Allocated expenses", "Allocated fees", "Other movements", "Closing"];
+
+/** Only proof-available, current-period capital rows with a server-issued passport reference are shown. */
+export function buildCertifiedCapitalAmounts(
+  bindings: ReportLedgerAmountBinding[] | null | undefined
+): CapitalAccountCertifiedAmountViewModel[] {
+  return (bindings ?? [])
+    .filter((binding) => binding.proofAvailable === true && Boolean(binding.amountPassport)
+      && binding.statementRow?.statement === "Partners' Capital" && !binding.statementRow.comparisonPeriodId)
+    .map((binding) => ({ id: binding.amountId, measure: binding.statementRow!.measure, binding }))
+    .sort((left, right) => rank(left.measure) - rank(right.measure));
+
+  function rank(measure: string) {
+    const index = CERTIFIED_CAPITAL_MEASURE_ORDER.indexOf(measure);
+    return index < 0 ? CERTIFIED_CAPITAL_MEASURE_ORDER.length : index;
+  }
 }
 
 /** The Capital Account Workbench view model with a numeric rollforward on every investor row. */
@@ -373,6 +402,7 @@ function buildCapitalAccountInvestorAccountRow(
     id: account.accountKey,
     title: `${formatCapitalAccountPartyLabel(account.investorId)} capital account`,
     rollforward: buildCapitalAccountRollforward(account),
+    certifiedAmounts: buildCertifiedCapitalAmounts(account.certifiedCapitalAmounts),
     subtitle: `${formatCapitalAccountPartyLabel(account.investorId)} / ${account.currency}`,
     statusLabel: paymentEvidence.tone === "success" ? account.readinessLabel || account.readiness : "Cash support review",
     statusTone: paymentEvidence.tone === "success" ? capitalAccountReadinessTone(account.readiness) : "warning",

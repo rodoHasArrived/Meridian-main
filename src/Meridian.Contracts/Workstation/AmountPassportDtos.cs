@@ -95,9 +95,32 @@ public sealed record AmountPassportDto(
     /// <summary>Retained reconciliation evidence linked by identifier. Empty means no link was resolved.</summary>
     public IReadOnlyList<AmountPassportRecordDto> Reconciliations { get; init; } = [];
 
+    /// <summary>
+    /// Period-over-period change read from retained data only. Null when no retained comparative
+    /// figure exists; it is never recomputed from the live ledger. Optional within schema version 1.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public AmountPassportChangeDto? Change { get; init; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<AccountingPreparerAttestationDisclosureDto>? AccountingPreparerAttestations { get; init; }
 }
+
+/// <summary>
+/// The Change group: the retained prior-period figure for the same statement row and measure, the exact
+/// difference, and the hard-closed snapshot the prior figure was bound to. The prior figure opens its own
+/// passport through <see cref="PriorPassport"/>.
+/// </summary>
+public sealed record AmountPassportChangeDto(
+    string Basis,
+    string PriorExactValue,
+    string ChangeExactValue,
+    string PriorPeriodId,
+    string PriorStartDate,
+    string PriorEndDate,
+    long CloseSnapshotVersion,
+    string CloseSnapshotHashSha256,
+    AmountPassportIdentityDto PriorPassport);
 
 /// <summary>Source-generated JSON metadata for the Number Passport contract.</summary>
 [JsonSourceGenerationOptions(
@@ -106,4 +129,5 @@ public sealed record AmountPassportDto(
 [JsonSerializable(typeof(AmountPassportDto))]
 [JsonSerializable(typeof(AmountPassportReferenceDto))]
 [JsonSerializable(typeof(AmountPassportIdentityDto))]
+[JsonSerializable(typeof(AmountPassportChangeDto))]
 public sealed partial class NumberPassportJsonContext : JsonSerializerContext;

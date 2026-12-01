@@ -27,4 +27,29 @@ public sealed record ReportLedgerAmountBindingDto(
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public AmountPassportReferenceDto? AmountPassport { get; init; }
+
+    /// <summary>
+    /// The statement row this amount reproduces, set only on API responses. Retained bindings leave it
+    /// null so the certified population bytes are unchanged.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ReportAmountStatementRowDto? StatementRow { get; init; }
+
+    /// <summary>
+    /// The retained comparative prior-period amount for the same statement row, measure and
+    /// population, set only on API responses. Null when the run retained no comparison period.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ComparativeAmountId { get; init; }
 }
+
+/// <summary>
+/// Identifies the statement-control row behind a retained report amount. ComparisonPeriodId is set
+/// for comparative (prior-period) rows; CapitalInvestorId is set for per-investor Partners' Capital rows.
+/// </summary>
+public sealed record ReportAmountStatementRowDto(
+    string Statement,
+    string RowKey,
+    string Measure,
+    string? ComparisonPeriodId = null,
+    string? CapitalInvestorId = null);
