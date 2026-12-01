@@ -1874,18 +1874,29 @@ public sealed partial class PaperSessionPersistenceService : IAsyncDisposable
                 $"Persisted ledger line count differs: current={currentLedger.TotalLedgerEntryCount}, persisted={persistedLineCount}.");
         }
 
-        CompareTrialBalance(currentLedger.TrialBalance(), BuildPersistedTrialBalance(persistedLedgerEntries), mismatchReasons);
+        CompareTrialBalance(
+            currentLedger.TrialBalance(),
+            BuildPersistedTrialBalance(persistedLedgerEntries, mismatchReasons),
+            mismatchReasons);
     }
 
-    private static IReadOnlyDictionary<LedgerAccount, decimal> BuildPersistedTrialBalance(
-        IReadOnlyList<PersistedJournalEntryDto> persistedLedgerEntries)
+    internal static IReadOnlyDictionary<LedgerAccount, decimal> BuildPersistedTrialBalance(
+        IReadOnlyList<PersistedJournalEntryDto> persistedLedgerEntries,
+        ICollection<string> mismatchReasons)
     {
         var balances = new Dictionary<LedgerAccount, decimal>();
         foreach (var line in persistedLedgerEntries.SelectMany(static entry => entry.Lines))
         {
-            var accountType = Enum.TryParse<LedgerAccountType>(line.Account.AccountType, out var parsedAccountType)
-                ? parsedAccountType
-                : LedgerAccountType.Asset;
+            // An unreadable account type is a verification failure, never an asset: guessing one
+            // would let a corrupted record compare against the wrong side of the books.
+            if (!Enum.TryParse<LedgerAccountType>(line.Account.AccountType, out var accountType)
+                || !Enum.IsDefined(accountType))
+            {
+                mismatchReasons.Add(
+                    $"Persisted ledger line for account '{line.Account.Name}' has unreadable account type '{line.Account.AccountType}'.");
+                continue;
+            }
+
             var account = new LedgerAccount(
                 line.Account.Name,
                 accountType,
