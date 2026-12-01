@@ -5,16 +5,53 @@ namespace Meridian.Backtesting.StrategyBuilder;
 /// <summary>Result of checking a strategy definition.</summary>
 /// <param name="IsRunnable">True when the definition has no errors and can be backtested.</param>
 /// <param name="Diagnostics">Every error and warning, each with a path into the definition.</param>
+/// <param name="SecurityMasterAvailable">False when instruments could not be checked against the Security Master.</param>
+/// <param name="Instruments">What the Security Master records about each instrument, in declaration order.</param>
 public sealed record StrategyBuilderValidation(
     bool IsRunnable,
-    IReadOnlyList<StrategyDefinitionDiagnostic> Diagnostics)
+    IReadOnlyList<StrategyDefinitionDiagnostic> Diagnostics,
+    bool SecurityMasterAvailable = false,
+    IReadOnlyList<StrategyBuilderInstrumentCard>? Instruments = null)
 {
-    /// <summary>Validates <paramref name="definition"/> against the built-in vocabulary.</summary>
+    /// <summary>Validates <paramref name="definition"/> on its own, without consulting the Security Master.</summary>
     public static StrategyBuilderValidation Of(StrategyDefinition definition)
     {
         var diagnostics = StrategyDefinitionValidator.Validate(definition);
         return new StrategyBuilderValidation(StrategyDefinitionValidator.IsRunnable(diagnostics), diagnostics);
     }
+
+    /// <summary>
+    /// Validates <paramref name="definition"/> with what the Security Master records about its
+    /// instruments: expressions may read those terms, and unresolved, inactive or untradable
+    /// instruments are reported alongside the definition's own findings.
+    /// </summary>
+    public static StrategyBuilderValidation Of(StrategyDefinition definition, StrategyBuilderReferenceResult reference)
+    {
+        ArgumentNullException.ThrowIfNull(reference);
+        IReadOnlyList<StrategyDefinitionDiagnostic> diagnostics =
+        [
+            .. StrategyDefinitionValidator.Validate(definition, referenceData: reference.Data),
+            .. reference.Diagnostics
+        ];
+        return new StrategyBuilderValidation(
+            StrategyDefinitionValidator.IsRunnable(diagnostics), diagnostics, reference.SecurityMasterAvailable, reference.Instruments);
+    }
+}
+
+/// <summary>Where a backtest takes dividends, splits and other corporate actions from.</summary>
+public enum StrategyBuilderCorporateActionSource
+{
+    /// <summary>
+    /// Unadjusted prices, with the Security Master's confirmed corporate actions applied to
+    /// positions and cash. Any cash events in the request are added to them.
+    /// </summary>
+    SecurityMaster,
+
+    /// <summary>Unadjusted prices, with only the cash events in the request applied.</summary>
+    CashEventsOnly,
+
+    /// <summary>Prices back-adjusted for corporate actions, with nothing applied to positions or cash.</summary>
+    AdjustedPrices
 }
 
 /// <summary>A ready-made definition offered as a starting point.</summary>
@@ -79,7 +116,9 @@ public sealed record StrategyBuilderCashEvent(string Symbol, DateOnly Date, deci
 /// <param name="SlippageBasisPoints">Slippage applied to fills.</param>
 /// <param name="CommissionPerShare">Commission per share; 0 for none.</param>
 /// <param name="CommissionMinimum">Minimum commission per order.</param>
-/// <param name="CashEvents">Dividends or other per-share cash payments to credit. Supplying any runs on unadjusted prices.</param>
+/// <param name="CashEvents">Dividends or other per-share cash payments to credit, for instruments the Security Master has no actions for.</param>
+/// <param name="CorporateActions">Where corporate actions come from.</param>
+/// <param name="RequireSecurityMaster">When true, the run is refused unless every instrument is in the Security Master.</param>
 public sealed record StrategyBuilderBacktestRequest(
     StrategyDefinition? Definition,
     DateOnly From,
@@ -89,7 +128,9 @@ public sealed record StrategyBuilderBacktestRequest(
     decimal SlippageBasisPoints = 5m,
     decimal CommissionPerShare = 0.005m,
     decimal CommissionMinimum = 1m,
-    IReadOnlyList<StrategyBuilderCashEvent>? CashEvents = null);
+    IReadOnlyList<StrategyBuilderCashEvent>? CashEvents = null,
+    StrategyBuilderCorporateActionSource CorporateActions = StrategyBuilderCorporateActionSource.SecurityMaster,
+    bool RequireSecurityMaster = false);
 
 /// <summary>Headline results of a backtest.</summary>
 public sealed record StrategyBuilderBacktestSummary(

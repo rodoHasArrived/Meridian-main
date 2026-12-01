@@ -312,6 +312,9 @@ public sealed class StrategyInstrumentSnapshot
     /// <summary>Signed shares held: negative when short.</summary>
     public long Position { get; internal set; }
 
+    /// <summary>Recorded terms and dividend history for the instrument; empty when none was supplied.</summary>
+    public StrategyInstrumentReference Reference { get; internal set; } = StrategyInstrumentReference.Empty;
+
     internal HistoricalBar? PendingBar { get; set; }
 
     internal DateOnly PendingBarDate { get; set; }

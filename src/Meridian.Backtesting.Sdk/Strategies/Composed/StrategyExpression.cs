@@ -55,7 +55,10 @@ public sealed class StrategyExpression
 
         try
         {
-            return new StrategyExpression(text, new Parser(text, scope).ParseAll());
+            var expression = new StrategyExpression(text, new Parser(text, scope).ParseAll());
+            foreach (var note in scope.Notes.Distinct(StringComparer.Ordinal))
+                diagnostics.Add(new(StrategyDiagnosticSeverity.Warning, path, note));
+            return expression;
         }
         catch (FormatException ex)
         {
@@ -411,8 +414,29 @@ public sealed class StrategyExpression
                     throw Error($"unknown instrument '{alias}' in '{name}'");
                 if (scope.InstrumentConstants[index].TryGetValue(fieldName, out var constant))
                     return new Constant(constant);
+
+                var reference = scope.References[index];
+                if (reference.Constants.TryGetValue(fieldName, out var recorded))
+                    return new Constant(recorded);
+                if (fieldName.StartsWith("days_to_", StringComparison.OrdinalIgnoreCase)
+                    && reference.Dates.TryGetValue(fieldName["days_to_".Length..], out var date))
+                {
+                    var dayNumber = date.DayNumber;
+                    return new Lookup(context => dayNumber - context.Date.DayNumber);
+                }
+
                 if (!scope.Extensions.TryGetField(fieldName, out var field))
-                    throw Error($"unknown field '{fieldName}' in '{name}'");
+                {
+                    if (!StrategyReferenceData.WellKnownNames.Any(known => known.Name.Equals(fieldName, StringComparison.OrdinalIgnoreCase)))
+                        throw Error($"unknown field '{fieldName}' in '{name}'");
+
+                    // A recognised reference name with nothing on record is a gap in the data, not
+                    // a mistake in the definition: it reads as missing, and the author is told.
+                    scope.Notes.Add(
+                        $"'{name}' comes from reference data and nothing is on record for instrument '{alias}', so it is missing; record it in the Security Master or add '{fieldName}' to the instrument's constants.");
+                    return new Lookup(static _ => null);
+                }
+
                 var read = field.Read;
                 return new Lookup(context => read(context.InstrumentArray[index], context));
             }
@@ -514,10 +538,14 @@ internal sealed class ExpressionScope
     public required IReadOnlyDictionary<string, double> Parameters { get; init; }
     public required IReadOnlyDictionary<string, int> Instruments { get; init; }
     public required IReadOnlyList<IReadOnlyDictionary<string, double>> InstrumentConstants { get; init; }
+    public required IReadOnlyList<StrategyInstrumentReference> References { get; init; }
     public required IReadOnlyDictionary<string, int> Series { get; init; }
     public required IReadOnlySet<string> DeclaredLater { get; init; }
     public required HashSet<string> UsedParameters { get; init; }
     public bool AllowStateful { get; init; }
     public bool AllowTradeVariables { get; init; }
     public List<StrategyExpression.StatefulCall> StatefulCalls { get; } = [];
+
+    /// <summary>Things worth telling the author about an expression that nevertheless compiled.</summary>
+    public List<string> Notes { get; } = [];
 }

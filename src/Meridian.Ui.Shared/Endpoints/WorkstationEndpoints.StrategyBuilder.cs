@@ -32,12 +32,17 @@ public static partial class WorkstationEndpoints
         group.MapPost(WorkstationSubroute(UiApiRoutes.WorkstationStrategyBuilderValidate), async (HttpContext context) =>
         {
             var (definition, problem) = await ReadStrategyBuilderBodyAsync(context, StrategyBuilderJsonContext.Default.StrategyDefinition).ConfigureAwait(false);
-            return definition is null
-                ? problem!
-                : Results.Json(StrategyBuilderValidation.Of(definition), StrategyBuilderJsonContext.Default.StrategyBuilderValidation);
+            if (definition is null)
+                return problem!;
+
+            // Without the service there is no Security Master to consult; the definition is still checked.
+            var validation = context.RequestServices.GetService<StrategyBuilderBacktestService>() is { } service
+                ? await service.ValidateAsync(definition, ct: context.RequestAborted).ConfigureAwait(false)
+                : StrategyBuilderValidation.Of(definition);
+            return Results.Json(validation, StrategyBuilderJsonContext.Default.StrategyBuilderValidation);
         })
         .WithName("ValidateStrategyBuilderDefinition")
-        .DeclareNonMutating("Checks the posted strategy definition in memory with StrategyDefinitionValidator and returns its findings; nothing is stored. Saving a definition is a separate route.")
+        .DeclareNonMutating("Checks the posted strategy definition in memory with StrategyDefinitionValidator and reads what the Security Master records about its instruments through the read-only query service; nothing is stored. Saving a definition is a separate route.")
         .RequireAnyPermission(UserPermission.ViewStrategies, UserPermission.ManageStrategies)
         .Produces<StrategyBuilderValidation>(200)
         .Produces(400);

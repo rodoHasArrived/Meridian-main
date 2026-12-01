@@ -20,12 +20,15 @@ internal sealed class CompiledStrategyDefinition
     private readonly HashSet<string> _usedParameters = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _undeclaredSeries = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _names = new(StringComparer.OrdinalIgnoreCase);
+    private readonly StrategyReferenceData _referenceData;
     private IReadOnlyList<IReadOnlyDictionary<string, double>> _constants = [];
+    private IReadOnlyList<StrategyInstrumentReference> _references = [];
 
-    private CompiledStrategyDefinition(StrategyDefinition definition, StrategyExtensions extensions)
+    private CompiledStrategyDefinition(StrategyDefinition definition, StrategyExtensions extensions, StrategyReferenceData referenceData)
     {
         _definition = definition;
         _extensions = extensions;
+        _referenceData = referenceData;
     }
 
     public IReadOnlyList<StrategyDefinitionDiagnostic> Diagnostics => _diagnostics;
@@ -44,9 +47,10 @@ internal sealed class CompiledStrategyDefinition
 
     public CompiledHalt[] Halts { get; private set; } = [];
 
-    public static CompiledStrategyDefinition Compile(StrategyDefinition definition, StrategyExtensions extensions)
+    public static CompiledStrategyDefinition Compile(
+        StrategyDefinition definition, StrategyExtensions extensions, StrategyReferenceData? referenceData = null)
     {
-        var compiled = new CompiledStrategyDefinition(definition, extensions);
+        var compiled = new CompiledStrategyDefinition(definition, extensions, referenceData ?? StrategyReferenceData.Empty);
         compiled.CompileHeader();
         compiled.CompileInstruments();
         compiled.CompileParameters();
@@ -76,6 +80,7 @@ internal sealed class CompiledStrategyDefinition
         var symbols = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var instruments = new List<StrategyInstrumentSnapshot>();
         var constants = new List<IReadOnlyDictionary<string, double>>();
+        var references = new List<StrategyInstrumentReference>();
         for (var i = 0; i < _definition.Instruments.Count; i++)
         {
             var instrument = _definition.Instruments[i];
@@ -102,12 +107,27 @@ internal sealed class CompiledStrategyDefinition
             if (!ok)
                 continue;
             _instrumentIndex[instrument.Alias] = instruments.Count;
-            instruments.Add(new StrategyInstrumentSnapshot(instrument.Alias, symbol, Math.Max(0, _definition.Data.MaxStaleDays)));
+            var reference = _referenceData.For(instrument.Alias);
+            instruments.Add(new StrategyInstrumentSnapshot(instrument.Alias, symbol, Math.Max(0, _definition.Data.MaxStaleDays))
+            {
+                Reference = reference
+            });
             constants.Add(instrumentConstants);
+            references.Add(reference);
+
+            foreach (var (name, value) in instrumentConstants)
+            {
+                if (reference.Constants.TryGetValue(name, out var recorded) && Math.Abs(recorded - value) > 1e-9 * Math.Max(1d, Math.Abs(recorded)))
+                {
+                    Warn($"{path}.constants.{name}",
+                        $"Constant '{instrument.Alias}.{name}' is {value.ToString(System.Globalization.CultureInfo.InvariantCulture)} here but {recorded.ToString(System.Globalization.CultureInfo.InvariantCulture)} in reference data; the value here is used.");
+                }
+            }
         }
 
         Instruments = [.. instruments];
         _constants = constants;
+        _references = references;
     }
 
     private void CompileParameters()
@@ -335,6 +355,7 @@ internal sealed class CompiledStrategyDefinition
         Parameters = _parameters,
         Instruments = _instrumentIndex,
         InstrumentConstants = _constants,
+        References = _references,
         Series = _seriesIndex,
         DeclaredLater = _undeclaredSeries,
         UsedParameters = _usedParameters,

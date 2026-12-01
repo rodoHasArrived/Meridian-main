@@ -9,8 +9,11 @@ namespace Meridian.Backtesting.StrategyBuilder;
 /// This is research: it reads stored market data and returns a result, and grants no authority
 /// to trade. Promotion to paper or live remains the governed Strategy Designer path.
 /// </remarks>
-public sealed class StrategyBuilderBacktestService(Func<BacktestRequest, BacktestEngine> engineFactory, string dataRoot)
+public sealed class StrategyBuilderBacktestService(
+    Func<BacktestRequest, BacktestEngine> engineFactory, string dataRoot, StrategyBuilderReferenceService? references = null)
 {
+    private readonly StrategyBuilderReferenceService _references = references ?? new StrategyBuilderReferenceService(null);
+
     /// <summary>Longest window a single request may cover.</summary>
     public const int MaxYears = 40;
 
@@ -26,6 +29,11 @@ public sealed class StrategyBuilderBacktestService(Func<BacktestRequest, Backtes
             "Holds two preferred shares of one issuer and rotates into whichever has the abnormally high yield, using a rolling z-score of their yield spread, deviation filters, a time stop, a stop loss, and sizing capped by the thinner leg's liquidity.",
             StrategyDefinitionExamples.PreferredPairRotation()),
         new(
+            "preferred-pair-rotation-recorded-dividends",
+            "Preferred pair rotation from recorded dividends",
+            "The same rotation with nothing typed in: each leg's yield comes from the Security Master's dividend history, and a leg within 90 days of its call date is not rotated into.",
+            StrategyDefinitionExamples.PreferredPairRotationFromReferenceData()),
+        new(
             "mean-reversion-dip",
             "Single-instrument mean reversion",
             "Buys one instrument when its close is more than two deviations below its 20-day mean, and exits on reversion, after ten days, or at a 5% loss.",
@@ -37,6 +45,20 @@ public sealed class StrategyBuilderBacktestService(Func<BacktestRequest, Backtes
             StrategyDefinitionExamples.TrendAllocation())
     ];
 
+    /// <summary>
+    /// Validates <paramref name="definition"/> against the Security Master as of
+    /// <paramref name="asOf"/> (today when omitted).
+    /// </summary>
+    public async Task<StrategyBuilderValidation> ValidateAsync(
+        StrategyDefinition definition, DateOnly? asOf = null, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(definition);
+        var reference = await _references
+            .ResolveAsync(definition, asOf ?? DateOnly.FromDateTime(DateTime.UtcNow), ct)
+            .ConfigureAwait(false);
+        return StrategyBuilderValidation.Of(definition, reference);
+    }
+
     /// <summary>Runs <paramref name="request"/> and returns its result, or the reason it could not run.</summary>
     public async Task<StrategyBuilderBacktestResponse> RunAsync(StrategyBuilderBacktestRequest request, CancellationToken ct = default)
     {
@@ -44,14 +66,27 @@ public sealed class StrategyBuilderBacktestService(Func<BacktestRequest, Backtes
         if (request.Definition is null)
             return Refused(new StrategyBuilderValidation(false, []), "A strategy definition is required.");
 
-        var validation = StrategyBuilderValidation.Of(request.Definition);
+        // Identity is resolved as of the end of the window, which is how the engine resolves it.
+        var reference = await _references.ResolveAsync(request.Definition, request.To, ct).ConfigureAwait(false);
+        var validation = StrategyBuilderValidation.Of(request.Definition, reference);
         if (!validation.IsRunnable)
             return new StrategyBuilderBacktestResponse(validation, Error: "The definition has errors and cannot be run.");
 
         if (RequestError(request) is { } requestError)
             return Refused(validation, requestError);
 
-        var strategy = new ComposedStrategy(request.Definition);
+        var unresolved = reference.Instruments
+            .Where(card => card.Status is StrategyBuilderInstrumentStatus.NotFound or StrategyBuilderInstrumentStatus.Unavailable)
+            .Select(card => card.Symbol)
+            .ToArray();
+        if (request.RequireSecurityMaster && unresolved.Length > 0)
+        {
+            return Refused(validation, reference.SecurityMasterAvailable
+                ? $"The run requires every instrument to be in the Security Master, and {string.Join(", ", unresolved)} is not."
+                : "The run requires the Security Master, which is not configured on this host.");
+        }
+
+        var strategy = new ComposedStrategy(request.Definition, referenceData: reference.Data);
         var cashEvents = (request.CashEvents ?? [])
             .Select(cashEvent => new AssetEvent(
                 new DateTimeOffset(cashEvent.Date.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc)),
@@ -68,23 +103,27 @@ public sealed class StrategyBuilderBacktestService(Func<BacktestRequest, Backtes
             InitialCash: request.InitialCash,
             DataRoot: dataRoot,
             AssetEvents: cashEvents.Length > 0 ? cashEvents : null,
+            FailOnUnknownSymbols: request.RequireSecurityMaster,
             SlippageBasisPoints: request.SlippageBasisPoints,
             CommissionKind: request.CommissionPerShare > 0m ? BacktestCommissionKind.PerShare : BacktestCommissionKind.Free,
             CommissionRate: request.CommissionPerShare,
             CommissionMinimum: request.CommissionMinimum,
-            // Cash events are only correct against unadjusted prices: adjusted prices already
-            // contain the payments, and applying both would count the income twice.
-            AdjustForCorporateActions: cashEvents.Length == 0,
+            // Actions applied to positions and cash are only correct against unadjusted prices:
+            // adjusted prices already contain them, and applying both would count income twice.
+            AdjustForCorporateActions: request.CorporateActions == StrategyBuilderCorporateActionSource.AdjustedPrices,
             MaxParticipationRate: request.MaxParticipationRate,
             // Thin instruments have multi-day gaps; a gap is not a delisting.
-            DelistingPolicy: DelistingPolicy.Hold);
+            DelistingPolicy: DelistingPolicy.Hold)
+        {
+            ApplyStoredCorporateActions = request.CorporateActions == StrategyBuilderCorporateActionSource.SecurityMaster
+        };
 
         BacktestResult result;
         try
         {
             result = await engineFactory(engineRequest).RunAsync(engineRequest, strategy, ct: ct).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is InvalidOperationException or InvalidDataException or IOException)
+        catch (Exception ex) when (ex is InvalidOperationException or InvalidDataException or IOException or NotSupportedException)
         {
             return Refused(validation, $"The backtest could not run: {ex.Message}");
         }
@@ -100,8 +139,18 @@ public sealed class StrategyBuilderBacktestService(Func<BacktestRequest, Backtes
         var warnings = new List<string>(result.EngineMetadata?.CoverageWarnings ?? []);
         if (result.Fills.Count > MaxReturnedFills)
             warnings.Add($"Only the first {MaxReturnedFills} of {result.Fills.Count} fills are listed.");
-        if (cashEvents.Length == 0)
-            warnings.Add("No cash events were supplied, so prices are adjusted for corporate actions where adjustment data exists; yield-based series read adjusted prices.");
+        warnings.Add(request.CorporateActions switch
+        {
+            StrategyBuilderCorporateActionSource.AdjustedPrices =>
+                "Prices are back-adjusted for corporate actions where adjustment data exists. Yield and price-level series read adjusted prices, and no dividend cash is credited.",
+            StrategyBuilderCorporateActionSource.CashEventsOnly =>
+                "Only the cash events in the request were applied, on unadjusted prices. Splits and other Security Master actions were not.",
+            _ when !reference.SecurityMasterAvailable =>
+                "The Security Master is not configured, so no stored corporate actions were applied: prices are unadjusted and only the request's cash events were credited.",
+            _ when unresolved.Length > 0 =>
+                $"Confirmed Security Master corporate actions were applied on unadjusted prices, except for {string.Join(", ", unresolved)}, which the Security Master does not know.",
+            _ => "Confirmed Security Master corporate actions were applied to positions and cash, on unadjusted prices."
+        });
 
         var metrics = result.Metrics;
         var summary = new StrategyBuilderBacktestSummary(
@@ -146,6 +195,10 @@ public sealed class StrategyBuilderBacktestService(Func<BacktestRequest, Backtes
             return "Commissions cannot be negative.";
         if ((request.CashEvents ?? []).Any(cashEvent => string.IsNullOrWhiteSpace(cashEvent.Symbol) || cashEvent.CashPerShare == 0m))
             return "Every cash event needs a symbol and a non-zero amount per share.";
+        if (!Enum.IsDefined(request.CorporateActions))
+            return "Unknown corporate action source.";
+        if (request.CorporateActions == StrategyBuilderCorporateActionSource.AdjustedPrices && request.CashEvents is { Count: > 0 })
+            return "Cash events cannot be combined with adjusted prices: the adjustment already contains the payments.";
         return null;
     }
 

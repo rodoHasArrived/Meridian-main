@@ -1746,9 +1746,12 @@ public static class WorkstationServiceCollectionExtensions
         services.AddMeridianBacktesting();
 
         services.TryAddSingleton(sp => new Meridian.Backtesting.StrategyBuilder.StrategyDefinitionStore(ResolveConfigDataRoot(sp)));
+        services.TryAddSingleton(sp => new Meridian.Backtesting.StrategyBuilder.StrategyBuilderReferenceService(
+            sp.GetService<Meridian.Contracts.SecurityMaster.ISecurityMasterQueryService>()));
         services.TryAddSingleton(sp => new Meridian.Backtesting.StrategyBuilder.StrategyBuilderBacktestService(
             sp.GetRequiredService<Func<BacktestRequest, BacktestEngine>>(),
-            ResolveConfigDataRoot(sp)));
+            ResolveConfigDataRoot(sp),
+            sp.GetRequiredService<Meridian.Backtesting.StrategyBuilder.StrategyBuilderReferenceService>()));
 
         services.TryAddSingleton<CoveredCallBacktestService>(sp => new CoveredCallBacktestService(
             engineFactory: sp.GetRequiredService<Func<BacktestRequest, BacktestEngine>>(),

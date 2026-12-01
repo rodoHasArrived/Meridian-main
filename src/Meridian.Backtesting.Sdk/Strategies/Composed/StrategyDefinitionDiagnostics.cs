@@ -54,11 +54,12 @@ public static class StrategyDefinitionValidator
     /// </summary>
     /// <param name="definition">Definition to check.</param>
     /// <param name="extensions">Vocabulary to check it against; the built-in one when omitted.</param>
+    /// <param name="referenceData">Recorded instrument terms the definition may read; none when omitted.</param>
     public static IReadOnlyList<StrategyDefinitionDiagnostic> Validate(
-        StrategyDefinition definition, StrategyExtensions? extensions = null)
+        StrategyDefinition definition, StrategyExtensions? extensions = null, StrategyReferenceData? referenceData = null)
     {
         ArgumentNullException.ThrowIfNull(definition);
-        return CompiledStrategyDefinition.Compile(definition, extensions ?? StrategyExtensions.CreateDefault()).Diagnostics;
+        return CompiledStrategyDefinition.Compile(definition, extensions ?? StrategyExtensions.CreateDefault(), referenceData).Diagnostics;
     }
 
     /// <summary>True when <paramref name="diagnostics"/> contains no error.</summary>

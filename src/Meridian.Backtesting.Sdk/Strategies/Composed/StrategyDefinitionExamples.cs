@@ -168,4 +168,46 @@ public static class StrategyDefinitionExamples
         ],
         Halts = [new() { Reason = "drawdown", When = "drawdown < -max_drawdown", ResumeAfterDays = 20 }]
     };
+
+    /// <summary>
+    /// The preferred pair rotation driven entirely by reference data: each leg's yield comes
+    /// from its recorded dividend history (<c>dividend_yield</c>) rather than a coupon typed
+    /// into the definition, and a leg close to its call date is not rotated into.
+    /// </summary>
+    /// <remarks>
+    /// It needs dividend history for both legs, which the Security Master supplies. Without it
+    /// the yields are missing and the strategy never trades, rather than trading on a guess.
+    /// </remarks>
+    public static StrategyDefinition PreferredPairRotationFromReferenceData(string symbolA = "PCG-PA", string symbolB = "PCG-PB")
+    {
+        var template = PreferredPairRotation(new PreferredPairRotationParameters { SymbolA = symbolA, SymbolB = symbolB });
+        return template with
+        {
+            Name = $"{template.Name} (recorded dividends)",
+            Description = "Rotates on the spread between each leg's trailing dividend yield, read from recorded dividends.",
+            Instruments = [.. template.Instruments.Select(instrument => instrument with { Constants = new Dictionary<string, double>() })],
+            Series =
+            [
+                new() { Name = "spread", Expression = "(A.dividend_yield - B.dividend_yield) * 10000" },
+                .. template.Series.Skip(1)
+            ],
+            Rules =
+            [
+                .. template.Rules.Select(rule => rule with
+                {
+                    Filters =
+                    [
+                        .. rule.Filters,
+                        new()
+                        {
+                            Reason = "near_call",
+                            Require = rule.Name == "into_a"
+                                ? "coalesce(A.days_to_call, 100000) > 90"
+                                : "coalesce(B.days_to_call, 100000) > 90"
+                        }
+                    ]
+                })
+            ]
+        };
+    }
 }

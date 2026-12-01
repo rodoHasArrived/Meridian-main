@@ -8,11 +8,16 @@ namespace Meridian.Backtesting.Sdk.Strategies.Composed;
 /// <param name="Fields">Per-instrument fields, read as <c>Alias.name</c>.</param>
 /// <param name="Variables">Strategy-wide values, read by bare name.</param>
 /// <param name="Operators">Operators in precedence order, loosest first.</param>
+/// <param name="ReferenceFields">
+/// Per-instrument values that come from reference data such as the Security Master, read as
+/// <c>Alias.name</c>. Each is available only for instruments that have it on record.
+/// </param>
 public sealed record StrategyBuilderCatalog(
     IReadOnlyList<StrategyCatalogFunction> Functions,
     IReadOnlyList<StrategyCatalogName> Fields,
     IReadOnlyList<StrategyCatalogName> Variables,
-    IReadOnlyList<StrategyCatalogName> Operators)
+    IReadOnlyList<StrategyCatalogName> Operators,
+    IReadOnlyList<StrategyCatalogName> ReferenceFields)
 {
     /// <summary>Describes <paramref name="extensions"/>, or the built-in vocabulary when omitted.</summary>
     public static StrategyBuilderCatalog Describe(StrategyExtensions? extensions = null)
@@ -53,7 +58,8 @@ public sealed record StrategyBuilderCatalog(
                 new("+ -", "Addition and subtraction."),
                 new("* /", "Multiplication and division; dividing by zero is missing."),
                 new("- !", "Negation and logical not.")
-            ]);
+            ],
+            [.. StrategyReferenceData.WellKnownNames.Select(known => new StrategyCatalogName(known.Name, known.Description))]);
     }
 }
 

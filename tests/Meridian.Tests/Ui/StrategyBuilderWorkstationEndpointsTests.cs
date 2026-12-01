@@ -5,9 +5,12 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using FluentAssertions;
+using Meridian.Backtesting;
 using Meridian.Backtesting.Engine;
 using Meridian.Backtesting.Sdk;
 using Meridian.Backtesting.Sdk.Strategies.Composed;
+using Meridian.Backtesting.Tests;
+using Meridian.Contracts.SecurityMaster;
 using Meridian.Contracts.Domain.Models;
 using Meridian.Identity.Auth;
 using Meridian.Storage;
@@ -59,7 +62,9 @@ public sealed class StrategyBuilderWorkstationEndpointsTests : IDisposable
 
         catalog!.Functions.Select(function => function.Name).Should().Contain(["zscore", "ema", "half_life", "if"]);
         catalog.Fields.Should().Contain(field => field.Name == "dollar_volume");
-        examples!.Select(example => example.ExampleId).Should().Equal("preferred-pair-rotation", "mean-reversion-dip", "trend-allocation");
+        examples!.Select(example => example.ExampleId).Should().Equal(
+            "preferred-pair-rotation", "preferred-pair-rotation-recorded-dividends", "mean-reversion-dip", "trend-allocation");
+        catalog.ReferenceFields.Should().Contain(field => field.Name == "days_to_call");
         examples.Should().OnlyContain(example => StrategyBuilderValidation.Of(example.Definition).IsRunnable);
     }
 
@@ -268,14 +273,143 @@ public sealed class StrategyBuilderWorkstationEndpointsTests : IDisposable
     private static Task<HttpResponseMessage> SaveAsync(HttpClient client, StrategyBuilderSaveRequest request) =>
         client.PostAsJsonAsync($"{Base}/definitions", request, Json);
 
-    private async Task<WebApplication> CreateAppAsync(UserPermission permissions, string tenant = "builder-test-tenant")
+    [Fact]
+    public async Task Validate_ReportsWhatTheSecurityMasterRecordsAboutEachInstrument()
+    {
+        var master = SeedPreferredPair();
+        await using var app = await CreateAppAsync(UserPermission.ViewStrategies, securityMaster: master);
+        var definition = StrategyDefinitionExamples.PreferredPairRotationFromReferenceData() with
+        {
+            Instruments = [new() { Alias = "A", Symbol = "PCG-PA" }, new() { Alias = "B", Symbol = "GHOST" }]
+        };
+
+        var response = await app.GetTestClient().PostAsJsonAsync($"{Base}/validate", definition, Json);
+        var validation = await response.Content.ReadFromJsonAsync<StrategyBuilderValidation>(Json);
+
+        validation!.SecurityMasterAvailable.Should().BeTrue();
+        validation.Instruments!.Select(card => (card.Alias, card.Status)).Should().Equal(
+            ("A", StrategyBuilderInstrumentStatus.Resolved), ("B", StrategyBuilderInstrumentStatus.NotFound));
+        var card = validation.Instruments[0];
+        card.Classification.Should().Be("Preferred");
+        card.ReferenceConstants["dividend_rate"].Should().Be(6d);
+        card.ReferenceDates.Should().ContainKey("call");
+        card.Distributions.Should().HaveCount(5);
+        validation.Diagnostics.Should().Contain(d => d.Path == "instruments[1].symbol" && d.Severity == StrategyDiagnosticSeverity.Warning);
+        validation.IsRunnable.Should().BeTrue("an instrument the Security Master does not know is a warning, not an error");
+    }
+
+    [Fact]
+    public async Task Validate_WithoutASecurityMaster_SaysSoAndStillChecksTheDefinition()
+    {
+        await using var app = await CreateAppAsync(UserPermission.ViewStrategies);
+
+        var response = await app.GetTestClient().PostAsJsonAsync($"{Base}/validate", StrategyDefinitionExamples.MeanReversionDip(), Json);
+        var validation = await response.Content.ReadFromJsonAsync<StrategyBuilderValidation>(Json);
+
+        validation!.SecurityMasterAvailable.Should().BeFalse();
+        validation.IsRunnable.Should().BeTrue();
+        validation.Instruments.Should().ContainSingle().Which.Status.Should().Be(StrategyBuilderInstrumentStatus.Unavailable);
+        validation.Diagnostics.Should().ContainSingle(d => d.Path == "instruments" && d.Message.Contains("not configured"));
+    }
+
+    [Fact]
+    public async Task RunBacktest_TakesYieldsAndDividendsFromTheSecurityMaster_WithNothingTypedIn()
+    {
+        var sessions = Weekdays(new DateOnly(2016, 1, 4), 70);
+        await ImportAsync("PCG-PA", sessions, i => i == 50 ? 21.00m : 25m + 1.2m * (decimal)Math.Sin(i * 1.3));
+        await ImportAsync("PCG-PB", sessions, _ => 23m);
+        await using var app = await CreateAppAsync(UserPermission.ManageStrategies, securityMaster: SeedPreferredPair());
+        var definition = StrategyDefinitionExamples.PreferredPairRotationFromReferenceData();
+
+        async Task<StrategyBuilderBacktestResponse> RunAsync(StrategyBuilderCorporateActionSource source)
+        {
+            var response = await app.GetTestClient().PostAsJsonAsync(
+                $"{Base}/run-backtest",
+                new StrategyBuilderBacktestRequest(definition, sessions[0], sessions[^1], InitialCash: 25_000m, CorporateActions: source),
+                Json);
+            return (await response.Content.ReadFromJsonAsync<StrategyBuilderBacktestResponse>(Json))!;
+        }
+
+        var fromMaster = await RunAsync(StrategyBuilderCorporateActionSource.SecurityMaster);
+        var cashOnly = await RunAsync(StrategyBuilderCorporateActionSource.CashEventsOnly);
+
+        fromMaster.Error.Should().BeNull();
+        fromMaster.Validation.Instruments.Should().OnlyContain(card => card.Status == StrategyBuilderInstrumentStatus.Resolved);
+        fromMaster.Journal!.SelectMany(row => row.Events).Select(e => e.Action).Should().ContainInOrder(
+            ComposedStrategyAction.EstablishBase, ComposedStrategyAction.Enter);
+        fromMaster.Journal.First(row => row.Events.Any(e => e.Action == ComposedStrategyAction.Enter)).Series["spread"]
+            .Should().BeGreaterThan(0d, "leg A's yield, from its recorded dividends over a fallen price, is the higher one");
+        fromMaster.Summary!.CashEventIncome.Should().BeGreaterThan(0m, "the dividend with a February ex-date is on record");
+        fromMaster.Warnings.Should().Contain(w => w.StartsWith("Confirmed Security Master corporate actions were applied"));
+
+        cashOnly.Summary!.CashEventIncome.Should().Be(0m, "the request supplied no cash events and stored actions were switched off");
+        cashOnly.Summary.FillCount.Should().Be(fromMaster.Summary.FillCount, "the signals come from the same recorded dividends either way");
+    }
+
+    [Fact]
+    public async Task RunBacktest_CanRequireEveryInstrumentToBeInTheSecurityMaster()
+    {
+        var master = SeedPreferredPair();
+        await using var app = await CreateAppAsync(UserPermission.ManageStrategies, securityMaster: master);
+        var request = new StrategyBuilderBacktestRequest(
+            StrategyDefinitionExamples.MeanReversionDip("GHOST"), new DateOnly(2016, 1, 4), new DateOnly(2016, 3, 1), RequireSecurityMaster: true);
+
+        var response = await app.GetTestClient().PostAsJsonAsync($"{Base}/run-backtest", request, Json);
+        var result = await response.Content.ReadFromJsonAsync<StrategyBuilderBacktestResponse>(Json);
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        result!.Error.Should().Contain("GHOST").And.Contain("Security Master");
+    }
+
+    [Fact]
+    public async Task RunBacktest_RefusesCashEventsOnAdjustedPrices()
+    {
+        await using var app = await CreateAppAsync(UserPermission.ManageStrategies);
+        var request = new StrategyBuilderBacktestRequest(
+            StrategyDefinitionExamples.MeanReversionDip(), new DateOnly(2016, 1, 4), new DateOnly(2016, 3, 1),
+            CashEvents: [new("SPY", new DateOnly(2016, 2, 1), 1m)],
+            CorporateActions: StrategyBuilderCorporateActionSource.AdjustedPrices);
+
+        var response = await app.GetTestClient().PostAsJsonAsync($"{Base}/run-backtest", request, Json);
+        var result = await response.Content.ReadFromJsonAsync<StrategyBuilderBacktestResponse>(Json);
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        result!.Error.Should().Contain("adjusted prices");
+    }
+
+    /// <summary>Two preferred shares with terms and a year of quarterly dividends ending inside the test window.</summary>
+    private static FakeSecurityMaster SeedPreferredPair()
+    {
+        var master = new FakeSecurityMaster();
+        var a = master.Add("PCG-PA", classification: "Preferred", issuer: "Pacific Gas and Electric");
+        var b = master.Add("PCG-PB", classification: "Preferred", issuer: "Pacific Gas and Electric");
+        master.WithPreferredTerms(a, 6m, callable: new DateOnly(2030, 1, 1)).WithPreferredTerms(b, 5.5m);
+        foreach (var exDate in new DateOnly[] { new(2015, 2, 13), new(2015, 5, 15), new(2015, 8, 14), new(2015, 11, 13), new(2016, 2, 12) })
+        {
+            master.WithAction(a, CorporateActionEventTypes.Dividend, exDate, cashPerShare: 0.375m)
+                .WithAction(b, CorporateActionEventTypes.Dividend, exDate, cashPerShare: 0.34375m);
+        }
+
+        return master;
+    }
+
+    private async Task<WebApplication> CreateAppAsync(
+        UserPermission permissions, string tenant = "builder-test-tenant", FakeSecurityMaster? securityMaster = null)
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = Environments.Development });
         builder.WebHost.UseTestServer();
         builder.Services.AddSingleton(new StrategyDefinitionStore(_dataRoot));
         builder.Services.AddSingleton(new StrategyBuilderBacktestService(
-            _ => new BacktestEngine(NullLogger<BacktestEngine>.Instance, new StorageCatalogService(_dataRoot, new StorageOptions())),
-            _dataRoot));
+            _ => securityMaster is null
+                ? new BacktestEngine(NullLogger<BacktestEngine>.Instance, new StorageCatalogService(_dataRoot, new StorageOptions()))
+                : new BacktestEngine(
+                    NullLogger<BacktestEngine>.Instance,
+                    new StorageCatalogService(_dataRoot, new StorageOptions()),
+                    (ISecurityTradingParametersQueryService)securityMaster,
+                    securityIdentityQueryService: securityMaster,
+                    assetEventSource: new SecurityMasterBacktestAssetEventSource(securityMaster, securityMaster, securityMaster)),
+            _dataRoot,
+            new StrategyBuilderReferenceService(securityMaster)));
 
         var app = builder.Build();
         app.Use(async (context, next) =>

@@ -16,6 +16,7 @@ internal static class BuiltInStrategyVocabulary
         RegisterRolling(extensions);
         RegisterIndicators(extensions);
         RegisterFields(extensions);
+        RegisterReferenceFields(extensions);
         RegisterVariables(extensions);
     }
 
@@ -199,6 +200,30 @@ internal static class BuiltInStrategyVocabulary
             "weight", "Position value as a fraction of portfolio value.",
             (instrument, context) => instrument.Close is { } close && context.PortfolioValue > 0m
                 ? (double)(instrument.Position * close / context.PortfolioValue)
+                : null));
+    }
+
+    /// <summary>
+    /// Dividend fields read the instrument's reference data and use only distributions that had
+    /// gone ex by the day being evaluated, so a backtest cannot see a payment before the market did.
+    /// </summary>
+    private static void RegisterReferenceFields(StrategyExtensions extensions)
+    {
+        extensions.Register(new StrategyInstrumentField(
+            "last_dividend", "Most recent cash distribution per share that has gone ex; missing when none is on record.",
+            (instrument, context) => instrument.Reference.LastDistribution(context.Date) is { } last ? (double)last.AmountPerShare : null));
+        extensions.Register(new StrategyInstrumentField(
+            "days_since_ex_dividend", "Calendar days since the most recent ex-date; missing when none is on record.",
+            (instrument, context) => instrument.Reference.LastDistribution(context.Date) is { } last
+                ? context.Date.DayNumber - last.ExDate.DayNumber
+                : null));
+        extensions.Register(new StrategyInstrumentField(
+            "trailing_dividend", "Cash distributed per share over the year ending today; missing when none is on record yet.",
+            (instrument, context) => instrument.Reference.TrailingDistributions(context.Date) is { } total ? (double)total : null));
+        extensions.Register(new StrategyInstrumentField(
+            "dividend_yield", "Trailing-year distributions divided by the close, as a fraction.",
+            (instrument, context) => instrument.Reference.TrailingDistributions(context.Date) is { } total && instrument.Close is > 0m
+                ? (double)(total / instrument.Close.Value)
                 : null));
     }
 

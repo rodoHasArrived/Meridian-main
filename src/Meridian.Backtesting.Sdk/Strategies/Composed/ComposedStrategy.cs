@@ -91,12 +91,14 @@ public sealed class ComposedStrategy : BacktestStrategyBase, IBacktestOrderTermi
     /// <summary>Compiles <paramref name="definition"/> into a runnable strategy.</summary>
     /// <param name="definition">What to run.</param>
     /// <param name="extensions">Vocabulary the definition is written in; the built-in one when omitted.</param>
+    /// <param name="referenceData">Recorded instrument terms and dividend history the definition may read; none when omitted.</param>
     /// <exception cref="StrategyDefinitionException">The definition has errors.</exception>
-    public ComposedStrategy(StrategyDefinition definition, StrategyExtensions? extensions = null)
+    public ComposedStrategy(
+        StrategyDefinition definition, StrategyExtensions? extensions = null, StrategyReferenceData? referenceData = null)
     {
         ArgumentNullException.ThrowIfNull(definition);
         _definition = definition;
-        _compiled = CompiledStrategyDefinition.Compile(definition, extensions ?? StrategyExtensions.CreateDefault());
+        _compiled = CompiledStrategyDefinition.Compile(definition, extensions ?? StrategyExtensions.CreateDefault(), referenceData);
         if (_compiled.HasErrors)
             throw new StrategyDefinitionException(_compiled.Diagnostics);
 
