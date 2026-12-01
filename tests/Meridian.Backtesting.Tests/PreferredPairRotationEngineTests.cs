@@ -84,6 +84,43 @@ public sealed class PreferredPairRotationEngineTests : IDisposable
             .Should().ContainInOrder(ComposedStrategyAction.EstablishBase, ComposedStrategyAction.Enter, ComposedStrategyAction.Exit);
     }
 
+    [Fact]
+    public async Task RunAsync_CancellingAWorkingOrder_StopsItFillingOnLaterBars()
+    {
+        var sessions = Weekdays(new DateOnly(2016, 1, 4), 10);
+        await ImportAsync("PCG-PA", sessions, _ => 25m);
+        await ImportAsync("PCG-PB", sessions, _ => 23m);
+
+        // 2,000 shares against 5,000 a day at 10% participation needs four bars. The strategy
+        // cancels after the first partial fill, so the other 1,500 must never trade.
+        var result = await RunAsync(new CancelAfterFirstFillStrategy(), sessions);
+
+        result.Fills.Should().ContainSingle().Which.FilledQuantity.Should().Be(500);
+    }
+
+    private sealed class CancelAfterFirstFillStrategy : BacktestStrategyBase
+    {
+        private Guid? _orderId;
+        private bool _filled;
+
+        public override string Name => "cancel-after-first-fill";
+
+        public override void OnOrderFill(FillEvent fill, IBacktestContext ctx) => _filled = true;
+
+        public override void OnDayEnd(DateOnly date, IBacktestContext ctx)
+        {
+            if (_orderId is null)
+            {
+                _orderId = ctx.PlaceOrder(new OrderRequest(
+                    "PCG-PA", 2_000, OrderType.Market, TimeInForce: TimeInForce.GoodTilCancelled));
+            }
+            else if (_filled)
+            {
+                ctx.CancelOrder(_orderId.Value);
+            }
+        }
+    }
+
     private async Task<BacktestResult> RunAsync(IBacktestStrategy strategy, IReadOnlyList<DateOnly> sessions)
     {
         var request = new BacktestRequest(

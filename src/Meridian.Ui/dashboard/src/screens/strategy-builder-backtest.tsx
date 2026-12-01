@@ -1,5 +1,6 @@
-// Research backtest for the definition in the editor: run assumptions, then the summary, equity
-// curve, decisions and fills the service returns. Nothing here records a run.
+// Research backtest for the definition in the editor: run assumptions, then the summary, baseline
+// comparison, equity curve, attribution, trades, decisions, fills and data-quality findings the
+// service returns. Nothing here records a run.
 import { useId, useMemo } from "react";
 import { PlayCircle } from "lucide-react";
 import { ChartCard, EquityCurve } from "@/components/charts";
@@ -14,16 +15,24 @@ import { StatusBadge } from "@/design-system/status";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { LocalDateText } from "@/components/ui/local-date-text";
-import { formatQuantity } from "@/lib/format";
+import { formatCount, formatDecimal, formatQuantity, pluralizeCount } from "@/lib/format";
 import type { StrategyBuilderBacktestResponse, StrategyBuilderFill } from "@/types";
 import { RESEARCH_BACKTEST_NOTICE, SECURITY_MASTER_UNAVAILABLE_TITLE } from "@/screens/strategy-builder-screen.copy";
 import { AddButton, RowActions } from "@/screens/strategy-builder-fields";
 import type { BuilderCommand } from "@/screens/strategy-builder-screen.state";
 import {
+  BASELINE_EXPLANATION,
+  BASELINE_LABEL,
+  buildAttributionTiles,
   buildBacktestTiles,
+  buildBaselineComparison,
+  buildDataQualityRows,
   buildDecisionRows,
   buildEquityChart,
+  buildExitReasonRows,
   buildInstrumentStatusLines,
+  buildTradeRows,
+  buildTradeStatisticTiles,
   cashEventsAllowed,
   cashEventsDescription,
   CORPORATE_ACTION_OPTIONS,
@@ -31,10 +40,17 @@ import {
   formatAmount,
   formatPrice,
   formatSeriesValue,
+  formatShare,
+  formatTradeReturn,
   NOT_AVAILABLE,
+  splitBacktestWarnings,
   type BacktestForm,
+  type BaselineComparisonRow,
   type CashEventDraft,
+  type DataQualityRow,
   type DecisionRow,
+  type ExitReasonRow,
+  type TradeRow,
   type ValidationSummary
 } from "@/screens/strategy-builder-screen.view-model";
 
@@ -146,6 +162,81 @@ function BacktestResults({ result, stale }: { result: StrategyBuilderBacktestRes
   const fills = useMemo(() => (result.fills ?? []).map((fill, index) => ({ ...fill, id: `${fill.date}:${index}` })), [result.fills]);
   const instruments = useMemo(() => buildInstrumentStatusLines(result.validation), [result.validation]);
   const blockingFindings = result.validation.diagnostics.filter((diagnostic) => diagnostic.severity === "Error");
+  const warnings = useMemo(() => splitBacktestWarnings(result.warnings, result.dataQuality), [result.warnings, result.dataQuality]);
+  const comparison = useMemo(
+    () => (result.summary ? buildBaselineComparison(result.summary, result.baseline) : []),
+    [result.summary, result.baseline]
+  );
+  const attributionTiles = useMemo(() => buildAttributionTiles(result.attribution), [result.attribution]);
+  const tradeRows = useMemo(() => buildTradeRows(result.trades), [result.trades]);
+  const statistics = result.tradeStatistics ?? null;
+  const hasTradeStatistics = statistics !== null && statistics.closedTrades + statistics.unfinishedTrades > 0;
+  const statisticTiles = useMemo(() => buildTradeStatisticTiles(statistics), [statistics]);
+  const exitReasons = useMemo(() => buildExitReasonRows(statistics), [statistics]);
+  const dataQualityRows = useMemo(() => buildDataQualityRows(result.dataQuality), [result.dataQuality]);
+
+  const comparisonColumns = useMemo<DenseDataTableColumn<BaselineComparisonRow>[]>(() => [
+    { id: "metric", label: "Figure", rowHeader: true, render: (row) => row.label },
+    { id: "strategy", label: "Strategy", numeric: true, render: (row) => row.strategy },
+    { id: "baseline", label: BASELINE_LABEL, numeric: true, render: (row) => row.baseline },
+    { id: "difference", label: "Strategy less baseline", numeric: true, render: (row) => row.difference ?? NOT_AVAILABLE }
+  ], []);
+
+  const exitReasonColumns = useMemo<DenseDataTableColumn<ExitReasonRow>[]>(() => [
+    { id: "reason", label: "Exit reason", rowHeader: true, sortValue: (row) => row.reason, render: (row) => <code className="font-mono">{row.reason}</code> },
+    { id: "trades", label: "Closed trades", numeric: true, sortValue: (row) => row.trades, render: (row) => formatCount(row.trades) },
+    { id: "wins", label: "Wins", numeric: true, sortValue: (row) => row.wins, render: (row) => formatCount(row.wins) },
+    { id: "winRate", label: "Win rate", numeric: true, sortValue: (row) => row.winRate, render: (row) => formatShare(row.winRate) },
+    { id: "relativePnl", label: "Relative P&L", numeric: true, sortValue: (row) => row.relativePnl, render: (row) => formatDecimal(row.relativePnl, 2, { signed: true }) },
+    { id: "averageReturn", label: "Average return", numeric: true, sortValue: (row) => row.averageReturn, render: (row) => formatTradeReturn(row.averageReturn) }
+  ], []);
+
+  const tradeColumns = useMemo<DenseDataTableColumn<TradeRow>[]>(() => [
+    { id: "rule", label: "Rule", rowHeader: true, sortValue: (row) => row.rule, render: (row) => row.rule },
+    { id: "status", label: "Status", sortValue: (row) => row.status, render: (row) => <Badge variant={row.statusVariant}>{row.status}</Badge> },
+    { id: "entryDate", label: "Entry", sortValue: (row) => row.entryDate, render: (row) => <LocalDateText value={row.entryDate} /> },
+    { id: "exitDate", label: "Exit", sortValue: (row) => row.exitDate, render: (row) => <LocalDateText value={row.exitDate} fallback={NOT_AVAILABLE} /> },
+    { id: "exitReason", label: "Exit reason", sortValue: (row) => row.exitReason, render: (row) => (row.exitReason ? <code className="font-mono">{row.exitReason}</code> : NOT_AVAILABLE) },
+    { id: "holdingDays", label: "Holding days", numeric: true, sortValue: (row) => row.holdingDays, render: (row) => formatCount(row.holdingDays) },
+    { id: "notional", label: "Notional", numeric: true, sortValue: (row) => row.notional, render: (row) => formatAmount(row.notional) },
+    {
+      id: "relativePnl", label: "Relative P&L", numeric: true, sortValue: (row) => row.relativePnl,
+      render: (row) => (
+        <>
+          {formatDecimal(row.relativePnl, 2, { signed: true })}
+          {!row.final && row.relativePnl !== null ? <span className="ml-1 text-xs text-muted-foreground">(marked)</span> : null}
+        </>
+      )
+    },
+    { id: "return", label: "Return", numeric: true, sortValue: (row) => row.return, render: (row) => formatTradeReturn(row.return) },
+    { id: "commissions", label: "Commissions", numeric: true, sortValue: (row) => row.commissions, render: (row) => formatAmount(row.commissions) },
+    {
+      id: "legs", label: "Legs",
+      render: (row) => (row.legs.length === 0 ? NOT_AVAILABLE : (
+        <ul className="space-y-0.5">
+          {row.legs.map((leg) => (
+            <li key={leg.id} className="whitespace-nowrap">
+              <code className="font-mono">{leg.instrument}</code> {leg.side} · entry {leg.entryQuantity} / exit {leg.exitQuantity}
+            </li>
+          ))}
+        </ul>
+      ))
+    }
+  ], []);
+
+  const dataQualityColumns = useMemo<DenseDataTableColumn<DataQualityRow>[]>(() => [
+    { id: "instrument", label: "Instrument", rowHeader: true, sortValue: (row) => row.instrument, render: (row) => <code className="font-mono">{row.instrument}</code> },
+    { id: "coverage", label: "Coverage", numeric: true, sortValue: (row) => row.coverage, render: (row) => formatShare(row.coverage) },
+    { id: "printedDays", label: "Days with a bar", numeric: true, sortValue: (row) => row.printedDays, render: (row) => `${formatCount(row.printedDays)} of ${formatCount(row.tradingDays)}` },
+    { id: "carriedForwardDays", label: "Carried forward", numeric: true, sortValue: (row) => row.carriedForwardDays, render: (row) => formatCount(row.carriedForwardDays) },
+    { id: "staleDays", label: "Stale", numeric: true, sortValue: (row) => row.staleDays, render: (row) => formatCount(row.staleDays) },
+    { id: "daysBeforeFirstBar", label: "Before first bar", numeric: true, sortValue: (row) => row.daysBeforeFirstBar, render: (row) => formatCount(row.daysBeforeFirstBar) },
+    { id: "zeroVolumeDays", label: "Zero volume", numeric: true, sortValue: (row) => row.zeroVolumeDays, render: (row) => formatCount(row.zeroVolumeDays) },
+    { id: "firstBar", label: "First bar", sortValue: (row) => row.firstBar, render: (row) => <LocalDateText value={row.firstBar} fallback={NOT_AVAILABLE} /> },
+    { id: "lastBar", label: "Last bar", sortValue: (row) => row.lastBar, render: (row) => <LocalDateText value={row.lastBar} fallback={NOT_AVAILABLE} /> },
+    { id: "wholeCentCloseShare", label: "Whole-cent closes", numeric: true, sortValue: (row) => row.wholeCentCloseShare, render: (row) => formatShare(row.wholeCentCloseShare) },
+    { id: "suspectAdjustedYears", label: "Years that look adjusted", render: (row) => row.suspectAdjustedYears || "None" }
+  ], []);
 
   const decisionColumns = useMemo<DenseDataTableColumn<DecisionRow>[]>(() => [
     { id: "date", label: "Date", rowHeader: true, sortValue: (row) => row.date, render: (row) => <LocalDateText value={row.date} /> },
@@ -207,11 +298,21 @@ function BacktestResults({ result, stale }: { result: StrategyBuilderBacktestRes
           </ul>
         </section>
       ) : null}
-      {(result.warnings ?? []).length > 0 ? (
+      {warnings.dataQuality.length > 0 ? (
+        <section aria-label="Data quality warnings" className="rounded-[2px] border border-warning/60 border-l-[3px] border-l-warning bg-warning/10 px-3.5 py-3">
+          <h4 className="text-sm font-semibold text-foreground">
+            {pluralizeCount(warnings.dataQuality.length, "data quality finding")} to weigh before trusting this result
+          </h4>
+          <ul className="mt-1 list-disc space-y-0.5 pl-5 text-sm leading-5 text-foreground">
+            {warnings.dataQuality.map((warning, index) => <li key={`${index}-${warning}`}>{warning}</li>)}
+          </ul>
+        </section>
+      ) : null}
+      {warnings.other.length > 0 ? (
         <section aria-label="Backtest warnings" className="rounded-[2px] border border-border border-l-[3px] border-l-warning bg-warning/10 px-3.5 py-3">
           <h4 className="text-sm font-semibold text-foreground">What was applied, and what limits how far this result can be trusted</h4>
           <ul className="mt-1 list-disc space-y-0.5 pl-5 text-sm leading-5 text-foreground">
-            {(result.warnings ?? []).map((warning, index) => <li key={`${index}-${warning}`}>{warning}</li>)}
+            {warnings.other.map((warning, index) => <li key={`${index}-${warning}`}>{warning}</li>)}
           </ul>
         </section>
       ) : null}
@@ -228,21 +329,88 @@ function BacktestResults({ result, stale }: { result: StrategyBuilderBacktestRes
             drawdown to peak equity.
           </p>
 
+          {comparison.length > 0 ? (
+            <section aria-label="Strategy and baseline" className="min-w-0 space-y-2">
+              <h4 className="text-sm font-semibold text-foreground">Strategy and baseline</h4>
+              <p className="text-xs leading-5 text-muted-foreground">{BASELINE_EXPLANATION}</p>
+              <DenseDataTable ariaLabel="Strategy and baseline figures" columns={comparisonColumns} rows={comparison} getRowId={(row) => row.id}
+                emptyText="No baseline was run." />
+            </section>
+          ) : null}
+
           {chart ? (
-            <ChartCard title="Equity curve" subtitle="Portfolio value at each day's close" height={260}>
+            <ChartCard
+              title="Equity curve"
+              subtitle={chart.baselinePoints
+                ? "Portfolio value at each day's close, with the baseline: the same strategy without its trade rules"
+                : "Portfolio value at each day's close"}
+              height={chart.baselinePoints ? 290 : 260}
+            >
               <EquityCurve
                 ariaLabel="Backtest equity curve"
                 ariaDescription={chart.description}
                 accessibleData={chart.accessibleData}
-                series={[{ label: "Equity", color: "var(--chart-equity, #2E7655)", points: chart.points }]}
+                series={[
+                  { label: chart.baselinePoints ? "Strategy" : "Equity", color: "var(--chart-equity, #2E7655)", points: chart.points },
+                  ...(chart.baselinePoints
+                    ? [{ label: `${BASELINE_LABEL} (without trade rules)`, color: "var(--chart-axis, #606870)", points: chart.baselinePoints, dashed: true, area: false }]
+                    : [])
+                ]}
                 labels={chart.labels}
                 valueFmt={formatAmount}
-                showLegend={false}
+                showLegend={chart.baselinePoints !== null}
               />
             </ChartCard>
           ) : (
             <p className="text-sm text-muted-foreground">There are too few days to draw an equity curve.</p>
           )}
+
+          {attributionTiles.length > 0 ? (
+            <section aria-label="Attribution" className="min-w-0 space-y-2">
+              <h4 className="text-sm font-semibold text-foreground">Where the result came from</h4>
+              <div className="grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(11rem,1fr))]">
+                {attributionTiles.map((tile) => (
+                  <MetricTile key={tile.id} label={tile.label} value={tile.value} tone={tile.tone} delta={tile.context} trend="flat"
+                    ariaLabel={tile.context ? `${tile.label}: ${tile.value}, ${tile.context}` : `${tile.label}: ${tile.value}`} />
+                ))}
+              </div>
+              <p className="text-xs leading-5 text-muted-foreground">
+                Rule contribution is net P&amp;L less the baseline's net P&amp;L: what the trade rules added or cost. Closed-trade P&amp;L sums each
+                closed trade's gain or loss against not having traded, and need not equal it: trades shift positions, which changes later
+                income and price exposure.
+              </p>
+            </section>
+          ) : null}
+
+          {hasTradeStatistics ? (
+            <section aria-label="Trade statistics" className="min-w-0 space-y-2">
+              <h4 className="text-sm font-semibold text-foreground">Trade statistics</h4>
+              <div className="grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(11rem,1fr))]">
+                {statisticTiles.map((tile) => (
+                  <MetricTile key={tile.id} label={tile.label} value={tile.value} tone={tile.tone} ariaLabel={`${tile.label}: ${tile.value}`} />
+                ))}
+              </div>
+              <p className="text-xs leading-5 text-muted-foreground">
+                Statistics cover closed trades only; trades still open or exiting when the run ended are counted as unfinished. Returns are
+                relative P&amp;L as a fraction of the trade's notional, and a win is a closed trade that beat not having traded.
+              </p>
+              <DenseDataTable ariaLabel="Closed trades by exit reason" columns={exitReasonColumns} rows={exitReasons} getRowId={(row) => row.id}
+                emptyText="No trades closed in this period." />
+            </section>
+          ) : null}
+
+          {Array.isArray(result.trades) ? (
+            <section aria-label="Trades" className="min-w-0 space-y-2">
+              <h4 className="text-sm font-semibold text-foreground">Trades</h4>
+              <p className="text-xs leading-5 text-muted-foreground">
+                Every trade the rules opened, in entry order. Relative P&amp;L is the gain or loss against not having traded, after
+                commissions and without dividends received or forgone; for a trade still open or exiting it is marked at the latest close.
+                Legs show shares filled on entry and shares filled reversing the leg.
+              </p>
+              <DenseDataTable ariaLabel="Backtest trades" columns={tradeColumns} rows={tradeRows} getRowId={(row) => row.id}
+                emptyText="The rules opened no trades in this period." />
+            </section>
+          ) : null}
 
           <section aria-label="Decisions" className="min-w-0 space-y-2">
             <h4 className="text-sm font-semibold text-foreground">Decisions</h4>
@@ -259,6 +427,19 @@ function BacktestResults({ result, stale }: { result: StrategyBuilderBacktestRes
               emptyText="No orders were filled in this period." />
           </section>
         </>
+      ) : null}
+
+      {result.dataQuality && dataQualityRows.length > 0 ? (
+        <section aria-label="Data quality" className="min-w-0 space-y-2">
+          <h4 className="text-sm font-semibold text-foreground">Data quality by instrument</h4>
+          <p className="text-xs leading-5 text-muted-foreground">
+            {pluralizeCount(result.dataQuality.tradingDays, "trading day")} in the run; on {formatCount(result.dataQuality.daysWithCarriedPrice)} of
+            them at least one instrument's price was carried forward. Coverage is days with a bar as a share of trading days. A low share of
+            whole-cent closes suggests back-adjusted prices rather than prices as traded.
+          </p>
+          <DenseDataTable ariaLabel="Data quality by instrument" columns={dataQualityColumns} rows={dataQualityRows} getRowId={(row) => row.id}
+            emptyText="No instruments were reported." />
+        </section>
       ) : null}
     </div>
   );

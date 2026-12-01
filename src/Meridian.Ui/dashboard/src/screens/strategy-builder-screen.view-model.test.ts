@@ -4,10 +4,17 @@ import type { SecurityMasterEntry, StrategyBuilderCatalog, StrategyBuilderValida
 import {
   addMapEntry,
   appendDefinitionItem,
+  buildAttributionTiles,
   buildBacktestRequest,
   buildBacktestTiles,
+  buildBaselineComparison,
+  buildDataQualityRows,
   buildDecisionRows,
   buildEquityChart,
+  buildExitReasonRows,
+  buildTradeRows,
+  buildTradeStatisticTiles,
+  splitBacktestWarnings,
   buildInstrumentCards,
   buildInstrumentStatusLines,
   buildSecuritySearchOptions,
@@ -564,6 +571,144 @@ describe("backtest results", () => {
     expect(long?.points).toHaveLength(500);
     expect(long?.accessibleData.rows.length).toBeLessThanOrEqual(61);
     expect(long?.accessibleData.rows.at(-1)?.[0]).toBe("day-499");
+  });
+
+  it("adds the baseline to the equity chart only when every drawn day has one", () => {
+    const without = buildEquityChart([{ date: "2024-01-02", equity: 100000 }, { date: "2024-01-03", equity: 99000, baselineEquity: null }]);
+    expect(without?.baselinePoints).toBeNull();
+    expect(without?.accessibleData.columns).toEqual(["Date", "Equity"]);
+
+    const partial = buildEquityChart([{ date: "2024-01-02", equity: 100000, baselineEquity: 100000 }, { date: "2024-01-03", equity: 99000 }]);
+    expect(partial?.baselinePoints).toBeNull();
+
+    const chart = buildEquityChart([
+      { date: "2024-01-02", equity: 100000, baselineEquity: 100000 },
+      { date: "2024-01-03", equity: 99000, baselineEquity: 100250 },
+      { date: "2024-01-04", equity: 101500, baselineEquity: 100500 }
+    ]);
+    expect(chart?.points).toEqual([100000, 99000, 101500]);
+    expect(chart?.baselinePoints).toEqual([100000, 100250, 100500]);
+    expect(chart?.description).toContain("Baseline from 100,000.00 to 100,500.00.");
+    expect(chart?.accessibleData.columns).toEqual(["Date", "Equity", "Baseline"]);
+    expect(chart?.accessibleData.rows[1]).toEqual(["2024-01-03", "99,000.00", "100,250.00"]);
+  });
+
+  it("sets the strategy's figures beside the baseline's with the difference", () => {
+    const summary = {
+      initialCapital: 100000, finalEquity: 112000, netPnl: 12000, totalReturn: 0.12, annualizedReturn: 0.25,
+      sharpeRatio: 1.4, maxDrawdownPercent: 0.08, totalTrades: 3, winRate: 0.5, totalCommissions: 40,
+      cashEventIncome: 300, fillCount: 12, tradingDays: 120
+    };
+    const baseline = { ...summary, finalEquity: 105000, netPnl: 5000, totalReturn: 0.05, annualizedReturn: 0.1, sharpeRatio: null, maxDrawdownPercent: 0.11, totalCommissions: 10, cashEventIncome: 450, fillCount: 2 };
+    expect(buildBaselineComparison(summary, null)).toEqual([]);
+    expect(buildBaselineComparison(summary, undefined)).toEqual([]);
+    const rows = buildBaselineComparison(summary, baseline);
+    const row = (id: string) => rows.find((entry) => entry.id === id);
+    expect(row("net-pnl")).toMatchObject({ strategy: "+12,000.00", baseline: "+5,000.00", difference: "+7,000.00" });
+    expect(row("total-return")).toMatchObject({ strategy: "+12.00%", baseline: "+5.00%", difference: "+7.00 pts" });
+    expect(row("max-drawdown")).toMatchObject({ strategy: "8.00%", baseline: "11.00%", difference: "-3.00 pts" });
+    expect(row("sharpe")).toMatchObject({ strategy: "1.40", baseline: "Not available", difference: "Not available" });
+    expect(row("cash-event-income")).toMatchObject({ strategy: "300.00", baseline: "450.00", difference: "-150.00" });
+    expect(row("fills")).toMatchObject({ strategy: "12", baseline: "2", difference: null });
+  });
+
+  it("builds attribution tiles with the baseline's income and commissions as context", () => {
+    expect(buildAttributionTiles(null)).toEqual([]);
+    const tiles = buildAttributionTiles({
+      netPnl: 12000, baselineNetPnl: 5000, ruleContribution: 7000, closedTradePnl: -6400.5,
+      cashEventIncome: 300, baselineCashEventIncome: 450, commissions: 40, baselineCommissions: 10
+    });
+    const tile = (id: string) => tiles.find((entry) => entry.id === id);
+    expect(tiles.map((entry) => entry.id)).toEqual(["net-pnl", "baseline-net-pnl", "rule-contribution", "closed-trade-pnl", "cash-event-income", "commissions"]);
+    expect(tile("rule-contribution")).toMatchObject({ value: "+7,000.00", tone: "success" });
+    expect(tile("closed-trade-pnl")).toMatchObject({ value: "-6,400.50", tone: "danger" });
+    expect(tile("cash-event-income")).toMatchObject({ value: "300.00", context: "Baseline 450.00" });
+    expect(tile("commissions")).toMatchObject({ value: "40.00", context: "Baseline 10.00" });
+  });
+
+  it("formats trade statistics and the exit-reason breakdown, leaving missing figures unavailable", () => {
+    expect(buildTradeStatisticTiles(null)).toEqual([]);
+    expect(buildExitReasonRows(undefined)).toEqual([]);
+    const statistics = {
+      closedTrades: 4, unfinishedTrades: 1, wins: 3, winRate: 0.75, totalRelativePnl: 820.5, averageReturn: 0.0123, medianReturn: 0.01,
+      bestReturn: 0.045, worstReturn: -0.021, averageHoldingDays: 7.25, totalCommissions: 16,
+      byExitReason: [
+        { reason: "reverted", trades: 3, wins: 3, relativePnl: 1000, averageReturn: 0.02 },
+        { reason: "", trades: 1, wins: 0, relativePnl: -179.5, averageReturn: null }
+      ]
+    };
+    const tiles = buildTradeStatisticTiles(statistics);
+    const value = (id: string) => tiles.find((tile) => tile.id === id)?.value;
+    expect(value("closed-trades")).toBe("4");
+    expect(value("unfinished-trades")).toBe("1");
+    expect(value("win-rate")).toBe("75.00%");
+    expect(value("average-return")).toBe("+1.23%");
+    expect(value("median-return")).toBe("+1.00%");
+    expect(value("best-return")).toBe("+4.50%");
+    expect(value("worst-return")).toBe("-2.10%");
+    expect(value("average-holding-days")).toBe("7.3");
+    expect(tiles.find((tile) => tile.id === "worst-return")?.tone).toBe("danger");
+
+    const empty = buildTradeStatisticTiles({ ...statistics, winRate: null, averageReturn: null, medianReturn: null, bestReturn: null, worstReturn: null, averageHoldingDays: null });
+    expect(empty.find((tile) => tile.id === "win-rate")?.value).toBe("Not available");
+    expect(empty.find((tile) => tile.id === "average-holding-days")?.value).toBe("Not available");
+    expect(empty.find((tile) => tile.id === "best-return")?.tone).toBe("neutral");
+
+    const reasons = buildExitReasonRows(statistics);
+    expect(reasons[0]).toMatchObject({ reason: "reverted", trades: 3, wins: 3, winRate: 1, relativePnl: 1000, averageReturn: 0.02 });
+    expect(reasons[1]).toMatchObject({ reason: "No reason recorded", winRate: 0, averageReturn: null });
+  });
+
+  it("builds trade rows with legs, and derives a missing return from P&L over notional", () => {
+    expect(buildTradeRows(null)).toEqual([]);
+    const leg = { instrument: "A", symbol: "AAA", side: "Sell" as const, entryQuantity: 1200, entryNotional: 30000, exitQuantity: 1200, exitNotional: 29500, commission: 12 };
+    const rows = buildTradeRows([
+      {
+        rule: "rotate", status: "Closed", entryDate: "2024-01-03", exitDate: "2024-01-12", exitReason: "reverted", closedDate: "2024-01-15",
+        holdingDays: 7, notional: 30000, relativePnl: 450, commissions: 24, return: 0.015,
+        legs: [leg, { ...leg, instrument: "BBB", symbol: "BBB", side: "Buy", entryQuantity: 950, exitQuantity: 900 }]
+      },
+      {
+        rule: "rotate", status: "Exiting", entryDate: "2024-02-01", exitDate: "2024-02-09", exitReason: "stop", closedDate: null,
+        holdingDays: 6, notional: 20000, relativePnl: -500, commissions: 10, legs: [leg]
+      },
+      {
+        rule: "rotate", status: "Open", entryDate: "2024-03-01", exitDate: null, exitReason: null, closedDate: null,
+        holdingDays: null, notional: 0, relativePnl: null, commissions: 5, legs: []
+      }
+    ]);
+    expect(rows[0]).toMatchObject({ rule: "rotate", status: "Closed", final: true, exitReason: "reverted", holdingDays: 7, relativePnl: 450, return: 0.015 });
+    expect(rows[0].legs).toEqual([
+      { id: "0:A", instrument: "A · AAA", side: "Sell", entryQuantity: "1,200", exitQuantity: "1,200" },
+      { id: "1:BBB", instrument: "BBB", side: "Buy", entryQuantity: "950", exitQuantity: "900" }
+    ]);
+    expect(rows[1]).toMatchObject({ status: "Exiting", final: false, return: -0.025 });
+    expect(rows[2]).toMatchObject({ status: "Open", final: false, exitDate: null, exitReason: null, holdingDays: null, relativePnl: null, return: null, legs: [] });
+    expect(new Set(rows.map((row) => row.id)).size).toBe(3);
+  });
+
+  it("builds per-instrument data quality rows and shows data-quality warnings once", () => {
+    expect(buildDataQualityRows(null)).toEqual([]);
+    const report = {
+      tradingDays: 250, daysWithCarriedPrice: 5,
+      instruments: [
+        { instrument: "A", symbol: "AAA", tradingDays: 250, printedDays: 245, carriedForwardDays: 3, staleDays: 1, daysBeforeFirstBar: 1,
+          zeroVolumeDays: 2, firstBar: "2024-01-03", lastBar: "2024-12-31", wholeCentCloseShare: 0.42, suspectAdjustedYears: [2019, 2020] },
+        { instrument: "B", symbol: "BBB", tradingDays: 0, printedDays: 0, carriedForwardDays: 0, staleDays: 0, daysBeforeFirstBar: 0,
+          zeroVolumeDays: 0, firstBar: null, lastBar: null, wholeCentCloseShare: null, suspectAdjustedYears: [] }
+      ],
+      warnings: ["AAA looks back-adjusted in 2019 and 2020.", "AAA looks back-adjusted in 2019 and 2020."]
+    };
+    const rows = buildDataQualityRows(report);
+    expect(rows[0]).toMatchObject({ instrument: "A · AAA", coverage: 0.98, carriedForwardDays: 3, staleDays: 1, suspectAdjustedYears: "2019, 2020" });
+    expect(rows[1]).toMatchObject({ instrument: "B · BBB", coverage: null, firstBar: null, wholeCentCloseShare: null, suspectAdjustedYears: "" });
+
+    expect(splitBacktestWarnings(["Applied 2 dividends.", "AAA looks back-adjusted in 2019 and 2020."], report)).toEqual({
+      dataQuality: ["AAA looks back-adjusted in 2019 and 2020."],
+      other: ["Applied 2 dividends."]
+    });
+    expect(splitBacktestWarnings(["Applied 2 dividends."], null)).toEqual({ dataQuality: [], other: ["Applied 2 dividends."] });
+    expect(splitBacktestWarnings(null, undefined)).toEqual({ dataQuality: [], other: [] });
   });
 });
 

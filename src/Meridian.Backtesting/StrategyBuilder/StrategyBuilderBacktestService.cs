@@ -152,8 +152,64 @@ public sealed class StrategyBuilderBacktestService(
             _ => "Confirmed Security Master corporate actions were applied to positions and cash, on unadjusted prices."
         });
 
+        var summary = Summarise(result, strategy.Journal.Count);
+        var dataQuality = strategy.DataQuality;
+        warnings.AddRange(dataQuality.Warnings);
+
+        // The baseline answers "what did the rules add?": the same definition with its trade
+        // rules switched off, over the same window with the same costs.
+        StrategyBuilderBacktestSummary? baselineSummary = null;
+        StrategyBuilderAttribution? attribution = null;
+        Dictionary<DateOnly, decimal>? baselineEquity = null;
+        var trades = strategy.Trades;
+        var statistics = ComposedTradeStatistics.From(trades);
+        if (request.Definition.Rules.Count > 0)
+        {
+            try
+            {
+                var baselineStrategy = new ComposedStrategy(request.Definition with { Rules = [] }, referenceData: reference.Data);
+                var baseline = await engineFactory(engineRequest).RunAsync(engineRequest, baselineStrategy, ct: ct).ConfigureAwait(false);
+                baselineSummary = Summarise(baseline, baselineStrategy.Journal.Count);
+                baselineEquity = baseline.Snapshots.GroupBy(snapshot => snapshot.Date).ToDictionary(group => group.Key, group => group.Last().TotalEquity);
+                attribution = new StrategyBuilderAttribution(
+                    summary.NetPnl,
+                    baselineSummary.NetPnl,
+                    summary.NetPnl - baselineSummary.NetPnl,
+                    statistics.TotalRelativePnl,
+                    summary.CashEventIncome,
+                    baselineSummary.CashEventIncome,
+                    summary.TotalCommissions,
+                    baselineSummary.TotalCommissions);
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or InvalidDataException or IOException or NotSupportedException or StrategyDefinitionException)
+            {
+                warnings.Add($"The baseline run (trade rules switched off) could not be completed, so no attribution is available: {ex.Message}");
+            }
+        }
+
+        return new StrategyBuilderBacktestResponse(
+            validation,
+            summary,
+            [.. result.Snapshots.Select(snapshot => new StrategyBuilderEquityPoint(
+                snapshot.Date,
+                snapshot.TotalEquity,
+                baselineEquity is not null && baselineEquity.TryGetValue(snapshot.Date, out var value) ? value : null))],
+            [.. result.Fills.Take(MaxReturnedFills).Select(fill => new StrategyBuilderFill(
+                DateOnly.FromDateTime(fill.FilledAt.UtcDateTime), fill.Symbol, fill.FilledQuantity, fill.FillPrice, fill.Commission))],
+            [.. strategy.Journal.Where(row => row.Events.Count > 0)],
+            [.. request.Definition.Series.Select(series => series.Name)],
+            warnings,
+            Baseline: baselineSummary,
+            Attribution: attribution,
+            Trades: trades,
+            TradeStatistics: statistics,
+            DataQuality: dataQuality);
+    }
+
+    private static StrategyBuilderBacktestSummary Summarise(BacktestResult result, int tradingDays)
+    {
         var metrics = result.Metrics;
-        var summary = new StrategyBuilderBacktestSummary(
+        return new StrategyBuilderBacktestSummary(
             metrics.InitialCapital,
             metrics.FinalEquity,
             metrics.NetPnl,
@@ -166,17 +222,7 @@ public sealed class StrategyBuilderBacktestService(
             metrics.TotalCommissions,
             result.CashFlows.OfType<AssetEventCashFlow>().Sum(flow => flow.Amount),
             result.Fills.Count,
-            strategy.Journal.Count);
-
-        return new StrategyBuilderBacktestResponse(
-            validation,
-            summary,
-            [.. result.Snapshots.Select(snapshot => new StrategyBuilderEquityPoint(snapshot.Date, snapshot.TotalEquity))],
-            [.. result.Fills.Take(MaxReturnedFills).Select(fill => new StrategyBuilderFill(
-                DateOnly.FromDateTime(fill.FilledAt.UtcDateTime), fill.Symbol, fill.FilledQuantity, fill.FillPrice, fill.Commission))],
-            [.. strategy.Journal.Where(row => row.Events.Count > 0)],
-            [.. request.Definition.Series.Select(series => series.Name)],
-            warnings);
+            tradingDays);
     }
 
     private static string? RequestError(StrategyBuilderBacktestRequest request)
