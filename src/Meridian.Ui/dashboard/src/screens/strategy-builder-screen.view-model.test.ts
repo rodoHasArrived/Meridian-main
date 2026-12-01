@@ -273,7 +273,7 @@ describe("normalizing and JSON", () => {
 
   it("drops properties the server would reject and says which", () => {
     const parsed = normalizeDefinition({ name: "X", revision: "abc", series: [{ name: "s", expression: "1", note: "n" }], data: { extra: 1 } });
-    expect(parsed).toMatchObject({ ok: true, ignored: ["revision", "series[0].note", "data.extra"] });
+    expect(parsed).toMatchObject({ ok: true, ignored: ["revision", "data.extra", "series[0].note"] });
     expect(parsed.ok === true && Object.keys(parsed.definition.series[0])).toEqual(["name", "expression"]);
     expect(parsed.ok === true && "revision" in parsed.definition).toBe(false);
   });
@@ -292,8 +292,8 @@ describe("normalizing and JSON", () => {
       ok: false,
       errors: [
         "name must be text.",
-        "series must be a list.",
         "parameters.window must be a number.",
+        "series must be a list.",
         "rules[0].legs[0].side must be one of Buy, Sell.",
         "rules[0].entryOrder.type must be one of Market, Limit.",
         "maxOpenTrades must be a number."

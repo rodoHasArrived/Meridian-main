@@ -3676,6 +3676,38 @@ The private-capital retained source and election-calendar companion formats are 
 See `DIA-BROWSER-WORKSTATION` and `DIA-PAPER-SESSION-REPLAY` in
 `docs/source/data/diagram-index.yml`.
 
+## Strategy Builder
+
+`/strategy/builder` (`src/screens/strategy-builder-screen.tsx`, nav label `Builder` under `Strategy`)
+edits a strategy definition as data and is a sibling of the Strategy Designer. It talks only to the
+`/api/workstation/strategy/builder/*` routes through `STRATEGY_BUILDER_API_ENDPOINTS` and
+`src/lib/api/strategy-builder.api.ts`; the wire types are in `src/types/strategy-builder.types.ts`.
+
+- **Editor.** One section per part of the model (basics, instruments, parameters, series, base
+  allocations, trade rules, rebalances, halts). Every control is addressed by the path the validator
+  reports (`rules[0].exits[1].when`), so edits and findings share one addressing scheme.
+- **Validation.** Each change is checked after a 400 ms pause; only the newest response is applied.
+  A finding renders beside the field its path addresses, or on the nearest enclosing row or list
+  when that field does not exist; findings with no location are listed in the summary. A result for
+  an older version of the definition stays visible but never counts as runnable.
+- **Vocabulary.** The catalog is searchable and grouped; choosing an entry inserts it at the cursor
+  of the expression field last worked in.
+- **Saved definitions.** Save sends the revision the definition was opened at. A 409 is shown as a
+  conflict with a reload choice and never retried without it; Save as creates under a new identifier
+  and never sends a revision. A definition imported from a file is detached from whatever was open.
+- **JSON view.** The definition can be edited as text; unknown properties are dropped and named
+  before applying, because the service rejects them.
+- **Research backtest.** Run is available only for a runnable, checked definition. The service
+  answers 400 with the ordinary response shape when it declines a run; that body is rendered, not
+  treated as a transport failure. `totalReturn`, `annualizedReturn`, `maxDrawdownPercent` and
+  `winRate` are fractions and are shown through `formatRatioAsPercent`. The response carries no
+  currency, so amounts are grouped decimals without a symbol. The run records nothing and grants no
+  authority to trade.
+
+Pure logic is in `strategy-builder-screen.view-model.ts`; state and requests are in
+`strategy-builder-screen.state.ts`. There are no development fixtures for these routes, so the
+screen needs a running host.
+
 ## Vanilla interest-rate swap preview
 
 `previewVanillaInterestRateSwap` in `src/lib/api/contractual-cash-flow.api.ts` calls the existing

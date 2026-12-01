@@ -68,14 +68,14 @@ export function StrategyBuilderScreen() {
           onOpen={builder.openSaved} onDelete={builder.removeSaved} />
       </div>
 
-      <ValidationSummaryPanel builder={builder} counts={counts} />
+      <ValidationSummaryPanel builder={builder} counts={counts} listAll={jsonView} />
 
       <div className="flex flex-wrap items-start justify-between gap-3">
         <Button type="button" variant={jsonView ? "secondary" : "outline"} aria-pressed={jsonView} onClick={() => setJsonView((value) => !value)}>
           <Braces className="h-4 w-4" aria-hidden="true" />
           <span className="ml-1.5">{jsonView ? "Back to the form" : "Edit as JSON"}</span>
         </Button>
-        <DefinitionFileActions definition={builder.definition} dirty={builder.dirty} onImport={builder.applyDefinition} />
+        <DefinitionFileActions definition={builder.definition} dirty={builder.dirty} onImport={builder.importDefinition} />
       </div>
 
       {jsonView ? (
@@ -141,9 +141,19 @@ function CommandFeedback({ builder }: { builder: StrategyBuilderState }) {
   );
 }
 
-function ValidationSummaryPanel({ builder, counts }: { builder: StrategyBuilderState; counts: ReturnType<typeof countDiagnosticsBySection> }) {
+/**
+ * The runnable / errors / warnings summary. In the form, findings sit beside their fields and only
+ * those with no field are listed here; in the JSON view there are no fields, so all are listed.
+ */
+function ValidationSummaryPanel({ builder, counts, listAll }: {
+  builder: StrategyBuilderState;
+  counts: ReturnType<typeof countDiagnosticsBySection>;
+  listAll: boolean;
+}) {
   const { summary, diagnostics } = builder;
-  const flagged = BUILDER_SECTIONS.filter((section) => counts[section.id].errors + counts[section.id].warnings > 0);
+  const flagged = listAll ? [] : BUILDER_SECTIONS.filter((section) => counts[section.id].errors + counts[section.id].warnings > 0);
+  const placed = listAll ? Object.values(diagnostics.byPath).flat() : [];
+  const listed = [...diagnostics.unmapped, ...placed];
   return (
     <section aria-label="Validation" className="min-w-0 rounded-[var(--radius-card)] border border-border bg-card p-4" data-testid="strategy-builder-validation">
       <div role="status" aria-live="polite" aria-atomic="true" className="flex flex-wrap items-center gap-2">
@@ -170,11 +180,11 @@ function ValidationSummaryPanel({ builder, counts }: { builder: StrategyBuilderS
           })}
         </nav>
       ) : null}
-      {diagnostics.unmapped.length > 0 ? (
+      {listed.length > 0 ? (
         <div className="mt-3">
-          <h3 className="text-xs font-semibold text-muted-foreground">Findings about the definition as a whole</h3>
+          <h3 className="text-xs font-semibold text-muted-foreground">{listAll ? "Findings" : "Findings about the definition as a whole"}</h3>
           <ul className="mt-1 space-y-0.5 text-sm leading-5">
-            {diagnostics.unmapped.map((finding, index) => (
+            {listed.map((finding, index) => (
               <li key={`${index}-${finding.message}`} className={finding.severity === "Error" ? "text-danger" : "text-warning"}>
                 <span className="font-semibold">{finding.severity === "Error" ? "Error: " : "Warning: "}</span>
                 {finding.path ? <code className="font-mono">{finding.path}: </code> : null}

@@ -364,7 +364,7 @@ export function RowList({ path, title, description, addLabel, onAdd, empty, chil
 }) {
   const headingId = useId();
   return (
-    <section aria-labelledby={headingId} className="min-w-0 space-y-2" id={fieldDomId(path)}>
+    <div role="group" aria-labelledby={headingId} className="min-w-0 space-y-2" id={fieldDomId(path)}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
           <h4 id={headingId} className="text-sm font-semibold text-foreground">{title}</h4>
@@ -374,7 +374,7 @@ export function RowList({ path, title, description, addLabel, onAdd, empty, chil
       </div>
       <FieldDiagnostics path={path} />
       {children.length === 0 ? <p className="text-sm text-muted-foreground">{empty}</p> : <div className="space-y-2">{children}</div>}
-    </section>
+    </div>
   );
 }
 
@@ -382,9 +382,9 @@ export function RowList({ path, title, description, addLabel, onAdd, empty, chil
 export function Row({ path, actions, children, className }: { path: string; actions: ReactNode; children: ReactNode; className?: string }) {
   return (
     <div className="rounded-[var(--radius-card)] border border-border/70 bg-secondary/15 p-3" id={fieldDomId(path)}>
-      <div className="flex items-start gap-2">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-start">
         <div className={cn("grid min-w-0 flex-1 gap-3", className)}>{children}</div>
-        {actions}
+        <div className="self-end sm:self-auto">{actions}</div>
       </div>
       <FieldDiagnostics path={path} />
     </div>

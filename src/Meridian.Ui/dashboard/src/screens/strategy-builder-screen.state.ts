@@ -266,13 +266,22 @@ export function useStrategyBuilder() {
     setNotice({ tone: "info", text: `Loaded the example "${example.title}". Save it to keep your own copy.` });
   }, [confirmDiscard, replaceDefinition]);
 
-  /** Applies a definition typed or imported as JSON; it is unsaved content unless it matches what was open. */
+  /** Applies JSON edited in place: still the same definition, so it keeps its saved identity. */
   const applyDefinition = useCallback((next: StrategyDefinition, label: string) => {
     expressionFocus.current = null;
     setFocusedExpression(null);
     setDefinition(next);
     setNotice({ tone: "info", text: label });
   }, []);
+
+  /**
+   * Loads a definition from a file. It is different content, so it is detached from whatever was
+   * open: Save then asks for an identifier and cannot overwrite the previously open definition.
+   */
+  const importDefinition = useCallback((next: StrategyDefinition, label: string) => {
+    replaceDefinition(next, { origin: "Imported from a file", identity: null, stored: false });
+    setNotice({ tone: "info", text: label });
+  }, [replaceDefinition]);
 
   // --- Commands ---
 
@@ -408,7 +417,7 @@ export function useStrategyBuilder() {
     backtestStale: backtest !== null && backtest.fingerprint !== fingerprint,
     focusedExpression,
     setField, editStructure, noteExpressionFocus, insertVocabulary,
-    newBlank, loadExample, applyDefinition, confirmDiscard,
+    newBlank, loadExample, applyDefinition, importDefinition, confirmDiscard,
     openSaved, save, reloadLatest, dismissConflict, removeSaved, refreshSaved,
     updateBacktestForm, runBacktest,
     dismissNotice: () => setNotice(null)
