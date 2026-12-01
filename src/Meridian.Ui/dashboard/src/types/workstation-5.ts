@@ -486,6 +486,19 @@ export interface RunDiff {
   targetStrategyVersion?: string | null;
   lineageRelation?: string;
   compatibilityLevel?: string;
+  /**
+   * Cost and fill settings that differ between the runs. Empty when both used the same
+   * assumptions; null or absent when either run has none recorded.
+   */
+  assumptionChanges?: ExecutionAssumptionChange[] | null;
+}
+
+/** One execution-assumption setting that differs between two runs, as display text. */
+export interface ExecutionAssumptionChange {
+  key: string;
+  label: string;
+  baseValue: string;
+  targetValue: string;
 }
 
 // --- Security reference ---

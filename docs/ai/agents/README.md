@@ -200,6 +200,7 @@ the former `meridian-navigation` and `meridian-user-panel` aliases were pruned h
 | [`meridian-roadmap-strategist.md`](../../../.claude/agents/meridian-roadmap-strategist.md) | Roadmap, delivery-plan, and target-state specialist |
 | [`meridian-simulated-user-panel.md`](../../../.claude/agents/meridian-simulated-user-panel.md) | Evidence-led Persona Matrix specialist for design-partner, usability-lab, and fail-closed release-gate reviews. Independent persona voices need the **parent session** to launch the workers — a subagent may not be able to nest, and the panel must say so rather than collapse to one voice |
 | [`meridian-test-writer.md`](../../../.claude/agents/meridian-test-writer.md) | Write scenario-first Meridian tests |
+| [`meridian-wpf-workstation.md`](../../../.claude/agents/meridian-wpf-workstation.md) | Implement and test WPF desktop workstation changes and close web-UI parity gaps over shared contracts |
 
 ---
 
