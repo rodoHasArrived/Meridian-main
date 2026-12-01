@@ -162,6 +162,10 @@ public sealed partial class WorkstationEndpointsTests
                 data.RootElement.GetProperty("providers").EnumerateArray().Should().ContainSingle(row =>
                     row.GetProperty("providerId").GetString() == "yahoo");
                 data.RootElement.GetProperty("backfills").EnumerateArray().Should().BeEmpty();
+                // An unreadable coordinator yields no backfill figure, and no host counts exports.
+                data.RootElement.GetProperty("metrics").EnumerateArray()
+                    .Select(metric => metric.GetProperty("id").GetString())
+                    .Should().NotContain(["backfills-running", "exports-ready"]);
             }
         }
         finally

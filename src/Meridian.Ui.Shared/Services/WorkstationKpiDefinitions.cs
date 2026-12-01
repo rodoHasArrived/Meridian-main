@@ -26,7 +26,6 @@ public static class WorkstationKpiDefinitions
         new("accounting.security-gaps", "Security gaps", AccountingWorkspace, null),
         new("accounting.timing-drift", "Timing drift", AccountingWorkspace, null),
         new("data.backfills-running", "Backfills running", DataOperations, null),
-        new("data.exports-ready", "Exports ready", DataOperations, null),
         new("data.kernel-critical-jumps", "Kernel jump alerts", DataOperations, null),
         new("data.ops-review", "Needs review", DataOperations, null),
         new("data.providers-healthy", "Providers healthy", ProvidersInUse, null),
