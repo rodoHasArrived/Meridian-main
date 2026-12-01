@@ -23,6 +23,8 @@
                 <TextBlock Text="Number Passport" FontWeight="SemiBold" Margin="0,6,0,4" />
                 <TextBlock Text="{Binding PassportStatusText}" TextWrapping="Wrap"
                            AutomationProperties.AutomationId="LedgerAmountProofPassportStatus" />
+                <TextBlock Text="{Binding PassportChangeText}" TextWrapping="Wrap" Margin="0,6,0,0"
+                           AutomationProperties.AutomationId="LedgerAmountProofPassportChange" />
                 <ItemsControl ItemsSource="{Binding PassportApprovals}" Margin="0,6,0,0"
                               AutomationProperties.AutomationId="LedgerAmountProofPassportApprovals">
                     <ItemsControl.ItemTemplate><DataTemplate><TextBlock Text="{Binding}" TextWrapping="Wrap" Margin="0,0,0,4" /></DataTemplate></ItemsControl.ItemTemplate>

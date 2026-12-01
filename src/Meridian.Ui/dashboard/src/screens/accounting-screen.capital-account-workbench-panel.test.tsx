@@ -6,6 +6,13 @@ import { CapitalAccountWorkbenchPanel } from "@/screens/accounting-screen.capita
 import { useCapitalAccountWorkbenchViewModel } from "@/screens/accounting-screen.capital-accounts.view-model";
 import type { CapitalAccountWorkbenchServices } from "@/screens/accounting-screen.view-model";
 import { renderWithRouter } from "@/test/render";
+import { getAmountPassport } from "@/lib/amount-passport-api";
+import { createAmountPassport, passportIdentity } from "@/test/amount-passport-fixtures";
+import type { ReportLedgerAmountBinding } from "@/types/report-amount-proof";
+
+vi.mock("@/lib/amount-passport-api", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/lib/amount-passport-api")>(), getAmountPassport: vi.fn()
+}));
 import type { CapitalAccountWorkbench } from "@/types";
 
 type InvestorAccount = CapitalAccountWorkbench["investorAccounts"][number];
@@ -255,5 +262,46 @@ describe("CapitalAccountWorkbenchPanel rollforward proof", () => {
     ]);
 
     expect((await axe(container)).violations).toEqual([]);
+  });
+});
+
+function certified(measure: string, amount: number, overrides: Partial<ReportLedgerAmountBinding> = {}): ReportLedgerAmountBinding {
+  const identity = passportIdentity({ subjectId: `report:run-1:${measure.toLowerCase().replace(/ /g, "-")}` });
+  return {
+    amountId: measure, subjectId: identity.subjectId, label: `Partners' Capital / LP 1 / ${measure}`, amount, currency: "USD",
+    scope: { tenantId: "tenant-1", companyId: "company-1", fundProfileId: "fund-1", ledgerBookId: "book-1", periodId: "period-1" },
+    journalEntryIds: ["je-1"], ledgerEntryIds: ["le-1"], sourceSnapshotHash: "a".repeat(64), proofAvailable: true,
+    amountPassport: { identity, currency: "USD", unit: "currency", origin: "calculated", isZero: amount === 0, exactValue: String(amount) },
+    statementRow: { statement: "Partners' Capital", rowKey: "row-lp-1", measure, capitalInvestorId: "investor:lp-1" },
+    ...overrides
+  };
+}
+
+describe("CapitalAccountWorkbenchPanel certified capital passports", () => {
+  it("opens each certified capital figure's passport in statement order and hides comparative or restricted rows", async () => {
+    await renderPanel([investorAccount("lp-1", {
+      certifiedCapitalAmounts: [
+        certified("Closing", 180),
+        certified("Opening", 100),
+        certified("Closing", 90, { amountId: "prior", statementRow: { statement: "Partners' Capital", rowKey: "row-lp-1", measure: "Closing", comparisonPeriodId: "prior-period" } }),
+        certified("Contributions", 80, { amountId: "restricted", proofAvailable: false })
+      ]
+    })]);
+
+    const triggers = screen.getAllByRole("button", { name: /^Inspect certified/ });
+    expect(triggers.map((trigger) => trigger.getAttribute("aria-label"))).toEqual([
+      expect.stringContaining("opening capital"), expect.stringContaining("closing capital")
+    ]);
+    const proof = createAmountPassport(certified("Closing", 180).amountPassport!.identity, "Closing", "180");
+    vi.mocked(getAmountPassport).mockResolvedValue(proof);
+    await userEvent.click(triggers[1]);
+    await waitFor(() => expect(getAmountPassport)
+      .toHaveBeenCalledWith(certified("Closing", 180).amountPassport!.identity, expect.anything()));
+  });
+
+  it("says when no certified capital statement backs an investor", async () => {
+    await renderPanel([investorAccount("lp-1")]);
+    expect(screen.getByText("No certified capital statement")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Inspect certified/ })).not.toBeInTheDocument();
   });
 });

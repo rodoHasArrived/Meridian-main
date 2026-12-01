@@ -1,5 +1,6 @@
 using FluentAssertions;
 using Meridian.Contracts.Workstation;
+using Meridian.Ledger;
 using Meridian.Reporting;
 using Meridian.Storage.Ledger;
 using Meridian.Ui.Shared.Services;
@@ -88,6 +89,114 @@ public sealed partial class LedgerReportingAuthoritativeSourceTests
         var recapture = () => fixture.Source.CaptureAsync(fixture.Parameters, fixture.Access, intent).AsTask();
         await recapture.Should().ThrowAsync<ReportingAuthoritativeSourceUnavailableException>().WithMessage("*comparative hard-close population differs*");
         retained.Replay().Signature.Should().Be(report.Signature);
+    }
+
+    [Fact]
+    public async Task ComparativeRetainedRows_GiveTheNumberPassportItsPriorPeriodChange()
+    {
+        var (fixture, prior, capture) = await CaptureWithComparisonAsync();
+        var retained = ReportingLedgerPopulationSnapshot.Decode(capture.Checkpoint);
+        var rows = ReportAmountBindingBuilder.DescribeStatementRows(retained);
+        var current = retained.ReportAmounts.Single(amount => amount.Label.EndsWith(" / Ending equity / Total", StringComparison.Ordinal)
+            && !amount.Label.StartsWith("Comparative ", StringComparison.Ordinal));
+        var comparative = retained.ReportAmounts.Single(amount => amount.Label.EndsWith(" / Ending equity / Total", StringComparison.Ordinal)
+            && amount.Label.StartsWith("Comparative ", StringComparison.Ordinal));
+
+        rows[current.AmountId].RowKey.Should().Be("equity");
+        rows[current.AmountId].ComparisonPeriodId.Should().BeNull();
+        rows[comparative.AmountId].ComparisonPeriodId.Should().Be(prior.PeriodId.ToString("D"));
+        ReportAmountBindingBuilder.ComparativeIdentity(rows[current.AmountId], prior.PeriodId).Should().Be(comparative.AmountId);
+        rows.Values.Where(row => row.Statement == "Partners' Capital").Should().NotBeEmpty()
+            .And.OnlyContain(row => row.CapitalInvestorId == null, "the fixture's equity account names no investor");
+
+        var change = ReportLedgerAmountProvenanceService.RetainedChange("run-1", current, retained, capture.Checkpoint);
+
+        change.Should().NotBeNull();
+        change!.Basis.Should().Be("retained-comparative");
+        change.PriorExactValue.Should().Be("125");
+        change.ChangeExactValue.Should().Be("125");
+        change.PriorPeriodId.Should().Be(prior.PeriodId.ToString("D"));
+        change.PriorStartDate.Should().Be("2026-06-01");
+        change.PriorEndDate.Should().Be("2026-06-30");
+        change.CloseSnapshotHashSha256.Should().Be(fixture.JournalStore.RetainedComparisonClose!.ContentHashSha256);
+        change.PriorPassport.SubjectId.Should().Be($"report:run-1:{comparative.AmountId}");
+        change.PriorPassport.Revision.Should().Be(capture.Checkpoint.CheckpointHash);
+        ReportLedgerAmountProvenanceService.RetainedChange("run-1", comparative, retained, capture.Checkpoint)
+            .Should().BeNull("a comparative row has no prior of its own");
+        ReportAmountBindingBuilder.MatchesRetained(retained).Should().BeTrue("describing rows does not alter retained bindings");
+        ReportAmountBindingBuilder.MatchesRetained(retained with
+        {
+            ReportAmounts = [.. retained.ReportAmounts.Select(amount => amount with { ComparativeAmountId = "x" })]
+        }).Should().BeFalse("API-only fields must never be retained");
+    }
+
+    [Fact]
+    public async Task WithoutComparisonPeriod_NoChangeIsReported()
+    {
+        var fixture = CreateFixture();
+        fixture.Parameters = fixture.Parameters with { AsOfDate = fixture.Period.EndDate, OutputFormat = ReportingOutputFormatDto.Xlsx };
+        fixture.JournalStore.Records.Add(Record(fixture, new DateTimeOffset(2026, 7, 10, 12, 0, 0, TimeSpan.Zero), 1));
+        fixture.JournalStore.RetainedClose = Close(fixture.Period, fixture.JournalStore.Records);
+        var capture = await fixture.Source.CaptureAsync(fixture.Parameters, fixture.Access,
+            new ReportingAuthoritativeSourceCaptureIntent(DefaultReportingTemplateCatalog.FinancialStatementControlTemplateId));
+        var retained = ReportingLedgerPopulationSnapshot.Decode(capture.Checkpoint);
+
+        retained.ReportAmounts.Should().OnlyContain(amount =>
+            ReportLedgerAmountProvenanceService.RetainedChange("run-1", amount, retained, capture.Checkpoint) == null);
+    }
+
+    [Fact]
+    public async Task PartnersCapitalRows_NameTheInvestorOfTheirEquityAccount()
+    {
+        var fixture = CreateFixture();
+        fixture.Parameters = fixture.Parameters with { AsOfDate = fixture.Period.EndDate, OutputFormat = ReportingOutputFormatDto.Xlsx };
+        fixture.JournalStore.Records.Add(Record(fixture, new DateTimeOffset(2026, 7, 10, 12, 0, 0, TimeSpan.Zero), 1,
+            equityFinancialAccountId: "LP-ALPHA"));
+        fixture.JournalStore.RetainedClose = Close(fixture.Period, fixture.JournalStore.Records);
+        var capture = await fixture.Source.CaptureAsync(fixture.Parameters, fixture.Access,
+            new ReportingAuthoritativeSourceCaptureIntent(DefaultReportingTemplateCatalog.FinancialStatementControlTemplateId));
+        var retained = ReportingLedgerPopulationSnapshot.Decode(capture.Checkpoint);
+
+        var rows = ReportAmountBindingBuilder.DescribeStatementRows(retained);
+
+        var closing = retained.ReportAmounts.Where(amount => rows.TryGetValue(amount.AmountId, out var row)
+            && row.Statement == "Partners' Capital" && row.Measure == "Closing").ToArray();
+        closing.Should().ContainSingle();
+        rows[closing[0].AmountId].CapitalInvestorId.Should().Be("LP-ALPHA");
+        closing[0].Amount.Should().Be(125m);
+        rows.Values.Where(row => row.RowKey == "ending-capital").Should().OnlyContain(row => row.CapitalInvestorId == null);
+    }
+
+    private static async Task<(Fixture Fixture, LedgerAccountingPeriod Prior, ReportingAuthoritativeSourceCapture Capture)>
+        CaptureWithComparisonAsync()
+    {
+        var fixture = CreateFixture();
+        var prior = fixture.Period with
+        {
+            PeriodId = Guid.NewGuid(),
+            PeriodNo = 6,
+            Label = "2026-06",
+            StartDate = new(2026, 6, 1),
+            EndDate = new(2026, 6, 30),
+            Version = 3
+        };
+        var opening = Record(fixture, new DateTimeOffset(2026, 6, 15, 12, 0, 0, TimeSpan.Zero), 1) with { PeriodId = prior.PeriodId };
+        fixture.JournalStore.Records.AddRange([opening, Record(fixture, new DateTimeOffset(2026, 7, 10, 12, 0, 0, TimeSpan.Zero), 2)]);
+        fixture.JournalStore.ComparisonPeriod = prior;
+        fixture.JournalStore.RetainedComparisonClose = Close(prior, [opening]);
+        fixture.JournalStore.RetainedClose = Close(fixture.Period, fixture.JournalStore.Records);
+        fixture.Parameters = fixture.Parameters with
+        {
+            AsOfDate = fixture.Period.EndDate,
+            OutputFormat = ReportingOutputFormatDto.Xlsx,
+            TemplateParameters = new Dictionary<string, string>
+            {
+                [LedgerReportingAuthoritativeSource.ComparisonPeriodParameter] = prior.PeriodId.ToString("D")
+            }
+        };
+        var capture = await fixture.Source.CaptureAsync(fixture.Parameters, fixture.Access,
+            new ReportingAuthoritativeSourceCaptureIntent(DefaultReportingTemplateCatalog.FinancialStatementControlTemplateId));
+        return (fixture, prior, capture);
     }
 
     private static LedgerPeriodCloseSnapshot Close(LedgerAccountingPeriod period, IReadOnlyList<LedgerJournalEntryRecord> records)
