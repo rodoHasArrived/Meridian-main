@@ -19,6 +19,8 @@ const detail: AgreementDetail = { agreementId: "33333333-3333-3333-3333-33333333
   capabilities: { canEdit: false, canSubmit: false, canApprove: true, canReject: true, canWithdraw: false, canAmend: false, canTerminate: false } };
 function services(next: AgreementDetail = detail) {
   return { ...api, listIntercompanyAgreements: vi.fn().mockResolvedValue({ items: [next], canCreate: true }), getIntercompanyAgreement: vi.fn().mockResolvedValue(next),
+    getIntercompanyAgreementOverview: vi.fn().mockResolvedValue({ header: { ...next, applicableVersion: null, migrationWarnings: [] }, upcomingDates: [], books: [],
+      booksTruncated: false, evaluatedAtUtc: "2026-11-12T12:00:00Z", diagnostics: [] }),
     mutateIntercompanyAgreement: vi.fn().mockImplementation((_action: string, command: AgreementCommand) => Promise.resolve({ detail: { ...next, aggregateVersion: 3 },
       receipt: { action: "Approve", commandId: command.commandId }, replayed: false })) };
 }

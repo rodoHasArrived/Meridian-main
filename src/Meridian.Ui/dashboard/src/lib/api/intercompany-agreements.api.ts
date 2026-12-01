@@ -34,3 +34,9 @@ export function previewIntercompanyAgreementSchedule(agreementId: string, query:
   if (query.proposalId) parameters.set("proposalId", query.proposalId);
   return apiGetJson<import("@/types/intercompany-agreements").AgreementSchedulePreview>(`${detailPath(agreementId)}/schedule?${parameters}`, authoritative(options));
 }
+
+export function getIntercompanyAgreementOverview(agreementId: string, query: { asOf: string; ledgerBookId?: string }, options: ApiRequestOptions = {}) {
+  const parameters = new URLSearchParams({ asOf: query.asOf });
+  if (query.ledgerBookId) parameters.set("ledgerBookId", query.ledgerBookId);
+  return apiGetJson<import("@/types/intercompany-agreements").AgreementOverview>(`${detailPath(agreementId)}/overview?${parameters}`, authoritative(options));
+}

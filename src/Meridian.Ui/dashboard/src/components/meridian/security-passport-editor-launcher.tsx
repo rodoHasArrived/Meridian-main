@@ -21,6 +21,8 @@ export interface SecurityPassportEditorLauncherProps {
   loadVersion?: (securityId: string) => Promise<number>;
   /** Injectable loader for the version, conflicts and any notice; defaults to the trust snapshot plus pending drafts. */
   loadPassport?: (securityId: string) => Promise<LoadedPassport>;
+  /** Term to preselect in the editor (for example from a data-quality finding link). */
+  initialFieldPath?: string | null;
 }
 
 export interface LoadedPassport {
@@ -64,7 +66,8 @@ export function SecurityPassportEditorLauncher({
   fundProfileId,
   service,
   loadVersion,
-  loadPassport
+  loadPassport,
+  initialFieldPath
 }: SecurityPassportEditorLauncherProps) {
   const [state, setState] = useState<LauncherState>({ status: "loading" });
   // Bumping this re-runs the effect (and its cleanup) instead of calling the loader imperatively, so a
@@ -126,6 +129,7 @@ export function SecurityPassportEditorLauncher({
         conflicts={state.passport.conflicts}
         service={service}
         onReloadRequested={() => setReloadCount((count) => count + 1)}
+        initialFieldPath={initialFieldPath}
       />
     </>
   );
