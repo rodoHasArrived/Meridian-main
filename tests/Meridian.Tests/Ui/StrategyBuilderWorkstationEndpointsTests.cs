@@ -233,6 +233,65 @@ public sealed class StrategyBuilderWorkstationEndpointsTests : IDisposable
     }
 
     [Fact]
+    public async Task RunBacktest_ReportsTradesBaselineAttributionAndDataQuality()
+    {
+        var sessions = Weekdays(new DateOnly(2016, 1, 4), 70);
+        await ImportAsync("PCG-PA", sessions, i => i == 50 ? 21.00m : 25m + 1.2m * (decimal)Math.Sin(i * 1.3));
+        await ImportAsync("PCG-PB", sessions, _ => 23m);
+        await using var app = await CreateAppAsync(UserPermission.ManageStrategies);
+        var request = new StrategyBuilderBacktestRequest(
+            StrategyDefinitionExamples.PreferredPairRotation(), sessions[0], sessions[^1], InitialCash: 25_000m);
+
+        var response = await app.GetTestClient().PostAsJsonAsync($"{Base}/run-backtest", request, Json);
+        var result = (await response.Content.ReadFromJsonAsync<StrategyBuilderBacktestResponse>(Json))!;
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var trade = result.Trades.Should().ContainSingle().Subject;
+        trade.Rule.Should().Be("into_a");
+        trade.Status.Should().Be(ComposedTradeStatus.Closed);
+        trade.ExitReason.Should().Be("z_reverted");
+        trade.Commissions.Should().BeGreaterThan(0m);
+        trade.Legs.Select(leg => (leg.Instrument, leg.Side)).Should().Equal(("B", TradeLegSide.Sell), ("A", TradeLegSide.Buy));
+        result.TradeStatistics!.ClosedTrades.Should().Be(1);
+        result.TradeStatistics.TotalRelativePnl.Should().Be(trade.RelativePnl);
+
+        result.Baseline.Should().NotBeNull("the definition has trade rules, so the rules-off run is reported beside it");
+        result.Baseline!.FillCount.Should().BeLessThan(result.Summary!.FillCount);
+        result.Attribution!.NetPnl.Should().Be(result.Summary.FinalEquity - 25_000m);
+        result.Attribution.RuleContribution.Should().Be(result.Summary.NetPnl - result.Baseline.NetPnl);
+        result.Attribution.ClosedTradePnl.Should().Be(trade.RelativePnl);
+        result.Equity.Should().OnlyContain(point => point.BaselineEquity != null);
+
+        result.DataQuality!.TradingDays.Should().Be(70);
+        result.DataQuality.Instruments.Select(instrument => instrument.PrintedDays).Should().Equal(70, 70);
+        result.DataQuality.Warnings.Should().BeEmpty("the test data is complete and priced in whole cents");
+    }
+
+    [Fact]
+    public async Task RunBacktest_WithoutTradeRules_HasNoBaselineToCompareAgainst()
+    {
+        var sessions = Weekdays(new DateOnly(2016, 1, 4), 30);
+        await ImportAsync("PCG-PA", sessions, i => 25m + i * 0.013m);
+        await using var app = await CreateAppAsync(UserPermission.ManageStrategies);
+        var definition = new StrategyDefinition
+        {
+            Name = "Hold",
+            Instruments = [new() { Alias = "A", Symbol = "PCG-PA" }],
+            BaseAllocations = [new() { Instrument = "A", Weight = 0.9m }]
+        };
+
+        var response = await app.GetTestClient().PostAsJsonAsync(
+            $"{Base}/run-backtest", new StrategyBuilderBacktestRequest(definition, sessions[0], sessions[^1]), Json);
+        var result = (await response.Content.ReadFromJsonAsync<StrategyBuilderBacktestResponse>(Json))!;
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        result.Baseline.Should().BeNull();
+        result.Attribution.Should().BeNull();
+        result.Trades.Should().BeEmpty();
+        result.Equity.Should().OnlyContain(point => point.BaselineEquity == null);
+    }
+
+    [Fact]
     public async Task RunBacktest_WithoutStoredBars_ExplainsWhatIsMissing()
     {
         await using var app = await CreateAppAsync(UserPermission.ManageStrategies);
