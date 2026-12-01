@@ -155,6 +155,76 @@ observe a partial fill, a network-level disconnect, or the trade-update stream; 
 manual or fixture evidence. The broker's open-order list can lag a confirmed cancel by a moment,
 so a synchronization immediately after a cancel may report a break that the next one clears.
 
+## Execution host configuration (paper account)
+
+Saving and verifying Alpaca credentials does not select Alpaca for order routing. The host keeps
+its built-in paper simulator until the `Execution` section of the host configuration file names
+the gateway. Merge this block into the configuration file the host is started with:
+
+```jsonc
+{
+  "Execution": {
+    "Brokerage": {
+      "Gateway": "alpaca",
+      "LiveExecutionEnabled": true,
+      "ReadOnlyPhaseEnabled": true,
+      "PaperTradingPhaseEnabled": true,
+      "ProductionRoutingPhaseEnabled": true,
+      "ReadOnlyVerificationPassed": true,   // after the paper portfolio sandbox check passes
+      "PaperLifecycleTestsPassed": true,    // after the paper order checks pass
+      "ReplayEvidencePassed": true,         // after the restart/recovery evidence above is retained
+      "MaxOrderNotional": 500,
+      "MaxPositionSize": 10,
+      "MaxOpenOrders": 3,
+      "BrokerFlows": {
+        "alpaca": {
+          "ReadOnlyDataEnabled": true,
+          "PaperOrderFlowEnabled": true,
+          "ProductionOrderRoutingEnabled": true
+        }
+      }
+    },
+    "LiveTradingEngine": {
+      "Enabled": true,
+      "AllowLiveRuns": true,
+      "DefaultSymbols": [ "SPY" ]
+    }
+  }
+}
+```
+
+Read this block with the following in mind:
+
+- **The file is the only source for `Execution:Brokerage`.** The host binds this section from the
+  base configuration file. An `appsettings.{MDC_ENVIRONMENT}.json` overlay and `Execution__…`
+  environment variables do not change it (see the
+  [known exception](../reference/environment-variables.md#precedence-order)), and the host
+  must be restarted after an edit.
+- **These flags are needed for the paper account too.** Every Alpaca route is classified as live
+  routing, so `LiveExecutionEnabled`, `ProductionOrderRoutingEnabled` and `AllowLiveRuns` gate
+  paper orders as well. Which account receives the orders is decided only by the credential
+  record's environment or `ALPACA_TRADING_ENVIRONMENT`. Confirm it reads `paper` before starting
+  the host with this block, and treat any change of that value as the move to real money.
+- **The three `…Passed` flags are operator attestations.** Nothing sets them automatically. Set
+  each one only after the named check has passed against the account you are about to route to.
+- **The limits are starting values.** `MaxOrderNotional`, `MaxPositionSize` and `MaxOpenOrders`
+  are pre-trade checks; zero means unlimited. Keep them small until a strategy has completed a
+  supervised session.
+- **Validation artifacts are still required.** With the default
+  `ValidationGates:RequireValidationArtifactsForOrderPlacement=true`, orders are refused until
+  `artifacts/provider-validation/_automation/current/wave1-validation-summary.json` and
+  `dk1-operator-signoff.json` exist relative to the host's working directory. Produce them with
+  `scripts/dev/run-wave1-provider-validation.ps1` and `scripts/dev/prepare-dk1-operator-signoff.ps1`.
+- **Do not enable canonical fill accounting with this gateway.** The host refuses to start when
+  `Execution:TradeFillLedgerPosting:CanonicalAccounting` is set and the gateway is not the built-in
+  paper simulator. Leave fill posting off or use the journal-only scope.
+- **One gateway per host.** `Gateway` is a single value. A second broker needs its own host process
+  and its own data root.
+
+This block makes routing possible; it does not start a strategy. A run still has to be promoted
+backtest → paper → live, and the paper → live step requires the readiness evidence and an active
+`AllowLivePromotion` override (see [live trading engine](../engineering/live-trading-engine.md)).
+
 ## Corporate-action reference data
 
 The same Alpaca credentials also let Meridian fetch Market Data corporate actions through

@@ -985,7 +985,7 @@ This source reference records literal `MapGet`, `MapPost`, `MapPut`, `MapDelete`
 
 Handler parameters retain C# binding types, including injected services and infrastructure parameters; they are not all request-body fields. Body-read operations list explicitly decoded types. Response entries quote declared `.Produces*` metadata and observed `Results`/`TypedResults` factories, not an exhaustive response schema or status guarantee. A dash means the declaration supplies no extractable metadata; follow the source and detailed contracts above.
 
-**507 declarations** from **66 source files**.
+**508 declarations** from **66 source files**.
 
 
 ### HostAdapters
@@ -1912,8 +1912,8 @@ Source: [src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs](../../src/Mer
 
 | Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata | Source |
 | --- | --- | --- | --- | --- | --- |
-| `/workstation` | GET | `(IWebHostEnvironment environment) => …` | — | — | [L1281](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1281) |
-| `/workstation/{*path}` | GET | `(string? path, IWebHostEnvironment environment) => …` | `Results.NotFound`; `Results.File` | — | [L1284](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1284) |
+| `/workstation` | GET | `(IWebHostEnvironment environment) => …` | — | — | [L1283](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1283) |
+| `/workstation/{*path}` | GET | `(string? path, IWebHostEnvironment environment) => …` | `Results.NotFound`; `Results.File` | — | [L1286](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs#L1286) |
 
 ### WorkstationEndpoints.OperatorTriage
 
@@ -1933,6 +1933,7 @@ Source: [src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityMasterImp
 | --- | --- | --- | --- | --- | --- |
 | `/api/security-master/{securityId}/revisions/{revisionId}/impact-preview` | POST | `async (Guid securityId, Guid revisionId, CreateSecurityMasterImpactPreviewRequest request, HttpContext context) => …` | — | — | [L16](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityMasterImpact.cs#L16) |
 | `/api/security-master/impact-previews/{receiptId}` | GET | `async (string receiptId, HttpContext context) => …` | `Results.NotFound`; `Results.Json`; `Results.Problem` | — | [L25](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityMasterImpact.cs#L25) |
+| `/api/security-master/impact-previews/{receiptId}/cash-flow-diff` | GET | `async (string receiptId, HttpContext context) => …` | `Results.NotFound`; `Results.Json`; `Results.Problem` | — | [L41](../../src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.SecurityMasterImpact.cs#L41) |
 
 ### WorkstationEndpoints.SecurityRateRepairs
 

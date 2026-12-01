@@ -59,7 +59,11 @@ public sealed partial class AlpacaBrokerageGatewayTests
         cancelled.Success.Should().BeFalse();
         patches.Should().Be(0);
         oms.GetExposureReservingOrders().Single().Quantity.Should().Be(10m, "the unsent amendment released its reservation");
-        await oms.ModifyOrderAsync("local", new OrderModification { NewQuantity = 20m });
-        patches.Should().Be(1, "neither the OMS nor the gateway retained the unsent attempt");
+        var retried = await oms.ModifyOrderAsync("local", new OrderModification { NewQuantity = 20m });
+        // This assertion has failed once on CI and never locally. Say why the retry did not
+        // reach the PATCH, so the next failure identifies the refusal instead of only a count.
+        patches.Should().Be(1,
+            "neither the OMS nor the gateway retained the unsent attempt (retry: success={0}, error=\"{1}\"; first attempt error=\"{2}\"; order={3})",
+            retried.Success, retried.ErrorMessage, cancelled.ErrorMessage, oms.GetOrder("local"));
     }
 }
