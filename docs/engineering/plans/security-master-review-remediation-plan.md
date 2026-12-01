@@ -900,6 +900,11 @@ PRs: server first, then the browser.
   govern it, and publish creates the security. Under Institutional the direct create and import routes
   refuse (`GovernedCreationRequired`), and `import/plan?stageDrafts=true` stages one draft per valid row.
 
-**PR B — browser (next).** A schema-driven create-draft form, the plain-language economic summary on
-the review step, "Master this" and data-quality findings opening the draft or editor. WPF parity follows.
+**PR B — browser.**
+- `SecurityCreateDraftPanel`, a schema-driven create-draft form, with the plain-language economic summary
+  (D4) on its review step. The summary names each rate's unit and flags an undeclared one.
+- The Data screen's coverage card offers "New security", and "Master this" stages a prefilled draft.
+- Exception-queue findings MA001 and MA002 open the asset detail passport editor with the maturity or
+  coupon field preselected.
+- WPF parity follows.
 

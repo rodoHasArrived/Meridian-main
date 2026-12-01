@@ -83,6 +83,8 @@ export interface SecurityPassportEditorProps {
   service?: Partial<SecurityPassportWorkbenchService>;
   /** Invoked when the operator chooses to reload after a stale-version conflict. */
   onReloadRequested?: (toVersion: number | null) => void;
+  /** Term to preselect, for example the coupon field a "missing coupon" finding opened the editor for. */
+  initialFieldPath?: string | null;
 }
 
 const SEVERITY_VARIANT: Record<PassportSeverityTone, "danger" | "warning" | "outline"> = {
@@ -128,7 +130,8 @@ export function SecurityPassportEditor({
   fundProfileId,
   conflicts = [],
   service,
-  onReloadRequested
+  onReloadRequested,
+  initialFieldPath
 }: SecurityPassportEditorProps) {
   // Depend on the individual methods rather than the `service` object so an inline `service={{…}}`
   // literal (a fresh reference each render) does not invalidate every dependent useCallback.
@@ -176,7 +179,7 @@ export function SecurityPassportEditor({
     acknowledgeDeviation: false
   });
 
-  const [fieldPath, setFieldPath] = useState("");
+  const [fieldPath, setFieldPath] = useState(initialFieldPath?.trim() ?? "");
   const [newValue, setNewValue] = useState("");
   const [effectiveFrom, setEffectiveFrom] = useState("");
   const [justification, setJustification] = useState("");
@@ -226,12 +229,13 @@ export function SecurityPassportEditor({
     setResolvedConflictIds([]);
     setPendingDraftByConflict({});
     setOverrideConflictId(null);
-    setFieldPath("");
+    // A finding link may name the term to fix; every other passport opens with no term selected.
+    setFieldPath(initialFieldPath?.trim() ?? "");
     setNewValue("");
     setEffectiveFrom("");
     setJustification("");
     setApproval({ workflowId: "", expectedWorkflowVersion: 0, reviewer: "", reportPackId: "" });
-  }, [securityId, version]);
+  }, [securityId, version, initialFieldPath]);
 
   const draftFundProfileId = revision?.fundProfileId ?? selectedFundProfileId.trim();
   const hasPendingEdit = draftFundProfileId.length > 0 && fieldPath.trim().length > 0 && justification.trim().length > 0 && valueError === null;

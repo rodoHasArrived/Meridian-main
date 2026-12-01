@@ -663,6 +663,7 @@ export function AssetDetailPanel({ securityId, embedded = false }: { securityId:
               securityId={securityId}
               symbol={overview.symbol}
               assetClass={entry.classification.assetClass}
+              initialFieldPath={params.get("field")}
             />
           ) : null}
         </TabPanel>
