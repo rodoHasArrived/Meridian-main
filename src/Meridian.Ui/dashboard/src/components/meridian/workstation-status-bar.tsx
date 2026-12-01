@@ -59,7 +59,8 @@ export function buildWorkstationStatusItems({
   refreshing,
   hasError,
   pageFreshness = null,
-  shellFreshness = null
+  shellFreshness = null,
+  droppedEvents = null
 }: {
   /** Compatibility input: the shared header already presents the route name. */
   workspaceLabel: string;
@@ -71,6 +72,11 @@ export function buildWorkstationStatusItems({
    * masthead pill (`resolveShellFreshness`). A page can add to it but never clear it.
    */
   shellFreshness?: WorkstationStatusPageFreshness | null;
+  /**
+   * Pipeline events discarded under backpressure since the host started. Pass it only when the
+   * host counted at least one; an uncounted or unreadable total is null, never zero.
+   */
+  droppedEvents?: { total: number; symbols: number } | null;
 }): WorkstationStatusBarItem[] {
   // The footer holds connectivity and freshness facts only (UX consolidation P1). What needs
   // attention is owned by the masthead trust strip, which opens the queue; repeating its worst
@@ -113,7 +119,17 @@ export function buildWorkstationStatusItems({
             ? "up to date"
             : "connected"
     },
-    ...freshnessItems
+    ...freshnessItems,
+    // Data the pipeline discarded is a loss no freshness check reports, so it gets its own segment.
+    ...(droppedEvents && droppedEvents.total > 0
+      ? [{
+        key: "dropped",
+        status: "warn" as const,
+        label: "Dropped",
+        value: `${droppedEvents.total.toLocaleString("en-US")} ${droppedEvents.total === 1 ? "event" : "events"}`
+          + (droppedEvents.symbols > 0 ? ` · ${droppedEvents.symbols.toLocaleString("en-US")} ${droppedEvents.symbols === 1 ? "symbol" : "symbols"}` : "")
+      }]
+      : [])
   ];
 }
 

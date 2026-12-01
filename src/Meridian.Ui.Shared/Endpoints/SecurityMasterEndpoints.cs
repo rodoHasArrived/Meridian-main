@@ -799,31 +799,66 @@ public static partial class SecurityMasterEndpoints
                 return Results.NotFound();
             }
 
-            var actions = await queryService.GetCorporateActionsAsync(securityId, ct).ConfigureAwait(false);
-            // Review C3: recorded factor observations rank first and carry restatements.
-            var observationStore = context.RequestServices.GetService<Meridian.Storage.SecurityMaster.ISecurityFactorObservationStore>();
-            var observed = observationStore is null
-                ? null
-                : (await observationStore.ListEffectiveAsync(securityId, ct).ConfigureAwait(false))
-                    .Select(static observation => (observation.EffectiveDate, observation.Factor))
-                    .ToArray();
-            var termSources = security.AssetSpecificTerms.ValueKind == System.Text.Json.JsonValueKind.Object
-                && SecurityTermReader.TryGetProperty(security.AssetSpecificTerms, "profileFields", out var profileFields)
-                && profileFields.ValueKind == System.Text.Json.JsonValueKind.Object
-                    ? new[] { profileFields, security.AssetSpecificTerms }
-                    : new[] { security.AssetSpecificTerms };
-            var history = SecurityFactorHistoryProjector.Build(
-                securityId,
-                StructuredCashFlowTermsResolver.Resolve(security),
-                SecurityTermReader.ReadDate(termSources, "factorDate", "currentFactorDate"),
-                actions,
+            var history = await SecurityFactorHistoryReader.BuildAsync(
+                security,
+                queryService,
+                context.RequestServices.GetService<ISecurityFactorObservationStore>(),
                 DateTimeOffset.UtcNow,
-                observed);
+                ct).ConfigureAwait(false);
             return Results.Json(history, jsonOptions);
         })
         .WithName("GetSecurityMasterFactorHistory").RequireAnyPermission(UserPermission.ViewSecurityMaster, UserPermission.ModifySecurityMaster)
         .Produces<SecurityFactorHistoryDto>(StatusCodes.Status200OK)
         .Produces(StatusCodes.Status404NotFound);
+
+        /// <summary>
+        /// Factor-drift report (review Priority 5, B1): every StructuredCredit security whose declared
+        /// factor schedule disagrees with a paydown, the dated current factor or a recorded observation,
+        /// date by date. Read-only. <c>take</c> caps the securities scanned (default 500, at most 5,000);
+        /// <c>truncated</c> says when more exist.
+        /// </summary>
+        group.MapGet(UiApiRoutes.SecurityMasterFactorDrift, async (
+            [FromQuery] int? take,
+            HttpContext context,
+            [FromServices] ISecurityMasterQueryService queryService,
+            CancellationToken ct) =>
+        {
+            var store = context.RequestServices.GetService<ISecurityMasterStore>();
+            if (store is null)
+            {
+                return Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable,
+                    title: "Security Master unavailable", detail: "The Security Master store is not configured.");
+            }
+
+            var limit = Math.Clamp(take ?? 500, 1, 5_000);
+            var candidates = (await store.LoadAllAsync(ct).ConfigureAwait(false))
+                .Where(static record => string.Equals(record.AssetClass, SecurityFactorDriftAnalyzer.AssetClass, StringComparison.OrdinalIgnoreCase))
+                .OrderBy(static record => record.SecurityId)
+                .ToArray();
+            var observationStore = context.RequestServices.GetService<ISecurityFactorObservationStore>();
+            var asOf = DateTimeOffset.UtcNow;
+            var rows = new List<SecurityFactorDriftRow>();
+            foreach (var record in candidates.Take(limit))
+            {
+                var security = AppSecurityMaster.SecurityMasterMapping.ToDetail(record);
+                var history = await SecurityFactorHistoryReader.BuildAsync(security, queryService, observationStore, asOf, ct).ConfigureAwait(false);
+                if (SecurityFactorDriftAnalyzer.Analyze(history, security.DisplayName) is { } row)
+                {
+                    rows.Add(row);
+                }
+            }
+
+            return Results.Json(new SecurityFactorDriftReport(
+                asOf,
+                SecurityFactorDriftAnalyzer.AssetClass,
+                Math.Min(limit, candidates.Length),
+                rows.Count,
+                rows.Sum(static row => row.Dates.Count),
+                candidates.Length > limit,
+                rows), jsonOptions);
+        })
+        .WithName("GetSecurityMasterFactorDrift").RequireAnyPermission(UserPermission.ViewSecurityMaster, UserPermission.ModifySecurityMaster)
+        .Produces<SecurityFactorDriftReport>(StatusCodes.Status200OK);
 
         /// <summary>
         /// The underlying graph around a security: the securities and named references it depends on

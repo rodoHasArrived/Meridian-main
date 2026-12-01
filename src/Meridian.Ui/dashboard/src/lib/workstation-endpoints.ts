@@ -614,6 +614,7 @@ export const QUALITY_API_ENDPOINTS = {
   completeness: UI_API_ROUTES.QualityCompleteness,
   completenessLow: UI_API_ROUTES.QualityCompletenessLow,
   completenessSummary: UI_API_ROUTES.QualityCompletenessSummary,
+  drops: UI_API_ROUTES.QualityDrops,
   errorsTopSymbols: UI_API_ROUTES.QualityErrorsTopSymbols,
   health: UI_API_ROUTES.QualityHealth,
   healthUnhealthy: UI_API_ROUTES.QualityHealthUnhealthy,
@@ -1717,6 +1718,10 @@ export function reconciliationOpenCasesEndpoint(): string {
 
 export function reconciliationBreakQueueTaxonomyEndpoint(): string {
   return RECONCILIATION_API_ENDPOINTS.breakQueueTaxonomy;
+}
+
+export function qualityDropsEndpoint(): string {
+  return QUALITY_API_ENDPOINTS.drops;
 }
 
 export function qualityHealthEndpoint(): string {

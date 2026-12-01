@@ -40,7 +40,8 @@ public sealed partial class AlpacaBrokerageGatewayTests
         });
         await using var gateway = CreateSut(handler);
         await gateway.ConnectAsync();
-        await using var oms = new OrderManagementSystem(new SimulatedAlpaca(gateway), NullLogger<OrderManagementSystem>.Instance,
+        var alpaca = new SimulatedAlpaca(gateway);
+        await using var oms = new OrderManagementSystem(alpaca, NullLogger<OrderManagementSystem>.Instance,
             portfolioState: new PaperTradingPortfolio(100_000m));
         await oms.StartAsync();
         (await oms.PlaceOrderAsync(new OrderRequest
@@ -52,6 +53,10 @@ public sealed partial class AlpacaBrokerageGatewayTests
             Quantity = 10m,
             LimitPrice = 150m
         })).Success.Should().BeTrue();
+        // The stream's copy of the placement report changes the tracked order when it lands. If it
+        // lands while an amendment is reserving exposure, the OMS refuses that amendment before the
+        // gateway is called, so the second modify below would send no PATCH.
+        await alpaca.WaitForStreamReportAppliedAsync();
         cancelOnRead = true;
 
         var cancelled = await oms.ModifyOrderAsync("local", new OrderModification { NewQuantity = 20m }, stop.Token);
@@ -60,8 +65,7 @@ public sealed partial class AlpacaBrokerageGatewayTests
         patches.Should().Be(0);
         oms.GetExposureReservingOrders().Single().Quantity.Should().Be(10m, "the unsent amendment released its reservation");
         var retried = await oms.ModifyOrderAsync("local", new OrderModification { NewQuantity = 20m });
-        // This assertion has failed once on CI and never locally. Say why the retry did not
-        // reach the PATCH, so the next failure identifies the refusal instead of only a count.
+        // If the retry ever fails to reach the PATCH again, say why instead of only a count.
         patches.Should().Be(1,
             "neither the OMS nor the gateway retained the unsent attempt (retry: success={0}, error=\"{1}\"; first attempt error=\"{2}\"; order={3})",
             retried.Success, retried.ErrorMessage, cancelled.ErrorMessage, oms.GetOrder("local"));
