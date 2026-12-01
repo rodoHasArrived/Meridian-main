@@ -19,20 +19,20 @@ public sealed class CapitalAccountCertifiedAmountResolver
     private readonly IReportingRunStore? runs;
     private readonly Func<string, ReportAccessQueryContext, IReadOnlyList<ReportLedgerAmountBindingDto>> listAmounts;
 
-    public CapitalAccountCertifiedAmountResolver(IReportingRunStore? runs, ReportLedgerAmountProvenanceService amounts)
-        : this(runs, (runId, access) => amounts.List(runId, access))
-    {
-    }
-
-    internal CapitalAccountCertifiedAmountResolver(IReportingRunStore? runs,
+    /// <param name="runs">The retained report-run store.</param>
+    /// <param name="listAmounts">
+    /// Lists a run's retained amount bindings for the caller, applying the same access and replay checks as the
+    /// report amount API (the workstation host passes <c>ReportLedgerAmountProvenanceService.List</c>).
+    /// </param>
+    public CapitalAccountCertifiedAmountResolver(IReportingRunStore? runs,
         Func<string, ReportAccessQueryContext, IReadOnlyList<ReportLedgerAmountBindingDto>> listAmounts)
     {
         this.runs = runs;
         this.listAmounts = listAmounts;
     }
 
-    internal const int CandidateLimit = 200;
-    internal const string PartnersCapital = "Partners' Capital";
+    public const int CandidateLimit = 200;
+    public const string PartnersCapital = "Partners' Capital";
 
     public async Task<CertifiedCapitalAmounts?> ResolveAsync(
         string fundProfileId,

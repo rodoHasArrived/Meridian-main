@@ -100,9 +100,12 @@ public static class EvidenceWorkflowServiceCollectionExtensions
         services.TryAddSingleton(sp => new ReportLedgerAmountProvenanceService(
             sp.GetService<IReportingRunStore>(),
             sp.GetRequiredService<PostedLedgerAmountProvenanceService>()));
-        services.TryAddSingleton(sp => new CapitalAccountCertifiedAmountResolver(
-            sp.GetService<IReportingRunStore>(),
-            sp.GetRequiredService<ReportLedgerAmountProvenanceService>()));
+        services.TryAddSingleton(sp =>
+        {
+            var amounts = sp.GetRequiredService<ReportLedgerAmountProvenanceService>();
+            return new CapitalAccountCertifiedAmountResolver(sp.GetService<IReportingRunStore>(),
+                (runId, access) => amounts.List(runId, access));
+        });
         services.TryAddSingleton(sp => new TrialBalanceAmountProvenanceService(
             sp.GetService<Meridian.Storage.Ledger.ILedgerJournalStore>(),
             sp.GetService<Meridian.Contracts.Ledger.ILedgerBookService>(),
