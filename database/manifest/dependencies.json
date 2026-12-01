@@ -18550,6 +18550,42 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.CostAndFillPresetCatalogDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.CostAndFillPresetDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.CostAndFillPresetParameterKeys"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.CostAndFillPresetReferenceDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.CostAndFillPresetVersionDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.CostAndFillSettingsDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.CounterpartyExposureDto"
     },
     {
@@ -18557,6 +18593,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.CouponEvent"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.CreateCostAndFillPresetRequest"
     },
     {
       "kind": "contract-set-member",
@@ -23164,6 +23206,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.SetDefaultCostAndFillPresetRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.SettlementInstruction"
     },
     {
@@ -24359,6 +24407,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.TradingTrustGateSampleReviewDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.UpdateCostAndFillPresetRequest"
     },
     {
       "kind": "contract-set-member",
@@ -54147,6 +54201,24 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.CostAndFillPresetCatalogDto",
+      "target": "contract:Meridian.Contracts.Workstation.CostAndFillPresetDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.CostAndFillPresetDto",
+      "target": "contract:Meridian.Contracts.Workstation.CostAndFillPresetVersionDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.CostAndFillPresetVersionDto",
+      "target": "contract:Meridian.Contracts.Workstation.CostAndFillSettingsDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Workstation.CounterpartyExposureDto",
       "target": "contract:Meridian.Contracts.Workstation.MarginRequirementDto"
     },
@@ -54155,6 +54227,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.CounterpartyExposureDto",
       "target": "contract:Meridian.Contracts.Workstation.ProductExposureDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.CreateCostAndFillPresetRequest",
+      "target": "contract:Meridian.Contracts.Workstation.CostAndFillSettingsDto"
     },
     {
       "kind": "contract-reference",
@@ -61564,6 +61642,12 @@
       "kind": "contract-reference",
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.StrategyRunExecutionAssumptionsDto",
+      "target": "contract:Meridian.Contracts.Workstation.CostAndFillPresetReferenceDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategyRunExecutionAssumptionsDto",
       "target": "contract:Meridian.Contracts.Workstation.StrategyRunExecutionAssumptionsOrigin"
     },
     {
@@ -62075,6 +62159,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.TradingTrustGateReadinessDto",
       "target": "contract:Meridian.Contracts.Workstation.TradingTrustGateSampleReviewDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.UpdateCostAndFillPresetRequest",
+      "target": "contract:Meridian.Contracts.Workstation.CostAndFillSettingsDto"
     },
     {
       "kind": "contract-reference",
@@ -74276,7 +74366,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "4b87270997b9c698aa75c4b37af1fd526d3d2fda02fd0a53e405d0aab343419a",
+  "fingerprint": "e683d09fb9da6018edceb7ba68db1a8fa0b3847d4c549801d7a8de8373ff80a9",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -92877,6 +92967,42 @@
     },
     {
       "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.CostAndFillPresetCatalogDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.CostAndFillPresetCatalogDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.CostAndFillPresetDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.CostAndFillPresetDto"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.Workstation.CostAndFillPresetParameterKeys",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.CostAndFillPresetParameterKeys"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.CostAndFillPresetReferenceDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.CostAndFillPresetReferenceDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.CostAndFillPresetVersionDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.CostAndFillPresetVersionDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.CostAndFillSettingsDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.CostAndFillSettingsDto"
+    },
+    {
+      "classification": "dto",
       "id": "contract:Meridian.Contracts.Workstation.CounterpartyExposureDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.CounterpartyExposureDto"
@@ -92886,6 +93012,12 @@
       "id": "contract:Meridian.Contracts.Workstation.CouponEvent",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.CouponEvent"
+    },
+    {
+      "classification": "request",
+      "id": "contract:Meridian.Contracts.Workstation.CreateCostAndFillPresetRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.CreateCostAndFillPresetRequest"
     },
     {
       "classification": "dto",
@@ -97490,6 +97622,12 @@
       "label": "Meridian.Contracts.Workstation.SecurityReleasedReportImpact"
     },
     {
+      "classification": "request",
+      "id": "contract:Meridian.Contracts.Workstation.SetDefaultCostAndFillPresetRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.SetDefaultCostAndFillPresetRequest"
+    },
+    {
       "classification": "record",
       "id": "contract:Meridian.Contracts.Workstation.SettlementInstruction",
       "kind": "contract-type",
@@ -98688,6 +98826,12 @@
       "id": "contract:Meridian.Contracts.Workstation.TradingTrustGateSampleReviewDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.TradingTrustGateSampleReviewDto"
+    },
+    {
+      "classification": "request",
+      "id": "contract:Meridian.Contracts.Workstation.UpdateCostAndFillPresetRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.UpdateCostAndFillPresetRequest"
     },
     {
       "classification": "dto",
@@ -109279,11 +109423,11 @@
     }
   ],
   "summary": {
-    "contract_references": 4533,
-    "contract_set_memberships": 6003,
-    "edges": 12339,
+    "contract_references": 4539,
+    "contract_set_memberships": 6012,
+    "edges": 12354,
     "foreign_keys": 225,
     "logical_references": 6,
-    "nodes": 6089
+    "nodes": 6098
   }
 }
