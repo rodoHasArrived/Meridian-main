@@ -252,6 +252,19 @@ definition model) to the workstation:
   `ComposedStrategy`, and returns a summary, the equity curve, fills, and the journal of
   decisions. Supplying cash events (preferred dividends, for example) runs on unadjusted prices
   so income is not counted twice. A symbol with no stored bars is reported by name.
+- `StrategyBuilderReferenceService` is the builder's use of the Security Master. For each
+  instrument it resolves the ticker as of a date and reads identity, asset class and equity
+  classification, currency, issuer, venue, identifiers, preferred and convertible terms, tick and
+  lot size, dividend schedule, credit rating and confirmed corporate actions. From that it
+  produces reference data for the engine, a card per instrument for the UI, and findings: unknown
+  or inactive instruments, a non-USD currency, an asset class the engine cannot hold (an error),
+  and corporate actions the engine cannot apply. Terms are read as they stand today because the
+  Security Master keeps no history for them, and a warning says so. With no Security Master
+  configured it degrades to a single warning.
+- Corporate actions in a builder backtest come from one of three sources, chosen per request:
+  the Security Master's confirmed actions applied to positions and cash on unadjusted prices
+  (the default, with any supplied cash events added), supplied cash events only, or back-adjusted
+  prices with nothing credited. `requireSecurityMaster` refuses a run with an unknown instrument.
 - `StrategyBuilderJsonContext` is the API's wire format: camelCase, enums as strings, unknown
   request properties rejected. The endpoints use it for both directions instead of the host's
   serializer options.

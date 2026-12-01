@@ -95,6 +95,18 @@ Built-in functions include `mean`, `stdev`, `zscore`, `median`, `sum`, `highest`
 `rsi`, `atr`, `cross_above`, `cross_below`, `days_since`, and common math. Variables include
 `portfolio_value`, `cash`, `daily_return`, `drawdown`, and calendar parts.
 
+**Reference data.** A definition can be compiled with a `StrategyReferenceData`: recorded terms
+and dividend history per instrument, normally supplied from the Security Master by
+`StrategyBuilderReferenceService`. Recorded constants are read as `A.dividend_rate`, recorded
+dates as a day count (`A.days_to_call`, negative once passed), and dividend history through
+`A.last_dividend`, `A.days_since_ex_dividend`, `A.trailing_dividend` and `A.dividend_yield`, which
+only use distributions already ex on the day being evaluated. A constant declared on the
+instrument overrides the recorded one of the same name (with a warning when they differ). A
+recognised reference name with nothing on record reads as missing and raises a warning, so a
+definition written against the Security Master still loads where one is not configured.
+`StrategyDefinitionExamples.PreferredPairRotationFromReferenceData()` is the rotation with no
+typed-in coupons.
+
 A value that cannot be computed is missing: it never triggers an entry or exit and never
 satisfies a filter. Prices carry forward for `data.maxStaleDays`; a longer gap discards every
 rolling window.
