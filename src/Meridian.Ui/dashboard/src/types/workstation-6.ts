@@ -1,3 +1,4 @@
+import type { ReportLedgerAmountBinding } from "./report-amount-proof";
 import type {
   AssetPostedJournalReceipt,
   AccountingActionAuditEvent,
@@ -741,6 +742,8 @@ export interface CapitalAccountWorkbenchInvestorAccount {
   reportOutputs: PrivateCapitalReportOutput[];
   validationIssues: AccountingConfigurationValidationIssue[];
   paymentIntentEvidence?: PrivateCapitalPaymentIntentEvidence | null;
+  /** Retained Partners' Capital amounts from the certified run; set only for callers who may open proof. */
+  certifiedCapitalAmounts?: ReportLedgerAmountBinding[] | null;
 }
 
 export interface CapitalAccountWorkbenchAllocationRule {
@@ -854,6 +857,8 @@ export interface CapitalAccountWorkbench {
   validationIssues: AccountingConfigurationValidationIssue[];
   liveCapabilities: string[];
   plannedCapabilities: string[];
+  /** The released certified run backing certifiedCapitalAmounts; absent when none or ambiguous. */
+  certifiedCapitalRunId?: string | null;
 }
 
 export interface ManualJournalEntryWorkbench {
