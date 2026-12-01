@@ -152,7 +152,18 @@ public sealed class UiServer : IAsyncDisposable
             });
             if (File.Exists(configPath))
             {
-                builder.Configuration.AddJsonFile(configPath, optional: true, reloadOnChange: false);
+                // Environment variables and command-line arguments override the file, as documented;
+                // the file previously came last and silently won over them for host-bound sections.
+                var configFileSource = HostConfigurationLayering.AddConfigFileBelowOverrides(builder.Configuration, configPath);
+                var overriddenKeys = HostConfigurationLayering.FindOverriddenFileKeys(builder.Configuration, configFileSource);
+                if (overriddenKeys.Count > 0)
+                {
+                    Serilog.Log.Warning(
+                        "CONFIG: environment variables or command-line arguments override {OverrideCount} host setting(s) from {ConfigFile}: {OverriddenKeys}",
+                        overriddenKeys.Count,
+                        Path.GetFileName(configPath),
+                        string.Join(", ", overriddenKeys));
+                }
             }
 
             _apiHostOptions = apiHostOptions ?? ApiHostOptions.FromConfiguration(builder.Configuration, port);
