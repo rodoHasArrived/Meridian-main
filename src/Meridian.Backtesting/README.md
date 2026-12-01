@@ -379,6 +379,13 @@ assumptions card. Designer runs therefore include the default preset's costs, wh
 previously fixed at 0 bps slippage. QuantScript, WPF backtests and paper sessions do not use presets
 yet.
 
+In the browser workstation, **Settings → Backtest Costs** (`/settings/backtest-costs`) lists the
+presets, shows each one's settings and full version history, and lets a config editor create a
+preset, save a new version (with a reason, against the version they saw; a concurrent save is
+refused and the list reloads), or make another preset the host default. The Designer's backtest
+form has a **Cost and fill preset** picker: leaving it on the host default sends no preset, so the
+server resolves the default at run time; choosing a preset sends its id.
+
 ### Retained sweep comparison identity
 
 Studio sweep records retain each run's parameter values while a versioned experiment fingerprint

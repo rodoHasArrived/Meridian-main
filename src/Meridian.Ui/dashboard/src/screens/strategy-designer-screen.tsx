@@ -13,7 +13,8 @@ import { cn } from "@/lib/utils";
 import { Link } from "react-router-dom";
 import { Select } from "@/components/ui/select";
 import { evidenceWorkbenchPath } from "@/lib/workspace";
-import { useHostedDesigner, type HostedDesigner } from "@/screens/strategy-designer-hosted";
+import { designerHostDefaultPresetLabel, useHostedDesigner, type HostedDesigner } from "@/screens/strategy-designer-hosted";
+import { presetOptionLabel } from "@/screens/settings-cost-and-fill-presets.form";
 import {
   useStrategyDesignerViewModel,
   type ParticipationSliceViewModel,
@@ -524,6 +525,16 @@ function BacktestProofPanel({ vm, hosted }: { vm: StrategyBuilderWorkbenchViewMo
             <label className="grid gap-1 text-sm">
               To date
               <Input type="date" value={hosted.to} onChange={event => hosted.setTo(event.target.value)} />
+            </label>
+            <label className="grid gap-1 text-sm sm:col-span-2">
+              Cost and fill preset
+              <Select value={hosted.costPresetId} onChange={event => hosted.setCostPresetId(event.target.value)}>
+                <option value="">{designerHostDefaultPresetLabel(hosted.costPresets)}</option>
+                {hosted.costPresets?.presets.map(preset => (
+                  <option key={preset.presetId} value={preset.presetId}>{presetOptionLabel(preset)}</option>
+                ))}
+              </Select>
+              <span className="text-xs text-muted-foreground">The run records the preset version it used.</span>
             </label>
             <label className="grid gap-1 text-sm sm:col-span-2">
               Acceptance criterion

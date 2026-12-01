@@ -8,6 +8,7 @@ import {
   saveStrategyDesignerDraft
 } from "@/lib/api";
 import { ApiError } from "@/lib/api-errors";
+import { getCostAndFillPresetCatalog } from "@/lib/api/cost-and-fill-presets.api";
 import { normalizeFundAccountGuid } from "@/lib/fund-account-scope";
 import type {
   EvidenceVaultDocumentEntry,
@@ -16,6 +17,7 @@ import type {
   StrategyDesignRunBacktestRequest,
   StrategyDesignRunBacktestResponse
 } from "@/types";
+import type { CostAndFillPresetCatalog } from "@/types/cost-and-fill-presets";
 import type {
   StrategyBuilderCell,
   StrategyBuilderDocument,
@@ -88,6 +90,9 @@ export function useHostedDesigner(
   const [criteria, setCriteria] = useState("");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
+  // Empty means the host default preset, resolved by the server when the run starts.
+  const [costPresetId, setCostPresetId] = useState("");
+  const [costPresets, setCostPresets] = useState<CostAndFillPresetCatalog | null>(null);
   const [busy, setBusy] = useState<DesignerCommand | null>(null);
   const pending = useRef<DesignerCommandToken | null>(null);
   const commandSequence = useRef(0);
@@ -104,6 +109,7 @@ export function useHostedDesigner(
     fundAccountId: account,
     from,
     to,
+    costPresetId: costPresetId || null,
     operatorAcceptanceCriteria: [criteria.trim()],
     retainedEvidenceReferences: [vaultReference.trim()],
     accountingRecordReferences: [],
@@ -133,6 +139,9 @@ export function useHostedDesigner(
     void getStrategyDesignerTemplates(options).then(value => {
       if (!controller.signal.aborted)
         setTemplate(value.find(item => item.templateId === "equity-price-filter")?.document ?? null);
+    }).catch(() => undefined);
+    void getCostAndFillPresetCatalog(options).then(value => {
+      if (!controller.signal.aborted) setCostPresets(value);
     }).catch(() => undefined);
     void listEvidenceVaultDocuments({ maxResults: 25 }, options).then(value => {
       if (!controller.signal.aborted) setEvidence(value);
@@ -248,8 +257,15 @@ export function useHostedDesigner(
     account, busy, error, message, run, blocker, drafts, evidence, template,
     supportedTemplate, priceFilter, fixedShares,
     from, to, setFrom, setTo, criteria, setCriteria, vaultReference, setVaultReference,
+    costPresetId, setCostPresetId, costPresets,
     edit, newEquityDraft, openDraft, replaceDraft, save, runBacktest
   };
 }
 
 export type HostedDesigner = ReturnType<typeof useHostedDesigner>;
+
+/** "Host default: Default US equities (version 2)", or a plain label before the catalog loads. */
+export function designerHostDefaultPresetLabel(catalog: CostAndFillPresetCatalog | null): string {
+  const preset = catalog?.presets.find(item => item.presetId === catalog.defaultPresetId);
+  return preset ? `Host default: ${preset.name} (version ${preset.current.version})` : "Host default preset";
+}

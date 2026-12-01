@@ -422,6 +422,7 @@ describe("workspace nav view model", () => {
       ["Access", "/settings/access"],
       ["Provider Connections", "/settings/providers"],
       ["Accounting Systems", "/settings/accounting-systems"],
+      ["Backtest Costs", "/settings/backtest-costs"],
       ["Diagnostics", "/settings/diagnostics"]
     ]);
     expect(settings?.subItems.find((item) => item.label === "Provider Connections")).toMatchObject({
