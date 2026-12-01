@@ -1634,6 +1634,20 @@ returns the visit it replaced as `previousVisitAt`; reading records nothing. A s
 lowercase slug of at most 64 characters. Both routes require an authenticated session and only
 touch the caller's own records.
 
+## Valuation mark corrections
+
+`POST /api/ledger/journal-automation/valuation-mark-corrections` re-checks posted valuation marks
+against their source. `ValuationMarkCorrectionService` reads the `ValuationMarkEvidence` retained
+on posted (or close-locked) fair-value journals whose valuation date falls in the requested window
+(at most 366 days), re-resolves each mark through the same registered historical-close source the
+daily valuation run prices from, and reports the marks that no longer match: `PriceChanged` (price
+or observation date differs, with the difference), `SourceChanged` (same price and date, different
+source record) and `MarkUnavailable` (the source no longer returns an admissible close). Only the
+latest posted mark per position and valuation date is compared, so an already-posted re-mark
+supersedes the mark it corrected. The check is read-only: it drafts and posts nothing. A re-mark
+is produced by rerunning the governed daily valuation, which drafts a new journal because its
+input fingerprint changed. Nothing schedules this check or raises a work item from it yet.
+
 ## Break adjusting journals
 
 `POST /api/workstation/reconciliation/break-queue/{breakId}/adjusting-journal` prepares the
