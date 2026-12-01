@@ -1156,6 +1156,14 @@ public static class UiApiRoutes
     public const string WorkstationStrategyDesignerPreview = "/api/workstation/strategy/designer/preview";
     public const string WorkstationStrategyDesignerRunBacktest = "/api/workstation/strategy/designer/run-backtest";
 
+    // Workstation strategy builder endpoints (strategies described as data)
+    public const string WorkstationStrategyBuilderCatalog = "/api/workstation/strategy/builder/catalog";
+    public const string WorkstationStrategyBuilderExamples = "/api/workstation/strategy/builder/examples";
+    public const string WorkstationStrategyBuilderValidate = "/api/workstation/strategy/builder/validate";
+    public const string WorkstationStrategyBuilderDefinitions = "/api/workstation/strategy/builder/definitions";
+    public const string WorkstationStrategyBuilderDefinitionById = "/api/workstation/strategy/builder/definitions/{definitionId}";
+    public const string WorkstationStrategyBuilderRunBacktest = "/api/workstation/strategy/builder/run-backtest";
+
     // Workstation strategy engine endpoints
     public const string WorkstationStrategyEngineDefinitions = "/api/workstation/strategy/engine/definitions";
     public const string WorkstationStrategyEngineValidateRun = "/api/workstation/strategy/engine/validate-run";
