@@ -23,13 +23,15 @@ public sealed partial class IntercompanyNativeControlSmokeTests
             var window = Host(control);
             try
             {
-                await ArrangeAsync(window, control);
+                // ArrangeAsync opens every expander, so check the collapsed state after a plain layout pass first.
+                window.UpdateLayout();
                 var expander = Named<Expander>(control, "Agreement overview");
                 Assert.False(expander.IsExpanded);
                 Assert.Equal("Expand the overview to load it.", workspace.AgreementOverview.StatusText);
 
-                expander.IsExpanded = true;
                 await ArrangeAsync(window, control);
+                Assert.True(expander.IsExpanded);
+                Assert.True(workspace.AgreementOverview.IsExpanded); // The two-way binding reaches the workspace.
                 for (var i = 0; i < 50 && workspace.AgreementOverview.IsLoading; i++)
                     await Task.Delay(10);
                 await ArrangeAsync(window, control);
