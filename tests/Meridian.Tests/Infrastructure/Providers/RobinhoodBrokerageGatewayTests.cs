@@ -40,7 +40,10 @@ public sealed class RobinhoodBrokerageGatewayTests : IDisposable
         return new RobinhoodBrokerageGateway(
             new StubHttpClientFactory(handler),
             NullLogger<RobinhoodBrokerageGateway>.Instance,
-            accessToken: accessToken);
+            accessToken: accessToken,
+            // These tests assert exact request sequences; the background poll is covered by
+            // RobinhoodBrokerageGatewayPollingTests.
+            pollOptions: RobinhoodOrderPollOptions.Disabled);
     }
 
     private static StringContent BuildAccountResponse() =>

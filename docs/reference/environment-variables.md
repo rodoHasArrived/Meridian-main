@@ -105,6 +105,21 @@ packaged/customer builds; a stored or scoped credential record is not overwritte
 | `POLYGON_API_KEY` | `Backfill:Providers:Polygon:ApiKey` | Polygon.io API key | When using Polygon | — |
 | `POLYGON__APIKEY` | `Polygon:ApiKey` | .NET config binding format | — | — |
 
+## Robinhood Execution Gateway
+
+Robinhood has no order stream, so the execution gateway re-reads each working order on an interval
+and reports a change in status or filled quantity. The interval is the worst-case delay between an
+execution and its report.
+
+| Variable | Description | Required | Default |
+|----------|-------------|----------|---------|
+| `ROBINHOOD_ACCESS_TOKEN` | Personal access token for the unofficial trading API. The gateway cannot connect without it. | When routing to Robinhood | — |
+| `ROBINHOOD_ORDER_POLL_ENABLED` | `false` turns the working-order poll off. Later fills of resting orders are then not observed. | No | `true` |
+| `ROBINHOOD_ORDER_POLL_INTERVAL_SECONDS` | Seconds between poll cycles, above 0 and at most 3600. After throttling or a failed read the delay doubles up to one minute. | No | `2` |
+| `ROBINHOOD_ORDER_POLL_MAX_ORDERS_PER_CYCLE` | Most working orders read in one cycle; the least recently read go first. | No | `50` |
+
+An invalid value stops the gateway from being created; it is not replaced with the default.
+
 ## Interactive Brokers
 
 IB *credentials* are managed via TWS/Gateway, not environment variables. The *connection* settings

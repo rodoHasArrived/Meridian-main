@@ -1,0 +1,444 @@
+using System.Collections.Concurrent;
+using System.Net;
+using System.Text;
+using System.Text.Json;
+using FluentAssertions;
+using Meridian.Execution.Sdk;
+using Meridian.Infrastructure.Adapters.Robinhood;
+using Microsoft.Extensions.Logging.Abstractions;
+using Xunit;
+
+namespace Meridian.Tests.Infrastructure.Providers;
+
+/// <summary>
+/// Covers the working-order poll of <see cref="RobinhoodBrokerageGateway"/>: Robinhood has no order
+/// stream, so a resting order's later fill is observed only by re-reading it. All broker traffic
+/// is served by an in-memory fake; no network calls are made.
+/// </summary>
+public sealed class RobinhoodBrokerageGatewayPollingTests
+{
+    private const string OptionInstrumentUrl = "https://api.robinhood.com/options/instruments/opt-close/";
+
+    [Fact]
+    public async Task RestingOrder_ThatFillsLater_PublishesOneReportPerChange()
+    {
+        var broker = new FakeBroker();
+        await using var sut = CreateSut(broker);
+        await sut.ConnectAsync();
+        var submitted = await sut.SubmitOrderAsync(LimitBuy(quantity: 10m));
+        var reports = Drain(sut);
+        reports.Should().ContainSingle().Which.ReportType.Should().Be(ExecutionReportType.New);
+
+        // Unchanged: the order is read, nothing is published.
+        var idle = await sut.PollWorkingOrdersOnceAsync();
+        idle.Should().Be(new RobinhoodOrderPollCycle(OrdersRead: 1, ReportsPublished: 0, Interrupted: null));
+        Drain(sut).Should().BeEmpty();
+
+        broker.Update(submitted.GatewayOrderId!, state: "partially_filled", filled: "4", averagePrice: "100.50");
+        (await sut.PollWorkingOrdersOnceAsync()).ReportsPublished.Should().Be(1);
+        var partial = Drain(sut).Should().ContainSingle().Subject;
+        partial.ReportType.Should().Be(ExecutionReportType.PartialFill);
+        partial.OrderStatus.Should().Be(OrderStatus.PartiallyFilled);
+        partial.ClientOrderId.Should().Be(submitted.ClientOrderId);
+        partial.GatewayOrderId.Should().Be(submitted.GatewayOrderId);
+        partial.OrderQuantity.Should().Be(10m);
+        partial.FilledQuantity.Should().Be(4m);
+        partial.FillPrice.Should().Be(100.50m);
+        partial.FillPriceIsCumulativeAverage.Should().BeTrue();
+
+        // The same observation again is not a second execution.
+        (await sut.PollWorkingOrdersOnceAsync()).ReportsPublished.Should().Be(0);
+
+        broker.Update(submitted.GatewayOrderId!, state: "filled", filled: "10", averagePrice: "100.80");
+        (await sut.PollWorkingOrdersOnceAsync()).ReportsPublished.Should().Be(1);
+        var filled = Drain(sut).Should().ContainSingle().Subject;
+        filled.ReportType.Should().Be(ExecutionReportType.Fill);
+        filled.FilledQuantity.Should().Be(10m);
+        filled.FillPrice.Should().Be(100.80m);
+
+        // A terminal order is no longer requested.
+        var before = broker.OrderReads;
+        (await sut.PollWorkingOrdersOnceAsync()).Should().Be(new RobinhoodOrderPollCycle(0, 0, null));
+        broker.OrderReads.Should().Be(before);
+    }
+
+    [Fact]
+    public async Task StatusChangeWithoutExecution_IsReported()
+    {
+        var broker = new FakeBroker { InitialState = "unconfirmed" };
+        await using var sut = CreateSut(broker);
+        await sut.ConnectAsync();
+        var submitted = await sut.SubmitOrderAsync(LimitBuy());
+        Drain(sut);
+
+        broker.Update(submitted.GatewayOrderId!, state: "confirmed", filled: "0", averagePrice: null);
+        await sut.PollWorkingOrdersOnceAsync();
+        var accepted = Drain(sut).Should().ContainSingle().Subject;
+        accepted.OrderStatus.Should().Be(OrderStatus.Accepted);
+        accepted.FilledQuantity.Should().Be(0m);
+
+        broker.Update(submitted.GatewayOrderId!, state: "expired", filled: "0", averagePrice: null);
+        await sut.PollWorkingOrdersOnceAsync();
+        Drain(sut).Should().ContainSingle().Which.ReportType.Should().Be(ExecutionReportType.Expired);
+    }
+
+    [Theory]
+    [InlineData("3", null)]      // executed quantity without a price
+    [InlineData(null, null)]     // cumulative quantity omitted
+    [InlineData("25", "100.00")] // more than the order quantity
+    public async Task IncompleteExecutionFields_PublishNothing_AndAreReadAgain(string? filled, string? averagePrice)
+    {
+        var broker = new FakeBroker();
+        await using var sut = CreateSut(broker);
+        await sut.ConnectAsync();
+        var submitted = await sut.SubmitOrderAsync(LimitBuy(quantity: 10m));
+        Drain(sut);
+
+        broker.Update(submitted.GatewayOrderId!, state: "partially_filled", filled, averagePrice);
+        (await sut.PollWorkingOrdersOnceAsync()).Should().Be(new RobinhoodOrderPollCycle(1, 0, null));
+        Drain(sut).Should().BeEmpty();
+
+        // Once the broker supplies the missing fields the execution is reported in full.
+        broker.Update(submitted.GatewayOrderId!, state: "partially_filled", filled: "3", averagePrice: "99.00");
+        (await sut.PollWorkingOrdersOnceAsync()).ReportsPublished.Should().Be(1);
+        Drain(sut).Should().ContainSingle().Which.FilledQuantity.Should().Be(3m);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.TooManyRequests, "throttled")]
+    [InlineData(HttpStatusCode.Unauthorized, "unauthorized")]
+    [InlineData(HttpStatusCode.ServiceUnavailable, "status 503")]
+    public async Task FailedRead_InterruptsTheCycle_WithoutPublishing(HttpStatusCode status, string interruption)
+    {
+        var broker = new FakeBroker();
+        await using var sut = CreateSut(broker);
+        await sut.ConnectAsync();
+        var first = await sut.SubmitOrderAsync(LimitBuy(clientOrderId: "client-a"));
+        var second = await sut.SubmitOrderAsync(LimitBuy(clientOrderId: "client-b"));
+        Drain(sut);
+        broker.Update(first.GatewayOrderId!, state: "filled", filled: "1", averagePrice: "100.00");
+        broker.Update(second.GatewayOrderId!, state: "filled", filled: "1", averagePrice: "100.00");
+
+        broker.OrderReadFailure = status;
+        var interrupted = await sut.PollWorkingOrdersOnceAsync();
+        interrupted.Should().Be(new RobinhoodOrderPollCycle(0, 0, interruption));
+        Drain(sut).Should().BeEmpty();
+        broker.OrderReads.Should().Be(1, "the cycle stops at the first refused read instead of pressing on");
+
+        broker.OrderReadFailure = null;
+        (await sut.PollWorkingOrdersOnceAsync()).ReportsPublished.Should().Be(2);
+        Drain(sut).Select(report => report.ClientOrderId).Should().BeEquivalentTo(["client-a", "client-b"]);
+    }
+
+    [Fact]
+    public async Task RequestCeiling_RotatesThroughTheWorkingBook()
+    {
+        var broker = new FakeBroker();
+        await using var sut = CreateSut(broker, new RobinhoodOrderPollOptions { Enabled = false, MaxOrdersPerCycle = 2 });
+        await sut.ConnectAsync();
+        var orders = new List<ExecutionReport>();
+        for (var index = 0; index < 3; index++)
+            orders.Add(await sut.SubmitOrderAsync(LimitBuy(clientOrderId: $"client-{index}")));
+        Drain(sut);
+        foreach (var order in orders)
+            broker.Update(order.GatewayOrderId!, state: "filled", filled: "1", averagePrice: "100.00");
+
+        (await sut.PollWorkingOrdersOnceAsync()).Should().Be(new RobinhoodOrderPollCycle(2, 2, null));
+        (await sut.PollWorkingOrdersOnceAsync()).Should().Be(new RobinhoodOrderPollCycle(1, 1, null));
+        Drain(sut).Select(report => report.ClientOrderId).Should().BeEquivalentTo(["client-0", "client-1", "client-2"]);
+    }
+
+    [Fact]
+    public async Task FillObservedByCancel_IsNotReportedAgainByThePoll()
+    {
+        var broker = new FakeBroker();
+        await using var sut = CreateSut(broker);
+        await sut.ConnectAsync();
+        var submitted = await sut.SubmitOrderAsync(LimitBuy(quantity: 10m));
+        Drain(sut);
+
+        // The execution wins the race with the cancel: the cancel path reports it.
+        broker.OnCancel = id => broker.Update(id, state: "cancelled", filled: "6", averagePrice: "101.00");
+        var cancelled = await sut.CancelOrderAsync(submitted.GatewayOrderId!);
+        cancelled.OrderStatus.Should().Be(OrderStatus.Cancelled);
+        cancelled.FilledQuantity.Should().Be(6m);
+        Drain(sut).Should().ContainSingle();
+
+        (await sut.PollWorkingOrdersOnceAsync()).Should().Be(new RobinhoodOrderPollCycle(0, 0, null));
+        Drain(sut).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task OptionOrder_IsPolledOnTheOptionRoute()
+    {
+        var broker = new FakeBroker();
+        await using var sut = CreateSut(broker);
+        await sut.ConnectAsync();
+        var submitted = await sut.SubmitOrderAsync(new OrderRequest
+        {
+            Symbol = "AAPL",
+            Side = OrderSide.Sell,
+            Type = OrderType.Limit,
+            TimeInForce = TimeInForce.Day,
+            Quantity = 2m,
+            LimitPrice = 1.25m,
+            ClientOrderId = "option-client",
+            Metadata = new Dictionary<string, string>
+            {
+                ["option_instrument_url"] = OptionInstrumentUrl,
+                ["position_effect"] = "close"
+            }
+        });
+        submitted.OrderStatus.Should().NotBe(OrderStatus.Rejected, submitted.RejectReason);
+        Drain(sut);
+
+        broker.Update(submitted.GatewayOrderId!, state: "filled", filled: "2", averagePrice: "1.30");
+        (await sut.PollWorkingOrdersOnceAsync()).ReportsPublished.Should().Be(1);
+        var filled = Drain(sut).Should().ContainSingle().Subject;
+        filled.ReportType.Should().Be(ExecutionReportType.Fill);
+        filled.FilledQuantity.Should().Be(2m);
+        filled.FillPrice.Should().Be(1.30m);
+
+        // The first read learned which API owns the order; later reads do not probe the equity route.
+        broker.Update(submitted.GatewayOrderId!, state: "filled", filled: "2", averagePrice: "1.30");
+        broker.Requests.Should().Contain(url => url.EndsWith($"/options/orders/{submitted.GatewayOrderId}/", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task BackgroundPoll_ReportsALaterFill_AndStopsOnDisconnect()
+    {
+        var broker = new FakeBroker();
+        await using var sut = CreateSut(broker, new RobinhoodOrderPollOptions
+        {
+            Interval = TimeSpan.FromMilliseconds(20),
+            MaxBackoff = TimeSpan.FromMilliseconds(40)
+        });
+        await sut.ConnectAsync();
+        var submitted = await sut.SubmitOrderAsync(LimitBuy());
+        broker.Update(submitted.GatewayOrderId!, state: "filled", filled: "1", averagePrice: "100.00");
+
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        ExecutionReport? fill = null;
+        await foreach (var report in sut.StreamExecutionReportsAsync(timeout.Token))
+        {
+            if (report.ReportType != ExecutionReportType.Fill)
+                continue;
+            fill = report;
+            break;
+        }
+
+        fill.Should().NotBeNull();
+        fill!.FilledQuantity.Should().Be(1m);
+
+        await sut.DisconnectAsync();
+        var readsAfterStop = broker.OrderReads;
+        await Task.Delay(TimeSpan.FromMilliseconds(150));
+        broker.OrderReads.Should().Be(readsAfterStop, "a disconnected gateway makes no further broker requests");
+    }
+
+    [Fact]
+    public void Options_ReadFromConfiguration_AndRejectInvalidValues()
+    {
+        var values = new Dictionary<string, string?>
+        {
+            [RobinhoodOrderPollOptions.EnabledKey] = "false",
+            [RobinhoodOrderPollOptions.IntervalSecondsKey] = "0.5",
+            [RobinhoodOrderPollOptions.MaxOrdersPerCycleKey] = "7"
+        };
+        var options = RobinhoodOrderPollOptions.FromConfiguration(name => values.GetValueOrDefault(name));
+        options.Enabled.Should().BeFalse();
+        options.Interval.Should().Be(TimeSpan.FromMilliseconds(500));
+        options.MaxOrdersPerCycle.Should().Be(7);
+
+        RobinhoodOrderPollOptions.FromConfiguration(_ => null).Should().Be(new RobinhoodOrderPollOptions());
+
+        foreach (var (key, value) in new[]
+        {
+            (RobinhoodOrderPollOptions.EnabledKey, "yes"),
+            (RobinhoodOrderPollOptions.IntervalSecondsKey, "0"),
+            (RobinhoodOrderPollOptions.IntervalSecondsKey, "soon"),
+            (RobinhoodOrderPollOptions.MaxOrdersPerCycleKey, "0")
+        })
+        {
+            var act = () => RobinhoodOrderPollOptions.FromConfiguration(name => name == key ? value : null);
+            act.Should().Throw<InvalidOperationException>().WithMessage($"{key}*");
+        }
+    }
+
+    // ── Helpers ──────────────────────────────────────────────────────────
+
+    private static RobinhoodBrokerageGateway CreateSut(FakeBroker broker, RobinhoodOrderPollOptions? options = null) =>
+        new(new FakeClientFactory(broker), NullLogger<RobinhoodBrokerageGateway>.Instance,
+            accessToken: "test-token", pollOptions: options ?? RobinhoodOrderPollOptions.Disabled);
+
+    private static OrderRequest LimitBuy(decimal quantity = 1m, string clientOrderId = "client-1") => new()
+    {
+        Symbol = "AAPL",
+        Side = OrderSide.Buy,
+        Type = OrderType.Limit,
+        TimeInForce = TimeInForce.Day,
+        Quantity = quantity,
+        LimitPrice = 101m,
+        ClientOrderId = clientOrderId
+    };
+
+    private static List<ExecutionReport> Drain(RobinhoodBrokerageGateway sut)
+    {
+        // The report channel is unbounded-wait; anything already published is readable at once.
+        var reports = new List<ExecutionReport>();
+        using var none = new CancellationTokenSource();
+        var enumerator = sut.StreamExecutionReportsAsync(none.Token).GetAsyncEnumerator(none.Token);
+        try
+        {
+            while (true)
+            {
+                var next = enumerator.MoveNextAsync();
+                if (!next.IsCompleted)
+                {
+                    none.Cancel();
+                    try
+                    { next.AsTask().GetAwaiter().GetResult(); }
+                    catch (OperationCanceledException) { }
+                    return reports;
+                }
+
+                if (!next.Result)
+                    return reports;
+                reports.Add(enumerator.Current);
+            }
+        }
+        finally
+        {
+            try
+            { enumerator.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
+            catch (OperationCanceledException) { }
+        }
+    }
+
+    private sealed class FakeClientFactory(FakeBroker broker) : IHttpClientFactory
+    {
+        public HttpClient CreateClient(string name) => new(broker, disposeHandler: false);
+    }
+
+    /// <summary>Serves the account, instrument and order routes from mutable in-memory order state.</summary>
+    private sealed class FakeBroker : HttpMessageHandler
+    {
+        private readonly ConcurrentDictionary<string, FakeOrder> _orders = new(StringComparer.Ordinal);
+        private int _nextId;
+        private int _orderReads;
+
+        public string InitialState { get; init; } = "confirmed";
+        public HttpStatusCode? OrderReadFailure { get; set; }
+        public Action<string>? OnCancel { get; set; }
+        public ConcurrentQueue<string> Requests { get; } = new();
+        public int OrderReads => Volatile.Read(ref _orderReads);
+
+        public void Update(string id, string state, string? filled, string? averagePrice) =>
+            _orders[id] = _orders[id] with { State = state, Filled = filled, AveragePrice = averagePrice };
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            ct.ThrowIfCancellationRequested();
+            var path = request.RequestUri!.AbsolutePath;
+            Requests.Enqueue(request.RequestUri.AbsoluteUri);
+
+            if (path == "/accounts/")
+                return Json(new
+                {
+                    results = new[]
+                    {
+                        new
+                        {
+                            url = "https://api.robinhood.com/accounts/TEST123/",
+                            account_number = "TEST123",
+                            equity = "10000.00",
+                            cash = "5000.00",
+                            buying_power = "9000.00",
+                            deactivated = false
+                        }
+                    }
+                });
+            if (path == "/instruments/")
+                return Json(new { results = new[] { new { url = "https://api.robinhood.com/instruments/abc/", symbol = "AAPL" } } });
+            if (path == "/options/instruments/opt-close/")
+                return Json(new { url = OptionInstrumentUrl, chain_symbol = "AAPL", type = "call" });
+
+            var option = path.StartsWith("/options/orders/", StringComparison.Ordinal);
+            var segments = path.Trim('/').Split('/');
+            var tail = option ? segments.Skip(2).ToArray() : segments.Skip(1).ToArray();
+            if (request.Method == HttpMethod.Post && tail.Length == 0)
+            {
+                using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(ct));
+                var order = new FakeOrder(
+                    $"{(option ? "option" : "order")}-{Interlocked.Increment(ref _nextId)}",
+                    body.RootElement.GetProperty("ref_id").GetString()!, option,
+                    body.RootElement.GetProperty("quantity").GetString()!, InitialState, "0", null);
+                _orders[order.Id] = order;
+                return Json(order.ToBody());
+            }
+
+            if (request.Method == HttpMethod.Post && tail is [var cancelId, "cancel"])
+            {
+                OnCancel?.Invoke(cancelId);
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{}", Encoding.UTF8, "application/json") };
+            }
+
+            if (request.Method == HttpMethod.Get && tail is [var id])
+            {
+                Interlocked.Increment(ref _orderReads);
+                if (OrderReadFailure is { } failure)
+                    return new HttpResponseMessage(failure);
+                return _orders.TryGetValue(id, out var found) && found.Option == option
+                    ? Json(found.ToBody())
+                    : new HttpResponseMessage(HttpStatusCode.NotFound);
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        }
+
+        private static HttpResponseMessage Json(object body) => new(HttpStatusCode.OK)
+        {
+            Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json")
+        };
+    }
+
+    private sealed record FakeOrder(
+        string Id, string RefId, bool Option, string Quantity, string State, string? Filled, string? AveragePrice)
+    {
+        public object ToBody() => Option
+            ? new
+            {
+                id = Id,
+                ref_id = RefId,
+                chain_symbol = "AAPL",
+                direction = "credit",
+                quantity = Quantity,
+                processed_quantity = Filled,
+                average_price = AveragePrice,
+                type = "limit",
+                time_in_force = "gfd",
+                price = "1.25",
+                legs = new[]
+                {
+                    new { option = OptionInstrumentUrl, side = "sell", ratio_quantity = 1, position_effect = "close" }
+                },
+                state = State,
+                created_at = "2024-01-02T10:00:00Z"
+            }
+            : new
+            {
+                id = Id,
+                ref_id = RefId,
+                symbol = "AAPL",
+                side = "buy",
+                type = "limit",
+                time_in_force = "gfd",
+                quantity = Quantity,
+                price = "101",
+                cumulative_quantity = Filled,
+                average_price = AveragePrice,
+                state = State,
+                created_at = "2024-01-02T10:00:00Z"
+            };
+    }
+}
