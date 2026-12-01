@@ -63,7 +63,17 @@ public class AlpacaMarketDataClient : WebSocketProviderBase, IAlpacaAssetStream
     private readonly object _controlSync = new();
     private PendingSubscription? _pendingSubscription;
 
+    /// <summary>
+    /// Deadline for Alpaca to acknowledge a subscription control command.
+    /// </summary>
     internal TimeSpan ControlAcknowledgmentTimeout { get; init; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>
+    /// Deadline for Alpaca to acknowledge WebSocket authentication. It is separate from
+    /// <see cref="ControlAcknowledgmentTimeout"/> so a short subscription deadline does not also
+    /// bound the authentication round trip.
+    /// </summary>
+    internal TimeSpan AuthenticationAcknowledgmentTimeout { get; init; } = TimeSpan.FromSeconds(10);
 
     private sealed class PendingSubscription(Dictionary<string, HashSet<string>> expected,
         HashSet<string> requiredChannels, CancellationTokenSource cancellation)
@@ -194,7 +204,7 @@ public class AlpacaMarketDataClient : WebSocketProviderBase, IAlpacaAssetStream
     protected override async Task AuthenticateAsync(CancellationToken ct)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeout.CancelAfter(ControlAcknowledgmentTimeout);
+        timeout.CancelAfter(AuthenticationAcknowledgmentTimeout);
         try
         {
             await SendAsync(BuildAuthenticationMessage(Options), timeout.Token).ConfigureAwait(false);
