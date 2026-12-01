@@ -912,9 +912,11 @@ public sealed class LiveTradingEngine : IPromotedRunLauncher, IAsyncDisposable
 
                 await AccountUndeliverableExecutionReportAsync(
                         report,
-                        _activeRuns.ContainsKey(runId)
-                            ? $"Run '{runId}' reached its bounded delivery capacity."
-                            : $"Run '{runId}' retired before the report reached its session.",
+                        !_activeRuns.TryGetValue(runId, out var currentRun)
+                            ? $"Run '{runId}' retired before the report reached its session."
+                            : currentRun.ReportAdmissionClosed
+                                ? $"Run '{runId}' closed report admission before the report reached its session."
+                                : $"Run '{runId}' reached its bounded delivery capacity.",
                         CancellationToken.None)
                     .ConfigureAwait(false);
             }
@@ -1210,6 +1212,8 @@ public sealed class LiveTradingEngine : IPromotedRunLauncher, IAsyncDisposable
         }
 
         public Task Initialized => _initialized.Task;
+
+        public bool ReportAdmissionClosed => Volatile.Read(ref _reportAdmissionClosed) != 0;
 
         public bool TryAdmitReport(ExecutionSdk.ExecutionReport report)
             => Volatile.Read(ref _reportAdmissionClosed) == 0

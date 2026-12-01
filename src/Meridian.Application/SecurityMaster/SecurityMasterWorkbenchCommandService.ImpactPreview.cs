@@ -66,7 +66,9 @@ public sealed partial class SecurityMasterWorkbenchCommandService
     }
 
     private bool RequiresImpact(SecurityMasterRevisionRecord revision, string? receiptId)
-        => _requireImpactPreview() || revision.RepairBatchId is not null || !string.IsNullOrWhiteSpace(receiptId);
+        // A creation draft has no canonical record yet, so there is no downstream impact to preview.
+        => !SecurityMasterSecurityCreation.IsCreationRevision(revision)
+            && (_requireImpactPreview() || revision.RepairBatchId is not null || !string.IsNullOrWhiteSpace(receiptId));
 
     private (ISecurityMasterImpactPreviewService Service, SecurityMasterImpactScope Scope) RequiredImpactContext(string? receiptId)
     {

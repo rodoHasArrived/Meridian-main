@@ -1,0 +1,116 @@
+using System.Text.Json;
+using FluentAssertions;
+using Meridian.Application.SecurityMaster;
+using Meridian.Contracts.SecurityMaster;
+using Meridian.Core.Serialization;
+using Meridian.Storage.SecurityMaster;
+using Meridian.Tests.SecurityMaster.Workbench;
+using NSubstitute;
+
+namespace Meridian.Tests.SecurityMaster;
+
+/// <summary>
+/// Security Master review Priority 3: the import dry run validates each row as the create itself would,
+/// so a row the create would refuse is reported with its code before anything is written, and a row that
+/// repeats an earlier row of the same file is skipped.
+/// </summary>
+public sealed class SecurityMasterImportPlannerValidationTests
+{
+    [Fact]
+    public async Task TenRowFile_WithTwoDuplicatesAndOneBadRow_Plans7Create2Skip1Refuse_AndWritesNothing()
+    {
+        var (planner, store, upserted) = CreatePlanner();
+        var rows = Enumerable.Range(0, 8).Select(i => Row($"NEW{i}")).ToList();
+        rows.Insert(3, Row("NEW0"));                 // duplicate of row 0
+        rows.Insert(7, Row("NEW1"));                 // duplicate of row 1
+        rows[5] = Row("BADROW", primary: false);     // no primary identifier: the create refuses it
+        rows.Should().HaveCount(10);
+
+        var plan = await planner.PlanAsync(Json(rows), "json", "ops.importer");
+
+        plan.ParseErrors.Should().BeEmpty();
+        plan.Count(SecurityMasterImportRowDisposition.Create).Should().Be(7);
+        plan.Count(SecurityMasterImportRowDisposition.Duplicate).Should().Be(2);
+        plan.Count(SecurityMasterImportRowDisposition.Refused).Should().Be(1);
+        var refused = plan.Rows.Single(row => row.Disposition == SecurityMasterImportRowDisposition.Refused);
+        refused.RowIndex.Should().Be(5);
+        refused.Issues.Should().Contain(issue => issue.Code == "primary_identifier_invalid"
+            && issue.Severity == SecurityValidationSeverityDto.Error);
+        refused.Message.Should().Contain("primary_identifier_invalid");
+        plan.Rows.Where(row => row.Disposition == SecurityMasterImportRowDisposition.Duplicate)
+            .Select(row => row.RowIndex).Should().Equal(3, 7);
+        upserted.Should().BeEmpty("a plan writes nothing");
+        await store.DidNotReceiveWithAnyArgs().UpsertProjectionAsync(default!, default);
+    }
+
+    [Fact]
+    public async Task StagingDrafts_GivesEachCreateRowItsPendingRevision_AndAStagingRefusalRefusesTheRow()
+    {
+        var (planner, _, _) = CreatePlanner();
+        var staged = new List<string>();
+        var revisionIds = new Dictionary<string, Guid>();
+
+        var plan = await planner.PlanAsync(Json([Row("ONE"), Row("TWO"), Row("THREE")]), "json", "ops.importer",
+            stageDraft: (request, _) =>
+            {
+                var ticker = request.Identifiers[0].Value;
+                if (ticker == "THREE")
+                {
+                    throw new ArgumentException("Security creation refused: a draft is already staged.");
+                }
+
+                staged.Add(ticker);
+                revisionIds[ticker] = Guid.NewGuid();
+                return Task.FromResult(revisionIds[ticker]);
+            });
+
+        staged.Should().Equal("ONE", "TWO");
+        plan.Rows[0].PendingRevisionId.Should().Be(revisionIds["ONE"]);
+        plan.Rows[1].PendingRevisionId.Should().Be(revisionIds["TWO"]);
+        plan.Rows[2].Disposition.Should().Be(SecurityMasterImportRowDisposition.Refused);
+        plan.Rows[2].Message.Should().Contain("already staged");
+        plan.Rows[2].PendingRevisionId.Should().BeNull();
+    }
+
+    [Fact]
+    public void RefusalMessages_SplitIntoCodedErrorIssues()
+    {
+        var issues = SecurityMasterCreateValidator.RefusalIssues(
+            "[primary_identifier_invalid] Exactly one primary.; [duplicate_identifier_active] Duplicate ticker.");
+        issues.Select(issue => issue.Code).Should().Equal("primary_identifier_invalid", "duplicate_identifier_active");
+        issues.Should().OnlyContain(issue => issue.Severity == SecurityValidationSeverityDto.Error);
+        issues[0].Message.Should().Be("Exactly one primary.");
+
+        SecurityMasterCreateValidator.RefusalIssues("Asset pack admission refused 'X'.")
+            .Should().ContainSingle().Which.Code.Should().Be(SecurityMasterCreateValidator.UncodedRefusal);
+    }
+
+    private static (SecurityMasterImportPlanner Planner, ISecurityMasterStore Store, List<SecurityProjectionRecord> Upserted) CreatePlanner()
+    {
+        var store = Substitute.For<ISecurityMasterStore>();
+        store.FindIdentityClaimsAsync(
+                Arg.Any<SecurityIdentifierKind>(), Arg.Any<string>(), Arg.Any<string?>(),
+                Arg.Any<DateTimeOffset>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
+            .Returns(Array.Empty<SecurityIdentityClaim>());
+        var canonical = new CanonicalAmendHarness(store);
+        var planner = new SecurityMasterImportPlanner(
+            new SecurityMasterCsvParser(), store, new SecurityMasterCreateValidator(canonical.Service));
+        return (planner, store, canonical.Upserted);
+    }
+
+    private static CreateSecurityRequest Row(string ticker, bool primary = true)
+        => new(
+            Guid.NewGuid(),
+            "Equity",
+            JsonSerializer.SerializeToElement(new { displayName = $"{ticker} Common", currency = "USD" }),
+            JsonSerializer.SerializeToElement(new { shareClass = "Common" }),
+            [new SecurityIdentifierDto(SecurityIdentifierKind.Ticker, ticker, primary, DateTimeOffset.UtcNow)],
+            DateTimeOffset.UtcNow,
+            "vendor-file",
+            "ops.importer",
+            null,
+            "bulk import");
+
+    private static string Json(List<CreateSecurityRequest> rows)
+        => JsonSerializer.Serialize(rows, SecurityMasterJsonContext.Default.ListCreateSecurityRequest);
+}
