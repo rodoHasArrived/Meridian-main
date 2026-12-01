@@ -1323,7 +1323,8 @@ public sealed partial class LiveTradingEngineTests
         BrokerageConfiguration? brokerageConfiguration = null,
         StrategyLifecycleManager? lifecycleManager = null,
         Meridian.Execution.Models.IPortfolioState? portfolio = null,
-        ExecutionAuditTrailService? auditTrail = null)
+        ExecutionAuditTrailService? auditTrail = null,
+        Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null)
     {
         // `Meridian.Execution` and `Meridian.Execution.Adapters` both declare `PaperTradingGateway`
         // and this file imports both. Only the Adapters one implements `IOrderGateway`, which is
@@ -1342,7 +1343,7 @@ public sealed partial class LiveTradingEngineTests
             portfolio ?? new PaperTradingPortfolio(100_000m),
             repository,
             options: options ?? new LiveTradingEngineOptions(),
-            loggerFactory: NullLoggerFactory.Instance,
+            loggerFactory: loggerFactory ?? NullLoggerFactory.Instance,
             brokerageConfiguration: brokerageConfiguration,
             auditTrail: auditTrail,
             lifecycleManager: lifecycleManager);

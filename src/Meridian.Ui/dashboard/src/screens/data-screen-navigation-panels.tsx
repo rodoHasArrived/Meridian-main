@@ -145,9 +145,10 @@ export function RouteFocusCard({ state }: { state: DataOperationsRouteFocusCardS
       </CardHeader>
       <CardContent className="space-y-3 text-sm">
         {state.rows.length > 0 ? (
-          <dl className="space-y-2">
+          // Facts, not controls: ruled lines without the filled, rounded row a clickable item uses.
+          <dl className="divide-y divide-border/70">
             {state.rows.map((row) => (
-              <div key={row.id} className="flex items-center justify-between gap-4 rounded-lg border border-border/70 bg-secondary/40 px-3 py-2">
+              <div key={row.id} className="flex items-center justify-between gap-4 py-2">
                 <dt className="text-muted-foreground">{row.label}</dt>
                 <dd className="font-mono text-foreground">{row.value}</dd>
               </div>

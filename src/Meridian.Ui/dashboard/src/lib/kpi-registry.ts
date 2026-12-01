@@ -253,7 +253,6 @@ export const KPI_REGISTRY = {
   "strategy.promotions": sourceMetric("strategy", "Promotions", ["promotions"]),
   "data.providers-healthy": dataProviderDefinition,
   "data.backfills-running": sourceMetric("data", "Backfills running", ["backfills-running", "backfills"]),
-  "data.exports-ready": sourceMetric("data", "Exports ready", ["exports-ready", "exports"]),
   "data.ops-review": sourceMetric("data", "Needs review", ["ops-review", "review"]),
   "data.kernel-critical-jumps": sourceMetric("data", "Kernel jump alerts", ["kernel-critical-jumps"]),
   "data.replacement-cost": sourceMetric("data", "Est. replacement cost", ["data-replacement-cost"], "compact-usd"),
@@ -317,7 +316,6 @@ export const KPI_DEFINITIONS: Readonly<Record<KpiId, { population: string; compa
   "strategy.promotions": { population: "Recent strategy runs", comparisonBasis: null },
   "data.providers-healthy": { population: "Providers in use", comparisonBasis: null },
   "data.backfills-running": { population: "Data operations", comparisonBasis: null },
-  "data.exports-ready": { population: "Data operations", comparisonBasis: null },
   "data.ops-review": { population: "Data operations", comparisonBasis: null },
   "data.kernel-critical-jumps": { population: "Data operations", comparisonBasis: null },
   "data.replacement-cost": { population: "Data operations", comparisonBasis: null },
@@ -346,7 +344,7 @@ export const WORKSPACE_KPI_IDS = {
   portfolio: ["portfolio.total-exposure", "portfolio.unrealized-pnl", "portfolio.cash", "portfolio.open-positions"],
   trading: ["trading.net-pnl", "trading.open-orders", "trading.cash", "trading.portfolio-value"],
   strategy: ["strategy.active-runs", "strategy.queued-runs", "strategy.review-runs", "strategy.winning-runs"],
-  data: ["data.providers-healthy", "data.backfills-running", "data.exports-ready", "data.ops-review"],
+  data: ["data.providers-healthy", "data.backfills-running", "data.ops-review"],
   accounting: ["accounting.open-breaks", "accounting.timing-drift", "accounting.security-gaps", "accounting.audit-ready"],
   settings: ["system.providers-online", "system.active-runs", "portfolio.open-positions", "system.storage-health"],
   today: ["portfolio.total-exposure", "portfolio.open-positions", "system.active-runs", "system.providers-online"],
@@ -369,7 +367,6 @@ const workspaceSourceIds = {
   data: {
     "providers-healthy": "data.providers-healthy", providers: "data.providers-healthy",
     "backfills-running": "data.backfills-running", backfills: "data.backfills-running",
-    "exports-ready": "data.exports-ready", exports: "data.exports-ready",
     "ops-review": "data.ops-review", review: "data.ops-review",
     "kernel-critical-jumps": "data.kernel-critical-jumps", "data-replacement-cost": "data.replacement-cost"
   },
