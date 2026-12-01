@@ -310,11 +310,13 @@ public sealed class LiveTradingEngine : IPromotedRunLauncher, IAsyncDisposable
 
             var activeRun = new ActiveRun(session, fillQueueCapacity);
             session.SetLifecycleControlGate(activeRun.ControlGate);
-            session.SetReportAdmissionCloser(() =>
-            {
-                activeRun.BeginStopping();
-                activeRun.CompleteReportAdmission();
-            });
+            session.SetReportAdmissionCloser(
+                () =>
+                {
+                    activeRun.BeginStopping();
+                    activeRun.CompleteReportAdmission();
+                },
+                AcceptedFillDrainTimeout);
             lock (_disposeSync)
             {
                 // This commit check and DisposeAsync's admission close share one lock. A launch is
@@ -462,6 +464,14 @@ public sealed class LiveTradingEngine : IPromotedRunLauncher, IAsyncDisposable
         return activeRun.GetOrStartStop(() => StopActiveRunCoreAsync(activeRun));
     }
 
+    /// <summary>
+    /// How long a stop or a self-finishing session waits for OMS-accepted fills to be admitted
+    /// before closing report admission.
+    /// </summary>
+    private TimeSpan AcceptedFillDrainTimeout => _options.StopFillDrainTimeout > TimeSpan.Zero
+        ? _options.StopFillDrainTimeout
+        : TimeSpan.Zero;
+
     private async Task<VerifiedOperationOutcome> StopActiveRunCoreAsync(ActiveRun activeRun)
     {
         await activeRun.Initialized.ConfigureAwait(false);
@@ -473,14 +483,12 @@ public sealed class LiveTradingEngine : IPromotedRunLauncher, IAsyncDisposable
             // A fill the OMS already accepted (and handed to accounting) may still be on its way
             // through the shared report pump. Closing admission now would reject it as
             // undeliverable and fail a run the operator asked to stop cleanly, so let accepted
-            // fills reach the session first.
-            var drainTimeout = _options.StopFillDrainTimeout > TimeSpan.Zero
-                ? _options.StopFillDrainTimeout
-                : TimeSpan.Zero;
+            // fills be admitted for the session first.
+            var drainTimeout = AcceptedFillDrainTimeout;
             if (!await activeRun.Session.WaitForAcceptedFillDeliveryAsync(drainTimeout).ConfigureAwait(false))
             {
                 _logger.LogWarning(
-                    "Run {RunId} stop proceeded before every OMS-accepted fill reached its session (drain timeout {Timeout}).",
+                    "Run {RunId} stop proceeded before every OMS-accepted fill was admitted to its session (drain timeout {Timeout}).",
                     activeRun.Session.RunId,
                     drainTimeout);
             }
@@ -1216,13 +1224,24 @@ public sealed class LiveTradingEngine : IPromotedRunLauncher, IAsyncDisposable
         public bool ReportAdmissionClosed => Volatile.Read(ref _reportAdmissionClosed) != 0;
 
         public bool TryAdmitReport(ExecutionSdk.ExecutionReport report)
-            => Volatile.Read(ref _reportAdmissionClosed) == 0
-               && _reports.Writer.TryWrite(report);
+        {
+            if (Volatile.Read(ref _reportAdmissionClosed) != 0 || !_reports.Writer.TryWrite(report))
+            {
+                return false;
+            }
+
+            // Counted only once queued: a queued report is delivered to the session before its
+            // inbox completes, even after admission closes, so the session's accepted-fill drain
+            // can treat it as settled.
+            Session.RecordAdmittedReport(report);
+            return true;
+        }
 
         public void CompleteReportAdmission()
         {
             if (Interlocked.Exchange(ref _reportAdmissionClosed, 1) == 0)
             {
+                Session.MarkReportAdmissionClosed();
                 _reports.Writer.TryComplete();
             }
         }

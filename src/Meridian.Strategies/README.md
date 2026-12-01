@@ -313,9 +313,17 @@ with different parameters or execution modes. Controls bind to that instance's e
 a newer deferred run cannot replace its history. Engine-owned operator stop uses the session's
 shutdown path: close outbound order admission, wait (bounded by
 `LiveTradingEngineOptions.StopFillDrainTimeout`) until every fill the OMS already accepted for the
-run's orders has reached the session, drain admitted execution reports, wake an idle feed,
-finish callbacks and cleanup, build metrics, and retain a verified completion receipt. The session
+run's orders has been admitted to the run's delivery path, drain admitted execution reports, wake
+an idle feed, finish callbacks and cleanup, build metrics, and retain a verified completion receipt. The session
 records `StopRequested` as `live-trading-engine` after fills drain; the manager delegates to it.
+A session that finishes on its own (its live feed ends or the run fails) uses the same bounded
+drain before it closes report admission. The session counts fills the engine has admitted for it,
+rather than fills it has processed, so the drain works after its event loop exits: an admitted report
+is always delivered before the session's inbox completes. Host shutdown suspends runs and does not
+drain. A report the engine's report pump cannot admit fails the run with one of three reasons: the run
+`closed report admission before the report reached its session` (it arrived after the stop or
+self-finish drain), `reached its bounded delivery capacity`, or `retired before the report reached
+its session`.
 When the engine has already retained `Failed` for an undeliverable fill, the session adopts that
 single terminal instead of appending another `Failed` or a recovery warning over it.
 Concurrent stop callers share that work; cancellation ends a caller's wait while shutdown continues.
