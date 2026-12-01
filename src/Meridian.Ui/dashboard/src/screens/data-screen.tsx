@@ -363,11 +363,17 @@ function DataScreenContent({
         </div>
       </section>
 
-      <KpiProvider models={{ data: { ...data, providers: kpiProviders, metrics: applyCrossScreenCounts(data.metrics, selectCrossScreenCounts({ shared: sharedCounts, providers: kpiProviders })) } }}>
-        <StatStrip ids={workspaceKpiIds("data", data.metrics)} label="Data headline metrics" source="Data workspace" figureSource="data" />
-      </KpiProvider>
-      {providerCountDifference ? (
-        <p className="text-xs text-muted-foreground" data-testid="provider-count-difference">{providerCountDifference}</p>
+      {/* Workspace-wide figures belong to the overview. Repeating them above every Data task put
+          provider and backfill counts over pages that are about neither. */}
+      {activeWorkstream === "overview" ? (
+        <>
+          <KpiProvider models={{ data: { ...data, providers: kpiProviders, metrics: applyCrossScreenCounts(data.metrics, selectCrossScreenCounts({ shared: sharedCounts, providers: kpiProviders })) } }}>
+            <StatStrip ids={workspaceKpiIds("data", data.metrics)} label="Data headline metrics" source="Data workspace" figureSource="data" />
+          </KpiProvider>
+          {providerCountDifference ? (
+            <p className="text-xs text-muted-foreground" data-testid="provider-count-difference">{providerCountDifference}</p>
+          ) : null}
+        </>
       ) : null}
       {showProviderWorkstream ? <SettingsChangeImpactBanner /> : null}
 

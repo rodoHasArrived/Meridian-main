@@ -8,6 +8,7 @@
 import { apiGetJson, type ApiRequestOptions } from "@/lib/api";
 import {
   qualityCompletenessSummaryEndpoint,
+  qualityDropsEndpoint,
   qualityHealthEndpoint,
   qualityHighLatencySymbolsEndpoint,
   qualityLatencyStatisticsEndpoint,
@@ -21,12 +22,18 @@ import type {
   QualityAnomaly,
   QualityCompletenessScore,
   QualityCompletenessSummary,
+  QualityDroppedEvents,
   QualityHealthSnapshot,
   QualityHighLatencySymbol,
   QualityLatencyStatistics,
   QualitySymbolHealth,
   QualityTopErrorSymbol
 } from "@/types/data-quality-watch.types";
+
+/** Events the pipeline discarded under backpressure since the host started. */
+export function getQualityDroppedEvents(options: ApiRequestOptions = {}): Promise<QualityDroppedEvents> {
+  return apiGetJson<QualityDroppedEvents>(qualityDropsEndpoint(), { ...options, allowDevelopmentFallback: false });
+}
 
 export function getQualityHealth(options: ApiRequestOptions = {}): Promise<QualityHealthSnapshot> {
   return apiGetJson<QualityHealthSnapshot>(qualityHealthEndpoint(), options);
