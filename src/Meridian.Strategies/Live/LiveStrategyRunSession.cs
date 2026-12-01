@@ -52,13 +52,17 @@ internal sealed class LiveStrategyRunSession
     /// <summary>How many times a cancellation that did not take is retried before giving up.</summary>
     private const int MaxCancellationAttempts = 3;
 
-    /// <summary>How often a stop re-checks whether OMS-accepted fills have reached the event loop.</summary>
+    /// <summary>How often a drain re-checks whether OMS-accepted fills have been admitted for this run.</summary>
     private static readonly TimeSpan AcceptedFillDrainPollInterval = TimeSpan.FromMilliseconds(10);
 
-    // Cumulative fill quantity this session has received per submitted client order id. Written
-    // on the event loop, read by an operator stop comparing it with the OMS-accepted quantity.
-    private readonly ConcurrentDictionary<string, decimal> _receivedFillQuantities = new(StringComparer.Ordinal);
-    private int _eventLoopExited;
+    // Cumulative fill quantity the engine has admitted into this run's delivery path, per submitted
+    // client order id. Seeded on the event loop at placement and retired with the order; advanced
+    // by the engine's report pump when it admits a fill report for this run. A drain compares it
+    // with the OMS-accepted quantity. An admitted report is always delivered to this session before
+    // its inbox completes, so the count does not depend on the event loop still running.
+    private readonly ConcurrentDictionary<string, decimal> _admittedFillQuantities = new(StringComparer.Ordinal);
+    private int _reportAdmissionClosed;
+    private TimeSpan _acceptedFillDrainTimeout;
     private readonly LiveRunMetricsTracker _metrics;
     private readonly LiveRunBook? _book;
     private readonly HashSet<Guid> _bookedFinancingCharges = [];
@@ -171,9 +175,51 @@ internal sealed class LiveStrategyRunSession
     public void CompleteExecutionReportAdmission()
         => _fillReports.Writer.TryComplete();
 
-    /// <summary>Connects finalization to the engine-owned delivery queue before execution starts.</summary>
-    public void SetReportAdmissionCloser(Action closeReportAdmission)
-        => _closeReportAdmission = closeReportAdmission ?? throw new ArgumentNullException(nameof(closeReportAdmission));
+    /// <summary>
+    /// Connects finalization to the engine-owned delivery queue before execution starts. When the
+    /// session finishes on its own (its feed ends or the run fails), it waits up to
+    /// <paramref name="acceptedFillDrainTimeout"/> for fills the order manager already accepted to
+    /// be admitted before it closes that queue; <see cref="TimeSpan.Zero"/> closes it immediately.
+    /// </summary>
+    public void SetReportAdmissionCloser(Action closeReportAdmission, TimeSpan acceptedFillDrainTimeout = default)
+    {
+        _closeReportAdmission = closeReportAdmission ?? throw new ArgumentNullException(nameof(closeReportAdmission));
+        _acceptedFillDrainTimeout = acceptedFillDrainTimeout > TimeSpan.Zero ? acceptedFillDrainTimeout : TimeSpan.Zero;
+    }
+
+    /// <summary>
+    /// Records that the engine admitted <paramref name="report"/> into this run's delivery path.
+    /// Called by the engine's report pump after the report is queued for this session, so an
+    /// admitted fill is counted whether or not the event loop is still running.
+    /// </summary>
+    internal void RecordAdmittedReport(ExecutionSdk.ExecutionReport report)
+    {
+        if (report.OrderStatus is not (ExecutionSdk.OrderStatus.Filled or ExecutionSdk.OrderStatus.PartiallyFilled)
+            || report.FilledQuantity <= 0m)
+        {
+            return;
+        }
+
+        var clientOrderId = report.ClientOrderId ?? report.OrderId;
+        if (string.IsNullOrEmpty(clientOrderId))
+        {
+            return;
+        }
+
+        // Only orders this session placed and has not retired are tracked. A report for a retired
+        // order (or one the session never placed) must not re-create an entry nothing will remove.
+        while (_admittedFillQuantities.TryGetValue(clientOrderId, out var admitted)
+               && !_admittedFillQuantities.TryUpdate(clientOrderId, admitted + report.FilledQuantity, admitted))
+        {
+        }
+    }
+
+    /// <summary>
+    /// Records that the engine closed this run's report admission: no further report can be
+    /// admitted, so a drain waiting for one ends.
+    /// </summary>
+    internal void MarkReportAdmissionClosed()
+        => Interlocked.Exchange(ref _reportAdmissionClosed, 1);
 
     /// <summary>Waits for admitted start/pause commands before session cleanup begins.</summary>
     internal void SetLifecycleControlGate(SemaphoreSlim controlGate)
@@ -387,8 +433,6 @@ internal sealed class LiveStrategyRunSession
         }
         finally
         {
-            Volatile.Write(ref _eventLoopExited, 1);
-
             // A directly hosted session owns its inbox. Engine-hosted sessions keep admission
             // open until FinishAsync closes and drains the engine's delivery worker.
             if (_closeReportAdmission is null)
@@ -633,7 +677,7 @@ internal sealed class LiveStrategyRunSession
             var request = MapOrder(order, clientOrderId);
             _ordersByClientId[clientOrderId] = order;
             _clientIdsByOrderId[order.OrderId] = clientOrderId;
-            _receivedFillQuantities[clientOrderId] = 0m;
+            _admittedFillQuantities[clientOrderId] = 0m;
 
             try
             {
@@ -738,13 +782,6 @@ internal sealed class LiveStrategyRunSession
         if (report.OrderStatus is ExecutionSdk.OrderStatus.Filled or ExecutionSdk.OrderStatus.PartiallyFilled
             && report.FilledQuantity > 0m)
         {
-            // Counted as received before any strategy callback runs: a stop draining accepted
-            // fills waits for delivery to this loop, not for the strategy to finish handling it.
-            _receivedFillQuantities.AddOrUpdate(
-                clientOrderId,
-                report.FilledQuantity,
-                (_, received) => received + report.FilledQuantity);
-
             if (report.FillPrice is not { } fillPrice)
             {
                 // The execution price is the venue's to state. Substituting the last market
@@ -899,19 +936,22 @@ internal sealed class LiveStrategyRunSession
         _clientIdsByOrderId.Remove(orderId);
         _parkedClientOrderIds.Remove(clientOrderId);
         _cancellationAttempts.Remove(orderId);
-        _receivedFillQuantities.TryRemove(clientOrderId, out _);
+        _admittedFillQuantities.TryRemove(clientOrderId, out _);
     }
 
     /// <summary>
     /// Waits until every fill the order manager has already accepted for this run's orders has
-    /// reached the session's event loop. An operator stop calls this after closing outbound
-    /// admission and before closing report admission, so a fill that is between OMS acceptance
-    /// (and its accounting handoff) and engine delivery is applied to the run instead of being
-    /// rejected as undeliverable. Fills the venue has not yet produced are not waited for.
+    /// been admitted by the engine into this run's delivery path. An operator stop calls this after
+    /// closing outbound admission, and a self-finishing session calls it from finalization, in both
+    /// cases before report admission closes, so a fill that is between OMS acceptance (and its
+    /// accounting handoff) and engine admission is applied to the run instead of being rejected as
+    /// undeliverable. An admitted fill is always delivered to the session before its inbox
+    /// completes. Fills the venue has not yet produced are not waited for.
     /// </summary>
     /// <returns>
-    /// True when no accepted fill remains undelivered; false when the wait ended at
-    /// <paramref name="timeout"/>, because the event loop exited, or because the run is failing.
+    /// True when no accepted fill remains unadmitted; false when the wait ended at
+    /// <paramref name="timeout"/>, because report admission already closed, or because the run
+    /// is failing.
     /// </returns>
     internal async Task<bool> WaitForAcceptedFillDeliveryAsync(TimeSpan timeout, CancellationToken ct = default)
     {
@@ -924,7 +964,7 @@ internal sealed class LiveStrategyRunSession
         var elapsed = Stopwatch.StartNew();
         while (true)
         {
-            if (!HasUndeliveredAcceptedFills())
+            if (!HasUnadmittedAcceptedFills())
             {
                 return true;
             }
@@ -935,7 +975,7 @@ internal sealed class LiveStrategyRunSession
                 failing = _requestedFailure is not null;
             }
 
-            if (failing || Volatile.Read(ref _eventLoopExited) != 0 || elapsed.Elapsed >= timeout)
+            if (failing || Volatile.Read(ref _reportAdmissionClosed) != 0 || elapsed.Elapsed >= timeout)
             {
                 return false;
             }
@@ -944,17 +984,69 @@ internal sealed class LiveStrategyRunSession
         }
     }
 
-    private bool HasUndeliveredAcceptedFills()
+    private bool HasUnadmittedAcceptedFills()
     {
-        foreach (var (clientOrderId, received) in _receivedFillQuantities)
+        foreach (var (clientOrderId, admitted) in _admittedFillQuantities)
         {
-            if (_orderManager.GetOrder(clientOrderId) is { } accepted && accepted.FilledQuantity > received)
+            if (_orderManager.GetOrder(clientOrderId) is { } accepted && accepted.FilledQuantity > admitted)
             {
                 return true;
             }
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// A session that finishes on its own (its feed ended or the run failed) waits, bounded by
+    /// the engine's drain timeout, for fills the OMS already accepted to be admitted before it
+    /// closes report admission, as an operator stop does. Host shutdown suspends the run instead
+    /// and has already closed admission; a stop that drained first or a delivery failure also
+    /// leaves nothing to wait for.
+    /// </summary>
+    private async Task WaitForAcceptedFillsBeforeSelfFinishAsync()
+    {
+        bool suspending;
+        bool failing;
+        lock (_stopSync)
+        {
+            suspending = !_completeRunOnExit;
+            failing = _requestedFailure is not null;
+        }
+
+        if (suspending
+            || failing
+            || _useSynchronousFillFallback
+            || _acceptedFillDrainTimeout <= TimeSpan.Zero
+            || Volatile.Read(ref _reportAdmissionClosed) != 0)
+        {
+            return;
+        }
+
+        try
+        {
+            if (!HasUnadmittedAcceptedFills())
+            {
+                return;
+            }
+
+            _logger.LogInformation(
+                "Run {RunId} finished with OMS-accepted fills not yet admitted to its session; waiting up to {Timeout} before closing report admission.",
+                _run.RunId,
+                _acceptedFillDrainTimeout);
+            if (!await WaitForAcceptedFillDeliveryAsync(_acceptedFillDrainTimeout, CancellationToken.None).ConfigureAwait(false))
+            {
+                _logger.LogWarning(
+                    "Run {RunId} closed report admission before every OMS-accepted fill was admitted to its session (drain timeout {Timeout}).",
+                    _run.RunId,
+                    _acceptedFillDrainTimeout);
+            }
+        }
+        catch (Exception ex)
+        {
+            // The drain only narrows the undeliverable window; finalization must still run.
+            _logger.LogWarning(ex, "Run {RunId} could not check OMS-accepted fills before closing report admission.", _run.RunId);
+        }
     }
 
     /// <summary>
@@ -1045,6 +1137,11 @@ internal sealed class LiveStrategyRunSession
         var canBuildMetrics = faulted is null;
         StrategyTransitionDto? stopCompleted = null;
         CloseOutboundOrderAdmission();
+        if (_closeReportAdmission is not null)
+        {
+            await WaitForAcceptedFillsBeforeSelfFinishAsync().ConfigureAwait(false);
+        }
+
         try
         {
             _closeReportAdmission?.Invoke();

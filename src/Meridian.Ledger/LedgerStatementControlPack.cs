@@ -85,6 +85,13 @@ public sealed record LedgerStatementControlPack(
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
     public string Serialize() => JsonSerializer.Serialize(this, JsonOptions);
+
+    /// <summary>
+    /// The Partners' Capital row key for an equity account and its investor. Read models use it to
+    /// relate a retained capital row to an investor without re-deriving the digest rules.
+    /// </summary>
+    public static string PartnersCapitalRowKey(LedgerAccount account, string? investorId)
+        => LedgerStatementControlPackBuilder.CapitalRowKey(account, investorId);
 }
 
 public sealed record LedgerStatementComparison(string CurrentPeriodId, LedgerStatementControlPack Prior);
@@ -340,7 +347,7 @@ internal static class LedgerStatementControlPackBuilder
 
     private static string Digest<T>(T value) => Sha256Digest.ComputeUtf8(JsonSerializer.Serialize(value));
 
-    private static string CapitalRowKey(LedgerAccount account, string? investorId)
+    internal static string CapitalRowKey(LedgerAccount account, string? investorId)
         => Digest(new
         {
             account.Name,
