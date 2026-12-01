@@ -1549,6 +1549,15 @@ export interface StrategyRunExecutionAssumptions {
   riskFreeRate: number;
   annualMarginRate: number;
   annualShortRebateRate: number;
+  /** The cost and fill preset version the run used, when launched from one. */
+  costPreset?: CostAndFillPresetReference | null;
+}
+
+/** The preset version a run used. */
+export interface CostAndFillPresetReference {
+  presetId: string;
+  name: string;
+  version: number;
 }
 
 export interface StrategyRunReplayProvenance {

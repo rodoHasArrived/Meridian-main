@@ -304,6 +304,30 @@ accepted partial fills rather than charging each execution as a new order.
   set by a configurable objective, evaluates it once on the adjacent unseen test window, and stitches
   the test windows into aggregate OOS metrics with train-vs-test degradation reporting.
 
+### Cost and fill presets
+
+`CostAndFillSettings` (in `Meridian.Backtesting.Sdk`) is the part of a `BacktestRequest` that a
+named host preset governs: commission type, rate, minimum and maximum, slippage, market-impact
+coefficient, volume cap, fill timing, and limit/stop fill conservatism. The fill model and
+corporate-action handling stay with each launch route. `ApplyTo` copies the settings onto a
+request; `Validate` refuses negative costs, a maximum below the minimum, slippage above 10,000 bps,
+and a volume cap outside 0–1.
+
+The host stores presets in `CostAndFillPresetStore` (`{dataRoot}/strategy-presets/cost-and-fill.json`,
+atomic writes). A new host starts with the built-in **Default US equities** preset, equal to the
+request defaults (5 bps slippage; $0.005 per share, $1 minimum, uncapped). Every change adds an
+immutable version or moves the default, requires a reason, records the actor in the audit list,
+and refuses a stale `ExpectedVersion`. Earlier versions are never rewritten, so a run that recorded
+a version keeps meaning the same settings. Presets are host policy, never per-user preferences:
+`GET /api/strategy/cost-and-fill-presets` needs strategy access; creating, revising and changing the
+default need `ModifyConfig`.
+
+Designer backtests resolve the chosen preset (or the host default) and record `costPresetId`,
+`costPresetName` and `costPresetVersion` in the run's parameters; run detail shows them on the
+assumptions card. Designer runs therefore include the default preset's costs, where they were
+previously fixed at 0 bps slippage. QuantScript, WPF backtests and paper sessions do not use presets
+yet.
+
 ### Retained sweep comparison identity
 
 Studio sweep records retain each run's parameter values while a versioned experiment fingerprint

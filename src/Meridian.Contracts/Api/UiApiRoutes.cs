@@ -1148,6 +1148,9 @@ public static class UiApiRoutes
     public const string WorkstationSecurityMasterBulkResolveConflicts = "/api/workstation/security-master/conflicts/bulk-resolve";
 
     // Workstation strategy designer endpoints
+    public const string StrategyCostAndFillPresets = "/api/strategy/cost-and-fill-presets";
+    public const string StrategyCostAndFillPresetById = "/api/strategy/cost-and-fill-presets/{presetId}";
+    public const string StrategyCostAndFillPresetDefault = "/api/strategy/cost-and-fill-presets/default";
     public const string WorkstationStrategyDesignerTemplates = "/api/workstation/strategy/designer/templates";
     public const string WorkstationStrategyDesignerFieldCatalog = "/api/workstation/strategy/designer/field-catalog";
     public const string WorkstationStrategyDesignerDrafts = "/api/workstation/strategy/designer/drafts";

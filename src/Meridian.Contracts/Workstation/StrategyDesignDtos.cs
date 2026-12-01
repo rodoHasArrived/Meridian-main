@@ -168,6 +168,9 @@ public sealed record StrategyDesignRunBacktestRequest(
     public DateOnly? From { get; init; }
     public DateOnly? To { get; init; }
 
+    /// <summary>The cost and fill preset to run with; null uses the host default preset.</summary>
+    public string? CostPresetId { get; init; }
+
     private IReadOnlyList<string> _operatorAcceptanceCriteria = [];
     private IReadOnlyList<string> _retainedEvidenceReferences = [];
     private IReadOnlyList<string> _accountingRecordReferences = [];

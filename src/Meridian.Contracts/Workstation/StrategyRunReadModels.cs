@@ -529,7 +529,8 @@ public enum StrategyRunExecutionAssumptionsOrigin
 /// Enum-valued settings are carried as their names so this contract does not depend on the
 /// backtesting SDK. Commission rate units depend on <see cref="CommissionKind"/>: dollars per share
 /// for <c>PerShare</c>, basis points of notional for <c>Percentage</c>, and unused for <c>Free</c>.
-/// <see cref="CommissionMaximum"/> is null when the commission is uncapped.
+/// <see cref="CommissionMaximum"/> is null when the commission is uncapped. <see cref="CostPreset"/> names the
+/// preset version the run used, when it was launched from one.
 /// </summary>
 public sealed record StrategyRunExecutionAssumptionsDto(
     StrategyRunExecutionAssumptionsOrigin Origin,
@@ -549,7 +550,9 @@ public sealed record StrategyRunExecutionAssumptionsDto(
     int DelistingGraceDays,
     double RiskFreeRate,
     double AnnualMarginRate,
-    double AnnualShortRebateRate);
+    double AnnualShortRebateRate,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    CostAndFillPresetReferenceDto? CostPreset = null);
 
 public sealed record StrategyRunReplayProvenanceDto(
     IReadOnlyList<StrategyRunReplaySourceCountDto> SourceMix,

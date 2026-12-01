@@ -327,7 +327,7 @@ public sealed class DesignerPaperRehearsalTests
         builder.Services.AddMeridianBacktesting();
         builder.Services.AddSingleton(sp => new DesignerBacktestService(root,
             sp.GetRequiredService<Func<BacktestRequest, BacktestEngine>>(), repository, evidence, designService,
-            new TradingCalendar(), securities, actions, artifacts));
+            new TradingCalendar(), securities, actions, artifacts, new CostAndFillPresetStore(root)));
 
         await using var app = builder.Build();
         app.Use(async (context, next) =>
@@ -381,6 +381,12 @@ public sealed class DesignerPaperRehearsalTests
         outcome.Success.Should().BeTrue();
         outcome.DataProvenanceToken.Should().Be("simulated");
         var sourceRun = (await repository.GetRunByIdAsync(outcome.RunId!))!;
+        // Designer runs use the host default preset and record which version they used.
+        sourceRun.ParameterSet![CostAndFillPresetParameterKeys.PresetId].Should().Be(CostAndFillPresetStore.BuiltInPresetId);
+        sourceRun.ParameterSet[CostAndFillPresetParameterKeys.PresetName].Should().Be(CostAndFillPresetStore.BuiltInPresetName);
+        sourceRun.ParameterSet[CostAndFillPresetParameterKeys.PresetVersion].Should().Be("1");
+        sourceRun.Metrics!.Request.SlippageBasisPoints.Should().Be(5m);
+        sourceRun.Metrics.Request.DefaultExecutionModel.Should().Be(ExecutionModel.BarMidpoint);
         StrategyArtifact.IsValidId(sourceRun.StrategyArtifactId).Should().BeTrue();
         var retainedArtifact = await artifacts.GetAsync(sourceRun.StrategyArtifactId!);
         retainedArtifact!.StrategyId.Should().Be(sourceRun.StrategyId);
@@ -388,10 +394,12 @@ public sealed class DesignerPaperRehearsalTests
         outcome.ProviderProvenance.Should().NotBeNull();
         outcome.ProviderProvenance!.ReceiptId.Should().Be(sourceRun.ProviderProvenance!.ReceiptId);
         var fill = sourceRun.Metrics!.Fills.Should().ContainSingle().Subject;
-        fill.FillPrice.Should().Be(102m);
+        // The default preset adds 5 bps adverse slippage to the 102 bar-midpoint fill.
+        const decimal slippedFill = 102m * (1m + 5m / 10_000m);
+        fill.FillPrice.Should().Be(slippedFill);
         fill.FilledQuantity.Should().Be(10);
         fill.Commission.Should().Be(1m);
-        sourceRun.Metrics.Metrics.NetPnl.Should().Be(10m * (104m - 102m) - 1m);
+        sourceRun.Metrics.Metrics.NetPnl.Should().Be(10m * (104m - slippedFill) - 1m);
 
         // The reviewer can ask what changed since this backtest; an unedited design answers "nothing".
         var versionDiffRoute = $"/api/workstation/runs/{sourceRun.RunId}/strategy-version-diff";

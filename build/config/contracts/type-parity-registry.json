@@ -4,6 +4,12 @@
   "policy": "Every entry in 'pairs' must agree exactly; check-contract-type-parity.py fails on any member, nullability, or collection-shape difference. 'known_divergences' records structural-parser findings awaiting review, not confirmed serialization defects. They do not fail the gate, but an entry whose findings have cleared does: move it into 'pairs' so parity is enforced from then on. The list is a ratchet and may shrink to empty. See docs/engineering/contract-type-parity.md for the parser limits and exemption reassessment.",
   "pairs": [
     {
+      "csharp_file": "src/Meridian.Contracts/Workstation/CostAndFillPresetDtos.cs",
+      "csharp_record": "CostAndFillPresetReferenceDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/workstation-6.ts",
+      "typescript_interface": "CostAndFillPresetReference"
+    },
+    {
       "csharp_file": "src/Meridian.Contracts/Workstation/StrategyRunReadModels.cs",
       "csharp_record": "ExecutionAssumptionChange",
       "typescript_file": "src/Meridian.Ui/dashboard/src/types/workstation-5.ts",
