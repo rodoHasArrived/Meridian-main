@@ -37,6 +37,18 @@ describe("WorkstationStatusBar", () => {
     ]);
   });
 
+  it("states dropped pipeline events as their own segment and stays silent without a counted total", () => {
+    const base = { workspaceLabel: "Data", refreshing: false, hasError: false };
+
+    expect(buildWorkstationStatusItems({ ...base, droppedEvents: { total: 1204, symbols: 3 } }).at(-1))
+      .toEqual({ key: "dropped", status: "warn", label: "Dropped", value: "1,204 events · 3 symbols" });
+    expect(buildWorkstationStatusItems({ ...base, droppedEvents: { total: 1, symbols: 1 } }).at(-1)?.value)
+      .toBe("1 event · 1 symbol");
+    for (const droppedEvents of [null, undefined, { total: 0, symbols: 0 }]) {
+      expect(buildWorkstationStatusItems({ ...base, droppedEvents }).map((item) => item.key)).toEqual(["sync"]);
+    }
+  });
+
   it("keeps the normal footer focused on sync without repeating route or provider inventory", () => {
     expect(buildWorkstationStatusItems({
       workspaceLabel: "Portfolio",

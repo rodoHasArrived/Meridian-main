@@ -216,7 +216,8 @@ public sealed class ScriptRunner : IScriptRunner
                 diagnostics.Add(new ScriptDiagnostic(
                     "RuntimeLimit",
                     $"Worker-tree memory limit exceeded: observed {outcome.PeakMemoryBytes} bytes; " +
-                    $"absolute limit {_options.MaxWorkerMemoryBytes} bytes; delta limit {_options.MaxMemoryDeltaBytes} bytes.",
+                    $"absolute limit {_options.MaxWorkerMemoryBytes} bytes; delta limit {_options.MaxMemoryDeltaBytes} bytes." +
+                    (string.IsNullOrWhiteSpace(outcome.Detail) ? string.Empty : $" {outcome.Detail}"),
                     0,
                     0));
                 runtimeError = "Script exceeded configured worker-tree memory limit.";

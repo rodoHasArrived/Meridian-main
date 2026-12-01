@@ -28,9 +28,11 @@ public sealed class LiveTradingEngineOptions
     public int FillReportQueueCapacity { get; set; } = 1024;
 
     /// <summary>
-    /// How long an operator stop waits for fills the order manager has already accepted to reach
-    /// the run's session before it closes report admission. Fills still in flight at the deadline
-    /// are accounted as undeliverable and fail the run.
+    /// How long an operator or lifecycle stop, or a session that finishes on its own (its feed
+    /// ended or the run failed), waits for fills the order manager has already accepted to be
+    /// admitted for the run's session before it closes report admission. Fills still in flight at
+    /// the deadline are accounted as undeliverable and fail the run. Host shutdown suspends runs
+    /// and does not wait.
     /// </summary>
     public TimeSpan StopFillDrainTimeout { get; set; } = TimeSpan.FromSeconds(10);
 

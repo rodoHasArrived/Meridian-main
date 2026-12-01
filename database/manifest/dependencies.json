@@ -18130,6 +18130,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.AmountPassportChangeDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.AmountPassportComponentDto"
     },
     {
@@ -21923,6 +21929,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.ReportAccessPrincipalKindDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.ReportAmountStatementRowDto"
     },
     {
       "kind": "contract-set-member",
@@ -46557,6 +46569,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.CapitalAccountWorkbenchInvestorAccountDto",
+      "target": "contract:Meridian.Contracts.Workstation.ReportLedgerAmountBindingDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Ledger.CapitalAccountWorkbenchStatementLineageDto",
       "target": "contract:Meridian.Contracts.Ledger.CapitalAccountWorkbenchRestatementChangedLineDto"
     },
@@ -53835,8 +53853,20 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.AmountPassportChangeDto",
+      "target": "contract:Meridian.Contracts.Workstation.AmountPassportIdentityDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Workstation.AmountPassportDto",
       "target": "contract:Meridian.Contracts.Workstation.AccountingPreparerAttestationDisclosureDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.AmountPassportDto",
+      "target": "contract:Meridian.Contracts.Workstation.AmountPassportChangeDto"
     },
     {
       "kind": "contract-reference",
@@ -58937,6 +58967,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.ReportLedgerAmountBindingDto",
       "target": "contract:Meridian.Contracts.Workstation.LedgerAmountScopeDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.ReportLedgerAmountBindingDto",
+      "target": "contract:Meridian.Contracts.Workstation.ReportAmountStatementRowDto"
     },
     {
       "kind": "contract-reference",
@@ -74288,7 +74324,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "0c60a63587a6f8ef1873da89fcf26ba6b6a8e120b8372286d66a61861f8a6334",
+  "fingerprint": "25e24a4fe335cb2783ed40f383590f4c49421d0331a9b691e12bb5296f7a2f0a",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -92469,6 +92505,12 @@
     },
     {
       "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.AmountPassportChangeDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.AmountPassportChangeDto"
+    },
+    {
+      "classification": "dto",
       "id": "contract:Meridian.Contracts.Workstation.AmountPassportComponentDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.AmountPassportComponentDto"
@@ -96264,6 +96306,12 @@
       "id": "contract:Meridian.Contracts.Workstation.ReportAccessPrincipalKindDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.ReportAccessPrincipalKindDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.ReportAmountStatementRowDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.ReportAmountStatementRowDto"
     },
     {
       "classification": "dto",
@@ -109303,11 +109351,11 @@
     }
   ],
   "summary": {
-    "contract_references": 4533,
-    "contract_set_memberships": 6005,
-    "edges": 12341,
+    "contract_references": 4537,
+    "contract_set_memberships": 6007,
+    "edges": 12347,
     "foreign_keys": 225,
     "logical_references": 6,
-    "nodes": 6091
+    "nodes": 6093
   }
 }

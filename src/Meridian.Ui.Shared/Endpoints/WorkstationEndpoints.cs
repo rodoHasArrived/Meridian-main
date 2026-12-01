@@ -1535,7 +1535,6 @@ public static partial class WorkstationEndpoints
         var runs = readService is not null
             ? (await readService.GetRunsAsync(ct: context.RequestAborted).ConfigureAwait(false)).ToArray()
             : [];
-        var activeRuns = runs.Count(static run => run.Status is StrategyRunStatus.Running or StrategyRunStatus.Paused);
         var reviewRuns = runs.Count(static run => run.Promotion?.RequiresReview == true || run.Status is StrategyRunStatus.Failed or StrategyRunStatus.Cancelled);
 
         // --- Providers (real data from metrics store when available) ---
@@ -1551,11 +1550,23 @@ public static partial class WorkstationEndpoints
         var metrics = new List<WorkstationMetricCard>
         {
             new("providers-healthy", "Providers Healthy", healthyProviderCount.ToString(CultureInfo.InvariantCulture), "0", healthyProviderCount > 0 ? "success" : "default"),
-            new("backfills-running", "Backfills Running", activeRuns.ToString(CultureInfo.InvariantCulture), activeRuns == 0 ? "0" : $"+{activeRuns}", activeRuns > 0 ? "default" : "success"),
-            new("exports-ready", "Exports Ready", "0", "0", "default"),
             new("ops-review", "Needs Review", reviewRuns.ToString(CultureInfo.InvariantCulture), reviewRuns == 0 ? "0" : $"+{reviewRuns}", reviewRuns == 0 ? "default" : "warning"),
             new("kernel-critical-jumps", "Kernel Jump Alerts", GetKernelActiveAlertCount(kernelObservability).ToString(CultureInfo.InvariantCulture), FormatKernelJumpAlertDelta(kernelObservability), GetKernelJumpAlertTone(kernelObservability))
         };
+
+        // The coordinator runs one backfill at a time, so the figure is 0 or 1. When the coordinator
+        // is absent or cannot be read the card is withheld: strategy runs are not backfills, and no
+        // count is not a count of zero. No "exports ready" card is served because nothing on this
+        // host counts exports.
+        if (TryCountRunningBackfills(context) is { } runningBackfills)
+        {
+            metrics.Insert(1, new WorkstationMetricCard(
+                "backfills-running",
+                "Backfills Running",
+                runningBackfills.ToString(CultureInfo.InvariantCulture),
+                "0",
+                "default"));
+        }
 
         var replacementCost = TryBuildDataReplacementCostEstimate(context);
         if (replacementCost is { ConservativeEstimateUsd: > 0m })
@@ -1575,6 +1586,23 @@ public static partial class WorkstationEndpoints
             Exports: [],
             UploadTemplates: BuildDataUploadTemplateCatalog(),
             KernelObservability: BuildKernelObservabilityPayload(kernelObservability));
+    }
+
+    private static int? TryCountRunningBackfills(HttpContext context)
+    {
+        try
+        {
+            return context.RequestServices.GetService<BackfillCoordinator>() is { } coordinator
+                ? coordinator.GetProgress()?.IsActive == true ? 1 : 0
+                : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            context.RequestServices.GetService<ILoggerFactory>()
+                ?.CreateLogger("Meridian.Ui.Shared.Endpoints.WorkstationEndpoints")
+                .LogWarning("Backfill activity unavailable ({FailureType}).", ex.GetType().Name);
+            return null;
+        }
     }
 
     private static IReadOnlyList<WorkstationDataBackfillRecord> LoadOptionalDataBackfillRows(

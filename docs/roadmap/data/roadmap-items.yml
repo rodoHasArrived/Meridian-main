@@ -2654,7 +2654,7 @@ items:
     health: green
     priority: high
     evidence_posture: planned_evidence
-    status_note: AmountPassportDto is the Number Passport v1 contract with a schema version, shared EvidenceStatus (never Ready by default) and approval and reconciliation links. Capital-account and NAV subjects and the snapshot Change group remain, so this row stays planned.
+    status_note: Number Passport v1 now carries a retained prior-period Change, and browser capital accounts open certified Partners' Capital passports. NAV subjects and the WPF capital-account entry point remain, so this row stays planned.
     decision_ids:
     - DEC-CHARTER-DIRECTION-001
     pr_references:
@@ -2678,7 +2678,15 @@ items:
     evidence:
       - type: reference
         path: docs/product/meridian-design-document.md
-    last_reviewed: 2026-11-25
+      - type: source
+        path: src/Meridian.Ui.Shared/Services/CapitalAccountCertifiedAmountResolver.cs
+      - type: source
+        path: src/Meridian.Reporting.ReadModels/ReportAmountBindingBuilder.cs
+      - type: test
+        path: tests/Meridian.Tests/Ui/CapitalAccountCertifiedAmountResolverTests.cs
+      - type: test
+        path: tests/Meridian.Tests/Ui/LedgerReportingAuthoritativeSourceTests.StatementControls.cs
+    last_reviewed: 2026-11-30
 
   - id: W11-COVER-001
     title: Verified Coverage measurement and operator surface
