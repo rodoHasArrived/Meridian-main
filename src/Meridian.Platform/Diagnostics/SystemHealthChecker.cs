@@ -42,6 +42,7 @@ public sealed class SystemHealthChecker : IDisposable
     /// </summary>
     public void AddMonitoredPath(string path)
     {
+        var added = false;
         if (!string.IsNullOrEmpty(path) && Directory.Exists(path))
         {
             lock (_monitoredPaths)
@@ -50,7 +51,23 @@ public sealed class SystemHealthChecker : IDisposable
                 {
                     _monitoredPaths.Add(path);
                     _log.Debug("Added disk space monitoring for path: {Path}", path);
+                    added = true;
                 }
+            }
+        }
+
+        // The first sample runs as soon as the checker is constructed, usually before the host
+        // registers its paths; without a fresh sample the snapshot (and the disk metrics and
+        // health checks fed from it) would omit the new path until the next interval.
+        if (added && !_isDisposed)
+        {
+            try
+            {
+                _checkTimer.Change(TimeSpan.Zero, TimeSpan.FromSeconds(_config.CheckIntervalSeconds));
+            }
+            catch (ObjectDisposedException)
+            {
+                // Disposed concurrently; nothing left to sample.
             }
         }
     }
