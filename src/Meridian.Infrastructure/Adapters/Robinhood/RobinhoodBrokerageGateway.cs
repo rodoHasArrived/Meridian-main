@@ -55,7 +55,7 @@ namespace Meridian.Infrastructure.Adapters.Robinhood;
 [ImplementsAdr("ADR-005", "Attribute-based provider discovery")]
 [ImplementsAdr("ADR-010", "Uses IHttpClientFactory for HTTP connections")]
 public sealed partial class RobinhoodBrokerageGateway : IBrokerageGateway, IBrokerageOrderAmendmentRecoveryGateway,
-    IPreassignedReplacementReferenceGateway
+    IPreassignedReplacementReferenceGateway, IBrokerageConnectionState, IBrokerageChainOrderRecoveryGateway
 {
     private const string BaseUrl = "https://api.robinhood.com";
     private const string OptionsPositionsUrl = BaseUrl + "/options/positions/?nonzero=true";
@@ -131,6 +131,7 @@ public sealed partial class RobinhoodBrokerageGateway : IBrokerageGateway, IBrok
 
         // Validate token by fetching accounts.
         var account = await GetAccountInfoAsync(ct).ConfigureAwait(false);
+        BeginConnection(account.AccountId);
         _connected = true;
         StartOrderPoll();
         _logger.LogInformation(
@@ -147,8 +148,16 @@ public sealed partial class RobinhoodBrokerageGateway : IBrokerageGateway, IBrok
     }
 
     /// <inheritdoc />
-    public Task<ExecutionReport> SubmitOrderAsync(OrderRequest request, CancellationToken ct = default)
-        => SubmitOrderCoreAsync(request, ct, publishReports: true);
+    public async Task<ExecutionReport> SubmitOrderAsync(OrderRequest request, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        EnsureConnected();
+        // An order whose fills cannot be observed must not be accepted. Cancellation stays
+        // available while unhealthy: reducing exposure never depends on observing fills.
+        EnsureFillsObservable("submission");
+        return await SubmitOrderCoreAsync(request, ct, publishReports: true).ConfigureAwait(false);
+    }
 
     private async Task<ExecutionReport> SubmitOrderCoreAsync(
         OrderRequest request, CancellationToken ct, bool publishReports, SendBoundary? boundary = null)
@@ -333,6 +342,8 @@ public sealed partial class RobinhoodBrokerageGateway : IBrokerageGateway, IBrok
         var cancelBoundary = new SendBoundary();
         try
         {
+            // A replacement is a new order; refuse it before the predecessor is cancelled.
+            EnsureFillsObservable("amendment");
             return await ModifyOrderCoreAsync(orderId, modification, cancelBoundary, ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (!cancelBoundary.Crossed && ex is not BrokerageRequestNotSentException)

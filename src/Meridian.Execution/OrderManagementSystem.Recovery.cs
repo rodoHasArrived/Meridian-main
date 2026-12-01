@@ -127,6 +127,19 @@ public sealed partial class OrderManagementSystem
     public IReadOnlyList<OrderState> GetRecoveryOrders(Guid? fundAccountId = null) =>
         GetRetainedBrokerageOrders(fundAccountId).Where(order => _recoveryJournal.RequiresRecovery(order.OrderId)).ToArray();
 
+    /// <summary>
+    /// Broker identities retained for an order: the chain's current member, when an
+    /// acknowledgement was retained, and its earlier, replaced members.
+    /// </summary>
+    internal (string? ActiveBrokerOrderId, string[] PriorChainBrokerOrderIds) GetBrokerOrderChainForRecovery(string orderId)
+    {
+        var active = _brokerIdentities.TryGetActiveId(orderId, out var brokerOrderId) ? brokerOrderId : null;
+        return (active, _brokerIdentities.GetAliases(orderId)
+            .Where(alias => !string.Equals(alias, active, StringComparison.Ordinal)
+                && !string.Equals(alias, orderId, StringComparison.Ordinal))
+            .ToArray());
+    }
+
     /// <summary>Working and completed broker-dispatched identities retained for recovery.</summary>
     public IReadOnlyList<OrderState> GetRetainedBrokerageOrders(Guid? fundAccountId = null) =>
         _orders.Values.Where(order => _recoveryJournal.IsDispatched(order.OrderId)
