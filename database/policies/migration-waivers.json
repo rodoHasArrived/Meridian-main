@@ -337,18 +337,16 @@
       "review_after": "2027-05-17"
     },
     {
-      "category": "destructive_changes",
       "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_088__intercompany_obligation_horizon_settings.sql",
+      "rule_id": "migration-drop-object",
       "reason": "Each DROP TRIGGER IF EXISTS is immediately followed by recreation of the same named protection trigger on the same table, making the new intercompany obligation horizon setting version-history rejection triggers reapply-idempotent. The migration runner executes the DDL and migration-ledger change in its transaction under the advisory migration lock, so failed recreation restores the prior protections. No table, column, row, retained receipt or history is removed. This exact path/rule exception follows V_ledger_078's drop-and-recreate idiom and does not authorize omission of any replacement trigger.",
-      "review_after": "2027-05-30",
-      "rule_id": "migration-drop-object"
+      "review_after": "2027-05-30"
     },
     {
-      "category": "destructive_changes",
       "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_088__intercompany_obligation_horizon_settings.sql",
+      "rule_id": "migration-truncate",
       "reason": "The lexical TRUNCATE matches declare only BEFORE TRUNCATE rejection triggers protecting the new intercompany obligation horizon setting version history. They execute no TRUNCATE command and remove no table, column, row or retained fact. PostgreSQL regression coverage attempts update, delete and truncate and verifies refusal. This exact path/rule exception follows V_ledger_078 and covers only these truncation-rejection declarations; it does not authorize data truncation or a history-removing downgrade.",
-      "review_after": "2027-05-30",
-      "rule_id": "migration-truncate"
+      "review_after": "2027-05-30"
     },
     {
       "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_083__external_gl_evidence_truncate_guards.sql",
