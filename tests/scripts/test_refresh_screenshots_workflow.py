@@ -648,7 +648,10 @@ class RefreshScreenshotsWorkflowTests(unittest.TestCase):
         # 85 after adding 1024px captures of Close Cockpit, Ledger Explorer and Trading
         # (UX Phase C), which check the narrow layout of the finance grid.
         # 86 after adding W02N (web-portfolio-nav) for the NAV prior-period comparison (UX Phase E).
-        self.assertEqual(96, len(captures))
+        # 97 after adding W05H (web-strategy-builder) for the new /strategy/builder screen. It
+        # takes a new id rather than reusing the retired W05E.
+        self.assertEqual(97, len(captures))
+        self.assertEqual("/strategy/builder", captures["W05H"].get("path"))
         self.assertEqual("/accounting/factor-paydown", captures["W03FP"].get("path"))
         self.assertEqual("/accounting/consolidation", captures["W03CO"].get("path"))
         self.assertNotIn("W05E", captures)
