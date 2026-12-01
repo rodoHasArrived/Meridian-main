@@ -46,6 +46,12 @@ public sealed class DividendSettlementEventProducer
         _securityMaster = securityMaster ?? throw new ArgumentNullException(nameof(securityMaster));
     }
 
+    /// <summary>The settlement leg needs the Security Master; hosts without one run accruals only.</summary>
+    public static DividendSettlementEventProducer? CreateOrNull(
+        IManualJournalEntryDraftStore drafts,
+        ISecurityMasterQueryService? securityMaster)
+        => securityMaster is null ? null : new DividendSettlementEventProducer(drafts, securityMaster);
+
     public async Task<AutomatedJournalEventProduction> ProduceAsync(
         DividendSettlementRequest request,
         CancellationToken ct = default)

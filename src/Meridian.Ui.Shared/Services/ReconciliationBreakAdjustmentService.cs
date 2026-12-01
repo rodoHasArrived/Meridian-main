@@ -3,8 +3,24 @@ using Meridian.Contracts.Ledger;
 using Meridian.Contracts.Operations;
 using Meridian.Contracts.Workstation;
 using Meridian.Strategies.Services;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Meridian.Ui.Shared.Services;
+
+/// <summary>Composition for <see cref="ReconciliationBreakAdjustmentService"/>.</summary>
+public static class ReconciliationBreakAdjustmentServiceRegistration
+{
+    public static IServiceCollection AddReconciliationBreakAdjustment(this IServiceCollection services)
+    {
+        services.TryAddSingleton(sp => new ReconciliationBreakAdjustmentService(
+            sp.GetRequiredService<IReconciliationBreakQueueRepository>(),
+            sp.GetRequiredService<IManualJournalEntryWorkbenchService>(),
+            sp.GetRequiredService<IManualJournalEntryDraftStore>(),
+            sp.GetService<IStatementReconciliationCaseworkHandoffService>()));
+        return services;
+    }
+}
 
 /// <summary>A break or journal state that prevents preparing or relying on an adjustment.</summary>
 public sealed class ReconciliationBreakAdjustmentConflictException(string message) : InvalidOperationException(message);

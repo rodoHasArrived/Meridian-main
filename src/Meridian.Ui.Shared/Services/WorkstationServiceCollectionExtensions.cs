@@ -1468,10 +1468,7 @@ public static class WorkstationServiceCollectionExtensions
                 sp.GetService<Meridian.Contracts.Banking.IBankTransactionSource>(),
                 sp.GetService<Meridian.FinancialOperations.FundAdministration.IDistributionRegister>(),
                 journalStore,
-                securityMaster is null
-                    ? null
-                    : new DividendSettlementEventProducer(
-                        sp.GetRequiredService<IManualJournalEntryDraftStore>(), securityMaster));
+                DividendSettlementEventProducer.CreateOrNull(sp.GetRequiredService<IManualJournalEntryDraftStore>(), securityMaster));
         });
         // Durable ledger and reporting-evidence services are present only when persistence-backed
         // storage is configured. Resolve them optionally so lightweight hosts still compose; when
@@ -1597,11 +1594,7 @@ public static class WorkstationServiceCollectionExtensions
                 sp.GetService<IOperationsContinuityWorkflowService>(),
                 sp.GetService<ILedgerJournalStore>(),
                 sp.GetRequiredService<Meridian.DataIntegration.Reconciliation.IStatementCaseworkCommitStore>()));
-        services.TryAddSingleton(sp => new ReconciliationBreakAdjustmentService(
-            sp.GetRequiredService<IReconciliationBreakQueueRepository>(),
-            sp.GetRequiredService<IManualJournalEntryWorkbenchService>(),
-            sp.GetRequiredService<IManualJournalEntryDraftStore>(),
-            sp.GetService<IStatementReconciliationCaseworkHandoffService>()));
+        services.AddReconciliationBreakAdjustment();
         services.TryAddSingleton<SecurityMasterExceptionCaseworkService>(sp =>
             new SecurityMasterExceptionCaseworkService(
                 sp.GetService<IReconciliationBreakQueueRepository>(),
