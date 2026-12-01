@@ -18,13 +18,20 @@ public sealed partial class LiveTradingEngineTests
     [Fact]
     public async Task UndeliverableReports_ReasonDistinguishesCapacityFromClosedAdmission()
     {
+        // While fill 1 holds the run's fill handler, the run absorbs between one and three more
+        // reports: the engine's run channel (capacity 1) always holds one, and depending on when
+        // its delivery worker is scheduled the worker may also have moved one into the session
+        // inbox (capacity 1) and be holding another in a pending write. Five more fills therefore
+        // always overflow and the last one is always rejected. Which fill is rejected first
+        // depends on scheduling, so the assertions key on rejection order, not a fixed fill.
+        const int orderCount = 6;
         var dataRoot = Path.Combine(Path.GetTempPath(), $"engine-undeliverable-reason-{Guid.NewGuid():N}");
         Directory.CreateDirectory(dataRoot);
         var repository = new InMemoryRunRepository();
         var hub = new LiveMarketEventHub();
         var cache = new LiveMarketDataCache();
         var gateway = new ControllableExecutionGateway();
-        var strategy = new BlockingFillLiveStrategy("undeliverable-reason-strategy", orderCount: 4);
+        var strategy = new BlockingFillLiveStrategy("undeliverable-reason-strategy", orderCount);
         var catalog = new LiveStrategyCatalog().Register(strategy.StrategyId, _ => strategy);
         try
         {
@@ -49,27 +56,50 @@ public sealed partial class LiveTradingEngineTests
             await repository.RecordRunAsync(run);
 
             (await engine.TryLaunchAsync(run)).Launched.Should().BeTrue();
-            await PublishTradesUntilAsync(hub, cache, "AAPL", 100m, () => gateway.Requests.Count == 4);
+            await PublishTradesUntilAsync(hub, cache, "AAPL", 100m, () => gateway.Requests.Count == orderCount);
             var requests = gateway.Requests.ToArray();
 
             try
             {
-                // Fill 1 holds the run's fill handler; fill 2 occupies the single inbox slot.
+                // Fill 1 holds the run's fill handler, so the session drains nothing further.
                 await gateway.PublishAsync(BuildFill(requests[0]));
                 await strategy.FillHandlerEntered.Task.WaitAsync(WaitBudget);
-                await gateway.PublishAsync(BuildFill(requests[1]));
-                // Fill 3 finds the inbox full; accounting it closes the run's report admission.
-                await gateway.PublishAsync(BuildFill(requests[2]));
-                // Fill 4 arrives while the run is still active but no longer admits reports.
-                await gateway.PublishAsync(BuildFill(requests[3]));
+                foreach (var request in requests.Skip(1))
+                {
+                    await gateway.PublishAsync(BuildFill(request));
+                }
 
-                var failures = await WaitForFillDeliveryFailuresAsync(auditTrail, run.RunId, expected: 2);
+                // The pump accounts reports one at a time in order, so once the last fill's
+                // failure is retained every earlier rejection is too. The run cannot retire
+                // meanwhile: its event loop is held inside fill 1's handler until the finally
+                // block below releases it.
+                var failures = await WaitForFillDeliveryFailuresAsync(
+                    auditTrail,
+                    run.RunId,
+                    requests[^1].ClientOrderId);
+                var rejectedIndexes = Enumerable.Range(0, orderCount)
+                    .Where(index => failures.Any(entry => entry.OrderId == requests[index].ClientOrderId))
+                    .ToArray();
+                var firstRejected = rejectedIndexes.Min();
 
-                failures.Should().ContainSingle(entry => entry.OrderId == requests[2].ClientOrderId)
+                firstRejected.Should().BeInRange(2, orderCount - 2,
+                    "the run absorbs at least one and at most three reports behind the held fill");
+                rejectedIndexes.Should().Equal(
+                    Enumerable.Range(firstRejected, orderCount - firstRejected),
+                    "once a report overflows, every later report finds report admission closed");
+                failures.Should().HaveCount(rejectedIndexes.Length);
+
+                // The first rejection found the run's inbox full while admission was still open.
+                failures.Should().ContainSingle(entry => entry.OrderId == requests[firstRejected].ClientOrderId)
                     .Which.Message.Should().EndWith($"Run '{run.RunId}' reached its bounded delivery capacity.");
-                failures.Should().ContainSingle(entry => entry.OrderId == requests[3].ClientOrderId)
-                    .Which.Message.Should().EndWith(
-                        $"Run '{run.RunId}' closed report admission before the report reached its session.");
+                // Accounting it closed the run's report admission, so each later report says so.
+                foreach (var index in rejectedIndexes.Skip(1))
+                {
+                    failures.Should().ContainSingle(entry => entry.OrderId == requests[index].ClientOrderId)
+                        .Which.Message.Should().EndWith(
+                            $"Run '{run.RunId}' closed report admission before the report reached its session.");
+                }
+
                 (await repository.FailedRun.Task.WaitAsync(WaitBudget)).ExceptionMessage.Should()
                     .Contain("reached its bounded delivery capacity.");
             }
@@ -87,7 +117,7 @@ public sealed partial class LiveTradingEngineTests
     private static async Task<IReadOnlyList<ExecutionAuditEntry>> WaitForFillDeliveryFailuresAsync(
         ExecutionAuditTrailService auditTrail,
         string runId,
-        int expected)
+        string? lastOrderId)
     {
         using var timeout = new CancellationTokenSource(WaitBudget);
         while (true)
@@ -95,7 +125,7 @@ public sealed partial class LiveTradingEngineTests
             var failures = (await auditTrail.GetAllAsync(timeout.Token))
                 .Where(entry => entry.Action == "LiveRunFillDeliveryFailed" && entry.RunId == runId)
                 .ToArray();
-            if (failures.Length >= expected)
+            if (failures.Any(entry => entry.OrderId == lastOrderId))
             {
                 return failures;
             }
