@@ -102,8 +102,9 @@ public sealed class CsvStatementConnector(
         // with ThrowIfNegative, so every CSV document would throw instead of parsing. A bound configured
         // to permit everything must permit everything, not fail closed on arithmetic.
         var discoveryAllowance = hardLineCap == int.MaxValue ? int.MaxValue : hardLineCap + 1;
+        var quote = profile.Csv?.Quote is { Length: 1 } quoteOption ? quoteOption[0] : '"';
         var lines = CsvLineSplitter.SplitLines(
-            content, discoveryAllowance, _ingressLimits.MaxLineBytes, out var lineTooLong);
+            content, discoveryAllowance, _ingressLimits.MaxLineBytes, out var lineTooLong, quote);
 
         if (lineTooLong)
         {
@@ -148,7 +149,6 @@ public sealed class CsvStatementConnector(
             issues.Add(delimiterIssue);
         }
 
-        var quote = profile.Csv?.Quote is { Length: 1 } quoteOption ? quoteOption[0] : '"';
         var hasHeader = profile.Csv?.HasHeader ?? true;
 
         string[] detectedColumns;
