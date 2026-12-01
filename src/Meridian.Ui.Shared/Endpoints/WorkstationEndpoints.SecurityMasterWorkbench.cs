@@ -234,6 +234,65 @@ public static partial class WorkstationEndpoints
         .Produces(StatusCodes.Status409Conflict)
         .Produces(StatusCodes.Status422UnprocessableEntity);
 
+        // Security Master review Priority 3: a new security is staged here as a governed creation draft,
+        // validated as the create would be, then follows the submit → approve → publish routes; publish
+        // creates it. Under the Institutional profile this is the only operator create path.
+        group.MapPost(SecurityMasterSubroute(UiApiRoutes.SecurityMasterWorkbenchCreate), async (
+            ProposeSecurityCreationRequest? request,
+            HttpContext context,
+            [FromServices] ISecurityMasterWorkbenchCommandService? service,
+            [FromServices] IFundProfileTenantGuard? fundGuard,
+            [FromServices] IFundProfileTenancyRegistry? fundRegistry) =>
+        {
+            if (!EndpointAuthorization.HasPermission(context, UserPermission.ModifySecurityMaster))
+            {
+                return EndpointHelpers.Forbidden();
+            }
+
+            if (service is null)
+            {
+                return WorkbenchServiceUnavailable();
+            }
+
+            if (request?.Security is null)
+            {
+                return WorkbenchMissingPayload("A ProposeSecurityCreationRequest body with a Security is required.");
+            }
+
+            if (!EndpointAuthorization.TryResolveActor(context, out var actor))
+            {
+                return Results.Unauthorized();
+            }
+
+            var tenantContext = HttpContextWorkstationTenantContextAccessor.Resolve(context);
+            if (fundGuard is not null && !string.IsNullOrWhiteSpace(request.FundProfileId))
+            {
+                var fundDecision = await fundGuard
+                    .EvaluateAsync(tenantContext, request.FundProfileId, context.RequestAborted)
+                    .ConfigureAwait(false);
+                if (!fundDecision.IsAllowed)
+                {
+                    return EndpointHelpers.Forbidden();
+                }
+            }
+
+            if (!await ReserveFundOwnershipAsync(
+                    fundRegistry, tenantContext, request.FundProfileId, context).ConfigureAwait(false))
+            {
+                return EndpointHelpers.Forbidden();
+            }
+
+            // The proposer is server-derived from the session and recorded on the draft.
+            var bound = request with { Actor = actor };
+            return await ExecuteWorkbenchAsync(
+                () => service.ProposeSecurityCreationAsync(bound, context.RequestAborted), jsonOptions).ConfigureAwait(false);
+        })
+        .WithName("SecurityMasterWorkbenchCreate").RequirePermission(UserPermission.ModifySecurityMaster)
+        .Produces<SecurityMasterEditResultDto>(StatusCodes.Status200OK)
+        .Produces(StatusCodes.Status403Forbidden)
+        .Produces(StatusCodes.Status409Conflict)
+        .Produces(StatusCodes.Status422UnprocessableEntity);
+
         group.MapPost(SecurityMasterSubroute(UiApiRoutes.SecurityMasterWorkbenchResolveConflict), async (
             Guid securityId,
             ResolveSourceConflictRequest? request,

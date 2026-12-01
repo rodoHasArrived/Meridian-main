@@ -5,8 +5,9 @@ namespace Meridian.Application.SecurityMaster;
 /// <summary>
 /// The publication write path of the governed workbench lifecycle. Only the published-revision
 /// handlers use it: the field-edit merge (<see cref="ApprovedFieldEditCanonicalMergeHandler"/>) and
-/// the historical identifier window (<see cref="ApprovedHistoricalIdentifierWindowHandler"/>) and the
-/// identifier change (<see cref="ApprovedIdentifierChangeHandler"/>).
+/// the historical identifier window (<see cref="ApprovedHistoricalIdentifierWindowHandler"/>), the
+/// identifier change (<see cref="ApprovedIdentifierChangeHandler"/>) and the security creation
+/// (<see cref="ApprovedSecurityCreationHandler"/>).
 /// </summary>
 /// <remarks>
 /// <para>Security Master term amendments have three typed write paths, so a caller cannot opt out of
@@ -29,4 +30,10 @@ public interface IGovernedPublicationAmender
 {
     /// <summary>Applies the merged amendment of an approved revision named by <c>request.SourceRecordId</c>.</summary>
     Task<SecurityDetailDto> AmendApprovedRevisionAsync(AmendSecurityTermsRequest request, CancellationToken ct = default);
+
+    /// <summary>
+    /// Creates the security an approved creation revision (<see cref="SecurityMasterSecurityCreation"/>)
+    /// proposed; <c>request.SourceRecordId</c> names the revision (Security Master review Priority 3).
+    /// </summary>
+    Task<SecurityDetailDto> CreateApprovedRevisionAsync(CreateSecurityRequest request, CancellationToken ct = default);
 }

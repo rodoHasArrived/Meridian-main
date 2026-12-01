@@ -7,6 +7,7 @@ using Meridian.Strategies.Services;
 using Meridian.Storage.Operations;
 using Meridian.Strategies.Storage;
 using Meridian.Ui.Shared.Endpoints;
+using Meridian.Ui.Shared.Services;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
@@ -492,5 +493,54 @@ public sealed class StrategyRunResearchRecorderTests
         var recorded = await store.GetRunByIdAsync(runId!);
         recorded!.RetainedFillCount.Should().Be(1);
         recorded.RetainedJournalEntryCount.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task ParityReport_ReportsTheTrueFillCountOfATrimmedResearchRun()
+    {
+        var recorder = CreateRecorder(out var store);
+        var fills = Enumerable.Range(0, 3)
+            .Select(i => new FillEvent(
+                Guid.NewGuid(), Guid.NewGuid(), "SPY", 10L, 400m + i, 1m,
+                DateTimeOffset.UtcNow.AddSeconds(i), "acct-1"))
+            .ToList();
+        var runId = await recorder.RecordAsync(
+            new ResearchRunDescriptor("strat-parity", "Parity"),
+            Result() with { Fills = fills });
+        var recorded = (await store.GetRunByIdAsync(runId!))!;
+        recorded.Metrics!.Fills.Should().BeEmpty("research retention trims the fill rows");
+
+        // Parity reads account-bound runs; bind the trimmed entry to an account in a fresh store.
+        var account = Guid.NewGuid();
+        var accountStore = new StrategyRunStore();
+        await accountStore.RecordRunAsync(recorded with { FundAccountId = account });
+
+        var report = await new StrategyRunParityService(accountStore).GetAsync(account, runId!);
+
+        report.Should().NotBeNull();
+        report!.ObservedFills.Should().Be(3);
+        report.BaselineFills.Should().BeNull();
+        report.Status.Should().Be("not-comparable", "fill-by-fill parity still needs the retained rows");
+    }
+
+    [Fact]
+    public async Task ParityReport_KeepsTheCollectionCountForAnUntrimmedRun()
+    {
+        var fills = new List<FillEvent>
+        {
+            new(Guid.NewGuid(), Guid.NewGuid(), "SPY", 10L, 400m, 1m, DateTimeOffset.UtcNow, "acct-1"),
+            new(Guid.NewGuid(), Guid.NewGuid(), "SPY", -10L, 401m, 1m, DateTimeOffset.UtcNow.AddSeconds(1), "acct-1")
+        };
+        var account = Guid.NewGuid();
+        var completed = StrategyRunEntry
+            .Start("strat-studio", "Studio", RunType.Backtest)
+            .Complete(Result() with { Fills = fills });
+        var entry = completed with { FundAccountId = account };
+        var store = new StrategyRunStore();
+        await store.RecordRunAsync(entry);
+
+        var report = await new StrategyRunParityService(store).GetAsync(account, entry.RunId);
+
+        report!.ObservedFills.Should().Be(2);
     }
 }

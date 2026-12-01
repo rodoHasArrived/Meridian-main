@@ -460,7 +460,7 @@ public static partial class WorkstationEndpoints
             var runMetrics = run.Metrics!.Metrics;
             var metrics = new Dictionary<string, string>
             {
-                ["Fill count"] = run.Metrics.Fills.Count.ToString(CultureInfo.InvariantCulture),
+                ["Fill count"] = run.RetainedFillCount.ToString(CultureInfo.InvariantCulture),
                 ["Net P&L"] = runMetrics.NetPnl.ToString(CultureInfo.InvariantCulture),
                 ["Final equity"] = runMetrics.FinalEquity.ToString(CultureInfo.InvariantCulture)
             };

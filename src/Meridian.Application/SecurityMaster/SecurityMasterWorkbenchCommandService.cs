@@ -82,9 +82,11 @@ public sealed partial class SecurityMasterWorkbenchCommandService : ISecurityMas
         ISecurityMasterGovernanceRequirements? governanceRequirements = null,
         ISecurityMasterImpactPreviewService? impactPreview = null,
         ISecurityMasterImpactScopeAccessor? impactScope = null,
-        ISecurityMasterChangeOutbox? changeOutbox = null)
+        ISecurityMasterChangeOutbox? changeOutbox = null,
+        ISecurityMasterCreateValidator? createValidator = null)
     {
         _changeOutbox = changeOutbox;
+        _createValidator = createValidator;
         _impactPreview = impactPreview;
         _impactScope = impactScope;
         _requireImpactPreview = () => governanceRequirements?.Current.Profile == SecurityMasterGovernanceProfile.Institutional;
@@ -129,6 +131,7 @@ public sealed partial class SecurityMasterWorkbenchCommandService : ISecurityMas
 
         EnsureFieldEditDoesNotTargetWindowPath(request);
         EnsureFieldEditDoesNotTargetIdentifierChangePath(request);
+        EnsureFieldEditDoesNotTargetCreationPath(request);
 
         // The passport-displayed security version is an optimistic-concurrency staleness guard: a
         // stale view of the canonical security (it was amended/deactivated since the operator

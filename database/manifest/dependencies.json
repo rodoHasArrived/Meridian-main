@@ -2434,18 +2434,6 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Api.StorageHealthJsonContext"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Api.StorageHealthResponse"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Api.StorageProfileResponse"
     },
     {
@@ -18970,6 +18958,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.ExecutionAssumptionChange"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.ExpectedAccountingEventDto"
     },
     {
@@ -21245,6 +21239,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.ProposeHistoricalIdentifierWindowRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.ProposeSecurityCreationRequest"
     },
     {
       "kind": "contract-set-member",
@@ -57777,6 +57777,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.ProposeSecurityCreationRequest",
+      "target": "contract:Meridian.Contracts.SecurityMaster.CreateSecurityRequest"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Workstation.ProposeSecurityIdentifierChangeRequest",
       "target": "contract:Meridian.Contracts.SecurityMaster.SecurityIdentifierKind"
     },
@@ -61073,6 +61079,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.StrategyRunDetail",
       "target": "contract:Meridian.Contracts.Workstation.StrategyRunSummary"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategyRunDiff",
+      "target": "contract:Meridian.Contracts.Workstation.ExecutionAssumptionChange"
     },
     {
       "kind": "contract-reference",
@@ -73826,7 +73838,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "c94797a312130b1d7beb9039dcd2b1c16060eb3eef4227620e89312a44e0b917",
+  "fingerprint": "9fbcf9c51369bb3fefb08396f466b5440368fed8ed0e1cf97d9fc22e6a63970f",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -76308,18 +76320,6 @@
       "id": "contract:Meridian.Contracts.Api.StorageAnalytics",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Api.StorageAnalytics"
-    },
-    {
-      "classification": "class",
-      "id": "contract:Meridian.Contracts.Api.StorageHealthJsonContext",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Api.StorageHealthJsonContext"
-    },
-    {
-      "classification": "response",
-      "id": "contract:Meridian.Contracts.Api.StorageHealthResponse",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Api.StorageHealthResponse"
     },
     {
       "classification": "response",
@@ -92846,6 +92846,12 @@
       "label": "Meridian.Contracts.Workstation.EvidenceVaultRequestListQueryDto"
     },
     {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Workstation.ExecutionAssumptionChange",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.ExecutionAssumptionChange"
+    },
+    {
       "classification": "dto",
       "id": "contract:Meridian.Contracts.Workstation.ExpectedAccountingEventDto",
       "kind": "contract-type",
@@ -95124,6 +95130,12 @@
       "id": "contract:Meridian.Contracts.Workstation.ProposeHistoricalIdentifierWindowRequest",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.ProposeHistoricalIdentifierWindowRequest"
+    },
+    {
+      "classification": "request",
+      "id": "contract:Meridian.Contracts.Workstation.ProposeSecurityCreationRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.ProposeSecurityCreationRequest"
     },
     {
       "classification": "request",
@@ -108691,9 +108703,9 @@
     }
   ],
   "summary": {
-    "contract_references": 4495,
+    "contract_references": 4497,
     "contract_set_memberships": 5966,
-    "edges": 12264,
+    "edges": 12266,
     "foreign_keys": 225,
     "logical_references": 6,
     "nodes": 6066
