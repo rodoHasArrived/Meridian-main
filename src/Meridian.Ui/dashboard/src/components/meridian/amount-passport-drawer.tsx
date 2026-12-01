@@ -58,6 +58,12 @@ function usePassportRead(identity: AmountPassportIdentity | null, retry: number,
       const hasRecords = Array.isArray(passport?.sources) && Array.isArray(passport?.evidence) &&
         Array.isArray(passport?.history) && Array.isArray(passport?.gaps) &&
         Array.isArray(passport?.approvals) && Array.isArray(passport?.reconciliations);
+      // A Change group must point at a prior figure in the same retained revision and declared scope.
+      const priorIdentity = passport.change?.priorPassport;
+      const changeMatches = !passport.change || (Boolean(priorIdentity?.scope)
+        && priorIdentity!.subjectId !== passport.reference.identity.subjectId
+        && amountPassportKey({ ...priorIdentity!, subjectId: passport.reference.identity.subjectId }) === key
+        && typeof passport.change.priorExactValue === "string" && typeof passport.change.changeExactValue === "string");
       // The shared verdict must agree with the lifecycle; a disagreeing payload is never shown as proven.
       const verdictMatches = passportVerdicts[passport.status]?.includes(passport.evidenceStatus) ?? false;
       const guardedEvidence = requested.subjectKind !== "ledger-amount" || passport?.evidence?.every(item =>
@@ -70,7 +76,7 @@ function usePassportRead(identity: AmountPassportIdentity | null, retry: number,
         Boolean(passport.calculation && passport.exchangeRateRule && passport.reference?.unit && passport.freshness?.policy) &&
         passport.freshness.status === "current" && passport.components?.every(item => ["available", "not-applicable"].includes(item.status))
         && passport.gaps?.length === 0);
-      setResult(scopeMatches && hasComponents && hasRecords && verdictMatches && hasBody && amountMatches && complete && guardedEvidence
+      setResult(scopeMatches && hasComponents && hasRecords && verdictMatches && changeMatches && hasBody && amountMatches && complete && guardedEvidence
         ? { key: requestKey, passport } : { key: requestKey, failure: "scope-mismatch" });
     }).catch(error => {
       if (controller.signal.aborted) return;

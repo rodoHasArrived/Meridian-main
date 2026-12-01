@@ -18130,6 +18130,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.AmountPassportChangeDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.AmountPassportComponentDto"
     },
     {
@@ -21916,6 +21922,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.ReportAmountStatementRowDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.ReportBrandingThemeDto"
     },
     {
@@ -22691,6 +22703,36 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.SecurityAffectedLedgerBooksResult"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.SecurityCashFlowDiffStatus"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.SecurityCashFlowPeriodChange"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.SecurityCashFlowPeriodDiff"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.SecurityCashFlowReceiptDiff"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.SecurityCashFlowReceiptDiffCalculator"
     },
     {
       "kind": "contract-set-member",
@@ -46503,6 +46545,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.CapitalAccountWorkbenchInvestorAccountDto",
+      "target": "contract:Meridian.Contracts.Workstation.ReportLedgerAmountBindingDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Ledger.CapitalAccountWorkbenchStatementLineageDto",
       "target": "contract:Meridian.Contracts.Ledger.CapitalAccountWorkbenchRestatementChangedLineDto"
     },
@@ -53781,8 +53829,20 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.AmountPassportChangeDto",
+      "target": "contract:Meridian.Contracts.Workstation.AmountPassportIdentityDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Workstation.AmountPassportDto",
       "target": "contract:Meridian.Contracts.Workstation.AccountingPreparerAttestationDisclosureDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.AmountPassportDto",
+      "target": "contract:Meridian.Contracts.Workstation.AmountPassportChangeDto"
     },
     {
       "kind": "contract-reference",
@@ -58875,6 +58935,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.ReportLedgerAmountBindingDto",
+      "target": "contract:Meridian.Contracts.Workstation.ReportAmountStatementRowDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Workstation.ReportPackAuditEventDto",
       "target": "contract:Meridian.Contracts.Workstation.ReportPackWorkflowStateDto"
     },
@@ -60089,6 +60155,24 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.SecurityAffectedLedgerBooksResult",
       "target": "contract:Meridian.Contracts.Workstation.SecurityImpactIssue"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.SecurityCashFlowPeriodDiff",
+      "target": "contract:Meridian.Contracts.Workstation.SecurityCashFlowPeriodChange"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.SecurityCashFlowReceiptDiff",
+      "target": "contract:Meridian.Contracts.Workstation.SecurityCashFlowDiffStatus"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.SecurityCashFlowReceiptDiff",
+      "target": "contract:Meridian.Contracts.Workstation.SecurityCashFlowPeriodDiff"
     },
     {
       "kind": "contract-reference",
@@ -74192,7 +74276,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "174e416d975e6c2c25e3a67c016960193f3597a714907528b04ce3fe743c8693",
+  "fingerprint": "4b87270997b9c698aa75c4b37af1fd526d3d2fda02fd0a53e405d0aab343419a",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -92373,6 +92457,12 @@
     },
     {
       "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.AmountPassportChangeDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.AmountPassportChangeDto"
+    },
+    {
+      "classification": "dto",
       "id": "contract:Meridian.Contracts.Workstation.AmountPassportComponentDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.AmountPassportComponentDto"
@@ -96159,6 +96249,12 @@
     },
     {
       "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.ReportAmountStatementRowDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.ReportAmountStatementRowDto"
+    },
+    {
+      "classification": "dto",
       "id": "contract:Meridian.Contracts.Workstation.ReportBrandingThemeDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.ReportBrandingThemeDto"
@@ -96936,6 +97032,36 @@
       "id": "contract:Meridian.Contracts.Workstation.SecurityAffectedLedgerBooksResult",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.SecurityAffectedLedgerBooksResult"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.Workstation.SecurityCashFlowDiffStatus",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.SecurityCashFlowDiffStatus"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.Workstation.SecurityCashFlowPeriodChange",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.SecurityCashFlowPeriodChange"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Workstation.SecurityCashFlowPeriodDiff",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.SecurityCashFlowPeriodDiff"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Workstation.SecurityCashFlowReceiptDiff",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.SecurityCashFlowReceiptDiff"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.Workstation.SecurityCashFlowReceiptDiffCalculator",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.SecurityCashFlowReceiptDiffCalculator"
     },
     {
       "classification": "dto",
@@ -109153,11 +109279,11 @@
     }
   ],
   "summary": {
-    "contract_references": 4526,
-    "contract_set_memberships": 5996,
-    "edges": 12325,
+    "contract_references": 4533,
+    "contract_set_memberships": 6003,
+    "edges": 12339,
     "foreign_keys": 225,
     "logical_references": 6,
-    "nodes": 6082
+    "nodes": 6089
   }
 }

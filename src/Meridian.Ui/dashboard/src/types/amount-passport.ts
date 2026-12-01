@@ -46,6 +46,19 @@ export interface AmountPassportRecord {
   contentHash?: string | null;
 }
 
+/** The retained prior-period figure for the same statement row, the exact delta, and its close snapshot. */
+export interface AmountPassportChange {
+  basis: string;
+  priorExactValue: string;
+  changeExactValue: string;
+  priorPeriodId: string;
+  priorStartDate: string;
+  priorEndDate: string;
+  closeSnapshotVersion: number;
+  closeSnapshotHashSha256: string;
+  priorPassport: AmountPassportIdentity;
+}
+
 /** Number Passport v1. `status` is the detailed lifecycle; `evidenceStatus` is the shared evidence verdict. */
 export interface AmountPassport {
   schemaVersion: number;
@@ -75,5 +88,7 @@ export interface AmountPassport {
   approvals: AmountPassportRecord[];
   /** Reconciliation evidence linked by identifier; empty means no link was resolved. */
   reconciliations: AmountPassportRecord[];
+  /** Period-over-period change read from retained data only; absent when no retained comparative exists. */
+  change?: AmountPassportChange | null;
   accountingPreparerAttestations?: AccountingPreparerAttestationDisclosure[] | null;
 }

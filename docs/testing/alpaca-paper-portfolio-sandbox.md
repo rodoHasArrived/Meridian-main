@@ -32,6 +32,11 @@ Configure these values through the execution environment's secret settings:
 - `ALPACA_TRADING_ENVIRONMENT`: exactly `paper`.
 - `MERIDIAN_RUN_ALPACA_PAPER_SANDBOX`: `1` to explicitly enable this test.
 
+The statement test also reads the last seven days of account activity and expects at least one
+record. On an account with no activity in that window it fails with a `NO_RECORDS` parse warning
+even though the account is healthy; run the order check below first, or rerun after any paper
+trade, so the window is not empty.
+
 Permit HTTPS access to `paper-api.alpaca.markets:443`. This read-only smoke does not open a
 WebSocket. Credentials remain in environment variables and are not printed or persisted by the
 test. Run from the repository root with the repository's .NET 10 SDK:

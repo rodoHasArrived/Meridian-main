@@ -1,4 +1,5 @@
 import { TableWorkbench } from "@/components/meridian/table-workbench";
+import { AmountPassportTrigger } from "@/components/meridian/amount-passport";
 import { ChevronDown, RefreshCcw } from "lucide-react";
 import { Link } from "react-router-dom";
 import { RollforwardTrace } from "@/components/accounting/RollforwardTrace";
@@ -12,7 +13,7 @@ import { cn } from "@/lib/utils";
 import { WORKSTATION_ROUTE_CATALOG } from "@/lib/workspace";
 import { AccountingChip } from "@/screens/accounting-screen.workbench-context";
 import type { CapitalAccountWorkbenchProofViewModel } from "@/screens/accounting-screen.capital-accounts.view-model";
-import { pluralizeCount } from "@/lib/format";
+import { formatAmountWithCode, pluralizeCount } from "@/lib/format";
 import { usesTrackedCaps } from "@/design-system/label-case";
 import { StatusBadge, type DesignSystemSeverity } from "@/design-system/status";
 import type { RollforwardVerdict } from "@/components/accounting/proof-arithmetic";
@@ -223,7 +224,18 @@ export function CapitalAccountWorkbenchPanel({ view }: { view: CapitalAccountWor
 <Badge variant={row.paymentEvidenceTone}>{row.paymentEvidenceLabel}</Badge>
                         <div className="mt-1 text-muted-foreground">{row.paymentEvidenceSummaryLabel}</div>
                         <div className="mt-1 text-muted-foreground">{row.paymentEvidenceRequiredLabel}</div>
-</> },{ id: "field-5", label: "Route", exportValue: row => row.routeLabel, render: row => <>
+</> },{ id: "field-certified", label: "Certified statement", exportValue: row => row.certifiedAmounts.length
+  ? row.certifiedAmounts.map(item => `${item.measure} ${item.binding.amount} ${item.binding.currency}`).join(" | ")
+  : "No certified capital statement", render: row => row.certifiedAmounts.length ? <dl className="space-y-1 text-xs">
+  {row.certifiedAmounts.map(item => <div key={item.id} className="flex flex-wrap items-baseline justify-between gap-2">
+    <dt className="text-muted-foreground">{item.measure}</dt>
+    <dd><AmountPassportTrigger className="whitespace-nowrap font-mono"
+      ariaLabel={`Inspect certified ${item.measure.toLowerCase()} capital for ${row.title}: ${formatAmountWithCode(item.binding.amount, item.binding.currency)}`}
+      selection={{ label: `${row.title} · ${item.measure}`, category: "Certified capital account",
+        displayValue: formatAmountWithCode(item.binding.amount, item.binding.currency), currency: item.binding.currency,
+        reference: item.binding.amountPassport }}>{formatAmountWithCode(item.binding.amount, item.binding.currency)}</AmountPassportTrigger></dd>
+  </div>)}
+</dl> : <span className="text-xs text-muted-foreground">No certified capital statement</span> },{ id: "field-5", label: "Route", exportValue: row => row.routeLabel, render: row => <>
 <a href={row.routeLabel} className="inline-flex whitespace-nowrap text-xs font-medium text-primary hover:underline">
                           Open capital activity
                         </a>
