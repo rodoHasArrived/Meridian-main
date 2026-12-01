@@ -4,6 +4,7 @@ using Meridian.Application.DataQuality;
 using Meridian.Application.Monitoring;
 using Meridian.Contracts.Domain.Enums;
 using Meridian.Contracts.Domain.Models;
+using Meridian.Contracts.Monitoring;
 using Meridian.DataIntegration.Canonicalization;
 using Meridian.DataIntegration.Monitoring.DataQuality;
 using Meridian.Domain.Events;
@@ -74,6 +75,52 @@ public sealed class UnwrittenSeriesWiringTests
         after.Should().Contain($"mdc_canonicalization_unresolved_total {snapshot.Unresolved}");
         after.Should().Contain($"mdc_canonicalization_dual_writes_total {snapshot.DualWrites}");
         after.Should().Contain($"mdc_canonicalization_quarantined_total {snapshot.Quarantined}");
+    }
+
+    [Fact]
+    public async Task ProcessingLatencyDecorator_FeedsTheHistogramAndTheInnerMetrics()
+    {
+        var inner = new LatencyRecordingMetrics();
+        var sut = new ProcessingLatencyHistogramEventMetrics(inner);
+        var before = await ExportAsync();
+        var countBefore = Read(before, "mdc_processing_latency_microseconds_count");
+        var sumBefore = Read(before, "mdc_processing_latency_microseconds_sum");
+
+        // A start two milliseconds in the past.
+        var start = System.Diagnostics.Stopwatch.GetTimestamp() - System.Diagnostics.Stopwatch.Frequency / 500;
+        sut.RecordLatency(start);
+
+        inner.Starts.Should().ContainSingle().Which.Should().Be(start, "the mean/min/max gauges still come from the inner metrics");
+        var after = await ExportAsync();
+        Read(after, "mdc_processing_latency_microseconds_count").Should().Be(countBefore + 1);
+        (Read(after, "mdc_processing_latency_microseconds_sum") - sumBefore).Should().BeGreaterThanOrEqualTo(2000);
+    }
+
+    private static double Read(string[] lines, string name)
+        => lines.Where(l => l.StartsWith(name + " ", StringComparison.Ordinal)).Select(ValueOf).DefaultIfEmpty(0).Single();
+
+    private sealed class LatencyRecordingMetrics : IEventMetrics
+    {
+        public List<long> Starts { get; } = [];
+        public long Published => 0;
+        public long Dropped => 0;
+        public long Integrity => 0;
+        public long Trades => 0;
+        public long DepthUpdates => 0;
+        public long Quotes => 0;
+        public long HistoricalBars => 0;
+        public double EventsPerSecond => 0;
+        public double DropRate => 0;
+        public void IncPublished() { }
+        public void IncDropped() { }
+        public void IncIntegrity() { }
+        public void IncTrades() { }
+        public void IncDepthUpdates() { }
+        public void IncQuotes() { }
+        public void IncHistoricalBars() { }
+        public void RecordLatency(long startTimestamp) => Starts.Add(startTimestamp);
+        public void Reset() { }
+        public MetricsSnapshot GetSnapshot() => new();
     }
 
     private static MarketEvent CreateTrade(string symbol, decimal price, long size, string venue)

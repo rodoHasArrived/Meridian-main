@@ -265,18 +265,24 @@ zero.
 Alert: `MeridianHighProviderLatency` — severity warning, priority P3, objective
 [SLO-ING-001](./service-level-objectives.md#slo-ing-001).
 
-The current alert uses `mdc_average_latency_microseconds`, a mean, because the P99 histogram
-has no event-path writer. See [Objectives awaiting instrumentation](service-level-objectives.md#objectives-awaiting-instrumentation).
-Treat sustained latency as a leading indicator for drops; this alert is not measured P99 evidence.
+The alert fires on `mdc_average_latency_microseconds`, a mean. Both it and the P99 histogram
+`mdc_processing_latency_microseconds` measure the pipeline itself: from an event's publish to the
+end of its batch's WAL append, sink append and flush, sampled one event in eight. Provider-side
+delay before publish is not included. For the percentile, query
+`histogram_quantile(0.99, rate(mdc_processing_latency_microseconds_bucket[5m]))`. See
+[Objectives awaiting instrumentation](service-level-objectives.md#objectives-awaiting-instrumentation).
+Treat sustained latency as a leading indicator for drops.
 
-**Probable causes:** provider under load; network congestion; DNS resolution delays; WebSocket
-reconnection overhead.
+**Probable causes:** slow storage flushes or fsync on the data root; a growing channel backlog;
+WAL or validation work per batch; host CPU pressure.
 
 **Immediate actions**
 
-1. Check provider latency trends at `GET /api/providers/latency`.
-2. Verify network path quality to the provider endpoint.
-3. Consider switching to the backup provider if the degradation is provider-side.
+1. Check `mdc_pipeline_queue_utilization_ratio` and the Pipeline Queue panels: a filling queue
+   means events wait before processing.
+2. Check `mdc_sink_write_failures_total`, `Failed to flush` lines in `<data-root>/_logs`, and disk
+   latency and free space on the data root.
+3. For provider-side delay, which this alert does not measure, check `GET /api/providers/latency`.
 
 ## Slow Requests
 

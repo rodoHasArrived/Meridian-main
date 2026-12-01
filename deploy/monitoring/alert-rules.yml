@@ -183,10 +183,11 @@ groups:
           rollback_criteria: "mdc_circuit_breaker_state returns to 0 and mdc_symbols_circuit_open reaches 0"
 
       # Mean event processing latency above the SLO-ING-001 critical threshold, in microseconds.
-      # NOT the mdc_processing_latency_microseconds histogram: PrometheusMetrics.RecordProcessingLatency
-      # has no caller on the event path, so its buckets never fill and a quantile expression could
-      # never cross the threshold. mdc_average_latency_microseconds is written every tick by
-      # UpdateFromSnapshot. See "Objectives awaiting instrumentation" in the SLO document.
+      # The live pipeline now reports a 1-in-8 sample of persisted events (publish to end of the
+      # batch's WAL/sink append and flush) into both this mean and the
+      # mdc_processing_latency_microseconds histogram. The rule still reads the mean; moving it to
+      # histogram_quantile(0.99, ...) is a separate change with its own promtool cases. See
+      # "Objectives awaiting instrumentation" in the SLO document.
       - alert: MeridianHighProviderLatency
         expr: mdc_average_latency_microseconds > 5000
         for: 5m

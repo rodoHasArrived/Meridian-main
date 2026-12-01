@@ -32,14 +32,17 @@ internal sealed class PipelineFeatureRegistration : IServiceFeatureRegistration
     {
         var workload = options.PipelineWorkload;
         // IEventMetrics - injectable metrics for pipeline and publisher.
+        // The live registration also feeds the mdc_processing_latency_microseconds histogram;
+        // backfill runs use run-scoped metrics and never reach it.
         if (options.EnableOpenTelemetry)
         {
             services.AddSingleton<IEventMetrics>(sp =>
-                new TracedEventMetrics(new DefaultEventMetrics()));
+                new TracedEventMetrics(new ProcessingLatencyHistogramEventMetrics(new DefaultEventMetrics())));
         }
         else
         {
-            services.AddSingleton<IEventMetrics, DefaultEventMetrics>();
+            services.AddSingleton<IEventMetrics>(sp =>
+                new ProcessingLatencyHistogramEventMetrics(new DefaultEventMetrics()));
         }
 
         // IReconnectionMetrics - injectable metrics for WebSocket reconnection tracking.

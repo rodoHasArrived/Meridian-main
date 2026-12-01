@@ -260,17 +260,18 @@ threshold rather than on equality with `Open`. Per-symbol breaker counts are exp
 
 ## Objectives Awaiting Instrumentation
 
-The processing-latency histogram is declared by the exporter but never written, so its
-percentile objective cannot report truthfully today. This is recorded here rather than hidden because a
-metric that exists but is never updated looks identical, to a validator, to one that works.
+Recorded here rather than hidden because a metric that exists but is never updated looks identical,
+to a validator, to one that works.
 
-| Metric | Writer | Consequence |
+SLO-ING-001's histogram is now written. The live pipeline reports one persisted event in eight,
+measured from its publish to the end of its batch's WAL append, sink append and flush, into both
+`mdc_processing_latency_microseconds` (buckets from 1 µs to 1 s) and the mean/min/max gauges.
+Before this, neither had an event-path writer. Backfill runs use run-scoped metrics and are
+excluded. What remains open is the alert, not the measurement:
+
+| Metric | Status | Consequence |
 | --- | --- | --- |
-| `mdc_processing_latency_microseconds` | `PrometheusMetrics.RecordProcessingLatency` has no caller on the event path | The histogram's buckets never fill. SLO-ING-001 is alerted from `mdc_average_latency_microseconds`, a mean rather than the documented P99. |
-
-Closing this requires recording per-event latency on the pipeline path. Until then, treat the
-percentile objective as declared but not measured, and do not read a quiet alert as evidence of
-percentile compliance.
+| `mdc_processing_latency_microseconds` | Written, sampled 1 in 8 | `MeridianHighProviderLatency` still fires on `mdc_average_latency_microseconds > 5000`, a mean, not the documented P99. Read the P99 from `histogram_quantile(0.99, rate(mdc_processing_latency_microseconds_bucket[5m]))`; moving the alert onto it is a separate rule change with its own promtool cases. |
 
 Two further objectives are measured over the wrong window: `mdc_drop_rate_percent` and
 `mdc_validation_pass_rate_percent` are computed from process-lifetime totals, not the rolling

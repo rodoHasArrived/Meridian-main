@@ -134,11 +134,12 @@ public static class PrometheusMetrics
     // Latency metrics (using Histogram for percentile calculations)
     private static readonly Histogram ProcessingLatency = Prometheus.Metrics.CreateHistogram(
         "mdc_processing_latency_microseconds",
-        "Event processing latency in microseconds",
+        "Time from an event's acceptance into the live pipeline channel to the end of its batch's processing (WAL, sink append and flush), in microseconds",
         new HistogramConfiguration
         {
-            // Buckets optimized for microsecond-level latency (1µs to 10ms)
-            Buckets = new double[] { 1, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000 }
+            // 1µs to 1s: the measurement includes queue wait and the sink flush, so the SLO-ING-001
+            // target (1ms) and critical (5ms) sit mid-range and slow flushes still land in a bucket.
+            Buckets = new double[] { 1, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 25000, 50000, 100000, 250000, 1000000 }
         });
 
     private static readonly Gauge AverageLatencyUs = Prometheus.Metrics.CreateGauge(
