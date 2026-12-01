@@ -14,8 +14,8 @@ namespace Meridian.Application.Composition;
 
 /// <summary>
 /// Centralizes all shared service registration for the application.
-/// This composition root is consumed by <see cref="HostStartup"/>, <see cref="HostBuilder"/>,
-/// and the extracted startup orchestration layer so every host mode builds from the same graph.
+/// This composition root is consumed by <see cref="HostStartup"/> and the extracted startup
+/// orchestration layer so every host mode builds from the same graph.
 /// </summary>
 /// <remarks>
 /// <para><b>Design Philosophy:</b></para>

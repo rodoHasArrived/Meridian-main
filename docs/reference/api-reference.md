@@ -985,26 +985,8 @@ This source reference records literal `MapGet`, `MapPost`, `MapPut`, `MapDelete`
 
 Handler parameters retain C# binding types, including injected services and infrastructure parameters; they are not all request-body fields. Body-read operations list explicitly decoded types. Response entries quote declared `.Produces*` metadata and observed `Results`/`TypedResults` factories, not an exhaustive response schema or status guarantee. A dash means the declaration supplies no extractable metadata; follow the source and detailed contracts above.
 
-**507 declarations** from **66 source files**.
+**496 declarations** from **65 source files**.
 
-
-### HostAdapters
-
-Source: [src/Meridian.Application/Composition/HostAdapters.cs](../../src/Meridian.Application/Composition/HostAdapters.cs)
-
-| Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata | Source |
-| --- | --- | --- | --- | --- | --- |
-| `/health` | GET | `() => …` | `Results.Json` | — | [L60](../../src/Meridian.Application/Composition/HostAdapters.cs#L60) |
-| `/healthz` | GET | `() => …` | `Results.Ok` | — | [L71](../../src/Meridian.Application/Composition/HostAdapters.cs#L71) |
-| `/ready` | GET | `() => …` | `Results.Ok` | — | [L72](../../src/Meridian.Application/Composition/HostAdapters.cs#L72) |
-| `/live` | GET | `() => …` | `Results.Ok` | — | [L73](../../src/Meridian.Application/Composition/HostAdapters.cs#L73) |
-| `/health` | GET | `() => …` | `Results.Json` | — | [L99](../../src/Meridian.Application/Composition/HostAdapters.cs#L99) |
-| `/healthz` | GET | `() => …` | `Results.Ok` | — | [L111](../../src/Meridian.Application/Composition/HostAdapters.cs#L111) |
-| `/health` | GET | `() => …` | `Results.Json` | — | [L148](../../src/Meridian.Application/Composition/HostAdapters.cs#L148) |
-| `/healthz` | GET | `() => …` | `Results.Ok` | — | [L160](../../src/Meridian.Application/Composition/HostAdapters.cs#L160) |
-| `/ready` | GET | `() => …` | `Results.Ok` | — | [L161](../../src/Meridian.Application/Composition/HostAdapters.cs#L161) |
-| `/live` | GET | `() => …` | `Results.Ok` | — | [L162](../../src/Meridian.Application/Composition/HostAdapters.cs#L162) |
-| `/health` | GET | `() => …` | `Results.Json` | — | [L184](../../src/Meridian.Application/Composition/HostAdapters.cs#L184) |
 
 ### ArchiveMaintenanceEndpoints
 
