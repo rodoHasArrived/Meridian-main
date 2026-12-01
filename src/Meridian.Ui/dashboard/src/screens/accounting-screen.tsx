@@ -4,6 +4,7 @@ import { SecurityMasterReviewInboxPanel } from "@/components/meridian/security-m
 import { SecurityMasterHeldAmendmentsPanel } from "@/components/meridian/security-master-held-amendments";
 import { SecurityMasterExceptionQueuePanel } from "@/components/meridian/security-master-exception-queue";
 import { Link, useLocation, useNavigate } from "react-router-dom";
+import { SecurityConflictReview, type SecurityConflictDecision } from "./accounting-security-conflict-review";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import "@/styles/accounting-screen.css";
 import { selectCurrentDailyValuationSchedule, useAccountingCloseSources } from "./accounting-screen.close-sources";
@@ -123,6 +124,7 @@ function AccountingScreenContent({ data, multiAssetCoverage, session = null }: A
   const reconciliationViewState = useReconciliationViewState(workstream === "reconciliation" || workstream === "exceptions" || taskMode.id === "close-cockpit");
   const reconciliation = useAccountingReconciliationViewModel(data, workstream, undefined, accountingSystemReconciliation, workstream === "reconciliation" || workstream === "exceptions" ? reconciliationViewState : undefined);
   const resolveDialog = useReconciliationResolveDialogViewModel(reconciliation.resolveBreak);
+  const [conflictDecision, setConflictDecision] = useState<SecurityConflictDecision | null>(null);
   const selectedReconciliation = reconciliation.selectedReconciliation;
   const selectedReconciliationDetail = reconciliation.detailView;
   const cashFlow = useAccountingCashFlowViewModel(data?.cashFlow ?? null, pathname, workstream);
@@ -1657,6 +1659,11 @@ function AccountingScreenContent({ data, multiAssetCoverage, session = null }: A
                   )}
                 </div>
               )}
+              <SecurityConflictReview
+                decision={conflictDecision}
+                resolve={securityMaster.resolveConflict}
+                onClose={() => setConflictDecision(null)}
+              />
               {securityMaster.conflictActionErrorText && (
                 <div role="alert" className="mb-3 rounded-lg border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger">
                   <div>{securityMaster.conflictActionErrorText}</div>
@@ -1706,7 +1713,7 @@ function AccountingScreenContent({ data, multiAssetCoverage, session = null }: A
                                 disabled={action.disabled}
                                 disabledReason={action.disabledReason}
                                 aria-label={action.ariaLabel}
-                                onClick={() => void securityMaster.resolveConflict(conflict.conflictId, action.resolution)}
+                                onClick={() => setConflictDecision({ conflict, action })}
                               >
                                 {action.label}
                               </Button>

@@ -39,6 +39,9 @@
 //     enum value assigned in a screen carries a `placeholder-vocabulary-ignore` comment on its line
 //     or the line above. Compare rendered labels with `isUnavailableLabel`, not a literal.
 //
+//   - literalDecisionRationale: a `rationale:` property set to a string or template literal. An
+//     audit trail must not record a rationale nobody wrote; collect it in `DecisionReviewDialog`.
+//
 //   node scripts/design-system-ratchets.mjs            # report
 //   node scripts/design-system-ratchets.mjs --write    # record reductions only; never allow growth
 import fs from "node:fs";
@@ -53,6 +56,9 @@ const STRING_LITERAL = /"([^"\n]*)"|'([^'\n]*)'|`([^`]*)`/g;
 // `\b` keeps type references such as `Intl.DateTimeFormatOptions` out of the count.
 const DIRECT_INTL = /Intl\.(?:NumberFormat|DateTimeFormat)\b|\.toLocaleString\(|\.toLocaleDateString\(|\.toLocaleTimeString\(/g;
 const TO_FIXED = /\.toFixed\(/g;
+// A request's `rationale` assigned a non-empty string or template literal instead of
+// operator-typed text. An empty literal is an unfilled form field, not a made-up rationale.
+const LITERAL_RATIONALE = /\brationale:\s*(["'`])(?!\1)/g;
 // A function or const declaration whose name marks it as a money or P&L formatter.
 const LOCAL_MONEY_FORMATTER = /\b(?:function|const)\s+(?:format|fmt)(?:Money|Currency|Pnl|PnL|Usd|Dollars?|Notional|Signed|Compact)\w*/g;
 const PREFIXED_CURRENCY = /\b(?:formatPrefixedCurrency|formatSignedCurrency|formatCompactCurrency)\b/g;
@@ -189,6 +195,12 @@ export const RATCHETS = {
       const moneyDefaults = [...source.matchAll(ZERO_MONEY_DEFAULT)]
         .filter((match) => !/(?:count|length|index|size|days)\s*(?:\?\?|\|\|)/i.test(match[0]));
       return moneyDefaults.length + [...source.matchAll(USD_DEFAULT)].length;
+    }
+  },
+  literalDecisionRationale: {
+    description: "a decision `rationale:` sent as a fixed string in screens/ (the rationale is what the operator typed in the review step; see DecisionReviewDialog)",
+    count(source) {
+      return [...source.matchAll(LITERAL_RATIONALE)].length;
     }
   },
   placeholderVocabulary: {
