@@ -399,6 +399,8 @@ export interface PortfolioRunDrillInSummary {
   cards: PortfolioRunComparisonCard[];
   bridgeRows: PortfolioRunBridgeRow[];
   tradeEvidenceRows: PortfolioRunTradeEvidenceRow[];
+  /** Shown instead of the trade evidence rows when the run's fill rows were not retained. */
+  tradeEvidenceNotice: string | null;
 }
 
 export interface PortfolioRunBridgeRow {
@@ -1171,6 +1173,8 @@ export function buildPortfolioRunDrillInSummary(
 
   const bridgeRows = buildPortfolioRunBridgeRows(attribution, cashFlow, trades);
   const tradeEvidenceRows = buildPortfolioRunTradeEvidenceRows(trades);
+  const tradeRowsNotRetained = trades !== null && !trades.fillRowsRetained;
+  const tradeEvidenceNotice = trades && tradeRowsNotRetained ? describeFillRowsNotRetained(trades) : null;
 
   return {
     ariaLabel: "Selected run portfolio drill-in evidence",
@@ -1222,13 +1226,16 @@ export function buildPortfolioRunDrillInSummary(
         label: "Trades",
         value: trades ? formatCount(trades.totalFills) : VALUE_STATE_LABELS.unavailable,
         detail: trades
-          ? `${formatCountLabel(trades.fills.length, "fill")} with ${formatCurrencyAmount(trades.totalCommissions, null, { context: "summary" })} commissions.`
+          ? tradeRowsNotRetained
+            ? `${describeFillRowsNotRetained(trades)} Run-level commissions ${formatCurrencyAmount(trades.totalCommissions, null, { context: "summary" })}.`
+            : `${formatCountLabel(trades.fills.length, "fill")} with ${formatCurrencyAmount(trades.totalCommissions, null, { context: "summary" })} commissions.`
           : "Trade-level fill evidence has not been loaded.",
-        tone: trades ? trades.totalFills > 0 ? "success" : "warning" : "warning"
+        tone: trades ? trades.totalFills > 0 && !tradeRowsNotRetained ? "success" : "warning" : "warning"
       }
     ],
     bridgeRows,
-    tradeEvidenceRows
+    tradeEvidenceRows,
+    tradeEvidenceNotice
   };
 }
 
@@ -1284,16 +1291,23 @@ function buildPortfolioRunBridgeRows(
   }
 
   if (trades) {
+    const rowsRetained = trades.fillRowsRetained;
     rows.push({
       id: "trade-evidence",
       label: "Trade evidence",
       value: formatCountLabel(trades.totalFills, "fill"),
-      detail: `${formatCountLabel(trades.fills.length, "retained fill")} available for order, account, fill-price, and commission review.`,
-      tone: trades.totalFills > 0 ? "success" : "warning"
+      detail: rowsRetained
+        ? `${formatCountLabel(trades.fills.length, "retained fill")} available for order, account, fill-price, and commission review.`
+        : `${describeFillRowsNotRetained(trades)} Order, account, and fill-price review is unavailable.`,
+      tone: trades.totalFills > 0 && rowsRetained ? "success" : "warning"
     });
   }
 
   return rows;
+}
+
+function describeFillRowsNotRetained(trades: RunFillSummary): string {
+  return `Fill rows not retained for this research run (${formatCountLabel(trades.retainedFillCount, "fill")}).`;
 }
 
 function buildPortfolioRunTradeEvidenceRows(trades: RunFillSummary | null): PortfolioRunTradeEvidenceRow[] {
