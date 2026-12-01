@@ -64,8 +64,11 @@ filters; main pushes, merge groups and manual/reusable calls always classify as 
 The shared implementation uses the certification `postgres:17` service, health checks and
 eight domain connection strings. The database and credentials are disposable within each
 job; no production secrets or privileged PR event are used. Checkout uses the event SHA with
-credentials persistence disabled and `contents: read`. Meridian, Direct Lending and Demo project
-restores and test runs are attempted independently, so one failure cannot hide another result. The
+credentials persistence disabled and `contents: read`. Meridian, Direct Lending, Demo and
+acceptance-rehearsal project restores and test runs are attempted independently, so one failure
+cannot hide another result. The acceptance-rehearsal suite (`rehearsal-integrations`,
+`W9-REHEARSAL-012`) writes one evidence bundle per scenario inside its results directory, so the
+integration receipt's file inventory binds the bundles to the commit and run attempt. The
 Meridian suite is built once and run as two concurrent processes (see the November 25 record
 below). TRX validation
 runs after failures and rejects missing required suite prefixes, failed/skipped/unknown
