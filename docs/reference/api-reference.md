@@ -652,6 +652,26 @@ failure: nothing routed, but a durable queue entry can still execute the order o
 releases it. Clients must not resubmit — each attempt mints a new client order id, and several
 parked orders for one intent can all release.
 
+### Strategy cost and fill presets (`/api/strategies/cost-and-fill-presets*`)
+
+Host-scoped, versioned commission, slippage and fill settings that Designer backtests apply. Source:
+[`CostAndFillPresetEndpoints`](../../src/Meridian.Ui.Shared/Endpoints/CostAndFillPresetEndpoints.cs);
+behavior is described in the
+[Backtesting README](../../src/Meridian.Backtesting/README.md#cost-and-fill-presets).
+
+| Method | Route | Description | Permission |
+|--------|-------|-------------|------------|
+| GET | `/api/strategies/cost-and-fill-presets` | Presets with their version history and the host default | `ViewStrategies`, `ManageStrategies` or `ModifyConfig` |
+| POST | `/api/strategies/cost-and-fill-presets` | Create a preset at version 1 (`name`, `settings`, `reason`); `201` | `ModifyConfig` |
+| PUT | `/api/strategies/cost-and-fill-presets/{presetId}` | Add a version (`expectedVersion`, `settings`, `reason`); earlier versions stay unchanged | `ModifyConfig` |
+| PUT | `/api/strategies/cost-and-fill-presets/default` | Make a preset the default for future runs (`presetId`, `reason`) | `ModifyConfig` |
+
+Every change requires a reason and an authenticated actor (`401` otherwise). Failures return
+`{ code, error }`: `unknown_preset` is `404`, `stale_version` and `duplicate_name` are `409`, and
+other validation codes are `400`. A host without the preset store answers `503`. These routes are
+declared through `UiApiRoutes` constants, so the generated HTTP declaration reference below does not
+list them.
+
 ### Risk (`/api/risk/*`)
 
 | Method | Route | Description |
@@ -985,26 +1005,8 @@ This source reference records literal `MapGet`, `MapPost`, `MapPut`, `MapDelete`
 
 Handler parameters retain C# binding types, including injected services and infrastructure parameters; they are not all request-body fields. Body-read operations list explicitly decoded types. Response entries quote declared `.Produces*` metadata and observed `Results`/`TypedResults` factories, not an exhaustive response schema or status guarantee. A dash means the declaration supplies no extractable metadata; follow the source and detailed contracts above.
 
-**509 declarations** from **67 source files**.
+**498 declarations** from **66 source files**.
 
-
-### HostAdapters
-
-Source: [src/Meridian.Application/Composition/HostAdapters.cs](../../src/Meridian.Application/Composition/HostAdapters.cs)
-
-| Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata | Source |
-| --- | --- | --- | --- | --- | --- |
-| `/health` | GET | `() => …` | `Results.Json` | — | [L60](../../src/Meridian.Application/Composition/HostAdapters.cs#L60) |
-| `/healthz` | GET | `() => …` | `Results.Ok` | — | [L71](../../src/Meridian.Application/Composition/HostAdapters.cs#L71) |
-| `/ready` | GET | `() => …` | `Results.Ok` | — | [L72](../../src/Meridian.Application/Composition/HostAdapters.cs#L72) |
-| `/live` | GET | `() => …` | `Results.Ok` | — | [L73](../../src/Meridian.Application/Composition/HostAdapters.cs#L73) |
-| `/health` | GET | `() => …` | `Results.Json` | — | [L99](../../src/Meridian.Application/Composition/HostAdapters.cs#L99) |
-| `/healthz` | GET | `() => …` | `Results.Ok` | — | [L111](../../src/Meridian.Application/Composition/HostAdapters.cs#L111) |
-| `/health` | GET | `() => …` | `Results.Json` | — | [L148](../../src/Meridian.Application/Composition/HostAdapters.cs#L148) |
-| `/healthz` | GET | `() => …` | `Results.Ok` | — | [L160](../../src/Meridian.Application/Composition/HostAdapters.cs#L160) |
-| `/ready` | GET | `() => …` | `Results.Ok` | — | [L161](../../src/Meridian.Application/Composition/HostAdapters.cs#L161) |
-| `/live` | GET | `() => …` | `Results.Ok` | — | [L162](../../src/Meridian.Application/Composition/HostAdapters.cs#L162) |
-| `/health` | GET | `() => …` | `Results.Json` | — | [L184](../../src/Meridian.Application/Composition/HostAdapters.cs#L184) |
 
 ### ArchiveMaintenanceEndpoints
 

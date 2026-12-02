@@ -85,6 +85,12 @@ public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IB
     private long _lastFlushTimestamp;
     // Stamped on every accepted publish; meaningful only once _publishedCount > 0.
     private long _lastPublishTimestamp;
+
+    // Processing latency is reported for one persisted event in this many (power of two).
+    private const long LatencySampleStride = 8;
+    // Consumer-side sample counter. Consumers may race on it; a lost increment only shifts which
+    // event is sampled, never what is measured.
+    private long _latencySampleCounter;
     private bool _highWaterMarkWarned;
 
     // WAL tracking: last sequence committed to primary storage
@@ -1351,6 +1357,7 @@ public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IB
                     }
 
                     Interlocked.Add(ref _consumedCount, batchBuffer.Count);
+                    RecordBatchLatency(batchBuffer);
                     retryPendingBatch = false;
                     Volatile.Write(ref _retainedBatchEventCount, 0);
                     admittedThroughIndex = 0;
@@ -1784,7 +1791,8 @@ public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IB
             ? evt.StampTraceContext(traceContext.ParentContext)
             : evt;
 
-        return new TracedMarketEvent(tracedEvent, traceContext);
+        // The publish timestamp feeds per-event processing latency once the batch completes.
+        return new TracedMarketEvent(tracedEvent, traceContext, PublishedTimestamp: Stopwatch.GetTimestamp());
     }
 
     private static Dictionary<string, object?> CreateLogScope(
@@ -1817,6 +1825,31 @@ public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IB
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    /// <summary>
+    /// Reports per-event processing latency (publish to the end of the batch's WAL, sink append and
+    /// flush) for a sample of a completed batch's persisted events, through the injected
+    /// <see cref="IEventMetrics"/>. One event in <see cref="LatencySampleStride"/> is sampled, on a
+    /// counter that runs across batches, so a slow feed still reports and a fast one pays for a
+    /// fraction of its events. Runs on the consumer, never on the publish path.
+    /// </summary>
+    private void RecordBatchLatency(List<TracedMarketEvent> batch)
+    {
+        if (!_metricsEnabled)
+            return;
+
+        for (var i = 0; i < batch.Count; i++)
+        {
+            var traced = batch[i];
+            if (traced.Suppressed || traced.PublishedTimestamp == 0)
+                continue;
+
+            if ((_latencySampleCounter++ & (LatencySampleStride - 1)) != 0)
+                continue;
+
+            _metrics.RecordLatency(traced.PublishedTimestamp);
+        }
+    }
+
     private void TrackQueueDepthOnPublish(long publishedCount)
     {
         if ((publishedCount & ReaderCountSampleMask) != 0)
@@ -1934,5 +1967,6 @@ public sealed class EventPipeline : IMarketEventPublisher, IEtlEventPipeline, IB
         long WalSequence = 0,
         DedupReservation Reservation = default,
         bool Suppressed = false,
-        ActivityContext ProcessContext = default);
+        ActivityContext ProcessContext = default,
+        long PublishedTimestamp = 0);
 }

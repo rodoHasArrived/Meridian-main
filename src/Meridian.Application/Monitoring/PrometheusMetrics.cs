@@ -134,11 +134,12 @@ public static class PrometheusMetrics
     // Latency metrics (using Histogram for percentile calculations)
     private static readonly Histogram ProcessingLatency = Prometheus.Metrics.CreateHistogram(
         "mdc_processing_latency_microseconds",
-        "Event processing latency in microseconds",
+        "Time from an event's acceptance into the live pipeline channel to the end of its batch's processing (WAL, sink append and flush), in microseconds",
         new HistogramConfiguration
         {
-            // Buckets optimized for microsecond-level latency (1µs to 10ms)
-            Buckets = new double[] { 1, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000 }
+            // 1µs to 1s: the measurement includes queue wait and the sink flush, so the SLO-ING-001
+            // target (1ms) and critical (5ms) sit mid-range and slow flushes still land in a bucket.
+            Buckets = new double[] { 1, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 25000, 50000, 100000, 250000, 1000000 }
         });
 
     private static readonly Gauge AverageLatencyUs = Prometheus.Metrics.CreateGauge(
@@ -257,14 +258,10 @@ public static class PrometheusMetrics
             Buckets = new double[] { 100, 500, 1000, 5000, 10000, 30000, 60000, 120000, 300000 }
         });
 
-    // WAL recovery metrics
-    private static readonly Counter WalRecoveryEventsTotal = Prometheus.Metrics.CreateCounter(
-        "mdc_wal_recovery_events_total",
-        "Total number of events recovered from WAL on startup");
-
-    private static readonly Gauge WalRecoveryDurationSeconds = Prometheus.Metrics.CreateGauge(
-        "mdc_wal_recovery_duration_seconds",
-        "Duration of WAL recovery on startup in seconds");
+    // WAL recovery: mdc_wal_recovery_events_total, mdc_wal_recovery_corrupted_records_total and
+    // mdc_wal_recovery_duration_seconds are registered and written by WriteAheadLog itself, at the
+    // end of each recovery pass. They used to be registered here as well, with different help
+    // text and a RecordWalRecovery writer that nothing called.
 
     // Distinct from mdc_wal_recovery_events_total, which counts checksum-valid records the WAL
     // scan found. This counts records a replay consumer drove all the way to durable primary
@@ -329,15 +326,6 @@ public static class PrometheusMetrics
     private static readonly Counter CanonicalizationQuarantinedTotal = Prometheus.Metrics.CreateCounter(
         "mdc_canonicalization_quarantined_total",
         "Total number of unresolved-symbol events written to the quarantine sink");
-
-    private static readonly Histogram CanonicalizationDurationSeconds = Prometheus.Metrics.CreateHistogram(
-        "mdc_canonicalization_duration_seconds",
-        "Canonicalization processing time per event",
-        new HistogramConfiguration
-        {
-            // Microsecond-level buckets (in seconds): 1µs to 1ms
-            Buckets = new double[] { 0.000001, 0.000005, 0.00001, 0.000025, 0.00005, 0.0001, 0.00025, 0.0005, 0.001 }
-        });
 
     private static readonly Gauge CanonicalizationVersionActive = Prometheus.Metrics.CreateGauge(
         "mdc_canonicalization_version_active",
@@ -682,6 +670,8 @@ public static class PrometheusMetrics
         // Update canonicalization metrics
         var canonSnapshot = CanonicalizationMetrics.GetSnapshot();
         CanonicalizationVersionActive.Set(canonSnapshot.ActiveVersion);
+        if (Volatile.Read(ref _canonicalizationSource) is { } canonicalizationSource)
+            UpdateCanonicalizationMetrics(canonicalizationSource());
 
         // Update validation pipeline metrics
         UpdateValidationMetrics(ValidationMetrics.GetSnapshot());
@@ -736,10 +726,16 @@ public static class PrometheusMetrics
     /// Records a trade event with symbol and venue labels.
     /// Uses cardinality guard to prevent label explosion with many symbols.
     /// </summary>
-    public static void RecordTrade(string symbol, string venue, decimal price, int size)
+    /// <remarks>
+    /// Fed from <c>QualityMonitoringPublisher</c>'s sample consumer, off the publish path. That
+    /// consumer reads a bounded sample buffer, so under sustained overload the trade series can
+    /// undercount; the shortfall is visible as the publisher's dropped-sample count.
+    /// </remarks>
+    public static void RecordTrade(string symbol, string? venue, decimal price, long size)
     {
         var safeSymbol = GetSymbolLabel(symbol);
-        TradesBySymbol.WithLabels(safeSymbol, venue).Inc();
+        var safeVenue = string.IsNullOrWhiteSpace(venue) ? "unknown" : venue;
+        TradesBySymbol.WithLabels(safeSymbol, safeVenue).Inc();
         LastTradePrice.WithLabels(safeSymbol).Set((double)price);
         TradeSizeDistribution.WithLabels(safeSymbol).Observe(size);
     }
@@ -857,15 +853,6 @@ public static class PrometheusMetrics
     }
 
     /// <summary>
-    /// Records WAL recovery metrics after startup recovery completes.
-    /// </summary>
-    public static void RecordWalRecovery(long recoveredEvents, double durationSeconds)
-    {
-        WalRecoveryEventsTotal.IncTo(recoveredEvents);
-        WalRecoveryDurationSeconds.Set(durationSeconds);
-    }
-
-    /// <summary>
     /// Adds the WAL records a recovery batch just replayed durably to primary storage. Callers
     /// publish as each batch crosses its durability boundary rather than at the end of the
     /// pass, so a later failure cannot strand the telemetry of records that are already durable
@@ -885,35 +872,37 @@ public static class PrometheusMetrics
         WalReplayedEventsTotal.Inc(newlyReplayedEvents);
     }
 
+    private static Func<CanonicalizationMetricsSnapshot>? _canonicalizationSource;
+
     /// <summary>
-    /// Records SLA freshness for a specific symbol.
+    /// Registers the live <c>CanonicalizingPublisher</c> whose counts feed the
+    /// <c>mdc_canonicalization_*</c> counters on each scrape. The composition root calls this with
+    /// the publisher it actually wires into the live chain; when canonicalization is disabled
+    /// nothing is registered and the counters stay at zero.
     /// </summary>
-    public static void RecordSlaFreshness(string symbol, double freshnessMs)
+    public static void RegisterCanonicalizationSource(Func<CanonicalizationMetricsSnapshot> source)
     {
-        var safeSymbol = GetSymbolLabel(symbol);
-        SlaFreshnessMs.WithLabels(safeSymbol).Observe(freshnessMs);
+        ArgumentNullException.ThrowIfNull(source);
+        Volatile.Write(ref _canonicalizationSource, source);
     }
 
     /// <summary>
-    /// Updates canonicalization metrics from a <see cref="CanonicalizationMetricsSnapshot"/>.
-    /// Called periodically by the metrics updater.
+    /// Updates the canonicalization counters from the live <c>CanonicalizingPublisher</c>'s
+    /// <see cref="CanonicalizationMetricsSnapshot"/>. Called on the <c>/metrics</c> scrape; the
+    /// active mapping version is set separately by <see cref="UpdateFromSnapshot"/>.
     /// </summary>
-    public static void UpdateCanonicalizationMetrics(
-        CanonicalizationMetricsSnapshot snapshot,
-        int activeVersion)
+    /// <remarks>
+    /// The publisher's counts only grow, so <c>IncTo</c> mirrors them without double counting
+    /// across scrapes. Its running average duration is not recorded: observing an average into a
+    /// histogram once per scrape produced a distribution of scrape-time averages, not of events.
+    /// </remarks>
+    public static void UpdateCanonicalizationMetrics(CanonicalizationMetricsSnapshot snapshot)
     {
         CanonicalizationEventsTotal.IncTo(snapshot.Canonicalized);
         CanonicalizationSkippedTotal.IncTo(snapshot.Skipped);
         CanonicalizationUnresolvedTotal.IncTo(snapshot.Unresolved);
         CanonicalizationDualWritesTotal.IncTo(snapshot.DualWrites);
         CanonicalizationQuarantinedTotal.IncTo(snapshot.Quarantined);
-        CanonicalizationVersionActive.Set(activeVersion);
-
-        // Record average duration as a histogram observation if available
-        if (snapshot.AverageDurationUs > 0)
-        {
-            CanonicalizationDurationSeconds.Observe(snapshot.AverageDurationUs / 1_000_000);
-        }
     }
 
     /// <summary>

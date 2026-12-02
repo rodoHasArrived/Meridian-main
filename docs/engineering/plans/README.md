@@ -26,7 +26,7 @@ state. Plans are working inputs, not status sources; live roadmap status stays i
 | [Desktop Workstation Screen Checklist Reference](desktop-workstation-screen-blueprint.md) | Preserves the twenty screen scopes and heading contract used by desktop checklist/workflow validation |
 | [God-File Burn-Down Plan](god-file-burn-down-plan.md) | Burn-down targets for oversized source files |
 | [Governed Strategy, OMS, and Execution](governed-strategy-oms-execution-plan.md) | Phased slices for strategy-artifact identity, live authorization, OMS lifecycle hardening, and governed execution (`W13-STRAT-001`, `W13-OMS-001`) |
-| [Robinhood Fill Detection Scope](robinhood-fill-detection-scope.md) | Draft slices for polling working orders, fail-closed health, and restart recovery on the Robinhood gateway, plus the remaining hosted-routing prerequisites |
+| [Robinhood Fill Detection Scope](robinhood-fill-detection-scope.md) | Working-order polling, fail-closed health, and restart recovery on the Robinhood gateway (slices 1-3 delivered in #3896); hosted-routing prerequisites (slice 4) remain open |
 | [Ui.Shared Decomposition Plan](ui-shared-decomposition-plan.md) | Phased split of domain services out of `Meridian.Ui.Shared` into ASP.NET-free projects |
 | [Ui.Shared Decomposition Inventory](ui-shared-decomposition-inventory.md) | Phase 0 dependency snapshot backing the decomposition plan |
 | [Bond Capability Expansion](bond-capability-expansion.md) | Shared bond economics, analytics, retained input replay, browser integration and reviewed full cutover |
