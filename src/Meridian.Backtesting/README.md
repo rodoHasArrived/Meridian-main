@@ -386,6 +386,12 @@ refused and the list reloads), or make another preset the host default. The Desi
 form has a **Cost and fill preset** picker: leaving it on the host default sends no preset, so the
 server resolves the default at run time; choosing a preset sends its id.
 
+The WPF desktop has the same editor on **Settings → Backtest Costs** (`CostAndFillPresetsPanel`),
+calling the same API. Its labels, validation and error text come from
+`CostAndFillPresetPresentation` in `Meridian.Ui.Services`, which the browser's
+`settings-cost-and-fill-presets.form.ts` mirrors. The WPF Backtest page still runs with the request
+defaults and does not record a preset.
+
 ### Retained sweep comparison identity
 
 Studio sweep records retain each run's parameter values while a versioned experiment fingerprint
