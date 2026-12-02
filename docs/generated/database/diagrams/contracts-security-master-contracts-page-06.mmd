@@ -20,6 +20,7 @@ classDiagram
     class Meridian_Contracts_SecurityMaster_SecurityCashFlowCalculationReceipt["SecurityCashFlowCalculationReceipt"] {
         +string ContentSha256
         +BondCalculationContext Context
+        +IReadOnlyList~StructuredFactorScheduleEntry~? FactorObservations
         +IReadOnlyList~SecurityForwardCurve~ ForwardCurves
         +string ModelVersion
         +StructuredCashFlowProjectionDto Projection

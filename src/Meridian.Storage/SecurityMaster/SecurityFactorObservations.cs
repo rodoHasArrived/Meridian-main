@@ -25,8 +25,18 @@ public interface ISecurityFactorObservationStore
     Task<IReadOnlyList<SecurityFactorObservationRecord>> ListAsync(Guid securityId, CancellationToken ct = default);
 
     /// <summary>The effective observation per date: the latest recorded one.</summary>
-    async Task<IReadOnlyList<SecurityFactorObservationRecord>> ListEffectiveAsync(Guid securityId, CancellationToken ct = default)
+    Task<IReadOnlyList<SecurityFactorObservationRecord>> ListEffectiveAsync(Guid securityId, CancellationToken ct = default)
+        => ListEffectiveAsync(securityId, knownAt: null, ct);
+
+    /// <summary>
+    /// The effective observation per date as known at <paramref name="knownAt"/>: the latest one recorded
+    /// at or before it (review Priority 5, B1). A restatement recorded later is not yet known, so the
+    /// earlier value stands. A null <paramref name="knownAt"/> reads every recording.
+    /// </summary>
+    async Task<IReadOnlyList<SecurityFactorObservationRecord>> ListEffectiveAsync(
+        Guid securityId, DateTimeOffset? knownAt, CancellationToken ct = default)
         => (await ListAsync(securityId, ct).ConfigureAwait(false))
+            .Where(observation => knownAt is not { } cutoff || observation.RecordedAt <= cutoff)
             .GroupBy(static observation => observation.EffectiveDate)
             .Select(static group => group.OrderBy(static o => o.RecordedAt).ThenBy(static o => o.ObservationId).Last())
             .OrderBy(static observation => observation.EffectiveDate)
