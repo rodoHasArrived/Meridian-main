@@ -652,6 +652,26 @@ failure: nothing routed, but a durable queue entry can still execute the order o
 releases it. Clients must not resubmit — each attempt mints a new client order id, and several
 parked orders for one intent can all release.
 
+### Strategy cost and fill presets (`/api/strategies/cost-and-fill-presets*`)
+
+Host-scoped, versioned commission, slippage and fill settings that Designer backtests apply. Source:
+[`CostAndFillPresetEndpoints`](../../src/Meridian.Ui.Shared/Endpoints/CostAndFillPresetEndpoints.cs);
+behavior is described in the
+[Backtesting README](../../src/Meridian.Backtesting/README.md#cost-and-fill-presets).
+
+| Method | Route | Description | Permission |
+|--------|-------|-------------|------------|
+| GET | `/api/strategies/cost-and-fill-presets` | Presets with their version history and the host default | `ViewStrategies`, `ManageStrategies` or `ModifyConfig` |
+| POST | `/api/strategies/cost-and-fill-presets` | Create a preset at version 1 (`name`, `settings`, `reason`); `201` | `ModifyConfig` |
+| PUT | `/api/strategies/cost-and-fill-presets/{presetId}` | Add a version (`expectedVersion`, `settings`, `reason`); earlier versions stay unchanged | `ModifyConfig` |
+| PUT | `/api/strategies/cost-and-fill-presets/default` | Make a preset the default for future runs (`presetId`, `reason`) | `ModifyConfig` |
+
+Every change requires a reason and an authenticated actor (`401` otherwise). Failures return
+`{ code, error }`: `unknown_preset` is `404`, `stale_version` and `duplicate_name` are `409`, and
+other validation codes are `400`. A host without the preset store answers `503`. These routes are
+declared through `UiApiRoutes` constants, so the generated HTTP declaration reference below does not
+list them.
+
 ### Risk (`/api/risk/*`)
 
 | Method | Route | Description |
