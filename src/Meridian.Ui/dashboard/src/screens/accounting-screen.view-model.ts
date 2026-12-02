@@ -288,6 +288,7 @@ export interface AccountingConfigurationTemplateViewModel {
 
 export interface AccountingRulesStudioRuleViewModel {
   id: string;
+  ruleVersion: string;
   title: string;
   subtitle: string;
   eventLabel: string;

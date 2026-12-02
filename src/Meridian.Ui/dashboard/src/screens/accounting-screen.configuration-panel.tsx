@@ -423,6 +423,7 @@ export function AccountingConfigurationPanel({ view }: { view: AccountingConfigu
                 {view.ruleTestButtonLabel}
               </Button>
               <RulePromotionReview
+                key={`${view.selectedRule?.id ?? ""}:${view.selectedRule?.ruleVersion ?? ""}`}
                 requestedBy={view.approveRulePromotionRequestedBy}
                 canApprove={view.canApproveRulePromotion}
                 disabledReason={view.approveRulePromotionDisabledReason}

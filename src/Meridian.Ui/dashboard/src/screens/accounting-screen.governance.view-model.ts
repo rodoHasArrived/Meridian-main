@@ -4276,6 +4276,7 @@ function buildAccountingRulesStudioRuleViewModel(
 
   return {
     id: rule.ruleId,
+    ruleVersion: rule.ruleVersion,
     title: rule.displayName,
     subtitle: `${rule.ruleVersion} | ${rule.description || "No description supplied."}`,
     eventLabel: rule.sourceEventType,

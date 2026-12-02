@@ -57,7 +57,7 @@ public static partial class LedgerEndpoints
             try
             {
                 var result = await service.UpsertChartNodeAsync(WithAccessContext(request, context), context.RequestAborted).ConfigureAwait(false);
-                return Results.Json(result, jsonOptions);
+                return Results.Json(WithPromotionApproverSeparation(result, context), jsonOptions);
             }
             catch (ArgumentException ex)
             {
@@ -88,7 +88,7 @@ public static partial class LedgerEndpoints
             try
             {
                 var result = await service.UpsertTemplateAsync(WithAccessContext(request, context), context.RequestAborted).ConfigureAwait(false);
-                return Results.Json(result, jsonOptions);
+                return Results.Json(WithPromotionApproverSeparation(result, context), jsonOptions);
             }
             catch (ArgumentException ex)
             {
@@ -119,7 +119,7 @@ public static partial class LedgerEndpoints
             try
             {
                 var result = await service.UpsertPostingRuleAsync(WithAccessContext(request, context), context.RequestAborted).ConfigureAwait(false);
-                return Results.Json(result, jsonOptions);
+                return Results.Json(WithPromotionApproverSeparation(result, context), jsonOptions);
             }
             catch (ArgumentException ex)
             {
@@ -150,7 +150,7 @@ public static partial class LedgerEndpoints
             try
             {
                 var result = await service.ApprovePostingRulePromotionAsync(WithAccessContext(request, context), context.RequestAborted).ConfigureAwait(false);
-                return Results.Json(result, jsonOptions);
+                return Results.Json(WithPromotionApproverSeparation(result, context), jsonOptions);
             }
             catch (ArgumentException ex)
             {
@@ -190,7 +190,7 @@ public static partial class LedgerEndpoints
             try
             {
                 var result = await service.UpsertRuleTestCaseAsync(WithAccessContext(request, context), context.RequestAborted).ConfigureAwait(false);
-                return Results.Json(result, jsonOptions);
+                return Results.Json(WithPromotionApproverSeparation(result, context), jsonOptions);
             }
             catch (ArgumentException ex)
             {
@@ -661,7 +661,7 @@ public static partial class LedgerEndpoints
             try
             {
                 var result = await service.ActivateAsync(WithAccessContext(request, context), context.RequestAborted).ConfigureAwait(false);
-                return Results.Json(result, jsonOptions);
+                return Results.Json(WithPromotionApproverSeparation(result, context), jsonOptions);
             }
             catch (InvalidOperationException ex)
             {

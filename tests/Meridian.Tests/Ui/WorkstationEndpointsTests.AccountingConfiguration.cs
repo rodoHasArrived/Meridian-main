@@ -2063,6 +2063,14 @@ public sealed partial class WorkstationEndpointsTests
         var savedWorkspace = await savedRuleTestCaseResponse.Content.ReadFromJsonAsync<AccountingConfigurationWorkspaceDto>(ServerJsonOptions);
         var promotionWorkspace = await promotionApprovalResponse.Content.ReadFromJsonAsync<AccountingConfigurationWorkspaceDto>(ServerJsonOptions);
         var reverse = await reverseResponse.Content.ReadFromJsonAsync<JournalEntryLifecycleActionResultDto>(ServerJsonOptions);
+        // A mutation response replaces the browser workspace, so it carries the same requester and
+        // caller-specific separation answer as the workspace read (Codex review finding on #3912).
+        var requesterRow = savedWorkspace!.RulesStudio!.Rules.Single(row => row.RuleId == "rule-generated-interest");
+        requesterRow.PromotionRequestedBy.Should().Be("ops-user", "the response is stamped like the workspace read");
+        if (requesterRow.RequiresPromotionApproval && !requesterRow.IsPromotionApproved)
+        {
+            requesterRow.PromotionApproverSeparation!.CanApprove.Should().BeFalse("the session that saved the version cannot approve its promotion");
+        }
         dryRun!.SelectedRuleId.Should().Be("rule-generated-interest");
         dryRun.IsPostingBalanced.Should().BeTrue();
         dryRun.GeneratedPostingLines.Should().HaveCount(2);
