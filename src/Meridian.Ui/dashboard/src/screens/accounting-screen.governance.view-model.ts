@@ -1902,31 +1902,31 @@ export function useAccountingConfigurationViewModel(
     }
   }, [archiveRuleBusy, selectedRuleId, services, workspace]);
 
-  const approveRulePromotion = useCallback(async (notes: string) => {
+  const approveRulePromotion = useCallback(async (notes: string): Promise<boolean> => {
     const activeRules = workspace?.postingRules.filter((item) => !item.isArchived) ?? [];
     const rule = activeRules.find((item) => item.ruleId === selectedRuleId) ?? activeRules[0] ?? null;
     if (approveRulePromotionBusy) {
-      return;
+      return false;
     }
 
     if (!workspace) {
       setApproveRulePromotionError({ summary: "Load accounting configuration before approving rule promotion.", details: [] });
-      return;
+      return false;
     }
 
     if (!rule) {
       setApproveRulePromotionError({ summary: "Select an active posting rule before approving promotion.", details: [] });
-      return;
+      return false;
     }
 
     const studioRule = workspace.rulesStudio?.rules.find((item) => item.ruleId === rule.ruleId) ?? null;
     if (studioRule?.isPromotionApproved === true || isApprovedRulePromotion(rule.promotionApproval)) {
       setApproveRulePromotionError({ summary: "Selected posting rule already has an approved promotion.", details: [] });
-      return;
+      return false;
     }
 
     const notesProblem = validateRulePromotionNotes(notes);
-    if (notesProblem) return setApproveRulePromotionError({ summary: notesProblem, details: [] });
+    if (notesProblem) { setApproveRulePromotionError({ summary: notesProblem, details: [] }); return false; }
     const evidenceLink = `browser://accounting/rules-studio/promotion-review/${rule.ruleId}/${rule.ruleVersion}`;
     setApproveRulePromotionBusy(true);
     setApproveRulePromotionError(null);
@@ -1945,8 +1945,10 @@ export function useAccountingConfigurationViewModel(
       setWorkspace(next);
       setSelectedRuleId(rule.ruleId);
       setApprovedRulePromotionId(rule.ruleId);
+      return true;
     } catch (err) {
       setApproveRulePromotionError(describeApiError(err, "Posting rule promotion approval failed."));
+      return false;
     } finally {
       setApproveRulePromotionBusy(false);
     }

@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -31,7 +31,7 @@ describe("rule promotion review step", () => {
   });
 
   it("shows the requester and the server's reason, and blocks approval until notes are written", async () => {
-    const onApprove = vi.fn();
+    const onApprove = vi.fn().mockResolvedValue(true);
     const user = userEvent.setup();
     const { rerender } = render(<RulePromotionReview requestedBy="analyst" canApprove={false} disabledReason={refusal} busy={false} buttonLabel="Approve rule promotion" receipt={null} onApprove={onApprove} />);
     const review = screen.getByTestId("rule-promotion-review");
@@ -46,5 +46,19 @@ describe("rule promotion review step", () => {
     expect(button).toBeEnabled();
     await user.click(button);
     expect(onApprove).toHaveBeenCalledWith("Regression suite reviewed");
+  });
+
+  it("keeps the notes when the approval is not recorded and clears them once it is", async () => {
+    const onApprove = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    const user = userEvent.setup();
+    render(<RulePromotionReview requestedBy="analyst" canApprove disabledReason={null} busy={false} buttonLabel="Approve rule promotion" receipt={null} onApprove={onApprove} />);
+    const notes = screen.getByLabelText("Promotion approval notes");
+    await user.type(notes, "Regression suite reviewed");
+
+    await user.click(screen.getByRole("button", { name: "Approve rule promotion" }));
+    expect(notes).toHaveValue("Regression suite reviewed");
+
+    await user.click(screen.getByRole("button", { name: "Approve rule promotion" }));
+    await waitFor(() => expect(notes).toHaveValue(""));
   });
 });

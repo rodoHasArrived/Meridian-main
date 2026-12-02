@@ -844,7 +844,8 @@ export interface AccountingConfigurationViewModel {
   approveRulePromotionRequestedBy: string | null;
   /** The server's record of the promotion this session just approved. */
   approveRulePromotionReceipt: RulePromotionReceipt | null;
-  approveRulePromotion: (notes: string) => Promise<void>;
+  /** Resolves true only when the server recorded the approval. */
+  approveRulePromotion: (notes: string) => Promise<boolean>;
   ruleTestCases: AccountingRulesStudioTestCaseViewModel[];
   validationIssues: AccountingConfigurationIssueViewModel[];
   auditTrail: AccountingConfigurationAuditViewModel[];

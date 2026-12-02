@@ -15,7 +15,8 @@ export interface RulePromotionReviewProps {
   busy: boolean;
   buttonLabel: string;
   receipt: RulePromotionReceipt | null;
-  onApprove: (notes: string) => Promise<void> | void;
+  /** Resolves true when the server recorded the approval; the notes are kept otherwise. */
+  onApprove: (notes: string) => Promise<boolean> | boolean;
 }
 
 export function RulePromotionReview({ requestedBy, canApprove, disabledReason, busy, buttonLabel, receipt, onApprove }: RulePromotionReviewProps) {
@@ -41,7 +42,7 @@ export function RulePromotionReview({ requestedBy, canApprove, disabledReason, b
         disabledReason={disabledReason ?? (notes.trim() ? null : "Write approval notes; they are retained with the promotion.")}
         busy={busy}
         busyLabel={buttonLabel}
-        onClick={() => void Promise.resolve(onApprove(notes)).then(() => setNotes(""))}
+        onClick={() => void Promise.resolve(onApprove(notes)).then((recorded) => { if (recorded) setNotes(""); })}
       >
         {buttonLabel}
       </Button>
