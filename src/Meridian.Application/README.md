@@ -2098,6 +2098,12 @@ The 2026-11-24 Security Master review backlog (PR #3736) added these Application
 - **Factor observations (C3).** `SecurityFactorObservationService` appends pool-factor observations.
   A restated observation raises a `FactorRestatement` case, and the factor-history projector ranks
   observations first.
+- **Factor observations in calculations (review Priority 5, B1).** `SecurityMasterCashFlowService` applies
+  the observations known at the calculation's knowledge cutoff (or at capture) over the terms'
+  contractual `factorScheduleEntries` (`StructuredCashFlowTermsFactorObservations.Apply`); an observation
+  replaces the schedule's factor for its date. The receipt keeps the applied observations
+  (`FactorObservations`) and a `FactorObservations` manifest input, and replay applies the retained list,
+  never the live store. Receipts without observations keep their bytes and digest.
 - **Economics (P3).** The cash-flow service raises `HistoricalFixingMissingException` when a
   historical fixing is absent, instead of projecting a zero. The new cash-flow engine is
   shadow-compared against the existing one (`CashFlowEngineShadowComparer`) and does not replace it.

@@ -2,7 +2,7 @@
 
 # `security-master-contracts` data objects - page 6 of 8
 
-Objects 401-480 of 636. References crossing pages remain available in the dependency manifest.
+Objects 401-480 of 637. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
@@ -27,6 +27,7 @@ classDiagram
     class Meridian_Contracts_SecurityMaster_SecurityCashFlowCalculationReceipt["SecurityCashFlowCalculationReceipt"] {
         +string ContentSha256
         +BondCalculationContext Context
+        +IReadOnlyList~StructuredFactorScheduleEntry~? FactorObservations
         +IReadOnlyList~SecurityForwardCurve~ ForwardCurves
         +string ModelVersion
         +StructuredCashFlowProjectionDto Projection
