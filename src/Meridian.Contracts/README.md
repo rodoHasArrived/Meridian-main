@@ -2695,6 +2695,9 @@ results carry no number),
 names the model a class is valued with when a request names none (`DiscountedCashFlow` for Bond and
 Swap, `QuotedPrice` otherwise). `SecurityFactorHistoryProjector` merges the declared factor schedule, paydown
 factors and the dated scalar factor into one dated history with same-day conflicts.
+`StructuredCashFlowTermsFactorObservations.Apply` overlays recorded factor observations on a terms factor
+schedule (an observation wins its date), and `SecurityCashFlowCalculationReceipt.FactorObservations` retains
+the observations a calculation applied; it is omitted when none applied.
 `SecurityFactorDriftAnalyzer.Analyze` (review Priority 5, B1) keeps the conflicts that involve the declared
 schedule, giving per date the schedule, paydown, current and observed factors and the largest gap;
 `SecurityFactorDriftReport` collects them across StructuredCredit records to size the drift before an

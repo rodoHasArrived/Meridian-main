@@ -8,6 +8,7 @@ namespace Meridian.Application.SecurityMaster;
 [JsonSerializable(typeof(SecurityDetailDto))]
 [JsonSerializable(typeof(SecurityCashFlowSourceDto))]
 [JsonSerializable(typeof(SecurityForwardCurve))]
+[JsonSerializable(typeof(StructuredFactorScheduleEntry[]))]
 [JsonSerializable(typeof(StructuredCashFlowProjectionDto))]
 [JsonSerializable(typeof(LegacyStructuredCashFlowScheduleEntry))]
 [JsonSerializable(typeof(VersionOneStructuredCashFlowScheduleEntry))]
