@@ -25,6 +25,7 @@ public sealed partial class PaperSessionPersistenceService
         public List<string> Symbols { get; init; } = [];
         public string? MatchingModelVersion { get; init; }
         public string? CostModelVersion { get; init; }
+        public PaperMatching.PaperCostRates? CostRates { get; init; }
         public TradeFillLedgerPostingContext? AccountingContext { get; init; }
         public string? FinancialAccountId { get; init; }
         public string? JournalCurrency { get; init; }

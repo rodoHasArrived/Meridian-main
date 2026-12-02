@@ -28,6 +28,9 @@ public sealed record PaperSessionSummaryDto(
 {
     public Guid? FundAccountId { get; init; }
     public string? JournalCurrency { get; init; }
+
+    /// <summary>Cost rates in effect when the session was created; null for sessions created before they were recorded.</summary>
+    public PaperMatching.PaperCostRates? CostRates { get; init; }
 }
 
 /// <summary>

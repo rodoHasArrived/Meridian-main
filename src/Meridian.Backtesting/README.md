@@ -377,7 +377,8 @@ Designer backtests resolve the chosen preset (or the host default) and record `c
 `costPresetName` and `costPresetVersion` in the run's parameters; run detail shows them on the
 assumptions card. Designer runs therefore include the default preset's costs, where they were
 previously fixed at 0 bps slippage. QuantScript, WPF backtests and paper sessions do not use presets
-yet.
+yet. Paper sessions charge from the host's `PaperTrading:Costs` options and record the resolved rates
+on each session (see `src/Meridian.Execution/README.md`).
 
 In the browser workstation, **Settings → Backtest Costs** (`/settings/backtest-costs`) lists the
 presets, shows each one's settings and full version history, and lets a config editor create a
