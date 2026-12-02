@@ -45,12 +45,17 @@ internal sealed partial class LedgerPostgresTestDatabase
     {
         if (_lotSecurities is null)
         {
-            _lotSecurityOptions = new SecurityMasterOptions
-            { ConnectionString = Options.ConnectionString, Schema = CreateSchemaName("lot_security"), PreloadProjectionCache = false };
-            _lotPositionOptions = new AssetOperationsOptions
-            { ConnectionString = Options.ConnectionString, Schema = CreateSchemaName("lot_positions") };
-            await new SecurityMasterMigrationRunner(_lotSecurityOptions).EnsureMigratedAsync();
-            await new AssetOperationsMigrationRunner(_lotPositionOptions).EnsureMigratedAsync();
+            // A template clone already holds both reference schemas, migrated by the same runners.
+            var cloned = ClonedFromTemplate;
+            _lotSecurityOptions = LedgerTestTemplate.SecurityOptions(Options.ConnectionString,
+                cloned ? LedgerTestTemplate.SecuritySchema : CreateSchemaName("lot_security"));
+            _lotPositionOptions = LedgerTestTemplate.PositionOptions(Options.ConnectionString,
+                cloned ? LedgerTestTemplate.PositionsSchema : CreateSchemaName("lot_positions"));
+            if (!cloned)
+            {
+                await new SecurityMasterMigrationRunner(_lotSecurityOptions).EnsureMigratedAsync();
+                await new AssetOperationsMigrationRunner(_lotPositionOptions).EnsureMigratedAsync();
+            }
             _lotSecurities = new(_lotSecurityOptions);
             _lotPositions = new(_lotPositionOptions);
         }

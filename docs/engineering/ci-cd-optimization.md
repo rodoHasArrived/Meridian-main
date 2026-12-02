@@ -634,6 +634,33 @@ databases therefore changes the file set, not what the evidence proves. Whether
 certification should instead dump a freshly migrated database is an open owner decision
 that this change does not make.
 
+**Pre-migrated ledger template database — December 2026.** Every ledger integration test used
+to create a fresh schema and run the full ledger migration set (about 1.5 s), and the
+amortization and lot-reference fixtures also ran the Security Master and Asset Operations
+sets. `LedgerPostgresTestDatabase` and the tax-lot `AmortFixture` now clone a template instead:
+
+- **What it is.** `PostgresDatabaseTemplate` (in `tests/Meridian.TestSupport/`) builds, once per
+  server, a database named `meridian_tpl_ledger_full_<hash12>`. It holds the `ledger`,
+  `lot_security` and `lot_positions` schemas, migrated by the production runners.
+  `LedgerTestTemplate` defines it. The hash covers the three migration directories' file names and
+  bytes, the runner assemblies' MVIDs and a layout version, so any migration or runner change
+  builds a new template.
+- **Per test.** Each test gets `CREATE DATABASE meridian_t_<guid> TEMPLATE ...`, which is
+  dropped `WITH (FORCE)` on dispose, together with any schemas the test added. The ledger runner
+  still runs against the clone as a no-op verification. A whole-database clone is used instead
+  of a schema copy because migrated function bodies embed their literal schema name.
+- **Concurrency.** Concurrent processes (CI's two integration processes) each build under a
+  private `_b<guid>` name and rename it into place; the loser of the rename drops its copy. No
+  advisory locks are involved.
+- **Fallback.** Tests keep the old per-schema path when the server is container-backed, when
+  `MERIDIAN_TEST_POSTGRES_TEMPLATES=false`, or when the role lacks `CREATEDB`. CI's `postgres`
+  superuser needs no workflow change.
+- **Local cleanup.** Templates persist on a long-lived local server. Remove a stale one with
+  `ALTER DATABASE <name> IS_TEMPLATE false; DROP DATABASE <name>;`. A clone left by a killed
+  test process is a plain `meridian_t_*` database.
+- **Schema evidence is unaffected.** The certification dump lists `meridian` and
+  `meridian_tax_lot` by name.
+
 **Shard counts set to one — November 25, 2026.** After the change merged, none of the 40
 most recent Meridian CI runs (10:38 to 13:11 UTC) had completed: every run was cancelled,
 queued or pending, and the merge commit's own run was superseded before it started. With
