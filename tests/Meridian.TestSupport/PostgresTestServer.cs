@@ -26,14 +26,32 @@ public sealed class PostgresTestServer : IAsyncDisposable
     private readonly PostgreSqlContainer? _container;
     private readonly ConcurrentDictionary<string, byte> _ownedSchemas = new(StringComparer.Ordinal);
 
-    private PostgresTestServer(string connectionString, PostgreSqlContainer? container)
+    private readonly string? _sourceConnectionString;
+
+    private PostgresTestServer(string connectionString, PostgreSqlContainer? container,
+        string? sourceConnectionString = null, string? cloneDatabase = null)
     {
         ConnectionString = connectionString;
         _container = container;
+        _sourceConnectionString = sourceConnectionString;
+        CloneDatabaseName = cloneDatabase;
     }
 
-    /// <summary>The resolved connection string (external database or container).</summary>
+    /// <summary>
+    /// The resolved connection string (external database or container). For a server created by
+    /// <see cref="CreateFromTemplateAsync"/> that cloned its template, this points at the clone.
+    /// </summary>
     public string ConnectionString { get; }
+
+    /// <summary>
+    /// The per-test database cloned from a <see cref="PostgresDatabaseTemplate"/>, or
+    /// <see langword="null"/> when this server uses the per-schema path. The clone is dropped
+    /// with everything in it during <see cref="DisposeAsync"/>.
+    /// </summary>
+    public string? CloneDatabaseName { get; }
+
+    /// <summary>Whether <see cref="ConnectionString"/> points at a pre-migrated template clone.</summary>
+    public bool ClonedFromTemplate => CloneDatabaseName is not null;
 
     /// <summary>
     /// <see langword="true"/> when an external connection string was supplied through the
@@ -114,12 +132,47 @@ public sealed class PostgresTestServer : IAsyncDisposable
     }
 
     /// <summary>
-    /// Drops owned schemas on an external database, then disposes the backing container when one
+    /// Like <see cref="CreateAsync"/>, but on an external server clones <paramref name="template"/>
+    /// into a fresh database, so the template's schemas arrive already migrated. Falls back to the
+    /// plain per-schema server when the server is container-backed (each test already has its own
+    /// container), when <see cref="PostgresDatabaseTemplate.EnabledEnvironmentVariable"/> is
+    /// <c>false</c>, or when the role may not create databases. Callers check
+    /// <see cref="ClonedFromTemplate"/> to pick fixed template schemas or allocate their own.
+    /// </summary>
+    public static async Task<PostgresTestServer> CreateFromTemplateAsync(
+        string connectionStringEnvironmentVariable,
+        PostgresDatabaseTemplate template,
+        PostgresTestContainerOptions? containerOptions = null,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(template);
+        var externalConnectionString = ResolveExternalConnectionString(connectionStringEnvironmentVariable);
+        if (string.IsNullOrWhiteSpace(externalConnectionString) || PostgresDatabaseTemplate.IsDisabledByEnvironment())
+            return await CreateAsync(connectionStringEnvironmentVariable, containerOptions, ct).ConfigureAwait(false);
+
+        var clone = await template.TryCreateCloneAsync(externalConnectionString, ct).ConfigureAwait(false);
+        return clone is null
+            ? new PostgresTestServer(externalConnectionString, container: null)
+            : new PostgresTestServer(PostgresDatabaseTemplate.WithDatabase(externalConnectionString, clone),
+                container: null, externalConnectionString, clone);
+    }
+
+    /// <summary>
+    /// Drops the template clone (and the schemas inside it) when there is one, drops owned schemas on
+    /// an external database, then disposes the backing container when one
     /// was created. Schema removal is idempotent so fixture-specific reset paths may coexist while
     /// callers migrate to server-owned cleanup.
     /// </summary>
     public async ValueTask DisposeAsync()
     {
+        if (CloneDatabaseName is not null)
+        {
+            // Owned schemas live inside the clone and go with it.
+            _ownedSchemas.Clear();
+            await PostgresDatabaseTemplate.DropDatabaseAsync(_sourceConnectionString!, CloneDatabaseName)
+                .ConfigureAwait(false);
+        }
+
         if (UsesExternalConnection && !_ownedSchemas.IsEmpty)
         {
             await using var connection = new NpgsqlConnection(ConnectionString);
