@@ -5,6 +5,48 @@
   "pairs": [
     {
       "csharp_file": "src/Meridian.Contracts/Workstation/CostAndFillPresetDtos.cs",
+      "csharp_record": "SetDefaultCostAndFillPresetRequest",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/cost-and-fill-presets.ts",
+      "typescript_interface": "SetDefaultCostAndFillPresetRequest"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Workstation/CostAndFillPresetDtos.cs",
+      "csharp_record": "UpdateCostAndFillPresetRequest",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/cost-and-fill-presets.ts",
+      "typescript_interface": "UpdateCostAndFillPresetRequest"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Workstation/CostAndFillPresetDtos.cs",
+      "csharp_record": "CreateCostAndFillPresetRequest",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/cost-and-fill-presets.ts",
+      "typescript_interface": "CreateCostAndFillPresetRequest"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Workstation/CostAndFillPresetDtos.cs",
+      "csharp_record": "CostAndFillPresetCatalogDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/cost-and-fill-presets.ts",
+      "typescript_interface": "CostAndFillPresetCatalog"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Workstation/CostAndFillPresetDtos.cs",
+      "csharp_record": "CostAndFillPresetDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/cost-and-fill-presets.ts",
+      "typescript_interface": "CostAndFillPreset"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Workstation/CostAndFillPresetDtos.cs",
+      "csharp_record": "CostAndFillPresetVersionDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/cost-and-fill-presets.ts",
+      "typescript_interface": "CostAndFillPresetVersion"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Workstation/CostAndFillPresetDtos.cs",
+      "csharp_record": "CostAndFillSettingsDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/cost-and-fill-presets.ts",
+      "typescript_interface": "CostAndFillSettings"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Workstation/CostAndFillPresetDtos.cs",
       "csharp_record": "CostAndFillPresetReferenceDto",
       "typescript_file": "src/Meridian.Ui/dashboard/src/types/cost-and-fill-presets.ts",
       "typescript_interface": "CostAndFillPresetReference"

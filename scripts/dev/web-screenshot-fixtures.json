@@ -9206,6 +9206,112 @@
       "diagnostics": [],
       "securityMasterAvailable": false,
       "instruments": []
+    },
+    "/api/strategies/cost-and-fill-presets": {
+      "defaultPresetId": "default-us-equities",
+      "presets": [
+        {
+          "presetId": "default-us-equities",
+          "name": "Default US equities",
+          "isDefault": true,
+          "isBuiltIn": true,
+          "current": {
+            "version": 2,
+            "settings": {
+              "commissionKind": "PerShare",
+              "commissionRate": 0.005,
+              "commissionMinimum": 1,
+              "commissionMaximum": null,
+              "slippageBasisPoints": 8,
+              "marketImpactCoefficient": 0.1,
+              "maxParticipationRate": 0,
+              "fillTiming": "NextBar",
+              "fillConservatism": "Conservative"
+            },
+            "changedBy": "controller@meridian.test",
+            "changedAtUtc": "2026-05-14T16:20:00Z",
+            "reason": "Broker slippage study, Q1 fills"
+          },
+          "history": [
+            {
+              "version": 2,
+              "settings": {
+                "commissionKind": "PerShare",
+                "commissionRate": 0.005,
+                "commissionMinimum": 1,
+                "commissionMaximum": null,
+                "slippageBasisPoints": 8,
+                "marketImpactCoefficient": 0.1,
+                "maxParticipationRate": 0,
+                "fillTiming": "NextBar",
+                "fillConservatism": "Conservative"
+              },
+              "changedBy": "controller@meridian.test",
+              "changedAtUtc": "2026-05-14T16:20:00Z",
+              "reason": "Broker slippage study, Q1 fills"
+            },
+            {
+              "version": 1,
+              "settings": {
+                "commissionKind": "PerShare",
+                "commissionRate": 0.005,
+                "commissionMinimum": 1,
+                "commissionMaximum": null,
+                "slippageBasisPoints": 5,
+                "marketImpactCoefficient": 0.1,
+                "maxParticipationRate": 0,
+                "fillTiming": "NextBar",
+                "fillConservatism": "Conservative"
+              },
+              "changedBy": "system",
+              "changedAtUtc": "2026-05-01T00:00:00Z",
+              "reason": "Built-in default matching request defaults"
+            }
+          ]
+        },
+        {
+          "presetId": "high-friction",
+          "name": "High friction",
+          "isDefault": false,
+          "isBuiltIn": false,
+          "current": {
+            "version": 1,
+            "settings": {
+              "commissionKind": "PerShare",
+              "commissionRate": 0.005,
+              "commissionMinimum": 1,
+              "commissionMaximum": null,
+              "slippageBasisPoints": 25,
+              "marketImpactCoefficient": 0.2,
+              "maxParticipationRate": 0.05,
+              "fillTiming": "NextBar",
+              "fillConservatism": "Conservative"
+            },
+            "changedBy": "analyst@meridian.test",
+            "changedAtUtc": "2026-05-15T14:05:00Z",
+            "reason": "Stress costs for capacity review"
+          },
+          "history": [
+            {
+              "version": 1,
+              "settings": {
+                "commissionKind": "PerShare",
+                "commissionRate": 0.005,
+                "commissionMinimum": 1,
+                "commissionMaximum": null,
+                "slippageBasisPoints": 25,
+                "marketImpactCoefficient": 0.2,
+                "maxParticipationRate": 0.05,
+                "fillTiming": "NextBar",
+                "fillConservatism": "Conservative"
+              },
+              "changedBy": "analyst@meridian.test",
+              "changedAtUtc": "2026-05-15T14:05:00Z",
+              "reason": "Stress costs for capacity review"
+            }
+          ]
+        }
+      ]
     }
   }
 }
