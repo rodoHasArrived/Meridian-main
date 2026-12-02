@@ -40,18 +40,6 @@ public partial class SettingsPage : Page
         _viewModel.RefreshStoragePreview(naming, compression);
     }
 
-    private void ThemeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        var selectedTheme = GetSelectedTag(ThemeCombo) switch
-        {
-            "Dark" => AppTheme.Dark,
-            "Light" => AppTheme.Light,
-            _ => WpfServices.ThemeService.Instance.GetSystemTheme()
-        };
-
-        WpfServices.ThemeService.Instance.SetTheme(selectedTheme);
-    }
-
     private void GlobalHotkeysEnabled_Click(object sender, RoutedEventArgs e)
     {
         WpfServices.GlobalHotkeyService.Instance.IsEnabled = GlobalHotkeysEnabledCheckBox.IsChecked ?? true;
