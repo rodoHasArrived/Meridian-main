@@ -32,7 +32,11 @@ export interface QuickTicketState extends QuickTicketForm {
   acknowledgedPreview?: string | null;
   /** What the server recorded for the last submission. */
   receipt?: QuickTicketReceipt | null;
+  /** The reason for the order, recorded with it. Not part of the preview. */
+  rationale?: string;
 }
+
+export const QUICK_TICKET_RATIONALE_MAX_LENGTH = 1000;
 
 /** The record of one quick-ticket submission, from the server's response and its preview. */
 export interface QuickTicketReceipt {
@@ -44,6 +48,7 @@ export interface QuickTicketReceipt {
   escalationId: string | null;
   previewFingerprint: string;
   estimatedNotional: number | null;
+  rationale: string;
   /** This browser's clock when the server answered; the server's own times are on the order. */
   answeredAt: string;
 }
@@ -102,6 +107,16 @@ export interface QuickTicketReviewAcknowledgementViewModel {
 
 export type QuickTicketField = "side" | "type" | "quantity" | "limitPrice";
 
+export interface QuickTicketRationaleViewModel {
+  id: string;
+  label: string;
+  value: string;
+  maxLength: number;
+  disabled: boolean;
+  /** Why the reason blocks submission, or null when it is acceptable. */
+  problem: string | null;
+}
+
 export interface QuickTicketFieldViewModel {
   field: QuickTicketField;
   id: string;
@@ -127,11 +142,13 @@ export interface QuickTradeTicketViewModel {
   sideToneClass: string;
   reviewAcknowledgement: QuickTicketReviewAcknowledgementViewModel;
   consequence: QuickTicketConsequenceViewModel;
+  rationale: QuickTicketRationaleViewModel;
   submitCommand: QuickTicketCommandViewModel;
   status: QuickTicketStatusViewModel;
   seedTicket: (side: "Buy" | "Sell", price: number) => void;
   updateField: <K extends keyof QuickTicketForm>(field: K, value: QuickTicketForm[K]) => void;
   setReviewAcknowledged: (value: boolean) => void;
+  setRationale: (value: string) => void;
   /** Re-runs the server checks for the unchanged ticket (after expiry or a failed preview). */
   rerunChecks: () => void;
   submitTicket: (event: FormEvent) => Promise<void>;
@@ -171,7 +188,8 @@ export const initialQuickTicketState: QuickTicketState = {
   validationVisible: false,
   acknowledged: false,
   acknowledgedPreview: null,
-  receipt: null
+  receipt: null,
+  rationale: ""
 };
 
 export const QUICK_TICKET_NO_ACCOUNT_REASON =
@@ -262,6 +280,11 @@ export function useQuickTradeTicket(
     }));
   }, []);
 
+  const setRationale = useCallback((value: string) => {
+    // Not an order term: the preview and the acknowledgement stay valid while the reason is edited.
+    setTicket((current) => ({ ...current, rationale: value }));
+  }, []);
+
   const submitTicket = useCallback(async (event: FormEvent) => {
     event.preventDefault();
     const submitSymbol = activeSymbol;
@@ -310,10 +333,17 @@ export function useQuickTradeTicket(
       return;
     }
 
+    const rationaleProblem = validateQuickTicketRationale(ticket.rationale ?? "");
+    if (rationaleProblem) {
+      setTicket((current) => ({ ...current, phase: "error" as const, message: rationaleProblem, details: [], orderId: null, validationVisible: false }));
+      return;
+    }
+    const rationale = (ticket.rationale ?? "").trim();
     const request: OrderSubmitRequest = {
       ...buildOrderRequest(submitSymbol, ticket, fundAccountId),
       sessionIntent: "RegularOnly",
-      clientOrderId
+      clientOrderId,
+      metadata: { operatorRationale: rationale }
     };
     const receiptFor = (outcome: QuickTicketReceipt["outcome"], result: OrderResult): QuickTicketReceipt => ({
       outcome,
@@ -324,6 +354,7 @@ export function useQuickTradeTicket(
       escalationId: result.escalationId ?? null,
       previewFingerprint: reviewed.fingerprint,
       estimatedNotional: reviewed.estimatedNotional ?? null,
+      rationale,
       answeredAt: new Date().toISOString()
     });
     const token = submitLifecycle.start();
@@ -352,7 +383,8 @@ export function useQuickTradeTicket(
           validationVisible: false,
           acknowledged: false,
           acknowledgedPreview: null,
-          receipt: receiptFor("accepted", result)
+          receipt: receiptFor("accepted", result),
+          rationale: ""
         }));
         // The client order id is spent; the next order on this ticket previews under a new one.
         previewRef.current.renew();
@@ -372,7 +404,8 @@ export function useQuickTradeTicket(
           validationVisible: false,
           acknowledged: false,
           acknowledgedPreview: null,
-          receipt: receiptFor("parked", result)
+          receipt: receiptFor("parked", result),
+          rationale: ""
         }));
         previewRef.current.renew();
         submitLifecycle.succeed(token);
@@ -416,12 +449,13 @@ export function useQuickTradeTicket(
       seedTicket,
       updateField,
       setReviewAcknowledged,
+      setRationale,
       rerunChecks: preview.renew,
       submitTicket,
       resetTicket,
       requestStatus: submitLifecycle.status
     }),
-    [activeSymbol, fundAccountId, preview, resetTicket, seedTicket, setReviewAcknowledged, submitLifecycle.status, submitTicket, ticket, updateField]
+    [activeSymbol, fundAccountId, preview, resetTicket, seedTicket, setRationale, setReviewAcknowledged, submitLifecycle.status, submitTicket, ticket, updateField]
   );
 }
 
@@ -433,6 +467,7 @@ export function buildQuickTradeTicketViewModel({
   seedTicket,
   updateField,
   setReviewAcknowledged,
+  setRationale = () => undefined,
   rerunChecks = () => undefined,
   submitTicket,
   resetTicket,
@@ -446,6 +481,7 @@ export function buildQuickTradeTicketViewModel({
   seedTicket: QuickTradeTicketViewModel["seedTicket"];
   updateField: QuickTradeTicketViewModel["updateField"];
   setReviewAcknowledged: QuickTradeTicketViewModel["setReviewAcknowledged"];
+  setRationale?: QuickTradeTicketViewModel["setRationale"];
   rerunChecks?: QuickTradeTicketViewModel["rerunChecks"];
   submitTicket: QuickTradeTicketViewModel["submitTicket"];
   resetTicket: QuickTradeTicketViewModel["resetTicket"];
@@ -459,11 +495,15 @@ export function buildQuickTradeTicketViewModel({
   const statusId = "quick-ticket-status";
   const previewBlockedReason = preview ? preview.blockedReason : null;
   const acknowledged = isAcknowledgedForPreview(ticket, preview);
+  // Form-only callers (no preview service) predate the reason; it is required wherever the
+  // ticket previews, which is every real submission path.
+  const rationaleProblem = preview ? validateQuickTicketRationale(ticket.rationale ?? "") : null;
   const disabledReason = submitting
     ? "Order submission is already running."
     : activeSymbol === null
       ? "Select a symbol before submitting an order."
-      : validation ?? previewBlockedReason ?? (acknowledged ? null : "Review and acknowledge the ticket before submitting.");
+      : validation ?? previewBlockedReason ?? rationaleProblem
+        ?? (acknowledged ? null : "Review and acknowledge the ticket before submitting.");
 
   return {
     ticket,
@@ -484,6 +524,14 @@ export function buildQuickTradeTicketViewModel({
       previewBlockedReason
     }),
     consequence: buildQuickTicketConsequence(preview, fundAccountId ?? null),
+    rationale: {
+      id: "quick-ticket-rationale",
+      label: "Reason for this order",
+      value: ticket.rationale ?? "",
+      maxLength: QUICK_TICKET_RATIONALE_MAX_LENGTH,
+      disabled: submitting,
+      problem: rationaleProblem
+    },
     submitCommand: {
       label: submitLabel,
       ariaLabel: activeSymbol
@@ -499,6 +547,7 @@ export function buildQuickTradeTicketViewModel({
     seedTicket,
     updateField,
     setReviewAcknowledged,
+    setRationale,
     rerunChecks,
     submitTicket,
     resetTicket,
@@ -571,6 +620,15 @@ export function buildQuickTicketFields(
         : null)
     }
   };
+}
+
+export function validateQuickTicketRationale(value: string): string | null {
+  const trimmed = value.trim();
+  if (!trimmed) return "Write the reason for this order. It is recorded with the order.";
+  if (trimmed.length > QUICK_TICKET_RATIONALE_MAX_LENGTH) {
+    return `Shorten the reason to ${QUICK_TICKET_RATIONALE_MAX_LENGTH} characters or fewer.`;
+  }
+  return null;
 }
 
 export function validateQuickTicket(state: QuickTicketForm): string | null {

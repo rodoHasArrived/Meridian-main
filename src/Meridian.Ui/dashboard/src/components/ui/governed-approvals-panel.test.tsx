@@ -199,6 +199,7 @@ describe("GovernedApprovalsPanel review step", () => {
     }));
 
     expect(detailValue(entry, "Submitted by")).toBe("trader-a");
+    expect(detailValue(entry, "Submitter's reason")).toBe("Not given");
     expect(within(entry).getByTestId("governed-approval-separation")).toHaveTextContent("distinct approver is required");
     const approve = within(entry).getByRole("button", { name: "Approve and release the AAPL order" });
     expect(approve).toBeDisabled();
@@ -206,9 +207,10 @@ describe("GovernedApprovalsPanel review step", () => {
   });
 
   it("says the submitter is not recorded rather than leaving the row out", () => {
-    const entry = renderEntry(escalation({ submittedBy: null }));
+    const entry = renderEntry(escalation({ submittedBy: null, submitterRationale: "hedge the earnings print" }));
 
     expect(detailValue(entry, "Submitted by")).toBe("Not recorded");
+    expect(detailValue(entry, "Submitter's reason")).toBe("hedge the earnings print");
     expect(within(entry).queryByTestId("governed-approval-separation")).not.toBeInTheDocument();
   });
 

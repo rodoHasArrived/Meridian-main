@@ -203,6 +203,16 @@ public static partial class ExecutionEndpoints
                 return brokerAccountFailure;
             }
 
+            if (ExecutionOrderMetadataPolicy.ReadOperatorRationale(request.Metadata) is { Length: > ExecutionOrderMetadataPolicy.OperatorRationaleMaxLength })
+            {
+                return Results.BadRequest(new OrderResult
+                {
+                    Success = false,
+                    OrderId = request.ClientOrderId ?? "blocked",
+                    ErrorMessage = $"The order reason is longer than {ExecutionOrderMetadataPolicy.OperatorRationaleMaxLength} characters."
+                });
+            }
+
             if (PaperSessionPersistenceService.IsStrategyRunSessionId(paperSessionId?.Trim()))
                 return EndpointHelpers.Forbidden();
 

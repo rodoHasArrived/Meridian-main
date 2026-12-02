@@ -11,6 +11,15 @@ public class BankingException : Exception
 }
 
 /// <summary>
+/// The command needs a different operator: the payment's initiator cannot approve it.
+/// Callers should surface this as forbidden rather than as invalid input.
+/// </summary>
+public sealed class BankingSeparationException : BankingException
+{
+    public BankingSeparationException(string message) : base(message) { }
+}
+
+/// <summary>
 /// A banking command conflicted with a terminal state or a retained idempotency record.
 /// Callers should surface this as a conflict rather than retrying the command with new input.
 /// </summary>

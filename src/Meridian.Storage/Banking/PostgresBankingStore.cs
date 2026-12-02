@@ -13,7 +13,7 @@ public sealed class PostgresBankingStore : IBankingStore
         "pending_payment_id, entity_id, amount, effective_date, external_ref, notes, " +
         "status, reviewed_by, review_notes, initiated_at, reviewed_at, currency, " +
         "currency_remediated_by, currency_remediation_reason, currency_remediated_at, " +
-        "tenant_id, company_id, ledger_book_id";
+        "tenant_id, company_id, ledger_book_id, initiated_by";
 
     private const string BankTransactionColumns =
         "bank_transaction_id, entity_id, transaction_type, effective_date, transaction_date, " +
@@ -56,12 +56,12 @@ public sealed class PostgresBankingStore : IBankingStore
                 (pending_payment_id, entity_id, amount, effective_date, external_ref, notes,
                  status, reviewed_by, review_notes, initiated_at, reviewed_at, currency,
                  currency_remediated_by, currency_remediation_reason, currency_remediated_at,
-                 tenant_id, company_id, ledger_book_id)
+                 tenant_id, company_id, ledger_book_id, initiated_by)
             VALUES
                 (@id, @eid, @amount, @eff, @xref, @notes,
                  @status, @reviewed_by, @review_notes, @initiated_at, @reviewed_at, @currency,
                  @currency_remediated_by, @currency_remediation_reason, @currency_remediated_at,
-                 @tenant_id, @company_id, @ledger_book_id)
+                 @tenant_id, @company_id, @ledger_book_id, @initiated_by)
             ON CONFLICT (pending_payment_id) DO NOTHING
             RETURNING pending_payment_id;
             """;
@@ -120,7 +120,8 @@ public sealed class PostgresBankingStore : IBankingStore
                    == ToPostgresMicroseconds(candidate.CurrencyRemediatedAt!.Value))
            && string.Equals(retained.TenantId, candidate.TenantId, StringComparison.Ordinal)
            && string.Equals(retained.CompanyId, candidate.CompanyId, StringComparison.Ordinal)
-           && retained.LedgerBookId == candidate.LedgerBookId;
+           && retained.LedgerBookId == candidate.LedgerBookId
+           && string.Equals(retained.InitiatedBy, candidate.InitiatedBy, StringComparison.Ordinal);
 
     private static long ToPostgresMicroseconds(DateTimeOffset value)
         => value.UtcTicks / TimeSpan.TicksPerMicrosecond;
@@ -236,6 +237,10 @@ public sealed class PostgresBankingStore : IBankingStore
             WHERE pending_payment_id = @id
               AND status = @pending_status
               AND (@target_status <> @approved_status OR currency = ANY(@recognized_currencies))
+              -- Maker-checker, re-checked atomically: the initiator cannot approve.
+              AND (@target_status <> @approved_status
+                   OR initiated_by IS NULL
+                   OR lower(btrim(initiated_by)) <> lower(btrim(coalesce(@reviewed_by, ''))))
             RETURNING {PendingPaymentColumns};
             """;
         cmd.Parameters.AddWithValue("target_status", (short)targetStatus);
@@ -498,6 +503,7 @@ public sealed class PostgresBankingStore : IBankingStore
         cmd.Parameters.AddWithValue("tenant_id", (object?)payment.TenantId ?? DBNull.Value);
         cmd.Parameters.AddWithValue("company_id", (object?)payment.CompanyId ?? DBNull.Value);
         cmd.Parameters.AddWithValue("ledger_book_id", (object?)payment.LedgerBookId ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("initiated_by", (object?)payment.InitiatedBy ?? DBNull.Value);
     }
 
     private static void AddBankTransactionParameters(NpgsqlCommand cmd, BankTransactionDto transaction)
@@ -535,7 +541,8 @@ public sealed class PostgresBankingStore : IBankingStore
             CurrencyRemediatedAt: reader.IsDBNull(14) ? null : reader.GetFieldValue<DateTimeOffset>(14),
             TenantId: reader.IsDBNull(15) ? null : reader.GetString(15),
             CompanyId: reader.IsDBNull(16) ? null : reader.GetString(16),
-            LedgerBookId: reader.IsDBNull(17) ? null : reader.GetGuid(17));
+            LedgerBookId: reader.IsDBNull(17) ? null : reader.GetGuid(17),
+            InitiatedBy: reader.IsDBNull(18) ? null : reader.GetString(18));
 
     private static BankTransactionDto ReadBankTransaction(NpgsqlDataReader reader)
         => new(
