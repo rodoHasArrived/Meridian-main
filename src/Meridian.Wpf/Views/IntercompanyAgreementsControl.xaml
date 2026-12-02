@@ -233,6 +233,22 @@
                 <StackPanel><TextBlock Text="Selected version" FontWeight="SemiBold" /><TextBox Text="{Binding SelectedRevisionSummary, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" AutomationProperties.Name="Selected agreement version terms" /></StackPanel>
                 <StackPanel Grid.Column="1"><TextBlock Text="Predecessor approval" FontWeight="SemiBold" /><TextBox Text="{Binding PreviousRevisionSummary, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" AutomationProperties.Name="Predecessor agreement version terms" /></StackPanel>
             </Grid>
+<Expander Header="Amendment follow-through — changed fields and re-pinned accounting profiles" Margin="0,12,0,8"><StackPanel>
+<TextBlock Text="Compare a pending proposal with its base version, then, after legal approval, draft re-pinned accounting profile revisions. Nothing here submits or approves; each draft needs its own accounting review." TextWrapping="Wrap"/>
+<Button Content="Show changed fields of the pending proposal" Command="{Binding LoadProposalChangesCommand}" HorizontalAlignment="Left"/>
+<DataGrid ItemsSource="{Binding ProposalChanges}" MaxHeight="200" AutomationProperties.Name="Changed agreement fields"><DataGrid.Columns>
+<DataGridTextColumn Header="Field" Binding="{Binding Field}" Width="240"/><DataGridTextColumn Header="Base version" Binding="{Binding Before}" Width="260"/><DataGridTextColumn Header="Proposed" Binding="{Binding After}" Width="260"/>
+</DataGrid.Columns></DataGrid>
+<WrapPanel><StackPanel Width="200"><TextBlock Text="Approved agreement version"/><TextBox Text="{Binding RepinAgreementVersion, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Approved agreement version to re-pin"/></StackPanel><StackPanel Width="360"><TextBlock Text="Re-pin reason"/><TextBox Text="{Binding RepinReason, UpdateSourceTrigger=PropertyChanged}" MaxLength="500" AutomationProperties.Name="Re-pin reason"/></StackPanel><Button Content="Draft re-pinned profile revisions" Command="{Binding DraftProfileRepinsCommand}"/></WrapPanel>
+<TextBlock Text="{Binding RepinStatus}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+<DataGrid ItemsSource="{Binding RepinOutcomes}" MaxHeight="200" AutomationProperties.Name="Re-pinned profile drafts"><DataGrid.Columns>
+<DataGridTextColumn Header="Profile" Binding="{Binding ArrangementReference}" Width="200"/><DataGridTextColumn Header="Kind" Binding="{Binding TemplateKind}" Width="120"/><DataGridTextColumn Header="Outcome" Binding="{Binding Outcome}" Width="120"/><DataGridTextColumn Header="Was pinned to" Binding="{Binding PreviousAgreementVersion}" Width="110"/><DataGridTextColumn Header="Detail" Binding="{Binding Detail}" Width="460"/>
+</DataGrid.Columns></DataGrid>
+<TextBlock Text="Tenant default expiry horizon" FontWeight="SemiBold" Margin="0,8,0,0"/>
+<TextBlock Text="{Binding HorizonStatus}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+<WrapPanel><StackPanel Width="200"><TextBlock Text="Proposed default (calendar days)"/><TextBox Text="{Binding ProposedHorizonDays, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Proposed default expiry horizon"/></StackPanel><StackPanel Width="360"><TextBlock Text="Reason or decision note"/><TextBox Text="{Binding HorizonReason, UpdateSourceTrigger=PropertyChanged}" MaxLength="500" AutomationProperties.Name="Horizon reason or decision note"/></StackPanel>
+<Button Content="Propose default horizon" Command="{Binding ProposeHorizonCommand}"/><Button Content="Approve horizon change" Command="{Binding ApproveHorizonCommand}"/><Button Content="Reject horizon change" Command="{Binding RejectHorizonCommand}"/></WrapPanel>
+</StackPanel></Expander>
 <Expander Header="Retained structured-term date preview" IsExpanded="True" Margin="0,12,0,8"><StackPanel><WrapPanel><Button Content="Preview retained proposal dates" Command="{Binding PreviewProposalDatesCommand}"/><Button Content="Preview selected approved version dates" Command="{Binding PreviewRevisionDatesCommand}"/></WrapPanel>
 <TextBlock Text="{Binding DatePreviewStatus}" TextWrapping="Wrap"/>
 <DataGrid ItemsSource="{Binding DatePreviewPeriods}" MaxHeight="200" AutomationProperties.Name="Declared agreement date preview"><DataGrid.Columns>
@@ -276,7 +292,7 @@
 <Expander Header="Contract coverage and obligation monitor — advisory only" IsExpanded="True" Margin="0,16,0,8"><StackPanel><TextBlock Text="Uses the ledger book and as-of date above. The server resolves its owning profile; no financial amounts are calculated on this workstation." TextWrapping="Wrap"/>
 <WrapPanel><StackPanel Width="225"><TextBlock Text="Expiry horizon (calendar days)"/><TextBox Text="{Binding ExpiryHorizonDays, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Expiry horizon (calendar days)"/></StackPanel><Button Content="Evaluate obligation monitor" Command="{Binding EvaluateObligationsCommand}"/></WrapPanel>
 <TextBlock Text="{Binding ObligationStatus}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
-<Button Content="Inspect selected finding agreement" Command="{Binding InspectObligationAgreementCommand}" HorizontalAlignment="Left"/>
+<WrapPanel><Button Content="Inspect selected finding agreement" Command="{Binding InspectObligationAgreementCommand}"/><Button Content="Start amendment from selected finding" Command="{Binding StartAmendmentFromFindingCommand}" AutomationProperties.HelpText="Opens a pre-filled amendment draft; it still needs independent legal review."/><Button Content="Use tenant default horizon" Command="{Binding LoadTenantHorizonCommand}"/></WrapPanel>
 <DataGrid ItemsSource="{Binding ObligationFindings}" SelectedItem="{Binding SelectedObligationFinding}" MaxHeight="260" AutomationProperties.Name="Nonblocking intercompany obligation findings"><DataGrid.Columns>
 <DataGridTextColumn Header="Severity" Binding="{Binding Severity}" Width="100"/><DataGridTextColumn Header="Code" Binding="{Binding Code}" Width="260"/><DataGridTextColumn Header="Finding" Binding="{Binding Message}" Width="500"/><DataGridTextColumn Header="Source" Binding="{Binding DrillThrough}" Width="450"/>
 </DataGrid.Columns></DataGrid><TextBlock Text="Posted balances — currencies, directions and source agreement pins remain separate" FontWeight="SemiBold"/>

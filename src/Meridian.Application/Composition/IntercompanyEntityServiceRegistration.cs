@@ -62,6 +62,7 @@ public static class IntercompanyEntityServiceRegistration
             // ledger database keep the file store registered by the workstation composition.
             services.TryAddSingleton<IManualJournalEntryDraftStore, PostgresManualJournalEntryDraftStore>();
             services.TryAddSingleton<IIntercompanyConfirmationClosePolicyStore, PostgresIntercompanyConfirmationClosePolicyStore>();
+            services.TryAddSingleton<IIntercompanyObligationHorizonStore, PostgresIntercompanyObligationHorizonStore>();
             services.TryAddSingleton<ILedgerBookControlStore>(sp => sp.GetService<ILedgerJournalStore>() as ILedgerBookControlStore ?? null!);
             services.TryAddSingleton<IControlledCloseAuthorizationStore>(sp => sp.GetService<ILedgerJournalStore>() as IControlledCloseAuthorizationStore ?? null!);
         }
@@ -99,6 +100,9 @@ public static class IntercompanyEntityServiceRegistration
                 sp.GetRequiredService<IFundScopeTenantAccessor>()));
             services.TryAddSingleton<IIntercompanyConfirmationClosePolicyStore>(sp => new FileIntercompanyConfirmationClosePolicyStore(
                 Path.Combine(Root(sp), "accounting", "intercompany-confirmation-close-policies.json"),
+                sp.GetRequiredService<IFundScopeTenantAccessor>()));
+            services.TryAddSingleton<IIntercompanyObligationHorizonStore>(sp => new FileIntercompanyObligationHorizonStore(
+                Path.Combine(Root(sp), "accounting", "intercompany-obligation-horizon-settings.json"),
                 sp.GetRequiredService<IFundScopeTenantAccessor>()));
             // A local host without a journal database cannot promise atomic source/outbox delivery.
             // No substitute proposal store is registered; its accounting routes return unavailable.
@@ -152,6 +156,14 @@ public static class IntercompanyEntityServiceRegistration
             sp.GetService<IIntercompanyConfirmationClosePolicyStore>() is { } closePolicies
                 ? new IntercompanyConfirmationCloseGate(closePolicies, sp.GetService<IntercompanyBalanceConfirmationService>(),
                     sp.GetService<ILedgerJournalStore>()) : null!);
+        // Amendment and renewal workflow (ADR-036): profile coverage, re-pin drafting and the reviewed expiry horizon.
+        services.TryAddSingleton<IntercompanyAmendmentService>(sp =>
+            sp.GetService<IIntercompanyAgreementService>() is { } legalAgreements
+                ? new IntercompanyAmendmentService(sp.GetRequiredService<IIntercompanyAccountingArrangementStore>(), legalAgreements,
+                    sp.GetRequiredService<IntercompanyAccountingArrangementService>()) : null!);
+        services.TryAddSingleton<IntercompanyObligationHorizonService>(sp =>
+            sp.GetService<IIntercompanyObligationHorizonStore>() is { } horizons
+                ? new IntercompanyObligationHorizonService(horizons, sp.GetService<TimeProvider>()) : null!);
         services.TryAddSingleton<IEntityLifecycleService, EntityLifecycleService>();
 
         if (hasLedgerDatabase)

@@ -545,6 +545,25 @@ decisions:
       control and grants no release authority.
     related_roadmap_items:
       - W12-ICCONFIRM-001
+  - id: DEC-IC-AMEND-001
+    title: "Intercompany amendment and renewal workflow from obligation findings (ADR-036)"
+    status: accepted
+    decided_on: 2026-12-01
+    owner_lane: Accounting and Ledger
+    summary: >-
+      Accepted by the repository owner on 2026-12-01. Expiring and expired-exposure obligation findings open the
+      existing pre-filled amendment draft, and an open amendment or termination proposal is reported as an advisory
+      finding. A proposal's field-level changes against its base version come from one shared comparer. A read model
+      lists, per ledger book, the days on which an active agreement has no single approved accounting profile revision
+      pinned to the version in force (the days accruals refuse), and the monitor reports them as coverage-gap findings.
+      After legal approval, one action drafts a successor revision for every dependent profile pinned to the exact
+      approved version and payload hash; it skips submitted, open-draft and retired profiles with a reason, requires
+      every dependent profile to be in the operator's grants first, and never submits or approves. A tenant's default
+      expiry horizon is set by maker-checker and retained append-only; a request naming a horizon still wins, and
+      without an active setting the default stays 30 days. Findings stay advisory; the decision weakens no review,
+      posting or authorization control and grants no release authority.
+    related_roadmap_items:
+      - W12-ICAMEND-001
   - id: DEC-W13-STATUS-001
     title: Record W13-STRAT-001, W13-OMS-001 and W10-CONSOL-001 as in progress
     status: accepted
