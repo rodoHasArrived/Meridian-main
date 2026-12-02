@@ -251,6 +251,11 @@ export interface StrategyBuilderBacktestRequest {
   corporateActions?: StrategyBuilderCorporateActionSource;
   /** Refuse the run unless every instrument resolves in the Security Master. */
   requireSecurityMaster?: boolean;
+  /**
+   * When true (the server's default), an instrument with no Security Master dividends and no cash
+   * events in the request takes its imported dividend history.
+   */
+  useStoredDividends?: boolean;
 }
 
 export interface StrategyBuilderBacktestSummary {
@@ -446,4 +451,162 @@ export interface StrategyBuilderBacktestResponse {
   trades?: StrategyBuilderTrade[] | null;
   tradeStatistics?: StrategyBuilderTradeStatistics | null;
   dataQuality?: StrategyBuilderDataQualityReport | null;
+}
+
+// --- Research studies (`/sweep`, `/walk-forward`, `/cost-sensitivity`) ---
+
+/** What a study ranks runs by. Higher is always better. */
+export type StrategyBuilderObjective =
+  | "RuleContribution"
+  | "NetPnl"
+  | "TotalReturn"
+  | "SharpeRatio"
+  | "ClosedTradePnl"
+  | "WinRate"
+  | "ReturnOverDrawdown";
+
+/** Values to try for one of the definition's named parameters. */
+export interface StrategyBuilderParameterRange {
+  name: string;
+  values: number[];
+}
+
+/** One backtest inside a study. */
+export interface StrategyBuilderResearchRun {
+  /** Parameter values this run used, over the definition's own. */
+  parameters: Record<string, number>;
+  /** The value the study ranks by; null when it could not be computed. */
+  objective?: number | null;
+  summary?: StrategyBuilderBacktestSummary | null;
+  /** Net result less the rules-off baseline; null without trade rules. */
+  ruleContribution?: number | null;
+  tradeStatistics?: StrategyBuilderTradeStatistics | null;
+  /** Why the run produced no result. */
+  error?: string | null;
+}
+
+export interface StrategyBuilderSweepRequest {
+  backtest: StrategyBuilderBacktestRequest;
+  parameters: StrategyBuilderParameterRange[];
+  objective: StrategyBuilderObjective;
+}
+
+/** Returned with 200 when the sweep ran and with 400, in the same shape, when it was refused. */
+export interface StrategyBuilderSweepResponse {
+  validation: StrategyBuilderValidation;
+  objective: StrategyBuilderObjective;
+  /** One entry per combination, in grid order. */
+  runs?: StrategyBuilderResearchRun[] | null;
+  /** Index into `runs` of the highest objective. */
+  bestRun?: number | null;
+  warnings?: string[] | null;
+  error?: string | null;
+}
+
+export interface StrategyBuilderWalkForwardRequest {
+  /** Its window is the whole span walked. */
+  backtest: StrategyBuilderBacktestRequest;
+  parameters: StrategyBuilderParameterRange[];
+  /** Calendar days. */
+  trainingDays: number;
+  /** Calendar days. */
+  testDays: number;
+  /** Calendar days between windows; 0 means the test length. */
+  stepDays: number;
+  /** When true, every training period starts at the window's start. */
+  anchoredTraining: boolean;
+  objective: StrategyBuilderObjective;
+}
+
+/** One train-then-test step. Dates are yyyy-MM-dd. */
+export interface StrategyBuilderWalkForwardWindow {
+  index: number;
+  trainFrom: string;
+  trainTo: string;
+  testFrom: string;
+  testTo: string;
+  /** The combination that scored best in training. */
+  selectedParameters?: Record<string, number> | null;
+  trainObjective?: number | null;
+  /** The same combination run on the test period. */
+  test?: StrategyBuilderResearchRun | null;
+  trainRunsFailed: number;
+  /** Why the window has no test result. */
+  error?: string | null;
+}
+
+export interface StrategyBuilderWalkForwardResponse {
+  validation: StrategyBuilderValidation;
+  objective: StrategyBuilderObjective;
+  windows?: StrategyBuilderWalkForwardWindow[] | null;
+  outOfSampleNetPnl?: number | null;
+  outOfSampleRuleContribution?: number | null;
+  outOfSampleClosedTrades: number;
+  outOfSampleWinRate?: number | null;
+  /** Average training score of the selected combinations. */
+  meanTrainObjective?: number | null;
+  /** Average test score of the same combinations. */
+  meanTestObjective?: number | null;
+  warnings?: string[] | null;
+  error?: string | null;
+}
+
+export interface StrategyBuilderCostSensitivityRequest {
+  backtest: StrategyBuilderBacktestRequest;
+  /** Levels to try; the server uses a default ladder when omitted. */
+  slippageBasisPoints?: number[];
+}
+
+export interface StrategyBuilderCostRun {
+  slippageBasisPoints: number;
+  run: StrategyBuilderResearchRun;
+}
+
+export interface StrategyBuilderCostSensitivityResponse {
+  validation: StrategyBuilderValidation;
+  /** One entry per level, cheapest first. */
+  runs?: StrategyBuilderCostRun[] | null;
+  /**
+   * Slippage at which the rules stop adding anything (or, without trade rules, at which the run
+   * stops making money), interpolated between tested levels; null when no tested level crosses zero.
+   */
+  breakevenSlippageBasisPoints?: number | null;
+  warnings?: string[] | null;
+  error?: string | null;
+}
+
+// --- Imported dividend histories (`/dividends`) ---
+
+/** One line of the list of recorded dividend histories. */
+export interface StrategyBuilderDividendSummary {
+  symbol: string;
+  count: number;
+  /** Earliest ex-date (yyyy-MM-dd). */
+  first: string | null;
+  /** Latest ex-date (yyyy-MM-dd). */
+  last: string | null;
+  updatedAt: string;
+  updatedBy: string;
+}
+
+/** Cash dividends recorded for one symbol, oldest first. */
+export interface StrategyBuilderDividendHistory {
+  symbol: string;
+  updatedAt: string;
+  updatedBy: string;
+  dividends: StrategyInstrumentDistribution[];
+}
+
+/** A history to record: CSV text, rows, or both. An import replaces the symbol's whole history. */
+export interface StrategyBuilderDividendImportRequest {
+  csv?: string;
+  dividends?: StrategyInstrumentDistribution[];
+}
+
+/** Returned with 200 when recorded and with 400, in the same shape, when refused. */
+export interface StrategyBuilderDividendImportResult {
+  /** What is now stored; null when the import was refused. */
+  history: StrategyBuilderDividendHistory | null;
+  /** Why it was refused, one entry per problem. */
+  errors: string[];
 }
