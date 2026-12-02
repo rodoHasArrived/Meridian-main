@@ -1,12 +1,20 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/lib/api-errors";
-import { STRATEGY_BUILDER_API_ENDPOINTS, strategyBuilderDefinitionEndpoint } from "@/lib/workstation-endpoints";
+import { STRATEGY_BUILDER_API_ENDPOINTS, strategyBuilderDefinitionEndpoint, strategyBuilderDividendsEndpoint } from "@/lib/workstation-endpoints";
 import type { StrategyDefinition } from "@/types";
 import {
   deleteStrategyBuilderDefinition,
+  deleteStrategyBuilderDividends,
+  getStrategyBuilderDividendHistory,
+  getStrategyBuilderDividends,
+  importStrategyBuilderDividends,
   readStrategyBuilderBacktestRefusal,
+  readStrategyBuilderDividendImportRefusal,
   readStrategyBuilderSaveConflict,
   runStrategyBuilderBacktest,
+  runStrategyBuilderCostSensitivity,
+  runStrategyBuilderSweep,
+  runStrategyBuilderWalkForward,
   saveStrategyBuilderDefinition,
   validateStrategyBuilderDefinition
 } from "./strategy-builder.api";
@@ -125,6 +133,125 @@ describe("saving and deleting", () => {
     await expect(deleteStrategyBuilderDefinition("pair", "rev-1")).resolves.toBeUndefined();
     const [path, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     expect(path).toBe("/api/workstation/strategy/builder/definitions/pair?revision=rev-1");
+    expect(init.method).toBe("DELETE");
+  });
+});
+
+describe("research studies", () => {
+  const backtest = { definition, from: "2024-01-02", to: "2024-12-31", useStoredDividends: false };
+  const validation = { isRunnable: true, diagnostics: [] };
+
+  function sent(fetchMock: ReturnType<typeof respond>) {
+    const [path, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    return { path, method: init.method, body: JSON.parse(String(init.body)) as unknown };
+  }
+
+  it("uses the generated study and dividend routes", () => {
+    expect(STRATEGY_BUILDER_API_ENDPOINTS).toMatchObject({
+      sweep: "/api/workstation/strategy/builder/sweep",
+      walkForward: "/api/workstation/strategy/builder/walk-forward",
+      costSensitivity: "/api/workstation/strategy/builder/cost-sensitivity",
+      dividends: "/api/workstation/strategy/builder/dividends"
+    });
+    expect(strategyBuilderDividendsEndpoint("PCG-PA")).toBe("/api/workstation/strategy/builder/dividends/PCG-PA");
+    expect(strategyBuilderDividendsEndpoint("BRK.B")).toBe("/api/workstation/strategy/builder/dividends/BRK.B");
+    expect(() => strategyBuilderDividendsEndpoint(" ")).toThrow(/symbol is required/);
+  });
+
+  it("posts a sweep with the backtest, the ranges and the objective", async () => {
+    const request = { backtest, parameters: [{ name: "window", values: [10, 20] }], objective: "SharpeRatio" as const };
+    const body = { validation, objective: "SharpeRatio", runs: [{ parameters: { window: 10 }, objective: 1.2 }], bestRun: 0, warnings: [] };
+    const fetchMock = respond(200, body);
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(runStrategyBuilderSweep(request)).resolves.toEqual(body);
+    expect(sent(fetchMock)).toEqual({ path: STRATEGY_BUILDER_API_ENDPOINTS.sweep, method: "POST", body: request });
+  });
+
+  it("posts a walk-forward study with its periods", async () => {
+    const request = {
+      backtest, parameters: [{ name: "window", values: [10, 20] }],
+      trainingDays: 180, testDays: 60, stepDays: 0, anchoredTraining: true, objective: "RuleContribution" as const
+    };
+    const fetchMock = respond(200, { validation, objective: "RuleContribution", windows: [], outOfSampleClosedTrades: 0 });
+    vi.stubGlobal("fetch", fetchMock);
+    const result = await runStrategyBuilderWalkForward(request);
+    expect(result.windows).toEqual([]);
+    expect(sent(fetchMock)).toEqual({ path: STRATEGY_BUILDER_API_ENDPOINTS.walkForward, method: "POST", body: request });
+  });
+
+  it("posts a cost sensitivity study with its slippage levels", async () => {
+    const request = { backtest, slippageBasisPoints: [0, 5, 10] };
+    const fetchMock = respond(200, { validation, runs: [], breakevenSlippageBasisPoints: 7.5, warnings: [] });
+    vi.stubGlobal("fetch", fetchMock);
+    const result = await runStrategyBuilderCostSensitivity(request);
+    expect(result.breakevenSlippageBasisPoints).toBe(7.5);
+    expect(sent(fetchMock)).toEqual({ path: STRATEGY_BUILDER_API_ENDPOINTS.costSensitivity, method: "POST", body: request });
+  });
+
+  it("returns a refused study in its ordinary shape and rejects any other failure", async () => {
+    const refused = { validation, objective: "RuleContribution", error: "The ranges make more than 200 combinations. Use fewer values." };
+    vi.stubGlobal("fetch", respond(400, refused));
+    await expect(runStrategyBuilderSweep({ backtest, parameters: [], objective: "RuleContribution" })).resolves.toEqual(refused);
+
+    vi.stubGlobal("fetch", respond(400, { error: "The request body is not valid: unknown property." }));
+    await expect(runStrategyBuilderCostSensitivity({ backtest })).rejects.toMatchObject({ status: 400 });
+    vi.stubGlobal("fetch", respond(403, undefined));
+    await expect(runStrategyBuilderWalkForward({
+      backtest, parameters: [], trainingDays: 1, testDays: 1, stepDays: 0, anchoredTraining: false, objective: "NetPnl"
+    })).rejects.toMatchObject({ status: 403 });
+  });
+});
+
+describe("dividend histories", () => {
+  const history = { symbol: "PCG-PA", updatedAt: "2026-11-30T15:04:00Z", updatedBy: "operator", dividends: [{ exDate: "2024-03-15", amountPerShare: 0.4375 }] };
+
+  it("lists histories and reads one symbol", async () => {
+    const listMock = respond(200, [{ symbol: "PCG-PA", count: 1, first: "2024-03-15", last: "2024-03-15", updatedAt: history.updatedAt, updatedBy: "operator" }]);
+    vi.stubGlobal("fetch", listMock);
+    await expect(getStrategyBuilderDividends()).resolves.toHaveLength(1);
+    expect((listMock.mock.calls[0] as unknown as [string])[0]).toBe(STRATEGY_BUILDER_API_ENDPOINTS.dividends);
+
+    const oneMock = respond(200, history);
+    vi.stubGlobal("fetch", oneMock);
+    await expect(getStrategyBuilderDividendHistory("PCG-PA")).resolves.toEqual(history);
+    expect((oneMock.mock.calls[0] as unknown as [string])[0]).toBe("/api/workstation/strategy/builder/dividends/PCG-PA");
+
+    vi.stubGlobal("fetch", respond(404, { error: "No dividend history is recorded for that symbol." }));
+    await expect(getStrategyBuilderDividendHistory("NONE")).rejects.toMatchObject({ status: 404 });
+  });
+
+  it("puts CSV text for a symbol and returns the stored history", async () => {
+    const fetchMock = respond(200, { history, errors: [] });
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(importStrategyBuilderDividends("PCG-PA", { csv: "Date,Dividend\n2024-03-15,0.4375" })).resolves.toEqual({ history, errors: [] });
+    const [path, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(path).toBe("/api/workstation/strategy/builder/dividends/PCG-PA");
+    expect(init.method).toBe("PUT");
+    expect(JSON.parse(String(init.body))).toEqual({ csv: "Date,Dividend\n2024-03-15,0.4375" });
+  });
+
+  it("returns a refused import with its errors and rejects any other failure", async () => {
+    const errors = ["Line 3: 'soon' is not a date.", "2024-03-15 appears 2 times. Combine payments with the same ex-date into one row."];
+    vi.stubGlobal("fetch", respond(400, { history: null, errors }));
+    await expect(importStrategyBuilderDividends("PCG-PA", { csv: "x" })).resolves.toEqual({ history: null, errors });
+
+    vi.stubGlobal("fetch", respond(400, { error: "A request body is required." }));
+    await expect(importStrategyBuilderDividends("PCG-PA", {})).rejects.toMatchObject({ status: 400 });
+    vi.stubGlobal("fetch", respond(403, undefined));
+    await expect(importStrategyBuilderDividends("PCG-PA", { csv: "x" })).rejects.toMatchObject({ status: 403 });
+
+    expect(readStrategyBuilderDividendImportRefusal(new ApiError({ path: "/x", status: 400, responseBody: JSON.stringify({ history: null, errors: ["a", 1] }) })))
+      .toEqual({ history: null, errors: ["a"] });
+    expect(readStrategyBuilderDividendImportRefusal(new ApiError({ path: "/x", status: 500, responseBody: JSON.stringify({ errors: ["a"] }) }))).toBeNull();
+    expect(readStrategyBuilderDividendImportRefusal(new Error("offline"))).toBeNull();
+  });
+
+  it("deletes a symbol's history", async () => {
+    const fetchMock = respond(204, undefined);
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(deleteStrategyBuilderDividends("PCG-PA")).resolves.toBeUndefined();
+    const [path, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(path).toBe("/api/workstation/strategy/builder/dividends/PCG-PA");
     expect(init.method).toBe("DELETE");
   });
 });

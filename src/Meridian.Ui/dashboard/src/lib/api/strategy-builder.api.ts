@@ -4,17 +4,31 @@ import type {
   StrategyBuilderBacktestRequest,
   StrategyBuilderBacktestResponse,
   StrategyBuilderCatalog,
+  StrategyBuilderCostSensitivityRequest,
+  StrategyBuilderCostSensitivityResponse,
   StrategyBuilderDefinitionSummary,
+  StrategyBuilderDividendHistory,
+  StrategyBuilderDividendImportRequest,
+  StrategyBuilderDividendImportResult,
+  StrategyBuilderDividendSummary,
   StrategyBuilderExample,
   StrategyBuilderSaveRequest,
   StrategyBuilderSaveResponse,
   StrategyBuilderSavedDefinition,
+  StrategyBuilderSweepRequest,
+  StrategyBuilderSweepResponse,
   StrategyBuilderValidation,
+  StrategyBuilderWalkForwardRequest,
+  StrategyBuilderWalkForwardResponse,
   StrategyDefinition
 } from "@/types";
 import { isApiError } from "@/lib/api-errors";
-import { STRATEGY_BUILDER_API_ENDPOINTS, strategyBuilderDefinitionEndpoint } from "@/lib/workstation-endpoints";
-import { deleteJson, getJson, postJson, type ApiRequestOptions } from "@/lib/api/http-client";
+import {
+  STRATEGY_BUILDER_API_ENDPOINTS,
+  strategyBuilderDefinitionEndpoint,
+  strategyBuilderDividendsEndpoint
+} from "@/lib/workstation-endpoints";
+import { deleteJson, getJson, postJson, putJson, type ApiRequestOptions } from "@/lib/api/http-client";
 
 export function getStrategyBuilderCatalog(options: ApiRequestOptions = {}) {
   return getJson<StrategyBuilderCatalog>(STRATEGY_BUILDER_API_ENDPOINTS.catalog, options);
@@ -54,28 +68,102 @@ export async function deleteStrategyBuilderDefinition(definitionId: string, revi
  * run did not happen (definition not runnable, no stored bars, ...); that body is returned, not
  * thrown, so the caller renders its `validation` and `error`. Any other failure rejects.
  */
-export async function runStrategyBuilderBacktest(
+export function runStrategyBuilderBacktest(
   request: StrategyBuilderBacktestRequest,
   options: ApiRequestOptions = {}
 ): Promise<StrategyBuilderBacktestResponse> {
+  return postRun<StrategyBuilderBacktestResponse>(STRATEGY_BUILDER_API_ENDPOINTS.runBacktest, request, options);
+}
+
+/** The response body of a backtest the service declined to run, or null for any other failure. */
+export function readStrategyBuilderBacktestRefusal(error: unknown): StrategyBuilderBacktestResponse | null {
+  return readRunRefusal<StrategyBuilderBacktestResponse>(error);
+}
+
+/**
+ * Research studies rerun the posted backtest many times in memory. Like a single backtest, a
+ * study the service declined (400 in the ordinary response shape, with `error` and `validation`)
+ * is returned, not thrown; any other failure rejects.
+ */
+export function runStrategyBuilderSweep(
+  request: StrategyBuilderSweepRequest,
+  options: ApiRequestOptions = {}
+): Promise<StrategyBuilderSweepResponse> {
+  return postRun<StrategyBuilderSweepResponse>(STRATEGY_BUILDER_API_ENDPOINTS.sweep, request, options);
+}
+
+export function runStrategyBuilderWalkForward(
+  request: StrategyBuilderWalkForwardRequest,
+  options: ApiRequestOptions = {}
+): Promise<StrategyBuilderWalkForwardResponse> {
+  return postRun<StrategyBuilderWalkForwardResponse>(STRATEGY_BUILDER_API_ENDPOINTS.walkForward, request, options);
+}
+
+export function runStrategyBuilderCostSensitivity(
+  request: StrategyBuilderCostSensitivityRequest,
+  options: ApiRequestOptions = {}
+): Promise<StrategyBuilderCostSensitivityResponse> {
+  return postRun<StrategyBuilderCostSensitivityResponse>(STRATEGY_BUILDER_API_ENDPOINTS.costSensitivity, request, options);
+}
+
+export function getStrategyBuilderDividends(options: ApiRequestOptions = {}) {
+  return getJson<StrategyBuilderDividendSummary[]>(STRATEGY_BUILDER_API_ENDPOINTS.dividends, options);
+}
+
+/** Rejects with a 404 `ApiError` when no history is recorded for the symbol. */
+export function getStrategyBuilderDividendHistory(symbol: string, options: ApiRequestOptions = {}) {
+  return getJson<StrategyBuilderDividendHistory>(strategyBuilderDividendsEndpoint(symbol), options);
+}
+
+/**
+ * Replaces a symbol's dividend history. A refused import (400 carrying `errors`) is returned, not
+ * thrown, so the caller can list every problem; any other failure rejects.
+ */
+export async function importStrategyBuilderDividends(
+  symbol: string,
+  request: StrategyBuilderDividendImportRequest,
+  options: ApiRequestOptions = {}
+): Promise<StrategyBuilderDividendImportResult> {
   try {
-    return await postJson<StrategyBuilderBacktestResponse>(STRATEGY_BUILDER_API_ENDPOINTS.runBacktest, request, options);
+    return await putJson<StrategyBuilderDividendImportResult>(strategyBuilderDividendsEndpoint(symbol), request, options);
   } catch (error) {
-    const refused = readStrategyBuilderBacktestRefusal(error);
+    const refused = readStrategyBuilderDividendImportRefusal(error);
     if (refused) return refused;
     throw error;
   }
 }
 
-/** The response body of a backtest the service declined to run, or null for any other failure. */
-export function readStrategyBuilderBacktestRefusal(error: unknown): StrategyBuilderBacktestResponse | null {
+/** The body of an import the service refused, or null for any other failure. */
+export function readStrategyBuilderDividendImportRefusal(error: unknown): StrategyBuilderDividendImportResult | null {
+  if (!isApiError(error) || error.status !== 400) return null;
+  const body = parseObject(error.responseBody);
+  if (!body || !Array.isArray(body.errors)) return null;
+  return { history: null, errors: body.errors.filter((entry): entry is string => typeof entry === "string") };
+}
+
+export async function deleteStrategyBuilderDividends(symbol: string, options: ApiRequestOptions = {}) {
+  await deleteJson<null>(strategyBuilderDividendsEndpoint(symbol), options);
+}
+
+async function postRun<T>(path: string, request: unknown, options: ApiRequestOptions): Promise<T> {
+  try {
+    return await postJson<T>(path, request, options);
+  } catch (error) {
+    const refused = readRunRefusal<T>(error);
+    if (refused) return refused;
+    throw error;
+  }
+}
+
+/** A 400 whose body carries a `validation` is a run or study the service declined, in its ordinary shape. */
+function readRunRefusal<T>(error: unknown): T | null {
   if (!isApiError(error) || error.status !== 400) return null;
   const body = parseObject(error.responseBody);
   const validation = body?.validation;
   if (!isRecord(validation) || typeof validation.isRunnable !== "boolean" || !Array.isArray(validation.diagnostics)) {
     return null;
   }
-  return body as unknown as StrategyBuilderBacktestResponse;
+  return body as unknown as T;
 }
 
 export interface StrategyBuilderSaveConflict {
