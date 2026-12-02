@@ -15,6 +15,7 @@ public sealed class SystemHealthChecker : IDisposable
     private readonly SystemHealthConfig _config;
     private readonly Timer _checkTimer;
     private readonly List<string> _monitoredPaths = new();
+    private readonly object _sampleGate = new();
     private SystemHealthSnapshot _lastSnapshot;
     private volatile bool _isDisposed;
 
@@ -42,16 +43,37 @@ public sealed class SystemHealthChecker : IDisposable
     /// </summary>
     public void AddMonitoredPath(string path)
     {
-        if (!string.IsNullOrEmpty(path) && Directory.Exists(path))
+        if (string.IsNullOrEmpty(path) || !Directory.Exists(path))
+            return;
+
+        lock (_monitoredPaths)
         {
-            lock (_monitoredPaths)
-            {
-                if (!_monitoredPaths.Contains(path))
-                {
-                    _monitoredPaths.Add(path);
-                    _log.Debug("Added disk space monitoring for path: {Path}", path);
-                }
-            }
+            if (_monitoredPaths.Contains(path))
+                return;
+
+            _monitoredPaths.Add(path);
+        }
+
+        _log.Debug("Added disk space monitoring for path: {Path}", path);
+
+        // The first sample runs on the timer as soon as the checker is constructed, which can be
+        // before callers register their paths. Sample again now so a new path is in the snapshot
+        // straight away rather than one CheckIntervalSeconds later.
+        RequestImmediateSample();
+    }
+
+    private void RequestImmediateSample()
+    {
+        if (_isDisposed)
+            return;
+
+        try
+        {
+            _checkTimer.Change(TimeSpan.Zero, TimeSpan.FromSeconds(_config.CheckIntervalSeconds));
+        }
+        catch (ObjectDisposedException)
+        {
+            // Disposed concurrently; there is no snapshot left to refresh.
         }
     }
 
@@ -231,6 +253,19 @@ public sealed class SystemHealthChecker : IDisposable
     }
 
     private void CheckHealth(object? state)
+    {
+        if (_isDisposed)
+            return;
+
+        // Timer callbacks can overlap. Serialize them so a sample that read the monitored paths
+        // before AddMonitoredPath cannot publish after, and overwrite, the sample that follows it.
+        lock (_sampleGate)
+        {
+            CheckHealthCore();
+        }
+    }
+
+    private void CheckHealthCore()
     {
         if (_isDisposed)
             return;

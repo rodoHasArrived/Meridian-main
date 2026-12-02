@@ -45,6 +45,31 @@ public sealed class SystemHealthCheckerTests
     }
 
     [Fact]
+    public async Task AddMonitoredPath_AfterTheFirstSample_IsInTheSnapshotWithoutWaitingForTheNextInterval()
+    {
+        // The first sample is taken on the timer as soon as the checker is constructed, which can be
+        // before the host registers its data root. A path added after that sample must still reach
+        // the snapshot promptly, not one full CheckIntervalSeconds later.
+        using var checker = new SystemHealthChecker(new SystemHealthConfig
+        {
+            CheckIntervalSeconds = 3600,
+            WarningDiskSpaceGb = 0,
+            CriticalDiskSpaceGb = 0
+        });
+        (await WaitForSnapshotAsync(checker, static snapshot => snapshot.Timestamp != default))
+            .DiskInfo.Should().BeEmpty("no path was registered when the first sample was taken");
+        var path = Path.GetTempPath();
+
+        checker.AddMonitoredPath(path);
+
+        var snapshot = await WaitForSnapshotAsync(
+            checker,
+            snapshot => snapshot.DiskInfo.Any(disk => string.Equals(disk.Path, path, StringComparison.Ordinal)));
+        snapshot.DiskInfo.Should().Contain(disk => string.Equals(disk.Path, path, StringComparison.Ordinal),
+            "adding a monitored path takes a fresh sample instead of waiting an hour for the next tick");
+    }
+
+    [Fact]
     public void GetCurrentWarnings_ShouldClassifyCriticalMemoryThresholds()
     {
         using var checker = new SystemHealthChecker(new SystemHealthConfig
@@ -60,5 +85,20 @@ public sealed class SystemHealthCheckerTests
             warning.Category == HealthWarningCategory.Memory &&
             warning.Severity == HealthWarningSeverity.Critical);
         checker.GetOverallStatus().Should().Be(SystemHealthStatus.Critical);
+    }
+
+    private static async Task<SystemHealthSnapshot> WaitForSnapshotAsync(
+        SystemHealthChecker checker,
+        Func<SystemHealthSnapshot, bool> predicate)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        var snapshot = checker.GetSnapshot();
+        while (!predicate(snapshot) && DateTime.UtcNow < deadline)
+        {
+            await Task.Delay(20);
+            snapshot = checker.GetSnapshot();
+        }
+
+        return snapshot;
     }
 }
