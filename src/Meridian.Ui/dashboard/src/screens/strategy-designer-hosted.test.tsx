@@ -8,9 +8,11 @@ import {
   runStrategyDesignerBacktest,
   saveStrategyDesignerDraft
 } from "@/lib/api";
+import { getCostAndFillPresetCatalog } from "@/lib/api/cost-and-fill-presets.api";
 import type { StrategyDesignRunBacktestResponse } from "@/types";
+import type { CostAndFillPresetCatalog } from "@/types/cost-and-fill-presets";
 import type { StrategyBuilderDocument } from "./strategy-designer-screen.view-model";
-import { toStrategyDesignDocument, useHostedDesigner } from "./strategy-designer-hosted";
+import { designerHostDefaultPresetLabel, toStrategyDesignDocument, useHostedDesigner } from "./strategy-designer-hosted";
 
 vi.mock("@/lib/api", () => ({
   getStrategyDesignerDraft: vi.fn(),
@@ -20,6 +22,32 @@ vi.mock("@/lib/api", () => ({
   runStrategyDesignerBacktest: vi.fn(),
   saveStrategyDesignerDraft: vi.fn()
 }));
+
+vi.mock("@/lib/api/cost-and-fill-presets.api", () => ({
+  getCostAndFillPresetCatalog: vi.fn()
+}));
+
+const presetSettings = {
+  commissionKind: "PerShare", commissionRate: 0.005, commissionMinimum: 1, commissionMaximum: null,
+  slippageBasisPoints: 5, marketImpactCoefficient: 0.1, maxParticipationRate: 0,
+  fillTiming: "NextBar", fillConservatism: "Conservative"
+};
+
+function presetCatalog(): CostAndFillPresetCatalog {
+  const version = (number: number, slippage: number) => ({
+    version: number, settings: { ...presetSettings, slippageBasisPoints: slippage },
+    changedBy: "controller", changedAtUtc: "2026-12-01T09:00:00Z", reason: "Seed"
+  });
+  return {
+    defaultPresetId: "default-us-equities",
+    presets: [
+      { presetId: "default-us-equities", name: "Default US equities", isDefault: true, isBuiltIn: true,
+        current: version(2, 8), history: [version(2, 8), version(1, 5)] },
+      { presetId: "high-friction", name: "High friction", isDefault: false, isBuiltIn: false,
+        current: version(1, 25), history: [version(1, 25)] }
+    ]
+  };
+}
 
 const accountA = "10000000-0000-0000-0000-000000000001";
 const accountB = "20000000-0000-0000-0000-000000000002";
@@ -76,6 +104,45 @@ beforeEach(() => {
   vi.mocked(getStrategyDesignerDrafts).mockResolvedValue([]);
   vi.mocked(getStrategyDesignerTemplates).mockResolvedValue([]);
   vi.mocked(listEvidenceVaultDocuments).mockResolvedValue([]);
+  vi.mocked(getCostAndFillPresetCatalog).mockResolvedValue(presetCatalog());
+});
+
+describe("useHostedDesigner cost and fill preset", () => {
+  it("leaves the preset to the host default unless the operator picks one", async () => {
+    vi.mocked(runStrategyDesignerBacktest).mockResolvedValue(outcome());
+    const hook = mount();
+    await waitFor(() => expect(hook.result.current.costPresets?.presets).toHaveLength(2));
+
+    await act(async () => { hook.result.current.runBacktest(); });
+
+    expect(runStrategyDesignerBacktest).toHaveBeenLastCalledWith(expect.objectContaining({ costPresetId: null }));
+  });
+
+  it("sends the chosen preset with the run", async () => {
+    vi.mocked(runStrategyDesignerBacktest).mockResolvedValue(outcome());
+    const hook = mount();
+    act(() => { hook.result.current.setCostPresetId("high-friction"); });
+
+    await act(async () => { hook.result.current.runBacktest(); });
+
+    expect(runStrategyDesignerBacktest).toHaveBeenLastCalledWith(expect.objectContaining({ costPresetId: "high-friction" }));
+  });
+
+  it("withholds earlier proof once the operator picks a different preset", async () => {
+    vi.mocked(runStrategyDesignerBacktest).mockResolvedValue(outcome());
+    const hook = mount();
+    await act(async () => { hook.result.current.runBacktest(); });
+    expect(hook.result.current.run).not.toBeNull();
+
+    act(() => { hook.result.current.setCostPresetId("high-friction"); });
+
+    expect(hook.result.current.run).toBeNull();
+  });
+
+  it("names the host default preset and version in the picker", () => {
+    expect(designerHostDefaultPresetLabel(presetCatalog())).toBe("Host default: Default US equities (version 2)");
+    expect(designerHostDefaultPresetLabel(null)).toBe("Host default preset");
+  });
 });
 
 describe("useHostedDesigner submitted proof scope", () => {

@@ -34,15 +34,24 @@ function formatBasisPoints(value: number): string {
   return `${plain.format(value)} bps`;
 }
 
-function formatCommission(assumptions: StrategyRunExecutionAssumptions): string {
-  const { commissionKind, commissionRate, commissionMinimum, commissionMaximum } = assumptions;
+/** Commission settings shared by run assumptions and cost and fill presets. */
+export interface CommissionSettings {
+  commissionKind: string;
+  commissionRate: number;
+  commissionMinimum: number;
+  commissionMaximum?: number | null;
+}
+
+/** "$0.005 per share, $1.00 minimum", "2 bps of notional, $1.00 minimum", or "None". */
+export function formatCommission(settings: CommissionSettings): string {
+  const { commissionKind, commissionRate, commissionMinimum, commissionMaximum } = settings;
   switch (commissionKind) {
     case "Free":
       return "None";
     case "Percentage":
       return `${formatBasisPoints(commissionRate)} of notional, ${usd.format(commissionMinimum)} minimum`;
     case "PerShare": {
-      const cap = commissionMaximum === null ? "" : `, ${usd.format(commissionMaximum)} maximum`;
+      const cap = commissionMaximum == null ? "" : `, ${usd.format(commissionMaximum)} maximum`;
       return `${usd.format(commissionRate)} per share, ${usd.format(commissionMinimum)} minimum${cap}`;
     }
     default:
@@ -50,7 +59,7 @@ function formatCommission(assumptions: StrategyRunExecutionAssumptions): string 
   }
 }
 
-function formatParticipation(rate: number): string {
+export function formatParticipation(rate: number): string {
   return rate > 0 ? `Up to ${plain.format(rate * 100)}% of each bar's volume` : "No volume cap";
 }
 
@@ -129,6 +138,11 @@ function RunExecutionAssumptionsPanelComponent({
           ? "Read from the backtest request kept with this run's result; the run did not store its own copy."
           : "Cost and fill settings recorded when this run was created."}
       </p>
+      {assumptions.costPreset ? (
+        <p className="mt-2 text-xs text-muted-foreground" data-testid="run-assumption-preset">
+          Preset: <span className="font-medium text-foreground">{assumptions.costPreset.name}</span> (version {assumptions.costPreset.version})
+        </p>
+      ) : null}
       <dl className="mt-3 grid gap-2">
         {buildExecutionAssumptionRows(assumptions).map((row) => (
           <div

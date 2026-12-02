@@ -117,6 +117,24 @@ configuration. After an amendment, approve a `LoanInterest` profile revision tha
 legal version before accruing the affected days; the days on each side of the amendment then use
 their own rate.
 
+### Amending or renewing an agreement (ADR-036)
+
+1. In the obligation monitor, choose **Start amendment** on an expiring or expired-exposure finding.
+   It opens the amendment draft pre-filled from the current approved version. Nothing is saved until
+   you save it, and the draft still needs independent legal review.
+2. While a proposal is open, the monitor shows an advisory *amendment pending* finding. Use
+   **Changed fields** on the proposal to review exactly what differs from its base version.
+3. After legal approval, use **Draft re-pinned profile revisions** on the agreement. It drafts a
+   successor revision, pinned to the approved version, for every accounting profile of the agreement.
+   Profiles with a submitted or open draft revision, or that are retired, are skipped with the reason.
+   Each draft still needs its own accounting review before accruals can use it.
+4. Until those drafts are approved, the monitor reports a *profile coverage gap* for the days accruals
+   would refuse. The gap clears once an approved revision pinned to the version in force covers them.
+
+Desktop offers the same steps in the agreements workspace: **Start amendment from selected
+finding**, **Show changed fields of the pending proposal** and **Draft re-pinned profile
+revisions**. A renewal with the same parties is an amendment; new parties need a new agreement.
+
 Floating-rate loans use reviewed rate fixings. Propose a fixing for the index and observation date
 with `POST /api/ledger/intercompany/rate-fixings`; someone else approves it. A correction is a new
 approved value, never an edit. Each accrual period uses exactly the approved fixing observed the
@@ -187,7 +205,10 @@ and transaction pin; do not use revocation to relink an assertion. The active pr
 the retracted assertion, and its immutable history remains available.
 
 Evaluate obligation advisories for the selected book/fund and as-of date. The default expiry horizon
-is 30 calendar days. Inspect expiry, coverage, lifecycle and guarantee findings and their source
+is the tenant's reviewed default, or 30 calendar days when none is active; a horizon you enter for
+one evaluation still wins. To change the default, propose it with a reason under **Tenant default
+expiry horizon**; it applies only after a different operator approves it, and approval supersedes
+the previous default. Inspect expiry, coverage, lifecycle and guarantee findings and their source
 versions; refresh stale results and investigate unavailable authority. These advisory findings do
 not change close-readiness blockers or posting eligibility. Existing blocking balance-schedule
 requirements, controlled-close rules and any active confirmation close policy remain authoritative.

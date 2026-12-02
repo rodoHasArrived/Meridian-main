@@ -43,7 +43,7 @@ public static class IntercompanyObligationEndpoints
                 if (reportAccess is null)
                     return EndpointHelpers.Forbidden();
                 var observation = await service.EvaluateAsync(new(scope.TenantId!, scope.Actor!), scope.CompanyId,
-                    new(book.FundProfileId, bookId, asOf, expiryHorizonDays ?? 30, entityId), http.RequestAborted);
+                    new(book.FundProfileId, bookId, asOf, await IntercompanyAmendmentEndpoints.HorizonAsync(http, scope.TenantId!, expiryHorizonDays), entityId), http.RequestAborted);
                 return Results.Json(observation, monitorContext.IntercompanyObligationMonitorDto);
             }
             catch (UnauthorizedAccessException) { return EndpointHelpers.Forbidden(); }

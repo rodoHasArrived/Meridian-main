@@ -1199,7 +1199,8 @@
         "/api/workstation/strategy",
         "/api/workstation/strategy/designer/templates",
         "/api/workstation/strategy/designer/field-catalog",
-        "/api/workstation/strategy/designer/drafts"
+        "/api/workstation/strategy/designer/drafts",
+        "/api/strategies/cost-and-fill-presets"
       ],
       "waitForTexts": [
         "Strategy Builder Workbench",
@@ -1761,6 +1762,31 @@
         "Provider Connection Center",
         "Advanced integration and runtime evidence are isolated on this route.",
         "Back to provider overview"
+      ]
+    },
+    {
+      "id": "W07K",
+      "name": "web-settings-backtest-costs",
+      "path": "/settings/backtest-costs",
+      "docLabel": "Settings — Backtest Costs",
+      "waitForText": "Backtest costs",
+      "requiredApiRoutes": [
+        "/api/workstation/session",
+        "/api/status",
+        "/api/workstation/workflows",
+        "/api/workstation/workflows/presets",
+        "/api/workstation/settings/feature-capabilities",
+        "/api/providers/connections",
+        "/api/provider-routing/connections",
+        "/api/provider-routing/bindings",
+        "/api/provider-routing/trust-snapshots",
+        "/api/brokerage-connections/alpaca/status",
+        "/api/strategies/cost-and-fill-presets"
+      ],
+      "waitForTexts": [
+        "Cost and fill presets",
+        "Default US equities",
+        "Version history"
       ]
     },
     {

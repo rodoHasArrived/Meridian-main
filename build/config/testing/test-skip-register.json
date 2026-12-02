@@ -34,7 +34,7 @@
       "owner": "Execution",
       "category": "environment-gated",
       "tracking": "docs/testing/alpaca-paper-portfolio-sandbox.md",
-      "review_by": "2026-12-01"
+      "review_by": "2027-03-01"
     },
     {
       "path": "tests/Meridian.Tests/Integration/AlpacaPaperSandboxSupport.cs",
@@ -43,7 +43,7 @@
       "owner": "Execution",
       "category": "environment-gated",
       "tracking": "docs/testing/alpaca-paper-portfolio-sandbox.md",
-      "review_by": "2026-12-01"
+      "review_by": "2027-03-01"
     },
     {
       "path": "tests/Meridian.Tests/Integration/AlpacaPaperSandboxTests.cs",
@@ -52,7 +52,7 @@
       "owner": "Execution",
       "category": "environment-gated",
       "tracking": "docs/testing/alpaca-paper-portfolio-sandbox.md",
-      "review_by": "2026-12-01"
+      "review_by": "2027-03-01"
     },
     {
       "path": "tests/Meridian.Tests/Integration/AlpacaOptionsMarketDataSandboxTests.cs",
@@ -61,7 +61,7 @@
       "owner": "Data Confidence and Validation",
       "category": "environment-gated",
       "tracking": "docs/testing/alpaca-paper-portfolio-sandbox.md",
-      "review_by": "2026-12-01"
+      "review_by": "2027-03-01"
     },
     {
       "path": "tests/Meridian.Tests/AssetOperations/AssetOperationsMigrationRunnerTests.cs",

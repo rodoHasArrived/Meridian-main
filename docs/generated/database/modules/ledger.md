@@ -2,9 +2,9 @@
 
 # `ledger` schema
 
-- Relations: 74
-- Functions/procedures: 40
-- Triggers: 84
+- Relations: 75
+- Functions/procedures: 41
+- Triggers: 86
 - Row-level security policies: 0
 
 The SQL migrations and the PostgreSQL catalog are authoritative. Object identifiers and hashes are normalized for review.
@@ -411,6 +411,16 @@ erDiagram
         uuid target_book_id PK
         uuid target_journal_id PK
         uuid proposal_id FK
+        timestamp_with_time_zone recorded_at
+    }
+    ledger_intercompany_obligation_horizon_settings {
+        uuid setting_id PK
+        bigint version PK
+        text tenant_id
+        text company_id
+        integer expiry_horizon_days
+        text status
+        jsonb payload
         timestamp_with_time_zone recorded_at
     }
     ledger_intercompany_proposal_links {
@@ -1046,6 +1056,7 @@ erDiagram
 | `intercompany_balance_confirmations` | table | 10 | `confirmation_id`, `version` | 0 | 6 | - |
 | `intercompany_confirmation_close_policies` | table | 8 | `policy_id`, `version` | 0 | 3 | - |
 | `intercompany_counterpart_reservations` | table | 5 | `tenant_id`, `target_book_id`, `target_journal_id` | 1 | 1 | - |
+| `intercompany_obligation_horizon_settings` | table | 8 | `setting_id`, `version` | 0 | 3 | - |
 | `intercompany_proposal_links` | table | 10 | `tenant_id`, `request_id` | 1 | 1 | - |
 | `intercompany_proposal_retries` | table | 6 | `tenant_id`, `request_id` | 1 | 1 | - |
 | `intercompany_proposals` | table | 15 | `proposal_id` | 2 | 4 | - |
