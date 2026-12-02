@@ -115,6 +115,14 @@ by the existing authority fingerprint check.
 
 `PaperSessionPersistenceService.GetSessionFillHistory` exposes cloned retained execution reports for order investigation without rebuilding portfolio/ledger views. `GetSessionFinancingCharges` returns the session's retained financing charges (`null` for a session that is not loaded, an empty list for none); a strategy run that owns its session reports them as its measured financing. Consumers initialize retained sessions before reading and keep canonical report identity, source event time, cumulative-versus-last quantity and price basis explicit; completed-order workspace summaries are not individual fills.
 
+Paper fills are charged by `PaperTradingCostModel` (policy `paper-cost/1`) from the host's
+`PaperTrading:Costs` options. A new session records that policy as `CostModelVersion` and the
+resolved rates as `CostRates` (`PaperCostRates`: commission kind, rate, minimum and maximum, per-order
+and basis-point fees, slippage) in `session.json`, and `PaperSessionSummaryDto.CostRates` returns
+them. A session keeps the rates it was created with after the host's configuration changes, so its
+costs stay explainable; sessions saved before rates were recorded load with `CostRates = null`
+(unknown), never with today's configuration.
+
 Failed execution probes use bounded, single-line diagnostic fields, including provider error text.
 The original symbol remains authoritative for probing and order validation, and a failed probe
 still refuses the order.
