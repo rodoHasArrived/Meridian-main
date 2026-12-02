@@ -453,6 +453,12 @@ public sealed partial class AccountingConfigurationService : IAccountingConfigur
             return workspace;
         }
 
+        // Maker-checker: whoever authored or saved this version cannot approve its promotion.
+        if (!PromotionApproverSeparationFor(existingRule, actor).CanApprove)
+        {
+            throw new UnauthorizedAccessException(SelfPromotionApprovalRefusal);
+        }
+
         var promotionTestCases = GetSavedRegressionTestsForRuleVersion(workspace.RuleTestCases, existingRule);
         if (promotionTestCases.Count == 0)
         {
@@ -483,10 +489,12 @@ public sealed partial class AccountingConfigurationService : IAccountingConfigur
         }
 
         var now = DateTimeOffset.UtcNow;
+        // The requester is the retained author of the version, never a value the client supplies.
+        var requestingVersion = CurrentRuleVersion(existingRule);
         var approval = new RulePromotionApprovalDto(
             approvalId,
-            NormalizeOptional(request.RequestedBy) ?? existingRule.PromotionApproval?.RequestedBy ?? actor,
-            request.RequestedAtUtc ?? existingRule.PromotionApproval?.RequestedAtUtc ?? now,
+            requestingVersion?.CreatedBy ?? existingRule.PromotionApproval?.RequestedBy ?? "Not recorded",
+            requestingVersion?.CreatedAtUtc ?? existingRule.PromotionApproval?.RequestedAtUtc ?? now,
             ManualJournalEntryStatusDto.Approved,
             ApprovedBy: actor,
             ApprovedAtUtc: now,

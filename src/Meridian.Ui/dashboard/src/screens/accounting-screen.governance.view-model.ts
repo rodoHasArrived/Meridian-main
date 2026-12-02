@@ -93,6 +93,7 @@ import type {
   GeneratedPostingLine,
 } from "@/types";
 import { formatCount as formatCountValue, formatCurrencyAmount, sharedCurrency, VALUE_STATE_LABELS } from "@/lib/format";
+import { buildRulePromotionReceipt, rulePromotionSeparationReason, validateRulePromotionNotes } from "./accounting-screen.rule-promotion-review";
 
 const PRODUCTION_CERTIFICATION_RETAINED_EVIDENCE_REQUIRED = "Retained evidence is required before saving production certification controls.";
 interface AccountingTenantAdministrationProfileDraft {
@@ -1901,29 +1902,31 @@ export function useAccountingConfigurationViewModel(
     }
   }, [archiveRuleBusy, selectedRuleId, services, workspace]);
 
-  const approveRulePromotion = useCallback(async () => {
+  const approveRulePromotion = useCallback(async (notes: string): Promise<boolean> => {
     const activeRules = workspace?.postingRules.filter((item) => !item.isArchived) ?? [];
     const rule = activeRules.find((item) => item.ruleId === selectedRuleId) ?? activeRules[0] ?? null;
     if (approveRulePromotionBusy) {
-      return;
+      return false;
     }
 
     if (!workspace) {
       setApproveRulePromotionError({ summary: "Load accounting configuration before approving rule promotion.", details: [] });
-      return;
+      return false;
     }
 
     if (!rule) {
       setApproveRulePromotionError({ summary: "Select an active posting rule before approving promotion.", details: [] });
-      return;
+      return false;
     }
 
     const studioRule = workspace.rulesStudio?.rules.find((item) => item.ruleId === rule.ruleId) ?? null;
     if (studioRule?.isPromotionApproved === true || isApprovedRulePromotion(rule.promotionApproval)) {
       setApproveRulePromotionError({ summary: "Selected posting rule already has an approved promotion.", details: [] });
-      return;
+      return false;
     }
 
+    const notesProblem = validateRulePromotionNotes(notes);
+    if (notesProblem) { setApproveRulePromotionError({ summary: notesProblem, details: [] }); return false; }
     const evidenceLink = `browser://accounting/rules-studio/promotion-review/${rule.ruleId}/${rule.ruleVersion}`;
     setApproveRulePromotionBusy(true);
     setApproveRulePromotionError(null);
@@ -1935,17 +1938,17 @@ export function useAccountingConfigurationViewModel(
         ruleVersion: rule.ruleVersion,
         actor: "browser-accounting-operator",
         approvalId: `browser-approval-${rule.ruleId}-${rule.ruleVersion}`,
-        notes: `Approved ${rule.displayName} ${rule.ruleVersion} from Accounting Rules Studio.`,
+        notes: notes.trim(),
         evidenceLinks: [evidenceLink],
-        requestedBy: rule.promotionApproval?.requestedBy ?? "browser-accounting-operator",
-        requestedAtUtc: rule.promotionApproval?.requestedAtUtc ?? new Date().toISOString(),
         correlationId: `browser-accounting-rule-promotion-${Date.now()}`
       });
       setWorkspace(next);
       setSelectedRuleId(rule.ruleId);
       setApprovedRulePromotionId(rule.ruleId);
+      return true;
     } catch (err) {
       setApproveRulePromotionError(describeApiError(err, "Posting rule promotion approval failed."));
+      return false;
     } finally {
       setApproveRulePromotionBusy(false);
     }
@@ -2196,7 +2199,7 @@ export function useAccountingConfigurationViewModel(
           ? "Select an active posting rule before approving promotion."
           : selectedStudioRule?.isPromotionApproved === true || isApprovedRulePromotion(selectedPostingRule.promotionApproval)
             ? "Selected posting rule already has an approved promotion."
-            : null;
+            : rulePromotionSeparationReason(selectedStudioRule);
     const previewDisabledReason = loading
       ? "Accounting configuration is still loading."
       : !workspace
@@ -2617,6 +2620,8 @@ export function useAccountingConfigurationViewModel(
         ? `Approved promotion for ${selectedPostingRule.displayName}.`
         : null),
       approveRulePromotionBusy,
+      approveRulePromotionRequestedBy: selectedStudioRule?.promotionRequestedBy ?? null,
+      approveRulePromotionReceipt: approvedRulePromotionId && selectedPostingRule?.ruleId === approvedRulePromotionId ? buildRulePromotionReceipt(selectedPostingRule) : null,
       canApproveRulePromotion: approveRulePromotionDisabledReason === null && !approveRulePromotionBusy,
       approveRulePromotion,
       ruleTestCases,
@@ -4273,6 +4278,7 @@ function buildAccountingRulesStudioRuleViewModel(
 
   return {
     id: rule.ruleId,
+    ruleVersion: rule.ruleVersion,
     title: rule.displayName,
     subtitle: `${rule.ruleVersion} | ${rule.description || "No description supplied."}`,
     eventLabel: rule.sourceEventType,

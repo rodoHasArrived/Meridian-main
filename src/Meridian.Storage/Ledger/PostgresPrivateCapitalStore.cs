@@ -53,7 +53,7 @@ public sealed class PostgresPrivateCapitalStore : IPrivateCapitalStore
         if (draft.Scope != scope || draft.CommitmentId != PrivateCapitalAuthorityRules.Id(draft.CommitmentId, nameof(draft.CommitmentId))
             || expectedRevision < 0 || draft.Revision != checked(expectedRevision + 1)
             || draft.ApprovalStatus != PrivateCapitalCommitmentApprovalStatus.Draft
-            || draft.ApprovedBy is not null || draft.ApprovedAtUtc is not null
+            || draft.ApprovedBy is not null || draft.ApprovedAtUtc is not null || draft.ApprovalRationale is not null
             || draft.CalledAmount != 0m || draft.FundedAmount != 0m)
             throw new ArgumentException("A new canonical, unapproved commitment revision is required.");
         await using var connection = await OpenAsync(ct).ConfigureAwait(false);
@@ -97,13 +97,14 @@ public sealed class PostgresPrivateCapitalStore : IPrivateCapitalStore
     }
 
     public async Task<PrivateCapitalCommitmentDto> ApproveCommitmentAsync(
-        PrivateCapitalScopeDto scope, string commitmentId, int revision, string actor, DateTimeOffset approvedAtUtc,
-        CancellationToken ct = default)
+        PrivateCapitalScopeDto scope, string commitmentId, int revision, string actor, string rationale,
+        DateTimeOffset approvedAtUtc, CancellationToken ct = default)
     {
         scope = PrivateCapitalAuthorityRules.NormalizeScope(scope);
         commitmentId = PrivateCapitalAuthorityRules.Id(commitmentId, nameof(commitmentId));
         if (revision < 1 || string.IsNullOrWhiteSpace(actor))
             throw new ArgumentException("An exact revision and authenticated review actor are required.");
+        rationale = PrivateCapitalAuthorityRules.ApprovalRationale(rationale);
         await using var connection = await OpenAsync(ct).ConfigureAwait(false);
         await using var transaction = await connection.BeginTransactionAsync(IsolationLevel.Serializable, ct).ConfigureAwait(false);
         await EnsureScopeAsync(connection, transaction, scope, ct).ConfigureAwait(false);
@@ -114,6 +115,7 @@ public sealed class PostgresPrivateCapitalStore : IPrivateCapitalStore
             ?? throw new InvalidOperationException("The commitment revision does not exist in this scope.");
         if (current.ApprovalStatus == PrivateCapitalCommitmentApprovalStatus.Approved)
             return current;
+        PrivateCapitalAuthorityRules.EnsureIndependentApprover(current, actor);
         if (revisions[0].Revision != revision)
             throw new InvalidOperationException("A superseded draft cannot become the current commitment authority.");
         PrivateCapitalAuthorityRules.ValidateCommitment(current);
@@ -132,7 +134,9 @@ public sealed class PostgresPrivateCapitalStore : IPrivateCapitalStore
         {
             ApprovalStatus = PrivateCapitalCommitmentApprovalStatus.Approved,
             ApprovedBy = actor.Trim(),
-            ApprovedAtUtc = approvedAtUtc
+            ApprovedAtUtc = approvedAtUtc,
+            ApprovalRationale = rationale,
+            ApproverSeparation = null
         };
         var approvalIssue = PrivateCapitalAuthorityRules.FindIssuanceTimelineViolation(commitmentId,
             revisions.Where(x => x.Revision != revision).Append(approved),
@@ -382,6 +386,8 @@ public sealed class PostgresPrivateCapitalStore : IPrivateCapitalStore
             ApprovalStatus = PrivateCapitalCommitmentApprovalStatus.Draft,
             ApprovedBy = null,
             ApprovedAtUtc = null,
+            ApprovalRationale = null,
+            ApproverSeparation = null,
             CreatedAtUtc = default,
             CalledAmount = 0m,
             FundedAmount = 0m

@@ -1,5 +1,5 @@
 {
-  "database_fingerprint": "6dfbd850e89cf085d696456fea6f4948473045c2dfe6667f3918df18926e3879",
+  "database_fingerprint": "51503cd6ad3fbadb57f1f76004425b77229df83618e126a5a84066e9c5782792",
   "dependencies": [
     {
       "fingerprint": "e279d558691afb7877ace3a75b68e4c7ff3a0f0cf4d2f09daa2c58690a98e75d",
@@ -37717,7 +37717,7 @@
       "object": "function:ledger.protect_operations_workflow_subject()"
     },
     {
-      "fingerprint": "6bc9cd1a91d16c35f8ea033855df575429c5db2829ab49dc337ea7480d68b34b",
+      "fingerprint": "ef3bd8918f95ddde43b7ca833bbdd850b64b1e32d9514d606cd0a3b3c892d1ee",
       "object": "function:ledger.protect_private_capital_authority()"
     },
     {
@@ -42245,7 +42245,7 @@
       "object": "schema:identity_access"
     },
     {
-      "fingerprint": "e51378683cb491c0003a59cae3d7c35b473c90f01d5c354ce4766cb5b886d1bf",
+      "fingerprint": "f583dc5d79305030c85c822c5cd7e16510db1b65f260b43dcfb66b86407674e4",
       "object": "schema:ledger"
     },
     {
@@ -95125,7 +95125,7 @@
       "enums": [],
       "exists": true,
       "extensions": [],
-      "fingerprint": "e51378683cb491c0003a59cae3d7c35b473c90f01d5c354ce4766cb5b886d1bf",
+      "fingerprint": "f583dc5d79305030c85c822c5cd7e16510db1b65f260b43dcfb66b86407674e4",
       "foreign_tables": [],
       "functions": [
         {
@@ -95671,8 +95671,8 @@
             }
           ],
           "comment": null,
-          "definition_hash": "4b9a3072016ecd60a6f778a7af47a8dbb6fb30201dabd75f1c5e01eb973503c5",
-          "fingerprint": "6bc9cd1a91d16c35f8ea033855df575429c5db2829ab49dc337ea7480d68b34b",
+          "definition_hash": "d9f443d6a111907cae92bc0473162a288c7f8f10336a974604380a789380ebb6",
+          "fingerprint": "ef3bd8918f95ddde43b7ca833bbdd850b64b1e32d9514d606cd0a3b3c892d1ee",
           "kind": "function",
           "language": "plpgsql",
           "name": "protect_private_capital_authority",

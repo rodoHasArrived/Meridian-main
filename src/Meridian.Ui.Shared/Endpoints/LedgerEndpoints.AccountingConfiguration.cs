@@ -33,7 +33,7 @@ public static partial class LedgerEndpoints
             var workspace = await service
                 .GetWorkspaceAsync(fundProfileId, ledgerBookId, context.RequestAborted, tenantContext.TenantId, tenantContext.CompanyId)
                 .ConfigureAwait(false);
-            return Results.Json(workspace, jsonOptions);
+            return Results.Json(WithPromotionApproverSeparation(workspace, context), jsonOptions);
         })
         .WithName("GetAccountingConfiguration").RequireAnyPermission(UserPermission.AdminMaintenance, UserPermission.ManageDirectLending, UserPermission.ManageLedgerReports)
         .RequireFundProfileTenantScope(UserPermission.AdminMaintenance, UserPermission.ManageDirectLending, UserPermission.ManageLedgerReports)
@@ -57,7 +57,7 @@ public static partial class LedgerEndpoints
             try
             {
                 var result = await service.UpsertChartNodeAsync(WithAccessContext(request, context), context.RequestAborted).ConfigureAwait(false);
-                return Results.Json(result, jsonOptions);
+                return Results.Json(WithPromotionApproverSeparation(result, context), jsonOptions);
             }
             catch (ArgumentException ex)
             {
@@ -88,7 +88,7 @@ public static partial class LedgerEndpoints
             try
             {
                 var result = await service.UpsertTemplateAsync(WithAccessContext(request, context), context.RequestAborted).ConfigureAwait(false);
-                return Results.Json(result, jsonOptions);
+                return Results.Json(WithPromotionApproverSeparation(result, context), jsonOptions);
             }
             catch (ArgumentException ex)
             {
@@ -119,7 +119,7 @@ public static partial class LedgerEndpoints
             try
             {
                 var result = await service.UpsertPostingRuleAsync(WithAccessContext(request, context), context.RequestAborted).ConfigureAwait(false);
-                return Results.Json(result, jsonOptions);
+                return Results.Json(WithPromotionApproverSeparation(result, context), jsonOptions);
             }
             catch (ArgumentException ex)
             {
@@ -150,7 +150,7 @@ public static partial class LedgerEndpoints
             try
             {
                 var result = await service.ApprovePostingRulePromotionAsync(WithAccessContext(request, context), context.RequestAborted).ConfigureAwait(false);
-                return Results.Json(result, jsonOptions);
+                return Results.Json(WithPromotionApproverSeparation(result, context), jsonOptions);
             }
             catch (ArgumentException ex)
             {
@@ -159,6 +159,10 @@ public static partial class LedgerEndpoints
             catch (InvalidOperationException ex)
             {
                 return Results.Conflict(new { error = ex.Message });
+            }
+            catch (UnauthorizedAccessException ex)
+            {
+                return Results.Json(new { error = ex.Message }, jsonOptions, statusCode: StatusCodes.Status403Forbidden);
             }
         })
         .WithName("ApproveAccountingConfigurationPostingRulePromotion").RequirePermission(UserPermission.AdminMaintenance)
@@ -186,7 +190,7 @@ public static partial class LedgerEndpoints
             try
             {
                 var result = await service.UpsertRuleTestCaseAsync(WithAccessContext(request, context), context.RequestAborted).ConfigureAwait(false);
-                return Results.Json(result, jsonOptions);
+                return Results.Json(WithPromotionApproverSeparation(result, context), jsonOptions);
             }
             catch (ArgumentException ex)
             {
@@ -657,7 +661,7 @@ public static partial class LedgerEndpoints
             try
             {
                 var result = await service.ActivateAsync(WithAccessContext(request, context), context.RequestAborted).ConfigureAwait(false);
-                return Results.Json(result, jsonOptions);
+                return Results.Json(WithPromotionApproverSeparation(result, context), jsonOptions);
             }
             catch (InvalidOperationException ex)
             {
@@ -751,6 +755,34 @@ public static partial class LedgerEndpoints
             CompanyId = tenantContext.CompanyId,
             ReportGroupPrincipalIds = EndpointAuthorization.ResolveReportGroupPrincipalIds(context)
         };
+    }
+
+    /// <summary>
+    /// Stamps each Rules Studio row with its requester and this caller's promotion approver-separation
+    /// result, from the rule approval enforces, so the browser states a refusal before the click.
+    /// </summary>
+    private static AccountingConfigurationWorkspaceDto WithPromotionApproverSeparation(
+        AccountingConfigurationWorkspaceDto workspace,
+        HttpContext context)
+    {
+        if (workspace.RulesStudio is not { } studio ||
+            !EndpointAuthorization.TryResolveActor(context, out var actor) ||
+            string.IsNullOrWhiteSpace(actor))
+        {
+            return workspace;
+        }
+
+        var rules = workspace.PostingRules.ToDictionary(rule => rule.RuleId, StringComparer.OrdinalIgnoreCase);
+        var rows = studio.Rules.Select(row => rules.TryGetValue(row.RuleId, out var rule)
+            ? row with
+            {
+                PromotionRequestedBy = AccountingConfigurationService.CurrentRuleVersion(rule)?.CreatedBy,
+                PromotionApproverSeparation = row.RequiresPromotionApproval && !row.IsPromotionApproved
+                    ? AccountingConfigurationService.PromotionApproverSeparationFor(rule, actor.Trim())
+                    : null
+            }
+            : row).ToArray();
+        return workspace with { RulesStudio = studio with { Rules = rows } };
     }
 
     private static UpsertPostingRuleRequest WithAccessContext(

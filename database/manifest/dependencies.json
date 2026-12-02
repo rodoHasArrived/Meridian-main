@@ -12460,6 +12460,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.PrivateCapitalApproverSeparationDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Ledger.PrivateCapitalBankObservationImportResultDto"
     },
     {
@@ -12791,6 +12797,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Ledger.RulePromotionApprovalDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.RulePromotionApproverSeparationDto"
     },
     {
       "kind": "contract-set-member",
@@ -20687,6 +20699,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.OperationsApprovalStateDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.OperationsApproverSeparationDto"
     },
     {
       "kind": "contract-set-member",
@@ -32032,6 +32050,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.PrivateCapitalApproverSeparationDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
       "target": "contract:Meridian.Contracts.Ledger.PrivateCapitalBankObservationImportResultDto"
     },
     {
@@ -32363,6 +32387,12 @@
       "label": "",
       "source": "contract-set:ledger-contracts",
       "target": "contract:Meridian.Contracts.Ledger.RulePromotionApprovalDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:ledger-contracts",
+      "target": "contract:Meridian.Contracts.Ledger.RulePromotionApproverSeparationDto"
     },
     {
       "kind": "contract-set-member",
@@ -46665,6 +46695,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.AccountingRulesStudioRuleRowDto",
+      "target": "contract:Meridian.Contracts.Ledger.RulePromotionApproverSeparationDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Ledger.ActivateAccountingConfigurationRequest",
       "target": "contract:Meridian.Contracts.Workstation.OperationsActionOriginDto"
     },
@@ -49619,6 +49655,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Ledger.PrivateCapitalCapitalAccountSubledgerEntryDto",
       "target": "contract:Meridian.Contracts.Ledger.ManualJournalEntryTypeDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Ledger.PrivateCapitalCommitmentDto",
+      "target": "contract:Meridian.Contracts.Ledger.PrivateCapitalApproverSeparationDto"
     },
     {
       "kind": "contract-reference",
@@ -57545,6 +57587,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.OperationsContinuityWorkflowDto",
       "target": "contract:Meridian.Contracts.Workstation.OperationsApprovalStateDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.OperationsContinuityWorkflowDto",
+      "target": "contract:Meridian.Contracts.Workstation.OperationsApproverSeparationDto"
     },
     {
       "kind": "contract-reference",
@@ -74810,7 +74858,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "a69e30337c1c491dfd85bec3211e771b826375b76750fae1d20bcab68fa65f92",
+  "fingerprint": "b60342881e022372cb34770016a0a7affb1092857383ca35cc0379204ccf383e",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -87321,6 +87369,12 @@
     },
     {
       "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.PrivateCapitalApproverSeparationDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.PrivateCapitalApproverSeparationDto"
+    },
+    {
+      "classification": "dto",
       "id": "contract:Meridian.Contracts.Ledger.PrivateCapitalBankObservationImportResultDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Ledger.PrivateCapitalBankObservationImportResultDto"
@@ -87654,6 +87708,12 @@
       "id": "contract:Meridian.Contracts.Ledger.RulePromotionApprovalDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Ledger.RulePromotionApprovalDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Ledger.RulePromotionApproverSeparationDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Ledger.RulePromotionApproverSeparationDto"
     },
     {
       "classification": "request",
@@ -95550,6 +95610,12 @@
       "id": "contract:Meridian.Contracts.Workstation.OperationsApprovalStateDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.OperationsApprovalStateDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.OperationsApproverSeparationDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.OperationsApproverSeparationDto"
     },
     {
       "classification": "dto",
@@ -110065,11 +110131,11 @@
     }
   ],
   "summary": {
-    "contract_references": 4557,
-    "contract_set_memberships": 6064,
-    "edges": 12428,
+    "contract_references": 4560,
+    "contract_set_memberships": 6069,
+    "edges": 12436,
     "foreign_keys": 225,
     "logical_references": 6,
-    "nodes": 6132
+    "nodes": 6135
   }
 }

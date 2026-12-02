@@ -2,7 +2,7 @@
 
 # `ledger-contracts` data objects - page 7 of 8
 
-Objects 481-560 of 588. References crossing pages remain available in the dependency manifest.
+Objects 481-560 of 590. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
@@ -393,6 +393,11 @@ classDiagram
     }
     class Meridian_Contracts_Ledger_PrivateCapitalActivityRoutes["PrivateCapitalActivityRoutes"] {
     }
+    class Meridian_Contracts_Ledger_PrivateCapitalApproverSeparationDto["PrivateCapitalApproverSeparationDto"] {
+        +string Approver
+        +bool CanApprove
+        +string? Reason
+    }
     class Meridian_Contracts_Ledger_PrivateCapitalBankObservationImportResultDto["PrivateCapitalBankObservationImportResultDto"] {
         +BankTransactionDto BankTransaction
         +string DocumentId
@@ -488,9 +493,11 @@ classDiagram
     class Meridian_Contracts_Ledger_PrivateCapitalCommitmentApprovalStatus["PrivateCapitalCommitmentApprovalStatus"] {
     }
     class Meridian_Contracts_Ledger_PrivateCapitalCommitmentDto["PrivateCapitalCommitmentDto"] {
+        +string? ApprovalRationale
         +PrivateCapitalCommitmentApprovalStatus ApprovalStatus
         +DateTimeOffset? ApprovedAtUtc
         +string? ApprovedBy
+        +PrivateCapitalApproverSeparationDto? ApproverSeparation
         +decimal CalledAmount
         +string CapitalAccountId
         +DateOnly CommitmentDate
@@ -498,8 +505,6 @@ classDiagram
         +DateTimeOffset CreatedAtUtc
         +string CreatedBy
         +DateOnly EffectiveFrom
-        +IReadOnlyList~string~ EvidenceLinks
-        +decimal FundedAmount
     }
     class Meridian_Contracts_Ledger_PrivateCapitalEvidenceCategoryDto["PrivateCapitalEvidenceCategoryDto"] {
         +string CategoryId
@@ -775,12 +780,6 @@ classDiagram
         +decimal RealizedGainLoss
         +string ReportId
     }
-    class Meridian_Contracts_Ledger_RefreshIntercompanyProposalRequest["RefreshIntercompanyProposalRequest"] {
-        +int ExpectedDraftVersion
-        +string PreviewFingerprint
-        +string Reason
-        +Guid RequestId
-    }
     Meridian_Contracts_Ledger_ManualJournalEntryWorkbenchDto --> Meridian_Contracts_Ledger_PrivateCapitalActivityProjectionDto
     Meridian_Contracts_Ledger_OperationalEventCommandContextDto --> Meridian_Contracts_Ledger_OperationalFinanceScopeDto
     Meridian_Contracts_Ledger_OperationalFinanceRecordTraceDto --> Meridian_Contracts_Ledger_ManualJournalEntryStatusDto
@@ -824,6 +823,7 @@ classDiagram
     Meridian_Contracts_Ledger_PrivateCapitalCapitalAccountSubledgerDto --> Meridian_Contracts_Ledger_PrivateCapitalReportOutputDto
     Meridian_Contracts_Ledger_PrivateCapitalCapitalAccountSubledgerEntryDto --> Meridian_Contracts_Ledger_ManualJournalEntryStatusDto
     Meridian_Contracts_Ledger_PrivateCapitalCapitalAccountSubledgerEntryDto --> Meridian_Contracts_Ledger_ManualJournalEntryTypeDto
+    Meridian_Contracts_Ledger_PrivateCapitalCommitmentDto --> Meridian_Contracts_Ledger_PrivateCapitalApproverSeparationDto
     Meridian_Contracts_Ledger_PrivateCapitalCommitmentDto --> Meridian_Contracts_Ledger_PrivateCapitalCommitmentApprovalStatus
     Meridian_Contracts_Ledger_PrivateCapitalCommitmentDto --> Meridian_Contracts_Ledger_PrivateCapitalScopeDto
     Meridian_Contracts_Ledger_PrivateCapitalFundEventCommandCenterDto --> Meridian_Contracts_Ledger_PrivateCapitalFundEventCommandCenterLaneDto

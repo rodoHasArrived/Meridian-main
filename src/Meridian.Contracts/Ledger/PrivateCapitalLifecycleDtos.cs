@@ -34,7 +34,14 @@ public sealed record PrivateCapitalCommitmentDto(
     string? ApprovedBy = null,
     DateTimeOffset? ApprovedAtUtc = null,
     decimal CalledAmount = 0m,
-    decimal FundedAmount = 0m)
+    decimal FundedAmount = 0m,
+    /// <summary>The approver's retained reason; null for an approval made before reasons were required.</summary>
+    string? ApprovalRationale = null,
+    /// <summary>
+    /// The calling operator's approver-separation result on a draft, stamped per request on the
+    /// workbench read from the rule approval enforces. Never written by the store.
+    /// </summary>
+    PrivateCapitalApproverSeparationDto? ApproverSeparation = null)
 {
     public decimal UncalledAmount => TotalCommitment - CalledAmount;
 }
@@ -134,7 +141,11 @@ public sealed record CreatePrivateCapitalCommitmentRequest(
     bool IsActive = true);
 
 /// <summary>Review the exact retained commitment revision.</summary>
-public sealed record ApprovePrivateCapitalCommitmentRequest(int Revision);
+/// <param name="Rationale">The approver's reason, retained with the approval; required.</param>
+public sealed record ApprovePrivateCapitalCommitmentRequest(int Revision, string? Rationale = null);
+
+/// <summary>Whether the calling operator may approve a commitment revision, and why not.</summary>
+public sealed record PrivateCapitalApproverSeparationDto(bool CanApprove, string? Reason, string Approver);
 
 /// <summary>Choose approved commitments; monetary source terms always resolve on the server.</summary>
 public sealed record PreviewPrivateCapitalCallRequest(

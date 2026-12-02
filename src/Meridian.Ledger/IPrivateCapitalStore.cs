@@ -8,7 +8,11 @@ public interface IPrivateCapitalStore
     Task<IReadOnlyList<PrivateCapitalCommitmentDto>> ListCommitmentsAsync(PrivateCapitalScopeDto scope, CancellationToken ct = default);
     Task<PrivateCapitalCommitmentDto?> GetCommitmentAsync(PrivateCapitalScopeDto scope, string commitmentId, int? revision = null, CancellationToken ct = default);
     Task<PrivateCapitalCommitmentDto> SaveCommitmentDraftAsync(PrivateCapitalCommitmentDto draft, int expectedRevision, CancellationToken ct = default);
-    Task<PrivateCapitalCommitmentDto> ApproveCommitmentAsync(PrivateCapitalScopeDto scope, string commitmentId, int revision, string actor, DateTimeOffset approvedAtUtc, CancellationToken ct = default);
+    /// <summary>
+    /// Approves the exact current revision. The approver must not be the revision's preparer, and the
+    /// approval retains the approver's rationale; both are re-checked inside the store's transaction.
+    /// </summary>
+    Task<PrivateCapitalCommitmentDto> ApproveCommitmentAsync(PrivateCapitalScopeDto scope, string commitmentId, int revision, string actor, string rationale, DateTimeOffset approvedAtUtc, CancellationToken ct = default);
     Task<IReadOnlyList<PrivateCapitalCallDto>> ListCallsAsync(PrivateCapitalScopeDto scope, CancellationToken ct = default);
     Task<PrivateCapitalCallDto?> GetCallAsync(PrivateCapitalScopeDto scope, string callId, CancellationToken ct = default);
     Task<PrivateCapitalCallDto> SaveCallAsync(PrivateCapitalCallDto call, CancellationToken ct = default);
