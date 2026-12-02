@@ -1902,9 +1902,11 @@ public sealed partial class WorkstationEndpointsTests
                 EvidenceLinks: ["/api/workstation/evidence/subjects/accounting-record/rule-generated-interest-review-v2-approval-rule-generated-interest-v2"],
                 ActionOrigin: OperationsActionOriginDto.AssistantDraft),
             ServerJsonOptions);
-        using var promotionApprovalResponse = await client.PostAsJsonAsync(
-            UiApiRoutes.LedgerAccountingConfigurationPostingRulePromotionApprovals,
-            new ApprovePostingRulePromotionRequest(
+        // Maker-checker: the session that saved the rule version cannot approve its promotion,
+        // so the approval comes from a separate controller session.
+        using var promotionApprovalRequest = new HttpRequestMessage(HttpMethod.Post, UiApiRoutes.LedgerAccountingConfigurationPostingRulePromotionApprovals)
+        {
+            Content = System.Net.Http.Json.JsonContent.Create(new ApprovePostingRulePromotionRequest(
                 FundProfileId: "fund-alpha",
                 RuleId: "rule-generated-interest",
                 RuleVersion: "v2",
@@ -1912,7 +1914,10 @@ public sealed partial class WorkstationEndpointsTests
                 ApprovalId: "approval-rule-generated-interest-v2",
                 Notes: "Controller approved the generated interest rule after dry-run regression review.",
                 EvidenceLinks: ["/api/workstation/evidence/subjects/accounting-record/rule-generated-interest-review-v2-approval-rule-generated-interest-v2"]),
-            ServerJsonOptions);
+                options: ServerJsonOptions)
+        };
+        promotionApprovalRequest.Headers.Add("X-Meridian-Test-User", "independent-controller");
+        using var promotionApprovalResponse = await client.SendAsync(promotionApprovalRequest);
         var assistantPromotionApprovalResponseBody = await assistantPromotionApprovalResponse.Content.ReadAsStringAsync();
         assistantPromotionApprovalResponse.StatusCode.Should().Be(HttpStatusCode.Conflict, assistantPromotionApprovalResponseBody);
         var promotionApprovalResponseBody = await promotionApprovalResponse.Content.ReadAsStringAsync();
@@ -2123,7 +2128,8 @@ public sealed partial class WorkstationEndpointsTests
         var promotedRule = promotionWorkspace!.PostingRules.Should().ContainSingle(item => item.RuleId == "rule-generated-interest").Subject;
         promotedRule.RequiresPromotionApproval.Should().BeTrue();
         promotedRule.PromotionApproval!.ApprovalId.Should().Be("approval-rule-generated-interest-v2");
-        promotedRule.PromotionApproval.ApprovedBy.Should().Be("ops-user");
+        promotedRule.PromotionApproval.ApprovedBy.Should().Be("independent-controller");
+        promotedRule.PromotionApproval.RequestedBy.Should().Be("ops-user", "the requester is the session that saved the rule version");
         promotedRule.Versions.Should().Contain(version =>
             version.Version == "v2" &&
             version.PromotionApproval != null &&
