@@ -267,6 +267,8 @@ public sealed partial class IntercompanyAgreementWorkQueueService(
         "intercompany.agreement.expired-exposure" or "intercompany.agreement.terminated-exposure" =>
             "Review posted balances and arrange a controlled wind-down under applicable legal and accounting authority.",
         "intercompany.coverage.unmapped" => "Review the posted source and complete the existing governed attribution workflow.",
+        "intercompany.agreement.amendment-pending" => "Complete legal review of the pending proposal; once approved, draft re-pinned accounting profile revisions.",
+        "intercompany.profile.coverage-gap" => "Draft re-pinned accounting profile revisions from the approved agreement version, or approve a profile revision covering these days.",
         _ => "Inspect the retained legal and accounting evidence and resolve the source finding through its governed workflow."
     };
     private static string SerializeLegal(IntercompanyAgreementDetailDto detail) => JsonSerializer.Serialize(detail,

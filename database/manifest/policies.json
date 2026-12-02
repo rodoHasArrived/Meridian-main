@@ -2,8 +2,8 @@
   "counts": {
     "error": 0,
     "info": 0,
-    "total": 330,
-    "warning": 330
+    "total": 331,
+    "warning": 331
   },
   "failed": false,
   "findings": [
@@ -814,6 +814,16 @@
       },
       "message": "Business table ledger.intercompany_counterpart_reservations does not have a table comment.",
       "object": "ledger.intercompany_counterpart_reservations",
+      "rule_id": "business-table-must-have-comment",
+      "severity": "warning"
+    },
+    {
+      "details": {
+        "schema": "ledger",
+        "table": "intercompany_obligation_horizon_settings"
+      },
+      "message": "Business table ledger.intercompany_obligation_horizon_settings does not have a table comment.",
+      "object": "ledger.intercompany_obligation_horizon_settings",
       "rule_id": "business-table-must-have-comment",
       "severity": "warning"
     },
@@ -3676,5 +3686,5 @@
       "severity": "warning"
     }
   ],
-  "fingerprint": "7eebf1c696e15833e8e82a05d6fd7d8c01edc6625903fb7c06975023ec9edf1c"
+  "fingerprint": "ad9558da6d52c63bd42c8799db2f0a26bef2612957a9bbb62c2e881f1a2f024a"
 }

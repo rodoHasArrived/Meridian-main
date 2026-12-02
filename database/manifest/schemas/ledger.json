@@ -3853,6 +3853,42 @@
       "target_schema": "ledger"
     },
     {
+      "fingerprint": "3720796bf5127127031eee2895cbaa3e10a25dfe5d425c90c28c6be51484041f",
+      "kind": "normal",
+      "source": "ledger.intercompany_obligation_horizon_setti_expiry_horizon_days_check on ledger.intercompany_obligation_horizon_settings",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "ledger",
+      "target": "ledger.intercompany_obligation_horizon_settings.expiry_horizon_days",
+      "target_kind": "table column",
+      "target_name": "intercompany_obligation_horizon_settings",
+      "target_schema": "ledger"
+    },
+    {
+      "fingerprint": "6572927ba7eaa7a1f4dae5e068bcb6299555dc255ba39848f29d7d1ce8b1b07f",
+      "kind": "normal",
+      "source": "ledger.intercompany_obligation_horizon_settings_tenant_id_check on ledger.intercompany_obligation_horizon_settings",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "ledger",
+      "target": "ledger.intercompany_obligation_horizon_settings.tenant_id",
+      "target_kind": "table column",
+      "target_name": "intercompany_obligation_horizon_settings",
+      "target_schema": "ledger"
+    },
+    {
+      "fingerprint": "65ec54c8ed11b26a5facec581bf13867b9161ca934c9819b8dc4d46cd2077062",
+      "kind": "normal",
+      "source": "ledger.intercompany_obligation_horizon_settings_version_check on ledger.intercompany_obligation_horizon_settings",
+      "source_kind": "table constraint",
+      "source_name": null,
+      "source_schema": "ledger",
+      "target": "ledger.intercompany_obligation_horizon_settings.version",
+      "target_kind": "table column",
+      "target_name": "intercompany_obligation_horizon_settings",
+      "target_schema": "ledger"
+    },
+    {
       "fingerprint": "e2722efb682ad9cb248878ad1332a925f7d2f6857ab837d71799a982f0f5864e",
       "kind": "normal",
       "source": "ledger.intercompany_proposal_links_proposal_id_fkey on ledger.intercompany_proposal_links",
@@ -5741,7 +5777,7 @@
   "enums": [],
   "exists": true,
   "extensions": [],
-  "fingerprint": "62dbbe00309429e09c7471482e60ad80013f645b7288f79988fdf976d8ebd61b",
+  "fingerprint": "e51378683cb491c0003a59cae3d7c35b473c90f01d5c354ce4766cb5b886d1bf",
   "foreign_tables": [],
   "functions": [
     {
@@ -6516,6 +6552,37 @@
       "security_definer": false,
       "security_labels": [],
       "signature": "refuse_intercompany_confirmation_close_policy_rewrite()",
+      "strict": false,
+      "volatility": "volatile"
+    },
+    {
+      "acl": [
+        {
+          "grantable": false,
+          "grantee": "PUBLIC",
+          "grantor": "meridian",
+          "privilege": "execute"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "execute"
+        }
+      ],
+      "comment": null,
+      "definition_hash": "03dcde1bec020b13c5a8bcd1299ff699f7558800b5dc4527d5a382c31443ea72",
+      "fingerprint": "73e2f9a04316a15f49c4e827c14a36f496c4afe719234c446e67f43f6a67b7ad",
+      "kind": "function",
+      "language": "plpgsql",
+      "name": "refuse_intercompany_obligation_horizon_rewrite",
+      "owner": "meridian",
+      "parallel_safety": "unsafe",
+      "result_type": "trigger",
+      "schema": "ledger",
+      "security_definer": false,
+      "security_labels": [],
+      "signature": "refuse_intercompany_obligation_horizon_rewrite()",
       "strict": false,
       "volatility": "volatile"
     },
@@ -20925,6 +20992,392 @@
           "level": "row",
           "name": "intercompany_reservations_protect",
           "relation": "intercompany_counterpart_reservations",
+          "schema": "ledger",
+          "timing": "before"
+        }
+      ]
+    },
+    {
+      "acl": [
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "delete"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "insert"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "references"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "select"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "trigger"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "truncate"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "update"
+        }
+      ],
+      "columns": [
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "uuid",
+          "default": null,
+          "fingerprint": "141dc11802e4ae90a719b9e1027b07cd66f5850176c2da4c64b055b203177280",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "setting_id",
+          "nullable": false,
+          "ordinal_position": 1,
+          "security_labels": [],
+          "type_name": "uuid",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "bigint",
+          "default": null,
+          "fingerprint": "80d93d5d46995c55b204733af221fcfa619955aaaca0cb34d576a8c01c36fe1b",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "version",
+          "nullable": false,
+          "ordinal_position": 2,
+          "security_labels": [],
+          "type_name": "int8",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "06149a255b2b0f090670b3758a4e42ae6300569f0112b450fdd40c37923c1146",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "tenant_id",
+          "nullable": false,
+          "ordinal_position": 3,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "364452d73e50dda478dd920de54b462d53af73db3a445eae080f45b68e29beb4",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "company_id",
+          "nullable": true,
+          "ordinal_position": 4,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "integer",
+          "default": null,
+          "fingerprint": "2c26b6909105ef1f96136800213de09eba3db4a205149f6072a6a7335193ff6e",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "expiry_horizon_days",
+          "nullable": false,
+          "ordinal_position": 5,
+          "security_labels": [],
+          "type_name": "int4",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "eaa47b53c8288a3d83ac7fa39aa392a71e89628ba5d028793327ad13ca42e7d5",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "status",
+          "nullable": false,
+          "ordinal_position": 6,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "jsonb",
+          "default": null,
+          "fingerprint": "1c1787b5d97cda2158c4f74af4e3dda466f532ad1ef4f7bfa08016e6ad02993e",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "payload",
+          "nullable": false,
+          "ordinal_position": 7,
+          "security_labels": [],
+          "type_name": "jsonb",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "timestamp with time zone",
+          "default": "now()",
+          "fingerprint": "1225abadcfc987d043c90661f0f75e72cf1e63e0dccdda8719e200200dff658a",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "recorded_at",
+          "nullable": false,
+          "ordinal_position": 8,
+          "security_labels": [],
+          "type_name": "timestamptz",
+          "type_schema": "pg_catalog"
+        }
+      ],
+      "comment": null,
+      "constraints": [
+        {
+          "columns": [
+            "expiry_horizon_days"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "CHECK (expiry_horizon_days >= 0 AND expiry_horizon_days <= 3660)",
+          "delete_action": null,
+          "fingerprint": "4034a11cfd83681285e067ef2ea9d0250494a897695d4ab29a0363445febdd01",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "intercompany_obligation_horizon_setti_expiry_horizon_days_check",
+          "no_inherit": false,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "check",
+          "update_action": null,
+          "validated": true
+        },
+        {
+          "columns": [
+            "tenant_id"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "CHECK (length(btrim(tenant_id)) > 0 AND lower(btrim(tenant_id)) <> 'all'::text)",
+          "delete_action": null,
+          "fingerprint": "b7b9271cf7166dbcee8553dadaf02352436b130d17060946b7d32d4d5541d60c",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "intercompany_obligation_horizon_settings_tenant_id_check",
+          "no_inherit": false,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "check",
+          "update_action": null,
+          "validated": true
+        },
+        {
+          "columns": [
+            "version"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "CHECK (version > 0)",
+          "delete_action": null,
+          "fingerprint": "06c43b9a8ae32b93f94ffe0bfdfb6a8a432073c923cd0ac2d2ed5cc8993899b0",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "intercompany_obligation_horizon_settings_version_check",
+          "no_inherit": false,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "check",
+          "update_action": null,
+          "validated": true
+        },
+        {
+          "columns": [
+            "setting_id",
+            "version"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "PRIMARY KEY (setting_id, version)",
+          "delete_action": null,
+          "fingerprint": "0b8c38bed304902027099da30b24e5454c5f89481c0f9b8f1d364e4d4c34449a",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "intercompany_obligation_horizon_settings_pkey",
+          "no_inherit": true,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "primary_key",
+          "update_action": null,
+          "validated": true
+        }
+      ],
+      "definition": null,
+      "definition_hash": null,
+      "fingerprint": "558fa66e606a73727d728d5df5563adfe2db9e70c38c778b20e42c8a03d71803",
+      "foreign_options": [],
+      "foreign_server": null,
+      "indexes": [
+        {
+          "comment": null,
+          "definition": "CREATE UNIQUE INDEX intercompany_obligation_horizon_settings_pkey ON ledger.intercompany_obligation_horizon_settings USING btree (setting_id, version)",
+          "expression": null,
+          "fingerprint": "b444f313883888d8c4d2f4fe7ff62b1675a02b6ee1db25b8a4acc4402dedad70",
+          "included_columns": [],
+          "is_replica_identity": false,
+          "key_columns": [
+            "setting_id",
+            "version"
+          ],
+          "live": true,
+          "method": "btree",
+          "name": "intercompany_obligation_horizon_settings_pkey",
+          "options": [],
+          "owner": "meridian",
+          "predicate": null,
+          "primary": true,
+          "ready": true,
+          "security_labels": [],
+          "unique": true,
+          "valid": true
+        },
+        {
+          "comment": null,
+          "definition": "CREATE INDEX ix_intercompany_obligation_horizon_tenant ON ledger.intercompany_obligation_horizon_settings USING btree (tenant_id, setting_id, version)",
+          "expression": null,
+          "fingerprint": "0c643bbee89a2d9b7b4fa0bd3e62aa2c6e9b579804d3717f73b87e2dbe2d6172",
+          "included_columns": [],
+          "is_replica_identity": false,
+          "key_columns": [
+            "tenant_id",
+            "setting_id",
+            "version"
+          ],
+          "live": true,
+          "method": "btree",
+          "name": "ix_intercompany_obligation_horizon_tenant",
+          "options": [],
+          "owner": "meridian",
+          "predicate": null,
+          "primary": false,
+          "ready": true,
+          "security_labels": [],
+          "unique": false,
+          "valid": true
+        },
+        {
+          "comment": null,
+          "definition": "CREATE UNIQUE INDEX ux_intercompany_obligation_horizon_identity ON ledger.intercompany_obligation_horizon_settings USING btree (setting_id) WHERE (version = 1)",
+          "expression": null,
+          "fingerprint": "140fa5b9dbab017cb167861d014c3a68498cbbd3e4866c511a3422eec8929e46",
+          "included_columns": [],
+          "is_replica_identity": false,
+          "key_columns": [
+            "setting_id"
+          ],
+          "live": true,
+          "method": "btree",
+          "name": "ux_intercompany_obligation_horizon_identity",
+          "options": [],
+          "owner": "meridian",
+          "predicate": "version = 1",
+          "primary": false,
+          "ready": true,
+          "security_labels": [],
+          "unique": true,
+          "valid": true
+        }
+      ],
+      "is_partition": false,
+      "kind": "table",
+      "name": "intercompany_obligation_horizon_settings",
+      "options": [],
+      "owner": "meridian",
+      "persistence": "permanent",
+      "policies": [],
+      "replica_identity": "default",
+      "rls_enabled": false,
+      "rls_forced": false,
+      "schema": "ledger",
+      "security_labels": [],
+      "sequence": null,
+      "triggers": [
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER tr_intercompany_obligation_horizon_immutable BEFORE DELETE OR UPDATE ON ledger.intercompany_obligation_horizon_settings FOR EACH ROW EXECUTE FUNCTION ledger.refuse_intercompany_obligation_horizon_rewrite()",
+          "definition_hash": "2d45761eafd95f270af517ab276ce07b3a77876219b394db781cbc1923a5c60f",
+          "enabled": "origin",
+          "events": [
+            "delete",
+            "update"
+          ],
+          "fingerprint": "c35bcda998d3474dc59c75c89ccba4b54e9b21590d41021e8ea1cc4d81e3518c",
+          "function_schema": "ledger",
+          "function_signature": "refuse_intercompany_obligation_horizon_rewrite()",
+          "level": "row",
+          "name": "tr_intercompany_obligation_horizon_immutable",
+          "relation": "intercompany_obligation_horizon_settings",
+          "schema": "ledger",
+          "timing": "before"
+        },
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER tr_intercompany_obligation_horizon_no_truncate BEFORE TRUNCATE ON ledger.intercompany_obligation_horizon_settings FOR EACH STATEMENT EXECUTE FUNCTION ledger.refuse_intercompany_obligation_horizon_rewrite()",
+          "definition_hash": "271720cc7f5f53f94b2070f7a43747b4b4930279d8b91b6f6fd4b29ea2ac859f",
+          "enabled": "origin",
+          "events": [
+            "truncate"
+          ],
+          "fingerprint": "a1068838641ba2b80708c6e5588e1a3434bd659ee66352c9d1d382cfbcb1cfec",
+          "function_schema": "ledger",
+          "function_signature": "refuse_intercompany_obligation_horizon_rewrite()",
+          "level": "statement",
+          "name": "tr_intercompany_obligation_horizon_no_truncate",
+          "relation": "intercompany_obligation_horizon_settings",
           "schema": "ledger",
           "timing": "before"
         }
@@ -38768,6 +39221,14 @@
     },
     {
       "enabled": false,
+      "fingerprint": "2dab6382bf417405db08a38d3cfc021ddf6e49bcb0fd9d639e12b2de86fdc2b2",
+      "forced": false,
+      "policies": [],
+      "relation": "intercompany_obligation_horizon_settings",
+      "schema": "ledger"
+    },
+    {
+      "enabled": false,
       "fingerprint": "f97fc1b253ebf6a343715812731b725a5382d7e3acbafacda0d6c79981d179ea",
       "forced": false,
       "policies": [],
@@ -53050,6 +53511,392 @@
           "level": "row",
           "name": "intercompany_reservations_protect",
           "relation": "intercompany_counterpart_reservations",
+          "schema": "ledger",
+          "timing": "before"
+        }
+      ]
+    },
+    {
+      "acl": [
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "delete"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "insert"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "references"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "select"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "trigger"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "truncate"
+        },
+        {
+          "grantable": false,
+          "grantee": "meridian",
+          "grantor": "meridian",
+          "privilege": "update"
+        }
+      ],
+      "columns": [
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "uuid",
+          "default": null,
+          "fingerprint": "141dc11802e4ae90a719b9e1027b07cd66f5850176c2da4c64b055b203177280",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "setting_id",
+          "nullable": false,
+          "ordinal_position": 1,
+          "security_labels": [],
+          "type_name": "uuid",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "bigint",
+          "default": null,
+          "fingerprint": "80d93d5d46995c55b204733af221fcfa619955aaaca0cb34d576a8c01c36fe1b",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "version",
+          "nullable": false,
+          "ordinal_position": 2,
+          "security_labels": [],
+          "type_name": "int8",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "06149a255b2b0f090670b3758a4e42ae6300569f0112b450fdd40c37923c1146",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "tenant_id",
+          "nullable": false,
+          "ordinal_position": 3,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "364452d73e50dda478dd920de54b462d53af73db3a445eae080f45b68e29beb4",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "company_id",
+          "nullable": true,
+          "ordinal_position": 4,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "integer",
+          "default": null,
+          "fingerprint": "2c26b6909105ef1f96136800213de09eba3db4a205149f6072a6a7335193ff6e",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "expiry_horizon_days",
+          "nullable": false,
+          "ordinal_position": 5,
+          "security_labels": [],
+          "type_name": "int4",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": "pg_catalog.default",
+          "comment": null,
+          "data_type": "text",
+          "default": null,
+          "fingerprint": "eaa47b53c8288a3d83ac7fa39aa392a71e89628ba5d028793327ad13ca42e7d5",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "status",
+          "nullable": false,
+          "ordinal_position": 6,
+          "security_labels": [],
+          "type_name": "text",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "jsonb",
+          "default": null,
+          "fingerprint": "1c1787b5d97cda2158c4f74af4e3dda466f532ad1ef4f7bfa08016e6ad02993e",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "payload",
+          "nullable": false,
+          "ordinal_position": 7,
+          "security_labels": [],
+          "type_name": "jsonb",
+          "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "timestamp with time zone",
+          "default": "now()",
+          "fingerprint": "1225abadcfc987d043c90661f0f75e72cf1e63e0dccdda8719e200200dff658a",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "recorded_at",
+          "nullable": false,
+          "ordinal_position": 8,
+          "security_labels": [],
+          "type_name": "timestamptz",
+          "type_schema": "pg_catalog"
+        }
+      ],
+      "comment": null,
+      "constraints": [
+        {
+          "columns": [
+            "expiry_horizon_days"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "CHECK (expiry_horizon_days >= 0 AND expiry_horizon_days <= 3660)",
+          "delete_action": null,
+          "fingerprint": "4034a11cfd83681285e067ef2ea9d0250494a897695d4ab29a0363445febdd01",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "intercompany_obligation_horizon_setti_expiry_horizon_days_check",
+          "no_inherit": false,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "check",
+          "update_action": null,
+          "validated": true
+        },
+        {
+          "columns": [
+            "tenant_id"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "CHECK (length(btrim(tenant_id)) > 0 AND lower(btrim(tenant_id)) <> 'all'::text)",
+          "delete_action": null,
+          "fingerprint": "b7b9271cf7166dbcee8553dadaf02352436b130d17060946b7d32d4d5541d60c",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "intercompany_obligation_horizon_settings_tenant_id_check",
+          "no_inherit": false,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "check",
+          "update_action": null,
+          "validated": true
+        },
+        {
+          "columns": [
+            "version"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "CHECK (version > 0)",
+          "delete_action": null,
+          "fingerprint": "06c43b9a8ae32b93f94ffe0bfdfb6a8a432073c923cd0ac2d2ed5cc8993899b0",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "intercompany_obligation_horizon_settings_version_check",
+          "no_inherit": false,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "check",
+          "update_action": null,
+          "validated": true
+        },
+        {
+          "columns": [
+            "setting_id",
+            "version"
+          ],
+          "comment": null,
+          "deferrable": false,
+          "definition": "PRIMARY KEY (setting_id, version)",
+          "delete_action": null,
+          "fingerprint": "0b8c38bed304902027099da30b24e5454c5f89481c0f9b8f1d364e4d4c34449a",
+          "initially_deferred": false,
+          "match_type": null,
+          "name": "intercompany_obligation_horizon_settings_pkey",
+          "no_inherit": true,
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "type": "primary_key",
+          "update_action": null,
+          "validated": true
+        }
+      ],
+      "definition": null,
+      "definition_hash": null,
+      "fingerprint": "558fa66e606a73727d728d5df5563adfe2db9e70c38c778b20e42c8a03d71803",
+      "foreign_options": [],
+      "foreign_server": null,
+      "indexes": [
+        {
+          "comment": null,
+          "definition": "CREATE UNIQUE INDEX intercompany_obligation_horizon_settings_pkey ON ledger.intercompany_obligation_horizon_settings USING btree (setting_id, version)",
+          "expression": null,
+          "fingerprint": "b444f313883888d8c4d2f4fe7ff62b1675a02b6ee1db25b8a4acc4402dedad70",
+          "included_columns": [],
+          "is_replica_identity": false,
+          "key_columns": [
+            "setting_id",
+            "version"
+          ],
+          "live": true,
+          "method": "btree",
+          "name": "intercompany_obligation_horizon_settings_pkey",
+          "options": [],
+          "owner": "meridian",
+          "predicate": null,
+          "primary": true,
+          "ready": true,
+          "security_labels": [],
+          "unique": true,
+          "valid": true
+        },
+        {
+          "comment": null,
+          "definition": "CREATE INDEX ix_intercompany_obligation_horizon_tenant ON ledger.intercompany_obligation_horizon_settings USING btree (tenant_id, setting_id, version)",
+          "expression": null,
+          "fingerprint": "0c643bbee89a2d9b7b4fa0bd3e62aa2c6e9b579804d3717f73b87e2dbe2d6172",
+          "included_columns": [],
+          "is_replica_identity": false,
+          "key_columns": [
+            "tenant_id",
+            "setting_id",
+            "version"
+          ],
+          "live": true,
+          "method": "btree",
+          "name": "ix_intercompany_obligation_horizon_tenant",
+          "options": [],
+          "owner": "meridian",
+          "predicate": null,
+          "primary": false,
+          "ready": true,
+          "security_labels": [],
+          "unique": false,
+          "valid": true
+        },
+        {
+          "comment": null,
+          "definition": "CREATE UNIQUE INDEX ux_intercompany_obligation_horizon_identity ON ledger.intercompany_obligation_horizon_settings USING btree (setting_id) WHERE (version = 1)",
+          "expression": null,
+          "fingerprint": "140fa5b9dbab017cb167861d014c3a68498cbbd3e4866c511a3422eec8929e46",
+          "included_columns": [],
+          "is_replica_identity": false,
+          "key_columns": [
+            "setting_id"
+          ],
+          "live": true,
+          "method": "btree",
+          "name": "ux_intercompany_obligation_horizon_identity",
+          "options": [],
+          "owner": "meridian",
+          "predicate": "version = 1",
+          "primary": false,
+          "ready": true,
+          "security_labels": [],
+          "unique": true,
+          "valid": true
+        }
+      ],
+      "is_partition": false,
+      "kind": "table",
+      "name": "intercompany_obligation_horizon_settings",
+      "options": [],
+      "owner": "meridian",
+      "persistence": "permanent",
+      "policies": [],
+      "replica_identity": "default",
+      "rls_enabled": false,
+      "rls_forced": false,
+      "schema": "ledger",
+      "security_labels": [],
+      "sequence": null,
+      "triggers": [
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER tr_intercompany_obligation_horizon_immutable BEFORE DELETE OR UPDATE ON ledger.intercompany_obligation_horizon_settings FOR EACH ROW EXECUTE FUNCTION ledger.refuse_intercompany_obligation_horizon_rewrite()",
+          "definition_hash": "2d45761eafd95f270af517ab276ce07b3a77876219b394db781cbc1923a5c60f",
+          "enabled": "origin",
+          "events": [
+            "delete",
+            "update"
+          ],
+          "fingerprint": "c35bcda998d3474dc59c75c89ccba4b54e9b21590d41021e8ea1cc4d81e3518c",
+          "function_schema": "ledger",
+          "function_signature": "refuse_intercompany_obligation_horizon_rewrite()",
+          "level": "row",
+          "name": "tr_intercompany_obligation_horizon_immutable",
+          "relation": "intercompany_obligation_horizon_settings",
+          "schema": "ledger",
+          "timing": "before"
+        },
+        {
+          "comment": null,
+          "definition": "CREATE TRIGGER tr_intercompany_obligation_horizon_no_truncate BEFORE TRUNCATE ON ledger.intercompany_obligation_horizon_settings FOR EACH STATEMENT EXECUTE FUNCTION ledger.refuse_intercompany_obligation_horizon_rewrite()",
+          "definition_hash": "271720cc7f5f53f94b2070f7a43747b4b4930279d8b91b6f6fd4b29ea2ac859f",
+          "enabled": "origin",
+          "events": [
+            "truncate"
+          ],
+          "fingerprint": "a1068838641ba2b80708c6e5588e1a3434bd659ee66352c9d1d382cfbcb1cfec",
+          "function_schema": "ledger",
+          "function_signature": "refuse_intercompany_obligation_horizon_rewrite()",
+          "level": "statement",
+          "name": "tr_intercompany_obligation_horizon_no_truncate",
+          "relation": "intercompany_obligation_horizon_settings",
           "schema": "ledger",
           "timing": "before"
         }
@@ -71022,6 +71869,41 @@
       "level": "row",
       "name": "intercompany_reservations_protect",
       "relation": "intercompany_counterpart_reservations",
+      "schema": "ledger",
+      "timing": "before"
+    },
+    {
+      "comment": null,
+      "definition": "CREATE TRIGGER tr_intercompany_obligation_horizon_immutable BEFORE DELETE OR UPDATE ON ledger.intercompany_obligation_horizon_settings FOR EACH ROW EXECUTE FUNCTION ledger.refuse_intercompany_obligation_horizon_rewrite()",
+      "definition_hash": "2d45761eafd95f270af517ab276ce07b3a77876219b394db781cbc1923a5c60f",
+      "enabled": "origin",
+      "events": [
+        "delete",
+        "update"
+      ],
+      "fingerprint": "c35bcda998d3474dc59c75c89ccba4b54e9b21590d41021e8ea1cc4d81e3518c",
+      "function_schema": "ledger",
+      "function_signature": "refuse_intercompany_obligation_horizon_rewrite()",
+      "level": "row",
+      "name": "tr_intercompany_obligation_horizon_immutable",
+      "relation": "intercompany_obligation_horizon_settings",
+      "schema": "ledger",
+      "timing": "before"
+    },
+    {
+      "comment": null,
+      "definition": "CREATE TRIGGER tr_intercompany_obligation_horizon_no_truncate BEFORE TRUNCATE ON ledger.intercompany_obligation_horizon_settings FOR EACH STATEMENT EXECUTE FUNCTION ledger.refuse_intercompany_obligation_horizon_rewrite()",
+      "definition_hash": "271720cc7f5f53f94b2070f7a43747b4b4930279d8b91b6f6fd4b29ea2ac859f",
+      "enabled": "origin",
+      "events": [
+        "truncate"
+      ],
+      "fingerprint": "a1068838641ba2b80708c6e5588e1a3434bd659ee66352c9d1d382cfbcb1cfec",
+      "function_schema": "ledger",
+      "function_signature": "refuse_intercompany_obligation_horizon_rewrite()",
+      "level": "statement",
+      "name": "tr_intercompany_obligation_horizon_no_truncate",
+      "relation": "intercompany_obligation_horizon_settings",
       "schema": "ledger",
       "timing": "before"
     },

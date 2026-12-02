@@ -401,6 +401,16 @@ erDiagram
         uuid proposal_id FK
         timestamp_with_time_zone recorded_at
     }
+    ledger_intercompany_obligation_horizon_settings {
+        uuid setting_id PK
+        bigint version PK
+        text tenant_id
+        text company_id
+        integer expiry_horizon_days
+        text status
+        jsonb payload
+        timestamp_with_time_zone recorded_at
+    }
     ledger_intercompany_proposal_links {
         text tenant_id PK
         uuid request_id PK

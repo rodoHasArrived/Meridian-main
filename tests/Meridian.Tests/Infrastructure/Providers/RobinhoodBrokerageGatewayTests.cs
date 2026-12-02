@@ -40,7 +40,10 @@ public sealed class RobinhoodBrokerageGatewayTests : IDisposable
         return new RobinhoodBrokerageGateway(
             new StubHttpClientFactory(handler),
             NullLogger<RobinhoodBrokerageGateway>.Instance,
-            accessToken: accessToken);
+            accessToken: accessToken,
+            // These tests assert exact request sequences; the background poll is covered by
+            // RobinhoodBrokerageGatewayPollingTests.
+            pollOptions: RobinhoodOrderPollOptions.Disabled);
     }
 
     private static StringContent BuildAccountResponse() =>
@@ -1046,8 +1049,11 @@ public sealed class RobinhoodBrokerageGatewayTests : IDisposable
         try
         {
             var path = Path.Combine(directory, "orders.json");
-            // The pending report persisted only the replacement's client reference.
-            new FileBrokerageOrderRecoveryStore(path, "robinhood").Save(new RetainedBrokerageOrder(original, "order-1", true)
+            // The pending report persisted only the replacement's client reference. The gateway
+            // reports its verified account as the journal scope, so the retained store carries it.
+            var retained = new FileBrokerageOrderRecoveryStore(path, "robinhood");
+            retained.BindScope("live:TEST123");
+            retained.Save(new RetainedBrokerageOrder(original, "order-1", true)
             {
                 PendingAmendment = new PendingOrderAmendment(original, original with { Quantity = 12m }, "order-1")
                 { CandidateClientOrderId = pending.CandidateClientOrderId }
