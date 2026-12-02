@@ -93,6 +93,11 @@ public sealed class WpfRemoteWorkstationClient : IRemoteWorkstationClient
         CancellationToken ct = default) where T : class
         => _apiClientService.PostWithResponseAsync<T>(endpoint, body, ct);
 
+    /// <summary>Performs a typed PUT request with response metadata.</summary>
+    public Task<ApiResponse<T>> PutWithResponseAsync<T>(string endpoint, object? body = null, CancellationToken ct = default)
+        where T : class
+        => _apiClientService.PutWithResponseAsync<T>(endpoint, body, ct);
+
     public Task<ApiResponse<T>> DeleteWithResponseAsync<T>(string endpoint, CancellationToken ct = default)
         where T : class
         => _apiClientService.DeleteWithResponseAsync<T>(endpoint, ct);
