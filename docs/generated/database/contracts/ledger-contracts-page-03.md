@@ -2,7 +2,7 @@
 
 # `ledger-contracts` data objects - page 3 of 8
 
-Objects 161-240 of 569. References crossing pages remain available in the dependency manifest.
+Objects 161-240 of 588. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram

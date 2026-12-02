@@ -72,7 +72,7 @@ public static class IntercompanyAgreementWorkQueueEndpoints
             }
             var context = new IntercompanyAgreementCallContext(caller.TenantId!, caller.Actor!);
             var scope = new IntercompanyObligationMonitorRequestDto(book.FundProfileId, bookId, asOf,
-                expiryHorizonDays ?? 30, entityId);
+                await IntercompanyAmendmentEndpoints.HorizonAsync(http, caller.TenantId!, expiryHorizonDays), entityId);
 
             if (operation == "read")
             {

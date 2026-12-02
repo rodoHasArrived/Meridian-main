@@ -1,11 +1,11 @@
 {
-  "total_files": 1058,
+  "total_files": 1059,
   "orphaned_count": 384,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 298,
   "health_score": 81,
-  "signal_digest": "sha256:c6a399402cc936e9341cd4976fa1898c2f1423fd660846ddd974a304323cf036",
+  "signal_digest": "sha256:5f61e6130f9edec3f6f4b1e93f37faa89879550dd46a41d27b159b044aaec585",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -1273,6 +1273,13 @@
     },
     {
       "path": "docs/adr/035-intercompany-confirmation-cross-company-and-adjustments.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/adr/036-intercompany-amendment-and-renewal-workflow.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
