@@ -14,6 +14,7 @@ import type { AccountingConfigurationViewModel, AccountingRulesStudioPromotionRe
 import { usesTrackedCaps } from "@/design-system/label-case";
 import { statusBadgeVariant, statusPanelClass, statusTextClass } from "@/design-system/status-styles";
 import { AutomaticPostingAuthorityPanel } from "./accounting-screen.automation-grant";
+import { RulePromotionReview } from "./accounting-screen.rule-promotion-review-panel";
 
 export function AccountingConfigurationPanel({ view }: { view: AccountingConfigurationViewModel }) {
   return (
@@ -421,17 +422,15 @@ export function AccountingConfigurationPanel({ view }: { view: AccountingConfigu
               >
                 {view.ruleTestButtonLabel}
               </Button>
-              <Button
-                size="sm"
-                variant="secondary"
-                disabled={!view.canApproveRulePromotion}
+              <RulePromotionReview
+                requestedBy={view.approveRulePromotionRequestedBy}
+                canApprove={view.canApproveRulePromotion}
                 disabledReason={view.approveRulePromotionDisabledReason}
                 busy={view.approveRulePromotionBusy}
-                busyLabel={view.approveRulePromotionButtonLabel}
-                onClick={() => void view.approveRulePromotion()}
-              >
-                {view.approveRulePromotionButtonLabel}
-              </Button>
+                buttonLabel={view.approveRulePromotionButtonLabel}
+                receipt={view.approveRulePromotionReceipt}
+                onApprove={view.approveRulePromotion}
+              />
               {view.dryRunStatusText ? <span className="text-sm text-muted-foreground">{view.dryRunStatusText}</span> : null}
               {view.journalCandidateStatusText ? <span className="text-sm text-muted-foreground">{view.journalCandidateStatusText}</span> : null}
               {view.applyEventPredicateStatusText ? <span className="text-sm text-muted-foreground">{view.applyEventPredicateStatusText}</span> : null}

@@ -308,7 +308,18 @@ public static partial class WorkstationEndpoints
             }
 
             var workflow = await service.GetAsync(workflowId, context.RequestAborted).ConfigureAwait(false);
-            return workflow is null ? Results.NotFound() : Results.Json(workflow, jsonOptions);
+            if (workflow is null)
+            {
+                return Results.NotFound();
+            }
+
+            // The reader's eligibility to decide the pending approval, from the rule approval enforces.
+            if (TryResolveCurrentUser(context, out var reader))
+            {
+                workflow = workflow with { ApproverSeparation = OperationsApproverSeparation.For(workflow, reader) };
+            }
+
+            return Results.Json(workflow, jsonOptions);
         })
         .WithName("GetOperationsContinuityDetail").RequireAnyPermission(UserPermission.ViewDirectLending, UserPermission.ViewSecurityMaster, UserPermission.ManageDirectLending, UserPermission.ModifySecurityMaster, UserPermission.AdminMaintenance);
 

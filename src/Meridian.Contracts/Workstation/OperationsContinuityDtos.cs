@@ -1085,7 +1085,12 @@ public sealed record OperationsContinuityWorkflowDto(
     OperationsDashboardSummaryDto? DashboardSummary = null,
     IReadOnlyList<OperationsEvidencePackageSummaryDto>? EvidencePackages = null,
     OperationsReviewedAutomationSummaryDto? ReviewedAutomation = null,
-    Guid? LedgerBookId = null)
+    Guid? LedgerBookId = null,
+    /// <summary>
+    /// The calling operator's eligibility to decide the pending approval, stamped per request on
+    /// the detail read from the rule approval enforces. Null when no approval is pending.
+    /// </summary>
+    OperationsApproverSeparationDto? ApproverSeparation = null)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public OperationsWorkflowPurposeDto Purpose { get; init; }
@@ -1327,6 +1332,9 @@ public sealed record OperationsContinuityCorrelationKeysDto(
     string? LedgerBatchId = null,
     string? LedgerPostingGroupId = null,
     string? ReconciliationCaseId = null);
+
+/// <summary>Whether the calling operator may decide a pending approval, and why not.</summary>
+public sealed record OperationsApproverSeparationDto(bool CanDecide, string? Reason, string Reviewer);
 
 public sealed record OperationsApprovalDto(
     string ApprovalId,

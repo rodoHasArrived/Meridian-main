@@ -93,6 +93,7 @@ import type {
   GeneratedPostingLine,
 } from "@/types";
 import { formatCount as formatCountValue, formatCurrencyAmount, sharedCurrency, VALUE_STATE_LABELS } from "@/lib/format";
+import { buildRulePromotionReceipt, rulePromotionSeparationReason, validateRulePromotionNotes } from "./accounting-screen.rule-promotion-review";
 
 const PRODUCTION_CERTIFICATION_RETAINED_EVIDENCE_REQUIRED = "Retained evidence is required before saving production certification controls.";
 interface AccountingTenantAdministrationProfileDraft {
@@ -1901,7 +1902,7 @@ export function useAccountingConfigurationViewModel(
     }
   }, [archiveRuleBusy, selectedRuleId, services, workspace]);
 
-  const approveRulePromotion = useCallback(async () => {
+  const approveRulePromotion = useCallback(async (notes: string) => {
     const activeRules = workspace?.postingRules.filter((item) => !item.isArchived) ?? [];
     const rule = activeRules.find((item) => item.ruleId === selectedRuleId) ?? activeRules[0] ?? null;
     if (approveRulePromotionBusy) {
@@ -1924,6 +1925,8 @@ export function useAccountingConfigurationViewModel(
       return;
     }
 
+    const notesProblem = validateRulePromotionNotes(notes);
+    if (notesProblem) return setApproveRulePromotionError({ summary: notesProblem, details: [] });
     const evidenceLink = `browser://accounting/rules-studio/promotion-review/${rule.ruleId}/${rule.ruleVersion}`;
     setApproveRulePromotionBusy(true);
     setApproveRulePromotionError(null);
@@ -1935,10 +1938,8 @@ export function useAccountingConfigurationViewModel(
         ruleVersion: rule.ruleVersion,
         actor: "browser-accounting-operator",
         approvalId: `browser-approval-${rule.ruleId}-${rule.ruleVersion}`,
-        notes: `Approved ${rule.displayName} ${rule.ruleVersion} from Accounting Rules Studio.`,
+        notes: notes.trim(),
         evidenceLinks: [evidenceLink],
-        requestedBy: rule.promotionApproval?.requestedBy ?? "browser-accounting-operator",
-        requestedAtUtc: rule.promotionApproval?.requestedAtUtc ?? new Date().toISOString(),
         correlationId: `browser-accounting-rule-promotion-${Date.now()}`
       });
       setWorkspace(next);
@@ -2196,7 +2197,7 @@ export function useAccountingConfigurationViewModel(
           ? "Select an active posting rule before approving promotion."
           : selectedStudioRule?.isPromotionApproved === true || isApprovedRulePromotion(selectedPostingRule.promotionApproval)
             ? "Selected posting rule already has an approved promotion."
-            : null;
+            : rulePromotionSeparationReason(selectedStudioRule);
     const previewDisabledReason = loading
       ? "Accounting configuration is still loading."
       : !workspace
@@ -2617,6 +2618,8 @@ export function useAccountingConfigurationViewModel(
         ? `Approved promotion for ${selectedPostingRule.displayName}.`
         : null),
       approveRulePromotionBusy,
+      approveRulePromotionRequestedBy: selectedStudioRule?.promotionRequestedBy ?? null,
+      approveRulePromotionReceipt: approvedRulePromotionId && selectedPostingRule?.ruleId === approvedRulePromotionId ? buildRulePromotionReceipt(selectedPostingRule) : null,
       canApproveRulePromotion: approveRulePromotionDisabledReason === null && !approveRulePromotionBusy,
       approveRulePromotion,
       ruleTestCases,

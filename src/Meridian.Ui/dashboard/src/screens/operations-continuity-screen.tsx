@@ -60,6 +60,7 @@ import {
 } from "@/screens/operations-continuity-screen.view-model";
 
 import { VALUE_STATE_LABELS } from "@/lib/format";
+import { OperationsDecisionRationale, validateOperationsRationale } from "@/screens/operations-approval-review";
 const workflowColumns: DenseDataTableColumn<OperationsContinuityWorkflowRow>[] = [
   {
     id: "workflow",
@@ -1064,6 +1065,9 @@ export function OperationsContinuityScreen({ closeHub = false }: { closeHub?: bo
     message: string | null;
     error: string | null;
   }>({ pendingStageId: null, message: null, error: null });
+  const [decisionRationale, setDecisionRationale] = useState("");
+  // A rationale belongs to one workflow's decision; selecting another starts a fresh one.
+  useEffect(() => { setDecisionRationale(""); }, [vm.selectedWorkflowId]);
   const [approvalDecisionCommand, setApprovalDecisionCommand] = useState<{
     pending: { approvalId: string; kind: ApprovalDecisionKind } | null;
     message: string | null;
@@ -1240,6 +1244,8 @@ export function OperationsContinuityScreen({ closeHub = false }: { closeHub?: bo
   }, [vm.refresh]);
 
   const runApprovalDecisionCommand = useCallback(async (row: OperationsContinuityWorkflowApprovalRow, kind: ApprovalDecisionKind) => {
+    const blocked = (kind === "approve" ? vm.approvalSeparationReason : null) ?? validateOperationsRationale(decisionRationale);
+    if (blocked) return setApprovalDecisionCommand({ pending: null, message: null, error: blocked });
     const disabledReason = kind === "approve" ? row.approveWorkflowDisabledReason : row.rejectWorkflowDisabledReason;
     if (
       !row.workflowId ||
@@ -1272,7 +1278,7 @@ export function OperationsContinuityScreen({ closeHub = false }: { closeHub?: bo
             expectedVersion: row.expectedWorkflowVersion,
             actor: "browser-operator",
             reviewer: row.reviewer,
-            rationale: `Approved workflow approval ${row.id} from Operations Continuity approval history.`,
+            rationale: decisionRationale.trim(),
             reportPackId: row.approveWorkflowReportPackId!, // guarded above: approve returns early when absent
             correlationId: `browser-approval-decision:approve:${row.id}`,
             evidenceLinks: row.approveWorkflowEvidenceLinks,
@@ -1283,7 +1289,7 @@ export function OperationsContinuityScreen({ closeHub = false }: { closeHub?: bo
             expectedVersion: row.expectedWorkflowVersion,
             actor: "browser-operator",
             reviewer: row.reviewer,
-            rationale: `Rejected workflow approval ${row.id} from Operations Continuity approval history.`,
+            rationale: decisionRationale.trim(),
             reasonCode: row.rejectWorkflowReasonCode,
             correlationId: `browser-approval-decision:reject:${row.id}`,
             evidenceLinks: row.rejectWorkflowEvidenceLinks,
@@ -1297,6 +1303,7 @@ export function OperationsContinuityScreen({ closeHub = false }: { closeHub?: bo
           : "Workflow approval rejection retained through shared operations command."),
         error: null
       });
+      setDecisionRationale("");
       await vm.refresh();
     } catch (err) {
       setApprovalDecisionCommand({
@@ -1305,7 +1312,7 @@ export function OperationsContinuityScreen({ closeHub = false }: { closeHub?: bo
         error: formatApprovalDecisionCommandError(err)
       });
     }
-  }, [vm.refresh]);
+  }, [decisionRationale, vm.approvalSeparationReason, vm.refresh]);
 
   const closeWorkflowCommandHandler = useCallback(async (row: FinancialOperationsCommandSpineRow, rationale: string) => {
     if (
@@ -1910,6 +1917,8 @@ approvals: <><section className="grid gap-4"><Card className={cn("border", statu
             <CardDescription>Source-owned approval submissions, reviewer decisions, and retained approval evidence for the selected workflow.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
+            <OperationsDecisionRationale value={decisionRationale} onChange={setDecisionRationale} disabled={approvalDecisionCommand.pending !== null} />
+            {vm.approvalSeparationReason ? <p role="status" className="text-sm text-warning">{vm.approvalSeparationReason}</p> : null}
             {approvalDecisionCommand.error ? (
               <p role="alert" className="rounded-md border border-danger/30 bg-danger/10 px-3 py-2 text-sm text-danger">
                 {approvalDecisionCommand.error}

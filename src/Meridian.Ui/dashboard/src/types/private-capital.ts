@@ -11,6 +11,10 @@ export interface PrivateCapitalCommitment {
   investmentPeriodEndDate: string | null; isActive: boolean; approvalStatus: number;
   evidenceLinks: string[]; createdBy: string; createdAtUtc: string; approvedBy: string | null;
   approvedAtUtc: string | null; calledAmount: CapitalDecimal; fundedAmount: CapitalDecimal; uncalledAmount: CapitalDecimal;
+  /** The retained approver reason; null for approvals made before reasons were required. */
+  approvalRationale?: string | null;
+  /** Approver-separation result for the current session on a draft, computed by the server. */
+  approverSeparation?: { canApprove: boolean; reason: string | null; approver: string } | null;
 }
 export interface PrivateCapitalCallLine {
   installmentId: string; commitmentId: string; commitmentRevision: number; investorId: string;

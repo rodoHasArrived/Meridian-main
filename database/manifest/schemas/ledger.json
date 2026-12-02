@@ -5777,7 +5777,7 @@
   "enums": [],
   "exists": true,
   "extensions": [],
-  "fingerprint": "e51378683cb491c0003a59cae3d7c35b473c90f01d5c354ce4766cb5b886d1bf",
+  "fingerprint": "f583dc5d79305030c85c822c5cd7e16510db1b65f260b43dcfb66b86407674e4",
   "foreign_tables": [],
   "functions": [
     {
@@ -6323,8 +6323,8 @@
         }
       ],
       "comment": null,
-      "definition_hash": "4b9a3072016ecd60a6f778a7af47a8dbb6fb30201dabd75f1c5e01eb973503c5",
-      "fingerprint": "6bc9cd1a91d16c35f8ea033855df575429c5db2829ab49dc337ea7480d68b34b",
+      "definition_hash": "d9f443d6a111907cae92bc0473162a288c7f8f10336a974604380a789380ebb6",
+      "fingerprint": "ef3bd8918f95ddde43b7ca833bbdd850b64b1e32d9514d606cd0a3b3c892d1ee",
       "kind": "function",
       "language": "plpgsql",
       "name": "protect_private_capital_authority",

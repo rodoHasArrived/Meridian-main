@@ -5,6 +5,45 @@ namespace Meridian.Ledger;
 /// <summary>Shared admission rules; storage repeats them so direct callers cannot bypass workflow validation.</summary>
 public static class PrivateCapitalAuthorityRules
 {
+    public const int MaximumApprovalRationaleLength = 1_000;
+
+    public const string SelfApprovalRefusal =
+        "The operator who prepared this commitment revision cannot approve it; a different approver is required.";
+
+    /// <summary>True when <paramref name="actor"/> prepared <paramref name="commitment"/>.</summary>
+    public static bool IsPreparer(PrivateCapitalCommitmentDto commitment, string? actor)
+    {
+        ArgumentNullException.ThrowIfNull(commitment);
+        return !string.IsNullOrWhiteSpace(commitment.CreatedBy)
+            && !string.IsNullOrWhiteSpace(actor)
+            && string.Equals(commitment.CreatedBy.Trim(), actor.Trim(), StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>The maker-checker result for <paramref name="actor"/> on a commitment revision.</summary>
+    public static PrivateCapitalApproverSeparationDto ApproverSeparationFor(PrivateCapitalCommitmentDto commitment, string actor) =>
+        IsPreparer(commitment, actor)
+            ? new PrivateCapitalApproverSeparationDto(false, SelfApprovalRefusal, actor)
+            : new PrivateCapitalApproverSeparationDto(true, null, actor);
+
+    /// <summary>Refuses approval by the preparer of the revision.</summary>
+    public static void EnsureIndependentApprover(PrivateCapitalCommitmentDto commitment, string actor)
+    {
+        if (IsPreparer(commitment, actor))
+            throw new UnauthorizedAccessException(SelfApprovalRefusal);
+    }
+
+    /// <summary>The trimmed approval rationale, refusing a missing or overlong one.</summary>
+    public static string ApprovalRationale(string? rationale)
+    {
+        var trimmed = rationale?.Trim();
+        if (string.IsNullOrEmpty(trimmed))
+            throw new ArgumentException("A commitment approval requires the approver's rationale.", nameof(rationale));
+        if (trimmed.Length > MaximumApprovalRationaleLength)
+            throw new ArgumentException(
+                $"The approval rationale must be {MaximumApprovalRationaleLength} characters or fewer.", nameof(rationale));
+        return trimmed;
+    }
+
     public static string Id(string? value, string name)
     {
         if (string.IsNullOrWhiteSpace(value) || value.Trim().Length > 200 || value.Any(char.IsControl))

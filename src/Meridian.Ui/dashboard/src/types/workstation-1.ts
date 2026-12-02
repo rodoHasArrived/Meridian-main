@@ -1628,7 +1628,16 @@ export interface OperationsReviewedAutomationArtifact {
   reviewChecklist?: string[] | null;
 }
 
+export interface OperationsApproverSeparation {
+  canDecide: boolean;
+  reason: string | null;
+  /** The identity the server resolved for this session. */
+  reviewer: string;
+}
+
 export interface OperationsContinuityWorkflow extends OperationsContinuityWorkflowSummary {
+  /** Eligibility of the current session to decide the pending approval, from the detail read; null when none is pending. */
+  approverSeparation?: OperationsApproverSeparation | null;
   brokerIntakeState: OperationsBrokerIntakeState;
   securityMasterState: OperationsSecurityMasterState;
   ledgerPostingState: OperationsLedgerPostingState;

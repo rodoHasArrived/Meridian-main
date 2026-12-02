@@ -1631,6 +1631,7 @@ describe("OperationsContinuityScreen", () => {
     const user = userEvent.setup();
     renderScreen();
 
+    await user.type(await screen.findByLabelText("Decision rationale"), "Close pack ties to the trial balance.");
     await user.click(await screen.findByRole("button", { name: "Approve workflow approval approval-close-2026-05" }));
 
     await waitFor(() => {
@@ -1640,7 +1641,7 @@ describe("OperationsContinuityScreen", () => {
           expectedVersion: 4,
           actor: "browser-operator",
           reviewer: "fund-controller",
-          rationale: "Approved workflow approval approval-close-2026-05 from Operations Continuity approval history.",
+          rationale: "Close pack ties to the trial balance.",
           reportPackId: "report-pack-2026-05",
           correlationId: "browser-approval-decision:approve:approval-close-2026-05",
           evidenceLinks: expect.arrayContaining([reportPackEvidence]),
@@ -1678,6 +1679,7 @@ describe("OperationsContinuityScreen", () => {
     expect(await within(workflowApprovalHistory).findByText("Close workflow has unresolved ledger blockers.")).toBeInTheDocument();
     const rejectButton = within(workflowApprovalHistory).getByRole("button", { name: "Reject workflow approval approval-close-2026-05" });
     expect(rejectButton).toBeEnabled();
+    await user.type(await screen.findByLabelText("Decision rationale"), "Close pack ties to the trial balance.");
     await user.click(rejectButton);
 
     await waitFor(() => {
@@ -1687,7 +1689,7 @@ describe("OperationsContinuityScreen", () => {
           expectedVersion: 4,
           actor: "browser-operator",
           reviewer: "fund-controller",
-          rationale: "Rejected workflow approval approval-close-2026-05 from Operations Continuity approval history.",
+          rationale: "Close pack ties to the trial balance.",
           reasonCode: "BrowserApprovalDecisionReview",
           correlationId: "browser-approval-decision:reject:approval-close-2026-05",
           evidenceLinks: expect.arrayContaining(detail.approvals[0]!.evidenceLinks),
@@ -1696,6 +1698,27 @@ describe("OperationsContinuityScreen", () => {
       );
     });
     expect(await screen.findByText("Workflow approval rejected.")).toBeInTheDocument();
+  });
+
+  it("refuses a decision without a rationale and shows the server's eligibility reason", async () => {
+    const refusal = "The operator who submitted this approval cannot decide it; a different reviewer is required.";
+    vi.mocked(getOperationsContinuityWorkflow).mockResolvedValue({
+      ...createApprovalDecisionReadyDetail({
+        evidenceId: "report-pack-approval-decision-evidence",
+        label: "Report-pack approval decision evidence",
+        route: "/workstation/reporting/report-packs/report-pack-2026-05/evidence",
+        source: "operations-continuity",
+        capturedAtUtc: "2026-05-10T17:25:00Z"
+      }),
+      approverSeparation: { canDecide: false, reason: refusal, reviewer: "ops-user" }
+    });
+    const user = userEvent.setup();
+    renderScreen();
+
+    expect(await screen.findByText(refusal)).toBeInTheDocument();
+    await user.click(await screen.findByRole("button", { name: "Approve workflow approval approval-close-2026-05" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(refusal);
+    expect(approveOperationsContinuityWorkflow).not.toHaveBeenCalled();
   });
 
   it("surfaces workflow approval decision failures", async () => {
@@ -1713,6 +1736,7 @@ describe("OperationsContinuityScreen", () => {
     const user = userEvent.setup();
     renderScreen();
 
+    await user.type(await screen.findByLabelText("Decision rationale"), "Close pack ties to the trial balance.");
     await user.click(await screen.findByRole("button", { name: "Approve workflow approval approval-close-2026-05" }));
 
     const alert = await screen.findByRole("alert");

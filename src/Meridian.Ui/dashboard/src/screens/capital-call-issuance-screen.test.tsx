@@ -64,8 +64,27 @@ describe("Native commitment-to-cash workbench", () => {
     fireEvent.click(screen.getByRole("button", { name: "Review commitment-a" }));
     expect(screen.getByRole("button", { name: "Approve reviewed revision" })).toBeDisabled();
     fireEvent.click(screen.getByLabelText("I reviewed the retained terms, investor, scope and evidence for this revision."));
+    expect(screen.getByRole("button", { name: "Approve reviewed revision" })).toBeDisabled();
+    enter("Approval rationale", "  Subscription documents reconciled.  ");
     fireEvent.click(screen.getByRole("button", { name: "Approve reviewed revision" }));
-    await waitFor(() => expect(mocks.approvePrivateCapitalCommitment).toHaveBeenCalledWith(CAPITAL_BOOK_ID, "commitment-a", 3, expect.objectContaining({ signal: expect.any(AbortSignal) })));
+    await waitFor(() => expect(mocks.approvePrivateCapitalCommitment).toHaveBeenCalledWith(CAPITAL_BOOK_ID, "commitment-a", 3, "Subscription documents reconciled.", expect.objectContaining({ signal: expect.any(AbortSignal) })));
+  });
+  it("blocks the preparer from approving with the server's reason, and shows the recorded approval", async () => {
+    const refusal = "The operator who prepared this commitment revision cannot approve it; a different approver is required.";
+    mocks.getPrivateCapitalWorkbench.mockResolvedValue({ ...capitalWorkbench(), commitments: [
+      { ...capitalCommitment, approvalStatus: 0, revision: 3, approverSeparation: { canApprove: false, reason: refusal, approver: "a.chen" } },
+      { ...capitalCommitment, commitmentId: "commitment-z", approvalStatus: 1, approvedBy: "b.ortiz", approvedAtUtc: "2026-05-02T09:00:00Z", approvalRationale: "Signed subscription on file." }
+    ] });
+    mount(); await ready();
+    fireEvent.click(screen.getByRole("button", { name: "Review commitment-a" }));
+    expect(screen.getByText(refusal)).toBeInTheDocument();
+    expect(screen.getByLabelText("I reviewed the retained terms, investor, scope and evidence for this revision.")).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Approve reviewed revision" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Review commitment-z" }));
+    const receipt = screen.getByLabelText("Commitment approval receipt");
+    expect(receipt).toHaveTextContent("b.ortiz");
+    expect(receipt).toHaveTextContent("Signed subscription on file.");
+    expect(mocks.approvePrivateCapitalCommitment).not.toHaveBeenCalled();
   });
   it("retains a reviewed server allocation using its plan hash without posting", async () => {
     mocks.previewPrivateCapitalCall.mockResolvedValue({ call: capitalCall, isReady: true, blockers: [] });

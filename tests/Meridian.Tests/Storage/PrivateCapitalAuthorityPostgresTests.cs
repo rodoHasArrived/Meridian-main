@@ -41,17 +41,17 @@ public sealed class PrivateCapitalAuthorityPostgresTests
         await using var fixture = await Fixture.CreateAsync();
         var draft = fixture.Commitment("a", 600_000m);
         await fixture.Capital.SaveCommitmentDraftAsync(draft, 0);
-        var approved = await fixture.Capital.ApproveCommitmentAsync(fixture.Scope, "a", 1, "reviewer", Now);
+        var approved = await fixture.Capital.ApproveCommitmentAsync(fixture.Scope, "a", 1, "reviewer", "Reviewed for the test.", Now);
         approved.ApprovalStatus.Should().Be(PrivateCapitalCommitmentApprovalStatus.Approved);
         (await fixture.Capital.SaveCommitmentDraftAsync(draft, 0)).ApprovedBy.Should().Be("reviewer");
-        (await fixture.Capital.ApproveCommitmentAsync(fixture.Scope, "a", 1, "retry-reviewer", Now.AddDays(1)))
+        (await fixture.Capital.ApproveCommitmentAsync(fixture.Scope, "a", 1, "retry-reviewer", "Reviewed for the test.", Now.AddDays(1)))
             .Should().BeEquivalentTo(approved);
 
         var conflictingReplay = () => fixture.Capital.SaveCommitmentDraftAsync(draft with { TotalCommitment = 1m }, 0);
         await conflictingReplay.Should().ThrowAsync<InvalidOperationException>();
         var successor = draft with { Revision = 2, TotalCommitment = 700_000m, EffectiveFrom = NoticeDate };
         await fixture.Capital.SaveCommitmentDraftAsync(successor, 1);
-        await fixture.Capital.ApproveCommitmentAsync(fixture.Scope, "a", 2, "reviewer", Now.AddMinutes(1));
+        await fixture.Capital.ApproveCommitmentAsync(fixture.Scope, "a", 2, "reviewer", "Reviewed for the test.", Now.AddMinutes(1));
         (await fixture.Capital.GetCommitmentAsync(fixture.Scope, "a", 1))!.TotalCommitment.Should().Be(600_000m);
         (await fixture.Capital.GetCommitmentAsync(fixture.Scope, "a"))!.TotalCommitment.Should().Be(700_000m);
     }
@@ -102,10 +102,10 @@ public sealed class PrivateCapitalAuthorityPostgresTests
         await fixture.ApproveAsync("a", 100m);
         var sameInvestor = fixture.Commitment("b", 100m) with { InvestorId = "investor-a", CapitalAccountId = "capital-a" };
         await fixture.Capital.SaveCommitmentDraftAsync(sameInvestor, 0);
-        await fixture.Capital.ApproveCommitmentAsync(fixture.Scope, "b", 1, "reviewer", Now);
+        await fixture.Capital.ApproveCommitmentAsync(fixture.Scope, "b", 1, "reviewer", "Reviewed for the test.", Now);
         var differentInvestor = fixture.Commitment("c", 100m) with { CapitalAccountId = "capital-a" };
         await fixture.Capital.SaveCommitmentDraftAsync(differentInvestor, 0);
-        var approveForeignInvestor = () => fixture.Capital.ApproveCommitmentAsync(fixture.Scope, "c", 1, "reviewer", Now);
+        var approveForeignInvestor = () => fixture.Capital.ApproveCommitmentAsync(fixture.Scope, "c", 1, "reviewer", "Reviewed for the test.", Now);
         await approveForeignInvestor.Should().ThrowAsync<InvalidOperationException>();
         (await fixture.Capital.GetCommitmentAsync(fixture.Scope, "c"))!.ApprovalStatus
             .Should().Be(PrivateCapitalCommitmentApprovalStatus.Draft);
@@ -115,9 +115,9 @@ public sealed class PrivateCapitalAuthorityPostgresTests
         await fixture.Capital.SaveCommitmentDraftAsync(first, 0);
         await fixture.Capital.SaveCommitmentDraftAsync(second, 0);
         var outcomes = await Task.WhenAll(
-            AttemptAsync(() => fixture.Capital.ApproveCommitmentAsync(fixture.Scope, "d", 1, "reviewer", Now)),
+            AttemptAsync(() => fixture.Capital.ApproveCommitmentAsync(fixture.Scope, "d", 1, "reviewer", "Reviewed for the test.", Now)),
             AttemptAsync(() => new PostgresPrivateCapitalStore(fixture.Database.Options)
-                .ApproveCommitmentAsync(fixture.Scope, "e", 1, "reviewer", Now)));
+                .ApproveCommitmentAsync(fixture.Scope, "e", 1, "reviewer", "Reviewed for the test.", Now)));
         outcomes.Count(x => x is null).Should().Be(1);
         (await fixture.Capital.ListCommitmentsAsync(fixture.Scope)).Where(x => x.CapitalAccountId == "capital-shared"
             && x.ApprovalStatus == PrivateCapitalCommitmentApprovalStatus.Approved).Should().ContainSingle();
@@ -365,7 +365,7 @@ public sealed class PrivateCapitalAuthorityPostgresTests
         var stale = fixture.Call("call-stale", ("a", 60m, 100m));
         await fixture.Capital.SaveCallAsync(stale);
         await fixture.Capital.SaveCommitmentDraftAsync(fixture.Commitment("a", 110m) with { Revision = 2 }, 1);
-        await fixture.Capital.ApproveCommitmentAsync(fixture.Scope, "a", 2, "reviewer", Now.AddMinutes(1));
+        await fixture.Capital.ApproveCommitmentAsync(fixture.Scope, "a", 2, "reviewer", "Reviewed for the test.", Now.AddMinutes(1));
         var stalePost = () => fixture.PostAsync(fixture.Issuance(stale, "a"));
         await stalePost.Should().ThrowAsync<LedgerValidationException>();
         (await fixture.Capital.ListPostingReceiptsAsync(fixture.Scope)).Should().BeEmpty();
@@ -375,7 +375,7 @@ public sealed class PrivateCapitalAuthorityPostgresTests
         await fixture.Capital.SaveCallAsync(current);
         await fixture.PostAsync(fixture.Issuance(current, "a"));
         await fixture.Capital.SaveCommitmentDraftAsync(fixture.Commitment("a", 50m) with { Revision = 3 }, 2);
-        var reduce = () => fixture.Capital.ApproveCommitmentAsync(fixture.Scope, "a", 3, "reviewer", Now.AddMinutes(2));
+        var reduce = () => fixture.Capital.ApproveCommitmentAsync(fixture.Scope, "a", 3, "reviewer", "Reviewed for the test.", Now.AddMinutes(2));
         await reduce.Should().ThrowAsync<InvalidOperationException>();
         (await fixture.Capital.ListPostingReceiptsAsync(fixture.Scope)).Should().ContainSingle();
     }
@@ -469,7 +469,7 @@ public sealed class PrivateCapitalAuthorityPostgresTests
         var outcomes = await Task.WhenAll(
             AttemptAsync(() => fixture.PostAsync(fixture.Issuance(call, "a"))),
             AttemptAsync(() => new PostgresPrivateCapitalStore(fixture.Database.Options)
-                .ApproveCommitmentAsync(fixture.Scope, "a", 2, "reviewer", Now)));
+                .ApproveCommitmentAsync(fixture.Scope, "a", 2, "reviewer", "Reviewed for the test.", Now)));
 
         outcomes.Count(x => x is null).Should().Be(1);
         var approved = (await fixture.Capital.ListCommitmentsAsync(fixture.Scope))
@@ -554,6 +554,34 @@ public sealed class PrivateCapitalAuthorityPostgresTests
         (await fixture.Capital.ListPostingReceiptsAsync(fixture.Scope)).Should().ContainSingle().Which.Amount.Should().Be(60m);
     }
 
+    [LedgerDatabaseFact]
+    public async Task CommitmentApproval_RefusesThePreparerAndAMissingRationale_InTheStoreAndTheTrigger()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        await fixture.Capital.SaveCommitmentDraftAsync(fixture.Commitment("a", 100m), 0);
+
+        var byPreparer = () => fixture.Capital.ApproveCommitmentAsync(fixture.Scope, "a", 1, " PREPARER ", "Approving my own.", Now);
+        await byPreparer.Should().ThrowAsync<UnauthorizedAccessException>();
+        var withoutRationale = () => fixture.Capital.ApproveCommitmentAsync(fixture.Scope, "a", 1, "reviewer", "  ", Now);
+        await withoutRationale.Should().ThrowAsync<ArgumentException>();
+
+        // The trigger holds the same line for a writer that bypasses the store.
+        var table = $"\"{fixture.Database.Options.SchemaName}\".private_capital_commitments";
+        foreach (var patch in new[]
+                 {
+                     """{"approvalStatus":"Approved","approvedBy":"preparer","approvedAtUtc":"2026-05-02T00:00:00Z","approvalRationale":"own"}""",
+                     """{"approvalStatus":"Approved","approvedBy":"reviewer","approvedAtUtc":"2026-05-02T00:00:00Z"}"""
+                 })
+        {
+            var direct = () => fixture.ExecuteAsync($"update {table} set document=document || '{patch}'::jsonb");
+            await direct.Should().ThrowAsync<PostgresException>().Where(x => x.SqlState == PostgresErrorCodes.RaiseException);
+        }
+
+        var approved = await fixture.Capital.ApproveCommitmentAsync(fixture.Scope, "a", 1, "reviewer", "  Subscription on file.  ", Now);
+        approved.ApprovalRationale.Should().Be("Subscription on file.");
+        (await fixture.Capital.GetCommitmentAsync(fixture.Scope, "a", 1))!.ApprovalRationale.Should().Be("Subscription on file.");
+    }
+
     private static async Task<Exception?> AttemptAsync(Func<Task> operation)
     {
         try
@@ -602,13 +630,13 @@ public sealed class PrivateCapitalAuthorityPostgresTests
         public async Task ApproveAsync(string id, decimal amount)
         {
             await Capital.SaveCommitmentDraftAsync(Commitment(id, amount), 0);
-            await Capital.ApproveCommitmentAsync(Scope, id, 1, "reviewer", Now);
+            await Capital.ApproveCommitmentAsync(Scope, id, 1, "reviewer", "Reviewed for the test.", Now);
         }
 
         public async Task ApproveRevisionAsync(string id, int revision, decimal amount, DateOnly effectiveFrom)
         {
             await Capital.SaveCommitmentDraftAsync(Commitment(id, amount) with { Revision = revision, EffectiveFrom = effectiveFrom }, revision - 1);
-            await Capital.ApproveCommitmentAsync(Scope, id, revision, "reviewer", Now);
+            await Capital.ApproveCommitmentAsync(Scope, id, revision, "reviewer", "Reviewed for the test.", Now);
         }
 
         public PrivateCapitalCallDto At(PrivateCapitalCallDto call, DateOnly noticeDate, int revision = 1)

@@ -3765,6 +3765,18 @@ public sealed partial class AccountingConfigurationServiceTests
         await assistantApproval.Should().ThrowAsync<InvalidOperationException>()
             .WithMessage("*Reviewed automation cannot approve posting rule promotions*human operator*");
 
+        // Maker-checker: the operator who authored the version cannot approve its promotion.
+        var selfApproval = async () => await service.ApprovePostingRulePromotionAsync(new ApprovePostingRulePromotionRequest(
+            FundProfileId: "fund-alpha",
+            RuleId: "rule-interest-promotion-operation",
+            RuleVersion: "v7",
+            Actor: "Controller",
+            ApprovalId: "approval-rule-interest-v7",
+            Notes: "Approving my own rule.",
+            EvidenceLinks: ["evidence://accounting/rules/rule-interest-promotion-operation/review-v7/approval-rule-interest-v7"]));
+        await selfApproval.Should().ThrowAsync<UnauthorizedAccessException>()
+            .WithMessage("*authored or saved this rule version cannot approve*");
+
         var approved = await service.ApprovePostingRulePromotionAsync(new ApprovePostingRulePromotionRequest(
             FundProfileId: "fund-alpha",
             RuleId: "rule-interest-promotion-operation",
@@ -3772,7 +3784,8 @@ public sealed partial class AccountingConfigurationServiceTests
             Actor: "cfo",
             ApprovalId: "approval-rule-interest-v7",
             Notes: "Approve v7 after regression review.",
-            RequestedBy: "controller",
+            // Ignored: the requester is the version's retained author.
+            RequestedBy: "someone-the-client-named",
             RequestedAtUtc: DateTimeOffset.Parse("2026-06-18T10:00:00Z"),
             EvidenceLinks: ["evidence://accounting/rules/rule-interest-promotion-operation/review-v7/approval-rule-interest-v7"]));
         var rule = approved.PostingRules.Should().ContainSingle(item => item.RuleId == "rule-interest-promotion-operation").Subject;
@@ -3827,6 +3840,53 @@ public sealed partial class AccountingConfigurationServiceTests
             item.Action == "posting-rule.promotion-approve" &&
             item.Actor == "cfo" &&
             item.EvidenceLinks.Contains("evidence://accounting/rules/rule-interest-promotion-operation/review-v7/approval-rule-interest-v7"));
+    }
+
+    [Fact]
+    public async Task PostingRuleVersionAuthorship_IsServerOwned_AndEveryContributorIsAMaker()
+    {
+        var service = CreateService();
+        await SeedBalancedConfigurationAsync(service);
+        PostingRuleDto Rule(IReadOnlyList<AccountingRuleVersionDto>? versions = null) => new(
+            RuleId: "rule-maker-checker",
+            DisplayName: "Maker-checker interest accrual",
+            SourceEventType: "InterestAccrual",
+            TemplateId: "",
+            RuleVersion: "v2",
+            EffectiveFrom: new DateOnly(2026, 1, 1),
+            Priority: 400,
+            Scope: new LedgerDimensionSetDto(FundId: "fund-alpha"),
+            Formulas: [new AccountingRuleFormulaDto("source-amount", AccountingRuleFormulaKindDto.SourceAmount, 0m)],
+            GeneratedPostings:
+            [
+                new GeneratedPostingLineDto("debit-cash", "Assets:Cash", AccountingTemplateLineSideDto.Debit, "source-amount", 0m),
+                new GeneratedPostingLineDto("credit-income", "Income:Interest", AccountingTemplateLineSideDto.Credit, "source-amount", 0m)
+            ],
+            Versions: versions,
+            RequiresPromotionApproval: true);
+
+        // A client-supplied version entry cannot name someone else as its author.
+        var created = await service.UpsertPostingRuleAsync(new UpsertPostingRuleRequest(
+            FundProfileId: "fund-alpha",
+            Rule: Rule([new AccountingRuleVersionDto("v2", DateTimeOffset.Parse("2020-01-01T00:00:00Z"), "cfo", "spoofed author")]),
+            Actor: "analyst"));
+        var version = created.PostingRules.Single(rule => rule.RuleId == "rule-maker-checker").Versions.Single(item => item.Version == "v2");
+        version.CreatedBy.Should().Be("analyst");
+
+        // A second operator who saves the same version becomes a maker too, and cannot rewrite authorship.
+        var resaved = await service.UpsertPostingRuleAsync(new UpsertPostingRuleRequest(
+            FundProfileId: "fund-alpha",
+            Rule: Rule([version with { CreatedBy = "cfo", Contributors = [] }]),
+            Actor: "controller"));
+        var rule = resaved.PostingRules.Single(item => item.RuleId == "rule-maker-checker");
+        var current = rule.Versions.Single(item => item.Version == "v2");
+        current.CreatedBy.Should().Be("analyst");
+        current.Contributors.Should().Equal("controller");
+
+        AccountingConfigurationService.PromotionApproverSeparationFor(rule, "analyst").CanApprove.Should().BeFalse();
+        AccountingConfigurationService.PromotionApproverSeparationFor(rule, "CONTROLLER").CanApprove.Should().BeFalse();
+        AccountingConfigurationService.PromotionApproverSeparationFor(rule, "cfo")
+            .Should().Be(new RulePromotionApproverSeparationDto(true, null, "cfo"));
     }
 
     [Fact]
