@@ -42,6 +42,23 @@ describe("Native intercompany obligation observations", () => {
     await screen.findByText(/Authoritative observation service unavailable/);
     expect(screen.queryByText("No advisory findings in the evaluated population.")).not.toBeInTheDocument();
   });
+  it("starts from the tenant's reviewed horizon and offers the next amendment step for each finding", async () => {
+    const findings = [
+      { code: "intercompany.agreement.expiring", severity: "Warning", message: "Operating loan legal coverage ends on 2026-12-01.", agreementId: "agreement-a", agreementVersion: 2 },
+      { code: "intercompany.profile.coverage-gap", severity: "Warning", message: "LOAN-INTEREST (LoanInterest) pins agreement version 1, but version 2 applies.", agreementId: "agreement-a", agreementVersion: 2, ledgerBookId: "book-a" }];
+    vi.mocked(getEntityOperation).mockImplementation(async (path) => path.includes("/obligations?") ? { ...monitor, findings }
+      : path.endsWith("/obligation-horizon") ? { expiryHorizonDays: 60, settingId: "setting-a", version: 2, settings: [] } : []);
+    renderWithRouter(<EntityObligationMonitor scope={{ ...scope, capabilities: { ...scope.capabilities, canManageLedger: false } }} />);
+    await waitFor(() => expect(screen.getByLabelText("Agreement expiry horizon (calendar days)")).toHaveValue(60));
+    fireEvent.click(screen.getByRole("button", { name: "Evaluate intercompany obligations" }));
+    const start = await screen.findByRole("link", { name: "Start amendment" });
+    expect(new URL(start.getAttribute("href")!, "https://meridian.test").searchParams.get("intent")).toBe("amend");
+    const repin = screen.getByRole("link", { name: "Draft re-pinned profile revisions" });
+    expect(new URL(repin.getAttribute("href")!, "https://meridian.test").searchParams.get("intent")).toBe("repin");
+    const [path] = vi.mocked(getEntityOperation).mock.calls.find(([value]) => value.includes("/obligations?"))!;
+    expect(new URL(path, "https://meridian.test").searchParams.get("expiryHorizonDays")).toBe("60");
+    expect(postEntityOperation).not.toHaveBeenCalled();
+  });
   it("renders close advisories outside blocker and readiness decisions", () => {
     renderWithRouter(<IntercompanyCloseAdvisories result={monitor} />);
     expect(screen.getByRole("region", { name: "Nonblocking intercompany advisories" })).toHaveTextContent("Advisory evidence does not change close readiness or posting permissions.");
@@ -103,7 +120,9 @@ it("keeps separately unverified arrangement populations visible across a monitor
   const makeRow = (accountingArrangementId: string, amount: string) => ({ ledgerBookId: "book-a", entityId: "entity-a", counterpartyEntityId: "entity-b", accountingArrangementId, accountingArrangementRevisionId: null, chartAccountNodeId: null, role: null, transactionCurrency: "USD", functionalCurrency: "USD", transactionSignedBalance: amount, functionalSignedBalance: amount, mappingVerified: false, journalEntryIds: [], bindingRevisionIds: [] });
   const rows = [makeRow("unverified-arrangement-a", "120.000000000000000001"), makeRow("unverified-arrangement-b", "80.000000000000000002")];
   const snapshot: IntercompanyObligationMonitor = { ...monitor, balanceSchedule: { fundProfileId: "profile-a", ledgerBookId: "book-a", asOf: monitor.asOf, available: true, rows, issues: [], contentHash: "schedule", legacyAttributionIds: [], isMappingComplete: false, isBalanced: false, isReady: false } };
-  vi.mocked(getEntityOperation).mockResolvedValueOnce(snapshot).mockResolvedValueOnce({ ...snapshot, balanceSchedule: { ...snapshot.balanceSchedule!, rows: [...rows].reverse() } });
+  const observations = [snapshot, { ...snapshot, balanceSchedule: { ...snapshot.balanceSchedule!, rows: [...rows].reverse() } }];
+  const monitorReads = () => vi.mocked(getEntityOperation).mock.calls.filter(([path]) => path.includes("/obligations?")).length;
+  vi.mocked(getEntityOperation).mockImplementation(async (path) => path.includes("/obligations?") ? observations[monitorReads() - 1] : []);
   const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
   try {
     renderWithRouter(<EntityObligationMonitor scope={{ ...scope, capabilities: { ...scope.capabilities, canManageLedger: false } }} />);
@@ -112,7 +131,7 @@ it("keeps separately unverified arrangement populations visible across a monitor
     expect(screen.getAllByText("120.000000000000000001 USD")).toHaveLength(2);
     expect(screen.getAllByText("80.000000000000000002 USD")).toHaveLength(2);
     fireEvent.click(screen.getByRole("button", { name: "Evaluate intercompany obligations" }));
-    await waitFor(() => expect(getEntityOperation).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(monitorReads()).toBe(2));
     expect(screen.getAllByText("120.000000000000000001 USD")).toHaveLength(2);
     expect(screen.getAllByText("80.000000000000000002 USD")).toHaveLength(2);
     expect(errors).not.toHaveBeenCalled();

@@ -45,6 +45,10 @@ export async function runIntercompanyWorkQueueSmoke({ page, baseUrl, apiResolver
   } }));
   // Ledger-management permission also mounts this adjacent, read-only list.
   await page.route("**/api/ledger/intercompany/legacy-attributions**", route => route.fulfill({ json: [] }));
+  // The obligation monitor reads the tenant's reviewed default horizon (ADR-036); none is active here, so it stays 30.
+  await page.route("**/api/ledger/intercompany/obligation-horizon", route => route.fulfill({ json: {
+    expiryHorizonDays: 30, settingId: null, version: null, settings: []
+  } }));
   await page.route("**/api/ledger/intercompany/work-queue**", async route => {
     try {
       const request = route.request(), url = new URL(request.url());

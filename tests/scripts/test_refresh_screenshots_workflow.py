@@ -347,6 +347,7 @@ class RefreshScreenshotsWorkflowTests(unittest.TestCase):
                 "/api/workstation/strategy/designer/templates",
                 "/api/workstation/strategy/designer/field-catalog",
                 "/api/workstation/strategy/designer/drafts",
+                "/api/strategies/cost-and-fill-presets",
             ],
             designer_capture.get("requiredApiRoutes"),
         )
@@ -650,7 +651,9 @@ class RefreshScreenshotsWorkflowTests(unittest.TestCase):
         # 86 after adding W02N (web-portfolio-nav) for the NAV prior-period comparison (UX Phase E).
         # 97 after adding W05H (web-strategy-builder) for the new /strategy/builder screen. It
         # takes a new id rather than reusing the retired W05E.
-        self.assertEqual(97, len(captures))
+        # 98 after adding W07K (web-settings-backtest-costs) for the new
+        # /settings/backtest-costs cost and fill preset editor.
+        self.assertEqual(98, len(captures))
         self.assertEqual("/strategy/builder", captures["W05H"].get("path"))
         self.assertEqual("/accounting/factor-paydown", captures["W03FP"].get("path"))
         self.assertEqual("/accounting/consolidation", captures["W03CO"].get("path"))
@@ -672,6 +675,7 @@ class RefreshScreenshotsWorkflowTests(unittest.TestCase):
             captures["W07I"].get("path"),
         )
         self.assertEqual("/settings/providers/alpaca/advanced", captures["W07J"].get("path"))
+        self.assertEqual("/settings/backtest-costs", captures["W07K"].get("path"))
         self.assertEqual([], captures["W07E"].get("waitForAbsentTexts", []))
         self.assertEqual([], captures["W07I"].get("waitForAbsentTexts", []))
         self.assertTrue({"W07B1", "W07C0", "W07D0"}.isdisjoint(captures))

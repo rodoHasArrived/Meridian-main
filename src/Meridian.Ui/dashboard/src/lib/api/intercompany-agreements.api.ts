@@ -35,6 +35,13 @@ export function previewIntercompanyAgreementSchedule(agreementId: string, query:
   return apiGetJson<import("@/types/intercompany-agreements").AgreementSchedulePreview>(`${detailPath(agreementId)}/schedule?${parameters}`, authoritative(options));
 }
 
+// Amendment workflow (ADR-036): field-level changes of a proposal and drafting re-pinned accounting profile revisions.
+export function getIntercompanyAgreementProposalChanges(agreementId: string, proposalId: string, options: ApiRequestOptions = {}) {
+  return apiGetJson<import("@/types/intercompany-amendments").AgreementProposalChanges>(`${detailPath(agreementId)}/proposals/${encodeURIComponent(proposalId)}/changes`, authoritative(options));
+}
+export function draftIntercompanyProfileRepins(agreementId: string, request: { requestId: string; agreementVersion: number; reason: string }, options: ApiRequestOptions = {}) {
+  return apiPostJson<import("@/types/intercompany-amendments").ProfileRepinResult>(`${detailPath(agreementId)}/profile-repins`, request, authoritative(options));
+}
 export function getIntercompanyAgreementOverview(agreementId: string, query: { asOf: string; ledgerBookId?: string }, options: ApiRequestOptions = {}) {
   const parameters = new URLSearchParams({ asOf: query.asOf });
   if (query.ledgerBookId) parameters.set("ledgerBookId", query.ledgerBookId);

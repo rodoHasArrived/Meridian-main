@@ -1576,6 +1576,15 @@
       "sha256": "c769ecfb59fa17921b5e641ff86e3263ab70128d460926795a62e747cc3e9044"
     },
     {
+      "filename": "V_ledger_088__intercompany_obligation_horizon_settings.sql",
+      "immutable": true,
+      "migration_set_id": "ledger",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_088__intercompany_obligation_horizon_settings.sql",
+      "schema": "ledger",
+      "sha256": "b11d5ff8571f6020aab1cebd1638aa57fc1abc9bacb9ad5d0bbe8f9179ee4757"
+    },
+    {
       "filename": "001_fund_structure.sql",
       "immutable": true,
       "migration_set_id": "fund-structure",
@@ -1937,7 +1946,7 @@
     }
   ],
   "findings": [],
-  "fingerprint": "dba7715957bf7e4ac785cf320712ae0005a2f19d7b2dac65bb4a65b97ff017ca",
+  "fingerprint": "2fd2bbd6a46ba1d93843e3e7243dbf739ce68ed0172d46ec4c890a0cef969daa",
   "format": "meridian.migration-manifest.v1",
   "migration_sets": [
     {
@@ -2221,9 +2230,9 @@
   ],
   "summary": {
     "errors": 0,
-    "files": 215,
+    "files": 216,
     "migration_sets": 12,
-    "waivers": 64,
+    "waivers": 66,
     "warnings": 0
   },
   "waivers": [
@@ -2541,6 +2550,20 @@
       "reason": "Authorized by the repository owner on 2026-11-25 (Security Master review F2 tax-lot re-key). Replaces ck_atomic_tax_lot_batch_kind, ck_tax_lot_mutations_kind, ck_tax_lot_mutations_quantities and ck_tax_lot_mutations_cost with strict supersets that admit the AccountRekey kind, and adds ck_atomic_tax_lot_account_rekey_instruction (drop-if-exists for idempotent reapply). Every existing kind keeps its exact prior predicate. The migration runner performs drop and replacement within one transaction; no rows, columns or immutability triggers are removed. Never narrow these checks while AccountRekey batches exist.",
       "review_after": "2027-02-25",
       "rule_id": "migration-drop-table-member"
+    },
+    {
+      "category": "destructive_changes",
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_088__intercompany_obligation_horizon_settings.sql",
+      "reason": "Each DROP TRIGGER IF EXISTS is immediately followed by recreation of the same named protection trigger on the same table, making the new intercompany obligation horizon setting version-history rejection triggers reapply-idempotent. The migration runner executes the DDL and migration-ledger change in its transaction under the advisory migration lock, so failed recreation restores the prior protections. No table, column, row, retained receipt or history is removed. This exact path/rule exception follows V_ledger_078's drop-and-recreate idiom and does not authorize omission of any replacement trigger.",
+      "review_after": "2027-05-30",
+      "rule_id": "migration-drop-object"
+    },
+    {
+      "category": "destructive_changes",
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_088__intercompany_obligation_horizon_settings.sql",
+      "reason": "The lexical TRUNCATE matches declare only BEFORE TRUNCATE rejection triggers protecting the new intercompany obligation horizon setting version history. They execute no TRUNCATE command and remove no table, column, row or retained fact. PostgreSQL regression coverage attempts update, delete and truncate and verifies refusal. This exact path/rule exception follows V_ledger_078 and covers only these truncation-rejection declarations; it does not authorize data truncation or a history-removing downgrade.",
+      "review_after": "2027-05-30",
+      "rule_id": "migration-truncate"
     },
     {
       "category": "destructive_changes",

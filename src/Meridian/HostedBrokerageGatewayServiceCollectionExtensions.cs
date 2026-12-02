@@ -70,14 +70,19 @@ internal static class HostedBrokerageGatewayServiceCollectionExtensions
 
         RegisterOptionalStockSharpGateway(services);
 
+        var configuration = CompositionConfiguration.Resolve(services);
         services.TryAddSingleton<RobinhoodBrokerageGateway>(sp =>
         {
             var httpClientFactory = sp.GetRequiredService<IHttpClientFactory>();
             var logger = sp.GetRequiredService<ILogger<RobinhoodBrokerageGateway>>();
-            return new RobinhoodBrokerageGateway(httpClientFactory, logger);
+            var authority = sp.GetService<CompositionConfiguration>() ?? configuration;
+            return new RobinhoodBrokerageGateway(
+                httpClientFactory,
+                logger,
+                pollOptions: RobinhoodOrderPollOptions.FromConfiguration(name => authority[name]),
+                timeProvider: sp.GetService<TimeProvider>());
         });
         services.AddBrokerageGateway("robinhood", sp => sp.GetRequiredService<RobinhoodBrokerageGateway>());
-        var configuration = CompositionConfiguration.Resolve(services);
         services.TryAddSingleton(sp =>
         {
             var authority = sp.GetService<CompositionConfiguration>() ?? configuration;

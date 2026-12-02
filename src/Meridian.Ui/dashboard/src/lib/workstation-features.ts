@@ -115,6 +115,7 @@ export const WORKSPACE_NAVIGATION_FEATURES: Readonly<Record<WorkspaceKey, readon
     feature("settingsAccess", "Access", "Review the controls governing operator access.", ["permissions", "roles", "users", "operator access"]),
     feature("settingsProviders", "Provider Connections", "Connect and verify data and brokerage providers.", ["connect provider", "connect broker", "provider setup", "credentials"]),
     feature("settingsAccountingSystems", "Accounting Systems", "Configure the connected accounting system and review its integration setup.", ["connect accounting", "accounting integration", "external gl setup"]),
+    feature("settingsBacktestCosts", "Backtest Costs", "Set the commission, slippage, and fill presets simulated runs use.", ["cost preset", "fill preset", "slippage", "commission", "transaction costs"]),
     feature("settingsDiagnostics", "Diagnostics", "Inspect workstation health and find recovery information.", ["troubleshoot", "system health", "recovery", "errors"])
   ]
 };

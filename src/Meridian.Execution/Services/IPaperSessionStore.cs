@@ -41,6 +41,13 @@ public sealed record PersistedSessionRecord(
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool IsAccountDefault { get; init; }
+
+    /// <summary>
+    /// Cost rates in effect when the session was created. Sessions persisted before rates were
+    /// recorded load with <c>null</c> (unknown), never with today's configuration.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PaperMatching.PaperCostRates? CostRates { get; init; }
 }
 
 /// <summary>
