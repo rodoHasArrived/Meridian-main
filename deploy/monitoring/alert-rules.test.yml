@@ -430,11 +430,52 @@ tests:
         alertname: MeridianPipelineBackpressure
         exp_alerts: []
 
+  # --- MeridianHighProviderLatency (SLO-ING-001, P99) ----------------------------
+  # One sample per second, every one in the (5000, 10000] bucket: the p99 interpolates to
+  # 9950 us, over the 5000 us threshold.
   - interval: 1m
-    name: MeridianHighProviderLatency fires above the SLO critical threshold
+    name: MeridianHighProviderLatency fires when the p99 stays above the SLO critical threshold
     input_series:
-      - series: "mdc_average_latency_microseconds"
-        values: "6000+0x30"
+      - series: 'mdc_processing_latency_microseconds_bucket{le="5000"}'
+        values: "0+0x30"
+      - series: 'mdc_processing_latency_microseconds_bucket{le="10000"}'
+        values: "0+60x30"
+      - series: 'mdc_processing_latency_microseconds_bucket{le="+Inf"}'
+        values: "0+60x30"
+      - series: "mdc_processing_latency_microseconds_count"
+        values: "0+60x30"
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: MeridianHighProviderLatency
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: MeridianHighProviderLatency
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              incident_priority: P3
+            exp_annotations:
+              summary: "High event processing latency"
+              description: "The 99th-percentile event processing latency has been above 5000 microseconds for 5 minutes."
+              runbook_url: "docs/operators/operator-runbook.md#high-latency"
+              probable_causes: "Slow storage flush or fsync on the data root, growing channel backlog, WAL or validation work per batch, host CPU pressure"
+              immediate_mitigation: "1. Check mdc_pipeline_queue_utilization_ratio for a filling queue. 2. Check mdc_sink_write_failures_total and Failed to flush lines in <data-root>/_logs. 3. Check disk latency and mdc_disk_free_bytes on the data root. 4. For provider-side delay, which this alert does not measure, check /api/providers/latency."
+
+  # A mean would stay low here while the tail is slow; the p99 sees the tail. 97 of every
+  # 100 samples are fast (<= 100 us), 3 are in (5000, 10000]: p99 lands in the slow bucket.
+  - interval: 1m
+    name: MeridianHighProviderLatency fires on a slow tail that a mean would hide
+    input_series:
+      - series: 'mdc_processing_latency_microseconds_bucket{le="100"}'
+        values: "0+97x30"
+      - series: 'mdc_processing_latency_microseconds_bucket{le="5000"}'
+        values: "0+97x30"
+      - series: 'mdc_processing_latency_microseconds_bucket{le="10000"}'
+        values: "0+100x30"
+      - series: 'mdc_processing_latency_microseconds_bucket{le="+Inf"}'
+        values: "0+100x30"
+      - series: "mdc_processing_latency_microseconds_count"
+        values: "0+100x30"
     alert_rule_test:
       - eval_time: 20m
         alertname: MeridianHighProviderLatency
@@ -444,10 +485,43 @@ tests:
               incident_priority: P3
             exp_annotations:
               summary: "High event processing latency"
-              description: "Mean event processing latency exceeds 5000 microseconds."
+              description: "The 99th-percentile event processing latency has been above 5000 microseconds for 5 minutes."
               runbook_url: "docs/operators/operator-runbook.md#high-latency"
-              probable_causes: "Provider under load, network congestion, DNS resolution delays, WebSocket reconnection overhead"
-              immediate_mitigation: "1. Check provider latency trends at /api/providers/latency. 2. Consider switching to backup provider. 3. Verify network path quality."
+              probable_causes: "Slow storage flush or fsync on the data root, growing channel backlog, WAL or validation work per batch, host CPU pressure"
+              immediate_mitigation: "1. Check mdc_pipeline_queue_utilization_ratio for a filling queue. 2. Check mdc_sink_write_failures_total and Failed to flush lines in <data-root>/_logs. 3. Check disk latency and mdc_disk_free_bytes on the data root. 4. For provider-side delay, which this alert does not measure, check /api/providers/latency."
+
+  - interval: 1m
+    name: MeridianHighProviderLatency stays silent on a busy fast pipeline
+    input_series:
+      - series: 'mdc_processing_latency_microseconds_bucket{le="1000"}'
+        values: "0+60x30"
+      - series: 'mdc_processing_latency_microseconds_bucket{le="5000"}'
+        values: "0+60x30"
+      - series: 'mdc_processing_latency_microseconds_bucket{le="+Inf"}'
+        values: "0+60x30"
+      - series: "mdc_processing_latency_microseconds_count"
+        values: "0+60x30"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: MeridianHighProviderLatency
+        exp_alerts: []
+
+  - interval: 1m
+    name: MeridianHighProviderLatency stays silent on a slow but sparse feed
+    input_series:
+      # Slow, but 1 sample per minute is under the 0.1 samples/s guard.
+      - series: 'mdc_processing_latency_microseconds_bucket{le="5000"}'
+        values: "0+0x30"
+      - series: 'mdc_processing_latency_microseconds_bucket{le="10000"}'
+        values: "0+1x30"
+      - series: 'mdc_processing_latency_microseconds_bucket{le="+Inf"}'
+        values: "0+1x30"
+      - series: "mdc_processing_latency_microseconds_count"
+        values: "0+1x30"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: MeridianHighProviderLatency
+        exp_alerts: []
 
   - interval: 1m
     name: MeridianLowDataQuality fires below the SLO critical threshold

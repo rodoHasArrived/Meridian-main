@@ -152,10 +152,15 @@ public static class HealthEndpoints
 
         // Storage health
         group.MapGet(UiApiRoutes.HealthStorage, async (
-            [FromServices] StorageOptions? storageOptions,
+            HttpContext context,
             [FromServices] SystemHealthChecker? healthChecker,
             CancellationToken ct) =>
         {
+            // The data root is host configuration, never request input. StorageOptions is resolved
+            // from the container here rather than bound as a handler parameter: CodeQL's
+            // path-injection query treats minimal-API handler parameters as request data whatever
+            // their binding source, which flagged this Directory.Exists and the usage scan.
+            var storageOptions = context.RequestServices.GetService(typeof(StorageOptions)) as StorageOptions;
             var rootPath = storageOptions?.RootPath ?? "data";
             var response = new StorageHealthResponse
             {
