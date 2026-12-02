@@ -11,6 +11,8 @@ describe("settings route state", () => {
     expect(resolveSettingsRouteState("/settings/preferences")).toMatchObject({ view: "preferences", legacyAlias: false });
     expect(resolveSettingsRouteState("/settings/access")).toMatchObject({ view: "access", legacyAlias: false });
     expect(resolveSettingsRouteState("/settings/accounting-systems")).toMatchObject({ view: "operations", legacyAlias: false });
+    expect(resolveSettingsRouteState("/settings/backtest-costs")).toMatchObject({ view: "backtest-costs", legacyAlias: false });
+    expect(canonicalSettingsRouteForState({ view: "backtest-costs", providerId: null })).toBe("/settings/backtest-costs");
     expect(resolveSettingsRouteState("/settings/providers/alpaca/setup")).toMatchObject({ view: "provider-setup", providerId: "alpaca" });
     expect(resolveSettingsRouteState("/settings/providers/polygon/advanced")).toMatchObject({ view: "provider-advanced", providerId: "polygon" });
     expect(resolveSettingsRouteState("/settings/diagnostics/advanced")).toMatchObject({ view: "diagnostics-advanced", legacyAlias: false });

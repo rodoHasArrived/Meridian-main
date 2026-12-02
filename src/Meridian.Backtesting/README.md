@@ -377,7 +377,21 @@ Designer backtests resolve the chosen preset (or the host default) and record `c
 `costPresetName` and `costPresetVersion` in the run's parameters; run detail shows them on the
 assumptions card. Designer runs therefore include the default preset's costs, where they were
 previously fixed at 0 bps slippage. QuantScript, WPF backtests and paper sessions do not use presets
-yet.
+yet. Paper sessions charge from the host's `PaperTrading:Costs` options and record the resolved rates
+on each session (see `src/Meridian.Execution/README.md`).
+
+In the browser workstation, **Settings → Backtest Costs** (`/settings/backtest-costs`) lists the
+presets, shows each one's settings and full version history, and lets a config editor create a
+preset, save a new version (with a reason, against the version they saw; a concurrent save is
+refused and the list reloads), or make another preset the host default. The Designer's backtest
+form has a **Cost and fill preset** picker: leaving it on the host default sends no preset, so the
+server resolves the default at run time; choosing a preset sends its id.
+
+The WPF desktop has the same editor on **Settings → Backtest Costs** (`CostAndFillPresetsPanel`),
+calling the same API. Its labels, validation and error text come from
+`CostAndFillPresetPresentation` in `Meridian.Ui.Services`, which the browser's
+`settings-cost-and-fill-presets.form.ts` mirrors. The WPF Backtest page still runs with the request
+defaults and does not record a preset.
 
 ### Retained sweep comparison identity
 
