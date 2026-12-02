@@ -177,6 +177,22 @@ public sealed class RiskEndpointsTests
             new RiskRuleConfigUpdateRequest(MaxOrderNotional: 100_000m, EscalateOrderNotional: 10_000m, Reason: "band"),
             actor: "test");
 
+        // An operator reason longer than the submit endpoint accepts is refused before any routing.
+        var overlong = await client.PostAsync(
+            "/api/execution/orders/submit",
+            JsonContent(new
+            {
+                symbol = "AAPL",
+                side = 0,
+                type = 1,
+                timeInForce = 0,
+                quantity = 1,
+                limitPrice = 100m,
+                fundAccountId = PaperTicketAccountId,
+                metadata = new Dictionary<string, string> { ["operatorRationale"] = new string('x', 1001) }
+            }));
+        overlong.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
         // 200 × 100 = 20k notional lands in the governed-approval band: parked, not routed.
         var parkedResponse = await client.PostAsync(
             "/api/execution/orders/submit",
@@ -189,7 +205,8 @@ public sealed class RiskEndpointsTests
                 quantity = 200,
                 limitPrice = 100m,
                 strategyId = "escalation-check",
-                fundAccountId = PaperTicketAccountId
+                fundAccountId = PaperTicketAccountId,
+                metadata = new Dictionary<string, string> { ["operatorRationale"] = "  rebalance into the earnings window  " }
             }));
         parkedResponse.StatusCode.Should().Be(
             HttpStatusCode.Accepted,
@@ -219,6 +236,8 @@ public sealed class RiskEndpointsTests
         var escalationId = escalations![0].EscalationId;
         var submitter = escalations[0].SubmittedBy;
         submitter.Should().NotBeNullOrWhiteSpace("the approver has to see who asked for the exception");
+        escalations[0].SubmitterRationale.Should().Be("rebalance into the earnings window",
+            "the approver reads the reason the submitter gave, trimmed as the server stores it");
         escalations[0].ApproverSeparation.Should().NotBeNull();
         escalations[0].ApproverSeparation!.CanApprove.Should().BeFalse(
             "the listing caller submitted this order, so the server states the separation refusal up front");

@@ -27,7 +27,9 @@ public sealed record JournalOrder(
     string OrderId, string Scope, Guid AccountId, string Symbol, string Side, string Status,
     decimal Quantity, decimal FilledQuantity, decimal? AverageFillPrice, string? StrategyId,
     string? RunId, string? Tag, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt,
-    IReadOnlyList<ExecutionJournalEntry> Events, string? AttemptId = null);
+    IReadOnlyList<ExecutionJournalEntry> Events, string? AttemptId = null,
+    // The reason the operator gave when submitting, from the retained request; null when none.
+    string? Rationale = null);
 
 public sealed record JournalSummary(int Orders, int Fills, decimal? RealizedPnl, decimal? Commissions,
     decimal? Fees, decimal? Slippage, string Coverage, string Method = "FIFO operational attribution",
@@ -289,7 +291,8 @@ public sealed class ExecutionJournal : IAsyncDisposable
             state?.Quantity ?? request?.Quantity ?? last?.OrderQuantity ?? activityQuantity,
             Math.Max(activityQuantity, Math.Max(filled, state?.FilledQuantity ?? 0m)), state?.AverageFillPrice,
             request?.StrategyId ?? state?.StrategyId, state?.RunId ?? Metadata(request, "runId"),
-            Metadata(request, "tag"), events.Min(entry => entry.RecordedAt), events.Max(entry => entry.RecordedAt), events, attempt.Id);
+            Metadata(request, "tag"), events.Min(entry => entry.RecordedAt), events.Max(entry => entry.RecordedAt), events, attempt.Id,
+            ExecutionOrderMetadataPolicy.ReadOperatorRationale(request?.Metadata));
     }
 
     private static string? BrokerOrderId(ExecutionJournalEntry entry) => entry.Report switch
