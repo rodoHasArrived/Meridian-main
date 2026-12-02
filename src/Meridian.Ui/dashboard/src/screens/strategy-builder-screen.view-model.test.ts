@@ -431,7 +431,7 @@ describe("backtest requests", () => {
   it("starts from the service defaults", () => {
     expect(createBacktestForm()).toMatchObject({
       initialCash: "100000", maxParticipationRate: "0.10", slippageBasisPoints: "5", commissionPerShare: "0.005", commissionMinimum: "1", cashEvents: [],
-      corporateActions: "SecurityMaster", requireSecurityMaster: false
+      corporateActions: "SecurityMaster", requireSecurityMaster: false, useStoredDividends: true
     });
   });
 
@@ -440,9 +440,15 @@ describe("backtest requests", () => {
       ok: true,
       request: {
         definition, from: "2024-01-02", to: "2024-06-28", initialCash: 100000, maxParticipationRate: 0.1,
-        slippageBasisPoints: 5, commissionPerShare: 0.005, commissionMinimum: 1, corporateActions: "SecurityMaster"
+        slippageBasisPoints: 5, commissionPerShare: 0.005, commissionMinimum: 1, corporateActions: "SecurityMaster",
+        useStoredDividends: true
       }
     });
+  });
+
+  it("sends the imported-dividends choice either way, so turning it off is explicit", () => {
+    const result = buildBacktestRequest(definition, { ...dated, useStoredDividends: false });
+    expect(result.ok === true && result.request.useStoredDividends).toBe(false);
   });
 
   it("sends the chosen corporate-action source and the Security Master requirement only when asked for", () => {

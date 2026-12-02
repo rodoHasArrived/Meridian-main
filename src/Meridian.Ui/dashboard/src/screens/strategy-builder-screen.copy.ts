@@ -30,3 +30,28 @@ export const SECURITY_MASTER_UNAVAILABLE_TITLE = "The Security Master is not ava
 
 export const SECURITY_MASTER_UNAVAILABLE_DETAIL =
   "Instruments are not being checked against it, and no recorded terms or dividends are available. Expressions that read recorded values have nothing to read, and a backtest applies only the cash events you enter.";
+
+/** Studies rerun the same research backtest many times; like it, they record nothing. */
+export const RESEARCH_STUDIES_NOTICE =
+  "Studies rerun the research backtest above many times with the same window, cash, costs and cash events. They record no run and grant no authority to trade, paper trade, or promote the strategy.";
+
+export const STUDY_RUNNING_BLOCKER = "Wait for the study to finish. Studies run many backtests and can take a while.";
+
+export const STUDY_RUNNING_STATUS = "The study is running. It reruns the backtest many times, so it can take a while; the page can be left open.";
+
+export const STUDY_SETTINGS_INVALID = "Fix the backtest settings above first: the study reuses them.";
+
+export const STUDY_STALE_TITLE = "These results are from an earlier version of the definition";
+
+export const STUDY_STALE_DETAIL = "The definition has changed since this study ran. Run it again to see results for what is in the editor now.";
+
+export const USE_STORED_DIVIDENDS_HINT =
+  "An instrument with no Security Master dividends and no cash events entered here takes its imported dividend history, when one is recorded below.";
+
+export const DIVIDEND_IMPORT_REPLACES_NOTE =
+  "An import replaces the symbol's whole history; nothing is merged. Histories are shared by everyone using this data store.";
+
+export const DIVIDEND_CSV_FORMAT_NOTE =
+  "The CSV needs a date column (Date or Ex-Date) and an amount-per-share column (Dividend, Dividends or Amount), or the two in that order with no header row.";
+
+export const DIVIDEND_SYMBOL_RULE = "The symbol must start with a letter and hold only letters, digits, hyphens and dots (at most 32).";

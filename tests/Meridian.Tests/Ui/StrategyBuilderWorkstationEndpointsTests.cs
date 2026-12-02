@@ -329,6 +329,259 @@ public sealed class StrategyBuilderWorkstationEndpointsTests : IDisposable
         result.Validation.IsRunnable.Should().Be(fault != "definition");
     }
 
+    // ------------------------------------------------------------------ //
+    //  Studies: sweep, walk-forward, cost sensitivity                      //
+    // ------------------------------------------------------------------ //
+
+    private async Task<StrategyBuilderBacktestRequest> PairRequestAsync(int days = 70, params int[] dislocations)
+    {
+        var sessions = Weekdays(new DateOnly(2016, 1, 4), days);
+        var gaps = dislocations.Length > 0 ? dislocations : [50];
+        await ImportAsync("PCG-PA", sessions, i => gaps.Contains(i) ? 21.00m : 25m + 1.2m * (decimal)Math.Sin(i * 1.3));
+        await ImportAsync("PCG-PB", sessions, _ => 23m);
+        return new StrategyBuilderBacktestRequest(
+            StrategyDefinitionExamples.PreferredPairRotation(), sessions[0], sessions[^1], InitialCash: 25_000m);
+    }
+
+    [Fact]
+    public async Task Sweep_RunsEveryCombinationAndRanksThem()
+    {
+        var backtest = await PairRequestAsync();
+        await using var app = await CreateAppAsync(UserPermission.ManageStrategies);
+        var request = new StrategyBuilderSweepRequest(
+            backtest,
+            [new("entry_z", [2, 50]), new("max_hold_days", [5, 15])],
+            StrategyBuilderObjective.ClosedTradePnl);
+
+        var response = await app.GetTestClient().PostAsJsonAsync($"{Base}/sweep", request, Json);
+        var result = (await response.Content.ReadFromJsonAsync<StrategyBuilderSweepResponse>(Json))!;
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        result.Runs!.Select(run => (run.Parameters["entry_z"], run.Parameters["max_hold_days"])).Should().Equal(
+            (2d, 5d), (2d, 15d), (50d, 5d), (50d, 15d));
+        result.Runs.Should().OnlyContain(run => run.Summary != null && run.Error == null && run.RuleContribution != null);
+        result.Runs.Where(run => run.Parameters["entry_z"] == 50d).Should().OnlyContain(
+            run => run.TradeStatistics!.ClosedTrades == 0 && run.Objective == 0d, "no z-score reaches 50, so those runs never trade");
+        result.Runs.Where(run => run.Parameters["entry_z"] == 2d).Should().OnlyContain(run => run.TradeStatistics!.ClosedTrades == 1);
+        result.BestRun.Should().Be(
+            result.Runs.Select((run, index) => (run, index)).OrderByDescending(x => x.run.Objective).ThenBy(x => x.index).First().index);
+        result.Warnings.Should().ContainSingle().Which.Should().Contain("walk-forward");
+    }
+
+    [Theory]
+    [InlineData("unknown")]
+    [InlineData("empty")]
+    [InlineData("too-many")]
+    public async Task Sweep_RefusesRangesItCannotRun(string fault)
+    {
+        var backtest = await PairRequestAsync();
+        await using var app = await CreateAppAsync(UserPermission.ManageStrategies);
+        StrategyBuilderParameterRange[] ranges = fault switch
+        {
+            "unknown" => [new("no_such_parameter", [1])],
+            "empty" => [new("entry_z", [])],
+            _ => [new("entry_z", [.. Enumerable.Range(1, 20).Select(i => (double)i)]), new("window", [.. Enumerable.Range(20, 20).Select(i => (double)i)])]
+        };
+
+        var response = await app.GetTestClient().PostAsJsonAsync($"{Base}/sweep", new StrategyBuilderSweepRequest(backtest, ranges), Json);
+        var result = (await response.Content.ReadFromJsonAsync<StrategyBuilderSweepResponse>(Json))!;
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        result.Runs.Should().BeNull();
+        result.Error.Should().Contain(fault switch { "unknown" => "entry_z", "empty" => "at least one value", _ => "200" });
+    }
+
+    [Fact]
+    public async Task WalkForward_SelectsOnTrainingAndScoresOnTheNextPeriod()
+    {
+        var backtest = await PairRequestAsync(days: 200, 50, 95, 140, 185);
+        await using var app = await CreateAppAsync(UserPermission.ManageStrategies);
+        var request = new StrategyBuilderWalkForwardRequest(
+            backtest, [new("entry_z", [2, 50])], TrainingDays: 100, TestDays: 60, Objective: StrategyBuilderObjective.NetPnl);
+
+        var response = await app.GetTestClient().PostAsJsonAsync($"{Base}/walk-forward", request, Json);
+        var result = (await response.Content.ReadFromJsonAsync<StrategyBuilderWalkForwardResponse>(Json))!;
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        result.Windows!.Count.Should().BeGreaterThanOrEqualTo(2);
+        result.Windows.Should().OnlyContain(window =>
+            window.TestFrom == window.TrainTo.AddDays(1) && window.SelectedParameters != null && window.Test!.Summary != null && window.Error == null);
+        result.Windows.Zip(result.Windows.Skip(1)).Should().OnlyContain(pair => pair.Second.TestFrom == pair.First.TestTo.AddDays(1));
+        result.Windows[^1].TestTo.Should().Be(backtest.To);
+        result.Windows.Should().OnlyContain(window => window.Test!.Parameters["entry_z"] == window.SelectedParameters!["entry_z"]);
+        result.OutOfSampleNetPnl.Should().Be(result.Windows.Sum(window => window.Test!.Summary!.NetPnl));
+        result.OutOfSampleRuleContribution.Should().Be(result.Windows.Sum(window => window.Test!.RuleContribution!.Value));
+        result.OutOfSampleClosedTrades.Should().Be(result.Windows.Sum(window => window.Test!.TradeStatistics!.ClosedTrades));
+        result.MeanTestObjective.Should().BeApproximately(result.Windows.Average(window => window.Test!.Objective!.Value), 1e-9);
+        result.Warnings.Should().Contain(warning => warning.Contains("starts cold"));
+    }
+
+    [Theory]
+    [InlineData(0, 30, 0, "at least one day")]
+    [InlineData(40, 30, 10, "overlap")]
+    [InlineData(400, 30, 0, "too short")]
+    public async Task WalkForward_RefusesWindowsThatCannotBeWalked(int training, int test, int step, string expected)
+    {
+        var backtest = await PairRequestAsync();
+        await using var app = await CreateAppAsync(UserPermission.ManageStrategies);
+        var request = new StrategyBuilderWalkForwardRequest(backtest, [new("entry_z", [2])], training, test, step);
+
+        var response = await app.GetTestClient().PostAsJsonAsync($"{Base}/walk-forward", request, Json);
+        var result = (await response.Content.ReadFromJsonAsync<StrategyBuilderWalkForwardResponse>(Json))!;
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        result.Windows.Should().BeNull();
+        result.Error.Should().Contain(expected);
+    }
+
+    [Fact]
+    public async Task CostSensitivity_RerunsAtEachLevelAndLocatesTheBreakeven()
+    {
+        var backtest = await PairRequestAsync();
+        await using var app = await CreateAppAsync(UserPermission.ManageStrategies);
+        var request = new StrategyBuilderCostSensitivityRequest(backtest with { CommissionPerShare = 0m, CommissionMinimum = 0m }, [200m, 0m, 20m]);
+
+        var response = await app.GetTestClient().PostAsJsonAsync($"{Base}/cost-sensitivity", request, Json);
+        var result = (await response.Content.ReadFromJsonAsync<StrategyBuilderCostSensitivityResponse>(Json))!;
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        result.Runs!.Select(run => run.SlippageBasisPoints).Should().Equal(0m, 20m, 200m);
+        result.Runs.Should().OnlyContain(run => run.Run.Summary != null && run.Run.RuleContribution != null);
+        result.Runs.Select(run => run.Run.Summary!.FinalEquity).Should().BeInDescendingOrder("every fill costs more at a higher level");
+        var scores = result.Runs.Select(run => run.Run.Objective!.Value).ToArray();
+        if (scores[0] > 0d && scores[^1] <= 0d)
+            result.BreakevenSlippageBasisPoints.Should().BeInRange(0m, 200m);
+        else
+            result.BreakevenSlippageBasisPoints.Should().BeNull();
+        result.Warnings.Should().Contain(warning => warning.Contains("half the quoted bid-ask spread"));
+    }
+
+    [Fact]
+    public async Task CostSensitivity_RefusesLevelsOutsideTheSupportedRange()
+    {
+        var backtest = await PairRequestAsync();
+        await using var app = await CreateAppAsync(UserPermission.ManageStrategies);
+
+        var response = await app.GetTestClient().PostAsJsonAsync(
+            $"{Base}/cost-sensitivity", new StrategyBuilderCostSensitivityRequest(backtest, [5m, 5_000m]), Json);
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await response.Content.ReadFromJsonAsync<StrategyBuilderCostSensitivityResponse>(Json))!.Error.Should().Contain("1000");
+    }
+
+    [Theory]
+    [InlineData("sweep")]
+    [InlineData("walk-forward")]
+    [InlineData("cost-sensitivity")]
+    public async Task Studies_NeedPermissionToRunBacktests(string study)
+    {
+        await using var app = await CreateAppAsync(UserPermission.ViewStrategies);
+
+        var response = await app.GetTestClient().PostAsync($"{Base}/{study}", new StringContent("{}", Encoding.UTF8, "application/json"));
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    // ------------------------------------------------------------------ //
+    //  Imported dividend history                                           //
+    // ------------------------------------------------------------------ //
+
+    [Fact]
+    public async Task Dividends_ImportedFromCsv_AreCreditedAndFeedTheDividendFields()
+    {
+        var sessions = Weekdays(new DateOnly(2016, 1, 4), 40);
+        await ImportAsync("PCG-PA", sessions, _ => 25m);
+        await using var app = await CreateAppAsync(UserPermission.ManageStrategies);
+        var client = app.GetTestClient();
+        var definition = new StrategyDefinition
+        {
+            Name = "Hold",
+            Instruments = [new() { Alias = "A", Symbol = "PCG-PA" }],
+            Series = [new() { Name = "yield", Expression = "A.dividend_yield" }],
+            BaseAllocations = [new() { Instrument = "A", Weight = 0.8m }]
+        };
+
+        var import = await client.PutAsJsonAsync(
+            $"{Base}/dividends/pcg-pa",
+            new StrategyBuilderDividendImportRequest("Date,Dividends\n2015-05-15,0.375\n2015-08-14,0.375\n2015-11-13,0.375\n\"Jan 15, 2016\",$0.375\n"),
+            Json);
+        var imported = (await import.Content.ReadFromJsonAsync<StrategyBuilderDividendImportResult>(Json))!;
+        var listed = await client.GetFromJsonAsync<IReadOnlyList<StrategyBuilderDividendSummary>>($"{Base}/dividends", Json);
+        var withDividends = await RunAsync(client, new StrategyBuilderBacktestRequest(definition, sessions[0], sessions[^1], InitialCash: 25_000m));
+        var without = await RunAsync(client, new StrategyBuilderBacktestRequest(definition, sessions[0], sessions[^1], InitialCash: 25_000m, UseStoredDividends: false));
+
+        import.StatusCode.Should().Be(HttpStatusCode.OK);
+        imported.History!.Symbol.Should().Be("PCG-PA");
+        imported.History.UpdatedBy.Should().Be("strategy-operator");
+        imported.History.Dividends.Select(row => row.ExDate).Should().Equal(new(2015, 5, 15), new(2015, 8, 14), new(2015, 11, 13), new(2016, 1, 15));
+        listed.Should().ContainSingle().Which.Should().BeEquivalentTo(new { Symbol = "PCG-PA", Count = 4, First = new DateOnly(2015, 5, 15), Last = new DateOnly(2016, 1, 15) });
+
+        // 800 shares bought at 25 collect the one payment that falls inside the window.
+        withDividends.Summary!.CashEventIncome.Should().Be(800 * 0.375m);
+        withDividends.Warnings.Should().Contain(warning => warning.Contains("imported dividend history") && warning.Contains("PCG-PA"));
+        withDividends.Journal![0].Series["yield"].Should().BeApproximately(
+            0.045, 1e-9, "the three payments in the year before the first day give a trailing yield on a 25 price");
+        without.Journal![0].Series["yield"].Should().BeNull("nothing is on record for the instrument without the import");
+        without.Summary!.CashEventIncome.Should().Be(0m);
+        without.Warnings.Should().NotContain(warning => warning.Contains("imported dividend history"));
+
+        (await client.DeleteAsync($"{Base}/dividends/PCG-PA")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await client.GetAsync($"{Base}/dividends/PCG-PA")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await client.DeleteAsync($"{Base}/dividends/PCG-PA")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task Dividends_RefuseAFileWithBadRows_AndSaveNothing()
+    {
+        await using var app = await CreateAppAsync(UserPermission.ManageStrategies);
+        var client = app.GetTestClient();
+
+        var response = await client.PutAsJsonAsync(
+            $"{Base}/dividends/PCG-PA",
+            new StrategyBuilderDividendImportRequest("Date,Dividend\n2016-02-15,0.375\nnot-a-date,0.375\n2016-05-16,-1\n2016-02-15,0.375\n"),
+            Json);
+        var result = (await response.Content.ReadFromJsonAsync<StrategyBuilderDividendImportResult>(Json))!;
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        result.History.Should().BeNull();
+        result.Errors.Should().HaveCount(3);
+        result.Errors.Should().Contain(error => error.StartsWith("Line 3:")).And.Contain(error => error.StartsWith("Line 4:"))
+            .And.Contain(error => error.Contains("2016-02-15") && error.Contains("2 times"));
+        (await client.GetAsync($"{Base}/dividends/PCG-PA")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Theory]
+    [InlineData("..%2F..%2Fsecrets")]
+    [InlineData("9ABC")]
+    public async Task Dividends_RefuseSymbolsThatCouldNotNameAHistory(string symbol)
+    {
+        await using var app = await CreateAppAsync(UserPermission.ManageStrategies);
+
+        var response = await app.GetTestClient().PutAsJsonAsync(
+            $"{Base}/dividends/{symbol}", new StrategyBuilderDividendImportRequest("2016-02-15,0.375"), Json);
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        Directory.Exists(Path.Combine(_dataRoot, "strategies", "builder", "dividends")).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Dividends_CanBeReadButNotChangedWithViewPermission()
+    {
+        await using var app = await CreateAppAsync(UserPermission.ViewStrategies);
+        var client = app.GetTestClient();
+
+        (await client.GetAsync($"{Base}/dividends")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await client.PutAsJsonAsync($"{Base}/dividends/PCG-PA", new StrategyBuilderDividendImportRequest("2016-02-15,0.375"), Json))
+            .StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await client.DeleteAsync($"{Base}/dividends/PCG-PA")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    private static async Task<StrategyBuilderBacktestResponse> RunAsync(HttpClient client, StrategyBuilderBacktestRequest request)
+    {
+        var response = await client.PostAsJsonAsync($"{Base}/run-backtest", request, Json);
+        return (await response.Content.ReadFromJsonAsync<StrategyBuilderBacktestResponse>(Json))!;
+    }
+
     private static Task<HttpResponseMessage> SaveAsync(HttpClient client, StrategyBuilderSaveRequest request) =>
         client.PostAsJsonAsync($"{Base}/definitions", request, Json);
 
@@ -468,7 +721,10 @@ public sealed class StrategyBuilderWorkstationEndpointsTests : IDisposable
                     securityIdentityQueryService: securityMaster,
                     assetEventSource: new SecurityMasterBacktestAssetEventSource(securityMaster, securityMaster, securityMaster)),
             _dataRoot,
-            new StrategyBuilderReferenceService(securityMaster)));
+            new StrategyBuilderReferenceService(securityMaster),
+            new StrategyBuilderDividendStore(_dataRoot)));
+        builder.Services.AddSingleton(new StrategyBuilderDividendStore(_dataRoot));
+        builder.Services.AddSingleton(sp => new StrategyBuilderResearchService(sp.GetRequiredService<StrategyBuilderBacktestService>()));
 
         var app = builder.Build();
         app.Use(async (context, next) =>
