@@ -1,8 +1,8 @@
 # Robinhood Fill Detection Scope
 
-**Status:** draft
+**Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-12-01
+**Reviewed:** 2026-12-02
 
 This scopes the work needed before a resting Robinhood order can be trusted to report its own
 fills. It is a working input, not a status source, and it grants no live activation authority.
@@ -21,7 +21,24 @@ handoff never see the execution, and risk limits are evaluated against a stale b
 Alpaca closes the same gap with an authenticated trade-update stream plus REST reconciliation.
 Robinhood's unofficial API has no order stream, so the equivalent has to be a polling loop.
 
-## Current state
+## Delivered (2026-12-01, #3896)
+
+Slices 1 to 3 merged together. The table under *Current state* is kept as the pre-work baseline.
+
+| Area | State now | Evidence |
+| --- | --- | --- |
+| Report publication | A background loop polls every non-terminal order chain and publishes a cumulative report when status or filled quantity changes | `RobinhoodBrokerageGateway.Polling.cs` |
+| Poll settings | Interval, per-cycle ceiling and staleness window are configurable; backoff doubles up to one minute after throttling or failures | `RobinhoodOrderPollOptions`, `ROBINHOOD_ORDER_POLL_*` in [environment variables](../../reference/environment-variables.md#robinhood-execution-gateway) |
+| Connection health | Implements `IBrokerageConnectionState`; new orders and replacements are refused when no cycle completed in the staleness window or the token was rejected. Cancellations are never refused | `RobinhoodBrokerageGateway.Polling.cs` |
+| Restart recovery | Implements the new `IBrokerageChainOrderRecoveryGateway`, which looks orders up by the broker order identities the order manager retained (falling back to the client reference when no acknowledgement was retained) | `RobinhoodBrokerageGateway.Recovery.cs`, `src/Meridian.Execution.Sdk/IBrokerageChainOrderRecoveryGateway.cs` |
+| Tests | Deterministic HTTP fixtures | `RobinhoodBrokerageGatewayPollingTests` |
+
+Slice 3 differs from the plan below: instead of resolving by `ref_id` alone, recovery reads the
+retained broker identities, because Robinhood does not link a replacement to the order it replaced.
+The open questions still need a real broker session; fixture tests do not answer them. Slice 4 is
+unchanged: `LiveBrokeragePortfolioSyncService` still accepts only the Alpaca gateway.
+
+## Current state (baseline before #3896)
 
 Verified in source on 2026-12-01:
 
