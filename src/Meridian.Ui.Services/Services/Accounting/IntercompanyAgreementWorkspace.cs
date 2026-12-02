@@ -350,6 +350,7 @@ public sealed partial class IntercompanyAgreementWorkspace : ObservableObject, I
         _conflictDetail = null;
         OnPropertyChanged(nameof(ConflictSummary));
         ResetJournalLines();
+        DefaultRepinVersion(detail);
         SelectedRevision = detail.ApplicableRevision ?? detail.Revisions.LastOrDefault();
         _agreementId = detail.AgreementId;
         var pending = detail.Proposals.LastOrDefault(p => p.State is IntercompanyAgreementProposalStateDto.Draft or IntercompanyAgreementProposalStateDto.Submitted);
@@ -426,6 +427,9 @@ public sealed partial class IntercompanyAgreementWorkspace : ObservableObject, I
         IsDirty = false;
         _canCreate = false;
         ResetObligationMonitor();
+        ResetAmendments();
+        _horizon = null;
+        HorizonStatus = ProposedHorizonDays = HorizonReason = RepinReason = "";
         Agreements.Clear();
         SelectedRow = null;
         Detail = null;

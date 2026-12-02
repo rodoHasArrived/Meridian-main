@@ -95,6 +95,7 @@ public sealed partial class IntercompanyAgreementWorkspace
     private void InitializeStructuredCommands()
     {
         InitializeLegacyCoverageCommands();
+        InitializeAmendmentCommands();
         OpenGuaranteeDisclosureCommand = new AsyncRelayCommand(() => OpenMonitorAgreementAsync(SelectedGuaranteeDisclosure?.AgreementId), () => !IsBusy && !IsDirty && SelectedGuaranteeDisclosure is not null);
         InspectObligationAgreementCommand = new AsyncRelayCommand(() => OpenMonitorAgreementAsync(SelectedObligationFinding?.AgreementId), () => !IsBusy && !IsDirty && SelectedObligationFinding?.AgreementId is not null);
         AddStructuredAllocationCommand = new RelayCommand(() => { var row = new IntercompanyAllocationEditor(); row.PropertyChanged += AllocationChanged; StructuredAllocations.Add(row); IsDirty = true; }, () => !IsBusy && IsEditing);
@@ -258,6 +259,7 @@ public sealed partial class IntercompanyAgreementWorkspace
         PreviewProposalDatesCommand?.NotifyCanExecuteChanged();
         PreviewRevisionDatesCommand?.NotifyCanExecuteChanged();
         EvaluateObligationsCommand?.NotifyCanExecuteChanged();
+        NotifyAmendmentCommands();
     }
 }
 

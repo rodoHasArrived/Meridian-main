@@ -30,7 +30,8 @@ internal static class IntercompanyP1P2ServiceRegistration
             && sp.GetService<IEntityLifecycleService>() is { } lifecycle
             && sp.GetService<ILedgerJournalStore>() is { } journals
             && sp.GetService<IIntercompanyAgreementAccessAuthority>() is { } access
-                ? new IntercompanyObligationMonitorService(balances, agreements, lifecycle, journals, access, sp.GetService<TimeProvider>()) : null!);
+                ? new IntercompanyObligationMonitorService(balances, agreements, lifecycle, journals, access, sp.GetService<TimeProvider>(),
+                    sp.GetService<IntercompanyAmendmentService>()) : null!);
         services.TryAddSingleton<IIntercompanyAgreementWorkQueueService>(sp =>
             sp.GetService<IIntercompanyObligationMonitorService>() is { } monitor
             && sp.GetService<IOperationalCaseHistoryStore>() is { } history
