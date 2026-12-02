@@ -1,5 +1,5 @@
 {
-  "database_fingerprint": "b84d919c15272eb8c67dbb9fc061f39d253f64844806b0839e35c5bfede02118",
+  "database_fingerprint": "6dfbd850e89cf085d696456fea6f4948473045c2dfe6667f3918df18926e3879",
   "dependencies": [
     {
       "fingerprint": "e279d558691afb7877ace3a75b68e4c7ff3a0f0cf4d2f09daa2c58690a98e75d",
@@ -15775,6 +15775,10 @@
     {
       "fingerprint": "795a3575969ca724d07c7bb72c6d94aa15a15c6638e68d46e70aaec67ab3d7fb",
       "object": "column:banking.pending_payments.initiated_at"
+    },
+    {
+      "fingerprint": "eae117ebb2a138a53ed5310c9c57a6945b2fd208d8184332dd70fbc71bc146a5",
+      "object": "column:banking.pending_payments.initiated_by"
     },
     {
       "fingerprint": "bacbf88be3e6ec701389564f2d4f24042b25208fc8ccc91eb67006020e91f068",
@@ -42221,7 +42225,7 @@
       "object": "schema:asset_operations"
     },
     {
-      "fingerprint": "36c365cb3d7d06cc3abeed4d4441755d5df11b587277ba8041a2a765d1b339c3",
+      "fingerprint": "b030cf9cc8e4b81240eddab80ac069cc785c80563a3455a95fa8ddc9084f2151",
       "object": "schema:banking"
     },
     {
@@ -42377,7 +42381,7 @@
       "object": "table:banking.bank_transactions"
     },
     {
-      "fingerprint": "ae6e1d36217b5a19d2f1ccfbface2d0c12b57ebfb803193a0c8a0ba6b4163721",
+      "fingerprint": "a8386da80099fc6be5797a8e588d0d6b98fc02739ab09814156fcc0e6e1b2afa",
       "object": "table:banking.pending_payments"
     },
     {
@@ -56431,7 +56435,7 @@
       "enums": [],
       "exists": true,
       "extensions": [],
-      "fingerprint": "36c365cb3d7d06cc3abeed4d4441755d5df11b587277ba8041a2a765d1b339c3",
+      "fingerprint": "b030cf9cc8e4b81240eddab80ac069cc785c80563a3455a95fa8ddc9084f2151",
       "foreign_tables": [],
       "functions": [],
       "logical_modules": [
@@ -57284,6 +57288,22 @@
               "security_labels": [],
               "type_name": "uuid",
               "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "eae117ebb2a138a53ed5310c9c57a6945b2fd208d8184332dd70fbc71bc146a5",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "initiated_by",
+              "nullable": true,
+              "ordinal_position": 19,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
             }
           ],
           "comment": null,
@@ -57376,7 +57396,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "ae6e1d36217b5a19d2f1ccfbface2d0c12b57ebfb803193a0c8a0ba6b4163721",
+          "fingerprint": "a8386da80099fc6be5797a8e588d0d6b98fc02739ab09814156fcc0e6e1b2afa",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [
@@ -58516,6 +58536,22 @@
               "security_labels": [],
               "type_name": "uuid",
               "type_schema": "pg_catalog"
+            },
+            {
+              "collation": "pg_catalog.default",
+              "comment": null,
+              "data_type": "text",
+              "default": null,
+              "fingerprint": "eae117ebb2a138a53ed5310c9c57a6945b2fd208d8184332dd70fbc71bc146a5",
+              "generated": null,
+              "generated_expression": null,
+              "identity": null,
+              "name": "initiated_by",
+              "nullable": true,
+              "ordinal_position": 19,
+              "security_labels": [],
+              "type_name": "text",
+              "type_schema": "pg_catalog"
             }
           ],
           "comment": null,
@@ -58608,7 +58644,7 @@
           ],
           "definition": null,
           "definition_hash": null,
-          "fingerprint": "ae6e1d36217b5a19d2f1ccfbface2d0c12b57ebfb803193a0c8a0ba6b4163721",
+          "fingerprint": "a8386da80099fc6be5797a8e588d0d6b98fc02739ab09814156fcc0e6e1b2afa",
           "foreign_options": [],
           "foreign_server": null,
           "indexes": [

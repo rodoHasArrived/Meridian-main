@@ -63,7 +63,8 @@ public sealed class InMemoryBankingService : IBankingService
             Currency: currency,
             TenantId: binding.TenantId,
             CompanyId: binding.CompanyId,
-            LedgerBookId: binding.LedgerBookId);
+            LedgerBookId: binding.LedgerBookId,
+            InitiatedBy: string.IsNullOrWhiteSpace(request.BoundInitiatedBy) ? null : request.BoundInitiatedBy.Trim());
 
         lock (_gate)
         {
@@ -81,6 +82,7 @@ public sealed class InMemoryBankingService : IBankingService
         ArgumentNullException.ThrowIfNull(request);
         EnsureHumanOrigin(request.ActionOrigin, "approve payment requests");
         ct.ThrowIfCancellationRequested();
+        var notes = PaymentApproverSeparation.NormalizeApprovalNotes(request.ReviewNotes);
 
         PendingPaymentDto? candidate;
         lock (_gate)
@@ -109,12 +111,13 @@ public sealed class InMemoryBankingService : IBankingService
             _ = PaymentBankEvidenceFactory.NormalizeRequiredCurrency(
                 pending.Currency,
                 "Payment intent");
+            PaymentApproverSeparation.EnsureIndependent(pending, request.ReviewedBy);
 
             var approved = pending with
             {
                 Status = PaymentApprovalStatus.Approved,
                 ReviewedBy = request.ReviewedBy,
-                ReviewNotes = request.ReviewNotes,
+                ReviewNotes = notes,
                 ReviewedAt = DateTimeOffset.UtcNow
             };
             _pendingPayments[pendingPaymentId] = approved;

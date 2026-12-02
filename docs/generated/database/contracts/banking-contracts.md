@@ -5,7 +5,7 @@
 This is an explicit module association, not a claim that a DTO is identical to a table.
 
 Mapped physical schemas: `banking`.
-Catalogued objects: 11.
+Catalogued objects: 12.
 
 ```mermaid
 classDiagram
@@ -45,6 +45,7 @@ classDiagram
     class Meridian_Contracts_Banking_InitiatePaymentRequest["InitiatePaymentRequest"] {
         +decimal Amount
         +string? BoundCompanyId
+        +string? BoundInitiatedBy
         +string? BoundTenantId
         +string? Currency
         +DateOnly EffectiveDate
@@ -54,8 +55,14 @@ classDiagram
     }
     class Meridian_Contracts_Banking_PaymentApprovalStatus["PaymentApprovalStatus"] {
     }
+    class Meridian_Contracts_Banking_PaymentApproverSeparationDto["PaymentApproverSeparationDto"] {
+        +string Approver
+        +bool CanApprove
+        +string? Reason
+    }
     class Meridian_Contracts_Banking_PendingPaymentDto["PendingPaymentDto"] {
         +decimal Amount
+        +PaymentApproverSeparationDto? ApproverSeparation
         +string? CompanyId
         +string? Currency
         +DateTimeOffset? CurrencyRemediatedAt
@@ -65,8 +72,7 @@ classDiagram
         +Guid EntityId
         +string? ExternalRef
         +DateTimeOffset InitiatedAt
-        +Guid? LedgerBookId
-        +string? Notes
+        +string? InitiatedBy
     }
     class Meridian_Contracts_Banking_RecordPaymentBankEvidenceRequest["RecordPaymentBankEvidenceRequest"] {
         +OperationsActionOriginDto ActionOrigin
@@ -91,4 +97,5 @@ classDiagram
         +string? RemediatedBy
     }
     Meridian_Contracts_Banking_PendingPaymentDto --> Meridian_Contracts_Banking_PaymentApprovalStatus
+    Meridian_Contracts_Banking_PendingPaymentDto --> Meridian_Contracts_Banking_PaymentApproverSeparationDto
 ```

@@ -1180,6 +1180,8 @@ export interface RiskEscalation {
    * approve endpoint enforces. Absent on resolution responses and from older servers.
    */
   approverSeparation?: RiskEscalationApproverSeparation | null;
+  /** The reason the submitter gave with the order, when they gave one. */
+  submitterRationale?: string | null;
 }
 
 export interface RiskEscalationApproverSeparation {

@@ -64,6 +64,12 @@ public static class BankingEndpoints
                 request = request with { BoundTenantId = tenant.TenantId, BoundCompanyId = tenant.CompanyId };
             }
 
+            // The initiator is the authenticated operator, so approval can require someone else.
+            if (TryGetCurrentUsername(context, out var initiator))
+            {
+                request = request with { BoundInitiatedBy = initiator };
+            }
+
             try
             {
                 var pending = await service.InitiatePaymentAsync(entityId, request, context.RequestAborted).ConfigureAwait(false);
@@ -94,6 +100,17 @@ public static class BankingEndpoints
             }
 
             var results = await service.GetPendingPaymentsAsync(entityId, context.RequestAborted).ConfigureAwait(false);
+            // Each pending intent carries this caller's separation result, from the rule approval
+            // enforces, so the browser can say why Approve is unavailable before the operator acts.
+            if (TryGetCurrentUsername(context, out var caller))
+            {
+                results = results
+                    .Select(payment => payment.Status == PaymentApprovalStatus.Pending
+                        ? payment with { ApproverSeparation = PaymentApproverSeparation.For(payment, caller) }
+                        : payment)
+                    .ToArray();
+            }
+
             return Results.Json(results, jsonOptions);
         })
         .WithName("GetPendingPayments")
@@ -469,7 +486,10 @@ public static class BankingEndpoints
     private static IResult ToProblem(BankingException exception) =>
         Results.Problem(
             exception.Message,
-            statusCode: exception is BankingConflictException
-                ? StatusCodes.Status409Conflict
-                : StatusCodes.Status422UnprocessableEntity);
+            statusCode: exception switch
+            {
+                BankingConflictException => StatusCodes.Status409Conflict,
+                BankingSeparationException => StatusCodes.Status403Forbidden,
+                _ => StatusCodes.Status422UnprocessableEntity
+            });
 }

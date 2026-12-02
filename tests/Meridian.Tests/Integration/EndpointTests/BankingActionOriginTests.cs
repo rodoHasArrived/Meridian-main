@@ -52,7 +52,7 @@ public sealed class BankingActionOriginTests
 
         using var response = await app.GetTestClient().PostAsync(
             $"/api/banking/payments/{pending.PendingPaymentId:D}/approve?entityId={EntityId:D}",
-            new StringContent("{}", Encoding.UTF8, "application/json"));
+            new StringContent("""{"reviewNotes":"Cleared against the invoice."}""", Encoding.UTF8, "application/json"));
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         (await banking.GetPaymentAsync(pending.PendingPaymentId, CancellationToken.None))!

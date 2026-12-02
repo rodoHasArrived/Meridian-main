@@ -178,6 +178,7 @@ function serverPreview(overrides: Partial<ServerOrderPreview> = {}): ServerOrder
 }
 
 const submittedUnderPreview = { fundAccountId: FUND_ACCOUNT_ID, sessionIntent: "RegularOnly", clientOrderId: expect.stringMatching(/^meridian-/) };
+const submittedWithReason = { ...submittedUnderPreview, metadata: { operatorRationale: "desk rebalance" } };
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -588,7 +589,7 @@ describe("useQuickTradeTicket", () => {
     });
     await waitFor(() => expect(result.current.reviewAcknowledgement.disabled).toBe(false));
     act(() => {
-      result.current.setReviewAcknowledged(true);
+      result.current.setRationale("desk rebalance"); result.current.setReviewAcknowledged(true);
     });
 
     let submitPromise!: Promise<void>;
@@ -605,7 +606,7 @@ describe("useQuickTradeTicket", () => {
       type: "Limit",
       quantity: 10,
       limitPrice: 188.05,
-      ...submittedUnderPreview
+      ...submittedWithReason
     });
 
     rerender({ symbol: "MSFT" });
@@ -651,7 +652,7 @@ describe("useQuickTradeTicket", () => {
     });
     await waitFor(() => expect(result.current.reviewAcknowledgement.disabled).toBe(false));
     act(() => {
-      result.current.setReviewAcknowledged(true);
+      result.current.setRationale("desk rebalance"); result.current.setReviewAcknowledged(true);
     });
 
     await act(async () => {
@@ -719,7 +720,7 @@ describe("useQuickTradeTicket review step", () => {
     const { result } = renderHook(() => useQuickTradeTicket("AAPL", quickApi, FUND_ACCOUNT_ID));
     fillTicket(result);
     await waitFor(() => expect(result.current.reviewAcknowledgement.disabled).toBe(false));
-    act(() => result.current.setReviewAcknowledged(true));
+    act(() => { result.current.setRationale("desk rebalance"); result.current.setReviewAcknowledged(true); });
     expect(result.current.ticket.acknowledgedPreview).toBe("fp-ack");
 
     await act(async () => {
@@ -735,8 +736,10 @@ describe("useQuickTradeTicket review step", () => {
       clientOrderId: previewedId,
       orderId: "ORD-9",
       previewFingerprint: "fp-ack",
-      estimatedNotional: 18807
+      estimatedNotional: 18807,
+      rationale: "desk rebalance"
     });
+    expect(result.current.ticket.rationale).toBe("");
     await waitFor(() => expect(quickApi.previewOrder).toHaveBeenCalledTimes(2));
     expect(quickApi.previewOrder.mock.calls[1]?.[0].clientOrderId).not.toBe(previewedId);
   });
@@ -750,7 +753,7 @@ describe("useQuickTradeTicket review step", () => {
       activeSymbol: "AAPL",
       fundAccountId: FUND_ACCOUNT_ID,
       preview: previewState(fingerprint),
-      ticket: { ...initialQuickTicketState, quantity: "10", limitPrice: "188.05", acknowledged: true, acknowledgedPreview: "fp-first" },
+      ticket: { ...initialQuickTicketState, quantity: "10", limitPrice: "188.05", acknowledged: true, acknowledgedPreview: "fp-first", rationale: "desk rebalance" },
       seedTicket: vi.fn(),
       updateField: vi.fn(),
       setReviewAcknowledged: vi.fn(),
@@ -787,6 +790,36 @@ describe("useQuickTradeTicket review step", () => {
     expect(second.clientOrderId).not.toBe(first.clientOrderId);
   });
 
+  it("requires a reason that is not part of the preview and sends it as order metadata", async () => {
+    const quickApi = {
+      submitOrder: vi.fn().mockResolvedValue({ success: true, orderId: "ORD-R", reason: null }),
+      previewOrder: vi.fn().mockResolvedValue(serverPreview())
+    };
+    const { result } = renderHook(() => useQuickTradeTicket("AAPL", quickApi, FUND_ACCOUNT_ID));
+    fillTicket(result);
+    await waitFor(() => expect(result.current.reviewAcknowledgement.disabled).toBe(false));
+    act(() => result.current.setReviewAcknowledged(true));
+
+    expect(result.current.submitCommand.disabledReason).toBe("Write the reason for this order. It is recorded with the order.");
+    act(() => result.current.setRationale("   "));
+    expect(result.current.rationale.problem).toContain("Write the reason");
+    act(() => result.current.setRationale("x".repeat(1001)));
+    expect(result.current.rationale.problem).toContain("1000 characters");
+
+    act(() => result.current.setRationale("  hedge the earnings print  "));
+    // Editing the reason neither re-previews nor withdraws the acknowledgement.
+    expect(result.current.reviewAcknowledgement.checked).toBe(true);
+    expect(result.current.submitCommand.disabled).toBe(false);
+    expect(quickApi.previewOrder).toHaveBeenCalledTimes(1);
+    expect(quickApi.previewOrder.mock.calls[0]?.[0].metadata).toBeUndefined();
+
+    await act(async () => {
+      await result.current.submitTicket({ preventDefault: vi.fn() } as unknown as Parameters<typeof result.current.submitTicket>[0]);
+    });
+    expect(quickApi.submitOrder.mock.calls[0]?.[0].metadata).toEqual({ operatorRationale: "hedge the earnings print" });
+    expect(result.current.ticket.receipt?.rationale).toBe("hedge the earnings print");
+  });
+
   it("records a parked order in the receipt with its escalation", async () => {
     const quickApi = {
       submitOrder: vi.fn().mockResolvedValue({
@@ -798,7 +831,7 @@ describe("useQuickTradeTicket review step", () => {
     fillTicket(result);
     await waitFor(() => expect(result.current.consequence.state).toBe("ready"));
     expect(result.current.consequence.message).toContain("park for a risk approval");
-    act(() => result.current.setReviewAcknowledged(true));
+    act(() => { result.current.setRationale("desk rebalance"); result.current.setReviewAcknowledged(true); });
     await act(async () => {
       await result.current.submitTicket({ preventDefault: vi.fn() } as unknown as Parameters<typeof result.current.submitTicket>[0]);
     });
@@ -1383,11 +1416,12 @@ describe("LiveQuotesScreen quick trade", () => {
     await user.type(screen.getByLabelText("Order quantity in shares"), "100");
     const submitButton = screen.getByRole("button", { name: /Submit buy order for AAPL/i });
     expect(submitButton).toBeDisabled();
-    await waitFor(() => expect(submitButton).toHaveAttribute("title", "Review and acknowledge the ticket before submitting."));
+    await waitFor(() => expect(submitButton).toHaveAttribute("title", "Write the reason for this order. It is recorded with the order."));
     const consequence = screen.getByTestId("quick-ticket-consequence");
     expect(consequence).toHaveTextContent("Execution controls would accept this order.");
     expect(within(consequence).getByText("18,807.00")).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole("checkbox", { name: /I reviewed this order ticket/i })).toBeEnabled());
+    await user.type(screen.getByLabelText("Reason for this order"), "desk rebalance");
     await user.click(screen.getByRole("checkbox", { name: /I reviewed this order ticket/i }));
 
     await user.click(submitButton);
@@ -1399,7 +1433,7 @@ describe("LiveQuotesScreen quick trade", () => {
       type: "Limit",
       quantity: 100,
       limitPrice: 188.07,
-      ...submittedUnderPreview
+      ...submittedWithReason
     });
 
     expect(await screen.findByText(/Order ORD-1 accepted/i)).toBeInTheDocument();
@@ -1424,6 +1458,7 @@ describe("LiveQuotesScreen quick trade", () => {
     await user.click(await screen.findByRole("button", { name: /Sell AAPL at bid/i }));
     await user.type(screen.getByLabelText("Order quantity in shares"), "10");
     await waitFor(() => expect(screen.getByRole("checkbox", { name: /I reviewed this order ticket/i })).toBeEnabled());
+    await user.type(screen.getByLabelText("Reason for this order"), "desk rebalance");
     await user.click(screen.getByRole("checkbox", { name: /I reviewed this order ticket/i }));
     await user.click(screen.getByRole("button", { name: /Submit sell order for AAPL/i }));
 
@@ -1457,6 +1492,7 @@ describe("LiveQuotesScreen quick trade", () => {
     await user.click(await screen.findByRole("button", { name: /Buy AAPL at ask/i }));
     await user.type(screen.getByLabelText("Order quantity in shares"), "10");
     await waitFor(() => expect(screen.getByRole("checkbox", { name: /I reviewed this order ticket/i })).toBeEnabled());
+    await user.type(screen.getByLabelText("Reason for this order"), "desk rebalance");
     await user.click(screen.getByRole("checkbox", { name: /I reviewed this order ticket/i }));
     await user.click(screen.getByRole("button", { name: /Submit buy order for AAPL/i }));
 
@@ -1779,6 +1815,7 @@ describe("LiveQuotesScreen quick trade", () => {
 
     await user.type(screen.getByLabelText("Order quantity in shares"), "5");
     await waitFor(() => expect(screen.getByRole("checkbox", { name: /I reviewed this order ticket/i })).toBeEnabled());
+    await user.type(screen.getByLabelText("Reason for this order"), "desk rebalance");
     await user.click(screen.getByRole("checkbox", { name: /I reviewed this order ticket/i }));
 
     await user.click(screen.getByRole("button", { name: /Submit buy order for AAPL/i }));
@@ -1790,7 +1827,7 @@ describe("LiveQuotesScreen quick trade", () => {
       type: "Market",
       quantity: 5,
       limitPrice: null,
-      ...submittedUnderPreview
+      ...submittedWithReason
     });
   });
 });

@@ -18,6 +18,8 @@ export interface JournalOrder {
   orderId: string; scope: string; accountId: string; symbol: string; side: string; status: string;
   quantity: number; filledQuantity: number; strategyId?: string; runId?: string; tag?: string;
   createdAt: string; updatedAt: string; events: JournalEvent[];
+  /** The reason the operator gave when submitting; null when none was given. */
+  rationale?: string | null;
 }
 export interface JournalSummary {
   orders: number; fills: number; realizedPnl?: number | null; commissions?: number | null;

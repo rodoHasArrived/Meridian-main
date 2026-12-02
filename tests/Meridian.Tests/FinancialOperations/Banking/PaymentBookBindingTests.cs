@@ -18,7 +18,7 @@ public sealed class PaymentBookBindingTests
         var service = new InMemoryBankingService(guard);
         var pending = await service.InitiatePaymentAsync(Guid.NewGuid(), BoundRequest());
 
-        var approve = () => service.ApprovePaymentAsync(pending.PendingPaymentId, new ApprovePaymentRequest(null, "reviewer"));
+        var approve = () => service.ApprovePaymentAsync(pending.PendingPaymentId, new ApprovePaymentRequest("Approved for the test", "reviewer"));
 
         (await approve.Should().ThrowAsync<BankingConflictException>()).WithMessage("*shadow book*");
         (await service.GetPaymentAsync(pending.PendingPaymentId))!.Status.Should().Be(PaymentApprovalStatus.Pending);
@@ -31,7 +31,7 @@ public sealed class PaymentBookBindingTests
         var service = new InMemoryBankingService(new StaticBookOfRecordGuard(isBookOfRecord: true));
         var pending = await service.InitiatePaymentAsync(Guid.NewGuid(), BoundRequest());
 
-        var approved = await service.ApprovePaymentAsync(pending.PendingPaymentId, new ApprovePaymentRequest(null, "reviewer"));
+        var approved = await service.ApprovePaymentAsync(pending.PendingPaymentId, new ApprovePaymentRequest("Approved for the test", "reviewer"));
 
         approved!.Status.Should().Be(PaymentApprovalStatus.Approved);
         (approved.TenantId, approved.CompanyId, approved.LedgerBookId).Should().Be(("tenant-a", "company-a", Book));
@@ -45,7 +45,7 @@ public sealed class PaymentBookBindingTests
         var pending = await service.InitiatePaymentAsync(
             Guid.NewGuid(), new InitiatePaymentRequest(100m, new DateOnly(2026, 6, 1), null, null, "USD"));
 
-        var approved = await service.ApprovePaymentAsync(pending.PendingPaymentId, new ApprovePaymentRequest(null, "reviewer"));
+        var approved = await service.ApprovePaymentAsync(pending.PendingPaymentId, new ApprovePaymentRequest("Approved for the test", "reviewer"));
 
         approved!.Status.Should().Be(PaymentApprovalStatus.Approved);
         approved.LedgerBookId.Should().BeNull();
@@ -58,7 +58,7 @@ public sealed class PaymentBookBindingTests
         var service = new InMemoryBankingService();
         var pending = await service.InitiatePaymentAsync(Guid.NewGuid(), BoundRequest());
 
-        var approve = () => service.ApprovePaymentAsync(pending.PendingPaymentId, new ApprovePaymentRequest(null, "reviewer"));
+        var approve = () => service.ApprovePaymentAsync(pending.PendingPaymentId, new ApprovePaymentRequest("Approved for the test", "reviewer"));
 
         await approve.Should().ThrowAsync<BankingConflictException>().WithMessage("*book-of-record status is unavailable*");
     }
@@ -86,7 +86,7 @@ public sealed class PaymentBookBindingTests
         store.GetPendingPaymentAsync(retained.PendingPaymentId, Arg.Any<CancellationToken>()).Returns(retained);
         var service = new PostgresBankingService(store, new StaticBookOfRecordGuard(isBookOfRecord: false));
 
-        var approve = () => service.ApprovePaymentAsync(retained.PendingPaymentId, new ApprovePaymentRequest(null, "reviewer"));
+        var approve = () => service.ApprovePaymentAsync(retained.PendingPaymentId, new ApprovePaymentRequest("Approved for the test", "reviewer"));
 
         await approve.Should().ThrowAsync<BankingConflictException>();
         await store.DidNotReceiveWithAnyArgs().TryTransitionPendingPaymentAsync(
