@@ -405,6 +405,8 @@ export interface StrategyDesignRunBacktestRequest {
   fundAccountId?: string;
   from?: string;
   to?: string;
+  /** Cost and fill preset to run with; null or absent uses the host default preset. */
+  costPresetId?: string | null;
   operatorAcceptanceCriteria: string[];
   retainedEvidenceReferences: string[];
   accountingRecordReferences: string[];

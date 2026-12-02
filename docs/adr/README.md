@@ -44,6 +44,7 @@ record at its stated date.
 | [033: Entity Master as a Separate Bounded Context](033-entity-master-bounded-context.md) | Proposed; first increment implemented (entity_master schema and migration set, legal entities with unique LEI/CIK, valid-dated parent hierarchy and security issuer links, routes); ingest linking and consumer adoption remain |
 | [034: Bitemporal Security Master Terms](034-bitemporal-security-master-terms.md) | Proposed; valid-from stamped on every economic event and the `terms-as-of` bitemporal read implemented; consumer migration to period-correct reads remains |
 | [035: Cross-Company Reciprocal Balance Confirmation and Adjustment Drafts from Resolved Disputes](035-intercompany-confirmation-cross-company-and-adjustments.md) | Accepted 2026-11-25 (`DEC-IC-CONFIRM-003`); first increment implemented (pairs spanning two companies of one tenant with per-side action and per-side dispute resolution, and a pre-filled ordinary journal draft from a resolved dispute in both workstations) |
+| [036: Intercompany Amendment and Renewal Workflow from Obligation Findings](036-intercompany-amendment-and-renewal-workflow.md) | Accepted (`DEC-IC-AMEND-001`); first increment implemented (findings lead to a pre-filled amendment, field-level proposal changes, accounting profile coverage gaps, re-pinned profile drafts and a reviewed per-tenant expiry horizon in both workstations) |
 
 Use the [ADR template](_template.md) to author a new decision, retain its approval status, and
 separate existing implementation evidence from planned work.

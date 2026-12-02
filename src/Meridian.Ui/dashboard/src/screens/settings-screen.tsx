@@ -6,6 +6,7 @@ import { ProviderSetupPanel } from "@/components/data/provider-setup-panel";
 import { LifecycleControlPanel } from "@/components/meridian/lifecycle-control-panel";
 import { SettingsChangeImpactBanner } from "@/screens/settings-change-impact";
 import { SettingsEffectiveConfigurationSection } from "@/screens/settings-effective-configuration";
+import { SettingsCostAndFillPresetsSection } from "@/screens/settings-cost-and-fill-presets";
 import { listScopedAccessAssignments } from "@/lib/api";
 import { describeApiError, type ApiErrorDisplay } from "@/lib/api-errors";
 import { selectSharedProviderHealth } from "@/lib/cross-screen-counts";
@@ -443,6 +444,7 @@ function SettingsScreenContent({
   const showAccessSection = activeTaskView === "access";
   const showOperationsSection = activeTaskView === "operations";
   const showAssetProfileSection = activeTaskView === "operations";
+  const showBacktestCostsSection = activeTaskView === "backtest-costs";
   const showProviderSection = activeTaskView === "providers" || activeTaskView === "provider-setup" || activeTaskView === "provider-advanced";
   const showProviderSetupControls = activeTaskView === "provider-setup" || legacyEmbeddedSettingsView;
   const showDataProviderModulesSection = showProviderSetupControls && (activeProviderId === "data" || legacyEmbeddedSettingsView);
@@ -741,6 +743,7 @@ function SettingsScreenContent({
       <SettingsDiagnosticsSection vm={vm} overview={overview} recentEventsVm={recentEventsVm} showAdvancedDiagnosticsSection={showAdvancedDiagnosticsSection} visibleDiagnosticLinks={visibleDiagnosticLinks} />
       ) : null}
       {showAdvancedDiagnosticsSection ? <SettingsEffectiveConfigurationSection /> : null}
+      {showBacktestCostsSection ? <SettingsCostAndFillPresetsSection /> : null}
       {showRuntimeSection ? <LifecycleControlPanel /> : null}
       {showRuntimeSection ? (
       <SettingsRuntimeCapabilitiesSection vm={vm} onFeatureCapabilityToggle={onFeatureCapabilityToggle} setMutationConfirmation={setMutationConfirmation} />

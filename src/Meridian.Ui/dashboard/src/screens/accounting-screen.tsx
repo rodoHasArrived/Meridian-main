@@ -860,7 +860,7 @@ function AccountingScreenContent({ data, multiAssetCoverage, session = null }: A
       ) : null}
 
       {sectionVisibility.showConfiguration ? (
-        <IntercompanyAgreementsPanel key={JSON.stringify([operatorIdentity, session?.role, session?.environment, search])} initialEntityId={closeWorkflowQuery.entityId ?? ""} initialAgreementId={new URLSearchParams(search).get("agreementId")} initialLedgerBookId={new URLSearchParams(search).get("ledgerBookId") ?? undefined} />
+        <IntercompanyAgreementsPanel key={JSON.stringify([operatorIdentity, session?.role, session?.environment, search])} initialEntityId={closeWorkflowQuery.entityId ?? ""} initialAgreementId={new URLSearchParams(search).get("agreementId")} initialLedgerBookId={new URLSearchParams(search).get("ledgerBookId") ?? undefined} initialIntent={new URLSearchParams(search).get("intent")} />
       ) : null}
 
       {sectionVisibility.showConfiguration ? (

@@ -9,6 +9,7 @@ export * from "./types/instrument-accounting";
 export * from "./types/income-receipt-queue.types";
 export type * from "./types/intercompany-agreements";
 export type * from "./types/intercompany-obligations";
+export type * from "./types/intercompany-amendments";
 export type * from "./types/intercompany-fees";
 export type * from "./types/intercompany-rate-fixings";
 export type * from "./types/intercompany-confirmations";
