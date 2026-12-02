@@ -119,9 +119,9 @@ describe("CommandPalette", () => {
     const commandCount = getRenderedCommandCount();
 
     expect(screen.queryByRole("region", { name: "Recommended commands" })).not.toBeInTheDocument();
-    expect(screen.getByText(`7 of ${commandCount} commands match`)).toBeInTheDocument();
+    expect(screen.getByText(`8 of ${commandCount} commands match`)).toBeInTheDocument();
     expect(screen.getByLabelText("Workspaces: 1 workspace")).toBeInTheDocument();
-    expect(screen.getByLabelText("Quick routes: 6 quick routes")).toBeInTheDocument();
+    expect(screen.getByLabelText("Quick routes: 7 quick routes")).toBeInTheDocument();
     expect(screen.getByLabelText("Open Settings workspace")).toBeInTheDocument();
     expect(screen.getByLabelText("Open Provider Connections route")).toHaveAttribute("href", "/settings/providers");
     expect(screen.getByLabelText("Open Alpaca guided setup route")).toHaveAttribute(

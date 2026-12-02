@@ -46,6 +46,7 @@ public sealed partial class PaperSessionPersistenceService : IAsyncDisposable
     private readonly TradeFillLedgerPostingContext? _accountingContext;
     private readonly ExecutionAuditTrailService? _auditTrail;
     private readonly ILogger<PaperSessionPersistenceService> _logger;
+    private readonly PaperMatching.PaperCostRates _costRates;
     private Task? _initialisationTask;
     private TaskCompletionSource? _operationsDrained;
     private int _activeOperations;
@@ -58,9 +59,12 @@ public sealed partial class PaperSessionPersistenceService : IAsyncDisposable
         ExecutionAuditTrailService? auditTrail = null,
         PaperFinancingPostingService? financing = null,
         ResolvePaperAccountCurrency? resolveAccountCurrency = null,
-        TradeFillLedgerPostingContext? accountingContext = null)
+        TradeFillLedgerPostingContext? accountingContext = null,
+        PaperMatching.PaperTradingCostOptions? costOptions = null)
     {
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        // The paper gateways charge from the same host options, falling back to the same defaults.
+        _costRates = PaperMatching.PaperCostRates.From(costOptions);
         _store = store;
         _auditTrail = auditTrail;
         _financing = financing;
@@ -244,6 +248,7 @@ public sealed partial class PaperSessionPersistenceService : IAsyncDisposable
                 Reconstruction = reconstruction,
                 MatchingModelVersion = record.MatchingModelVersion,
                 CostModelVersion = record.CostModelVersion,
+                CostRates = record.CostRates,
                 AccountingContext = record.AccountingContext,
                 FinancialAccountId = record.FinancialAccountId,
                 AccountingUnavailableReason = accountingUnavailableReason,
@@ -373,6 +378,7 @@ public sealed partial class PaperSessionPersistenceService : IAsyncDisposable
                 // evidence can cite exactly which paper execution model produced them.
                 MatchingModelVersion = PaperMatching.PaperOrderMatchingPolicy.MatchingModelVersion,
                 CostModelVersion = PaperMatching.PaperTradingCostModel.CostModelVersion,
+                CostRates = _costRates,
                 AccountingContext = _accountingContext,
                 FinancialAccountId = _accountingContext is null ? request.FinancialAccountId : PaperTradingPortfolio.DefaultAccountId,
                 JournalCurrency = _store is { SupportsJournalBatches: true } && _accountingContext is null ? NativeJournalCurrency : null,
@@ -1408,7 +1414,8 @@ public sealed partial class PaperSessionPersistenceService : IAsyncDisposable
             {
                 FundAccountId = Guid.TryParseExact(session.FinancialAccountId, "D", out var fundAccountId)
                     ? fundAccountId : null,
-                JournalCurrency = session.JournalCurrency
+                JournalCurrency = session.JournalCurrency,
+                CostRates = session.CostRates
             };
         }
     }
@@ -1436,7 +1443,8 @@ public sealed partial class PaperSessionPersistenceService : IAsyncDisposable
             {
                 JournalSchemaVersion = session.JournalCurrency is null ? 0 : PaperSessionJournalBatch.CurrentSchemaVersion,
                 JournalCurrency = session.JournalCurrency,
-                IsAccountDefault = session.IsAccountDefault
+                IsAccountDefault = session.IsAccountDefault,
+                CostRates = session.CostRates
             };
         }
     }

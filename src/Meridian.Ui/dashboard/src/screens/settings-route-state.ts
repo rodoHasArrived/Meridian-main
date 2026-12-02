@@ -9,6 +9,7 @@ export type SettingsRouteViewId =
   | "preferences"
   | "access"
   | "operations"
+  | "backtest-costs"
   | "providers"
   | "provider-setup"
   | "provider-advanced"
@@ -22,7 +23,7 @@ export interface SettingsRouteState {
 }
 
 export interface SettingsRouteTab {
-  id: "chooser" | "preferences" | "access" | "operations" | "providers" | "diagnostics";
+  id: "chooser" | "preferences" | "access" | "operations" | "backtest-costs" | "providers" | "diagnostics";
   label: string;
   route: string;
   views: readonly SettingsRouteViewId[];
@@ -33,6 +34,7 @@ export const SETTINGS_ROUTE_TABS: readonly SettingsRouteTab[] = [
   { id: "preferences", label: "Preferences", route: WORKSTATION_ROUTE_CATALOG.settingsPreferences, views: ["preferences"] },
   { id: "access", label: "Access", route: WORKSTATION_ROUTE_CATALOG.settingsAccess, views: ["access"] },
   { id: "operations", label: "Accounting Systems", route: WORKSTATION_ROUTE_CATALOG.settingsAccountingSystems, views: ["operations"] },
+  { id: "backtest-costs", label: "Backtest Costs", route: WORKSTATION_ROUTE_CATALOG.settingsBacktestCosts, views: ["backtest-costs"] },
   {
     id: "providers",
     label: "Provider Connections",
@@ -63,6 +65,10 @@ export const SETTINGS_ROUTE_VIEW_COPY: Readonly<Record<SettingsRouteViewId, { ti
   operations: {
     title: "External ledger connections",
     description: "Connect external general ledgers and manage asset profiles."
+  },
+  "backtest-costs": {
+    title: "Backtest costs",
+    description: "Set the commission, slippage, and fill presets simulated runs use on this host."
   },
   providers: {
     title: "Provider connections",
@@ -101,6 +107,9 @@ export function resolveSettingsRouteState(pathname: string, hash = ""): Settings
   }
   if (normalizedPath.endsWith("/settings/accounting-systems")) {
     return routeState("operations");
+  }
+  if (normalizedPath.endsWith("/settings/backtest-costs")) {
+    return routeState("backtest-costs");
   }
   if (normalizedPath.endsWith("/settings/integrations")) {
     return routeState("operations", null, true);
@@ -180,6 +189,8 @@ export function canonicalSettingsRouteForState(state: Pick<SettingsRouteState, "
       return WORKSTATION_ROUTE_CATALOG.settingsAccess;
     case "operations":
       return WORKSTATION_ROUTE_CATALOG.settingsAccountingSystems;
+    case "backtest-costs":
+      return WORKSTATION_ROUTE_CATALOG.settingsBacktestCosts;
     case "providers":
       return WORKSTATION_ROUTE_CATALOG.settingsProviders;
     case "provider-setup":

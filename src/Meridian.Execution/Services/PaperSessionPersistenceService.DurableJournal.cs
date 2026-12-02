@@ -46,6 +46,7 @@ public sealed partial class PaperSessionPersistenceService
             Symbols = record.Symbols.ToList(),
             MatchingModelVersion = record.MatchingModelVersion,
             CostModelVersion = record.CostModelVersion,
+            CostRates = record.CostRates,
             FinancialAccountId = record.FinancialAccountId,
             JournalCurrency = record.JournalCurrency,
             IsAccountDefault = record.IsAccountDefault

@@ -34,15 +34,24 @@ function formatBasisPoints(value: number): string {
   return `${plain.format(value)} bps`;
 }
 
-function formatCommission(assumptions: StrategyRunExecutionAssumptions): string {
-  const { commissionKind, commissionRate, commissionMinimum, commissionMaximum } = assumptions;
+/** Commission settings shared by run assumptions and cost and fill presets. */
+export interface CommissionSettings {
+  commissionKind: string;
+  commissionRate: number;
+  commissionMinimum: number;
+  commissionMaximum?: number | null;
+}
+
+/** "$0.005 per share, $1.00 minimum", "2 bps of notional, $1.00 minimum", or "None". */
+export function formatCommission(settings: CommissionSettings): string {
+  const { commissionKind, commissionRate, commissionMinimum, commissionMaximum } = settings;
   switch (commissionKind) {
     case "Free":
       return "None";
     case "Percentage":
       return `${formatBasisPoints(commissionRate)} of notional, ${usd.format(commissionMinimum)} minimum`;
     case "PerShare": {
-      const cap = commissionMaximum === null ? "" : `, ${usd.format(commissionMaximum)} maximum`;
+      const cap = commissionMaximum == null ? "" : `, ${usd.format(commissionMaximum)} maximum`;
       return `${usd.format(commissionRate)} per share, ${usd.format(commissionMinimum)} minimum${cap}`;
     }
     default:
@@ -50,7 +59,7 @@ function formatCommission(assumptions: StrategyRunExecutionAssumptions): string 
   }
 }
 
-function formatParticipation(rate: number): string {
+export function formatParticipation(rate: number): string {
   return rate > 0 ? `Up to ${plain.format(rate * 100)}% of each bar's volume` : "No volume cap";
 }
 
