@@ -76,6 +76,11 @@ public static partial class WorkstationEndpoints
             ApprovalActor = NormalizeOptional(request.ApprovalActor),
             ApprovalReference = NormalizeOptional(request.ApprovalReference)
         };
+        if (ClaimsCorrection(trusted.Action) &&
+            await FindAdjustmentResolutionBlockerAsync(context, queueScope, [breakId], context.RequestAborted).ConfigureAwait(false) is { } adjustmentBlocker)
+        {
+            return ApiProblemDetails.Conflict(context, adjustmentBlocker);
+        }
         try
         {
             var transition = await casework.ApplyAsync(queueScope, trusted, context.RequestAborted).ConfigureAwait(false);
@@ -143,6 +148,11 @@ public static partial class WorkstationEndpoints
             ApprovalActor = NormalizeOptional(request.ApprovalActor),
             ApprovalReference = NormalizeOptional(request.ApprovalReference)
         };
+        if (ClaimsCorrection(trusted.Action) &&
+            await FindAdjustmentResolutionBlockerAsync(context, queueScope, trusted.BreakIds, context.RequestAborted).ConfigureAwait(false) is { } adjustmentBlocker)
+        {
+            return ApiProblemDetails.Conflict(context, adjustmentBlocker);
+        }
         try
         {
             var result = await casework.ApplyBulkAsync(queueScope, trusted, context.RequestAborted).ConfigureAwait(false);

@@ -21472,6 +21472,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.PrepareReconciliationBreakAdjustmentRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.PrepareThreeWayAdjustmentRequestDto"
     },
     {
@@ -21695,6 +21701,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.RecommendedActionDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.ReconciliationBreakAdjustmentResult"
     },
     {
       "kind": "contract-set-member",
@@ -24473,6 +24485,18 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.TradingAcceptanceGateStatusDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.TradingAccountingHandoffIssueDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.TradingAccountingHandoffReadinessDto"
     },
     {
       "kind": "contract-set-member",
@@ -58917,6 +58941,18 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.ReconciliationBreakAdjustmentResult",
+      "target": "contract:Meridian.Contracts.Ledger.ManualJournalEntryDraftDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.ReconciliationBreakAdjustmentResult",
+      "target": "contract:Meridian.Contracts.Workstation.ReconciliationBreakQueueItem"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Workstation.ReconciliationBreakDto",
       "target": "contract:Meridian.Contracts.Workstation.OperationsContinuityCorrelationKeysDto"
     },
@@ -62469,6 +62505,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.TradingAccountingHandoffReadinessDto",
+      "target": "contract:Meridian.Contracts.Workstation.TradingAccountingHandoffIssueDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Workstation.TradingBrokerageRecoveryDto",
       "target": "contract:Meridian.Contracts.Workstation.TradingBrokerageAffectedRunDto"
     },
@@ -62537,6 +62579,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.TradingOperatorReadinessDto",
       "target": "contract:Meridian.Contracts.Workstation.TradingAcceptanceGateStatusDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.TradingOperatorReadinessDto",
+      "target": "contract:Meridian.Contracts.Workstation.TradingAccountingHandoffReadinessDto"
     },
     {
       "kind": "contract-reference",
@@ -74858,7 +74906,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "b60342881e022372cb34770016a0a7affb1092857383ca35cc0379204ccf383e",
+  "fingerprint": "40b622ac9b99a7b230ebff3c0eb82fd05325881776391184068194aab6101e3c",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -96380,6 +96428,12 @@
       "label": "Meridian.Contracts.Workstation.PostLedgerEntries"
     },
     {
+      "classification": "request",
+      "id": "contract:Meridian.Contracts.Workstation.PrepareReconciliationBreakAdjustmentRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.PrepareReconciliationBreakAdjustmentRequest"
+    },
+    {
       "classification": "dto",
       "id": "contract:Meridian.Contracts.Workstation.PrepareThreeWayAdjustmentRequestDto",
       "kind": "contract-type",
@@ -96606,6 +96660,12 @@
       "id": "contract:Meridian.Contracts.Workstation.RecommendedActionDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.RecommendedActionDto"
+    },
+    {
+      "classification": "result",
+      "id": "contract:Meridian.Contracts.Workstation.ReconciliationBreakAdjustmentResult",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.ReconciliationBreakAdjustmentResult"
     },
     {
       "classification": "enum",
@@ -99384,6 +99444,18 @@
       "id": "contract:Meridian.Contracts.Workstation.TradingAcceptanceGateStatusDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.TradingAcceptanceGateStatusDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.TradingAccountingHandoffIssueDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.TradingAccountingHandoffIssueDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.TradingAccountingHandoffReadinessDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.TradingAccountingHandoffReadinessDto"
     },
     {
       "classification": "dto",
@@ -110131,11 +110203,11 @@
     }
   ],
   "summary": {
-    "contract_references": 4560,
-    "contract_set_memberships": 6069,
-    "edges": 12436,
+    "contract_references": 4564,
+    "contract_set_memberships": 6073,
+    "edges": 12444,
     "foreign_keys": 225,
     "logical_references": 6,
-    "nodes": 6135
+    "nodes": 6139
   }
 }
