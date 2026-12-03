@@ -139,6 +139,14 @@ public sealed partial class WorkstationEndpointsTests
             Enabled: true,
             ProductionReady: true));
 
+        // Production readiness comes only from a vendor-verified certification, never from the request.
+        var certification = new ProviderCertificationService(
+            app.Services.GetRequiredService<Meridian.Application.UI.ConfigStore>(),
+            NSubstitute.Substitute.For<IProviderFamilyCatalogService>(),
+            NSubstitute.Substitute.For<IProviderCertificationRunner>(),
+            [new VerifiedConnectionVerifier("alpaca-live")]);
+        (await certification.RunAsync("alpaca-live"))!.ProductionReady.Should().BeTrue();
+
         await bindingService.UpsertAsync(new UpdateProviderBindingRequest(
             BindingId: "alpaca-paper-historical",
             Capability: nameof(ProviderCapabilityKind.HistoricalBars),
@@ -344,5 +352,14 @@ public sealed partial class WorkstationEndpointsTests
         briefing.SavedComparisons.Should().NotBeEmpty();
         briefing.Alerts.Should().NotBeEmpty();
         briefing.Watchlists.Should().BeEmpty();
+    }
+
+    private sealed class VerifiedConnectionVerifier(string connectionId) : IProviderConnectionVerifier
+    {
+        public bool CanVerify(Meridian.Core.Config.ProviderConnectionConfig connection)
+            => string.Equals(connection.ConnectionId, connectionId, StringComparison.Ordinal);
+
+        public Task<ProviderConnectionTestResult> VerifyAsync(Meridian.Core.Config.ProviderConnectionConfig connection, CancellationToken ct = default)
+            => Task.FromResult(ProviderConnectionTestResult.Verified(["synthetic vendor confirmation"], DateTimeOffset.UtcNow));
     }
 }

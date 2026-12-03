@@ -389,6 +389,8 @@ public static class WorkstationServiceCollectionExtensions
             sp.GetRequiredService<ProviderCredentialOwnershipPolicy>(),
             sp.GetService<IProviderRuntimeCredentialApplier>(), sp.GetService<ProviderRuntimeCredentialApplicationTracker>()));
         services.TryAddSingleton<ProviderConnectionLifecycleService>();
+        // Certification contacts the vendor with each connection's own scoped credentials.
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<Meridian.Application.ProviderRouting.IProviderConnectionVerifier, LifecycleProviderConnectionVerifier>());
         services.TryAddSingleton<ProviderConnectionTemplateService>();
         services.AddHttpClient(ProviderConnectionLifecycleService.TemplateProbeClientName)
             .ConfigurePrimaryHttpMessageHandler(static () => new HttpClientHandler { AllowAutoRedirect = false });
