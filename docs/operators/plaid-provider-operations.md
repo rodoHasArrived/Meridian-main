@@ -118,10 +118,27 @@ poll Plaid APIs after webhook receipt; duplicate and out-of-order webhooks are s
 Plaid transfer creation remains blocked unless all of these are true:
 
 - `PlaidOptions.EnableTransfers` is true.
-- The environment is Sandbox or Development, or production has explicit live-transfer readiness
-  enabled.
+- The stored Plaid credential environment matches the configured Plaid environment. Every guard
+  uses the credential's environment, because that is where the request is sent. A mismatch, or an
+  unrecognised stored environment, refuses the transfer.
+- That environment is Sandbox or Development, or it is production with explicit live-transfer
+  readiness enabled.
+- The linked item was created in the same environment, is `Linked`, and owns the requested account.
+  The account is bound to the payment's entity.
+- Plaid identity sync has recorded the account holder's name. Meridian sends that name as
+  `user.legal_name`; it never sends the operator's name.
 - Meridian can verify an approved payment workflow for the requested entity, currency, and amount.
+- The payment has no earlier `Authorized`, `Created`, or `Uncertain` transfer record. `Rejected` and
+  `Blocked` attempts do not count.
 - Plaid transfer authorization returns approved before transfer creation.
+
+Each authorization carries the idempotency key `meridian-pay-{paymentId}`. Before calling
+`/transfer/create`, Meridian appends an `Authorized` record to `plaid/transfers.jsonl`. If
+`/transfer/create` throws, times out, or is cancelled, the payment is recorded as `Uncertain` and the
+route returns HTTP 502.
+
+Meridian never retries an `Uncertain` transfer. Reconcile the authorization against Plaid transfer
+events before taking any further action for that payment.
 
 Never enable live transfers from configuration alone. Production transfer readiness requires
 separate treasury, compliance, and operational sign-off before `EnableLiveTransfers` is allowed.

@@ -223,14 +223,19 @@ public static class PlaidEndpoints
 
             var trusted = request with { RequestedBy = ResolveActor(context) };
             var result = await service.CreateSandboxTransferAsync(trusted, context.RequestAborted).ConfigureAwait(false);
-            return Results.Json(result, jsonOptions, statusCode: result.Status == PlaidTransferStatusDto.Created
-                ? StatusCodes.Status201Created
-                : StatusCodes.Status409Conflict);
+            return Results.Json(result, jsonOptions, statusCode: result.Status switch
+            {
+                PlaidTransferStatusDto.Created => StatusCodes.Status201Created,
+                // The upstream outcome is unknown; the payment stays blocked until it is reconciled.
+                PlaidTransferStatusDto.Uncertain => StatusCodes.Status502BadGateway,
+                _ => StatusCodes.Status409Conflict
+            });
         })
         .WithName("CreatePlaidSandboxTransfer").RequirePermission(UserPermission.ManageDirectLending)
         .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
         .Produces<PlaidTransferResult>(StatusCodes.Status201Created)
-        .Produces<PlaidTransferResult>(StatusCodes.Status409Conflict);
+        .Produces<PlaidTransferResult>(StatusCodes.Status409Conflict)
+        .Produces<PlaidTransferResult>(StatusCodes.Status502BadGateway);
     }
 
     private static bool HasPlaidReadAccess(HttpContext context)

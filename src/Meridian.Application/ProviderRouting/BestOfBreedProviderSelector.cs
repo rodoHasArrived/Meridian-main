@@ -85,7 +85,8 @@ public sealed class BestOfBreedProviderSelector : IBestOfBreedProviderSelector
                 ? await _healthSource.GetHealthAsync(candidate.ConnectionId, candidate.ProviderFamilyId, ct).ConfigureAwait(false)
                 : await _healthSource.GetConnectionHealthAsync(candidate.ConnectionId, candidate.ProviderFamilyId, ct).ConfigureAwait(false);
 
-            var healthScore = Clamp01(health.Score / 100d);
+            // Unknown health is neutral, never a perfect score.
+            var healthScore = health.Score is { } measuredHealth ? Clamp01(measuredHealth / 100d) : 0.5d;
             var latencyScore = ComputeLatencyScore(candidate, metricsByProvider);
             var dataQualityScore = ComputeDataQualityScore(candidate, qualityScores);
             var coverageScore = ComputeCoverageScore(candidate.ScopeRank);

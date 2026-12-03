@@ -21,6 +21,7 @@ using Meridian.Contracts.Plaid;
 using Meridian.Infrastructure.Adapters.Plaid;
 using Meridian.Ui.Shared.Services;
 using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
 using Xunit;
 
 namespace Meridian.Tests.Ui;
@@ -184,6 +185,7 @@ public sealed class PlaidWorkstationServiceTests
         await fixture.Banking.ApprovePaymentAsync(
             pending.PendingPaymentId,
             new ApprovePaymentRequest("approved", "reviewer"));
+        await SyncIdentityAsync(fixture);
 
         var created = await fixture.Service.CreateSandboxTransferAsync(new PlaidTransferRequest(
             "item-1",
@@ -201,6 +203,206 @@ public sealed class PlaidWorkstationServiceTests
         created.TransferId.Should().Be("transfer-1");
         fixture.Client.AuthorizeCalls.Should().Be(1);
     }
+
+    [Fact]
+    public async Task CreateTransfer_RefusesWhenStoredCredentialEnvironmentDisagreesWithOptions()
+    {
+        var fixture = await PlaidFixture.CreateAsync(enableTransfers: true, credentialEnvironment: "production");
+        var paymentId = await ApprovedPaymentAsync(fixture);
+
+        var result = await fixture.Service.CreateSandboxTransferAsync(TransferRequest(fixture, paymentId));
+
+        result.Status.Should().Be(PlaidTransferStatusDto.Blocked);
+        result.Message.Should().Contain("Production").And.Contain("Sandbox");
+        fixture.Client.AuthorizeCalls.Should().Be(0);
+        fixture.Client.CreateCalls.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task CreateTransfer_RefusesUnrecognisedStoredEnvironmentInsteadOfAssumingSandbox()
+    {
+        var fixture = await PlaidFixture.CreateAsync(enableTransfers: true);
+        var paymentId = await ApprovedPaymentAsync(fixture);
+        // The file store normalises environments on save, so model another store implementation that
+        // surfaces an unrecognised value: the transfer path must refuse it, not map it to Sandbox.
+        var store = Substitute.For<IProviderCredentialStore>();
+        store.ReadForProviderAsync("plaid", Arg.Any<CancellationToken>()).Returns(new ProviderCredentialReadResult(
+            "plaid",
+            default,
+            new Dictionary<string, string> { ["ClientId"] = "client-id", ["Secret"] = "secret" },
+            "prod-eu",
+            ExternalAccountId: null,
+            SavedAt: null,
+            LastVerifiedAt: null,
+            LastSuccessfulAt: null,
+            LastFailureAt: null,
+            LastError: null,
+            AuditMetadata: new Dictionary<string, string>()));
+        var service = new PlaidWorkstationService(
+            fixture.Client,
+            fixture.Repository,
+            store,
+            PlaidOptions.Default with { EnableTransfers = true },
+            NullLogger<PlaidWorkstationService>.Instance,
+            fixture.FundAccounts,
+            fixture.Banking);
+
+        var result = await service.CreateSandboxTransferAsync(TransferRequest(fixture, paymentId));
+
+        result.Status.Should().Be(PlaidTransferStatusDto.Blocked);
+        result.Message.Should().Contain("not recognised");
+        fixture.Client.AuthorizeCalls.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task CreateTransfer_BlocksProductionWithoutLiveTransfersEvenWhenEnvironmentsAgree()
+    {
+        var fixture = await PlaidFixture.CreateAsync(
+            enableTransfers: true,
+            credentialEnvironment: "production",
+            options: PlaidOptions.Default with
+            {
+                Environment = PlaidEnvironmentDto.Production,
+                EnableTransfers = true,
+                EnableLiveTransfers = false
+            });
+        await LinkAccountAsync(fixture);
+        await SyncIdentityAsync(fixture);
+        var paymentId = await ApprovedPaymentAsync(fixture);
+
+        var result = await fixture.Service.CreateSandboxTransferAsync(TransferRequest(fixture, paymentId));
+
+        result.Status.Should().Be(PlaidTransferStatusDto.Blocked);
+        result.Environment.Should().Be(PlaidEnvironmentDto.Production);
+        result.Message.Should().Contain("live transfers are blocked");
+        fixture.Client.AuthorizeCalls.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task CreateTransfer_RefusesSecondTransferForTheSamePayment()
+    {
+        var fixture = await PlaidFixture.CreateAsync(enableTransfers: true);
+        await LinkAccountAsync(fixture);
+        await SyncIdentityAsync(fixture);
+        var paymentId = await ApprovedPaymentAsync(fixture);
+
+        var first = await fixture.Service.CreateSandboxTransferAsync(TransferRequest(fixture, paymentId));
+        var second = await fixture.Service.CreateSandboxTransferAsync(TransferRequest(fixture, paymentId));
+
+        first.Status.Should().Be(PlaidTransferStatusDto.Created);
+        second.Status.Should().Be(PlaidTransferStatusDto.Blocked);
+        second.Message.Should().Contain("already been authorized, created, or left uncertain");
+        fixture.Client.AuthorizeCalls.Should().Be(1);
+        fixture.Client.CreateCalls.Should().Be(1);
+
+        var history = await fixture.Repository.GetTransfersForPaymentAsync(paymentId);
+        history.Select(static record => record.Status)
+            .Should().Equal(PlaidTransferStatusDto.Authorized, PlaidTransferStatusDto.Created);
+    }
+
+    [Fact]
+    public async Task CreateTransfer_RecordsUncertainWhenCreateFailsAfterAuthorizationAndNeverRetries()
+    {
+        var fixture = await PlaidFixture.CreateAsync(enableTransfers: true);
+        await LinkAccountAsync(fixture);
+        await SyncIdentityAsync(fixture);
+        var paymentId = await ApprovedPaymentAsync(fixture);
+        fixture.Client.CreateTransferException = new HttpRequestException("connection reset after send");
+
+        var result = await fixture.Service.CreateSandboxTransferAsync(TransferRequest(fixture, paymentId));
+
+        result.Status.Should().Be(PlaidTransferStatusDto.Uncertain);
+        result.AuthorizationId.Should().Be("auth-1");
+        result.Message.Should().Contain("Reconcile");
+        fixture.Client.CreateCalls.Should().Be(1);
+
+        fixture.Client.CreateTransferException = null;
+        var retry = await fixture.Service.CreateSandboxTransferAsync(TransferRequest(fixture, paymentId));
+
+        retry.Status.Should().Be(PlaidTransferStatusDto.Blocked);
+        fixture.Client.AuthorizeCalls.Should().Be(1);
+        fixture.Client.CreateCalls.Should().Be(1);
+        var history = await fixture.Repository.GetTransfersForPaymentAsync(paymentId);
+        history.Select(static record => record.Status)
+            .Should().Equal(PlaidTransferStatusDto.Authorized, PlaidTransferStatusDto.Uncertain);
+    }
+
+    [Fact]
+    public async Task CreateTransfer_UsesAccountHolderLegalNameAndPaymentDerivedIdempotencyKey()
+    {
+        var fixture = await PlaidFixture.CreateAsync(enableTransfers: true);
+        await LinkAccountAsync(fixture);
+        await SyncIdentityAsync(fixture);
+        var paymentId = await ApprovedPaymentAsync(fixture);
+
+        var result = await fixture.Service.CreateSandboxTransferAsync(TransferRequest(fixture, paymentId) with { RequestedBy = "operator-jane" });
+
+        result.Status.Should().Be(PlaidTransferStatusDto.Created);
+        result.IdempotencyKey.Should().Be($"meridian-pay-{paymentId:N}");
+        fixture.Client.LastAuthorizationContext.Should().NotBeNull();
+        fixture.Client.LastAuthorizationContext!.LegalName.Should().Be("Meridian Ops");
+        fixture.Client.LastAuthorizationContext.IdempotencyKey.Should().Be(PlaidWorkstationService.BuildTransferIdempotencyKey(paymentId));
+        fixture.Client.LastAuthorizationContext.IdempotencyKey.Length.Should().BeLessThanOrEqualTo(PlaidHttpClient.MaxIdempotencyKeyLength);
+    }
+
+    [Fact]
+    public async Task CreateTransfer_BlocksWhenAccountHolderNameIsUnknown()
+    {
+        var fixture = await PlaidFixture.CreateAsync(enableTransfers: true);
+        await LinkAccountAsync(fixture);
+        var paymentId = await ApprovedPaymentAsync(fixture);
+
+        var result = await fixture.Service.CreateSandboxTransferAsync(TransferRequest(fixture, paymentId));
+
+        result.Status.Should().Be(PlaidTransferStatusDto.Blocked);
+        result.Message.Should().Contain("legal name is unknown");
+        fixture.Client.AuthorizeCalls.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task CreateTransfer_BlocksAccountThatDoesNotBelongToTheItem()
+    {
+        var fixture = await PlaidFixture.CreateAsync(enableTransfers: true);
+        await LinkAccountAsync(fixture);
+        await SyncIdentityAsync(fixture);
+        var paymentId = await ApprovedPaymentAsync(fixture);
+
+        var result = await fixture.Service.CreateSandboxTransferAsync(
+            TransferRequest(fixture, paymentId) with { PlaidAccountId = "someone-elses-account" });
+
+        result.Status.Should().Be(PlaidTransferStatusDto.Blocked);
+        fixture.Client.AuthorizeCalls.Should().Be(0);
+    }
+
+    private static Task LinkAccountAsync(PlaidFixture fixture)
+        => fixture.Service.ExchangePublicTokenAsync(new PlaidPublicTokenExchangeRequest(
+            "public-sandbox-token",
+            "ins_1",
+            "Plaid Test Bank",
+            [new PlaidAccountLinkRequest("plaid-account-1", "Operating Cash", null, "6789", "depository", "checking", EntityId: fixture.EntityId)],
+            "operator"));
+
+    private static Task SyncIdentityAsync(PlaidFixture fixture)
+        => fixture.Service.SyncItemAsync(new PlaidSyncRequest(
+            "item-1",
+            SyncBalances: false,
+            SyncTransactions: false,
+            SyncInvestments: false,
+            SyncIdentity: true));
+
+    private static async Task<Guid> ApprovedPaymentAsync(PlaidFixture fixture)
+    {
+        var pending = await fixture.Banking.InitiatePaymentAsync(
+            fixture.EntityId,
+            new InitiatePaymentRequest(42m, DateOnly.FromDateTime(DateTime.UtcNow), "wire-1", "Plaid transfer test", "USD"));
+        await fixture.Banking.ApprovePaymentAsync(
+            pending.PendingPaymentId,
+            new ApprovePaymentRequest("approved", "reviewer"));
+        return pending.PendingPaymentId;
+    }
+
+    private static PlaidTransferRequest TransferRequest(PlaidFixture fixture, Guid paymentId)
+        => new("item-1", "plaid-account-1", paymentId, fixture.EntityId, 42m, "USD", "credit", "ccd", "operator");
 
     [Fact]
     public async Task ExchangeEndpoint_ReplacesForgedActorInRetainedCredentialAudit()
@@ -310,7 +512,10 @@ public sealed class PlaidWorkstationServiceTests
         public PlaidWorkstationService Service { get; }
         public Guid EntityId { get; }
 
-        public static async Task<PlaidFixture> CreateAsync(bool enableTransfers = false)
+        public static async Task<PlaidFixture> CreateAsync(
+            bool enableTransfers = false,
+            string credentialEnvironment = "sandbox",
+            PlaidOptions? options = null)
         {
             var root = Path.Combine(Path.GetTempPath(), "meridian-tests", "plaid", Guid.NewGuid().ToString("N"));
             var dataRoot = Path.Combine(root, "data");
@@ -323,7 +528,7 @@ public sealed class PlaidWorkstationServiceTests
                     ["ClientId"] = "client-id",
                     ["Secret"] = "secret"
                 },
-                Environment: "sandbox",
+                Environment: credentialEnvironment,
                 Actor: "test"));
             var repository = new FilePlaidConnectionRepository(dataRoot, new AtomicFileWriterAdapter());
             var fundAccounts = new InMemoryFundAccountService();
@@ -333,7 +538,7 @@ public sealed class PlaidWorkstationServiceTests
                 client,
                 repository,
                 credentials,
-                PlaidOptions.Default with { EnableTransfers = enableTransfers },
+                options ?? PlaidOptions.Default with { EnableTransfers = enableTransfers },
                 NullLogger<PlaidWorkstationService>.Instance,
                 fundAccounts,
                 banking);
@@ -421,13 +626,23 @@ public sealed class PlaidWorkstationServiceTests
                 new PlaidIdentitySnapshot("plaid-account-1", "Meridian Ops", null, null, "verified", DateTimeOffset.UtcNow)
             ]);
 
-        public Task<(string AuthorizationId, bool Approved, string? DecisionRationale)> AuthorizeTransferAsync(PlaidClientCredentials credentials, string accessToken, PlaidTransferRequest request, CancellationToken ct = default)
+        public int CreateCalls { get; private set; }
+        public PlaidTransferAuthorizationContext? LastAuthorizationContext { get; private set; }
+        public Exception? CreateTransferException { get; set; }
+
+        public Task<(string AuthorizationId, bool Approved, string? DecisionRationale)> AuthorizeTransferAsync(PlaidClientCredentials credentials, string accessToken, PlaidTransferRequest request, PlaidTransferAuthorizationContext context, CancellationToken ct = default)
         {
             AuthorizeCalls++;
+            LastAuthorizationContext = context;
             return Task.FromResult(("auth-1", true, (string?)null));
         }
 
         public Task<(string TransferId, string Status)> CreateTransferAsync(PlaidClientCredentials credentials, string accessToken, PlaidTransferRequest request, string authorizationId, CancellationToken ct = default)
-            => Task.FromResult(("transfer-1", "pending"));
+        {
+            CreateCalls++;
+            return CreateTransferException is { } exception
+                ? Task.FromException<(string TransferId, string Status)>(exception)
+                : Task.FromResult(("transfer-1", "pending"));
+        }
     }
 }
