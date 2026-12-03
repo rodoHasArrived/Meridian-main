@@ -30,7 +30,11 @@ public sealed record PostgresDatabaseTemplate(
 
     private const string TemplateDatabasePrefix = "meridian_tpl_";
     private const string InsufficientPrivilege = "42501";
+    // A rename onto a name that already exists fails with duplicate_database. When two builders
+    // rename onto the same name at the same moment, the loser can instead hit the catalog's unique
+    // index on pg_database.datname (unique_violation). Only the rename treats either as "lost".
     private const string DuplicateDatabase = "42P04";
+    private const string UniqueViolation = "23505";
 
     private static readonly ConcurrentDictionary<string, Lazy<Task<bool>>> Builds = new(StringComparer.Ordinal);
 
@@ -166,12 +170,21 @@ public sealed record PostgresDatabaseTemplate(
             await MigrateAsync(buildingConnectionString, ct).ConfigureAwait(false);
             using (var pooled = new NpgsqlConnection(buildingConnectionString))
                 NpgsqlConnection.ClearPool(pooled);
+        }
+        catch
+        {
+            await DropDatabaseAsync(sourceConnectionString, building, CancellationToken.None).ConfigureAwait(false);
+            throw;
+        }
 
+        try
+        {
             await ExecuteAsync(sourceConnectionString,
                 $"ALTER DATABASE \"{building}\" RENAME TO \"{DatabaseName}\"", ct).ConfigureAwait(false);
         }
-        catch (PostgresException ex) when (ex.SqlState == DuplicateDatabase)
+        catch (PostgresException ex) when (ex.SqlState is DuplicateDatabase or UniqueViolation)
         {
+            // Another builder published this template first; clone theirs.
             await DropDatabaseAsync(sourceConnectionString, building, CancellationToken.None).ConfigureAwait(false);
             return true;
         }
