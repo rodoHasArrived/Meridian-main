@@ -4518,6 +4518,13 @@ dotnet test tests/Meridian.Ui.Tests/Meridian.Ui.Tests.csproj /p:EnableWindowsTar
 Do not put browser-only or WPF-only product logic here. Keep shared read models compatible and route
 domain-specific endpoint edits to the matching partial file.
 
+Minimal-API request delegates are generated at compile time (`EnableRequestDelegateGenerator` in
+`Meridian.Ui.Shared.csproj`), which cuts each host's first-request endpoint build from about 5.7 s
+to about 0.2 s, in production and in every `EndpointTestFixture` host. Routes, binding, metadata
+and the OpenAPI document are unchanged. An endpoint whose request type is private to its endpoint
+class cannot be generated and falls back to runtime generation (diagnostic `RDG012`, suppressed);
+make a request type `internal` or wider if you want its endpoint generated.
+
 ## Related docs
 
 - `src/Meridian.Ui.Services/README.md`
