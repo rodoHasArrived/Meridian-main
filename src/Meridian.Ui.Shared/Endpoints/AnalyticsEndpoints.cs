@@ -351,7 +351,7 @@ public static class AnalyticsEndpoints
             SymbolSummaries: summaries);
     }
 
-    private static AnalyticsGapRow ToGapRow(DataGap gap) =>
+    private static AnalyticsGapRow ToGapRow(Meridian.DataIntegration.Monitoring.DataQuality.DataGap gap) =>
         new(
             Symbol: gap.Symbol,
             EventType: gap.EventType,
