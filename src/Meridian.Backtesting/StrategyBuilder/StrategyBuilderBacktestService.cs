@@ -143,6 +143,9 @@ public sealed class StrategyBuilderBacktestService(
                 "Backfill them or import them with --import-bars-csv.");
         }
 
+        if (ShareCountChangeError(request.Definition, strategy.Symbols, result.Request.AssetEvents) is { } shareCountError)
+            return Refused(validation, shareCountError);
+
         var warnings = new List<string>(result.EngineMetadata?.CoverageWarnings ?? []);
         if (result.Fills.Count > MaxReturnedFills)
             warnings.Add($"Only the first {MaxReturnedFills} of {result.Fills.Count} fills are listed.");
@@ -327,6 +330,38 @@ public sealed class StrategyBuilderBacktestService(
         if (request.CorporateActions == StrategyBuilderCorporateActionSource.AdjustedPrices && request.CashEvents is { Count: > 0 })
             return "Cash events cannot be combined with adjusted prices: the adjustment already contains the payments.";
         return null;
+    }
+
+    /// <summary>
+    /// Refuses a run in which a split or other share-count change was applied to an instrument
+    /// the definition trades. The engine rescales the position, but a definition's trade records,
+    /// rolling series and dividend fields still read pre-event quantities and unadjusted closes:
+    /// a 2:1 split reads as a 50% loss, so stops fire falsely, exits sell only the pre-split
+    /// share count, and the trade statistics sweeps rank by are wrong. A definition made only of
+    /// base allocations reads none of these, so it still runs.
+    /// </summary>
+    private static string? ShareCountChangeError(
+        StrategyDefinition definition, IReadOnlyList<string> symbols, IReadOnlyList<AssetEvent>? applied)
+    {
+        if (applied is not { Count: > 0 }
+            || definition is { Rules.Count: 0, Series.Count: 0, Rebalances.Count: 0, Halts.Count: 0 })
+        {
+            return null;
+        }
+
+        var traded = symbols.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var changes = applied
+            .Where(assetEvent => assetEvent.PositionFactor != 1m && traded.Contains(assetEvent.Symbol))
+            .Select(assetEvent => $"{assetEvent.Symbol.ToUpperInvariant()} on {DateOnly.FromDateTime(assetEvent.EffectiveAt.UtcDateTime):yyyy-MM-dd}")
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        if (changes.Length == 0)
+            return null;
+
+        return $"A split or other share-count change falls inside the window ({string.Join(", ", changes)}). " +
+            "Trade rules, series and dividend fields do not yet follow a share-count change on unadjusted prices, " +
+            "so the run would fire false exits and misreport its trades. Run it on adjusted prices, " +
+            "or choose a window that does not span the change.";
     }
 
     private static StrategyBuilderBacktestResponse Refused(StrategyBuilderValidation validation, string error) =>

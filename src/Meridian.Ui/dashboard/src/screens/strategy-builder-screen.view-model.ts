@@ -833,7 +833,7 @@ export const CORPORATE_ACTION_OPTIONS: ReadonlyArray<{ value: StrategyBuilderCor
   {
     value: "SecurityMaster",
     label: "Security Master",
-    hint: "Unadjusted prices, with the confirmed dividends and splits on record applied. Cash events below are added on top."
+    hint: "Unadjusted prices, with the confirmed dividends and splits on record applied. Cash events below are added on top. A definition with rules or series is refused across a split; use adjusted prices for that window."
   },
   {
     value: "CashEventsOnly",
