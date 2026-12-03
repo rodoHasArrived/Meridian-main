@@ -9,6 +9,7 @@ Maintained by the scheduled "Test strengthener" task. Source of work: `ledger/te
 |----|------|--------|------|-------------|---------------------|----|
 | — | 2026-11-25 | none | — | none | — | none opened |
 | — | 2026-11-26 | none | — | none | — | none opened |
+| — | 2026-12-03 | none | — | none | — | none opened |
 
 ### Run log
 
@@ -22,6 +23,14 @@ Maintained by the scheduled "Test strengthener" task. Source of work: `ledger/te
   data-pipeline, deps, flaky-fix, generated-repair, phase-fixer, pr-hygiene, reconciliation,
   slow-tests, test-strength). `ledger/test-gap.md` also absent. No tests written, no PR opened.
   Baseline `origin/main` was `d529d340`.
+- **2026-12-03:** `ledger/test-quality.md` still does not exist (ledger branch head `08cef5a9`;
+  present ledgers: agent-effectiveness, ai-tooling, backtesting, branch-refresher, ci-health,
+  data-pipeline, deps, digest, flaky-fix, generated-repair, performance, phase-fixer, pr-hygiene,
+  reconciliation, slow-tests, test-gap, test-strength). The Wednesday 2026-12-02 audit window has
+  passed without it, so the "Test suite quality audit" task is likely not running or not writing
+  its ledger. `ledger/test-gap.md` now exists (test-gap-001, PR #3911, payment maker-checker and
+  operator order rationale) and was noted to avoid duplication. No tests written, no PR opened.
+  Baseline `origin/main` was `fca6bd7d`.
 
 ## Defects found
 
@@ -29,6 +38,5 @@ None.
 
 ## Deferred
 
-None. (No audit input yet; re-check on the next run after the Test suite quality audit writes
-`ledger/test-quality.md`. The audit runs Wednesday evenings — if it is still missing after the
-next Wednesday, the audit task itself may not be running.)
+None. (No audit input yet. As of 2026-12-03 the audit has missed at least one Wednesday window;
+the owner was notified to check the "Test suite quality audit" schedule. Re-check on the next run.)
