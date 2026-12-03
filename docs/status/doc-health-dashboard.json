@@ -1,11 +1,11 @@
 {
-  "total_files": 1060,
+  "total_files": 1061,
   "orphaned_count": 384,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 298,
   "health_score": 81,
-  "signal_digest": "sha256:e6c38c4f2d3ad51194acf80fb11803aa6733a9dbbdf8516ac7dc14b44e26a8a9",
+  "signal_digest": "sha256:f404a45d988cb3845f2a2d1b4520904d778461a7d1fdbd734b352d7ee0bb3fdb",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -3872,6 +3872,13 @@
       "path": "docs/product/README.md",
       "has_heading": true,
       "todo_count": 4,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/product/recurring-opportunity-review-2026-12-03.md",
+      "has_heading": true,
+      "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },

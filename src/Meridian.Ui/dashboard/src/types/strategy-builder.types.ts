@@ -229,7 +229,8 @@ export interface StrategyBuilderCashEvent {
 
 /**
  * `SecurityMaster`: unadjusted prices with the Security Master's confirmed dividends and splits,
- * plus any cash events supplied. `CashEventsOnly`: unadjusted prices with only the request's cash
+ * plus any cash events supplied; a run whose window spans a split of a traded instrument is refused
+ * unless the definition is only base allocations. `CashEventsOnly`: unadjusted prices with only the request's cash
  * events. `AdjustedPrices`: back-adjusted prices, no cash credited; cash events are refused.
  */
 export type StrategyBuilderCorporateActionSource = "SecurityMaster" | "CashEventsOnly" | "AdjustedPrices";

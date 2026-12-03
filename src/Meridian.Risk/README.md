@@ -13,6 +13,17 @@ last_reviewed: 2026-11-13
 
 `DrawdownCircuitBreaker` is not composed by any host; the enforced drawdown guardrail is `Meridian.Ui.Shared.Services.DrawdownGuardrailRule`.
 
+The enforced guardrail measures drawdown from a persisted equity high-water mark, not loss since
+inception. The peak is held as peak cumulative P&L (floored at zero, so deposits and withdrawals do
+not move it) in `<snapshot-name>.drawdown-hwm.json` beside the risk-rule snapshot (`risk-rules.drawdown-hwm.json` by default), and an unreadable file fails
+startup closed. It is cleared only by an audited operator reset:
+`PUT /api/risk/rules/DrawdownCircuitBreaker/config` with `resetDrawdownHighWaterMark: true` and a
+`reason`. The peak advances when an order is evaluated or the risk dashboard is read; a background
+evaluation timer is a planned follow-up.
+A portfolio that marks itself `INonCumulativePnlPortfolioState` (the live brokerage projection,
+whose realised P&L is always zero) is measured on equity instead: P&L is equity minus a persisted
+equity anchor, so closing a winning position is not mistaken for a drawdown.
+
 `PositionLimitRule` optionally measures the limit against the filled position plus same-side working orders (via an `IOrderManager` accessor), excluding the order being amended. A pending amendment counts as its larger-quantity outcome (`IOrderManager.GetUnitReservingOrders`).
 
 A zero or negative limit means "no limit configured" in every rule, `PositionLimitRule` included,
