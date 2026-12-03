@@ -84,6 +84,7 @@ remains in the [roadmap registry](../../roadmap/README.md) and
 | [Browser Workstation UX Review and Improvement Plan (2026-11)](../plans/web-workstation-ux-review-plan-2026-11.md) | `docs/engineering/plans/` | Browser workstation | In progress (Phase 3) |
 | [Browser Workstation UX Consolidation Plan (2026-11-13)](../plans/workstation-ux-consolidation-plan-2026-11.md) | `docs/engineering/plans/` | Browser workstation | In progress (Phase 1) |
 | [Workstation Review Step and Consolidation Plan (2026-11-30)](../plans/workstation-review-step-plan-2026-11.md) | `docs/engineering/plans/` | Browser workstation / shared approval contracts | In progress (Phase 0) |
+| [Platform Review Follow-ups (2026-12)](../plans/platform-review-follow-ups-2026-12.md) | `docs/engineering/plans/` | Cross-cutting (approvals, reporting contracts, storage) | Draft; three findings planned, gap-repair fix landed |
 | [Browser Workstation UX Program](../plans/browser-workstation-ux-program.md) | `docs/engineering/plans/` | Browser workstation | Implemented on source branch; integration verification recorded in the plan |
 | [Security Remediation Backlog](../../security/security-remediation-backlog.md) | `docs/security/` | Security | Domain-owned backlog; cited from source |
 | [SOC 2 Roadmap](../../security/compliance/soc2-roadmap.md) | `docs/security/compliance/` | Compliance | Domain-owned roadmap |

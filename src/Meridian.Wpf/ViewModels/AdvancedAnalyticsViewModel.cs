@@ -554,14 +554,18 @@ public sealed class AdvancedAnalyticsViewModel : BindableBase
         try
         {
             IsRepairConfirmationVisible = false;
+            var repairable = _lastGapAnalysis.Gaps.Where(g => g.IsRepairable).ToList();
             var result = await _analyticsService.RepairGapsAsync(new GapRepairOptions
             {
+                Symbols = repairable.Select(g => g.Symbol).Where(s => !string.IsNullOrWhiteSpace(s)).Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
+                From = DateOnly.FromDateTime(repairable.Min(g => g.StartTime)),
+                To = DateOnly.FromDateTime(repairable.Max(g => g.EndTime)),
                 UseAlternativeProviders = true
             }, ct);
 
             if (result.Success)
             {
-                ShowSuccess($"Repair complete. {result.GapsRepaired} gaps repaired, {result.RecordsRecovered} records recovered.");
+                ShowSuccess($"Repair finished: {result.GapsRepaired} of {result.GapsAttempted} symbols backfilled, {result.RecordsRecovered} records written.");
                 await AnalyzeGapsAsync(ct);
             }
             else

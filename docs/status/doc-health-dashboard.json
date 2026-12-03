@@ -1,11 +1,11 @@
 {
-  "total_files": 1059,
+  "total_files": 1060,
   "orphaned_count": 384,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 298,
   "health_score": 81,
-  "signal_digest": "sha256:5f61e6130f9edec3f6f4b1e93f37faa89879550dd46a41d27b159b044aaec585",
+  "signal_digest": "sha256:917c90bcdcd3e270f345674a146e17ce2148ba5febcc879b785c8ee746afaf70",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -2799,6 +2799,13 @@
     },
     {
       "path": "docs/engineering/plans/intercompany-gaps-and-proposals-2026-11.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/engineering/plans/platform-review-follow-ups-2026-12.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",

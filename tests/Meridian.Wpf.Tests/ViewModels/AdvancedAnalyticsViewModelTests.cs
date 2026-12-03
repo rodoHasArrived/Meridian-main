@@ -66,8 +66,12 @@ public sealed class AdvancedAnalyticsViewModelTests
         service.AnalyzeCalls.Should().Be(2, "the repair path refreshes the visible gap summary");
         viewModel.IsRepairConfirmationVisible.Should().BeFalse();
         viewModel.StatusTitle.Should().Be("Success");
-        viewModel.StatusMessage.Should().Contain("2 gaps repaired");
-        viewModel.StatusMessage.Should().Contain("5 records recovered");
+        viewModel.StatusMessage.Should().Contain("2 of 2 symbols backfilled");
+        viewModel.StatusMessage.Should().Contain("5 records written");
+        service.LastRepairOptions.Should().NotBeNull();
+        service.LastRepairOptions!.Symbols.Should().Equal("AAPL");
+        service.LastRepairOptions.From.Should().Be(new DateOnly(2026, 4, 28));
+        service.LastRepairOptions.To.Should().Be(new DateOnly(2026, 4, 28));
     }
 
     [Fact]
@@ -139,6 +143,7 @@ public sealed class AdvancedAnalyticsViewModelTests
     {
         public int AnalyzeCalls { get; private set; }
         public int RepairCalls { get; private set; }
+        public GapRepairOptions? LastRepairOptions { get; private set; }
         public string? LastCompareSymbol { get; private set; }
         public DateOnly? LastCompareDate { get; private set; }
 
@@ -179,9 +184,11 @@ public sealed class AdvancedAnalyticsViewModelTests
         public override Task<AnalyticsGapRepairResult> RepairGapsAsync(GapRepairOptions options, CancellationToken ct = default)
         {
             RepairCalls++;
+            LastRepairOptions = options;
             return Task.FromResult(new AnalyticsGapRepairResult
             {
                 Success = true,
+                GapsAttempted = 2,
                 GapsRepaired = 2,
                 RecordsRecovered = 5
             });
