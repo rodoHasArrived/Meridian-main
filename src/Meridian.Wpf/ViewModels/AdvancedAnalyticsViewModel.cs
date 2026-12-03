@@ -351,7 +351,7 @@ public sealed class AdvancedAnalyticsViewModel : BindableBase
         }
     }
 
-    public string RepairConfirmationTitle => "Confirm gap repair";
+    public string RepairConfirmationTitle => "Confirm bar backfill";
 
     public string RepairConfirmationDetail
     {
@@ -365,10 +365,11 @@ public sealed class AdvancedAnalyticsViewModel : BindableBase
                 : GapSymbol.Trim().ToUpperInvariant();
 
             var repairableLabel = _repairableGapCount == 1
-                ? "1 repairable gap"
-                : $"{RepairableGapsText} repairable gaps";
+                ? "1 bar gap"
+                : $"{RepairableGapsText} bar gaps";
 
-            return $"This will request alternative-provider backfill for {repairableLabel} in {scope}.";
+            return $"This backfills daily price bars for {repairableLabel} in {scope}. " +
+                "It does not recover missing trades or quotes, so trade and quote gaps stay open.";
         }
     }
 
@@ -506,7 +507,7 @@ public sealed class AdvancedAnalyticsViewModel : BindableBase
                 TotalGapsText = result.TotalGaps.ToString();
                 TotalGapDurationText = FormatDuration(result.TotalGapDuration);
 
-                var repairableCount = result.Gaps.Count(g => g.IsRepairable);
+                var repairableCount = result.Gaps.Count(IsBarBackfillRepairable);
                 _repairableGapCount = repairableCount;
                 RepairableGapsText = repairableCount.ToString();
                 CanRepairGaps = repairableCount > 0;
@@ -521,8 +522,8 @@ public sealed class AdvancedAnalyticsViewModel : BindableBase
                         EventType = g.EventType,
                         TimeRange = FormatHelpers.FormatDisplayTimeRange(new DateTimeOffset(FormatHelpers.AsUtc(g.StartTime)), new DateTimeOffset(FormatHelpers.AsUtc(g.EndTime))),
                         DurationText = FormatDuration(g.Duration),
-                        RepairableText = g.IsRepairable ? "Repairable" : "Manual",
-                        RepairableBackground = new SolidColorBrush(g.IsRepairable
+                        RepairableText = IsBarBackfillRepairable(g) ? "Bar backfill" : "Not repairable here",
+                        RepairableBackground = new SolidColorBrush(IsBarBackfillRepairable(g)
                             ? Color.FromArgb(40, 72, 187, 120)
                             : Color.FromArgb(40, 160, 160, 160))
                     });
@@ -543,6 +544,13 @@ public sealed class AdvancedAnalyticsViewModel : BindableBase
         }
     }
 
+    /// <summary>
+    /// The repair action backfills historical price bars only, so it can repair bar gaps but
+    /// never missing trades or quotes. Those are shown as not repairable here.
+    /// </summary>
+    internal static bool IsBarBackfillRepairable(AnalyticsDataGap gap) =>
+        gap.IsRepairable && gap.EventType.Contains("bar", StringComparison.OrdinalIgnoreCase);
+
     public async Task RepairGapsAsync(CancellationToken ct = default)
     {
         if (_lastGapAnalysis == null || !CanRepairGaps)
@@ -554,7 +562,7 @@ public sealed class AdvancedAnalyticsViewModel : BindableBase
         try
         {
             IsRepairConfirmationVisible = false;
-            var repairable = _lastGapAnalysis.Gaps.Where(g => g.IsRepairable).ToList();
+            var repairable = _lastGapAnalysis.Gaps.Where(IsBarBackfillRepairable).ToList();
             var result = await _analyticsService.RepairGapsAsync(new GapRepairOptions
             {
                 Symbols = repairable.Select(g => g.Symbol).Where(s => !string.IsNullOrWhiteSpace(s)).Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
@@ -565,7 +573,7 @@ public sealed class AdvancedAnalyticsViewModel : BindableBase
 
             if (result.Success)
             {
-                ShowSuccess($"Repair finished: {result.GapsRepaired} of {result.GapsAttempted} symbols backfilled, {result.RecordsRecovered} records written.");
+                ShowSuccess($"Bar backfill finished: daily bars written for {result.GapsRepaired} of {result.GapsAttempted} symbols ({result.RecordsRecovered} bars). Trade and quote gaps are not refilled by this action.");
                 await AnalyzeGapsAsync(ct);
             }
             else

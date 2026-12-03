@@ -37,9 +37,10 @@ public static class AnalyticsEndpoints
         .WithName("GetAnalyticsGaps").RequireAnyPermission(UserPermission.ViewAnalytics, UserPermission.ViewHistoricalData, UserPermission.ViewDiagnostics, UserPermission.TriggerBackfill)
         .Produces(200);
 
-        // Gap repair: runs a real, bounded backfill for the requested symbols through the shared
-        // backfill coordinator (the same path as the backfill gap-fill endpoint). It never answers
-        // "queued" without doing work.
+        // Gap repair: runs a real, bounded daily-bar backfill for the requested symbols through the
+        // shared backfill coordinator (the same path as the backfill gap-fill endpoint). It never
+        // answers "queued" without doing work. Historical backfill fetches price bars only, so this
+        // cannot recover missing trades or quotes; the response says so in Scope.
         group.MapPost(UiApiRoutes.AnalyticsGapsRepair, async (
             HttpContext context,
             [FromServices] UiBackfillCoordinator? backfill,
@@ -65,7 +66,7 @@ public static class AnalyticsEndpoints
             BackfillRequest request;
             try
             {
-                request = new BackfillRequest(provider, symbols, req?.From, req?.To)
+                request = new BackfillRequest(provider, symbols, req?.From, req?.To, DataGranularity.Daily)
                 {
                     GapRepairReference = Meridian.Contracts.Integrity.Sha256Digest.ComputeUtf8(
                         $"analytics-gap-repair:{provider}:{string.Join(',', symbols)}:{req?.From:O}:{req?.To:O}")
@@ -80,6 +81,7 @@ public static class AnalyticsEndpoints
             if (req?.DryRun == true)
             {
                 return Results.Json(new GapRepairResponseBody(
+                    Scope: BarBackfillScope,
                     DryRun: true,
                     Provider: provider,
                     GapsAttempted: 0,
@@ -128,6 +130,7 @@ public static class AnalyticsEndpoints
             var alreadyCovered = details.Count(d => d.AlreadyCovered);
 
             return Results.Json(new GapRepairResponseBody(
+                Scope: BarBackfillScope,
                 DryRun: false,
                 Provider: result.Provider,
                 GapsAttempted: symbols.Length,
@@ -138,7 +141,7 @@ public static class AnalyticsEndpoints
                 Timestamp: DateTimeOffset.UtcNow), jsonOptions);
         })
         .WithName("RepairAnalyticsGaps")
-        .WithDescription("Repairs analyzed data gaps by running a backfill for the requested symbols and window.")
+        .WithDescription("Backfills daily price bars for the requested symbols and window. Does not recover missing trades or quotes.")
         .RequirePermission(UserPermission.TriggerBackfill)
         .Produces(200)
         .ProducesValidationProblem()
@@ -315,7 +318,11 @@ public static class AnalyticsEndpoints
         bool? UseAlternativeProviders = null,
         bool DryRun = false);
 
+    /// <summary>What a gap repair writes: daily price bars, never trades or quotes.</summary>
+    internal const string BarBackfillScope = "DailyBars";
+
     private sealed record GapRepairResponseBody(
+        string Scope,
         bool DryRun,
         string Provider,
         int GapsAttempted,

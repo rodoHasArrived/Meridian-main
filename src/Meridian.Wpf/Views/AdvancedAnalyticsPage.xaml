@@ -149,7 +149,7 @@
                                 </ComboBox.ItemTemplate>
                             </ComboBox>
                             <Button Content="Analyze Gaps" Command="{Binding AnalyzeGapsCommand}" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,8,0" />
-                            <Button Content="Repair Gaps" Command="{Binding RequestRepairGapsCommand}"
+                            <Button Content="Backfill Bars" Command="{Binding RequestRepairGapsCommand}"
                                     Style="{StaticResource GhostButtonStyle}" />
                         </StackPanel>
                     </Grid>
@@ -180,7 +180,7 @@
                             <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
                                 <Button Content="Cancel" Command="{Binding CancelRepairGapsCommand}"
                                         Style="{StaticResource GhostButtonStyle}" Margin="0,0,8,0" />
-                                <Button Content="Run Repair" Command="{Binding ConfirmRepairGapsCommand}"
+                                <Button Content="Run Bar Backfill" Command="{Binding ConfirmRepairGapsCommand}"
                                         Style="{StaticResource SecondaryButtonStyle}" />
                             </StackPanel>
                         </Grid>
@@ -209,7 +209,7 @@
 
                             <StackPanel Grid.Column="2">
                                 <TextBlock Text="{Binding RepairableGapsText}" FontSize="24" FontWeight="Bold" Foreground="{StaticResource ConsoleTextBrush}" />
-                                <TextBlock Text="Repairable" Foreground="{StaticResource ConsoleTextMutedBrush}" FontSize="11" />
+                                <TextBlock Text="Bar gaps (backfillable)" Foreground="{StaticResource ConsoleTextMutedBrush}" FontSize="11" />
                             </StackPanel>
                         </Grid>
                     </Border>
