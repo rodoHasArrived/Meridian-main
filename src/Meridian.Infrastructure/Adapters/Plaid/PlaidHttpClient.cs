@@ -17,6 +17,12 @@ public sealed class PlaidHttpClient : IPlaidClient
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
     };
 
+    /// <summary>Plaid's documented maximum length for <c>idempotency_key</c>.</summary>
+    public const int MaxIdempotencyKeyLength = 50;
+
+    /// <summary>Transfer description sent to Plaid; kept within Plaid's short description limit.</summary>
+    public const string TransferDescription = "Meridian pmt";
+
     private readonly HttpClient _httpClient;
 
     public PlaidHttpClient(HttpClient httpClient)
@@ -236,8 +242,19 @@ public sealed class PlaidHttpClient : IPlaidClient
         PlaidClientCredentials credentials,
         string accessToken,
         PlaidTransferRequest request,
+        PlaidTransferAuthorizationContext context,
         CancellationToken ct = default)
     {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentException.ThrowIfNullOrWhiteSpace(context.LegalName);
+        ArgumentException.ThrowIfNullOrWhiteSpace(context.IdempotencyKey);
+        if (context.IdempotencyKey.Length > MaxIdempotencyKeyLength)
+        {
+            throw new ArgumentException(
+                $"Plaid idempotency keys are limited to {MaxIdempotencyKeyLength} characters.",
+                nameof(context));
+        }
+
         var response = await PostAsync<TransferAuthorizationCreateResponse>(
                 credentials,
                 "/transfer/authorization/create",
@@ -251,7 +268,9 @@ public sealed class PlaidHttpClient : IPlaidClient
                     network = "ach",
                     amount = request.Amount.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture),
                     ach_class = request.SecCode,
-                    user = new { legal_name = request.RequestedBy }
+                    idempotency_key = context.IdempotencyKey,
+                    // Plaid requires the account holder's legal name here, never the Meridian operator.
+                    user = new { legal_name = context.LegalName }
                 },
                 ct)
             .ConfigureAwait(false);
@@ -274,8 +293,10 @@ public sealed class PlaidHttpClient : IPlaidClient
                     secret = credentials.Secret,
                     access_token = accessToken,
                     account_id = request.PlaidAccountId,
+                    // /transfer/create is idempotent per authorization_id; Plaid limits description length,
+                    // so the payment id travels in the authorization idempotency key instead.
                     authorization_id = authorizationId,
-                    description = $"Meridian payment {request.PendingPaymentId:N}"
+                    description = TransferDescription
                 },
                 ct)
             .ConfigureAwait(false);

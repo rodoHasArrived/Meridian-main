@@ -17,6 +17,8 @@ public sealed class FilePlaidConnectionRepository : IPlaidConnectionRepository
         WriteIndented = true
     };
 
+    private static readonly JsonSerializerOptions TransferLineJsonOptions = new(JsonSerializerDefaults.Web);
+
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly string _directory;
     private readonly string _statePath;
@@ -155,11 +157,106 @@ public sealed class FilePlaidConnectionRepository : IPlaidConnectionRepository
 
     public async Task RecordTransferAsync(PlaidTransferResult result, CancellationToken ct = default)
     {
+        ArgumentNullException.ThrowIfNull(result);
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            await AppendTransferAsync(result, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async Task<IReadOnlyList<PlaidTransferResult>> GetTransfersForPaymentAsync(
+        Guid pendingPaymentId,
+        CancellationToken ct = default)
+    {
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            return await ReadTransfersForPaymentAsync(pendingPaymentId, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async Task<bool> TryBeginTransferAsync(PlaidTransferResult authorized, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(authorized);
+        if (authorized.Status != PlaidTransferStatusDto.Authorized || authorized.PendingPaymentId is not Guid paymentId)
+        {
+            throw new ArgumentException(
+                "A write-ahead transfer record must be Authorized and carry the Meridian payment id.",
+                nameof(authorized));
+        }
+
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            var existing = await ReadTransfersForPaymentAsync(paymentId, ct).ConfigureAwait(false);
+            if (existing.Any(static record => BlocksFurtherTransfers(record.Status)))
+            {
+                return false;
+            }
+
+            await AppendTransferAsync(authorized, CancellationToken.None).ConfigureAwait(false);
+            return true;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    /// <summary>
+    /// A payment that has reached Plaid (Authorized write-ahead, Created, or Uncertain) may not start
+    /// another transfer: a repeat could move money twice. Rejected and Blocked attempts never reached
+    /// <c>/transfer/create</c> and do not block a later attempt.
+    /// </summary>
+    public static bool BlocksFurtherTransfers(PlaidTransferStatusDto status)
+        => status is PlaidTransferStatusDto.Authorized or PlaidTransferStatusDto.Created or PlaidTransferStatusDto.Uncertain;
+
+    private async Task AppendTransferAsync(PlaidTransferResult result, CancellationToken ct)
+    {
         Directory.CreateDirectory(_directory);
         await _atomicFileWriter.AppendLinesAsync(
             _transferPath,
-            [JsonSerializer.Serialize(result, JsonOptions)],
+            [JsonSerializer.Serialize(result, TransferLineJsonOptions)],
             ct).ConfigureAwait(false);
+    }
+
+    private async Task<IReadOnlyList<PlaidTransferResult>> ReadTransfersForPaymentAsync(Guid pendingPaymentId, CancellationToken ct)
+    {
+        if (!File.Exists(_transferPath))
+        {
+            return [];
+        }
+
+        // Older records were written indented, so a record can span several lines. Read the file as a
+        // sequence of top-level JSON values instead of line by line.
+        var records = new List<PlaidTransferResult>();
+        await using var stream = new FileStream(
+            _transferPath,
+            FileMode.Open,
+            FileAccess.Read,
+            FileShare.ReadWrite,
+            bufferSize: 4096,
+            useAsync: true);
+        await foreach (var record in JsonSerializer
+                           .DeserializeAsyncEnumerable<PlaidTransferResult>(stream, topLevelValues: true, JsonOptions, ct)
+                           .ConfigureAwait(false))
+        {
+            if (record?.PendingPaymentId == pendingPaymentId)
+            {
+                records.Add(record);
+            }
+        }
+
+        return records;
     }
 
     public static string BuildAccessTokenKey(string itemId)
