@@ -38,7 +38,9 @@ public sealed class AdvancedAnalyticsViewModelTests
         viewModel.CanRepairGaps.Should().BeTrue();
         viewModel.RequestRepairGapsCommand.CanExecute(null).Should().BeTrue();
         viewModel.IsRepairConfirmationVisible.Should().BeFalse();
-        viewModel.RepairConfirmationDetail.Should().Contain("1 repairable gap");
+        viewModel.RepairConfirmationDetail.Should().Contain("1 bar gap");
+        viewModel.RepairConfirmationDetail.Should().Contain("does not recover missing trades or quotes");
+        viewModel.GapItems.Select(g => g.RepairableText).Should().Equal("Bar backfill", "Not repairable here");
         viewModel.RepairConfirmationDetail.Should().Contain("MSFT");
 
         viewModel.RequestRepairGapsCommand.Execute(null);
@@ -49,6 +51,15 @@ public sealed class AdvancedAnalyticsViewModelTests
         viewModel.CancelRepairGapsCommand.Execute(null);
 
         viewModel.IsRepairConfirmationVisible.Should().BeFalse();
+    }
+
+    [Fact]
+    public void IsBarBackfillRepairable_TreatsTradeAndQuoteGapsAsNotRepairable()
+    {
+        AdvancedAnalyticsViewModel.IsBarBackfillRepairable(new AnalyticsDataGap { EventType = "HistoricalBar", IsRepairable = true }).Should().BeTrue();
+        AdvancedAnalyticsViewModel.IsBarBackfillRepairable(new AnalyticsDataGap { EventType = "Trade", IsRepairable = true }).Should().BeFalse();
+        AdvancedAnalyticsViewModel.IsBarBackfillRepairable(new AnalyticsDataGap { EventType = "BboQuote", IsRepairable = true }).Should().BeFalse();
+        AdvancedAnalyticsViewModel.IsBarBackfillRepairable(new AnalyticsDataGap { EventType = "HistoricalBar", IsRepairable = false }).Should().BeFalse();
     }
 
     [Fact]
@@ -66,8 +77,13 @@ public sealed class AdvancedAnalyticsViewModelTests
         service.AnalyzeCalls.Should().Be(2, "the repair path refreshes the visible gap summary");
         viewModel.IsRepairConfirmationVisible.Should().BeFalse();
         viewModel.StatusTitle.Should().Be("Success");
-        viewModel.StatusMessage.Should().Contain("2 gaps repaired");
-        viewModel.StatusMessage.Should().Contain("5 records recovered");
+        viewModel.StatusMessage.Should().Contain("daily bars written for 2 of 2 symbols");
+        viewModel.StatusMessage.Should().Contain("5 bars");
+        viewModel.StatusMessage.Should().Contain("Trade and quote gaps are not refilled");
+        service.LastRepairOptions.Should().NotBeNull();
+        service.LastRepairOptions!.Symbols.Should().Equal("AAPL");
+        service.LastRepairOptions.From.Should().Be(new DateOnly(2026, 4, 28));
+        service.LastRepairOptions.To.Should().Be(new DateOnly(2026, 4, 28));
     }
 
     [Fact]
@@ -139,6 +155,7 @@ public sealed class AdvancedAnalyticsViewModelTests
     {
         public int AnalyzeCalls { get; private set; }
         public int RepairCalls { get; private set; }
+        public GapRepairOptions? LastRepairOptions { get; private set; }
         public string? LastCompareSymbol { get; private set; }
         public DateOnly? LastCompareDate { get; private set; }
 
@@ -157,7 +174,7 @@ public sealed class AdvancedAnalyticsViewModelTests
                     new AnalyticsDataGap
                     {
                         Symbol = options.Symbol ?? "AAPL",
-                        EventType = "trade",
+                        EventType = "HistoricalBar",
                         StartTime = now.AddHours(-3),
                         EndTime = now.AddHours(-1),
                         Duration = TimeSpan.FromHours(2),
@@ -166,11 +183,11 @@ public sealed class AdvancedAnalyticsViewModelTests
                     new AnalyticsDataGap
                     {
                         Symbol = options.Symbol ?? "AAPL",
-                        EventType = "quote",
+                        EventType = "trade",
                         StartTime = now.AddHours(-1),
                         EndTime = now,
                         Duration = TimeSpan.FromHours(1),
-                        IsRepairable = false
+                        IsRepairable = true
                     }
                 ]
             });
@@ -179,9 +196,11 @@ public sealed class AdvancedAnalyticsViewModelTests
         public override Task<AnalyticsGapRepairResult> RepairGapsAsync(GapRepairOptions options, CancellationToken ct = default)
         {
             RepairCalls++;
+            LastRepairOptions = options;
             return Task.FromResult(new AnalyticsGapRepairResult
             {
                 Success = true,
+                GapsAttempted = 2,
                 GapsRepaired = 2,
                 RecordsRecovered = 5
             });
