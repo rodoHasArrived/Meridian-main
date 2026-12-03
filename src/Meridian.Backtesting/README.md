@@ -281,6 +281,13 @@ definition model) to the workstation:
   the Security Master's confirmed actions applied to positions and cash on unadjusted prices
   (the default, with any supplied cash events added), supplied cash events only, or back-adjusted
   prices with nothing credited. `requireSecurityMaster` refuses a run with an unknown instrument.
+  On unadjusted prices, a run is refused when the engine applied a split or other share-count
+  change to an instrument the definition trades: the engine rescales the position, but trade
+  rules, rolling series, the trade ledger and dividend fields still read pre-split quantities and
+  closes, so a 2:1 split would read as a 50% loss and fire false exits. The refusal names the
+  symbol and date; run that window on adjusted prices or choose one that does not span the
+  change. A definition made only of base allocations (no rules, series, rebalances or halts)
+  reads none of that state and still runs.
 - `StrategyBuilderJsonContext` is the API's wire format: camelCase, enums as strings, unknown
   request properties rejected. The endpoints use it for both directions instead of the host's
   serializer options.
