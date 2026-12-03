@@ -3,6 +3,8 @@ import { Link, useSearchParams } from "react-router-dom";
 import { Badge } from "@/components/ui/badge";
 import { DenseDataTable, type DenseDataTableColumn } from "@/components/meridian/ui-kit-primitives";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { VALUE_STATE_LABELS } from "@/lib/format";
 import { PanelReload } from "@/components/ui/panel-reload";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { StatusBanner } from "@/components/ui/status-banner";
@@ -150,13 +152,14 @@ function CapitalBookWorkbench({ bookId, onLockedChange }: { bookId: string; onLo
 function CommitmentRegister({ rows, currency, bookId, locked, mutate }: { rows: PrivateCapitalCommitment[]; currency: string; bookId: string; locked: boolean; mutate: CapitalMutation }) {
   const [reviewed, setReviewed] = useState<string | null>(null);
   const [confirmed, setConfirmed] = useState(false);
+  const [rationale, setRationale] = useState("");
   const row = rows.find(value => `${value.commitmentId}:${value.revision}` === reviewed);
   const columns: DenseDataTableColumn<PrivateCapitalCommitment>[] = [
     { id: "commitment", label: "Commitment / investor", render: value => <span className="font-medium">{value.commitmentId}<span className="block text-xs text-muted-foreground">{value.investorId} · {value.capitalAccountId}</span></span> },
     { id: "revision", label: "Revision / status", render: value => <span>v{value.revision} <Badge variant={value.approvalStatus === 1 ? "success" : "outline"}>{value.approvalStatus === 1 ? "Approved" : "Draft"}</Badge>{!value.isActive ? " · Inactive" : ""}</span> },
     ...([["totalCommitment", "Total"], ["calledAmount", "Called"], ["fundedAmount", "Funded"], ["uncalledAmount", "Uncalled"]] as const)
       .map(([field, label]) => ({ id: field, label, numeric: true, className: "whitespace-nowrap", render: (value: PrivateCapitalCommitment) => <span className="font-mono">{capitalAmount(value[field], currency)}</span> })),
-    { id: "review", label: "Review", render: value => <Button size="sm" variant="outline" disabled={locked} onClick={() => { setReviewed(`${value.commitmentId}:${value.revision}`); setConfirmed(false); }}>Review {value.commitmentId}</Button> }
+    { id: "review", label: "Review", render: value => <Button size="sm" variant="outline" disabled={locked} onClick={() => { setReviewed(`${value.commitmentId}:${value.revision}`); setConfirmed(false); setRationale(""); }}>Review {value.commitmentId}</Button> }
   ];
   return <Card><CardHeader><CardTitle>Retained commitment register</CardTitle><CardDescription>Draft revisions become eligible for call allocation only after an explicit review and server approval.</CardDescription></CardHeader><CardContent className="space-y-3">
     <DenseDataTable rows={rows} columns={columns} getRowId={value => `${value.commitmentId}:${value.revision}`}
@@ -166,11 +169,40 @@ function CommitmentRegister({ rows, currency, bookId, locked, mutate }: { rows: 
     {row ? <section className="space-y-2 rounded border border-border p-3" aria-label="Commitment review">
       <h3 className="text-sm font-semibold">Review {row.commitmentId} · revision {row.revision}</h3>
       <p className="text-sm">Effective {row.effectiveFrom}; investment period ends {row.investmentPeriodEndDate ?? "not specified"}. Prepared by {row.createdBy}; approval {row.approvedBy ? `by ${row.approvedBy}` : "pending"}.</p>
+      {row.approvalStatus !== 0 ? <CommitmentApprovalReceipt row={row} /> : null}
       <ul className="list-disc break-all pl-5 text-xs">{row.evidenceLinks.map(link => <li key={link}>{link}</li>)}</ul>
-      {row.approvalStatus === 0 ? <><Checkbox className="flex gap-2 text-sm" checked={confirmed} disabled={locked} onChange={event => setConfirmed(event.target.checked)} label={<>I reviewed the retained terms, investor, scope and evidence for this revision.</>} />
-        <Button disabled={locked || !confirmed} disabledReason={locked ? "Wait for the current operation or resolve its unconfirmed outcome." : !confirmed ? "Review the retained terms, investor, scope and evidence first." : undefined} onClick={() => void mutate("Commitment approval", signal => api.approvePrivateCapitalCommitment(bookId, row.commitmentId, row.revision, { signal }))}>Approve reviewed revision</Button></> : <p className="text-sm">This revision is already approved.</p>}
+      {row.approvalStatus === 0 ? <CommitmentApprovalStep row={row} locked={locked} confirmed={confirmed} setConfirmed={setConfirmed} rationale={rationale} setRationale={setRationale}
+        approve={() => void mutate("Commitment approval", signal => api.approvePrivateCapitalCommitment(bookId, row.commitmentId, row.revision, rationale.trim(), { signal }))} /> : null}
     </section> : null}
   </CardContent></Card>;
+}
+
+/** Approval as one review step: the server's separation result, the reviewer's confirmation and required rationale. */
+function CommitmentApprovalStep({ row, locked, confirmed, setConfirmed, rationale, setRationale, approve }: {
+  row: PrivateCapitalCommitment; locked: boolean; confirmed: boolean; setConfirmed: (value: boolean) => void;
+  rationale: string; setRationale: (value: string) => void; approve: () => void;
+}) {
+  const separation = row.approverSeparation?.canApprove === false ? row.approverSeparation.reason ?? "A different approver is required." : null;
+  const reason = locked ? "Wait for the current operation or resolve its unconfirmed outcome."
+    : separation ?? (!confirmed ? "Review the retained terms, investor, scope and evidence first."
+      : !rationale.trim() ? "Write the approval rationale; it is retained with the approval." : undefined);
+  return <>
+    {separation ? <p className="text-sm text-warning" role="status">{separation}</p> : null}
+    <Checkbox className="flex gap-2 text-sm" checked={confirmed} disabled={locked || separation !== null} onChange={event => setConfirmed(event.target.checked)} label={<>I reviewed the retained terms, investor, scope and evidence for this revision.</>} />
+    <label className="block text-sm">Approval rationale
+      <Input className="mt-1" value={rationale} maxLength={1000} disabled={locked || separation !== null} onChange={event => setRationale(event.target.value)} placeholder="Required: why this revision is authorized" />
+    </label>
+    <Button disabled={reason !== undefined} disabledReason={reason} onClick={approve}>Approve reviewed revision</Button>
+  </>;
+}
+
+/** The server's record of an approved revision. */
+function CommitmentApprovalReceipt({ row }: { row: PrivateCapitalCommitment }) {
+  return <dl className="grid grid-cols-[auto_1fr] gap-x-3 text-sm" aria-label="Commitment approval receipt">
+    <dt className="text-muted-foreground">Approved by</dt><dd>{row.approvedBy ?? VALUE_STATE_LABELS.unavailable}</dd>
+    <dt className="text-muted-foreground">Approved at</dt><dd>{row.approvedAtUtc ?? VALUE_STATE_LABELS.unavailable}</dd>
+    <dt className="text-muted-foreground">Rationale</dt><dd>{row.approvalRationale ?? "Approved before rationales were required"}</dd>
+  </dl>;
 }
 
 function CallDetail({ call, generatedAtUtc, notices, locked, mutate }: { call: PrivateCapitalCall; generatedAtUtc: string; notices: PrivateCapitalNotice[]; locked: boolean; mutate: CapitalMutation }) {

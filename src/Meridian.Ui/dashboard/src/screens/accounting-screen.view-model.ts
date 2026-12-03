@@ -121,6 +121,7 @@ import { buildAccountingTaskMode, type AccountingTaskModeViewModel, type Account
 import { DEFAULT_ACCOUNTING_BASIS, normalizeApiErrorDisplay } from "./accounting-screen.view-model.shared";
 import { requireSuccessfulReconciliationCasework, type AccountingReconciliationServices } from "./reconciliation-casework-outcome";
 import type { ReconciliationSelectionState } from "./reconciliation-view-state";
+import type { RulePromotionReceipt } from "./accounting-screen.rule-promotion-review";
 
 export { useCapitalAccountWorkbenchViewModel } from "./accounting-screen.capital-accounts.view-model";
 export { buildAccountingWorkflowLaunchViewState, buildCloseCommandCenterViewState, useAccountingCloseReportPackageViewModel } from "./accounting-screen.close-cockpit.view-model";
@@ -287,6 +288,7 @@ export interface AccountingConfigurationTemplateViewModel {
 
 export interface AccountingRulesStudioRuleViewModel {
   id: string;
+  ruleVersion: string;
   title: string;
   subtitle: string;
   eventLabel: string;
@@ -838,7 +840,12 @@ export interface AccountingConfigurationViewModel {
   approveRulePromotionStatusText: string | null;
   approveRulePromotionBusy: boolean;
   canApproveRulePromotion: boolean;
-  approveRulePromotion: () => Promise<void>;
+  /** Author of the selected rule's current version: the promotion's requester. */
+  approveRulePromotionRequestedBy: string | null;
+  /** The server's record of the promotion this session just approved. */
+  approveRulePromotionReceipt: RulePromotionReceipt | null;
+  /** Resolves true only when the server recorded the approval. */
+  approveRulePromotion: (notes: string) => Promise<boolean>;
   ruleTestCases: AccountingRulesStudioTestCaseViewModel[];
   validationIssues: AccountingConfigurationIssueViewModel[];
   auditTrail: AccountingConfigurationAuditViewModel[];

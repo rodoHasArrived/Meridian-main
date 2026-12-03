@@ -2175,7 +2175,8 @@ store.
   claimed with `SKIP LOCKED`.
 - **076:** merge redirects. Survivors resolve with a bounded depth of 8.
 - **077:** exception cases.
-- **078:** factor observations, append-only.
+- **078:** factor observations, append-only. `ListEffectiveAsync(securityId, knownAt)` reads the latest
+  observation per date recorded at or before `knownAt`, so a later restatement is not yet known.
 
 `EntityMaster/EntityMasterStores.cs` holds the entity-master stores. Its migration set
 (`EntityMaster/Migrations/001_entity_master.sql`, schema `entity_master`) is applied on first use and

@@ -135,6 +135,7 @@ function formatInstant(value: string | null | undefined): string {
 function requestFields(escalation: RiskEscalation): DetailField[] {
   return [
     { label: "Submitted by", value: escalation.submittedBy ?? "Not recorded", kind: "text" },
+    { label: "Submitter's reason", value: escalation.submitterRationale ?? "Not given", kind: "text" },
     { label: "Parked", value: formatInstant(escalation.parkedAt), kind: "text" },
     { label: "Rule", value: escalation.ruleName ?? "", kind: "text" }
   ];

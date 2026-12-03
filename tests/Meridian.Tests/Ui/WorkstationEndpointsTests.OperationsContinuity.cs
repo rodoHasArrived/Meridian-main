@@ -595,6 +595,18 @@ public sealed partial class WorkstationEndpointsTests
             approval.Status == OperationsApprovalStateDto.Submitted &&
             approval.Operator == "ops-user" &&
             approval.Reviewer == assignedReviewer);
+
+        // The detail read tells the submitter, before any click, that they cannot decide it.
+        var detail = await client.GetFromJsonAsync<OperationsContinuityWorkflowDto>(
+            $"/api/workstation/operations/continuity/{workflowId}", ServerJsonOptions);
+        detail!.ApproverSeparation.Should().Be(new OperationsApproverSeparationDto(
+            false, OperationsApproverSeparation.SelfDecisionRefusal, "ops-user"));
+
+        // Only the assigned reviewer is eligible; anyone else is told who is.
+        OperationsApproverSeparation.For(detail, assignedReviewer)
+            .Should().Be(new OperationsApproverSeparationDto(true, null, assignedReviewer));
+        OperationsApproverSeparation.For(detail, "someone-else")!.CanDecide.Should().BeFalse();
+        OperationsApproverSeparation.For(detail, "someone-else")!.Reason.Should().Contain(assignedReviewer);
     }
 
     [Fact]

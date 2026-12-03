@@ -41,7 +41,8 @@ public static class SharedStartupBootstrapper
         var initialCfg = SharedStartupHelpers.LoadConfigMinimal(cfgPath);
         configProbeStopwatch.Stop();
 
-        LoggingSetup.Initialize(dataRoot: initialCfg.DataRoot);
+        // Levels and the JSON sink switch come from the Serilog section of the same config file.
+        LoggingSetup.Initialize(LoggingOptions.FromJsonFile(cfgPath), initialCfg.DataRoot);
         var log = LoggingSetup.ForContext("Program");
         var deploymentContext = SharedStartupHelpers.ResolveDeployment(args, cfgPath);
 

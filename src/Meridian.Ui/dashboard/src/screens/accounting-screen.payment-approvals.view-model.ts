@@ -44,6 +44,10 @@ export interface PendingPaymentRow {
   effectiveDate: string;
   externalRef: string;
   notes: string;
+  /** Who initiated the payment, or a statement that it was not recorded. */
+  initiatedByLabel: string;
+  /** The server's reason this operator may not approve; null when approval is open to them. */
+  approveBlockedReason: string | null;
   statusLabel: string;
   statusTone: PaymentApprovalTone;
   initiatedAt: string;
@@ -83,6 +87,10 @@ export function buildPendingPaymentRow(payment: PendingPayment): PendingPaymentR
     effectiveDate: payment.effectiveDate,
     externalRef: payment.externalRef ?? VALUE_STATE_LABELS.unavailable,
     notes: payment.notes ?? VALUE_STATE_LABELS.unavailable,
+    initiatedByLabel: payment.initiatedBy ?? "Initiator not recorded",
+    approveBlockedReason: !decided && payment.approverSeparation?.canApprove === false
+      ? payment.approverSeparation.reason ?? "A different approver is required."
+      : null,
     statusLabel: paymentStatusLabel(payment.status),
     statusTone: paymentStatusTone(payment.status),
     initiatedAt: payment.initiatedAt,
@@ -134,6 +142,47 @@ function summarizePendingValue(pending: readonly PendingPayment[]): string {
   }
 
   return withoutCurrency > 0 ? `${totals.join(" · ")} (+${withoutCurrency} uncosted)` : totals.join(" · ");
+}
+
+/** What the server recorded for a decision, read from its response. */
+export interface PaymentDecisionReceipt {
+  pendingPaymentId: string;
+  decision: string;
+  amount: string;
+  currencyLabel: string;
+  initiatedBy: string;
+  decidedBy: string;
+  decidedAt: string;
+  notes: string;
+}
+
+export function buildPaymentDecisionReceipt(payment: PendingPayment): PaymentDecisionReceipt {
+  return {
+    pendingPaymentId: payment.pendingPaymentId,
+    decision: paymentStatusLabel(payment.status),
+    amount: formatAmount(payment.amount),
+    currencyLabel: payment.currency ?? "Currency not retained",
+    initiatedBy: payment.initiatedBy ?? "Initiator not recorded",
+    decidedBy: payment.reviewedBy ?? VALUE_STATE_LABELS.unavailable,
+    decidedAt: payment.reviewedAt ?? "",
+    notes: payment.reviewNotes ?? VALUE_STATE_LABELS.unavailable
+  };
+}
+
+export const PAYMENT_DECISION_NOTES_MAX_LENGTH = 1000;
+
+/** Why the typed decision text cannot be sent, or null when it can. */
+export function validatePaymentDecisionText(kind: "approve" | "reject", text: string): string | null {
+  const trimmed = text.trim();
+  if (!trimmed) {
+    return kind === "approve"
+      ? "Approval notes are required; they are retained with the decision."
+      : "A rejection needs a reason; it is retained with the decision.";
+  }
+  if (trimmed.length > PAYMENT_DECISION_NOTES_MAX_LENGTH) {
+    return `Keep the ${kind === "approve" ? "notes" : "reason"} to ${PAYMENT_DECISION_NOTES_MAX_LENGTH} characters or fewer.`;
+  }
+  return null;
 }
 
 function formatAmount(value: number): string {

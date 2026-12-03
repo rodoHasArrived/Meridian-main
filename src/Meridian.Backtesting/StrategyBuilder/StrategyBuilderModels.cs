@@ -119,6 +119,7 @@ public sealed record StrategyBuilderCashEvent(string Symbol, DateOnly Date, deci
 /// <param name="CashEvents">Dividends or other per-share cash payments to credit, for instruments the Security Master has no actions for.</param>
 /// <param name="CorporateActions">Where corporate actions come from.</param>
 /// <param name="RequireSecurityMaster">When true, the run is refused unless every instrument is in the Security Master.</param>
+/// <param name="UseStoredDividends">When true, an instrument with no Security Master dividends and no cash events in the request takes its imported dividend history.</param>
 public sealed record StrategyBuilderBacktestRequest(
     StrategyDefinition? Definition,
     DateOnly From,
@@ -130,7 +131,8 @@ public sealed record StrategyBuilderBacktestRequest(
     decimal CommissionMinimum = 1m,
     IReadOnlyList<StrategyBuilderCashEvent>? CashEvents = null,
     StrategyBuilderCorporateActionSource CorporateActions = StrategyBuilderCorporateActionSource.SecurityMaster,
-    bool RequireSecurityMaster = false);
+    bool RequireSecurityMaster = false,
+    bool UseStoredDividends = true);
 
 /// <summary>Headline results of a backtest.</summary>
 public sealed record StrategyBuilderBacktestSummary(

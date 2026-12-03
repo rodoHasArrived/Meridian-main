@@ -953,6 +953,8 @@ export interface OrderSubmitRequest {
   limitPrice?: number | null;
   fundAccountId?: string | null;
   intentId?: string;
+  /** Client metadata; `operatorRationale` carries the reason the operator gave (at most 1000 characters). */
+  metadata?: Record<string, string>;
 }
 
 export interface OrderResult {

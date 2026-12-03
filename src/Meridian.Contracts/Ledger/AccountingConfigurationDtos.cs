@@ -430,11 +430,22 @@ public sealed record AccountingRuleVersionDto(
     string CreatedBy,
     string ChangeSummary,
     RulePromotionApprovalDto? PromotionApproval = null,
-    IReadOnlyList<string>? EvidenceLinks = null)
+    IReadOnlyList<string>? EvidenceLinks = null,
+    /// <summary>
+    /// Every operator the server recorded saving this version, besides <see cref="CreatedBy"/>.
+    /// Server-owned: a client cannot set it. None of them may approve the version's promotion.
+    /// </summary>
+    IReadOnlyList<string>? Contributors = null)
 {
     public IReadOnlyList<string> EvidenceLinks { get; init; } =
         EvidenceLinks ?? [];
+
+    public IReadOnlyList<string> Contributors { get; init; } =
+        Contributors ?? [];
 }
+
+/// <summary>Whether the calling operator may approve a rule promotion, and why not.</summary>
+public sealed record RulePromotionApproverSeparationDto(bool CanApprove, string? Reason, string Approver);
 
 public sealed record AccountingRuleDefinitionDto(
     string RuleId,
@@ -592,7 +603,14 @@ public sealed record AccountingRulesStudioRuleRowDto(
     int WarningIssueCount,
     bool CanDryRun,
     bool CanRequestPromotion,
-    bool CanActivate);
+    bool CanActivate,
+    /// <summary>Who authored the current rule version: the promotion's requester.</summary>
+    string? PromotionRequestedBy = null,
+    /// <summary>
+    /// The calling operator's approver-separation result, set per request on the workspace read
+    /// from the rule promotion approval enforces. Never persisted.
+    /// </summary>
+    RulePromotionApproverSeparationDto? PromotionApproverSeparation = null);
 
 public sealed record AccountingRulesStudioPromotionQueueItemDto(
     string RuleId,

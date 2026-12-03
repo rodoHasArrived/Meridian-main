@@ -262,6 +262,31 @@ public sealed class PostgresBankingIntegrityTests : IAsyncLifetime
     }
 
     [BankingDatabaseFact]
+    public async Task ApproveTransition_ShouldRefuseTheInitiatorInsideTheStatement()
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var (options, _) = await CreateServiceAsync("banking_initiator_separation", cts.Token);
+        var store = new PostgresBankingStore(options);
+        var pending = new PendingPaymentDto(Guid.NewGuid(), Guid.NewGuid(), 250m, new DateOnly(2026, 6, 1), null, null,
+            PaymentApprovalStatus.Pending, null, null, DateTimeOffset.UtcNow, null, "USD", InitiatedBy: "Maker");
+
+        await store.UpsertPendingPaymentAsync(pending, cts.Token);
+        (await store.GetPendingPaymentAsync(pending.PendingPaymentId, cts.Token))!.InitiatedBy.Should().Be("Maker");
+
+        // The store guards separation itself, so a caller that skips the service check still cannot
+        // approve its own payment; the comparison ignores case and surrounding space.
+        var self = await store.TryTransitionPendingPaymentAsync(pending.PendingPaymentId, PaymentApprovalStatus.Approved,
+            " maker ", "own approval", DateTimeOffset.UtcNow, cts.Token);
+        self.Should().BeNull();
+        (await store.GetPendingPaymentAsync(pending.PendingPaymentId, cts.Token))!.Status.Should().Be(PaymentApprovalStatus.Pending);
+
+        var checker = await store.TryTransitionPendingPaymentAsync(pending.PendingPaymentId, PaymentApprovalStatus.Approved,
+            "checker", "independent approval", DateTimeOffset.UtcNow, cts.Token);
+        checker!.Status.Should().Be(PaymentApprovalStatus.Approved);
+        checker.InitiatedBy.Should().Be("Maker");
+    }
+
+    [BankingDatabaseFact]
     public async Task RecordEvidence_ConcurrentReplayConflictAndRestart_ShouldRetainOneCanonicalResult()
     {
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
@@ -334,7 +359,7 @@ public sealed class PostgresBankingIntegrityTests : IAsyncLifetime
             cts.Token);
         await service.ApprovePaymentAsync(
             pending.PendingPaymentId,
-            new ApprovePaymentRequest(null, "reviewer"),
+            new ApprovePaymentRequest("Approved for the test", "reviewer"),
             cts.Token);
         var store = new PostgresBankingStore(options);
 
@@ -384,7 +409,7 @@ public sealed class PostgresBankingIntegrityTests : IAsyncLifetime
             overallCts.Token);
         await service.ApprovePaymentAsync(
             pending.PendingPaymentId,
-            new ApprovePaymentRequest(null, "reviewer"),
+            new ApprovePaymentRequest("Approved for the test", "reviewer"),
             overallCts.Token);
 
         await using var blockerConnection = new NpgsqlConnection(options.ConnectionString);

@@ -36,6 +36,7 @@ public sealed partial class SecurityMasterCashFlowService : ISecurityMasterCashF
     private readonly ISecurityCashFlowReceiptStore? _receiptStore;
     private readonly TimeProvider _clock;
     private readonly ISecurityTermsValidTimeReader? _validTime;
+    private readonly ISecurityFactorObservationStore? _factorObservations;
 
     private static readonly TimeSpan StalenessThreshold = TimeSpan.FromDays(7);
 
@@ -62,7 +63,8 @@ public sealed partial class SecurityMasterCashFlowService : ISecurityMasterCashF
         IBondCalculationPolicy? bondPolicy = null,
         ISecurityCashFlowReceiptStore? receiptStore = null,
         TimeProvider? clock = null,
-        ISecurityTermsValidTimeReader? validTime = null)
+        ISecurityTermsValidTimeReader? validTime = null,
+        ISecurityFactorObservationStore? factorObservations = null)
     {
         _clock = clock ?? TimeProvider.System;
         // ADR-034: with a valid-time reader the calculated schedule is period-correct; without one
@@ -76,6 +78,7 @@ public sealed partial class SecurityMasterCashFlowService : ISecurityMasterCashF
         _calendars = calendars;
         _bondPolicy = bondPolicy;
         _receiptStore = receiptStore;
+        _factorObservations = factorObservations;
     }
 
     /// <summary>

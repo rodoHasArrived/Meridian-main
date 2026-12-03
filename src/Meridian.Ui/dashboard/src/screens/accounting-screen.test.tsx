@@ -2617,6 +2617,8 @@ describe("AccountingScreen", () => {
     expect(within(savedCases).getByText("Saved trade buy regression")).toBeInTheDocument();
     expect(within(savedCases).getByText("Expect rule-trade-buy version v3, balanced, no expected issue codes, 2 expected generated posting lines.")).toBeInTheDocument();
 
+    expect(screen.getByRole("button", { name: "Approve rule promotion" })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("Promotion approval notes"), { target: { value: "Regression suite reviewed for v3." } });
     fireEvent.click(screen.getByRole("button", { name: "Approve rule promotion" }));
     await screen.findByText("Approved promotion for Trade buy posting.");
     expect(screen.getByText("Approved by Accounting operator")).toBeInTheDocument();
@@ -2626,6 +2628,7 @@ describe("AccountingScreen", () => {
       ruleVersion: "v3",
       actor: "browser-accounting-operator",
       approvalId: "browser-approval-rule-trade-buy-v3",
+      notes: "Regression suite reviewed for v3.",
       evidenceLinks: expect.arrayContaining([
         "browser://accounting/rules-studio/promotion-review/rule-trade-buy/v3"
       ])
@@ -4678,13 +4681,43 @@ describe("AccountingScreen", () => {
     }
     expect(screen.getByRole("region", { name: "Approval audit trail" })).toHaveTextContent("Submitted for controller sign-off.");
 
+    // No canned rationale: the decision waits for the operator's own.
+    expect(screen.getByRole("button", { name: "Approve" })).toBeDisabled();
+    await user.type(screen.getByLabelText("Decision rationale"), "Close pack ties to the trial balance.");
     await user.click(screen.getByRole("button", { name: "Approve" }));
 
     expect(api.approveOperationsContinuityWorkflow).toHaveBeenCalledWith("workflow-approval-1", expect.objectContaining({
       expectedVersion: 7,
       reportPackId: "report-pack-2026-05",
-      rationale: "Approved from Accounting approvals workstream."
+      rationale: "Close pack ties to the trial balance."
     }));
+  });
+
+  it("states the server's eligibility reason before the click and shows the recorded decision", async () => {
+    const refusal = "The operator who submitted this approval cannot decide it; a different reviewer is required.";
+    vi.mocked(api.getOperationsContinuityWorkflows).mockResolvedValue([approvalWorkflowSummary]);
+    vi.mocked(api.getOperationsContinuityWorkflow).mockResolvedValue({
+      ...approvalWorkflowDetail,
+      approverSeparation: { canDecide: false, reason: refusal, reviewer: "ops-user" }
+    });
+    await renderAccountingScreen(data, "/accounting/approvals");
+
+    const detail = await screen.findByRole("region", { name: "Selected approval detail" });
+    expect(await within(detail).findByText(refusal)).toBeInTheDocument();
+    fireEvent.change(within(detail).getByLabelText("Decision rationale"), { target: { value: "Looks right." } });
+    expect(within(detail).getByRole("button", { name: "Approve" })).toBeDisabled();
+
+    vi.mocked(api.getOperationsContinuityWorkflow).mockResolvedValue({
+      ...approvalWorkflowDetail,
+      approvals: [...approvalWorkflowDetail.approvals, {
+        ...approvalWorkflowDetail.approvals[0], approvalId: "approval-decided", status: "Approved",
+        reviewer: "controller-b", rationale: "Close pack ties to the trial balance.", decidedAtUtc: "2026-06-02T10:00:00Z"
+      }]
+    });
+    await renderAccountingScreen(data, "/accounting/approvals");
+    const receipts = await screen.findAllByLabelText("Approval decision receipt");
+    expect(receipts.at(-1)).toHaveTextContent("controller-b");
+    expect(receipts.at(-1)).toHaveTextContent("Close pack ties to the trial balance.");
   });
 
   it("blocks all decisions when a requested approval is absent instead of using the newest approval", async () => {
@@ -4721,6 +4754,8 @@ describe("AccountingScreen", () => {
 
     expect(api.getOperationsContinuityWorkflow).toHaveBeenCalledWith("workflow-approval-1");
     expect(api.getOperationsContinuityWorkflow).not.toHaveBeenCalledWith("workflow-newer");
+    await waitFor(() => expect(screen.getByLabelText("Decision rationale")).toBeEnabled());
+    await user.type(screen.getByLabelText("Decision rationale"), "Reviewed the linked workflow.");
     await waitFor(() => expect(screen.getByRole("button", { name: "Approve" })).toBeEnabled());
     await user.click(screen.getByRole("button", { name: "Approve" }));
     expect(api.approveOperationsContinuityWorkflow).toHaveBeenCalledWith("workflow-approval-1", expect.objectContaining({ expectedVersion: 7 }));

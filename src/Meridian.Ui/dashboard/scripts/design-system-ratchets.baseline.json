@@ -93,7 +93,7 @@
   "prefixedCurrency": {},
   "assumedMoneyDefaults": {},
   "literalDecisionRationale": {
-    "src/screens/operations-continuity-screen.tsx": 7,
+    "src/screens/operations-continuity-screen.tsx": 5,
     "src/screens/settings-profile-backed-security.ts": 1,
     "src/screens/settings-screen.scoped-access-section.tsx": 1,
     "src/screens/settings-screen.section-state.ts": 1,

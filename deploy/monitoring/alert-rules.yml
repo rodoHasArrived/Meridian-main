@@ -182,23 +182,27 @@ groups:
           immediate_mitigation: "1. Check provider status page. 2. Verify API credentials. 3. Check rate limit counters. 4. Trigger manual reconnect or failover."
           rollback_criteria: "mdc_circuit_breaker_state returns to 0 and mdc_symbols_circuit_open reaches 0"
 
-      # Mean event processing latency above the SLO-ING-001 critical threshold, in microseconds.
-      # NOT the mdc_processing_latency_microseconds histogram: PrometheusMetrics.RecordProcessingLatency
-      # has no caller on the event path, so its buckets never fill and a quantile expression could
-      # never cross the threshold. mdc_average_latency_microseconds is written every tick by
-      # UpdateFromSnapshot. See "Objectives awaiting instrumentation" in the SLO document.
+      # SLO-ING-001: P99 event processing latency above the 5000 us critical threshold over the
+      # objective's 5-minute window. The live pipeline samples one persisted event in eight (publish
+      # to the end of its batch's WAL/sink append and flush) into this histogram. It used to read
+      # mdc_average_latency_microseconds, a mean that a small slow tail cannot move. The rate guard
+      # (0.1 samples/s, about 0.8 events/s) keeps a quiet feed from paging on a quantile computed
+      # from a handful of samples. The name predates the measurement and is kept for its runbook
+      # anchor and registry entry.
       - alert: MeridianHighProviderLatency
-        expr: mdc_average_latency_microseconds > 5000
+        expr: |
+          histogram_quantile(0.99, sum by (le) (rate(mdc_processing_latency_microseconds_bucket[5m]))) > 5000
+          and on () sum(rate(mdc_processing_latency_microseconds_count[5m])) >= 0.1
         for: 5m
         labels:
           severity: warning
           incident_priority: P3
         annotations:
           summary: "High event processing latency"
-          description: "Mean event processing latency exceeds 5000 microseconds."
+          description: "The 99th-percentile event processing latency has been above 5000 microseconds for 5 minutes."
           runbook_url: "docs/operators/operator-runbook.md#high-latency"
-          probable_causes: "Provider under load, network congestion, DNS resolution delays, WebSocket reconnection overhead"
-          immediate_mitigation: "1. Check provider latency trends at /api/providers/latency. 2. Consider switching to backup provider. 3. Verify network path quality."
+          probable_causes: "Slow storage flush or fsync on the data root, growing channel backlog, WAL or validation work per batch, host CPU pressure"
+          immediate_mitigation: "1. Check mdc_pipeline_queue_utilization_ratio for a filling queue. 2. Check mdc_sink_write_failures_total and Failed to flush lines in <data-root>/_logs. 3. Check disk latency and mdc_disk_free_bytes on the data root. 4. For provider-side delay, which this alert does not measure, check /api/providers/latency."
 
       # Slow API responses, per route template. The 2 s threshold matches the default
       # ApiHost:SlowRequestThresholdMs slow-request log line, so the alert and the log agree; it is

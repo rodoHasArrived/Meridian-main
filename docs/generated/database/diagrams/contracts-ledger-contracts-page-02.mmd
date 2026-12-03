@@ -418,6 +418,7 @@ classDiagram
     }
     class Meridian_Contracts_Ledger_AccountingRuleVersionDto["AccountingRuleVersionDto"] {
         +string ChangeSummary
+        +IReadOnlyList~string~ Contributors
         +DateTimeOffset CreatedAtUtc
         +string CreatedBy
         +IReadOnlyList~string~ EvidenceLinks
@@ -548,6 +549,7 @@ classDiagram
         +string? RequestedBy
     }
     class Meridian_Contracts_Ledger_ApprovePrivateCapitalCommitmentRequest["ApprovePrivateCapitalCommitmentRequest"] {
+        +string? Rationale
         +int Revision
     }
     class Meridian_Contracts_Ledger_AssetAccountingApprovalReceiptDto["AssetAccountingApprovalReceiptDto"] {

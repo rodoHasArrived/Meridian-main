@@ -133,15 +133,32 @@ public sealed partial class SecurityMasterCashFlowService
             }
         }
 
+        // Review Priority 5 (B1): recorded factor observations known at the knowledge cutoff (or at
+        // capture) apply over the contractual factor schedule; the receipt retains the ones applied.
+        IReadOnlyList<StructuredFactorScheduleEntry>? factorObservations = null;
+        if (refused is null && _factorObservations is not null)
+        {
+            var observed = await _factorObservations.ListEffectiveAsync(
+                security.SecurityId, context.KnownAt ?? _clock.GetUtcNow(), ct).ConfigureAwait(false);
+            if (observed.Count > 0)
+            {
+                factorObservations = observed
+                    .Select(static observation => new StructuredFactorScheduleEntry(observation.EffectiveDate, observation.Factor))
+                    .ToArray();
+                terms = StructuredCashFlowTermsFactorObservations.Apply(terms, factorObservations);
+            }
+        }
+
         var modelVersion = SecurityRecurringAccrualPolicies.IsProfileDeclared(security,
             SecurityAssetClassCatalog.GetOrDefault(security.AssetClass).RecurringAccrualPolicy)
             ? ReviewedAccrualContextCalculationVersion : ContextCalculationVersion;
         var projection = refused ?? CalculateCaptured(security, source, scenario, context, terms, curves,
             reviewedAccrualProfiles: modelVersion == ReviewedAccrualContextCalculationVersion);
-        var manifest = BuildInputManifest(security, source, projection, curves.Values, modelVersion);
+        var manifest = BuildInputManifest(security, source, projection, curves.Values, modelVersion, factorObservations);
         projection = projection with { InputManifest = manifest };
         var receipt = new SecurityCashFlowCalculationReceipt(modelVersion, security, source,
-            scenario, context with { SecurityVersion = security.Version }, curves.Values.OrderBy(curve => curve.IndexName, StringComparer.Ordinal).ToArray(), projection, string.Empty);
+            scenario, context with { SecurityVersion = security.Version }, curves.Values.OrderBy(curve => curve.IndexName, StringComparer.Ordinal).ToArray(), projection, string.Empty)
+        { FactorObservations = factorObservations };
         // Freeze caller-owned lists and JSON documents before exposing a replay receipt.
         receipt = JsonSerializer.Deserialize(JsonSerializer.Serialize(receipt, SecurityCashFlowReceiptJsonContext.Default.SecurityCashFlowCalculationReceipt), SecurityCashFlowReceiptJsonContext.Default.SecurityCashFlowCalculationReceipt)!;
         receipt = receipt with { ContentSha256 = ReceiptHash(receipt) };
@@ -199,7 +216,8 @@ public sealed partial class SecurityMasterCashFlowService
             };
         }
         catch (InvalidDataException exception) { return Refused(exception.Message); }
-        var terms = StructuredCashFlowTermsResolver.Resolve(replaySecurity);
+        var terms = StructuredCashFlowTermsFactorObservations.Apply(
+            StructuredCashFlowTermsResolver.Resolve(replaySecurity), receipt.FactorObservations);
         if (receipt.ModelVersion == LegacyContextCalculationVersion && terms.Legs is not null)
             terms = terms with
             {
@@ -252,7 +270,7 @@ public sealed partial class SecurityMasterCashFlowService
 
     private static IReadOnlyList<BondCalculationInput> BuildInputManifest(SecurityDetailDto security,
         SecurityCashFlowSourceDto source, StructuredCashFlowProjectionDto projection, IEnumerable<SecurityForwardCurve> curves,
-        string modelVersion)
+        string modelVersion, IReadOnlyList<StructuredFactorScheduleEntry>? factorObservations = null)
     {
         var inputs = new List<BondCalculationInput>
         {
@@ -263,6 +281,9 @@ public sealed partial class SecurityMasterCashFlowService
         };
         if (projection.Schedule.Any(entry => entry.RateEvidence is not null))
             inputs.Add(new("FloatingCouponModel", BondFloatingRateEvidence.ModelVersion));
+        if (factorObservations is { Count: > 0 })
+            inputs.Add(new("FactorObservations", factorObservations.Count.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                ContentSha256: Hash(JsonSerializer.SerializeToUtf8Bytes(factorObservations.ToArray(), SecurityCashFlowReceiptJsonContext.Default.StructuredFactorScheduleEntryArray))));
         if (modelVersion == ReviewedAccrualContextCalculationVersion
             && SecurityAssetClassCatalog.GetOrDefault(security.AssetClass).RecurringAccrualPolicy is { } policy)
             inputs.Add(new("AccrualPolicy", policy.Id));

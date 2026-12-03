@@ -10,7 +10,10 @@ namespace Meridian.Backtesting.StrategyBuilder;
 /// to trade. Promotion to paper or live remains the governed Strategy Designer path.
 /// </remarks>
 public sealed class StrategyBuilderBacktestService(
-    Func<BacktestRequest, BacktestEngine> engineFactory, string dataRoot, StrategyBuilderReferenceService? references = null)
+    Func<BacktestRequest, BacktestEngine> engineFactory,
+    string dataRoot,
+    StrategyBuilderReferenceService? references = null,
+    StrategyBuilderDividendStore? dividends = null)
 {
     private readonly StrategyBuilderReferenceService _references = references ?? new StrategyBuilderReferenceService(null);
 
@@ -56,6 +59,8 @@ public sealed class StrategyBuilderBacktestService(
         var reference = await _references
             .ResolveAsync(definition, asOf ?? DateOnly.FromDateTime(DateTime.UtcNow), ct)
             .ConfigureAwait(false);
+        (reference, _, _) = await WithRecordedDividendsAsync(
+            definition, reference, [], StrategyBuilderCorporateActionSource.SecurityMaster, useStored: true, ct).ConfigureAwait(false);
         return StrategyBuilderValidation.Of(definition, reference);
     }
 
@@ -68,6 +73,8 @@ public sealed class StrategyBuilderBacktestService(
 
         // Identity is resolved as of the end of the window, which is how the engine resolves it.
         var reference = await _references.ResolveAsync(request.Definition, request.To, ct).ConfigureAwait(false);
+        (reference, var cashEventRows, var storedDividendSymbols) = await WithRecordedDividendsAsync(
+            request.Definition, reference, request.CashEvents ?? [], request.CorporateActions, request.UseStoredDividends, ct).ConfigureAwait(false);
         var validation = StrategyBuilderValidation.Of(request.Definition, reference);
         if (!validation.IsRunnable)
             return new StrategyBuilderBacktestResponse(validation, Error: "The definition has errors and cannot be run.");
@@ -87,7 +94,7 @@ public sealed class StrategyBuilderBacktestService(
         }
 
         var strategy = new ComposedStrategy(request.Definition, referenceData: reference.Data);
-        var cashEvents = (request.CashEvents ?? [])
+        var cashEvents = cashEventRows
             .Select(cashEvent => new AssetEvent(
                 new DateTimeOffset(cashEvent.Date.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc)),
                 cashEvent.Symbol.Trim().ToUpperInvariant(),
@@ -136,6 +143,9 @@ public sealed class StrategyBuilderBacktestService(
                 "Backfill them or import them with --import-bars-csv.");
         }
 
+        if (ShareCountChangeError(request.Definition, strategy.Symbols, result.Request.AssetEvents) is { } shareCountError)
+            return Refused(validation, shareCountError);
+
         var warnings = new List<string>(result.EngineMetadata?.CoverageWarnings ?? []);
         if (result.Fills.Count > MaxReturnedFills)
             warnings.Add($"Only the first {MaxReturnedFills} of {result.Fills.Count} fills are listed.");
@@ -151,6 +161,9 @@ public sealed class StrategyBuilderBacktestService(
                 $"Confirmed Security Master corporate actions were applied on unadjusted prices, except for {string.Join(", ", unresolved)}, which the Security Master does not know.",
             _ => "Confirmed Security Master corporate actions were applied to positions and cash, on unadjusted prices."
         });
+
+        if (storedDividendSymbols.Count > 0)
+            warnings.Add($"Dividends for {string.Join(", ", storedDividendSymbols)} came from the imported dividend history: they were credited as cash and feed the dividend fields.");
 
         var summary = Summarise(result, strategy.Journal.Count);
         var dataQuality = strategy.DataQuality;
@@ -206,6 +219,77 @@ public sealed class StrategyBuilderBacktestService(
             DataQuality: dataQuality);
     }
 
+    /// <summary>
+    /// Adds dividends the Security Master does not hold. An instrument with no recorded
+    /// distributions takes the request's cash events for its symbol, or failing those its
+    /// imported dividend history; these are returned as cash events to credit and also become
+    /// the distributions its dividend fields read, so a yield comes from what was paid.
+    /// </summary>
+    private async Task<(StrategyBuilderReferenceResult Reference, IReadOnlyList<StrategyBuilderCashEvent> CashEvents, IReadOnlyList<string> StoredSymbols)>
+        WithRecordedDividendsAsync(
+            StrategyDefinition definition,
+            StrategyBuilderReferenceResult reference,
+            IReadOnlyList<StrategyBuilderCashEvent> requestEvents,
+            StrategyBuilderCorporateActionSource source,
+            bool useStored,
+            CancellationToken ct)
+    {
+        var events = requestEvents.Where(cashEvent => cashEvent is not null && !string.IsNullOrWhiteSpace(cashEvent.Symbol)).ToList();
+        if (source == StrategyBuilderCorporateActionSource.AdjustedPrices)
+            return (reference, events, []);
+
+        var bySymbol = events
+            .GroupBy(cashEvent => StrategyBuilderDividendStore.Normalise(cashEvent.Symbol), StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.ToList(), StringComparer.Ordinal);
+        var stored = new List<string>();
+        var byAlias = new Dictionary<string, StrategyInstrumentReference>(StringComparer.OrdinalIgnoreCase);
+        var changed = false;
+        foreach (var instrument in definition.Instruments)
+        {
+            if (string.IsNullOrWhiteSpace(instrument.Alias))
+                continue;
+
+            var current = reference.Data.For(instrument.Alias);
+            byAlias[instrument.Alias] = current;
+            // Under the Security Master source the engine applies its record itself, so adding
+            // more for the same instrument would pay the income twice.
+            var hasRecord = current.Distributions.Count > 0;
+            if (hasRecord && source == StrategyBuilderCorporateActionSource.SecurityMaster)
+                continue;
+
+            var symbol = StrategyBuilderDividendStore.Normalise(instrument.Symbol);
+            if (!bySymbol.TryGetValue(symbol, out var symbolEvents))
+            {
+                if (!useStored || dividends is null
+                    || await dividends.GetAsync(symbol, ct).ConfigureAwait(false) is not { Dividends.Count: > 0 } history)
+                {
+                    continue;
+                }
+
+                symbolEvents = [.. history.Dividends.Select(row => new StrategyBuilderCashEvent(symbol, row.ExDate, row.AmountPerShare))];
+                bySymbol[symbol] = symbolEvents;
+                events.AddRange(symbolEvents);
+                stored.Add(symbol);
+            }
+
+            if (hasRecord)
+                continue;
+
+            var distributions = symbolEvents
+                .Where(cashEvent => cashEvent.CashPerShare > 0m)
+                .GroupBy(cashEvent => cashEvent.Date)
+                .Select(group => new StrategyCashDistribution(group.Key, group.Sum(cashEvent => cashEvent.CashPerShare)))
+                .ToArray();
+            if (distributions.Length == 0)
+                continue;
+
+            byAlias[instrument.Alias] = new StrategyInstrumentReference(current.Constants, current.Dates, distributions);
+            changed = true;
+        }
+
+        return (changed ? reference with { Data = new StrategyReferenceData(byAlias) } : reference, events, stored);
+    }
+
     private static StrategyBuilderBacktestSummary Summarise(BacktestResult result, int tradingDays)
     {
         var metrics = result.Metrics;
@@ -239,13 +323,45 @@ public sealed class StrategyBuilderBacktestService(
             return "Slippage must be between 0 and 1000 basis points.";
         if (request.CommissionPerShare < 0m || request.CommissionMinimum < 0m)
             return "Commissions cannot be negative.";
-        if ((request.CashEvents ?? []).Any(cashEvent => string.IsNullOrWhiteSpace(cashEvent.Symbol) || cashEvent.CashPerShare == 0m))
+        if ((request.CashEvents ?? []).Any(cashEvent => cashEvent is null || string.IsNullOrWhiteSpace(cashEvent.Symbol) || cashEvent.CashPerShare == 0m))
             return "Every cash event needs a symbol and a non-zero amount per share.";
         if (!Enum.IsDefined(request.CorporateActions))
             return "Unknown corporate action source.";
         if (request.CorporateActions == StrategyBuilderCorporateActionSource.AdjustedPrices && request.CashEvents is { Count: > 0 })
             return "Cash events cannot be combined with adjusted prices: the adjustment already contains the payments.";
         return null;
+    }
+
+    /// <summary>
+    /// Refuses a run in which a split or other share-count change was applied to an instrument
+    /// the definition trades. The engine rescales the position, but a definition's trade records,
+    /// rolling series and dividend fields still read pre-event quantities and unadjusted closes:
+    /// a 2:1 split reads as a 50% loss, so stops fire falsely, exits sell only the pre-split
+    /// share count, and the trade statistics sweeps rank by are wrong. A definition made only of
+    /// base allocations reads none of these, so it still runs.
+    /// </summary>
+    private static string? ShareCountChangeError(
+        StrategyDefinition definition, IReadOnlyList<string> symbols, IReadOnlyList<AssetEvent>? applied)
+    {
+        if (applied is not { Count: > 0 }
+            || definition is { Rules.Count: 0, Series.Count: 0, Rebalances.Count: 0, Halts.Count: 0 })
+        {
+            return null;
+        }
+
+        var traded = symbols.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var changes = applied
+            .Where(assetEvent => assetEvent.PositionFactor != 1m && traded.Contains(assetEvent.Symbol))
+            .Select(assetEvent => $"{assetEvent.Symbol.ToUpperInvariant()} on {DateOnly.FromDateTime(assetEvent.EffectiveAt.UtcDateTime):yyyy-MM-dd}")
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        if (changes.Length == 0)
+            return null;
+
+        return $"A split or other share-count change falls inside the window ({string.Join(", ", changes)}). " +
+            "Trade rules, series and dividend fields do not yet follow a share-count change on unadjusted prices, " +
+            "so the run would fire false exits and misreport its trades. Run it on adjusted prices, " +
+            "or choose a window that does not span the change.";
     }
 
     private static StrategyBuilderBacktestResponse Refused(StrategyBuilderValidation validation, string error) =>

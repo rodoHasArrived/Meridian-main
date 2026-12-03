@@ -1,11 +1,11 @@
 {
-  "total_files": 1059,
+  "total_files": 1061,
   "orphaned_count": 384,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 298,
   "health_score": 81,
-  "signal_digest": "sha256:5f61e6130f9edec3f6f4b1e93f37faa89879550dd46a41d27b159b044aaec585",
+  "signal_digest": "sha256:a82478b752c251a887d99f717f989ce0f8923c0b01d1c4fdad628f75b0508512",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -2805,6 +2805,13 @@
       "stale": false
     },
     {
+      "path": "docs/engineering/plans/platform-review-follow-ups-2026-12.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/engineering/plans/README.md",
       "has_heading": true,
       "todo_count": 0,
@@ -3872,6 +3879,13 @@
       "path": "docs/product/README.md",
       "has_heading": true,
       "todo_count": 4,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/product/recurring-opportunity-review-2026-12-03.md",
+      "has_heading": true,
+      "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },

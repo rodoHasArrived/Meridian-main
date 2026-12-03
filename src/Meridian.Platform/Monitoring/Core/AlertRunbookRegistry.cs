@@ -229,21 +229,22 @@ public sealed class AlertRunbookRegistry
             AlertName = "MeridianHighProviderLatency",
             Severity = "warning",
             IncidentPriority = "P3",
-            Summary = "High latency on data provider",
+            Summary = "High event processing latency (P99)",
             RunbookUrl = "docs/operators/operator-runbook.md#high-latency",
             SloId = "SLO-ING-001",
             ProbableCauses = new[]
             {
-                "Provider under load",
-                "Network congestion",
-                "DNS resolution delays",
-                "WebSocket reconnection overhead"
+                "Slow storage flush or fsync on the data root",
+                "Growing channel backlog",
+                "WAL or validation work per batch",
+                "Host CPU pressure"
             },
             ImmediateActions = new[]
             {
-                "Check provider latency trends at /api/providers/latency",
-                "Consider switching to backup provider",
-                "Verify network path quality"
+                "Check mdc_pipeline_queue_utilization_ratio for a filling queue",
+                "Check mdc_sink_write_failures_total and Failed to flush lines in <data-root>/_logs",
+                "Check disk latency and mdc_disk_free_bytes on the data root",
+                "For provider-side delay, which this alert does not measure, check /api/providers/latency"
             }
         });
 

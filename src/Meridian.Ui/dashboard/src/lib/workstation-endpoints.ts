@@ -323,7 +323,12 @@ export const STRATEGY_BUILDER_API_ENDPOINTS = {
   validate: UI_API_ROUTES.WorkstationStrategyBuilderValidate,
   definitions: UI_API_ROUTES.WorkstationStrategyBuilderDefinitions,
   definitionById: UI_API_ROUTES.WorkstationStrategyBuilderDefinitionById,
-  runBacktest: UI_API_ROUTES.WorkstationStrategyBuilderRunBacktest
+  runBacktest: UI_API_ROUTES.WorkstationStrategyBuilderRunBacktest,
+  sweep: UI_API_ROUTES.WorkstationStrategyBuilderSweep,
+  walkForward: UI_API_ROUTES.WorkstationStrategyBuilderWalkForward,
+  costSensitivity: UI_API_ROUTES.WorkstationStrategyBuilderCostSensitivity,
+  dividends: UI_API_ROUTES.WorkstationStrategyBuilderDividends,
+  dividendsBySymbol: UI_API_ROUTES.WorkstationStrategyBuilderDividendsBySymbol
 } as const;
 
 export const STRATEGY_ENGINE_API_ENDPOINTS = {
@@ -1383,6 +1388,11 @@ export function strategyDesignerDraftEndpoint(documentId?: string): string {
 export function strategyBuilderDefinitionEndpoint(definitionId: string, revision?: string): string {
   const path = STRATEGY_BUILDER_API_ENDPOINTS.definitionById.replace("{definitionId}", pathSegment(definitionId, "definitionId"));
   return `${path}${queryString({ revision })}`;
+}
+
+/** The imported dividend history of one symbol. */
+export function strategyBuilderDividendsEndpoint(symbol: string): string {
+  return STRATEGY_BUILDER_API_ENDPOINTS.dividendsBySymbol.replace("{symbol}", pathSegment(symbol, "symbol"));
 }
 
 export function replaySessionActionEndpoint(

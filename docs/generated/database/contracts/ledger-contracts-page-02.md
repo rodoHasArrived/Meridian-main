@@ -2,7 +2,7 @@
 
 # `ledger-contracts` data objects - page 2 of 8
 
-Objects 81-160 of 588. References crossing pages remain available in the dependency manifest.
+Objects 81-160 of 590. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
@@ -425,6 +425,7 @@ classDiagram
     }
     class Meridian_Contracts_Ledger_AccountingRuleVersionDto["AccountingRuleVersionDto"] {
         +string ChangeSummary
+        +IReadOnlyList~string~ Contributors
         +DateTimeOffset CreatedAtUtc
         +string CreatedBy
         +IReadOnlyList~string~ EvidenceLinks
@@ -555,6 +556,7 @@ classDiagram
         +string? RequestedBy
     }
     class Meridian_Contracts_Ledger_ApprovePrivateCapitalCommitmentRequest["ApprovePrivateCapitalCommitmentRequest"] {
+        +string? Rationale
         +int Revision
     }
     class Meridian_Contracts_Ledger_AssetAccountingApprovalReceiptDto["AssetAccountingApprovalReceiptDto"] {

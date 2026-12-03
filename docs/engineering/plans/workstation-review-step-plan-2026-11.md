@@ -56,6 +56,40 @@ Every consequential action presents the same five parts, in this order:
   Approve with the server's reason when separation fails (Deny stays available), and keeps a
   decision receipt from the server's response.
 
+**Landed 2026-12-01:**
+
+- **Order rationale.** Order metadata key `operatorRationale` (`ExecutionOrderMetadataPolicy`)
+  carries the reason the operator gave; the submit endpoint refuses one over 1000 characters. The
+  execution journal projects it as `JournalOrder.Rationale` and risk escalations as
+  `SubmitterRationale`. The quick ticket requires a reason (editing it neither re-previews nor
+  withdraws the acknowledgement), records it in the receipt, and the approvals panel shows it to
+  the approver.
+
+- **Payment maker-checker.** Payments retain `InitiatedBy` (the authenticated operator; migration
+  `005_payment_initiated_by.sql`). Approval by the initiator is refused with 403, in the service and
+  again inside the store's transition statement; approval notes are required (at most 1000
+  characters). The pending listing returns `ApproverSeparation` per caller. The initiator can still
+  reject their own payment. A legacy intent with no recorded initiator stays approvable and the
+  queue says the initiator was not recorded. The approvals queue shows the initiator and the
+  payment notes, disables Approve with the server's reason, requires approval notes and keeps a
+  receipt from the server's response.
+
+- **Posting-rule promotion maker-checker.** Rule version authorship is server-owned (a client
+  cannot rewrite `CreatedBy`; every operator who saves the current version is recorded in
+  `Contributors`). Promotion approval is refused with 403 for any of them; `RequestedBy` is the
+  retained version author, no longer a client value. Rules Studio rows carry `PromotionRequestedBy`
+  and the caller's `PromotionApproverSeparation`. The browser requires the approver's own notes,
+  shows the requester and the server's reason, and keeps a receipt.
+- **Private-capital commitment maker-checker.** The preparer of a revision cannot approve it (403,
+  re-checked in the store's serializable transaction); approval requires a rationale, retained as
+  `ApprovalRationale`. Workbench drafts carry the caller's `ApproverSeparation`; the review shows it,
+  requires the rationale and shows the recorded approval.
+- **Operations-continuity approvals.** The detail read carries the caller's `ApproverSeparation`
+  (`OperationsApproverSeparation`, the caller-dependent part of the approve rule). Both the
+  Accounting approvals workstream and the Operations continuity approval history now send the
+  operator's own rationale instead of canned text, state the server's reason before the click, and
+  the workstream shows a receipt of the latest decision.
+
 **Landed 2026-12-01 (shared component and three adoptions):**
 
 - **Shared review step.** `DecisionReviewDialog` (`components/meridian/decision-review.tsx`, state
@@ -81,18 +115,29 @@ Every consequential action presents the same five parts, in this order:
 
 **Open in Phase 0:**
 
-- Quick-trade rationale: `OrderRequest` has no operator-rationale field; adding one is a server
-  contract change, not a browser change.
 - Quick trade and risk approvals still render their own review parts; moving them onto
   `DecisionReviewDialog` is a separate, behavior-preserving change.
 - Still to adopt: journal lifecycle (it has its own confirm dialog, without separation or a
-  receipt), reconciliation resolution, Accounting approvals (which still builds a fixed rationale
-  in a local variable, a form the ratchet does not count), and the 15 baselined literals.
+  receipt), reconciliation resolution, the remaining baselined literals (Settings), and moving the
+  maker-checker reviews above onto `DecisionReviewDialog`.
 - Need server support first: Lock period (a preview of what the lock freezes), late-adjustment
   decisions (no version token) and statement import commit (no outcome preview).
 - **Not a gap:** the Trading promotion gate was reviewed as a one-click action and is not one. It
   requires an Evaluate step, a typed approval reason and keyed evidence, and the server replaces
   the typed approver with the signed-in user.
+
+**Approval audit (2026-12-01):**
+
+| Action | Gap against the review step |
+|---|---|
+| Pending payment approve/reject | **Maker-checker landed 2026-12-01.** Payee and bank account are still not shown (the payment intent does not carry them) |
+| Posting-rule promotion approval | **Landed 2026-12-01** |
+| Private-capital commitment approval | **Landed 2026-12-01** |
+| Operations-continuity workflow approve/reject | **Landed 2026-12-01** (the placeholder reviewer field remains; the server overwrites it) |
+| Daily valuation approve-and-post, manual journal approval | Server maker-checker present; canned notes; separation failures only after the click |
+
+Already at or near the review step: governed reporting run approval (server `actionAvailability`),
+close price set approval, Security Master revision approval (inspected impact receipt).
 
 ### Phase 1: one case inspector and one money display (proposals 2 and 4)
 
@@ -104,4 +149,7 @@ Every consequential action presents the same five parts, in this order:
 
 | Date | Change | Validation |
 |---|---|---|
+| 2026-12-01 | Phase 0: posting-rule promotion and private-capital commitment maker-checker; operations-continuity rationale and eligibility | AccountingConfiguration (187), PrivateCapital (354), OperationsContinuity (268) .NET tests; Vitest approvals, capital calls, operations continuity |
+| 2026-12-01 | Phase 0: payment maker-checker, required approval notes, separation shown before the click, receipt | Banking .NET tests (91 passed, 7 PostgreSQL skipped locally); Vitest payment approvals (31 passed) |
+| 2026-12-01 | Phase 0: order rationale through submit, journal, escalation and quick ticket | `RiskEndpointsTests` (17 passed); Vitest live-quotes and approvals (80 passed) |
 | 2026-11-30 | Phase 0: quick trade through server preview with fund-account scope and receipt; approvals show submitter, server separation result and decision receipt | `RiskEndpointsTests` (16 passed); Vitest live-quotes, governed-approvals panel and view model (78 passed) |

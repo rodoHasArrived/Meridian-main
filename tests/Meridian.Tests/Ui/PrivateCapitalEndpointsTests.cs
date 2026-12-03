@@ -205,18 +205,56 @@ public sealed class PrivateCapitalEndpointsTests
     {
         var fixture = new Fixture();
         fixture.Store.GetCommitmentAsync(Scope, "commitment-1", 2, Arg.Any<CancellationToken>())
-            .Returns(Commitment() with { Revision = 2 });
-        fixture.Store.ApproveCommitmentAsync(Scope, "commitment-1", 2, Actor, Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
+            .Returns(Commitment() with { Revision = 2, CreatedBy = "capital-preparer" });
+        fixture.Store.ApproveCommitmentAsync(Scope, "commitment-1", 2, Actor, "Subscription documents reconciled.",
+                Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
             .Returns(Commitment() with { Revision = 2, ApprovalStatus = PrivateCapitalCommitmentApprovalStatus.Approved });
         await using var app = await fixture.StartAsync();
 
         var response = await app.GetTestClient().PostAsJsonAsync(Url("/commitments/commitment-1/approve"),
-            new { revision = 2, actor = "forged-approver" });
+            new { revision = 2, actor = "forged-approver", rationale = "  Subscription documents reconciled.  " });
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         await fixture.Store.Received(1).ApproveCommitmentAsync(Scope, "commitment-1", 2, Actor,
-            Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>());
+            "Subscription documents reconciled.", Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>());
         await fixture.Vault.Received(1).VerifyRetainedContentAsync(VaultId, Tenant, Company, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task ApproveCommitment_ByItsPreparer_IsForbiddenBeforeAnyApproval()
+    {
+        var fixture = new Fixture();
+        fixture.Store.GetCommitmentAsync(Scope, "commitment-1", 1, Arg.Any<CancellationToken>()).Returns(Commitment());
+        await using var app = await fixture.StartAsync();
+
+        var response = await app.GetTestClient().PostAsJsonAsync(Url("/commitments/commitment-1/approve"),
+            new { revision = 1, rationale = "Approving my own commitment." });
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Contains("different approver", await response.Content.ReadAsStringAsync());
+        await fixture.Store.DidNotReceiveWithAnyArgs().ApproveCommitmentAsync(default!, default!, default, default!, default!, default, default);
+    }
+
+    [Fact]
+    public async Task ApproveCommitment_WithoutRationale_IsRefused()
+    {
+        var fixture = new Fixture();
+        fixture.Store.GetCommitmentAsync(Scope, "commitment-1", 1, Arg.Any<CancellationToken>())
+            .Returns(Commitment() with { CreatedBy = "capital-preparer" });
+        await using var app = await fixture.StartAsync();
+
+        var response = await app.GetTestClient().PostAsJsonAsync(Url("/commitments/commitment-1/approve"), new { revision = 1 });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        await fixture.Store.DidNotReceiveWithAnyArgs().ApproveCommitmentAsync(default!, default!, default, default!, default!, default, default);
+    }
+
+    [Fact]
+    public void ApproverSeparation_RefusesOnlyThePreparer()
+    {
+        Assert.False(PrivateCapitalAuthorityRules.ApproverSeparationFor(Commitment(), Actor.ToUpperInvariant()).CanApprove);
+        Assert.Equal(new PrivateCapitalApproverSeparationDto(true, null, "capital-checker"),
+            PrivateCapitalAuthorityRules.ApproverSeparationFor(Commitment(), "capital-checker"));
     }
 
     [Theory]

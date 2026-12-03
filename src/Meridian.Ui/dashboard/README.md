@@ -3751,10 +3751,32 @@ edits a strategy definition as data and is a sibling of the Strategy Designer. I
 - **Corporate actions.** The backtest form sends `corporateActions` (Security Master by default)
   and, when ticked, `requireSecurityMaster`. Cash events are sent for the first two sources and
   withheld for adjusted prices, which the service refuses them with. `instruments` and
-  `securityMasterAvailable` are response-only and never part of a request.
+  `securityMasterAvailable` are response-only and never part of a request. `useStoredDividends`
+  ("Use imported dividend histories", on by default) is always sent, with the single backtest and
+  with every study.
+- **Studies.** `strategy-builder-studies.tsx` adds a parameter sweep (`/sweep`), a walk-forward
+  study (`/walk-forward`) and a cost sensitivity ladder (`/cost-sensitivity`). Each posts the same
+  backtest request the single run would send, so the window, cash, costs and cash events are
+  entered once; settings errors are marked on the backtest form. Only the definition's own named
+  parameters can be varied, as a comma-separated list, a from/to/step range, or both. The
+  service's limits are checked before sending and stated beside the run button: 200 combinations
+  per sweep, 1,000 backtests per walk-forward (windows × (combinations + 1), with windows counted
+  the way the service lays them out), 12 slippage levels of 0 to 1,000 bp, and no step shorter
+  than the test period. A refused study (400 in the ordinary shape) is rendered with its `error`,
+  validation findings and `warnings`, like a refused backtest. A study runs as the builder's one
+  request in flight, so every other command waits for it. Apply writes a sweep row's parameter
+  values into the definition being edited; it does not save.
+- **Dividend history.** `strategy-builder-dividends.tsx` lists the imported histories
+  (`GET /dividends`), shows which of the definition's instrument symbols have one, and imports
+  (`PUT /dividends/{symbol}` with `csv`), views and deletes them. A chosen `.csv` file is read in
+  the browser and only its text is sent. A refused import (400 with `errors`) lists every problem
+  and leaves the form as entered. Reading needs strategy view or manage permission; importing,
+  deleting and every study need manage, and a 403 is reported in place.
 
-Pure logic is in `strategy-builder-screen.view-model.ts`; state and requests are in
-`strategy-builder-screen.state.ts`. There are no development fixtures for these routes, so the
+Pure logic is in `strategy-builder-screen.view-model.ts` and
+`strategy-builder-studies.view-model.ts`; state and requests are in
+`strategy-builder-screen.state.ts`, `strategy-builder-studies.state.ts` and
+`strategy-builder-dividends.state.ts`. There are no development fixtures for these routes, so the
 screen needs a running host.
 
 ## Vanilla interest-rate swap preview

@@ -40,6 +40,10 @@ public sealed record InitiatePaymentRequest(
     /// <summary>Authenticated company the server bound the intent to; never read from the request body.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public string? BoundCompanyId { get; init; }
+
+    /// <summary>Authenticated operator who initiated the intent; never read from the request body.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? BoundInitiatedBy { get; init; }
 }
 
 /// <summary>A payment that is awaiting an approval decision.</summary>
@@ -73,7 +77,20 @@ public sealed record PendingPaymentDto(
     /// </summary>
     string? TenantId = null,
     string? CompanyId = null,
-    Guid? LedgerBookId = null);
+    Guid? LedgerBookId = null,
+    /// <summary>
+    /// Operator who initiated the intent. Null for an intent retained before initiators were
+    /// recorded; approval cannot check separation for such an intent.
+    /// </summary>
+    string? InitiatedBy = null,
+    /// <summary>
+    /// The calling operator's approver-separation result, computed per request on the pending
+    /// listing from the rule approval enforces. Never persisted.
+    /// </summary>
+    PaymentApproverSeparationDto? ApproverSeparation = null);
+
+/// <summary>Whether the calling operator may approve a pending payment, and why not.</summary>
+public sealed record PaymentApproverSeparationDto(bool CanApprove, string? Reason, string Approver);
 
 /// <summary>
 /// Governed repair request for a legacy Pending payment whose currency was never retained.

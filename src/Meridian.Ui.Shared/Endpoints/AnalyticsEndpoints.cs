@@ -8,6 +8,10 @@ using Meridian.Infrastructure.Adapters.Core;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Logging;
+using BackfillRequest = Meridian.Application.Backfill.BackfillRequest;
+using BackfillResult = Meridian.Contracts.Backfill.BackfillResult;
+using UiBackfillCoordinator = Meridian.Ui.Shared.Services.BackfillCoordinator;
 
 namespace Meridian.Ui.Shared.Endpoints;
 
@@ -33,20 +37,118 @@ public static class AnalyticsEndpoints
         .WithName("GetAnalyticsGaps").RequireAnyPermission(UserPermission.ViewAnalytics, UserPermission.ViewHistoricalData, UserPermission.ViewDiagnostics, UserPermission.TriggerBackfill)
         .Produces(200);
 
-        // Gap repair
-        group.MapPost(UiApiRoutes.AnalyticsGapsRepair, (GapRepairRequest? req) =>
+        // Gap repair: runs a real, bounded daily-bar backfill for the requested symbols through the
+        // shared backfill coordinator (the same path as the backfill gap-fill endpoint). It never
+        // answers "queued" without doing work. Historical backfill fetches price bars only, so this
+        // cannot recover missing trades or quotes; the response says so in Scope.
+        group.MapPost(UiApiRoutes.AnalyticsGapsRepair, async (
+            HttpContext context,
+            [FromServices] UiBackfillCoordinator? backfill,
+            [FromServices] ILoggerFactory loggerFactory,
+            GapRepairRequest? req,
+            CancellationToken ct) =>
         {
-            return Results.Json(new
+            if (backfill is null)
+                return ApiProblemDetails.ServiceUnavailable(context, "backfill coordinator");
+
+            var symbols = NormalizeRepairSymbols(req);
+            if (symbols.Length == 0)
+                return ApiProblemDetails.Validation(context, "symbols", "At least one symbol is required to repair gaps.");
+
+            if (req?.From is { } from && req.To is { } to && from > to)
+                return ApiProblemDetails.Validation(context, "from", "The repair window start must not be after its end.");
+
+            var provider = !string.IsNullOrWhiteSpace(req?.Provider)
+                ? req!.Provider!.Trim()
+                : req?.UseAlternativeProviders == false ? "stooq" : "composite";
+
+            var tenantId = HttpContextWorkstationTenantContextAccessor.Resolve(context).TenantId;
+            BackfillRequest request;
+            try
             {
-                queued = true,
-                symbol = req?.Symbol,
-                message = "Gap repair has been queued for processing",
-                timestamp = DateTimeOffset.UtcNow
-            }, jsonOptions);
+                request = new BackfillRequest(provider, symbols, req?.From, req?.To, DataGranularity.Daily)
+                {
+                    GapRepairReference = Meridian.Contracts.Integrity.Sha256Digest.ComputeUtf8(
+                        $"analytics-gap-repair:{provider}:{string.Join(',', symbols)}:{req?.From:O}:{req?.To:O}")
+                };
+                backfill.ValidateRequest(request, tenantId);
+            }
+            catch (InvalidOperationException ex)
+            {
+                return ApiProblemDetails.Validation(context, "request", ex.Message);
+            }
+
+            if (req?.DryRun == true)
+            {
+                return Results.Json(new GapRepairResponseBody(
+                    Scope: BarBackfillScope,
+                    DryRun: true,
+                    Provider: provider,
+                    GapsAttempted: 0,
+                    GapsRepaired: 0,
+                    GapsFailed: 0,
+                    RecordsRecovered: 0,
+                    Details: symbols.Select(s => new GapRepairDetailBody(s, req.From, req.To, false, 0, provider, "Dry run: no data was requested.")).ToArray(),
+                    Timestamp: DateTimeOffset.UtcNow), jsonOptions);
+            }
+
+            BackfillResult result;
+            try
+            {
+                result = await backfill.RunAsync(request, tenantId, ct).ConfigureAwait(false);
+            }
+            catch (InvalidOperationException)
+            {
+                return ApiProblemDetails.Conflict(context, "Another backfill operation is already active.");
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (TimeoutException)
+            {
+                return ApiProblemDetails.Timeout(context);
+            }
+            catch (Exception ex)
+            {
+                loggerFactory.CreateLogger(nameof(AnalyticsEndpoints))
+                    .LogError(ex, "Analytics gap repair failed for {SymbolCount} symbols", symbols.Length);
+                return ApiProblemDetails.Internal(context, "The gap repair could not be completed.");
+            }
+
+            if (!result.Success)
+            {
+                return ApiProblemDetails.Internal(
+                    context,
+                    string.IsNullOrWhiteSpace(result.Error) ? "The gap repair backfill did not succeed." : result.Error);
+            }
+
+            var details = symbols
+                .Select(s => DescribeRepairOutcome(s, result))
+                .ToArray();
+            var repaired = details.Count(d => d.Repaired);
+            var alreadyCovered = details.Count(d => d.AlreadyCovered);
+
+            return Results.Json(new GapRepairResponseBody(
+                Scope: BarBackfillScope,
+                DryRun: false,
+                Provider: result.Provider,
+                GapsAttempted: symbols.Length,
+                GapsRepaired: repaired,
+                GapsFailed: symbols.Length - repaired - alreadyCovered,
+                RecordsRecovered: result.BarsWritten,
+                Details: details,
+                Timestamp: DateTimeOffset.UtcNow), jsonOptions);
         })
         .WithName("RepairAnalyticsGaps")
+        .WithDescription("Backfills daily price bars for the requested symbols and window. Does not recover missing trades or quotes.")
         .RequirePermission(UserPermission.TriggerBackfill)
         .Produces(200)
+        .ProducesValidationProblem()
+        .ProducesProblem(StatusCodes.Status409Conflict)
+        .ProducesProblem(StatusCodes.Status500InternalServerError)
+        .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
+        .ProducesProblem(StatusCodes.Status504GatewayTimeout)
         .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy);
 
         // Provider comparison
@@ -159,5 +261,87 @@ public static class AnalyticsEndpoints
         .Produces(200);
     }
 
-    private sealed record GapRepairRequest(string? Symbol, string? Provider, DateOnly? From, DateOnly? To);
+    /// <summary>
+    /// A run-level success does not prove repair: a provider can return zero or partial bars
+    /// without throwing. Only a per-symbol Pass signal with bars written counts as repaired.
+    /// </summary>
+    internal static GapRepairDetailBody DescribeRepairOutcome(string symbol, BackfillResult result)
+    {
+        var signal = result.SymbolValidationSignals?
+            .FirstOrDefault(v => string.Equals(v.Symbol, symbol, StringComparison.OrdinalIgnoreCase));
+        var skipped = result.SkippedSymbols.Contains(symbol, StringComparer.OrdinalIgnoreCase)
+            || signal is { Status: "Pass", CheckpointBarsWritten: not null };
+
+        if (skipped)
+        {
+            return new GapRepairDetailBody(symbol, result.From, result.To, Repaired: false, RecordsRecovered: 0,
+                result.Provider, signal?.Reason ?? "Skipped: stored data already covers this range.")
+            { AlreadyCovered = true };
+        }
+
+        if (signal is null)
+        {
+            return new GapRepairDetailBody(symbol, result.From, result.To, Repaired: false, RecordsRecovered: 0,
+                result.Provider, "The backfill reported no result for this symbol.");
+        }
+
+        var repaired = signal.Status == "Pass" && signal.BarsWritten > 0;
+        return new GapRepairDetailBody(
+            symbol,
+            signal.EffectiveFrom ?? result.From,
+            signal.EffectiveTo ?? result.To,
+            repaired,
+            (int)Math.Min(signal.BarsWritten, int.MaxValue),
+            result.Provider,
+            repaired ? null : signal.Reason ?? $"Backfill returned {signal.Status} with no bars written.");
+    }
+
+    private static string[] NormalizeRepairSymbols(GapRepairRequest? req)
+    {
+        if (req is null)
+            return [];
+
+        return (req.Symbols ?? [])
+            .Append(req.Symbol)
+            .Where(s => !string.IsNullOrWhiteSpace(s))
+            .Select(s => s!.Trim().ToUpperInvariant())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+    }
+
+    internal sealed record GapRepairRequest(
+        string? Symbol,
+        string[]? Symbols,
+        string? Provider,
+        DateOnly? From,
+        DateOnly? To,
+        bool? UseAlternativeProviders = null,
+        bool DryRun = false);
+
+    /// <summary>What a gap repair writes: daily price bars, never trades or quotes.</summary>
+    internal const string BarBackfillScope = "DailyBars";
+
+    private sealed record GapRepairResponseBody(
+        string Scope,
+        bool DryRun,
+        string Provider,
+        int GapsAttempted,
+        int GapsRepaired,
+        int GapsFailed,
+        long RecordsRecovered,
+        GapRepairDetailBody[] Details,
+        DateTimeOffset Timestamp);
+
+    internal sealed record GapRepairDetailBody(
+        string Symbol,
+        DateOnly? GapStart,
+        DateOnly? GapEnd,
+        bool Repaired,
+        int RecordsRecovered,
+        string? SourceProvider,
+        string? Error)
+    {
+        [System.Text.Json.Serialization.JsonIgnore]
+        public bool AlreadyCovered { get; init; }
+    }
 }
