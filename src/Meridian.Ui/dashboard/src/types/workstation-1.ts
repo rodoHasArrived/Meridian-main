@@ -1101,6 +1101,11 @@ export interface RiskRuleConfigUpdateRequest {
    * the collar never fires.
    */
   priceCollarPercent?: number | null;
+  /**
+   * DrawdownCircuitBreaker only: clears the persisted equity high-water mark so drawdown is measured
+   * from the current book. Requires `reason`; the reset is audited.
+   */
+  resetDrawdownHighWaterMark?: boolean | null;
 }
 
 /**
