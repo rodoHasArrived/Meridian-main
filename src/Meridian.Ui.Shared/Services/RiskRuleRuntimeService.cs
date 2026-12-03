@@ -101,7 +101,12 @@ public sealed record RiskRuleConfigUpdateRequest(
     decimal? EscalateOrderNotional = null,
     decimal? MaxOrderQuantity = null,
     decimal? MaxPriceDeviationPercent = null,
-    decimal? PriceCollarPercent = null);
+    decimal? PriceCollarPercent = null,
+    /// <summary>
+    /// DrawdownCircuitBreaker only: clears the persisted equity high-water mark so drawdown is
+    /// measured from the current book. Requires a <see cref="Reason"/>; audited.
+    /// </summary>
+    bool? ResetDrawdownHighWaterMark = null);
 
 /// <summary>
 /// Single source of truth for operator-managed risk guardrail thresholds: it powers the read-only
@@ -143,6 +148,23 @@ public sealed class RiskRuleRuntimeService
     // other's band.
     private decimal? _priceCollarPercent;
 
+    // Drawdown high-water mark, held as the peak cumulative P&L (not peak equity) so deposits
+    // and withdrawals move the capital baseline without moving the peak. Never below zero: the
+    // starting capital is always a peak, so drawdown from peak is never smaller than the loss
+    // since inception. Persisted beside the threshold snapshot so a restart cannot forget it.
+    private decimal _peakCumulativePnl;
+    private decimal? _highWaterMarkBaseline;
+    private DateTimeOffset? _highWaterMarkObservedAt;
+    private bool _highWaterMarkNotDurable;
+
+    // Serializes high-water-mark file writes. Each writer re-reads the live peak inside this
+    // lock, so a slower writer can never persist an older (lower) peak over a newer one, and a
+    // reset cannot be overwritten by an observation that read the peak before it.
+    private readonly Lock _highWaterMarkWriteGate = new();
+
+    /// <summary>Relative capital-baseline move beyond which the dashboard warns the peak may belong to a previous book.</summary>
+    private const decimal BaselineChangeWarningFraction = 0.005m;
+
     public RiskRuleRuntimeService(
         IServiceProvider services,
         ILogger<RiskRuleRuntimeService> logger,
@@ -155,7 +177,32 @@ public sealed class RiskRuleRuntimeService
         {
             SeedFirstRunDefaults();
         }
+
+        LoadHighWaterMark();
     }
+
+    /// <summary>
+    /// Persisted drawdown high-water mark, stored beside the threshold snapshot and named after
+    /// it (<c>risk-rules.json</c> → <c>risk-rules.drawdown-hwm.json</c>) so two snapshots sharing a
+    /// directory never share a peak. Kept in its own file because it moves with the book, not
+    /// with operator configuration.
+    /// </summary>
+    private string HighWaterMarkPath
+    {
+        get
+        {
+            var fullPath = Path.GetFullPath(_options.SnapshotPath);
+            return Path.Combine(
+                Path.GetDirectoryName(fullPath) ?? ".",
+                Path.GetFileNameWithoutExtension(fullPath) + ".drawdown-hwm.json");
+        }
+    }
+
+    /// <summary>
+    /// Peak cumulative P&amp;L the drawdown guardrail measures from. Zero until the book has
+    /// been observed above its starting capital.
+    /// </summary>
+    public decimal DrawdownPeakCumulativePnl { get { lock (_gate) { return _peakCumulativePnl; } } }
 
     /// <summary>
     /// Arms the portfolio-aware rails on a host that has never persisted an operator snapshot,
@@ -328,13 +375,14 @@ public sealed class RiskRuleRuntimeService
             return RiskValidationResult.Approved();
         }
 
-        var drawdownPercent = ComputeDrawdownPercent(portfolioValue, totalPnl);
+        var peakPnl = ObserveHighWaterMark(portfolioValue, totalPnl);
+        var drawdownPercent = ComputeDrawdownPercent(portfolioValue, totalPnl, peakPnl);
         var maxDrawdownPercent = GetMaxDrawdownPercent();
 
         if (drawdownPercent <= -maxDrawdownPercent)
         {
             var reason =
-                $"Drawdown circuit breaker: {drawdownPercent.ToString("F2", CultureInfo.InvariantCulture)}% breached max {maxDrawdownPercent.ToString("F2", CultureInfo.InvariantCulture)}%.";
+                $"Drawdown circuit breaker: {drawdownPercent.ToString("F2", CultureInfo.InvariantCulture)}% from peak breached max {maxDrawdownPercent.ToString("F2", CultureInfo.InvariantCulture)}%.";
             _logger.LogWarning("Pre-trade risk rejection (drawdown): {Reason}", reason);
             return RiskValidationResult.Rejected(reason);
         }
@@ -526,9 +574,26 @@ public sealed class RiskRuleRuntimeService
                 await UpdatePositionLimitConfigAsync(request, actor, ct).ConfigureAwait(false);
                 break;
             case "DrawdownCircuitBreaker":
+                var resetHighWaterMark = request.ResetDrawdownHighWaterMark == true;
+                if (resetHighWaterMark && string.IsNullOrWhiteSpace(request.Reason))
+                {
+                    throw new ArgumentOutOfRangeException(nameof(request.Reason), "A reason is required to reset the drawdown high-water mark.");
+                }
+
+                if (resetHighWaterMark && !request.MaxDrawdownPercent.HasValue)
+                {
+                    await ResetHighWaterMarkAsync(actor, request.Reason!.Trim(), ct).ConfigureAwait(false);
+                    break;
+                }
+
                 if (!request.MaxDrawdownPercent.HasValue || request.MaxDrawdownPercent.Value <= 0m)
                 {
                     throw new ArgumentOutOfRangeException(nameof(request.MaxDrawdownPercent), "MaxDrawdownPercent must be greater than zero.");
+                }
+
+                if (resetHighWaterMark)
+                {
+                    await ResetHighWaterMarkAsync(actor, request.Reason!.Trim(), ct).ConfigureAwait(false);
                 }
 
                 var maxDrawdownPercent = request.MaxDrawdownPercent.Value;
@@ -880,20 +945,47 @@ public sealed class RiskRuleRuntimeService
 
         var portfolioValue = portfolio?.PortfolioValue ?? 0m;
         var totalPnl = (portfolio?.RealisedPnl ?? 0m) + (portfolio?.UnrealisedPnl ?? 0m);
+        // The dashboard observes the peak too, so a book that rallies between orders still
+        // raises the high-water mark when an operator is watching.
+        var peakPnl = portfolio is null ? DrawdownPeakCumulativePnl : ObserveHighWaterMark(portfolioValue, totalPnl);
         // Same exhausted-book rule the enforced guardrail applies. Forcing 0% whenever value
         // is nonpositive would show Healthy on the dashboard while EvaluateDrawdownGuardrail
         // is rejecting every order for a greater-than-100% loss on the same portfolio.
-        var drawdownPercent = ComputeDrawdownPercent(portfolioValue, totalPnl);
+        var drawdownPercent = ComputeDrawdownPercent(portfolioValue, totalPnl, peakPnl);
+        var inceptionPercent = ComputeDrawdownPercent(portfolioValue, totalPnl, 0m);
+        var baseline = portfolioValue - totalPnl;
 
         var breached = drawdownPercent <= -maxDrawdownPercent;
         var state = breached
             ? "Constrained"
             : drawdownPercent <= -(maxDrawdownPercent / 2m) ? "Observe" : "Healthy";
         var summary = breached
-            ? $"Drawdown threshold breached at {drawdownPercent:F2}%."
+            ? $"Drawdown from peak breached threshold at {drawdownPercent:F2}%."
             : state == "Observe"
-                ? $"Drawdown is approaching threshold at {drawdownPercent:F2}%."
-                : "Drawdown remains inside configured threshold.";
+                ? $"Drawdown from peak is approaching threshold at {drawdownPercent:F2}%."
+                : "Drawdown from peak remains inside configured threshold.";
+        summary += string.Create(
+            CultureInfo.InvariantCulture,
+            $" Peak equity {baseline + peakPnl:F2}; P&L since inception {inceptionPercent:F2}%.");
+
+        decimal? storedBaseline;
+        bool notDurable;
+        lock (_gate)
+        {
+            storedBaseline = _highWaterMarkBaseline;
+            notDurable = _highWaterMarkNotDurable;
+        }
+
+        if (storedBaseline is > 0m && baseline > 0m
+            && Math.Abs(baseline - storedBaseline.Value) / storedBaseline.Value > BaselineChangeWarningFraction)
+        {
+            summary += " Capital baseline has changed since the peak was recorded; reset the high-water mark if the book was reset.";
+        }
+
+        if (notDurable)
+        {
+            summary += " Warning: the high-water mark could not be persisted and would not survive a restart.";
+        }
 
         var violations = FindViolations(
             auditEntries,
@@ -1549,21 +1641,220 @@ public sealed class RiskRuleRuntimeService
         DescribeViolations(FindViolationEntries(auditEntries, actionHint, textHint, asOf), textHint);
 
     /// <summary>
-    /// Drawdown as a percentage of the capital the P&amp;L was earned on, i.e. the starting
-    /// value (current value minus cumulative P&amp;L) — not the current value. Dividing by
+    /// Drawdown as a percentage of the peak equity the loss is measured from — the starting
+    /// value (current value minus cumulative P&amp;L) plus the peak P&amp;L — not the current value. Dividing by
     /// the already-reduced current value overstates the loss: a fall from 100k to 95.24k
     /// is a 4.76% drawdown, but measured against the current value it reads as 5.0% and
     /// would breach a 5% limit that has not actually been hit. That matters more now that
     /// this guardrail trips the global circuit breaker. Shared by the enforced rule and
     /// the dashboard status so the two can never disagree.
+    /// <para>
+    /// Measured from the high-water mark, not from inception: <paramref name="peakPnl"/> is the
+    /// highest cumulative P&amp;L observed (never below zero), so a book that rose 20% and then
+    /// fell 20% from that peak reads -20%, not the -4% it is down on its starting capital. With
+    /// a peak of zero this is exactly the loss since inception, and a higher peak only ever
+    /// deepens the reading, so the inception check is subsumed rather than dropped.
+    /// </para>
     /// </summary>
-    private static decimal ComputeDrawdownPercent(decimal portfolioValue, decimal totalPnl)
+    private static decimal ComputeDrawdownPercent(decimal portfolioValue, decimal totalPnl, decimal peakPnl)
     {
         var baseline = portfolioValue - totalPnl;
         // A baseline that never existed is genuinely unmeasurable and reads as 0%. A real
         // baseline that has been wiped out is the opposite of that: the ratio below carries
         // it past -100%, which is exactly what an exhausted book should report.
-        return baseline > 0m ? (totalPnl / baseline) * 100m : 0m;
+        if (baseline <= 0m)
+        {
+            return 0m;
+        }
+
+        var peak = Math.Max(peakPnl, 0m);
+        var peakEquity = baseline + peak;
+        return ((totalPnl - peak) / peakEquity) * 100m;
+    }
+
+    /// <summary>
+    /// Raises the persisted high-water mark when the book's cumulative P&amp;L exceeds it and
+    /// returns the peak to measure from. A failed write keeps the higher in-memory peak — the
+    /// stricter reading — and is reported on the dashboard instead of rejecting the order.
+    /// </summary>
+    private decimal ObserveHighWaterMark(decimal portfolioValue, decimal totalPnl)
+    {
+        var baseline = portfolioValue - totalPnl;
+        bool raised = false;
+        decimal peak;
+        lock (_gate)
+        {
+            if (totalPnl > _peakCumulativePnl && baseline > 0m)
+            {
+                _peakCumulativePnl = totalPnl;
+                _highWaterMarkBaseline = baseline;
+                _highWaterMarkObservedAt = DateTimeOffset.UtcNow;
+                raised = true;
+            }
+            else if (_highWaterMarkBaseline is null && baseline > 0m)
+            {
+                _highWaterMarkBaseline = baseline;
+            }
+
+            peak = _peakCumulativePnl;
+        }
+
+        if (raised)
+        {
+            PersistHighWaterMark();
+        }
+
+        return peak;
+    }
+
+    /// <summary>
+    /// Writes the live high-water mark. Reads the state inside the write gate so the file
+    /// always ends up holding the latest peak, whichever observation wrote last.
+    /// </summary>
+    private void PersistHighWaterMark()
+    {
+        lock (_highWaterMarkWriteGate)
+        {
+            DrawdownHighWaterMarkSnapshot snapshot;
+            lock (_gate)
+            {
+                snapshot = new DrawdownHighWaterMarkSnapshot(
+                    PeakCumulativePnl: _peakCumulativePnl,
+                    Baseline: _highWaterMarkBaseline ?? 0m,
+                    ObservedAt: _highWaterMarkObservedAt ?? DateTimeOffset.UtcNow);
+            }
+
+            try
+            {
+                var payload = JsonSerializer.Serialize(snapshot, RiskRuleRuntimeSnapshotJsonContext.Default.DrawdownHighWaterMarkSnapshot);
+                AtomicFileWriter.Write(HighWaterMarkPath, payload);
+                lock (_gate)
+                {
+                    _highWaterMarkNotDurable = false;
+                }
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                lock (_gate)
+                {
+                    _highWaterMarkNotDurable = true;
+                }
+
+                _logger.LogError(
+                    exception,
+                    "Drawdown high-water mark {PeakCumulativePnl} could not be persisted to {HighWaterMarkPath}; enforcing it in memory only.",
+                    snapshot.PeakCumulativePnl,
+                    HighWaterMarkPath);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Operator reset of the drawdown high-water mark, for a book that has genuinely been reset
+    /// or recapitalised. The new peak is the current cumulative P&amp;L floored at zero, so a
+    /// reset can never hide a loss on starting capital. Persisted before it is published, and
+    /// recorded in the execution audit trail when one is available.
+    /// </summary>
+    private async Task ResetHighWaterMarkAsync(string actor, string reason, CancellationToken ct)
+    {
+        var portfolio = Resolve<IPortfolioState>()
+            ?? throw new InvalidOperationException("Portfolio state is unavailable; the drawdown high-water mark cannot be reset.");
+        var totalPnl = portfolio.RealisedPnl + portfolio.UnrealisedPnl;
+        var baseline = portfolio.PortfolioValue - totalPnl;
+        var now = DateTimeOffset.UtcNow;
+
+        ct.ThrowIfCancellationRequested();
+        var newPeak = Math.Max(0m, totalPnl);
+        decimal previousPeak;
+        var snapshot = new DrawdownHighWaterMarkSnapshot(
+            PeakCumulativePnl: newPeak,
+            Baseline: baseline,
+            ObservedAt: now,
+            ResetAt: now,
+            ResetBy: actor,
+            ResetReason: reason);
+        var payload = JsonSerializer.Serialize(snapshot, RiskRuleRuntimeSnapshotJsonContext.Default.DrawdownHighWaterMarkSnapshot);
+
+        // Persist-then-publish under the same gate observations write through, so the reset is
+        // durable before enforcement uses it and no in-flight observation can overwrite it.
+        lock (_highWaterMarkWriteGate)
+        {
+            AtomicFileWriter.Write(HighWaterMarkPath, payload, ct);
+            lock (_gate)
+            {
+                previousPeak = _peakCumulativePnl;
+                _peakCumulativePnl = newPeak;
+                _highWaterMarkBaseline = baseline > 0m ? baseline : null;
+                _highWaterMarkObservedAt = now;
+                _highWaterMarkNotDurable = false;
+            }
+        }
+
+        _logger.LogWarning(
+            "Drawdown high-water mark reset by {Actor} from {PreviousPeak} to {NewPeak}: {Reason}",
+            actor,
+            previousPeak,
+            newPeak,
+            reason);
+
+        var auditTrail = Resolve<ExecutionAuditTrailService>();
+        if (auditTrail is not null)
+        {
+            await auditTrail.RecordAsync(new ExecutionAuditEntry(
+                AuditId: Guid.NewGuid().ToString("N"),
+                Category: "RiskControl",
+                Action: "DrawdownHighWaterMarkReset",
+                Outcome: "Applied",
+                OccurredAt: now,
+                Actor: actor,
+                Message: string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"Drawdown high-water mark reset from {previousPeak:F2} to {newPeak:F2} cumulative P&L."),
+                Reason: reason,
+                Scope: "DrawdownCircuitBreaker"), ct).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Hydrates the persisted high-water mark. A missing file means no peak has been recorded.
+    /// A file that exists but cannot be trusted fails closed, as the threshold snapshot does:
+    /// silently starting from zero would let a book deep in drawdown from its peak trade again.
+    /// </summary>
+    private void LoadHighWaterMark()
+    {
+        var path = HighWaterMarkPath;
+        try
+        {
+            if (!File.Exists(path))
+            {
+                return;
+            }
+
+            var snapshot = JsonSerializer.Deserialize(File.ReadAllText(path), RiskRuleRuntimeSnapshotJsonContext.Default.DrawdownHighWaterMarkSnapshot)
+                ?? throw new InvalidOperationException("The drawdown high-water mark file contains no state.");
+            if (snapshot.PeakCumulativePnl < 0m)
+            {
+                throw new InvalidOperationException("The drawdown high-water mark file carries a negative peak.");
+            }
+
+            lock (_gate)
+            {
+                _peakCumulativePnl = snapshot.PeakCumulativePnl;
+                _highWaterMarkBaseline = snapshot.Baseline > 0m ? snapshot.Baseline : null;
+                _highWaterMarkObservedAt = snapshot.ObservedAt;
+            }
+        }
+        catch (Exception exception)
+        {
+            _logger.LogCritical(
+                exception,
+                "Drawdown high-water mark at {HighWaterMarkPath} could not be read; refusing to start with an unknown drawdown peak.",
+                path);
+            throw new InvalidOperationException(
+                $"The drawdown high-water mark at '{path}' exists but could not be read. " +
+                "Refusing to continue with an unknown drawdown peak; restore or remove the file.",
+                exception);
+        }
     }
 
     private decimal GetMaxDrawdownPercent()
@@ -1853,7 +2144,20 @@ public sealed record RiskRuleRuntimeSnapshot(
     decimal? MaxPriceDeviationPercent = null,
     decimal? PriceCollarPercent = null);
 
+/// <summary>
+/// Persisted drawdown high-water mark: the peak cumulative P&amp;L the guardrail measures from,
+/// the capital baseline it was observed on, and the last operator reset, if any.
+/// </summary>
+public sealed record DrawdownHighWaterMarkSnapshot(
+    decimal PeakCumulativePnl,
+    decimal Baseline,
+    DateTimeOffset ObservedAt,
+    DateTimeOffset? ResetAt = null,
+    string? ResetBy = null,
+    string? ResetReason = null);
+
 [JsonSerializable(typeof(RiskRuleRuntimeSnapshot))]
+[JsonSerializable(typeof(DrawdownHighWaterMarkSnapshot))]
 internal sealed partial class RiskRuleRuntimeSnapshotJsonContext : JsonSerializerContext
 {
 }
