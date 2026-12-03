@@ -318,8 +318,7 @@ public sealed partial class RiskRuleRuntimeService
                 "Drawdown circuit breaker: portfolio state unavailable; drawdown cannot be measured.");
         }
 
-        var portfolioValue = portfolio.PortfolioValue;
-        var totalPnl = portfolio.RealisedPnl + portfolio.UnrealisedPnl;
+        var (portfolioValue, totalPnl) = ReadDrawdownInputs(portfolio);
         if (portfolioValue <= 0m)
         {
             // Nonpositive value with a loss behind it is not "nothing to measure" — it is
@@ -541,8 +540,18 @@ public sealed partial class RiskRuleRuntimeService
                     throw new ArgumentOutOfRangeException(nameof(request.Reason), "A reason is required to reset the drawdown high-water mark.");
                 }
 
-                if (resetHighWaterMark && !request.MaxDrawdownPercent.HasValue)
+                if (resetHighWaterMark)
                 {
+                    // Two durable writes cannot be made atomic here, and a reset that lands while a
+                    // tightened threshold fails would leave trading on the looser limit. Refuse
+                    // the combination; operators reset and retune in separate requests.
+                    if (request.MaxDrawdownPercent.HasValue)
+                    {
+                        throw new ArgumentOutOfRangeException(
+                            nameof(request.ResetDrawdownHighWaterMark),
+                            "Reset the drawdown high-water mark and change MaxDrawdownPercent in separate requests.");
+                    }
+
                     await ResetHighWaterMarkAsync(actor, request.Reason!.Trim(), ct).ConfigureAwait(false);
                     break;
                 }
@@ -550,11 +559,6 @@ public sealed partial class RiskRuleRuntimeService
                 if (!request.MaxDrawdownPercent.HasValue || request.MaxDrawdownPercent.Value <= 0m)
                 {
                     throw new ArgumentOutOfRangeException(nameof(request.MaxDrawdownPercent), "MaxDrawdownPercent must be greater than zero.");
-                }
-
-                if (resetHighWaterMark)
-                {
-                    await ResetHighWaterMarkAsync(actor, request.Reason!.Trim(), ct).ConfigureAwait(false);
                 }
 
                 var maxDrawdownPercent = request.MaxDrawdownPercent.Value;
@@ -904,8 +908,7 @@ public sealed partial class RiskRuleRuntimeService
         var portfolio = Resolve<IPortfolioState>();
         var maxDrawdownPercent = GetMaxDrawdownPercent();
 
-        var portfolioValue = portfolio?.PortfolioValue ?? 0m;
-        var totalPnl = (portfolio?.RealisedPnl ?? 0m) + (portfolio?.UnrealisedPnl ?? 0m);
+        var (portfolioValue, totalPnl) = portfolio is null ? (0m, 0m) : ReadDrawdownInputs(portfolio);
         // The dashboard observes the peak too, so a book that rallies between orders still
         // raises the high-water mark when an operator is watching.
         var peakPnl = portfolio is null ? DrawdownPeakCumulativePnl : ObserveHighWaterMark(portfolioValue, totalPnl);

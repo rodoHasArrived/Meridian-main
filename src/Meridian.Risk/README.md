@@ -20,6 +20,9 @@ startup closed. It is cleared only by an audited operator reset:
 `PUT /api/risk/rules/DrawdownCircuitBreaker/config` with `resetDrawdownHighWaterMark: true` and a
 `reason`. The peak advances when an order is evaluated or the risk dashboard is read; a background
 evaluation timer is a planned follow-up.
+A portfolio that marks itself `INonCumulativePnlPortfolioState` (the live brokerage projection,
+whose realised P&L is always zero) is measured on equity instead: P&L is equity minus a persisted
+equity anchor, so closing a winning position is not mistaken for a drawdown.
 
 `PositionLimitRule` optionally measures the limit against the filled position plus same-side working orders (via an `IOrderManager` accessor), excluding the order being amended. A pending amendment counts as its larger-quantity outcome (`IOrderManager.GetUnitReservingOrders`).
 

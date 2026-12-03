@@ -500,4 +500,86 @@ public sealed class EnforcedRiskValidatorCompositionTests
 
         act.Should().Throw<InvalidOperationException>().WithMessage("*high-water mark*");
     }
+
+    private static (IServiceProvider Services, MutableBook Book) ServicesWithBrokerageBook()
+    {
+        // The live brokerage projection reports realised P&L as zero and P&L only on open
+        // positions, so its reported P&L falls when a winning position is closed.
+        var book = new MutableBook();
+        var portfolio = Substitute.For<INonCumulativePnlPortfolioState>();
+        portfolio.PortfolioValue.Returns(_ => book.Value);
+        portfolio.RealisedPnl.Returns(0m);
+        portfolio.UnrealisedPnl.Returns(_ => book.UnrealisedPnl);
+        portfolio.Positions.Returns(new Dictionary<string, Meridian.Execution.Sdk.IPosition>(StringComparer.OrdinalIgnoreCase));
+
+        var services = Substitute.For<IServiceProvider>();
+        services.GetService(typeof(IPortfolioState)).Returns(portfolio);
+        return (services, book);
+    }
+
+    [Fact]
+    public void EvaluateDrawdownGuardrail_BrokerageClosingAWinner_IsNotADrawdown()
+    {
+        var (services, book) = ServicesWithBrokerageBook();
+        var runtime = CreateRuntimeIn(services, NewSnapshotDirectory());
+
+        book.Value = 100_000m;
+        runtime.EvaluateDrawdownGuardrail().IsApproved.Should().BeTrue("the first equity observed is the anchor");
+
+        book.Value = 120_000m;
+        book.UnrealisedPnl = 20_000m;
+        runtime.EvaluateDrawdownGuardrail().IsApproved.Should().BeTrue();
+
+        // Closing the winner keeps equity at 120k but drops open-position P&L to zero. Measured
+        // on that P&L it would read a 14.29% drawdown; measured on equity it is none.
+        book.UnrealisedPnl = 0m;
+        runtime.EvaluateDrawdownGuardrail().IsApproved.Should().BeTrue("equity has not fallen from its peak");
+
+        // A real fall in equity from the 120k peak still trips.
+        book.Value = 110_000m;
+        runtime.EvaluateDrawdownGuardrail().IsApproved.Should().BeFalse("120k to 110k is an 8.33% drawdown from peak equity");
+    }
+
+    [Fact]
+    public void EvaluateDrawdownGuardrail_BrokerageEquityAnchorSurvivesRestart()
+    {
+        var directory = NewSnapshotDirectory();
+        var (services, book) = ServicesWithBrokerageBook();
+        book.Value = 100_000m;
+        CreateRuntimeIn(services, directory).EvaluateDrawdownGuardrail().IsApproved.Should().BeTrue();
+
+        // Restarting with equity 6% below the persisted anchor must not re-anchor at 94k.
+        book.Value = 94_000m;
+        CreateRuntimeIn(services, directory).EvaluateDrawdownGuardrail().IsApproved.Should().BeFalse();
+    }
+
+    [Fact]
+    public void Constructor_WithIncompleteHighWaterMark_FailsClosed()
+    {
+        var directory = NewSnapshotDirectory();
+        Directory.CreateDirectory(directory);
+        File.WriteAllText(Path.Combine(directory, "risk-rules.drawdown-hwm.json"), "{}");
+
+        var act = () => CreateRuntimeIn(ServicesWithPortfolio(100_000m, 0m, 0m), directory);
+
+        act.Should().Throw<InvalidOperationException>().WithMessage("*high-water mark*");
+    }
+
+    [Fact]
+    public async Task UpdateConfigAsync_ResetCombinedWithThresholdChange_IsRefusedAndChangesNothing()
+    {
+        var book = new MutableBook();
+        book.Set(120_000m, 20_000m);
+        var runtime = CreateRuntimeIn(ServicesWithBook(book), NewSnapshotDirectory());
+        runtime.EvaluateDrawdownGuardrail();
+
+        var act = () => runtime.UpdateConfigAsync(
+            "DrawdownCircuitBreaker",
+            new RiskRuleConfigUpdateRequest(MaxDrawdownPercent: 3m, Reason: "retune", ResetDrawdownHighWaterMark: true),
+            actor: "risk-desk");
+
+        await act.Should().ThrowAsync<ArgumentOutOfRangeException>();
+        runtime.DrawdownPeakCumulativePnl.Should().Be(20_000m);
+        runtime.GetConfig("DrawdownCircuitBreaker")!.MaxDrawdownPercent.Should().Be(5m);
+    }
 }

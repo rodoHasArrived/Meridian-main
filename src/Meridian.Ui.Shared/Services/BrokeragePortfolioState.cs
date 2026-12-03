@@ -9,7 +9,7 @@ namespace Meridian.Ui.Shared.Services;
 /// risk rule. Retaining an observation here does not certify it as fresh or reconciled.
 /// </summary>
 public sealed class BrokeragePortfolioState(LiveBrokeragePortfolioSyncService synchronization)
-    : IPortfolioState, IPositionTracker
+    : INonCumulativePnlPortfolioState, IPositionTracker
 {
     /// <summary>The local account owning the single retained broker observation.</summary>
     public Guid? FundAccountId => Observation()?.FundAccountId;
@@ -22,6 +22,8 @@ public sealed class BrokeragePortfolioState(LiveBrokeragePortfolioSyncService sy
 
     // This projection does not maintain a separate session trade ledger. Realized P&L remains
     // with the existing accounting handoff; local fills must never mutate broker holdings.
+    // Because P&L here is open-position only, the type is marked INonCumulativePnlPortfolioState
+    // so drawdown is measured on equity rather than on this non-cumulative figure.
     public decimal RealisedPnl => 0m;
 
     public IReadOnlyDictionary<string, IPosition> Positions

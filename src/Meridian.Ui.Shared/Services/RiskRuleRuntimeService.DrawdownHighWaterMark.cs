@@ -54,6 +54,32 @@ public sealed partial class RiskRuleRuntimeService
     public decimal DrawdownPeakCumulativePnl { get { lock (_gate) { return _peakCumulativePnl; } } }
 
     /// <summary>
+    /// The value and cumulative P&amp;L the drawdown guardrail measures. For a portfolio whose
+    /// reported P&amp;L is not cumulative (<see cref="INonCumulativePnlPortfolioState"/>, e.g. the
+    /// live brokerage projection, whose realised P&amp;L is always zero), P&amp;L is instead equity
+    /// minus the persisted equity anchor, the first equity observed or the equity at the last reset.
+    /// Otherwise closing a profitable position would lower reported P&amp;L, fake a drawdown from
+    /// the peak, and halt trading with no loss of equity.
+    /// </summary>
+    private (decimal PortfolioValue, decimal TotalPnl) ReadDrawdownInputs(IPortfolioState portfolio)
+    {
+        var portfolioValue = portfolio.PortfolioValue;
+        if (portfolio is not INonCumulativePnlPortfolioState)
+        {
+            return (portfolioValue, portfolio.RealisedPnl + portfolio.UnrealisedPnl);
+        }
+
+        decimal? anchor;
+        lock (_gate)
+        {
+            anchor = _highWaterMarkBaseline;
+        }
+
+        // No anchor yet: this observation becomes it (ObserveHighWaterMark persists it).
+        return (portfolioValue, anchor is > 0m ? portfolioValue - anchor.Value : 0m);
+    }
+
+    /// <summary>
     /// Raises the persisted high-water mark when the book's cumulative P&amp;L exceeds it and
     /// returns the peak to measure from. A failed write keeps the higher in-memory peak — the
     /// stricter reading — and is reported on the dashboard instead of rejecting the order.
@@ -61,7 +87,7 @@ public sealed partial class RiskRuleRuntimeService
     private decimal ObserveHighWaterMark(decimal portfolioValue, decimal totalPnl)
     {
         var baseline = portfolioValue - totalPnl;
-        bool raised = false;
+        var changed = false;
         decimal peak;
         lock (_gate)
         {
@@ -70,17 +96,22 @@ public sealed partial class RiskRuleRuntimeService
                 _peakCumulativePnl = totalPnl;
                 _highWaterMarkBaseline = baseline;
                 _highWaterMarkObservedAt = DateTimeOffset.UtcNow;
-                raised = true;
+                changed = true;
             }
             else if (_highWaterMarkBaseline is null && baseline > 0m)
             {
+                // First observation: persist the baseline too. For an equity-basis portfolio it
+                // is the anchor P&L is measured from, and losing it on restart would re-anchor
+                // a book in drawdown at its reduced equity.
                 _highWaterMarkBaseline = baseline;
+                _highWaterMarkObservedAt = DateTimeOffset.UtcNow;
+                changed = true;
             }
 
             peak = _peakCumulativePnl;
         }
 
-        if (raised)
+        if (changed)
         {
             PersistHighWaterMark();
         }
@@ -140,7 +171,10 @@ public sealed partial class RiskRuleRuntimeService
     {
         var portfolio = Resolve<IPortfolioState>()
             ?? throw new InvalidOperationException("Portfolio state is unavailable; the drawdown high-water mark cannot be reset.");
-        var totalPnl = portfolio.RealisedPnl + portfolio.UnrealisedPnl;
+        // An equity-basis portfolio re-anchors at its current equity: P&L restarts at zero.
+        var totalPnl = portfolio is INonCumulativePnlPortfolioState
+            ? 0m
+            : portfolio.RealisedPnl + portfolio.UnrealisedPnl;
         var baseline = portfolio.PortfolioValue - totalPnl;
         var now = DateTimeOffset.UtcNow;
 
@@ -192,7 +226,10 @@ public sealed partial class RiskRuleRuntimeService
                     CultureInfo.InvariantCulture,
                     $"Drawdown high-water mark reset from {previousPeak:F2} to {newPeak:F2} cumulative P&L."),
                 Reason: reason,
-                Scope: "DrawdownCircuitBreaker"), ct).ConfigureAwait(false);
+                Scope: "DrawdownCircuitBreaker"),
+                // The reset is already durable and enforced; an aborted request must not leave
+                // it applied without its audit record.
+                CancellationToken.None).ConfigureAwait(false);
         }
     }
 
@@ -216,6 +253,14 @@ public sealed partial class RiskRuleRuntimeService
             if (snapshot.PeakCumulativePnl < 0m)
             {
                 throw new InvalidOperationException("The drawdown high-water mark file carries a negative peak.");
+            }
+
+            // Every file this service writes carries an observation time. Its absence means the
+            // JSON is incomplete (e.g. "{}"), whose defaulted zero peak would silently clear the
+            // recorded one and let a book in drawdown trade after a restart.
+            if (snapshot.ObservedAt == default)
+            {
+                throw new InvalidOperationException("The drawdown high-water mark file is missing required fields.");
             }
 
             lock (_gate)
