@@ -117,8 +117,8 @@ public sealed class GapRepairResponse
 public sealed class GapRepairDetail
 {
     public string Symbol { get; set; } = string.Empty;
-    public DateTime GapStart { get; set; }
-    public DateTime GapEnd { get; set; }
+    public DateTime? GapStart { get; set; }
+    public DateTime? GapEnd { get; set; }
     public bool Repaired { get; set; }
     public int RecordsRecovered { get; set; }
     public string? SourceProvider { get; set; }

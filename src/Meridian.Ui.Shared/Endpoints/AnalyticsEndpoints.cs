@@ -121,25 +121,18 @@ public static class AnalyticsEndpoints
                     string.IsNullOrWhiteSpace(result.Error) ? "The gap repair backfill did not succeed." : result.Error);
             }
 
-            var skipped = new HashSet<string>(result.SkippedSymbols, StringComparer.OrdinalIgnoreCase);
             var details = symbols
-                .Select(s => new GapRepairDetailBody(
-                    s,
-                    result.From,
-                    result.To,
-                    Repaired: !skipped.Contains(s),
-                    RecordsRecovered: 0,
-                    SourceProvider: result.Provider,
-                    Error: skipped.Contains(s) ? "Skipped: stored data already covers this range." : null))
+                .Select(s => DescribeRepairOutcome(s, result))
                 .ToArray();
             var repaired = details.Count(d => d.Repaired);
+            var alreadyCovered = details.Count(d => d.AlreadyCovered);
 
             return Results.Json(new GapRepairResponseBody(
                 DryRun: false,
                 Provider: result.Provider,
                 GapsAttempted: symbols.Length,
                 GapsRepaired: repaired,
-                GapsFailed: symbols.Length - repaired,
+                GapsFailed: symbols.Length - repaired - alreadyCovered,
                 RecordsRecovered: result.BarsWritten,
                 Details: details,
                 Timestamp: DateTimeOffset.UtcNow), jsonOptions);
@@ -265,6 +258,41 @@ public static class AnalyticsEndpoints
         .Produces(200);
     }
 
+    /// <summary>
+    /// A run-level success does not prove repair: a provider can return zero or partial bars
+    /// without throwing. Only a per-symbol Pass signal with bars written counts as repaired.
+    /// </summary>
+    internal static GapRepairDetailBody DescribeRepairOutcome(string symbol, BackfillResult result)
+    {
+        var signal = result.SymbolValidationSignals?
+            .FirstOrDefault(v => string.Equals(v.Symbol, symbol, StringComparison.OrdinalIgnoreCase));
+        var skipped = result.SkippedSymbols.Contains(symbol, StringComparer.OrdinalIgnoreCase)
+            || signal is { Status: "Pass", CheckpointBarsWritten: not null };
+
+        if (skipped)
+        {
+            return new GapRepairDetailBody(symbol, result.From, result.To, Repaired: false, RecordsRecovered: 0,
+                result.Provider, signal?.Reason ?? "Skipped: stored data already covers this range.")
+            { AlreadyCovered = true };
+        }
+
+        if (signal is null)
+        {
+            return new GapRepairDetailBody(symbol, result.From, result.To, Repaired: false, RecordsRecovered: 0,
+                result.Provider, "The backfill reported no result for this symbol.");
+        }
+
+        var repaired = signal.Status == "Pass" && signal.BarsWritten > 0;
+        return new GapRepairDetailBody(
+            symbol,
+            signal.EffectiveFrom ?? result.From,
+            signal.EffectiveTo ?? result.To,
+            repaired,
+            (int)Math.Min(signal.BarsWritten, int.MaxValue),
+            result.Provider,
+            repaired ? null : signal.Reason ?? $"Backfill returned {signal.Status} with no bars written.");
+    }
+
     private static string[] NormalizeRepairSymbols(GapRepairRequest? req)
     {
         if (req is null)
@@ -297,12 +325,16 @@ public static class AnalyticsEndpoints
         GapRepairDetailBody[] Details,
         DateTimeOffset Timestamp);
 
-    private sealed record GapRepairDetailBody(
+    internal sealed record GapRepairDetailBody(
         string Symbol,
         DateOnly? GapStart,
         DateOnly? GapEnd,
         bool Repaired,
         int RecordsRecovered,
         string? SourceProvider,
-        string? Error);
+        string? Error)
+    {
+        [System.Text.Json.Serialization.JsonIgnore]
+        public bool AlreadyCovered { get; init; }
+    }
 }
