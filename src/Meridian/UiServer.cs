@@ -273,6 +273,7 @@ public sealed class UiServer : IAsyncDisposable
                         options.ChannelCapacity = tradeFillPostingOptions.ChannelCapacity;
                         options.DrainTimeout = tradeFillPostingOptions.DrainTimeout;
                         options.CancellationTimeout = tradeFillPostingOptions.CancellationTimeout;
+                        options.FailedPostingRetryInterval = tradeFillPostingOptions.FailedPostingRetryInterval;
                     });
                 if (useFileLedger)
                 {
@@ -289,6 +290,13 @@ public sealed class UiServer : IAsyncDisposable
                         sp.GetRequiredService<ILedgerJournalStore>().GetPeriodAsync,
                         sp.GetRequiredService<ILedgerJournalStore>().GetLedgerBookAsync));
                 }
+            }
+            else
+            {
+                // Off is a real operating state, not an absence: without this the readiness
+                // surfaces cannot tell "nothing to report" from "fills are not being booked".
+                builder.Services.AddSingleton<ITradeFillAccountingHandoffStatusSource>(
+                    DisabledTradeFillAccountingHandoffStatusSource.Instance);
             }
 
             builder.Services.AddSingleton(new StrategyDesignStoreOptions(Path.Combine(resolvedDataRoot, "strategies", "designer")));

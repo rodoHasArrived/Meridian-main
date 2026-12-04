@@ -5,7 +5,7 @@
   "stale_count": 0,
   "todo_count": 298,
   "health_score": 81,
-  "signal_digest": "sha256:f404a45d988cb3845f2a2d1b4520904d778461a7d1fdbd734b352d7ee0bb3fdb",
+  "signal_digest": "sha256:a82478b752c251a887d99f717f989ce0f8923c0b01d1c4fdad628f75b0508512",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -2799,6 +2799,13 @@
     },
     {
       "path": "docs/engineering/plans/intercompany-gaps-and-proposals-2026-11.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/engineering/plans/platform-review-follow-ups-2026-12.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",

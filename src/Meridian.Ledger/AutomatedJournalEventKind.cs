@@ -67,4 +67,10 @@ public enum AutomatedJournalEventKind
 
     /// <summary>Period distributable profit allocated from retained earnings to partners' capital through a tiered waterfall.</summary>
     PartnershipProfitAllocated,
+
+    /// <summary>
+    /// Withholding tax retained at source on a paid dividend: the accrued payable is cleared
+    /// against the receivable, so only the net amount is received in cash.
+    /// </summary>
+    DividendWithholdingSettled,
 }

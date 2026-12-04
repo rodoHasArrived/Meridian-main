@@ -1,7 +1,9 @@
 using Meridian.Identity.Auth;
 using System.Globalization;
 using System.Text.Json;
+using Meridian.Application.Accounting;
 using Meridian.Contracts.Api;
+using Meridian.Infrastructure.Adapters.Core;
 using Meridian.Contracts.Ledger;
 using Meridian.Contracts.Workstation;
 using Meridian.Ui.Shared.Services;
@@ -559,6 +561,56 @@ public static partial class LedgerEndpoints
         .Produces(StatusCodes.Status400BadRequest)
         .Produces(StatusCodes.Status403Forbidden)
         .ProducesProblem(StatusCodes.Status409Conflict)
+        .Produces(StatusCodes.Status501NotImplemented)
+        .RequireWorkstationTenantCompanyScope()
+        .RequireFundScopedWriteTenant()
+        .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy);
+
+        app.MapPost(UiApiRoutes.LedgerJournalAutomationValuationMarkCorrections, async (ValuationMarkCorrectionRequest request, HttpContext context) =>
+        {
+            if (!HasLedgerMutationPermission(context))
+            {
+                return EndpointHelpers.Forbidden();
+            }
+
+            // Composed per request from the same provider registry the valuation run prices from.
+            // Without a price source there is nothing to compare posted marks against, so the
+            // route reports itself unavailable instead of calling every mark "unavailable".
+            var corrections = context.RequestServices.GetService<ValuationMarkCorrectionService>();
+            if (corrections is null
+                && context.RequestServices.GetService<ProviderRegistry>() is { } providerRegistry
+                && context.RequestServices.GetService<IManualJournalEntryDraftStore>() is { } draftStore)
+            {
+                corrections = new ValuationMarkCorrectionService(
+                    draftStore,
+                    new RegisteredHistoricalCloseMarkPriceSource(providerRegistry),
+                    context.RequestServices.GetService<TimeProvider>());
+            }
+
+            if (corrections is null)
+            {
+                return ServiceUnavailable("Valuation mark correction checks require the historical provider registry and the manual journal draft store.");
+            }
+
+            try
+            {
+                var tenantContext = HttpContextWorkstationTenantContextAccessor.Resolve(context);
+                var report = await corrections.CheckAsync(request with
+                {
+                    TenantId = tenantContext.TenantId,
+                    CompanyId = tenantContext.CompanyId
+                }, context.RequestAborted).ConfigureAwait(false);
+                return Results.Json(report, jsonOptions);
+            }
+            catch (ArgumentException ex)
+            {
+                return Results.BadRequest(new { error = ex.Message });
+            }
+        })
+        .WithName("CheckLedgerJournalAutomationValuationMarkCorrections").RequireAnyPermission(UserPermission.AdminMaintenance, UserPermission.ManageDirectLending, UserPermission.ManageLedgerReports)
+        .Produces<ValuationMarkCorrectionReport>(StatusCodes.Status200OK)
+        .Produces(StatusCodes.Status400BadRequest)
+        .Produces(StatusCodes.Status403Forbidden)
         .Produces(StatusCodes.Status501NotImplemented)
         .RequireWorkstationTenantCompanyScope()
         .RequireFundScopedWriteTenant()

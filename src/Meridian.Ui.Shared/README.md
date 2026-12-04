@@ -1637,6 +1637,38 @@ returns the visit it replaced as `previousVisitAt`; reading records nothing. A s
 lowercase slug of at most 64 characters. Both routes require an authenticated session and only
 touch the caller's own records.
 
+## Valuation mark corrections
+
+`POST /api/ledger/journal-automation/valuation-mark-corrections` re-checks posted valuation marks
+against their source. `ValuationMarkCorrectionService` reads the `ValuationMarkEvidence` retained
+on posted (or close-locked) fair-value journals whose valuation date falls in the requested window
+(at most 366 days), re-resolves each mark through the same registered historical-close source the
+daily valuation run prices from, and reports the marks that no longer match: `PriceChanged` (price
+or observation date differs, with the difference), `SourceChanged` (same price and date, different
+source record) and `MarkUnavailable` (the source no longer returns an admissible close). Only the
+latest posted mark per position and valuation date is compared, so an already-posted re-mark
+supersedes the mark it corrected. The check is read-only: it drafts and posts nothing. A re-mark
+is produced by rerunning the governed daily valuation, which drafts a new journal because its
+input fingerprint changed. Nothing schedules this check or raises a work item from it yet.
+
+## Break adjusting journals
+
+`POST /api/workstation/reconciliation/break-queue/{breakId}/adjusting-journal` prepares the
+journal that corrects a break and ties the two together. `ReconciliationBreakAdjustmentService`
+saves a two-line adjusting draft through the manual journal workbench (amount defaults to the
+break's absolute variance; the caller names the debit and credit account paths, date, period and
+reason) and then links the break to it with an audited `LinkEvidence` casework command.
+The link runs both ways: the draft retains `ReconciliationBreakId` and a
+`reconciliation-break://{breakId}` evidence link, and the break retains a
+`manual-journal://{fundProfileId}/{journalEntryId}` evidence link. `ReconciliationBreakId` is
+server-retained like the other draft control facts: only governed preparation can state it, and a
+client resave cannot set, change or clear it. Preparation is idempotent per break and never
+approves, posts or resolves anything; the break must be open or in review and retain a fund
+profile and ledger book. While a linked adjustment is still Draft, NeedsFix, Submitted or Approved,
+the single-case resolve route and the casework Resolve and SignOff routes (single and bulk) refuse
+the break; a posted, rejected, reversed or rebooked adjustment does not block. The legacy
+`break-queue/bulk` route and the Operations Continuity break-resolve route are not yet guarded.
+
 ## Bulk break triage
 
 The break queue's bulk assign, route and resolve actions use
@@ -2671,7 +2703,14 @@ reported back to the caller. Two producers feed it: `CorporateActionDividendEven
 effective (non-cancelled, amendment-collapsed) Security Master dividend actions with an in-window
 ex-date into dividend-declared events priced by held quantity, and
 `FeeScheduleAccrualEventProducer` accrues management/performance fees using the same conventions
-as `PartnershipInvestorAccountingProjector`. `AutomatedJournalIntakeRunner` chains producer →
+as `PartnershipInvestorAccountingProjector`. The dividend run also settles on pay date:
+`DividendSettlementEventProducer` reads the workbench's posted `corp-act-dividend|…` accruals —
+never a recomputed entitlement — and, once the action's pay date is inside the window and not
+after the run's as-of, drafts `DividendReceived` (Dr Cash / Cr Dividend Receivable) for the booked
+amount. A posted withholding accrual is treated as retained at source: cash is drafted net and
+`DividendWithholdingSettled` clears the payable against the receivable. Unposted accruals are left
+alone; a cancelled or undated action, a pay date before the window, or a withholding accrual still
+awaiting posting is reported as a skip. `AutomatedJournalIntakeRunner` chains producer →
 intake and is exposed at `/api/ledger/journal-automation/dividend-intake` and
 `/api/ledger/journal-automation/fee-accrual-intake` (ledger-mutation permission, fund-scoped
 write tenant, mutation rate limit); the dividend lane returns a conflict when the Security Master

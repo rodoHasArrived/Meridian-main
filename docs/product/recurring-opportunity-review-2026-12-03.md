@@ -204,3 +204,86 @@ the browser. **Effort:** S per domain.
     have all landed
   - the conflict and delivery-system backlog stays closed
 - **Re-examined and found healthy:** pre-trade risk across the new Robinhood and strategy paths.
+
+## Addendum — second pass, same day (`origin/main` at `4f1f35ec`)
+
+A second scheduled run fired a few hours after this review merged (#3920). Four commits had landed
+since the `9110e65f` baseline. Re-ranking five recommendations that are hours old would manufacture
+novelty, so this addendum records only status changes, one correction, and one new finding from
+projects neither pass had examined.
+
+### Status changes since the first pass
+
+| Item | Change |
+| --- | --- |
+| R2 (no-op WPF "Repair gaps") | **Being fixed in open PR #3922.** The endpoint runs a bounded backfill through `BackfillCoordinator`, reports per-symbol outcomes, and the view model sends the gap scope. Nothing to add. |
+| R1, R3, R4 | **Picked up as a draft plan:** `docs/engineering/plans/platform-review-follow-ups-2026-12.md`, also in #3922. R1 and R4 match this review. For R3, see the scope note below. |
+| "Pre-trade risk healthy" (examined section) | **Partly corrected by #3921.** The first pass checked that every route goes through the validator. It did not check what each rule computes. The enforced drawdown guardrail measured loss since inception, not drawdown from peak, so a book up 20% and then down 20% read about −4% and passed a 5% limit. #3921 now measures from a persisted high-water mark. The routing conclusion still stands; "healthy" overstated rule semantics. This pass read `PositionLimitRule`, `GrossExposureRule` and `SymbolConcentrationRule` and found no similar defect: working orders are reserved, notional uses the touch price, and unmeasurable orders are refused. The library `DrawdownCircuitBreaker` (`src/Meridian.Risk/Rules/DrawdownCircuitBreaker.cs`) still uses the inception formula, but its remarks say no host composes it. |
+| Provider failover | #3923 now refuses failover for capability kinds with no explicit safety policy. This closes a latent risk the first pass did not raise. |
+
+### R3 scope note: the plan narrows it
+
+R3 asked for the four lifecycle axes, change-since-review and gate policies to move into the shared
+seam. Plan §2 in #3922 instead targets `ReportingRunStatusProjection` and the run-list and delivery
+shapes. Those are needed, but they are not the part WPF would have to re-implement. Materiality and
+certification already have C# counterparts (`ReportingReviewMateriality.cs`,
+`ReportingRunCertificationService.cs`). The two browser-only rule modules are:
+
+- `src/Meridian.Ui/dashboard/src/lib/reporting-lifecycle.ts` (427 lines)
+- `src/Meridian.Ui/dashboard/src/lib/report-change-since-review.ts` (278 lines)
+
+Neither has a C# equivalent. Before slice 3 (WPF consumes the contracts), add them to the plan or
+record that they are out of scope.
+
+### N1 — The cash ladder never sees holdings in a hosted deployment (new)
+
+**Evidence.**
+
+- `PortfolioCashLadderReadService` takes an optional `IPortfolioHoldingsSource`
+  (`src/Meridian.Ui.Shared/Services/PortfolioCashLadderReadService.cs:22,31`) and is registered
+  with `TryAddSingleton` (`WorkstationServiceCollectionExtensions.cs:357`).
+- No code registers an `IPortfolioHoldingsSource`. Without one, the ladder returns no positions and
+  the notice "No authoritative holdings source is registered" (`:220-225`).
+- The one implementation, `AccountBondHoldingsSource`
+  (`src/Meridian.PortfolioRecords/Accounts/AccountBondHoldingsSource.cs`), is registered only as
+  `IAccountBondHoldingsSource` (`BondWorkflowServiceRegistration.cs:41`). Its
+  `IPortfolioHoldingsSource` overload throws `NotSupportedException` because it needs an account
+  scope (`:20-22`).
+- The query already has `FundAccountId`. The service rejects account scope as "not yet applied"
+  because "the holdings source is not fund-account scoped" (`:86-94`).
+- Account-scoped bond holdings are in production use by bond performance, risk and income planning
+  (`src/Meridian.Instruments/FixedIncome/*`).
+
+**Why it matters.** The cash ladder is the delivered first slice of the wave-8 cash-ladder blueprint.
+The service, the account-scoped holdings and the account field on the query all exist, but they are
+not connected, so the browser screen shows an honest but empty ladder. This fits the
+activation-over-expansion doctrine: both halves are built and only the connection is missing.
+
+**Proposal.** When `fundAccountId` is set, have the ladder read held quantities from
+`IAccountBondHoldingsSource`. Keep the portfolio-wide path returning its notice until a portfolio
+holdings source exists. Add a test that a custodian-snapshot bond position appears in the ladder
+with its projection-run provenance. **Effort:** S–M. **Roadmap fit:** the wave-8 cash ladder; the
+persisted-run phases stay separate.
+
+### Smaller findings from the same sweep (not recommended on their own)
+
+The pass covered Documents, LifecycleSupervisor, PortfolioRecords, Entities, ReferenceData,
+Storage.Accounting and FSharp.Trading. All are wired into production code, and none contains a stub
+reachable from an endpoint or screen. Minor items:
+
+- `InMemoryFundStructureService` creates its own `FundStructurePolicyService` instead of using the
+  one from DI (`InMemoryFundStructureService.cs:87`). The Postgres service injects it.
+- `ISecurityReferenceTaxonomyCatalog` is never registered. Callers use the static `.Default`.
+- `PromotionReadiness.isTerminal` (`src/Meridian.FSharp.Trading/PromotionReadiness.fs:6`) is called
+  only from tests.
+
+### What is genuinely new in this addendum
+
+- **New:** N1, the cash ladder's unconnected holdings source.
+- **Correction:** the first pass judged risk healthy from routing alone. A rule-semantics defect
+  existed and was fixed the same day (#3921).
+- **Status changes:**
+  - R2 is being fixed in #3922.
+  - R1, R3 and R4 now have a draft plan, but its R3 scope leaves out the lifecycle axes.
+  - #3923 closed a latent failover risk.
+- **Unchanged and not repeated:** R1's priority, R4 and R5.
