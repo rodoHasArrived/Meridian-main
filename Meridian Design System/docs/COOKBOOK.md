@@ -132,6 +132,29 @@ Use the shell's `WorkspaceStatus` disclosure for affected-area recovery detail. 
 warnings for distinct problems, disable repeated retry while refreshing, and keep operating scope
 applicability explicit. These patterns add no new tokens or business-state vocabulary.
 
+### Financial investigation plots
+
+Add plots beside the existing record view and inspector. React owns selection and controls;
+lightweight SVG or HTML owns the geometry. Reuse surface, border, type and semantic-color tokens.
+These additions require no chart runtime and do not change the owning workflow's command authority.
+
+- Label the comparison, currency/unit, source date and any independent scales directly. Distinguish
+  provider observations, estimates, contractual dates, projections and provisional results.
+- Keep exact supplied amounts in the table or selected inspector. Convert to finite numbers only
+  for geometry; missing values are not zero and invalid dates are not assigned substitute dates.
+  Label display aggregations separately from authoritative balances or forecasts.
+- Use signs, a zero baseline, shapes and text as well as color. Disclose data omitted from a plot.
+  A chronological connector or legal relationship must not imply causality or economic ownership.
+- Provide Enter/Space selection, visible focus and an equivalent HTML selector or relation table
+  for overlapping marks. Essential values and warnings remain available without hover.
+- Keep dense plots and relation tables in local scroll regions. Inspect selection after a refresh
+  against the current source; clear it or show it unavailable when its record disappears.
+- Plot exploration never submits an order, changes a financial result, or promotes evidence state.
+  Existing evidence and command controls remain the route for investigation and governed action.
+
+Examples in the browser workstation include the options screening map, execution action trace,
+loan maturity concentration, bond exercise horizon, ownership relationships and tax-parcel map.
+
 ## 2 · Validated form
 
 **Goal:** an operator form that blocks submit until valid and states errors inline — new

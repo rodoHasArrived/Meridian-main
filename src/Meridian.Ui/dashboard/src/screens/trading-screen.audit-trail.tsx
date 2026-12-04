@@ -9,7 +9,7 @@ import { TableWorkbench } from "@/components/meridian/table-workbench";
  * is the operator surface for both.
  */
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ScrollText } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -25,6 +25,7 @@ import {
 } from "@/screens/trading-screen.audit-trail.view-model";
 import type { AuditTrailExplorerResult } from "@/types/execution-audit.types";
 import { ExecutionJourney } from "@/screens/execution-journey";
+import { ExecutionAuditTrace } from "@/screens/trading-screen.audit-trace";
 
 import { VALUE_STATE_LABELS } from "@/lib/format";
 const AUDIT_LIMIT = 50;
@@ -37,23 +38,35 @@ export function ExecutionAuditTrailPanel() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  const pendingRead = useRef<AbortController | null>(null);
+
   const refresh = useCallback(async () => {
+    pendingRead.current?.abort();
+    const controller = new AbortController();
+    pendingRead.current = controller;
     setLoading(true);
     setError(null);
+    setResult(null);
     try {
-      setResult(await searchExecutionAuditTrail({
+      const next = await searchExecutionAuditTrail({
         searchText: appliedSearch || undefined,
         limit: AUDIT_LIMIT
-      }));
+      }, { signal: controller.signal });
+      if (!controller.signal.aborted) setResult(next);
     } catch (reason) {
-      setResult(null);
-      setError(reason instanceof Error ? reason.message : "The audit trail could not be loaded.");
+      if (!controller.signal.aborted) {
+        setResult(null);
+        setError(reason instanceof Error ? reason.message : "The audit trail could not be loaded.");
+      }
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) setLoading(false);
     }
   }, [appliedSearch]);
 
-  useEffect(() => { void refresh(); }, [refresh]);
+  useEffect(() => {
+    void refresh();
+    return () => pendingRead.current?.abort();
+  }, [refresh]);
 
   const vm = buildAuditTrailPanelViewModel(result, AUDIT_LIMIT);
 
@@ -104,6 +117,8 @@ export function ExecutionAuditTrailPanel() {
             <span className="font-mono">{vm.asOfLabel}</span>
           </div>
         </form>
+
+        {result ? <details className="rounded-sm border border-border p-3"><summary className="cursor-pointer text-sm font-medium">Returned-event lane view</summary><div className="mt-3"><ExecutionAuditTrace result={result} /></div></details> : null}
 
         <TableWorkbench<(typeof vm.rows)[number]> maxVisibleRows={null}  workbenchId="trading-execution-audit" sourceKey={appliedSearch} sourceDescription="Authorized retained execution and Operations audit query; host execution retention limits apply. Actor, outcome, context and ledger status are retained."
  completePopulation={!loading && !error && Boolean(result) && !vm.truncated} rows={vm.rows} getRowId={(row)=>row.auditId} getRowAriaLabel={(row)=>row.ariaLabel}

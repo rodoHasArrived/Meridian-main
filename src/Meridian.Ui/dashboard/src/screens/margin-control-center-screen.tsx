@@ -11,7 +11,8 @@ import { Input } from "@/components/ui/input";
 import { PanelSurface } from "@/components/ui/panel-surface";
 import { certifyMarginSnapshot, getMarginControlCenter } from "@/lib/api";
 import type { MarginControlAccount, MarginControlCenter } from "@/types";
-import { MarginComparisonOverview, marginAccountAnchor, marginAccountKey } from "@/screens/margin-comparison-overview";
+import { MarginComparisonViews } from "@/screens/margin-control-center-screen.visualizations";
+import { marginAccountAnchor, marginAccountKey } from "@/screens/margin-comparison-overview";
 import { cn } from "@/lib/utils";
 import { usesTrackedCaps } from "@/design-system/label-case";
 
@@ -19,27 +20,29 @@ export function MarginControlCenterScreen() {
   const [data, setData] = useState<MarginControlCenter | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const loadGeneration = useRef(0);
+  const pendingRead = useRef<AbortController | null>(null);
 
-  const load = useCallback(async (signal?: AbortSignal) => {
-    const generation = ++loadGeneration.current;
+  const load = useCallback(async () => {
+    pendingRead.current?.abort();
+    const controller = new AbortController();
+    pendingRead.current = controller;
     setLoading(true);
     setError(null);
     try {
-      const next = await getMarginControlCenter({ signal });
-      if (!signal?.aborted && generation === loadGeneration.current) setData(next);
+      const response = await getMarginControlCenter({ signal: controller.signal });
+      if (!controller.signal.aborted && pendingRead.current === controller) setData(response);
     } catch (reason) {
-      if (!signal?.aborted && generation === loadGeneration.current) setError(reason instanceof Error ? reason.message : "Margin control data could not be loaded.");
+      if (!controller.signal.aborted && pendingRead.current === controller) {
+        setError(reason instanceof Error ? reason.message : "Margin control data could not be loaded.");
+      }
     } finally {
-      if (!signal?.aborted && generation === loadGeneration.current) setLoading(false);
+      if (!controller.signal.aborted && pendingRead.current === controller) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    const controller = new AbortController();
-    void load(controller.signal);
-    return () => controller.abort();
+    void load();
+    return () => pendingRead.current?.abort();
   }, [load]);
 
   return (
@@ -72,8 +75,7 @@ export function MarginControlCenterScreen() {
           <div className="rounded-[2px] border border-amber-300/70 bg-amber-50 p-3 text-xs leading-5 text-amber-950">
             {data.authorityNote} <span className="font-medium">Next:</span> {data.nextAction}
           </div>
-          <MarginComparisonOverview accounts={data.accounts} selectedId={selectedId} onSelect={(account) => {
-            setSelectedId(marginAccountKey(account));
+          <MarginComparisonViews accounts={data.accounts} refreshing={loading} onInspect={(account) => {
             const evidence = document.getElementById(marginAccountAnchor(account));
             evidence?.focus();
             evidence?.scrollIntoView?.({ block: "start", behavior: "auto" });
