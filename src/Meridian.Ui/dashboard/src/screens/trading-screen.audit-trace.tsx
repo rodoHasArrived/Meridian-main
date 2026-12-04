@@ -29,9 +29,9 @@ function relationLabel(left: AuditTrailTimelineEntry, right: AuditTrailTimelineE
 
 function eventColor(entry: AuditTrailTimelineEntry): string {
   const tone = auditOutcomeTone(entry.outcome);
-  return tone === "danger" ? "var(--chart-drawdown, #A8443C)"
-    : tone === "warning" ? "var(--chart-warning, #8A5C12)"
-      : "var(--chart-axis, #5E666F)";
+  return tone === "danger" ? "var(--chart-drawdown, #B54B42)"
+    : tone === "warning" ? "var(--chart-warning, #986717)"
+      : "var(--chart-axis, #606870)";
 }
 
 /** This is a view of returned records, not an inferred execution state machine. */
@@ -88,15 +88,15 @@ export function ExecutionAuditTrace({ result }: { result: AuditTrailExplorerResu
       {missingTimes ? <p className="mt-1 text-xs text-warning">{missingTimes} event(s) have no valid timestamp and appear after dated events.</p> : null}
       {events.length ? (
         <>
-          <div className="mt-3 overflow-x-auto rounded-[2px] border border-border/60" role="region" aria-label="Execution event lanes" tabIndex={0}>
+          <div className="mt-3 overflow-x-auto rounded-[2px] border border-border/60" role="region" aria-label="Execution events by object type" tabIndex={0}>
             <svg width={width} height={height} className="block" role="group" aria-label="Chronological execution events; select a marker to inspect the recorded event">
               {lanes.map((lane, index) => <g key={lane}>
                 <text x={10} y={70 + index * LANE_HEIGHT} fontSize={12} fill="currentColor">{formatEnumLabel(lane)}</text>
-                <line x1={LEFT} x2={width - 15} y1={66 + index * LANE_HEIGHT} y2={66 + index * LANE_HEIGHT} stroke="var(--chart-grid, #E4E3DE)" />
+                <line x1={LEFT} x2={width - 15} y1={66 + index * LANE_HEIGHT} y2={66 + index * LANE_HEIGHT} stroke="var(--chart-grid, #E2DED5)" />
               </g>)}
               {selected && relationshipsAvailable ? events.map((entry, index) => entry.auditId !== selected.auditId && relationLabel(selected, entry) ? (
                 <line key={`link-${entry.auditId}`} x1={x(selectedIndex)} y1={y(selected)} x2={x(index)} y2={y(entry)}
-                  stroke="var(--chart-axis, #5E666F)" strokeDasharray="4 4" strokeWidth={1.5} opacity={0.75} aria-hidden="true" />
+                  stroke="var(--chart-axis, #606870)" strokeDasharray="4 4" strokeWidth={1.5} opacity={0.75} aria-hidden="true" />
               ) : null) : null}
               {events.map((entry, index) => {
                 const isSelected = entry.auditId === selected?.auditId;

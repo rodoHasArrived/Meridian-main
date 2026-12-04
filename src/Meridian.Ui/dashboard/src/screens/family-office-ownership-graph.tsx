@@ -9,13 +9,13 @@ export function FamilyOfficeRelationshipTable({ graph, scopeKey = "" }: { graph:
   const highlighted = ownershipPathEdges(graph.selectedNodeId, graph.edges);
   const labels = new Map(graph.nodes.map((node) => [node.id, node.label]));
   const missing = graph.edges.filter((edge) => !labels.has(edge.fromId) || !labels.has(edge.toId));
-  const source = (edge: FamilyOfficeOwnershipEdge) => labels.get(edge.fromId) ?? `Unavailable node: ${edge.fromId}`;
-  const target = (edge: FamilyOfficeOwnershipEdge) => labels.get(edge.toId) ?? `Unavailable node: ${edge.toId}`;
+  const source = (edge: FamilyOfficeOwnershipEdge) => labels.get(edge.fromId) ?? "Source endpoint not returned";
+  const target = (edge: FamilyOfficeOwnershipEdge) => labels.get(edge.toId) ?? "Target endpoint not returned";
   const percent = (edge: FamilyOfficeOwnershipEdge) => edge.relationshipType === "Owns"
     ? edge.ownershipPercent == null || !Number.isFinite(edge.ownershipPercent) ? VALUE_STATE_LABELS.unavailable : `${edge.ownershipPercent}%`
     : "Not a legal ownership percentage";
   const columns: TableWorkbenchColumn<FamilyOfficeOwnershipEdge>[] = [
-    { id: "source-target", label: "Source → target", wrap: true, render: edge => <span>{source(edge)} → {target(edge)}<span className="mt-1 block text-muted-foreground">{edge.id}</span></span>, exportValue: edge => `${source(edge)} → ${target(edge)}`, sortValue: source },
+    { id: "source-target", label: "Source → target", wrap: true, render: edge => `${source(edge)} → ${target(edge)}`, exportValue: edge => `${source(edge)} → ${target(edge)}`, sortValue: source },
     { id: "relationship", label: "Relationship", render: edge => <span>{edge.relationshipType}{highlighted.has(edge.id) ? <Badge variant="outline" className="ml-2">Connected path</Badge> : null}</span>, exportValue: edge => edge.relationshipType, sortValue: edge => edge.relationshipType },
     { id: "percent", label: "Legal ownership", render: percent, exportValue: percent },
     { id: "from", label: "Effective from", render: edge => edge.effectiveFrom || VALUE_STATE_LABELS.unavailable, exportValue: edge => edge.effectiveFrom ?? "", sortValue: edge => edge.effectiveFrom ?? "" },
@@ -32,7 +32,7 @@ export function FamilyOfficeRelationshipTable({ graph, scopeKey = "" }: { graph:
     <TableWorkbench workbenchId="family-office-relationship-evidence" sourceKey={`${scopeKey}:${graph.asOfDate || "undated"}`}
       columns={columns} rows={graph.edges} getRowId={edge => edge.id}
       getRowClassName={edge => highlighted.has(edge.id) ? "bg-primary/5" : ""}
-      getSearchText={edge => `${source(edge)} ${target(edge)} ${edge.id} ${edge.relationshipType} ${edge.sourceDocumentId ?? ""} ${edge.notes ?? ""}`}
+      getSearchText={edge => `${source(edge)} ${target(edge)} ${edge.fromId} ${edge.toId} ${edge.id} ${edge.relationshipType} ${edge.sourceDocumentId ?? ""} ${edge.notes ?? ""}`}
       ariaLabel="Recorded ownership relationships" tableId="recorded-ownership-relationships"
       sourceDescription="Retained family-office relationships and asset associations"
       exportLabel="Export supplied relationships CSV" exportContext={{ "Ownership structure as of": graph.asOfDate || VALUE_STATE_LABELS.unavailable }}

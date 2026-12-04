@@ -75,6 +75,8 @@ describe("ExecutionAuditTrailPanel", () => {
     // An entry with no hash is reported as unchained, and an unattributed action as System.
     expect(within(table).getByText("Unchained")).toBeInTheDocument();
     expect(within(table).getByText("System")).toBeInTheDocument();
+    expect(screen.getByText("Related execution events", { selector: "summary" })).toBeInTheDocument();
+    expect(screen.queryByText(/Returned-event lane view/)).not.toBeInTheDocument();
     expect(searchExecutionAuditTrail).toHaveBeenCalledWith({ searchText: undefined, limit: 50 }, { signal: expect.any(AbortSignal) });
   });
 

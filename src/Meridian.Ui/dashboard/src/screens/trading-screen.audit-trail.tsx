@@ -118,7 +118,7 @@ export function ExecutionAuditTrailPanel() {
           </div>
         </form>
 
-        {result ? <details className="rounded-sm border border-border p-3"><summary className="cursor-pointer text-sm font-medium">Returned-event lane view</summary><div className="mt-3"><ExecutionAuditTrace result={result} /></div></details> : null}
+        {result ? <details className="rounded-sm border border-border p-3"><summary className="cursor-pointer text-sm font-medium">Related execution events</summary><div className="mt-3"><ExecutionAuditTrace result={result} /></div></details> : null}
 
         <TableWorkbench<(typeof vm.rows)[number]> maxVisibleRows={null}  workbenchId="trading-execution-audit" sourceKey={appliedSearch} sourceDescription="Authorized retained execution and Operations audit query; host execution retention limits apply. Actor, outcome, context and ledger status are retained."
  completePopulation={!loading && !error && Boolean(result) && !vm.truncated} rows={vm.rows} getRowId={(row)=>row.auditId} getRowAriaLabel={(row)=>row.ariaLabel}
