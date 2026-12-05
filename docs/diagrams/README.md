@@ -301,7 +301,7 @@ Shows the full strategy lifecycle management:
 
 Shows the order execution architecture:
 
-- **IOrderGateway** — SubmitAsync, CancelAsync, QueryAsync, GetPositionsAsync
+- **IOrderGateway** — read-only view: BrokerName, Mode, Capabilities, ValidateOrderAsync, StreamOrderUpdatesAsync (orders are placed and cancelled through `IOrderManager`)
 - **PaperTradingGateway** — Simulated fills: Market at notional, Limit if crossed, Stop variants; no partial fills in paper mode
 - **Order Types & TIF** — Market, Limit, StopMarket, StopLimit × Day, GTC, IOC, FOK
 - **Order State Machine** — Pending → Acknowledged → Filled/PartiallyFilled/Cancelled/Rejected
