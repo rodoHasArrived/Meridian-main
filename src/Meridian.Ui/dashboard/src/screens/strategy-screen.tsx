@@ -4,8 +4,7 @@ import { RunComparisonOverlayCharts, RunCompareTray } from "@/screens/strategy-s
 import { Histogram } from "@/components/charts";
 import { CompareToggle } from "@/components/charts/SelectionCompare";
 import { Sparkline } from "@/components/charts/Sparkline";
-import { normalizeFundAccountGuid } from "@/lib/fund-account-scope";
-import { RunReviewSourceList } from "./strategy-screen.review-sources";
+import { RunReviewSourceList, useRunReviewNavigation } from "./strategy-screen.review-sources";
 import { StrategyRunParityPanel } from "./strategy-screen.parity";
 import { StrategyVersionDiffPanel } from "./strategy-screen.version-diff";
 import { StrategyReplayProvenance } from "./strategy-screen.replay-provenance";
@@ -71,7 +70,7 @@ import {
   Sigma,
   Sparkles
 } from "lucide-react";
-import { useEffect, useMemo, useRef } from "react";
+import { useMemo, useRef } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { StrategyOverviewHub } from "./strategy-overview-hub";
 import { toSeverity } from "@/design-system/status-styles";
@@ -282,28 +281,8 @@ function StrategyScreenContent({ data, fundAccountId }: StrategyScreenProps) {
   const routeCopy = strategyRouteViewCopy[routeView];
   const showLab = routeView === "lab";
   const showRuns = routeView === "promotions";
-  const reviewQuery = new URLSearchParams(search);
-  const requestedRunId = reviewQuery.get("runId")?.trim() ?? "";
-  const recoveryAccount = normalizeFundAccountGuid(reviewQuery.get("brokerageEvidenceAccountId"));
-  const requestedEvidenceAccount = reviewQuery.get("recordScope") === "1" && reviewQuery.get("fundAccountId") === recoveryAccount
-    ? recoveryAccount : undefined;
   const plotToolTabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
-  const openedDeepLink = useRef<{ runId: string; accountId?: string } | null>(null);
-
-  useEffect(() => {
-    if (!showRuns || !requestedRunId) {
-      openedDeepLink.current = null;
-      return;
-    }
-
-    if ((openedDeepLink.current?.runId === requestedRunId && openedDeepLink.current.accountId === requestedEvidenceAccount) ||
-        !vm.runs.some((run) => run.id === requestedRunId)) {
-      return;
-    }
-
-    openedDeepLink.current = { runId: requestedRunId, accountId: requestedEvidenceAccount };
-    vm.openRunDetailById(requestedRunId, requestedEvidenceAccount);
-  }, [requestedRunId, requestedEvidenceAccount, showRuns, vm.openRunDetailById, vm.runs]);
+  useRunReviewNavigation(search, showRuns, vm.runs, vm.openRunDetailById);
   const selectedRunStrategyName = vm.runs.find((run) => run.id === vm.selectedRunDetail?.runId)?.strategyName ?? null;
 
   const runColumns = useMemo<TableWorkbenchColumn<StrategyRunTableRow>[]>(() => [

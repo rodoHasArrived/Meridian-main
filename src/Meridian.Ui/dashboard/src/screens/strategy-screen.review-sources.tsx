@@ -1,3 +1,5 @@
+import { useEffect, useRef } from "react";
+import { normalizeFundAccountGuid } from "@/lib/fund-account-scope";
 import { VALUE_STATE_LABELS } from "@/lib/format";
 import { UI_API_ROUTES } from "@/lib/ui-api-routes.generated";
 import {
@@ -7,7 +9,36 @@ import {
   workstationRunFillsEndpoint,
   workstationRunReviewPacketEndpoint
 } from "@/lib/workstation-endpoints";
-import type { StrategyRunReviewPacket } from "@/types";
+import type { StrategyRunRecord, StrategyRunReviewPacket } from "@/types";
+
+export function useRunReviewNavigation(
+  search: string,
+  showRuns: boolean,
+  runs: readonly StrategyRunRecord[],
+  openRunDetailById: (runId: string, evidenceAccountId?: string) => void
+) {
+  const reviewQuery = new URLSearchParams(search);
+  const requestedRunId = reviewQuery.get("runId")?.trim() ?? "";
+  const recoveryAccount = normalizeFundAccountGuid(reviewQuery.get("brokerageEvidenceAccountId"));
+  const requestedEvidenceAccount = reviewQuery.get("recordScope") === "1" && reviewQuery.get("fundAccountId") === recoveryAccount
+    ? recoveryAccount : undefined;
+  const openedDeepLink = useRef<{ runId: string; accountId?: string } | null>(null);
+
+  useEffect(() => {
+    if (!showRuns || !requestedRunId) {
+      openedDeepLink.current = null;
+      return;
+    }
+
+    if ((openedDeepLink.current?.runId === requestedRunId && openedDeepLink.current.accountId === requestedEvidenceAccount) ||
+        !runs.some((run) => run.id === requestedRunId)) {
+      return;
+    }
+
+    openedDeepLink.current = { runId: requestedRunId, accountId: requestedEvidenceAccount };
+    openRunDetailById(requestedRunId, requestedEvidenceAccount);
+  }, [requestedRunId, requestedEvidenceAccount, showRuns, openRunDetailById, runs]);
+}
 
 export function RunReviewSourceList({ packet }: { packet: StrategyRunReviewPacket }) {
   const accountId = packet.run.summary.fundAccountId;
