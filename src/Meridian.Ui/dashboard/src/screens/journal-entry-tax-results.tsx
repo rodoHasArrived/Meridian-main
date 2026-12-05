@@ -8,6 +8,7 @@ import { formatNumber, formatTimestamp } from "@/lib/format";
 import { formatTaxAmount as amount, formatTaxDecimal } from "@/lib/ledger-tax-results-format";
 import { getLedgerJournalEntryTaxResults, type LedgerTaxResultScope } from "@/lib/ledger-tax-results-api";
 import type { LedgerDisposalTaxResult, LedgerJournalTaxResults, LedgerDisposalTaxParcel } from "@/types/ledger-tax-results";
+import { TaxParcelMap } from "@/screens/tax-parcel-map";
 
 const characterLabels = { ShortTerm: "Short term", LongTerm: "Long term", Mixed: "Mixed parcels" };
 const stateLabels = { Settled: "Settled", Provisional: "Provisional", MissingEvidence: "Missing evidence" };
@@ -95,6 +96,10 @@ function DisposalResult({ disposal, currency }: { disposal: LedgerDisposalTaxRes
       {disposal.parcels.length > 0 ? (
         <div className="space-y-2">
           <TaxParcelComposition key={disposal.mutationBatchId} parcels={disposal.parcels} currency={currency} state={stateLabels[disposal.state]} disposal={disposal} />
+          <details className="rounded-sm border border-border p-3">
+            <summary className="cursor-pointer text-sm font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">Explore alternate parcel amount metrics</summary>
+            <div className="mt-3"><TaxParcelMap disposal={disposal} currency={currency} initialMetric="recognizedGainOrLoss" /></div>
+          </details>
           <h4 className="text-sm font-semibold">Relieved parcels</h4>
           {disposal.parcels.map((parcel, index) => (
             <ParcelResult key={`${parcel.lotId}-${index}`} parcel={parcel} currency={currency} />

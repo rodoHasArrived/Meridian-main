@@ -93,6 +93,7 @@ export function mapFamilyOfficeOverview(overview: FamilyOfficeOverview | null): 
       : [buildSyntheticRoot(overview, entities, privateAssets), ...entities],
     assetClassExposures: buildAssetClassExposures(overview),
     privateAssets,
+    consolidatedNetWorth: { amount: overview.balanceSheet.netWorth, currency: overview.balanceSheet.baseCurrency },
     commitments: overview.capitalCommitments.map<FamilyOfficeCommitmentSummary>((commitment) => ({
       commitmentId: commitment.commitmentId,
       entityId: commitment.entityId,
