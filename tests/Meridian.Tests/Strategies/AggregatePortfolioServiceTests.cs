@@ -102,6 +102,7 @@ public sealed class AggregatePortfolioServiceTests
 
     // ─── GetCrossStrategyExposure ────────────────────────────────────────────
 
+#pragma warning disable CS0618 // Verifies behavior retained during the service deprecation window.
     [Fact]
     public void GetCrossStrategyExposure_NoPositions_ReturnsZeroExposure()
     {
@@ -165,6 +166,7 @@ public sealed class AggregatePortfolioServiceTests
         pos.NetQuantity.Should().Be(15m);
         pos.GrossQuantity.Should().Be(25m);
     }
+#pragma warning restore CS0618
 
     // ─── Helpers ─────────────────────────────────────────────────────────────
 

@@ -46,10 +46,16 @@ public sealed partial class OrderManagementSystem
                     ?? retained.LastOrDefault(entry => attempts.Contains(entry.AttemptId) && entry.Kind == "Rejected")?.Detail
             };
 
-        if (_approvalReservations.FindParkedEscalationId(id) is { } escalationId &&
-            _escalationQueue?.TryGet(escalationId)?.Authority is { } parked &&
+        if (_approvalReservations.GetParkedOrder(id) is { Authority: { } parked } escalation &&
             ExecutionJournal.OriginalAuthority(parked).CorrelationId == recorded.CorrelationId)
-            return new OrderResult { Success = false, OrderId = id, RequiresApproval = true, EscalationId = escalationId };
+            return new OrderResult
+            {
+                Success = false,
+                OrderId = id,
+                RequiresApproval = true,
+                EscalationId = escalation.EscalationId,
+                OrderState = ProjectParkedOrder(escalation)
+            };
 
         return new OrderResult
         {
@@ -87,7 +93,8 @@ public sealed partial class OrderManagementSystem
     }
 
     internal bool IsClientOrderIdUnavailable(string id) => _recoveryJournal.IsDispatched(id)
-        || _orders.ContainsKey(id);
+        || _orders.ContainsKey(id)
+        || _approvalReservations.GetParkedOrder(id) is not null;
 
     private string JournalScope => _gateway is IBrokerageConnectionState connection
         ? connection.ScopeIdentity ?? throw new InvalidOperationException("Verified broker account/environment is required for journal retention.")

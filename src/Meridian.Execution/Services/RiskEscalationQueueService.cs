@@ -265,18 +265,19 @@ public sealed class RiskEscalationQueueService : IRiskEscalationQueue, IAsyncDis
     /// reservations a restarted host would otherwise lose while this durable queue keeps
     /// the escalations themselves.
     /// </summary>
-    public IReadOnlyList<RiskEscalationEntry> GetUnresolved() =>
-        _entries.Values
-            .Where(static entry => entry.Status is RiskEscalationStatus.PendingApproval or RiskEscalationStatus.Approved)
-            .OrderBy(static entry => entry.ParkedAt)
-            .ToArray();
+    public IReadOnlyList<RiskEscalationEntry> GetUnresolved()
+    {
+        lock (_resolveLock)
+            return _entries.Values.Where(IsUnresolved).OrderBy(static entry => entry.ParkedAt).ToArray();
+    }
 
     /// <summary>Returns entries awaiting approval, oldest first.</summary>
-    public IReadOnlyList<RiskEscalationEntry> GetPending() =>
-        _entries.Values
-            .Where(static entry => entry.Status == RiskEscalationStatus.PendingApproval)
-            .OrderBy(static entry => entry.ParkedAt)
-            .ToArray();
+    public IReadOnlyList<RiskEscalationEntry> GetPending()
+    {
+        lock (_resolveLock)
+            return _entries.Values.Where(static entry => entry.Status == RiskEscalationStatus.PendingApproval)
+                .OrderBy(static entry => entry.ParkedAt).ToArray();
+    }
 
     /// <summary>
     /// Returns recent entries newest first. Unresolved entries (pending or armed
@@ -286,7 +287,9 @@ public sealed class RiskEscalationQueueService : IRiskEscalationQueue, IAsyncDis
     /// </summary>
     public IReadOnlyList<RiskEscalationEntry> GetRecent(int take = 50)
     {
-        var snapshot = _entries.Values.ToArray();
+        RiskEscalationEntry[] snapshot;
+        lock (_resolveLock)
+            snapshot = _entries.Values.ToArray();
         var unresolved = snapshot
             .Where(static entry => entry.Status is RiskEscalationStatus.PendingApproval or RiskEscalationStatus.Approved)
             .ToArray();
@@ -303,8 +306,12 @@ public sealed class RiskEscalationQueueService : IRiskEscalationQueue, IAsyncDis
     }
 
     /// <summary>Returns the entry with <paramref name="escalationId"/>, or null.</summary>
-    public RiskEscalationEntry? TryGet(string escalationId) =>
-        _entries.TryGetValue(escalationId, out var entry) ? entry : null;
+    public RiskEscalationEntry? TryGet(string escalationId)
+    {
+        // Reservations must never observe a withdrawal or release that later rolls back.
+        lock (_resolveLock)
+            return _entries.GetValueOrDefault(escalationId);
+    }
 
     /// <summary>
     /// Stages the typed authority an order is being submitted under while its risk validation
@@ -545,43 +552,76 @@ public sealed class RiskEscalationQueueService : IRiskEscalationQueue, IAsyncDis
     /// </summary>
     public RiskEscalationEntry? Withdraw(string escalationId, string actor, string? reason)
     {
-        var withdrawn = Resolve(
-            escalationId,
-            RiskEscalationStatus.Denied,
-            actor,
-            reason,
-            allowApproved: true);
-        if (withdrawn is null)
+        ArgumentException.ThrowIfNullOrWhiteSpace(escalationId);
+        actor = string.IsNullOrWhiteSpace(actor) ? "operator" : actor.Trim();
+        lock (_resolveLock)
         {
-            return null;
-        }
-
-        // An order breaching two escalate-capable rules carries the first rule's granted
-        // token in the metadata of the second rule's parked request. Withdrawing only the
-        // entry named here would leave that earlier approval armed, so an operator could
-        // retry it and route the very order this denial promised was withdrawn.
-        foreach (var linkedId in ReadLinkedApprovalIds(withdrawn.Request))
-        {
-            if (string.Equals(linkedId, escalationId, StringComparison.OrdinalIgnoreCase))
+            if (!_entries.TryGetValue(escalationId, out var entry) || !IsUnresolved(entry))
             {
-                continue;
+                return null;
             }
 
-            // Log the resolved entry's own id, never the caller-supplied token: the metadata
-            // this list came from is client-controlled, and echoing it into the log would let
-            // a submitter forge log entries.
-            if (Resolve(linkedId, RiskEscalationStatus.Denied, actor, reason, allowApproved: true)
-                is { } linkedEntry)
-            {
-                _logger.LogInformation(
-                    "Governed approval {LinkedEscalationId} withdrawn with escalation {EscalationId} for the same order",
-                    linkedEntry.EscalationId,
-                    withdrawn.EscalationId);
-            }
-        }
+            var chain = FindWithdrawalChain(entry);
+            if (chain.Any(static candidate => candidate.ReleaseInFlight))
+                return null;
 
-        return withdrawn;
+            var resolvedAt = DateTimeOffset.UtcNow;
+            foreach (var original in chain)
+            {
+                _entries[original.EscalationId] = original with
+                {
+                    Status = RiskEscalationStatus.Denied,
+                    ResolvedBy = actor,
+                    ResolutionReason = reason,
+                    ResolvedAt = resolvedAt
+                };
+            }
+
+            if (!TryPersistSnapshotLocked())
+            {
+                foreach (var original in chain)
+                    _entries[original.EscalationId] = original;
+
+                throw new InvalidOperationException("The escalation withdrawal could not be durably persisted.");
+            }
+
+            foreach (var original in chain)
+                RecordResolution(_entries[original.EscalationId], actor);
+
+            return _entries[escalationId];
+        }
     }
+
+    private IReadOnlyList<RiskEscalationEntry> FindWithdrawalChain(RiskEscalationEntry entry)
+    {
+        var candidates = _entries.Values.Where(candidate => IsUnresolved(candidate)
+                && string.Equals(entry.Actor, candidate.Actor, StringComparison.OrdinalIgnoreCase)
+                && FingerprintMatches(entry.Request, candidate.Request))
+            .Select(candidate => (Entry: candidate, Links: ReadLinkedApprovalIds(candidate.Request)))
+            .ToArray();
+        var chain = new List<RiskEscalationEntry> { entry };
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { entry.EscalationId };
+
+        // Follow links in both directions so withdrawing an earlier approval also
+        // retires a later pending decision for the same immutable order.
+        for (var index = 0; index < chain.Count; index++)
+        {
+            var current = chain[index];
+            var currentLinks = ReadLinkedApprovalIds(current.Request);
+            foreach (var (candidate, links) in candidates)
+            {
+                if ((currentLinks.Contains(candidate.EscalationId, StringComparer.OrdinalIgnoreCase)
+                    || links.Contains(current.EscalationId, StringComparer.OrdinalIgnoreCase))
+                    && seen.Add(candidate.EscalationId))
+                    chain.Add(candidate);
+            }
+        }
+
+        return chain;
+    }
+
+    private static bool IsUnresolved(RiskEscalationEntry entry) =>
+        entry.Status is RiskEscalationStatus.PendingApproval or RiskEscalationStatus.Approved;
 
     /// <summary>Approval tokens the parked order already carried when it was parked.</summary>
     private static IReadOnlyList<string> ReadLinkedApprovalIds(OrderRequest request)
@@ -600,8 +640,7 @@ public sealed class RiskEscalationQueueService : IRiskEscalationQueue, IAsyncDis
         string escalationId,
         RiskEscalationStatus status,
         string actor,
-        string? reason,
-        bool allowApproved = false)
+        string? reason)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(escalationId);
         actor = string.IsNullOrWhiteSpace(actor) ? "operator" : actor.Trim();
@@ -613,9 +652,7 @@ public sealed class RiskEscalationQueueService : IRiskEscalationQueue, IAsyncDis
                 return null;
             }
 
-            var resolvable = entry.Status == RiskEscalationStatus.PendingApproval ||
-                (allowApproved && entry.Status == RiskEscalationStatus.Approved && !entry.ReleaseInFlight);
-            if (!resolvable)
+            if (entry.Status != RiskEscalationStatus.PendingApproval)
             {
                 return null;
             }
@@ -651,23 +688,27 @@ public sealed class RiskEscalationQueueService : IRiskEscalationQueue, IAsyncDis
                 PersistSnapshotLocked();
             }
 
-            var approved = status == RiskEscalationStatus.Approved;
-            _logger.LogInformation(
-                "Risk escalation {EscalationId} {Outcome} by {Actor}",
-                resolved.EscalationId,
-                approved ? "approved" : "denied",
-                LogSanitizer.Sanitize(actor));
-
-            RecordAudit(
-                action: approved ? "ParkedOrderApproved" : "ParkedOrderDenied",
-                outcome: approved ? "Approved" : "Denied",
-                entry: resolved,
-                message: approved
-                    ? $"Governed approval granted by {actor}."
-                    : $"Governed approval denied by {actor}.");
-
+            RecordResolution(resolved, actor);
             return resolved;
         }
+    }
+
+    private void RecordResolution(RiskEscalationEntry entry, string actor)
+    {
+        var approved = entry.Status == RiskEscalationStatus.Approved;
+        _logger.LogInformation(
+            "Risk escalation {EscalationId} {Outcome} by {Actor}",
+            entry.EscalationId,
+            approved ? "approved" : "denied",
+            LogSanitizer.Sanitize(actor));
+
+        RecordAudit(
+            action: approved ? "ParkedOrderApproved" : "ParkedOrderDenied",
+            outcome: approved ? "Approved" : "Denied",
+            entry: entry,
+            message: approved
+                ? $"Governed approval granted by {actor}."
+                : $"Governed approval denied by {actor}.");
     }
 
     /// <summary>

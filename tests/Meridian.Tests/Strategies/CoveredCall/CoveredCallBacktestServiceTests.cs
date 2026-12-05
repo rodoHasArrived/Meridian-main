@@ -3,6 +3,7 @@ using System.Text.Json;
 using FluentAssertions;
 using Meridian.Backtesting.Engine;
 using Meridian.Backtesting.Sdk.Strategies.OptionsOverwrite;
+using Meridian.Contracts.Domain.Enums;
 using Meridian.Contracts.Domain.Models;
 using Meridian.Contracts.Workstation;
 using Meridian.Core.Serialization;
@@ -12,6 +13,8 @@ using Meridian.Storage.Operations;
 using Meridian.Storage.Services;
 using Meridian.Strategies.Interfaces;
 using Meridian.Strategies.Models;
+using Meridian.Strategies.Promotions;
+using Meridian.Strategies.Services;
 using Meridian.Strategies.Storage;
 using Meridian.Ui.Shared.Contracts;
 using Meridian.Ui.Shared.Evidence;
@@ -424,7 +427,20 @@ public sealed class CoveredCallBacktestServiceTests
         var dataRoot = Path.Combine(scenarioRoot, "market-data");
         var historyRoot = Path.Combine(scenarioRoot, "operations");
         Directory.CreateDirectory(dataRoot);
-        WriteBarJsonl(dataRoot, "SPY", new DateOnly(2024, 1, 2), new DateOnly(2024, 1, 3), 475m);
+        var lastDay = new DateOnly(2024, 1, 5);
+        WriteBarJsonl(dataRoot, "SPY", new DateOnly(2024, 1, 2), lastDay, 475m);
+        var request = CreateRequest() with
+        {
+            To = lastDay,
+            InitialUnderlyingShares = 100,
+            OverwriteRatio = 1,
+            MinDte = 1,
+            ScoringMode = OverwriteScoringModeDto.Basic
+        };
+        var chainFactory = Substitute.For<ICoveredCallChainProviderFactory>();
+        chainFactory.CreateAsync("SPY", request.From, request.To, request.MaxDte!.Value,
+            Scope.TenantId, Arg.Any<CancellationToken>())
+            .Returns(ValueTask.FromResult<IOptionChainProvider>(new SingleCallChain(lastDay)));
 
         try
         {
@@ -434,12 +450,12 @@ public sealed class CoveredCallBacktestServiceTests
             CoveredCallRunResult retainedResult;
 
             using (var cache = new MemoryCache(new MemoryCacheOptions()))
-            await using (var service = CreateService(dataRoot, recordingStore, cache))
+            await using (var service = CreateService(dataRoot, recordingStore, cache, chainFactory: chainFactory))
             {
                 using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
                 await service.StartAsync(timeout.Token);
 
-                var handle = await service.StartAsync(CreateRequest(), Scope, timeout.Token);
+                var handle = await service.StartAsync(request, Scope, timeout.Token);
                 runId = handle.RunId;
                 var status = await WaitForTerminalAsync(service, runId, Scope, timeout.Token);
 
@@ -493,6 +509,32 @@ public sealed class CoveredCallBacktestServiceTests
             var foreignCompany = Scope with { CompanyId = "company-foreign" };
 
             rehydrated.Should().BeEquivalentTo(retainedResult);
+            retainedResult.Metrics.TotalOptionTrades.Should().BeGreaterThan(0);
+            retainedResult.Metrics.TotalOptionPnl.Should().NotBe(0m);
+            var result = (await restartedStore.GetRunByIdAsync(runId, restartTimeout.Token))!.Metrics!;
+            result.CoveredCallPerformance!.CompletedOptionTrades.Should().Be(retainedResult.Metrics.TotalOptionTrades);
+            result.Metrics.InitialCapital.Should().Be(request.InitialCash);
+            result.Metrics.FinalEquity.Should().Be(result.Snapshots[^1].TotalEquity + retainedResult.Metrics.TotalOptionPnl);
+            result.Metrics.SharpeRatio.Should().Be(retainedResult.Metrics.SharpeRatio);
+            result.Metrics.MaxDrawdownPercent.Should().Be((decimal)retainedResult.Metrics.MaxDrawdownPct);
+            result.Metrics.TotalReturn.Should().Be((result.Metrics.FinalEquity - request.InitialCash) / request.InitialCash);
+            double.IsNaN(result.Metrics.WinRate).Should().BeTrue();
+
+            var readService = new StrategyRunReadService(restartedStore, new PortfolioReadService(), new LedgerReadService());
+            var reviewScope = new StrategyRunReadScope(Scope.TenantId, Scope.CompanyId);
+            var curve = await readService.GetEquityCurveAsync(runId, reviewScope, restartTimeout.Token);
+            curve!.Points.Select(point => point.TotalEquity)
+                .Should().Equal(retainedResult.EquityCurve.Select(point => point.StrategyEquity));
+
+            var promotion = new PromotionService(restartedStore, new BacktestToLivePromoter(),
+                new JsonlPromotionRecordStore(Path.Combine(scenarioRoot, "promotion"),
+                    NullLogger<JsonlPromotionRecordStore>.Instance), NullLogger<PromotionService>.Instance);
+            var evaluation = await promotion.EvaluateAsync(runId, reviewScope, ct: restartTimeout.Token);
+            evaluation.Ready.Should().BeTrue();
+            evaluation.SharpeRatio.Should().Be(retainedResult.Metrics.SharpeRatio);
+            evaluation.MaxDrawdownPercent.Should().Be((decimal)retainedResult.Metrics.MaxDrawdownPct);
+            evaluation.TotalReturn.Should().Be(result.Metrics.TotalReturn);
+
             (await restartedService.GetResultAsync(runId, foreignTenant, restartTimeout.Token)).Should().BeNull();
             (await restartedService.GetResultAsync(runId, foreignCompany, restartTimeout.Token)).Should().BeNull();
             (await restartedService.ListRunsAsync(Scope, ct: restartTimeout.Token))
@@ -1004,6 +1046,15 @@ public sealed class CoveredCallBacktestServiceTests
             DateOnly asOf,
             CancellationToken ct = default) =>
             ValueTask.FromResult(new CoveredCallChainPreviewResult(0m, []));
+    }
+
+    private sealed class SingleCallChain(DateOnly expiry) : IOptionChainProvider
+    {
+        public IReadOnlyList<OptionCandidateInfo> GetCalls(string symbol, DateOnly date, decimal underlyingPrice) =>
+            date < expiry
+                ? [new(symbol, 500m, expiry, OptionStyle.American, 100, 5m, 5.05m,
+                    expiry.DayNumber - date.DayNumber, 2000, 500, 0.10, ImpliedVolatility: 0.20)]
+                : [];
     }
 
     private sealed class EmptyOptionChainProvider : IOptionChainProvider

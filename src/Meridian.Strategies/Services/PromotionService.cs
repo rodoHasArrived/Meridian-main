@@ -118,6 +118,13 @@ public sealed class PromotionService
             return PromotionEvaluationResult.NotReady(runId, "Run has no metrics available for evaluation.");
         }
 
+        if (run.RunType == RunType.Backtest && IsCoveredCallStrategy(run.StrategyId) &&
+            !HasCoveredCallPerformance(run.Metrics))
+        {
+            return PromotionEvaluationResult.NotReady(runId,
+                "Covered Call promotion requires retained option-inclusive performance with a modeled option outcome. Rerun the backtest with sufficient option data.");
+        }
+
         var effectiveCriteria = criteria ?? PromotionCriteria.Default;
         var metrics = run.Metrics.Metrics;
         var targetMode = run.RunType == RunType.Backtest ? RunType.Paper : RunType.Live;
@@ -1204,6 +1211,23 @@ public sealed class PromotionService
     private static bool IsCoveredCallStrategy(string strategyId) =>
         string.Equals(strategyId, "covered-call-overwrite", StringComparison.Ordinal) ||
         strategyId.StartsWith("covered-call-overwrite:", StringComparison.Ordinal);
+
+    private static bool HasCoveredCallPerformance(BacktestResult result)
+    {
+        if (result.CoveredCallPerformance is not
+            { CompletedOptionTrades: > 0, EquityCurve.Count: >= 2, HasAnnualizedRisk: true } performance)
+        {
+            return false;
+        }
+
+        var curve = performance.EquityCurve;
+        var metrics = result.Metrics;
+        var initial = metrics.InitialCapital;
+        return initial > 0m && initial == result.Request.InitialCash && metrics.FinalEquity == curve[^1].Equity &&
+            metrics.TotalReturn == (curve[^1].Equity - initial) / initial &&
+            double.IsFinite(metrics.SharpeRatio) && metrics.MaxDrawdownPercent >= 0m &&
+            curve.Zip(curve.Skip(1)).All(static pair => pair.First.Date < pair.Second.Date);
+    }
 
     private static string GetEvidenceRequirementKey(string evidenceReference)
     {

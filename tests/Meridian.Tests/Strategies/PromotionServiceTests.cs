@@ -887,7 +887,7 @@ public sealed class PromotionServiceTests
             {
                 LastLifecycleEvent = StrategyRunLifecycleEventType.Completed,
                 EndedAt = DateTimeOffset.UtcNow,
-                Metrics = BuildPassingResult(),
+                Metrics = BuildPassingCoveredCallResult(),
                 RetainedEvidenceReferences = CreateRetainedEvidenceReferences(RunType.Paper)
             },
             "tenant-a",
@@ -1085,7 +1085,7 @@ public sealed class PromotionServiceTests
             {
                 LastLifecycleEvent = StrategyRunLifecycleEventType.Completed,
                 EndedAt = DateTimeOffset.UtcNow,
-                Metrics = BuildPassingResult(),
+                Metrics = BuildPassingCoveredCallResult(),
                 RetainedEvidenceReferences = categorizedEvidence
                     .Select(static reference => reference[(reference.IndexOf(':') + 1)..])
                     .ToArray()
@@ -1131,7 +1131,7 @@ public sealed class PromotionServiceTests
             {
                 LastLifecycleEvent = StrategyRunLifecycleEventType.Completed,
                 EndedAt = DateTimeOffset.UtcNow,
-                Metrics = BuildPassingResult(),
+                Metrics = BuildPassingCoveredCallResult(),
                 RetainedEvidenceReferences = [malformedReference]
             },
             scope.TenantId,
@@ -1402,6 +1402,58 @@ public sealed class PromotionServiceTests
                 run.AuditReference,
                 run.FundProfileId);
         return run with { InputHashSha256 = hash };
+    }
+
+    [Theory]
+    [InlineData("legacy")]
+    [InlineData("no-trade")]
+    [InlineData("mismatched-equity")]
+    [InlineData("unavailable-risk")]
+    public async Task NewCoveredCallPromotion_RequiresRetainedComparableOptionEconomics(string coverageGap)
+    {
+        var service = BuildService(out var store);
+        var scope = new StrategyRunReadScope("tenant-a", "company-a");
+        var result = BuildPassingCoveredCallResult();
+        var performance = result.CoveredCallPerformance!;
+        result = coverageGap switch
+        {
+            "legacy" => result with { CoveredCallPerformance = null },
+            "no-trade" => result with { CoveredCallPerformance = performance with { CompletedOptionTrades = 0 } },
+            "mismatched-equity" => result with { Metrics = result.Metrics with { FinalEquity = 105_000m } },
+            "unavailable-risk" => result with { CoveredCallPerformance = performance with { HasAnnualizedRisk = false } },
+            _ => throw new ArgumentOutOfRangeException(nameof(coverageGap))
+        };
+        var run = WithScope(
+            StrategyRunEntry.Start("covered-call-overwrite:tenant-a", "Covered Call", RunType.Backtest)
+                .Complete(result) with
+            { RetainedEvidenceReferences = CreateRetainedEvidenceReferences(RunType.Paper) },
+            scope.TenantId, scope.CompanyId);
+        await store.RecordRunAsync(run);
+
+        var evaluation = await service.EvaluateAsync(run.RunId, scope);
+        evaluation.IsEligible.Should().BeFalse();
+        evaluation.Reason.Should().Contain("requires retained option-inclusive performance");
+
+        var decision = await service.ApproveAsync(new PromotionApprovalRequest(
+            run.RunId,
+            ApprovedBy: "operator-a",
+            ApprovalReason: "Scoped evidence reviewed.",
+            ApprovalChecklist: PromotionApprovalChecklist.CreateRequiredFor(RunType.Paper),
+            EvidenceReferences: CreateEvidenceReferences(RunType.Paper)), scope);
+        decision.Success.Should().BeFalse();
+        (await service.GetPromotionHistoryAsync(scope)).Should().BeEmpty();
+    }
+
+    private static BacktestResult BuildPassingCoveredCallResult()
+    {
+        var result = BuildPassingResult();
+        return result with
+        {
+            CoveredCallPerformance = new CoveredCallPerformance(
+                [new(result.Request.From, 98_000m), new(result.Request.To, result.Metrics.FinalEquity)],
+                CompletedOptionTrades: 1,
+                HasAnnualizedRisk: true)
+        };
     }
 
     private static BacktestResult BuildPassingResult()
