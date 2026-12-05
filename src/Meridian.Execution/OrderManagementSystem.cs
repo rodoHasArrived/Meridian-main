@@ -321,6 +321,12 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
         await _preTradeReservationGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
+            // Another submission can finish parking this id while this one awaits preflight.
+            // The durable approval must still reserve it before this request can enter risk.
+            if (IsReservedByLiveEscalation(orderId, request))
+                return await RejectDuplicateClientOrderIdAsync(orderId, safeRequest, actor, brokerName, runId,
+                    correlationId, ct, journalAttemptId).ConfigureAwait(false);
+
             var brokerageLimitRefusal = await EvaluateBrokerageAdmissionLimitsAsync(resolvedOrder, ct).ConfigureAwait(false);
             if (brokerageLimitRefusal is not null)
             {
@@ -366,7 +372,8 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
                             riskResult,
                             sessionId,
                             ct,
-                            RetainedAuthority(prepared)).ConfigureAwait(false);
+                            journalAttemptId,
+                            prepared.Authority).ConfigureAwait(false);
                     }
 
                     return await RejectOrderAsync(
@@ -978,7 +985,11 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
     /// <inheritdoc />
     public OrderState? GetOrder(string orderId)
     {
-        return _orders.TryGetValue(orderId, out var state) ? state : null;
+        _orders.TryGetValue(orderId, out var state);
+        if (state is not null && !OrderStatusFacts.IsTerminal(state.Status))
+            return state;
+
+        return _approvalReservations.GetParkedOrder(orderId) is { } parked ? ProjectParkedOrder(parked) : state;
     }
 
     /// <inheritdoc />

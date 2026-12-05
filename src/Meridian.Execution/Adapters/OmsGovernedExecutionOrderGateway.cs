@@ -1,9 +1,11 @@
+using System.Collections.Frozen;
 using System.Runtime.CompilerServices;
 using Meridian.Execution.Interfaces;
 using Meridian.Execution.Models;
 using Meridian.Execution.Sdk;
 using GatewayMode = Meridian.Execution.Models.ExecutionMode;
 using GatewayOrderStatus = Meridian.Execution.Models.OrderStatus;
+using PaperExecutionGateway = Meridian.Execution.PaperTradingGateway;
 using SdkOrderStatus = Meridian.Execution.Sdk.OrderStatus;
 
 namespace Meridian.Execution.Adapters;
@@ -22,8 +24,6 @@ namespace Meridian.Execution.Adapters;
 /// </remarks>
 public sealed class OmsGovernedExecutionOrderGateway : IOrderGateway
 {
-    private const string ObserverSubscriberName = "order-gateway-observer";
-
     private readonly IExecutionGateway _inner;
     private readonly Func<IOrderManager?>? _orderManagerAccessor;
 
@@ -54,15 +54,21 @@ public sealed class OmsGovernedExecutionOrderGateway : IOrderGateway
         }
         : GatewayMode.Paper;
 
-    public OrderGatewayCapabilities Capabilities { get; } = new(
-        Enum.GetValues<OrderType>().ToHashSet(),
-        Enum.GetValues<TimeInForce>().ToHashSet(),
-        Enum.GetValues<GatewayMode>().ToHashSet(),
+    public OrderGatewayCapabilities Capabilities =>
+        _inner is PaperExecutionGateway paper ? paper.Capabilities : FallbackCapabilities;
+
+    private static OrderGatewayCapabilities FallbackCapabilities { get; } = new(
+        Enum.GetValues<OrderType>().ToFrozenSet(),
+        Enum.GetValues<TimeInForce>().ToFrozenSet(),
+        Enum.GetValues<GatewayMode>().ToFrozenSet(),
         SupportsOrderModification: true,
         SupportsPartialFills: true);
 
     public Task<OrderValidationResult> ValidateOrderAsync(OrderRequest request, CancellationToken ct = default)
     {
+        if (_inner is PaperExecutionGateway paper)
+            return paper.ValidateOrderAsync(request, ct);
+
         ArgumentNullException.ThrowIfNull(request);
         ct.ThrowIfCancellationRequested();
         if (request.Quantity <= 0m)

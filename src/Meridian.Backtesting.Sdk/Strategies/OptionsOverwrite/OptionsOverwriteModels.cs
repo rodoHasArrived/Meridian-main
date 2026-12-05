@@ -249,5 +249,9 @@ public sealed record OptionsOverwriteMetrics(
     double AnnualizedTurnover,
 
     // ---- Portfolio equity curve ----
-    IReadOnlyList<(DateOnly Date, decimal StrategyEquity, decimal UnderlyingEquity)> EquityCurve
-);
+    IReadOnlyList<(DateOnly Date, decimal StrategyEquity, decimal UnderlyingEquity)> EquityCurve)
+{
+    public decimal MaxDrawdown { get; init; }
+    public int MaxDrawdownRecoveryDays { get; init; }
+    public bool HasAnnualizedRisk { get; init; } = true;
+}

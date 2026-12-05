@@ -484,40 +484,42 @@ public sealed partial class OrderManagementSystem
         List<KillSwitchSweepFailure>? failures = null;
         foreach (var parkedOrderId in parkedOrderIds)
         {
-            _orders.TryGetValue(parkedOrderId, out var parkedState);
-            await ObserveTrackedCancellationAsync(incident, parkedOrderId, parkedState, attempted: false,
+            if (_approvalReservations.GetParkedOrder(parkedOrderId) is not { } parked)
+                continue;
+
+            var parkedState = ProjectParkedOrder(parked);
+            await ObserveTrackedCancellationAsync(incident, parkedState.OrderId, parkedState, attempted: false,
                 detail: "Withdrawal of the parked escalation has not completed.").ConfigureAwait(false);
-            OrderResult? withdrawn;
+            OrderResult withdrawn;
             try
             {
-                withdrawn = await TryCancelParkedOrderAsync(parkedOrderId, ct, authority, incident.IncidentId).ConfigureAwait(false);
+                withdrawn = await CancelParkedOrderAsync(parked, ct, authority, incident.IncidentId).ConfigureAwait(false);
             }
             catch (Exception exception)
             {
                 (failures ??= []).Add(new KillSwitchSweepFailure(
-                    parkedOrderId,
-                    _orders.TryGetValue(parkedOrderId, out var faulted) ? faulted.Symbol : null,
+                    parkedState.OrderId,
+                    parkedState.Symbol,
                     $"The governed escalation could not be withdrawn: {exception.Message}"));
-                await ObserveTrackedCancellationAsync(incident, parkedOrderId, parkedState, attempted: true,
+                await ObserveTrackedCancellationAsync(incident, parkedState.OrderId, parkedState, attempted: true,
                     uncertain: true, detail: failures[^1].Reason).ConfigureAwait(false);
                 continue;
             }
 
-            await ObserveTrackedCancellationAsync(incident, parkedOrderId, parkedState, attempted: true,
-                detail: withdrawn?.ErrorMessage, withdrawn: withdrawn?.Success == true,
-                uncertain: withdrawn?.Success != true).ConfigureAwait(false);
+            await ObserveTrackedCancellationAsync(incident, parkedState.OrderId, parkedState, attempted: true,
+                detail: withdrawn.ErrorMessage, withdrawn: withdrawn.Success,
+                uncertain: !withdrawn.Success).ConfigureAwait(false);
 
-            if (withdrawn is null or { Success: false })
+            if (!withdrawn.Success)
             {
                 _logger.LogError(
-                    "Cancel-all could not withdraw the governed escalation holding order {OrderId}; it remains releasable",
-                    LogSanitizer.Sanitize(parkedOrderId));
+                    "Cancel-all could not confirm withdrawal of the governed escalation for order {OrderId}",
+                    LogSanitizer.Sanitize(parkedState.OrderId));
 
                 (failures ??= []).Add(new KillSwitchSweepFailure(
-                    parkedOrderId,
-                    _orders.TryGetValue(parkedOrderId, out var parked) ? parked.Symbol : null,
-                    withdrawn?.ErrorMessage
-                        ?? "The governed escalation remains releasable and can still route this order."));
+                    parkedState.OrderId,
+                    parkedState.Symbol,
+                    withdrawn.ErrorMessage ?? "Withdrawal of the governed escalation was not confirmed."));
             }
         }
 

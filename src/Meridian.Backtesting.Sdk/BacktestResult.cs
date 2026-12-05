@@ -100,6 +100,15 @@ public static class BacktestResultKinds
     public const string SummaryOnly = "SummaryOnly";
 }
 
+/// <summary>A day-end equity observation including the separately modeled short calls.</summary>
+public sealed record CoveredCallEquityObservation(DateOnly Date, decimal Equity);
+
+/// <summary>Modeled option outcome coverage and the corresponding strategy equity series.</summary>
+public sealed record CoveredCallPerformance(
+    IReadOnlyList<CoveredCallEquityObservation> EquityCurve,
+    int CompletedOptionTrades,
+    bool HasAnnualizedRisk);
+
 /// <summary>Complete result of a finished backtest run.</summary>
 public sealed record BacktestResult(
     BacktestRequest Request,
@@ -116,6 +125,13 @@ public sealed record BacktestResult(
     BacktestEngineMetadata? EngineMetadata = null,
     BiasDisclosureReport? BiasDisclosure = null)
 {
+    /// <summary>
+    /// The equity series used for Covered Call performance. Native snapshots and journals retain
+    /// the underlying account only. Null denotes a legacy or non-Covered Call result.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CoveredCallPerformance? CoveredCallPerformance { get; init; }
+
     /// <summary>Day-end accounting differences retained for inspection; empty for a reconciled run.</summary>
     public IReadOnlyList<LedgerIntegrityBreak> LedgerIntegrityBreaks { get; init; } = [];
 
