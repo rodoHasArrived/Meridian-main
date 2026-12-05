@@ -11,6 +11,12 @@ import unittest
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
+REFRESH_NAVIGATION = (
+    "Run python3 build/scripts/docs/generate-ai-navigation.py "
+    "--json-output docs/ai/generated/repo-navigation.json "
+    "--markdown-output docs/ai/generated/repo-navigation.md "
+    "--recent-changes-output docs/ai/generated/recent-changes.md --summary"
+)
 SPEC = importlib.util.spec_from_file_location("navigation_completeness", ROOT / "build/scripts/docs/generate-ai-navigation.py")
 assert SPEC and SPEC.loader
 nav = importlib.util.module_from_spec(SPEC)
@@ -121,6 +127,7 @@ class CurrentRepositoryNavigationTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.data = nav.build_dataset(ROOT, recent_days=0)
+        cls.committed = json.loads((ROOT / "docs/ai/generated/repo-navigation.json").read_text(encoding="utf-8"))
 
     def test_graph_contains_every_declared_source_edge_and_preserves_old_edges(self):
         sources = [item for item in self.data["projectIndex"] if item["area"] == "source"]
@@ -128,6 +135,10 @@ class CurrentRepositoryNavigationTests(unittest.TestCase):
         expected = {(item["name"], target) for item in sources for target in item["projectReferences"] if target in names}
         actual = {(item["from"], item["to"]) for item in self.data["dependencies"]}
         self.assertEqual(expected, actual)
+        committed_edges = {(item["from"], item["to"]) for item in self.committed["dependencies"]}
+        self.assertEqual(expected, committed_edges, "Committed navigation edges are stale. " + REFRESH_NAVIGATION)
+        self.assertEqual(len(committed_edges), len(self.committed["dependencies"]),
+                         "Committed navigation contains duplicate edges. " + REFRESH_NAVIGATION)
         self.assertEqual(len(actual), len(self.data["dependencies"]))
         self.assertIn(("Meridian.Application", "Meridian.FinancialOperations"), actual)
         self.assertIn(("Meridian.Backtesting", "Meridian.Instruments"), actual)
@@ -137,6 +148,10 @@ class CurrentRepositoryNavigationTests(unittest.TestCase):
     def test_existing_curated_routes_keep_their_payloads_and_new_routes_use_real_docs(self):
         existing = nav.build_routes(self.data["subsystems"], self.data["symbols"])
         actual = {item["id"]: item for item in self.data["taskRoutes"]}
+        committed_routes = {item["id"]: item for item in self.committed["taskRoutes"]}
+        self.assertEqual(actual, committed_routes, "Committed navigation routes are stale. " + REFRESH_NAVIGATION)
+        self.assertEqual(len(committed_routes), len(self.committed["taskRoutes"]),
+                         "Committed navigation contains duplicate route IDs. " + REFRESH_NAVIGATION)
         # These are the pre-expansion curated route identities/entry projects, not new
         # values read back through the implementation under test.
         baseline_starts = {

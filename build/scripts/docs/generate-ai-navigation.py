@@ -3,7 +3,7 @@
 Generate a compact AI navigation dataset for large-repository orientation.
 
 This script produces two synchronized artifacts under docs/ai/generated/:
-1. A machine-readable JSON dataset consumed by MCP tools/resources.
+1. A machine-readable JSON dataset for task routing and integration consumers.
 2. A human-readable markdown digest for assistants and contributors.
 
 Usage:

@@ -9,7 +9,7 @@ This guide explains how assistants should orient inside Meridian before they sta
 Meridian is large enough that broad recursive searching creates avoidable cost, misses authoritative docs, and increases architecture mistakes. The navigation layer solves that by publishing the same routing truth for every AI surface:
 
 - generated markdown for humans and prompt-driven tools
-- generated JSON for MCP resources/tools and programmatic consumers
+- generated JSON for programmatic consumers and explicitly provided MCP integrations
 - lightweight agent and skill wrappers that consume the same generated artifacts
 
 ---
@@ -29,8 +29,8 @@ The generator is the source of truth. Do not manually edit the generated files.
 
 ## Routing Order
 
-1. Identify the likely subsystem with the generated repo map or the MCP `find-subsystem` tool.
-2. Use `route-task` to map the natural-language request to a high-signal route.
+1. Identify the likely subsystem with the generated repo map.
+2. Match the request to the generated `taskRoutes` entries to locate projects and documents.
 3. Read the authoritative docs for that route.
 4. Inspect the first entrypoints and contracts named by the route.
 5. Hand off to the relevant specialist skill or agent.
@@ -87,7 +87,9 @@ module's path, purpose or README updates its navigation record on regeneration; 
 those fields in a second registry. An owner without its project and README is not advertised.
 Other unseeded projects stay visible in the full index and graph even when they have no task route.
 
-Validate navigation changes with deterministic synthetic workspaces and current-source assertions:
+Validate navigation changes with deterministic synthetic workspaces, current-source assertions,
+and checks that committed source edges and route payloads match the generator. Volatile timestamps
+and recent-change history are excluded from those artifact checks:
 
 ```bash
 python3 -m unittest tests.scripts.test_ai_navigation_completeness
@@ -137,6 +139,10 @@ python3 build/scripts/docs/generate-ai-navigation.py \
   --recent-changes-output docs/ai/generated/recent-changes.md \
   --summary
 ```
+
+This generator is a separate refresh step; the general `buildctl.py regen --fix` command does not
+refresh these three navigation artifacts. Run the command above before maintained regeneration
+when changing navigation inputs.
 
 Refresh the repo map whenever:
 

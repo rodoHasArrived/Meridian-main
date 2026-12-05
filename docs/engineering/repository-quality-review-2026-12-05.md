@@ -1,6 +1,6 @@
 # Repository quality review — 2026-12-05
 
-**Status:** dated review; selected tooling implementation verified within stated scope
+**Status:** dated review; selected tooling and runtime improvements verified within stated scope
 **Owner:** core-team
 **Reviewed:** 2026-12-05
 
@@ -24,7 +24,8 @@ Windows, or produce incorrect browser targeting. Unowned .NET sources also lack 
 coverage guidance. The batch changes this developer utility, its regression tests and guidance;
 it does not change financial behavior, persistence, production configuration or CI governance.
 
-Implementation status at document handoff: **implemented; 138 focused Python tests passed**.
+Initial implementation: **138 focused Python tests passed**. The expanded implementation and
+integration results are recorded in sections 9 and 12.
 The associated draft PR and final task report retain subsequent generation/publication evidence
 and hosted status; this source record is not an approval or a claim that the full gate passed.
 
@@ -53,13 +54,36 @@ Baseline findings below retain their original evidence; section 9 records the ex
 Open pull requests inspected before selection: #3930 financial visualization, #3928 Plaid
 fail-closed behavior, #3927 shared desktop gap contract, #3924 PostgreSQL template rename race,
 and #3894 WPF hygiene. A publication recheck also found #3931 trading-authority consolidation;
-all six PRs have zero selected-file overlap. Their production areas are excluded from implementation.
+the initial tooling batch had zero selected-file overlap. The authorized runtime expansion overlaps
+#3931 only in disjoint Ui.Shared README prose; its incoming changes are described below.
+Publication rechecks also inspected #3934/#3935 statement work. #3934 shares Ui.Shared project
+ownership but neither statement PR edits the selected runtime/navigation/guard implementations.
 
 Recent merged work includes #3929 screenshot refresh, #3918 strategy/OMS brainstorm, #3884
 accounting gaps, #3922 real gap repair and #3923 fail-closed provider capability policy.
 The [November remediation record](plans/review-remediation-2026-11-12.md) and
 [December platform follow-ups](plans/platform-review-follow-ups-2026-12.md) were compared with
 current source. Their historical test results were not relabeled as current validation.
+
+Integration update: `main` advanced to `d542f2bfeb5607e38e87a7fcb67e7fce62bd1ee0`
+while the expansion was validated (#3930 visualization and #3933 CI metrics). The feature branch
+merged that revision. The only incoming Ui.Shared production change adds the family-office
+read-permission mapping; it does not alter provider projections or monitoring. Generated health
+conflicts were seeded by the repository resolver. The combined Ui.Shared module matches neither
+parent fingerprint, so its README/combined source was explicitly reviewed and only that fingerprint
+was refreshed. Other baseline drift was retained. At that intermediate pin, clean-main fingerprints
+had 27 pre-existing findings and the branch left 26, introduced none, and still altered module
+inputs only for Platform and Ui.Shared.
+These counts distinguish upstream review repairs from this PR's work.
+
+A final integration pins `51ad64246082f902b5ee4f5bfa3e0a730eba6280` (#3931). Its trading,
+backtest and brokerage changes are inherited from main, not authored by this review. Only disjoint
+Ui.Shared README paragraphs overlap our files; both sets are retained. No project references,
+projection implementation, Platform monitoring or selected guard changes arrived. The combined
+Ui.Shared source/README was reviewed and its fingerprint refreshed again with scoped tooling.
+Clean final-main fingerprints have **31 pre-existing findings**; this branch leaves **28**, adds
+none and changes module inputs only for Platform and Ui.Shared. Final validation includes relevant
+upstream execution/brokerage/Covered Call tests alongside our selected suite.
 
 ## 3. Repository architecture and organization
 
@@ -338,7 +362,7 @@ batches; prevents review evidence from being mistaken for generated actual hashe
 clear CI. **Minimum/accept/reject:** prove baseline provenance and no newly introduced drift outside
 the two changed modules; reject blanket `--write` without corresponding source review.
 
-## 7. Ranked priorities
+## 7. Ranked priorities at initial selection
 
 | Rank / horizon | Recommendation | Why it outranks alternatives |
 | --- | --- | --- |
@@ -394,8 +418,9 @@ silently added. Separate AI review and executed regression coverage precede publ
 
 ## 9. Completed implementation
 
-The selected utility changes are implemented and passed focused tests. Native Windows execution,
-maintained generation, touched validation lane and publication remain explicitly outstanding.
+The selected utility and runtime changes are implemented and passed focused tests. Native Windows
+execution remains unperformed. Final generation and publication evidence accompanies the draft PR;
+full local aggregate validation remains prerequisite-blocked as recorded below.
 
 | Selected item | Intended completed change | Status / evidence |
 | --- | --- | --- |
@@ -417,6 +442,11 @@ maintained generation, touched validation lane and publication remain explicitly
 | P10 | Three financial routes derive six owners from the canonical source registry | Accounting, instrument economics and reporting route/consumer fixtures; seven existing route identities retained; 12 source entries remain intentionally uncurated but graph-visible |
 | P13 | ProviderSdk and Infrastructure predicates select full runtime assembly identities; Contracts shares the corrected Infrastructure target | Compatibility and nested namespaces characterized through real dependency edges; no public type rename |
 | P14 | Reporting leaf checks five forbidden owners in Debug/Release using one graph traversal | Imported/unused negative fixtures; single-target helper API preserved; compiled identity/reference assertions retained |
+
+The final artifact audit found that general maintained regeneration does not refresh AI navigation.
+The three canonical navigation outputs were explicitly regenerated. Existing current-repository
+tests now also check committed edges and route payloads, ignoring volatile timestamps/history,
+and report the full separate refresh command on drift. The guide documents that ownership.
 
 New runtime fixtures cover 14 projection cases and 15 monitoring cases; architecture adds seven
 cases. Final execution results are recorded below. Reviews corrected a throwing-cancellation-callback
@@ -456,25 +486,26 @@ correct recommendation contracts and clearer uncertainty, not deleted lines or t
 
 ## 12. Validation results
 
-Expanded runtime/navigation/guard validation: **138 .NET tests passed, zero failed or skipped**. Production
+Pre-integration runtime/navigation/guard validation: **138 .NET tests passed, zero failed or skipped**. Production
 Ui.Shared build (including Platform) passed with 340 warnings in unchanged files and zero errors.
-Combined Python navigation, cleanup policy, recommendation and context/brief checks: 82 passed;
+Combined Python navigation, cleanup policy, recommendation, context/brief and CI collector checks:
+110 passed after final main integration; the earlier selection had 82 passed;
 existing navigation-generator checks: five passed. Source README validation: zero errors/warnings.
 The two changed source-module hash entries were reviewed and refreshed using scoped tooling. The first executed
 .NET run passed 131/137 cases; six guard failures exposed empty assembly predicates and missing
 normal source assets. Predicates were corrected without disabling positive-match checks, and the
-standard restore prerequisite for evaluated graph checks is now documented. The final rerun passed all 138 cases, including all new SDK and reporting guards. The validator's own functions were also run against clean Git-archive materialization:
-32 reviewed-hash drifts existed in the original source baseline. Current source/README fingerprints
-differ from that baseline only for Platform and Ui.Shared; scoped review/refresh resolves three
-of those findings, leaving **29 pre-existing drifts and zero new ones**. The initial global command
+standard restore prerequisite for evaluated graph checks is now documented. The pre-integration rerun passed all 138 cases, including all new SDK and reporting guards. The validator's own functions were also run against clean Git-archive materialization:
+32 reviewed-hash drifts existed in the original source baseline. Before main integration, source/README fingerprints
+differed from that original baseline only for Platform and Ui.Shared; scoped review/refresh resolved
+three findings, leaving **29 pre-existing drifts and zero new ones** at that stage. The initial global command
 reported 30 errors because the source registry's generated input manifest also needed regeneration.
 Required regeneration repairs that input manifest; unrelated accepted fingerprints remain untouched.
 This is failed global validation, not a pass or permission to bypass required hosted checks.
 
-Expanded .NET command (exit 0; includes restore-independent compilation and actual test discovery):
+Final integrated .NET command (exit 0; build succeeded and **276 tests passed, zero failed/skipped**):
 
 ```bash
-python3 build/python/cli/buildctl.py test --project tests/Meridian.Tests/Meridian.Tests.csproj --configuration Release --isolation-key repository-quality-runtime --skip-restore --queue --task-id repository-quality-expanded --verbosity quiet --filter 'FullyQualifiedName~MonitoringReliabilityTests|FullyQualifiedName~HealthCheckAggregatorTests|FullyQualifiedName~AlertDispatcherTests|FullyQualifiedName~BackpressureAlertServiceTests|FullyQualifiedName~ProviderDataProjection|FullyQualifiedName~LayerBoundaryTests|FullyQualifiedName~ReportingReadModelBoundaryTests|FullyQualifiedName~ProjectReferenceGraphTests' --property CreateHardLinksForCopyLocalIfPossible=true --property CreateHardLinksForCopyFilesToOutputDirectoryIfPossible=true
+python3 build/python/cli/buildctl.py test --project tests/Meridian.Tests/Meridian.Tests.csproj --configuration Release --isolation-key repository-quality-runtime --skip-restore --queue --task-id repository-quality-final-integration --verbosity quiet --filter 'FullyQualifiedName~MonitoringReliabilityTests|FullyQualifiedName~HealthCheckAggregatorTests|FullyQualifiedName~AlertDispatcherTests|FullyQualifiedName~BackpressureAlertServiceTests|FullyQualifiedName~ProviderDataProjection|FullyQualifiedName~LayerBoundaryTests|FullyQualifiedName~ReportingReadModelBoundaryTests|FullyQualifiedName~ProjectReferenceGraphTests|FullyQualifiedName~WorkstationTableViewRegistrationTests|FullyQualifiedName~ExecutionWriteEndpointsTests|FullyQualifiedName~BrokerageExecutionRegistrationRecoveryTests|FullyQualifiedName~CoveredCallBacktestServiceTests' --property CreateHardLinksForCopyLocalIfPossible=true --property CreateHardLinksForCopyFilesToOutputDirectoryIfPossible=true
 ```
 
 Both normal source assets and isolated assets were restored. Initial restore hit local disk capacity;
@@ -483,6 +514,17 @@ duplication without changing compilation or checks. The final whitespace verific
 with workspace-load warnings. The full `bash scripts/ci.sh` was reattempted and remained blocked
 by the same PowerShell/actionlint and pinned-Python prerequisites; targeted success is not a full
 local or hosted gate pass. Native Windows and live-provider verification remain unperformed.
+
+Final `51ad642460` integration passed **276 .NET tests**, zero failed/skipped, including the
+projection/monitoring/guard cases and relevant inherited execution/brokerage/Covered Call cases.
+The test project and its full production reference closure compiled successfully. These tests
+do not certify every trading behavior inherited from main.
+
+Additional integration evidence: the `d542f2bfeb` pin passed **146 .NET tests**, zero failed/skipped,
+including the new family-office read-permission regression. The upstream visualization fix resolves
+the earlier FinancialValue failures: `npm --prefix src/Meridian.Ui/dashboard run test --
+src/components/meridian/financial-value.test.tsx` passed all **16 tests**, exit 0. This focused
+recheck does not establish a full browser-suite pass.
 
 Post-implementation evidence is separated from baseline checks below. Subsequent generation,
 publication and hosted results are retained in the associated draft PR and task report.
@@ -504,8 +546,8 @@ publication and hosted results are retained in the associated draft PR and task 
 | `python3 build/scripts/docs/validate-docs-structure.py --top-level engineering --top-level development --summary` | Exit 0; 122 existing warnings including this review |
 | `dotnet format whitespace Meridian.sln --verify-no-changes` | Exit 0; workspace-load warnings, not a production build |
 | `bash scripts/ci.sh` | Exit 1 in prerequisites: missing pwsh/actionlint, PyYAML 6.0.3 versus 6.0.4 and Pillow 12.3 versus 13.0; full lanes did not run |
-| `python build/python/cli/buildctl.py regen --fix` | First attempt failed at TypeScript command (127) during concurrent npm reinstall; repeat sequentially before publication |
-| `bash scripts/ci.sh --lane verify-fast` | Exit 1: three `financial-value.test.tsx` axe `label-content-name-mismatch` assertions failed in untouched browser code; lint and strict TypeScript passed, .NET phase was not reached. Browser source/test/lockfile have no diff from reviewed baseline. Not classified as flaky or fixed by this batch. |
+| `python build/python/cli/buildctl.py regen --fix` | Initial attempt failed at TypeScript command (127) during concurrent npm reinstall; the original sequential rerun completed. Expanded final generation is recorded with publication in the draft PR. |
+| Initial `bash scripts/ci.sh --lane verify-fast` | Exit 1: three `financial-value.test.tsx` axe `label-content-name-mismatch` assertions failed before main integration; lint and strict TypeScript passed, .NET phase was not reached. Browser files then matched the initial baseline. Upstream #3930 subsequently fixed those failures; the focused 16-case recheck passed after integration. Full verify-fast was not rerun or claimed green. |
 | Separate post-implementation AI review | Windows absolute-path helper defect corrected; subsequent architecture review found no material outstanding issue; reviewer targeted 70 tests passed |
 | Baseline hosted results (`gh run view 47362653119 --repo rodoHasArrived/Meridian-main --json jobs`) | .NET, browser and integration jobs succeeded; docs/workflows and aggregate failed (docs/generated freshness steps). Baseline CodeQL succeeded. New branch checks are separate and reported in the PR. |
 
@@ -542,7 +584,7 @@ does not replace independent human review. Do not approve, merge or mark ready f
 Rejected: wholesale repository reorganization, cosmetic namespace renames, blanket package updates,
 new generic abstraction frameworks and deletion based on missing direct references. No evidence
 justifies their compatibility/review cost here. Existing full project enumeration is already
-implemented by #3775; only graph/routing gaps remain. Do not repeat resolved gap-repair (#3922),
+implemented by #3775; the remaining graph/routing discovery gaps are addressed by this expansion. Do not repeat resolved gap-repair (#3922),
 drawdown (#3921) or phase-0 observability (#3882) findings as current defects.
 
 Deferred: P08, P11-P12 and P15-P18 still need separate acceptance evidence, ownership coordination
@@ -570,12 +612,12 @@ issues or roadmap records through their owner rather than maintaining parallel s
 
 The raw graph is not evaluated MSBuild; conditional IB smoke references and imported Compile
 items need separate evaluation if selected. Pure logical-path fixtures can prove separator
-semantics on Linux but do not certify Windows runtime integration. Projection notification
-coalescing and webhook overload policy require confirmed semantics. Plugin and historical
+semantics on Linux but do not certify Windows runtime integration. Projection notifications now
+coalesce current-state refresh requests; the separate webhook overload policy remains deferred. Plugin and historical
 artifact compatibility should follow maintained contracts until a full consumer audit says otherwise.
 
 Full local aggregate validation is blocked or failed as recorded above; subsequent generation,
 publication and hosted evidence must be read with the associated PR. No
-credentials or live accounts are required for this developer-tooling batch. If a required command
+credentials or live accounts are required for this engineering-quality/runtime batch. If a required command
 is blocked, retain the exact reason and do not replace it with an assumed pass. Required GitHub
 checks and independent human review remain enforceable before any separately authorized merge.
