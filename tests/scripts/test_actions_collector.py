@@ -79,6 +79,43 @@ class ActionsCollectorTests(unittest.TestCase):
         self.assertEqual("current_only", result["requiredCheckConfiguration"]["provenance"])
         self.assertEqual(1, sum("/check-runs?" in url for url in api.requests))
 
+    def test_final_retry_check_batches_runs(self):
+        routes = self.fixture()
+        window = PREFIX + f"/actions/runs?created={START}..{END}&per_page=100&page=1"
+        for number in range(2, 11):
+            extra = run(number)
+            routes[window]["workflow_runs"].append(extra)
+            routes[PREFIX + f"/actions/runs/{number}"] = extra
+            routes[PREFIX + f"/actions/runs/{number}/attempts/1"] = extra
+            jobs_path = "/attempts/1/jobs?per_page=100&page=1"
+            routes[PREFIX + f"/actions/runs/{number}" + jobs_path] = routes[PREFIX + "/actions/runs/1" + jobs_path]
+        routes[window]["total_count"] = 10
+        result, api = self.collect(routes)
+        self.assertTrue(result["collection"]["complete"], result["collection"]["errors"])
+        self.assertEqual(10, len(result["workflow_runs"]))
+        self.assertEqual(2, sum("/actions/runs?created=" in path for path in api.requests))
+        for number in range(1, 11):
+            self.assertEqual(1, api.requests.count(PREFIX + f"/actions/runs/{number}"))
+
+    def test_final_inventory_change_or_read_failure_keeps_evidence_but_rejects_snapshot(self):
+        for final in ([run(run_attempt=2)], [], [run(), run(2)], [dict(run_attempt=1)],
+                      [run(number=[])], [run(run_attempt=True)], None):
+            with self.subTest(final=final):
+                class ChangingAPI(FakeAPI):
+                    def get(self, endpoint):
+                        if "/actions/runs?created=" in endpoint and endpoint in self.requests:
+                            if final is None:
+                                raise collector.CollectionError("Final inventory unavailable")
+                            return dict(total_count=len(final), workflow_runs=final)
+                        return super().get(endpoint)
+
+                export = collector.Collector(ChangingAPI(self.fixture()), "acme/repo",
+                                             collector.timestamp(START), collector.timestamp(END))
+                result = export.collect()
+                self.assertFalse(result["collection"]["runDataComplete"])
+                self.assertFalse(result["collection"]["complete"])
+                self.assertEqual(1, len(result["workflow_runs"]))
+
     def test_workflows_runs_and_jobs_are_paginated(self):
         routes = self.fixture()
         for endpoint, key in (("/actions/workflows", "workflows"), ("/actions/runs/1/attempts/1/jobs", "jobs")):
