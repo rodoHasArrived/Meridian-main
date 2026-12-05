@@ -100,8 +100,9 @@ public sealed class StrategyRunComparisonService
         if (baseDetail is null || targetDetail is null)
             return null;
 
-        var basePositions = baseDetail.Portfolio?.Positions ?? [];
-        var targetPositions = targetDetail.Portfolio?.Positions ?? [];
+        var havePositionSnapshots = baseDetail.Portfolio is not null && targetDetail.Portfolio is not null;
+        var basePositions = havePositionSnapshots ? baseDetail.Portfolio!.Positions : [];
+        var targetPositions = havePositionSnapshots ? targetDetail.Portfolio!.Positions : [];
 
         var baseSymbols = new HashSet<string>(basePositions.Select(static p => p.Symbol), StringComparer.OrdinalIgnoreCase);
         var targetSymbols = new HashSet<string>(targetPositions.Select(static p => p.Symbol), StringComparer.OrdinalIgnoreCase);
@@ -122,7 +123,9 @@ public sealed class StrategyRunComparisonService
                 string.Equals(target.Symbol, basePosition.Symbol, StringComparison.OrdinalIgnoreCase))))
             .Where(pair =>
                 pair.basePosition.Quantity != pair.targetPosition.Quantity ||
-                pair.basePosition.AverageCostBasis != pair.targetPosition.AverageCostBasis)
+                pair.basePosition.AverageCostBasis != pair.targetPosition.AverageCostBasis ||
+                pair.basePosition.RealizedPnl + pair.basePosition.UnrealizedPnl !=
+                pair.targetPosition.RealizedPnl + pair.targetPosition.UnrealizedPnl)
             .Select(static pair => new PositionDiffEntry(
                 pair.basePosition.Symbol,
                 pair.basePosition.Quantity,
@@ -145,19 +148,28 @@ public sealed class StrategyRunComparisonService
             string.Equals(row.RunId, targetDetail.Summary.RunId, StringComparison.Ordinal));
 
         var parameterChanges = BuildParameterDiff(baseDetail.Parameters, targetDetail.Parameters);
+        // Imported summaries can contain normalization defaults for unavailable capital and risk
+        // statistics. The retained format cannot identify which individual values were sourced.
+        var baseSummary = baseDetail.HasSummaryOnlyResult ? null : baseDetail.Summary;
+        var targetSummary = targetDetail.HasSummaryOnlyResult ? null : targetDetail.Summary;
+        if (baseDetail.HasSummaryOnlyResult)
+            baseComparison = null;
+        if (targetDetail.HasSummaryOnlyResult)
+            targetComparison = null;
+
         var metrics = new MetricsDiff(
-            NetPnlDelta: (targetDetail.Summary.NetPnl ?? 0m) - (baseDetail.Summary.NetPnl ?? 0m),
-            TotalReturnDelta: (targetDetail.Summary.TotalReturn ?? 0m) - (baseDetail.Summary.TotalReturn ?? 0m),
-            FillCountDelta: targetDetail.Summary.FillCount - baseDetail.Summary.FillCount,
-            BaseNetPnl: baseDetail.Summary.NetPnl,
-            TargetNetPnl: targetDetail.Summary.NetPnl,
-            BaseTotalReturn: baseDetail.Summary.TotalReturn,
-            TargetTotalReturn: targetDetail.Summary.TotalReturn,
-            FinalEquityDelta: SubtractNullable(targetDetail.Summary.FinalEquity, baseDetail.Summary.FinalEquity),
+            NetPnlDelta: targetSummary?.NetPnl - baseSummary?.NetPnl,
+            TotalReturnDelta: targetSummary?.TotalReturn - baseSummary?.TotalReturn,
+            FillCountDelta: targetDetail.ObservedFillCount - baseDetail.ObservedFillCount,
+            BaseNetPnl: baseSummary?.NetPnl,
+            TargetNetPnl: targetSummary?.NetPnl,
+            BaseTotalReturn: baseSummary?.TotalReturn,
+            TargetTotalReturn: targetSummary?.TotalReturn,
+            FinalEquityDelta: SubtractNullable(targetSummary?.FinalEquity, baseSummary?.FinalEquity),
             MaxDrawdownDelta: SubtractNullable(targetComparison?.MaxDrawdown, baseComparison?.MaxDrawdown),
             SharpeRatioDelta: SubtractNullable(targetComparison?.SharpeRatio, baseComparison?.SharpeRatio),
-            BaseFinalEquity: baseDetail.Summary.FinalEquity,
-            TargetFinalEquity: targetDetail.Summary.FinalEquity,
+            BaseFinalEquity: baseSummary?.FinalEquity,
+            TargetFinalEquity: targetSummary?.FinalEquity,
             BaseMaxDrawdown: baseComparison?.MaxDrawdown,
             TargetMaxDrawdown: targetComparison?.MaxDrawdown,
             BaseSharpeRatio: baseComparison?.SharpeRatio,
@@ -169,6 +181,10 @@ public sealed class StrategyRunComparisonService
         var targetStrategyVersion = ResolveStrategyVersion(targetDetail.Parameters);
         var compatibilityWarnings = BuildDiffWarnings(baseDetail, targetDetail, baseCompleteness, targetCompleteness)
             .ToList();
+        if (baseDetail.HasSummaryOnlyResult || targetDetail.HasSummaryOnlyResult)
+            compatibilityWarnings.Add("Summary-only import lacks field-level evidence for normalized metrics. Review the original engine report.");
+        if (!havePositionSnapshots)
+            compatibilityWarnings.Add("Position comparison requires a retained portfolio snapshot from each run.");
         var assumptionChanges = BuildAssumptionChanges(baseDetail.ExecutionAssumptions, targetDetail.ExecutionAssumptions);
         var assumptionWarning = DescribeAssumptionDifference(
             baseDetail.ExecutionAssumptions, targetDetail.ExecutionAssumptions, assumptionChanges);
@@ -248,7 +264,7 @@ public sealed class StrategyRunComparisonService
         var named = string.Join(", ", changes.Take(3).Select(static change =>
             $"{change.Label.ToLowerInvariant()} {change.BaseValue} → {change.TargetValue}"));
         var more = changes.Count > 3 ? $" and {changes.Count - 3} more" : string.Empty;
-        return $"Runs used different cost and fill assumptions ({named}{more}); part of the result difference comes from these settings, not the strategy.";
+        return $"Runs used different cost and fill assumptions ({named}{more}); these settings may affect the result difference.";
     }
 
     private static (string Key, string Label, string Value)[] DescribeAssumptions(StrategyRunExecutionAssumptionsDto a)
@@ -383,7 +399,9 @@ public sealed class StrategyRunComparisonService
         if (baseRun.Summary.Engine != targetRun.Summary.Engine)
             return "CrossEngine";
 
-        if (!baseCompleteness.HasFills || !targetCompleteness.HasFills ||
+        if (baseRun.HasSummaryOnlyResult || targetRun.HasSummaryOnlyResult ||
+            !baseCompleteness.HasPortfolio || !targetCompleteness.HasPortfolio ||
+            !baseCompleteness.HasFills || !targetCompleteness.HasFills ||
             !baseCompleteness.HasLedger || !targetCompleteness.HasLedger)
         {
             return "EvidenceLimited";

@@ -284,6 +284,8 @@ public sealed partial class StrategyRunReadService
             GovernanceHooks: BuildGovernanceHooks(run, promotionLookup),
             BiasDisclosure: MapBiasDisclosure(run.Metrics?.BiasDisclosure))
         {
+            HasSummaryOnlyResult = run.HasSummaryOnlyResult,
+            ObservedFillCount = run.ObservedFillCount,
             ReplayProvenance = BuildReplayProvenance(run,
                 ledgerDetail.Selection.HasAuthoritativeRunAttribution ? ledgerDetail.Selection.Ledger?.Journal ?? [] : []),
             StrategyArtifactId = run.StrategyArtifactId,

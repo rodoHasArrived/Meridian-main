@@ -477,6 +477,12 @@ public sealed record StrategyRunDetail(
     IReadOnlyList<StrategyRunGovernanceHook>? GovernanceHooks = null,
     BiasDisclosureDto? BiasDisclosure = null)
 {
+    /// <summary>Summary imports cannot distinguish sourced metrics from normalization defaults.</summary>
+    public bool HasSummaryOnlyResult { get; init; }
+
+    /// <summary>Retained fill count, including a known zero. Null when neither count nor fills were retained.</summary>
+    public int? ObservedFillCount { get; init; }
+
     public string? StrategyArtifactId { get; init; }
 
     private IReadOnlyList<StrategyRunAcceptanceChecklistItemDto> _acceptanceChecklist = [];
@@ -1002,9 +1008,9 @@ public sealed record ParameterDiff(
 
 /// <summary>High-level metrics delta between two runs.</summary>
 public sealed record MetricsDiff(
-    decimal NetPnlDelta,
-    decimal TotalReturnDelta,
-    int FillCountDelta,
+    decimal? NetPnlDelta,
+    decimal? TotalReturnDelta,
+    int? FillCountDelta,
     decimal? BaseNetPnl,
     decimal? TargetNetPnl,
     decimal? BaseTotalReturn,

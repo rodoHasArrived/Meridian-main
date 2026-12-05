@@ -272,6 +272,127 @@ public sealed partial class WorkstationEndpointsTests
             .Contain(warning => warning!.Contains("Strategy version comparison active", StringComparison.Ordinal));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DiffRuns_InterruptedPaperSession_PreservesMissingFinancialEvidence(bool missingBaseline)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        await using var app = await CreateAppAsync(RegisterRunReadServices, currentUserPermissions: UserPermission.ViewStrategies);
+        var store = app.Services.GetRequiredService<IStrategyRepository>();
+        var backtest = BuildReconciliationReadyRun("observed");
+        var paper = BuildRun("interrupted", backtest.StrategyId, "Interrupted session", RunType.Paper, backtest.StartedAt);
+        await store.RecordRunAsync(backtest, timeout.Token);
+        await store.RecordRunAsync(paper, timeout.Token);
+
+        using var client = app.GetTestClient();
+        using var response = await client.PostAsJsonAsync("/api/workstation/runs/diff", new
+        {
+            baseRunId = missingBaseline ? paper.RunId : backtest.RunId,
+            targetRunId = missingBaseline ? backtest.RunId : paper.RunId
+        }, timeout.Token);
+        response.EnsureSuccessStatusCode();
+        var diff = await response.Content.ReadFromJsonAsync<StrategyRunDiff>(timeout.Token);
+        diff.Should().NotBeNull();
+        diff!.Metrics.NetPnlDelta.Should().BeNull();
+        diff.Metrics.TotalReturnDelta.Should().BeNull();
+        diff.Metrics.FillCountDelta.Should().BeNull();
+        diff.AddedPositions.Should().BeEmpty();
+        diff.RemovedPositions.Should().BeEmpty();
+        diff.ModifiedPositions.Should().BeEmpty();
+        diff.BaseArtifactCompleteness!.HasPortfolio.Should().Be(!missingBaseline);
+        diff.TargetArtifactCompleteness!.HasPortfolio.Should().Be(missingBaseline);
+    }
+
+    [Theory]
+    [InlineData(null, false, null)]
+    [InlineData("invalid", false, null)]
+    [InlineData("12", false, 12)]
+    [InlineData("0", false, 0)]
+    [InlineData("0", true, null)]
+    public async Task DiffRuns_SummaryRetention_UsesOnlyObservedFillCounts(string? count, bool imported, int? expected)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        await using var app = await CreateAppAsync(RegisterRunReadServices, currentUserPermissions: UserPermission.ViewStrategies);
+        var store = app.Services.GetRequiredService<IStrategyRepository>();
+        var baseline = BuildReconciliationReadyRun("full-run");
+        var result = baseline.Metrics!;
+        var metadata = new Dictionary<string, string> { ["retainedDetail"] = "summary" };
+        if (count is not null)
+            metadata[StrategyRunEntry.RetainedFillCountMetadataKey] = count;
+        var bounded = baseline with
+        {
+            RunId = "bounded-run",
+            OutputMetadata = metadata,
+            Metrics = result with
+            {
+                Snapshots = [],
+                EngineMetadata = imported ? new BacktestEngineMetadata("Lean", ResultKind: BacktestResultKinds.SummaryOnly) : null
+            }
+        };
+        await store.RecordRunAsync(baseline, timeout.Token);
+        await store.RecordRunAsync(bounded, timeout.Token);
+
+        using var client = app.GetTestClient();
+        using var response = await client.PostAsJsonAsync("/api/workstation/runs/diff", new
+        {
+            baseRunId = baseline.RunId,
+            targetRunId = bounded.RunId
+        }, timeout.Token);
+        response.EnsureSuccessStatusCode();
+        var diff = await response.Content.ReadFromJsonAsync<StrategyRunDiff>(timeout.Token);
+        diff!.Metrics.FillCountDelta.Should().Be(expected);
+        if (imported)
+        {
+            diff.Metrics.NetPnlDelta.Should().BeNull();
+            diff.Metrics.FinalEquityDelta.Should().BeNull();
+            diff.Metrics.TotalReturnDelta.Should().BeNull();
+            diff.Metrics.MaxDrawdownDelta.Should().BeNull();
+            diff.Metrics.SharpeRatioDelta.Should().BeNull();
+            diff.Metrics.TargetNetPnl.Should().BeNull();
+            diff.Metrics.BaseNetPnl.Should().Be(0m);
+        }
+    }
+
+    [Fact]
+    public async Task DiffRuns_SameHoldingsRepriced_ReportsPositionPnlAndMeasuredReturns()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        await using var app = await CreateAppAsync(RegisterRunReadServices, currentUserPermissions: UserPermission.ViewStrategies);
+        var store = app.Services.GetRequiredService<IStrategyRepository>();
+        var baseline = BuildReconciliationReadyRun("initial-marks");
+        var result = baseline.Metrics!;
+        var snapshot = result.Snapshots.Single();
+        // Ten shares marked from 40 to 42.50 gain 25 on starting capital of 1,000.
+        var positions = snapshot.Positions.ToDictionary(pair => pair.Key, pair => pair.Value);
+        positions["AAPL"] = positions["AAPL"] with { UnrealizedPnl = 25m };
+        var target = baseline with
+        {
+            RunId = "closing-marks",
+            Metrics = result with
+            {
+                Snapshots = [snapshot with { Positions = positions, TotalEquity = 1025m, LongMarketValue = 425m }],
+                Metrics = result.Metrics with { GrossPnl = 25m, NetPnl = 25m, FinalEquity = 1025m, TotalReturn = 0.025m }
+            }
+        };
+        await store.RecordRunAsync(baseline, timeout.Token);
+        await store.RecordRunAsync(target, timeout.Token);
+
+        using var client = app.GetTestClient();
+        using var response = await client.PostAsJsonAsync("/api/workstation/runs/diff", new
+        {
+            baseRunId = baseline.RunId,
+            targetRunId = target.RunId
+        }, timeout.Token);
+        response.EnsureSuccessStatusCode();
+        var diff = await response.Content.ReadFromJsonAsync<StrategyRunDiff>(timeout.Token);
+        diff.Should().NotBeNull();
+        diff!.Metrics.FillCountDelta.Should().Be(0);
+        diff.Metrics.NetPnlDelta.Should().Be(25m);
+        diff.Metrics.TotalReturnDelta.Should().Be(0.025m);
+        diff.ModifiedPositions.Should().ContainSingle().Which.Should().Be(new PositionDiffEntry("AAPL", 10, 10, 0m, 25m, "Modified"));
+    }
+
     [Fact]
     public async Task MapWorkstationEndpoints_DiffRuns_ShouldReturnNotFoundWhenRunMissing()
     {
