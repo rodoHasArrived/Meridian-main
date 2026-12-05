@@ -4,6 +4,7 @@ import { RunComparisonOverlayCharts, RunCompareTray } from "@/screens/strategy-s
 import { Histogram } from "@/components/charts";
 import { CompareToggle } from "@/components/charts/SelectionCompare";
 import { Sparkline } from "@/components/charts/Sparkline";
+import { RunReviewSourceList } from "./strategy-screen.review-sources";
 import { StrategyRunParityPanel } from "./strategy-screen.parity";
 import { StrategyVersionDiffPanel } from "./strategy-screen.version-diff";
 import { StrategyReplayProvenance } from "./strategy-screen.replay-provenance";
@@ -1180,6 +1181,8 @@ function StrategyScreenContent({ data, fundAccountId }: StrategyScreenProps) {
                 </div>
               ))}
             </section>
+
+            {vm.selectedReviewPacket && <RunReviewSourceList packet={vm.selectedReviewPacket} />}
 
             <StrategyRunParityPanel accountId={fundAccountId} runId={vm.selectedRunDetail.runId} />
 

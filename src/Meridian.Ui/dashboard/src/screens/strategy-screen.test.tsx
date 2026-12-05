@@ -178,9 +178,64 @@ describe("StrategyScreen", () => {
     const dialog = screen.getByRole("dialog", { name: "Mean Reversion FX" });
     expect(dialog).toHaveAccessibleDescription("Mean Reversion FX is Running in PAPER mode.");
     expect(dialog).toHaveTextContent("Primary paper candidate.");
+    expect(await within(dialog).findByText("This packet has no recorded source states.")).toBeInTheDocument();
     expect(screen.getByLabelText("Selected strategy run evidence")).toBeInTheDocument();
     expect(screen.getAllByText("run-1").length).toBeGreaterThan(0);
     expect(screen.getByRole("button", { name: "Close Mean Reversion FX run detail" })).toBeInTheDocument();
+  });
+
+  it("distinguishes observed, empty and unavailable packet sources for the selected run", async () => {
+    vi.mocked(api.getRunReviewPacket).mockResolvedValue({
+      ...buildRunReviewPacket(),
+      evidenceSources: [
+        { source: "run", state: "observed", targetRoute: "/api/workstation/runs/run-1/review-packet" },
+        { source: "fills", state: "observed-empty", targetRoute: "/api/workstation/runs/run-1/fills" },
+        { source: "attribution", state: "unavailable", targetRoute: "/api/workstation/runs/run-1/attribution" },
+        { source: "continuity", state: "unavailable", targetRoute: "/api/workstation/runs/another-run/continuity" },
+        { source: "brokerageSync", state: "unavailable", targetRoute: null }
+      ]
+    });
+    const user = userEvent.setup();
+    renderWithRouter(<StrategyScreen data={twoRuns} />);
+    await user.click(screen.getAllByRole("button", { name: /open/i })[0]);
+    const sources = within(await screen.findByRole("region", { name: "Review packet sources" }));
+    expect(sources.getByRole("link", { name: "Inspect Run detail source" }).parentElement?.parentElement).toHaveTextContent("Observed");
+    expect(sources.getByRole("link", { name: "Inspect Fills source" })).toHaveAttribute("href", "/api/workstation/runs/run-1/fills");
+    expect(sources.getByText("Observed, no records")).toBeInTheDocument();
+    expect(sources.getByRole("link", { name: "Inspect Attribution source" }).parentElement?.parentElement).toHaveTextContent("Not available");
+    expect(sources.queryByRole("link", { name: /continuity|brokerage/i })).not.toBeInTheDocument();
+  });
+
+  it("keeps fill detail unavailable when only an aggregate count was retained", async () => {
+    const packet = buildRunReviewPacket();
+    const accountId = "10000000-0000-0000-0000-000000000001";
+    const accountStatusPath = `/api/fund-accounts/${accountId}/brokerage-sync/status`;
+    vi.mocked(api.getRunReviewPacket).mockResolvedValue({
+      ...packet, run: { ...packet.run, summary: { ...packet.run.summary, fundAccountId: accountId } },
+      fills: { runId: "run-1", mode: "Paper", totalFills: 12, retainedFillCount: 12, fills: [], totalCommissions: 2, fillRowsRetained: false },
+      brokerageSync: null,
+      evidenceSources: [
+        { source: "fills", state: "unavailable", targetRoute: "/api/workstation/runs/run-1/fills" },
+        { source: "brokerageSync", state: "unavailable", targetRoute: accountStatusPath }
+      ]
+    });
+    const user = userEvent.setup();
+    renderWithRouter(<StrategyScreen data={twoRuns} />);
+    await user.click(screen.getAllByRole("button", { name: /open/i })[0]);
+    const sources = within(await screen.findByRole("region", { name: "Review packet sources" }));
+    expect(sources.getByRole("link", { name: "Inspect Fills source" }).parentElement?.parentElement).toHaveTextContent("Not available");
+    expect(sources.queryByText("Observed, no records")).not.toBeInTheDocument();
+    expect(sources.getByRole("link", { name: "Inspect Account brokerage sync source" })).toHaveAttribute("href", accountStatusPath);
+  });
+
+  it("discards source observations returned for a different run", async () => {
+    const packet = buildRunReviewPacket();
+    vi.mocked(api.getRunReviewPacket).mockResolvedValue({ ...packet, runId: "another-run" });
+    const user = userEvent.setup();
+    renderWithRouter(<StrategyScreen data={twoRuns} />);
+    await user.click(screen.getAllByRole("button", { name: /open/i })[0]);
+    await waitFor(() => expect(api.getRunReviewPacket).toHaveBeenCalledWith("run-1"));
+    expect(screen.queryByRole("region", { name: "Review packet sources" })).not.toBeInTheDocument();
   });
 
   it("shows required operator acceptance criteria without implying recorded approval", async () => {

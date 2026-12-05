@@ -8,6 +8,9 @@ import {
 import type { OperatorWorkItem } from "@/types";
 
 export function routeForOperatorWorkItem(item: OperatorWorkItem): string {
+  if (item.kind === "RunEvidenceGap") {
+    return withOperatorWorkItemScope(appendRouteQuery(WORKSTATION_ROUTE_CATALOG.strategyPromotions, { runId: item.runId }), item);
+  }
   const route = item.kind === "BrokerageSync"
     ? WORKSTATION_ROUTE_CATALOG.settingsAlpacaProviderSetup
     : normalizeLocalWorkstationRoute(item.targetRoute)
@@ -25,6 +28,8 @@ export function withOperatorWorkItemScope(route: string, item: Pick<OperatorWork
 
 export function actionLabelForOperatorWorkItem(item: OperatorWorkItem): string {
   switch (item.kind) {
+    case "RunEvidenceGap":
+      return "Inspect run evidence";
     case "PaperReplay":
       return "Open replay evidence";
     case "PromotionReview":
@@ -62,6 +67,8 @@ function routeFromOperatorWorkItemTarget(item: OperatorWorkItem): string | null 
 
 function fallbackRouteForOperatorWorkItemKind(kind: OperatorWorkItem["kind"]): string {
   switch (kind) {
+    case "RunEvidenceGap":
+      return WORKSTATION_ROUTE_CATALOG.strategyPromotions;
     case "PaperReplay":
       return `${WORKSTATION_ROUTE_CATALOG.trading}#session-replay-panel`;
     case "PromotionReview":

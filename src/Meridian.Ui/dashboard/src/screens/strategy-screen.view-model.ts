@@ -24,7 +24,6 @@ import type {
   MetricsDiff,
   ParameterDiff,
   PositionDiffEntry,
-  ProviderProvenanceReceipt,
   PromotionDecisionResult,
   PromotionEvaluationResult,
   PromotionRecord,
@@ -756,11 +755,11 @@ export function useStrategyRunLibraryViewModel(
   services: StrategyRunLibraryServices = defaultStrategyServices
 ) {
   const [selectedRun, setSelectedRun] = useState<StrategyRunRecord | null>(null);
-  const [selectedRunEvidenceLoop, setSelectedRunEvidenceLoop] = useState<StrategyRunEvidenceLoop | null>(null);
-  const [selectedRunReplayProvenance, setSelectedRunReplayProvenance] = useState<StrategyRunReplayProvenance | null>(null);
-  const [selectedRunExecutionAssumptions, setSelectedRunExecutionAssumptions] = useState<StrategyRunExecutionAssumptions | null>(null);
-  const [selectedRunProvenance, setSelectedRunProvenance] = useState<ProviderProvenanceReceipt | null>(null);
-  const [selectedRunAcceptanceChecklist, setSelectedRunAcceptanceChecklist] = useState<StrategyRunAcceptanceChecklistItem[]>([]);
+  const [selectedReviewPacket, setSelectedReviewPacket] = useState<StrategyRunReviewPacket | null>(null);
+  const selectedRunEvidenceLoop = selectedReviewPacket?.run.evidenceLoop;
+  const selectedRunReplayProvenance = selectedReviewPacket?.run.replayProvenance;
+  const selectedRunExecutionAssumptions = selectedReviewPacket?.run.executionAssumptions;
+  const selectedRunAcceptanceChecklist = selectedReviewPacket?.run.acceptanceChecklist ?? undefined;
   const [selectedRunEvidenceStatus, setSelectedRunEvidenceStatus] = useState<StrategyRunEvidenceLoadStatus>("idle");
   const [inspectedRunId, setInspectedRunId] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -898,11 +897,7 @@ export function useStrategyRunLibraryViewModel(
     const requestId = reviewPacketRequestId.current + 1;
     reviewPacketRequestId.current = requestId;
     setSelectedRun(run);
-    setSelectedRunProvenance(null);
-    setSelectedRunEvidenceLoop(null);
-    setSelectedRunReplayProvenance(null);
-    setSelectedRunExecutionAssumptions(null);
-    setSelectedRunAcceptanceChecklist([]);
+    setSelectedReviewPacket(null);
     setSelectedRunEvidenceStatus("loading");
 
     void services.getRunReviewPacket(run.id)
@@ -911,12 +906,11 @@ export function useStrategyRunLibraryViewModel(
           return;
         }
 
-        const evidenceLoop = packet.run.evidenceLoop ?? null;
-        setSelectedRunProvenance(packet.run.providerProvenance ?? null);
-        setSelectedRunEvidenceLoop(evidenceLoop);
-        setSelectedRunReplayProvenance(packet.run.replayProvenance ?? null);
-        setSelectedRunExecutionAssumptions(packet.run.executionAssumptions ?? null);
-        setSelectedRunAcceptanceChecklist(packet.run.acceptanceChecklist ?? []);
+        if (packet.runId !== run.id || packet.run.summary.runId !== run.id) {
+          setSelectedRunEvidenceStatus("unavailable");
+          return;
+        }
+        setSelectedReviewPacket(packet);
         setSelectedRunEvidenceStatus("ready");
       })
       .catch(() => {
@@ -924,8 +918,7 @@ export function useStrategyRunLibraryViewModel(
           return;
         }
 
-        setSelectedRunEvidenceLoop(null);
-        setSelectedRunAcceptanceChecklist([]);
+        setSelectedReviewPacket(null);
         setSelectedRunEvidenceStatus("unavailable");
       });
   }, [services]);
@@ -944,11 +937,7 @@ export function useStrategyRunLibraryViewModel(
   const closeRunDetail = useCallback(() => {
     reviewPacketRequestId.current += 1;
     setSelectedRun(null);
-    setSelectedRunProvenance(null);
-    setSelectedRunEvidenceLoop(null);
-    setSelectedRunReplayProvenance(null);
-    setSelectedRunExecutionAssumptions(null);
-    setSelectedRunAcceptanceChecklist([]);
+    setSelectedReviewPacket(null);
     setSelectedRunEvidenceStatus("idle");
   }, []);
 
@@ -1191,7 +1180,8 @@ export function useStrategyRunLibraryViewModel(
     comparisonOverlay,
     comparisonCurvesLoading,
     clearRunSelection,
-    selectedRunProvenance,
+    selectedReviewPacket,
+    selectedRunProvenance: selectedReviewPacket?.run.providerProvenance ?? null,
     toggleRun,
     openRunDetail,
     closeRunDetail,

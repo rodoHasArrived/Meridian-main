@@ -32,6 +32,13 @@ describe("operator attention routes", () => {
     expect(carryOperatingScopeIntoSearch(target.pathname, target.search, remembered)).toBe(target.search);
   });
 
+  it("opens the run review dialog for a missing source", () => {
+    const route = routeForOperatorWorkItem(workItem({
+      kind: "RunEvidenceGap", runId: "paper-1", targetRoute: "/api/workstation/runs/paper-1/fills"
+    }));
+    expect(route).toBe("/strategy/promotions?runId=paper-1");
+  });
+
   it.each([
     ["PaperReplay", "/trading#session-replay-panel"],
     ["PromotionReview", "/trading#promotion-gate-panel"],
