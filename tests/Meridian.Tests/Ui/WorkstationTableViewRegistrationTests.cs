@@ -64,6 +64,19 @@ public sealed class WorkstationTableViewRegistrationTests
         => WorkstationEndpoints.WorkstationTablePermissions.Should().ContainKey(tableId);
 
     [Fact]
+    public void FamilyOfficeRelationshipSavedViews_UseTheOwnershipReadPermissions()
+    {
+        WorkstationEndpoints.WorkstationTablePermissions["family-office-relationship-evidence"]
+            .Should().BeEquivalentTo(new[]
+            {
+                UserPermission.ViewDirectLending,
+                UserPermission.ManageDirectLending,
+                UserPermission.ManageFundStructure,
+                UserPermission.AdminMaintenance
+            });
+    }
+
+    [Fact]
     public void IncomeAndInstrumentSavedViews_UseThePermissionsOfTheirDataEndpoints()
     {
         var permissions = WorkstationEndpoints.WorkstationTablePermissions;

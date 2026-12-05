@@ -8,6 +8,7 @@ import { Card, CardContent, CardDescription, CardHeader } from "@/components/ui/
 import { EmptyState } from "@/components/data/empty-state";
 import { OperationalTrustSummary } from "@/components/meridian/operational-trust-summary";
 import { FamilyOwnershipGraph } from "@/screens/family-ownership-graph";
+import { FamilyOfficeRelationshipTable } from "@/screens/family-office-ownership-graph";
 import { PrivateCapitalLifecyclePanel } from "@/components/meridian/private-capital-lifecycle-panel";
 import { RecordIdentitySpine, useRecordWorkspaceContext } from "@/components/meridian/record-identity-spine";
 import type { RecordIdentity } from "@/lib/record-workspace-context";
@@ -298,6 +299,7 @@ export function FamilyOfficeScreen({ entityStructure }: { entityStructure?: Fami
           {resolvedStructure?.warnings?.map((warning) => <p key={warning} role="status" className="text-xs text-warning">{warning}</p>)}
           {selectedNodeId && !vm.ownershipGraph.nodes.some((node) => node.id === selectedNodeId) ? <p role="status">The selected ownership node is unavailable in this scope.</p> : null}
           <FamilyOwnershipGraph graph={vm.ownershipGraph} table={showTableFallback} onSelect={selectNode} />
+          <FamilyOfficeRelationshipTable graph={vm.ownershipGraph} scopeKey={JSON.stringify([resolvedStructure?.familyOfficeId, appliedStructureDate])} />
 
           <section
             id="family-office-ownership-detail"
