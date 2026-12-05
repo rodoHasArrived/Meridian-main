@@ -272,7 +272,10 @@ public sealed class StrategyRunReviewPacketService
             items.Add(NewItem($"missing-{source.Source}", OperatorWorkItemKindDto.RunEvidenceGap,
                 $"{label} unavailable", $"{label} evidence is unavailable for this review.",
                 OperatorWorkItemToneDto.Warning, runId) with
-            { TargetRoute = source.TargetRoute });
+            {
+                TargetRoute = source.TargetRoute,
+                FundAccountId = source.Source == "brokerageSync" ? fundAccountId : null
+            });
         }
 
         if (items.Count == 0)
