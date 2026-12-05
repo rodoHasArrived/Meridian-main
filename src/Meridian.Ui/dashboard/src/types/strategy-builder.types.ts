@@ -484,12 +484,73 @@ export interface StrategyBuilderResearchRun {
   tradeStatistics?: StrategyBuilderTradeStatistics | null;
   /** Why the run produced no result. */
   error?: string | null;
+  /** Sharpe ratio of the run's weekday returns; null when the returns are too few or do not vary. */
+  returnStatistics?: StrategyBuilderReturnStatistics | null;
+}
+
+/**
+ * Sharpe ratio measured on returns between weekday closes with no risk-free deduction. It differs
+ * from the headline Sharpe ratio, which counts every calendar day and deducts a risk-free rate.
+ */
+export interface StrategyBuilderReturnStatistics {
+  observations: number;
+  sharpePerPeriod: number;
+  annualizedSharpe: number;
+  skewness: number;
+  kurtosis: number;
+  /** Probability the underlying Sharpe ratio is above zero, with no allowance for other runs tried. */
+  probabilisticSharpe?: number | null;
+  /** `OverBaseline`: the run's returns less those of the same definition with its trade rules off. */
+  basis?: "Total" | "OverBaseline";
+}
+
+export type StrategyBuilderSelectionStatus = "Computed" | "SingleTrial" | "NotComputable";
+
+/** How far choosing the best of many runs could explain its Sharpe ratio. Evidence about this sample, not a forecast. */
+export interface StrategyBuilderSelectionEvidence {
+  status: StrategyBuilderSelectionStatus;
+  /** Runs of this study that produced a result. */
+  trials: number;
+  /** Earlier runs on the same data the request declared. */
+  priorTrials: number;
+  /** Index into `runs` of the run assessed. */
+  selectedRun?: number | null;
+  selected?: StrategyBuilderReturnStatistics | null;
+  sharpeVarianceAcrossTrials?: number | null;
+  /** Highest per-period Sharpe ratio expected from that many runs with no edge. */
+  expectedMaximumSharpe?: number | null;
+  expectedMaximumAnnualizedSharpe?: number | null;
+  /** Probability the Sharpe ratio behind the selected run exceeds `expectedMaximumSharpe`. */
+  deflatedSharpe?: number | null;
+  /** Why nothing was computed. */
+  reason?: string | null;
+  /** The assumptions the figures rest on. */
+  method?: string[] | null;
+}
+
+/** A run one grid step from the best along one parameter, the others unchanged. */
+export interface StrategyBuilderNeighbour {
+  parameter: string;
+  value: number;
+  /** Index into `runs`. */
+  run: number;
+  objective?: number | null;
+}
+
+export interface StrategyBuilderParameterStability {
+  neighbours: StrategyBuilderNeighbour[];
+  worstNeighbourObjective?: number | null;
+  /** Worst neighbour as a fraction of the best objective; null unless the best objective is positive. */
+  worstRetention?: number | null;
+  unscoredNeighbours: number;
 }
 
 export interface StrategyBuilderSweepRequest {
   backtest: StrategyBuilderBacktestRequest;
   parameters: StrategyBuilderParameterRange[];
   objective: StrategyBuilderObjective;
+  /** Runs already tried on the same data before this study; counted with this study's own. */
+  priorTrials?: number;
 }
 
 /** Returned with 200 when the sweep ran and with 400, in the same shape, when it was refused. */
@@ -502,6 +563,10 @@ export interface StrategyBuilderSweepResponse {
   bestRun?: number | null;
   warnings?: string[] | null;
   error?: string | null;
+  /** Null when the study did not run. */
+  selection?: StrategyBuilderSelectionEvidence | null;
+  /** Null when no parameter had a neighbouring value. */
+  stability?: StrategyBuilderParameterStability | null;
 }
 
 export interface StrategyBuilderWalkForwardRequest {
