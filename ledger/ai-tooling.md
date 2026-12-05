@@ -4,6 +4,9 @@
 
 | ID | Title | Files | First seen | Last seen | Status | Evidence |
 |---|---|---|---|---|---|---|
+| ai-tooling-015 | Missing portable skill manifests escape discovery | build/scripts/docs/validate-skill-packages.py | 2026-12-05 | 2026-12-05 | open on main | Three CLI fixtures fail on 51ad642460 and pass on local implementation 1740281e97. |
+| ai-tooling-016 | Navigation guides advertise unregistered MCP capabilities | docs/ai/navigation/README.md; src/Meridian.Mcp | 2026-12-05 | 2026-12-05 | open | Five named tools and two resource URIs lack matching registrations. Generated local navigation is available. |
+| ai-tooling-017 | Provider implementation prompt conflicts with its bundled templates | src/Meridian.Mcp/Prompts/ProviderPrompts.cs | 2026-12-05 | 2026-12-05 | open | Generic base class guidance conflicts with provider-specific templates. |
 
 ### Resolved or closed
 
@@ -35,3 +38,5 @@
 - **2026-11-30 (update)**: 005 fix pushed to draft PR #3849 (commit c5cee760); left open until it merges. Validation: Meridian.Tests MCP namespace 107 passed (9 new tests); full local Meridian.Tests run not finished at push. CI verify-dotnet on the PR's prior head failed one unrelated Alpaca test (AlpacaBrokerageGatewayTests.OmsAmendment_CancelledBeforeThePatch_IsNotSentAndLeavesTheOrderUnblocked); under investigation.
 - **2026-11-30 (update)**: 009 WPF half pushed to draft PR #3849 (commit aa3f8f37); left open until it merges. Validation: validate-skill-packages 15 packages; check-ai-inventory 312 items, 0 findings; check-ai-routing-parity OK; agent-definition and navigation tests 139 passed; verify-docs lane passed. PR #3849 also merged main (a9f20c87, b47ee1a1) to clear a generated-file conflict.
 - **2026-11-30 (update)**: PR #3849 squash-merged to main as 25b032e1 after all checks passed on 94cbef56 (quality-gate, verify-dotnet, verify-docs-workflows, verify-browser, integration-gate, CodeQL, Secret Scan). Resolved 004, 005, 009. No open findings remain.
+
+- **2026-12-05 (America/Phoenix)**: Reviewed main 51ad64246082f902b5ee4f5bfa3e0a730eba6280. Prior ledger ended with zero outstanding findings. New 015 selected as a Level 1 developer tooling batch. Inventory 312/0, 15 portable manifests before; 30 across the two host trees after. Three synthetic CLI scenarios failed on baseline and passed on 1740281e97. Checked routing parity, shared guidance freshness and Codex skill metadata. Independent static MCP and lifecycle reviews identified 016 and 017 for follow-up. Operational tools were not invoked. Publication status pending.
