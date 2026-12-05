@@ -198,6 +198,10 @@ public static partial class WorkstationEndpoints
         // Mirrors /api/fund-structure/nav-comparison.
         Add([UserPermission.ManageFundStructure, UserPermission.ManageDirectLending, UserPermission.AdminMaintenance],
             "portfolio-nav-comparison");
+        // Mirrors the family-office overview and ownership graph reads.
+        Add([UserPermission.ViewDirectLending, UserPermission.ManageDirectLending,
+                UserPermission.ManageFundStructure, UserPermission.AdminMaintenance],
+            "family-office-relationship-evidence");
         Add([UserPermission.AdminMaintenance, UserPermission.ManageDirectLending],
             "accounting-capital-command-centers", "accounting-capital-investor-accounts");
         Add([UserPermission.ViewDirectLending],

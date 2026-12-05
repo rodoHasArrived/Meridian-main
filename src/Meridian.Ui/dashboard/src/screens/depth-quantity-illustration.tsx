@@ -6,7 +6,7 @@ import { Select } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { buildDepthQuantityIllustration } from "@/screens/depth-quantity.view-model";
 import type { OrderBookResponse } from "@/types/market-data";
-import { formatNumber, formatQuantity } from "@/lib/format";
+import { formatNumber, formatQuantity, VALUE_STATE_LABELS } from "@/lib/format";
 import { DenseDataTable } from "@/components/meridian/ui-kit-primitives";
 
 export { illustrateDepth } from "@/screens/depth-quantity.view-model";
@@ -97,6 +97,7 @@ export function DepthQuantityIllustration({ book: latestBook }: { book: OrderBoo
       </details>
     ) : null}
     {vm.active ? <>
+      <p className="text-xs"><span className="text-muted-foreground">Depth-weighted indicative price for covered size: </span><span className="font-mono">{vm.indicativeAveragePrice === null ? VALUE_STATE_LABELS.unavailable : `≈ ${size(vm.indicativeAveragePrice)}`}</span>. Quote units follow the captured source; fees and hidden liquidity are excluded. No price is inferred for size beyond displayed levels.</p>
       <p role="status" className="text-sm">{size(vm.covered)} of {size(vm.quantity)} displayed size units covered across {vm.levels.filter((level) => level.used > 0).length} {side === "Buy" ? "ask" : "bid"} levels. {vm.shortfall > 0 ? `${size(vm.shortfall)} beyond displayed levels; liquidity outside this snapshot is unknown.` : "Quantity fits within the displayed levels."}</p>
       <details open><summary id={`${id}-quantity-coverage`} className="cursor-pointer text-xs font-medium">Quantity coverage by level</summary><DenseDataTable ariaLabel="Illustrative quantity coverage levels" rows={vm.levels} getRowId={(level) => level.id} getRowClassName={(level) => level.used > 0 ? "bg-primary/10" : "text-muted-foreground"} emptyText="No displayed levels on this side." maxVisibleRows={null} columns={[
         { id: "price", label: "Price", numeric: true, render: (level) => size(level.price) },

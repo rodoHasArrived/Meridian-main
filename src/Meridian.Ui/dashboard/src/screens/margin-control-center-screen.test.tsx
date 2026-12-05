@@ -1,10 +1,15 @@
-import { screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
+import { useState } from "react";
 import userEvent from "@testing-library/user-event";
+import { axe } from "jest-axe";
 import { describe, expect, it, vi } from "vitest";
 import * as api from "@/lib/api";
 import { MarginControlCenterScreen } from "@/screens/margin-control-center-screen";
 import { renderWithRouter } from "@/test/render";
 import type { MarginControlCenter } from "@/types";
+import { MarginComparisonViews } from "@/screens/margin-control-center-screen.visualizations";
+import { marginAccountAnchor } from "@/screens/margin-comparison-overview";
+import { GlobalRefreshProvider } from "@/lib/global-refresh";
 
 vi.mock("@/lib/api", async () => {
   const actual = await vi.importActual<typeof import("@/lib/api")>("@/lib/api");
@@ -98,6 +103,14 @@ const center: MarginControlCenter = {
   ]
 };
 
+function HeaderRefreshHarness() {
+  const [sequence, setSequence] = useState(0);
+  return <GlobalRefreshProvider sequence={sequence}>
+    <button type="button" onClick={() => setSequence(value => value + 1)}>Header refresh</button>
+    <MarginControlCenterScreen />
+  </GlobalRefreshProvider>;
+}
+
 describe("MarginControlCenterScreen", () => {
   it("keeps provider authority visible and certifies an eligible EOD snapshot", async () => {
     vi.mocked(api.getMarginControlCenter).mockResolvedValue(center);
@@ -123,6 +136,8 @@ describe("MarginControlCenterScreen", () => {
     expect(screen.getByText("Unresolved provider symbol")).toBeInTheDocument();
 
     const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: /^ib-flex · U12345/ }));
+    expect(document.getElementById(marginAccountAnchor(center.accounts[0]))).toHaveFocus();
     await user.type(screen.getByLabelText("Certification note"), "Reviewed provider statement and position contributions.");
     await user.click(screen.getByRole("button", { name: "Certify EOD snapshot" }));
 
@@ -136,5 +151,79 @@ describe("MarginControlCenterScreen", () => {
       });
       expect(api.getMarginControlCenter).toHaveBeenCalledTimes(2);
     });
+  });
+
+  it("ignores an aborted response when a newer refresh has completed", async () => {
+    let resolveOlderRefresh!: (value: MarginControlCenter) => void;
+    vi.mocked(api.getMarginControlCenter).mockResolvedValueOnce(center)
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveOlderRefresh = resolve; }))
+      .mockResolvedValueOnce({ ...center, nextAction: "Current retained snapshot." });
+    vi.mocked(api.certifyMarginSnapshot).mockResolvedValue({
+      providerId: "ib-flex", accountId: "U12345", asOf: center.accounts[0].asOf,
+      evidencePath: center.accounts[0].evidencePath, note: "Reviewed evidence",
+      certifiedBy: "operator", certifiedAtUtc: "2026-07-18T23:05:00Z", status: "Certified"
+    });
+    renderWithRouter(<HeaderRefreshHarness />);
+    const user = userEvent.setup();
+    await screen.findByText("Multi-prime rollup");
+    await user.type(screen.getByLabelText("Certification note"), "Reviewed evidence");
+    await user.click(screen.getByRole("button", { name: "Header refresh" }));
+    const olderRequest = vi.mocked(api.getMarginControlCenter).mock.calls.at(-1)?.[0];
+    await user.click(screen.getByRole("button", { name: "Certify EOD snapshot" }));
+    await screen.findByText(/Current retained snapshot/);
+    expect(olderRequest?.signal?.aborted).toBe(true);
+    await act(async () => { resolveOlderRefresh({ ...center, nextAction: "Obsolete snapshot." }); });
+    expect(screen.queryByText(/Obsolete snapshot/)).not.toBeInTheDocument();
+    expect(screen.getByText(/Current retained snapshot/)).toBeInTheDocument();
+  });
+});
+
+describe("MarginComparisonViews", () => {
+  it("separates currencies and regimes, ranks deficits first, and keeps missing provider values unknown", () => {
+    const base = center.accounts[0];
+    renderWithRouter(<MarginComparisonViews accounts={[
+      base,
+      { ...base, accountId: "DEFICIT", providerExcessLiquidity: -1250.75, providerMaintenanceMargin: 45000 },
+      { ...base, accountId: "UNKNOWN", providerExcessLiquidity: null, providerMaintenanceMargin: null },
+      { ...base, accountId: "EUR-1", currency: "EUR", providerExcessLiquidity: 25 },
+      { ...base, accountId: "PM-1", marginRegime: "PortfolioMargin", providerExcessLiquidity: 100 }
+    ]} />);
+    const usdRegT = screen.getByRole("region", { name: "USD · RegT margin comparison" });
+    const buttons = within(usdRegT).getAllByRole("button", { name: /^ib-flex · / });
+    expect(buttons[0]).toHaveTextContent("ib-flex · DEFICIT");
+    expect(buttons[1]).toHaveTextContent("ib-flex · U12345");
+    expect(buttons[2]).toHaveTextContent("ib-flex · UNKNOWN");
+    const deficitRow = buttons[0].closest("tr")!;
+    const unknownRow = buttons[2].closest("tr")!;
+    expect(within(deficitRow).getByText(/1,250.75.*Deficit/)).toBeInTheDocument();
+    expect(deficitRow.querySelector("rect")?.getAttribute("x")).not.toBe("150");
+    expect(within(unknownRow).getAllByText(/Not reported/).length).toBeGreaterThan(0);
+    expect(usdRegT.querySelectorAll('line[x1="150"][x2="150"]')).toHaveLength(3);
+    expect(screen.getByRole("region", { name: "EUR · RegT margin comparison" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "USD · PortfolioMargin margin comparison" })).toBeInTheDocument();
+    expect(within(unknownRow).getByText("Broker Not reported")).toBeInTheDocument();
+  });
+
+  it("supports keyboard account inspection with exact reported values and an evidence anchor", async () => {
+    const user = userEvent.setup();
+    renderWithRouter(<MarginComparisonViews accounts={[{ ...center.accounts[0], providerExcessLiquidity: -1250.755, restrictions: ["Reduce only"] }]} />);
+    const button = screen.getByRole("button", { name: /^ib-flex · U12345/ });
+    button.focus();
+    await user.keyboard("{Enter}");
+    expect(button).toHaveAttribute("aria-pressed", "true");
+    const detail = screen.getByRole("region", { name: "Selected margin account" });
+    expect(within(detail).getByText("-1,250.755 USD")).toBeInTheDocument();
+    expect(within(detail).getByText("Reduce only")).toBeInTheDocument();
+    expect(within(detail).getByRole("link", { name: "Inspect account evidence and position contributions" })).toHaveAttribute("href", expect.stringContaining("#margin-evidence-"));
+    const fragment = within(detail).getByRole("link").getAttribute("href")!.slice(1);
+    expect(decodeURIComponent(fragment)).toBe(marginAccountAnchor(center.accounts[0]));
+  });
+
+  it("has no basic accessibility violations with missing and negative values", async () => {
+    const { container } = renderWithRouter(<MarginComparisonViews accounts={[
+      { ...center.accounts[0], providerExcessLiquidity: -123 },
+      { ...center.accounts[0], accountId: "UNKNOWN", providerMaintenanceMargin: null }
+    ]} />);
+    expect((await axe(container)).violations).toHaveLength(0);
   });
 });

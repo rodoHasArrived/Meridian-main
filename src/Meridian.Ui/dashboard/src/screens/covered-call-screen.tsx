@@ -390,7 +390,7 @@ function ConfigureStage({ vm }: { vm: CoveredCallScreenViewModel }) {
         <CardContent>
           {vm.chainPreview.status === "ready" && vm.chainPreview.data ? <OptionScreeningMap
             preview={vm.chainPreview.data}
-            filters={{ minDte: Number(vm.form.minDte), maxDte: vm.form.maxDte.trim() ? Number(vm.form.maxDte) : null, maxDelta: Number(vm.form.maxDelta) }}
+            filters={vm.chainPreview.appliedFilters ?? { minDte: Number(vm.form.minDte), maxDte: vm.form.maxDte.trim() ? Number(vm.form.maxDte) : null, maxDelta: Number(vm.form.maxDelta) }}
             selectedIndex={vm.chainPreview.selectedIndex} onSelect={vm.selectChainRow}
           /> : null}
           <ChainPreviewTable vm={vm} />
