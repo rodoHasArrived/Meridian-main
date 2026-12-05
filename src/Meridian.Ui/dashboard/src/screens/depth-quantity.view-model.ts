@@ -16,7 +16,11 @@ export function buildDepthQuantityIllustration(book: OrderBookResponse, side: "B
     used: level.included, cumulative: level.coveredCumulative
   })) ?? [];
   const terminal = levels.filter((level) => level.used > 0).at(-1);
-  return { quantity, error, levels, covered: coverage?.covered ?? 0, shortfall: coverage?.uncovered ?? (validQuantity ? quantity : 0), terminalPrice: terminal?.price ?? null, active: validQuantity && !error };
+  // Display-only price estimate for the covered size; never used to construct an order.
+  const covered = coverage?.covered ?? 0;
+  const notional = levels.reduce((total, level) => total + level.used * level.price, 0);
+  const indicativeAveragePrice = covered > 0 && Number.isFinite(notional) ? notional / covered : null;
+  return { quantity, error, levels, indicativeAveragePrice, covered: coverage?.covered ?? 0, shortfall: coverage?.uncovered ?? (validQuantity ? quantity : 0), terminalPrice: terminal?.price ?? null, active: validQuantity && !error };
 }
 
 export function illustrateDepth(levels: OrderBookLevelDto[], quantity: number, side: "Buy" | "Sell") {

@@ -14,6 +14,7 @@ import { Input } from "@/components/ui/input";
 import { LocalDateText } from "@/components/ui/local-date-text";
 import { Select } from "@/components/ui/select";
 import { StatusBanner } from "@/components/ui/status-banner";
+import { CorporateActionEventCalendar } from "@/screens/corporate-action-event-calendar";
 import { CashDividendAttestationPanel } from "@/components/meridian/cash-dividend-attestation-panel";
 import type {
   CorporateActionAcceptanceReceipt,
@@ -583,6 +584,10 @@ export function CorporateActionInboxRegion({ panel }: { panel: CorporateActionIn
           ) : panel.model ? (
             <>
               <QueueFilters filters={panel.filters} rows={allRows} onChange={panel.setFilters} />
+              <details className="rounded-sm border border-border p-3">
+                <summary className="cursor-pointer text-sm font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">Monthly dates in filtered queue</summary>
+                <div className="mt-3"><CorporateActionEventCalendar rows={panel.rows} selectedRowId={panel.selectedRowKey} onSelectRow={panel.selectRow} workspaceId={CORPORATE_ACTION_CASE_WORKSPACE_ID} /></div>
+              </details>
               <div className="grid gap-4 2xl:grid-cols-[minmax(0,1.35fr)_minmax(24rem,0.85fr)]">
                 <TableWorkbench workbenchId="data-corporate-action-queue" sourceKey={allRows.map((row) => `${row.acceptanceScope?.tenantId ?? "unknown"}:${row.acceptanceScope?.companyId ?? "unknown"}`).sort().join("|")}
                   sourceDescription="CSV includes all authorized shared economic reference proposals and exact tenant/company cases, with per-row evidence namespaces."
