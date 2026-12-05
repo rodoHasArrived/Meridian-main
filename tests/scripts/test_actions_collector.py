@@ -116,6 +116,18 @@ class ActionsCollectorTests(unittest.TestCase):
                 self.assertFalse(result["collection"]["complete"])
                 self.assertEqual(1, len(result["workflow_runs"]))
 
+    def test_initially_empty_window_gaining_a_run_is_incomplete(self):
+        class DelayedRunAPI(FakeAPI):
+            def get(self, endpoint):
+                first_listing = "/actions/runs?created=" in endpoint and endpoint not in self.requests
+                response = super().get(endpoint)
+                return dict(total_count=0, workflow_runs=[]) if first_listing else response
+
+        api = DelayedRunAPI(self.fixture())
+        result = collector.Collector(api, "acme/repo", collector.timestamp(START), collector.timestamp(END)).collect()
+        self.assertFalse(result["collection"]["runDataComplete"])
+        self.assertEqual([], result["workflow_runs"])
+
     def test_workflows_runs_and_jobs_are_paginated(self):
         routes = self.fixture()
         for endpoint, key in (("/actions/workflows", "workflows"), ("/actions/runs/1/attempts/1/jobs", "jobs")):

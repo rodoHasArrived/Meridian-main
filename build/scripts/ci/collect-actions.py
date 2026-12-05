@@ -489,14 +489,13 @@ class Collector:
                 collected_attempts[run["id"]] = records[-1]["run_attempt"]
         # Recheck the bounded inventory after collecting jobs. Paging the same
         # window verifies retry counters for many runs with one request.
-        if seen:
-            final = self.runs(self.since, self.until)
-            final_attempts = {run["id"]: run["run_attempt"] for run in final
-                              if isinstance(run, dict) and type(run.get("id")) is int and run["id"] > 0
-                              and type(run.get("run_attempt")) is int and run["run_attempt"] > 0}
-            if len(final_attempts) != len(final) or final_attempts != collected_attempts:
-                self.error("attempts", self.prefix + "/actions/runs",
-                           "Run inventory or attempt changed during collection; rerun the export.")
+        final = self.runs(self.since, self.until)
+        final_attempts = {run["id"]: run["run_attempt"] for run in final
+                          if isinstance(run, dict) and type(run.get("id")) is int and run["id"] > 0
+                          and type(run.get("run_attempt")) is int and run["run_attempt"] > 0}
+        if len(final_attempts) != len(final) or final_attempts != collected_attempts:
+            self.error("attempts", self.prefix + "/actions/runs",
+                       "Run inventory or attempt changed during collection; rerun the export.")
         run_data_complete = not any(error["scope"] in ("runs", "attempts", "jobs")
                                     for error in self.errors)
         changes_complete = all(run["changes"]["complete"] for run in attempts
