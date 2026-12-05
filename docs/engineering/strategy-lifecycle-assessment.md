@@ -1,0 +1,118 @@
+# Investment strategy lifecycle assessment
+
+Reviewed source baseline `51ad64246082f902b5ee4f5bfa3e0a730eba6280`. This assessment distinguishes code inspection, existing test specifications, and the selected change's executed validation. The pull request records execution results. No production account evidence was used.
+
+## Lifecycle and authority
+
+The canonical strategy artifact binds the authoring route, source revision, effective parameters, normalized universe, data dependency, execution realism and optional risk limits. `StrategyArtifact.ComputeId` includes Designer cells and transitions when supplied. An artifact can support repeated experiments. A run ID identifies a particular attempt, and source, parent, approval and recovery references have independent meanings. `StrategyLifecycleManager` indexes current sessions by strategy ID. Historical run multiplicity therefore supplies insufficient evidence for concurrent instances of the same strategy on multiple accounts. Portfolio ownership lies with the portfolio service, open orders with the OMS and external broker evidence, and accounting with the journal store.
+
+| Stage and operator outcome | Inputs → retained or observable output and owner | Surface, maturity, exit condition and next gap |
+|---|---|---|
+| 1. Assess the opportunity | Economic thesis, universe, horizon and benchmark → intended research question | A general retained thesis-to-variant relationship was unverified. Capture the rationale before testing. |
+| 2. Define rules | Code, Designer or script inputs → source-revision-bound artifact | Strategy authoring and artifact registry implemented. Domain-specific route equivalence requires fixtures. |
+| 3. Prepare research | Dataset references, source mix, symbols and realism → run inputs and evidence | Covered Call Studio has a bounded governed evidence loop. Universal point-in-time eligibility across providers remains unverified. |
+| 4. Simulate history | Eligible data, artifact, capital and effective parameters → backtest run and retained metrics | Backtesting engine, Strategy run library and API implemented. Summary-only engines can lack fill or ledger detail. |
+| 5. Assess robustness | Windows, parameters, retained runs → walk-forward evidence and comparison rows | Walk-forward service and promotion tests exist. Mixed engines and source hashes require disclosure. A different return does not identify its cause. |
+| 6. Assess portfolio feasibility | Budget, holdings, account constraints and working orders → feasible proposal | OMS admission and readiness checks cover execution constraints. A shared multi-strategy budget preview with reservations was unverified. |
+| 7. Qualify revision | Exact source run, artifact and keyed research evidence → review checklist | Promotion service and checklist implemented. Covered Call exit criteria bind evidence to the source run. Incomplete evidence requires review. |
+| 8. Prepare execution | Artifact, account, risk policy, feed and readiness evidence → scoped candidate | Trading readiness and Designer paper lane implemented for bounded combinations. Generic reusable deployment drafts and full broker capability portability were unverified. |
+| 9. Authorize | Scoped promotion request, operator, checks and audit → durable approval or rejection | Governed promotion endpoint and retained target run. Research review alone gives no execution permission. |
+| 10. Deploy | Approved target and operational prerequisites → registered run and verified start outcome | Lifecycle manager records requested and observed outcomes. Recovery can require a new attempt. Live-support claims require separate evidence. |
+| 11. Generate signal | Bound strategy and observed inputs → evaluation decision | Designer paper execution has a bounded support envelope. Universal replay of every indicator and schedule tick was unverified. |
+| 12. Validate order intent | Proposed action, account, instrument and risk state → admission decision | OrderAdmissionPolicy and admission tests implemented. An admitted proposal still needs dispatch and broker confirmation. |
+| 13. Execute and reconcile | Account-bound order, external acknowledgments and fills → OMS status, durable fill posting and reconciliation exceptions | BrokerageExecutionReconciliationService and LedgerPostingConsumer implement distinct steps. An unknown broker outcome remains unresolved. |
+| 14. Monitor | Scoped run ID, continuity, fills, attribution and optional brokerage sync → packet and work items | StrategyRunReviewPacketService aggregates authoritative sources. Its baseline success fallback can report evidence available without checking every optional component. |
+| 15. Evaluate performance | Run metrics, symbol attribution, position, ledger coverage and two chosen runs → financial comparison | StrategyRunReadService and StrategyRunComparisonService feed workstation APIs. Baseline diff substitutes zero for missing return and P&L. Run attribution uses retained metrics. Reconciled performance needs ledger evidence. |
+| 16. Adapt | Changed rules, parameters or universe → new artifact ID and candidate evaluation | Artifact diff and authorization tests exist. Reassessment ownership, economic-thesis revision, controlled handover and schedule-sensitive replacement need further validation. |
+| 17. Suspend or retire | Explicit operator request and current run → pause, stop, reconciliation or recovery outcome | Lifecycle endpoints and recovery tests cover retained terminal facts, retry and new attempts. A terminal run alone does not establish canceled orders, closed positions or retired strategy definitions. |
+
+Primary evidence by repository path:
+
+- Authoring and validation: `src/Meridian.Strategies/Artifacts/StrategyArtifact.cs`, `src/Meridian.Backtesting.Sdk/Strategies/Composed/StrategyDefinitionDiagnostics.cs`, `src/Meridian.Backtesting/WalkForward/WalkForwardService.cs`, `tests/Meridian.Backtesting.Tests/WalkForwardServiceTests.cs`, `tests/Meridian.Tests/Ui/StrategyDesignerWorkstationEndpointsTests.cs`.
+- Qualification and deployment: `src/Meridian.Strategies/Services/PromotionService.cs`, `src/Meridian.Strategies/Promotions/PromotionApprovalChecklist.cs`, `src/Meridian.Ui.Shared/Endpoints/PromotionEndpoints.cs`, `tests/Meridian.Tests/Strategies/PromotionWalkForwardGateTests.cs`, `tests/Meridian.Tests/Strategies/StrategyArtifactAndLiveAuthorizationTests.cs`.
+- Intervention and recovery: `src/Meridian.Ui.Shared/Endpoints/StrategyLifecycleEndpoints.cs`, `src/Meridian.Strategies/Services/StrategyLifecycleManager.cs`, `tests/Meridian.Tests/Strategies/StrategyLifecycleExecutionFactTests.cs`, `tests/Meridian.Tests/Strategies/StrategyLifecycleRecoveryTests.cs`.
+- Order and accounting authority: `src/Meridian.Execution/OrderManagement/OrderAdmissionPolicy.cs`, `src/Meridian.Execution/Services/BrokerageExecutionReconciliationService.cs`, `src/Meridian.Execution/Events/LedgerPostingConsumer.cs`, `tests/Meridian.Tests/Execution/BrokerageExecutionReconciliationServiceTests.cs`.
+- Run review: `src/Meridian.Strategies/Services/StrategyRunReadService.cs`, `src/Meridian.Strategies/Services/StrategyRunContinuityService.cs`, `src/Meridian.Ui.Shared/Services/StrategyRunReviewPacketService.cs`, `src/Meridian.Ui.Shared/Services/StrategyRunComparisonService.cs`, `tests/Meridian.Tests/Ui/WorkstationEndpointsTests.RunComparison.cs`.
+
+The roadmap registry describes W6-BTSTUDIO-001 as complete for Covered Call. Its exit criteria specify scoped evidence, parentage and durable Paper promotion. W13-OMS-001 and W13-STRAT-001 reserve broader live claims for an accepted broker/account envelope, reviewed intent, duplicate-dispatch recovery and separately authorized evidence. See `docs/roadmap/data/roadmap-items.yml` and `docs/roadmap/data/risk-register.yml`.
+
+The controlled moving-average workflow already compares a scoped paper run with its retained parent through the strategy-parity endpoint. It requires matching bar inputs, universe, initial capital, parameters and realism before comparing fill sequences and net P&L. The same engineering guide records the outstanding Day-order expiry callback gap. This existing path is the appropriate starting point for execution-parity investigations. [Execution workflows](execution-workflows.md#shared-strategy-and-controlled-comparison)
+
+## Scenario challenges
+
+These are inspection scenarios. Existing tests identified above establish where executable specifications live. The PR validation record identifies the subset actually exercised.
+
+| Scenario | Financial expectation, authoritative evidence and correction |
+|---|---|
+| One thesis, two parameter variants | Compare separate run IDs and artifacts, retain both results. An operator must still establish a common economic question and test period. |
+| Two providers disagree | Compare source-mix hashes and inspect component data. Treat divergence as source sensitivity until a controlled replay isolates the change. |
+| Aggregate return unavailable on one side | Suppress the delta, retain observed values including genuine zero, allow correction by selecting a measured run. The diff service owns presentation arithmetic. |
+| Net profit changes when fees change | Inspect execution realism and commission assumptions. Compare net returns only under explicit currency and period assumptions. |
+| Best in-sample parameter collapses out of sample | Inspect WalkForwardService evidence and promotion gate. Retain failure and revisit the experiment before seeking qualification. |
+| Dataset corrected after qualification | Match the original data dependency and manifest. A new run can assess the correction. Universal invalidation on vendor revision is unverified. |
+| Deployment parameters differ from research | Recompute artifact identity and review promotion lineage. A new revision requires applicable validation and authority. |
+| Two strategies compete for capital | Include existing positions, pending orders and reservations. A projected allocation cannot mutate balances. Portfolio-wide atomic reservation needs its own evidence. |
+| Partially filled order disconnects and later cancels | Preserve received quantity, reconcile outstanding quantity by account; recovery tests include late fills and mismatched broker identities. Retry reconciliation without dispatch. |
+| Running strategy appears healthy while evidence is missing | Report actual runtime status independently of continuity, sync and accounting coverage. Retrieve missing sources before asserting health. |
+| Measured performance differs from ledger result | Run metrics and journals can reflect different periods or coverage. Inspect the bridge and leave an unresolved difference visible. |
+| Operator stops then restarts after uncertain external state | Preserve terminal facts and outstanding obligations. Verify reconciliation and promotion requirements on recovery, retain original attempt and successor identity. |
+
+## Candidate portfolio and priorities
+
+Each row proposes the smallest useful deliverable and a falsifiable review condition. Research and operator views are advisory. Execution ideas require separate risk and authority review. Effort and recurring burden are qualitative estimates. Repository evidence above establishes starting seams; unverified gaps are discovery hypotheses.
+
+| Discovery pass | Beneficiary and proposed increment | Reuse, dependency and owner | Acceptance or reason to reject | Effort / upkeep |
+|---|---|---|---|---|
+| A/B hypothesis and authoring | Analyst links a dated thesis and explicit falsification criterion to two variants | Artifact registry, Strategy | Both variants recover the same original rationale after revision | Medium / low |
+| B authoring semantics | Author compares effective parameters across Designer and code | Artifact diff, Strategy | Reject equivalence claims for unsupported rules or units | Medium / medium |
+| C data readiness | Analyst previews uncovered sessions and adjustments | Dataset manifest, Data | Missing eligibility evidence stays unknown | Medium / medium |
+| D/E experiment comparison | Analyst compares scoped retained runs with observed metric coverage | Run diff, Strategy workspace | A missing side cannot create an apparent gain or loss | Low / low |
+| E robustness | Researcher compares neighboring parameters out of sample | Walk-forward runs, Backtesting | Show sample count, methodology and explicit instability | Medium / medium |
+| F qualification | Reviewer inspects evidence expiration per revision | Promotion checklist, Strategy | Expired input prompts reassessment without execution side effects | Medium / medium |
+| G allocation | Portfolio manager previews two competing proposals | Portfolio, OMS working orders | Shared cash counted once, unsettled and reserved amounts visible | High / high |
+| H preparation | Operator saves scoped immutable deployment draft | Artifacts, readiness, Trading | Reopen draft with identical configuration and zero dispatch | High / medium |
+| I evidence binding | Reviewer sees which effective assumptions changed | Artifact diff, run lineage | Every material difference identifies affected evidence | Medium / low |
+| J governance | Approver sees revision and scope at point of decision | Existing durable promotion | Reject stale approval when configuration changes | Medium / medium |
+| K activation | Operator rehearses readiness on a synthetic account | Paper runtime and readiness receipts | Report missing warm-up or broker capability without sending orders | Medium / medium |
+| L signal lineage | Analyst inspects why a target failed admission | Evaluator, portfolio and OMS | Trace one observed signal to a blocked target with no fill | High / medium |
+| M order recovery | Operator drills from a run to an unresolved partial fill | Brokerage reconciliation | Show scope, confirmed quantity, unknown remainder and recovery action | Medium / medium |
+| N/V exception handling | Operator sees unavailable evidence as an investigation item | Existing run review packet | An empty upstream observation cannot produce a healthy finding | Low / low |
+| O financial attribution | Accountant inspects run attribution and coverage per journal | Review packet, posting store | Disclose unmatched postings and remaining residual | High / medium |
+| P behavior comparison | Analyst compares observed fee burden to research assumptions | Scoped fills, cost assumptions | Reject incompatible currency, period and instrument units | Medium / medium |
+| Q deterioration | Reviewer opens periodic review after persistent deviation | Retained run metrics | Minimum sample and data-coverage criteria visible, no automatic risk changes | Medium / medium |
+| R intervention | Operator previews outstanding orders before pausing | Lifecycle manager and OMS | Pause leaves existing order obligations explicit | Medium / low |
+| S revision | Reviewer prepares replacement with explicit changed evidence | Artifact registry, promotion | Old and new identities remain independently inspectable | High / medium |
+| T/W accounting lineage | Investigator follows accepted fill to posted journal and statement reconciliation | Scoped posting handoff, ledger | Distinguish accepted, posted, unmatched and reconciled states | High / medium |
+| U operator workspace | Analyst opens prior research directly from the run under review | Existing run library and review packet | Preserve selected run and scope across navigation | Low / low |
+| X recurring analysis | Researcher schedules read-only evidence refresh | Existing scheduling and scoped run reads | Repeated jobs deduplicate results and cannot dispatch | Medium / medium |
+| Y simplification | Maintainer shares financial comparison semantics across clients | Existing typed diff endpoint | Two clients display consistent missing/zero behavior | Low / low |
+| Z original discovery | Data specialist measures which historical source corrections change the sign of a decision | Retained revision and versioned input snapshots | Paired replay differs only in corrected observations; label other variations unresolved | High / medium |
+
+**Implementation order and strategic importance.** Financial comparability ranks first for this batch because the defect is observable in a normal review workflow and the existing read service and client can carry the correction. Historical attribution and portfolio coordination have larger financial reach but depend on reliable coverage, units, account scope and operational ownership. A new dashboard or universal lifecycle engine would duplicate existing state without correcting the evidence.
+
+1. **Now — evidence-aware run comparison.** Use existing retained runs and diff consumers. Preserve genuine zero and unknown inputs for the research-to-review transition.
+2. **Next — scoped evidence-gap investigation.** Extend the existing review packet with missing-component findings and actionable source provenance. Test missing attribution separately from observed flat performance.
+3. **Next — material revision assessment.** Compare artifact and deployment assumptions, then identify which prior evidence requires renewed review. Keep approval decisions in promotion.
+4. **Next — fill-to-journal investigation.** Expose one scoped chain and unmatched handoffs before broadening performance attribution.
+5. **Later — portfolio reservation preview.** Resolve currency, settlement, concurrency and reservation ownership before presenting a shared capital budget.
+6. **Later — deployment rehearsal.** Use a synthetic account, exact candidate artifact and explicit warm-up requirements. Require separate policy for activation.
+7. **Experiment — correction-sensitive decision replay.** Pilot with a single instrument and two retained dataset revisions. Reject attribution if other inputs changed.
+8. **Leave unchanged — authority boundaries.** Preserve the existing split between artifact, approval, runtime, order, posting and reconciliation. Reuse contextual navigation in preference to duplicating these records in a lifecycle workspace.
+
+The next independently reviewable batch would connect missing review-packet components to their owning sources, distinguish unavailable observations from observed empty results, and demonstrate account-scoped investigation on an incomplete simulated run. Scheduling, unattended intervention, capital commitments, financing policies and live authority require separate design and validation.
+
+## Using the retained run comparison
+
+In the browser Strategy workspace, select a base run and a target run, then request the position and parameter diff. Read the base and target artifact identifiers alongside the strategy names, version labels, engines and parameter changes. An older run may have no recorded artifact ID. Reusing a name or a version label cannot establish artifact identity.
+
+The shared endpoint accepts the two run IDs at `POST /api/workstation/runs/diff`. It requires strategy read permission and resolves both runs within the caller's read scope. An inaccessible or absent ID gives the same not-found response. The comparison is a projection of existing records. It writes no new evidence or execution instructions.
+
+| Question | Interpretation |
+|---|---|
+| How did the reported metric differ? | A delta subtracts the base observation from the target observation. A return of 0.025 above the base is a 2.5 percentage-point difference. One unavailable operand makes the delta unavailable. |
+| Did positions change? | Compare the two retained portfolio snapshots. An observed empty snapshot permits additions or removals. A missing snapshot precludes that conclusion in either direction. |
+| Why is an unchanged holding listed? | A change in combined realized and unrealized P&L can appear even at constant quantity and average cost. That establishes a reported financial difference. Determining its cause requires more evidence. |
+| Can these amounts be compared economically? | Verify the reporting currency, instrument identity, capital, periods and coverage of each run. The projection uses the existing symbol and whole-quantity model. It performs no FX translation or fractional-lot reconciliation. |
+| What can the reviewer do about missing evidence? | Inspect each source run and its retention or import path. If closer evidence is available, select that run and compare again. Earlier records remain available for historical review. |
+
+API clients must accept unavailable numeric deltas and interpret empty position-change arrays together with each side's portfolio completeness. There is no storage migration. Evidence qualification remains with the promotion workflow, order admission with execution policy, and financial posting with accounting.
