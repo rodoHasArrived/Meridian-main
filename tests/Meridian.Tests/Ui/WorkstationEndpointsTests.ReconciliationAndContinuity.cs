@@ -1408,10 +1408,14 @@ public sealed partial class WorkstationEndpointsTests
             RegisterRunReadServices(services);
             services.AddSingleton<IAccountQueryService>(new StubAccountQueryService(accountId));
         }, currentUserPermissions: UserPermission.ViewStrategies | UserPermission.ViewTrades | UserPermission.AdminMaintenance);
-        var run = BuildContinuityRun("suspended-after-fill", includeFills: true) with
+        var retained = BuildContinuityRun("suspended-after-fill", includeFills: true);
+        var result = retained.Metrics!;
+        var run = retained with
         {
             FundAccountId = accountId,
             RunType = RunType.Paper,
+            // Older interrupted payloads can omit attribution while retaining executed fill rows.
+            Metrics = result with { Metrics = result.Metrics with { SymbolAttribution = null! } },
             LastLifecycleEvent = StrategyRunLifecycleEventType.Suspended,
             EndedAt = null
         };
@@ -1432,6 +1436,8 @@ public sealed partial class WorkstationEndpointsTests
         fill.FillPrice.Should().Be(40m);
         packet.Fills!.TotalCommissions.Should().Be(1m);
         packet.Fills.Fills.Should().ContainSingle().Which.FillId.Should().Be(fill.FillId);
+        sources["attribution"].State.Should().Be("unavailable");
+        packet.Attribution.Should().BeNull();
         sources["brokerageSync"].State.Should().Be("unavailable");
         packet.BrokerageSync.Should().BeNull();
         packet.WorkItems.Should().ContainSingle(item => item.Kind == OperatorWorkItemKindDto.RunEvidenceGap &&
