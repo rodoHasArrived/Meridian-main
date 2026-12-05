@@ -23506,6 +23506,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StatementChoiceDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.StatementColumnConfidenceDto"
     },
     {
@@ -61378,6 +61384,12 @@
       "kind": "contract-reference",
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.StatementImportPreviewDto",
+      "target": "contract:Meridian.Contracts.Workstation.StatementChoiceDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StatementImportPreviewDto",
       "target": "contract:Meridian.Contracts.Workstation.StatementColumnMappingDto"
     },
     {
@@ -74906,7 +74918,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "40b622ac9b99a7b230ebff3c0eb82fd05325881776391184068194aab6101e3c",
+  "fingerprint": "708f3ddb7e33800ed921afaa5e8db4ffc7906d0fc93840d20a244e01f17a9a17",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -98462,6 +98474,12 @@
       "label": "Meridian.Contracts.Workstation.StatementBreakType"
     },
     {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.StatementChoiceDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StatementChoiceDto"
+    },
+    {
       "classification": "enum",
       "id": "contract:Meridian.Contracts.Workstation.StatementColumnConfidenceDto",
       "kind": "contract-type",
@@ -110203,11 +110221,11 @@
     }
   ],
   "summary": {
-    "contract_references": 4564,
-    "contract_set_memberships": 6073,
-    "edges": 12444,
+    "contract_references": 4565,
+    "contract_set_memberships": 6074,
+    "edges": 12446,
     "foreign_keys": 225,
     "logical_references": 6,
-    "nodes": 6139
+    "nodes": 6140
   }
 }

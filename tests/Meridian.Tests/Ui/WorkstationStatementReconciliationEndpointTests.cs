@@ -178,6 +178,86 @@ public sealed partial class WorkstationEndpointsTests
     }
 
     [Fact]
+    public async Task MapWorkstationEndpoints_CamtSelectorsRemainDistinctThroughRetainedReportIntake()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"meridian-statement-select-{Guid.NewGuid():N}");
+        try
+        {
+            var imports = new EndpointStatementImportService();
+            var intake = new RecordingStatementReconciliationIntakeAuthority();
+            var workflow = new StatementReconciliationReportWorkflowService(imports,
+                new EndpointStatementEvidenceRetainer(), new EndpointStatementRunWorkflowService(),
+                root, logger: null, breakQueue: null, intakeAuthority: intake);
+            await using var app = await CreateAppAsync(services =>
+            {
+                services.AddSingleton(workflow);
+                services.AddSingleton<IStatementReconciliationIntakeAuthority>(intake);
+                RegisterStatementReportAuthority(services);
+            });
+            var client = app.GetTestClient();
+            var workflowIds = new List<string>();
+            foreach (var selector in new[] { "selector-A", "selector-B", "selector-A" })
+            {
+                using var content = BuildStatementReconciliationReportContent("delivery.053");
+                content.Add(new StringContent(selector), "statementSelector");
+                using var response = await client.PostAsync(UiApiRoutes.ReconciliationStatementImportCommit, content);
+                response.StatusCode.Should().Be(HttpStatusCode.OK);
+                var result = await response.Content.ReadFromJsonAsync<StatementImportCommitResultDto>(ServerJsonOptions);
+                workflowIds.Add(result!.StatementReconciliationReportWorkflowId!);
+            }
+            imports.Selectors.Should().Equal("selector-A", "selector-B");
+            workflowIds[1].Should().NotBe(workflowIds[0]);
+            workflowIds[2].Should().Be(workflowIds[0]);
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task MapWorkstationEndpoints_CamtMixedAccountsFailBeforeSourceRetention(bool report)
+    {
+        var root = Directory.CreateTempSubdirectory("meridian-camt-ownership-");
+        try
+        {
+            var imports = new ServiceCollection();
+            imports.AddStatementReconciliationServices(root.FullName);
+            using var provider = imports.BuildServiceProvider();
+            var intake = new RecordingStatementReconciliationIntakeAuthority();
+            var workflow = new StatementReconciliationReportWorkflowService(
+                provider.GetRequiredService<IStatementImportCommitService>(), new EndpointStatementEvidenceRetainer(),
+                new EndpointStatementRunWorkflowService(), root.FullName, logger: null, breakQueue: null, intakeAuthority: intake);
+            await using var app = await CreateAppAsync(services =>
+            {
+                services.AddSingleton(workflow);
+                services.AddSingleton<IStatementReconciliationIntakeAuthority>(intake);
+                RegisterStatementReportAuthority(services);
+            });
+            using var content = BuildStatementReconciliationReportContent("delivery.xml", "camt053", """
+                <Document xmlns="urn:iso:std:iso:20022:tech:xsd:camt.053.001.02"><BkToCstmrStmt>
+                  <Stmt><Acct><Id><Othr><Id>external-alpha</Id></Othr></Id></Acct></Stmt>
+                  <Stmt><Acct><Id><Othr><Id>other-account</Id></Othr></Id></Acct></Stmt>
+                </BkToCstmrStmt></Document>
+                """);
+            using var response = await app.GetTestClient().PostAsync(report
+                ? UiApiRoutes.ReconciliationStatementReconciliationReport
+                : UiApiRoutes.ReconciliationStatementImportCommit, content);
+            response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+            (await response.Content.ReadAsStringAsync()).Should().Contain("CAMT_MULTIPLE_ACCOUNTS");
+            root.GetFiles("delivery.xml", SearchOption.AllDirectories).Should().BeEmpty();
+            intake.PublishCount.Should().Be(0);
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task MapWorkstationEndpoints_StatementReconciliationReport_ForeignTenantAccountFailsBeforeInputRetention()
     {
         var root = Path.Combine(
@@ -646,15 +726,16 @@ public sealed partial class WorkstationEndpointsTests
             new StatementReportScopedAuthorizationService(StatementReportAccountId));
     }
 
-    private static MultipartFormDataContent BuildStatementReconciliationReportContent(string fileName = "statement.csv")
+    private static MultipartFormDataContent BuildStatementReconciliationReportContent(
+        string fileName = "statement.csv", string connectorId = "csv",
+        string source = "account,symbol,quantity,price,cashAmount,activityType,tradeDate\nA,AAPL,1,100,0,position,2026-06-30")
     {
         var content = new MultipartFormDataContent();
         content.Add(
-            new ByteArrayContent(Encoding.UTF8.GetBytes(
-                "account,symbol,quantity,price,cashAmount,activityType,tradeDate\nA,AAPL,1,100,0,position,2026-06-30")),
+            new ByteArrayContent(Encoding.UTF8.GetBytes(source)),
             "file",
             fileName);
-        content.Add(new StringContent("csv"), "connectorId");
+        content.Add(new StringContent(connectorId), "connectorId");
         content.Add(new StringContent("broker"), "sourceKind");
         content.Add(new StringContent("Broker Alpha"), "sourceInstitution");
         content.Add(new StringContent(StatementReportAccountId.ToString("D")), "fundAccountId");
@@ -667,12 +748,18 @@ public sealed partial class WorkstationEndpointsTests
     private sealed class EndpointStatementImportService : IStatementImportCommitService
     {
         public int CommitCount { get; private set; }
+        public List<string?> Selectors { get; } = [];
+
+        // Endpoint identity tests inject the import boundary; real parser preflight is exercised separately.
+        public Task ValidateRetentionScopeAsync(StatementImportCommitRequest request, CancellationToken ct = default)
+            => Task.CompletedTask;
 
         public Task<StatementImportCommitResultDto> CommitAsync(
             StatementImportCommitRequest request,
             CancellationToken ct = default)
         {
             CommitCount++;
+            Selectors.Add(request.Document.StatementSelector);
             return Task.FromResult(new StatementImportCommitResultDto(
                 "statement-run-endpoint",
                 Duplicate: false,
