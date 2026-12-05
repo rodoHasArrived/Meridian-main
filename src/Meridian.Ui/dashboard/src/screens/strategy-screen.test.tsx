@@ -723,8 +723,8 @@ describe("StrategyScreen", () => {
     expect(screen.getByRole("region", { name: "Strategy run diff for Mean Reversion FX and Index Momentum" }))
       .toBeInTheDocument();
     expect(screen.getByLabelText("Run diff metric summary")).toBeInTheDocument();
-    expect(screen.getByRole("group", { name: /Net P&L delta \+\$1,200/ })).toBeInTheDocument();
-    expect(screen.getByRole("group", { name: /Final equity delta \+\$2,500/ })).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: /Net P&L delta \+1,200/ })).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: /Final equity delta \+2,500/ })).toBeInTheDocument();
     expect(screen.getByLabelText("Run diff artifact completeness")).toHaveTextContent(
       "Target Paper / BrokerPaper: Ready 3/5"
     );
@@ -772,13 +772,13 @@ describe("StrategyScreen", () => {
       modifiedPositions: [],
       parameterChanges: [{ key: "lookback", baseValue: null, targetValue: null }],
       metrics: {
-        netPnlDelta: 0,
+        netPnlDelta: null,
         totalReturnDelta: 0,
-        fillCountDelta: 0,
+        fillCountDelta: null,
         baseNetPnl: null,
         targetNetPnl: null,
-        baseTotalReturn: null,
-        targetTotalReturn: null
+        baseTotalReturn: 0,
+        targetTotalReturn: 0
       }
     };
     vi.spyOn(api, "diffRuns").mockResolvedValue(diff);
@@ -792,8 +792,11 @@ describe("StrategyScreen", () => {
     await user.click(screen.getByRole("button", { name: /diff 2 runs/i }));
 
     await waitFor(() => {
-      expect(screen.getAllByText("No position changes returned for this diff.").length).toBeGreaterThan(0);
+      expect(screen.getAllByText("Position comparison unavailable. Both runs need a retained portfolio snapshot.").length).toBeGreaterThan(0);
     });
+    expect(screen.getByRole("group", { name: /^Net P&L delta Not available/ })).toHaveTextContent("Not available");
+    expect(screen.getByRole("group", { name: /^Return delta .*0.00%/ })).toHaveTextContent("0.00%");
+    expect(screen.getByRole("group", { name: /^Fill count delta Not available/ })).toHaveTextContent("Not available");
     expect(screen.getByRole("row", { name: "Inspect lookback parameter diff" }))
       .toHaveTextContent(/lookback\s*Not available\s*Not available/);
   });

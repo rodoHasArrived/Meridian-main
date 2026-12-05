@@ -975,7 +975,7 @@ function StrategyScreenContent({ data, fundAccountId }: StrategyScreenProps) {
             )}
             <section aria-label="Run diff artifact completeness" className="rounded-lg border border-border/70 bg-secondary/20 px-3 py-3">
               <div className="eyebrow-label eyebrow-label--sentence">Version, engine, and artifact context</div>
-              <p className="mt-2 text-sm leading-6 text-muted-foreground">{vm.diffPanel.metadataSummary}</p>
+              <p className="mt-2 break-words text-sm leading-6 text-muted-foreground">{vm.diffPanel.metadataSummary}</p>
               <p className="mt-2 text-sm leading-6 text-muted-foreground">{vm.diffPanel.artifactCompletenessSummary}</p>
               {vm.diffPanel.compatibilityWarnings.length > 0 ? (
                 <ul className="mt-2 list-disc space-y-1 pl-5 text-xs leading-5 text-warning" aria-label="Run diff compatibility warnings">
@@ -1013,14 +1013,15 @@ function StrategyScreenContent({ data, fundAccountId }: StrategyScreenProps) {
                 <div className="flex items-center justify-between gap-3">
                   <div className="text-sm font-semibold">Position changes</div>
                   <Badge variant={vm.diffPanel.hasPositionChanges ? "outline" : "warning"}>
-                    {vm.diffPanel.positionChanges.length} rows
+                    {vm.diffPanel.positionsComparable ? `${vm.diffPanel.positionChanges.length} rows` : "Unavailable"}
                   </Badge>
                 </div>
                 <div className="mt-3 grid gap-3 xl:grid-cols-[minmax(0,1fr)_minmax(260px,0.42fr)]">
                   <TableWorkbench workbenchId="strategy-position-diff"
                 columns={tableColumnsWithExport(diffPositionColumns, { symbol: row => row.symbolText, change: row => row.changeTypeText, quantity: row => row.quantityText, pnl: row => row.pnlText })}
-                sourceDescription="Complete position difference for the selected base and target runs; source units retained."
-                completePopulation
+                sourceDescription="Position differences between retained base and target portfolio snapshots. P&L uses reported amounts without currency conversion."
+                exportContext={{ "Run comparison": vm.diffPanel.metadataSummary }}
+                completePopulation={vm.diffPanel.positionsComparable}
                     rows={vm.diffPanel.positionTable.rows}
                     getRowId={(row) => row.key}
                     getRowAriaLabel={(row) => row.ariaLabel}
@@ -1051,6 +1052,7 @@ function StrategyScreenContent({ data, fundAccountId }: StrategyScreenProps) {
                   <TableWorkbench workbenchId="strategy-parameter-diff"
                 columns={tableColumnsWithExport(diffParameterColumns, { parameter: row => row.key, base: row => row.baseValueText, target: row => row.targetValueText })}
                 sourceDescription="Complete parameter difference for the explicitly selected base and target runs."
+                exportContext={{ "Run comparison": vm.diffPanel.metadataSummary }}
                 completePopulation
                     rows={vm.diffPanel.parameterTable.rows}
                     getRowId={(row) => row.key}
