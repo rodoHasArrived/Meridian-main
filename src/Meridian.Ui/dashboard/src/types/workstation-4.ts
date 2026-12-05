@@ -191,8 +191,9 @@ export interface MarginControlAccount {
 
 export interface MarginControlPrimeSummary {
   providerId: string;
+  currency: string | null;
   accountCount: number;
-  totalEquity: number;
+  totalEquity: number | null;
   providerMaintenanceMargin: number | null;
   providerExcessLiquidity: number | null;
   criticalAccountCount: number;

@@ -158,6 +158,16 @@ findings even when HTTP status is `200`. A completed import retains source/canon
 a reconciliation route. A resolved break needs retained evidence and an accepted correction or
 explanation; an empty queue or a successful fetch alone is insufficient.
 
+Prime summaries group visible account snapshots by provider and reported currency. A provider can
+have several rows. Each account contributes its latest retained snapshot, so the rows can span
+different observation times. Inspect account timestamps and evidence before comparing amounts.
+Unrecognized or absent currency produces a count-only row. A missing maintenance margin or excess
+liquidity value withholds that subtotal for the group. A reported zero contributes zero. These are
+native-currency subtotals with no FX conversion, netting agreement or transfer authority implied.
+Completeness is measured against the retained snapshot fields. For example, an IB Flex snapshot
+can already contain defaulted equity or calculated excess liquidity. Inspect the underlying
+statement when distinguishing a provider observation from a connector fallback.
+
 The margin control view and its certification require tenant and company scope. They show only
 provider accounts whose external account id is bound to an active fund account owned by your
 tenant and company (account code, custodian sub-account, bank account number or IBAN). A retained
