@@ -220,6 +220,8 @@ public sealed class StrategyRunComparisonService
             LineageRelation: ResolveLineageRelation(baseDetail, targetDetail),
             CompatibilityLevel: ResolveCompatibilityLevel(baseDetail, targetDetail, baseCompleteness, targetCompleteness))
         {
+            BaseStrategyArtifactId = baseDetail.StrategyArtifactId,
+            TargetStrategyArtifactId = targetDetail.StrategyArtifactId,
             AssumptionChanges = assumptionChanges
         };
     }

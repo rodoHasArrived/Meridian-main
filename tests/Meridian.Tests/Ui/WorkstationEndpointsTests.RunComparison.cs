@@ -294,7 +294,9 @@ public sealed partial class WorkstationEndpointsTests
         response.EnsureSuccessStatusCode();
         var diff = await response.Content.ReadFromJsonAsync<StrategyRunDiff>(timeout.Token);
         diff.Should().NotBeNull();
-        diff!.Metrics.NetPnlDelta.Should().BeNull();
+        diff!.BaseStrategyArtifactId.Should().BeNull();
+        diff.TargetStrategyArtifactId.Should().BeNull();
+        diff.Metrics.NetPnlDelta.Should().BeNull();
         diff.Metrics.TotalReturnDelta.Should().BeNull();
         diff.Metrics.FillCountDelta.Should().BeNull();
         diff.AddedPositions.Should().BeEmpty();
@@ -360,7 +362,11 @@ public sealed partial class WorkstationEndpointsTests
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         await using var app = await CreateAppAsync(RegisterRunReadServices, currentUserPermissions: UserPermission.ViewStrategies);
         var store = app.Services.GetRequiredService<IStrategyRepository>();
-        var baseline = BuildReconciliationReadyRun("initial-marks");
+        var baseline = BuildReconciliationReadyRun("initial-marks") with
+        {
+            ParameterSet = new Dictionary<string, string> { ["strategyVersion"] = "v1" }
+        };
+        baseline = baseline.WithStrategyArtifact("sa1-" + new string('a', 64));
         var result = baseline.Metrics!;
         var snapshot = result.Snapshots.Single();
         // Ten shares marked from 40 to 42.50 gain 25 on starting capital of 1,000.
@@ -376,6 +382,7 @@ public sealed partial class WorkstationEndpointsTests
             }
         };
         await store.RecordRunAsync(baseline, timeout.Token);
+        target = target.WithStrategyArtifact("sa1-" + new string('b', 64));
         await store.RecordRunAsync(target, timeout.Token);
 
         using var client = app.GetTestClient();
@@ -387,7 +394,11 @@ public sealed partial class WorkstationEndpointsTests
         response.EnsureSuccessStatusCode();
         var diff = await response.Content.ReadFromJsonAsync<StrategyRunDiff>(timeout.Token);
         diff.Should().NotBeNull();
-        diff!.Metrics.FillCountDelta.Should().Be(0);
+        diff!.BaseStrategyVersion.Should().Be("v1");
+        diff.TargetStrategyVersion.Should().Be("v1");
+        diff.BaseStrategyArtifactId.Should().Be("sa1-" + new string('a', 64));
+        diff.TargetStrategyArtifactId.Should().Be("sa1-" + new string('b', 64));
+        diff.Metrics.FillCountDelta.Should().Be(0);
         diff.Metrics.NetPnlDelta.Should().Be(25m);
         diff.Metrics.TotalReturnDelta.Should().Be(0.025m);
         diff.ModifiedPositions.Should().ContainSingle().Which.Should().Be(new PositionDiffEntry("AAPL", 10, 10, 0m, 25m, "Modified"));
