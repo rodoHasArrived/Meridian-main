@@ -17,24 +17,31 @@ internal static class ProjectReferenceGraph
         ? StringComparer.OrdinalIgnoreCase
         : StringComparer.Ordinal;
 
-    public static async Task AssertNoDependencyAsync(string sourceProject, string forbiddenProject, string configuration)
+    public static Task AssertNoDependencyAsync(string sourceProject, string forbiddenProject, string configuration)
+        => AssertNoDependencyAsync(sourceProject, [forbiddenProject], configuration);
+
+    public static async Task AssertNoDependencyAsync(
+        string sourceProject,
+        IReadOnlyCollection<string> forbiddenProjects,
+        string configuration)
     {
-        var dependencyPath = await FindDependencyPathAsync(sourceProject, forbiddenProject, configuration);
+        Assert.NotEmpty(forbiddenProjects);
+        var dependencyPath = await FindDependencyPathAsync(sourceProject, forbiddenProjects, configuration);
         Assert.True(
             dependencyPath.Count == 0,
             $"Forbidden project dependency ({configuration}): " +
             string.Join(" -> ", dependencyPath.Select(Path.GetFileNameWithoutExtension)) +
-            ". Infrastructure must not depend on Storage, including through an intermediate project.");
+            ". Project boundaries apply to unused, imported and transitive references as well as compiled dependencies.");
     }
 
     private static async Task<IReadOnlyList<string>> FindDependencyPathAsync(
         string sourceProject,
-        string forbiddenProject,
+        IReadOnlyCollection<string> forbiddenProjects,
         string configuration)
     {
         var source = new ProjectContext(Path.GetFullPath(sourceProject),
             new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["Configuration"] = configuration });
-        var forbidden = Path.GetFullPath(forbiddenProject);
+        var forbidden = forbiddenProjects.Select(Path.GetFullPath).ToHashSet(PathComparer);
         var visited = new HashSet<ProjectContext>(new ProjectContextComparer()) { source };
         var pending = new Queue<(ProjectContext Project, string[] Path)>();
         pending.Enqueue((source, [source.Path]));
@@ -44,7 +51,7 @@ internal static class ProjectReferenceGraph
             foreach (var reference in await ReadReferencesAsync(current.Project))
             {
                 var nextPath = current.Path.Append(reference.Path).ToArray();
-                if (PathComparer.Equals(reference.Path, forbidden))
+                if (forbidden.Contains(reference.Path))
                 {
                     return nextPath;
                 }

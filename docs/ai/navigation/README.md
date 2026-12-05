@@ -9,7 +9,7 @@ This guide explains how assistants should orient inside Meridian before they sta
 Meridian is large enough that broad recursive searching creates avoidable cost, misses authoritative docs, and increases architecture mistakes. The navigation layer solves that by publishing the same routing truth for every AI surface:
 
 - generated markdown for humans and prompt-driven tools
-- generated JSON for MCP resources/tools and programmatic consumers
+- generated JSON for programmatic consumers and explicitly provided MCP integrations
 - lightweight agent and skill wrappers that consume the same generated artifacts
 
 ---
@@ -29,8 +29,8 @@ The generator is the source of truth. Do not manually edit the generated files.
 
 ## Routing Order
 
-1. Identify the likely subsystem with the generated repo map or the MCP `find-subsystem` tool.
-2. Use `route-task` to map the natural-language request to a high-signal route.
+1. Identify the likely subsystem with the generated repo map.
+2. Match the request to the generated `taskRoutes` entries to locate projects and documents.
 3. Read the authoritative docs for that route.
 4. Inspect the first entrypoints and contracts named by the route.
 5. Hand off to the relevant specialist skill or agent.
@@ -64,9 +64,46 @@ sustained-load soak remains separate.
 
 ---
 
+## Coverage and financial ownership
+
+The JSON `projectIndex` inventories source and test projects independently of curated routing.
+The `dependencies` graph contains every declared **source-to-source** `ProjectReference` edge in
+that index, including projects without navigation seeds. Test references remain in the index's
+`projectReferences` and `covers` fields; they do not become production graph edges. These are XML
+declarations, not evaluated MSBuild dependencies, and do not prove test coverage or runtime activation.
+
+Existing hand-written project seeds and task routes remain curated starting points. Three
+additional financial routes select module IDs from `docs/source/data/source-modules.yml`, then
+read current project identity, path, purpose and README from the registered owners:
+
+| Task | Start owners | Boundary to preserve |
+| --- | --- | --- |
+| Accounting preparation, reconciliation and close | FinancialOperations, Storage.Accounting, Ledger | Prepared instructions and projections do not become posted accounting truth. |
+| Instrument economics and cash-flow projections | Instruments, ReferenceData | Economic projections retain Security Master identity and do not grant execution or posting authority. |
+| Governed reporting and retained populations | Reporting, Reporting.ReadModels | Reporting consumes retained evidence and keeps release/restatement controls. |
+
+These registry-backed owners also classify their recent source changes. Updating a selected
+module's path, purpose or README updates its navigation record on regeneration; do not duplicate
+those fields in a second registry. An owner without its project and README is not advertised.
+Other unseeded projects stay visible in the full index and graph even when they have no task route.
+
+Validate navigation changes with deterministic synthetic workspaces, current-source assertions,
+and checks that committed source edges and route payloads match the generator. Volatile timestamps
+and recent-change history are excluded from those artifact checks:
+
+```bash
+python3 -m unittest tests.scripts.test_ai_navigation_completeness
+python3 -m unittest discover -s build/scripts/tests -p test_generate_ai_navigation.py
+```
+
+---
+
 ## MCP Surface
 
-If MCP is available, prefer these navigation resources/tools:
+The generated JSON is available to integrations. The current `src/Meridian.Mcp/` host does not
+implement `RepoNavigationResources` or `RepoNavigationTools`; do not assume these navigation tools
+are deployed. The aliases below describe an integration convention for hosts that explicitly
+provide it. Otherwise read the generated artifacts and use the Python task-routing workflow.
 
 | Type | Name | Purpose |
 |------|------|---------|
@@ -87,7 +124,7 @@ If MCP is available, prefer these navigation resources/tools:
 | Codex | [`.codex/skills/meridian-repo-navigation/SKILL.md`](../../../.codex/skills/meridian-repo-navigation/SKILL.md) |
 | Copilot | [`.github/agents/repo-navigation-agent.md`](../../../.github/agents/repo-navigation-agent.md) |
 | Claude | [`.claude/agents/meridian-repo-navigation.md`](../../../.claude/agents/meridian-repo-navigation.md) |
-| MCP clients | `RepoNavigationResources` and `RepoNavigationTools` in `src/Meridian.Mcp/` |
+| MCP integrations | Consume generated JSON through an explicitly provided adapter; the current repository MCP host does not implement the navigation aliases above |
 
 ---
 
@@ -102,6 +139,10 @@ python3 build/scripts/docs/generate-ai-navigation.py \
   --recent-changes-output docs/ai/generated/recent-changes.md \
   --summary
 ```
+
+This generator is a separate refresh step; the general `buildctl.py regen --fix` command does not
+refresh these three navigation artifacts. Run the command above before maintained regeneration
+when changing navigation inputs.
 
 Refresh the repo map whenever:
 
@@ -120,4 +161,4 @@ If the user’s question is mainly about finding the right owner, files, docs, o
 
 The generated artifacts in `../generated/` are governed by the same generated-doc policy as other registry outputs. Do not hand-edit them.
 
-_Last Updated: 2026-05-31_
+_Last Updated: 2026-12-05_
