@@ -43,6 +43,29 @@ owns the checkout, wait for it or inspect [process lifecycle diagnostics](proces
 before retrying. A missing SDK/package restore or Windows runtime is a validation limitation, not a
 passing test.
 
+## Focused recommendation coverage
+
+`recommend-validation` reads changed repository paths and emits commands; it does not run them.
+Logical paths, command arguments and source-hash identities use `/` on Windows and Unix hosts.
+Filesystem access still uses the host's native paths. A source edit selects its nearest project
+and transitive test-project consumers; exact existing browser, Node and Python test files keep
+focused selection across hosts. Missing browser siblings select the existing general browser suite.
+
+The graph reads literal `ProjectReference` declarations, not evaluated MSBuild. In particular,
+files under `tests/Shared/` can be linked through `Compile Include` and imported `.props` files
+without a project in their ancestor directories. An unresolved .NET owner produces a coverage
+warning: inspect those links and select the consuming test projects manually. A recommendation
+packet with no .NET command is not proof that a shared fixture needs no .NET validation.
+Dynamic and missing references retain their existing warnings; conditional references are included
+conservatively without evaluating their conditions. Final hosted gates,
+WPF's Windows requirement, source fingerprints and build-profile compatibility still apply.
+
+For deterministic tooling regression coverage, without restoring .NET packages:
+
+```bash
+python3 -m unittest tests.scripts.test_validation_plan tests.scripts.test_task_context tests.scripts.test_task_brief
+```
+
 ## Current outputs
 
 These paths/behaviors follow `build/python/cli/buildctl.py` and the current workflow scripts:
