@@ -19,6 +19,7 @@ using Meridian.Execution.Sdk;
 using Meridian.Execution.Services;
 using Meridian.FinancialOperations.OperationsContinuity;
 using Meridian.Identity.Auth;
+using Meridian.PortfolioRecords.Accounts;
 using Meridian.ProviderSdk;
 using Meridian.Reporting;
 using Meridian.Storage.Ledger;
@@ -1395,6 +1396,106 @@ public sealed partial class WorkstationEndpointsTests
             item.TargetPageTag == "TradingShell");
         first.WorkItems.Should().NotContain(static item =>
             item.WorkItemId.StartsWith("operator-", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task RunReviewPacket_SuspendedPaperRun_RetainsFillWhenBrokerageStatusIsUnavailable()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var accountId = Guid.Parse("52dd8ae3-47da-45bd-ab19-908c5cb7509d");
+        await using var app = await CreateAppAsync(services =>
+        {
+            RegisterRunReadServices(services);
+            services.AddSingleton<IAccountQueryService>(new StubAccountQueryService(accountId));
+        }, currentUserPermissions: UserPermission.ViewStrategies | UserPermission.ViewTrades | UserPermission.AdminMaintenance);
+        var run = BuildContinuityRun("suspended-after-fill", includeFills: true) with
+        {
+            FundAccountId = accountId,
+            RunType = RunType.Paper,
+            LastLifecycleEvent = StrategyRunLifecycleEventType.Suspended,
+            EndedAt = null
+        };
+        await app.Services.GetRequiredService<IStrategyRepository>().RecordRunAsync(run, timeout.Token);
+        using var client = app.GetTestClient();
+        var packet = await client.GetFromJsonAsync<StrategyRunReviewPacketDto>(
+            $"/api/workstation/runs/{run.RunId}/review-packet?fundAccountId={accountId}", ServerJsonOptions, timeout.Token);
+        packet.Should().NotBeNull();
+        var sources = packet!.EvidenceSources.ToDictionary(source => source.Source);
+        sources["run"].State.Should().Be("observed");
+        sources["continuity"].State.Should().Be("observed");
+        sources["fills"].State.Should().Be("observed");
+        sources["fills"].TargetRoute.Should().Be(UiApiRoutes.WithParam(UiApiRoutes.RunsFills, "runId", run.RunId));
+        var fillSummary = await client.GetFromJsonAsync<RunFillSummary>(sources["fills"].TargetRoute, ServerJsonOptions, timeout.Token);
+        var fill = fillSummary!.Fills.Should().ContainSingle().Subject;
+        fill.Symbol.Should().Be("AAPL");
+        fill.FilledQuantity.Should().Be(10);
+        fill.FillPrice.Should().Be(40m);
+        packet.Fills!.TotalCommissions.Should().Be(1m);
+        packet.Fills.Fills.Should().ContainSingle().Which.FillId.Should().Be(fill.FillId);
+        sources["brokerageSync"].State.Should().Be("unavailable");
+        packet.BrokerageSync.Should().BeNull();
+        packet.WorkItems.Should().ContainSingle(item => item.Kind == OperatorWorkItemKindDto.RunEvidenceGap &&
+            item.TargetRoute == sources["brokerageSync"].TargetRoute &&
+            item.Tone == OperatorWorkItemToneDto.Warning);
+        packet.WorkItems.Should().NotContain(item => item.WorkItemId.StartsWith("review-packet-ready", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("native", "observed-empty", "observed-empty")]
+    [InlineData("retained-count-only", "unavailable", "observed-empty")]
+    [InlineData("imported-summary", "unavailable", "unavailable")]
+    [InlineData("no-result", "unavailable", "unavailable")]
+    public async Task RunReviewPacket_NoTradeRows_DistinguishesObservedEmptyFromMissingEvidence(
+        string resultSource, string fillState, string attributionState)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        await using var app = await CreateAppAsync(RegisterRunReadServices, currentUserPermissions: UserPermission.ViewStrategies);
+        var run = BuildReconciliationReadyRun(resultSource);
+        run = run with
+        {
+            OutputMetadata = resultSource == "retained-count-only"
+                ? new Dictionary<string, string> { ["retainedDetail"] = "summary", [StrategyRunEntry.RetainedFillCountMetadataKey] = "3" }
+                : run.OutputMetadata,
+            Metrics = resultSource switch
+            {
+                "imported-summary" => run.Metrics! with
+                {
+                    EngineMetadata = new BacktestEngineMetadata("Lean", ResultKind: BacktestResultKinds.SummaryOnly)
+                },
+                "no-result" => null,
+                _ => run.Metrics
+            }
+        };
+        await app.Services.GetRequiredService<IStrategyRepository>().RecordRunAsync(run, timeout.Token);
+
+        using var client = app.GetTestClient();
+        var packet = await client.GetFromJsonAsync<StrategyRunReviewPacketDto>(
+            $"/api/workstation/runs/{run.RunId}/review-packet", ServerJsonOptions, timeout.Token);
+        packet.Should().NotBeNull();
+        var sources = packet!.EvidenceSources.ToDictionary(source => source.Source);
+        sources.Keys.Should().BeEquivalentTo("run", "continuity", "fills", "attribution");
+        sources["fills"].State.Should().Be(fillState);
+        sources["attribution"].State.Should().Be(attributionState);
+        sources["attribution"].TargetRoute.Should().Be(UiApiRoutes.WithParam(UiApiRoutes.RunsAttribution, "runId", run.RunId));
+        var sourceStatus = resultSource is "native" or "retained-count-only" ? HttpStatusCode.OK : HttpStatusCode.NotFound;
+        using var fillsResponse = await client.GetAsync(sources["fills"].TargetRoute, timeout.Token);
+        using var attributionResponse = await client.GetAsync(sources["attribution"].TargetRoute, timeout.Token);
+        fillsResponse.StatusCode.Should().Be(sourceStatus);
+        attributionResponse.StatusCode.Should().Be(sourceStatus);
+        if (resultSource == "native")
+        {
+            packet.Fills!.TotalFills.Should().Be(0);
+            packet.Attribution!.BySymbol.Should().BeEmpty();
+        }
+        else if (resultSource == "retained-count-only")
+        {
+            packet.Fills!.TotalFills.Should().Be(3);
+            packet.Fills.FillRowsRetained.Should().BeFalse();
+        }
+        else
+        {
+            packet.Attribution.Should().BeNull();
+        }
     }
 
     [Fact]
