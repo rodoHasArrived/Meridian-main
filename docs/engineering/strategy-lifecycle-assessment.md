@@ -115,4 +115,6 @@ The shared endpoint accepts the two run IDs at `POST /api/workstation/runs/diff`
 | Can these amounts be compared economically? | Verify the reporting currency, instrument identity, capital, periods and coverage of each run. The projection uses the existing symbol and whole-quantity model. It performs no FX translation or fractional-lot reconciliation. |
 | What can the reviewer do about missing evidence? | Inspect each source run and its retention or import path. If closer evidence is available, select that run and compare again. Earlier records remain available for historical review. |
 
+A simulation snapshot can carry a functional currency. The run diff has no per-metric reporting-currency contract, so its monetary deltas are arithmetic differences, pending an operator check of the source units. A positive retained fill count also cannot establish that fill or cash-flow detail is available. Populated browser CSV rows carry the selected run and artifact context. A header-only CSV cannot reconstruct that context.
+
 API clients must accept unavailable numeric deltas and interpret empty position-change arrays together with each side's portfolio completeness. There is no storage migration. Evidence qualification remains with the promotion workflow, order admission with execution policy, and financial posting with accounting.
