@@ -1013,7 +1013,7 @@ function StrategyScreenContent({ data, fundAccountId }: StrategyScreenProps) {
                 <div className="flex items-center justify-between gap-3">
                   <div className="text-sm font-semibold">Position changes</div>
                   <Badge variant={vm.diffPanel.positionsComparable ? "outline" : "warning"}>
-                    {vm.diffPanel.positionsComparable ? `${vm.diffPanel.positionChanges.length} rows` : "Unavailable"}
+                    {vm.diffPanel.positionsComparable ? `${vm.diffPanel.positionChanges.length} rows` : VALUE_STATE_LABELS.unavailable}
                   </Badge>
                 </div>
                 {vm.diffPanel.positionsComparable ? (
