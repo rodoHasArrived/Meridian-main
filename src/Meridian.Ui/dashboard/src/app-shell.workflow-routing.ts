@@ -5,11 +5,18 @@ import {
   workflowTargetPath,
   workspaceForPath
 } from "@/lib/workspace";
+import { normalizeFundAccountGuid } from "@/lib/fund-account-scope";
+import { UI_API_ROUTES } from "@/lib/ui-api-routes.generated";
+import { routeWithParam } from "@/lib/workstation-endpoints";
 import type { OperatorWorkItem } from "@/types";
 
 export function routeForOperatorWorkItem(item: OperatorWorkItem): string {
   if (item.kind === "RunEvidenceGap") {
-    return withOperatorWorkItemScope(appendRouteQuery(WORKSTATION_ROUTE_CATALOG.strategyPromotions, { runId: item.runId }), item);
+    const accountId = normalizeFundAccountGuid(item.fundAccountId);
+    const brokerageEvidenceAccountId = accountId && item.targetRoute === routeWithParam(UI_API_ROUTES.FundAccountBrokerageSyncStatus, "accountId", accountId)
+      ? accountId
+      : undefined;
+    return withOperatorWorkItemScope(appendRouteQuery(WORKSTATION_ROUTE_CATALOG.strategyPromotions, { runId: item.runId, brokerageEvidenceAccountId }), item);
   }
   const route = item.kind === "BrokerageSync"
     ? WORKSTATION_ROUTE_CATALOG.settingsAlpacaProviderSetup

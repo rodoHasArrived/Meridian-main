@@ -1,5 +1,7 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { Link, Route, Routes } from "react-router-dom";
+import { routeForOperatorWorkItem } from "@/app-shell.workflow-routing";
 import { StrategyScreen } from "@/screens/strategy-screen";
 import { buildPlotToolState } from "@/screens/strategy-screen.view-model";
 import * as api from "@/lib/api";
@@ -204,6 +206,36 @@ describe("StrategyScreen", () => {
     expect(sources.getByText("Observed, no records")).toBeInTheDocument();
     expect(sources.getByRole("link", { name: "Inspect Attribution source" }).parentElement?.parentElement).toHaveTextContent("Not available");
     expect(sources.queryByRole("link", { name: /continuity|brokerage/i })).not.toBeInTheDocument();
+  });
+
+  it("follows an explicit brokerage evidence gap into the account-scoped run review", async () => {
+    const account = "10000000-0000-0000-0000-000000000001";
+    const sourceRoute = `/api/fund-accounts/${account}/brokerage-sync/status`;
+    const recoveryRoute = routeForOperatorWorkItem({
+      workItemId: "run-1:missing-brokerageSync", kind: "RunEvidenceGap", runId: "run-1", fundAccountId: account,
+      targetRoute: sourceRoute, label: "Brokerage sync unavailable", detail: "", tone: "Warning", createdAt: "", auditReference: null
+    });
+    const packet = buildRunReviewPacket();
+    vi.mocked(api.getRunReviewPacket).mockResolvedValue({ ...packet, run: { ...packet.run, summary: { ...packet.run.summary, fundAccountId: account } },
+      evidenceSources: [{ source: "brokerageSync", state: "unavailable", targetRoute: sourceRoute }] });
+    const user = userEvent.setup();
+    renderWithRouter(
+      <Routes>
+        <Route path="/inbox" element={<Link to={recoveryRoute}>Investigate brokerage sync</Link>} />
+        <Route path="/strategy/promotions" element={<StrategyScreen data={twoRuns} />} />
+      </Routes>, { initialEntries: ["/inbox"] });
+    await user.click(screen.getByRole("link", { name: "Investigate brokerage sync" }));
+    expect(await screen.findByRole("link", { name: "Inspect Account brokerage sync source" })).toHaveAttribute("href", sourceRoute);
+    expect(api.getRunReviewPacket).toHaveBeenCalledExactlyOnceWith("run-1", account);
+  });
+
+  it("keeps an ordinary run link run-only even in a scoped account workspace", async () => {
+    const account = "10000000-0000-0000-0000-000000000001";
+    renderWithRouter(<StrategyScreen data={twoRuns} fundAccountId={account} />, {
+      initialEntries: [`/strategy/promotions?runId=run-1&fundAccountId=${account}&recordScope=1`]
+    });
+    await screen.findByRole("region", { name: "Review packet sources" });
+    expect(api.getRunReviewPacket).toHaveBeenCalledExactlyOnceWith("run-1");
   });
 
   it("keeps fill detail unavailable when only an aggregate count was retained", async () => {

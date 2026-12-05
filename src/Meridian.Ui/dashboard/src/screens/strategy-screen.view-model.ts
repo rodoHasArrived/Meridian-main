@@ -57,7 +57,7 @@ export interface StrategyRunLibraryServices {
   getPromotionHistory: () => Promise<PromotionRecord[]>;
   evaluatePromotion: (runId: string) => Promise<PromotionEvaluationResult>;
   approvePromotion: (request: ApprovePromotionRequest) => Promise<PromotionDecisionResult>;
-  getRunReviewPacket: (runId: string) => Promise<StrategyRunReviewPacket>;
+  getRunReviewPacket: (runId: string, fundAccountId?: string) => Promise<StrategyRunReviewPacket>;
   /**
    * Published equity curve of one run, read only when the operator charts equity paths. Optional
    * so callers that inject the run-library commands keep working; the existing workstation
@@ -746,7 +746,7 @@ const defaultStrategyServices: StrategyRunLibraryServices = {
   getPromotionHistory: () => workstationApi.getPromotionHistory(),
   evaluatePromotion: (runId) => workstationApi.evaluatePromotion(runId),
   approvePromotion: (request) => workstationApi.approvePromotion(request),
-  getRunReviewPacket: (runId) => workstationApi.getRunReviewPacket(runId),
+  getRunReviewPacket: (...args) => workstationApi.getRunReviewPacket(...args),
   getRunEquityCurve: defaultGetRunEquityCurve
 };
 
@@ -893,14 +893,17 @@ export function useStrategyRunLibraryViewModel(
     setActiveCommand((current) => current === "history" ? current : null);
   }, [runs, selectedIds]);
 
-  const openRunDetail = useCallback((run: StrategyRunRecord) => {
+  const openRunDetail = useCallback((run: StrategyRunRecord, evidenceAccountId?: string) => {
     const requestId = reviewPacketRequestId.current + 1;
     reviewPacketRequestId.current = requestId;
     setSelectedRun(run);
     setSelectedReviewPacket(null);
     setSelectedRunEvidenceStatus("loading");
 
-    void services.getRunReviewPacket(run.id)
+    const read = evidenceAccountId
+      ? services.getRunReviewPacket(run.id, evidenceAccountId)
+      : services.getRunReviewPacket(run.id);
+    void read
       .then((packet) => {
         if (reviewPacketRequestId.current !== requestId) {
           return;
@@ -927,10 +930,10 @@ export function useStrategyRunLibraryViewModel(
     setInspectedRunId(runId);
   }, []);
 
-  const openRunDetailById = useCallback((runId: string) => {
+  const openRunDetailById = useCallback((runId: string, evidenceAccountId?: string) => {
     const run = runs.find((candidate) => candidate.id === runId);
     if (run) {
-      openRunDetail(run);
+      openRunDetail(run, evidenceAccountId);
     }
   }, [openRunDetail, runs]);
 
