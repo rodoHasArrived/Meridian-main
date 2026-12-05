@@ -91,7 +91,7 @@ Each row proposes the smallest useful deliverable and a falsifiable review condi
 **Implementation order and strategic importance.** Financial comparability ranks first for this batch because the defect is observable in a normal review workflow and the existing read service and client can carry the correction. Historical attribution and portfolio coordination have larger financial reach but depend on reliable coverage, units, account scope and operational ownership. A new dashboard or universal lifecycle engine would duplicate existing state without correcting the evidence.
 
 1. **Now — evidence-aware run comparison.** Use existing retained runs and diff consumers. Preserve genuine zero and unknown inputs for the research-to-review transition.
-2. **Next — scoped evidence-gap investigation.** Extend the existing review packet with missing-component findings and actionable source provenance. Test missing attribution separately from observed flat performance.
+2. **Implemented — scoped evidence-gap investigation.** The review packet identifies unavailable sources and exposes a scoped read route for each requested source.
 3. **Next — material revision assessment.** Compare artifact and deployment assumptions, then identify which prior evidence requires renewed review. Keep approval decisions in promotion.
 4. **Next — fill-to-journal investigation.** Expose one scoped chain and unmatched handoffs before broadening performance attribution.
 5. **Later — portfolio reservation preview.** Resolve currency, settlement, concurrency and reservation ownership before presenting a shared capital budget.
@@ -99,7 +99,7 @@ Each row proposes the smallest useful deliverable and a falsifiable review condi
 7. **Experiment — correction-sensitive decision replay.** Pilot with a single instrument and two retained dataset revisions. Reject attribution if other inputs changed.
 8. **Leave unchanged — authority boundaries.** Preserve the existing split between artifact, approval, runtime, order, posting and reconciliation. Reuse contextual navigation in preference to duplicating these records in a lifecycle workspace.
 
-The next independently reviewable batch would connect missing review-packet components to their owning sources, distinguish unavailable observations from observed empty results, and demonstrate account-scoped investigation on an incomplete simulated run. Scheduling, unattended intervention, capital commitments, financing policies and live authority require separate design and validation.
+The next candidate is material revision assessment using retained artifact and deployment assumptions. Scheduling, unattended intervention, capital commitments, financing policies and live authority require separate design and validation.
 
 ## Using the retained run comparison
 
@@ -118,3 +118,18 @@ The shared endpoint accepts the two run IDs at `POST /api/workstation/runs/diff`
 A simulation snapshot can carry a functional currency. The run diff has no per-metric reporting-currency contract, so its monetary deltas are arithmetic differences, pending an operator check of the source units. A positive retained fill count also cannot establish that fill or cash-flow detail is available. Populated browser CSV rows carry the selected run and artifact context. A header-only CSV cannot reconstruct that context.
 
 API clients must accept unavailable numeric deltas and interpret empty position-change arrays together with each side's portfolio completeness. There is no storage migration. Evidence qualification remains with the promotion workflow, order admission with execution policy, and financial posting with accounting.
+
+## Monitoring an interrupted run
+
+Read `GET /api/workstation/runs/{runId}/review-packet` with strategy read access in the run's tenant and company. The additive `evidenceSources` array reports the source, its observation state and the scoped GET route for investigation. The run record is embedded in the packet itself. An inaccessible or unknown run returns 404.
+
+| Source | Evidence required |
+|---|---|
+| Run and continuity | A returned record is observed, even when its health calls for review. |
+| Fills | Retained rows must agree with the observed fill count. A measured count of zero supports observed-empty. A retained aggregate with missing rows can still be inspected in the payload, but complete fill detail is unavailable. |
+| Attribution | A retained symbol breakdown can be observed or observed-empty. Missing metrics and a summary-only import's default empty dictionary supply no attribution evidence. |
+| Brokerage sync | Explicitly request an authorized fund account matching the run. An observed status requires a successful account sync timestamp. A missing service, missing account binding or link with no successful sync leaves the source unavailable. The status describes account-wide sync history and does not certify order or ledger reconciliation. |
+
+An unavailable source produces a warning with an investigation path while other readable observations remain available. Omitting the account omits brokerage from the requested sources. Source links use the owning endpoint's authorization. Reading a packet performs no sync, dispatch, promotion or posting.
+
+The fills and attribution routes return 404 when the corresponding evidence is absent. A known empty native population returns 200 with an empty collection. A summary-only import cannot prove a native zero. A retained fill count without complete rows remains inspectable on the fills route with `fillRowsRetained: false`. A direct request for brokerage evidence without the account's read permission returns 403. A run-only request still requires only the existing scoped strategy access.

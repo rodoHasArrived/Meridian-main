@@ -1688,8 +1688,8 @@ public sealed partial class StrategyRunReadService
     }
 
     /// <summary>
-    /// Returns all executed fills for the given run, ordered by fill time.
-    /// Returns <c>null</c> when the run does not exist.
+    /// Returns the retained fill detail or totals for the run, ordered by fill time.
+    /// Returns <c>null</c> when the run or its fill evidence is unavailable.
     /// </summary>
     public Task<RunFillSummary?> GetFillsAsync(string runId, CancellationToken ct = default) =>
         GetFillsCoreAsync(runId, scope: null, ct);
@@ -1709,7 +1709,7 @@ public sealed partial class StrategyRunReadService
         CancellationToken ct)
     {
         var run = await GetRunForScopeAsync(runId, scope, ct).ConfigureAwait(false);
-        if (run is null)
+        if (run is null || run.HasSummaryOnlyResult || (run.ObservedFillCount is null && run.RetainedFillCount == 0))
         {
             return null;
         }
@@ -1732,7 +1732,7 @@ public sealed partial class StrategyRunReadService
         // count lives in OutputMetadata. Report that count and the run-level commission total
         // instead of summing the empty row list, and flag that the rows are not available.
         var retainedFillCount = run.RetainedFillCount;
-        var fillRowsRetained = retainedFillCount <= entries.Length;
+        var fillRowsRetained = run.ObservedFillCount == entries.Length;
 
         return new RunFillSummary(
             RunId: run.RunId,
@@ -1774,7 +1774,7 @@ public sealed partial class StrategyRunReadService
         }
 
         var attribution = run.Metrics?.Metrics.SymbolAttribution;
-        if (attribution is null)
+        if (attribution is null || run.HasSummaryOnlyResult)
         {
             return null;
         }

@@ -637,6 +637,10 @@ public static partial class WorkstationEndpoints
                 return Results.Problem("Strategy run review packet service is not registered.", statusCode: StatusCodes.Status501NotImplemented);
             }
 
+            if (fundAccountId is { } selectedAccount &&
+                !await FundAccountEndpoints.CanAccessFundAccountBrokerageSyncAsync(selectedAccount, context).ConfigureAwait(false))
+                return EndpointHelpers.Forbidden();
+
             var packet = await reviewPacketService.GetAsync(
                     runId,
                     ResolveStrategyRunReadScope(context),
@@ -649,6 +653,7 @@ public static partial class WorkstationEndpoints
         })
         .WithName("GetRunReviewPacket")
         .Produces<StrategyRunReviewPacketDto>(200)
+        .Produces(403)
         .Produces(404)
         .Produces(501)
         .RequireWorkstationTenantCompanyScope()
@@ -1331,16 +1336,19 @@ public static partial class WorkstationEndpoints
             readinessService = new TradingOperatorReadinessService(context.RequestServices, logger);
         }
 
-        Guid? authorizedPaperAccountId = fundAccountId is { } selectedAccount &&
-            await FundAccountEndpoints.CanAccessFundAccountBrokerageSyncAsync(selectedAccount, context).ConfigureAwait(false)
-                ? selectedAccount
-                : null;
+        var authorizedPaperAccountId = await ResolveAuthorizedBrokerageAccountAsync(fundAccountId, context).ConfigureAwait(false);
         return await readinessService.GetAsync(
             fundAccountId,
             ResolveStrategyRunReadScope(context),
             context.RequestAborted,
             authorizedPaperAccountId).ConfigureAwait(false);
     }
+
+    private static async Task<Guid?> ResolveAuthorizedBrokerageAccountAsync(Guid? accountId, HttpContext context) =>
+        accountId is { } selectedAccount &&
+        await FundAccountEndpoints.CanAccessFundAccountBrokerageSyncAsync(selectedAccount, context).ConfigureAwait(false)
+            ? selectedAccount
+            : null;
 
     private static Task<bool> CanReadTradingAccountAsync(Guid? fundAccountId, HttpContext context) =>
         fundAccountId.HasValue && context.RequestServices.GetService<LiveBrokeragePortfolioSyncService>()?.IsActive == true
