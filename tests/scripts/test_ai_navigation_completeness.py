@@ -1,0 +1,182 @@
+"""Developer scenarios for complete dependency discovery and financial owner routing."""
+from __future__ import annotations
+
+import importlib.util
+import json
+from pathlib import Path
+import sys
+import tempfile
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[2]
+SPEC = importlib.util.spec_from_file_location("navigation_completeness", ROOT / "build/scripts/docs/generate-ai-navigation.py")
+assert SPEC and SPEC.loader
+nav = importlib.util.module_from_spec(SPEC)
+sys.modules[SPEC.name] = nav
+SPEC.loader.exec_module(nav)
+
+
+class NavigationCompletenessTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(self.temporary.cleanup)
+        self.root = Path(self.temporary.name)
+
+    def write(self, path, content=""):
+        target = self.root / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(content, encoding="utf-8")
+        return target
+
+    def project(self, path, references=()):
+        refs = "".join(f'<ProjectReference Include="{reference}" />' for reference in references)
+        self.write(path, f"<Project><ItemGroup>{refs}</ItemGroup></Project>")
+
+    def registry(self, modules):
+        # JSON is a YAML subset and avoids a second fixture serializer.
+        self.write("docs/source/data/source-modules.yml", json.dumps({"modules": modules}))
+
+    def module(self, identifier, path, name, purpose):
+        self.project(f"{path}/{name}.csproj")
+        self.write(f"{path}/README.md", f"# {name}\n\n{purpose}\n")
+        return {"id": identifier, "path": path, "name": name, "purpose": purpose,
+                "owner_lane": "Synthetic financial owner", "readme": f"{path}/README.md"}
+
+    def dataset(self):
+        return nav.build_dataset(self.root, recent_days=0)
+
+    def test_new_unseeded_financial_adapter_keeps_all_source_edges_but_no_test_edges(self):
+        self.project("src/Meridian.Contracts/Meridian.Contracts.csproj")
+        self.project("src/Unseeded/Unseeded.fsproj", [r"..\Meridian.Contracts\Meridian.Contracts.csproj"])
+        self.project("src/Meridian.Application/Meridian.Application.csproj",
+                     ["../Unseeded/Unseeded.fsproj", "../../tests/Helper/Helper.csproj", "../Outside/Absent.csproj"])
+        self.project("tests/Helper/Helper.csproj", ["../../src/Unseeded/Unseeded.fsproj"])
+
+        data = self.dataset()
+        self.assertEqual({("Meridian.Application", "Unseeded"), ("Unseeded", "Meridian.Contracts")},
+                         {(item["from"], item["to"]) for item in data["dependencies"]})
+        self.assertTrue(all(set(item) == {"from", "to", "reason"} for item in data["dependencies"]))
+        index = {item["name"]: item for item in data["projectIndex"]}
+        self.assertEqual(["Unseeded"], index["Helper"]["covers"])
+        self.assertFalse(index["Unseeded"]["catalogued"])
+        self.assertNotIn("Unseeded", {item["name"] for item in data["projects"]})
+
+    def test_registry_moves_owner_and_renames_project_without_a_second_inventory(self):
+        module = self.module("SRC-DESIGN-FINANCIAL-OPERATIONS", "src/ChangedOwner", "Changed.Accounting",
+                             "Prepare reviewed accounting instructions, never post journals.")
+        self.registry([module])
+        data = self.dataset()
+        project = next(item for item in data["projects"] if item["name"] == "Changed.Accounting")
+        route = next(item for item in data["taskRoutes"] if item["id"] == "accounting-operations")
+        self.assertEqual(module["path"], project["path"])
+        self.assertEqual(module["purpose"], project["summary"])
+        self.assertEqual(["Changed.Accounting"], route["startProjects"])
+        self.assertEqual([module["readme"]], route["authoritativeDocs"])
+        self.assertEqual("Accounting preparation, reconciliation, and close",
+                         nav._subsystem_for_path("src/ChangedOwner/Ledger/Preparation.cs", data["subsystems"]))
+        indexed = next(item for item in data["projectIndex"] if item["name"] == "Changed.Accounting")
+        self.assertTrue(indexed["catalogued"])
+        self.assertEqual(project["subsystem"], indexed["subsystem"])
+
+    def test_missing_owner_or_readme_does_not_advertise_an_unsupported_route(self):
+        self.registry([{"id": "SRC-DESIGN-INSTRUMENTS", "path": "src/Missing", "readme": "src/Missing/README.md"}])
+        self.assertNotIn("instrument-economics", {item["id"] for item in self.dataset()["taskRoutes"]})
+        self.project("src/Missing/Missing.csproj")
+        self.assertNotIn("instrument-economics", {item["id"] for item in self.dataset()["taskRoutes"]})
+        self.write("src/Missing/README.md", "# Retained module")
+        self.assertIn("instrument-economics", {item["id"] for item in self.dataset()["taskRoutes"]})
+
+    def test_registry_cannot_route_to_an_owner_outside_the_checkout(self):
+        (self.root / "src").mkdir()
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as outside:
+            external = Path(outside)
+            (external / "README.md").write_text("# External owner", encoding="utf-8")
+            (external / "External.csproj").write_text("<Project />", encoding="utf-8")
+            self.registry([{"id": "SRC-DESIGN-REPORTING", "path": "src/../../" + external.name,
+                            "readme": str(external / "README.md")}])
+            data = self.dataset()
+        self.assertNotIn("governed-reporting", {item["id"] for item in data["taskRoutes"]})
+        self.assertNotIn("External", {item["name"] for item in data["projects"]})
+
+    def test_registry_backed_recent_changes_report_the_financial_owner(self):
+        module = self.module("SRC-DESIGN-REPORTING", "src/Reports", "Synthetic.Reporting", "Govern retained reports.")
+        self.registry([module])
+        self.write("src/Reports/RetainedPopulation.cs", "// synthetic")
+        data = self.dataset()
+        git = SimpleNamespace(returncode=0, stdout="2026-12-05T09:00:00+00:00\tabc123\tRetain report population\nsrc/Reports/RetainedPopulation.cs\n")
+        with patch.object(nav.subprocess, "run", return_value=git):
+            changes = nav.collect_recent_source_changes(self.root, data["subsystems"], days=14, limit=40)
+        self.assertEqual(1, len(changes))
+        self.assertEqual("Governed reporting, retained populations, and shared read models", changes[0]["subsystem"])
+
+    def test_malformed_existing_registry_fails_instead_of_inventing_financial_ownership(self):
+        self.write("docs/source/data/source-modules.yml", 'modules: "not a module list"')
+        with self.assertRaisesRegex(ValueError, "Invalid source-module registry"):
+            self.dataset()
+
+
+class CurrentRepositoryNavigationTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.data = nav.build_dataset(ROOT, recent_days=0)
+
+    def test_graph_contains_every_declared_source_edge_and_preserves_old_edges(self):
+        sources = [item for item in self.data["projectIndex"] if item["area"] == "source"]
+        names = {item["name"] for item in sources}
+        expected = {(item["name"], target) for item in sources for target in item["projectReferences"] if target in names}
+        actual = {(item["from"], item["to"]) for item in self.data["dependencies"]}
+        self.assertEqual(expected, actual)
+        self.assertEqual(len(actual), len(self.data["dependencies"]))
+        self.assertIn(("Meridian.Application", "Meridian.FinancialOperations"), actual)
+        self.assertIn(("Meridian.Backtesting", "Meridian.Instruments"), actual)
+        seeded = [item for item in self.data["projects"] if item["name"] in nav.PROJECT_SEEDS]
+        self.assertTrue({(item["from"], item["to"]) for item in nav.build_dependencies(seeded)} <= actual)
+
+    def test_existing_curated_routes_keep_their_payloads_and_new_routes_use_real_docs(self):
+        existing = nav.build_routes(self.data["subsystems"], self.data["symbols"])
+        actual = {item["id"]: item for item in self.data["taskRoutes"]}
+        # These are the pre-expansion curated route identities/entry projects, not new
+        # values read back through the implementation under test.
+        baseline_starts = {
+            "installed-runtime": ["Meridian.Launcher", "Meridian.LifecycleSupervisor", "Meridian.Setup"],
+            "provider-work": ["Meridian.ProviderSdk", "Meridian.Infrastructure", "Meridian.Storage"],
+            "browser-workstation": ["Meridian.Ui.Dashboard", "Meridian.Ui.Services", "Meridian.Ui.Shared"],
+            "wpf-workflow": ["Meridian.Wpf", "Meridian.Ui.Services", "Meridian.Ui.Shared", "Meridian"],
+            "storage-investigation": ["Meridian.Storage", "Meridian.Application"],
+            "mcp-surface": ["Meridian.Mcp"],
+            "ledger-mcp-reads": ["Meridian.Mcp", "Meridian.Ledger"],
+        }
+        for identifier, starts in baseline_starts.items():
+            self.assertEqual(starts, actual[identifier]["startProjects"])
+        for route in existing:
+            self.assertEqual(route, actual[route["id"]])
+        expected = {"accounting-operations": {"Meridian.FinancialOperations", "Meridian.Storage.Accounting", "Meridian.Ledger"},
+                    "instrument-economics": {"Meridian.Instruments", "Meridian.ReferenceData"},
+                    "governed-reporting": {"Meridian.Reporting", "Meridian.Reporting.ReadModels"}}
+        for identifier, starts in expected.items():
+            route = actual[identifier]
+            self.assertEqual(starts, set(route["startProjects"]))
+            self.assertTrue(all((ROOT / path).is_file() for path in route["authoritativeDocs"]))
+            self.assertTrue(set(route) == set(existing[0]))
+        self.assertIn("docs/domain/contractual-cash-flow-projection.md", actual["instrument-economics"]["authoritativeDocs"])
+
+    def test_task_routing_consumer_recognizes_financial_work_and_source_paths(self):
+        spec = importlib.util.spec_from_file_location("financial_context_budget", ROOT / "build/scripts/ai/context_budget.py")
+        consumer = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = consumer
+        spec.loader.exec_module(consumer)
+        cases = [("Review accounting preparation and reconciliation close", "accounting-operations", "Meridian.FinancialOperations"),
+                 ("Review instrument economics cash-flow and reference data", "instrument-economics", "Meridian.Instruments"),
+                 ("Review reporting retained population restatement", "governed-reporting", "Meridian.Reporting")]
+        for task, expected, project in cases:
+            with self.subTest(task=task):
+                subsystem, _, _ = consumer._score_subsystems(self.data, task, [f"src/{project}/Synthetic.cs"])
+                route, _, _ = consumer._score_routes(self.data, task, subsystem)
+                self.assertEqual(expected, subsystem)
+                self.assertEqual(expected, route)
+
+
+if __name__ == "__main__":
+    unittest.main()

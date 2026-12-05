@@ -64,9 +64,44 @@ sustained-load soak remains separate.
 
 ---
 
+## Coverage and financial ownership
+
+The JSON `projectIndex` inventories source and test projects independently of curated routing.
+The `dependencies` graph contains every declared **source-to-source** `ProjectReference` edge in
+that index, including projects without navigation seeds. Test references remain in the index's
+`projectReferences` and `covers` fields; they do not become production graph edges. These are XML
+declarations, not evaluated MSBuild dependencies, and do not prove test coverage or runtime activation.
+
+Existing hand-written project seeds and task routes remain curated starting points. Three
+additional financial routes select module IDs from `docs/source/data/source-modules.yml`, then
+read current project identity, path, purpose and README from the registered owners:
+
+| Task | Start owners | Boundary to preserve |
+| --- | --- | --- |
+| Accounting preparation, reconciliation and close | FinancialOperations, Storage.Accounting, Ledger | Prepared instructions and projections do not become posted accounting truth. |
+| Instrument economics and cash-flow projections | Instruments, ReferenceData | Economic projections retain Security Master identity and do not grant execution or posting authority. |
+| Governed reporting and retained populations | Reporting, Reporting.ReadModels | Reporting consumes retained evidence and keeps release/restatement controls. |
+
+These registry-backed owners also classify their recent source changes. Updating a selected
+module's path, purpose or README updates its navigation record on regeneration; do not duplicate
+those fields in a second registry. An owner without its project and README is not advertised.
+Other unseeded projects stay visible in the full index and graph even when they have no task route.
+
+Validate navigation changes with deterministic synthetic workspaces and current-source assertions:
+
+```bash
+python3 -m unittest tests.scripts.test_ai_navigation_completeness
+python3 -m unittest discover -s build/scripts/tests -p test_generate_ai_navigation.py
+```
+
+---
+
 ## MCP Surface
 
-If MCP is available, prefer these navigation resources/tools:
+The generated JSON is available to integrations. The current `src/Meridian.Mcp/` host does not
+implement `RepoNavigationResources` or `RepoNavigationTools`; do not assume these navigation tools
+are deployed. The aliases below describe an integration convention for hosts that explicitly
+provide it. Otherwise read the generated artifacts and use the Python task-routing workflow.
 
 | Type | Name | Purpose |
 |------|------|---------|
@@ -87,7 +122,7 @@ If MCP is available, prefer these navigation resources/tools:
 | Codex | [`.codex/skills/meridian-repo-navigation/SKILL.md`](../../../.codex/skills/meridian-repo-navigation/SKILL.md) |
 | Copilot | [`.github/agents/repo-navigation-agent.md`](../../../.github/agents/repo-navigation-agent.md) |
 | Claude | [`.claude/agents/meridian-repo-navigation.md`](../../../.claude/agents/meridian-repo-navigation.md) |
-| MCP clients | `RepoNavigationResources` and `RepoNavigationTools` in `src/Meridian.Mcp/` |
+| MCP integrations | Consume generated JSON through an explicitly provided adapter; the current repository MCP host does not implement the navigation aliases above |
 
 ---
 
@@ -120,4 +155,4 @@ If the user’s question is mainly about finding the right owner, files, docs, o
 
 The generated artifacts in `../generated/` are governed by the same generated-doc policy as other registry outputs. Do not hand-edit them.
 
-_Last Updated: 2026-05-31_
+_Last Updated: 2026-12-05_

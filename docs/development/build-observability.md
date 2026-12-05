@@ -43,6 +43,11 @@ owns the checkout, wait for it or inspect [process lifecycle diagnostics](proces
 before retrying. A missing SDK/package restore or Windows runtime is a validation limitation, not a
 passing test.
 
+Evaluated project-reference architecture tests invoke MSBuild against source projects, which need
+the normal restore assets even when the test runner uses isolated outputs. Run
+`dotnet restore Meridian.sln /p:EnableWindowsTargeting=true` before those checks on a fresh checkout;
+an isolated build's assets alone do not satisfy that source-graph prerequisite.
+
 ## Focused recommendation coverage
 
 `recommend-validation` reads changed repository paths and emits commands; it does not run them.

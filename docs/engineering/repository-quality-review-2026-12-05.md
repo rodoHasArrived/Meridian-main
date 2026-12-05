@@ -17,7 +17,7 @@ explicit source-documentation controls and substantial subsystem testing. Its si
 not justify a repository reorganization. The more credible opportunities are completing existing
 engineering safeguards and fixing lifecycle ownership in specific read/monitoring workflows.
 
-The selected batch makes focused validation recommendations reliable across Windows and POSIX
+The initial batch makes focused validation recommendations reliable across Windows and POSIX
 hosts. Inspection found native path derivations mixed with normalized repository paths in
 `build/python/cli/validation_plan.py`. That can omit .NET test owners and exact Node tests on
 Windows, or produce incorrect browser targeting. Unowned .NET sources also lack sufficiently actionable
@@ -27,6 +27,12 @@ it does not change financial behavior, persistence, production configuration or 
 Implementation status at document handoff: **implemented; 138 focused Python tests passed**.
 The associated draft PR and final task report retain subsequent generation/publication evidence
 and hosted status; this source record is not an approval or a claim that the full gate passed.
+
+The user subsequently authorized **projection lifetime, monitoring behavior, navigation completeness
+and architecture-test gaps in this same draft PR**. The expanded implementation is Level 2:
+it changes shared runtime failure/cancellation/lifetime behavior and architecture safeguards,
+while preserving financial calculations, authoritative state, tenancy and public payloads.
+Baseline findings below retain their original evidence; section 9 records the expanded disposition.
 
 ## 2. Reviewed baseline
 
@@ -86,7 +92,7 @@ Ui.Shared remains broad: its manifest has 26 project entries and existing growth
 new reason for a wholesale project shuffle. Thin projects that protect plugin identity, financial
 authority, process isolation or independently testable read models should not be merged by count.
 
-## 4. Engineering-quality findings
+## 4. Engineering-quality findings at the reviewed baseline
 
 - **Confirmed portability defect:** normalized paths are later converted with native `Path` in
   planner ownership comparisons and sibling-test derivation. On Windows the resulting separators
@@ -145,7 +151,7 @@ No asset is selected for removal. Absence of direct references was not treated a
 
 ## 6. Improvement portfolio
 
-The following 18 opportunities were consolidated before selecting implementation. Effort is
+The initial 18 opportunities were consolidated before selecting implementation. Effort is
 qualitative. Acceptance describes a useful result; rejection conditions prevent cosmetic churn.
 For unchanged contracts, ordinary source rollback is sufficient and no data migration is proposed.
 
@@ -179,7 +185,7 @@ MSBuild, a larger execution and dependency commitment. **Effort/maintenance:** s
 **Minimum/accept/reject:** shared/projectless fixture names the unresolved source and manual follow-up; reject inferring
 nonexistent owners.
 
-### P04 — Own provider-projection pump lifetimes (Next)
+### P04 — Own provider-projection pump lifetimes (implemented in authorized expansion)
 
 **Category/evidence/problem:** reliability; `Ui.Shared/Services/ProviderDataReadModelService.cs:92-151` uses unbounded
 boolean invalidation channels, caller-token-only pumps and a fault-losing continuation; early consumer exit does not
@@ -189,7 +195,7 @@ projection notifications. Alternative: retain unbounded semantics with explicit 
 projection semantics; no persisted migration. **Minimum/accept/reject:** deterministic early-break, fault and
 cancellation fixtures; reject coalescing authoritative events or changing cross-tenant visibility.
 
-### P05 — Preserve caller cancellation in health aggregation (Next)
+### P05 — Preserve caller cancellation in health aggregation (implemented in authorized expansion)
 
 **Category/evidence/problem:** cancellation; `Platform/Monitoring/Core/HealthCheckAggregator.cs:111-128` translates
 caller cancellation through generic failure; timeout coverage exists but caller-token coverage is missing.
@@ -199,7 +205,7 @@ existing health API. **Risk/compatibility/migration:** observable cancellation c
 finance or storage migration. **Minimum/accept/reject:** cancelled caller is distinguishable from timeout; reject
 accidentally suppressing genuine unhealthy results or changing timeout policy.
 
-### P06 — Own backpressure-alert timer work (Next)
+### P06 — Own backpressure-alert timer work (implemented in authorized expansion)
 
 **Category/evidence/problem:** concurrency/resources; `Platform/Monitoring/BackpressureAlertService.cs:105-110` discards
 timer tasks; state changes precede awaited webhook delivery and `_lastAlertTime` follows it; Dispose at 265-270 only
@@ -209,7 +215,7 @@ callbacks. **Risk/compatibility/migration:** preserve alert thresholds and retry
 migration. **Minimum/accept/reject:** blocked-send overlap and disposal tests; reject sleep-based tests or silent alert
 loss.
 
-### P07 — Consolidate alert dispatch and own asynchronous delivery (Next)
+### P07 — Consolidate alert dispatch and own asynchronous delivery (implemented in authorized expansion)
 
 **Category/evidence/problem:** code duplication/reliability; `Platform/Monitoring/Core/AlertDispatcher.cs:65-66`
 discards async delivery; `PublishAsync` at 77-127 repeats stats/history and ignores its token.
@@ -229,7 +235,7 @@ capacity/configuration. **Risk/compatibility/migration:** notification delivery 
 dropping of authoritative evidence. **Minimum/accept/reject:** deterministic saturation/drain tests; reject arbitrary
 drop semantics.
 
-### P09 — Publish complete source dependencies in navigation (Next)
+### P09 — Publish complete source dependencies in navigation (implemented in authorized expansion)
 
 **Category/evidence/problem:** architecture/discoverability; `generate-ai-navigation.py` builds its graph from 28
 curated records; 98 of 198 source-reference edges are omitted despite the full index. **Proposal/benefit/alternative:**
@@ -238,7 +244,7 @@ build source edges from `projectIndex`; retain curated routes. Alternative: clea
 runtime financial change. **Minimum/accept/reject:** unseeded-source fixture appears exactly once in graph, tests
 excluded; reject reimplementing the already complete inventory added by #3775.
 
-### P10 — Route financial work to authoritative owners (Next)
+### P10 — Route financial work to authoritative owners (implemented in authorized expansion)
 
 **Category/evidence/problem:** documentation/AI navigation; FinancialOperations, Instruments, Reporting, Identity and
 other source entries remain unseeded, and their changes map to `Unmapped`. **Proposal/benefit/alternative:** add three
@@ -265,7 +271,7 @@ actionable generator diagnostic with project path. Alternative: let the build de
 stricter; no runtime change or migration. **Minimum/accept/reject:** malformed fixture reports unknown graph instead of
 empty success; reject as standalone priority if build diagnostics already satisfy the actual workflow.
 
-### P13 — Cover ProviderSdk compatibility namespaces in boundary guards (Next)
+### P13 — Cover ProviderSdk compatibility namespaces in boundary guards (implemented in authorized expansion)
 
 **Category/evidence/problem:** architecture tests; `LayerBoundaryTests.cs:114-135` selects exact `Meridian.ProviderSdk`,
 missing Infrastructure compatibility namespaces and SDK subnamespaces. **Proposal/benefit/alternative:** select the
@@ -274,7 +280,7 @@ owning assembly and prove historical-namespace inclusion. Alternative: evaluated
 financial/public change. **Minimum/accept/reject:** injected forbidden edge fails for legacy-namespace fixture and real
 SDK passes; reject namespace renaming or tests that only mirror their selector implementation.
 
-### P14 — Enforce reporting leaf boundaries against evaluated references (Next)
+### P14 — Enforce reporting leaf boundaries against evaluated references (implemented in authorized expansion)
 
 **Category/evidence/problem:** preventive dependency protection; `ReportingReadModelBoundaryTests.cs:24-35` uses
 compiled assembly references, missing unused/imported ProjectReference edges. Existing `ProjectReferenceGraph` already
@@ -320,6 +326,18 @@ with exact provenance. Alternative: source-specific links. **Effort/maintenance:
 additive DTO only, no store migration. **Minimum/accept/reject:** negative authorization and lineage fixtures pass;
 reject a new shared mutable financial/audit source of truth or conflating different decisions.
 
+### P19 — Reconcile pre-existing reviewed-source hash drift (new validation finding)
+
+**Category/evidence/problem:** documentation governance; clean Git-baseline materialization and the
+validator's own fingerprint functions identify stale reviewed hashes before this expansion.
+**Proposal/benefit/alternative:** review each affected owner against its accepted baseline, correct
+README/source drift and refresh only genuinely reviewed module entries. Alternative: retain explicit
+failed evidence while coordinating that review. **Effort/maintenance:** medium to large, owner-scoped
+batches; prevents review evidence from being mistaken for generated actual hashes.
+**Risk/compatibility/migration:** no financial code change is implied; never bulk-bless hashes to
+clear CI. **Minimum/accept/reject:** prove baseline provenance and no newly introduced drift outside
+the two changed modules; reject blanket `--write` without corresponding source review.
+
 ## 7. Ranked priorities
 
 | Rank / horizon | Recommendation | Why it outranks alternatives |
@@ -336,9 +354,9 @@ P08 needs an overload policy before coding. P12 is an experiment, not a demonstr
 checkout. P17 is owner triage. Leave financial model distinctions, plugin compatibility namespaces,
 retained migrations, source-hash review and useful lower projects unchanged.
 
-## 8. Selected implementation batch
+## 8. Selected implementation batch and authorized expansion
 
-Theme: reliable cross-platform focused validation recommendations. P01-P03 form one substantial,
+Initial theme: reliable cross-platform focused validation recommendations. P01-P03 form one substantial,
 coherent developer-tooling improvement, supported by regression tests and existing-guide updates.
 
 Before: slash-normalized inputs are compared with host-native derived paths; exact test selection
@@ -361,6 +379,19 @@ owners, unowned/shared sources and no command execution; separate AI critique is
 match implementation; required local checks are honestly recorded; commit/push/draft PR respect
 hooks and generation controls. Independent human review remains required by the task.
 
+### Expanded same-PR implementation contract
+
+The user added P04-P07, P09-P10 and P13-P14. Preserve scope/provenance selection and snapshot
+calculation, provider type identities, existing navigation route contracts, alert filters/history,
+financial authority and existing timeouts. Explicit changes: watch failures surface; early consumer
+exit cancels/drains subscriptions; pending invalidations coalesce; caller health cancellation
+propagates; alert waits may cancel without cancelling tokenless handlers; backpressure checks are
+single-flight and async disposal drains admitted work. No migration or financial mutation.
+Source-commit rollback remains sufficient. Both runtime modules update their existing README and
+source registry; only their reviewed source fingerprints may be refreshed. The original batch's
+runtime exclusions do not apply to this subsequently authorized scope. No other portfolio item is
+silently added. Separate AI review and executed regression coverage precede publication.
+
 ## 9. Completed implementation
 
 The selected utility changes are implemented and passed focused tests. Native Windows execution,
@@ -374,11 +405,31 @@ maintained generation, touched validation lane and publication remain explicitly
 | Regression protection | Synthetic workspace tests; preserve no-execution and path guards | 138 focused tests passed across six modules |
 | Documentation | Existing guide updated, review linked and evidence reconciled | Existing guide updated; dated report linked; no new source of roadmap truth |
 
+### Expanded implementation disposition
+
+| Item | Implemented change / owner | Acceptance and limits |
+| --- | --- | --- |
+| P04 | `ProviderDataReadModelService` shares one watch owner, capacity-one invalidations, first-failure selection and awaited pump cleanup | Deterministic request/optional-provider break, burst, source/snapshot fault, callback-failure and tenant-cancellation fixtures; cooperative providers still required |
+| P05 | `HealthCheckAggregator` separates caller cancellation, cooperative timeout, provider failure and invalid configuration | Original unhealthy response for invalid timeout retained; unprompted provider cancellation is not invented timeout evidence |
+| P06 | `BackpressureAlertService` reserves one admitted check and exposes shared async shutdown drain | Reentrant stop and slow webhook scenarios; synchronous `Dispose` initiates/observes shutdown, `DisposeAsync` waits and surfaces drain failure |
+| P07 | `AlertDispatcher` records and dispatches through one path and observes each async handler | Both publish surfaces retain filters/counts; pre-cancel records nothing, later cancellation ends only caller wait and late faults stay observed |
+| P09 | Navigation edges derive from full source `projectIndex` | 198 declared source edges instead of 100; test edges excluded; still XML inventory, not MSBuild evaluation |
+| P10 | Three financial routes derive six owners from the canonical source registry | Accounting, instrument economics and reporting route/consumer fixtures; seven existing route identities retained; 12 source entries remain intentionally uncurated but graph-visible |
+| P13 | ProviderSdk and Infrastructure predicates select full runtime assembly identities; Contracts shares the corrected Infrastructure target | Compatibility and nested namespaces characterized through real dependency edges; no public type rename |
+| P14 | Reporting leaf checks five forbidden owners in Debug/Release using one graph traversal | Imported/unused negative fixtures; single-target helper API preserved; compiled identity/reference assertions retained |
+
+New runtime fixtures cover 14 projection cases and 15 monitoring cases; architecture adds seven
+cases. Final execution results are recorded below. Reviews corrected a throwing-cancellation-callback
+drain/fault-precedence defect, a shutdown false-success/unobserved-fault path, and invalid-timeout
+classification. Test compilation corrected the `System.Type` / ArchUnit loader-name ambiguity.
+No known material review finding is left unresolved; executed validation remains the acceptance gate.
+
 ## 10. Removed or consolidated assets
 
 No file, package, project, financial record, migration, public type or compatibility adapter is
-removed. P01/P02 consolidate path interpretation through the existing standard-library path
-model; they do not add another utility framework. No old/new parallel implementation is intended.
+removed. P01/P02 consolidate logical path interpretation. P04 removes the two unowned watch-pump
+paths; P07 removes duplicated recording/dispatch bookkeeping. P06 replaces overlapping timer work
+with one admitted owner. No old/new parallel implementation, new framework or dependency remains.
 The separate obsolescence findings remain triaged opportunities, not deletions in this batch.
 
 ## 11. Before-and-after engineering evidence
@@ -389,13 +440,49 @@ The separate obsolescence findings remain triaged opportunities, not deletions i
 | Windows ownership | Source parent can fail slash-prefix comparison | Synthetic nested/transitive/F# path-flavor fixtures pass |
 | Exact script/browser proof | Native sibling/parent names can miss exact tests | Exact sibling selection and explicit missing-test fallback fixtures pass |
 | Unknown .NET coverage | Generic warning, linked sources not inferred | Actionable warning fixture passes; no owner invented |
-| Runtime/domain complexity | Existing financial owners | Unchanged; no new project, package, adapter or state owner |
+| Financial authority | Existing financial owners | Unchanged; no new project, package, adapter or financial state owner |
 
-Added complexity is limited to regression fixtures and clearer warning/guidance text. No measured
+Expanded evidence: source graph edges 100 → 198; curated routes seven → ten; projection refresh
+backlog unbounded → one invalidation; duplicate alert recording paths two → one; backpressure
+admission overlapping → one active check. SDK guards and Infrastructure targets cover actual full assembly identities instead of one
+namespace or a vacuous simple-name predicate, and reporting checks evaluated references rather than compiled use alone.
+
+Added complexity includes explicit shutdown/failure precedence, an additive async-disposal surface,
+a multi-target overload on the existing graph helper, registry-backed route selection and regression
+fixtures. These remove orphaned work, silent failure and missing coverage without another framework.
+ No measured
 performance, defect-rate or maintenance-hour savings are claimed. Benefit is demonstrated by
 correct recommendation contracts and clearer uncertainty, not deleted lines or test counts.
 
 ## 12. Validation results
+
+Expanded runtime/navigation/guard validation: **138 .NET tests passed, zero failed or skipped**. Production
+Ui.Shared build (including Platform) passed with 340 warnings in unchanged files and zero errors.
+Combined Python navigation, cleanup policy, recommendation and context/brief checks: 82 passed;
+existing navigation-generator checks: five passed. Source README validation: zero errors/warnings.
+The two changed source-module hash entries were reviewed and refreshed using scoped tooling. The first executed
+.NET run passed 131/137 cases; six guard failures exposed empty assembly predicates and missing
+normal source assets. Predicates were corrected without disabling positive-match checks, and the
+standard restore prerequisite for evaluated graph checks is now documented. The final rerun passed all 138 cases, including all new SDK and reporting guards. The validator's own functions were also run against clean Git-archive materialization:
+32 reviewed-hash drifts existed in the original source baseline. Current source/README fingerprints
+differ from that baseline only for Platform and Ui.Shared; scoped review/refresh resolves three
+of those findings, leaving **29 pre-existing drifts and zero new ones**. The initial global command
+reported 30 errors because the source registry's generated input manifest also needed regeneration.
+Required regeneration repairs that input manifest; unrelated accepted fingerprints remain untouched.
+This is failed global validation, not a pass or permission to bypass required hosted checks.
+
+Expanded .NET command (exit 0; includes restore-independent compilation and actual test discovery):
+
+```bash
+python3 build/python/cli/buildctl.py test --project tests/Meridian.Tests/Meridian.Tests.csproj --configuration Release --isolation-key repository-quality-runtime --skip-restore --queue --task-id repository-quality-expanded --verbosity quiet --filter 'FullyQualifiedName~MonitoringReliabilityTests|FullyQualifiedName~HealthCheckAggregatorTests|FullyQualifiedName~AlertDispatcherTests|FullyQualifiedName~BackpressureAlertServiceTests|FullyQualifiedName~ProviderDataProjection|FullyQualifiedName~LayerBoundaryTests|FullyQualifiedName~ReportingReadModelBoundaryTests|FullyQualifiedName~ProjectReferenceGraphTests' --property CreateHardLinksForCopyLocalIfPossible=true --property CreateHardLinksForCopyFilesToOutputDirectoryIfPossible=true
+```
+
+Both normal source assets and isolated assets were restored. Initial restore hit local disk capacity;
+disposable caches were relocated and restore succeeded. Hard-link copy flags reduce local output
+duplication without changing compilation or checks. The final whitespace verification exited 0
+with workspace-load warnings. The full `bash scripts/ci.sh` was reattempted and remained blocked
+by the same PowerShell/actionlint and pinned-Python prerequisites; targeted success is not a full
+local or hosted gate pass. Native Windows and live-provider verification remain unperformed.
 
 Post-implementation evidence is separated from baseline checks below. Subsequent generation,
 publication and hosted results are retained in the associated draft PR and task report.
@@ -423,15 +510,15 @@ publication and hosted results are retained in the associated draft PR and task 
 | Baseline hosted results (`gh run view 47362653119 --repo rodoHasArrived/Meridian-main --json jobs`) | .NET, browser and integration jobs succeeded; docs/workflows and aggregate failed (docs/generated freshness steps). Baseline CodeQL succeeded. New branch checks are separate and reported in the PR. |
 
 No broad financial, live-provider, PostgreSQL migration, Windows runtime, licensing or vulnerability
-audit was performed. No .NET production source changed in the selected batch. Full `scripts/ci.sh` was attempted but prerequisite-blocked; no zero-test run counts as validation.
+audit was performed. The original P01-P03 batch changed no .NET production source; the authorized expansion does. Full `scripts/ci.sh` was attempted but prerequisite-blocked; no zero-test run counts as validation.
 Native Windows tests were not run; logical path-flavor fixtures executed on Linux.
 
 ## 13. Draft pull request
 
 Publication evidence belongs in the associated draft PR and final task report: confirmed draft
-status, base `main`, head `codex/repository-quality-tooling`, published commit, five selected files
-and observed hosted status. This record deliberately does not predict a PR number or hosted pass.
-Risk classification: **Level 1 isolated developer utility**, with broad review conducted in Deep
+status, base `main`, head `codex/repository-quality-tooling`, published commit, selected source/test/guidance files and generated outputs,
+and observed hosted status. The existing draft is [PR #3932](https://github.com/rodoHasArrived/Meridian-main/pull/3932); its head and hosted results are verified after publication, not predicted here.
+Risk classification: **Level 2 shared runtime/architecture** after the user-authorized expansion, with review conducted in Deep
 Review mode. Evidence is synthetic; no live financial activity occurred. Independent AI critique
 does not replace independent human review. Do not approve, merge or mark ready for review.
 
@@ -458,8 +545,9 @@ justifies their compatibility/review cost here. Existing full project enumeratio
 implemented by #3775; only graph/routing gaps remain. Do not repeat resolved gap-repair (#3922),
 drawdown (#3921) or phase-0 observability (#3882) findings as current defects.
 
-Deferred: P04-P18 require separate acceptance evidence, ownership coordination or policy decisions.
-Runtime cancellation/notification behavior cannot silently change under this structural batch.
+Deferred: P08, P11-P12 and P15-P18 still need separate acceptance evidence, ownership coordination
+or policy decisions. P04-P07, P09-P10 and P13-P14 are implemented by the authorized expansion;
+their runtime changes are explicit above.
 Ui.Shared extraction must continue its existing plan; audit-read convergence must preserve source
 and authorization semantics. No unresolved financial decision is concealed as cleanup.
 
@@ -467,8 +555,8 @@ and authorization semantics. No unresolved financial decision is concealed as cl
 
 | Horizon | Independently reviewable follow-up |
 | --- | --- |
-| Immediate | Complete P01-P03 acceptance, publication and independent review; correct any in-scope review findings |
-| Follow-up batches | Provider projection lifetime; monitoring cancellation/task ownership; navigation graph and financial routes; architecture guard completeness |
+| Immediate | Complete expanded validation and independent human review; correct any in-scope hosted findings before any separately authorized merge |
+| Completed in this PR expansion | Provider projection lifetime; monitoring cancellation/task ownership; navigation graph and financial routes; SDK/reporting guard gaps |
 | Small adjuncts | Correct calendar prose with source-hash review; make docs summary useful; disposition MCP retirement question |
 | Migration/policy dependent | Webhook overload semantics; explicit forwarder retirement and extraction compatibility decisions |
 | Strategic | Continue existing Ui.Shared decomposition and governed evidence-read adapters with tenant/provenance tests |

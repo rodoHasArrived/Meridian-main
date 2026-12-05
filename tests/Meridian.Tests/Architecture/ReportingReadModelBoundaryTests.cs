@@ -6,6 +6,25 @@ namespace Meridian.Tests.Architecture;
 public sealed class ReportingReadModelBoundaryTests
 {
     [Theory]
+    [InlineData("Debug")]
+    [InlineData("Release")]
+    public async Task ReaderProject_DoesNotReferenceWorkstationHostOrProviderImplementations(string configuration)
+    {
+        var repositoryRoot = FindRepositoryRoot();
+        var forbiddenProjects = new[]
+        {
+            "Meridian.Ui.Shared", "Meridian.Ui.Services", "Meridian.Application", "Meridian.Infrastructure", "Meridian.Wpf"
+        }.Select(name => Path.Combine(repositoryRoot, "src", name, name + ".csproj")).ToArray();
+
+        // Evaluate all forbidden destinations in one traversal: compiled references
+        // alone cannot detect an unused or imported ProjectReference.
+        await ProjectReferenceGraph.AssertNoDependencyAsync(
+            Path.Combine(repositoryRoot, "src", "Meridian.Reporting.ReadModels", "Meridian.Reporting.ReadModels.csproj"),
+            forbiddenProjects,
+            configuration);
+    }
+
+    [Theory]
     [InlineData(typeof(ReportingIncomeComparisonService))]
     [InlineData(typeof(ReportAccessQueryContext))]
     [InlineData(typeof(ReportAccessPolicyEvaluator))]
@@ -18,6 +37,22 @@ public sealed class ReportingReadModelBoundaryTests
     {
         reader.Assembly.GetName().Name.Should().Be("Meridian.Reporting.ReadModels");
         Type.GetType($"{reader.FullName}, Meridian.Ui.Shared", throwOnError: true).Should().Be(reader);
+    }
+
+    private static string FindRepositoryRoot()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null)
+        {
+            if (File.Exists(Path.Combine(directory.FullName, "Meridian.sln")))
+            {
+                return directory.FullName;
+            }
+
+            directory = directory.Parent;
+        }
+
+        throw new InvalidOperationException("Unable to locate Meridian repository root from test output directory.");
     }
 
     [Fact]
