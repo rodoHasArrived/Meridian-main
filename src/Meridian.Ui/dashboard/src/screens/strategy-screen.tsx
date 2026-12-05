@@ -1012,34 +1012,38 @@ function StrategyScreenContent({ data, fundAccountId }: StrategyScreenProps) {
               <section aria-label={vm.diffPanel.positionSectionLabel} className="rounded-lg border border-border/70 bg-secondary/20 p-4">
                 <div className="flex items-center justify-between gap-3">
                   <div className="text-sm font-semibold">Position changes</div>
-                  <Badge variant={vm.diffPanel.hasPositionChanges ? "outline" : "warning"}>
+                  <Badge variant={vm.diffPanel.positionsComparable ? "outline" : "warning"}>
                     {vm.diffPanel.positionsComparable ? `${vm.diffPanel.positionChanges.length} rows` : "Unavailable"}
                   </Badge>
                 </div>
-                <div className="mt-3 grid gap-3 xl:grid-cols-[minmax(0,1fr)_minmax(260px,0.42fr)]">
-                  <TableWorkbench workbenchId="strategy-position-diff"
-                columns={tableColumnsWithExport(diffPositionColumns, { symbol: row => row.symbolText, change: row => row.changeTypeText, quantity: row => row.quantityText, pnl: row => row.pnlText })}
-                sourceDescription="Position differences between retained base and target portfolio snapshots. P&L uses reported amounts without currency conversion."
-                exportContext={{ "Run comparison": vm.diffPanel.metadataSummary }}
-                completePopulation={vm.diffPanel.positionsComparable}
-                    rows={vm.diffPanel.positionTable.rows}
-                    getRowId={(row) => row.key}
-                    getRowAriaLabel={(row) => row.ariaLabel}
-                    getRowSelectAriaLabel={(row) => row.rowSelectAriaLabel}
-                    getRowAriaControls={(row) => row.detailPanelId}
-                    getRowAriaExpanded={(row) => row.detailExpanded}
-                    selectedRowId={vm.diffPanel.selectedPositionKey}
-                    onRowSelect={(row) => vm.selectDiffPositionChange(row.key)}
-                    emptyText={vm.diffPanel.positionTable.emptyText}
-                    ariaLabel={vm.diffPanel.positionListLabel}
-                    caption={vm.diffPanel.positionTable.caption}
-                  />
-                  <StrategyDiffDetailPanel
-                    id={vm.diffPanel.selectedPositionDetailPanelId}
-                    detail={vm.diffPanel.selectedPositionDetail}
-                    emptyText={vm.diffPanel.positionEmptyText}
-                  />
-                </div>
+                {vm.diffPanel.positionsComparable ? (
+                  <div className="mt-3 grid gap-3 xl:grid-cols-[minmax(0,1fr)_minmax(260px,0.42fr)]">
+                    <TableWorkbench workbenchId="strategy-position-diff"
+                      columns={tableColumnsWithExport(diffPositionColumns, { symbol: row => row.symbolText, change: row => row.changeTypeText, quantity: row => row.quantityText, pnl: row => row.pnlText })}
+                      sourceDescription="Position differences between retained base and target portfolio snapshots. P&L uses reported amounts without currency conversion."
+                      exportContext={{ "Run comparison": vm.diffPanel.metadataSummary }}
+                      completePopulation
+                      rows={vm.diffPanel.positionTable.rows}
+                      getRowId={(row) => row.key}
+                      getRowAriaLabel={(row) => row.ariaLabel}
+                      getRowSelectAriaLabel={(row) => row.rowSelectAriaLabel}
+                      getRowAriaControls={(row) => row.detailPanelId}
+                      getRowAriaExpanded={(row) => row.detailExpanded}
+                      selectedRowId={vm.diffPanel.selectedPositionKey}
+                      onRowSelect={(row) => vm.selectDiffPositionChange(row.key)}
+                      emptyText={vm.diffPanel.positionTable.emptyText}
+                      ariaLabel={vm.diffPanel.positionListLabel}
+                      caption={vm.diffPanel.positionTable.caption}
+                    />
+                    <StrategyDiffDetailPanel
+                      id={vm.diffPanel.selectedPositionDetailPanelId}
+                      detail={vm.diffPanel.selectedPositionDetail}
+                      emptyText={vm.diffPanel.positionEmptyText}
+                    />
+                  </div>
+                ) : (
+                  <p className="mt-3 text-sm text-muted-foreground">{vm.diffPanel.positionEmptyText}</p>
+                )}
               </section>
               <section aria-label={vm.diffPanel.parameterSectionLabel} className="rounded-lg border border-border/70 bg-secondary/20 p-4">
                 <div className="flex items-center justify-between gap-3">

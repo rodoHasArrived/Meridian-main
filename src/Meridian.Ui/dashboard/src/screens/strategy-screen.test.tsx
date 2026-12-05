@@ -792,7 +792,8 @@ describe("StrategyScreen", () => {
     await user.click(screen.getByRole("button", { name: /diff 2 runs/i }));
 
     await waitFor(() => {
-      expect(screen.getAllByText("Position comparison unavailable. Both runs need a retained portfolio snapshot.").length).toBeGreaterThan(0);
+      expect(screen.getByText("Position comparison unavailable. Both runs need a retained portfolio snapshot.")).toBeInTheDocument();
+      expect(screen.queryByRole("table", { name: "Position diff rows" })).not.toBeInTheDocument();
     });
     expect(screen.getByRole("group", { name: /^Net P&L delta Not available/ })).toHaveTextContent("Not available");
     expect(screen.getByRole("group", { name: /^Return delta .*0.00%/ })).toHaveTextContent("0.00%");
