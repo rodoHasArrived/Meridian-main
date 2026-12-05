@@ -62,6 +62,46 @@ are checked separately. For exact statement-to-report inputs, use the
 6. Open the returned Evidence Vault route to inspect retained source/canonical proof and open the
    returned reconciliation route for break or case review.
 
+### Selecting one statement from a camt.053 delivery
+
+Split mixed-account files by account at the source. For a delivery containing multiple statements
+for one account, set that external account before previewing. Choose a statement from the returned
+list, confirm its reporting period, and preview again before
+committing. Each selection reconciles separately. Use the original delivery for retries.
+
+From the CLI, run `--statement-validate --statement-broker custodian` with
+`--statement-source-path` and `--statement-external-account-id`. A delivery requiring selection
+returns a validation failure and prints a JSON object on each `statement-choice=` line. Pass the
+chosen object's `Selector` value to `--statement-selector` and validate again. To import, use
+`--statement-import` with the same file, selector and account, the target
+`--statement-fund-account-id`, and `--statement-source-institution`. The CLI uses period bounds declared on the
+selected statement. Supply missing bounds with `--statement-period-start` or `--statement-period-end` in YYYY-MM-DD format.
+Explicit dates must agree with source dates where present. Multipart preview and commit requests
+carry the chosen selector in `statementSelector`.
+
+From the repository root, this Bash example uses the synthetic BANK-EUR delivery, an isolated
+data directory and `jq`. Discovery reports January and February. The selected February statement
+contains a EUR 1,085 closing balance and a EUR 40 debit.
+
+```bash
+camt_demo=$(mktemp -d)
+camt_file="$PWD/tests/Meridian.Tests/TestData/Golden/statement-connectors/camt053-two-periods.xml"
+printf '{"DataRoot":"%s/data"}\n' "$camt_demo" > "$camt_demo/config.json"
+camt_cli=(dotnet run -c Release --project src/Meridian -- --config "$camt_demo/config.json"
+          --statement-broker custodian --statement-source-path "$camt_file"
+          --statement-source-institution "Synthetic Bank" --statement-external-account-id BANK-EUR)
+
+# Discovery leaves the delivery pending selection.
+"${camt_cli[@]}" --statement-validate > "$camt_demo/inventory.txt"
+camt_selector=$(sed -n 's/^statement-choice=//p' "$camt_demo/inventory.txt" |
+                jq -er 'select(.StatementId == "February") | .Selector')
+"${camt_cli[@]}" --statement-validate --statement-selector "$camt_selector" &&
+  "${camt_cli[@]}" --statement-import --statement-selector "$camt_selector" --statement-fund-account-id FUND
+```
+
+Selected validation reports `valid=True; rows=2`. Import prints the reconciliation run ID.
+Repeating the import with the same file, selection and scope returns that run ID.
+
 The canonical CSV retains `relatedTransactionId` for a receipt reversal's original provider payment.
 Optional receipt evidence extends the existing ordered column suffix after `marketValue` and
 `accruedInterest`: `securityId`, `receiptAllocations`, `obligationKey`, `projectedCashFlowId`.

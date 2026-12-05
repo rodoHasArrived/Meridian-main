@@ -168,6 +168,16 @@ public sealed partial class StatementReconciliationReportWorkflowService
     {
         ArgumentNullException.ThrowIfNull(command);
         ValidateCommand(command);
+        if (command.Import.Document.Content.Length > StatementConnectorLimits.MaxFileBytes)
+            throw new InvalidDataException("Statement reconciliation report exceeds the statement file size limit.");
+
+        // ReadOnlyMemory can wrap caller-owned mutable storage. Identity, preflight and retention
+        // must observe exactly the same delivery even if the caller reuses its upload buffer.
+        var sourceBytes = command.Import.Document.Content.ToArray();
+        command = command with
+        {
+            Import = command.Import with { Document = command.Import.Document with { Content = sourceBytes } }
+        };
         var intakeAuthority = RequireIntakeAuthority();
         var preScopeCommand = command with
         {
@@ -236,10 +246,11 @@ public sealed partial class StatementReconciliationReportWorkflowService
         var snapshot = await ReadSnapshotAsync(directory, ct).ConfigureAwait(false);
         if (snapshot is null)
         {
+            await _imports.ValidateRetentionScopeAsync(command.Import, ct).ConfigureAwait(false);
             var inputPath = Path.Combine(directory, "input", SanitizeFileName(command.Import.Document.FileName));
             await AtomicFileWriter.WriteAsync(
                 inputPath,
-                command.Import.Document.Content.ToArray(),
+                sourceBytes,
                 ct).ConfigureAwait(false);
             snapshot = CreateSnapshot(workflowId, command, inputPath);
             await SaveSnapshotAsync(location, snapshot, ct).ConfigureAwait(false);
@@ -1249,6 +1260,7 @@ public sealed partial class StatementReconciliationReportWorkflowService
             command.Import.ImportedBy,
             command.Import.AccountingScope)
         {
+            StatementSelector = command.Import.Document.StatementSelector,
             ReviewId = command.Import.ReviewId,
             RowDispositions = command.Import.RowDispositions
         };
@@ -1296,7 +1308,8 @@ public sealed partial class StatementReconciliationReportWorkflowService
                 request.FileName,
                 content,
                 request.MappingProfileId,
-                request.DocumentExternalAccountId),
+                request.DocumentExternalAccountId)
+            { StatementSelector = request.StatementSelector },
             request.ConnectorId,
             request.SourceKind,
             request.SourceInstitution,
@@ -1494,6 +1507,8 @@ public sealed partial class StatementReconciliationReportWorkflowService
             CanonicalizeSemanticIdentity(command.Import.Document.ExternalAccountId),
             CanonicalizeSemanticIdentity(command.Import.ToleranceProfileId),
             contentHash);
+        if (!string.IsNullOrWhiteSpace(command.Import.Document.StatementSelector))
+            identity += "|statement:" + Convert.ToBase64String(Encoding.UTF8.GetBytes(command.Import.Document.StatementSelector));
         if (!string.IsNullOrWhiteSpace(command.Import.ReviewId))
         {
             identity += "|review:" + command.Import.ReviewId + "|decisions:" + string.Join(";",
@@ -1650,6 +1665,7 @@ public sealed partial class StatementReconciliationReportWorkflowService
                 request.DocumentExternalAccountId,
                 import.Document.ExternalAccountId)
             && SemanticIdentityEquals(request.ToleranceProfileId, import.ToleranceProfileId)
+            && string.Equals(request.StatementSelector, import.Document.StatementSelector, StringComparison.Ordinal)
             && string.Equals(request.ReviewId, import.ReviewId, StringComparison.Ordinal)
             && request.RowDispositions.SequenceEqual(import.RowDispositions);
         if (identityMatches)
@@ -1905,6 +1921,7 @@ public sealed partial class StatementReconciliationReportWorkflowService
         string ImportedBy,
         StatementAccountingScope? AccountingScope = null)
     {
+        public string? StatementSelector { get; init; }
         public string? ReviewId { get; init; }
         public IReadOnlyList<StatementImportRowDispositionDto> RowDispositions { get; init; } = [];
     }
