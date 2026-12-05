@@ -6,7 +6,7 @@ module_id: SRC-UI-SHARED
 path: src/Meridian.Ui.Shared
 status: active
 owner_lane: Workstation Shell and UX
-last_reviewed: 2026-11-25
+last_reviewed: 2026-12-05
 ---
 
 # src/Meridian.Ui.Shared
@@ -1890,6 +1890,16 @@ reports available capacity during exactly the window in which the throttle is bl
 fallback exists only for hosts that compose no throttle at all.
 
 `ProviderDataReadModelService` aggregates optional provider read interfaces into one typed, live-updating projection for both workstation lanes. Each news, scanner, P&L, calendar, market-rule, and instrument row retains a stable provenance key plus provider connection and entitlement evidence, keeping adapter-specific state outside UI code.
+Each projection watch owns and drains its provider subscriptions when the workstation stops
+reading or cancels. Provider stream failures surface to the reader and cancel sibling subscriptions;
+they do not look like clean completion. Throwing cancellation callbacks cannot skip the drain:
+the first feed or snapshot error remains primary; otherwise the cleanup error surfaces after cleanup.
+A capacity-one queue coalesces refresh notifications while
+each emitted projection reads the latest provider snapshots. The notifications contain no financial
+observations or authoritative records. Providers must cooperate with cancellation for shutdown to
+finish; the service does not forcibly terminate them. Deterministic synthetic coverage lives in
+`ProviderDataProjectionLifecycleTests`, including interrupted reads, feed failure, burst coalescing
+and scoped cancellation. No payload, provenance, or tenant-selection contract changes.
 Interactive Brokers request and durable-result projections require the authenticated tenant and
 company. Unowned legacy rows are excluded, durable keys include provider connection and immutable
 request correlation identity, and workstation IB/result projections never fall back to a

@@ -10,13 +10,17 @@ namespace Meridian.Platform.Monitoring;
 /// Monitors pipeline backpressure and sends alerts when thresholds are exceeded.
 /// Implements MON-18: Backpressure Alert.
 /// </summary>
-public sealed class BackpressureAlertService : IDisposable
+public sealed class BackpressureAlertService : IDisposable, IAsyncDisposable
 {
     private readonly ILogger<BackpressureAlertService> _log;
     private readonly BackpressureAlertConfig _config;
     private readonly Timer _checkTimer;
     private readonly IMonitoringWebhookSink? _webhook;
-    private volatile bool _isDisposed;
+    private readonly object _lifecycleGate = new();
+    private readonly CancellationTokenSource _shutdown = new();
+    private bool _isDisposed;
+    private Task _activeCheck = Task.CompletedTask;
+    private Task? _shutdownTask;
 
     // State tracking
     private Func<PipelineStatistics>? _pipelineStatsProvider;
@@ -61,7 +65,7 @@ public sealed class BackpressureAlertService : IDisposable
     /// </summary>
     public void RegisterPipelineProvider(Func<PipelineStatistics> provider)
     {
-        _pipelineStatsProvider = provider ?? throw new ArgumentNullException(nameof(provider));
+        Volatile.Write(ref _pipelineStatsProvider, provider ?? throw new ArgumentNullException(nameof(provider)));
     }
 
     /// <summary>
@@ -69,7 +73,7 @@ public sealed class BackpressureAlertService : IDisposable
     /// </summary>
     public BackpressureStatus GetStatus()
     {
-        var stats = _pipelineStatsProvider?.Invoke();
+        var stats = Volatile.Read(ref _pipelineStatsProvider)?.Invoke();
         if (stats == null)
         {
             return new BackpressureStatus(
@@ -87,12 +91,16 @@ public sealed class BackpressureAlertService : IDisposable
             : 0;
 
         var level = GetBackpressureLevel(stats.Value.QueueUtilization, dropRate);
-        var duration = _isInBackpressureState
-            ? DateTimeOffset.UtcNow - _backpressureStartTime
-            : TimeSpan.Zero;
+        bool isActive;
+        TimeSpan duration;
+        lock (_lifecycleGate)
+        {
+            isActive = _isInBackpressureState;
+            duration = isActive ? DateTimeOffset.UtcNow - _backpressureStartTime : TimeSpan.Zero;
+        }
 
         return new BackpressureStatus(
-            IsActive: _isInBackpressureState,
+            IsActive: isActive,
             Level: level,
             QueueUtilization: stats.Value.QueueUtilization,
             DroppedEvents: stats.Value.DroppedCount,
@@ -103,103 +111,136 @@ public sealed class BackpressureAlertService : IDisposable
 
     private void CheckBackpressure(object? state)
     {
-        if (_isDisposed)
-            return;
+        TaskCompletionSource completion;
+        lock (_lifecycleGate)
+        {
+            // Periodic samples are not a work queue. A slow notification keeps the
+            // current sample active; subsequent ticks do not overlap or accumulate.
+            if (_isDisposed || !_activeCheck.IsCompleted)
+                return;
 
-        // Timer callbacks must not be async void; fire-and-forget with logging wrapper.
-        _ = CheckBackpressureCoreAsync();
+            completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            _activeCheck = completion.Task;
+        }
+
+        // Reserve the completion before invoking external providers/subscribers so
+        // even a reentrant Dispose observes and drains this admitted operation.
+        _ = RunAdmittedCheckAsync(completion);
+    }
+
+    private async Task RunAdmittedCheckAsync(TaskCompletionSource completion)
+    {
+        try
+        {
+            await CheckBackpressureCoreAsync(_shutdown.Token).ConfigureAwait(false);
+        }
+        finally
+        {
+            completion.TrySetResult();
+        }
     }
 
     private async Task CheckBackpressureCoreAsync(CancellationToken ct = default)
     {
         try
         {
-            var stats = _pipelineStatsProvider?.Invoke();
+            ct.ThrowIfCancellationRequested();
+            var stats = Volatile.Read(ref _pipelineStatsProvider)?.Invoke();
             if (stats == null)
                 return;
 
-            var utilization = stats.Value.QueueUtilization;
-            var droppedDelta = stats.Value.DroppedCount - _lastDroppedCount;
-            var dropRate = stats.Value.PublishedCount > 0
-                ? (double)stats.Value.DroppedCount / stats.Value.PublishedCount * 100
-                : 0;
-
-            _lastDroppedCount = stats.Value.DroppedCount;
-
-            var level = GetBackpressureLevel(utilization, dropRate);
-
-            // Track consecutive high utilization.
-            if (utilization >= _config.WarningUtilizationPercent || droppedDelta > 0)
+            BackpressureResolvedEvent? resolved = null;
+            BackpressureAlert? alert = null;
+            lock (_lifecycleGate)
             {
-                _consecutiveHighUtilization++;
-                if (!_isInBackpressureState && _consecutiveHighUtilization >= _config.ConsecutiveChecksBeforeAlert)
-                {
-                    _isInBackpressureState = true;
-                    _backpressureStartTime = DateTimeOffset.UtcNow;
-                }
-            }
-            else
-            {
-                _consecutiveHighUtilization = 0;
-                if (_isInBackpressureState)
-                {
-                    _isInBackpressureState = false;
-                    var duration = DateTimeOffset.UtcNow - _backpressureStartTime;
+                if (_isDisposed)
+                    return;
+                ct.ThrowIfCancellationRequested();
+                var utilization = stats.Value.QueueUtilization;
+                var droppedDelta = stats.Value.DroppedCount - _lastDroppedCount;
+                var dropRate = stats.Value.PublishedCount > 0
+                    ? (double)stats.Value.DroppedCount / stats.Value.PublishedCount * 100
+                    : 0;
+                _lastDroppedCount = stats.Value.DroppedCount;
+                var level = GetBackpressureLevel(utilization, dropRate);
 
-                    _log.LogInformation("Backpressure resolved after {Duration}", duration);
-
-                    try
+                if (utilization >= _config.WarningUtilizationPercent || droppedDelta > 0)
+                {
+                    _consecutiveHighUtilization++;
+                    if (!_isInBackpressureState && _consecutiveHighUtilization >= _config.ConsecutiveChecksBeforeAlert)
                     {
-                        OnBackpressureResolved?.Invoke(new BackpressureResolvedEvent(
+                        _isInBackpressureState = true;
+                        _backpressureStartTime = DateTimeOffset.UtcNow;
+                    }
+                }
+                else
+                {
+                    _consecutiveHighUtilization = 0;
+                    if (_isInBackpressureState)
+                    {
+                        _isInBackpressureState = false;
+                        resolved = new BackpressureResolvedEvent(
                             ResolvedAt: DateTimeOffset.UtcNow,
-                            Duration: duration,
-                            TotalDropped: stats.Value.DroppedCount));
+                            Duration: DateTimeOffset.UtcNow - _backpressureStartTime,
+                            TotalDropped: stats.Value.DroppedCount);
                     }
-                    catch (Exception ex)
-                    {
-                        _log.LogDebug(ex, "Error invoking OnBackpressureResolved event");
-                    }
+                }
 
-                    if (_webhook != null && _config.SendWebhookOnResolved)
-                    {
-                        await SendWebhookAsync($"Backpressure resolved after {duration.TotalMinutes:F1} minutes", ct);
-                    }
+                if (_isInBackpressureState && ShouldSendAlert(level))
+                {
+                    alert = new BackpressureAlert(
+                        Level: level,
+                        QueueUtilization: utilization,
+                        DroppedEventsRecent: droppedDelta,
+                        TotalDropped: stats.Value.DroppedCount,
+                        DropRate: dropRate,
+                        Duration: DateTimeOffset.UtcNow - _backpressureStartTime,
+                        Timestamp: DateTimeOffset.UtcNow,
+                        Message: GetAlertMessage(level, utilization, droppedDelta));
                 }
             }
 
-            // Send alert if in backpressure state.
-            if (_isInBackpressureState && ShouldSendAlert(level))
+            // User callbacks and network waits must not run under the lifecycle lock.
+            ct.ThrowIfCancellationRequested();
+            if (resolved is { } resolution)
             {
-                var alert = new BackpressureAlert(
-                    Level: level,
-                    QueueUtilization: utilization,
-                    DroppedEventsRecent: droppedDelta,
-                    TotalDropped: stats.Value.DroppedCount,
-                    DropRate: dropRate,
-                    Duration: DateTimeOffset.UtcNow - _backpressureStartTime,
-                    Timestamp: DateTimeOffset.UtcNow,
-                    Message: GetAlertMessage(level, utilization, droppedDelta));
-
-                _log.LogWarning(
-                    "Backpressure {Level}: utilization={Utilization:F1}%, dropped={DroppedRecent} (rate: {DropRate:F2}%)",
-                    level, utilization, droppedDelta, dropRate);
-
+                _log.LogInformation("Backpressure resolved after {Duration}", resolution.Duration);
                 try
                 {
-                    OnBackpressureDetected?.Invoke(alert);
+                    OnBackpressureResolved?.Invoke(resolution);
+                }
+                catch (Exception ex)
+                {
+                    _log.LogDebug(ex, "Error invoking OnBackpressureResolved event");
+                }
+
+                if (_webhook != null && _config.SendWebhookOnResolved)
+                    await SendWebhookAsync($"Backpressure resolved after {resolution.Duration.TotalMinutes:F1} minutes", ct).ConfigureAwait(false);
+            }
+
+            if (alert is { } detected)
+            {
+                _log.LogWarning(
+                    "Backpressure {Level}: utilization={Utilization:F1}%, dropped={DroppedRecent} (rate: {DropRate:F2}%)",
+                    detected.Level, detected.QueueUtilization, detected.DroppedEventsRecent, detected.DropRate);
+                try
+                {
+                    OnBackpressureDetected?.Invoke(detected);
                 }
                 catch (Exception ex)
                 {
                     _log.LogDebug(ex, "Error invoking OnBackpressureDetected event");
                 }
 
-                if (_webhook != null && level >= BackpressureLevel.Warning)
-                {
-                    await SendWebhookAsync(alert.Message, ct);
-                }
-
+                ct.ThrowIfCancellationRequested();
+                if (_webhook != null && detected.Level >= BackpressureLevel.Warning)
+                    await SendWebhookAsync(detected.Message, ct).ConfigureAwait(false);
                 _lastAlertTime = DateTimeOffset.UtcNow;
             }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // Shutdown interrupts the notification wait; admitted work is still drained.
         }
         catch (Exception ex)
         {
@@ -240,6 +281,10 @@ public sealed class BackpressureAlertService : IDisposable
         {
             await _webhook.SendMonitoringMessageAsync(message, "Backpressure Alert", ct).ConfigureAwait(false);
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
         catch (Exception ex)
         {
             _log.LogWarning(ex, "Failed to send backpressure webhook");
@@ -262,12 +307,67 @@ public sealed class BackpressureAlertService : IDisposable
         return $"{prefix}: Pipeline backpressure detected. Queue at {utilization:F1}%, {droppedRecent} events dropped in last check.";
     }
 
-    public void Dispose()
+    /// <summary>
+    /// Stops admission and requests cancellation. Use <see cref="DisposeAsync"/>
+    /// when the owner must wait for an admitted provider/callback/webhook to finish.
+    /// </summary>
+    public void Dispose() => _ = ObserveShutdownAsync(BeginShutdown());
+
+    /// <summary>Stops admission, requests cancellation, and drains the timer and admitted check.</summary>
+    public ValueTask DisposeAsync() => new(BeginShutdown());
+
+    private Task BeginShutdown()
     {
-        if (_isDisposed)
-            return;
-        _isDisposed = true;
-        _checkTimer.Dispose();
+        TaskCompletionSource completion;
+        Task activeCheck;
+        lock (_lifecycleGate)
+        {
+            if (_shutdownTask != null)
+                return _shutdownTask;
+            _isDisposed = true;
+            completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            _shutdownTask = completion.Task;
+            activeCheck = _activeCheck;
+        }
+
+        _ = CompleteShutdownAsync(activeCheck, completion);
+        return completion.Task;
+    }
+
+    private async Task CompleteShutdownAsync(Task activeCheck, TaskCompletionSource completion)
+    {
+        Exception? failure = null;
+        try
+        {
+            var cancellation = _shutdown.CancelAsync();
+            var timerDrain = _checkTimer.DisposeAsync().AsTask();
+            await Task.WhenAll(cancellation, timerDrain, activeCheck).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            failure = ex;
+        }
+        finally
+        {
+            _shutdown.Dispose();
+        }
+
+        if (failure != null)
+            completion.TrySetException(failure);
+        else
+            completion.TrySetResult();
+    }
+
+    private async Task ObserveShutdownAsync(Task shutdown)
+    {
+        try
+        {
+            await shutdown.ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _log.LogError(ex, "Error draining backpressure monitoring");
+        }
     }
 }
 
