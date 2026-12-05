@@ -21,10 +21,13 @@ import { formatAmount, formatShare, formatTradeReturn, NOT_AVAILABLE } from "@/s
 import {
   buildCostChart,
   buildCostRows,
+  buildNeighbourRows,
   buildSweepGrid,
   buildSweepRows,
   buildWalkForwardRows,
   describeDropOff,
+  describeSelection,
+  describeStability,
   formatBasisPoints,
   formatObjective,
   formatParameterSet,
@@ -32,6 +35,7 @@ import {
   objectiveLabel,
   sweepParameterNames,
   type CostRow,
+  type NeighbourRow,
   type SweepGridCell,
   type SweepGridRow,
   type SweepRow,
@@ -102,6 +106,57 @@ function GridCell({ cell, objective }: { cell: SweepGridCell | null; objective: 
       {formatObjective(objective, cell.objective)}
       {cell.best ? <span className="ml-1 text-xs font-normal">(best)</span> : null}
     </span>
+  );
+}
+
+/** How far the search itself could explain the best run, and how the runs next to it scored. */
+function SelectionEvidence({ result }: { result: StrategyBuilderSweepResponse }) {
+  const selection = useMemo(() => describeSelection(result.selection), [result.selection]);
+  const neighbours = useMemo(() => buildNeighbourRows(result), [result]);
+  const stability = describeStability(result.stability);
+  const objective = result.objective;
+
+  const columns = useMemo<DenseDataTableColumn<NeighbourRow>[]>(() => [
+    { id: "parameter", label: "Parameter changed", rowHeader: true, render: (row) => row.parameter },
+    { id: "value", label: "Neighbouring value", numeric: true, render: (row) => formatParameterValue(row.value) },
+    { id: "run", label: "Run", numeric: true, render: (row) => formatCount(row.position) },
+    { id: "objective", label: `Objective: ${objectiveLabel(objective)}`, numeric: true, render: (row) => formatObjective(objective, row.objective) },
+    { id: "retention", label: "Share of the best objective", numeric: true, render: (row) => formatShare(row.retention) }
+  ], [objective]);
+
+  if (!selection && neighbours.length === 0) return null;
+  return (
+    <section aria-label="Could the best run be luck" className="min-w-0 space-y-3" data-testid="strategy-builder-sweep-selection">
+      <h4 className="text-sm font-semibold text-foreground">Could the best run be luck?</h4>
+      {selection ? (
+        <>
+          <Callout tone={selection.tone === "success" ? "success" : selection.tone === "warning" ? "warning" : "info"}
+            title={selection.tone === "warning" ? "The search may explain the result" : "Allowance for the number of runs tried"}>
+            {selection.headline}
+          </Callout>
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            {selection.tiles.map((tile) => (
+              <MetricTile key={tile.id} label={tile.label} value={tile.value} tone={tile.tone} ariaLabel={`${tile.label}: ${tile.value}`} />
+            ))}
+          </div>
+          {selection.method.length > 0 ? (
+            <details className="text-xs leading-5 text-muted-foreground">
+              <summary className="cursor-pointer font-medium text-foreground">How these figures are worked out</summary>
+              <ul className="mt-1 list-disc space-y-0.5 pl-5">
+                {selection.method.map((line, index) => <li key={`${index}-${line}`}>{line}</li>)}
+              </ul>
+            </details>
+          ) : null}
+        </>
+      ) : null}
+      {neighbours.length > 0 ? (
+        <>
+          {stability ? <p className="text-sm leading-5 text-foreground" data-testid="strategy-builder-sweep-stability">{stability}</p> : null}
+          <DenseDataTable ariaLabel="Runs one step from the best" columns={columns} rows={neighbours} getRowId={(row) => row.id}
+            maxVisibleRows={null} emptyText="The best run has no neighbouring runs." />
+        </>
+      ) : null}
+    </section>
   );
 }
 
@@ -179,6 +234,7 @@ export function SweepResults({ result, stale, onApply }: {
             The best combination is the best on this window only: it was chosen with the benefit of hindsight. Use the walk-forward study to
             see how chosen parameters hold up on data they were not chosen on. Apply writes a row's values into the definition being edited.
           </p>
+          <SelectionEvidence result={result} />
           {grid ? (
             <section aria-label="Objective by two parameters" className="min-w-0 space-y-2">
               <h4 className="text-sm font-semibold text-foreground">{objectiveLabel(objective)} by {grid.rowParameter} and {grid.columnParameter}</h4>
