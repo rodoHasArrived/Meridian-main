@@ -1,4 +1,5 @@
 using Meridian.Contracts.FundStructure;
+using Meridian.Contracts.Integrity;
 
 namespace Meridian.PortfolioRecords.FundAccounts;
 
@@ -50,7 +51,7 @@ internal static class FundAccountStatementValidation
 
         // Authority selectors only see retained lines. An empty higher revision would keep its batch
         // header but leave the lower revision's cash flows and closing balance authoritative.
-        if (request.Lines.Count == 0)
+        if (request.Lines.Count == 0 && request.RemovedFeedLineIds is not { Count: > 0 })
         {
             throw new ArgumentException("A bank statement revision must contain at least one line.", nameof(request.Lines));
         }
@@ -67,6 +68,9 @@ internal static class FundAccountStatementValidation
                     nameof(request.Lines));
             }
 
+            if (request.RemovedFeedLineIds is not null && !BankStatementLineDto.CanRetainAmount(line.Amount))
+                throw new ArgumentException("The feed amount cannot be retained at bank statement precision.");
+
             var sequence = line.LineSequence ?? index + 1;
             if (sequence <= 0 || !sequences.Add(sequence) || !lineIds.Add(line.LineId))
             {
@@ -74,6 +78,29 @@ internal static class FundAccountStatementValidation
             }
             index++;
         }
+        if (request.RemovedFeedLineIds is { } removals && (!request.IsTransactionFeed
+            || request.AccountId == Guid.Empty || request.BatchId == Guid.Empty || string.IsNullOrWhiteSpace(request.BankName)
+            || removals.Any(id => id == Guid.Empty || !lineIds.Add(id))))
+            throw new ArgumentException("A feed delivery requires scoped and disjoint transaction and removal identities.");
+    }
+
+    internal static BankFeedDeliveryReceiptDto? FeedReceipt(IngestBankStatementRequest request)
+    {
+        if (request.RemovedFeedLineIds is not { } removals)
+            return null;
+
+        var removedIds = removals.Order().ToArray();
+        var bytes = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            request.AccountId,
+            request.BatchId,
+            request.BankName,
+            request.StatementDate,
+            request.StatementRevision,
+            request.Lines,
+            Removed = removedIds
+        });
+        return new BankFeedDeliveryReceiptDto(Sha256Digest.Compute(bytes), removedIds);
     }
 
     internal static IReadOnlyList<BankStatementLineDto> RetainAuthority(IngestBankStatementRequest request) =>

@@ -211,7 +211,8 @@ public sealed class PostgresFundAccountService : IFundAccountService, IAccountMa
             DateTimeOffset.UtcNow,
             request.LoadedBy,
             request.StatementRevision,
-            request.IsTransactionFeed ? true : null);
+            request.IsTransactionFeed ? true : null,
+            FundAccountStatementValidation.FeedReceipt(request));
 
         await _store.InsertBankStatementBatchAsync(batch, FundAccountStatementValidation.RetainAuthority(request), ct).ConfigureAwait(false);
         return batch;

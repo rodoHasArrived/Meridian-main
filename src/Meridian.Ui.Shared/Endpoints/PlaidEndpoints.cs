@@ -146,6 +146,11 @@ public static class PlaidEndpoints
                 var result = await service.SyncItemAsync(trusted, context.RequestAborted).ConfigureAwait(false);
                 return Results.Json(result, jsonOptions);
             }
+            catch (Exception ex) when (ex is InvalidDataException or JsonException or HttpRequestException)
+            {
+                return Results.Problem("Plaid synchronization could not finish. Check the item status and retry the read.",
+                    statusCode: StatusCodes.Status502BadGateway);
+            }
             catch (InvalidOperationException ex)
             {
                 return Results.Problem(ex.Message, statusCode: StatusCodes.Status409Conflict);

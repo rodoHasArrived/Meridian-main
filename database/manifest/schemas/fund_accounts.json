@@ -401,7 +401,7 @@
   "enums": [],
   "exists": true,
   "extensions": [],
-  "fingerprint": "aba5d08fb6eddf3918fe09173e330f6adbbda454e5972af83d26c14d8217e077",
+  "fingerprint": "97b4a80b7d43f9416413d3bade33aae16a1fc0528a57e2257c26a27a917a1cb8",
   "foreign_tables": [],
   "functions": [],
   "logical_modules": [
@@ -3543,6 +3543,22 @@
           "security_labels": [],
           "type_name": "bool",
           "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "jsonb",
+          "default": null,
+          "fingerprint": "47be735e06bad9829e92c8a842d6303899c1821ef888151f4b749cbf0687a9ab",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "feed_delivery",
+          "nullable": true,
+          "ordinal_position": 11,
+          "security_labels": [],
+          "type_name": "jsonb",
+          "type_schema": "pg_catalog"
         }
       ],
       "comment": null,
@@ -3612,7 +3628,7 @@
       ],
       "definition": null,
       "definition_hash": null,
-      "fingerprint": "1d4e739701a4efe1144b920c85ee637a1f6b32fd9d0448851ecb0c23c6a497e6",
+      "fingerprint": "4e8416a00120c45053a346f099967f6dea9fef90c73edc0c4497ec2a09171bf7",
       "foreign_options": [],
       "foreign_server": null,
       "indexes": [
@@ -8639,6 +8655,22 @@
           "security_labels": [],
           "type_name": "bool",
           "type_schema": "pg_catalog"
+        },
+        {
+          "collation": null,
+          "comment": null,
+          "data_type": "jsonb",
+          "default": null,
+          "fingerprint": "47be735e06bad9829e92c8a842d6303899c1821ef888151f4b749cbf0687a9ab",
+          "generated": null,
+          "generated_expression": null,
+          "identity": null,
+          "name": "feed_delivery",
+          "nullable": true,
+          "ordinal_position": 11,
+          "security_labels": [],
+          "type_name": "jsonb",
+          "type_schema": "pg_catalog"
         }
       ],
       "comment": null,
@@ -8708,7 +8740,7 @@
       ],
       "definition": null,
       "definition_hash": null,
-      "fingerprint": "1d4e739701a4efe1144b920c85ee637a1f6b32fd9d0448851ecb0c23c6a497e6",
+      "fingerprint": "4e8416a00120c45053a346f099967f6dea9fef90c73edc0c4497ec2a09171bf7",
       "foreign_options": [],
       "foreign_server": null,
       "indexes": [
