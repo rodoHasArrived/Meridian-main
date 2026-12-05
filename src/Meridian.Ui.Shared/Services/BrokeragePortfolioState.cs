@@ -118,7 +118,7 @@ public sealed class BrokeragePortfolioState(LiveBrokeragePortfolioSyncService sy
         // (position limits still read its quantity), so an unresolved contract keeps the 1x
         // quote scale; readiness is already blocked and the IPosition view still fails closed.
         ContractMultiplier = LiveBrokeragePortfolioSyncService.IsAlpacaOptionCode(position.AssetClass)
-            ? observation.OptionContractMultipliers.TryGetValue(position.Symbol, out var multiplier) ? multiplier : 1m
+            ? observation.OptionContracts.TryGetValue(position.Symbol, out var contract) ? contract.Multiplier : 1m
             : 1m,
         LastUpdated = observation.Snapshot!.RetrievedAt
     };

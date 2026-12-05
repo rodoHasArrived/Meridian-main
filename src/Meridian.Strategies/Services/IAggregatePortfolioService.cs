@@ -84,11 +84,13 @@ public interface IAggregatePortfolioService
     /// <summary>
     /// Returns gross/net exposure across all active strategies.
     /// </summary>
+    [Obsolete("Use the account-authorized GET /api/portfolio/exposure route for portfolio exposure.")]
     CrossStrategyExposureReport GetCrossStrategyExposure();
 
     /// <summary>
     /// Returns the net and gross position for a single <paramref name="symbol"/> across all
     /// active strategies.
     /// </summary>
+    [Obsolete("Use the account-authorized GET /api/portfolio/symbols/{symbol}/exposure route for per-symbol exposure.")]
     NetSymbolPosition GetNetPositionForSymbol(string symbol);
 }

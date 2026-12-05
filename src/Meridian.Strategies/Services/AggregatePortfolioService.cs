@@ -103,6 +103,7 @@ public sealed class AggregatePortfolioService : IAggregatePortfolioService
     }
 
     /// <inheritdoc />
+    [Obsolete("Use the account-authorized GET /api/portfolio/exposure route for portfolio exposure.")]
     public CrossStrategyExposureReport GetCrossStrategyExposure()
     {
         var positions = GetAggregatedPositions();
@@ -126,6 +127,7 @@ public sealed class AggregatePortfolioService : IAggregatePortfolioService
     }
 
     /// <inheritdoc />
+    [Obsolete("Use the account-authorized GET /api/portfolio/symbols/{symbol}/exposure route for per-symbol exposure.")]
     public NetSymbolPosition GetNetPositionForSymbol(string symbol)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(symbol);

@@ -225,6 +225,14 @@ authenticated tenant/company scope. Count, value-length, and aggregate budgets a
 Vault I/O. The shared store, replay, run detail, review packet, and Trading readiness path preserve
 that scope and evidence lineage.
 
+Covered Call review, shared run comparisons, and new promotion evaluation use the same equity
+series. Each point adds the modeled short-call mark and realized P&L to the native day-end
+underlying equity, with performance anchored to actual initial capital. Native account positions,
+fills, cash flows, and journals retain their underlying-only scope. Provider provenance describes
+the current-chain approximation where applicable. A Covered Call result needs a retained modeled
+option outcome and a usable performance series for a new promotion assessment. Historical
+results and recorded promotion decisions remain readable under their original evidence.
+
 Acceptance text remains a review requirement until the governed Backtest-to-Paper promotion path
 records an approved decision with operator, timestamp, audit reference, all four canonical Paper
 checklist ids, keyed evidence that exactly matches the source run, and an exact retained Paper child

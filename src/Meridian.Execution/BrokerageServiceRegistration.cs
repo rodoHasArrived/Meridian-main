@@ -40,14 +40,18 @@ public static class BrokerageServiceRegistration
         services.TryAddSingleton<IExecutionGateway>(sp =>
         {
             var brokerageConfig = sp.GetRequiredService<BrokerageConfiguration>();
-            if (!brokerageConfig.LiveExecutionEnabled || brokerageConfig.Gateway == "paper")
+            if (!brokerageConfig.LiveExecutionEnabled
+                || BrokerageOrderPlacementGate.ResolveExecutionMode(brokerageConfig) == ExecutionMode.Paper)
             {
-                var paperLogger = sp.GetRequiredService<ILogger<PaperTradingGateway>>();
+                var securityMaster = sp.GetService<ISecurityMasterQueryService>();
                 return new PaperTradingGateway(
-                    paperLogger,
+                    sp.GetRequiredService<ILogger<PaperTradingGateway>>(),
+                    securityMaster: sp.GetService<ISecurityTradingParametersQueryService>() ?? securityMaster,
                     options: sp.GetService<Adapters.PaperTradingGatewayOptions>(),
                     liveFeed: sp.GetService<Interfaces.ILiveFeedAdapter>(),
-                    costOptions: sp.GetService<PaperMatching.PaperTradingCostOptions>());
+                    costOptions: sp.GetService<PaperMatching.PaperTradingCostOptions>(),
+                    securityIdentity: sp.GetService<ISecurityIdentityQueryService>() ?? securityMaster,
+                    bondAnalytics: sp.GetService<Meridian.Contracts.FixedIncome.IBondAnalyticsService>());
             }
             return ResolveBrokerageGateway(sp, brokerageConfig.Gateway);
         });
@@ -55,14 +59,13 @@ public static class BrokerageServiceRegistration
         // Register the DI-resolvable IOrderGateway. Both modes expose a read-only view whose
         // submit/cancel members are blocked, so order placement cannot bypass the OMS pre-trade
         // gate stack via IOrderGateway. In paper mode the view sits over the OMS's own paper
-        // IExecutionGateway, so there is one paper book rather than a second simulator whose
-        // orders the OMS, portfolio and risk rules never see. In live mode the raw
-        // BrokerageGatewayAdapter is an internal detail owned by the OMS.
+        // IExecutionGateway and reads order updates from the OMS.
         services.TryAddSingleton<IOrderGateway>(sp =>
         {
             var brokerageConfig = sp.GetRequiredService<BrokerageConfiguration>();
 
-            if (!brokerageConfig.LiveExecutionEnabled || brokerageConfig.Gateway == "paper")
+            if (!brokerageConfig.LiveExecutionEnabled
+                || BrokerageOrderPlacementGate.ResolveExecutionMode(brokerageConfig) == ExecutionMode.Paper)
                 return new OmsGovernedExecutionOrderGateway(
                     sp.GetRequiredService<IExecutionGateway>(),
                     () => sp.GetService<IOrderManager>());
