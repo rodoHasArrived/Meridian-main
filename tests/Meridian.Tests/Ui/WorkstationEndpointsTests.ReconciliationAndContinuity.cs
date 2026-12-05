@@ -1436,6 +1436,7 @@ public sealed partial class WorkstationEndpointsTests
         packet.BrokerageSync.Should().BeNull();
         packet.WorkItems.Should().ContainSingle(item => item.Kind == OperatorWorkItemKindDto.RunEvidenceGap &&
             item.TargetRoute == sources["brokerageSync"].TargetRoute &&
+            item.FundAccountId == accountId &&
             item.Tone == OperatorWorkItemToneDto.Warning);
         packet.WorkItems.Should().NotContain(item => item.WorkItemId.StartsWith("review-packet-ready", StringComparison.Ordinal));
     }
