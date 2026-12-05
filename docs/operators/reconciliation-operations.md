@@ -62,6 +62,17 @@ are checked separately. For exact statement-to-report inputs, use the
 6. Open the returned Evidence Vault route to inspect retained source/canonical proof and open the
    returned reconciliation route for break or case review.
 
+When a file is scoped to an external account, use the same account for preview, validation and
+import. Meridian checks the account on canonical rows and account snapshots, and checks any explicit
+account on tax lots and borrow positions. If an account conflicts, verify the selected account and
+the institution's export before retrying. A file containing only supplemental evidence has no
+canonical rows to reconcile. A remote fetch carries the requested external account into validation.
+If the connector returns a different account, check the connection and account selection before retrying.
+
+To check a local statement before import, run Meridian with
+`--statement-validate --statement-broker <institution> --statement-source-path <file> --statement-external-account-id <account>`.
+A successful validation checks the document. Import still requires the appropriate account scope.
+
 The canonical CSV retains `relatedTransactionId` for a receipt reversal's original provider payment.
 Optional receipt evidence extends the existing ordered column suffix after `marketValue` and
 `accruedInterest`: `securityId`, `receiptAllocations`, `obligationKey`, `projectedCashFlowId`.
