@@ -79,7 +79,8 @@ internal sealed partial class OrderAdmissionPolicy
             "asset_class" or "assetclass" or "alpaca:asset_class" =>
                 ProviderAssetClassCodeCatalog.NormalizeInput(ProviderAssetClassCodeProviders.Alpaca, pair.Value ?? "") ==
                     AlpacaAssetClassCodes.UsOption,
-            "sec_type" or "security_type" => pair.Value?.Trim().ToUpperInvariant() is "OPT" or "FOP",
+            "sec_type" or "security_type" => ProviderAssetClassCodeCatalog.IsCodeIgnoreCase(
+                pair.Value?.Trim(), SecurityAssetClassNames.Option, ProviderAssetClassCodeProviders.InteractiveBrokers),
             "option_instrument_url" => !string.IsNullOrWhiteSpace(pair.Value),
             "order_class" or "orderclass" or "alpaca:order_class" =>
                 string.Equals(pair.Value?.Trim(), "mleg", StringComparison.OrdinalIgnoreCase),
