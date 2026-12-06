@@ -1,6 +1,5 @@
-using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
+using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Workstation;
 
 namespace Meridian.Ui.Shared.Services;
@@ -144,7 +143,7 @@ public sealed partial class BrokeragePortfolioSyncService
     private static Guid LegacyLinkId(WorkstationBrokerageAccountLinkDto legacy)
     {
         var identity = $"{legacy.FundAccountId:N}\n{legacy.ProviderId}\n{legacy.ExternalAccountId}\n{legacy.LinkedAt.UtcTicks}";
-        return new Guid(SHA256.HashData(Encoding.UTF8.GetBytes(identity)).AsSpan(0, 16));
+        return new Guid(Sha256Digest.ComputeBytesUtf8(identity).AsSpan(0, 16));
     }
 
     private string BuildLinkHistoryDirectory(Guid fundAccountId)
