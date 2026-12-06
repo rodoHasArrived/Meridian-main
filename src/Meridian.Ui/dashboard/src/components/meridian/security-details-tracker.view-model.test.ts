@@ -121,7 +121,7 @@ describe("buildLotsTrackerViewModel", () => {
     const vm = buildVm();
 
     expect(vm.addCommand.disabled).toBe(false);
-    expect(vm.formLabel).toBe("Add purchase lot for AAPL");
+    expect(vm.formLabel).toBe("Add lot for AAPL");
     expect(vm.draftStatus).toEqual({
       id: "security-lots-aapl-draft-status",
       role: "status",
@@ -138,11 +138,11 @@ describe("buildLotsTrackerViewModel", () => {
       errorText: null,
       describedBy: "security-lots-aapl-draft-quantity-help"
     });
-    expect(vm.metrics.map((metric) => [metric.id, metric.value])).toEqual([
+    expect(vm.summaries[0].metrics.map((metric) => [metric.id, metric.value])).toEqual([
       ["quantity", "150"],
-      ["average-cost", "185.68 USD"],
-      ["total-cost", "27,851.25 USD"],
-      ["unrealised-pnl", "948.75 USD"]
+      ["amount", "27,851.25 USD"],
+      ["average", "185.675 USD"],
+      ["estimate", "948.75 USD"]
     ]);
     expect(vm.rows[1]).toMatchObject({
       lotId: "lot-aapl-2",
@@ -162,9 +162,30 @@ describe("buildLotsTrackerViewModel", () => {
       "Quantity",
       "Price",
       "Fees",
-      "Cost basis",
+      "Entry cost",
       "Trade date"
     ]);
+  });
+
+  it("preserves sub-cent prices in the entry, manual mark and fee-inclusive unit cost", () => {
+    const vm = buildVm({ lots: [{ ...lots[0], quantity: 10000, price: 0.001, fees: 1 }], marketPriceOverride: 0.0012 });
+    expect(vm.rows[0].priceLabel).toBe("0.001 USD");
+    expect(vm.valuationDescription).toContain("0.0012 USD per unit");
+    expect(vm.summaries[0].metrics.map((metric) => metric.value))
+      .toEqual(["10,000", "11.00 USD", "0.0011 USD", "1.00 USD"]);
+  });
+
+  it("keeps a short rebate and a zero valuation price distinct from an unavailable mark", () => {
+    const short = { ...lots[0], quantity: -2.5, price: 10, fees: -1 };
+    const vm = buildVm({ lots: [short], marketPriceOverride: 0 });
+    expect(vm.netUnits).toBe("-2.5");
+    expect(vm.summaries.map((side) => side.title)).toEqual(["Short lots"]);
+    expect(vm.summaries[0].metrics.map((metric) => metric.value))
+      .toEqual(["2.5", "26.00 USD", "10.40 USD", "26.00 USD"]);
+    const missing = buildVm({ lots: [short], currency: null, marketPriceOverride: null });
+    expect(missing.valuationDescription).toContain("Currency is unspecified");
+    expect(missing.summaries[0].metrics[3].value).toBe("Mark unavailable");
+    expect(buildVm({ lots: [] }).summaries).toEqual([]);
   });
 
   it("keeps add-lot validation and disabled copy in the view model", () => {

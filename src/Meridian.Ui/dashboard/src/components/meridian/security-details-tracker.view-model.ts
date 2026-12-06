@@ -599,6 +599,8 @@ export interface LotsTrackerDraftStatusViewModel {
   text: string;
 }
 
+export type LotSideFilter = "all" | "long" | "short";
+
 export interface LotsTrackerViewModel {
   title: string;
   description: string;
@@ -607,7 +609,8 @@ export interface LotsTrackerViewModel {
   draftFields: LotsTrackerDraftFieldsViewModel;
   draftStatus: LotsTrackerDraftStatusViewModel;
   addCommand: LotsTrackerAddCommandViewModel;
-  metrics: LotsTrackerMetricViewModel[];
+  summaries: { side: "long" | "short"; title: string; metrics: LotsTrackerMetricViewModel[] }[];
+  netUnits: string;
   rows: LotsTrackerRowViewModel[];
   selectedLotId: string | null;
   selectedDetail: LotsTrackerDetailViewModel | null;
@@ -624,6 +627,7 @@ export interface BuildLotsTrackerViewModelInput {
   draft: LotDraftInput;
   selectedLotId: string | null;
   pendingRemoveLotId?: string | null;
+  sideFilter?: LotSideFilter;
 }
 
 export function buildLotsTrackerViewModel({
@@ -633,14 +637,17 @@ export function buildLotsTrackerViewModel({
   marketPriceOverride,
   draft,
   selectedLotId,
-  pendingRemoveLotId = null
+  pendingRemoveLotId = null,
+  sideFilter = "all"
 }: BuildLotsTrackerViewModelInput): LotsTrackerViewModel {
-  const selectedLot = lots.find((lot) => lot.lotId === selectedLotId) ?? lots[0] ?? null;
+  const visibleLots = sideFilter === "all" ? lots : lots.filter((lot) =>
+    sideFilter === "long" ? lot.quantity > 0 : lot.quantity < 0);
+  const selectedLot = visibleLots.find((lot) => lot.lotId === selectedLotId) ?? visibleLots[0] ?? null;
   const resolvedSelectedLotId = selectedLot?.lotId ?? null;
   const detailPanelId = `security-lots-detail-${stableDomId(securityId)}`;
-  const total = buildLotTotals(lots, marketPriceOverride);
+  const mark = marketPriceOverride !== null && Number.isFinite(marketPriceOverride) ? marketPriceOverride : null;
   const addCommand = buildAddCommand(draft);
-  const rows = lots.map((lot) => buildLotRow(
+  const rows = visibleLots.map((lot) => buildLotRow(
     lot,
     currency,
     securityId,
@@ -651,31 +658,26 @@ export function buildLotsTrackerViewModel({
 
   return {
     title: "Local lot tracker",
-    description: `Purchase lots for ${securityId} are stored in this browser per security, without account or book scope. These records do not post to the ledger.`,
-    valuationDescription: marketPriceOverride == null
-      ? "Estimated P/L needs a manually entered Market Price in Security details. The tracker uses quantity × unit price; accrued interest, factors and contract multipliers are excluded."
-      : `Manual valuation price: ${formatCurrency(marketPriceOverride, currency)} per unit. Estimated P/L uses quantity × price less recorded costs; accrued interest, factors and contract multipliers are excluded.`,
-    formLabel: `Add purchase lot for ${securityId}`,
+    description: `Lots for ${securityId} are stored in this browser per security, without account or book scope. Each entry is treated as an open lot. Opposite sides are never matched or posted to the ledger.`,
+    valuationDescription: [
+      mark === null
+        ? "Enter a manual Market Price in Security details to estimate P/L."
+        : `Manual valuation price: ${formatUnitPrice(mark, currency)} per unit.`,
+      "Estimates use unit prices and entered fees. They exclude accrued interest, factors, contract multipliers and borrowing costs.",
+      currency?.trim() ? "" : "Currency is unspecified."
+    ].filter(Boolean).join(" "),
+    formLabel: `Add lot for ${securityId}`,
     draftFields: buildLotsDraftFields(securityId, draft),
     draftStatus: buildLotsDraftStatus(securityId, addCommand.disabledReason),
     addCommand,
-    metrics: [
-      { id: "quantity", label: "Total quantity", value: formatNumber(total.qty) },
-      { id: "average-cost", label: "Average cost", value: formatCurrency(total.avgCost, currency) },
-      { id: "total-cost", label: "Total cost (incl. fees)", value: formatCurrency(total.totalCostWithFees, currency) },
-      {
-        id: "unrealised-pnl",
-        label: "Estimated unrealised P/L",
-        value: total.unrealisedPnl == null ? "-" : formatCurrency(total.unrealisedPnl, currency),
-        tone: total.unrealisedPnl == null ? undefined : total.unrealisedPnl >= 0 ? "success" : "danger"
-      }
-    ],
+    summaries: buildSideSummaries(lots, mark, currency),
+    netUnits: formatNumber(lots.reduce((sum, lot) => sum + lot.quantity, 0)),
     rows,
     selectedLotId: resolvedSelectedLotId,
     selectedDetail: selectedLot ? buildLotDetail(selectedLot, currency, securityId, detailPanelId) : null,
     tableLabel: `Lots for ${securityId}`,
-    tableCaption: `Recorded purchase lots for ${securityId}`,
-    emptyText: "No lots recorded yet. Add a lot above to start tracking cost basis."
+    tableCaption: `${sideFilter === "all" ? "All" : sideFilter === "long" ? "Long" : "Short"} lots for ${securityId}`,
+    emptyText: lots.length === 0 ? "No lots recorded yet. Add a lot above to start tracking cost basis." : `No ${sideFilter} lots for this security.`
   };
 }
 
@@ -735,7 +737,7 @@ function buildLotsDraftFields(securityId: string, draft: LotDraftInput): LotsTra
       type: "number",
       step: "any",
       placeholder: "0.00",
-      helperText: "Optional fees are included in total cost basis.",
+      helperText: "Positive fees increase long cost and reduce short proceeds. A negative fee records a rebate.",
       errorText: feesError
     }),
     note: buildDraftField({
@@ -842,19 +844,19 @@ function buildLotRow(
   selected: boolean,
   removeConfirmationPending: boolean
 ): LotsTrackerRowViewModel {
-  const cost = calculateLotCost(lot);
+  const amount = lotEntryAmount(lot);
   const noteLabel = lot.note.trim() || "-";
   const removeLabel = removeConfirmationPending ? "Confirm remove" : "Remove";
   return {
     lotId: lot.lotId,
     tradeDateLabel: lot.tradeDate,
     quantityLabel: formatNumber(lot.quantity),
-    priceLabel: formatCurrency(lot.price, currency),
+    priceLabel: formatUnitPrice(lot.price, currency),
     feesLabel: formatCurrency(lot.fees, currency),
-    costLabel: formatCurrency(cost, currency),
+    costLabel: formatCurrency(amount, currency),
     noteLabel,
     removeLabel,
-    ariaLabel: `${securityId} lot from ${lot.tradeDate}, quantity ${formatNumber(lot.quantity)}, cost ${formatCurrency(cost, currency)}${removeConfirmationPending ? ". Remove confirmation pending." : ""}`,
+    ariaLabel: `${securityId} lot from ${lot.tradeDate}, quantity ${formatNumber(lot.quantity)}, ${lot.quantity < 0 ? "net proceeds" : "entry cost"} ${formatCurrency(amount, currency)}${removeConfirmationPending ? ". Remove confirmation pending." : ""}`,
     selectAriaLabel: `Inspect ${securityId} lot from ${lot.tradeDate}${removeConfirmationPending ? ". Remove confirmation pending." : ""}`,
     removeAriaLabel: removeConfirmationPending
       ? `Confirm remove ${securityId} lot from ${lot.tradeDate}. This deletes the local cost-basis lot.`
@@ -872,7 +874,7 @@ function buildLotDetail(
   securityId: string,
   panelId: string
 ): LotsTrackerDetailViewModel {
-  const cost = calculateLotCost(lot);
+  const amount = lotEntryAmount(lot);
   const side = lot.quantity < 0 ? "Short lot" : "Long lot";
   return {
     panelId,
@@ -885,33 +887,48 @@ function buildLotDetail(
     fields: [
       { label: "Lot ID", value: lot.lotId },
       { label: "Quantity", value: formatNumber(lot.quantity) },
-      { label: "Price", value: formatCurrency(lot.price, currency) },
+      { label: "Price", value: formatUnitPrice(lot.price, currency) },
       { label: "Fees", value: formatCurrency(lot.fees, currency) },
-      { label: "Cost basis", value: formatCurrency(cost, currency) },
+      { label: lot.quantity < 0 ? "Net proceeds" : "Entry cost", value: formatCurrency(amount, currency) },
       { label: "Trade date", value: lot.tradeDate }
     ],
     ariaLabel: `Selected lot detail for ${securityId}`
   };
 }
 
-function buildLotTotals(lots: readonly SecurityLot[], marketPriceOverride: number | null) {
-  let qty = 0;
-  let cost = 0;
-  let fees = 0;
-  for (const lot of lots) {
-    qty += lot.quantity;
-    cost += lot.quantity * lot.price;
-    fees += lot.fees;
-  }
-  const totalCostWithFees = cost + fees;
-  const avgCost = qty !== 0 ? totalCostWithFees / qty : 0;
-  const marketValue = marketPriceOverride != null && Number.isFinite(marketPriceOverride) ? marketPriceOverride * qty : null;
-  const unrealisedPnl = marketValue != null ? marketValue - totalCostWithFees : null;
-  return { qty, cost, fees, totalCostWithFees, avgCost, marketValue, unrealisedPnl };
+function lotEntryAmount(lot: SecurityLot): number {
+  const gross = Math.abs(lot.quantity) * lot.price;
+  return lot.quantity < 0 ? gross - lot.fees : gross + lot.fees;
 }
 
-function calculateLotCost(lot: SecurityLot): number {
-  return lot.quantity * lot.price + lot.fees;
+function buildSideSummaries(lots: readonly SecurityLot[], mark: number | null, currency: string | null) {
+  const summaries: LotsTrackerViewModel["summaries"] = [];
+  for (const side of ["long", "short"] as const) {
+    const isLong = side === "long";
+    const members = lots.filter((lot) => isLong ? lot.quantity > 0 : lot.quantity < 0);
+    if (members.length === 0) continue;
+
+    const units = members.reduce((sum, lot) => sum + Math.abs(lot.quantity), 0);
+    const amount = members.reduce((sum, lot) => sum + lotEntryAmount(lot), 0);
+    const markedValue = mark === null ? null : units * mark;
+    const estimate = markedValue === null ? null : isLong ? markedValue - amount : amount - markedValue;
+    summaries.push({
+      side,
+      title: isLong ? "Long lots" : "Short lots",
+      metrics: [
+        { id: "quantity", label: "Units", value: formatNumber(units) },
+        { id: "amount", label: isLong ? "Entry cost incl. fees" : "Net entry proceeds", value: formatCurrency(amount, currency) },
+        { id: "average", label: isLong ? "Cost per unit" : "Proceeds per unit", value: formatUnitPrice(amount / units, currency) },
+        {
+          id: "estimate",
+          label: "Estimated unrealised P/L",
+          value: estimate === null ? "Mark unavailable" : formatCurrency(estimate, currency),
+          tone: estimate === null ? undefined : estimate >= 0 ? "success" : "danger"
+        }
+      ]
+    });
+  }
+  return summaries;
 }
 
 export function parseLotNumber(value: string): number {
@@ -926,6 +943,10 @@ function parseDraftNumber(value: string): number | null {
 
 export function formatNumber(value: number, fractionDigits = 4): string {
   return formatNumberAmount(value, { maximumFractionDigits: fractionDigits, fallback: "-" });
+}
+
+function formatUnitPrice(value: number, currency: string | null): string {
+  return formatAmountWithCode(value, currency, { minimumFractionDigits: 2, maximumFractionDigits: 6, fallback: "-" });
 }
 
 export function formatCurrency(value: number, currency: string | null): string {

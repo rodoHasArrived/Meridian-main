@@ -18,6 +18,7 @@ import {
   type SecurityDetailFieldDef,
   type SecurityDetailFieldViewModel,
   type LotsTrackerDraftFieldViewModel,
+  type LotSideFilter,
   type LotsTrackerRowViewModel,
   type SecurityLot,
   type SecurityDetailsServerStatus
@@ -611,12 +612,17 @@ function readMarketPriceOverride(securityId: string | null): number | null {
   if (!securityId) return null;
   const overrides = loadOverrides(securityId);
   const raw = overrides.marketPrice;
-  if (raw === undefined || raw === "") return null;
+  if (!raw?.trim()) return null;
   const num = Number(raw);
   return Number.isFinite(num) ? num : null;
 }
 
 export function LotsTrackerPanel({ securityId, currency }: LotsTrackerPanelProps) {
+  return securityId ? <SecurityLotsWorksheet key={securityId} securityId={securityId} currency={currency} /> : null;
+}
+
+function SecurityLotsWorksheet({ securityId, currency }: { securityId: string; currency: string | null }) {
+  const [sideFilter, setSideFilter] = useState<LotSideFilter>("all");
   const initialLots = useMemo(() => securityId ? loadLots(securityId) : [], [securityId]);
   const [lots, setLots] = useState<SecurityLot[]>(initialLots);
   const [marketPriceOverride, setMarketPriceOverride] = useState<number | null>(() => readMarketPriceOverride(securityId));
@@ -627,21 +633,6 @@ export function LotsTrackerPanel({ securityId, currency }: LotsTrackerPanelProps
   const [draftFees, setDraftFees] = useState("");
   const [draftNote, setDraftNote] = useState("");
   const [pendingRemoveLotId, setPendingRemoveLotId] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!securityId) {
-      setLots([]);
-      setMarketPriceOverride(null);
-      setSelectedLotId(null);
-      setPendingRemoveLotId(null);
-      return;
-    }
-    const loadedLots = loadLots(securityId);
-    setLots(loadedLots);
-    setSelectedLotId(loadedLots[0]?.lotId ?? null);
-    setMarketPriceOverride(readMarketPriceOverride(securityId));
-    setPendingRemoveLotId(null);
-  }, [securityId]);
 
   useEffect(() => {
     if (!securityId || typeof window === "undefined") return;
@@ -670,9 +661,10 @@ export function LotsTrackerPanel({ securityId, currency }: LotsTrackerPanelProps
         note: draftNote
       },
       selectedLotId,
-      pendingRemoveLotId
+      pendingRemoveLotId,
+      sideFilter
     });
-  }, [currency, draftDate, draftFees, draftNote, draftPrice, draftQty, lots, marketPriceOverride, pendingRemoveLotId, securityId, selectedLotId]);
+  }, [currency, draftDate, draftFees, draftNote, draftPrice, draftQty, lots, marketPriceOverride, pendingRemoveLotId, securityId, selectedLotId, sideFilter]);
 
   const addLot = useCallback(() => {
     if (!securityId || !vm || vm.addCommand.disabled) return;
@@ -689,6 +681,7 @@ export function LotsTrackerPanel({ securityId, currency }: LotsTrackerPanelProps
     const next = [...lots, lot].sort((a, b) => a.tradeDate.localeCompare(b.tradeDate));
     setLots(next);
     setSelectedLotId(lot.lotId);
+    setSideFilter("all");
     saveLots(securityId, next);
     setDraftQty("");
     setDraftPrice("");
@@ -742,7 +735,7 @@ export function LotsTrackerPanel({ securityId, currency }: LotsTrackerPanelProps
     },
     {
       id: "cost",
-      label: "Cost",
+      label: "Cost / net proceeds",
       align: "right",
       render: (row) => <span className="font-mono tabular-nums text-foreground">{row.costLabel}</span>
     },
@@ -859,11 +852,31 @@ export function LotsTrackerPanel({ securityId, currency }: LotsTrackerPanelProps
           </Button>
         </div>
 
-        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-          {vm.metrics.map((metric) => (
-            <LotsMetric key={metric.id} label={metric.label} value={metric.value} tone={metric.tone} />
-          ))}
-        </div>
+        {vm.summaries.map((summary) => (
+          <section key={summary.side} aria-label={summary.title} className="space-y-2">
+            <h3 className="text-sm font-semibold">{summary.title}</h3>
+            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+              {summary.metrics.map((metric) => (
+                <LotsMetric key={metric.id} label={metric.label} value={metric.value} tone={metric.tone} />
+              ))}
+            </div>
+          </section>
+        ))}
+        {lots.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-sm">Net worksheet units <strong className="font-mono tabular-nums">{vm.netUnits}</strong></p>
+            <label className="flex items-center gap-2 text-sm">Show lots
+              <Select value={sideFilter} onChange={(event) => {
+                setSideFilter(event.target.value as LotSideFilter);
+                setPendingRemoveLotId(null);
+              }}>
+                <option value="all">All sides</option>
+                <option value="long">Long only</option>
+                <option value="short">Short only</option>
+              </Select>
+            </label>
+          </div>
+        )}
 
         {vm.rows.length === 0 ? (
           <p role="status" className="rounded-md border border-border/70 bg-secondary/25 px-3 py-3 text-sm text-muted-foreground">
