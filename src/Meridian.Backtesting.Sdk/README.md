@@ -115,12 +115,18 @@ the latest close before that. Dividends received or forgone while a trade was op
 `TradeStatistics` summarises closed trades: win rate, average and median return on notional,
 holding period, and a split by exit reason.
 
+**Leg balancing.** A rule with `balanceLegs` places its buy orders only as its sells fill, and
+sizes them by what those fills raised, using the day's bar when it has arrived. A thin sell leg
+then limits the whole trade instead of the buy leg filling in full out of idle cash.
+
 **Data quality.** `DataQuality` reports, per instrument, the days with a bar, days whose price
 was carried forward, days too stale to use, zero-volume days, and the share of closes on a whole
 cent. A year in which under 40% of at least 40 closes are whole cents is flagged as probably
 back-adjusted, because as-traded US prices are quoted in cents. To count a cross-instrument
-observation only when every leg traded that day, set `data.maxStaleDays` to 0 and
-`data.resetWindowsOnGap` to false.
+observation only when every leg traded that day, set `data.requireFreshPrices`: an instrument's
+price fields and its dividend yield are then missing on a day it prints no bar, so rolling
+windows hold only days every leg traded, while positions are still valued and sized at the
+carried price.
 
 A value that cannot be computed is missing: it never triggers an entry or exit and never
 satisfies a filter. Prices carry forward for `data.maxStaleDays`; a longer gap discards every

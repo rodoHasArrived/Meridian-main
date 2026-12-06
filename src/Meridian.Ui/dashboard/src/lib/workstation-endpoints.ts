@@ -327,6 +327,8 @@ export const STRATEGY_BUILDER_API_ENDPOINTS = {
   sweep: UI_API_ROUTES.WorkstationStrategyBuilderSweep,
   walkForward: UI_API_ROUTES.WorkstationStrategyBuilderWalkForward,
   costSensitivity: UI_API_ROUTES.WorkstationStrategyBuilderCostSensitivity,
+  periods: UI_API_ROUTES.WorkstationStrategyBuilderPeriods,
+  combination: UI_API_ROUTES.WorkstationStrategyBuilderCombination,
   dividends: UI_API_ROUTES.WorkstationStrategyBuilderDividends,
   dividendsBySymbol: UI_API_ROUTES.WorkstationStrategyBuilderDividendsBySymbol
 } as const;
@@ -389,6 +391,7 @@ export function securityMasterCorporateActionSourceProposalAcceptEndpoint(propos
 }
 
 export * from "./workstation-endpoints.security-master-review";
+export * from "./workstation-endpoints.quality-watch";
 
 export const REFERENCE_DATA_API_ENDPOINTS = {
   edgarFiler: UI_API_ROUTES.ReferenceDataEdgarFiler,

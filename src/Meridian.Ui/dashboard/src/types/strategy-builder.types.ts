@@ -80,6 +80,11 @@ export interface StrategyHalt {
 export interface StrategyDataPolicy {
   maxStaleDays: number;
   resetWindowsOnGap: boolean;
+  /**
+   * When true, an instrument's price fields and dividend yield are missing on a day it prints no
+   * bar, so a series combining instruments only has a value on days every one of them traded.
+   */
+  requireFreshPrices: boolean;
 }
 
 export interface StrategyDefinition {
@@ -257,6 +262,8 @@ export interface StrategyBuilderBacktestRequest {
    * events in the request takes its imported dividend history.
    */
   useStoredDividends?: boolean;
+  /** Ask for `daily` in the response: every series value and close for every trading day, for charting. */
+  includeDailySeries?: boolean;
 }
 
 export interface StrategyBuilderBacktestSummary {
@@ -434,6 +441,33 @@ export interface StrategyBuilderJournalDay {
   events: StrategyBuilderJournalEvent[];
 }
 
+/** Entry signals of one rule turned away for one reason. */
+export interface StrategyBuilderBlockedSignals {
+  /** The filter's reason, or a limit the engine applied (`max_open_trades`, `orders_working`, ...). */
+  reason: string;
+  /** Days it turned a signal away. */
+  count: number;
+}
+
+/** What happened to one rule's entry signals over the run. */
+export interface StrategyBuilderRuleSignals {
+  rule: string;
+  /** Signals that opened a trade. */
+  entered: number;
+  /** Most frequent first. */
+  blocked: StrategyBuilderBlockedSignals[];
+}
+
+/** Every trading day of the run in columns: one value per day in each list. */
+export interface StrategyBuilderDailySeries {
+  /** yyyy-MM-dd */
+  dates: string[];
+  /** Each derived series' value per day, by series name; null where it could not be computed. */
+  series: Record<string, Array<number | null>>;
+  /** Each instrument's close per day, by alias; null on a day it printed no bar. */
+  closes: Record<string, Array<number | null>>;
+}
+
 /** Returned with 200 when the run happened and with 400, in the same shape, when it did not. */
 export interface StrategyBuilderBacktestResponse {
   validation: StrategyBuilderValidation;
@@ -452,6 +486,20 @@ export interface StrategyBuilderBacktestResponse {
   trades?: StrategyBuilderTrade[] | null;
   tradeStatistics?: StrategyBuilderTradeStatistics | null;
   dataQuality?: StrategyBuilderDataQualityReport | null;
+  /** One entry per rule, in definition order; absent from a service that predates it. */
+  signalBreakdown?: StrategyBuilderRuleSignals[] | null;
+  /** Present only when the request set `includeDailySeries`. */
+  daily?: StrategyBuilderDailySeries | null;
+  /** Which source each instrument's bars came from; null when the engine recorded none. */
+  dataSources?: StrategyBuilderDataSource[] | null;
+}
+
+/** How many of one instrument's bars a run read from one source. */
+export interface StrategyBuilderDataSource {
+  symbol: string;
+  /** The provider or import the bars were stored from. */
+  source: string;
+  bars: number;
 }
 
 // --- Research studies (`/sweep`, `/walk-forward`, `/cost-sensitivity`) ---
@@ -637,6 +685,145 @@ export interface StrategyBuilderCostSensitivityResponse {
    * stops making money), interpolated between tested levels; null when no tested level crosses zero.
    */
   breakevenSlippageBasisPoints?: number | null;
+  warnings?: string[] | null;
+  error?: string | null;
+}
+
+// --- Period and combination studies (`/periods`, `/combination`) ---
+
+export type StrategyBuilderPeriodLength = "Month" | "Quarter" | "Year";
+
+export interface StrategyBuilderPeriodRequest {
+  backtest: StrategyBuilderBacktestRequest;
+  period: StrategyBuilderPeriodLength;
+}
+
+/** What one calendar period of a run contributed. Dates are yyyy-MM-dd. */
+export interface StrategyBuilderPeriodResult {
+  /** Such as 2021, 2021-Q3 or 2021-07. */
+  label: string;
+  from: string;
+  to: string;
+  /** The run's window misses more than a week of the calendar period. */
+  isPartial: boolean;
+  startEquity: number;
+  endEquity: number;
+  netPnl: number;
+  return?: number | null;
+  /** Null when no rules-off baseline was run. */
+  baselineNetPnl?: number | null;
+  ruleContribution?: number | null;
+  /** Largest fall from a high inside the period, as a fraction of that high. */
+  maxDrawdownPercent: number;
+  closedTrades: number;
+  wins: number;
+  closedTradePnl: number;
+}
+
+/** How a run's result is spread across its periods. */
+export interface StrategyBuilderPeriodConcentration {
+  /** The figure each period is judged by: what the rules added, or net result without trade rules. */
+  measure: "RuleContribution" | "NetPnl";
+  total: number;
+  positivePeriods: number;
+  /** Index into `periods`. */
+  bestPeriod: number;
+  worstPeriod: number;
+  totalWithoutBest: number;
+  /** The best period as a fraction of what the gaining periods made; null when none gained. */
+  bestShareOfGains?: number | null;
+}
+
+export interface StrategyBuilderPeriodResponse {
+  validation: StrategyBuilderValidation;
+  period: StrategyBuilderPeriodLength;
+  periods?: StrategyBuilderPeriodResult[] | null;
+  concentration?: StrategyBuilderPeriodConcentration | null;
+  warnings?: string[] | null;
+  error?: string | null;
+}
+
+/** One strategy in a combination, run on `backtest.initialCash` of its own. */
+export interface StrategyBuilderSleeve {
+  /** The definition's name when omitted. Labels must differ. */
+  label?: string;
+  backtest: StrategyBuilderBacktestRequest;
+}
+
+export interface StrategyBuilderCombinationRequest {
+  sleeves: StrategyBuilderSleeve[];
+}
+
+export interface StrategyBuilderSleeveResult {
+  label: string;
+  capital: number;
+  capitalShare: number;
+  symbols: string[];
+  summary?: StrategyBuilderBacktestSummary | null;
+  /** The sleeve's net result as a fraction of the combination's. */
+  pnlShare?: number | null;
+  annualizedVolatility?: number | null;
+  returnStatistics?: StrategyBuilderReturnStatistics | null;
+  /** Fraction of the combined return's variance the sleeve accounts for; the shares add to one. */
+  riskShare?: number | null;
+  maxDrawdownAmount?: number | null;
+  carriedDays: number;
+  /** Why the sleeve did not run. */
+  error?: string | null;
+}
+
+export interface StrategyBuilderCombinedResult {
+  initialCapital: number;
+  finalEquity: number;
+  netPnl: number;
+  totalReturn: number;
+  maxDrawdownAmount: number;
+  maxDrawdownPercent: number;
+  annualizedVolatility?: number | null;
+  returnStatistics?: StrategyBuilderReturnStatistics | null;
+  /** The sleeves' volatilities averaged by starting capital. */
+  weightedSleeveVolatility?: number | null;
+  /** `weightedSleeveVolatility` over `annualizedVolatility`; 1 means no risk was removed. */
+  diversificationRatio?: number | null;
+  sumOfSleeveDrawdowns: number;
+  /** Combined drawdown over the sum of the sleeves' own; 1 means their worst stretches coincided. */
+  drawdownOverlap?: number | null;
+}
+
+export interface StrategyBuilderSleeveCorrelation {
+  /** Indexes into `sleeves`. */
+  first: number;
+  second: number;
+  correlation?: number | null;
+  observations: number;
+}
+
+export interface StrategyBuilderCombinedEquityPoint {
+  date: string;
+  equity: number;
+  /** Each sleeve's value, in sleeve order. */
+  sleeves: number[];
+}
+
+/** A symbol more than one sleeve names, and how often the sleeves traded it against each other. */
+export interface StrategyBuilderSharedInstrument {
+  symbol: string;
+  sleeves: string[];
+  offsettingDays: number;
+  offsettingShares: number;
+  offsettingNotional: number;
+}
+
+export interface StrategyBuilderCombinationResponse {
+  validation: StrategyBuilderValidation;
+  sleeves?: StrategyBuilderSleeveResult[] | null;
+  /** Null when the study did not run. */
+  combined?: StrategyBuilderCombinedResult | null;
+  correlations?: StrategyBuilderSleeveCorrelation[] | null;
+  equity?: StrategyBuilderCombinedEquityPoint[] | null;
+  sharedInstruments?: StrategyBuilderSharedInstrument[] | null;
+  /** The assumptions the figures rest on. */
+  method?: string[] | null;
   warnings?: string[] | null;
   error?: string | null;
 }

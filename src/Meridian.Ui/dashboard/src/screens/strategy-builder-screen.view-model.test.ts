@@ -93,7 +93,7 @@ describe("defaults", () => {
   it("creates a blank definition holding exactly the server's defaults", () => {
     expect(createBlankDefinition()).toEqual({
       name: "", description: "", version: "1", instruments: [], parameters: {}, series: [], baseAllocations: [],
-      rules: [], rebalances: [], halts: [], data: { maxStaleDays: 3, resetWindowsOnGap: true }, maxOpenTrades: 1, allowShort: false
+      rules: [], rebalances: [], halts: [], data: { maxStaleDays: 3, resetWindowsOnGap: true, requireFreshPrices: false }, maxOpenTrades: 1, allowShort: false
     });
   });
 
@@ -281,7 +281,7 @@ describe("normalizing and JSON", () => {
     expect(parsed.ok).toBe(true);
     if (parsed.ok !== true) return;
     expect(parsed.definition.version).toBe("1");
-    expect(parsed.definition.data).toEqual({ maxStaleDays: 3, resetWindowsOnGap: true });
+    expect(parsed.definition.data).toEqual({ maxStaleDays: 3, resetWindowsOnGap: true, requireFreshPrices: false });
     expect(parsed.definition.maxOpenTrades).toBe(1);
     expect(parsed.definition.rules[0]).toMatchObject({
       entryOrderWorkingDays: 3, cooldownDays: 0, filters: [], exits: [],

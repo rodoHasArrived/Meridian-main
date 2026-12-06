@@ -169,7 +169,7 @@ internal static class BuiltInStrategyVocabulary
     {
         void Price(string name, string description, Func<HistoricalBar, decimal> select) =>
             extensions.Register(new StrategyInstrumentField(
-                name, description, (instrument, _) => instrument.CurrentBar is { } bar ? (double)select(bar) : null));
+                name, description, (instrument, _) => instrument.SignalBar is { } bar ? (double)select(bar) : null));
 
         Price("close", "Last close, carried forward while the instrument is not stale.", bar => bar.Close);
         Price("open", "Open of the last bar, carried forward while the instrument is not stale.", bar => bar.Open);
@@ -222,8 +222,8 @@ internal static class BuiltInStrategyVocabulary
             (instrument, context) => instrument.Reference.TrailingDistributions(context.Date) is { } total ? (double)total : null));
         extensions.Register(new StrategyInstrumentField(
             "dividend_yield", "Trailing-year distributions divided by the close, as a fraction.",
-            (instrument, context) => instrument.Reference.TrailingDistributions(context.Date) is { } total && instrument.Close is > 0m
-                ? (double)(total / instrument.Close.Value)
+            (instrument, context) => instrument.Reference.TrailingDistributions(context.Date) is { } total && instrument.SignalBar is { Close: > 0m } bar
+                ? (double)(total / bar.Close)
                 : null));
     }
 

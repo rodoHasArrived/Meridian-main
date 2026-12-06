@@ -119,6 +119,14 @@ public sealed record DataPolicy
     /// signals cold-start on fresh data instead of spanning the gap.
     /// </summary>
     public bool ResetWindowsOnGap { get; set; } = true;
+
+    /// <summary>
+    /// When true, an instrument's price fields (and yields computed from its price) are missing
+    /// on a day it prints no bar, instead of repeating its last price. A series that combines
+    /// instruments then only has a value on days every one of them traded, and rolling windows
+    /// hold only such days. Positions are still valued at the carried price.
+    /// </summary>
+    public bool RequireFreshPrices { get; set; }
 }
 
 /// <summary>
@@ -163,6 +171,13 @@ public sealed record TradeRule
 
     /// <summary>Trading days after closing a trade before the rule may open another.</summary>
     public int CooldownDays { get; set; }
+
+    /// <summary>
+    /// When true and the rule has sell legs, buy orders are placed only as the sells fill and
+    /// are sized by what those fills actually raised. A thin sell leg then limits the whole
+    /// trade, instead of the buy leg filling in full out of idle cash.
+    /// </summary>
+    public bool BalanceLegs { get; set; }
 
     /// <summary>How entry orders are priced.</summary>
     public OrderStyle EntryOrder { get; set; } = new();

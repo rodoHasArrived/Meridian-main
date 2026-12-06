@@ -133,6 +133,43 @@ public sealed class GapAnalyzerTests : IDisposable
     #region GetGapsForSymbolDate
 
     [Fact]
+    public async Task GetGapsForSymbolDate_CanReadWhileRetentionWindowAdvances()
+    {
+        using var analyzer = new GapAnalyzer(new GapAnalyzerConfig
+        {
+            GapThresholdSeconds = 1,
+            MaxGapsPerSymbol = 12
+        });
+        var start = new DateTimeOffset(2026, 3, 20, 14, 0, 0, TimeSpan.Zero);
+        var day = DateOnly.FromDateTime(start.UtcDateTime);
+        analyzer.RecordEvent("BTC/USD", "Trade", start, provider: "Synthetic");
+        using var ready = new Barrier(2);
+
+        var writer = Task.Run(() =>
+        {
+            ready.SignalAndWait();
+            for (var i = 1; i <= 500; i++)
+            {
+                analyzer.RecordEvent("BTC/USD", "Trade", start.AddSeconds(i), provider: "Synthetic");
+            }
+        });
+        var reader = Task.Run(() =>
+        {
+            ready.SignalAndWait();
+            for (var i = 0; i < 500; i++)
+            {
+                var snapshot = analyzer.GetGapsForSymbolDate("btc/usd", day);
+                snapshot.Should().HaveCountLessThanOrEqualTo(12);
+                snapshot.Select(gap => gap.GapStart).Should().BeInAscendingOrder();
+            }
+        });
+
+        await Task.WhenAll(writer, reader);
+        analyzer.GetGapsForSymbolDate("BTC/USD", day).Select(gap => gap.GapEnd)
+            .Should().Equal(Enumerable.Range(489, 12).Select(second => start.AddSeconds(second)));
+    }
+
+    [Fact]
     public void GetGapsForSymbolDate_NoData_ReturnsEmptyList()
     {
         var result = _sut.GetGapsForSymbolDate("UNKNOWN", DateOnly.FromDateTime(DateTime.UtcNow));

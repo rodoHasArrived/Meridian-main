@@ -4,16 +4,17 @@ using Meridian.Backtesting.WalkForward;
 namespace Meridian.Backtesting.StrategyBuilder;
 
 /// <summary>
-/// Studies built from repeated backtests of one strategy definition: a sweep over its
-/// parameters, a walk-forward test of how well chosen parameters hold up on later data, and a
-/// rerun at rising trading costs.
+/// Studies built from backtests of strategy definitions: a sweep over one definition's
+/// parameters, a walk-forward test of how well chosen parameters hold up on later data, a rerun
+/// at rising trading costs, a split of one run's result by calendar period, and several
+/// definitions held side by side on their own capital.
 /// </summary>
 /// <remarks>
 /// Every run goes through <see cref="StrategyBuilderBacktestService"/>, so each has the same
 /// baseline, trade ledger and data checks as a single backtest. Like that service this is
 /// research only: nothing is stored and no authority to trade is granted.
 /// </remarks>
-public sealed class StrategyBuilderResearchService(StrategyBuilderBacktestService backtests)
+public sealed partial class StrategyBuilderResearchService(StrategyBuilderBacktestService backtests)
 {
     /// <summary>Most parameter combinations one sweep or one training period may hold.</summary>
     public const int MaxCombinations = 200;
@@ -44,7 +45,8 @@ public sealed class StrategyBuilderResearchService(StrategyBuilderBacktestServic
         if (request.PriorTrials is < 0 or > MaxPriorTrials)
             return new StrategyBuilderSweepResponse(validation, request.Objective, Error: $"Earlier runs must be between 0 and {MaxPriorTrials}.");
 
-        var runs = await RunGridAsync(request.Backtest, grid, request.Objective, ct).ConfigureAwait(false);
+        var (frozen, storedDividends) = await backtests.FreezeStoredDividendsAsync(request.Backtest, ct).ConfigureAwait(false);
+        var runs = await RunGridAsync(frozen, grid, request.Objective, ct).ConfigureAwait(false);
         var best = Best(runs);
         var warnings = new List<string>();
         if (best is null)
@@ -62,6 +64,7 @@ public sealed class StrategyBuilderResearchService(StrategyBuilderBacktestServic
 
         if (stability is { WorstNeighbourObjective: <= 0d } && best is { } bestIndex && runs[bestIndex].Objective > 0d)
             warnings.Add("At least one combination a single step from the best has an objective at or below zero, so the result depends on the exact values chosen.");
+        AddRunWarnings(warnings, runs, storedDividends);
         return new StrategyBuilderSweepResponse(validation, request.Objective, runs, best, warnings, Selection: selection, Stability: stability);
     }
 
@@ -197,6 +200,7 @@ public sealed class StrategyBuilderResearchService(StrategyBuilderBacktestServic
                 $"{windows.Count} windows of {grid.Count} combinations would need {(long)windows.Count * (grid.Count + 1)} backtests; the limit is {MaxWalkForwardRuns}. Use fewer values, longer test periods or a shorter span.");
         }
 
+        (backtest, var storedDividends) = await backtests.FreezeStoredDividendsAsync(backtest, ct).ConfigureAwait(false);
         var results = new List<StrategyBuilderWalkForwardWindow>(windows.Count);
         foreach (var window in windows)
         {
@@ -239,6 +243,7 @@ public sealed class StrategyBuilderResearchService(StrategyBuilderBacktestServic
         if (tested.Length < results.Count)
             warnings.Add($"{results.Count - tested.Length} of {results.Count} windows produced no test result and are left out of the totals.");
 
+        AddRunWarnings(warnings, results.Select(window => window.Test), storedDividends);
         return new StrategyBuilderWalkForwardResponse(
             validation,
             request.Objective,
@@ -268,7 +273,7 @@ public sealed class StrategyBuilderResearchService(StrategyBuilderBacktestServic
         if (levels.Any(level => level is < 0m or > 1_000m))
             return new StrategyBuilderCostSensitivityResponse(validation, Error: "Slippage must be between 0 and 1000 basis points.");
 
-        var backtest = request.Backtest!;
+        var (backtest, storedDividends) = await backtests.FreezeStoredDividendsAsync(request.Backtest!, ct).ConfigureAwait(false);
         var runs = new StrategyBuilderCostRun[levels.Length];
         await Parallel.ForEachAsync(
             Enumerable.Range(0, levels.Length),
@@ -310,6 +315,7 @@ public sealed class StrategyBuilderResearchService(StrategyBuilderBacktestServic
         }
 
         warnings.Add("Slippage is charged on every fill as a fraction of price. Read it as half the quoted bid-ask spread plus any impact; daily bars carry no quotes to measure it from.");
+        AddRunWarnings(warnings, runs.Select(run => run.Run), storedDividends);
         return new StrategyBuilderCostSensitivityResponse(validation, runs, breakeven, warnings);
     }
 
@@ -390,17 +396,31 @@ public sealed class StrategyBuilderResearchService(StrategyBuilderBacktestServic
 
         var response = await backtests.RunAsync(backtest with { Definition = definition }, ct).ConfigureAwait(false);
         if (response.Summary is not { } summary)
-        {
-            var finding = response.Validation.Diagnostics.FirstOrDefault(d => d.Severity == StrategyDiagnosticSeverity.Error);
-            return new StrategyBuilderResearchRun(
-                parameters, Error: finding is null ? response.Error ?? "The run produced no result." : $"{response.Error} {finding.Message}");
-        }
+            return new StrategyBuilderResearchRun(parameters, Error: Failure(response));
 
+        return Score(parameters, response, summary, objective);
+    }
+
+    /// <summary>Turns one finished backtest into a study row scored by <paramref name="objective"/>.</summary>
+    internal static StrategyBuilderResearchRun Score(
+        IReadOnlyDictionary<string, double> parameters,
+        StrategyBuilderBacktestResponse response,
+        StrategyBuilderBacktestSummary summary,
+        StrategyBuilderObjective objective)
+    {
         var contribution = response.Attribution?.RuleContribution;
         var statistics = response.TradeStatistics;
+        var runWarnings = new List<string>(response.DataQuality?.Warnings ?? []);
+
+        // Net P&L stands in for the rules' contribution only when there are no trade rules to
+        // contribute. With rules and no attribution the baseline run failed, and total P&L must
+        // not be ranked against other runs' incremental P&L.
+        var baselineFailed = contribution is null && response.SignalBreakdown is { Count: > 0 };
+        if (baselineFailed)
+            runWarnings.Add(BaselineFailed);
         double? score = objective switch
         {
-            StrategyBuilderObjective.RuleContribution => (double)(contribution ?? summary.NetPnl),
+            StrategyBuilderObjective.RuleContribution => baselineFailed ? null : (double)(contribution ?? summary.NetPnl),
             StrategyBuilderObjective.NetPnl => (double)summary.NetPnl,
             StrategyBuilderObjective.TotalReturn => (double)summary.TotalReturn,
             StrategyBuilderObjective.SharpeRatio => summary.SharpeRatio,
@@ -412,7 +432,28 @@ public sealed class StrategyBuilderResearchService(StrategyBuilderBacktestServic
         };
         return new StrategyBuilderResearchRun(
             parameters, score is { } finite && double.IsFinite(finite) ? finite : null, summary, contribution, statistics,
-            ReturnStatistics: DescribeReturns(response.Equity ?? []));
+            ReturnStatistics: DescribeReturns(response.Equity ?? []),
+            Warnings: runWarnings.Count > 0 ? runWarnings : null);
+    }
+
+    internal const string BaselineFailed =
+        "The rules-off baseline run failed, so what this run's rules contributed is unknown and it is not ranked by it.";
+
+    /// <summary>
+    /// Adds to a study's warnings whatever qualified its runs, each distinct finding once, and
+    /// which symbols took their dividends from an imported history.
+    /// </summary>
+    private static void AddRunWarnings(
+        List<string> warnings, IEnumerable<StrategyBuilderResearchRun?> runs, IReadOnlyList<string> storedDividendSymbols)
+    {
+        if (storedDividendSymbols.Count > 0)
+        {
+            warnings.Add(
+                $"Dividends for {string.Join(", ", storedDividendSymbols)} came from the imported dividend history as it stood when the study started; every run used the same payments.");
+        }
+
+        foreach (var warning in runs.SelectMany(run => run?.Warnings ?? []).Distinct(StringComparer.Ordinal))
+            warnings.Add(warning);
     }
 
     /// <summary>
@@ -431,6 +472,13 @@ public sealed class StrategyBuilderResearchService(StrategyBuilderBacktestServic
         return SelectionBiasStatistics.Describe([.. own.Zip(baseline, (run, off) => run - off)]) is { } statistics
             ? statistics with { Basis = StrategyBuilderReturnBasis.OverBaseline }
             : null;
+    }
+
+    /// <summary>The first error finding of a refused run, joined to its error text.</summary>
+    internal static string Failure(StrategyBuilderBacktestResponse response)
+    {
+        var finding = response.Validation.Diagnostics.FirstOrDefault(d => d.Severity == StrategyDiagnosticSeverity.Error);
+        return finding is null ? response.Error ?? "The run produced no result." : $"{response.Error} {finding.Message}";
     }
 
     /// <summary>Index of the highest objective; the earliest wins a tie so results are repeatable.</summary>

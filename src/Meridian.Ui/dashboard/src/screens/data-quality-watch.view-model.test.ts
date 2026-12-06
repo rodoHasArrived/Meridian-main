@@ -113,8 +113,15 @@ describe("quality headline", () => {
     expect(view.statusLabel).toBe("degraded");
     expect(view.statusTone).toBe("warning");
     expect(view.scoreLabel).toBe("81.2%");
-    expect(view.symbolsWithIssuesLabel).toBe("5 of 42");
+    expect(view.symbolsWithIssuesLabel).toBe("5");
     expect(view.recentActivityLabel).toBe("2 gaps, 7 errors, 1 anomalies in the last 5 min");
+  });
+
+  it("reports no active symbols when the service returns its empty-sample default score", () => {
+    const view = buildQualityHeadline({ ...snapshot, status: "healthy", score: 1, activeSymbols: 0, symbolsWithIssues: 0 });
+    expect(view.statusLabel).toBe("No active symbols");
+    expect(view.scoreLabel).toBe("Not available");
+    expect(view.symbolsWithIssuesLabel).toBe("0");
   });
 
   it("does not assume an unrecognized status is benign", () => {
@@ -155,9 +162,14 @@ describe("latency overview", () => {
   it("switches to seconds once a percentile passes a second", () => {
     const view = buildLatencyOverview(latency);
 
-    expect(view.headlineLabel).toBe("p99 1.24s");
-    expect(view.spreadLabel).toBe("p50 12.0ms · p90 44.5ms · mean 18.4ms");
-    expect(view.sampleLabel).toBe("128,400 samples across 42 symbols");
+    expect(view.headlineLabel).toBe("Mean tracker p99 1.24s");
+    expect(view.spreadLabel).toBe("Tracker averages: p50 12.0ms · p90 44.5ms · mean 18.4ms");
+    expect(view.sampleLabel).toBe("128,400 samples across 42 trackers");
+  });
+
+  it("distinguishes an empty histogram from a measured zero", () => {
+    expect(buildLatencyOverview({ ...latency, totalSamples: 0, symbolsTracked: 0 }).headlineLabel).toBe("No latency samples");
+    expect(buildLatencyOverview({ ...latency, globalP99Ms: 0 }).headlineLabel).toBe("Mean tracker p99 0.0ms");
   });
 
   it("says an extreme is not ranked rather than leaving it blank", () => {
@@ -187,6 +199,14 @@ describe("completeness", () => {
     expect(view.trackedLabel).toBe("42 symbols over 5 dates");
   });
 
+  it("preserves an observed zero coverage and separates an absent denominator", () => {
+    expect(buildCompletenessOverview({ ...completeness, totalEvents: 0, overallCoverage: 0 }).coverageLabel).toBe("0.0%");
+    const empty = buildCompletenessOverview({ ...completeness, totalSymbolDates: 0, totalExpectedEvents: 0, overallCoverage: 0 });
+    expect(empty.coverageLabel).toBe("No expected events");
+    expect(empty.spreadLabel).toBe("No scored symbol-dates");
+    expect(empty.averageScoreLabel).toBe("Not available");
+  });
+
   it("says no grades were recorded rather than showing an empty distribution", () => {
     expect(buildCompletenessOverview({ ...completeness, gradeDistribution: {} }).gradeLabel)
       .toBe("No grades recorded");
@@ -198,7 +218,7 @@ describe("completeness", () => {
     expect(row.scoreLabel).toBe("42.0%");
     expect(row.grade).toBe("F");
     expect(row.tone).toBe("danger");
-    expect(row.missingLabel).toBe("11,600 of 20,000 missing");
+    expect(row.shortfallLabel).toBe("11,600 below 20,000 expected");
     expect(row.coverageLabel).toBe("42.0%");
   });
 

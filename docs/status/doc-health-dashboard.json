@@ -1,11 +1,11 @@
 {
-  "total_files": 1067,
-  "orphaned_count": 384,
+  "total_files": 1069,
+  "orphaned_count": 383,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 298,
   "health_score": 82,
-  "signal_digest": "sha256:0a3997235382182d6ec02e014d2cc94034462bbc88ea6c97089aba57c23cb8e7",
+  "signal_digest": "sha256:cb9be246d8d96bb375d455ea42ce7491983656b5971ed2a7f8b4638b9043dbc8",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -352,7 +352,6 @@
     "docs/generated/project-dependencies.md",
     "docs/generated/provider-registry.md",
     "docs/product/adversarial-program-review-2026-08-25.md",
-    "docs/product/financial-connectivity-review-2026-12-05.md",
     "docs/roadmap/generated-doc-policy.md",
     "docs/roadmap/roadmap-governance.md",
     "docs/roadmap/roadmap-item-template.md",
@@ -2938,6 +2937,13 @@
       "stale": false
     },
     {
+      "path": "docs/engineering/repository-quality-review-2026-12-06.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/engineering/security-master-adding-an-asset-class.md",
       "has_heading": true,
       "todo_count": 0,
@@ -3820,6 +3826,13 @@
       "stale": false
     },
     {
+      "path": "docs/product/lot-direction-product-review-2026-12-06.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/product/meridian-design-document.md",
       "has_heading": true,
       "todo_count": 8,
@@ -3842,13 +3855,6 @@
     },
     {
       "path": "docs/product/plans/financial-connectivity-review-2026-12-05.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
-      "path": "docs/product/plans/financial-connectivity-review-2026-12-06.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
@@ -3961,6 +3967,13 @@
     },
     {
       "path": "docs/product/strategy-oms-governance-brainstorm-2026-12-03.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/product/strategy-oms-governance-review-2026-12-06.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",

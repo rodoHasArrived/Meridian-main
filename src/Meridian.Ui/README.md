@@ -11,6 +11,8 @@ last_reviewed: 2026-11-25
 
 # src/Meridian.Ui
 
+The Data workspace links a low-completeness observation to retained stream intervals for the selected symbol and UTC day. The host-served browser bundle consumes the shared quality API. See the [operator runbook](../../docs/operators/operator-runbook.md).
+
 The existing Posted Ledger view downloads complete-period journal CSV files from the authorized
 shared snapshot route. Strategy run detail shows retained source-quality warnings, and reconciliation
 views retain quantity and monetary units separately. Missing comparison evidence remains unavailable.

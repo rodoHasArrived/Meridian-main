@@ -130,6 +130,10 @@ function BasicsSection({ counts }: SectionProps) {
               hint="Restart rolling calculations after a gap longer than the stale limit." />
           </div>
         </div>
+        <div className="mt-3">
+          <CheckboxField path="data.requireFreshPrices" label="Require fresh prices"
+            hint="Price fields and dividend yield are missing on a day an instrument prints no bar, so a series that combines instruments only counts days every leg traded." />
+        </div>
         <FieldDiagnostics path="data" />
       </fieldset>
     </Section>

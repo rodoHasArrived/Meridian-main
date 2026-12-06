@@ -47,6 +47,19 @@ public sealed class OrderRiskSizingPolicyTests
         Assert.True(OrderRiskSizingPolicy.RequiresRiskRevalidation(state, quantityChange));
     }
 
+    [Theory]
+    [InlineData(PositionIntent.BuyToClose)]
+    [InlineData(PositionIntent.SellToClose)]
+    [InlineData(null)]
+    public void AmendmentProbe_RetainsTheAdmittedPositionIntent(PositionIntent? intent)
+    {
+        var state = State() with { PositionIntent = intent };
+
+        var probe = OrderRiskSizingPolicy.BuildAmendmentProbe(state, new OrderModification { NewLimitPrice = 101m });
+
+        Assert.Equal(intent, probe.PositionIntent);
+    }
+
     [Fact]
     public void DerivativeProbe_RetainsIdentityAndChargesContractSizedIncrement()
     {
