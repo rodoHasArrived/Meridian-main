@@ -219,11 +219,16 @@ public enum StrategyBuilderEvidenceApplicability
 /// <summary>One retained record as listed: without the definition snapshot, with its standing.</summary>
 /// <param name="Record">The record, with <see cref="StrategyBuilderEvidenceRecord.Definition"/> omitted.</param>
 /// <param name="Applicability">Whether it describes the saved definition.</param>
-/// <param name="LatestCheck">The most recent re-run, when there has been one.</param>
+/// <param name="LatestCheck">The most recent re-run attempt, when there has been one.</param>
+/// <param name="LatestConclusiveCheck">
+/// The most recent re-run that completed and compared results. A later attempt that could not
+/// run does not replace it, so a known divergence stays known.
+/// </param>
 public sealed record StrategyBuilderEvidenceEntry(
     StrategyBuilderEvidenceRecord Record,
     StrategyBuilderEvidenceApplicability Applicability,
-    StrategyBuilderReproductionCheck? LatestCheck = null);
+    StrategyBuilderReproductionCheck? LatestCheck = null,
+    StrategyBuilderReproductionCheck? LatestConclusiveCheck = null);
 
 /// <summary>Standing of one readiness requirement.</summary>
 public enum StrategyBuilderReadinessStatus

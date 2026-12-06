@@ -55,12 +55,12 @@ The review is computed on each read from the retained records. It stores nothing
 | Thesis | Yes | A thesis is recorded for the definition | Missing |
 | Backtest | Yes | A backtest of the saved revision is retained, within the age limit, and its latest re-run did not diverge | Missing, or stale when too old or diverged |
 | Out of sample | Yes | A walk-forward study of the saved revision is retained and the rules added to the baseline out of sample (the net result, for a definition without trade rules) | Missing, stale, or review when no window scored or the contribution is zero or negative |
-| Cost sensitivity | Yes | A cost study is retained and the break-even slippage is above the slippage the backtest assumed, or the result stays positive across the levels tested | Missing, stale, or review when the break-even is at or below the assumed slippage or the rules add nothing at the cheapest level |
+| Cost sensitivity | Yes | A cost study is retained and the break-even slippage is above the slippage the backtest assumed, or the result stays positive across levels that reach that assumed slippage | Missing, stale, or review when the break-even is at or below the assumed slippage or the rules add nothing at the cheapest level |
 | Rule contribution | No | The latest backtest's rules added to the rules-off baseline after costs | Review; not applicable without trade rules |
 | Variants tried | No | A sweep is retained, the saved parameters are the ones it selected, and the trials-adjusted probability is at least 0.95 | Missing or review; not applicable without parameters |
 | Data findings | No | The latest backtest's data-quality report listed no findings; the run's other warnings stay with the record | Review |
 | Assumptions | No | The latest backtest charged slippage or commission, capped orders by a share of volume, and credited no cash events supplied with the request | Review, naming each assumption |
-| Reproduction | No | The latest backtest has been re-run with the same result | Missing, review when the re-run could not complete, stale when it diverged |
+| Reproduction | No | The last completed re-run of the latest backtest gave the same result | Missing, review when no re-run has completed, stale when the last completed one diverged. An attempt that could not run never clears a divergence. |
 
 Outcome: `EvidenceIncomplete` when a mandatory line is missing or stale; `FindingsToReview`
 when everything mandatory is retained and current and at least one line needs a person's
@@ -152,6 +152,9 @@ Each is a test in `tests/Meridian.Tests/Ui/StrategyBuilderEvidenceEndpointsTests
 | Evidence is 91 days old | Stale at the default 90 days; satisfied when the reviewer accepts 365. |
 | A sweep chose different parameters than the saved revision | The variants line needs review and counts declared earlier trials. |
 | Rules lose to the baseline, lose out of sample, or break even inside the assumed slippage | Outcome is findings to review, with the line that raised it. |
+| A walk-forward study, cost study or sweep over a window with no trading days | Refused; nothing is kept. |
+| A cost study whose levels stop below the slippage the backtest charged | The cost line needs review. |
+| A re-run diverges, then a later attempt cannot run | The backtest stays stale. |
 | A definition with no trade rules | Cost and walk-forward lines are read on the net result; the review does not fail on the missing baseline. |
 | A backtest with zero costs, uncapped volume and supplied dividends | The assumptions line needs review and names each one. |
 | A stored record's definition snapshot is edited on disk | The record is counted unreadable and is not read. |

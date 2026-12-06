@@ -243,6 +243,52 @@ public sealed class StrategyBuilderEvidenceReviewTests : IDisposable
     }
 
     [Fact]
+    public void Review_ACostStudyThatNeverReachedTheAssumedSlippage_DoesNotSettleTheCostLine()
+    {
+        // The backtest charged 100 bp; the only level studied was 0 bp, where the rules added 500.
+        var cost = Record(StrategyBuilderEvidenceKind.CostSensitivity, 100m, 3, null) with
+        {
+            CostSensitivity = new StrategyBuilderCostEvidence([new(0m, 500m, 1_100m)], null)
+        };
+
+        var review = Reviewed(Backtest(ruleContribution: 400m, slippage: 100m), WalkForward(outOfSample: 150m), cost);
+
+        Line(review, "cost-sensitivity").Status.Should().Be(StrategyBuilderReadinessStatus.ReviewRequired);
+        Line(review, "cost-sensitivity").Detail.Should().Contain("0 bp").And.Contain("below the 100 bp");
+        review.Outcome.Should().Be(StrategyBuilderReadinessOutcome.FindingsToReview);
+    }
+
+    [Fact]
+    public void Review_AFailedAttemptDoesNotClearAKnownDivergence()
+    {
+        var backtest = Backtest(ruleContribution: 400m, slippage: 5m);
+        var diverged = new StrategyBuilderReproductionCheck(
+            "20260530080000000-0000aaaa", backtest.EvidenceId, Now.AddDays(-2), "researcher",
+            StrategyBuilderReproductionOutcome.Diverged, "The result was different.", 1_000m, 400m, 12, 9);
+        var failed = new StrategyBuilderReproductionCheck(
+            "20260601080000000-0000bbbb", backtest.EvidenceId, Now.AddHours(-1), "researcher",
+            StrategyBuilderReproductionOutcome.CouldNotRun, "The run could not be completed: no stored daily bars.", 1_000m, null, 12, null);
+        var evidence = new[] { backtest, WalkForward(outOfSample: 150m), Cost(breakeven: 40m) };
+        var records = new StrategyBuilderResearchRecords(
+            [new(1, new("Why", "Where from", "Drop it if the rules add nothing."), Now.AddDays(-30), "researcher", Saved.Revision)],
+            evidence, [failed, diverged], 0);
+        var entries = evidence
+            .Select(record => new StrategyBuilderEvidenceEntry(
+                record with { Definition = null }, StrategyBuilderEvidenceApplicability.Current,
+                record.EvidenceId == backtest.EvidenceId ? failed : null,
+                record.EvidenceId == backtest.EvidenceId ? diverged : null))
+            .ToArray();
+
+        var review = StrategyBuilderEvidenceService.Review(Saved, StrategyBuilderValidation.Of(Definition), records, entries, 90, Now);
+
+        Line(review, "backtest").Status.Should().Be(StrategyBuilderReadinessStatus.Stale);
+        Line(review, "backtest").Detail.Should().Contain("1000.00 then, 400.00 when re-run");
+        Line(review, "reproduction").Status.Should().Be(StrategyBuilderReadinessStatus.Stale);
+        Line(review, "reproduction").Detail.Should().Contain("could not run");
+        review.Outcome.Should().Be(StrategyBuilderReadinessOutcome.EvidenceIncomplete);
+    }
+
+    [Fact]
     public void Review_WithoutASavedDefinition_ReviewsNothing()
     {
         var records = new StrategyBuilderResearchRecords([], [Backtest(400m, 5m)], [], 0);

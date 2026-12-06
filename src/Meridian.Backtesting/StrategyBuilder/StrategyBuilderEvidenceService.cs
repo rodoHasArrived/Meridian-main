@@ -53,14 +53,13 @@ public sealed class StrategyBuilderEvidenceService(
             return null;
 
         var currentFingerprint = saved is null ? null : StrategyDefinitionStore.ComputeEconomicFingerprint(saved.Definition);
-        var latestChecks = records.Checks
-            .GroupBy(check => check.EvidenceId, StringComparer.Ordinal)
-            .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
+        var checksByEvidence = records.Checks.ToLookup(check => check.EvidenceId, StringComparer.Ordinal);
         var entries = records.Evidence
             .Select(record => new StrategyBuilderEvidenceEntry(
                 record with { Definition = null },
                 Applicability(record, saved, currentFingerprint),
-                latestChecks.GetValueOrDefault(record.EvidenceId)))
+                checksByEvidence[record.EvidenceId].FirstOrDefault(),
+                checksByEvidence[record.EvidenceId].FirstOrDefault(IsConclusive)))
             .ToArray();
 
         StrategyBuilderValidation? validation = saved is null
@@ -219,7 +218,15 @@ public sealed class StrategyBuilderEvidenceService(
                         new StrategyBuilderWalkForwardRequest(
                             backtest, request.Parameters, request.TrainingDays, request.TestDays, request.StepDays,
                             request.AnchoredTraining, request.Objective), ct).ConfigureAwait(false);
-                    error = response.Windows is null ? response.Error ?? "The walk-forward study produced no result." : null;
+                    error = response.Windows switch
+                    {
+                        null => response.Error ?? "The walk-forward study produced no result.",
+                        // Windows that all failed show nothing out of sample, which is not evidence.
+                        var windows when !windows.Any(window => window.Test is { Summary.TradingDays: > 0 }) =>
+                            windows.Select(window => window.Error ?? window.Test?.Error).FirstOrDefault(text => text is not null)
+                            ?? "No walk-forward window produced an out-of-sample result, so there is nothing to keep as evidence.",
+                        _ => null
+                    };
                     if (error is null)
                     {
                         record = record with
@@ -228,7 +235,7 @@ public sealed class StrategyBuilderEvidenceService(
                             WalkForward = new StrategyBuilderWalkForwardEvidence(
                                 request.TrainingDays, request.TestDays, request.StepDays, request.AnchoredTraining, response.Objective,
                                 request.Parameters ?? [], response.Windows!.Count,
-                                response.Windows.Count(window => window.Test is { Summary: not null }),
+                                response.Windows.Count(window => window.Test is { Summary.TradingDays: > 0 }),
                                 response.OutOfSampleNetPnl, response.OutOfSampleRuleContribution, response.OutOfSampleClosedTrades,
                                 response.OutOfSampleWinRate, response.MeanTrainObjective, response.MeanTestObjective)
                         };
@@ -243,8 +250,8 @@ public sealed class StrategyBuilderEvidenceService(
                         new StrategyBuilderCostSensitivityRequest(backtest, request.SlippageBasisPoints), ct).ConfigureAwait(false);
                     error = response.Runs is null
                         ? response.Error ?? "The cost study produced no result."
-                        : response.Runs.All(run => run.Run.Summary is null)
-                            ? response.Runs.FirstOrDefault(run => run.Run.Error is not null)?.Run.Error ?? "No slippage level produced a result."
+                        : response.Runs.All(run => run.Run.Summary is not { TradingDays: > 0 })
+                            ? response.Runs.FirstOrDefault(run => run.Run.Error is not null)?.Run.Error ?? "No slippage level produced a result over any trading day, so there is nothing to keep as evidence."
                             : null;
                     if (error is null)
                     {
@@ -264,7 +271,12 @@ public sealed class StrategyBuilderEvidenceService(
                 {
                     var response = await research.SweepAsync(
                         new StrategyBuilderSweepRequest(backtest, request.Parameters, request.Objective, request.PriorTrials), ct).ConfigureAwait(false);
-                    error = response.Runs is null ? response.Error ?? "The sweep produced no result." : null;
+                    error = response.Runs is null
+                        ? response.Error ?? "The sweep produced no result."
+                        : response.Runs.All(run => run.Summary is not { TradingDays: > 0 })
+                            ? response.Runs.FirstOrDefault(run => run.Error is not null)?.Error
+                                ?? "No combination produced a result over any trading day, so there is nothing to keep as evidence."
+                            : null;
                     if (error is null)
                     {
                         var best = response.BestRun is { } index ? response.Runs![index] : null;
@@ -420,7 +432,7 @@ public sealed class StrategyBuilderEvidenceService(
         {
             requirements.Add(new("backtest", "A retained backtest of the saved revision", true, StrategyBuilderReadinessStatus.Missing, Gap("backtest"), []));
         }
-        else if (backtest.LatestCheck is { Outcome: StrategyBuilderReproductionOutcome.Diverged } diverged)
+        else if (Conclusive(backtest) is { Outcome: StrategyBuilderReproductionOutcome.Diverged } diverged)
         {
             requirements.Add(new("backtest", "A retained backtest of the saved revision", true, StrategyBuilderReadinessStatus.Stale,
                 FormattableString.Invariant($"The backtest {Age(backtest)} no longer reproduces: net result {diverged.RecordedNetPnl:0.00} then, {diverged.ObservedNetPnl:0.00} when re-run on {diverged.CheckedAt.UtcDateTime:yyyy-MM-dd}. Record a new backtest on the current data."),
@@ -527,6 +539,8 @@ public sealed class StrategyBuilderEvidenceService(
                     FormattableString.Invariant($"{stops} at {breakeven:0.#} bp of slippage; the backtest assumed {assumed:0.#} bp.")),
                 _ when scoredLevels[0].Result <= 0m => (StrategyBuilderReadinessStatus.ReviewRequired,
                     FormattableString.Invariant($"The result is already at or below zero at the cheapest level tested ({scoredLevels[0].SlippageBasisPoints:0.#} bp), so cost is not what holds it back.")),
+                _ when scoredLevels[^1].SlippageBasisPoints < assumed => (StrategyBuilderReadinessStatus.ReviewRequired,
+                    FormattableString.Invariant($"The most expensive level that produced a result was {scoredLevels[^1].SlippageBasisPoints:0.#} bp, below the {assumed:0.#} bp the backtest assumed, so the study does not show the result holding at that cost.")),
                 _ => (StrategyBuilderReadinessStatus.Satisfied,
                     FormattableString.Invariant($"{keeps} up to the most expensive level tested ({scoredLevels[^1].SlippageBasisPoints:0.#} bp); the backtest assumed {assumed:0.#} bp."))
             };
@@ -602,14 +616,19 @@ public sealed class StrategyBuilderEvidenceService(
         // 9. Whether the backtest has been run again since it was recorded.
         if (backtest is not null)
         {
-            requirements.Add(backtest.LatestCheck switch
+            var attempt = backtest.LatestCheck;
+            var conclusive = Conclusive(backtest);
+            var failedSince = attempt is { Outcome: StrategyBuilderReproductionOutcome.CouldNotRun } && conclusive is not null
+                ? $" A later attempt on {attempt.CheckedAt.UtcDateTime.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)} could not run, which changes nothing about that comparison."
+                : "";
+            requirements.Add((conclusive, attempt) switch
             {
-                { Outcome: StrategyBuilderReproductionOutcome.Reproduced } check => new("reproduction", "A backtest that still reproduces", false, StrategyBuilderReadinessStatus.Satisfied,
+                ({ Outcome: StrategyBuilderReproductionOutcome.Diverged } check, _) => new("reproduction", "A backtest that still reproduces", false, StrategyBuilderReadinessStatus.Stale,
+                    check.Detail + failedSince, [backtest.Record.EvidenceId]),
+                (_, { Outcome: StrategyBuilderReproductionOutcome.CouldNotRun } check) => new("reproduction", "A backtest that still reproduces", false, StrategyBuilderReadinessStatus.ReviewRequired,
+                    check.Detail, [backtest.Record.EvidenceId]),
+                ({ } check, _) => new("reproduction", "A backtest that still reproduces", false, StrategyBuilderReadinessStatus.Satisfied,
                     $"Re-run on {check.CheckedAt.UtcDateTime.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)} with the same result.", [backtest.Record.EvidenceId]),
-                { Outcome: StrategyBuilderReproductionOutcome.Diverged } check => new("reproduction", "A backtest that still reproduces", false, StrategyBuilderReadinessStatus.Stale,
-                    check.Detail, [backtest.Record.EvidenceId]),
-                { } check => new("reproduction", "A backtest that still reproduces", false, StrategyBuilderReadinessStatus.ReviewRequired,
-                    check.Detail, [backtest.Record.EvidenceId]),
                 _ => new("reproduction", "A backtest that still reproduces", false, StrategyBuilderReadinessStatus.Missing,
                     "The retained backtest has not been run again since it was recorded.", [backtest.Record.EvidenceId])
             });
@@ -641,6 +660,13 @@ public sealed class StrategyBuilderEvidenceService(
                 : string.Equals(record.EconomicFingerprint, currentFingerprint, StringComparison.Ordinal)
                     ? StrategyBuilderEvidenceApplicability.LabelOnlyDifference
                     : StrategyBuilderEvidenceApplicability.Superseded;
+
+    private static bool IsConclusive(StrategyBuilderReproductionCheck check) =>
+        check.Outcome is StrategyBuilderReproductionOutcome.Reproduced or StrategyBuilderReproductionOutcome.Diverged;
+
+    /// <summary>The last completed comparison for an entry, whichever field carries it.</summary>
+    private static StrategyBuilderReproductionCheck? Conclusive(StrategyBuilderEvidenceEntry entry) =>
+        entry.LatestConclusiveCheck ?? (entry.LatestCheck is { } latest && IsConclusive(latest) ? latest : null);
 
     private static string Count(int count, string noun) =>
         count == 1 ? $"1 {noun}" : $"{count.ToString(CultureInfo.InvariantCulture)} {noun}s";

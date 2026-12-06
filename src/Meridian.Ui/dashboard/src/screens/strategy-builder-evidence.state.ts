@@ -95,10 +95,10 @@ export function useStrategyBuilderEvidence(builder: BuilderSeam, studies: Studie
   useEffect(() => () => loader.current?.abort(), []);
 
   // The form starts from the thesis on record, and again whenever a newer one is recorded.
+  // Until this definition's file has loaded the form is blank, so another definition's thesis is never left in it.
   const thesisSequence = file?.definitionId === definitionId ? file?.thesis?.sequence ?? 0 : null;
   useEffect(() => {
-    if (thesisSequence === null) return;
-    setThesisForm(createThesisForm(file?.thesis?.thesis));
+    setThesisForm(createThesisForm(thesisSequence === null ? undefined : file?.thesis?.thesis));
     setThesisErrors({});
     // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on the recorded version, not the object.
   }, [definitionId, thesisSequence]);
@@ -146,14 +146,17 @@ export function useStrategyBuilderEvidence(builder: BuilderSeam, studies: Studie
     }).finally(() => setActive(null));
   }, [load, runStudy]);
 
+  /** The thesis can be saved only once the form holds this definition's own thesis (or its absence). */
+  const thesisReady = definitionId !== null && loadedFor === definitionId && file?.definitionId === definitionId;
+  const thesisBlocker = waitingReason ?? (thesisReady ? null : "Wait for this definition's research to load.");
   const saveThesis = useCallback(() => {
-    if (!definitionId || busy !== null) return;
+    if (!definitionId || busy !== null || !thesisReady) return;
     const plan = planThesis(thesisForm);
     setThesisErrors(plan.errors);
     if (!plan.ok) return;
     write("thesis", definitionId, (signal) => saveStrategyBuilderThesis(definitionId, plan.thesis, { signal }),
       (result) => `Thesis recorded as version ${result.thesis?.sequence ?? "new"}.`, "The thesis could not be recorded.");
-  }, [busy, definitionId, thesisForm, write]);
+  }, [busy, definitionId, thesisForm, thesisReady, write]);
 
   const record = useCallback((kind: StrategyBuilderEvidenceKind) => {
     if (!definitionId || !revision || blockers[kind]) return;
@@ -197,7 +200,7 @@ export function useStrategyBuilderEvidence(builder: BuilderSeam, studies: Studie
     file: current ? file : null,
     loading: definitionId !== null && !current,
     loadError: current ? loadError : null,
-    thesisForm, updateThesisForm, thesisErrors, saveThesis,
+    thesisForm, updateThesisForm, thesisErrors, saveThesis, thesisBlocker,
     note, setNote, noteError: noteProblem,
     blockers, waitingReason,
     /** The evidence write in flight, if any. */

@@ -303,4 +303,37 @@ describe("Strategy Builder retained research", () => {
     }]);
     expect(await panel().findByText("Thesis recorded as version 3.")).toBeInTheDocument();
   });
+
+  it("does not carry one definition's thesis into another while that one's research is still loading", async () => {
+    const user = userEvent.setup();
+    const recorded = {
+      sequence: 1, recordedAt: "2026-03-02T14:00:00Z", recordedBy: "operator", definitionRevision: "rev-1-abcdef",
+      thesis: { rationale: "Yields converge.", expectedEdge: "The gap.", falsificationCriterion: "Rules add nothing after costs." }
+    };
+    vi.mocked(getStrategyBuilderDefinitions).mockResolvedValue([
+      { definitionId: "pair-rotation", name: "Pair rotation", description: "", version: "1", revision: "rev-1-abcdef",
+        updatedAt: "2026-03-01T10:00:00Z", updatedBy: "operator", symbols: ["AAA"], ruleCount: 0 },
+      { definitionId: "other-idea", name: "Other idea", description: "", version: "1", revision: "rev-9-fedcba",
+        updatedAt: "2026-03-01T09:00:00Z", updatedBy: "operator", symbols: ["AAA"], ruleCount: 0 }
+    ]);
+    vi.mocked(getStrategyBuilderDefinition).mockImplementation(async (id: string) => id === "other-idea"
+      ? { definitionId: "other-idea", revision: "rev-9-fedcba", updatedAt: "2026-03-01T09:00:00Z", updatedBy: "operator", definition: { ...definition, name: "Other idea" } }
+      : { definitionId: "pair-rotation", revision: "rev-1-abcdef", updatedAt: "2026-03-01T10:00:00Z", updatedBy: "operator", definition });
+    // The first definition's research arrives; the second one's never does.
+    vi.mocked(getStrategyBuilderResearch).mockImplementation((id: string) => id === "other-idea"
+      ? new Promise<StrategyBuilderResearchFile>(() => undefined)
+      : Promise.resolve(researchFile({ thesis: recorded, thesisHistory: [recorded] })));
+    await openSaved(user, { dates: false });
+    const criterion = () => within(panel().getByRole("form", { name: "Thesis" })).getByLabelText("What result would mean the idea is wrong?");
+    await waitFor(() => expect(criterion()).toHaveValue("Rules add nothing after costs."));
+
+    await user.click(screen.getByRole("button", { name: "Open Other idea" }));
+    await panel().findByText("Loading retained research.");
+
+    await waitFor(() => expect(criterion()).toHaveValue(""));
+    const save = within(panel().getByRole("form", { name: "Thesis" })).getByRole("button", { name: "Save thesis" });
+    expect(save).toBeDisabled();
+    fireEvent.submit(panel().getByRole("form", { name: "Thesis" }));
+    expect(saveStrategyBuilderThesis).not.toHaveBeenCalled();
+  });
 });

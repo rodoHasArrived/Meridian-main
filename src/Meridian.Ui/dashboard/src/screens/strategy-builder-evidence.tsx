@@ -168,7 +168,7 @@ function ThesisSection({ evidence }: { evidence: StrategyBuilderEvidenceState })
         );
       })}
       <Button type="submit" size="sm" busy={evidence.active === "thesis"} busyLabel="Recording the thesis"
-        disabled={evidence.waitingReason !== null} disabledReason={evidence.waitingReason}>
+        disabled={evidence.thesisBlocker !== null} disabledReason={evidence.thesisBlocker}>
         <Save className="h-3.5 w-3.5" aria-hidden="true" />
         <span className="ml-1.5">Save thesis</span>
       </Button>

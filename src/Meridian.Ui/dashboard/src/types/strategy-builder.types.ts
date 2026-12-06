@@ -797,6 +797,8 @@ export interface StrategyBuilderEvidenceEntry {
   record: StrategyBuilderEvidenceRecord;
   applicability: StrategyBuilderEvidenceApplicability;
   latestCheck?: StrategyBuilderReproductionCheck | null;
+  /** The last re-run that completed and compared results; a later failed attempt does not replace it. */
+  latestConclusiveCheck?: StrategyBuilderReproductionCheck | null;
 }
 
 export type StrategyBuilderReadinessStatus = "Satisfied" | "Missing" | "Stale" | "ReviewRequired" | "NotApplicable";

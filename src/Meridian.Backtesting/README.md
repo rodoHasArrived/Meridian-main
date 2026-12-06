@@ -349,8 +349,8 @@ definition model) to the workstation:
     (409) unless it is the revision the request names, runs a backtest, walk-forward study, cost
     study or sweep on it, and keeps the result with the window, capital and costs used and a
     snapshot of the definition. A request that carries its own definition is refused, so nothing
-    a caller computed can be filed as evidence. A backtest whose window holds no trading days is
-    refused. Records are written once under names that are never reused; nothing edits or deletes
+    a caller computed can be filed as evidence. A study that produced no result over any
+    trading day is refused. Records are written once under names that are never reused; nothing edits or deletes
     them, and overwriting or deleting the saved definition leaves them in place. A record whose
     snapshot no longer hashes to its revision is counted as unreadable and not read.
   - A **re-run** (`POST …/research/evidence/{evidenceId}/reproduce`) runs a retained backtest

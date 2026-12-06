@@ -183,6 +183,31 @@ public sealed class StrategyBuilderEvidenceEndpointsTests : IDisposable
         Directory.Exists(Path.Combine(_dataRoot, "strategies", "builder-research")).Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData(StrategyBuilderEvidenceKind.WalkForward)]
+    [InlineData(StrategyBuilderEvidenceKind.CostSensitivity)]
+    [InlineData(StrategyBuilderEvidenceKind.Sweep)]
+    public async Task Record_AStudyOverAWindowWithNoTradingDays_IsNotKeptAsEvidence(StrategyBuilderEvidenceKind kind)
+    {
+        var backtest = await PairWindowAsync();
+        await using var app = await CreateAppAsync(UserPermission.ManageStrategies);
+        var client = app.GetTestClient();
+        var saved = await SaveAsync(client, StrategyDefinitionExamples.PreferredPairRotation());
+        // The stored bars are from 2016; nothing trades in 2001.
+        var empty = backtest with { From = new DateOnly(2001, 1, 2), To = new DateOnly(2001, 12, 28) };
+        var request = new StrategyBuilderRecordEvidenceRequest(
+            kind, saved.Revision, empty, [new("entry_z", [2, 3])], StrategyBuilderObjective.NetPnl,
+            TrainingDays: 100, TestDays: 60, SlippageBasisPoints: [0m, 20m]);
+
+        var response = await client.PostAsJsonAsync($"{Base}/definitions/{saved.DefinitionId}/research/evidence", request, Json);
+        var result = (await response.Content.ReadFromJsonAsync<StrategyBuilderEvidenceResult>(Json))!;
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        result.Evidence.Should().BeNull();
+        result.Error.Should().NotBeNullOrWhiteSpace();
+        (await ResearchAsync(client, saved.DefinitionId)).Evidence.Should().BeEmpty();
+    }
+
     [Fact]
     public async Task EvidenceForOneRevision_DoesNotCountTowardAnother_ButSurvivesARelabel()
     {
@@ -341,6 +366,19 @@ public sealed class StrategyBuilderEvidenceEndpointsTests : IDisposable
         var unchanged = await client.GetFromJsonAsync<StrategyBuilderEvidenceRecord>(
             $"{Base}/definitions/{saved.DefinitionId}/research/evidence/{evidence.EvidenceId}", Json);
         unchanged.Should().BeEquivalentTo(evidence, "a re-run is kept beside the evidence, which is never rewritten");
+
+        // The bars then go missing: an attempt that cannot run must not clear the divergence already found.
+        Directory.Delete(Path.Combine(_dataRoot, "HOLD"), recursive: true);
+        _clock.Advance(TimeSpan.FromDays(1));
+        var failed = (await (await client.PostAsync(reproduceUrl, null)).Content.ReadFromJsonAsync<StrategyBuilderEvidenceResult>(Json))!.Check!;
+        var afterFailure = await ResearchAsync(client, saved.DefinitionId);
+
+        failed.Outcome.Should().Be(StrategyBuilderReproductionOutcome.CouldNotRun);
+        failed.ObservedNetPnl.Should().BeNull("a run that did not happen has no result, not a result of zero");
+        afterFailure.Evidence.Single().LatestCheck!.CheckId.Should().Be(failed.CheckId);
+        afterFailure.Evidence.Single().LatestConclusiveCheck!.CheckId.Should().Be(changed.CheckId);
+        Status(afterFailure, "backtest").Should().Be(StrategyBuilderReadinessStatus.Stale);
+        Status(afterFailure, "reproduction").Should().Be(StrategyBuilderReadinessStatus.Stale);
     }
 
     [Fact]
