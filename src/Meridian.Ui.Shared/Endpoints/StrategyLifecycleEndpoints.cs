@@ -3,6 +3,8 @@ using System.Text.Json;
 using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Operations;
 using Meridian.Contracts.Workstation;
+using Meridian.Execution.Sdk;
+using Meridian.Execution.Services;
 using Meridian.Identity.Auth;
 using Meridian.Strategies.Interfaces;
 using Meridian.Strategies.Live;
@@ -55,6 +57,67 @@ public static class StrategyLifecycleEndpoints
         })
         .WithName("GetStrategyStatus").RequireAnyPermission(UserPermission.ViewStrategies, UserPermission.ManageStrategies)
         .Produces<StrategyStatusDto>(200)
+        .Produces(404)
+        .Produces(503);
+
+        // --- Intervention preview ---
+
+        // Read-only. Requires the permission that sends the command, because the preview is the
+        // operator's check before sending it. Counts are always reported; order rows follow the
+        // same rule as GET /api/execution/orders and position rows need ViewTrades.
+        group.MapGet("/{strategyId}/intervention-preview", async (string strategyId, string? action, HttpContext context) =>
+        {
+            var manager = context.RequestServices.GetService<StrategyLifecycleManager>();
+            if (manager is null)
+                return Results.Problem("Strategy lifecycle manager is not active.", statusCode: StatusCodes.Status503ServiceUnavailable);
+
+            var requested = action?.Trim().ToLowerInvariant();
+            if (requested is not (StrategyInterventionTokens.ActionPause or StrategyInterventionTokens.ActionStop))
+                return Results.BadRequest(new { error = "Query parameter 'action' must be 'pause' or 'stop'." });
+
+            var services = context.RequestServices;
+            var orderManager = services.GetService<IOrderManager>();
+            var canViewTrades = EndpointAuthorization.HasPermission(context, UserPermission.ViewTrades);
+            IReadOnlySet<Guid> readableAccounts = new HashSet<Guid>();
+            if (canViewTrades && orderManager is not null)
+            {
+                var scopedAccounts = orderManager.GetOpenOrders()
+                    .Where(order => order.IntentId.HasValue && order.FundAccountId.HasValue &&
+                                    string.Equals(order.StrategyId, strategyId, StringComparison.Ordinal))
+                    .Select(static order => order.FundAccountId!.Value).Distinct().ToArray();
+                readableAccounts = await EndpointAuthorization.AuthorizeScopedManyAsync(context, UserPermission.ViewTrades,
+                    AccessScopeKindDto.Account, scopedAccounts, context.RequestAborted).ConfigureAwait(false);
+            }
+
+            // A run bound to a fund account exposes that account's orders and positions, so its
+            // rows need the caller's access to that account, as the paper-session routes require.
+            var runAccount = (await manager.GetControlSnapshotAsync(strategyId, context.RequestAborted).ConfigureAwait(false))
+                ?.CurrentRun?.FundAccountId;
+            var runAccountReadable = canViewTrades && (runAccount is not { } boundAccount ||
+                await EndpointAuthorization.HasScopedPermissionAsync(context, UserPermission.ViewTrades,
+                    AccessScopeKindDto.Account, boundAccount, context.RequestAborted).ConfigureAwait(false));
+
+            var access = new StrategyInterventionReadAccess(
+                order => runAccountReadable && (!order.IntentId.HasValue ||
+                    (order.FundAccountId is { } account && readableAccounts.Contains(account))),
+                runAccountReadable);
+            var preview = await new StrategyInterventionPreviewService(
+                    manager,
+                    orderManager,
+                    services.GetService<PortfolioRegistry>(),
+                    services.GetService<StrategyLiveAuthorizationService>(),
+                    services.GetService<TimeProvider>(),
+                    services.GetService<PaperSessionPersistenceService>() is { } paperSessions
+                        ? StrategyInterventionPreviewService.PaperRunBookFrom(paperSessions)
+                        : null)
+                .PreviewAsync(strategyId, requested, access, context.RequestAborted).ConfigureAwait(false);
+            return preview is null
+                ? Results.NotFound(new { strategyId, error = "Strategy not registered." })
+                : Results.Json(preview, jsonOptions);
+        })
+        .WithName("PreviewStrategyIntervention").RequirePermission(UserPermission.ManageStrategies)
+        .Produces<StrategyInterventionPreviewDto>(200)
+        .Produces(400)
         .Produces(404)
         .Produces(503);
 

@@ -153,6 +153,16 @@ shared contracts, so the desktop work is presentation only. `Views/StrategyRunsP
 | Run diff: `POST /api/workstation/runs/diff` (`StrategyRunDiff`, built by `StrategyRunComparisonService.BuildDiffAsync`). `AssumptionChanges` lists the execution-assumption settings that differ; it is empty when they match and null when either run recorded none. The compatibility warnings name the differing settings, or the run that has no assumptions. | `strategy-screen.tsx` diff panel: "Version, engine, and artifact context" and "Cost and fill assumptions" (base → target per setting) | Not ported. Show the server's warnings and assumption rows; do not recompute them. |
 | Strategy version comparison: `GET /api/workstation/runs/{runId}/strategy-version-diff[?againstRunId=…]` (`StrategyVersionDiffDto`, `StrategyVersionDiffService`). It compares the strategy version a run retained with the current saved design or with another run of the same strategy, grouped by parameters, universe, decision rules, cost assumptions, risk limits and data dependency. Read-only. It is reached only through runs visible to the caller's scope. | `strategy-screen.version-diff.tsx` (`StrategyVersionDiffPanel`) beside the promotion checklist | Not ported. Place it beside the desktop promotion checklist. It explains the existing promotion refusal and does not change it. |
 
+## Strategy intervention preview and research comparison delta — 2026-12-06
+
+Two more browser-only surfaces read shared contracts and have no WPF consumer. The desktop has no
+strategy pause or stop command yet, so the first row applies when one is added.
+
+| Shared seam | Browser | WPF |
+| --- | --- | --- |
+| Intervention preview: `GET /api/strategies/{strategyId}/intervention-preview?action=pause\|stop` (`StrategyInterventionPreviewDto`, `StrategyInterventionPreviewService`). What the command acts on and leaves in place: lifecycle state, the current run's open orders and positions, the live authorization. Read-only. | Trading screen pause and stop confirmation (`trading-screen.intervention-preview.view.tsx`) | Not ported. When desktop pause or stop is added, show the server's effects and unavailable states as given; do not restate them in client copy. |
+| Research comparison: `GET /api/workstation/runs/{runId}/research-comparison[?researchRunId=…]` (`StrategyRunResearchComparisonDto`, `StrategyRunResearchComparisonService`). A paper or live run beside its parent backtest, per weekday. Read-only. | `strategy-screen.research-comparison.tsx` beside the parity panel | Not ported. Place it on `Views/StrategyRunsPage.xaml` for a selected paper or live run; render the server's readings and details. |
+
 ## Strategy builder research evidence delta — 2026-12-06
 
 The browser Strategy Builder gained a **Retained research** panel with no WPF consumer. The
