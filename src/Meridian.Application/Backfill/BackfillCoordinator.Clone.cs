@@ -112,14 +112,16 @@ public sealed partial class BackfillCoordinator
         });
         if (route.RoutingDecision != receipt.RoutingDecision || route.Validation != receipt.ValidationProfile ||
             !route.Sources.SequenceEqual(historicalProviders))
-            return Unavailable("The historical routing policy, connection, feed, or validation profile has changed and cannot be restored.");
+            return Unavailable(RetiredConnectionReason(cfg, receipt.Providers) ??
+                "The historical routing policy, connection, feed, or validation profile has changed and cannot be restored.");
 
         foreach (var source in route.Sources)
         {
             if (!IsEnabled(cfg, source.ProviderId) || !MatchesFeed(cfg, source))
                 return Unavailable($"The historical configuration for {source.ProviderId} is no longer enabled or available.");
             if (!await IsConnectionAvailableAsync(cfg, source, retained.Access!, route.Access, ct).ConfigureAwait(false))
-                return Unavailable($"The historical connection or entitlements for {source.ProviderId} cannot be verified.");
+                return Unavailable(RetiredConnectionReason(cfg, [source]) ??
+                    $"The historical connection or entitlements for {source.ProviderId} cannot be verified.");
         }
 
         var reachable = await route.CheckAvailabilityAsync(ct).ConfigureAwait(false);
@@ -147,6 +149,22 @@ public sealed partial class BackfillCoordinator
         var assessment = $"{receipt.ReceiptId:N}/{string.Concat(reachable.Select(available => available ? '1' : '0'))}";
         var confirmation = Convert.ToHexStringLower(HMACSHA256.HashData(CloneReviewKey, Encoding.UTF8.GetBytes(assessment)));
         return (new(inputs, status, messages, confirmation), request);
+    }
+
+    /// <summary>
+    /// Names a retired connection behind a receipt, so the operator learns the original relationship was
+    /// ended rather than changed. The clone stays unavailable either way.
+    /// </summary>
+    internal static string? RetiredConnectionReason(AppConfig cfg, IEnumerable<ProviderProvenanceSource> sources)
+    {
+        foreach (var source in sources)
+        {
+            if (source.ConnectionId is not null &&
+                ProviderConnectionHistoryResolver.Resolve(cfg.ProviderConnections, source.ProviderId, source.ConnectionId) is { Retired: true } retired)
+                return $"The historical connection for {source.ProviderId} was retired on {retired.RetiredAt:yyyy-MM-dd}. " +
+                    "Its credentials cannot be restored; start a new backfill with a current connection.";
+        }
+        return null;
     }
 
     private async Task<bool> IsConnectionAvailableAsync(AppConfig cfg, ProviderProvenanceSource source,

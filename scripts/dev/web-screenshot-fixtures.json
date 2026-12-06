@@ -9307,6 +9307,7 @@
     ],
     "/api/workstation/strategy/builder/definitions": [],
     "/api/workstation/strategy/builder/dividends": [],
+    "/api/workstation/strategy/builder/saved-scans": [],
     "/api/workstation/strategy/builder/validate": {
       "isRunnable": true,
       "diagnostics": [],

@@ -352,6 +352,14 @@ provider verification. The server retains source history separately from the lat
 relinking the account creates a different evidence partition. Coherent historical journal and lot
 capture is required; current lot basis is not substituted for historical basis.
 
+Every link and relink also appends an immutable, effective-dated record under
+`links/{fundAccountId}/history/` in the brokerage sync root; `links/{fundAccountId}.json` stays the
+current link that sync, status and carry-forward read. Read the history with
+`GET /api/fund-accounts/{accountId}/brokerage-sync/link/history`: each record carries the provider,
+external account, optional connection ID, actor, `effectiveFrom` and the link it supersedes, and the
+response derives each record's `effectiveTo` from its successor. A link made before history existed is
+seeded once, from the current link, the first time the history is read or the account is relinked.
+
 Daily execution shares the existing statement scheduler's minute tick. Configure an explicit list
 under `Reconciliation:ThreeWay:Schedules`, each with `TenantId`, `CompanyId`, `FinancialAccountId`,
 `LedgerBookId`, `AccountingPeriodId`, and `Enabled`. An empty list enables no background account
