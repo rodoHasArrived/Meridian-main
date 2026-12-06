@@ -13,16 +13,30 @@ import type {
   StrategyBuilderDividendImportRequest,
   StrategyBuilderDividendImportResult,
   StrategyBuilderDividendSummary,
+  StrategyBuilderEvidenceRecord,
+  StrategyBuilderEvidenceResult,
   StrategyBuilderExample,
+  StrategyBuilderPairStatisticsRequest,
+  StrategyBuilderPairStatisticsResponse,
   StrategyBuilderPeriodRequest,
   StrategyBuilderPeriodResponse,
   StrategyBuilderProviderSensitivityRequest,
   StrategyBuilderProviderSensitivityResponse,
+  StrategyBuilderRecordEvidenceRequest,
+  StrategyBuilderResearchFile,
   StrategyBuilderSaveRequest,
   StrategyBuilderSaveResponse,
+  StrategyBuilderSaveScanRequest,
   StrategyBuilderSavedDefinition,
+  StrategyBuilderSavedScan,
+  StrategyBuilderSavedScanRun,
+  StrategyBuilderSignalScanRequest,
+  StrategyBuilderSignalScanResponse,
   StrategyBuilderSweepRequest,
   StrategyBuilderSweepResponse,
+  StrategyBuilderThesis,
+  StrategyBuilderUniverseScanRequest,
+  StrategyBuilderUniverseScanResponse,
   StrategyBuilderValidation,
   StrategyBuilderWalkForwardRequest,
   StrategyBuilderWalkForwardResponse,
@@ -32,8 +46,14 @@ import { isApiError } from "@/lib/api-errors";
 import {
   STRATEGY_BUILDER_API_ENDPOINTS,
   strategyBuilderDefinitionEndpoint,
-  strategyBuilderDividendsEndpoint
-} from "@/lib/workstation-endpoints";
+  strategyBuilderDividendsEndpoint,
+  strategyBuilderEvidenceEndpoint,
+  strategyBuilderResearchEndpoint,
+  strategyBuilderSavedScanEndpoint,
+  strategyBuilderSavedScanRunEndpoint,
+  strategyBuilderScanSymbolsEndpoint,
+  strategyBuilderThesisEndpoint
+} from "@/lib/workstation-endpoints.strategy-builder";
 import { deleteJson, getJson, postJson, putJson, type ApiRequestOptions } from "@/lib/api/http-client";
 import { UI_API_ROUTES } from "@/lib/ui-api-routes.generated";
 
@@ -121,6 +141,65 @@ export function runStrategyBuilderCostSensitivity(
   return postRun<StrategyBuilderCostSensitivityResponse>(STRATEGY_BUILDER_API_ENDPOINTS.costSensitivity, request, options);
 }
 
+/**
+ * Scans try the posted definition on many candidates. Like a study, a scan the service declined
+ * (400 in the ordinary response shape) is returned, not thrown; any other failure rejects.
+ */
+export function runStrategyBuilderUniverseScan(
+  request: StrategyBuilderUniverseScanRequest,
+  options: ApiRequestOptions = {}
+): Promise<StrategyBuilderUniverseScanResponse> {
+  return postRun<StrategyBuilderUniverseScanResponse>(STRATEGY_BUILDER_API_ENDPOINTS.scanUniverse, request, options);
+}
+
+export function runStrategyBuilderSignalScan(
+  request: StrategyBuilderSignalScanRequest,
+  options: ApiRequestOptions = {}
+): Promise<StrategyBuilderSignalScanResponse> {
+  return postRun<StrategyBuilderSignalScanResponse>(STRATEGY_BUILDER_API_ENDPOINTS.scanSignals, request, options);
+}
+
+/**
+ * Pair statistics carry no validation, so a refusal is a 400 whose body has only `error`; it is
+ * returned as `{ error }` for the caller to render. Any other failure rejects.
+ */
+export async function runStrategyBuilderPairStatistics(
+  request: StrategyBuilderPairStatisticsRequest,
+  options: ApiRequestOptions = {}
+): Promise<StrategyBuilderPairStatisticsResponse> {
+  try {
+    return await postJson<StrategyBuilderPairStatisticsResponse>(STRATEGY_BUILDER_API_ENDPOINTS.scanPairs, request, options);
+  } catch (error) {
+    if (isApiError(error) && error.status === 400) {
+      const body = parseObject(error.responseBody);
+      if (typeof body?.error === "string" && body.error.trim()) return { error: body.error.trim() };
+    }
+    throw error;
+  }
+}
+
+/** Symbols with stored daily bars between two days (yyyy-MM-dd), in order. */
+export function getStrategyBuilderScanSymbols(from: string, to: string, options: ApiRequestOptions = {}) {
+  return getJson<string[]>(strategyBuilderScanSymbolsEndpoint(from, to), options);
+}
+
+export function getStrategyBuilderSavedScans(options: ApiRequestOptions = {}) {
+  return getJson<StrategyBuilderSavedScan[]>(STRATEGY_BUILDER_API_ENDPOINTS.savedScans, options);
+}
+
+export function saveStrategyBuilderScan(request: StrategyBuilderSaveScanRequest, options: ApiRequestOptions = {}) {
+  return postJson<StrategyBuilderSavedScan>(STRATEGY_BUILDER_API_ENDPOINTS.savedScans, request, options);
+}
+
+/** Runs a saved scan now, as of `asOf` (today on the server when omitted), and records the run. */
+export function runStrategyBuilderSavedScan(scanId: string, asOf?: string, options: ApiRequestOptions = {}) {
+  return postJson<StrategyBuilderSavedScanRun>(strategyBuilderSavedScanRunEndpoint(scanId, asOf), undefined, options);
+}
+
+export async function deleteStrategyBuilderSavedScan(scanId: string, options: ApiRequestOptions = {}) {
+  await deleteJson<null>(strategyBuilderSavedScanEndpoint(scanId), options);
+}
+
 /** Splits one backtest's result by calendar period. */
 export function runStrategyBuilderPeriods(
   request: StrategyBuilderPeriodRequest,
@@ -174,6 +253,66 @@ export function readStrategyBuilderDividendImportRefusal(error: unknown): Strate
 
 export async function deleteStrategyBuilderDividends(symbol: string, options: ApiRequestOptions = {}) {
   await deleteJson<null>(strategyBuilderDividendsEndpoint(symbol), options);
+}
+
+/** Rejects with a 404 `ApiError` when the scope has neither the definition nor any research for it. */
+export function getStrategyBuilderResearch(definitionId: string, maxEvidenceAgeDays?: number, options: ApiRequestOptions = {}) {
+  return getJson<StrategyBuilderResearchFile>(strategyBuilderResearchEndpoint(definitionId, maxEvidenceAgeDays), options);
+}
+
+/** One retained record with the definition it was run on. */
+export function getStrategyBuilderEvidence(definitionId: string, evidenceId: string, options: ApiRequestOptions = {}) {
+  return getJson<StrategyBuilderEvidenceRecord>(strategyBuilderEvidenceEndpoint(definitionId, evidenceId), options);
+}
+
+/**
+ * Records the thesis behind a saved definition. Like the other research writes, a request the
+ * service declined (400, 404 or 409 carrying a `status` and `error`) is returned, not thrown, so
+ * the caller shows the reason; any other failure rejects.
+ */
+export function saveStrategyBuilderThesis(
+  definitionId: string, thesis: StrategyBuilderThesis, options: ApiRequestOptions = {}
+): Promise<StrategyBuilderEvidenceResult> {
+  return evidenceWrite(() => putJson<StrategyBuilderEvidenceResult>(strategyBuilderThesisEndpoint(definitionId), thesis, options));
+}
+
+/** Has the server run research on the saved definition and keep it. The request must not carry a definition. */
+export function recordStrategyBuilderEvidence(
+  definitionId: string, request: StrategyBuilderRecordEvidenceRequest, options: ApiRequestOptions = {}
+): Promise<StrategyBuilderEvidenceResult> {
+  return evidenceWrite(() => postJson<StrategyBuilderEvidenceResult>(strategyBuilderEvidenceEndpoint(definitionId), request, options));
+}
+
+/** Runs a retained backtest again and records whether the result was the same. */
+export function reproduceStrategyBuilderEvidence(
+  definitionId: string, evidenceId: string, options: ApiRequestOptions = {}
+): Promise<StrategyBuilderEvidenceResult> {
+  return evidenceWrite(() => postJson<StrategyBuilderEvidenceResult>(
+    strategyBuilderEvidenceEndpoint(definitionId, evidenceId, "reproduce"), undefined, options));
+}
+
+async function evidenceWrite(send: () => Promise<StrategyBuilderEvidenceResult>): Promise<StrategyBuilderEvidenceResult> {
+  try {
+    return await send();
+  } catch (error) {
+    const refused = readStrategyBuilderEvidenceRefusal(error);
+    if (refused) return refused;
+    throw error;
+  }
+}
+
+const EVIDENCE_REFUSALS = new Set(["NotFound", "RevisionConflict", "Refused", "LimitReached"]);
+
+/** The body of a research write the service declined (400, 404 or 409), or null for any other failure. */
+export function readStrategyBuilderEvidenceRefusal(error: unknown): StrategyBuilderEvidenceResult | null {
+  if (!isApiError(error) || ![400, 404, 409].includes(error.status)) return null;
+  const body = parseObject(error.responseBody);
+  if (!body || typeof body.status !== "string" || !EVIDENCE_REFUSALS.has(body.status)) return null;
+  return {
+    status: body.status as StrategyBuilderEvidenceResult["status"],
+    error: typeof body.error === "string" && body.error.trim() ? body.error.trim() : error.message,
+    currentRevision: typeof body.currentRevision === "string" && body.currentRevision ? body.currentRevision : null
+  };
 }
 
 async function postRun<T>(path: string, request: unknown, options: ApiRequestOptions): Promise<T> {

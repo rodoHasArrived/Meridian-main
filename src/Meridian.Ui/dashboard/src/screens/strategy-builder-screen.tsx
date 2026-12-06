@@ -1,7 +1,8 @@
 // Strategy Builder: a form editor for a strategy described as data, with live validation, a
-// vocabulary reference, saved definitions, a research backtest, research studies and imported
-// dividend histories. Sibling of the Strategy Designer; state lives in `useStrategyBuilder` (with
-// `useStrategyBuilderStudies` and `useStrategyBuilderDividends` beside it), decisions in the view-models.
+// vocabulary reference, saved definitions, a research backtest, research studies, scans, retained
+// research and imported dividend histories. Sibling of the Strategy Designer; state lives in
+// `useStrategyBuilder` (with `useStrategyBuilderStudies`, `useStrategyBuilderScans`, `useStrategyBuilderEvidence` and
+// `useStrategyBuilderDividends` beside it), decisions in the view-models.
 import { useMemo, useState } from "react";
 import { Braces, Workflow } from "lucide-react";
 import { StatusBadge } from "@/design-system/status";
@@ -10,6 +11,8 @@ import { Callout } from "@/components/ui/callout";
 import { StrategyBuilderBacktestPanel } from "@/screens/strategy-builder-backtest";
 import { StrategyBuilderDividendsPanel } from "@/screens/strategy-builder-dividends";
 import { useStrategyBuilderDividends } from "@/screens/strategy-builder-dividends.state";
+import { StrategyBuilderEvidencePanel } from "@/screens/strategy-builder-evidence";
+import { useStrategyBuilderEvidence } from "@/screens/strategy-builder-evidence.state";
 import { sectionDomId, StrategyBuilderEditor } from "@/screens/strategy-builder-editor";
 import { BuilderEditorProvider, type BuilderEditorContextValue } from "@/screens/strategy-builder-fields";
 import {
@@ -29,6 +32,8 @@ import {
 } from "@/screens/strategy-builder-screen.copy";
 import { useStrategyBuilder, type StrategyBuilderState } from "@/screens/strategy-builder-screen.state";
 import { BUILDER_SECTIONS, countDiagnosticsBySection } from "@/screens/strategy-builder-screen.view-model";
+import { StrategyBuilderScansPanel } from "@/screens/strategy-builder-scans";
+import { useStrategyBuilderScans } from "@/screens/strategy-builder-scans.state";
 import { StrategyBuilderStudiesPanel } from "@/screens/strategy-builder-studies";
 import { useStrategyBuilderStudies } from "@/screens/strategy-builder-studies.state";
 import { StrategyBuilderVocabulary } from "@/screens/strategy-builder-vocabulary";
@@ -37,7 +42,10 @@ import { pluralizeCount } from "@/lib/format";
 export function StrategyBuilderScreen() {
   const builder = useStrategyBuilder();
   const studies = useStrategyBuilderStudies(builder);
+  const scans = useStrategyBuilderScans(builder);
+  const seriesNames = useMemo(() => builder.definition.series.map((series) => series.name), [builder.definition.series]);
   const dividends = useStrategyBuilderDividends(builder.definition);
+  const evidence = useStrategyBuilderEvidence(builder, studies);
   const [jsonView, setJsonView] = useState(false);
   const counts = useMemo(() => countDiagnosticsBySection(builder.diagnostics), [builder.diagnostics]);
   const editor = useMemo<BuilderEditorContextValue>(() => ({
@@ -116,9 +124,14 @@ export function StrategyBuilderScreen() {
         error={builder.backtestError}
         onFormChange={builder.updateBacktestForm}
         onRun={builder.runBacktest}
+        seriesNames={seriesNames}
+        resultRegimeSeries={builder.backtestRegimeSeries}
       />
 
       <StrategyBuilderStudiesPanel studies={studies} onApplyParameters={builder.applyParameters} />
+
+      <StrategyBuilderScansPanel scans={scans} definition={builder.definition} onUseInstruments={builder.applyInstrumentSymbols} />
+      <StrategyBuilderEvidencePanel evidence={evidence} />
 
       <StrategyBuilderDividendsPanel dividends={dividends} />
     </div>

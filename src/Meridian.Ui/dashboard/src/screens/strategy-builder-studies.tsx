@@ -36,7 +36,7 @@ const TABS: Array<{ id: StudyKind; label: string }> = [
   { id: "combination", label: "Combine" }
 ];
 
-function ObjectiveField({ id, label, value, onChange }: {
+export function ObjectiveField({ id, label, value, onChange }: {
   id: string;
   label: string;
   value: StrategyBuilderObjective;

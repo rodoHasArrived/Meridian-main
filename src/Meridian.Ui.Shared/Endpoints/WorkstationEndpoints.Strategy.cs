@@ -530,6 +530,30 @@ public static partial class WorkstationEndpoints
 
     private static void MapStrategyEngineEndpoints(RouteGroupBuilder group, JsonSerializerOptions jsonOptions)
     {
+        // Read-only arithmetic over two retained runs in the caller's scope; it writes nothing.
+        group.MapGet(WorkstationSubroute(UiApiRoutes.RunsResearchComparison), async (string runId, string? researchRunId, HttpContext context) =>
+        {
+            var repository = context.RequestServices.GetService<IStrategyRepository>();
+            if (repository is null)
+            {
+                return Results.Problem("Strategy run repository is not registered.", statusCode: StatusCodes.Status501NotImplemented);
+            }
+
+            var comparison = await new StrategyRunResearchComparisonService(repository)
+                .GetAsync(runId, researchRunId, ResolveStrategyRunReadScope(context), context.RequestAborted)
+                .ConfigureAwait(false);
+            return comparison is null
+                ? Results.NotFound()
+                : Results.Json(comparison, jsonOptions);
+        })
+        .WithName("GetRunResearchComparison")
+        .Produces<StrategyRunResearchComparisonDto>(200)
+        .Produces(404)
+        .Produces(501)
+        .RequireWorkstationTenantCompanyScope()
+        .RequireAnyPermission(UserPermission.ViewStrategies, UserPermission.ManageStrategies)
+        .AddEndpointFilter(RequireStrategyRunReadAccessAsync);
+
         group.MapGet(WorkstationSubroute(UiApiRoutes.WorkstationStrategyEngineDefinitions), (HttpContext context) =>
         {
             var registry = context.RequestServices.GetService<StrategyEngineRegistry>();

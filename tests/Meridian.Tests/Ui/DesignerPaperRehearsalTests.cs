@@ -424,11 +424,15 @@ public sealed class DesignerPaperRehearsalTests
                 runtime = found ? new BacktestStrategyLiveAdapter(context.StrategyId, strategy!) : null;
                 return found;
             });
+        var lifecycle = new StrategyLifecycleManager(repository, NullLogger<StrategyLifecycleManager>.Instance);
+        var runPortfolios = new PortfolioRegistry();
         await using var engine = new LiveTradingEngine(catalog, hub, cache, new PaperOrderGateway(
                 new PaperTradingGateway(NullLogger<PaperTradingGateway>.Instance, liveFeed: cache)), oms, portfolio, repository,
             new LiveTradingEngineOptions { Enabled = true },
-            auditTrail: audit, artifacts: artifacts,
+            lifecycleManager: lifecycle, auditTrail: audit, portfolioRegistry: runPortfolios, artifacts: artifacts,
             designerPaper: new DesignerPaperExecution(repository, new SyntheticReviewAuthority(reviews), sessions));
+        var interventions = new StrategyInterventionPreviewService(lifecycle, oms, runPortfolios,
+            paperRunBook: StrategyInterventionPreviewService.PaperRunBookFrom(sessions));
 
         var launch = await engine.TryLaunchAsync(paper);
         launch.Launched.Should().BeTrue(launch.Reason);
@@ -475,6 +479,20 @@ public sealed class DesignerPaperRehearsalTests
         // A current accepted price marks the run's defensive projection, never the durable fill.
         cache.RecordTrade(Symbol, new Trade(DateTimeOffset.UtcNow, Symbol, 103m, 1000, AggressorSide.Buy, ++tick));
 
+        // Before the operator stops the run: nothing is working, so the preview raises no block,
+        // and it names the position that stopping will leave open.
+        var stopPreview = (await interventions.PreviewAsync(
+            paper.StrategyId, StrategyInterventionTokens.ActionStop, StrategyInterventionReadAccess.Full, timeout.Token))!;
+        stopPreview.Status.Should().Be("Running");
+        stopPreview.RunId.Should().Be(paper.RunId);
+        stopPreview.RunMode.Should().Be("Paper");
+        stopPreview.CommandAccepted.Should().BeTrue();
+        stopPreview.WorkingOrders.State.Should().Be(StrategyInterventionTokens.ObservedEmpty, "the market order filled");
+        stopPreview.Effects.Should().NotContain(effect => effect.Applies == StrategyInterventionTokens.EffectBlocks);
+        stopPreview.Positions.State.Should().Be(StrategyInterventionTokens.Observed,
+            "a governed paper run's positions are read from the paper session it owns");
+        stopPreview.Positions.Positions.Should().Equal(new StrategyInterventionPositionDto(Symbol, 10));
+
         // A financing charge on the run's own session is the run's, so its metrics measure it.
         (await sessions.RecordFinancingAsync(new PaperFinancingCharge(sessionId, PaperTradingPortfolio.DefaultAccountId,
             DateOnly.FromDateTime(DateTime.UtcNow), 2.50m, "run-session-financing", "Assessed run charge", "operator"),
@@ -487,6 +505,30 @@ public sealed class DesignerPaperRehearsalTests
         session.Summary.FundAccountId.Should().Be(AccountId);
         session.Summary.JournalCurrency.Should().Be("USD");
         session.Portfolio!.Cash.Should().Be(100_000m - 10m * 102m - 1m - 2.50m);
+        (await interventions.PreviewAsync(
+            paper.StrategyId, StrategyInterventionTokens.ActionStop, StrategyInterventionReadAccess.Full, timeout.Token))
+            ?.RunId.Should().BeNull("the ended run is no longer something a command can act on");
+
+        // After the run ends, its trading is read beside the backtest it was promoted from.
+        // One fill of 10 at 102 with 1.00 commission: 1 / 1,020 x 10,000 = 9.803922 bps observed,
+        // against 1 / (10 x 102.051) x 10,000 = 9.799022 bps in the backtest.
+        var researchComparison = (await client.GetFromJsonAsync<StrategyRunResearchComparisonDto>(
+            $"/api/workstation/runs/{paper.RunId}/research-comparison", Json))!;
+        researchComparison.Status.Should().Be(StrategyRunResearchComparisonTokens.StatusCompared);
+        researchComparison.ResearchRunId.Should().Be(sourceRun.RunId);
+        researchComparison.SameStrategyVersion.Should().BeTrue();
+        researchComparison.Observed!.FillCount.Should().Be(1);
+        researchComparison.Observed.TradedNotional.Should().Be(1_020m);
+        researchComparison.Research!.FillCount.Should().Be(1);
+        researchComparison.Research.TradedNotional.Should().Be(10m * slippedFill);
+        var commission = researchComparison.Measures.Single(measure => measure.Code == "commission-bps");
+        commission.Observed.Should().Be(9.803922m);
+        commission.Research.Should().Be(9.799022m);
+        commission.Reading.Should().Be(StrategyRunResearchComparisonTokens.ReadingSmallSample,
+            "one fill is too few to read cost against research");
+        (await otherCompany.GetAsync($"/api/workstation/runs/{paper.RunId}/research-comparison")).StatusCode
+            .Should().Be(HttpStatusCode.NotFound);
+
         var paperMetrics = (await repository.GetRunByIdAsync(paper.RunId))!.Metrics!;
         paperMetrics.Metrics.InitialCapital.Should().Be(100_000m, "the run is funded by its own session");
         paperMetrics.Metrics.TotalMarginInterest.Should().Be(2.50m);

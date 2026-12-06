@@ -28,6 +28,14 @@ public sealed record ProviderConnectionsConfig(
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ProviderTemplateSetupConfig[]? TemplateSetups { get; init; }
+
+    /// <summary>
+    /// Tombstones of retired connections. They keep the family, external account and credential
+    /// environment so historical receipts still resolve; they never route, bind or hold credentials,
+    /// and their identities are never reused.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ProviderConnectionConfig[]? RetiredConnections { get; init; }
 }
 
 /// <summary>A host-selected provider connection; never a credential value or provider-wide fallback.</summary>
@@ -67,6 +75,17 @@ public sealed record ProviderConnectionConfig(
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Guid? TemplateSetupId { get; init; }
+
+    /// <summary>When the connection was retired; set only on tombstones.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? RetiredAt { get; init; }
+
+    /// <summary>The actor that retired the connection, when known.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? RetiredBy { get; init; }
+
+    [JsonIgnore]
+    public bool IsRetired => RetiredAt is not null;
 }
 
 /// <summary>

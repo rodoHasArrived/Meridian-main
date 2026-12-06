@@ -5,6 +5,7 @@ import { Activity, AlertTriangle, Cable, CandlestickChart, CheckCircle, Clipboar
 import React, { type ReactNode } from "react";
 import { ServerOrderPreviewPanel } from "./trading-screen.server-preview";
 import { ExecutionJournalSection } from "./trading-screen.execution-quality";
+import { StrategyInterventionPreviewPanel } from "./trading-screen.intervention-preview.view";
 import { PaperReconciliationPanel } from "./trading-screen.paper-reconciliation";
 import { MarkFreshnessCell } from "@/components/meridian/mark-freshness-cell";
 import { RecordIdentitySpine, useRecordWorkspaceContext } from "@/components/meridian/record-identity-spine";
@@ -2106,7 +2107,7 @@ function ConfirmActionDialog({ vm }: { vm: TradingConfirmViewModel }) {
   return (
     <Dialog open={vm.open} onOpenChange={(open) => { if (!open) vm.closeConfirm(); }}>
       <DialogContent
-        className="sm:max-w-md"
+        className={vm.state.interventionPreview ? "sm:max-w-2xl" : "sm:max-w-md"}
         aria-labelledby={vm.dialogTitleId}
         aria-describedby={vm.dialogDescriptionId}
       >
@@ -2124,6 +2125,7 @@ function ConfirmActionDialog({ vm }: { vm: TradingConfirmViewModel }) {
             </ul>
           </details>
         ) : null}
+        {vm.state.interventionPreview && !vm.isCompleted ? <StrategyInterventionPreviewPanel load={vm.state.interventionPreview} /> : null}
 
         {vm.errorPanel && (
           <div role="alert" aria-label={vm.errorPanel.ariaLabel} className="rounded-lg border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger flex items-center gap-2">

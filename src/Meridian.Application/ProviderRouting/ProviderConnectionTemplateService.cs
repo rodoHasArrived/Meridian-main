@@ -178,7 +178,8 @@ public sealed class ProviderConnectionTemplateService(UI.ConfigStore store, IPro
             }
 
             var draft = RequireDraft(section, setupId, tenantId, actor);
-            if ((section.Connections ?? []).Any(connection => string.Equals(connection.ConnectionId, draft.ConnectionId, StringComparison.OrdinalIgnoreCase)))
+            if ((section.Connections ?? []).Any(connection => string.Equals(connection.ConnectionId, draft.ConnectionId, StringComparison.OrdinalIgnoreCase)) ||
+                ProviderConnectionService.IsRetiredIdentity(section, draft.ConnectionId))
                 throw new InvalidOperationException("The reserved connection identity is already in use.");
             RequireCompatible(draft.Template);
             var generation = await ReadyCredentialGenerationAsync(draft, token).ConfigureAwait(false);

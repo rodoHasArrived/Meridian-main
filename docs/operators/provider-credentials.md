@@ -146,6 +146,24 @@ Missing authoritative configuration blocks credential access. Restore the review
 including ownership markers and runtime selections, before retrying; an empty replacement config is
 not a recovery procedure. A dangling runtime selection also blocks legacy setup and credential commands.
 
+### Connection retirement
+
+Deleting a connection retires it. The connection leaves routing, bindings, certification and (where
+explicit ownership is required) runtime selections exactly as deletion did, but its configuration
+record moves to `providerConnections.retiredConnections` with `retiredAt`, `retiredBy`, `enabled: false`,
+`productionReady: false` and no credential reference. Its provider family, tenant, external account and
+credential environment are kept so provenance receipts and accounting destinations still resolve to
+the relationship they recorded:
+
+- A retired connection ID cannot be re-enabled, changed or reused, in any letter case. Create a new
+  connection instead.
+- A backfill clone whose receipt names a retired connection stays `Unavailable` and says the
+  connection was retired, rather than reporting a generic configuration change.
+- A QuickBooks posting that selects a retired connection fails with a "connection was retired" error
+  for the owning tenant.
+- Retirement does not delete vault secrets. Remove them first with the scoped credential `DELETE`
+  route so a retired connection holds no credentials.
+
 Default QuickBooks, Xero and NetSuite accounting import adapters are legacy-only. Once their provider
 family requires ownership, they report a disabled runtime and refuse credential access, including
 after rollback. Their import requests do not yet select a tenant-authorized connection. Explicit
