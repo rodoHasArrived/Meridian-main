@@ -11,6 +11,8 @@ last_reviewed: 2026-11-20
 
 # src/Meridian.DataIntegration
 
+`GapAnalyzer.GetGapsForSymbolDate` reads retained intervals under the stream lock and orders them by start time. The date selects intervals starting on that UTC day. Distinct streams can overlap, and the estimated missed-event count uses the detector’s expected event rate.
+
 Canonical statement CSV retains receipt reversal links and optional instrument/allocation metadata.
 `CsvBrokerStatementService` appends `securityId`, `receiptAllocations`, `obligationKey` and
 `projectedCashFlowId` to the existing ordered optional suffix after `marketValue` and `accruedInterest`.

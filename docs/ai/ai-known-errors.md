@@ -419,7 +419,7 @@ label alone will update this file.
   - [ ] Check all tests that cast integer literals to the enum (e.g., `(DataSourceKind)999`): literals must fit in the backing type
 - **Verification commands**:
   - `dotnet build Meridian.sln -c Release /p:EnableWindowsTargeting=true`
-  - `grep -E ': byte' src/Meridian.Application/Results/ErrorCode.cs` (should return no results — backing type must be int)
+  - `grep -E ': byte' src/Meridian.Platform/Results/ErrorCode.cs` (should return no results — backing type must be int)
   - `grep -E 'ErrorCode\.' src/ -r --include="*.cs" | grep -v '//\|\.cs:' | head -5`
 - **Source issue**: https://github.com/rodoHasArrived/Meridian/actions/runs/22710880501/job/65983564475#step:6:1
 - **Status**: fixed

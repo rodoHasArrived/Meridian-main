@@ -14,7 +14,7 @@ public static class FixedIncomeAmortizationProjector
         ArgumentNullException.ThrowIfNull(input);
         ArgumentNullException.ThrowIfNull(input.CarryingValueAccount);
 
-        var symbol = NormalizeSymbol(input.Symbol);
+        var symbol = LedgerSecurityKey.NormalizeSymbol(input.Symbol);
         ValidateAmount(input.CouponAccrual, nameof(input.CouponAccrual));
         ValidateAmount(input.DiscountAccretion, nameof(input.DiscountAccretion));
         ValidateAmount(input.PremiumAmortization, nameof(input.PremiumAmortization));
@@ -70,12 +70,6 @@ public static class FixedIncomeAmortizationProjector
     {
         if (amount < 0m)
             throw new ArgumentOutOfRangeException(parameterName, "Fixed-income accrual and amortization amounts cannot be negative.");
-    }
-
-    private static string NormalizeSymbol(string symbol)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(symbol);
-        return symbol.Trim().ToUpperInvariant();
     }
 }
 

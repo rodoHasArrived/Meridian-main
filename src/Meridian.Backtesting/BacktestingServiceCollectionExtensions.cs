@@ -134,6 +134,10 @@ public static class BacktestingServiceCollectionExtensions
             sp.GetRequiredService<StrategyBuilder.StrategyBuilderDividendStore>()));
         services.TryAddSingleton(sp => new StrategyBuilder.StrategyBuilderResearchService(
             sp.GetRequiredService<StrategyBuilder.StrategyBuilderBacktestService>()));
+        services.TryAddSingleton(sp => new StrategyBuilder.StrategyBuilderSavedScanStore(resolveDataRoot(sp)));
+        services.TryAddSingleton(sp => new StrategyBuilder.StrategyBuilderScanService(
+            sp.GetRequiredService<StrategyBuilder.StrategyBuilderBacktestService>(),
+            resolveDataRoot(sp)));
         services.TryAddSingleton(sp => new StrategyBuilder.StrategyBuilderEvidenceStore(resolveDataRoot(sp)));
         services.TryAddSingleton(sp => new StrategyBuilder.StrategyBuilderEvidenceService(
             sp.GetRequiredService<StrategyBuilder.StrategyDefinitionStore>(),

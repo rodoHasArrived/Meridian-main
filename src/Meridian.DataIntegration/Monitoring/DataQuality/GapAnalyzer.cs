@@ -145,15 +145,30 @@ public sealed class GapAnalyzer : IDisposable
     /// </summary>
     public IReadOnlyList<DataGap> GetGapsForSymbolDate(string symbol, DateOnly date, string? eventType = null)
     {
-        var normalizedSymbol = symbol.ToUpperInvariant();
+        var prefix = symbol.Trim().ToUpperInvariant() + ":";
+        var matches = new List<DataGap>();
+        foreach (var (key, gaps) in _detectedGaps)
+        {
+            if (!key.StartsWith(prefix, StringComparison.Ordinal))
+                continue;
 
-        return _detectedGaps.Values
-            .SelectMany(list => list)
-            .Where(g => g.Symbol.Equals(normalizedSymbol, StringComparison.OrdinalIgnoreCase) &&
-                        DateOnly.FromDateTime(g.GapStart.UtcDateTime) == date &&
-                        (eventType == null || g.EventType.Equals(eventType, StringComparison.OrdinalIgnoreCase)))
-            .OrderBy(g => g.GapStart)
-            .ToList();
+            // RecordGap and retention both mutate this list. Copy matching references under
+            // the same lock, then sort outside it so ingestion can continue.
+            lock (gaps)
+            {
+                foreach (var gap in gaps)
+                {
+                    if (gap.Symbol.Equals(symbol, StringComparison.OrdinalIgnoreCase) &&
+                        DateOnly.FromDateTime(gap.GapStart.UtcDateTime) == date &&
+                        (eventType is null || gap.EventType.Equals(eventType, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        matches.Add(gap);
+                    }
+                }
+            }
+        }
+
+        return matches.OrderBy(gap => gap.GapStart).ToList();
     }
 
     /// <summary>

@@ -339,24 +339,19 @@ internal sealed partial class FundStructureCashFlowReadService
                 IsProjected: true))
             .ToList();
 
-        var securityRuleProjection = await BuildSecurityMasterProjectedEntriesAsync(
+        var securityEntries = await BuildSecurityMasterProjectedEntriesAsync(
             account,
             scoped,
-            latestSnapshot,
             currency,
             projectionWindowStart,
             projectionWindowEnd,
             entries,
             ct).ConfigureAwait(false);
-        if (securityRuleProjection.Entries.Count > 0)
-        {
-            entries.AddRange(securityRuleProjection.Entries);
-        }
+        entries.AddRange(securityEntries);
 
         if (latestSnapshot is not null)
         {
-            if (!securityRuleProjection.ConsumedPendingSettlement
-                && latestSnapshot.PendingSettlement.HasValue
+            if (latestSnapshot.PendingSettlement.HasValue
                 && latestSnapshot.PendingSettlement.Value != 0m)
             {
                 entries.Add(new GovernanceCashFlowEntryDto(
@@ -372,8 +367,7 @@ internal sealed partial class FundStructureCashFlowReadService
                     IsProjected: true));
             }
 
-            if (!securityRuleProjection.ConsumedAccruedInterest
-                && latestSnapshot.AccruedInterest.HasValue
+            if (latestSnapshot.AccruedInterest.HasValue
                 && latestSnapshot.AccruedInterest.Value != 0m)
             {
                 entries.Add(new GovernanceCashFlowEntryDto(
@@ -401,7 +395,7 @@ internal sealed partial class FundStructureCashFlowReadService
                 entries,
                 UsedTrendFallback: false,
                 SecurityProjectedEntryCount: entries.Count(static entry => entry.SecurityId.HasValue),
-                UsedSecurityMasterRules: securityRuleProjection.Entries.Count > 0);
+                UsedSecurityMasterRules: securityEntries.Count > 0);
         }
 
         if (balanceHistory.Count < 2)
@@ -673,14 +667,6 @@ internal sealed partial class FundStructureCashFlowReadService
         bool UsedTrendFallback,
         int SecurityProjectedEntryCount,
         bool UsedSecurityMasterRules);
-
-    private sealed record SecurityMasterProjectionResult(
-        IReadOnlyList<GovernanceCashFlowEntryDto> Entries,
-        bool ConsumedAccruedInterest,
-        bool ConsumedPendingSettlement)
-    {
-        public static SecurityMasterProjectionResult Empty { get; } = new([], false, false);
-    }
 
     private sealed record SecurityMasterInstrumentAssignment(
         Guid AssignmentId,

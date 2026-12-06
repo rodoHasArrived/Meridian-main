@@ -222,12 +222,11 @@ public sealed class StrategyDefinitionStore
     private string ScopeDirectory(string tenantId, string companyId) =>
         Path.Combine(_root, ScopeKey(tenantId, companyId));
 
-    /// <summary>Directory name that stands for a tenant and company in builder storage.</summary>
+    /// <summary>Directory name that keeps one tenant and company's files apart from every other's.</summary>
     internal static string ScopeKey(string tenantId, string companyId)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
         ArgumentException.ThrowIfNullOrWhiteSpace(companyId);
-        var hash = Sha256Digest.ComputeUtf8($"{tenantId.Length}:{tenantId}|{companyId.Length}:{companyId}");
-        return hash[..32];
+        return Sha256Digest.ComputeUtf8($"{tenantId.Length}:{tenantId}|{companyId.Length}:{companyId}")[..32];
     }
 }

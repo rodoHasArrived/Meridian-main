@@ -33,6 +33,7 @@ and "remains" describe those dated reviews and their named addenda. Follow the o
 for commit anchors, qualifications, and later addenda; recheck current source before turning a
 finding into implementation work.
 
+- [Lot Direction and Product Development Review (2026-12-06)](lot-direction-product-review-2026-12-06.md) traces financial workflows and compares seven development priorities. Its selected increment separates personal long and short lot estimates.
 - [Recurring Opportunity Review (2026-12-03)](recurring-opportunity-review-2026-12-03.md) —
   novelty-checked review against the prior 30–90 days of reviews, weighted toward quiet projects
   (Risk, Audit, Workflow, Mcp, DataIntegration, archive integrity). Recommends one shared
@@ -167,6 +168,11 @@ finding into implementation work.
   fifteen ideas plus four cross-cutting items across strategy formulation, OMS, and governed
   execution, centred on routing cross-provider data trust into backtest preflight, order
   admission, and live strategy pauses; grounded in `W13-STRAT-001`, `W13-OMS-001`, `W9-SAFETY-007`
+- [Strategy, Order Management & Governed Execution Review (2026-12-06)](strategy-oms-governance-review-2026-12-06.md) —
+  status of the 2026-12-03 ideas at `85e7388e`, two gaps that brainstorm missed (nothing combines
+  strategies before the order boundary; measured execution cost has no screen), the Strategy
+  Builder batch implemented alongside it (combination study, period study, data sources on a
+  run), and the ranked remainder
 
 ## Archived Product Material
 

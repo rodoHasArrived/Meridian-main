@@ -4,16 +4,17 @@ using Meridian.Backtesting.WalkForward;
 namespace Meridian.Backtesting.StrategyBuilder;
 
 /// <summary>
-/// Studies built from repeated backtests of one strategy definition: a sweep over its
-/// parameters, a walk-forward test of how well chosen parameters hold up on later data, and a
-/// rerun at rising trading costs.
+/// Studies built from backtests of strategy definitions: a sweep over one definition's
+/// parameters, a walk-forward test of how well chosen parameters hold up on later data, a rerun
+/// at rising trading costs, a split of one run's result by calendar period, and several
+/// definitions held side by side on their own capital.
 /// </summary>
 /// <remarks>
 /// Every run goes through <see cref="StrategyBuilderBacktestService"/>, so each has the same
 /// baseline, trade ledger and data checks as a single backtest. Like that service this is
 /// research only: nothing is stored and no authority to trade is granted.
 /// </remarks>
-public sealed class StrategyBuilderResearchService(StrategyBuilderBacktestService backtests)
+public sealed partial class StrategyBuilderResearchService(StrategyBuilderBacktestService backtests)
 {
     /// <summary>Most parameter combinations one sweep or one training period may hold.</summary>
     public const int MaxCombinations = 200;
@@ -395,12 +396,18 @@ public sealed class StrategyBuilderResearchService(StrategyBuilderBacktestServic
 
         var response = await backtests.RunAsync(backtest with { Definition = definition }, ct).ConfigureAwait(false);
         if (response.Summary is not { } summary)
-        {
-            var finding = response.Validation.Diagnostics.FirstOrDefault(d => d.Severity == StrategyDiagnosticSeverity.Error);
-            return new StrategyBuilderResearchRun(
-                parameters, Error: finding is null ? response.Error ?? "The run produced no result." : $"{response.Error} {finding.Message}");
-        }
+            return new StrategyBuilderResearchRun(parameters, Error: Failure(response));
 
+        return Score(parameters, response, summary, objective);
+    }
+
+    /// <summary>Turns one finished backtest into a study row scored by <paramref name="objective"/>.</summary>
+    internal static StrategyBuilderResearchRun Score(
+        IReadOnlyDictionary<string, double> parameters,
+        StrategyBuilderBacktestResponse response,
+        StrategyBuilderBacktestSummary summary,
+        StrategyBuilderObjective objective)
+    {
         var contribution = response.Attribution?.RuleContribution;
         var statistics = response.TradeStatistics;
         var runWarnings = new List<string>(response.DataQuality?.Warnings ?? []);
@@ -465,6 +472,13 @@ public sealed class StrategyBuilderResearchService(StrategyBuilderBacktestServic
         return SelectionBiasStatistics.Describe([.. own.Zip(baseline, (run, off) => run - off)]) is { } statistics
             ? statistics with { Basis = StrategyBuilderReturnBasis.OverBaseline }
             : null;
+    }
+
+    /// <summary>The first error finding of a refused run, joined to its error text.</summary>
+    internal static string Failure(StrategyBuilderBacktestResponse response)
+    {
+        var finding = response.Validation.Diagnostics.FirstOrDefault(d => d.Severity == StrategyDiagnosticSeverity.Error);
+        return finding is null ? response.Error ?? "The run produced no result." : $"{response.Error} {finding.Message}";
     }
 
     /// <summary>Index of the highest objective; the earliest wins a tie so results are repeatable.</summary>

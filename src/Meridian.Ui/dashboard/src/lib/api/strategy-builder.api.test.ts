@@ -24,7 +24,9 @@ import {
   reproduceStrategyBuilderEvidence,
   readStrategyBuilderSaveConflict,
   runStrategyBuilderBacktest,
+  runStrategyBuilderCombination,
   runStrategyBuilderCostSensitivity,
+  runStrategyBuilderPeriods,
   runStrategyBuilderSweep,
   runStrategyBuilderWalkForward,
   saveStrategyBuilderDefinition,
@@ -199,6 +201,29 @@ describe("research studies", () => {
     const result = await runStrategyBuilderCostSensitivity(request);
     expect(result.breakevenSlippageBasisPoints).toBe(7.5);
     expect(sent(fetchMock)).toEqual({ path: STRATEGY_BUILDER_API_ENDPOINTS.costSensitivity, method: "POST", body: request });
+  });
+
+  it("posts a period study and a combination to their generated routes", async () => {
+    expect(STRATEGY_BUILDER_API_ENDPOINTS).toMatchObject({
+      periods: "/api/workstation/strategy/builder/periods",
+      combination: "/api/workstation/strategy/builder/combination"
+    });
+
+    const periods = { backtest, period: "Quarter" as const };
+    let fetchMock = respond(200, { validation, period: "Quarter", periods: [] });
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(runStrategyBuilderPeriods(periods)).resolves.toMatchObject({ periods: [] });
+    expect(sent(fetchMock)).toEqual({ path: STRATEGY_BUILDER_API_ENDPOINTS.periods, method: "POST", body: periods });
+
+    const combination = { sleeves: [{ label: "One", backtest }, { backtest: { ...backtest, initialCash: 5000 } }] };
+    fetchMock = respond(200, { validation, combined: { netPnl: 12 } });
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(runStrategyBuilderCombination(combination)).resolves.toMatchObject({ combined: { netPnl: 12 } });
+    expect(sent(fetchMock)).toEqual({ path: STRATEGY_BUILDER_API_ENDPOINTS.combination, method: "POST", body: combination });
+
+    const refused = { validation, error: "A combination takes between 2 and 8 sleeves." };
+    vi.stubGlobal("fetch", respond(400, refused));
+    await expect(runStrategyBuilderCombination({ sleeves: [] })).resolves.toEqual(refused);
   });
 
   it("returns a refused study in its ordinary shape and rejects any other failure", async () => {

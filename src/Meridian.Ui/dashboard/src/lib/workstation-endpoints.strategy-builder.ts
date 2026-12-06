@@ -13,6 +13,8 @@ export const STRATEGY_BUILDER_API_ENDPOINTS = {
   sweep: UI_API_ROUTES.WorkstationStrategyBuilderSweep,
   walkForward: UI_API_ROUTES.WorkstationStrategyBuilderWalkForward,
   costSensitivity: UI_API_ROUTES.WorkstationStrategyBuilderCostSensitivity,
+  periods: UI_API_ROUTES.WorkstationStrategyBuilderPeriods,
+  combination: UI_API_ROUTES.WorkstationStrategyBuilderCombination,
   dividends: UI_API_ROUTES.WorkstationStrategyBuilderDividends,
   dividendsBySymbol: UI_API_ROUTES.WorkstationStrategyBuilderDividendsBySymbol,
   research: UI_API_ROUTES.WorkstationStrategyBuilderResearch,

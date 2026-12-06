@@ -232,6 +232,13 @@ public sealed partial class BackfillCoordinator : IDisposable
                     elapsed
                 );
             }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                // The caller stopped the check. Recording "The operation was canceled" as an
+                // unhealthy provider, then probing the rest with a dead token, would report an
+                // outage that was never observed.
+                throw;
+            }
             catch (Exception ex)
             {
                 results[provider.Name] = new ProviderHealthStatus(

@@ -128,11 +128,21 @@ public static class DataQualityEndpoints
                 return Json(qualityService.GapAnalyzer.GetRecentGaps(count ?? 100).Select(ToResponse).ToArray());
             })).RequireAnyPermission(UserPermission.ViewHistoricalData, UserPermission.ViewDiagnostics, UserPermission.ManageStorage);
 
+        IResult ReadGapAnalysis(string symbol, string? date) =>
+            Json(qualityService.GapAnalyzer.AnalyzeGaps(symbol, ParseDateOrToday(date)));
+
         app.MapGet(UiApiRoutes.QualityGapsBySymbol, (string symbol, string? date) =>
+            guard.HandleSync(() => ReadGapAnalysis(symbol, date)))
+            .RequireAnyPermission(UserPermission.ViewHistoricalData, UserPermission.ViewDiagnostics, UserPermission.ManageStorage);
+
+        // Query binding preserves symbols with slashes and names that coincide with static routes.
+        app.MapGet(UiApiRoutes.QualityGapAnalysis, (string? symbol, string? date) =>
             guard.HandleSync(() =>
             {
-                var targetDate = ParseDateOrToday(date);
-                return Json(qualityService.GapAnalyzer.AnalyzeGaps(symbol, targetDate));
+                if (string.IsNullOrWhiteSpace(symbol))
+                    throw new DataQualityRequestValidationException("symbol", "A symbol is required.");
+
+                return ReadGapAnalysis(symbol, date);
             })).RequireAnyPermission(UserPermission.ViewHistoricalData, UserPermission.ViewDiagnostics, UserPermission.ManageStorage);
 
         app.MapPost(UiApiRoutes.QualityGapsBySymbol, (
