@@ -102,10 +102,13 @@ After Link exchange, run item sync from the shared Plaid endpoint flow.
 
 - Balance sync records `RecordAccountBalanceSnapshotRequest` evidence with Plaid source/freshness
   metadata.
-- Transaction sync uses Plaid cursor state and imports added/modified transactions as
-  `BankStatementLineDto` batches.
-- Removed transactions are observed through the sync result and must be handled idempotently by the
-  reconciliation workflow.
+- Transaction sync reads every page from the last committed item cursor. It retains the complete
+  update and its external-to-Meridian account bindings before applying any bank lines. Added and
+  modified booked transactions replace the matching feed observation. Removed transactions retract
+  only matching feed rows in that account. Pending activity stays in the retained provider update
+  and is excluded from booked cash movements. The required bank-line value-date field uses the
+  booking date as its feed fallback. Plaid authorization dates remain in the retained observation;
+  the feed does not establish a separate settlement date. Full statements and journals keep their own authority.
 - Investment sync records provider evidence counts and must not post ledger entries automatically.
 - Identity/auth sync updates account verification status without showing full account or routing
   numbers.
@@ -113,15 +116,66 @@ After Link exchange, run item sync from the shared Plaid endpoint flow.
 Webhooks enqueue lightweight item events only. Operators should expect workers or manual sync to
 poll Plaid APIs after webhook receipt; duplicate and out-of-order webhooks are safe.
 
+### Recovering an incomplete transaction sync
+
+Check the Plaid item list for `transactionsSyncIncomplete` and the Plaid provider readiness
+diagnostic. An active read sets this flag before fetching. An interrupted attempt leaves it set
+until a transaction sync succeeds. A successful balance or identity read cannot clear it.
+If a Plaid account in the update has no Meridian binding, repair the mapping before retrying.
+
+Repeat the same item sync with transactions enabled. A fetch interrupted before the terminal page
+starts again at the previous committed cursor. An interruption after staging reuses the retained
+pages and bindings, even if the remote feed has since changed. Each account delivery is atomic and
+replayable. During recovery a completed account delivery may already appear in that account's
+bank lines while the item as a whole is incomplete. Only a successful commit publishes the next
+cursor. The submitted account bindings must still match when replaying. Polling before Plaid has
+transactions available leaves the item incomplete.
+
+For a transaction-only retry, use the existing authenticated operator session and selected item:
+
+```powershell
+$itemPath = [Uri]::EscapeDataString($itemId)
+$body = @{ itemId = $itemId; syncTransactions = $true; syncBalances = $false; syncInvestments = $false; syncIdentity = $false }
+Invoke-RestMethod "$meridianBaseUrl/api/plaid/items/$itemPath/sync" -Method Post -WebSession $operatorSession -ContentType "application/json" -Body ($body | ConvertTo-Json)
+```
+
+The booked-line count can be zero for a successful removal-only update. Inspect the item checkpoint
+and affected account lines to distinguish it from an interrupted update. Use one application writer
+for the local JSON fund-account store. Workers using PostgreSQL must share the same Plaid data root
+and file-lock semantics. Apply fund-account migration 011 before running the new sync against
+PostgreSQL; existing batches require no data conversion.
+
+Treat the Plaid data directory, fund-account storage and backups as financial records. The retained
+windows contain account identifiers, amounts, transaction descriptions and opaque cursors. Restore
+the file repository and fund-account store from a consistent backup. Replaying does not transfer
+funds, submit a payment or automatically adjust the ledger.
+
 ## Transfer Guardrails
 
 Plaid transfer creation remains blocked unless all of these are true:
 
 - `PlaidOptions.EnableTransfers` is true.
-- The environment is Sandbox or Development, or production has explicit live-transfer readiness
-  enabled.
+- The stored Plaid credential environment matches the configured Plaid environment. Every guard
+  uses the credential's environment, because that is where the request is sent. A mismatch, or an
+  unrecognised stored environment, refuses the transfer.
+- That environment is Sandbox or Development, or it is production with explicit live-transfer
+  readiness enabled.
+- The linked item was created in the same environment, is `Linked`, and owns the requested account.
+  The account is bound to the payment's entity.
+- Plaid identity sync has recorded the account holder's name. Meridian sends that name as
+  `user.legal_name`; it never sends the operator's name.
 - Meridian can verify an approved payment workflow for the requested entity, currency, and amount.
+- The payment has no earlier `Authorized`, `Created`, or `Uncertain` transfer record. `Rejected` and
+  `Blocked` attempts do not count.
 - Plaid transfer authorization returns approved before transfer creation.
+
+Each authorization carries the idempotency key `meridian-pay-{paymentId}`. Before calling
+`/transfer/create`, Meridian appends an `Authorized` record to `plaid/transfers.jsonl`. If
+`/transfer/create` throws, times out, or is cancelled, the payment is recorded as `Uncertain` and the
+route returns HTTP 502.
+
+Meridian never retries an `Uncertain` transfer. Reconcile the authorization against Plaid transfer
+events before taking any further action for that payment.
 
 Never enable live transfers from configuration alone. Production transfer readiness requires
 separate treasury, compliance, and operational sign-off before `EnableLiveTransfers` is allowed.

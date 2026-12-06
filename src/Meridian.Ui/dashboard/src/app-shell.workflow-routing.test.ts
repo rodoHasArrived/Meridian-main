@@ -32,6 +32,21 @@ describe("operator attention routes", () => {
     expect(carryOperatingScopeIntoSearch(target.pathname, target.search, remembered)).toBe(target.search);
   });
 
+  it("opens the run review dialog for a missing source", () => {
+    const route = routeForOperatorWorkItem(workItem({
+      kind: "RunEvidenceGap", runId: "paper-1", targetRoute: "/api/workstation/runs/paper-1/fills"
+    }));
+    expect(route).toBe("/strategy/promotions?runId=paper-1");
+  });
+
+  it("requires the brokerage gap target to match its retained account", () => {
+    const account = "10000000-0000-0000-0000-000000000001";
+    for (const targetRoute of ["/api/fund-accounts/10000000-0000-0000-0000-000000000002/brokerage-sync/status", "/api/workstation/runs/paper-1/fills"]) {
+      const route = routeForOperatorWorkItem(workItem({ kind: "RunEvidenceGap", runId: "paper-1", fundAccountId: account, targetRoute }));
+      expect(new URLSearchParams(route.split("?")[1]).has("brokerageEvidenceAccountId")).toBe(false);
+    }
+  });
+
   it.each([
     ["PaperReplay", "/trading#session-replay-panel"],
     ["PromotionReview", "/trading#promotion-gate-panel"],

@@ -670,6 +670,68 @@ public abstract class FundAccountServiceContractTests
         BankStatementClosingBalanceAuthority.SelectClosingBalance(retained).Should().Be(90m);
     }
 
+    protected async Task IngestBankStatementAsync_ReplayingRetractedFeedDelivery_PreservesLaterEvidence_Core()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var ct = timeout.Token;
+        var service = CreateService();
+        var account = await service.CreateAccountAsync(MakeBankRequest(), ct);
+        var other = await service.CreateAccountAsync(MakeBankRequest(), ct);
+        var date = Today();
+        var batch = Guid.NewGuid();
+        var credit = MakeBankLine(batch, account.AccountId, date, 46.28m);
+        var delivery = new IngestBankStatementRequest(batch, account.AccountId, date, "Bank", null,
+            [credit], "sync", IsTransactionFeed: true, RemovedFeedLineIds: []);
+        await service.IngestBankStatementAsync(delivery, ct);
+
+        var unrepresentable = Guid.NewGuid();
+        var roundOff = () => service.IngestBankStatementAsync(delivery with
+        {
+            BatchId = unrepresentable,
+            Lines = [credit with { BatchId = unrepresentable, Amount = 0.0000001m }]
+        }, ct);
+        await roundOff.Should().ThrowAsync<ArgumentException>();
+
+        var separateBatch = Guid.NewGuid();
+        var statement = MakeBankLine(separateBatch, account.AccountId, date, 22m) with { ClosingBalance = 203m };
+        await service.IngestBankStatementAsync(new IngestBankStatementRequest(separateBatch, account.AccountId,
+            date, "Bank", null, [statement], "operator"), ct);
+        var otherBatch = Guid.NewGuid();
+        var unrelated = MakeBankLine(otherBatch, other.AccountId, date, -9m);
+        await service.IngestBankStatementAsync(delivery with
+        {
+            BatchId = otherBatch,
+            AccountId = other.AccountId,
+            Lines = [unrelated]
+        }, ct);
+
+        var retraction = delivery with
+        {
+            BatchId = Guid.NewGuid(),
+            Lines = [],
+            RemovedFeedLineIds = [credit.LineId, statement.LineId, unrelated.LineId, Guid.NewGuid()]
+        };
+        var receipt = await service.IngestBankStatementAsync(retraction, ct);
+        receipt.FeedDelivery!.RemovedLineIds.Should().BeEquivalentTo(retraction.RemovedFeedLineIds);
+        await service.IngestBankStatementAsync(delivery, ct);
+        (await service.GetBankStatementLinesAsync(account.AccountId, ct: ct)).Should().ContainSingle()
+            .Which.LineId.Should().Be(statement.LineId);
+        (await service.GetBankStatementLinesAsync(other.AccountId, ct: ct)).Should().ContainSingle()
+            .Which.Amount.Should().Be(-9m);
+
+        var subsequent = Guid.NewGuid();
+        await service.IngestBankStatementAsync(delivery with
+        {
+            BatchId = subsequent,
+            Lines = [credit with { BatchId = subsequent, Amount = 47.03m }]
+        }, ct);
+        await service.IngestBankStatementAsync(retraction, ct);
+        (await service.GetBankStatementLinesAsync(account.AccountId, ct: ct))
+            .Should().ContainSingle(line => line.LineId == credit.LineId).Which.Amount.Should().Be(47.03m);
+        var conflict = () => service.IngestBankStatementAsync(retraction with { RemovedFeedLineIds = [credit.LineId] }, ct);
+        await conflict.Should().ThrowAsync<InvalidOperationException>();
+    }
+
     protected async Task IngestBankStatementAsync_TransactionFeedRedelivery_MovesItsHeaderDate_Core()
     {
         var service = CreateService();

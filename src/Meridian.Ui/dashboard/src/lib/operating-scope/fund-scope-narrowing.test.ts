@@ -9,6 +9,7 @@ import {
   narrowInlineAccountOptions,
   narrowRowsToFundScope
 } from "@/lib/operating-scope/fund-scope-narrowing";
+import { buildHouseholdCurrencyTotals } from "@/lib/brokerage-household-totals";
 import { collectScopeStructureOptions, UNAVAILABLE_SCOPE_STRUCTURE } from "@/lib/operating-scope/structure-options";
 import type { BrokerageHouseholdAccount, BrokerageHouseholdPortfolio, BrokerageHouseholdPosition } from "@/types";
 
@@ -167,22 +168,31 @@ describe("narrowHouseholdPortfolioToFundScope", () => {
   const household: BrokerageHouseholdPortfolio = {
     providerId: "alpaca",
     asOf: "2026-11-14T00:00:00Z",
-    totalCash: 60,
-    totalEquity: 600,
-    totalBuyingPower: 120,
-    currency: "USD",
+    currencyTotals: [{ currency: "USD", cash: 60, equity: 600, accountCount: 3 }],
     accounts: [account("A-1", 100, 10), account("A-3", 200, 20), account("H-9", 300, 30)],
     positions: [position("A-1", "AAPL"), position("A-3", "MSFT"), position("H-9", "TSLA")],
     warnings: []
   };
 
-  it("narrows accounts and positions and re-sums totals over the accounts kept", () => {
+  it("narrows accounts and positions and recomputes currency totals over the accounts kept", () => {
     const { portfolio, accounts } = narrowHouseholdPortfolioToFundScope(household, STRUCTURE, { fundId: "F-1" });
     expect(accounts.status).toBe("applied");
     expect(accounts.unknownCount).toBe(1);
     expect(portfolio?.accounts.map((item) => item.fundAccountId)).toEqual(["A-1"]);
     expect(portfolio?.positions.map((item) => item.symbol)).toEqual(["AAPL"]);
-    expect(portfolio).toMatchObject({ totalEquity: 100, totalCash: 10, totalBuyingPower: 20 });
+    expect(portfolio?.currencyTotals).toEqual([{ currency: "USD", cash: 10, equity: 100, accountCount: 1 }]);
+  });
+
+  it("keeps currencies apart and reports an unknown balance as null, not zero", () => {
+    expect(buildHouseholdCurrencyTotals([
+      { ...account("A-1", 100, 10), currency: "USD" },
+      { ...account("A-3", 200, 20), currency: "EUR", equity: null },
+      { ...account("H-9", 300, 30), currency: "eur" },
+      { ...account("H-10", 400, 40), currency: null }
+    ])).toEqual([
+      { currency: "EUR", cash: 50, equity: null, accountCount: 2 },
+      { currency: "USD", cash: 10, equity: 100, accountCount: 1 }
+    ]);
   });
 
   it("returns the household unchanged without the graph", () => {

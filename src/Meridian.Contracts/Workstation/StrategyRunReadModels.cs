@@ -477,6 +477,12 @@ public sealed record StrategyRunDetail(
     IReadOnlyList<StrategyRunGovernanceHook>? GovernanceHooks = null,
     BiasDisclosureDto? BiasDisclosure = null)
 {
+    /// <summary>Summary imports cannot distinguish sourced metrics from normalization defaults.</summary>
+    public bool HasSummaryOnlyResult { get; init; }
+
+    /// <summary>Retained fill count, including a known zero. Null when neither count nor fills were retained.</summary>
+    public int? ObservedFillCount { get; init; }
+
     public string? StrategyArtifactId { get; init; }
 
     private IReadOnlyList<StrategyRunAcceptanceChecklistItemDto> _acceptanceChecklist = [];
@@ -965,6 +971,12 @@ public sealed record StrategyRunDiff(
     string LineageRelation = "Unrelated",
     string CompatibilityLevel = "Compatible")
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? BaseStrategyArtifactId { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? TargetStrategyArtifactId { get; init; }
+
     /// <summary>
     /// Cost, fill, and corporate-action settings that differ between the two runs, in display order.
     /// Empty when both runs used the same assumptions; null when either run has none recorded or
@@ -1002,9 +1014,9 @@ public sealed record ParameterDiff(
 
 /// <summary>High-level metrics delta between two runs.</summary>
 public sealed record MetricsDiff(
-    decimal NetPnlDelta,
-    decimal TotalReturnDelta,
-    int FillCountDelta,
+    decimal? NetPnlDelta,
+    decimal? TotalReturnDelta,
+    int? FillCountDelta,
     decimal? BaseNetPnl,
     decimal? TargetNetPnl,
     decimal? BaseTotalReturn,

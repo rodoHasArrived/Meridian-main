@@ -2,7 +2,7 @@
 
 # `fund-governance-contracts` data objects - page 1 of 4
 
-Objects 1-80 of 246. References crossing pages remain available in the dependency manifest.
+Objects 1-80 of 247. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
@@ -224,10 +224,16 @@ classDiagram
     class Meridian_Contracts_FundStructure_BankAccountDetailsEnvelopeDto["BankAccountDetailsEnvelopeDto"] {
         +BankAccountDetailsDto Details
     }
+    class Meridian_Contracts_FundStructure_BankFeedDeliveryReceiptDto["BankFeedDeliveryReceiptDto"] {
+        +string ContentSha256
+        +IReadOnlyList~Guid~ RemovedLineIds
+        +IReadOnlyList~BankStatementLineDto~? SupersededLines
+    }
     class Meridian_Contracts_FundStructure_BankStatementBatchDto["BankStatementBatchDto"] {
         +Guid AccountId
         +string BankName
         +Guid BatchId
+        +BankFeedDeliveryReceiptDto? FeedDelivery
         +DateTimeOffset IngestedAt
         +bool? IsTransactionFeed
         +int LineCount
@@ -656,13 +662,6 @@ classDiagram
         +bool IsPrimary
         +Guid NodeId
     }
-    class Meridian_Contracts_FundStructure_FundStructureAssignmentQuery["FundStructureAssignmentQuery"] {
-        +bool ActiveOnly
-        +DateTimeOffset? AsOf
-        +string? AssignmentReference
-        +string? AssignmentType
-        +Guid? NodeId
-    }
     Meridian_Contracts_FundStructure_AccountReadinessIssueDto --> Meridian_Contracts_FundStructure_AccountReadinessSeverityDto
     Meridian_Contracts_FundStructure_AccountReadinessSnapshotDto --> Meridian_Contracts_FundStructure_AccountProviderLinkStatusDto
     Meridian_Contracts_FundStructure_AccountReadinessSnapshotDto --> Meridian_Contracts_FundStructure_AccountReadinessIssueDto
@@ -686,6 +685,8 @@ classDiagram
     Meridian_Contracts_FundStructure_AppendEntityLifecycleRevisionRequestDto --> Meridian_Contracts_FundStructure_EntityLifecycleStateDto
     Meridian_Contracts_FundStructure_BankAccountDetailsEnvelopeDto --> Meridian_Contracts_FundStructure_AccountDetailsDto
     Meridian_Contracts_FundStructure_BankAccountDetailsEnvelopeDto --> Meridian_Contracts_FundStructure_BankAccountDetailsDto
+    Meridian_Contracts_FundStructure_BankFeedDeliveryReceiptDto --> Meridian_Contracts_FundStructure_BankStatementLineDto
+    Meridian_Contracts_FundStructure_BankStatementBatchDto --> Meridian_Contracts_FundStructure_BankFeedDeliveryReceiptDto
     Meridian_Contracts_FundStructure_BondHoldingEconomicsDto --> Meridian_Contracts_FundStructure_BondHoldingInvoiceBasis
     Meridian_Contracts_FundStructure_BondHoldingEconomicsDto --> Meridian_Contracts_FundStructure_BondHoldingQuoteBasis
     Meridian_Contracts_FundStructure_BusinessSummaryDto --> Meridian_Contracts_FundStructure_BusinessKindDto

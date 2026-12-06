@@ -77,17 +77,28 @@ public sealed partial class StatementImportService
         StatementImportCommitRequest request, CancellationToken ct = default)
     {
         RequireReviewScope(request);
-        var preview = await PreviewAsync(request.Document, request.ConnectorId, ct).ConfigureAwait(false);
         if (request.Document.Content.Length > _ingressLimits.MaxDocumentBytes)
-            return preview;
+            return await PreviewAsync(request.Document, request.ConnectorId, ct).ConfigureAwait(false);
         var (connector, _) = ResolveConnector(request.Document, request.ConnectorId);
-        if (connector is null)
+        if (connector is Camt.Camt053StatementConnector)
+        {
+            // Inventory has no canonical rows yet. Bind the upload to the server-authorized
+            // account before the connector can disclose any sibling statement metadata.
+            EnsureParsedAccountAuthority(request.Document, parse: null, request.ExternalAccountId);
+            request = request with { Document = request.Document with { ExternalAccountId = request.ExternalAccountId } };
+        }
+        var preview = await PreviewAsync(request.Document, request.ConnectorId, ct).ConfigureAwait(false);
+        if (connector is null || (connector is Camt.Camt053StatementConnector && preview.RecordCount == 0))
             return preview;
         var parse = RequireCurrencyEvidence(await connector.ParseAsync(request.Document, ct).ConfigureAwait(false));
         if (parse.TotalRetainedRows > _ingressLimits.MaxRecords)
             return preview;
         // Account mismatch is an authority error, not an exception that may be excluded.
-        EnsureParsedAccountAuthority(request.Document, parse.Records, request.ExternalAccountId);
+        EnsureParsedAccountAuthority(request.Document, parse, request.ExternalAccountId);
+        EnsureSelectedStatementPeriod(request, parse);
+        if (parse.Records.Count == 0)
+            return preview;
+
         var binding = ComputeReviewBinding(request, parse);
         var reviewId = "sir-" + Sha256Digest.ComputeUtf8(binding);
         var canExclude = !parse.HasErrors && parse.TotalRetainedRows == parse.Records.Count;
@@ -246,7 +257,8 @@ public sealed partial class StatementImportService
         var parse = RequireCurrencyEvidence(await connector.ParseAsync(request.Document, ct).ConfigureAwait(false));
         if (parse.HasErrors || parse.TotalRetainedRows > _ingressLimits.MaxRecords)
             throw new InvalidDataException("Statement source validation failed. Correct the source before importing.");
-        EnsureParsedAccountAuthority(request.Document, parse.Records, request.ExternalAccountId);
+        EnsureParsedAccountAuthority(request.Document, parse, request.ExternalAccountId);
+        EnsureSelectedStatementPeriod(request, parse);
         if (!string.Equals(review.Binding, ComputeReviewBinding(request, parse), StringComparison.Ordinal))
             throw new InvalidOperationException("The source, mapping, or scope changed since preview.");
     }
@@ -258,7 +270,8 @@ public sealed partial class StatementImportService
             request.ToleranceProfileId?.Trim() ?? StatementToleranceProfile.DefaultProfileId,
             request.AccountingScope is null ? "no-accounting-scope" : $"{request.AccountingScope.FundProfileId}|{request.AccountingScope.LedgerBookId:D}|{request.AccountingScope.AccountingPeriodId:D}|{request.AccountingScope.AsOfDate:yyyy-MM-dd}",
             parse.ConnectorId, parse.ProfileId, parse.ExecutedMappingFingerprint, parse.Fingerprint.Sha256, request.AllowAcceptAsBreak.ToString(),
-            Sha256Digest.Compute(request.Document.Content.Span), Sha256Digest.ComputeUtf8(RenderCanonicalArtifact(parse.Records)));
+            Sha256Digest.Compute(request.Document.Content.Span) + (parse.SelectedStatement is { } selected ? "|" + selected.Selector : string.Empty),
+            Sha256Digest.ComputeUtf8(RenderCanonicalArtifact(parse.Records)));
 
     private static void ValidateRetainedRows(StatementImportReviewSnapshot review)
     {

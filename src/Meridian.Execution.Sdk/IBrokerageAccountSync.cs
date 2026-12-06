@@ -196,7 +196,8 @@ public sealed record BrokerageAccountSnapshotDto(
     bool TradingBlocked = false,
     bool TransfersBlocked = false,
     bool AccountBlocked = false,
-    bool ShortingEnabled = false,
+    // Null means the provider did not report short permission; it is not the same as "disabled".
+    bool? ShortingEnabled = null,
     int? OptionsApprovedLevel = null,
     int? OptionsTradingLevel = null,
     IReadOnlyList<string>? Restrictions = null,
@@ -275,6 +276,22 @@ public sealed record BrokerageActivityEventDto(
     string? Description = null,
     BrokerageOptionLifecycleSnapshotDto? Option = null,
     IReadOnlyDictionary<string, string>? Metadata = null);
+
+/// <summary>Well-known keys in <see cref="BrokerageActivityEventDto.Metadata"/>.</summary>
+public static class BrokerageActivityMetadataKeys
+{
+    /// <summary>External account the event belongs to, when one delivery covers several accounts.</summary>
+    public const string AccountId = "accountId";
+
+    /// <summary>
+    /// The provider report section the event was read from (for example <c>InterestAccrual</c> or
+    /// <c>InterestDetail</c>). Readers use it to tell an accrued amount from a charged one.
+    /// </summary>
+    public const string SourceSection = "sourceSection";
+
+    /// <summary>The provider's own activity code, present on events read from a cash activity feed.</summary>
+    public const string ProviderActivityCode = "providerActivityCode";
+}
 
 /// <summary>Completeness evidence for one provider activity retrieval.</summary>
 public sealed record BrokerageActivityCursorDto(

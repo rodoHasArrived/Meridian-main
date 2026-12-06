@@ -507,6 +507,13 @@ public sealed record OrderState
     public OptionContractIdentity? OptionContract { get; init; }
 
     /// <summary>
+    /// Position intent the order was admitted with (typed or from metadata), retained so an
+    /// amendment is rechecked against the same opening or closing intent that routed.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public PositionIntent? PositionIntent { get; init; }
+
+    /// <summary>
     /// Legs of a working combination order. A spread's reserve is the sum of its legs'
     /// absolute notionals, not its net package price — without the legs, a $1 net-debit
     /// spread reserves $100 where the gate charged $1,900.

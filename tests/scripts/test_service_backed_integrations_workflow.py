@@ -6,6 +6,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 
 import yaml
@@ -134,9 +135,9 @@ class ServiceBackedIntegrationsWorkflowTests(unittest.TestCase):
         self.assertEqual(self.job["env"]["MERIDIAN_DISABLE_DOCKER_TESTS"], "false")
 
     def test_restore_and_test_failures_never_short_circuit_the_other_projects(self):
-        ordered = ["restore-meridian", "restore-direct-lending", "restore-demo", "restore-rehearsal",
-                   "build-meridian", "database-meridian",
-                   "test-meridian", "test-direct-lending", "test-demo", "test-rehearsal"]
+        names = ["meridian", "direct-lending", "demo", "rehearsal"]
+        ordered = ([f"restore-{name}" for name in names] + [f"build-{name}" for name in names]
+                   + ["databases", "test-integrations"])
         independent = [step for step in self.steps if step.get("id") in set(ordered)]
         self.assertEqual([step["id"] for step in independent], ordered)
         for step in independent:
@@ -144,7 +145,7 @@ class ServiceBackedIntegrationsWorkflowTests(unittest.TestCase):
             # the sole prerequisite is SDK availability, never another suite's result.
             self.assertEqual(step["if"], "${{ !cancelled() && steps.dotnet.outcome == 'success' }}")
             self.assertNotIn("continue-on-error", step)
-            if step["id"] not in {"database-meridian", "test-meridian"}:
+            if step["id"] not in {"databases", "test-integrations"}:
                 self.assertEqual(step["run"].count("dotnet "), 1)
         projects = {
             "meridian": "tests/Meridian.Tests/Meridian.Tests.csproj",
@@ -152,22 +153,45 @@ class ServiceBackedIntegrationsWorkflowTests(unittest.TestCase):
             "demo": "tests/Meridian.Demo.Tests/Meridian.Demo.Tests.csproj",
             "rehearsal": "tests/Meridian.Rehearsal.Tests/Meridian.Rehearsal.Tests.csproj",
         }
+        evidence = load_script("integration_evidence.py")
+        self.assertEqual(sorted(suite["project"] for suite in evidence.SUITES.values()), sorted(projects.values()))
         for name, path in projects.items():
-            for action in ("restore", "test"):
-                if (action, name) == ("test", "meridian"):
-                    continue
-                step = next(step for step in independent if step["id"] == f"{action}-{name}")
-                self.assertIn(f"dotnet {action} {path}", step["run"])
+            restore = next(step for step in independent if step["id"] == f"restore-{name}")
+            self.assertEqual(restore["run"], f"dotnet restore {path}")
+            # Every suite is built once, before any process starts, so the runner never builds.
+            build = next(step for step in independent if step["id"] == f"build-{name}")
+            self.assertEqual(build["run"], f"dotnet build {path} -c Release --no-restore")
 
-    def test_meridian_suite_runs_as_declared_processes_from_one_build(self):
+    def test_runner_attempts_every_process_after_any_failure(self):
+        runner = load_script("run-service-backed-integrations.py")
+        evidence = runner.load_contract()
+        processes = runner.declared_processes(evidence.SUITES, evidence.PRIMARY_DATABASE)
+        launched, codes = [], {}
+
+        def prepare(process):
+            if process["name"] == "demo-integrations":
+                raise ValueError("demo was not built")
+            return [process["name"]], {}
+
+        def launch(command, environment, name, lock):
+            launched.append(name)
+            return 1 if name == "direct-lending-integrations" else 0
+
+        lock = threading.Lock()
+        for lane in runner.lanes(processes):
+            runner.run_lane(lane, prepare, launch, codes, lock)
+        # A failed process and a process that could not be prepared never skip the next one.
+        self.assertIn("rehearsal-integrations", launched)
+        self.assertEqual(codes["direct-lending-integrations"], 1)
+        self.assertEqual(codes["demo-integrations"], runner.PREPARATION_FAILED)
+        self.assertEqual(set(codes), {process["name"] for process in processes})
+
+    def test_suites_run_as_declared_processes_one_lane_per_database(self):
         by_id = {step["id"]: step for step in self.steps if "id" in step}
-        self.assertEqual(by_id["build-meridian"]["run"],
-                         "dotnet build tests/Meridian.Tests/Meridian.Tests.csproj -c Release --no-restore")
-        self.assertIn("createdb --username postgres meridian_tax_lot", by_id["database-meridian"]["run"])
-        self.assertEqual(by_id["database-meridian"]["env"]["POSTGRES_CONTAINER_ID"], "${{ inputs.postgres-container-id }}")
-        run = by_id["test-meridian"]["run"]
-        self.assertIn("python build/scripts/ci/run-meridian-integrations.py", run)
-        self.assertIn("--results-dir artifacts/test-results/production-certification/meridian-integrations", run)
+        run = by_id["test-integrations"]["run"]
+        self.assertEqual(run, "python build/scripts/ci/run-service-backed-integrations.py "
+                              "--results-dir artifacts/test-results/production-certification")
+        self.assertFalse((ROOT / "build/scripts/ci/run-meridian-integrations.py").exists())
 
         evidence = load_script("integration_evidence.py")
         processes = evidence.SUITES["meridian-integrations"]["processes"]
@@ -175,21 +199,43 @@ class ServiceBackedIntegrationsWorkflowTests(unittest.TestCase):
         terms = sorted(process["filter"] for process in processes.values())
         self.assertEqual(terms, [f"FullyQualifiedName!~{evidence.TAX_LOT_JOURNAL_CLASS}",
                                  f"FullyQualifiedName~{evidence.TAX_LOT_JOURNAL_CLASS}"])
-        self.assertEqual(sorted(process["database"] for process in processes.values()),
-                         ["meridian", "meridian_tax_lot"])
         self.assertTrue(list((ROOT / "tests/Meridian.Tests/Storage").glob("AtomicTaxLotJournalStoreTests*.cs")))
-        validate = next(step for step in self.steps if "validate-test-results.py" in step.get("run", ""))
+        self.assertEqual(evidence.DATABASES, ("meridian", "meridian_tax_lot", "meridian_companion"))
+        for prefix, suite in evidence.SUITES.items():
+            if "processes" not in suite:
+                self.assertEqual(suite["database"], evidence.COMPANION_DATABASE, prefix)
+
+        # The workflow creates every secondary database and captures evidence for every database.
+        create = by_id["databases"]
+        self.assertEqual(create["env"]["POSTGRES_CONTAINER_ID"], "${{ inputs.postgres-container-id }}")
+        created = create["run"].split("for database in ", 1)[1].split(";", 1)[0].split()
+        self.assertEqual(tuple(created), evidence.DATABASES[1:])
+        self.assertIn('createdb --username postgres "$database"', create["run"])
         capture = next(step for step in self.steps if "pg_dump" in step.get("run", ""))
-        for name, process in processes.items():
+        captured = capture["run"].split("for database in ", 1)[1].split(";", 1)[0].split()
+        self.assertEqual(tuple(captured), evidence.DATABASES)
+        validate = next(step for step in self.steps if "validate-test-results.py" in step.get("run", ""))
+        for name in processes:
             self.assertIn(f"--require-trx-prefix meridian-integrations-{name}", validate["run"])
-            self.assertIn(process["database"], capture["run"].split("for database in ", 1)[1].split(";", 1)[0].split())
         # Each database's evidence is required by the receipt, never optional.
-        self.assertEqual(len(evidence.SCHEMA_FILES), 6)
-        self.assertIn("meridian_tax_lot-database-schema.sql", evidence.SCHEMA_FILES)
+        self.assertEqual(len(evidence.SCHEMA_FILES), 3 * len(evidence.DATABASES))
+        for database in evidence.DATABASES[1:]:
+            self.assertIn(f"{database}-database-schema.sql", evidence.SCHEMA_FILES)
+
+        runner = load_script("run-service-backed-integrations.py")
+        planned = runner.lanes(runner.declared_processes(evidence.SUITES, evidence.PRIMARY_DATABASE))
+        # One lane per database; a lane's processes run in declaration order, one at a time.
+        self.assertEqual([[process["name"] for process in lane] for lane in planned], [
+            ["meridian-integrations-tax-lot-journal"],
+            ["meridian-integrations-remainder"],
+            ["direct-lending-integrations", "demo-integrations", "rehearsal-integrations"],
+        ])
+        for lane in planned:
+            self.assertEqual(len({process["database"] for process in lane}), 1)
 
     def test_runner_isolates_each_process_database_output_and_filter(self):
-        runner = load_script("run-meridian-integrations.py")
-        contract = runner.load_contract()
+        runner = load_script("run-service-backed-integrations.py")
+        evidence = runner.load_contract()
         environment = {
             "MERIDIAN_LEDGER_CONNECTION_STRING": "Host=localhost;Port=5432;Database=meridian;Username=postgres;Password=x",
             "MERIDIAN_REPORTING_CONNECTION_STRING": "Host=localhost;Database=meridian",
@@ -204,30 +250,54 @@ class ServiceBackedIntegrationsWorkflowTests(unittest.TestCase):
         primary = runner.process_environment(environment, "meridian", "/other")
         self.assertEqual(primary["MERIDIAN_LEDGER_CONNECTION_STRING"], environment["MERIDIAN_LEDGER_CONNECTION_STRING"])
         self.assertEqual(primary["TMPDIR"], "/other")
+        companion = runner.process_environment(environment, "meridian_companion", "/companion")
+        self.assertEqual(companion["MERIDIAN_REPORTING_CONNECTION_STRING"], "Host=localhost;Database=meridian_companion")
         # A process that could not be isolated must not run against the shared database.
         for broken in ({}, {"MERIDIAN_LEDGER_CONNECTION_STRING": "Host=localhost;Database=other"},
                        {"MERIDIAN_LEDGER_CONNECTION_STRING": "Database=meridian;Database=meridian"}):
             with self.subTest(broken=broken), self.assertRaises(ValueError):
                 runner.process_environment(broken, "meridian_tax_lot", "/private")
 
+        processes = {process["name"]: process
+                     for process in runner.declared_processes(evidence.SUITES, evidence.PRIMARY_DATABASE)}
+        results = Path("artifacts/test-results/production-certification")
         commands = {
-            name: runner.build_command(contract, name, configuration="Release", results_dir=Path("results"),
+            name: runner.build_command(process, configuration="Release", results_dir=results,
                                        settings="tests/coverlet.runsettings",
-                                       output=Path("/copy") if name == "tax-lot-journal" else None)
-            for name in contract["processes"]
+                                       output=Path("/copy") if process["isolated"] else None)
+            for name, process in processes.items()
         }
         for name, command in commands.items():
-            self.assertEqual(command[:3], ["dotnet", "test", "tests/Meridian.Tests/Meridian.Tests.csproj"])
+            process = processes[name]
+            suite = evidence.SUITES[process["suite"]]
+            self.assertEqual(command[:3], ["dotnet", "test", suite["project"]])
             for flag in ("--no-build", "--no-restore"):
                 self.assertIn(flag, command)
+            self.assertEqual(command[command.index("-c") + 1], "Release")
             self.assertEqual(command[command.index("--collect") + 1], "XPlat Code Coverage")
             self.assertEqual(command[command.index("--settings") + 1], "tests/coverlet.runsettings")
-            self.assertEqual(command[command.index("--logger") + 1], f"trx;LogFilePrefix=meridian-integrations-{name}")
-            self.assertEqual(command[command.index("--filter") + 1],
-                             f"(Category=Integration&Category!=LiveProvider)&({contract['processes'][name]['filter']})")
-        # Coverage instruments assemblies in place: the processes must not share an output.
-        self.assertEqual(commands["tax-lot-journal"][-2:], ["--output", "/copy"])
-        self.assertNotIn("--output", commands["remainder"])
+            self.assertEqual(command[command.index("--results-directory") + 1], str(results / process["suite"]))
+            self.assertEqual(command[command.index("--logger") + 1], f"trx;LogFilePrefix={name}")
+        meridian = evidence.SUITES["meridian-integrations"]
+        for name, process in meridian["processes"].items():
+            command = commands[f"meridian-integrations-{name}"]
+            self.assertEqual(command[command.index("--filter") + 1], f"({meridian['filter']})&({process['filter']})")
+        # The companion suites keep the filters they ran with as separate workflow steps.
+        filters = {name: command[command.index("--filter") + 1] for name, command in commands.items()}
+        self.assertEqual(filters["direct-lending-integrations"], "Category=Integration")
+        self.assertEqual(filters["demo-integrations"], "Category=Integration&Category!=LiveProvider")
+        self.assertEqual(filters["rehearsal-integrations"], "Category=Integration")
+        # Coverage instruments assemblies in place: concurrent processes must not share an output.
+        self.assertEqual(commands["meridian-integrations-tax-lot-journal"][-2:], ["--output", "/copy"])
+        for name in commands.keys() - {"meridian-integrations-tax-lot-journal"}:
+            self.assertNotIn("--output", commands[name])
+        with self.assertRaisesRegex(ValueError, "share one built output"):
+            runner.declared_processes({
+                "a": {"project": "p.csproj", "filter": "x", "database": "one"},
+                "b": {"project": "p.csproj", "filter": "y", "database": "two"},
+            }, "meridian")
+        with self.assertRaisesRegex(ValueError, "declares no database"):
+            runner.declared_processes({"a": {"project": "p.csproj", "filter": "x"}}, "meridian")
 
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temporary:
             built = Path(temporary) / "bin" / "Release" / "net10.0"
@@ -238,26 +308,18 @@ class ServiceBackedIntegrationsWorkflowTests(unittest.TestCase):
             copy = runner.isolated_output(built, "tax-lot-journal")
             self.assertEqual(copy, built.with_name("net10.0-tax-lot-journal"))
             self.assertEqual((copy / "Meridian.Tests.dll").read_text(), "assembly")
-
-    def test_moved_demo_cases_keep_service_backed_coverage_and_distinct_evidence(self):
-        demo = next(step for step in self.steps if step.get("id") == "test-demo")
-        self.assertIn('--filter "Category=Integration&Category!=LiveProvider"', demo["run"])
-        self.assertIn('--collect:"XPlat Code Coverage"', demo["run"])
-        self.assertIn("--settings tests/coverlet.runsettings", demo["run"])
-        self.assertIn("--results-directory artifacts/test-results/production-certification/demo-integrations",
-                      demo["run"])
-        self.assertIn('--logger "trx;LogFilePrefix=demo-integrations"', demo["run"])
-        self.assertIn("--no-restore", demo["run"])
+        self.assertEqual(runner.built_output("tests/Meridian.Tests/Meridian.Tests.csproj", "Release"),
+                         ROOT / "tests/Meridian.Tests/bin/Release/net10.0")
 
     def test_rehearsal_bundles_are_written_inside_the_bound_evidence_directory(self):
-        rehearsal = next(step for step in self.steps if step.get("id") == "test-rehearsal")
-        results = "artifacts/test-results/production-certification/rehearsal-integrations"
-        self.assertIn('--filter "Category=Integration"', rehearsal["run"])
-        self.assertIn('--collect:"XPlat Code Coverage"', rehearsal["run"])
-        self.assertIn(f"--results-directory {results} ", rehearsal["run"])
-        self.assertIn('--logger "trx;LogFilePrefix=rehearsal-integrations"', rehearsal["run"])
-        self.assertIn("--no-restore", rehearsal["run"])
-        self.assertEqual(rehearsal["env"], {"MERIDIAN_REHEARSAL_OUTPUT": f"{results}/acceptance-rehearsal"})
+        runner = load_script("run-service-backed-integrations.py")
+        evidence = runner.load_contract()
+        rehearsal = next(process for process in runner.declared_processes(evidence.SUITES, evidence.PRIMARY_DATABASE)
+                         if process["name"] == "rehearsal-integrations")
+        results = Path("artifacts/test-results/production-certification")
+        self.assertEqual(runner.suite_environment(rehearsal, results), {
+            "MERIDIAN_REHEARSAL_OUTPUT": "artifacts/test-results/production-certification/rehearsal-integrations/acceptance-rehearsal",
+        })
 
     def test_validation_and_evidence_run_even_after_test_failure(self):
         # The docs-only guard sits on each caller's action step; inside the action these steps

@@ -216,8 +216,10 @@ public static partial class WorkstationEndpoints
 
         try
         {
+            var scope = ResolveStrategyRunReadScope(context);
+            var authorizedAccount = await ResolveAuthorizedBrokerageAccountAsync(fundAccountId, context).ConfigureAwait(false);
             var runs = await readService
-                .GetRunsAsync(new StrategyRunHistoryQuery(Limit: 6), context.RequestAborted)
+                .GetRunsAsync(new StrategyRunHistoryQuery(Limit: 6), scope, context.RequestAborted)
                 .ConfigureAwait(false);
 
             var reviewRuns = runs
@@ -228,8 +230,9 @@ public static partial class WorkstationEndpoints
 
             foreach (var run in reviewRuns)
             {
+                var runAccount = run.FundAccountId == authorizedAccount ? authorizedAccount : null;
                 var packet = await reviewPacketService
-                    .GetAsync(run.RunId, fundAccountId, context.RequestAborted)
+                    .GetAsync(run.RunId, scope, runAccount, context.RequestAborted)
                     .ConfigureAwait(false);
                 if (packet is null)
                 {

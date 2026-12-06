@@ -131,7 +131,7 @@ public sealed record StatementAccountSnapshotPreviewDto(
     bool TradingBlocked = default,
     bool TransfersBlocked = default,
     bool AccountBlocked = default,
-    bool ShortingEnabled = default,
+    bool? ShortingEnabled = null,
     int? OptionsApprovedLevel = null,
     int? OptionsTradingLevel = null,
     IReadOnlyList<string> Restrictions = default!);
@@ -163,6 +163,14 @@ public sealed record StatementProfileSuggestionDto(
     string DisplayName,
     decimal Score);
 
+/// <summary>Identifies one statement in the exact uploaded delivery. Period and currency reflect source evidence.</summary>
+public sealed record StatementChoiceDto(
+    string Selector,
+    string? StatementId,
+    DateOnly? PeriodStart,
+    DateOnly? PeriodEnd,
+    string? Currency);
+
 public sealed record StatementImportPreviewDto(
     string ConnectorId,
     string ConnectorDisplayName,
@@ -178,6 +186,7 @@ public sealed record StatementImportPreviewDto(
     string Status,
     string NextAction = default!)
 {
+    public IReadOnlyList<StatementChoiceDto> StatementChoices { get; init; } = [];
     public IReadOnlyList<StatementAccountSnapshotPreviewDto>? AccountSnapshots { get; init; } = [];
     public IReadOnlyList<StatementActivitySubtypeSummaryDto>? ActivitySubtypeSummaries { get; init; } = [];
     public IReadOnlyList<StatementActivityCompletenessDto>? ActivityCompleteness { get; init; } = [];

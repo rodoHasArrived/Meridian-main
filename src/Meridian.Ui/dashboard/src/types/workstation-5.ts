@@ -445,9 +445,9 @@ export interface ParameterDiff {
 }
 
 export interface MetricsDiff {
-  netPnlDelta: number;
-  totalReturnDelta: number;
-  fillCountDelta: number;
+  netPnlDelta: number | null;
+  totalReturnDelta: number | null;
+  fillCountDelta: number | null;
   baseNetPnl: number | null;
   targetNetPnl: number | null;
   baseTotalReturn: number | null;
@@ -482,6 +482,8 @@ export interface RunDiff {
   targetEngine?: string | null;
   baseStrategyId?: string | null;
   targetStrategyId?: string | null;
+  baseStrategyArtifactId?: string | null;
+  targetStrategyArtifactId?: string | null;
   baseStrategyVersion?: string | null;
   targetStrategyVersion?: string | null;
   lineageRelation?: string;

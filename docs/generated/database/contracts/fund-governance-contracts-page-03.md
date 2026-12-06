@@ -2,11 +2,20 @@
 
 # `fund-governance-contracts` data objects - page 3 of 4
 
-Objects 161-240 of 246. References crossing pages remain available in the dependency manifest.
+Objects 161-240 of 247. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% fund-governance-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_FundStructure_IntercompanyAgreementQueryDto["IntercompanyAgreementQueryDto"] {
+        +IntercompanyAgreementTypeDto? AgreementType
+        +DateOnly? AsOf
+        +string? Cursor
+        +Guid? EntityId
+        +DateTimeOffset? KnownAtUtc
+        +int PageSize
+        +IntercompanyAgreementStatusDto? Status
+    }
     class Meridian_Contracts_FundStructure_IntercompanyAgreementReviewIntegrity["IntercompanyAgreementReviewIntegrity"] {
     }
     class Meridian_Contracts_FundStructure_IntercompanyAgreementReviewPayloadDto["IntercompanyAgreementReviewPayloadDto"] {
@@ -579,10 +588,8 @@ classDiagram
     }
     class Meridian_Contracts_FundStructure_TransferMatchStatusDto["TransferMatchStatusDto"] {
     }
-    class Meridian_Contracts_FundStructure_UpdateBankAccountDetailsRequest["UpdateBankAccountDetailsRequest"] {
-        +BankAccountDetailsDto Details
-        +string UpdatedBy
-    }
+    Meridian_Contracts_FundStructure_IntercompanyAgreementQueryDto --> Meridian_Contracts_FundStructure_IntercompanyAgreementStatusDto
+    Meridian_Contracts_FundStructure_IntercompanyAgreementQueryDto --> Meridian_Contracts_FundStructure_IntercompanyAgreementTypeDto
     Meridian_Contracts_FundStructure_IntercompanyAgreementRevisionDto --> Meridian_Contracts_FundStructure_IntercompanyExternalReviewAttestationDto
     Meridian_Contracts_FundStructure_IntercompanyAgreementTermsDto --> Meridian_Contracts_FundStructure_IntercompanyStructuredTermsDto
     Meridian_Contracts_FundStructure_IntercompanyFeeAccrualPreviewDto --> Meridian_Contracts_FundStructure_IntercompanyFeeAccrualSliceDto

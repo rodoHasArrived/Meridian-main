@@ -1,5 +1,7 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { Link, Route, Routes } from "react-router-dom";
+import { routeForOperatorWorkItem } from "@/app-shell.workflow-routing";
 import { StrategyScreen } from "@/screens/strategy-screen";
 import { buildPlotToolState } from "@/screens/strategy-screen.view-model";
 import * as api from "@/lib/api";
@@ -178,9 +180,94 @@ describe("StrategyScreen", () => {
     const dialog = screen.getByRole("dialog", { name: "Mean Reversion FX" });
     expect(dialog).toHaveAccessibleDescription("Mean Reversion FX is Running in PAPER mode.");
     expect(dialog).toHaveTextContent("Primary paper candidate.");
+    expect(await within(dialog).findByText("This packet has no recorded source states.")).toBeInTheDocument();
     expect(screen.getByLabelText("Selected strategy run evidence")).toBeInTheDocument();
     expect(screen.getAllByText("run-1").length).toBeGreaterThan(0);
     expect(screen.getByRole("button", { name: "Close Mean Reversion FX run detail" })).toBeInTheDocument();
+  });
+
+  it("distinguishes observed, empty and unavailable packet sources for the selected run", async () => {
+    vi.mocked(api.getRunReviewPacket).mockResolvedValue({
+      ...buildRunReviewPacket(),
+      evidenceSources: [
+        { source: "run", state: "observed", targetRoute: "/api/workstation/runs/run-1/review-packet" },
+        { source: "fills", state: "observed-empty", targetRoute: "/api/workstation/runs/run-1/fills" },
+        { source: "attribution", state: "unavailable", targetRoute: "/api/workstation/runs/run-1/attribution" },
+        { source: "continuity", state: "unavailable", targetRoute: "/api/workstation/runs/another-run/continuity" },
+        { source: "brokerageSync", state: "unavailable", targetRoute: null }
+      ]
+    });
+    const user = userEvent.setup();
+    renderWithRouter(<StrategyScreen data={twoRuns} />);
+    await user.click(screen.getAllByRole("button", { name: /open/i })[0]);
+    const sources = within(await screen.findByRole("region", { name: "Review packet sources" }));
+    expect(sources.getByRole("link", { name: "Inspect Run detail source" }).parentElement?.parentElement).toHaveTextContent("Observed");
+    expect(sources.getByRole("link", { name: "Inspect Fills source" })).toHaveAttribute("href", "/api/workstation/runs/run-1/fills");
+    expect(sources.getByText("Observed, no records")).toBeInTheDocument();
+    expect(sources.getByRole("link", { name: "Inspect Attribution source" }).parentElement?.parentElement).toHaveTextContent("Not available");
+    expect(sources.queryByRole("link", { name: /continuity|brokerage/i })).not.toBeInTheDocument();
+  });
+
+  it("follows an explicit brokerage evidence gap into the account-scoped run review", async () => {
+    const account = "10000000-0000-0000-0000-000000000001";
+    const sourceRoute = `/api/fund-accounts/${account}/brokerage-sync/status`;
+    const recoveryRoute = routeForOperatorWorkItem({
+      workItemId: "run-1:missing-brokerageSync", kind: "RunEvidenceGap", runId: "run-1", fundAccountId: account,
+      targetRoute: sourceRoute, label: "Brokerage sync unavailable", detail: "", tone: "Warning", createdAt: "", auditReference: null
+    });
+    const packet = buildRunReviewPacket();
+    vi.mocked(api.getRunReviewPacket).mockResolvedValue({ ...packet, run: { ...packet.run, summary: { ...packet.run.summary, fundAccountId: account } },
+      evidenceSources: [{ source: "brokerageSync", state: "unavailable", targetRoute: sourceRoute }] });
+    const user = userEvent.setup();
+    renderWithRouter(
+      <Routes>
+        <Route path="/inbox" element={<Link to={recoveryRoute}>Investigate brokerage sync</Link>} />
+        <Route path="/strategy/promotions" element={<StrategyScreen data={twoRuns} />} />
+      </Routes>, { initialEntries: ["/inbox"] });
+    await user.click(screen.getByRole("link", { name: "Investigate brokerage sync" }));
+    expect(await screen.findByRole("link", { name: "Inspect Account brokerage sync source" })).toHaveAttribute("href", sourceRoute);
+    expect(api.getRunReviewPacket).toHaveBeenCalledExactlyOnceWith("run-1", account);
+  });
+
+  it("keeps an ordinary run link run-only even in a scoped account workspace", async () => {
+    const account = "10000000-0000-0000-0000-000000000001";
+    renderWithRouter(<StrategyScreen data={twoRuns} fundAccountId={account} />, {
+      initialEntries: [`/strategy/promotions?runId=run-1&fundAccountId=${account}&recordScope=1`]
+    });
+    await screen.findByRole("region", { name: "Review packet sources" });
+    expect(api.getRunReviewPacket).toHaveBeenCalledExactlyOnceWith("run-1");
+  });
+
+  it("keeps fill detail unavailable when only an aggregate count was retained", async () => {
+    const packet = buildRunReviewPacket();
+    const accountId = "10000000-0000-0000-0000-000000000001";
+    const accountStatusPath = `/api/fund-accounts/${accountId}/brokerage-sync/status`;
+    vi.mocked(api.getRunReviewPacket).mockResolvedValue({
+      ...packet, run: { ...packet.run, summary: { ...packet.run.summary, fundAccountId: accountId } },
+      fills: { runId: "run-1", mode: "Paper", totalFills: 12, retainedFillCount: 12, fills: [], totalCommissions: 2, fillRowsRetained: false },
+      brokerageSync: null,
+      evidenceSources: [
+        { source: "fills", state: "unavailable", targetRoute: "/api/workstation/runs/run-1/fills" },
+        { source: "brokerageSync", state: "unavailable", targetRoute: accountStatusPath }
+      ]
+    });
+    const user = userEvent.setup();
+    renderWithRouter(<StrategyScreen data={twoRuns} />);
+    await user.click(screen.getAllByRole("button", { name: /open/i })[0]);
+    const sources = within(await screen.findByRole("region", { name: "Review packet sources" }));
+    expect(sources.getByRole("link", { name: "Inspect Fills source" }).parentElement?.parentElement).toHaveTextContent("Not available");
+    expect(sources.queryByText("Observed, no records")).not.toBeInTheDocument();
+    expect(sources.getByRole("link", { name: "Inspect Account brokerage sync source" })).toHaveAttribute("href", accountStatusPath);
+  });
+
+  it("discards source observations returned for a different run", async () => {
+    const packet = buildRunReviewPacket();
+    vi.mocked(api.getRunReviewPacket).mockResolvedValue({ ...packet, runId: "another-run" });
+    const user = userEvent.setup();
+    renderWithRouter(<StrategyScreen data={twoRuns} />);
+    await user.click(screen.getAllByRole("button", { name: /open/i })[0]);
+    await waitFor(() => expect(api.getRunReviewPacket).toHaveBeenCalledWith("run-1"));
+    expect(screen.queryByRole("region", { name: "Review packet sources" })).not.toBeInTheDocument();
   });
 
   it("shows required operator acceptance criteria without implying recorded approval", async () => {
@@ -723,8 +810,8 @@ describe("StrategyScreen", () => {
     expect(screen.getByRole("region", { name: "Strategy run diff for Mean Reversion FX and Index Momentum" }))
       .toBeInTheDocument();
     expect(screen.getByLabelText("Run diff metric summary")).toBeInTheDocument();
-    expect(screen.getByRole("group", { name: /Net P&L delta \+\$1,200/ })).toBeInTheDocument();
-    expect(screen.getByRole("group", { name: /Final equity delta \+\$2,500/ })).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: /Net P&L delta \+1,200/ })).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: /Final equity delta \+2,500/ })).toBeInTheDocument();
     expect(screen.getByLabelText("Run diff artifact completeness")).toHaveTextContent(
       "Target Paper / BrokerPaper: Ready 3/5"
     );
@@ -772,13 +859,13 @@ describe("StrategyScreen", () => {
       modifiedPositions: [],
       parameterChanges: [{ key: "lookback", baseValue: null, targetValue: null }],
       metrics: {
-        netPnlDelta: 0,
+        netPnlDelta: null,
         totalReturnDelta: 0,
-        fillCountDelta: 0,
+        fillCountDelta: null,
         baseNetPnl: null,
         targetNetPnl: null,
-        baseTotalReturn: null,
-        targetTotalReturn: null
+        baseTotalReturn: 0,
+        targetTotalReturn: 0
       }
     };
     vi.spyOn(api, "diffRuns").mockResolvedValue(diff);
@@ -792,8 +879,12 @@ describe("StrategyScreen", () => {
     await user.click(screen.getByRole("button", { name: /diff 2 runs/i }));
 
     await waitFor(() => {
-      expect(screen.getAllByText("No position changes returned for this diff.").length).toBeGreaterThan(0);
+      expect(screen.getByText("Position comparison unavailable. Both runs need a retained portfolio snapshot.")).toBeInTheDocument();
+      expect(screen.queryByRole("table", { name: "Position diff rows" })).not.toBeInTheDocument();
     });
+    expect(screen.getByRole("group", { name: /^Net P&L delta Not available/ })).toHaveTextContent("Not available");
+    expect(screen.getByRole("group", { name: /^Return delta .*0.00%/ })).toHaveTextContent("0.00%");
+    expect(screen.getByRole("group", { name: /^Fill count delta Not available/ })).toHaveTextContent("Not available");
     expect(screen.getByRole("row", { name: "Inspect lookback parameter diff" }))
       .toHaveTextContent(/lookback\s*Not available\s*Not available/);
   });
