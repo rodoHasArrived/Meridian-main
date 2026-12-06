@@ -874,14 +874,10 @@
 
                         <StackPanel Margin="0,0,0,12">
                             <TextBlock Text="App Theme" Style="{StaticResource FormLabelStyle}" Margin="0,0,0,4" />
-                            <ComboBox x:Name="ThemeCombo"
-                                      Style="{StaticResource FormComboBoxStyle}"
-                                      SelectedIndex="{Binding ThemeIndex, Mode=TwoWay}"
-                                      SelectionChanged="ThemeCombo_SelectionChanged">
-                                <ComboBoxItem Content="Use system setting" Tag="Default" IsSelected="True" />
-                                <ComboBoxItem Content="Light" Tag="Light" />
-                                <ComboBoxItem Content="Dark" Tag="Dark" />
-                            </ComboBox>
+                            <!-- The desktop ships one light palette, so no theme choice is offered. -->
+                            <TextBlock Text="Light. The desktop workstation has one theme."
+                                       Foreground="{StaticResource ConsoleTextSecondaryBrush}"
+                                       TextWrapping="Wrap" />
                         </StackPanel>
 
                         <StackPanel Margin="0,0,0,12">
