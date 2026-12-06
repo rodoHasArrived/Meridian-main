@@ -1,11 +1,11 @@
 {
   "total_files": 1068,
-  "orphaned_count": 384,
+  "orphaned_count": 383,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 298,
   "health_score": 82,
-  "signal_digest": "sha256:ace0f24d37a387873bf160b4d9ad73746aa6e20c6f289245f58d09c03d5fccf3",
+  "signal_digest": "sha256:bdae6d4fa44aec417846e20083f71215276f050647c1ebccd7b0d810128b1d8e",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -352,7 +352,6 @@
     "docs/generated/project-dependencies.md",
     "docs/generated/provider-registry.md",
     "docs/product/adversarial-program-review-2026-08-25.md",
-    "docs/product/financial-connectivity-review-2026-12-05.md",
     "docs/roadmap/generated-doc-policy.md",
     "docs/roadmap/roadmap-governance.md",
     "docs/roadmap/roadmap-item-template.md",
@@ -3827,6 +3826,13 @@
       "stale": false
     },
     {
+      "path": "docs/product/lot-direction-product-review-2026-12-06.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/product/meridian-design-document.md",
       "has_heading": true,
       "todo_count": 8,
@@ -3961,13 +3967,6 @@
     },
     {
       "path": "docs/product/strategy-oms-governance-brainstorm-2026-12-03.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
-      "path": "docs/product/strategy-oms-governance-review-2026-12-06.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",

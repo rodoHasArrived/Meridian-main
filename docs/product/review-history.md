@@ -33,6 +33,7 @@ and "remains" describe those dated reviews and their named addenda. Follow the o
 for commit anchors, qualifications, and later addenda; recheck current source before turning a
 finding into implementation work.
 
+- [Lot Direction and Product Development Review (2026-12-06)](lot-direction-product-review-2026-12-06.md) traces financial workflows and compares seven development priorities. Its selected increment separates personal long and short lot estimates.
 - [Recurring Opportunity Review (2026-12-03)](recurring-opportunity-review-2026-12-03.md) —
   novelty-checked review against the prior 30–90 days of reviews, weighted toward quiet projects
   (Risk, Audit, Workflow, Mcp, DataIntegration, archive integrity). Recommends one shared

@@ -154,8 +154,12 @@ valuation approval or posting authority.
 Sections load and retry independently, distinguishing empty, unavailable, and HTTP-404 states.
 Corporate actions group remaining dates separately from retained lifecycle state; past payment
 dates never imply payment/posting. Reference field inspectors compare loaded source, operator
-override, and effective panel value with override-set attribution. Local lots remain browser-only;
-manual-price P/L is an estimate, separate from retained positions and ledger amounts.
+override, and effective panel value with override-set attribution. The local lot worksheet under Holdings and the Security Master detail panel reads the same
+browser records per security. Long lots show entry cost including fees. Short lots show gross entry
+proceeds less fees. Unit amounts divide each side by its own absolute quantity. Filter the table
+by side to inspect contributing entries. Net units can be zero while both sides have open entries.
+A manually entered unit price supplies each side's estimated P/L. Missing marks remain unavailable.
+These local entries have no account or book scope, matching, borrowing cost, or ledger posting.
 
 Focused tests: `asset-detail-screen`, `asset-detail-events`, `asset-financial-summary`,
 `asset-passport-summary`, `asset-switcher`, `asset-market-valuation`, `security-instrument-terms`,
