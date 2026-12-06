@@ -65,8 +65,8 @@ extend `LiveStrategyBase`. The trading universe comes from the run parameters `s
   launch defers and the run stays retained.
 - All orders go through `IOrderManager.PlaceOrderAsync`, so the OMS placement gate, live-order
   readiness gate, operator controls (circuit breaker), Security Master gate, and risk validator
-  all apply to engine-originated orders. In live mode the resolvable `IOrderGateway` remains the
-  OMS-governed read-only view.
+  all apply to engine-originated orders. The resolvable `IOrderGateway` is a read-only
+  view in both modes: the contract has no submit or cancel member.
 - Bracket orders and attached take-profit/stop-loss exits fail closed
   (`NotSupportedException`) instead of being silently dropped.
 - Host shutdown stops sessions but leaves run entries open; `LiveTradingEngineHostedService`
