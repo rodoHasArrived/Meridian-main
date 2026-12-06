@@ -2158,6 +2158,30 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Api.Quality.AnalyticsGapRepairScope"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Api.Quality.AnalyticsGapRow"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Api.Quality.AnalyticsGapSymbolSummary"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Api.Quality.AnalyticsGapsResponse"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Api.Quality.QualityAnomalyAcknowledgeRequest"
     },
     {
@@ -7972,12 +7996,6 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.FundStructure.BankFeedDeliveryReceiptDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.FundStructure.BankStatementBatchDto"
     },
     {
@@ -13606,12 +13624,6 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Plaid.PlaidRemovedTransactionDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Plaid.PlaidSyncRequest"
     },
     {
@@ -13625,12 +13637,6 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Plaid.PlaidTransactionDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Plaid.PlaidTransactionSyncWindow"
     },
     {
       "kind": "contract-set-member",
@@ -27328,12 +27334,6 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:fund-governance-contracts",
-      "target": "contract:Meridian.Contracts.FundStructure.BankFeedDeliveryReceiptDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:fund-governance-contracts",
       "target": "contract:Meridian.Contracts.FundStructure.BankStatementBatchDto"
     },
     {
@@ -38565,6 +38565,18 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Api.Quality.AnalyticsGapsResponse",
+      "target": "contract:Meridian.Contracts.Api.Quality.AnalyticsGapRow"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Api.Quality.AnalyticsGapsResponse",
+      "target": "contract:Meridian.Contracts.Api.Quality.AnalyticsGapSymbolSummary"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Api.Quality.QualityAnomalyStatisticsResponse",
       "target": "contract:Meridian.Contracts.Api.Quality.QualityCountBySymbolResponse"
     },
@@ -43919,18 +43931,6 @@
       "label": "",
       "source": "contract:Meridian.Contracts.FundStructure.BankAccountDetailsEnvelopeDto",
       "target": "contract:Meridian.Contracts.FundStructure.BankAccountDetailsDto"
-    },
-    {
-      "kind": "contract-reference",
-      "label": "",
-      "source": "contract:Meridian.Contracts.FundStructure.BankFeedDeliveryReceiptDto",
-      "target": "contract:Meridian.Contracts.FundStructure.BankStatementLineDto"
-    },
-    {
-      "kind": "contract-reference",
-      "label": "",
-      "source": "contract:Meridian.Contracts.FundStructure.BankStatementBatchDto",
-      "target": "contract:Meridian.Contracts.FundStructure.BankFeedDeliveryReceiptDto"
     },
     {
       "kind": "contract-reference",
@@ -50777,18 +50777,6 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Plaid.PlaidPublicTokenExchangeResult",
       "target": "contract:Meridian.Contracts.Plaid.PlaidItemDto"
-    },
-    {
-      "kind": "contract-reference",
-      "label": "",
-      "source": "contract:Meridian.Contracts.Plaid.PlaidTransactionSyncWindow",
-      "target": "contract:Meridian.Contracts.Plaid.PlaidTransactionsSyncResult"
-    },
-    {
-      "kind": "contract-reference",
-      "label": "",
-      "source": "contract:Meridian.Contracts.Plaid.PlaidTransactionsSyncResult",
-      "target": "contract:Meridian.Contracts.Plaid.PlaidRemovedTransactionDto"
     },
     {
       "kind": "contract-reference",
@@ -74954,7 +74942,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "b641411bfbbb372c00b98833ab0a9d7bf8f3b0e204bb1765af7fd57dee71d696",
+  "fingerprint": "0f36219a35bd032000ec83c2ce32a1a67cc7a5639185c9c049f1a05262dac63a",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -77160,6 +77148,30 @@
       "id": "contract:Meridian.Contracts.Api.ProviderTypeKind",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Api.ProviderTypeKind"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.Api.Quality.AnalyticsGapRepairScope",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Api.Quality.AnalyticsGapRepairScope"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Api.Quality.AnalyticsGapRow",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Api.Quality.AnalyticsGapRow"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Api.Quality.AnalyticsGapSymbolSummary",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Api.Quality.AnalyticsGapSymbolSummary"
+    },
+    {
+      "classification": "response",
+      "id": "contract:Meridian.Contracts.Api.Quality.AnalyticsGapsResponse",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Api.Quality.AnalyticsGapsResponse"
     },
     {
       "classification": "request",
@@ -82977,12 +82989,6 @@
     },
     {
       "classification": "dto",
-      "id": "contract:Meridian.Contracts.FundStructure.BankFeedDeliveryReceiptDto",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.FundStructure.BankFeedDeliveryReceiptDto"
-    },
-    {
-      "classification": "dto",
       "id": "contract:Meridian.Contracts.FundStructure.BankStatementBatchDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.FundStructure.BankStatementBatchDto"
@@ -88610,12 +88616,6 @@
       "label": "Meridian.Contracts.Plaid.PlaidPublicTokenExchangeResult"
     },
     {
-      "classification": "dto",
-      "id": "contract:Meridian.Contracts.Plaid.PlaidRemovedTransactionDto",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Plaid.PlaidRemovedTransactionDto"
-    },
-    {
       "classification": "request",
       "id": "contract:Meridian.Contracts.Plaid.PlaidSyncRequest",
       "kind": "contract-type",
@@ -88632,12 +88632,6 @@
       "id": "contract:Meridian.Contracts.Plaid.PlaidTransactionDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Plaid.PlaidTransactionDto"
-    },
-    {
-      "classification": "record",
-      "id": "contract:Meridian.Contracts.Plaid.PlaidTransactionSyncWindow",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Plaid.PlaidTransactionSyncWindow"
     },
     {
       "classification": "result",
@@ -110269,11 +110263,11 @@
     }
   ],
   "summary": {
-    "contract_references": 4568,
+    "contract_references": 4566,
     "contract_set_memberships": 6077,
-    "edges": 12452,
+    "edges": 12450,
     "foreign_keys": 225,
     "logical_references": 6,
-    "nodes": 6142
+    "nodes": 6143
   }
 }

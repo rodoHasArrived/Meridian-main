@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { StrategyBuilderResearchRun } from "@/types";
 import {
+  buildNeighbourRows,
+  describeSelection,
+  describeStability,
+  parsePriorTrials,
   buildCostChart,
   buildCostRows,
   buildSweepGrid,
@@ -227,5 +231,63 @@ describe("study results", () => {
     });
     expect(buildCostChart(withoutRules)).toMatchObject({ seriesLabel: "Net P&L", points: [10, 5] });
     expect(buildCostChart(withRules.slice(0, 1))).toBeNull();
+  });
+});
+
+describe("selection evidence", () => {
+  const selected = { observations: 261, sharpePerPeriod: 0.09, annualizedSharpe: 1.454, skewness: 0, kurtosis: 3, probabilisticSharpe: 0.926 };
+
+  it("reads the earlier-runs field: blank is none, anything but a whole number in range is refused", () => {
+    expect(parsePriorTrials("  ")).toEqual({ value: 0, error: null });
+    expect(parsePriorTrials("40")).toEqual({ value: 40, error: null });
+    for (const text of ["-1", "4.5", "1e3", "1000001", "many"]) expect(parsePriorTrials(text).error).toMatch(/whole number/);
+    expect(planSweep(planParameterRanges({ parameters: { window: 20 } } as never, { window: draft({ values: "10, 20" }) }), "bad").blocker)
+      .toBe("Fix the number of earlier runs.");
+  });
+
+  it("warns when luck alone would explain the best run, and not when it clears the customary level", () => {
+    const base = { status: "Computed" as const, trials: 12, priorTrials: 0, selected, expectedMaximumAnnualizedSharpe: 1.1 };
+    const weak = describeSelection({ ...base, deflatedSharpe: 0.94 })!;
+    expect(weak.tone).toBe("warning");
+    expect(weak.headline).toContain("best of 12 runs with no edge");
+    expect(weak.tiles.find((tile) => tile.id === "deflated")).toMatchObject({ value: "94.0%", tone: "warning" });
+
+    const strong = describeSelection({ ...base, deflatedSharpe: 0.95 })!;
+    expect(strong.tone).toBe("success");
+    expect(strong.headline).toContain("not a forecast");
+  });
+
+  it("says why there is no allowance instead of showing a zero", () => {
+    const missing = describeSelection({ status: "NotComputable", trials: 3, priorTrials: 0, reason: "The best run has 12 weekday returns; at least 30 are needed." })!;
+    expect(missing.headline).toBe("No allowance for the number of runs could be worked out. The best run has 12 weekday returns; at least 30 are needed.");
+    expect(missing.tiles.map((tile) => tile.id)).toEqual(["trials"]);
+
+    const single = describeSelection({ status: "SingleTrial", trials: 1, priorTrials: 0, selected })!;
+    expect(single.headline).toContain("Only one run");
+    expect(single.tiles.some((tile) => tile.id === "deflated")).toBe(false);
+    expect(describeSelection(null)).toBeNull();
+  });
+
+  it("lists the best run's neighbours with their share of its objective", () => {
+    const response = {
+      runs: [run({ window: 10 }, 40), run({ window: 20 }, 100), run({ window: 30 }, null)],
+      bestRun: 1,
+      stability: {
+        neighbours: [{ parameter: "window", value: 10, run: 0, objective: 40 }, { parameter: "window", value: 30, run: 2, objective: null }],
+        worstNeighbourObjective: 40, worstRetention: 0.4, unscoredNeighbours: 1
+      }
+    };
+    expect(buildNeighbourRows(response)).toEqual([
+      { id: "neighbour-0", parameter: "window", value: 10, position: 1, objective: 40, retention: 0.4 },
+      { id: "neighbour-1", parameter: "window", value: 30, position: 3, objective: null, retention: null }
+    ]);
+    expect(describeStability(response.stability)).toBe(
+      "One step away from the best values, the weakest neighbour keeps 40% of the best objective. 1 neighbouring run produced no figure and is not compared."
+    );
+    expect(describeStability({ neighbours: response.stability.neighbours, worstNeighbourObjective: -5, worstRetention: -0.05, unscoredNeighbours: 0 }))
+      .toContain("falls to zero or below");
+    expect(describeStability({ neighbours: response.stability.neighbours, worstNeighbourObjective: -9, worstRetention: null, unscoredNeighbours: 0 }))
+      .toContain("not positive");
+    expect(describeStability(null)).toBeNull();
   });
 });

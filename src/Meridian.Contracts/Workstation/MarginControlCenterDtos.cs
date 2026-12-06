@@ -49,10 +49,11 @@ public sealed record MarginPositionContributionDto(
 public sealed record MarginControlPrimeSummaryDto(
     string ProviderId = default!,
     int AccountCount = default,
-    decimal TotalEquity = default,
+    decimal? TotalEquity = null,
     decimal? ProviderMaintenanceMargin = null,
     decimal? ProviderExcessLiquidity = null,
-    int CriticalAccountCount = default);
+    int CriticalAccountCount = default,
+    string? Currency = null);
 
 public sealed record MarginControlAlertDto(
     string Severity = default!,

@@ -285,6 +285,56 @@ describe("Strategy Builder studies: parameter sweep", () => {
     expect(runStrategyBuilderSweep).not.toHaveBeenCalled();
   });
 
+  it("sends the earlier runs the researcher declares and shows how far the search could explain the best run", async () => {
+    const user = userEvent.setup();
+    vi.mocked(runStrategyBuilderSweep).mockResolvedValue({
+      ...sweepResponse,
+      selection: {
+        status: "Computed", trials: 5, priorTrials: 40, selectedRun: 1,
+        selected: { observations: 261, sharpePerPeriod: 0.09, annualizedSharpe: 1.454, skewness: -0.2, kurtosis: 3.4, probabilisticSharpe: 0.926 },
+        sharpeVarianceAcrossTrials: 0.002, expectedMaximumSharpe: 0.1, expectedMaximumAnnualizedSharpe: 1.616, deflatedSharpe: 0.437,
+        method: ["Sharpe ratios here are measured on returns between weekday closes."]
+      },
+      stability: {
+        neighbours: [
+          { parameter: "threshold", value: 1, run: 0, objective: 1500 },
+          { parameter: "threshold", value: 2, run: 2, objective: 800 },
+          { parameter: "window", value: 20, run: 4, objective: null }
+        ],
+        worstNeighbourObjective: 800, worstRetention: 0.1905, unscoredNeighbours: 1
+      }
+    });
+    await openStudies(user);
+    await varyWindowAndThreshold(user);
+    const run = studies().getByRole("button", { name: /Run parameter sweep/ });
+
+    const earlier = studies().getByLabelText("Runs already tried on this data (optional)");
+    await user.type(earlier, "4.5");
+    expect(run).toBeDisabled();
+    expect(studies().getByText("Enter a whole number from 0 to 1,000,000, or leave it blank.")).toBeInTheDocument();
+    await user.clear(earlier);
+    await user.type(earlier, "40");
+    await waitFor(() => expect(run).toBeEnabled());
+    await user.click(run);
+
+    await waitFor(() => expect(runStrategyBuilderSweep).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(runStrategyBuilderSweep).mock.calls[0][0]).toMatchObject({ priorTrials: 40 });
+
+    const selection = within(await screen.findByTestId("strategy-builder-sweep-selection"));
+    expect(selection.getByText("The search may explain the result")).toBeInTheDocument();
+    expect(selection.getByRole("group", { name: "Runs counted: 45 (5 here, 40 earlier)" })).toBeInTheDocument();
+    expect(selection.getByRole("group", { name: "Sharpe expected from luck alone: 1.62" })).toBeInTheDocument();
+    expect(selection.getByRole("group", { name: "Chance it is above that level: 43.7%" })).toBeInTheDocument();
+    expect(selection.getByRole("group", { name: "Chance it is above zero, taken alone: 92.6%" })).toBeInTheDocument();
+    expect(selection.getByText("Sharpe ratios here are measured on returns between weekday closes.")).toBeInTheDocument();
+    expect(selection.getByTestId("strategy-builder-sweep-stability")).toHaveTextContent(
+      "One step away from the best values, the weakest neighbour keeps 19% of the best objective. 1 neighbouring run produced no figure and is not compared."
+    );
+    const neighbours = selection.getByRole("table", { name: "Runs one step from the best" });
+    expect(within(neighbours).getAllByRole("row")).toHaveLength(4);
+    expect(within(neighbours).getByRole("row", { name: /threshold 2 3 \+800\.00 19\.0%/ })).toBeInTheDocument();
+  });
+
   it("reuses the backtest settings: marks what is wrong with them, and sends the dividend choice", async () => {
     const user = userEvent.setup();
     vi.mocked(runStrategyBuilderSweep).mockResolvedValue({ validation: runnable, objective: "RuleContribution", runs: [], bestRun: null });
