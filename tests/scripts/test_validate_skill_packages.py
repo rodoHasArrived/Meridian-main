@@ -13,7 +13,7 @@ ROOTS = (Path(".claude/skills"), Path(".agents/skills"))
 
 class PortablePackageCliTests(unittest.TestCase):
     def setUp(self):
-        temporary = tempfile.TemporaryDirectory()
+        temporary = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(temporary.cleanup)
         self.repo = Path(temporary.name)
         self.script = self.repo / SCRIPT
