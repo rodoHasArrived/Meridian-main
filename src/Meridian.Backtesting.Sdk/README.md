@@ -115,6 +115,10 @@ the latest close before that. Dividends received or forgone while a trade was op
 `TradeStatistics` summarises closed trades: win rate, average and median return on notional,
 holding period, and a split by exit reason.
 
+**Leg balancing.** A rule with `balanceLegs` places its buy orders only as its sells fill, and
+sizes them by what those fills raised, using the day's bar when it has arrived. A thin sell leg
+then limits the whole trade instead of the buy leg filling in full out of idle cash.
+
 **Data quality.** `DataQuality` reports, per instrument, the days with a bar, days whose price
 was carried forward, days too stale to use, zero-volume days, and the share of closes on a whole
 cent. A year in which under 40% of at least 40 closes are whole cents is flagged as probably
