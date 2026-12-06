@@ -1709,6 +1709,10 @@ public static partial class WorkstationServiceCollectionExtensions
             sp.GetRequiredService<Meridian.Backtesting.StrategyBuilder.StrategyBuilderDividendStore>()));
         services.TryAddSingleton(sp => new Meridian.Backtesting.StrategyBuilder.StrategyBuilderResearchService(
             sp.GetRequiredService<Meridian.Backtesting.StrategyBuilder.StrategyBuilderBacktestService>()));
+        services.TryAddSingleton(sp => new Meridian.Backtesting.StrategyBuilder.StrategyBuilderSavedScanStore(ResolveConfigDataRoot(sp)));
+        services.TryAddSingleton(sp => new Meridian.Backtesting.StrategyBuilder.StrategyBuilderScanService(
+            sp.GetRequiredService<Meridian.Backtesting.StrategyBuilder.StrategyBuilderBacktestService>(),
+            ResolveConfigDataRoot(sp)));
 
         services.TryAddSingleton<CoveredCallBacktestService>(sp => new CoveredCallBacktestService(
             engineFactory: sp.GetRequiredService<Func<BacktestRequest, BacktestEngine>>(),

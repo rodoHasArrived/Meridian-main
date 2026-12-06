@@ -208,11 +208,14 @@ public sealed class StrategyDefinitionStore
     /// Scope identifiers come from the authenticated session, but they are still hashed rather
     /// than used as path segments, so no identifier can address another scope's directory.
     /// </summary>
-    private string ScopeDirectory(string tenantId, string companyId)
+    private string ScopeDirectory(string tenantId, string companyId) =>
+        Path.Combine(_root, ScopeKey(tenantId, companyId));
+
+    /// <summary>Directory name that keeps one tenant and company's files apart from every other's.</summary>
+    internal static string ScopeKey(string tenantId, string companyId)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
         ArgumentException.ThrowIfNullOrWhiteSpace(companyId);
-        var hash = Sha256Digest.ComputeUtf8($"{tenantId.Length}:{tenantId}|{companyId.Length}:{companyId}");
-        return Path.Combine(_root, hash[..32]);
+        return Sha256Digest.ComputeUtf8($"{tenantId.Length}:{tenantId}|{companyId.Length}:{companyId}")[..32];
     }
 }

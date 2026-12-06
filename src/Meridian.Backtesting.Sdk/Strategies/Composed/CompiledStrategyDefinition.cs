@@ -257,7 +257,7 @@ internal sealed class CompiledStrategyDefinition
             {
                 rules.Add(new CompiledTradeRule(
                     rule.Name, entry!, [.. filters], notional!, [.. legs], [.. exits],
-                    rule.EntryOrderWorkingDays, rule.CooldownDays, rule.EntryOrder, rule.ExitOrder));
+                    rule.EntryOrderWorkingDays, rule.CooldownDays, rule.EntryOrder, rule.ExitOrder, rule.BalanceLegs));
             }
         }
 
@@ -415,7 +415,8 @@ internal sealed record CompiledTradeRule(
     int EntryOrderWorkingDays,
     int CooldownDays,
     OrderStyle EntryOrder,
-    OrderStyle ExitOrder);
+    OrderStyle ExitOrder,
+    bool BalanceLegs);
 
 internal sealed record CompiledRebalance(
     string Name,
