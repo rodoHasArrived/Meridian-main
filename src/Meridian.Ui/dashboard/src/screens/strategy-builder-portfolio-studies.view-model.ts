@@ -120,7 +120,8 @@ export interface PlannedSleeve {
   /** Null for the definition in the editor. */
   definitionId: string | null;
   label: string;
-  capital: number;
+  /** Null until a usable amount is entered; a missing amount is never treated as zero. */
+  capital: number | null;
 }
 
 export interface CombinationPlan {
@@ -163,7 +164,7 @@ export function planCombination(
   const sleeves: PlannedSleeve[] = [];
   const own = parseCapital(ownCapital);
   const ownCapitalError = own === null ? CAPITAL_ERROR : null;
-  sleeves.push({ definitionId: null, label: uniqueLabel(definition.name, "This definition", taken), capital: own ?? 0 });
+  sleeves.push({ definitionId: null, label: uniqueLabel(definition.name, "This definition", taken), capital: own });
 
   for (const draft of drafts) {
     const summary = saved?.find((item) => item.definitionId === draft.definitionId);
@@ -173,7 +174,7 @@ export function planCombination(
     sleeves.push({
       definitionId: summary?.definitionId ?? null,
       label: uniqueLabel(summary?.name ?? "", draft.definitionId || `Sleeve ${sleeves.length + 1}`, taken),
-      capital: capital ?? 0
+      capital
     });
   }
 
@@ -181,10 +182,13 @@ export function planCombination(
     : sleeves.length > MAX_SLEEVES ? `A combination takes at most ${MAX_SLEEVES} sleeves.`
     : ownCapitalError || Object.keys(errors).length > 0 ? "Fix the sleeves marked above."
     : null;
-  const total = sleeves.reduce((sum, sleeve) => sum + sleeve.capital, 0);
+  const amounts = sleeves.map((sleeve) => sleeve.capital).filter((capital): capital is number => capital !== null);
+  const total = amounts.reduce((sum, capital) => sum + capital, 0);
   return {
     blocker,
-    text: blocker ? null : `${sleeves.length} sleeves on ${formatDecimal(total, 2)} in total: ${sleeves.map((sleeve) => `${sleeve.label} ${share(sleeve.capital / total)}`).join(", ")}`,
+    text: blocker || amounts.length !== sleeves.length
+      ? null
+      : `${sleeves.length} sleeves on ${formatDecimal(total, 2)} in total: ${sleeves.map((sleeve, index) => `${sleeve.label} ${share(amounts[index]! / total)}`).join(", ")}`,
     errors,
     ownCapitalError,
     sleeves
@@ -206,6 +210,7 @@ export function buildCombinationRequest(
       const definition = sleeve.definitionId === null ? backtest.definition : definitions.get(sleeve.definitionId);
       // Running the editor's definition under another sleeve's name would be a wrong answer that looks right.
       if (!definition) throw new Error(`The saved definition for "${sleeve.label}" could not be read, so the combination was not sent.`);
+      if (sleeve.capital === null) throw new Error(`"${sleeve.label}" has no capital entered, so the combination was not sent.`);
       return { label: sleeve.label, backtest: { ...backtest, definition, initialCash: sleeve.capital } };
     })
   };
@@ -309,7 +314,11 @@ export function buildCombinationChart(response: Pick<StrategyBuilderCombinationR
     labels: equity.map((point) => point.date),
     series: [
       { label: "Combined", points: equity.map((point) => point.equity) },
-      ...labels.map((label, index) => ({ label, points: equity.map((point) => point.sleeves[index] ?? 0) }))
+      // A sleeve missing a day's value is left off the chart: its line is never drawn at zero.
+      ...labels.flatMap((label, index) => {
+        const points = equity.map((point) => point.sleeves[index]);
+        return points.every((value): value is number => typeof value === "number" && Number.isFinite(value)) ? [{ label, points }] : [];
+      })
     ],
     description: `Combined value from ${formatDecimal(first.equity, 2)} on ${first.date} to ${formatDecimal(last.equity, 2)} on ${last.date}, with each sleeve's value beneath it.`,
     accessibleData: {
