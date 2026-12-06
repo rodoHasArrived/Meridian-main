@@ -80,13 +80,16 @@ NuGet cache exact hits 7/7 (~1.24 GB, 21 s).
   ci.yml secret-scan; build/scripts/ci/scan-commit-secrets.py. Evidence: 10/10 nightly scans
   cancelled at 10 min, no SARIF; `-m` needs 37 min locally. Change: two passes (remerge for
   commits + 2-parent merges; `--min-parents=3 -m` for octopus), both always run, folded SARIF;
-  timeout 30 min for commit-scanner events only (10 kept for PR/push action). Expected: nightly
-  completes in ~11–13 min (estimate from local 10m16s + checkout). First raised 2026-12-06.
-  Status: draft PR #3957 (head d162943a); unresolved on main. Approvals: CI governance + security
+  timeout 60 min for commit-scanner events only (10 kept for PR/push action). Revised after Codex
+  review (owner chose option 1): third pass `--min-parents=2 --diff-merges=first-parent
+  --no-renames` closes a clean-rename-merge gap across path allowlists; it costs 17m40s / 9.3 GB /
+  1,400 findings locally. Expected: nightly completes in ~29–31 min (local 28m + checkout) vs -m
+  37 min. First raised 2026-12-06. Status: PR #3957 ready for review (head 3dd3948e); unresolved
+  on main. Approvals: CI governance + security
   owner review. Owner decision: the complete scan reports 79 historical findings (70 BLAKE3 test
   vectors added inside merge ea846ee8; 9 allowlist misses from remerge's `b/` path prefix on
   conflicted files) → nightly will finish red with evidence until triaged (.gitleaksignore
-  fingerprints or path allowlists). Measurement: 3 consecutive nightlies complete <30 min with
+  fingerprints or path allowlists). Measurement: 3 consecutive nightlies complete <60 min with
   uploaded commit-secret-scan artifact. Related: ci-health-014.
 - **cicd-optimization-003** — Investigate quality-gate runner-acquisition tail. meridian-ci.yml
   quality-gate. Evidence: PR p90 13.8 min, max 37.3 min between last lane end and gate start.
