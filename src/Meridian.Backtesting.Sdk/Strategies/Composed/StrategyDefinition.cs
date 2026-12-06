@@ -172,6 +172,13 @@ public sealed record TradeRule
     /// <summary>Trading days after closing a trade before the rule may open another.</summary>
     public int CooldownDays { get; set; }
 
+    /// <summary>
+    /// When true and the rule has sell legs, buy orders are placed only as the sells fill and
+    /// are sized by what those fills actually raised. A thin sell leg then limits the whole
+    /// trade, instead of the buy leg filling in full out of idle cash.
+    /// </summary>
+    public bool BalanceLegs { get; set; }
+
     /// <summary>How entry orders are priced.</summary>
     public OrderStyle EntryOrder { get; set; } = new();
 
