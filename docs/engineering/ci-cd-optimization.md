@@ -815,10 +815,14 @@ design-system templates and tests). Pass 1:
   makes Gitleaks' diff parser keep the `b/` prefix in the path, so anchored path allowlists do not
   match. Content is still scanned; the error can only add findings, not hide them.
 
-The nightly will therefore finish red with redacted SARIF evidence instead of being cancelled
-with none. Clearing it is a security-configuration decision for the owner, not made here: for
-example a `.gitleaksignore` listing exactly these historical fingerprints, or path allowlists for
-the test-vector file and tolerant of the `b/` prefix.
+**Owner decision (2026-12-06): cleared by exact fingerprint.** At the owner's request, every
+finding was verified as a non-credential and its exact `commit:path:rule:line` fingerprint was
+added to `.gitleaksignore` (1,409 fingerprints; 70 findings appear in both pass 1 and pass 3).
+The 1,120 BLAKE3 fingerprints were each checked against upstream `test_vectors/test_vectors.json`
+at BLAKE3 tag 1.8.2. The rest are SHA-256 file digests in evidence receipts, values
+`.gitleaks.toml` already allowlists but reported under the `b/` path, design-system key names,
+test placeholders, credential-attribute names and a code comment. No path allowlist was widened,
+so new commits that touch these files are still scanned.
 
 **Expected effect (estimate).** Nightly `Secret Scan` completes in roughly 29 to 31 minutes
 (10 min 12 s + 8 s + 17 min 40 s of scanning measured locally, plus about 1 minute of checkout),
