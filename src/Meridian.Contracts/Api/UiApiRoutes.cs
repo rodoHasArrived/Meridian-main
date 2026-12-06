@@ -1172,6 +1172,8 @@ public static class UiApiRoutes
     public const string WorkstationStrategyBuilderSweep = "/api/workstation/strategy/builder/sweep";
     public const string WorkstationStrategyBuilderWalkForward = "/api/workstation/strategy/builder/walk-forward";
     public const string WorkstationStrategyBuilderCostSensitivity = "/api/workstation/strategy/builder/cost-sensitivity";
+    public const string WorkstationStrategyBuilderPeriods = "/api/workstation/strategy/builder/periods";
+    public const string WorkstationStrategyBuilderCombination = "/api/workstation/strategy/builder/combination";
     public const string WorkstationStrategyBuilderScanUniverse = "/api/workstation/strategy/builder/scan/universe";
     public const string WorkstationStrategyBuilderScanSignals = "/api/workstation/strategy/builder/scan/signals";
     public const string WorkstationStrategyBuilderScanPairs = "/api/workstation/strategy/builder/scan/pairs";
