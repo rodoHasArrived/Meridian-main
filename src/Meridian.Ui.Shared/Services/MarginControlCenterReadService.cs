@@ -304,7 +304,7 @@ public sealed class MarginControlCenterReadService(
         bool? activityComplete,
         bool evidenceStale)
     {
-        if (snapshot.AccountBlocked || snapshot.TradingBlocked || snapshot.ExcessLiquidity < 0m)
+        if (snapshot.AccountBlocked || snapshot.TradingBlocked == true || snapshot.ExcessLiquidity < 0m)
             return "Critical";
         if (evidenceStale || activityComplete == false || snapshot.TransfersBlocked ||
             snapshot.ExcessLiquidity is { } excess && snapshot.Equity > 0m && excess <= snapshot.Equity * 0.10m)

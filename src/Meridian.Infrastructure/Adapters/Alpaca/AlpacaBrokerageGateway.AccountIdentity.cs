@@ -77,10 +77,10 @@ public sealed partial class AlpacaBrokerageGateway
             LongMarketValue = ParseNullableDecimal(account?.LongMarketValue),
             ShortMarketValue = ParseNullableDecimal(account?.ShortMarketValue),
             NonMarginableBuyingPower = ParseNullableDecimal(account?.NonMarginableBuyingPower),
-            TradingBlocked = account?.TradingBlocked ?? false,
+            TradingBlocked = account?.TradingBlocked,
             TransfersBlocked = account?.TransfersBlocked ?? false,
             AccountBlocked = account?.AccountBlocked ?? false,
-            ShortingEnabled = account?.ShortingEnabled ?? false,
+            ShortingEnabled = account?.ShortingEnabled,
             OptionsApprovedLevel = account?.OptionsApprovedLevel,
             OptionsTradingLevel = account?.OptionsTradingLevel,
         }, accountNumber is null ? null : providerAccountId);

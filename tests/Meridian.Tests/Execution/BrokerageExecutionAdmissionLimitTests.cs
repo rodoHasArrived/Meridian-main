@@ -271,6 +271,7 @@ public sealed class BrokerageExecutionAdmissionLimitTests
             services.AddBrokerageGateway(Broker.GatewayId, _ => Broker);
             services.AddSingleton<ILiveOrderReadinessGate>(new ApprovedReadinessGate());
             services.AddSingleton(LiveRuns.Source);
+            services.AddSingleton<IOrderAccountPermissionSource>(LiveRuns);
             services.AddSingleton(new FileBrokerageOrderRecoveryStore(Path.Combine(_root, "orders.json"), Broker.GatewayId));
             services.AddBrokerageExecution(config =>
             {
