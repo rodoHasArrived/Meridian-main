@@ -128,7 +128,10 @@ public sealed class StrategyBuilderScanService(StrategyBuilderBacktestService ba
             }).ConfigureAwait(false);
 
         var ordered = rows
-            .OrderBy(row => row.Rules is null ? 4 : (int)row.Rules.Min(rule => rule.State))
+            // Failed candidates last; a definition without trade rules has nothing to signal and reads as quiet.
+            .OrderBy(row => row.Rules is null ? 4
+                : row.Rules.Count == 0 ? (int)StrategyBuilderSignalState.Quiet
+                : (int)row.Rules.Min(rule => rule.State))
             .ThenBy(row => row.Label, StringComparer.Ordinal)
             .ToArray();
         var warnings = new List<string>
@@ -161,9 +164,19 @@ public sealed class StrategyBuilderScanService(StrategyBuilderBacktestService ba
                 $"The spread expression cannot be evaluated: {probe.First(d => d.Severity == StrategyDiagnosticSeverity.Error).Message}");
         }
 
+        var pairSymbols = Distinct(request.Symbols);
+        if (request.Pairs is not { Count: > 0 } && (long)pairSymbols.Count * (pairSymbols.Count - 1) / 2 > MaxCandidates)
+        {
+            return new StrategyBuilderPairStatisticsResponse(Error:
+                $"{(long)pairSymbols.Count * (pairSymbols.Count - 1) / 2} pairs exceed the limit of {MaxCandidates}. Use fewer symbols.");
+        }
+
+        if (request.Pairs is { Count: > MaxCandidates * 4 })
+            return new StrategyBuilderPairStatisticsResponse(Error: $"{request.Pairs.Count} pairs exceed the limit of {MaxCandidates}. Use fewer pairs.");
+
         var pairs = (request.Pairs is { Count: > 0 } listed
                 ? listed.Where(pair => pair is not null).Select(pair => (A: Normalise(pair.A), B: Normalise(pair.B)))
-                : Pairs(Distinct(request.Symbols)))
+                : Pairs(pairSymbols))
             .Where(pair => pair.A.Length > 0 && pair.B.Length > 0 && pair.A != pair.B)
             .Distinct()
             .ToArray();
@@ -234,10 +247,15 @@ public sealed class StrategyBuilderScanService(StrategyBuilderBacktestService ba
                 new() { Name = "spread_stdev", Expression = $"stdev(spread, {window}, 3)" },
                 new() { Name = "spread_z", Expression = $"zscore(spread, {window}, 3)" },
                 new() { Name = "half_life", Expression = $"half_life(spread, {window}, 3)" },
-                new() { Name = "return_a", Expression = "pct_change(A.close, 1)" },
-                new() { Name = "return_b", Expression = "pct_change(B.close, 1)" },
+                // A return only counts when both instruments traded today and on the trading day
+                // before, so the two returns being correlated cover the same interval. Dividing by
+                // zero makes a value missing, which is how the other days are left out.
+                new() { Name = "both_today", Expression = "A.traded * B.traded" },
+                new() { Name = "both_before", Expression = "lag(both_today, 1)" },
+                new() { Name = "return_a", Expression = "pct_change(A.close, 1) / (both_today * both_before)" },
+                new() { Name = "return_b", Expression = "pct_change(B.close, 1) / (both_today * both_before)" },
                 new() { Name = "return_correlation", Expression = $"corr(return_a, return_b, {window}, 3)" },
-                new() { Name = "both_traded", Expression = $"mean(A.traded * B.traded, {window})" },
+                new() { Name = "both_traded", Expression = $"mean(both_today, {window})" },
                 new() { Name = "dollar_volume_a", Expression = $"median(A.dollar_volume, {window})" },
                 new() { Name = "dollar_volume_b", Expression = $"median(B.dollar_volume, {window})" }
             ]
@@ -323,11 +341,18 @@ public sealed class StrategyBuilderScanService(StrategyBuilderBacktestService ba
             switch (aliases.Length)
             {
                 case 1:
+                    if (symbols.Count > MaxCandidates)
+                        return ([], $"{symbols.Count} candidates exceed the limit of {MaxCandidates}. Use fewer symbols or list candidates explicitly.");
                     candidates = [.. symbols.Select(symbol => new StrategyBuilderScanCandidate(new Dictionary<string, string> { [aliases[0]] = symbol }))];
                     break;
                 case 2:
                     if (symbols.Count < 2)
                         return ([], "A two-instrument definition needs at least two symbols to pair up.");
+
+                    // Counted before any pair is built: a few thousand symbols make millions of pairs.
+                    var pairCount = (long)symbols.Count * (symbols.Count - 1) / 2;
+                    if (pairCount > MaxCandidates)
+                        return ([], $"{pairCount} candidates exceed the limit of {MaxCandidates}. Use fewer symbols or list candidates explicitly.");
                     candidates =
                     [
                         .. Pairs(symbols).Select(pair => new StrategyBuilderScanCandidate(

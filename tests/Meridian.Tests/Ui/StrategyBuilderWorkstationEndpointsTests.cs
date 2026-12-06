@@ -845,6 +845,114 @@ public sealed class StrategyBuilderWorkstationEndpointsTests : IDisposable
         (await response.Content.ReadFromJsonAsync<StrategyBuilderPairStatisticsResponse>(Json))!.Error.Should().Contain(expected);
     }
 
+    [Fact]
+    public async Task SignalScan_OfADefinitionWithoutTradeRules_ReportsItsSeriesAndNoRules()
+    {
+        var sessions = await ImportScanUniverseAsync();
+        await using var app = await CreateAppAsync(UserPermission.ManageStrategies);
+        var definition = new StrategyDefinition
+        {
+            Name = "Watch",
+            Instruments = [new() { Alias = "A", Symbol = "WILD" }],
+            Series = [new() { Name = "level", Expression = "A.close" }]
+        };
+
+        var response = await app.GetTestClient().PostAsJsonAsync(
+            $"{Base}/scan/signals",
+            new StrategyBuilderSignalScanRequest(definition, new StrategyBuilderScanUniverse(Symbols: ["WILD", "ANCHOR"]), sessions[^1], 60),
+            Json);
+        var result = (await response.Content.ReadFromJsonAsync<StrategyBuilderSignalScanResponse>(Json))!;
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        result.Rows!.Select(row => row.Label).Should().Equal("ANCHOR", "WILD");
+        result.Rows.Should().OnlyContain(row => row.Rules != null && row.Rules.Count == 0 && row.Error == null);
+        result.Rows.Single(row => row.Label == "ANCHOR").Series!["level"].Should().Be(23d);
+    }
+
+    [Fact]
+    public async Task PairStatistics_CorrelateOnlyReturnsThatCoverTheSameDays()
+    {
+        // GAPPY carries exactly FULL's prices but prints no bar on every fifth day. Returns that
+        // span the same days are identical, so the correlation is 1; a return that bridged a
+        // gap on one side only would pull it below that.
+        var sessions = Weekdays(new DateOnly(2016, 1, 4), 90);
+        decimal Price(int i) => 25m + 1.5m * (decimal)Math.Sin(i * 0.7) + 0.02m * i;
+        var printed = sessions.Where((_, i) => i % 5 != 2).ToList();
+        await ImportAsync("FULL", sessions, Price);
+        await ImportAsync("GAPPY", printed, i => Price(sessions.IndexOf(printed[i])));
+        await using var app = await CreateAppAsync(UserPermission.ManageStrategies);
+
+        var response = await app.GetTestClient().PostAsJsonAsync(
+            $"{Base}/scan/pairs",
+            new StrategyBuilderPairStatisticsRequest(sessions[0], sessions[^1], Pairs: [new("GAPPY", "FULL")], Window: 60),
+            Json);
+        var row = (await response.Content.ReadFromJsonAsync<StrategyBuilderPairStatisticsResponse>(Json))!.Rows!.Single();
+
+        row.Error.Should().BeNull();
+        row.BothTradedShare.Should().BeApproximately(0.8, 0.02);
+        row.ReturnCorrelation.Should().BeApproximately(1d, 1e-9);
+        row.SpreadStdev.Should().BeApproximately(0d, 1e-9, "on days both printed the prices are equal, so the log spread is zero");
+    }
+
+    [Fact]
+    public async Task Scans_RefuseMoreCandidatesThanTheLimitBeforeBuildingThem()
+    {
+        await using var app = await CreateAppAsync(UserPermission.ManageStrategies);
+        var client = app.GetTestClient();
+        string[] symbols = [.. Enumerable.Range(0, 5_000).Select(i => $"S{i}")];
+
+        var universe = await client.PostAsJsonAsync(
+            $"{Base}/scan/universe",
+            new StrategyBuilderUniverseScanRequest(
+                new StrategyBuilderBacktestRequest(StrategyDefinitionExamples.PreferredPairRotation(), new(2016, 1, 4), new(2016, 3, 1)),
+                new StrategyBuilderScanUniverse(Symbols: symbols)),
+            Json);
+        var pairs = await client.PostAsJsonAsync(
+            $"{Base}/scan/pairs", new StrategyBuilderPairStatisticsRequest(new(2016, 1, 4), new(2016, 3, 1), Symbols: symbols), Json);
+
+        universe.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await universe.Content.ReadFromJsonAsync<StrategyBuilderUniverseScanResponse>(Json))!.Error.Should().Contain("12497500 candidates");
+        pairs.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await pairs.Content.ReadFromJsonAsync<StrategyBuilderPairStatisticsResponse>(Json))!.Error.Should().Contain("12497500 pairs");
+    }
+
+    [Fact]
+    public async Task SavedScan_KeepsSignalsOfCandidatesItCouldNotEvaluate_AndTellsSameLabelledCandidatesApart()
+    {
+        var sessions = await ImportScanUniverseAsync();
+        await using var app = await CreateAppAsync(UserPermission.ManageStrategies);
+        var client = app.GetTestClient();
+        var scan = new StrategyBuilderSignalScanRequest(
+            StrategyDefinitionExamples.PreferredPairRotation(),
+            new StrategyBuilderScanUniverse(
+            [
+                new(new Dictionary<string, string> { ["A"] = "QUIET-A", ["B"] = "QUIET-B" }, "Pair"),
+                new(new Dictionary<string, string> { ["A"] = "WILD", ["B"] = "ANCHOR" }, "Pair")
+            ]),
+            LookbackDays: 120);
+        var saved = (await (await client.PostAsJsonAsync($"{Base}/saved-scans", new StrategyBuilderSaveScanRequest("Same label", scan), Json))
+            .Content.ReadFromJsonAsync<StrategyBuilderSavedScan>(Json))!;
+
+        var signalDay = await RunSavedScanAsync(client, saved.ScanId, sessions[^1]);
+        // Long before any stored bar: neither candidate can be evaluated.
+        var outage = await RunSavedScanAsync(client, saved.ScanId, new DateOnly(2010, 1, 4));
+        var recovered = await RunSavedScanAsync(client, saved.ScanId, sessions[^1]);
+
+        var signal = signalDay.NewSignals.Should().ContainSingle().Subject;
+        signal.Label.Should().Be("Pair");
+        signal.Symbols.Should().BeEquivalentTo(new Dictionary<string, string> { ["A"] = "WILD", ["B"] = "ANCHOR" });
+
+        outage.Result.Rows.Should().OnlyContain(row => row.Rules == null && row.Error != null);
+        outage.EndedSignals.Should().BeEmpty("a candidate that could not be evaluated has not stopped signalling");
+        outage.NewSignals.Should().BeEmpty();
+        outage.CarriedForward.Should().ContainSingle().Which.Symbols!["A"].Should().Be("WILD");
+        outage.Saved.LastRun!.Signals.Should().ContainSingle();
+
+        recovered.NewSignals.Should().BeEmpty("the signal was there before the outage");
+        recovered.EndedSignals.Should().BeEmpty();
+        recovered.CarriedForward.Should().BeNull();
+    }
+
     [Theory]
     [InlineData("scan/universe")]
     [InlineData("scan/signals")]

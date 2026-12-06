@@ -3821,11 +3821,54 @@ edits a strategy definition as data and is a sibling of the Strategy Designer. I
   the browser and only its text is sent. A refused import (400 with `errors`) lists every problem
   and leaves the form as entered. Reading needs strategy view or manage permission; importing,
   deleting and every study need manage, and a 403 is reported in place.
+- **Leg balancing and the regime series.** Each trade rule has a `balanceLegs` checkbox ("Balance
+  the legs"), normalized, exported and imported like the rule's other fields (default false). The
+  backtest settings add "Split trades by series", an optional select of the definition's series
+  sent as `regimeSeries` only when chosen; a choice the definition no longer declares is refused
+  on the form, because the service answers 400 for it. Studies and the universe scan reuse
+  the same request, so they carry it too.
+- **How far to trust a result.** `strategy-builder-trust.tsx` (shaped by
+  `strategy-builder-trust.view-model.ts`) adds two sections after trade statistics. "How far
+  to trust the trades" prints the service's verdict sentence with the mean return, its 95%
+  interval, the t-statistic, the share of resamples above zero and the closed-trade count, and
+  draws the interval against zero with the `IntervalBar` chart. "By regime" is a table of the closed trades by the regime they were
+  entered in, with bars of trade P&L, and appears only when `regimes` is present. A response
+  without these fields renders without the sections.
+- **Scans.** `strategy-builder-scans.tsx` is a card of three tabs over the definition being
+  edited, with results in `strategy-builder-scan-results.tsx`. One universe editor is shared by
+  the first two tabs: a symbol list (comma, space or newline separated, upper-cased and
+  de-duplicated; "Use every symbol with stored bars" fills it from `GET /scan/symbols` for the
+  window the tab reads) or explicit candidates (optional label and one symbol per instrument
+  alias). The candidate count is stated and the limit of 300 checked before sending: n for one
+  instrument, n(n − 1) / 2 for two, explicit candidates only beyond two. The browser always
+  sends `symbols` or `candidates`, never `allStoredSymbols`, so the count shown is the count run.
+  *Universe scan* (`POST /scan/universe`) posts the backtest request with the universe and an
+  objective and shows the ranked candidates with the best one marked; "Use these instruments"
+  writes a row's symbols into the definition's instruments by alias. *Signals now*
+  (`POST /scan/signals`, as-of date defaulting to today UTC and a lookback of 1 to 3,660 days)
+  lists candidates by their most advanced rule (entered, blocked, in a trade, quiet, failed),
+  flags a last bar earlier than the as-of date, and shows the first three series as columns with
+  the rest in the table's Columns menu. *Pair statistics* (`POST /scan/pairs`) does not use the
+  definition; its window follows the backtest window until changed, and "Use this pair" fills a
+  two-instrument definition's instruments in order. Writing instruments never saves. A refused
+  scan (400) is rendered with its `error`, findings and `warnings`; pair statistics carry no
+  validation, so their refusal is read from `error` alone.
+- **Saved scans.** "Save this scan" posts the signal scan request that produced the result on
+  screen (`POST /saved-scans`); the server drops its date. The list in the Scans card runs one as
+  of a chosen day (`POST /saved-scans/{scanId}/run?asOf=`), shows new and ended signals against
+  the previous run (or says it is the first run) above the full result, and deletes after
+  confirmation. Nothing runs on a schedule.
+- **One request in flight.** Scans and every save, run or delete of a saved scan go
+  through the builder's single command slot (`scanning`, `keeping`), like studies, so the run
+  buttons of the other cards wait. Reading the lists and the stored symbols needs strategy view
+  or manage permission; everything else needs manage, and a 403 is reported where the command
+  was started.
 
 Pure logic is in `strategy-builder-screen.view-model.ts`,
-`strategy-builder-studies.view-model.ts` and `strategy-builder-charts.view-model.ts`; state and requests are in
-`strategy-builder-screen.state.ts`, `strategy-builder-studies.state.ts` and
-`strategy-builder-dividends.state.ts`. There are no development fixtures for these routes, so the
+`strategy-builder-studies.view-model.ts`, `strategy-builder-charts.view-model.ts`,
+`strategy-builder-trust.view-model.ts` and `strategy-builder-scans.view-model.ts`; state and
+requests are in `strategy-builder-screen.state.ts`, `strategy-builder-studies.state.ts`,
+`strategy-builder-scans.state.ts` and `strategy-builder-dividends.state.ts`. There are no development fixtures for these routes, so the
 screen needs a running host.
 
 ## Vanilla interest-rate swap preview
