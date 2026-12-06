@@ -1,9 +1,8 @@
-import { UI_API_ROUTES } from "./ui-api-routes.generated";
+// Strategy Builder routes and route helpers, split out of workstation-endpoints.ts to keep it under
+// the 2,000-line ratchet. Re-exported from there.
 import { queryString } from "./endpoint-query-string";
-import { pathSegment } from "./workstation-endpoints";
+import { UI_API_ROUTES } from "./ui-api-routes.generated";
 
-// Strategy builder routes live in their own module so the shared endpoints file stays within
-// the repository's file-size limit.
 export const STRATEGY_BUILDER_API_ENDPOINTS = {
   catalog: UI_API_ROUTES.WorkstationStrategyBuilderCatalog,
   examples: UI_API_ROUTES.WorkstationStrategyBuilderExamples,
@@ -24,13 +23,37 @@ export const STRATEGY_BUILDER_API_ENDPOINTS = {
   savedScanById: UI_API_ROUTES.WorkstationStrategyBuilderSavedScanById,
   savedScanRun: UI_API_ROUTES.WorkstationStrategyBuilderSavedScanRun,
   dividends: UI_API_ROUTES.WorkstationStrategyBuilderDividends,
-  dividendsBySymbol: UI_API_ROUTES.WorkstationStrategyBuilderDividendsBySymbol
+  dividendsBySymbol: UI_API_ROUTES.WorkstationStrategyBuilderDividendsBySymbol,
+  research: UI_API_ROUTES.WorkstationStrategyBuilderResearch,
+  thesis: UI_API_ROUTES.WorkstationStrategyBuilderThesis,
+  evidence: UI_API_ROUTES.WorkstationStrategyBuilderEvidence,
+  evidenceById: UI_API_ROUTES.WorkstationStrategyBuilderEvidenceById,
+  evidenceReproduce: UI_API_ROUTES.WorkstationStrategyBuilderEvidenceReproduce
 } as const;
 
 /** One saved strategy definition; `revision` names the revision a delete applies to. */
 export function strategyBuilderDefinitionEndpoint(definitionId: string, revision?: string): string {
   const path = STRATEGY_BUILDER_API_ENDPOINTS.definitionById.replace("{definitionId}", pathSegment(definitionId, "definitionId"));
   return `${path}${queryString({ revision })}`;
+}
+
+/** Everything retained about one saved definition's research, with its readiness review. */
+export function strategyBuilderResearchEndpoint(definitionId: string, maxEvidenceAgeDays?: number): string {
+  const path = STRATEGY_BUILDER_API_ENDPOINTS.research.replace("{definitionId}", pathSegment(definitionId, "definitionId"));
+  return `${path}${queryString({ maxEvidenceAgeDays })}`;
+}
+
+export function strategyBuilderThesisEndpoint(definitionId: string): string {
+  return STRATEGY_BUILDER_API_ENDPOINTS.thesis.replace("{definitionId}", pathSegment(definitionId, "definitionId"));
+}
+
+/** The evidence collection of a definition, one record of it, or that record's re-run action. */
+export function strategyBuilderEvidenceEndpoint(definitionId: string, evidenceId?: string, action?: "reproduce"): string {
+  const template = !evidenceId
+    ? STRATEGY_BUILDER_API_ENDPOINTS.evidence
+    : action === "reproduce" ? STRATEGY_BUILDER_API_ENDPOINTS.evidenceReproduce : STRATEGY_BUILDER_API_ENDPOINTS.evidenceById;
+  const path = template.replace("{definitionId}", pathSegment(definitionId, "definitionId"));
+  return evidenceId ? path.replace("{evidenceId}", pathSegment(evidenceId, "evidenceId")) : path;
 }
 
 /** The imported dividend history of one symbol. */
@@ -52,4 +75,12 @@ export function strategyBuilderSavedScanEndpoint(scanId: string): string {
 export function strategyBuilderSavedScanRunEndpoint(scanId: string, asOf?: string): string {
   const path = STRATEGY_BUILDER_API_ENDPOINTS.savedScanRun.replace("{scanId}", pathSegment(scanId, "scanId"));
   return `${path}${queryString({ asOf })}`;
+}
+
+function pathSegment(value: string, name: string): string {
+  const trimmed = value.trim();
+  if (!trimmed) {
+    throw new Error(`Cannot build Meridian API endpoint: ${name} is required.`);
+  }
+  return encodeURIComponent(trimmed);
 }
