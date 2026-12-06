@@ -153,6 +153,17 @@ shared contracts, so the desktop work is presentation only. `Views/StrategyRunsP
 | Run diff: `POST /api/workstation/runs/diff` (`StrategyRunDiff`, built by `StrategyRunComparisonService.BuildDiffAsync`). `AssumptionChanges` lists the execution-assumption settings that differ; it is empty when they match and null when either run recorded none. The compatibility warnings name the differing settings, or the run that has no assumptions. | `strategy-screen.tsx` diff panel: "Version, engine, and artifact context" and "Cost and fill assumptions" (base → target per setting) | Not ported. Show the server's warnings and assumption rows; do not recompute them. |
 | Strategy version comparison: `GET /api/workstation/runs/{runId}/strategy-version-diff[?againstRunId=…]` (`StrategyVersionDiffDto`, `StrategyVersionDiffService`). It compares the strategy version a run retained with the current saved design or with another run of the same strategy, grouped by parameters, universe, decision rules, cost assumptions, risk limits and data dependency. Read-only. It is reached only through runs visible to the caller's scope. | `strategy-screen.version-diff.tsx` (`StrategyVersionDiffPanel`) beside the promotion checklist | Not ported. Place it beside the desktop promotion checklist. It explains the existing promotion refusal and does not change it. |
 
+## Strategy builder research evidence delta — 2026-12-06
+
+The browser Strategy Builder gained a **Retained research** panel with no WPF consumer. The
+desktop has no Strategy Builder page yet, so this gap sits behind that one. The seam is shared
+and typed (`StrategyBuilderJsonContext`), so the desktop work is presentation only.
+
+| Shared seam | Browser | WPF |
+| --- | --- | --- |
+| `GET /api/workstation/strategy/builder/definitions/{definitionId}/research` (`StrategyBuilderResearchFile`: thesis, evidence list and the readiness review computed by `StrategyBuilderEvidenceService.Review`) | `strategy-builder-evidence.tsx` (`StrategyBuilderEvidencePanel`) below the studies | Not ported. Show the server's requirement lines, statuses and details as given; do not recompute them or derive a score. |
+| `PUT …/research/thesis`, `POST …/research/evidence`, `POST …/research/evidence/{evidenceId}/reproduce` | Thesis form, record buttons and "Run again" in the same panel | Not ported. Send `expectedRevision` and never a definition; surface the 409 message and reload. |
+
 ## Reactivation Summary
 
 - The WPF app (`src/Meridian.Wpf/`) already projects the seven canonical workspaces — Trading,

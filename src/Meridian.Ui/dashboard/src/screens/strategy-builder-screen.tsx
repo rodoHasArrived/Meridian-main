@@ -1,7 +1,8 @@
 // Strategy Builder: a form editor for a strategy described as data, with live validation, a
-// vocabulary reference, saved definitions, a research backtest, research studies and imported
-// dividend histories. Sibling of the Strategy Designer; state lives in `useStrategyBuilder` (with
-// `useStrategyBuilderStudies` and `useStrategyBuilderDividends` beside it), decisions in the view-models.
+// vocabulary reference, saved definitions, a research backtest, research studies, retained
+// research and imported dividend histories. Sibling of the Strategy Designer; state lives in
+// `useStrategyBuilder` (with `useStrategyBuilderStudies`, `useStrategyBuilderEvidence` and
+// `useStrategyBuilderDividends` beside it), decisions in the view-models.
 import { useMemo, useState } from "react";
 import { Braces, Workflow } from "lucide-react";
 import { StatusBadge } from "@/design-system/status";
@@ -10,6 +11,8 @@ import { Callout } from "@/components/ui/callout";
 import { StrategyBuilderBacktestPanel } from "@/screens/strategy-builder-backtest";
 import { StrategyBuilderDividendsPanel } from "@/screens/strategy-builder-dividends";
 import { useStrategyBuilderDividends } from "@/screens/strategy-builder-dividends.state";
+import { StrategyBuilderEvidencePanel } from "@/screens/strategy-builder-evidence";
+import { useStrategyBuilderEvidence } from "@/screens/strategy-builder-evidence.state";
 import { sectionDomId, StrategyBuilderEditor } from "@/screens/strategy-builder-editor";
 import { BuilderEditorProvider, type BuilderEditorContextValue } from "@/screens/strategy-builder-fields";
 import {
@@ -38,6 +41,7 @@ export function StrategyBuilderScreen() {
   const builder = useStrategyBuilder();
   const studies = useStrategyBuilderStudies(builder);
   const dividends = useStrategyBuilderDividends(builder.definition);
+  const evidence = useStrategyBuilderEvidence(builder, studies);
   const [jsonView, setJsonView] = useState(false);
   const counts = useMemo(() => countDiagnosticsBySection(builder.diagnostics), [builder.diagnostics]);
   const editor = useMemo<BuilderEditorContextValue>(() => ({
@@ -119,6 +123,8 @@ export function StrategyBuilderScreen() {
       />
 
       <StrategyBuilderStudiesPanel studies={studies} onApplyParameters={builder.applyParameters} />
+
+      <StrategyBuilderEvidencePanel evidence={evidence} />
 
       <StrategyBuilderDividendsPanel dividends={dividends} />
     </div>
