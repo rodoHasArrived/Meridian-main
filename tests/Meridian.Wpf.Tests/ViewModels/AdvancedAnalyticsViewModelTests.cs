@@ -64,6 +64,25 @@ public sealed class AdvancedAnalyticsViewModelTests
     }
 
     [Fact]
+    public async Task AnalyzeGaps_WhenMonitoringUnavailable_ShowsUnavailableInsteadOfEmptySummary()
+    {
+        var service = new FakeAdvancedAnalyticsService();
+        var viewModel = new AdvancedAnalyticsViewModel(service);
+        await viewModel.AnalyzeGapsAsync();
+        viewModel.CanRepairGaps.Should().BeTrue();
+
+        service.MonitoringAvailable = false;
+        await viewModel.AnalyzeGapsAsync();
+
+        viewModel.IsGapSummaryVisible.Should().BeFalse();
+        viewModel.GapItems.Should().BeEmpty();
+        viewModel.CanRepairGaps.Should().BeFalse();
+        viewModel.RequestRepairGapsCommand.CanExecute(null).Should().BeFalse();
+        viewModel.StatusTitle.Should().Be("Gap analysis unavailable");
+        viewModel.StatusMessage.Should().Contain("Quality monitoring not available");
+    }
+
+    [Fact]
     public async Task ConfirmRepairGapsCommand_ShouldRunRepairAndRefreshGapSummary()
     {
         var service = new FakeAdvancedAnalyticsService();
@@ -176,6 +195,7 @@ public sealed class AdvancedAnalyticsViewModelTests
 
     private sealed class FakeAdvancedAnalyticsService : AdvancedAnalyticsServiceBase
     {
+        public bool MonitoringAvailable { get; set; } = true;
         public int AnalyzeCalls { get; private set; }
         public int RepairCalls { get; private set; }
         public GapRepairOptions? LastRepairOptions { get; private set; }
@@ -185,6 +205,16 @@ public sealed class AdvancedAnalyticsViewModelTests
         public override Task<GapAnalysisResult> AnalyzeGapsAsync(GapAnalysisOptions options, CancellationToken ct = default)
         {
             AnalyzeCalls++;
+
+            if (!MonitoringAvailable)
+            {
+                return Task.FromResult(new GapAnalysisResult
+                {
+                    Success = true,
+                    MonitoringAvailable = false,
+                    Message = "Quality monitoring not available"
+                });
+            }
 
             var now = new DateTimeOffset(2026, 4, 28, 14, 0, 0, TimeSpan.Zero);
             var symbol = options.Symbol ?? "AAPL";

@@ -501,7 +501,13 @@ public sealed class AdvancedAnalyticsViewModel : BindableBase
 
             _lastGapAnalysis = result;
 
-            if (result.Success)
+            if (result.Success && !result.MonitoringAvailable)
+            {
+                // No monitoring data is not the same as no gaps: never show an empty summary here.
+                ClearGapResults();
+                ShowError("Gap analysis unavailable", result.Message ?? "Data-quality monitoring is not available on the server.");
+            }
+            else if (result.Success)
             {
                 IsGapSummaryVisible = true;
                 TotalGapsText = result.TotalGaps.ToString();
@@ -542,6 +548,18 @@ public sealed class AdvancedAnalyticsViewModel : BindableBase
         {
             IsGapAnalysisBusy = false;
         }
+    }
+
+    private void ClearGapResults()
+    {
+        IsGapSummaryVisible = false;
+        TotalGapsText = "0";
+        TotalGapDurationText = "--";
+        _repairableGapCount = 0;
+        RepairableGapsText = "0";
+        CanRepairGaps = false;
+        IsRepairConfirmationVisible = false;
+        GapItems.Clear();
     }
 
     /// <summary>
