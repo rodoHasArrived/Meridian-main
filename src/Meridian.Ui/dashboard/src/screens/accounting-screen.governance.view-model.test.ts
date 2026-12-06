@@ -1935,8 +1935,15 @@ describe("accounting governance view model", () => {  it("loads Accounting Rules
       })
     ]));
 
+    // Notes are the approver's own and required: an empty note is refused before any request.
     await act(async () => {
-      await result.current.approveRulePromotion();
+      await result.current.approveRulePromotion("   ");
+    });
+    expect(services.approveRulePromotion).not.toHaveBeenCalled();
+    expect(result.current.approveRulePromotionStatusText).toBe("Write approval notes; they are retained with the promotion.");
+
+    await act(async () => {
+      await result.current.approveRulePromotion("  Regression suite reviewed against the v2 schedule.  ");
     });
 
     expect(services.approveRulePromotion).toHaveBeenCalledWith(expect.objectContaining({
@@ -1944,12 +1951,18 @@ describe("accounting governance view model", () => {  it("loads Accounting Rules
       ledgerBookId: "book-primary",
       ruleId: "rule-interest",
       ruleVersion: "v2",
-      actor: "browser-accounting-operator",
       evidenceLinks: ["browser://accounting/rules-studio/promotion-review/rule-interest/v2"],
-      requestedBy: "browser-accounting-operator",
-      notes: "Approved Interest accrual v2 from Accounting Rules Studio."
+      notes: "Regression suite reviewed against the v2 schedule."
     }));
+    // The requester is the server's; the browser no longer sends one.
+    expect(services.approveRulePromotion).toHaveBeenCalledWith(expect.not.objectContaining({ requestedBy: expect.anything() }));
     expect(result.current.approveRulePromotionStatusText).toBe("Approved promotion for Interest accrual.");
+    expect(result.current.approveRulePromotionReceipt).toMatchObject({
+      ruleId: "rule-interest",
+      approvalId: "approval-rule-interest",
+      approvedBy: "browser-accounting-operator",
+      approvedAtUtc: "2026-06-15T11:00:00Z"
+    });
 
     const approvedServices: AccountingConfigurationServices = {
       ...services,
@@ -1976,7 +1989,7 @@ describe("accounting governance view model", () => {  it("loads Accounting Rules
     expect(approved.result.current.activateDisabledReason).toBe("Save regression test cases for 1 promotion-gated posting rule before activation.");
 
     await act(async () => {
-      await approved.result.current.approveRulePromotion();
+      await approved.result.current.approveRulePromotion("Reviewed.");
     });
 
     expect(approvedServices.approveRulePromotion).not.toHaveBeenCalled();
@@ -2032,7 +2045,7 @@ describe("accounting governance view model", () => {  it("loads Accounting Rules
     await act(async () => {
       await noRules.result.current.duplicateSelectedRule();
       await noRules.result.current.archiveSelectedRule();
-      await noRules.result.current.approveRulePromotion();
+      await noRules.result.current.approveRulePromotion("Reviewed.");
     });
 
     expect(noRuleServices.upsertRule).not.toHaveBeenCalled();

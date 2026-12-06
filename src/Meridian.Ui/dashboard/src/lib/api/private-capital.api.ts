@@ -34,8 +34,8 @@ export async function createPrivateCapitalCommitment(bookId: string, request: Cr
   const result = await apiPostJson<PrivateCapitalCommitment>(endpoint(bookId, "commitments"), request, authoritative(options));
   verifyBook(bookId, result); return result;
 }
-export async function approvePrivateCapitalCommitment(bookId: string, commitmentId: string, revision: number, options: ApiRequestOptions = {}) {
-  const result = await apiPostJson<PrivateCapitalCommitment>(endpoint(bookId, `commitments/${encodeURIComponent(commitmentId)}/approve`), { revision }, authoritative(options));
+export async function approvePrivateCapitalCommitment(bookId: string, commitmentId: string, revision: number, rationale: string, options: ApiRequestOptions = {}) {
+  const result = await apiPostJson<PrivateCapitalCommitment>(endpoint(bookId, `commitments/${encodeURIComponent(commitmentId)}/approve`), { revision, rationale }, authoritative(options));
   verifyBook(bookId, result); return result;
 }
 export async function previewPrivateCapitalCall(bookId: string, request: PreviewPrivateCapitalCall, options: ApiRequestOptions = {}) {

@@ -14,7 +14,7 @@ namespace Meridian.Execution;
 
 /// <summary>
 /// DI registration helpers for the brokerage execution layer.
-/// Registers brokerage gateways, the OMS, and the <see cref="IOrderGateway"/>
+/// Registers brokerage gateways, the OMS, and the read-only <see cref="IOrderGateway"/>
 /// adapter that bridges <see cref="IBrokerageGateway"/> into the existing
 /// execution framework.
 /// </summary>
@@ -40,39 +40,39 @@ public static class BrokerageServiceRegistration
         services.TryAddSingleton<IExecutionGateway>(sp =>
         {
             var brokerageConfig = sp.GetRequiredService<BrokerageConfiguration>();
-            if (!brokerageConfig.LiveExecutionEnabled || brokerageConfig.Gateway == "paper")
+            if (!brokerageConfig.LiveExecutionEnabled
+                || BrokerageOrderPlacementGate.ResolveExecutionMode(brokerageConfig) == ExecutionMode.Paper)
             {
-                var paperLogger = sp.GetRequiredService<ILogger<PaperTradingGateway>>();
+                var securityMaster = sp.GetService<ISecurityMasterQueryService>();
                 return new PaperTradingGateway(
-                    paperLogger,
+                    sp.GetRequiredService<ILogger<PaperTradingGateway>>(),
+                    securityMaster: sp.GetService<ISecurityTradingParametersQueryService>() ?? securityMaster,
                     options: sp.GetService<Adapters.PaperTradingGatewayOptions>(),
                     liveFeed: sp.GetService<Interfaces.ILiveFeedAdapter>(),
-                    costOptions: sp.GetService<PaperMatching.PaperTradingCostOptions>());
+                    costOptions: sp.GetService<PaperMatching.PaperTradingCostOptions>(),
+                    securityIdentity: sp.GetService<ISecurityIdentityQueryService>() ?? securityMaster,
+                    bondAnalytics: sp.GetService<Meridian.Contracts.FixedIncome.IBondAnalyticsService>());
             }
             return ResolveBrokerageGateway(sp, brokerageConfig.Gateway);
         });
 
-        // Register the DI-resolvable IOrderGateway. Both modes expose a read-only view whose
-        // submit/cancel members are blocked, so order placement cannot bypass the OMS pre-trade
-        // gate stack via IOrderGateway. In paper mode the view sits over the OMS's own paper
-        // IExecutionGateway, so there is one paper book rather than a second simulator whose
-        // orders the OMS, portfolio and risk rules never see. In live mode the raw
-        // BrokerageGatewayAdapter is an internal detail owned by the OMS.
+        // Register the DI-resolvable IOrderGateway: a read-only view in both modes. The contract
+        // has no submit or cancel member, so order placement cannot bypass the OMS pre-trade gate
+        // stack. In paper mode the view sits over the OMS's own paper IExecutionGateway and reads
+        // order updates from the OMS.
         services.TryAddSingleton<IOrderGateway>(sp =>
         {
             var brokerageConfig = sp.GetRequiredService<BrokerageConfiguration>();
 
-            if (!brokerageConfig.LiveExecutionEnabled || brokerageConfig.Gateway == "paper")
+            if (!brokerageConfig.LiveExecutionEnabled
+                || BrokerageOrderPlacementGate.ResolveExecutionMode(brokerageConfig) == ExecutionMode.Paper)
                 return new OmsGovernedExecutionOrderGateway(
                     sp.GetRequiredService<IExecutionGateway>(),
                     () => sp.GetService<IOrderManager>());
 
-            // Resolve the named brokerage gateway via keyed registration, then expose it as an
-            // OMS-governed read-only view rather than a directly submittable gateway.
-            var gateway = ResolveBrokerageGateway(sp, brokerageConfig.Gateway);
-            var adapterLogger = sp.GetRequiredService<ILogger<BrokerageGatewayAdapter>>();
-            var adapter = new BrokerageGatewayAdapter(gateway, adapterLogger, brokerageConfig);
-            return new OmsGovernedBrokerageOrderGateway(adapter);
+            // Resolve the named brokerage gateway via keyed registration.
+            return new BrokerageGatewayAdapter(
+                ResolveBrokerageGateway(sp, brokerageConfig.Gateway), brokerageConfig);
         });
 
         // Register the OMS with the resolved gateway. Both hosts compose it through the factory.
@@ -198,11 +198,17 @@ public static class BrokerageServiceRegistration
                 requireSecurityMasterPostingGate: true,
                 drainTimeout: options.DrainTimeout,
                 cancellationTimeout: options.CancellationTimeout,
+                failedPostingRetryInterval: options.FailedPostingRetryInterval,
                 automatedAccounting: postingContext.AccountingProtocolVersion == 2
                     ? sp.GetRequiredService<IAutomatedTradeFillAccountingService>() : null);
         });
         services.AddSingleton<ITradeEventPublisher>(sp =>
             sp.GetRequiredService<LedgerPostingConsumer>());
+        services.AddSingleton<ITradeFillAccountingHandoffStatusSource>(sp =>
+            new TradeFillAccountingHandoffStatusSource(
+                sp.GetRequiredService<LedgerPostingConsumer>(),
+                sp.GetRequiredService<ITradeFillPostingStore>(),
+                sp.GetRequiredService<ITradeFillHandoffFailureStore>()));
 
         return services;
     }
@@ -275,6 +281,14 @@ public sealed class TradeFillLedgerPostingOptions
     public TimeSpan? DrainTimeout { get; set; }
 
     public TimeSpan? CancellationTimeout { get; set; }
+
+    /// <summary>
+    /// First delay before a failed fill posting is retried in-process; it doubles up to fifteen
+    /// minutes while the same fills keep failing. Null uses
+    /// <see cref="LedgerPostingConsumer.DefaultFailedPostingRetryInterval"/>;
+    /// <see cref="TimeSpan.Zero"/> restores restart-only replay.
+    /// </summary>
+    public TimeSpan? FailedPostingRetryInterval { get; set; }
 }
 
 /// <summary>Authoritative journal store for execution trade-fill postings.</summary>
@@ -325,6 +339,9 @@ public sealed class TradeFillLedgerPostingHostOptions
     public TimeSpan? DrainTimeout { get; set; }
 
     public TimeSpan? CancellationTimeout { get; set; }
+
+    /// <inheritdoc cref="TradeFillLedgerPostingOptions.FailedPostingRetryInterval"/>
+    public TimeSpan? FailedPostingRetryInterval { get; set; }
 
     public TradeFillLedgerPostingContext BuildContext()
     {

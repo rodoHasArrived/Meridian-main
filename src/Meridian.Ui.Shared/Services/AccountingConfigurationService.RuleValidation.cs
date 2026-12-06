@@ -233,6 +233,34 @@ public sealed partial class AccountingConfigurationService
             rule.RuleId,
             "Correct the effective-dated rule window.");
 
+    internal const string SelfPromotionApprovalRefusal =
+        "An operator who authored or saved this rule version cannot approve its promotion; a different approver is required.";
+
+    private static bool IsRuleVersionMaker(AccountingRuleVersionDto version, string actor) =>
+        string.Equals(version.CreatedBy?.Trim(), actor.Trim(), StringComparison.OrdinalIgnoreCase)
+        || version.Contributors.Any(contributor => string.Equals(contributor.Trim(), actor.Trim(), StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>The retained version a rule is currently at, or null when its history has none.</summary>
+    internal static AccountingRuleVersionDto? CurrentRuleVersion(PostingRuleDto rule)
+    {
+        var current = NormalizeOptional(rule.RuleVersion) ?? "v1";
+        return rule.Versions.LastOrDefault(item => string.Equals(item.Version, current, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    /// The maker-checker rule for promotion approval, for <paramref name="actor"/>: the operators who
+    /// authored or saved the current version cannot approve it. A rule with no retained version
+    /// history cannot name its makers and stays approvable.
+    /// </summary>
+    public static RulePromotionApproverSeparationDto PromotionApproverSeparationFor(PostingRuleDto rule, string actor)
+    {
+        ArgumentNullException.ThrowIfNull(rule);
+        var version = CurrentRuleVersion(rule);
+        return version is not null && IsRuleVersionMaker(version, actor)
+            ? new RulePromotionApproverSeparationDto(false, SelfPromotionApprovalRefusal, actor)
+            : new RulePromotionApproverSeparationDto(true, null, actor);
+    }
+
     private static PostingRuleDto ResetCarriedForwardPromotionApproval(PostingRuleDto? existingRule, PostingRuleDto incomingRule)
     {
         var existingApproval = existingRule?.PromotionApproval;
@@ -285,23 +313,42 @@ public sealed partial class AccountingConfigurationService
     {
         var versions = new List<AccountingRuleVersionDto>();
         versions.AddRange(existingRule?.Versions ?? []);
+        var author = RequireText(actor, nameof(actor));
         foreach (var version in incomingRule.Versions)
         {
             var index = versions.FindIndex(item => string.Equals(item.Version, version.Version, StringComparison.OrdinalIgnoreCase));
             if (index >= 0)
             {
-                versions[index] = version;
+                // Authorship is server-owned: a client may revise a version's summary or evidence,
+                // never who created or saved it, which is what promotion approval separates from.
+                var retained = versions[index];
+                versions[index] = version with
+                {
+                    CreatedBy = retained.CreatedBy,
+                    CreatedAtUtc = retained.CreatedAtUtc,
+                    Contributors = retained.Contributors
+                };
             }
             else
             {
-                versions.Add(version);
+                versions.Add(version with { CreatedBy = author, CreatedAtUtc = DateTimeOffset.UtcNow, Contributors = [] });
             }
         }
 
         var currentVersion = string.IsNullOrWhiteSpace(incomingRule.RuleVersion)
             ? "v1"
             : incomingRule.RuleVersion.Trim();
-        if (!versions.Any(item => string.Equals(item.Version, currentVersion, StringComparison.OrdinalIgnoreCase)))
+        var currentIndex = versions.FindIndex(item => string.Equals(item.Version, currentVersion, StringComparison.OrdinalIgnoreCase));
+        if (currentIndex >= 0)
+        {
+            // Saving the current version makes this operator one of its makers.
+            var current = versions[currentIndex];
+            if (!IsRuleVersionMaker(current, author))
+            {
+                versions[currentIndex] = current with { Contributors = [.. current.Contributors, author] };
+            }
+        }
+        else
         {
             var summary = existingRule is null
                 ? $"Created posting rule '{incomingRule.RuleId}' at version '{currentVersion}'."
@@ -309,7 +356,7 @@ public sealed partial class AccountingConfigurationService
             versions.Add(new AccountingRuleVersionDto(
                 currentVersion,
                 DateTimeOffset.UtcNow,
-                RequireText(actor, nameof(actor)),
+                author,
                 summary,
                 incomingRule.PromotionApproval,
                 NormalizeRuleEvidenceLinks(evidenceLinks)));

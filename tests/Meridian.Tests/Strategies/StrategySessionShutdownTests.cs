@@ -437,11 +437,11 @@ public sealed class StrategySessionShutdownTests
                 Strategies.Enqueue(strategy);
                 return strategy;
             });
-            var gateway = new Meridian.Execution.Adapters.PaperTradingGateway(
-                NullLogger<Meridian.Execution.Adapters.PaperTradingGateway>.Instance,
+            var gateway = new OmsGovernedExecutionOrderGateway(new Meridian.Execution.PaperTradingGateway(
+                NullLogger<Meridian.Execution.PaperTradingGateway>.Instance,
                 securityMaster: null,
                 options: null,
-                liveFeed: _cache);
+                liveFeed: _cache));
             Engine = new LiveTradingEngine(
                 catalog, Feed, _cache, gateway, Orders,
                 new Meridian.Execution.Services.PaperTradingPortfolio([

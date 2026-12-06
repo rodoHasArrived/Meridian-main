@@ -1,18 +1,20 @@
+using System.Collections.Frozen;
 using System.Runtime.CompilerServices;
 using Meridian.Execution.Interfaces;
 using Meridian.Execution.Models;
 using Meridian.Execution.Sdk;
 using GatewayMode = Meridian.Execution.Models.ExecutionMode;
 using GatewayOrderStatus = Meridian.Execution.Models.OrderStatus;
+using PaperExecutionGateway = Meridian.Execution.PaperTradingGateway;
 using SdkOrderStatus = Meridian.Execution.Sdk.OrderStatus;
 
 namespace Meridian.Execution.Adapters;
 
 /// <summary>
-/// Compatibility view that exposes health, capabilities and validation from the same
+/// Read-only view that exposes health, capabilities and validation from the same
 /// <see cref="IExecutionGateway"/> instance owned by the OMS, and order updates from the OMS's
-/// own report publication. Direct mutations are structurally blocked so there is only one
-/// authoritative order state and one risk-gated path.
+/// own report publication. <see cref="IOrderGateway"/> has no submit or cancel member, so there is
+/// only one authoritative order state and one risk-gated path.
 /// </summary>
 /// <remarks>
 /// Order updates never read <see cref="IExecutionGateway.StreamExecutionReportsAsync"/>: the OMS
@@ -22,8 +24,6 @@ namespace Meridian.Execution.Adapters;
 /// </remarks>
 public sealed class OmsGovernedExecutionOrderGateway : IOrderGateway
 {
-    private const string ObserverSubscriberName = "order-gateway-observer";
-
     private readonly IExecutionGateway _inner;
     private readonly Func<IOrderManager?>? _orderManagerAccessor;
 
@@ -54,15 +54,21 @@ public sealed class OmsGovernedExecutionOrderGateway : IOrderGateway
         }
         : GatewayMode.Paper;
 
-    public OrderGatewayCapabilities Capabilities { get; } = new(
-        Enum.GetValues<OrderType>().ToHashSet(),
-        Enum.GetValues<TimeInForce>().ToHashSet(),
-        Enum.GetValues<GatewayMode>().ToHashSet(),
+    public OrderGatewayCapabilities Capabilities =>
+        _inner is PaperExecutionGateway paper ? paper.Capabilities : FallbackCapabilities;
+
+    private static OrderGatewayCapabilities FallbackCapabilities { get; } = new(
+        Enum.GetValues<OrderType>().ToFrozenSet(),
+        Enum.GetValues<TimeInForce>().ToFrozenSet(),
+        Enum.GetValues<GatewayMode>().ToFrozenSet(),
         SupportsOrderModification: true,
         SupportsPartialFills: true);
 
     public Task<OrderValidationResult> ValidateOrderAsync(OrderRequest request, CancellationToken ct = default)
     {
+        if (_inner is PaperExecutionGateway paper)
+            return paper.ValidateOrderAsync(request, ct);
+
         ArgumentNullException.ThrowIfNull(request);
         ct.ThrowIfCancellationRequested();
         if (request.Quantity <= 0m)
@@ -77,14 +83,6 @@ public sealed class OmsGovernedExecutionOrderGateway : IOrderGateway
 
         return Task.FromResult(new OrderValidationResult(true));
     }
-
-    public Task<OrderAcknowledgement> SubmitAsync(OrderRequest request, CancellationToken ct = default)
-        => throw new InvalidOperationException(
-            "Order submission must go through IOrderManager so the OMS risk and control gates cannot be bypassed.");
-
-    public Task<bool> CancelAsync(string orderId, CancellationToken ct = default)
-        => throw new InvalidOperationException(
-            "Order cancellation must go through IOrderManager so authoritative OMS state cannot be bypassed.");
 
     /// <summary>
     /// Order snapshots (status, cumulative filled quantity and average price) for every OMS

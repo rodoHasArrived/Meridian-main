@@ -6,10 +6,44 @@ module_id: SRC-UI-DASHBOARD
 path: src/Meridian.Ui/dashboard
 status: active
 owner_lane: Workstation Shell and UX
-last_reviewed: 2026-11-25
+last_reviewed: 2026-12-04
 ---
 
 # src/Meridian.Ui/dashboard
+
+## Financial investigation visualizations
+
+The browser provides read-only investigation views alongside existing records and commands:
+
+- Trading audit events support a selected chronological execution trace with explicit object
+  relationships, correlation, result limits and retained event detail. Event order does not
+  establish causality or service latency. Margin comparisons separate provider excess liquidity
+  from shadow maintenance estimates, with independent currency/regime scales.
+- Covered Call provides a DTE/delta screening map synchronized with candidate selection and the
+  applied chain filters. The returned chain remains a snapshot, not point-in-time backtest data.
+  Live Quotes provides a separate displayed-depth illustration for an illustrative order size;
+  book coverage and staleness remain explicit and no order is submitted by the illustration.
+- Loan Book renders server-supplied principal by contractual maturity quarter and currency, with facility
+  drilldown. This display aggregation is not an amortization or cash-repayment forecast. Bond
+  analytics visualizes supplied exercise yields, notice dates and per-100 projected payments;
+  calculation support and blockers remain server-owned.
+- Family Office exposes supplied directed ownership relationships and per-vehicle private-capital
+  lifecycle amounts. Legal edges do not imply beneficial exposure, look-through valuation or
+  consolidation. Amount comparisons stay within their retained denominations.
+- The corporate-action calendar distinguishes ex, record and payable dates. A deadline appears
+  only when supplied as a deadline. Tax-parcel investigation uses retained holding days, character,
+  economic/recognized results and deferred losses; visualization never reclassifies or settles a
+  provisional tax result.
+
+All visual encodings preserve exact source readouts and existing evidence access. Selection is
+keyboard accessible; essential values are available without hover. Missing or invalid chart inputs
+remain explicit rather than becoming zero. Selections retain their existing scope and URL contracts, and reset or become
+unavailable when the selected source no longer exists. No new financial command, calculation
+authority, provider dependency or visualization library is introduced.
+
+Focused component tests accompany these views. Run `npm run build`, `npm run typecheck:strict`,
+`npm run lint` and the affected component/screen suites from this directory. Browser QA uses
+deterministic synthetic fixtures at desktop and smaller-laptop sizes.
 
 The existing Accounting Security Master route opens governed rate-unit repair on demand
 (`?rateRepair=queue`): paged live discovery exposes source gaps, compatible evidence cohorts preserve
@@ -3751,10 +3785,32 @@ edits a strategy definition as data and is a sibling of the Strategy Designer. I
 - **Corporate actions.** The backtest form sends `corporateActions` (Security Master by default)
   and, when ticked, `requireSecurityMaster`. Cash events are sent for the first two sources and
   withheld for adjusted prices, which the service refuses them with. `instruments` and
-  `securityMasterAvailable` are response-only and never part of a request.
+  `securityMasterAvailable` are response-only and never part of a request. `useStoredDividends`
+  ("Use imported dividend histories", on by default) is always sent, with the single backtest and
+  with every study.
+- **Studies.** `strategy-builder-studies.tsx` adds a parameter sweep (`/sweep`), a walk-forward
+  study (`/walk-forward`) and a cost sensitivity ladder (`/cost-sensitivity`). Each posts the same
+  backtest request the single run would send, so the window, cash, costs and cash events are
+  entered once; settings errors are marked on the backtest form. Only the definition's own named
+  parameters can be varied, as a comma-separated list, a from/to/step range, or both. The
+  service's limits are checked before sending and stated beside the run button: 200 combinations
+  per sweep, 1,000 backtests per walk-forward (windows × (combinations + 1), with windows counted
+  the way the service lays them out), 12 slippage levels of 0 to 1,000 bp, and no step shorter
+  than the test period. A refused study (400 in the ordinary shape) is rendered with its `error`,
+  validation findings and `warnings`, like a refused backtest. A study runs as the builder's one
+  request in flight, so every other command waits for it. Apply writes a sweep row's parameter
+  values into the definition being edited; it does not save.
+- **Dividend history.** `strategy-builder-dividends.tsx` lists the imported histories
+  (`GET /dividends`), shows which of the definition's instrument symbols have one, and imports
+  (`PUT /dividends/{symbol}` with `csv`), views and deletes them. A chosen `.csv` file is read in
+  the browser and only its text is sent. A refused import (400 with `errors`) lists every problem
+  and leaves the form as entered. Reading needs strategy view or manage permission; importing,
+  deleting and every study need manage, and a 403 is reported in place.
 
-Pure logic is in `strategy-builder-screen.view-model.ts`; state and requests are in
-`strategy-builder-screen.state.ts`. There are no development fixtures for these routes, so the
+Pure logic is in `strategy-builder-screen.view-model.ts` and
+`strategy-builder-studies.view-model.ts`; state and requests are in
+`strategy-builder-screen.state.ts`, `strategy-builder-studies.state.ts` and
+`strategy-builder-dividends.state.ts`. There are no development fixtures for these routes, so the
 screen needs a running host.
 
 ## Vanilla interest-rate swap preview

@@ -77,6 +77,7 @@ export function QuickTicketReceiptPanel({ receipt }: { receipt: QuickTicketRecei
   const fields: DetailField[] = [
     { label: "Outcome", value: receipt.outcome === "accepted" ? "Accepted" : "Parked for approval", kind: "text" },
     { label: "Order", value: receipt.order, kind: "text" },
+    { label: "Reason", value: receipt.rationale, kind: "text" },
     { label: "Estimated notional", value: amount(receipt.estimatedNotional), kind: "number" },
     { label: "Answered", value: instant(receipt.answeredAt), kind: "text" },
     { label: "Fund account", value: receipt.fundAccountId, kind: "id" },

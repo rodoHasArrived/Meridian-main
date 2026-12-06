@@ -47,7 +47,9 @@ public sealed record RiskEscalationDto(
     string? SubmittedBy = null,
     string? ReleasedBy = null,
     DateTimeOffset? ReleasedAt = null,
-    RiskEscalationApproverSeparationDto? ApproverSeparation = null);
+    RiskEscalationApproverSeparationDto? ApproverSeparation = null,
+    // The reason the submitter gave with the order, when they gave one.
+    string? SubmitterRationale = null);
 
 /// <summary>
 /// The caller's approver-separation result for one escalation: whether this session may approve
@@ -548,7 +550,8 @@ public static class RiskEndpoints
         Legs: entry.Request.Legs,
         SubmittedBy: string.IsNullOrWhiteSpace(entry.Actor) ? null : entry.Actor.Trim(),
         ReleasedBy: entry.ReleasedBy,
-        ReleasedAt: entry.ReleasedAt);
+        ReleasedAt: entry.ReleasedAt,
+        SubmitterRationale: ExecutionOrderMetadataPolicy.ReadOperatorRationale(entry.Request.Metadata));
 
     internal const string SelfApprovalRefusal =
         "The submitting operator cannot approve their own escalation; a distinct approver is required.";

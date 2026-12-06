@@ -159,6 +159,10 @@ public sealed class QualityMonitoringPublisher : IMarketEventPublisher, IAsyncDi
                     evt.Sequence > 0 ? evt.Sequence : null,
                     evt.Source,
                     evt.EstimatedLatencyMs);
+                // Feeds mdc_trades_by_symbol_total, mdc_last_trade_price and mdc_trade_size
+                // (the trades dashboard); recorded here on the sample consumer, not the publish path.
+                Meridian.Application.Monitoring.PrometheusMetrics.RecordTrade(
+                    evt.EffectiveSymbol, trade.Venue, trade.Price, trade.Size);
                 Interlocked.Increment(ref _tradesObserved);
                 break;
 

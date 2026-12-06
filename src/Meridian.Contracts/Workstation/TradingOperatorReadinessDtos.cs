@@ -383,7 +383,37 @@ public sealed record TradingOperatorReadinessDto(
     public TradingExecutionReconciliationReadinessDto? ExecutionReconciliation { get; init; }
 
     public TradingBrokerageRecoveryDto? BrokerageRecovery { get; init; }
+
+    /// <summary>
+    /// Fill-to-ledger handoff posture. Null when the host composes no handoff status source.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public TradingAccountingHandoffReadinessDto? AccountingHandoff { get; init; }
 }
+
+/// <summary>One accepted fill that is not yet booked to the ledger.</summary>
+public sealed record TradingAccountingHandoffIssueDto(
+    Guid FillId,
+    string OrderId,
+    string Symbol,
+    string Stage,
+    DateTimeOffset RetainedAt,
+    int FailureCount,
+    string LastFailure,
+    DateTimeOffset? LastAttemptAt);
+
+/// <summary>
+/// Whether fills on this host are booked to a ledger, and which accepted fills are not yet booked.
+/// <see cref="State"/> is one of NotConnected, Healthy, Degraded, Stopped or Unavailable.
+/// </summary>
+public sealed record TradingAccountingHandoffReadinessDto(
+    string State,
+    string Detail,
+    string? PostingScope,
+    int PendingPostingCount,
+    int FailedPostingCount,
+    int RetainedHandoffFailureCount,
+    IReadOnlyList<TradingAccountingHandoffIssueDto> Issues);
 
 public sealed record StrategyRunReviewPacketDto(
     string RunId,

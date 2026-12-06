@@ -99,6 +99,7 @@ export interface CoveredCallFormFieldGroupViewModel {
 }
 
 export interface CoveredCallChainPreviewState {
+  appliedFilters?: { minDte: number; maxDte: number | null; maxDelta: number };
   status: "idle" | "loading" | "ready" | "error";
   data: CoveredCallChainPreview | null;
   error: ApiErrorDisplay | null;
@@ -1588,7 +1589,7 @@ export function useCoveredCallScreenViewModel(
         });
         return;
       }
-      const data = await services.previewChain({
+      const query = {
         underlyingSymbol: form.underlyingSymbol.trim().toUpperCase(),
         asOf: form.from || defaultIsoDate(0),
         minStrike,
@@ -1598,9 +1599,10 @@ export function useCoveredCallScreenViewModel(
         minOpenInterest: Number(form.minOpenInterest),
         minVolume: Number(form.minVolume),
         maxSpreadPct: Number(form.maxSpreadPct)
-      }, controller.signal);
-
-      if (!controller.signal.aborted) setChainPreview({ status: "ready", data, error: null, selectedIndex: 0 });
+      };
+      const data = await services.previewChain(query, controller.signal);
+      if (controller.signal.aborted) return;
+      setChainPreview({ status: "ready", data, error: null, selectedIndex: 0, appliedFilters: { minDte: query.minDte, maxDte: query.maxDte, maxDelta: query.maxDelta } });
     } catch (error) {
       if (controller.signal.aborted || (error as Error).name === "AbortError") return;
       setChainPreview({
@@ -1626,6 +1628,12 @@ export function useCoveredCallScreenViewModel(
   // Debounce auto-refresh when form fields that affect the preview change.
   useEffect(() => {
     if (stage !== "configure") return;
+    // Invalidate outgoing snapshot before the debounce; a delayed response cannot
+    // restore candidates assessed with the previous filter inputs.
+    chainAbortRef.current?.abort();
+    setChainPreview((previous) => previous.status === "loading" && previous.data === null && previous.error === null
+      ? previous
+      : { ...previous, status: "loading", data: null, error: null });
     if (chainDebounceRef.current !== null) {
       clearTimeout(chainDebounceRef.current);
     }

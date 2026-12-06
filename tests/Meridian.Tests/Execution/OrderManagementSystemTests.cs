@@ -1595,13 +1595,19 @@ public sealed class OrderManagementSystemGateTests : IDisposable
     [Fact]
     public async Task PlaceOrderAsync_RiskEscalation_ReturnsTypedParkedOutcome()
     {
+        await using var queue = new RiskEscalationQueueService(
+            NullLogger<RiskEscalationQueueService>.Instance,
+            options: new RiskEscalationQueueOptions(
+                Path.Combine(Path.GetTempPath(), "Meridian.Tests", $"escalations-{Guid.NewGuid():N}", "escalations.json")));
         var riskValidator = RiskValidatorSubstitute.Create();
         riskValidator.ValidateOrderAsync(Arg.Any<OrderRequest>(), Arg.Any<CancellationToken>())
-            .Returns(RiskValidationResult.Escalated("Parked for governed approval (esc-1): above band", "esc-1"));
+            .Returns(call => RiskValidationResult.Escalated("above band",
+                queue.Park(call.Arg<OrderRequest>(), "above band").EscalationId));
         using var oms = new OrderManagementSystem(
             _gateway,
             NullLogger<OrderManagementSystem>.Instance,
-            riskValidator: riskValidator);
+            riskValidator: riskValidator,
+            escalationQueue: queue);
         await oms.StartAsync();
 
         var result = await oms.PlaceOrderAsync(new OrderRequest
@@ -1615,9 +1621,11 @@ public sealed class OrderManagementSystemGateTests : IDisposable
 
         result.Success.Should().BeFalse("a parked order does not route");
         result.RequiresApproval.Should().BeTrue("an escalation awaits governed approval instead of hard-rejecting");
-        result.EscalationId.Should().Be("esc-1");
-        oms.GetOrder("CLIENT-PARKED")!.Status.Should().Be(OrderStatus.Rejected,
-            "nothing is live at the broker while the escalation awaits its decision");
+        result.EscalationId.Should().Be(queue.GetPending().Single().EscalationId);
+        result.OrderState!.Status.Should().Be(OrderStatus.AwaitingApproval);
+        oms.GetOrder("CLIENT-PARKED").Should().Be(result.OrderState);
+        oms.GetOpenOrders().Should().BeEmpty();
+        oms.GetCompletedOrders().Should().BeEmpty();
     }
 
     [Fact]
@@ -2568,9 +2576,8 @@ public sealed class OrderManagementSystemGateTests : IDisposable
 
         parkedResult.RequiresApproval.Should().BeTrue();
 
-        // Fill enough ordinary orders to push the parked entry well past the retention
-        // budget. A parked order is recorded Rejected, so before this fix the trimmer
-        // treated it as finished history and evicted it.
+        // Fill enough ordinary orders to pressure the OMS retention budget. The durable
+        // escalation remains the source for the order's parked state and scope.
         for (var i = 0; i < 6; i++)
         {
             (await oms.PlaceOrderAsync(new OrderRequest
@@ -2862,9 +2869,15 @@ public sealed class OrderManagementSystemGateTests : IDisposable
         });
         parked.RequiresApproval.Should().BeTrue();
 
-        // An operator approved but has not released. Cancelling must withdraw that
-        // approval, not merely report success while it stays releasable.
         queue.Approve(parked.EscalationId!, actor: "risk-desk", reason: "cleared");
+        queue.TryBeginRelease(parked.EscalationId!).Should().BeTrue();
+
+        var refused = await oms.CancelOrderAsync(parked.OrderId);
+        refused.Success.Should().BeFalse();
+        refused.OrderState!.Status.Should().Be(OrderStatus.AwaitingApproval);
+        queue.TryGet(parked.EscalationId!)!.Status.Should().Be(RiskEscalationStatus.Approved);
+
+        queue.EndRelease(parked.EscalationId!);
 
         var cancelled = await oms.CancelOrderAsync(parked.OrderId);
 
@@ -2872,6 +2885,108 @@ public sealed class OrderManagementSystemGateTests : IDisposable
         queue.TryGet(parked.EscalationId!)!.Status.Should().Be(
             RiskEscalationStatus.Denied,
             "an approved-but-unreleased escalation must be withdrawn when its order is cancelled");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RestartedParkedOrder_CanBeWithdrawnByClientIdOrCancelAll(bool sweep)
+    {
+        var options = new RiskEscalationQueueOptions(
+            Path.Combine(Path.GetTempPath(), "Meridian.Tests", $"escalations-{Guid.NewGuid():N}", "escalations.json"));
+        var scope = Guid.NewGuid();
+        var request = new OrderRequest
+        {
+            Symbol = "AAPL",
+            Side = OrderSide.Buy,
+            Type = OrderType.Limit,
+            Quantity = 2m,
+            LimitPrice = 100m,
+            ClientOrderId = "PARKED-ON-DISK",
+            FundAccountId = scope
+        };
+        RiskEscalationEntry entry;
+        await using (var originalQueue = new RiskEscalationQueueService(
+            NullLogger<RiskEscalationQueueService>.Instance, options: options))
+        {
+            entry = originalQueue.Park(request, "above band", runId: "reviewed-run");
+            originalQueue.Approve(entry.EscalationId, "risk-desk").Should().NotBeNull();
+        }
+
+        await using var restartedQueue = new RiskEscalationQueueService(
+            NullLogger<RiskEscalationQueueService>.Instance, options: options);
+        using var restarted = new OrderManagementSystem(_gateway, NullLogger<OrderManagementSystem>.Instance,
+            escalationQueue: restartedQueue);
+        await restarted.StartAsync();
+
+        var parked = restarted.GetOrder("parked-on-disk");
+        parked!.Status.Should().Be(OrderStatus.AwaitingApproval);
+        parked.FundAccountId.Should().Be(scope);
+        parked.RunId.Should().Be("reviewed-run");
+        parked.CreatedAt.Should().Be(entry.ParkedAt);
+        restarted.GetOpenOrders().Should().BeEmpty();
+
+        var refused = await restarted.CancelObservedOrderAsync(parked with { FundAccountId = Guid.NewGuid() });
+        refused.Success.Should().BeFalse();
+        restartedQueue.TryGet(entry.EscalationId)!.Status.Should().Be(RiskEscalationStatus.Approved);
+
+        if (sweep)
+        {
+            var result = await restarted.CancelAllAsync();
+            result.StillWorking.Should().BeEmpty();
+        }
+        else
+        {
+            var result = await restarted.CancelOrderAsync("parked-on-disk");
+            result.Success.Should().BeTrue();
+            result.OrderState!.Status.Should().Be(OrderStatus.Cancelled);
+            result.OrderState.FundAccountId.Should().Be(scope);
+        }
+
+        await using var reopened = new RiskEscalationQueueService(
+            NullLogger<RiskEscalationQueueService>.Instance, options: options);
+        reopened.TryGet(entry.EscalationId)!.Status.Should().Be(RiskEscalationStatus.Denied);
+        reopened.TryBeginRelease(entry.EscalationId).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task CancelParkedOrder_WhenWithdrawalCannotPersist_KeepsApprovalAndReservation()
+    {
+        var options = new RiskEscalationQueueOptions(
+            Path.Combine(Path.GetTempPath(), "Meridian.Tests", $"escalations-{Guid.NewGuid():N}", "escalations.json"));
+        await using var queue = new RiskEscalationQueueService(
+            NullLogger<RiskEscalationQueueService>.Instance, options: options);
+        var order = new OrderRequest
+        {
+            Symbol = "AAPL",
+            Side = OrderSide.Buy,
+            Type = OrderType.Limit,
+            Quantity = 1m,
+            LimitPrice = 100m,
+            ClientOrderId = "PARKED-WRITE-FAILED"
+        };
+        var parked = queue.Park(order, "above band");
+        using var oms = new OrderManagementSystem(_gateway, NullLogger<OrderManagementSystem>.Instance,
+            escalationQueue: queue);
+        await oms.StartAsync();
+
+        var backup = $"{options.SnapshotPath}.backup";
+        File.Move(options.SnapshotPath, backup);
+        Directory.CreateDirectory(options.SnapshotPath);
+        try
+        {
+            var refused = await oms.CancelOrderAsync(order.ClientOrderId);
+
+            refused.Success.Should().BeFalse();
+            refused.OrderState!.Status.Should().Be(OrderStatus.AwaitingApproval);
+            queue.TryGet(parked.EscalationId)!.Status.Should().Be(RiskEscalationStatus.PendingApproval);
+            (await oms.PlaceOrderAsync(order)).Success.Should().BeFalse("a failed withdrawal keeps the client id reserved");
+        }
+        finally
+        {
+            Directory.Delete(options.SnapshotPath);
+            File.Move(backup, options.SnapshotPath);
+        }
     }
 
     [Fact]

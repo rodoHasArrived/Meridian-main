@@ -88,7 +88,11 @@ public sealed partial class AlpacaBrokerageGateway
                     Metadata: position.Metadata)
                 {
                     AccruedInterest = position.AccruedInterest,
-                    ValuationBasis = position.ValuationBasis
+                    ValuationBasis = position.ValuationBasis,
+                    UnderlyingSymbol = position.UnderlyingSymbol,
+                    Expiration = position.Expiration,
+                    Strike = position.Strike,
+                    Right = position.Right
                 })
                 .ToArray(),
             RetrievedAt: retrievedAt,

@@ -977,26 +977,27 @@ public sealed partial class AtomicTaxLotJournalStoreTests
             bool declaredEconomics = false, decimal? incomeIndexRatio = null, decimal incomePurchasedAccrued = 0m,
             string? incomeAccrualPolicyVersion = null)
         {
-            var server = await PostgresTestServer.CreateAsync("MERIDIAN_LEDGER_CONNECTION_STRING");
+            var server = await PostgresTestServer.CreateFromTemplateAsync("MERIDIAN_LEDGER_CONNECTION_STRING", LedgerTestTemplate.Template);
+            var cloned = server.ClonedFromTemplate;
             var options = new LedgerJournalStoreOptions
             {
                 ConnectionString = server.ConnectionString,
-                SchemaName = server.CreateSchemaName("amort_ledger"),
+                SchemaName = cloned ? LedgerTestTemplate.LedgerSchema : server.CreateSchemaName("amort_ledger"),
                 RequireGovernedPostingCommand = true,
                 RequireExpectedVersion = true
             };
-            var securityOptions = new SecurityMasterOptions
-            {
-                ConnectionString = server.ConnectionString,
-                Schema = server.CreateSchemaName("amort_security"),
-                PreloadProjectionCache = false
-            };
-            var assetOptions = new AssetOperationsOptions { ConnectionString = server.ConnectionString, Schema = server.CreateSchemaName("amort_asset") };
+            var securityOptions = LedgerTestTemplate.SecurityOptions(server.ConnectionString,
+                cloned ? LedgerTestTemplate.SecuritySchema : server.CreateSchemaName("amort_security"));
+            var assetOptions = LedgerTestTemplate.PositionOptions(server.ConnectionString,
+                cloned ? LedgerTestTemplate.PositionsSchema : server.CreateSchemaName("amort_asset"));
             try
             {
                 await new LedgerMigrationRunner(options).EnsureMigratedAsync();
-                await new SecurityMasterMigrationRunner(securityOptions).EnsureMigratedAsync();
-                await new AssetOperationsMigrationRunner(assetOptions).EnsureMigratedAsync();
+                if (!cloned)
+                {
+                    await new SecurityMasterMigrationRunner(securityOptions).EnsureMigratedAsync();
+                    await new AssetOperationsMigrationRunner(assetOptions).EnsureMigratedAsync();
+                }
                 var fixture = new AmortFixture(server, options, new(securityOptions), new(assetOptions), accountingBasis, organizationId, factorPool,
                     incomeIndexRatio, incomePurchasedAccrued, incomeAccrualPolicyVersion)
                 { SecuritySchema = securityOptions.Schema };

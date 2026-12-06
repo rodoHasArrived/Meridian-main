@@ -1005,8 +1005,45 @@ public sealed partial class AccountingConfigurationService
     /// </remarks>
     private static string Hash(AccountingConfigurationWorkspaceDto workspace)
     {
-        var canonical = CanonicalizeJson(JsonSerializer.SerializeToNode(Durable(workspace)));
+        var node = JsonSerializer.SerializeToNode(Durable(workspace));
+        OmitEmptyRuleVersionContributors(node);
+        var canonical = CanonicalizeJson(node);
         return Sha256Digest.ComputeUtf8(canonical?.ToJsonString() ?? "null");
+    }
+
+    /// <summary>
+    /// Drops an empty <c>Contributors</c> list from each posting-rule version before hashing.
+    /// </summary>
+    /// <remarks>
+    /// <c>AccountingRuleVersionDto.Contributors</c> was added after audit markers were already being
+    /// written. A marker recorded before the upgrade hashed versions without the property, so a
+    /// reloaded version serializing <c>"Contributors":[]</c> would match neither recorded hash and
+    /// recovery would block every later configuration write. An empty list means the same thing as
+    /// the property being absent, so it digests as absent (Codex review finding on PR #3912).
+    /// </remarks>
+    private static void OmitEmptyRuleVersionContributors(JsonNode? workspace)
+    {
+        if (workspace?["PostingRules"] is not JsonArray rules)
+        {
+            return;
+        }
+
+        foreach (var rule in rules)
+        {
+            if (rule?["Versions"] is not JsonArray versions)
+            {
+                continue;
+            }
+
+            foreach (var version in versions)
+            {
+                if (version is JsonObject versionObject &&
+                    versionObject["Contributors"] is JsonArray { Count: 0 })
+                {
+                    versionObject.Remove("Contributors");
+                }
+            }
+        }
     }
 
     /// <summary>

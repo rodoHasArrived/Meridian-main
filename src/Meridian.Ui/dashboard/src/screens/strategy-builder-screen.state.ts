@@ -15,6 +15,7 @@ import {
 import { isAbortError } from "@/lib/api-errors";
 import { utcToday } from "@/lib/local-date";
 import type {
+  StrategyBuilderBacktestRequest,
   StrategyBuilderBacktestResponse,
   StrategyBuilderCatalog,
   StrategyBuilderDefinitionSummary,
@@ -49,7 +50,7 @@ import {
 
 export const VALIDATION_DEBOUNCE_MS = 400;
 
-export type BuilderCommand = "opening" | "saving" | "deleting" | "running";
+export type BuilderCommand = "opening" | "saving" | "deleting" | "running" | "studying";
 
 export interface BuilderNotice {
   tone: "success" | "info" | "warning" | "danger";
@@ -421,6 +422,37 @@ export function useStrategyBuilder() {
     }, "The backtest could not be run.");
   }, [backtestForm, command, definition, fingerprint, summary.runnable]);
 
+  // --- Research studies (state lives in `useStrategyBuilderStudies`) ---
+
+  /** The request the backtest settings describe, or null after marking what is wrong with them. */
+  const checkedBacktestRequest = useCallback((): StrategyBuilderBacktestRequest | null => {
+    const built = buildBacktestRequest(definition, backtestForm);
+    if (built.ok === false) {
+      setBacktestFormErrors(built.errors);
+      return null;
+    }
+    setBacktestFormErrors({});
+    return built.request;
+  }, [backtestForm, definition]);
+
+  /** Runs a study as the one request in flight, so it and the other commands wait for each other. */
+  const runStudy = useCallback(
+    (task: (signal: AbortSignal | undefined) => Promise<void>) =>
+      command("studying", () => task(lifetime.current?.signal), "The study could not be run."),
+    [command]
+  );
+
+  /** Writes a study's parameter values over the definition's own; names it does not declare are skipped. */
+  const applyParameters = useCallback((values: Record<string, number>) => {
+    const applied = Object.entries(values).filter(([name, value]) => name in definition.parameters && Number.isFinite(value));
+    if (applied.length === 0) return;
+    setDefinition((current) => ({ ...current, parameters: { ...current.parameters, ...Object.fromEntries(applied) } }));
+    setNotice({
+      tone: "info",
+      text: `Applied ${applied.map(([name, value]) => `${name} = ${value}`).join(", ")} to the definition. It is not saved yet.`
+    });
+  }, [definition.parameters]);
+
   return {
     definition, dirty, identity, origin, aliases, fingerprint,
     catalog, catalogError, examples, examplesError, saved, savedError,
@@ -434,6 +466,7 @@ export function useStrategyBuilder() {
     newBlank, loadExample, applyDefinition, importDefinition, confirmDiscard,
     openSaved, save, reloadLatest, dismissConflict, removeSaved, refreshSaved,
     updateBacktestForm, runBacktest,
+    checkedBacktestRequest, runStudy, applyParameters,
     dismissNotice: () => setNotice(null)
   };
 }

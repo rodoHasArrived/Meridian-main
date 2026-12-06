@@ -1585,6 +1585,15 @@
       "sha256": "b11d5ff8571f6020aab1cebd1638aa57fc1abc9bacb9ad5d0bbe8f9179ee4757"
     },
     {
+      "filename": "V_ledger_089__private_capital_commitment_approval_review.sql",
+      "immutable": true,
+      "migration_set_id": "ledger",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_089__private_capital_commitment_approval_review.sql",
+      "schema": "ledger",
+      "sha256": "866aa5b5a161fd682639357326ee6fba8ef4663ae962bbc33a901ed9d74cfd36"
+    },
+    {
       "filename": "001_fund_structure.sql",
       "immutable": true,
       "migration_set_id": "fund-structure",
@@ -1792,6 +1801,15 @@
       "sha256": "216a9cb9f6d9aa02b363bb6f47e4d51d711a28ab9c96b96003b9c40a328a3751"
     },
     {
+      "filename": "005_payment_initiated_by.sql",
+      "immutable": true,
+      "migration_set_id": "banking",
+      "ordinal": null,
+      "path": "src/Meridian.Storage/Banking/Migrations/005_payment_initiated_by.sql",
+      "schema": "banking",
+      "sha256": "b61a078141d357c563757461e1419c474e2c72913880214ae83c95703af2f51b"
+    },
+    {
       "filename": "001_money_market.sql",
       "immutable": true,
       "migration_set_id": "money-market",
@@ -1946,7 +1964,7 @@
     }
   ],
   "findings": [],
-  "fingerprint": "2fd2bbd6a46ba1d93843e3e7243dbf739ce68ed0172d46ec4c890a0cef969daa",
+  "fingerprint": "f56e6c1a811b0b71d170b25748c813fc5a8b56bab1e2168fdf4f336c535741a9",
   "format": "meridian.migration-manifest.v1",
   "migration_sets": [
     {
@@ -2230,7 +2248,7 @@
   ],
   "summary": {
     "errors": 0,
-    "files": 216,
+    "files": 218,
     "migration_sets": 12,
     "waivers": 66,
     "warnings": 0

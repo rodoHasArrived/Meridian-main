@@ -2041,6 +2041,14 @@ Legacy currency detail remains explicitly `book-base-currency-only`; transaction
 invented. The bounded export accepts at most 100,000 journal lines/history rows and refuses decimal
 values that cannot be encoded exactly. CSV neutralizes formula-looking text; XLSX retains source
 text in inline-string cells so neither formulas nor floating-point coercion alter it.
+The manifest's `closeBinding` says whether the figures are final (`GeneralLedgerCloseBinding`):
+`Provisional` for a period that is not hard-closed, `BoundToClose` when the export names the
+immutable `LedgerPeriodCloseSnapshot` of the exact exported period version (content hash, close
+event, closed-at), and `ClosedUnbound` when the period is hard-closed but the store returned no
+snapshot. A snapshot from another period, book or version is refused, as is one whose retained
+bytes fail `VerifyIntegrity`. The export route resolves the snapshot from
+`IAtomicLedgerPeriodCloseStore` and repeats the state in the `X-Ledger-Close-Binding` header. The
+journal export route does not carry this binding yet.
 
 `ILedgerOpenPositionReportingSnapshotSource` is an opt-in reporting capture. PostgreSQL reads full
 immutable lot after-snapshots in the journal's repeatable-read transaction, restoring historical
@@ -2167,7 +2175,8 @@ store.
   claimed with `SKIP LOCKED`.
 - **076:** merge redirects. Survivors resolve with a bounded depth of 8.
 - **077:** exception cases.
-- **078:** factor observations, append-only.
+- **078:** factor observations, append-only. `ListEffectiveAsync(securityId, knownAt)` reads the latest
+  observation per date recorded at or before `knownAt`, so a later restatement is not yet known.
 
 `EntityMaster/EntityMasterStores.cs` holds the entity-master stores. Its migration set
 (`EntityMaster/Migrations/001_entity_master.sql`, schema `entity_master`) is applied on first use and

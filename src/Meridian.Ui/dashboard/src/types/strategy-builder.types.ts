@@ -229,7 +229,8 @@ export interface StrategyBuilderCashEvent {
 
 /**
  * `SecurityMaster`: unadjusted prices with the Security Master's confirmed dividends and splits,
- * plus any cash events supplied. `CashEventsOnly`: unadjusted prices with only the request's cash
+ * plus any cash events supplied; a run whose window spans a split of a traded instrument is refused
+ * unless the definition is only base allocations. `CashEventsOnly`: unadjusted prices with only the request's cash
  * events. `AdjustedPrices`: back-adjusted prices, no cash credited; cash events are refused.
  */
 export type StrategyBuilderCorporateActionSource = "SecurityMaster" | "CashEventsOnly" | "AdjustedPrices";
@@ -251,6 +252,11 @@ export interface StrategyBuilderBacktestRequest {
   corporateActions?: StrategyBuilderCorporateActionSource;
   /** Refuse the run unless every instrument resolves in the Security Master. */
   requireSecurityMaster?: boolean;
+  /**
+   * When true (the server's default), an instrument with no Security Master dividends and no cash
+   * events in the request takes its imported dividend history.
+   */
+  useStoredDividends?: boolean;
 }
 
 export interface StrategyBuilderBacktestSummary {
@@ -446,4 +452,227 @@ export interface StrategyBuilderBacktestResponse {
   trades?: StrategyBuilderTrade[] | null;
   tradeStatistics?: StrategyBuilderTradeStatistics | null;
   dataQuality?: StrategyBuilderDataQualityReport | null;
+}
+
+// --- Research studies (`/sweep`, `/walk-forward`, `/cost-sensitivity`) ---
+
+/** What a study ranks runs by. Higher is always better. */
+export type StrategyBuilderObjective =
+  | "RuleContribution"
+  | "NetPnl"
+  | "TotalReturn"
+  | "SharpeRatio"
+  | "ClosedTradePnl"
+  | "WinRate"
+  | "ReturnOverDrawdown";
+
+/** Values to try for one of the definition's named parameters. */
+export interface StrategyBuilderParameterRange {
+  name: string;
+  values: number[];
+}
+
+/** One backtest inside a study. */
+export interface StrategyBuilderResearchRun {
+  /** Parameter values this run used, over the definition's own. */
+  parameters: Record<string, number>;
+  /** The value the study ranks by; null when it could not be computed. */
+  objective?: number | null;
+  summary?: StrategyBuilderBacktestSummary | null;
+  /** Net result less the rules-off baseline; null without trade rules. */
+  ruleContribution?: number | null;
+  tradeStatistics?: StrategyBuilderTradeStatistics | null;
+  /** Why the run produced no result. */
+  error?: string | null;
+  /** Sharpe ratio of the run's weekday returns; null when the returns are too few or do not vary. */
+  returnStatistics?: StrategyBuilderReturnStatistics | null;
+}
+
+/**
+ * Sharpe ratio measured on returns between weekday closes with no risk-free deduction. It differs
+ * from the headline Sharpe ratio, which counts every calendar day and deducts a risk-free rate.
+ */
+export interface StrategyBuilderReturnStatistics {
+  observations: number;
+  sharpePerPeriod: number;
+  annualizedSharpe: number;
+  skewness: number;
+  kurtosis: number;
+  /** Probability the underlying Sharpe ratio is above zero, with no allowance for other runs tried. */
+  probabilisticSharpe?: number | null;
+  /** `OverBaseline`: the run's returns less those of the same definition with its trade rules off. */
+  basis?: "Total" | "OverBaseline";
+}
+
+export type StrategyBuilderSelectionStatus = "Computed" | "SingleTrial" | "NotComputable";
+
+/** How far choosing the best of many runs could explain its Sharpe ratio. Evidence about this sample, not a forecast. */
+export interface StrategyBuilderSelectionEvidence {
+  status: StrategyBuilderSelectionStatus;
+  /** Runs of this study that produced a result. */
+  trials: number;
+  /** Earlier runs on the same data the request declared. */
+  priorTrials: number;
+  /** Index into `runs` of the run assessed. */
+  selectedRun?: number | null;
+  selected?: StrategyBuilderReturnStatistics | null;
+  sharpeVarianceAcrossTrials?: number | null;
+  /** Highest per-period Sharpe ratio expected from that many runs with no edge. */
+  expectedMaximumSharpe?: number | null;
+  expectedMaximumAnnualizedSharpe?: number | null;
+  /** Probability the Sharpe ratio behind the selected run exceeds `expectedMaximumSharpe`. */
+  deflatedSharpe?: number | null;
+  /** Why nothing was computed. */
+  reason?: string | null;
+  /** The assumptions the figures rest on. */
+  method?: string[] | null;
+}
+
+/** A run one grid step from the best along one parameter, the others unchanged. */
+export interface StrategyBuilderNeighbour {
+  parameter: string;
+  value: number;
+  /** Index into `runs`. */
+  run: number;
+  objective?: number | null;
+}
+
+export interface StrategyBuilderParameterStability {
+  neighbours: StrategyBuilderNeighbour[];
+  worstNeighbourObjective?: number | null;
+  /** Worst neighbour as a fraction of the best objective; null unless the best objective is positive. */
+  worstRetention?: number | null;
+  unscoredNeighbours: number;
+}
+
+export interface StrategyBuilderSweepRequest {
+  backtest: StrategyBuilderBacktestRequest;
+  parameters: StrategyBuilderParameterRange[];
+  objective: StrategyBuilderObjective;
+  /** Runs already tried on the same data before this study; counted with this study's own. */
+  priorTrials?: number;
+}
+
+/** Returned with 200 when the sweep ran and with 400, in the same shape, when it was refused. */
+export interface StrategyBuilderSweepResponse {
+  validation: StrategyBuilderValidation;
+  objective: StrategyBuilderObjective;
+  /** One entry per combination, in grid order. */
+  runs?: StrategyBuilderResearchRun[] | null;
+  /** Index into `runs` of the highest objective. */
+  bestRun?: number | null;
+  warnings?: string[] | null;
+  error?: string | null;
+  /** Null when the study did not run. */
+  selection?: StrategyBuilderSelectionEvidence | null;
+  /** Null when no parameter had a neighbouring value. */
+  stability?: StrategyBuilderParameterStability | null;
+}
+
+export interface StrategyBuilderWalkForwardRequest {
+  /** Its window is the whole span walked. */
+  backtest: StrategyBuilderBacktestRequest;
+  parameters: StrategyBuilderParameterRange[];
+  /** Calendar days. */
+  trainingDays: number;
+  /** Calendar days. */
+  testDays: number;
+  /** Calendar days between windows; 0 means the test length. */
+  stepDays: number;
+  /** When true, every training period starts at the window's start. */
+  anchoredTraining: boolean;
+  objective: StrategyBuilderObjective;
+}
+
+/** One train-then-test step. Dates are yyyy-MM-dd. */
+export interface StrategyBuilderWalkForwardWindow {
+  index: number;
+  trainFrom: string;
+  trainTo: string;
+  testFrom: string;
+  testTo: string;
+  /** The combination that scored best in training. */
+  selectedParameters?: Record<string, number> | null;
+  trainObjective?: number | null;
+  /** The same combination run on the test period. */
+  test?: StrategyBuilderResearchRun | null;
+  trainRunsFailed: number;
+  /** Why the window has no test result. */
+  error?: string | null;
+}
+
+export interface StrategyBuilderWalkForwardResponse {
+  validation: StrategyBuilderValidation;
+  objective: StrategyBuilderObjective;
+  windows?: StrategyBuilderWalkForwardWindow[] | null;
+  outOfSampleNetPnl?: number | null;
+  outOfSampleRuleContribution?: number | null;
+  outOfSampleClosedTrades: number;
+  outOfSampleWinRate?: number | null;
+  /** Average training score of the selected combinations. */
+  meanTrainObjective?: number | null;
+  /** Average test score of the same combinations. */
+  meanTestObjective?: number | null;
+  warnings?: string[] | null;
+  error?: string | null;
+}
+
+export interface StrategyBuilderCostSensitivityRequest {
+  backtest: StrategyBuilderBacktestRequest;
+  /** Levels to try; the server uses a default ladder when omitted. */
+  slippageBasisPoints?: number[];
+}
+
+export interface StrategyBuilderCostRun {
+  slippageBasisPoints: number;
+  run: StrategyBuilderResearchRun;
+}
+
+export interface StrategyBuilderCostSensitivityResponse {
+  validation: StrategyBuilderValidation;
+  /** One entry per level, cheapest first. */
+  runs?: StrategyBuilderCostRun[] | null;
+  /**
+   * Slippage at which the rules stop adding anything (or, without trade rules, at which the run
+   * stops making money), interpolated between tested levels; null when no tested level crosses zero.
+   */
+  breakevenSlippageBasisPoints?: number | null;
+  warnings?: string[] | null;
+  error?: string | null;
+}
+
+// --- Imported dividend histories (`/dividends`) ---
+
+/** One line of the list of recorded dividend histories. */
+export interface StrategyBuilderDividendSummary {
+  symbol: string;
+  count: number;
+  /** Earliest ex-date (yyyy-MM-dd). */
+  first: string | null;
+  /** Latest ex-date (yyyy-MM-dd). */
+  last: string | null;
+  updatedAt: string;
+  updatedBy: string;
+}
+
+/** Cash dividends recorded for one symbol, oldest first. */
+export interface StrategyBuilderDividendHistory {
+  symbol: string;
+  updatedAt: string;
+  updatedBy: string;
+  dividends: StrategyInstrumentDistribution[];
+}
+
+/** A history to record: CSV text, rows, or both. An import replaces the symbol's whole history. */
+export interface StrategyBuilderDividendImportRequest {
+  csv?: string;
+  dividends?: StrategyInstrumentDistribution[];
+}
+
+/** Returned with 200 when recorded and with 400, in the same shape, when refused. */
+export interface StrategyBuilderDividendImportResult {
+  /** What is now stored; null when the import was refused. */
+  history: StrategyBuilderDividendHistory | null;
+  /** Why it was refused, one entry per problem. */
+  errors: string[];
 }

@@ -34,6 +34,13 @@ public static partial class LedgerEndpoints
             await ExecutePrivateCapitalAsync(context, ledgerBookId, false, async (scope, service, actor) =>
             {
                 var workbench = await service.GetWorkbenchAsync(scope, context.RequestAborted).ConfigureAwait(false);
+                // Each draft carries this caller's separation result, from the rule approval enforces.
+                workbench = workbench with
+                {
+                    Commitments = workbench.Commitments.Select(item => item.ApprovalStatus == PrivateCapitalCommitmentApprovalStatus.Draft
+                        ? item with { ApproverSeparation = PrivateCapitalAuthorityRules.ApproverSeparationFor(item, actor) }
+                        : item).ToArray()
+                };
                 if (context.RequestServices.GetService<CapitalCallNoticeReportingService>() is { } notices)
                     workbench = workbench with
                     {
@@ -74,8 +81,10 @@ public static partial class LedgerEndpoints
                 var commitment = await store.GetCommitmentAsync(scope, commitmentId, request.Revision, context.RequestAborted)
                     .ConfigureAwait(false) ?? throw new KeyNotFoundException("The commitment revision was not found.");
                 await VerifyPrivateCapitalEvidenceAsync(context, scope, commitment.EvidenceLinks).ConfigureAwait(false);
+                // Refused before evidence checks so the preparer gets the separation reason, not a later gate's.
+                PrivateCapitalAuthorityRules.EnsureIndependentApprover(commitment, actor);
                 return Results.Json(await service.ApproveCommitmentAsync(scope, commitmentId, request.Revision, actor,
-                    context.RequestAborted).ConfigureAwait(false), json);
+                    request.Rationale, context.RequestAborted).ConfigureAwait(false), json);
             }).ConfigureAwait(false)).WithName("ApprovePrivateCapitalCommitment"));
 
         CapitalRead(app.MapPost(PrivateCapitalRoute + "/calls/preview", async (
@@ -232,6 +241,10 @@ public static partial class LedgerEndpoints
         catch (KeyNotFoundException) { return Results.NotFound(); }
         catch (ArgumentException ex) { return Results.BadRequest(new { error = ex.Message }); }
         catch (InvalidOperationException ex) { return Results.Conflict(new { error = ex.Message }); }
+        catch (UnauthorizedAccessException ex)
+        {
+            return Results.Json(new { error = ex.Message }, statusCode: StatusCodes.Status403Forbidden);
+        }
         catch (Exception ex) when (ex is Npgsql.NpgsqlException or IOException or NotSupportedException or TimeoutException)
         { return PrivateCapitalUnavailable("Retained private-capital authority or evidence is unavailable; no operation was authorized."); }
     }

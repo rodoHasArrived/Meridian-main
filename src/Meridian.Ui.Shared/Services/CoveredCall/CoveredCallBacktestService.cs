@@ -457,8 +457,11 @@ public sealed class CoveredCallBacktestService : ICoveredCallBacktestService, IH
             double? cagr = null, sharpe = null, winRate = null;
             if (TryGetCachedResult(scope, entry.RunId, out var cachedResult) && cachedResult is not null)
             {
-                cagr = cachedResult.Metrics.Cagr;
-                sharpe = cachedResult.Metrics.SharpeRatio;
+                if (cachedResult.Metrics.AnnualizedRiskAvailable != false)
+                {
+                    cagr = cachedResult.Metrics.Cagr;
+                    sharpe = cachedResult.Metrics.SharpeRatio;
+                }
                 winRate = cachedResult.Metrics.WinRate;
             }
             else
@@ -704,7 +707,7 @@ public sealed class CoveredCallBacktestService : ICoveredCallBacktestService, IH
                 .ConfigureAwait(false);
 
             // Project results.
-            var equityCurve = innerStrategy.Metrics?.EquityCurve ?? [];
+            var overlay = innerStrategy.GetPerformance(backtestResult.Snapshots);
             var receipt = backtestResult.ProviderProvenance ?? ResearchProviderProvenance.Create(
                 backtestRequest, state.StartedAt ?? _timeProvider.GetUtcNow(), _timeProvider.GetUtcNow());
             receipt = receipt with
@@ -730,20 +733,29 @@ public sealed class CoveredCallBacktestService : ICoveredCallBacktestService, IH
                     }
                 };
             }
-            backtestResult = backtestResult with { ProviderProvenance = receipt };
-            var result = CoveredCallRunProjection.ToResult(runId, request, innerStrategy, equityCurve) with { ProviderProvenance = receipt };
+            var canonicalResult = CoveredCallRunProjection.ToCanonicalResult(backtestResult, overlay) with
+            {
+                ProviderProvenance = receipt
+            };
+            var result = CoveredCallRunProjection.ToResult(runId, request, innerStrategy, overlay) with
+            {
+                ProviderProvenance = receipt
+            };
 
             // Retain terminal outputs separately from the immutable input parameter set so the
             // repository can verify the original request hash across the whole lifecycle.
             var outputMetadata = new Dictionary<string, string>(StringComparer.Ordinal)
             {
-                ["cagr"] = result.Metrics.Cagr.ToString("R", System.Globalization.CultureInfo.InvariantCulture),
-                ["sharpe"] = result.Metrics.SharpeRatio.ToString("R", System.Globalization.CultureInfo.InvariantCulture),
                 ["winRate"] = result.Metrics.WinRate.ToString("R", System.Globalization.CultureInfo.InvariantCulture),
                 // ADR-014: serialise via the source-generated context.
                 [PersistedResultParameterKey] = System.Text.Json.JsonSerializer.Serialize(result, CoveredCallJsonContext.Default.CoveredCallRunResult)
             };
-            var completedEntry = (initialEntry with { OutputMetadata = outputMetadata }).Complete(backtestResult);
+            if (overlay.HasAnnualizedRisk)
+            {
+                outputMetadata["cagr"] = result.Metrics.Cagr.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
+                outputMetadata["sharpe"] = result.Metrics.SharpeRatio.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
+            }
+            var completedEntry = (initialEntry with { OutputMetadata = outputMetadata }).Complete(canonicalResult);
             await _runRepository.RecordRunAsync(completedEntry, hostCt).ConfigureAwait(false);
 
             // Publish successful state and cache only after the terminal evidence append succeeds.
@@ -755,7 +767,7 @@ public sealed class CoveredCallBacktestService : ICoveredCallBacktestService, IH
 
             _logger.LogInformation(
                 "Covered-call run {RunId} completed: {Trades} trades, sharpe={Sharpe:F2}",
-                runId, innerStrategy.CompletedTrades.Count, innerStrategy.Metrics?.SharpeRatio ?? double.NaN);
+                runId, innerStrategy.CompletedTrades.Count, overlay.SharpeRatio);
         }
         catch (OperationCanceledException)
         {

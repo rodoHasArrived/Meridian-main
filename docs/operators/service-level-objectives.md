@@ -260,17 +260,16 @@ threshold rather than on equality with `Open`. Per-symbol breaker counts are exp
 
 ## Objectives Awaiting Instrumentation
 
-The processing-latency histogram is declared by the exporter but never written, so its
-percentile objective cannot report truthfully today. This is recorded here rather than hidden because a
-metric that exists but is never updated looks identical, to a validator, to one that works.
+Recorded here rather than hidden because a metric that exists but is never updated looks identical,
+to a validator, to one that works.
 
-| Metric | Writer | Consequence |
-| --- | --- | --- |
-| `mdc_processing_latency_microseconds` | `PrometheusMetrics.RecordProcessingLatency` has no caller on the event path | The histogram's buckets never fill. SLO-ING-001 is alerted from `mdc_average_latency_microseconds`, a mean rather than the documented P99. |
-
-Closing this requires recording per-event latency on the pipeline path. Until then, treat the
-percentile objective as declared but not measured, and do not read a quiet alert as evidence of
-percentile compliance.
+SLO-ING-001 is now measured and alerted as declared. The live pipeline reports one persisted event
+in eight, from its publish to the end of its batch's WAL append, sink append and flush, into
+`mdc_processing_latency_microseconds` (buckets from 1 µs to 1 s) and the mean/min/max gauges;
+backfill runs use run-scoped metrics and are excluded. `MeridianHighProviderLatency` fires when
+`histogram_quantile(0.99, …[5m])` stays above 5000 µs for 5 minutes, with a guard of at least 0.1
+samples per second so a quiet feed does not page on a handful of samples. Below that rate the
+objective is not alerted on.
 
 Two further objectives are measured over the wrong window: `mdc_drop_rate_percent` and
 `mdc_validation_pass_rate_percent` are computed from process-lifetime totals, not the rolling

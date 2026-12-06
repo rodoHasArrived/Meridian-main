@@ -6,6 +6,34 @@ namespace Meridian.Execution.Sdk;
 /// </summary>
 public static class ExecutionOrderMetadataPolicy
 {
+    /// <summary>
+    /// Client-supplied reason the operator gave for a manual order. It is recorded with the order
+    /// request (journal, audit, a parked escalation) and never read as order authority.
+    /// </summary>
+    public const string OperatorRationaleKey = "operatorRationale";
+
+    /// <summary>Longest operator rationale the submit endpoint accepts.</summary>
+    public const int OperatorRationaleMaxLength = 1000;
+
+    /// <summary>The trimmed operator rationale in <paramref name="metadata"/>, or null when absent or blank.</summary>
+    public static string? ReadOperatorRationale(IReadOnlyDictionary<string, string>? metadata)
+    {
+        if (metadata is null)
+        {
+            return null;
+        }
+
+        foreach (var (key, value) in metadata)
+        {
+            if (string.Equals(key, OperatorRationaleKey, StringComparison.OrdinalIgnoreCase))
+            {
+                return string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+            }
+        }
+
+        return null;
+    }
+
     private static readonly string[] ClientRejectedKeys =
     [
         "broker_account_id",

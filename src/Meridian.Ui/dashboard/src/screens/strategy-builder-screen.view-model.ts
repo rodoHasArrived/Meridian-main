@@ -825,13 +825,15 @@ export interface BacktestForm {
   cashEvents: CashEventDraft[];
   corporateActions: StrategyBuilderCorporateActionSource;
   requireSecurityMaster: boolean;
+  /** Fall back to an instrument's imported dividend history; on by default, as on the server. */
+  useStoredDividends: boolean;
 }
 
 export const CORPORATE_ACTION_OPTIONS: ReadonlyArray<{ value: StrategyBuilderCorporateActionSource; label: string; hint: string }> = [
   {
     value: "SecurityMaster",
     label: "Security Master",
-    hint: "Unadjusted prices, with the confirmed dividends and splits on record applied. Cash events below are added on top."
+    hint: "Unadjusted prices, with the confirmed dividends and splits on record applied. Cash events below are added on top. A definition with rules or series is refused across a split; use adjusted prices for that window."
   },
   {
     value: "CashEventsOnly",
@@ -873,7 +875,8 @@ export function createBacktestForm(): BacktestForm {
     commissionMinimum: "1",
     cashEvents: [],
     corporateActions: "SecurityMaster",
-    requireSecurityMaster: false
+    requireSecurityMaster: false,
+    useStoredDividends: true
   };
 }
 
@@ -883,7 +886,7 @@ export type BacktestRequestResult =
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
-function isRealDate(value: string): boolean {
+export function isRealDate(value: string): boolean {
   if (!ISO_DATE.test(value)) return false;
   const date = new Date(`${value}T00:00:00Z`);
   return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
@@ -951,6 +954,7 @@ export function buildBacktestRequest(definition: StrategyDefinition, form: Backt
       commissionPerShare,
       commissionMinimum,
       corporateActions: form.corporateActions,
+      useStoredDividends: form.useStoredDividends,
       ...(form.requireSecurityMaster ? { requireSecurityMaster: true } : {}),
       ...(cashEvents.length > 0 ? { cashEvents } : {})
     }

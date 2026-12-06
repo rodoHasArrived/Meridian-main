@@ -62,12 +62,12 @@ public sealed class OrderApprovalReservationsTests
         reservations.Reserve("client-1", entry.EscalationId);
         fixture.Queue.TryBeginRelease(entry.EscalationId).Should().BeTrue();
 
-        reservations.TryWithdrawEscalation("CLIENT-1").Should().BeNull();
+        reservations.TryWithdrawEscalation("CLIENT-1", entry.EscalationId).Should().BeNull();
         reservations.Contains("client-1").Should().BeTrue();
         fixture.Queue.TryGet(entry.EscalationId)!.Status.Should().Be(RiskEscalationStatus.Approved);
 
         fixture.Queue.EndRelease(entry.EscalationId);
-        reservations.TryWithdrawEscalation("CLIENT-1").Should().Be(entry.EscalationId);
+        reservations.TryWithdrawEscalation("CLIENT-1", entry.EscalationId)!.EscalationId.Should().Be(entry.EscalationId);
         reservations.Contains("client-1").Should().BeFalse();
         await using var reopened = fixture.Reopen();
         reopened.TryGet(entry.EscalationId)!.Status.Should().Be(RiskEscalationStatus.Denied);
@@ -107,7 +107,8 @@ public sealed class OrderApprovalReservationsTests
         fixture.Queue.TryGet(first.EscalationId)!.Status.Should().Be(RiskEscalationStatus.Approved);
         fixture.Queue.TryGet(second.EscalationId)!.Status.Should().Be(RiskEscalationStatus.Approved);
         reservations.Contains("CLIENT-1").Should().BeTrue();
-        reservations.TryWithdrawEscalation("client-1").Should().Be(second.EscalationId);
+        reservations.TryWithdrawEscalation("client-1", first.EscalationId).Should().BeNull();
+        reservations.TryWithdrawEscalation("client-1", second.EscalationId)!.EscalationId.Should().Be(second.EscalationId);
     }
 
     [Fact]
@@ -131,7 +132,7 @@ public sealed class OrderApprovalReservationsTests
         var reservations = new OrderApprovalReservations(null, NullLogger.Instance);
         reservations.Reserve("client-1", "orphaned");
         reservations.Contains("CLIENT-1").Should().BeTrue();
-        reservations.TryWithdrawEscalation("client-1").Should().BeNull();
+        reservations.TryWithdrawEscalation("client-1", "orphaned").Should().BeNull();
         reservations.Contains("client-1").Should().BeTrue();
         reservations.IsReservedByLiveEscalation("client-1", Request()).Should().BeFalse();
         reservations.Contains("client-1").Should().BeFalse();

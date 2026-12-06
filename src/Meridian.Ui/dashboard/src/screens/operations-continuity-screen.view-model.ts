@@ -76,6 +76,7 @@ import type {
   PrivateCapitalCloseCockpitWorkflow,
   PrivateCapitalNavSupportPackage
 } from "@/types";
+import { operationsSeparationReason } from "./operations-approval-review";
 export type { OperationsContinuityScreenSelection, OperationsContinuityWorkflowFilters } from "@/screens/operations-continuity-screen.selection";
 
 export type OperationsContinuityTone = "ready" | "review" | "blocked" | "neutral";
@@ -664,6 +665,7 @@ export interface OperationsContinuityScreenViewModel {
   selectedWorkflowId: string | null;
   selectWorkflow: (workflowId: string) => void;
   selectedDetail: OperationsContinuityDetailPanel | null;
+  /** The server's reason this session may not decide the pending approval; null when it may. */ approvalSeparationReason: string | null;
   nextAction: OperationsContinuityNextActionViewModel;
   gatesLabel: string;
   gatesEmptyText: string;
@@ -1239,6 +1241,7 @@ export function buildOperationsContinuityScreenViewModel({
     selectedWorkflowId: selectedSummary?.workflowId ?? null,
     selectWorkflow,
     selectedDetail,
+    approvalSeparationReason: operationsSeparationReason(detail),
     nextAction,
     gatesLabel: "Gates",
     gatesEmptyText: detailLoading ? "Loading selected workflow gates..." : "Open a workflow to inspect gate status.",

@@ -41,10 +41,11 @@ public sealed class PrivateCapitalLifecycleService(IPrivateCapitalStore store, T
     }
 
     public Task<PrivateCapitalCommitmentDto> ApproveCommitmentAsync(
-        PrivateCapitalScopeDto scope, string commitmentId, int revision, string actor, CancellationToken ct = default)
+        PrivateCapitalScopeDto scope, string commitmentId, int revision, string actor, string? rationale,
+        CancellationToken ct = default)
         => store.ApproveCommitmentAsync(PrivateCapitalAuthorityRules.NormalizeScope(scope),
             PrivateCapitalAuthorityRules.Id(commitmentId, nameof(commitmentId)), revision,
-            RequireActor(actor), _clock.GetUtcNow(), ct);
+            RequireActor(actor), PrivateCapitalAuthorityRules.ApprovalRationale(rationale), _clock.GetUtcNow(), ct);
 
     public async Task<PrivateCapitalCallPreviewDto> PreviewCallAsync(
         PrivateCapitalScopeDto scope, PreviewPrivateCapitalCallRequest request, CancellationToken ct = default)

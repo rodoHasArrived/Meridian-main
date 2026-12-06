@@ -6,17 +6,6 @@ namespace Meridian.Mcp.Tools;
 [McpServerToolType]
 public sealed class ProviderTools(RepoPathService repo)
 {
-    private static readonly Dictionary<string, string> TemplateFileMap = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ["streaming"] = "TemplateMarketDataClient.cs",
-        ["historical"] = "TemplateHistoricalDataProvider.cs",
-        ["symbol-search"] = "TemplateSymbolSearchProvider.cs",
-        ["symbolsearch"] = "TemplateSymbolSearchProvider.cs",
-        ["factory"] = "TemplateFactory.cs",
-        ["config"] = "TemplateConfig.cs",
-        ["constants"] = "TemplateConstants.cs",
-    };
-
     [McpServerTool(Name = "get_provider_template")]
     [Description("Get a scaffold template file for implementing a new Meridian provider. Type: streaming | historical | symbol-search | factory | config | constants")]
     public string GetProviderTemplate(
@@ -24,10 +13,10 @@ public sealed class ProviderTools(RepoPathService repo)
         CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
-        if (!TemplateFileMap.TryGetValue(type, out var fileName))
+        if (!ProviderTemplateCatalog.TryGetFileName(type, out var fileName))
         {
             return $"Unknown provider type '{type}'.\n\n" +
-                   $"Available types: {string.Join(", ", TemplateFileMap.Keys.Where(k => !k.Contains("symbol") || k == "symbol-search").Distinct())}";
+                   $"Available types: {string.Join(", ", ProviderTemplateCatalog.Types)}";
         }
 
         var path = Path.Combine(repo.TemplatesPath, fileName);

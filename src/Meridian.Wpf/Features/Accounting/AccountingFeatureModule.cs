@@ -222,7 +222,11 @@ public sealed class AccountingFeatureModule : IDesktopFeatureModule
                 sp.GetService<IAutomatedJournalCapitalAccountReconciliationResolver>(),
                 sp.GetRequiredService<TimeProvider>(),
                 sp.GetService<IManualJournalEntryWorkbenchService>(),
-                ledgerJournalStore: journalStore);
+                ledgerJournalStore: journalStore,
+                dividendSettlementProducer: securityMaster is null
+                    ? null
+                    : new DividendSettlementEventProducer(
+                        sp.GetRequiredService<IManualJournalEntryDraftStore>(), securityMaster));
         });
         services.TryAddSingleton<IAccountingClosePostingWorkbench>(sp =>
             new AccountingClosePostingWorkbenchBridge(

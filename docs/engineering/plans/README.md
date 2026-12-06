@@ -26,7 +26,7 @@ state. Plans are working inputs, not status sources; live roadmap status stays i
 | [Desktop Workstation Screen Checklist Reference](desktop-workstation-screen-blueprint.md) | Preserves the twenty screen scopes and heading contract used by desktop checklist/workflow validation |
 | [God-File Burn-Down Plan](god-file-burn-down-plan.md) | Burn-down targets for oversized source files |
 | [Governed Strategy, OMS, and Execution](governed-strategy-oms-execution-plan.md) | Phased slices for strategy-artifact identity, live authorization, OMS lifecycle hardening, and governed execution (`W13-STRAT-001`, `W13-OMS-001`) |
-| [Robinhood Fill Detection Scope](robinhood-fill-detection-scope.md) | Draft slices for polling working orders, fail-closed health, and restart recovery on the Robinhood gateway, plus the remaining hosted-routing prerequisites |
+| [Robinhood Fill Detection Scope](robinhood-fill-detection-scope.md) | Working-order polling, fail-closed health, and restart recovery on the Robinhood gateway (slices 1-3 delivered in #3896); hosted-routing prerequisites (slice 4) remain open |
 | [Ui.Shared Decomposition Plan](ui-shared-decomposition-plan.md) | Phased split of domain services out of `Meridian.Ui.Shared` into ASP.NET-free projects |
 | [Ui.Shared Decomposition Inventory](ui-shared-decomposition-inventory.md) | Phase 0 dependency snapshot backing the decomposition plan |
 | [Bond Capability Expansion](bond-capability-expansion.md) | Shared bond economics, analytics, retained input replay, browser integration and reviewed full cutover |
@@ -34,6 +34,7 @@ state. Plans are working inputs, not status sources; live roadmap status stays i
 | [Browser Workstation UX Review and Improvement Plan (2026-11)](web-workstation-ux-review-plan-2026-11.md) | UX review findings (P1–P10), the 2026-11-10 extended review (C1–C6, V1–V7, F1–F8) and the Phase 3–7 roadmap building on UI Phase 0–2; Phase 3 in progress |
 | [Browser Workstation UX Consolidation Plan (2026-11-13)](workstation-ux-consolidation-plan-2026-11.md) | Consolidation review P1–P10 (attention, status, figures, scope, navigation, tabs, tables, states, polish, workflows) with Phase 0–4; Phase 0 and first Phase 1 slice landed |
 | [Workstation Review Step and Consolidation Plan (2026-11-30)](workstation-review-step-plan-2026-11.md) | One review step for consequential actions, one case inspector, instrument hub, one amount display, durable investigations, actionable bulk results, overlay base and Windows checks; Phase 0 (approvals, quick trade) in progress |
+| [Platform Review Follow-ups (2026-12)](platform-review-follow-ups-2026-12.md) | Shared decision/approval record, reporting status contracts for WPF parity, and archive de-duplication (`W1-DATA-DEDUP-001`) |
 | [Browser Workstation UX Program](browser-workstation-ux-program.md) | Delivery contract for the shared browser shell, authorized triage, browsing, investigation and source-backed charts; integrated with Design System 4.3 |
 
 When a plan is finished or superseded, move it to

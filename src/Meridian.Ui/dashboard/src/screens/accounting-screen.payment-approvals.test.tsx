@@ -101,6 +101,73 @@ describe("BankingPaymentApprovalsPanel", () => {
     expect(api.rejectPendingPayment).not.toHaveBeenCalled();
   });
 
+  it("shows who initiated a payment and blocks the initiator from approving it, with the server's reason", async () => {
+    primeReads([{
+      ...pending,
+      initiatedBy: "treasury-maker",
+      approverSeparation: {
+        canApprove: false,
+        reason: "The operator who initiated this payment cannot approve it; a different approver is required.",
+        approver: "treasury-maker"
+      }
+    }]);
+    render(<BankingPaymentApprovalsPanel entityId="entity-1" />);
+
+    const table = await screen.findByLabelText("Payment intents");
+    expect(within(table).getByText("treasury-maker")).toBeInTheDocument();
+    expect(within(table).getByText("Quarterly servicer remittance")).toBeInTheDocument();
+    const approve = within(table).getByRole("button", { name: "Approve" });
+    expect(approve).toBeDisabled();
+    expect(approve).toHaveAccessibleDescription(/different approver is required/);
+    expect(within(table).getByRole("button", { name: "Reject" })).toBeEnabled();
+  });
+
+  it("says when a legacy intent has no recorded initiator", async () => {
+    primeReads();
+    render(<BankingPaymentApprovalsPanel entityId="entity-1" />);
+
+    const table = await screen.findByLabelText("Payment intents");
+    expect(within(table).getByText("Initiator not recorded")).toBeInTheDocument();
+    expect(within(table).getByRole("button", { name: "Approve" })).toBeEnabled();
+  });
+
+  it("refuses an approval with no notes", async () => {
+    primeReads();
+    const user = userEvent.setup();
+    render(<BankingPaymentApprovalsPanel entityId="entity-1" />);
+
+    await screen.findByLabelText("Payment intents");
+    await user.click(screen.getByRole("button", { name: "Approve" }));
+    await user.click(screen.getByRole("button", { name: "Confirm approve" }));
+
+    expect(await screen.findByText("Approval notes are required; they are retained with the decision.")).toBeInTheDocument();
+    expect(api.approvePendingPayment).not.toHaveBeenCalled();
+  });
+
+  it("keeps a receipt of the decision the server recorded", async () => {
+    primeReads();
+    api.approvePendingPayment.mockResolvedValue({
+      ...pending,
+      status: 1,
+      initiatedBy: "treasury-maker",
+      reviewedBy: "controller@example.com",
+      reviewNotes: "Matches the servicer schedule (server copy)",
+      reviewedAt: "2026-06-01T10:15:30Z"
+    });
+    const user = userEvent.setup();
+    render(<BankingPaymentApprovalsPanel entityId="entity-1" />);
+
+    await screen.findByLabelText("Payment intents");
+    await user.click(screen.getByRole("button", { name: "Approve" }));
+    await user.type(screen.getByLabelText("Approval notes"), "Matches the servicer schedule");
+    await user.click(screen.getByRole("button", { name: "Confirm approve" }));
+
+    const receipt = await screen.findByTestId("payment-decision-receipt");
+    for (const text of ["Approved", "treasury-maker", "controller@example.com", "Matches the servicer schedule (server copy)", "pay-1"]) {
+      expect(within(receipt).getByText(text)).toBeInTheDocument();
+    }
+  });
+
   it("warns about intents whose currency was never retained", async () => {
     primeReads([{ ...pending, currency: null }]);
     render(<BankingPaymentApprovalsPanel entityId="entity-1" />);
@@ -175,6 +242,7 @@ describe("BankingPaymentApprovalsPanel", () => {
     const user = userEvent.setup();
     const { rerender } = render(<BankingPaymentApprovalsPanel entityId="entity-1" />);
     await user.click(await screen.findByRole("button", { name: "Approve" }));
+    await user.type(screen.getByLabelText("Approval notes"), "Matches the servicer schedule");
     await user.click(screen.getByRole("button", { name: "Confirm approve" }));
     const signal = api.approvePendingPayment.mock.calls[0][3]!.signal!;
 

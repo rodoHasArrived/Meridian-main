@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
-import { bondDecimalText } from "@/lib/bond-decimal-format";
+import { bondDecimalText, DECIMAL_LITERAL } from "@/lib/bond-decimal-format";
 import { formatRatioAsPercent } from "@/lib/format";
 import type { BondAnalyticsResult, BondDecimal } from "@/types/bond-analytics.types";
 
@@ -12,6 +12,15 @@ function day(value: string | null | undefined): number | null {
 function canonical(value: BondDecimal): string {
   return String(value).replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "");
 }
+/** Float conversion is only for geometry; missing/invalid retained amounts never become zero. */
+function plotNumber(value: BondDecimal | null | undefined): number | null {
+  if (value == null || (typeof value === "string" && !DECIMAL_LITERAL.test(value))) return null;
+  const numeric = Number(value);
+  return Number.isFinite(numeric) ? numeric : null;
+}
+function isPlottableDecimal(value: BondDecimal | null | undefined): value is BondDecimal {
+  return plotNumber(value) !== null;
+}
 
 export function BondEconomicsHorizon({ result }: { result: BondAnalyticsResult }) {
   const [selected, setSelected] = useState<string | null>(null);
@@ -20,7 +29,7 @@ export function BondEconomicsHorizon({ result }: { result: BondAnalyticsResult }
   const retainedMaturity = result.redemptionScenarios?.find((scenario) => scenario.kind === "Maturity");
   const maturity = result.maturityDate ?? retainedMaturity?.exerciseDate;
   const maturityYield = result.yieldToMaturity ?? retainedMaturity?.yield;
-  if (!maturity || day(maturity) == null || maturityYield == null) {
+  if (!maturity || day(maturity) == null || !isPlottableDecimal(maturityYield)) {
     return <section aria-label="Callable bond economics horizon" className="space-y-2"><h3 className="text-sm font-semibold">Callable-bond horizon</h3><p className="text-xs text-muted-foreground">The host did not supply contractual maturity and its yield together for the horizon. Retained analytics and payment tables remain available.</p></section>;
   }
   const points = (result.redemptionScenarios?.length ? result.redemptionScenarios : [
@@ -33,17 +42,19 @@ export function BondEconomicsHorizon({ result }: { result: BondAnalyticsResult }
       : result.governingYieldScenarios?.some((reference) => reference.kind === point.kind
         && reference.date === point.exerciseDate && canonical(reference.yield) === canonical(point.yield)) === true
   }));
-  const plottable = points.filter((point) => day(point.exerciseDate) != null && Number.isFinite(Number(point.yield)));
-  const dates = [...plottable.flatMap((point) => [day(point.exerciseDate), day(point.earliestNoticeDate), day(point.latestNoticeDate)]), ...result.cashFlows.map((flow) => day(flow.paymentDate))].filter((value): value is number => value != null);
+  const plottable = points.filter((point) => day(point.exerciseDate) != null && plotNumber(point.yield) != null);
+  const plottableFlows = result.cashFlows.filter((flow) => day(flow.paymentDate) != null && plotNumber(flow.interest) != null && plotNumber(flow.principal) != null);
+  const dates = [day(maturity), ...plottable.flatMap((point) => [day(point.exerciseDate), day(point.earliestNoticeDate), day(point.latestNoticeDate)]), ...plottableFlows.map((flow) => day(flow.paymentDate))].filter((value): value is number => value != null);
   const start = Math.min(...dates), end = Math.max(...dates);
   const low = Math.min(0, ...plottable.map((point) => Number(point.yield)));
   const high = Math.max(0.01, ...plottable.map((point) => Number(point.yield)));
+  const yieldMagnitude = Math.max(Math.abs(low), Math.abs(high), 1);
   const x = (date: string) => 100 + ((day(date)! - start) / (end - start || 1)) * 740;
-  const y = (value: BondDecimal) => 155 - ((Number(value) - low) / (high - low || 1)) * 125;
+  const y = (value: BondDecimal) => 155 - ((Number(value) / yieldMagnitude - low / yieldMagnitude) / ((high / yieldMagnitude - low / yieldMagnitude) || 1)) * 125;
   const selectedPoint = points.find((point) => point.id === selected);
   const selectedFlow = result.cashFlows.find((flow) => flow.flowId === selectedFlowId);
-  const maxInterest = Math.max(1, ...result.cashFlows.map((flow) => Math.abs(Number(flow.interest)) || 0));
-  const maxPrincipal = Math.max(1, ...result.cashFlows.map((flow) => Math.abs(Number(flow.principal)) || 0));
+  const maxInterest = Math.max(1, ...plottableFlows.map((flow) => Math.abs(Number(flow.interest))));
+  const maxPrincipal = Math.max(1, ...plottableFlows.map((flow) => Math.abs(Number(flow.principal))));
   const interestZero = 230;
   const principalZero = 300;
   const paymentBar = (value: BondDecimal, zero: number, maximum: number) => {
@@ -55,11 +66,13 @@ export function BondEconomicsHorizon({ result }: { result: BondAnalyticsResult }
     <h3 className="text-sm font-semibold">Callable-bond horizon</h3>
     <p className="text-xs text-muted-foreground">Discrete contractual scenarios; the yield axis is in percent and exact yields are annual fractions. Yield to worst compares maturity and issuer calls. Holder puts remain separate elections. The payment strip uses the contractual maturity basis.</p>
     {result.governingYieldScenarios == null && result.yieldToWorstScenarios == null ? <p className="text-xs text-warning">The host did not identify governing scenarios; no governing point has been inferred.</p> : null}
+    {points.length > plottable.length ? <p className="text-xs text-warning">{points.length - plottable.length} scenarios have an unavailable or invalid date or yield and are not plotted. Exact scenario records remain available below.</p> : null}
+    {result.cashFlows.length > plottableFlows.length ? <p className="text-xs text-warning">{result.cashFlows.length - plottableFlows.length} payments have an unavailable or invalid date or amount and are not plotted. Review the retained payment table.</p> : null}
     <div className="overflow-x-auto">
       <svg viewBox="0 0 920 395" className="min-w-[640px] w-full" role="group" aria-label="Exercise yield scenarios and projected payments">
         <title>Exercise yield scenarios and projected contractual payments per 100 face</title>
         {[0, 0.5, 1].map((fraction) => {
-          const rate = low + fraction * (high - low);
+          const rate = fraction === 0 ? low : fraction === 1 ? high : low / 2 + high / 2;
           return <g key={fraction}><line x1="100" x2="840" y1={y(rate)} y2={y(rate)} stroke="var(--chart-grid, #E2DED5)" /><text x="90" y={y(rate) + 4} textAnchor="end" fill="currentColor" fontSize="12">{formatRatioAsPercent(rate)}</text></g>;
         })}
         {plottable.map((point) => <g key={point.id} role="button" tabIndex={0} aria-pressed={selected === point.id}
@@ -72,14 +85,14 @@ export function BondEconomicsHorizon({ result }: { result: BondAnalyticsResult }
               : <circle cx={x(point.exerciseDate)} cy={y(point.yield)} r="5" fill="hsl(var(--primary, 208 17% 19%))" />}
           {point.governing ? <circle cx={x(point.exerciseDate)} cy={y(point.yield)} r="10" fill="none" stroke="currentColor" strokeWidth="2" /> : null}
         </g>)}
-        {points.flatMap((point) => [point.earliestNoticeDate, point.latestNoticeDate].filter((date): date is string => !!date && day(date) != null).map((date, index) =>
+        {plottable.flatMap((point) => [point.earliestNoticeDate, point.latestNoticeDate].filter((date): date is string => !!date && day(date) != null).map((date, index) =>
           <g key={`${point.id}:notice:${index}`}><path d={`M${x(date)},180l-4,7h8z`} fill="var(--chart-axis, #606870)" /><title>{point.kind} {point.exerciseDate}: {index === 0 && point.earliestNoticeDate ? "earliest" : "latest"} notice {date}</title></g>))}
         <text x="90" y="187" textAnchor="end" fontSize="12" fill="currentColor">Notice dates</text>
         <line x1="100" x2="840" y1={interestZero} y2={interestZero} stroke="var(--chart-grid, #E2DED5)" />
         <line x1="100" x2="840" y1={principalZero} y2={principalZero} stroke="var(--chart-grid, #E2DED5)" />
         <text x="90" y={interestZero} textAnchor="end" fontSize="12" fill="currentColor">Interest / 100</text>
         <text x="90" y={principalZero} textAnchor="end" fontSize="12" fill="currentColor">Principal / 100</text>
-        {result.cashFlows.filter((flow) => day(flow.paymentDate) != null).map((flow) => {
+        {plottableFlows.map((flow) => {
           const interestBar = paymentBar(flow.interest, interestZero, maxInterest);
           const principalBar = paymentBar(flow.principal, principalZero, maxPrincipal);
           return <g key={flow.flowId} role="button" tabIndex={0}

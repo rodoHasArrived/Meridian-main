@@ -910,6 +910,23 @@ function QuickTradeCard({ symbol, vm }: QuickTradeCardProps) {
 
           <QuickTicketConsequencePanel consequence={consequence} onRerun={vm.rerunChecks} />
 
+          <div className="flex flex-col gap-1">
+            <label htmlFor={vm.rationale.id} className="text-xs text-muted-foreground">{vm.rationale.label}</label>
+            <Input
+              id={vm.rationale.id}
+              value={vm.rationale.value}
+              maxLength={vm.rationale.maxLength}
+              onChange={(event) => vm.setRationale(event.target.value)}
+              disabled={vm.rationale.disabled}
+              placeholder="Recorded with the order and shown to any approver"
+              aria-describedby={`${vm.rationale.id}-hint`}
+              autoComplete="off"
+            />
+            <span id={`${vm.rationale.id}-hint`} className="text-xs text-muted-foreground">
+              {vm.rationale.problem ?? "Recorded with the order."}
+            </span>
+          </div>
+
           <label
             htmlFor={reviewAcknowledgement.id}
             className="flex items-start gap-3 rounded-md border border-border/70 bg-secondary/20 px-3 py-2 text-sm"

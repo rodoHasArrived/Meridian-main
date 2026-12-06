@@ -1101,6 +1101,11 @@ export interface RiskRuleConfigUpdateRequest {
    * the collar never fires.
    */
   priceCollarPercent?: number | null;
+  /**
+   * DrawdownCircuitBreaker only: clears the persisted equity high-water mark so drawdown is measured
+   * from the current book. Requires `reason`; the reset is audited.
+   */
+  resetDrawdownHighWaterMark?: boolean | null;
 }
 
 /**
@@ -1180,6 +1185,8 @@ export interface RiskEscalation {
    * approve endpoint enforces. Absent on resolution responses and from older servers.
    */
   approverSeparation?: RiskEscalationApproverSeparation | null;
+  /** The reason the submitter gave with the order, when they gave one. */
+  submitterRationale?: string | null;
 }
 
 export interface RiskEscalationApproverSeparation {
@@ -1626,7 +1633,16 @@ export interface OperationsReviewedAutomationArtifact {
   reviewChecklist?: string[] | null;
 }
 
+export interface OperationsApproverSeparation {
+  canDecide: boolean;
+  reason: string | null;
+  /** The identity the server resolved for this session. */
+  reviewer: string;
+}
+
 export interface OperationsContinuityWorkflow extends OperationsContinuityWorkflowSummary {
+  /** Eligibility of the current session to decide the pending approval, from the detail read; null when none is pending. */
+  approverSeparation?: OperationsApproverSeparation | null;
   brokerIntakeState: OperationsBrokerIntakeState;
   securityMasterState: OperationsSecurityMasterState;
   ledgerPostingState: OperationsLedgerPostingState;

@@ -142,6 +142,28 @@ public class EventPipelineMetricsTests : IAsyncLifetime
         return MarketEvent.Trade(DateTimeOffset.UtcNow, symbol, trade, source: "TEST");
     }
 
+    [Fact]
+    public async Task EventPipeline_ReportsProcessingLatency_ForASampleOfPersistedEvents()
+    {
+        // Per-event latency used to have no caller on the event path, so both the mean gauge and
+        // the SLO-ING-001 histogram stayed empty. One persisted event in eight is now reported,
+        // measured from its publish.
+        var before = System.Diagnostics.Stopwatch.GetTimestamp();
+        for (var i = 0; i < 16; i++)
+            _pipeline.TryPublish(CreateTradeEvent($"SYM{i}")).Should().BeTrue();
+
+        await WaitForConsumption(expectedCount: 16);
+        await _pipeline.FlushAsync();
+        var deadline = DateTime.UtcNow.AddSeconds(2);
+        while (_testMetrics.LatencyStarts.Count < 2 && DateTime.UtcNow < deadline)
+            await Task.Delay(5);
+
+        var after = System.Diagnostics.Stopwatch.GetTimestamp();
+        _testMetrics.LatencyStarts.Should().HaveCount(2, "16 persisted events at a stride of 8 yield 2 samples");
+        _testMetrics.LatencyStarts.Should().OnlyContain(start => start >= before && start <= after,
+            "each sample is the event's publish timestamp");
+    }
+
     private async Task WaitForConsumption(int expectedCount, int maxWaitMs = 2000)
     {
         var start = DateTime.UtcNow;
@@ -188,7 +210,9 @@ public class EventPipelineMetricsTests : IAsyncLifetime
         public void IncDepthUpdates() => Interlocked.Increment(ref _depthUpdates);
         public void IncQuotes() => Interlocked.Increment(ref _quotes);
         public void IncHistoricalBars() => Interlocked.Increment(ref _historicalBars);
-        public void RecordLatency(long startTimestamp) { }
+        private readonly System.Collections.Concurrent.ConcurrentQueue<long> _latencyStarts = new();
+        public IReadOnlyCollection<long> LatencyStarts => _latencyStarts.ToArray();
+        public void RecordLatency(long startTimestamp) => _latencyStarts.Enqueue(startTimestamp);
         public void Reset()
         {
             Interlocked.Exchange(ref _published, 0);

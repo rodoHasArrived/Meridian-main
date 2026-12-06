@@ -220,9 +220,33 @@ public sealed record ProviderSafetyPolicy(
     IReadOnlyList<string>? AllowedFailoverConnectionIds = null,
     IReadOnlyList<string>? AllowedProviderFamilies = null)
 {
+    /// <summary>
+    /// Returns the built-in policy for a capability. Only capabilities listed as read-only
+    /// market or reference data fail over automatically; every other capability, including any
+    /// kind added later without an explicit entry here, fails closed (no automatic failover and
+    /// an explicit binding required) so a new account, financing, or transfer capability is never
+    /// silently routed to a different connection.
+    /// </summary>
     public static ProviderSafetyPolicy DefaultFor(ProviderCapabilityKind capability)
         => capability switch
         {
+            ProviderCapabilityKind.RealtimeMarketData or
+            ProviderCapabilityKind.HistoricalBars or
+            ProviderCapabilityKind.HistoricalTrades or
+            ProviderCapabilityKind.HistoricalQuotes or
+            ProviderCapabilityKind.SymbolSearch or
+            ProviderCapabilityKind.ReferenceData or
+            ProviderCapabilityKind.SecurityMasterSeed or
+            ProviderCapabilityKind.CorporateActions or
+            ProviderCapabilityKind.OptionsChain or
+            ProviderCapabilityKind.FactorSchedule or
+            ProviderCapabilityKind.TradingCalendar or
+            ProviderCapabilityKind.News or
+            ProviderCapabilityKind.Scanner or
+            ProviderCapabilityKind.MarketRules or
+            ProviderCapabilityKind.InstrumentDiscovery
+                => new ProviderSafetyPolicy(capability, ProviderSafetyMode.HealthAwareFailover),
+
             ProviderCapabilityKind.OrderExecution or
             ProviderCapabilityKind.ExecutionHistory or
             ProviderCapabilityKind.AccountBalances or
@@ -242,7 +266,10 @@ public sealed record ProviderSafetyPolicy(
                     ProviderSafetyMode.SameInstitutionOnly,
                     RequireExplicitBinding: true),
 
-            _ => new ProviderSafetyPolicy(capability, ProviderSafetyMode.HealthAwareFailover)
+            _ => new ProviderSafetyPolicy(
+                capability,
+                ProviderSafetyMode.NoAutomaticFailover,
+                RequireExplicitBinding: true)
         };
 }
 

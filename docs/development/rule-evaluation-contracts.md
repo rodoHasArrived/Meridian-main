@@ -2,7 +2,7 @@
 
 **Owner:** Core Team  
 **Scope:** Shared decision-envelope schema across C# kernels, with F# migration compatibility  
-**Last Reviewed:** 2026-04-20  
+**Last Reviewed:** 2026-12-02  
 **Review Cadence:** When schema, kernel versions, or rule-evaluation boundaries change
 
 ## Purpose
@@ -58,6 +58,23 @@ All kernels must return `DecisionResult<TScore>` and follow the matrix below.
 | Export | Same required set as above | Same optional set as above |
 | Reconciliation | Same required set as above | Same optional set as above |
 | Provider degradation | Same required set as above | Same optional set as above |
+| Strategy Designer decisions | Same required set as above, wrapped in `StrategyDecisionRecord` | Same optional set as above |
+
+## Strategy Decision Records
+
+`src/Meridian.Contracts/RuleEvaluation/StrategyDecisionContracts.cs` wraps the envelope for strategy
+decisions as `StrategyDecisionRecord`: a `SignalId`, the `DecisionInput` subject (symbol and
+strategy context), a `DecisionResult<StrategyDecisionOutcome>` (`Enter` or `Exit`), the intended
+quantity, the reference price, and the order the decision submitted.
+
+`DesignerDocumentStrategy` writes one record each time a symbol's decision changes, never on every
+bar, and exposes them through `IStrategyDecisionTraceSource` in `Meridian.Backtesting.Sdk`. Each
+record carries one reason per entry gate and risk guard (with the field values it read), the rank
+or selection outcome, the sizing calculation, and, when no order followed, the reason the entry was
+held back. Indeterminate passes (cold fields, evaluation faults, unattributable holdings) are not
+decisions and are not recorded. `Trace.CorrelationId` equals `SignalId`, so later intent, order,
+fill, and journal records can link back to the decision. Records are held in memory, capped at
+10,000 per run with the oldest dropped first; persisting them on the run record is the next step.
 
 ## Rollout Notes
 

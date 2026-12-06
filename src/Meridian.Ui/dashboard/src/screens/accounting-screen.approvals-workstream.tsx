@@ -21,6 +21,7 @@ import { approvalBlockedReason, approvalEvidenceSummary, approvalNextAction, app
 import { AccountingValue } from "@/screens/accounting-screen.accounting-value";
 import { SinceLastVisitBadge } from "@/components/meridian/since-last-visit-badge";
 import { APPROVALS_VISIT_SURFACE, classifySinceLastVisit, describeSinceLastVisit, summarizeSinceLastVisit, useSinceLastVisit } from "@/lib/since-last-visit";
+import { latestDecidedApproval, OperationsDecisionRationale, OperationsDecisionReceipt, operationsSeparationReason, validateOperationsRationale } from "@/screens/operations-approval-review";
 
 export function AccountingApprovalsWorkstream() {
   const { search } = useLocation();
@@ -34,6 +35,9 @@ export function AccountingApprovalsWorkstream() {
   const [error, setError] = useState<string | null>(null);
   const [detailError, setDetailError] = useState<string | null>(null);
   const [action, setAction] = useState<"approve" | "reject" | "request-changes" | null>(null);
+  const [decisionRationale, setDecisionRationale] = useState("");
+  // A rationale belongs to one approval; selecting another starts a fresh one.
+  useEffect(() => setDecisionRationale(""), [selectedWorkflowId]);
   const [actionError, setActionError] = useState<string | null>(null);
   const requestedApprovalId = useMemo(() => new URLSearchParams(search).get("approvalId")?.trim() || null, [search]);
   const requestedWorkflowId = useMemo(() => new URLSearchParams(search).get("workflowId")?.trim() || null, [search]);
@@ -124,23 +128,23 @@ export function AccountingApprovalsWorkstream() {
             : detail.approvals.at(-1)?.approvalId !== requestedApprovalId
               ? "The requested approval is a historical record. Open the current approval before making a decision."
               : null;
-  const approveDisabledReason = requestedSelectionBlockedReason ?? buildApprovalActionDisabledReason(selectedWorkflow, selectedApproval, action);
-  const rejectDisabledReason = requestedSelectionBlockedReason ?? (action ? "Wait for the current approval action to finish." : selectedWorkflow ? null : "Select an approval before rejecting.");
-  const requestChangesDisabledReason = requestedSelectionBlockedReason ?? (action ? "Wait for the current approval action to finish." : selectedWorkflow ? null : "Select an approval before requesting changes.");
+  const rationaleProblem = validateOperationsRationale(decisionRationale);
+  const separationReason = detail?.workflowId === selectedWorkflowId ? operationsSeparationReason(detail) : null;
+  const approveDisabledReason = requestedSelectionBlockedReason ?? separationReason ?? buildApprovalActionDisabledReason(selectedWorkflow, selectedApproval, action) ?? rationaleProblem;
+  const rejectDisabledReason = requestedSelectionBlockedReason ?? (action ? "Wait for the current approval action to finish." : selectedWorkflow ? rationaleProblem : "Select an approval before rejecting.");
+  const requestChangesDisabledReason = requestedSelectionBlockedReason ?? (action ? "Wait for the current approval action to finish." : selectedWorkflow ? rationaleProblem : "Select an approval before requesting changes.");
+  const decisionReceipt = detail?.workflowId === selectedWorkflowId ? latestDecidedApproval(detail) : null;
 
   const runDecision = async (decision: "approve" | "reject" | "request-changes") => {
-    if (!selectedWorkflow || requestedSelectionBlockedReason) {
+    if (!selectedWorkflow || requestedSelectionBlockedReason || rationaleProblem) {
       return;
     }
 
     setAction(decision);
     setActionError(null);
     try {
-      const rationale = decision === "approve"
-        ? "Approved from Accounting approvals workstream."
-        : decision === "request-changes"
-          ? "Request changes from Accounting approvals workstream."
-          : "Rejected from Accounting approvals workstream.";
+      // The operator's own rationale; the server records the signed-in reviewer, not these fields.
+      const rationale = decisionRationale.trim();
       if (decision === "approve") {
         const reportPackId = resolveApprovalReportPackId(selectedWorkflow);
         if (!reportPackId) {
@@ -168,6 +172,7 @@ export function AccountingApprovalsWorkstream() {
       const refreshedDetail = await getOperationsContinuityWorkflow(selectedWorkflow.workflowId);
       setSelectedWorkflowId(refreshedDetail.workflowId);
       setDetail(refreshedDetail);
+      setDecisionRationale("");
     } catch (err) {
       setActionError(formatApprovalError(err, "Approval action failed."));
     } finally {
@@ -264,6 +269,8 @@ export function AccountingApprovalsWorkstream() {
             { label: "Missing evidence", value: missingApprovalEvidenceLabel(detail) }
           ] : []}
           actions={selectedWorkflow ? <>
+            <OperationsDecisionRationale value={decisionRationale} onChange={setDecisionRationale} disabled={action !== null} />
+            {separationReason ? <p className="w-full text-xs text-warning" role="status">{separationReason}</p> : null}
             <Button size="sm" disabled={approveDisabledReason !== null} disabledReason={approveDisabledReason} busy={action === "approve"} busyLabel="Approving" onClick={() => void runDecision("approve")}>Approve</Button>
             <Button size="sm" variant="outline" disabled={rejectDisabledReason !== null} disabledReason={rejectDisabledReason} busy={action === "reject"} busyLabel="Rejecting" onClick={() => void runDecision("reject")}>Reject</Button>
             <Button size="sm" variant="ghost" disabled={requestChangesDisabledReason !== null} disabledReason={requestChangesDisabledReason} busy={action === "request-changes"} busyLabel="Requesting changes" onClick={() => void runDecision("request-changes")}>Request changes</Button>
@@ -272,6 +279,7 @@ export function AccountingApprovalsWorkstream() {
             {detailLoading ? <p role="status" className="text-muted-foreground">Loading selected approval detail...</p> : null}
             {detailError ? <StatusBanner tone="danger" role="alert" title={detailError} /> : null}
             {actionError ? <StatusBanner tone="danger" role="alert" title={actionError} /> : null}
+            {decisionReceipt ? <OperationsDecisionReceipt approval={decisionReceipt} /> : null}
             {selectedWorkflow ? (
               <>
                 <TechnicalDetails label="Workflow identifiers">

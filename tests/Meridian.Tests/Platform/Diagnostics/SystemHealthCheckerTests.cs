@@ -45,6 +45,32 @@ public sealed class SystemHealthCheckerTests
     }
 
     [Fact]
+    public async Task AddMonitoredPath_AfterTheFirstSample_RefreshesTheSnapshotWithoutWaitingAnInterval()
+    {
+        // The host constructs the checker (whose first sample fires immediately) and registers the
+        // data root afterwards. The snapshot feeds the disk metrics and the detailed health check,
+        // so it must pick the path up now, not one check interval (here an hour) later.
+        using var checker = new SystemHealthChecker(new SystemHealthConfig
+        {
+            CheckIntervalSeconds = 3600,
+            WarningDiskSpaceGb = 0,
+            CriticalDiskSpaceGb = 0
+        });
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (checker.GetSnapshot().Timestamp == default && DateTime.UtcNow < deadline)
+            await Task.Delay(10);
+        checker.GetSnapshot().DiskInfo.Should().BeEmpty("no path was registered for the first sample");
+
+        var path = Path.GetTempPath();
+        checker.AddMonitoredPath(path);
+
+        deadline = DateTime.UtcNow.AddSeconds(5);
+        while (checker.GetSnapshot().DiskInfo.Count == 0 && DateTime.UtcNow < deadline)
+            await Task.Delay(10);
+        checker.GetSnapshot().DiskInfo.Should().Contain(disk => string.Equals(disk.Path, path, StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void GetCurrentWarnings_ShouldClassifyCriticalMemoryThresholds()
     {
         using var checker = new SystemHealthChecker(new SystemHealthConfig

@@ -942,6 +942,14 @@ observations outrank paydowns and the schedule in `SecurityFactorHistoryProjecto
   `truncated`); the per-security factor-history route and the report share `SecurityFactorHistoryReader`.
 - The Accounting screen's Security Master area shows it as a table linking to each passport.
 
-**Next — known-at factor reads.** Observations read as known at a given time (`recorded_at`), so an
-accrual run with known-at November 1 uses October's 0.874 and one with known-at November 5 uses the
-0.861 recorded on November 3.
+**PR 2 — factor observations in calculations, as known at a date.** The owner chose (2026-12-01) that the
+cash-flow engine applies observations.
+- `ISecurityFactorObservationStore.ListEffectiveAsync(securityId, knownAt)` keeps the latest observation per
+  date recorded at or before `knownAt`.
+- `SecurityMasterCashFlowService` applies the observations known at the calculation's knowledge cutoff (or at
+  capture) over the contractual `factorScheduleEntries`; the receipt retains them (`FactorObservations`, plus
+  a manifest input) and replay applies the retained list. Receipts without observations are unchanged.
+- Acceptance: October's factor observed at 0.874 on October 28 and restated to 0.861 on November 3. A run
+  known at November 1 uses 0.874 and one known at November 5 uses 0.861; the C3 receipt diff shows no change
+  before October, 13,000 more principal in October and lower interest from November.
+- Still open: reconciling paydown corporate actions with the store, and folding fixings in (#3662 Phase 6).

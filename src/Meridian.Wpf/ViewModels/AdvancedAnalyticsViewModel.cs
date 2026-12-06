@@ -1,4 +1,5 @@
 using System;
+using Meridian.Contracts.Api.Quality;
 using Meridian.Ui.Services;
 
 namespace Meridian.Wpf.ViewModels;
@@ -351,7 +352,7 @@ public sealed class AdvancedAnalyticsViewModel : BindableBase
         }
     }
 
-    public string RepairConfirmationTitle => "Confirm gap repair";
+    public string RepairConfirmationTitle => "Confirm bar backfill";
 
     public string RepairConfirmationDetail
     {
@@ -365,10 +366,11 @@ public sealed class AdvancedAnalyticsViewModel : BindableBase
                 : GapSymbol.Trim().ToUpperInvariant();
 
             var repairableLabel = _repairableGapCount == 1
-                ? "1 repairable gap"
-                : $"{RepairableGapsText} repairable gaps";
+                ? "1 bar gap"
+                : $"{RepairableGapsText} bar gaps";
 
-            return $"This will request alternative-provider backfill for {repairableLabel} in {scope}.";
+            return $"This backfills daily price bars for {repairableLabel} in {scope}. " +
+                "It does not recover missing trades or quotes, so trade and quote gaps stay open.";
         }
     }
 
@@ -494,19 +496,24 @@ public sealed class AdvancedAnalyticsViewModel : BindableBase
 
             var result = await _analyticsService.AnalyzeGapsAsync(new GapAnalysisOptions
             {
-                Symbol = symbol,
-                MinGapMinutes = 5
+                Symbol = symbol
             }, ct);
 
             _lastGapAnalysis = result;
 
-            if (result.Success)
+            if (result.Success && !result.MonitoringAvailable)
+            {
+                // No monitoring data is not the same as no gaps: never show an empty summary here.
+                ClearGapResults();
+                ShowError("Gap analysis unavailable", result.Message ?? "Data-quality monitoring is not available on the server.");
+            }
+            else if (result.Success)
             {
                 IsGapSummaryVisible = true;
                 TotalGapsText = result.TotalGaps.ToString();
                 TotalGapDurationText = FormatDuration(result.TotalGapDuration);
 
-                var repairableCount = result.Gaps.Count(g => g.IsRepairable);
+                var repairableCount = result.Gaps.Count(IsBarBackfillRepairable);
                 _repairableGapCount = repairableCount;
                 RepairableGapsText = repairableCount.ToString();
                 CanRepairGaps = repairableCount > 0;
@@ -519,10 +526,10 @@ public sealed class AdvancedAnalyticsViewModel : BindableBase
                     {
                         Symbol = g.Symbol,
                         EventType = g.EventType,
-                        TimeRange = FormatHelpers.FormatDisplayTimeRange(new DateTimeOffset(FormatHelpers.AsUtc(g.StartTime)), new DateTimeOffset(FormatHelpers.AsUtc(g.EndTime))),
+                        TimeRange = FormatHelpers.FormatDisplayTimeRange(g.GapStart, g.GapEnd),
                         DurationText = FormatDuration(g.Duration),
-                        RepairableText = g.IsRepairable ? "Repairable" : "Manual",
-                        RepairableBackground = new SolidColorBrush(g.IsRepairable
+                        RepairableText = IsBarBackfillRepairable(g) ? "Bar backfill" : "Not repairable here",
+                        RepairableBackground = new SolidColorBrush(IsBarBackfillRepairable(g)
                             ? Color.FromArgb(40, 72, 187, 120)
                             : Color.FromArgb(40, 160, 160, 160))
                     });
@@ -543,6 +550,26 @@ public sealed class AdvancedAnalyticsViewModel : BindableBase
         }
     }
 
+    private void ClearGapResults()
+    {
+        IsGapSummaryVisible = false;
+        TotalGapsText = "0";
+        TotalGapDurationText = "--";
+        _repairableGapCount = 0;
+        RepairableGapsText = "0";
+        CanRepairGaps = false;
+        IsRepairConfirmationVisible = false;
+        GapItems.Clear();
+    }
+
+    /// <summary>
+    /// The repair action backfills historical price bars only, so it can repair bar gaps but
+    /// never missing trades or quotes. Those are shown as not repairable here. The server marks
+    /// bar gaps; the event type is checked again so a mislabelled row can never enable repair.
+    /// </summary>
+    internal static bool IsBarBackfillRepairable(AnalyticsGapRow gap) =>
+        gap.IsBarBackfillRepairable && AnalyticsGapRepairScope.IsBarEventType(gap.EventType);
+
     public async Task RepairGapsAsync(CancellationToken ct = default)
     {
         if (_lastGapAnalysis == null || !CanRepairGaps)
@@ -554,14 +581,18 @@ public sealed class AdvancedAnalyticsViewModel : BindableBase
         try
         {
             IsRepairConfirmationVisible = false;
+            var repairable = _lastGapAnalysis.Gaps.Where(IsBarBackfillRepairable).ToList();
             var result = await _analyticsService.RepairGapsAsync(new GapRepairOptions
             {
+                Symbols = repairable.Select(g => g.Symbol).Where(s => !string.IsNullOrWhiteSpace(s)).Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
+                From = DateOnly.FromDateTime(repairable.Min(g => g.GapStart).UtcDateTime),
+                To = DateOnly.FromDateTime(repairable.Max(g => g.GapEnd).UtcDateTime),
                 UseAlternativeProviders = true
             }, ct);
 
             if (result.Success)
             {
-                ShowSuccess($"Repair complete. {result.GapsRepaired} gaps repaired, {result.RecordsRecovered} records recovered.");
+                ShowSuccess($"Bar backfill finished: daily bars written for {result.GapsRepaired} of {result.GapsAttempted} symbols ({result.RecordsRecovered} bars). Trade and quote gaps are not refilled by this action.");
                 await AnalyzeGapsAsync(ct);
             }
             else

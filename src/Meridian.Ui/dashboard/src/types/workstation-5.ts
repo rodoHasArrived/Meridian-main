@@ -1321,6 +1321,15 @@ export interface AccountingRuleVersion {
   changeSummary: string;
   promotionApproval?: RulePromotionApproval | null;
   evidenceLinks: string[];
+  /** Server-recorded operators who saved this version besides its author; none may approve it. */
+  contributors?: string[];
+}
+
+export interface RulePromotionApproverSeparation {
+  canApprove: boolean;
+  reason: string | null;
+  /** The identity the server resolved for this session. */
+  approver: string;
 }
 
 export interface PostingRule {
@@ -1417,6 +1426,10 @@ export interface AccountingRulesStudioRuleRow {
   canDryRun: boolean;
   canRequestPromotion: boolean;
   canActivate: boolean;
+  /** Author of the current rule version: the requester of the promotion. */
+  promotionRequestedBy?: string | null;
+  /** Approver-separation result for the current session, computed by the server on the workspace read. */
+  promotionApproverSeparation?: RulePromotionApproverSeparation | null;
 }
 
 export interface AccountingRulesStudioPromotionQueueItem {

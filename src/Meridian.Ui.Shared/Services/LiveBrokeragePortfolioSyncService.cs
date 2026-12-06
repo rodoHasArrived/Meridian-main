@@ -23,8 +23,8 @@ public sealed record LiveBrokeragePortfolioStatus(
     BrokerageExecutionReconciliationReport? Reconciliation,
     IReadOnlyList<string> BlockingReasons)
 {
-    internal IReadOnlyDictionary<string, decimal> OptionContractMultipliers { get; init; }
-        = new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase);
+    internal IReadOnlyDictionary<string, LiveBrokeragePortfolioSyncService.ObservedOptionContract> OptionContracts { get; init; }
+        = new Dictionary<string, LiveBrokeragePortfolioSyncService.ObservedOptionContract>(StringComparer.OrdinalIgnoreCase);
 
     public bool IsReady => IsConnected && IsFresh && IsComplete && IsConsistent && IsReconciled
         && BlockingReasons.Count == 0;
@@ -89,6 +89,47 @@ public sealed partial class LiveBrokeragePortfolioSyncService
     public IReadOnlyList<LiveBrokeragePortfolioStatus> GetStatuses() =>
         _entries.Keys.Select(GetStatus).ToArray();
 
+    internal Guid? GetSingleBoundPositionAccountId()
+    {
+        if (_gatewayAccessor() is not { } gateway)
+            return null;
+
+        var available = _entries
+            .Where(pair => HasBoundPositionObservation(pair.Key, pair.Value, gateway))
+            .Select(static pair => pair.Key)
+            .Take(2)
+            .ToArray();
+        return available.Length == 1 ? available[0] : null;
+    }
+
+    internal LiveBrokeragePortfolioStatus? GetBoundPositionObservation(Guid fundAccountId)
+    {
+        if (_gatewayAccessor() is not { } gateway
+            || !_entries.TryGetValue(fundAccountId, out var entry)
+            || !HasBoundPositionObservation(fundAccountId, entry, gateway))
+        {
+            return null;
+        }
+
+        var status = EvaluateStatus(fundAccountId, entry, gateway);
+        return (_bindings.GetValueOrDefault(fundAccountId)?.Generation ?? 0L) == entry.BindingGeneration
+            ? status
+            : null;
+    }
+
+    private bool HasBoundPositionObservation(Guid fundAccountId, Entry entry, IBrokerageGateway gateway)
+    {
+        var binding = _bindings.GetValueOrDefault(fundAccountId);
+        return ReferenceEquals(entry.Gateway, gateway)
+            && entry.Status.Snapshot is { } snapshot
+            && (binding?.Generation ?? 0L) == entry.BindingGeneration
+            && string.Equals(snapshot.Account.ProviderId, gateway.GatewayId, StringComparison.OrdinalIgnoreCase)
+            && string.Equals(snapshot.Account.AccountId, entry.Status.ExternalAccountId, StringComparison.OrdinalIgnoreCase)
+            && (binding is null
+                || string.Equals(binding.ProviderId, snapshot.Account.ProviderId, StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(binding.ExternalAccountId, snapshot.Account.AccountId, StringComparison.OrdinalIgnoreCase));
+    }
+
     public BrokeragePortfolioSnapshotDto? GetRiskSnapshot(Guid fundAccountId) =>
         _entries.TryGetValue(fundAccountId, out var entry) ? entry.RiskSnapshot ?? entry.Status.Snapshot : null;
 
@@ -146,6 +187,11 @@ public sealed partial class LiveBrokeragePortfolioSyncService
                 null, null, null, null, ["Synchronize and reconcile this account before placing orders."]);
         }
 
+        return EvaluateStatus(fundAccountId, entry, gateway);
+    }
+
+    private LiveBrokeragePortfolioStatus EvaluateStatus(Guid fundAccountId, Entry entry, IBrokerageGateway? gateway)
+    {
         var status = entry.Status;
         var reasons = status.BlockingReasons.ToList();
         var connected = gateway?.IsConnected == true && ReferenceEquals(entry.Gateway, gateway)
@@ -290,8 +336,7 @@ public sealed partial class LiveBrokeragePortfolioSyncService
                     pending.LastAttemptAt, consistent ? _timeProvider.GetUtcNow() : previous.LastSuccessfulSyncAt,
                     snapshot, report, issues.ToArray())
                 {
-                    OptionContractMultipliers = observedContracts.ToDictionary(pair => pair.Key, pair => pair.Value.Multiplier,
-                        StringComparer.OrdinalIgnoreCase)
+                    OptionContracts = observedContracts
                 };
                 _entries[fundAccountId] = consistent
                     ? new(status, gateway, afterOrders, generation,
