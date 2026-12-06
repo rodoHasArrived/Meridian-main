@@ -51,6 +51,11 @@ export interface StrategyTradeRule {
   exits: StrategyExitCondition[];
   entryOrderWorkingDays: number;
   cooldownDays: number;
+  /**
+   * When true and the rule has sell legs, buy orders are placed only as the sells fill and are
+   * sized by what those fills raised. Defaults to false on the server.
+   */
+  balanceLegs: boolean;
   entryOrder: StrategyOrderSettings;
   exitOrder: StrategyOrderSettings;
 }
@@ -264,6 +269,11 @@ export interface StrategyBuilderBacktestRequest {
   useStoredDividends?: boolean;
   /** Ask for `daily` in the response: every series value and close for every trading day, for charting. */
   includeDailySeries?: boolean;
+  /**
+   * Name of one of the definition's series to split trades by: those entered while it was above
+   * zero against those entered while it was not. A name that is not a series is refused with 400.
+   */
+  regimeSeries?: string | null;
 }
 
 export interface StrategyBuilderBacktestSummary {
@@ -490,8 +500,39 @@ export interface StrategyBuilderBacktestResponse {
   signalBreakdown?: StrategyBuilderRuleSignals[] | null;
   /** Present only when the request set `includeDailySeries`. */
   daily?: StrategyBuilderDailySeries | null;
+  /** How far the closed trades' average return can be told from zero; absent from a service that predates it. */
+  tradeSignificance?: StrategyBuilderTradeSignificance | null;
+  /** Closed trades by the regime they were entered in; null unless the request named a `regimeSeries`. */
+  regimes?: StrategyBuilderRegimeResult[] | null;
   /** Which source each instrument's bars came from; null when the engine recorded none. */
   dataSources?: StrategyBuilderDataSource[] | null;
+}
+
+/** Whether the closed trades' average return is distinguishable from zero. Returns are fractions of notional. */
+export interface StrategyBuilderTradeSignificance {
+  closedTrades: number;
+  meanReturn: number | null;
+  standardError: number | null;
+  tStatistic: number | null;
+  /** Lower end of the 95% interval for the mean return. */
+  meanReturnLow: number | null;
+  /** Upper end of that interval. */
+  meanReturnHigh: number | null;
+  /** Share of resamples whose average was above zero. */
+  shareOfResamplesPositive: number | null;
+  /** One sentence saying what the figures support. */
+  verdict: string;
+}
+
+/** Closed trades entered under one condition of the regime series. */
+export interface StrategyBuilderRegimeResult {
+  /** The condition, in words. */
+  label: string;
+  closedTrades: number;
+  wins: number;
+  tradePnl: number;
+  /** Fraction of notional. */
+  averageReturn: number | null;
 }
 
 /** How many of one instrument's bars a run read from one source. */
@@ -862,4 +903,385 @@ export interface StrategyBuilderDividendImportResult {
   history: StrategyBuilderDividendHistory | null;
   /** Why it was refused, one entry per problem. */
   errors: string[];
+}
+
+// --- Scans (`/scan/universe`, `/scan/signals`, `/scan/pairs`, `/scan/symbols`) ---
+
+/** One assignment of symbols to the definition's instrument aliases. */
+export interface StrategyBuilderScanCandidate {
+  /** Symbol for each alias the definition declares. */
+  symbols: Record<string, string>;
+  /** Name shown for the candidate; the symbols joined when omitted. */
+  label?: string | null;
+}
+
+/**
+ * What a scan tries a definition on. Explicit candidates win; otherwise candidates are generated
+ * from the symbols: every symbol for a one-instrument definition, every unordered pair for a
+ * two-instrument one. At most 300 candidates.
+ */
+export interface StrategyBuilderScanUniverse {
+  candidates?: StrategyBuilderScanCandidate[] | null;
+  symbols?: string[] | null;
+  /** Generate from every symbol with stored daily bars in the window. */
+  allStoredSymbols?: boolean;
+}
+
+export interface StrategyBuilderUniverseScanRequest {
+  /** Its definition is the template; its window and costs apply to every candidate. */
+  backtest: StrategyBuilderBacktestRequest;
+  universe: StrategyBuilderScanUniverse;
+  objective: StrategyBuilderObjective;
+}
+
+export interface StrategyBuilderUniverseScanRow {
+  label: string;
+  symbols: Record<string, string>;
+  /** The result scored by the objective, or the reason it did not run. Its `parameters` are empty. */
+  run: StrategyBuilderResearchRun;
+  /** Share of trading days the least-covered instrument printed a bar. */
+  coverage?: number | null;
+  dataWarnings: number;
+}
+
+/** Returned with 200 when the scan ran and with 400, in the same shape, when it was refused. */
+export interface StrategyBuilderUniverseScanResponse {
+  validation: StrategyBuilderValidation;
+  objective: StrategyBuilderObjective;
+  /** Best first; candidates that did not run last. */
+  rows?: StrategyBuilderUniverseScanRow[] | null;
+  warnings?: string[] | null;
+  error?: string | null;
+}
+
+/** Where a rule stands on a candidate's latest day. */
+export type StrategyBuilderSignalState = "Entered" | "Blocked" | "InTrade" | "Quiet";
+
+export interface StrategyBuilderSignalScanRequest {
+  definition: StrategyDefinition;
+  universe: StrategyBuilderScanUniverse;
+  /** yyyy-MM-dd; today on the server when omitted. */
+  asOf?: string | null;
+  /** Calendar days replayed before that date so rolling series are warm; 1 to 3660. */
+  lookbackDays: number;
+}
+
+export interface StrategyBuilderRuleSignal {
+  rule: string;
+  state: StrategyBuilderSignalState;
+  /** Why a signal was blocked. */
+  reason?: string | null;
+  /** Most recent day in the lookback the entry condition held, traded or not. */
+  lastSignalDate?: string | null;
+}
+
+export interface StrategyBuilderSignalScanRow {
+  label: string;
+  symbols: Record<string, string>;
+  /** Latest trading day evaluated; earlier than the scan date when data stops short. */
+  lastBarDate?: string | null;
+  /** Each series' value on that day. */
+  series?: Record<string, number | null> | null;
+  rules?: StrategyBuilderRuleSignal[] | null;
+  /** Why the candidate could not be evaluated. */
+  error?: string | null;
+}
+
+/** Returned with 200 when the scan ran and with 400, in the same shape, when it was refused. */
+export interface StrategyBuilderSignalScanResponse {
+  validation: StrategyBuilderValidation;
+  asOf?: string | null;
+  /** Signalling first, then blocked, in a trade, quiet and failed. */
+  rows?: StrategyBuilderSignalScanRow[] | null;
+  warnings?: string[] | null;
+  error?: string | null;
+}
+
+export interface StrategyBuilderPair {
+  a: string;
+  b: string;
+}
+
+export interface StrategyBuilderPairStatisticsRequest {
+  from: string;
+  to: string;
+  pairs?: StrategyBuilderPair[];
+  /** Symbols to form every unordered pair from, when no pairs are listed. */
+  symbols?: string[];
+  /** Trading days each statistic looks back over; 3 to 5000. */
+  window: number;
+  /** The spread, written with instruments `A` and `B`. */
+  spreadExpression: string;
+  /** Count only days both instruments traded. */
+  requireFreshPrices: boolean;
+}
+
+export interface StrategyBuilderPairStatisticsRow {
+  a: string;
+  b: string;
+  lastDate?: string | null;
+  observations: number;
+  /** Share of the window's days on which both printed volume. */
+  bothTradedShare?: number | null;
+  spread?: number | null;
+  spreadMean?: number | null;
+  spreadStdev?: number | null;
+  spreadZ?: number | null;
+  /** Mean-reversion half-life in trading days; null when the spread is not mean-reverting. */
+  halfLifeDays?: number | null;
+  returnCorrelation?: number | null;
+  medianDollarVolumeA?: number | null;
+  medianDollarVolumeB?: number | null;
+  error?: string | null;
+}
+
+/** Returned with 200 when it ran and with 400 (carrying only `error`) when it was refused. */
+export interface StrategyBuilderPairStatisticsResponse {
+  /** Fastest mean reversion first; pairs without a half-life after those. */
+  rows?: StrategyBuilderPairStatisticsRow[] | null;
+  warnings?: string[] | null;
+  error?: string | null;
+}
+
+// --- Saved scans (`/saved-scans`) ---
+
+export interface StrategyBuilderSaveScanRequest {
+  name?: string;
+  /** Its `asOf` is not kept: a saved scan is run as of a date given each time. */
+  scan: StrategyBuilderSignalScanRequest;
+}
+
+/** One rule signalling (entered or blocked) for one candidate. */
+export interface StrategyBuilderScanSignal {
+  label: string;
+  rule: string;
+  state: StrategyBuilderSignalState;
+  reason?: string | null;
+}
+
+export interface StrategyBuilderScanRunRecord {
+  ranAt: string;
+  /** yyyy-MM-dd */
+  asOf: string;
+  signals: StrategyBuilderScanSignal[];
+}
+
+export interface StrategyBuilderSavedScan {
+  scanId: string;
+  name: string;
+  savedAt: string;
+  savedBy: string;
+  scan: StrategyBuilderSignalScanRequest;
+  /** Null until it has been run. */
+  lastRun?: StrategyBuilderScanRunRecord | null;
+}
+
+/** What running a saved scan returned, against its previous run. */
+export interface StrategyBuilderSavedScanRun {
+  saved: StrategyBuilderSavedScan;
+  result: StrategyBuilderSignalScanResponse;
+  /** Signals present now that were not at the previous run; every signal on a first run. */
+  newSignals: StrategyBuilderScanSignal[];
+  /** Signals present at the previous run that are gone. */
+  endedSignals: StrategyBuilderScanSignal[];
+  hadPreviousRun: boolean;
+}
+
+// --- Retained research: thesis, evidence per revision, re-runs and the readiness review ---
+
+/** Why a strategy is expected to work, written down before the research is read. */
+export interface StrategyBuilderThesis {
+  rationale: string;
+  expectedEdge: string;
+  /** The result that would mean the idea is wrong and should be dropped. */
+  falsificationCriterion: string;
+  benchmark?: string | null;
+  horizon?: string | null;
+}
+
+export interface StrategyBuilderThesisRevision {
+  /** 1 for the first thesis recorded; earlier versions are kept. */
+  sequence: number;
+  thesis: StrategyBuilderThesis;
+  recordedAt: string;
+  recordedBy: string;
+  definitionRevision?: string | null;
+}
+
+export type StrategyBuilderEvidenceKind = "Backtest" | "WalkForward" | "CostSensitivity" | "Sweep";
+
+/** Window, capital and costs of retained research. It never carries a definition: the saved one is used. */
+export type StrategyBuilderEvidenceAssumptions = Omit<StrategyBuilderBacktestRequest, "definition"> & { definition?: null };
+
+export interface StrategyBuilderBacktestEvidence {
+  summary: StrategyBuilderBacktestSummary;
+  baseline?: StrategyBuilderBacktestSummary | null;
+  attribution?: StrategyBuilderAttribution | null;
+  tradeStatistics?: StrategyBuilderTradeStatistics | null;
+  dataQualityWarnings: string[];
+  /** Hash of the daily equity and fills; equal only when a re-run produced the same result. */
+  outcomeFingerprint: string;
+}
+
+export interface StrategyBuilderWalkForwardEvidence {
+  trainingDays: number;
+  testDays: number;
+  stepDays: number;
+  anchoredTraining: boolean;
+  objective: StrategyBuilderObjective;
+  parameters: StrategyBuilderParameterRange[];
+  windows: number;
+  windowsScored: number;
+  outOfSampleNetPnl?: number | null;
+  outOfSampleRuleContribution?: number | null;
+  outOfSampleClosedTrades: number;
+  outOfSampleWinRate?: number | null;
+  meanTrainObjective?: number | null;
+  meanTestObjective?: number | null;
+}
+
+export interface StrategyBuilderCostLevel {
+  slippageBasisPoints: number;
+  ruleContribution?: number | null;
+  netPnl?: number | null;
+}
+
+export interface StrategyBuilderCostEvidence {
+  levels: StrategyBuilderCostLevel[];
+  /** Null when the rules' contribution does not cross zero within the levels tested. */
+  breakevenSlippageBasisPoints?: number | null;
+}
+
+export interface StrategyBuilderSweepEvidence {
+  objective: StrategyBuilderObjective;
+  parameters: StrategyBuilderParameterRange[];
+  runs: number;
+  runsFailed: number;
+  priorTrials: number;
+  selectedParameters?: Record<string, number> | null;
+  selectedObjective?: number | null;
+  selection?: StrategyBuilderSelectionEvidence | null;
+  worstRetention?: number | null;
+}
+
+/** Research the server ran on a saved definition and kept. Written once and never changed. */
+export interface StrategyBuilderEvidenceRecord {
+  evidenceId: string;
+  definitionId: string;
+  /** Content hash of the definition evaluated. */
+  definitionRevision: string;
+  economicFingerprint: string;
+  kind: StrategyBuilderEvidenceKind;
+  recordedAt: string;
+  recordedBy: string;
+  assumptions: StrategyBuilderEvidenceAssumptions;
+  warnings: string[];
+  /** The definition as evaluated; omitted from lists. */
+  definition?: StrategyDefinition | null;
+  note?: string | null;
+  backtest?: StrategyBuilderBacktestEvidence | null;
+  walkForward?: StrategyBuilderWalkForwardEvidence | null;
+  costSensitivity?: StrategyBuilderCostEvidence | null;
+  sweep?: StrategyBuilderSweepEvidence | null;
+}
+
+export type StrategyBuilderReproductionOutcome = "Reproduced" | "Diverged" | "CouldNotRun";
+
+/** A later re-run of a retained backtest, kept beside the evidence it checked. */
+export interface StrategyBuilderReproductionCheck {
+  checkId: string;
+  evidenceId: string;
+  checkedAt: string;
+  checkedBy: string;
+  outcome: StrategyBuilderReproductionOutcome;
+  detail: string;
+  recordedNetPnl?: number | null;
+  observedNetPnl?: number | null;
+  recordedFillCount?: number | null;
+  observedFillCount?: number | null;
+}
+
+export type StrategyBuilderEvidenceApplicability = "Current" | "LabelOnlyDifference" | "Superseded" | "DefinitionMissing";
+
+export interface StrategyBuilderEvidenceEntry {
+  record: StrategyBuilderEvidenceRecord;
+  applicability: StrategyBuilderEvidenceApplicability;
+  latestCheck?: StrategyBuilderReproductionCheck | null;
+  /** The last re-run that completed and compared results; a later failed attempt does not replace it. */
+  latestConclusiveCheck?: StrategyBuilderReproductionCheck | null;
+}
+
+export type StrategyBuilderReadinessStatus = "Satisfied" | "Missing" | "Stale" | "ReviewRequired" | "NotApplicable";
+
+export interface StrategyBuilderReadinessRequirement {
+  id: string;
+  title: string;
+  /** The review is incomplete while a mandatory requirement is missing or stale. */
+  mandatory: boolean;
+  status: StrategyBuilderReadinessStatus;
+  detail: string;
+  evidenceIds: string[];
+}
+
+export type StrategyBuilderReadinessOutcome = "EvidenceComplete" | "FindingsToReview" | "EvidenceIncomplete" | "DefinitionMissing";
+
+export interface StrategyDefinitionChange {
+  area: string;
+  detail: string;
+  /** False when only the name, description or version label changed. */
+  economic: boolean;
+}
+
+/** Whether the saved revision has the research evidence expected. It approves nothing and grants no authority to trade. */
+export interface StrategyBuilderReadinessReview {
+  outcome: StrategyBuilderReadinessOutcome;
+  assessedAt: string;
+  maxEvidenceAgeDays: number;
+  requirements: StrategyBuilderReadinessRequirement[];
+  supersededEvidence: number;
+  supersededRevision?: string | null;
+  changesSinceSupersededRevision?: StrategyDefinitionChange[] | null;
+  /** Statement of what the review does not do; shown verbatim. */
+  authority: string;
+}
+
+export interface StrategyBuilderResearchFile {
+  definitionId: string;
+  /** Null when the definition has been deleted. */
+  currentRevision?: string | null;
+  thesis?: StrategyBuilderThesisRevision | null;
+  thesisHistory: StrategyBuilderThesisRevision[];
+  /** Newest first. */
+  evidence: StrategyBuilderEvidenceEntry[];
+  review: StrategyBuilderReadinessReview;
+  unreadableRecords: number;
+}
+
+/** Asks the server to run research on the saved definition and keep the result. */
+export interface StrategyBuilderRecordEvidenceRequest {
+  kind: StrategyBuilderEvidenceKind;
+  /** Revision the researcher is looking at; refused when the saved definition has moved on. */
+  expectedRevision: string;
+  backtest: Omit<StrategyBuilderBacktestRequest, "definition">;
+  parameters?: StrategyBuilderParameterRange[];
+  objective?: StrategyBuilderObjective;
+  priorTrials?: number;
+  trainingDays?: number;
+  testDays?: number;
+  stepDays?: number;
+  anchoredTraining?: boolean;
+  slippageBasisPoints?: number[];
+  note?: string;
+}
+
+export type StrategyBuilderEvidenceStatus = "Recorded" | "NotFound" | "RevisionConflict" | "Refused" | "LimitReached";
+
+export interface StrategyBuilderEvidenceResult {
+  status: StrategyBuilderEvidenceStatus;
+  error?: string | null;
+  /** On a revision conflict, the revision now saved. */
+  currentRevision?: string | null;
+  evidence?: StrategyBuilderEvidenceRecord | null;
+  thesis?: StrategyBuilderThesisRevision | null;
+  check?: StrategyBuilderReproductionCheck | null;
 }

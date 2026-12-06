@@ -71,6 +71,7 @@ export * from "./types/private-capital.types";
 export * from "./types/corporate-action-calendar.types";
 export * from "./types/option-visualization.types";
 export type * from "./types/strategy-builder.types";
+export type * from "./types/strategy-lifecycle";
 export * from "./types/intercompany-agreements";
 
 export * from "./types/number-passport-reference";

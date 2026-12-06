@@ -288,6 +288,54 @@ public sealed class ComposedStrategyLedgerTests
     }
 
     [Fact]
+    public void BalanceLegs_CreditsEachBuyLegItsOwnShareAcrossSeparateSaleFills()
+    {
+        var definition = new StrategyDefinition
+        {
+            Name = "Two into two",
+            Instruments =
+            [
+                new() { Alias = "S1", Symbol = "SONE" }, new() { Alias = "S2", Symbol = "STWO" },
+                new() { Alias = "X", Symbol = "XXX" }, new() { Alias = "Y", Symbol = "YYY" }
+            ],
+            BaseAllocations = [new() { Instrument = "S1", Weight = 0.4m }, new() { Instrument = "S2", Weight = 0.4m }],
+            Rules =
+            [
+                new()
+                {
+                    Name = "swap",
+                    Entry = "trading_day == 3",
+                    Notional = "300",
+                    BalanceLegs = true,
+                    Legs =
+                    [
+                        new() { Instrument = "S1", Side = TradeLegSide.Sell }, new() { Instrument = "S2", Side = TradeLegSide.Sell },
+                        new() { Instrument = "X", Side = TradeLegSide.Buy }, new() { Instrument = "Y", Side = TradeLegSide.Buy }
+                    ],
+                    Exits = [new() { Reason = "time", When = "holding_days >= 6" }]
+                }
+            ]
+        };
+        var strategy = new ComposedStrategy(definition);
+        var days = Days(
+            ("SONE", [50m, 50m, 50m, 50m, 50m, 50m, 50m, 50m, 50m, 50m, 50m]),
+            ("STWO", [50m, 50m, 50m, 50m, 50m, 50m, 50m, 50m, 50m, 50m, 50m]),
+            ("XXX", [1m, 1m, 1m, 1m, 1m, 1m, 1m, 1m, 1m, 1m, 1m]),
+            ("YYY", [100m, 100m, 100m, 100m, 100m, 100m, 100m, 100m, 100m, 100m, 100m]));
+        days[3]["STWO"] = null; // the second sale fills a day after the first
+
+        // Two sales of 150 arrive on separate days. Each credits 75 to X and 75 to Y: X buys 75
+        // shares twice, and Y, at 100 a share, can afford one only once its credit reaches 150.
+        // Pooling the unspent money instead would let X take Y's first 75 and end with 187.
+        Drive(strategy, days);
+
+        var trade = strategy.Trades.Should().ContainSingle().Subject;
+        trade.Legs.Where(leg => leg.Side == TradeLegSide.Sell).Select(leg => leg.EntryNotional).Should().Equal(150m, 150m);
+        trade.Legs.Single(leg => leg.Instrument == "X").EntryQuantity.Should().Be(150);
+        trade.Legs.Single(leg => leg.Instrument == "Y").EntryQuantity.Should().Be(1);
+    }
+
+    [Fact]
     public void Significance_SaysWhenThereAreTooFewTradesToJudge()
     {
         ComposedTrade Trade(double result) => new(

@@ -13,11 +13,13 @@ public sealed class ProviderConnectionService
     private readonly UI.ConfigStore _store;
     private readonly ProviderCredentialOwnershipPolicy _ownershipPolicy;
     private readonly ProviderRuntimeCredentialMutationGuard _mutationGuard;
+    private readonly TimeProvider _time;
 
     public ProviderConnectionService(UI.ConfigStore store, ProviderCredentialOwnershipPolicy? ownershipPolicy = null,
-        ProviderRuntimeCredentialMutationGuard? mutationGuard = null)
+        ProviderRuntimeCredentialMutationGuard? mutationGuard = null, TimeProvider? timeProvider = null)
     {
         _store = store;
+        _time = timeProvider ?? TimeProvider.System;
         _ownershipPolicy = ownershipPolicy ?? ProviderCredentialOwnershipPolicy.ForCurrentEnvironment();
         _mutationGuard = mutationGuard ?? new(store, _ownershipPolicy);
     }
@@ -97,6 +99,10 @@ public sealed class ProviderConnectionService
 
             if ((section.TemplateSetups ?? []).Any(draft => string.Equals(draft.ConnectionId, connectionId, StringComparison.OrdinalIgnoreCase)))
                 throw new InvalidOperationException("The connection identity is reserved for a template setup draft.");
+            // Receipts and links recorded against a retired connection must keep resolving to it,
+            // so a retired identity is never re-enabled, changed or reused.
+            if (IsRetiredIdentity(section, connectionId))
+                throw new InvalidOperationException("The connection was retired. Its identity cannot be changed or reused.");
 
             if (connections.Count(c => string.Equals(c.ConnectionId, connectionId, StringComparison.OrdinalIgnoreCase)) > 1)
                 throw new InvalidOperationException("Connection ownership is ambiguous.");
@@ -165,15 +171,42 @@ public sealed class ProviderConnectionService
         }, ct).ConfigureAwait(false);
     }
 
+    /// <summary>Retires the connection. Deletion keeps a tombstone; see <see cref="RetireAsync"/>.</summary>
     public Task<bool> DeleteAsync(string connectionId, CancellationToken ct = default)
-        => DeleteInternalAsync(connectionId, null, ct);
+        => RetireInternalAsync(connectionId, null, null, ct);
 
-    /// <summary>Deletes configuration only after matching its retained tenant owner.</summary>
+    /// <summary>Retires the connection after matching its retained tenant owner; deletion keeps a tombstone.</summary>
     public Task<bool> DeleteForTenantAsync(string connectionId, string tenantId, CancellationToken ct = default)
+        => RetireForTenantAsync(connectionId, tenantId, null, ct);
+
+    /// <summary>
+    /// Removes the connection from routing, bindings, certification and runtime credentials, and keeps
+    /// a tombstone with its family, external account and credential environment. Vault secrets are
+    /// deleted separately by the scoped credential workflow.
+    /// </summary>
+    public Task<bool> RetireAsync(string connectionId, string? retiredBy = null, CancellationToken ct = default)
+        => RetireInternalAsync(connectionId, null, retiredBy, ct);
+
+    /// <summary>Retires a connection only after matching its retained tenant owner.</summary>
+    public Task<bool> RetireForTenantAsync(string connectionId, string tenantId, string? retiredBy = null, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
-        return DeleteInternalAsync(connectionId, tenantId.Trim(), ct);
+        return RetireInternalAsync(connectionId, tenantId.Trim(), retiredBy, ct);
     }
+
+    /// <summary>Lists retired connections owned by the authorized tenant.</summary>
+    public Task<IReadOnlyList<ProviderConnectionDto>> GetRetiredConnectionsForTenantAsync(string tenantId, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
+        ct.ThrowIfCancellationRequested();
+        var retired = (_store.Load().ProviderConnections?.RetiredConnections ?? [])
+            .Where(connection => string.Equals(connection.TenantId, tenantId.Trim(), StringComparison.Ordinal))
+            .Select(ProviderRoutingMapper.ToDto).ToArray();
+        return Task.FromResult<IReadOnlyList<ProviderConnectionDto>>(retired);
+    }
+
+    internal static bool IsRetiredIdentity(ProviderConnectionsConfig section, string connectionId)
+        => (section.RetiredConnections ?? []).Any(c => string.Equals(c.ConnectionId, connectionId.Trim(), StringComparison.OrdinalIgnoreCase));
 
     private async Task<ProviderRuntimeCredentialMutationGuard.MutationLease?> AcquireRemovalLeaseAsync(string connectionId, string? tenantId, CancellationToken ct)
     {
@@ -192,7 +225,7 @@ public sealed class ProviderConnectionService
             connection.ConnectionId, connection.TenantId, ct).ConfigureAwait(false);
     }
 
-    private async Task<bool> DeleteInternalAsync(string connectionId, string? tenantId, CancellationToken ct)
+    private async Task<bool> RetireInternalAsync(string connectionId, string? tenantId, string? retiredBy, CancellationToken ct)
     {
         using var mutation = await AcquireRemovalLeaseAsync(connectionId, tenantId, ct).ConfigureAwait(false);
         mutation?.ReleaseConfigurationLease();
@@ -208,9 +241,18 @@ public sealed class ProviderConnectionService
             var removedOwners = connections.Where(c => string.Equals(c.ConnectionId, connectionId, StringComparison.OrdinalIgnoreCase) &&
                 (c.TenantId is not null || c.CredentialEnvironment is not null))
                 .Select(c => ProviderCredentialCatalog.NormalizeProviderId(c.ProviderFamilyId)).ToArray();
-            var removed = connections.RemoveAll(c => string.Equals(c.ConnectionId, connectionId, StringComparison.OrdinalIgnoreCase)) > 0;
-            if (!removed)
+            var retiring = connections.SingleOrDefault(c => string.Equals(c.ConnectionId, connectionId, StringComparison.OrdinalIgnoreCase));
+            if (retiring is null)
                 return (cfg, false);
+            connections.Remove(retiring);
+            var tombstone = retiring with
+            {
+                Enabled = false,
+                ProductionReady = false,
+                CredentialReference = null,
+                RetiredAt = _time.GetUtcNow(),
+                RetiredBy = string.IsNullOrWhiteSpace(retiredBy) ? null : retiredBy.Trim()
+            };
 
             var bindings = (section.Bindings ?? Array.Empty<ProviderBindingConfig>())
                 .Where(b => !string.Equals(b.ConnectionId, connectionId, StringComparison.OrdinalIgnoreCase))
@@ -231,7 +273,8 @@ public sealed class ProviderConnectionService
                     OwnershipRequiredProviders = removedOwners.Length == 0 ? section.OwnershipRequiredProviders
                         : (section.OwnershipRequiredProviders ?? []).Concat(removedOwners).Distinct(StringComparer.OrdinalIgnoreCase).ToArray(),
                     Bindings = bindings,
-                    Certifications = certifications
+                    Certifications = certifications,
+                    RetiredConnections = [.. section.RetiredConnections ?? [], tombstone]
                 }
             }, true);
         }, ct).ConfigureAwait(false);

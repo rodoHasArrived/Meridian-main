@@ -508,10 +508,14 @@ public sealed partial class BrokeragePortfolioSyncService
                 : request.DisplayName.Trim(),
             LinkedAt: _timeProvider.GetUtcNow(),
             LinkedBy: request.LinkedBy,
-            AccountKind: request.AccountKind);
+            AccountKind: request.AccountKind,
+            ConnectionId: NormalizeOptional(request.ConnectionId));
 
         var liveSync = _services.GetService<LiveBrokeragePortfolioSyncService>();
         liveSync?.InvalidateAccountBinding(fundAccountId, providerId, externalAccountId);
+        // The immutable history record is written before the current-link pointer moves, so every
+        // link the pointer ever named is in the history.
+        await AppendLinkRecordAsync(link, ct).ConfigureAwait(false);
         await WriteJsonAsync(BuildLinkPath(fundAccountId), link, ct).ConfigureAwait(false);
         liveSync?.InvalidateAccountBinding(fundAccountId, providerId, externalAccountId);
         return link;
