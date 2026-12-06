@@ -4,7 +4,7 @@
 
 This is a source inventory of public DTOs and related contract objects. Database-to-contract links are explicit module associations; they do not assert one-to-one structural equivalence.
 
-- Public contract objects: 4291
+- Public contract objects: 4294
 - Namespaces: 63
 
 ## Classifications
@@ -14,11 +14,11 @@ This is a source inventory of public DTOs and related contract objects. Database
 | `catalog` | 14 |
 | `class` | 426 |
 | `configuration` | 21 |
-| `dto` | 1967 |
+| `dto` | 1969 |
 | `enum` | 555 |
 | `event` | 7 |
 | `payload` | 64 |
-| `record` | 596 |
+| `record` | 597 |
 | `record_struct` | 10 |
 | `request` | 260 |
 | `response` | 95 |
@@ -32,7 +32,7 @@ This is a source inventory of public DTOs and related contract objects. Database
 - [`security-master-contracts`](contracts/security-master-contracts.md): 637 objects; mapped schemas: `security_master`.
 - [`direct-lending-contracts`](contracts/direct-lending-contracts.md): 124 objects; mapped schemas: `security_master`.
 - [`asset-operations-contracts`](contracts/asset-operations-contracts.md): 154 objects; mapped schemas: `asset_operations`.
-- [`fund-governance-contracts`](contracts/fund-governance-contracts.md): 246 objects; mapped schemas: `fund_accounts`, `fund_structure`.
+- [`fund-governance-contracts`](contracts/fund-governance-contracts.md): 247 objects; mapped schemas: `fund_accounts`, `fund_structure`.
 - [`banking-contracts`](contracts/banking-contracts.md): 12 objects; mapped schemas: `banking`.
 - [`money-market-contracts`](contracts/money-market-contracts.md): 1 objects; mapped schemas: `money_market`.
 - [`reporting-contracts`](contracts/reporting-contracts.md): 22 objects; mapped schemas: `reporting`.
