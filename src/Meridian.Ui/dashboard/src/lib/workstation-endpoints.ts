@@ -327,6 +327,15 @@ export const STRATEGY_BUILDER_API_ENDPOINTS = {
   sweep: UI_API_ROUTES.WorkstationStrategyBuilderSweep,
   walkForward: UI_API_ROUTES.WorkstationStrategyBuilderWalkForward,
   costSensitivity: UI_API_ROUTES.WorkstationStrategyBuilderCostSensitivity,
+  scanUniverse: UI_API_ROUTES.WorkstationStrategyBuilderScanUniverse,
+  scanSignals: UI_API_ROUTES.WorkstationStrategyBuilderScanSignals,
+  scanPairs: UI_API_ROUTES.WorkstationStrategyBuilderScanPairs,
+  scanSymbols: UI_API_ROUTES.WorkstationStrategyBuilderScanSymbols,
+  runs: UI_API_ROUTES.WorkstationStrategyBuilderRuns,
+  runById: UI_API_ROUTES.WorkstationStrategyBuilderRunById,
+  savedScans: UI_API_ROUTES.WorkstationStrategyBuilderSavedScans,
+  savedScanById: UI_API_ROUTES.WorkstationStrategyBuilderSavedScanById,
+  savedScanRun: UI_API_ROUTES.WorkstationStrategyBuilderSavedScanRun,
   dividends: UI_API_ROUTES.WorkstationStrategyBuilderDividends,
   dividendsBySymbol: UI_API_ROUTES.WorkstationStrategyBuilderDividendsBySymbol
 } as const;
@@ -1398,6 +1407,27 @@ export function strategyBuilderDefinitionEndpoint(definitionId: string, revision
 /** The imported dividend history of one symbol. */
 export function strategyBuilderDividendsEndpoint(symbol: string): string {
   return STRATEGY_BUILDER_API_ENDPOINTS.dividendsBySymbol.replace("{symbol}", pathSegment(symbol, "symbol"));
+}
+
+/** Symbols with stored daily bars between two days (yyyy-MM-dd), for a scan's universe. */
+export function strategyBuilderScanSymbolsEndpoint(from: string, to: string): string {
+  return `${STRATEGY_BUILDER_API_ENDPOINTS.scanSymbols}${queryString({ from, to })}`;
+}
+
+/** One saved research run. */
+export function strategyBuilderRunEndpoint(runId: string): string {
+  return STRATEGY_BUILDER_API_ENDPOINTS.runById.replace("{runId}", pathSegment(runId, "runId"));
+}
+
+/** One saved scan. */
+export function strategyBuilderSavedScanEndpoint(scanId: string): string {
+  return STRATEGY_BUILDER_API_ENDPOINTS.savedScanById.replace("{scanId}", pathSegment(scanId, "scanId"));
+}
+
+/** Runs a saved scan as of a day (yyyy-MM-dd); today on the server when omitted. */
+export function strategyBuilderSavedScanRunEndpoint(scanId: string, asOf?: string): string {
+  const path = STRATEGY_BUILDER_API_ENDPOINTS.savedScanRun.replace("{scanId}", pathSegment(scanId, "scanId"));
+  return `${path}${queryString({ asOf })}`;
 }
 
 export function replaySessionActionEndpoint(

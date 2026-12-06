@@ -1,13 +1,33 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/lib/api-errors";
-import { STRATEGY_BUILDER_API_ENDPOINTS, strategyBuilderDefinitionEndpoint, strategyBuilderDividendsEndpoint } from "@/lib/workstation-endpoints";
+import {
+  STRATEGY_BUILDER_API_ENDPOINTS,
+  strategyBuilderDefinitionEndpoint,
+  strategyBuilderDividendsEndpoint,
+  strategyBuilderRunEndpoint,
+  strategyBuilderSavedScanEndpoint,
+  strategyBuilderSavedScanRunEndpoint,
+  strategyBuilderScanSymbolsEndpoint
+} from "@/lib/workstation-endpoints";
 import type { StrategyDefinition } from "@/types";
 import {
   deleteStrategyBuilderDefinition,
   deleteStrategyBuilderDividends,
+  deleteStrategyBuilderRun,
+  deleteStrategyBuilderSavedScan,
   getStrategyBuilderDividendHistory,
   getStrategyBuilderDividends,
+  getStrategyBuilderRun,
+  getStrategyBuilderRuns,
+  getStrategyBuilderSavedScans,
+  getStrategyBuilderScanSymbols,
   importStrategyBuilderDividends,
+  runStrategyBuilderPairStatistics,
+  runStrategyBuilderSavedScan,
+  runStrategyBuilderSignalScan,
+  runStrategyBuilderUniverseScan,
+  saveStrategyBuilderRun,
+  saveStrategyBuilderScan,
   readStrategyBuilderBacktestRefusal,
   readStrategyBuilderDividendImportRefusal,
   readStrategyBuilderSaveConflict,
@@ -253,5 +273,169 @@ describe("dividend histories", () => {
     const [path, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     expect(path).toBe("/api/workstation/strategy/builder/dividends/PCG-PA");
     expect(init.method).toBe("DELETE");
+  });
+});
+
+describe("scans", () => {
+  const backtest = { definition, from: "2024-01-02", to: "2024-12-31", regimeSeries: "z" };
+  const validation = { isRunnable: true, diagnostics: [] };
+  const call = (mock: ReturnType<typeof respond>) => mock.mock.calls[0] as unknown as [string, RequestInit];
+
+  it("builds the scan, saved-run and saved-scan routes from the generated templates", () => {
+    expect(STRATEGY_BUILDER_API_ENDPOINTS.scanUniverse).toBe("/api/workstation/strategy/builder/scan/universe");
+    expect(STRATEGY_BUILDER_API_ENDPOINTS.scanSignals).toBe("/api/workstation/strategy/builder/scan/signals");
+    expect(STRATEGY_BUILDER_API_ENDPOINTS.scanPairs).toBe("/api/workstation/strategy/builder/scan/pairs");
+    expect(strategyBuilderScanSymbolsEndpoint("2024-01-02", "2024-12-31"))
+      .toBe("/api/workstation/strategy/builder/scan/symbols?from=2024-01-02&to=2024-12-31");
+    expect(strategyBuilderRunEndpoint("0a1b2c3d4e5f6a7b")).toBe("/api/workstation/strategy/builder/runs/0a1b2c3d4e5f6a7b");
+    expect(strategyBuilderSavedScanEndpoint("ab12")).toBe("/api/workstation/strategy/builder/saved-scans/ab12");
+    expect(strategyBuilderSavedScanRunEndpoint("ab12", "2024-06-28")).toBe("/api/workstation/strategy/builder/saved-scans/ab12/run?asOf=2024-06-28");
+    expect(strategyBuilderSavedScanRunEndpoint("ab12")).toBe("/api/workstation/strategy/builder/saved-scans/ab12/run");
+    expect(() => strategyBuilderRunEndpoint(" ")).toThrow(/runId is required/);
+  });
+
+  it("posts a universe scan and returns a refused one instead of throwing", async () => {
+    const request = { backtest, universe: { symbols: ["AAA", "BBB"] }, objective: "RuleContribution" as const };
+    const fetchMock = respond(200, { validation, objective: "RuleContribution", rows: [] });
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(runStrategyBuilderUniverseScan(request)).resolves.toMatchObject({ rows: [] });
+    const [path, init] = call(fetchMock);
+    expect(path).toBe(STRATEGY_BUILDER_API_ENDPOINTS.scanUniverse);
+    expect(init.method).toBe("POST");
+    expect(JSON.parse(String(init.body))).toEqual(request);
+
+    const refused = { validation, objective: "RuleContribution", error: "301 candidates exceed the limit of 300. Use fewer symbols or list candidates explicitly." };
+    vi.stubGlobal("fetch", respond(400, refused));
+    await expect(runStrategyBuilderUniverseScan(request)).resolves.toEqual(refused);
+    vi.stubGlobal("fetch", respond(403, undefined));
+    await expect(runStrategyBuilderUniverseScan(request)).rejects.toMatchObject({ status: 403 });
+  });
+
+  it("posts a signal scan and returns a refused one instead of throwing", async () => {
+    const request = { definition, universe: { candidates: [{ symbols: { A: "AAA", B: "BBB" }, label: "first" }] }, asOf: "2024-06-28", lookbackDays: 250 };
+    const fetchMock = respond(200, { validation, asOf: "2024-06-28", rows: [] });
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(runStrategyBuilderSignalScan(request)).resolves.toMatchObject({ asOf: "2024-06-28" });
+    const [path, init] = call(fetchMock);
+    expect(path).toBe(STRATEGY_BUILDER_API_ENDPOINTS.scanSignals);
+    expect(JSON.parse(String(init.body))).toEqual(request);
+
+    const refused = { validation: { isRunnable: false, diagnostics: [] }, error: "The lookback must be between 1 and 3660 days." };
+    vi.stubGlobal("fetch", respond(400, refused));
+    await expect(runStrategyBuilderSignalScan(request)).resolves.toEqual(refused);
+    vi.stubGlobal("fetch", respond(403, undefined));
+    await expect(runStrategyBuilderSignalScan(request)).rejects.toMatchObject({ status: 403 });
+  });
+
+  it("posts pair statistics and returns a refusal, which carries no validation, as its error", async () => {
+    const request = { from: "2024-01-02", to: "2024-12-31", symbols: ["AAA", "BBB"], window: 250, spreadExpression: "log(A.close / B.close)", requireFreshPrices: true };
+    const fetchMock = respond(200, { rows: [{ a: "AAA", b: "BBB", observations: 250 }], warnings: [] });
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(runStrategyBuilderPairStatistics(request)).resolves.toMatchObject({ rows: [{ a: "AAA", b: "BBB" }] });
+    const [path, init] = call(fetchMock);
+    expect(path).toBe(STRATEGY_BUILDER_API_ENDPOINTS.scanPairs);
+    expect(JSON.parse(String(init.body))).toEqual(request);
+
+    vi.stubGlobal("fetch", respond(400, { rows: null, warnings: null, error: "The window must be between 3 and 5000 trading days." }));
+    await expect(runStrategyBuilderPairStatistics(request)).resolves.toEqual({ error: "The window must be between 3 and 5000 trading days." });
+    vi.stubGlobal("fetch", respond(400, undefined));
+    await expect(runStrategyBuilderPairStatistics(request)).rejects.toMatchObject({ status: 400 });
+    vi.stubGlobal("fetch", respond(403, undefined));
+    await expect(runStrategyBuilderPairStatistics(request)).rejects.toMatchObject({ status: 403 });
+  });
+
+  it("reads the symbols with stored bars for a window", async () => {
+    const fetchMock = respond(200, ["PCG-PA", "PCG-PB"]);
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(getStrategyBuilderScanSymbols("2012-01-03", "2018-12-31")).resolves.toEqual(["PCG-PA", "PCG-PB"]);
+    expect(call(fetchMock)[0]).toBe("/api/workstation/strategy/builder/scan/symbols?from=2012-01-03&to=2018-12-31");
+  });
+});
+
+describe("saved runs", () => {
+  const backtest = { definition, from: "2024-01-02", to: "2024-12-31", initialCash: 25000 };
+  const call = (mock: ReturnType<typeof respond>) => mock.mock.calls[0] as unknown as [string, RequestInit];
+
+  it("lists runs and reads one", async () => {
+    const listMock = respond(200, [{ runId: "ab12", name: "First" }]);
+    vi.stubGlobal("fetch", listMock);
+    await expect(getStrategyBuilderRuns()).resolves.toHaveLength(1);
+    expect(call(listMock)[0]).toBe(STRATEGY_BUILDER_API_ENDPOINTS.runs);
+
+    const oneMock = respond(200, { runId: "ab12", name: "First" });
+    vi.stubGlobal("fetch", oneMock);
+    await expect(getStrategyBuilderRun("ab12")).resolves.toMatchObject({ runId: "ab12" });
+    expect(call(oneMock)[0]).toBe("/api/workstation/strategy/builder/runs/ab12");
+    vi.stubGlobal("fetch", respond(404, { error: "The saved run was not found." }));
+    await expect(getStrategyBuilderRun("ab12")).rejects.toMatchObject({ status: 404, detail: "The saved run was not found." });
+  });
+
+  it("posts the name and the backtest to save, and rejects with the service's reason when it cannot", async () => {
+    const fetchMock = respond(200, { runId: "ab12", name: "First" });
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(saveStrategyBuilderRun({ name: "First", backtest })).resolves.toMatchObject({ runId: "ab12" });
+    const [path, init] = call(fetchMock);
+    expect(path).toBe(STRATEGY_BUILDER_API_ENDPOINTS.runs);
+    expect(init.method).toBe("POST");
+    expect(JSON.parse(String(init.body))).toEqual({ name: "First", backtest });
+
+    vi.stubGlobal("fetch", respond(400, { error: "No stored daily bars for AAA." }));
+    await expect(saveStrategyBuilderRun({ backtest })).rejects.toMatchObject({ status: 400, detail: "No stored daily bars for AAA." });
+    vi.stubGlobal("fetch", respond(409, { error: "At most 200 runs can be kept. Delete some before saving another." }));
+    await expect(saveStrategyBuilderRun({ backtest })).rejects.toMatchObject({ status: 409, detail: "At most 200 runs can be kept. Delete some before saving another." });
+    vi.stubGlobal("fetch", respond(403, undefined));
+    await expect(saveStrategyBuilderRun({ backtest })).rejects.toMatchObject({ status: 403 });
+  });
+
+  it("deletes a run", async () => {
+    const fetchMock = respond(204, undefined);
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(deleteStrategyBuilderRun("ab12")).resolves.toBeUndefined();
+    const [path, init] = call(fetchMock);
+    expect(path).toBe("/api/workstation/strategy/builder/runs/ab12");
+    expect(init.method).toBe("DELETE");
+    vi.stubGlobal("fetch", respond(403, undefined));
+    await expect(deleteStrategyBuilderRun("ab12")).rejects.toMatchObject({ status: 403 });
+  });
+});
+
+describe("saved scans", () => {
+  const scan = { definition, universe: { symbols: ["AAA", "BBB"] }, asOf: "2024-06-28", lookbackDays: 250 };
+  const call = (mock: ReturnType<typeof respond>) => mock.mock.calls[0] as unknown as [string, RequestInit];
+
+  it("lists saved scans and posts the name and the scan to save one", async () => {
+    const listMock = respond(200, [{ scanId: "ab12", name: "Pairs" }]);
+    vi.stubGlobal("fetch", listMock);
+    await expect(getStrategyBuilderSavedScans()).resolves.toHaveLength(1);
+    expect(call(listMock)[0]).toBe(STRATEGY_BUILDER_API_ENDPOINTS.savedScans);
+
+    const saveMock = respond(200, { scanId: "ab12", name: "Pairs" });
+    vi.stubGlobal("fetch", saveMock);
+    await expect(saveStrategyBuilderScan({ name: "Pairs", scan })).resolves.toMatchObject({ scanId: "ab12" });
+    const [path, init] = call(saveMock);
+    expect(path).toBe(STRATEGY_BUILDER_API_ENDPOINTS.savedScans);
+    expect(init.method).toBe("POST");
+    expect(JSON.parse(String(init.body))).toEqual({ name: "Pairs", scan });
+    vi.stubGlobal("fetch", respond(403, undefined));
+    await expect(saveStrategyBuilderScan({ scan })).rejects.toMatchObject({ status: 403 });
+  });
+
+  it("runs a saved scan as of a day with an empty POST, and deletes one", async () => {
+    const result = { saved: { scanId: "ab12" }, result: { validation: { isRunnable: true, diagnostics: [] }, rows: [] }, newSignals: [], endedSignals: [], hadPreviousRun: false };
+    const runMock = respond(200, result);
+    vi.stubGlobal("fetch", runMock);
+    await expect(runStrategyBuilderSavedScan("ab12", "2024-06-28")).resolves.toEqual(result);
+    const [path, init] = call(runMock);
+    expect(path).toBe("/api/workstation/strategy/builder/saved-scans/ab12/run?asOf=2024-06-28");
+    expect(init.method).toBe("POST");
+    expect(init.body).toBeUndefined();
+    vi.stubGlobal("fetch", respond(400, { error: "The definition has errors and cannot be run." }));
+    await expect(runStrategyBuilderSavedScan("ab12", "2024-06-28")).rejects.toMatchObject({ status: 400, detail: "The definition has errors and cannot be run." });
+
+    const deleteMock = respond(204, undefined);
+    vi.stubGlobal("fetch", deleteMock);
+    await expect(deleteStrategyBuilderSavedScan("ab12")).resolves.toBeUndefined();
+    expect(call(deleteMock)[0]).toBe("/api/workstation/strategy/builder/saved-scans/ab12");
+    expect(call(deleteMock)[1].method).toBe("DELETE");
   });
 });

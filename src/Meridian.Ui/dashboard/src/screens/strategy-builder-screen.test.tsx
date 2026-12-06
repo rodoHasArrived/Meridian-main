@@ -9,6 +9,8 @@ import {
   getStrategyBuilderDefinition,
   getStrategyBuilderDefinitions,
   getStrategyBuilderDividends,
+  getStrategyBuilderRuns,
+  getStrategyBuilderSavedScans,
   getStrategyBuilderExamples,
   runStrategyBuilderBacktest,
   saveStrategyBuilderDefinition,
@@ -36,6 +38,18 @@ vi.mock("@/lib/api", async () => {
     getStrategyBuilderDefinition: vi.fn(),
     getStrategyBuilderDefinitions: vi.fn(),
     getStrategyBuilderDividends: vi.fn(),
+    deleteStrategyBuilderRun: vi.fn(),
+    deleteStrategyBuilderSavedScan: vi.fn(),
+    getStrategyBuilderRun: vi.fn(),
+    getStrategyBuilderRuns: vi.fn(),
+    getStrategyBuilderSavedScans: vi.fn(),
+    getStrategyBuilderScanSymbols: vi.fn(),
+    runStrategyBuilderPairStatistics: vi.fn(),
+    runStrategyBuilderSavedScan: vi.fn(),
+    runStrategyBuilderSignalScan: vi.fn(),
+    runStrategyBuilderUniverseScan: vi.fn(),
+    saveStrategyBuilderRun: vi.fn(),
+    saveStrategyBuilderScan: vi.fn(),
     getStrategyBuilderExamples: vi.fn(),
     readStrategyBuilderSaveConflict: actual.readStrategyBuilderSaveConflict,
     runStrategyBuilderBacktest: vi.fn(),
@@ -60,7 +74,7 @@ const exampleDefinition: StrategyDefinition = {
     name: "rotate", entry: "spread > 1", filters: [], notional: "capacity",
     legs: [{ instrument: "A", side: "Sell", weight: 1 }, { instrument: "B", side: "Buy", weight: 1 }],
     exits: [{ reason: "reverted", when: "spread < 0" }],
-    entryOrderWorkingDays: 3, cooldownDays: 0,
+    entryOrderWorkingDays: 3, cooldownDays: 0, balanceLegs: false,
     entryOrder: { type: "Market", limitOffsetBps: 0 }, exitOrder: { type: "Market", limitOffsetBps: 0 }
   }],
   rebalances: [],
@@ -242,6 +256,8 @@ beforeEach(() => {
   ]);
   vi.mocked(getStrategyBuilderDefinitions).mockResolvedValue([savedSummary]);
   vi.mocked(getStrategyBuilderDividends).mockResolvedValue([]);
+  vi.mocked(getStrategyBuilderRuns).mockResolvedValue([]);
+  vi.mocked(getStrategyBuilderSavedScans).mockResolvedValue([]);
   vi.mocked(validateStrategyBuilderDefinition).mockImplementation(async (definition) => validate(definition));
   vi.spyOn(window, "confirm").mockReturnValue(true);
 });
