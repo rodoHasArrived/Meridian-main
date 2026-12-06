@@ -299,6 +299,9 @@ definition model) to the workstation:
 - `StrategyBuilderJsonContext` is the API's wire format: camelCase, enums as strings, unknown
   request properties rejected. The endpoints use it for both directions instead of the host's
   serializer options.
+- Every backtest response also carries a signal breakdown: per rule, how many entry signals
+  traded and how many each filter turned away. With `includeDailySeries` it adds every series
+  value and every instrument close for every trading day, in columns, for charting.
 - `StrategyBuilderResearchService` runs studies made of builder backtests, each with the same
   baseline, trade ledger and data checks as a single run:
   - **Sweep** (`/sweep`): every combination of values for the definition's named parameters

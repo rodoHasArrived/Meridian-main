@@ -2,11 +2,18 @@
 
 # `fund-governance-contracts` data objects - page 2 of 4
 
-Objects 81-160 of 246. References crossing pages remain available in the dependency manifest.
+Objects 81-160 of 247. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% fund-governance-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_FundStructure_FundStructureAssignmentQuery["FundStructureAssignmentQuery"] {
+        +bool ActiveOnly
+        +DateTimeOffset? AsOf
+        +string? AssignmentReference
+        +string? AssignmentType
+        +Guid? NodeId
+    }
     class Meridian_Contracts_FundStructure_FundStructureContractsJsonContext["FundStructureContractsJsonContext"] {
     }
     class Meridian_Contracts_FundStructure_FundStructureGraphDto["FundStructureGraphDto"] {
@@ -321,6 +328,7 @@ classDiagram
         +IReadOnlyList~BankStatementLineDto~ Lines
         +string LoadedBy
         +string? Notes
+        +IReadOnlyList~Guid~? RemovedFeedLineIds
         +DateOnly StatementDate
         +int StatementRevision
     }
@@ -589,15 +597,6 @@ classDiagram
         +string? Submitter
     }
     class Meridian_Contracts_FundStructure_IntercompanyAgreementProposalStateDto["IntercompanyAgreementProposalStateDto"] {
-    }
-    class Meridian_Contracts_FundStructure_IntercompanyAgreementQueryDto["IntercompanyAgreementQueryDto"] {
-        +IntercompanyAgreementTypeDto? AgreementType
-        +DateOnly? AsOf
-        +string? Cursor
-        +Guid? EntityId
-        +DateTimeOffset? KnownAtUtc
-        +int PageSize
-        +IntercompanyAgreementStatusDto? Status
     }
     Meridian_Contracts_FundStructure_FundStructureGraphDto --> Meridian_Contracts_FundStructure_FundStructureNodeDto
     Meridian_Contracts_FundStructure_FundStructureNodeDto --> Meridian_Contracts_FundStructure_FundStructureNodeKindDto

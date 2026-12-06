@@ -1,5 +1,5 @@
 import { TableWorkbench } from "@/components/meridian/table-workbench";
-import { formatNumber, formatCurrency, VALUE_STATE_LABELS } from "@/lib/format";
+import { formatNumber, formatMoney, VALUE_STATE_LABELS } from "@/lib/format";
 import { formatDateTimeLabel } from "@/screens/accounting-screen.formatting";
 import { ShieldAlert } from "lucide-react";
 import React, { useCallback, useEffect, useRef, useState } from "react";
@@ -12,6 +12,7 @@ import { PanelSurface } from "@/components/ui/panel-surface";
 import { certifyMarginSnapshot, getMarginControlCenter } from "@/lib/api";
 import type { MarginControlAccount, MarginControlCenter } from "@/types";
 import { MarginComparisonViews } from "@/screens/margin-control-center-screen.visualizations";
+import { FinancingCostPanel } from "@/screens/margin-control-center-screen.financing-costs";
 import { marginAccountAnchor, marginAccountKey } from "@/screens/margin-comparison-overview";
 import { cn } from "@/lib/utils";
 import { usesTrackedCaps } from "@/design-system/label-case";
@@ -87,6 +88,8 @@ export function MarginControlCenterScreen() {
           </div>
         </>
       ) : null}
+
+      <FinancingCostPanel />
     </section>
   );
 }
@@ -120,13 +123,26 @@ function PrimeTable({ data }: { data: MarginControlCenter }) {
         <CardDescription>Account totals use the most recent retained connector evidence for each provider/account pair.</CardDescription>
       </CardHeader>
       <CardContent className="overflow-x-auto p-0">
-        <TableWorkbench<(typeof data.primeSummaries)[number]> workbenchId="margin-prime-summary" sourceKey={JSON.stringify(data.primeSummaries)} rows={data.primeSummaries} columns={[{id:"field-0",label:"Provider",exportValue:prime=>prime.providerId,render:prime=><>{prime.providerId}</>},
-{id:"field-1",label:"Accounts",exportValue:prime=>prime.accountCount,render:prime=><>{prime.accountCount}</>},
-{id:"field-2",label:"Equity",exportValue:prime=>primeCurrency(prime.providerId, prime.accountCount, data) ? prime.totalEquity : null,render:prime=><>{money(prime.totalEquity, primeCurrency(prime.providerId, prime.accountCount, data))}</>},
-{id:"field-3",label:"Provider maintenance",exportValue:prime=>primeCurrency(prime.providerId, prime.accountCount, data) ? prime.providerMaintenanceMargin : null,render:prime=><>{money(prime.providerMaintenanceMargin, primeCurrency(prime.providerId, prime.accountCount, data))}</>},
-{id:"field-4",label:"Provider excess",exportValue:prime=>primeCurrency(prime.providerId, prime.accountCount, data) ? prime.providerExcessLiquidity : null,render:prime=><>{money(prime.providerExcessLiquidity, primeCurrency(prime.providerId, prime.accountCount, data))}</>},
-{id:"field-5",label:"Critical",exportValue:prime=>prime.criticalAccountCount,render:prime=><>{prime.criticalAccountCount}</>},
-{id:"currency",label:"Currency",exportValue:prime=>primeCurrency(prime.providerId, prime.accountCount, data),render:prime=>primeCurrency(prime.providerId, prime.accountCount, data) ?? "No single declared currency"}]} getRowId={prime=>prime.providerId} getSearchText={prime=>prime.providerId} completePopulation sourceDescription="Latest retained provider/account evidence; monetary totals require a complete same-currency population."  ariaLabel="Provider margin account summaries" emptyText="No connector account snapshots are retained yet." />
+        <TableWorkbench<(typeof data.primeSummaries)[number]>
+          workbenchId="margin-prime-summary"
+          sourceKey={JSON.stringify(data.primeSummaries)}
+          rows={data.primeSummaries}
+          columns={[
+            { id: "field-0", label: "Provider", exportValue: prime => prime.providerId, render: prime => prime.providerId },
+            { id: "currency", label: "Currency", exportValue: prime => prime.currency, render: prime => prime.currency ?? "Currency unavailable" },
+            { id: "field-1", label: "Accounts", exportValue: prime => prime.accountCount, render: prime => prime.accountCount },
+            { id: "field-2", label: "Equity", exportValue: prime => prime.currency ? prime.totalEquity : null, render: prime => money(prime.totalEquity, prime.currency) },
+            { id: "field-3", label: "Provider maintenance", exportValue: prime => prime.currency ? prime.providerMaintenanceMargin : null, render: prime => money(prime.providerMaintenanceMargin, prime.currency) },
+            { id: "field-4", label: "Provider excess", exportValue: prime => prime.currency ? prime.providerExcessLiquidity : null, render: prime => money(prime.providerExcessLiquidity, prime.currency) },
+            { id: "field-5", label: "Critical", exportValue: prime => prime.criticalAccountCount, render: prime => prime.criticalAccountCount }
+          ]}
+          getRowId={prime => JSON.stringify([prime.providerId, prime.currency])}
+          getSearchText={prime => [prime.providerId, prime.currency].join(" ")}
+          completePopulation
+          sourceDescription="Latest retained account evidence by provider and reported currency. A monetary subtotal requires a value from every account in its row."
+          ariaLabel="Provider margin account summaries"
+          emptyText="No connector account snapshots are retained yet."
+        />
       </CardContent>
     </Card>
   );
@@ -241,11 +257,5 @@ function Comparison({ label, initial, maintenance, excess, currency }: { label: 
 
 function Metric({ label, value }: { label: string; value: string }) { return <div><p className={cn("text-xs text-muted-foreground", usesTrackedCaps(label) && "uppercase tracking-wide")}>{label}</p><p className="mt-1 font-mono text-sm font-semibold tabular-nums">{value}</p></div>; }
 function number(value: number) { return formatNumber(value, { maximumFractionDigits: 4 }); }
-function money(value: number | null | undefined, currency?: string) { return value == null ? VALUE_STATE_LABELS.unavailable : currency ? formatCurrency(value, { currency, maximumFractionDigits: 2 }) : "Currency unavailable"; }
+function money(value: number | null | undefined, currency?: string | null) { return value == null ? VALUE_STATE_LABELS.unavailable : currency?.trim() ? formatMoney(value, { currency }) : "Currency unavailable"; }
 function dateTime(value: string) { return formatDateTimeLabel(value); }
-
-function primeCurrency(providerId: string, expectedCount: number, data: MarginControlCenter): string | undefined {
-  const accounts = data.accounts.filter(account => account.providerId === providerId);
-  const currencies = new Set(accounts.map(account => account.currency?.trim().toUpperCase()).filter(Boolean));
-  return accounts.length === expectedCount && currencies.size === 1 ? [...currencies][0] : undefined;
-}

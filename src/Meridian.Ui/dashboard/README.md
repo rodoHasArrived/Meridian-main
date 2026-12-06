@@ -3815,6 +3815,21 @@ edits a strategy definition as data and is a sibling of the Strategy Designer. I
   listed. Neither study records a run, proposes orders or grants authority to trade. The single
   backtest's results also list where each instrument's bars came from and flag an instrument
   fed by more than one source.
+- **Charts.** `strategy-builder-charts.tsx` draws what `strategy-builder-charts.view-model.ts`
+  shapes. The single backtest sends `includeDailySeries: true` (studies never do) and its results
+  gain: drawdown from peak for strategy and baseline under the equity curve (computed from
+  `equity`); a signal chart of chosen series (by default the first one a rule's entry names) with
+  threshold lines at a parameter's value and optionally its negative, a marker on each trade's
+  entry and exit day, and each instrument's close beneath on the same day axis; closed trades by
+  return and by days held, their running P&L and P&L by exit reason; per rule, entry signals that
+  traded against those each reason blocked (`signalBreakdown`); and a per-instrument strip of days
+  with and without a bar, by month once a run passes 130 trading days. Long series are thinned to
+  each bucket's low and high for drawing; markers and the crosshair stay on the exact day. The
+  sweep's two-parameter grid is a heatmap that diverges around zero for every objective but win
+  rate, and the walk-forward shows training against test objective per window. A response
+  without `daily` or `signalBreakdown` renders with those charts left out or explained. Each
+  chart has an accessible name, a description and a table alternative. The data policy's
+  `requireFreshPrices` is edited beside the other two fields and normalized like them.
 - **Dividend history.** `strategy-builder-dividends.tsx` lists the imported histories
   (`GET /dividends`), shows which of the definition's instrument symbols have one, and imports
   (`PUT /dividends/{symbol}` with `csv`), views and deletes them. A chosen `.csv` file is read in
@@ -3823,7 +3838,8 @@ edits a strategy definition as data and is a sibling of the Strategy Designer. I
   deleting and every study need manage, and a 403 is reported in place.
 
 Pure logic is in `strategy-builder-screen.view-model.ts`,
-`strategy-builder-studies.view-model.ts` and `strategy-builder-portfolio-studies.view-model.ts`; state and requests are in
+`strategy-builder-studies.view-model.ts`, `strategy-builder-portfolio-studies.view-model.ts` and
+`strategy-builder-charts.view-model.ts`; state and requests are in
 `strategy-builder-screen.state.ts`, `strategy-builder-studies.state.ts` and
 `strategy-builder-dividends.state.ts`. There are no development fixtures for these routes, so the
 screen needs a running host.

@@ -376,9 +376,6 @@ public sealed class MainWindowViewModel : BindableBase, IDisposable
             case "SelectAll":
                 _messagingService.Send("SelectAll");
                 break;
-            case "ToggleTheme":
-                _themeService.ToggleTheme();
-                break;
             case "ViewLogs":
                 Navigate("ServiceManager");
                 break;
@@ -419,9 +416,6 @@ public sealed class MainWindowViewModel : BindableBase, IDisposable
             case "AddSymbol":
                 Navigate("Symbols");
                 _messagingService.Send("AddSymbol");
-                break;
-            case "ToggleTheme":
-                _themeService.ToggleTheme();
                 break;
             case "Save":
                 _messagingService.Send("Save");

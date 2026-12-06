@@ -7,6 +7,7 @@
 // access) nothing is narrowed and the screen says why.
 import type { AppShellOperatingScopeInput, OperatingScopeValueLabels } from "@/app-shell.operating-scope";
 import type { BrokerageHouseholdPortfolio } from "@/types";
+import { buildHouseholdCurrencyTotals } from "@/lib/brokerage-household-totals";
 import type { ScopeFundAccountOption } from "@/lib/operating-scope/fund-accounts";
 import {
   accountConflictsWithScope,
@@ -140,7 +141,7 @@ export interface NarrowedHouseholdPortfolio {
 
 /**
  * The brokerage household narrowed to the chosen fund or entity: its accounts, the positions held
- * in them, and household totals re-summed over the accounts kept. Unchanged (same object) unless
+ * in them, and per-currency household totals recomputed over the accounts kept. Unchanged (same object) unless
  * the narrowing applied.
  */
 export function narrowHouseholdPortfolioToFundScope(
@@ -161,17 +162,12 @@ export function narrowHouseholdPortfolioToFundScope(
     structure,
     selection
   ).rows;
-  const sum = (pick: (account: BrokerageHouseholdPortfolio["accounts"][number]) => number) =>
-    accounts.rows.reduce((total, account) => total + (Number.isFinite(pick(account)) ? pick(account) : 0), 0);
-
   return {
     portfolio: {
       ...portfolio,
       accounts: accounts.rows,
       positions,
-      totalCash: sum((account) => account.cash),
-      totalEquity: sum((account) => account.equity),
-      totalBuyingPower: sum((account) => account.buyingPower)
+      currencyTotals: buildHouseholdCurrencyTotals(accounts.rows)
     },
     accounts
   };

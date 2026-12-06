@@ -511,8 +511,13 @@ export const STATEMENT_CONNECTOR_API_ENDPOINTS = {
   fetchSchedule: UI_API_ROUTES.ReconciliationStatementFetchScheduleById,
   fetchScheduleRun: UI_API_ROUTES.ReconciliationStatementFetchScheduleRun,
   marginControl: UI_API_ROUTES.ReconciliationMarginControl,
-  marginCertifications: UI_API_ROUTES.ReconciliationMarginCertifications
+  marginCertifications: UI_API_ROUTES.ReconciliationMarginCertifications,
+  financingCosts: UI_API_ROUTES.ReconciliationFinancingCosts
 } as const;
+
+export function financingCostsEndpoint(options: { from?: string; to?: string } = {}): string {
+  return `${STATEMENT_CONNECTOR_API_ENDPOINTS.financingCosts}${queryString({ from: options.from, to: options.to })}`;
+}
 
 export const BACKFILL_API_ENDPOINTS = {
   checkpoints: UI_API_ROUTES.BackfillCheckpoints,

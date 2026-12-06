@@ -8,7 +8,6 @@ using Meridian.Execution.PaperMatching;
 using Meridian.Execution.Sdk;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
-using AdapterGateway = Meridian.Execution.Adapters.PaperTradingGateway;
 using ExecutionGateway = Meridian.Execution.PaperTradingGateway;
 using OrderSide = Meridian.Execution.Sdk.OrderSide;
 
@@ -165,60 +164,19 @@ public sealed class PaperFillEnvelopeRegressionTests
     }
 
     [Fact]
-    public async Task AdapterGateway_RestingLimitBuy_FillsWhenLaterQuoteCrosses_InsideEnvelope()
-    {
-        var cache = CreateCacheWithQuote("AAPL", 100m, 102m);
-        await using var gateway = new AdapterGateway(
-            NullLogger<AdapterGateway>.Instance,
-            securityMaster: null,
-            options: null,
-            liveFeed: cache,
-            costOptions: new PaperTradingCostOptions());
-
-        await gateway.SubmitAsync(new OrderRequest
-        {
-            Symbol = "AAPL",
-            Side = OrderSide.Buy,
-            Type = OrderType.Limit,
-            LimitPrice = 101m,
-            Quantity = 10m
-        });
-
-        // Unmarketable at submit (ask 102 > limit 101): the order rests. A later quote
-        // through the limit makes it marketable.
-        cache.RecordQuote("AAPL", new BboQuotePayload(
-            DateTimeOffset.UtcNow, "AAPL", 99.5m, 10, 100.5m, 10,
-            MidPrice: null, Spread: null, SequenceNumber: 2));
-        gateway.EvaluateSymbol("AAPL");
-
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        await foreach (var update in gateway.StreamOrderUpdatesAsync(cts.Token))
-        {
-            update.Status.Should().Be(Meridian.Execution.Models.OrderStatus.Filled);
-            update.AverageFillPrice.Should().Be(100.5m,
-                "the resting limit buy fills at the observed ask once it crosses the limit");
-            update.AverageFillPrice!.Value.Should().BeInRange(99.5m, 100.5m);
-            update.Commission.Should().Be(1.00m, "default per-share schedule with 1.00 minimum");
-            return;
-        }
-
-        Assert.Fail("No fill update was received for the resting limit order.");
-    }
-
-    [Fact]
-    public async Task AdapterGateway_RestingStop_TriggersOnLaterTrade_NeverBefore()
+    public async Task ExecutionGateway_RestingStop_TriggersOnLaterTrade_NeverBefore()
     {
         var cache = CreateCacheWithQuote("SPY", 500m, 500.5m);
         cache.RecordTrade("SPY", new Trade(
             DateTimeOffset.UtcNow, "SPY", 500.25m, Size: 10, Aggressor: AggressorSide.Buy, SequenceNumber: 1));
-        await using var gateway = new AdapterGateway(
-            NullLogger<AdapterGateway>.Instance,
+        await using var gateway = new ExecutionGateway(
+            NullLogger<ExecutionGateway>.Instance,
             securityMaster: null,
             options: null,
             liveFeed: cache,
             costOptions: new PaperTradingCostOptions { CommissionRate = 0m });
 
-        await gateway.SubmitAsync(new OrderRequest
+        var accepted = await gateway.SubmitOrderAsync(new OrderRequest
         {
             Symbol = "SPY",
             Side = OrderSide.Buy,
@@ -226,6 +184,7 @@ public sealed class PaperFillEnvelopeRegressionTests
             StopPrice = 505m,
             Quantity = 1m
         });
+        accepted.OrderStatus.Should().Be(OrderStatus.Accepted, "the last trade is below the stop, so the order rests");
 
         // Trade below the stop: must not trigger.
         cache.RecordTrade("SPY", new Trade(
@@ -241,10 +200,10 @@ public sealed class PaperFillEnvelopeRegressionTests
         gateway.EvaluateSymbol("SPY");
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        await foreach (var update in gateway.StreamOrderUpdatesAsync(cts.Token))
+        await foreach (var report in gateway.StreamExecutionReportsAsync(cts.Token))
         {
-            update.Status.Should().Be(Meridian.Execution.Models.OrderStatus.Filled);
-            update.AverageFillPrice!.Value.Should().BeInRange(505m, 505.5m,
+            report.OrderStatus.Should().Be(OrderStatus.Filled);
+            report.FillPrice!.Value.Should().BeInRange(505m, 505.5m,
                 "the triggered stop fills inside the quote envelope in effect at trigger time");
             return;
         }
@@ -315,16 +274,16 @@ public sealed class PaperFillEnvelopeRegressionTests
     }
 
     [Fact]
-    public async Task AdapterGateway_ImmediateOrCancel_CancelsWhenNotImmediatelyFillable()
+    public async Task ExecutionGateway_ImmediateOrCancel_CancelsWhenNotImmediatelyFillable()
     {
         var cache = CreateCacheWithQuote("QQQ", 400m, 401m);
-        await using var gateway = new AdapterGateway(
-            NullLogger<AdapterGateway>.Instance,
+        await using var gateway = new ExecutionGateway(
+            NullLogger<ExecutionGateway>.Instance,
             securityMaster: null,
             options: null,
             liveFeed: cache);
 
-        await gateway.SubmitAsync(new OrderRequest
+        var report = await gateway.SubmitOrderAsync(new OrderRequest
         {
             Symbol = "QQQ",
             Side = OrderSide.Buy,
@@ -334,14 +293,8 @@ public sealed class PaperFillEnvelopeRegressionTests
             Quantity = 1m
         });
 
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        await foreach (var update in gateway.StreamOrderUpdatesAsync(cts.Token))
-        {
-            update.Status.Should().Be(Meridian.Execution.Models.OrderStatus.Cancelled,
-                "an IOC order that is not immediately fillable cancels instead of resting");
-            return;
-        }
-
-        Assert.Fail("No update was received for the IOC order.");
+        report.OrderStatus.Should().Be(OrderStatus.Cancelled,
+            "an IOC order that is not immediately fillable cancels instead of resting");
+        report.FilledQuantity.Should().Be(0m);
     }
 }

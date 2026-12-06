@@ -1117,8 +1117,6 @@ items:
       - type: source
         path: src/Meridian.Execution/PaperMatching/PaperTradingCostModel.cs
       - type: source
-        path: src/Meridian.Execution/Adapters/PaperTradingGateway.cs
-      - type: source
         path: src/Meridian.Execution/PaperTradingGateway.cs
       - type: source
         path: src/Meridian.Strategies/Promotions/PromotionApprovalChecklist.cs

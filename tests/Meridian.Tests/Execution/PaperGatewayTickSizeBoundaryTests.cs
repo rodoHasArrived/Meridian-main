@@ -9,7 +9,6 @@ using Meridian.Execution.Sdk;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Xunit;
-using AdapterGateway = Meridian.Execution.Adapters.PaperTradingGateway;
 using ExecutionGateway = Meridian.Execution.PaperTradingGateway;
 using OrderSide = Meridian.Execution.Sdk.OrderSide;
 
@@ -19,30 +18,27 @@ public sealed class PaperGatewayTickSizeBoundaryTests
 {
     public static IEnumerable<object[]> OrderShapes()
     {
-        foreach (var adapter in new[] { false, true })
+        foreach (var side in new[] { OrderSide.Buy, OrderSide.Sell })
         {
-            foreach (var side in new[] { OrderSide.Buy, OrderSide.Sell })
+            foreach (var type in new[] { OrderType.Market, OrderType.Limit, OrderType.StopMarket, OrderType.StopLimit })
             {
-                foreach (var type in new[] { OrderType.Market, OrderType.Limit, OrderType.StopMarket, OrderType.StopLimit })
-                {
-                    yield return new object[] { adapter, side, type };
-                }
+                yield return new object[] { side, type };
             }
         }
     }
 
     public static IEnumerable<object[]> LimitShapes() =>
-        OrderShapes().Where(shape => (OrderType)shape[2] is OrderType.Limit or OrderType.StopLimit);
+        OrderShapes().Where(shape => (OrderType)shape[1] is OrderType.Limit or OrderType.StopLimit);
 
     [Theory]
     [MemberData(nameof(OrderShapes))]
-    public async Task TickRounding_CannotLeaveObservedEnvelope(bool adapter, OrderSide side, OrderType type)
+    public async Task TickRounding_CannotLeaveObservedEnvelope(OrderSide side, OrderType type)
     {
         var price = side == OrderSide.Buy ? 100.006m : 100.004m;
         var cache = new LiveMarketDataCache();
         RecordTrade(cache, price);
 
-        var fill = await SubmitAsync(adapter, CreateOrder(side, type, price), cache);
+        var fill = await SubmitAsync(CreateOrder(side, type, price), cache);
 
         fill.Price.Should().Be(price, "a single observed print defines both envelope bounds");
         fill.Commission.Should().Be(side == OrderSide.Buy ? 1000.06m : 1000.04m,
@@ -51,7 +47,7 @@ public sealed class PaperGatewayTickSizeBoundaryTests
 
     [Theory]
     [MemberData(nameof(LimitShapes))]
-    public async Task TickRounding_CannotCrossLimitEvenInsideEnvelope(bool adapter, OrderSide side, OrderType type)
+    public async Task TickRounding_CannotCrossLimitEvenInsideEnvelope(OrderSide side, OrderType type)
     {
         var price = side == OrderSide.Buy ? 100.006m : 100.004m;
         var trade = side == OrderSide.Buy ? 101m : 99m;
@@ -60,23 +56,21 @@ public sealed class PaperGatewayTickSizeBoundaryTests
         RecordTrade(cache, trade);
         var request = CreateOrder(side, type, price) with { StopPrice = trade };
 
-        var fill = await SubmitAsync(adapter, request, cache);
+        var fill = await SubmitAsync(request, cache);
 
         fill.Price.Should().Be(price, "the rounded tick is in the envelope but worse than the order's limit");
     }
 
     [Theory]
-    [InlineData(false, OrderSide.Buy)]
-    [InlineData(false, OrderSide.Sell)]
-    [InlineData(true, OrderSide.Buy)]
-    [InlineData(true, OrderSide.Sell)]
-    public async Task TickRounding_StillAppliesWhenPriceMeetsBothBounds(bool adapter, OrderSide side)
+    [InlineData(OrderSide.Buy)]
+    [InlineData(OrderSide.Sell)]
+    public async Task TickRounding_StillAppliesWhenPriceMeetsBothBounds(OrderSide side)
     {
         var cache = new LiveMarketDataCache();
         RecordQuote(cache, 100.006m, 100.014m);
         var request = CreateOrder(side, OrderType.Limit, side == OrderSide.Buy ? 101m : 99m);
 
-        var fill = await SubmitAsync(adapter, request, cache);
+        var fill = await SubmitAsync(request, cache);
 
         fill.Price.Should().Be(100.01m);
         fill.Commission.Should().Be(1000.10m);
@@ -122,7 +116,7 @@ public sealed class PaperGatewayTickSizeBoundaryTests
     };
 
     private static async Task<(decimal? Price, decimal? Commission)> SubmitAsync(
-        bool adapter, OrderRequest request, LiveMarketDataCache cache)
+        OrderRequest request, LiveMarketDataCache cache)
     {
         var costs = new PaperTradingCostOptions
         {
@@ -130,26 +124,11 @@ public sealed class PaperGatewayTickSizeBoundaryTests
             CommissionRate = 100m,
             CommissionMinimum = 0m
         };
-        if (!adapter)
-        {
-            await using var gateway = new ExecutionGateway(
-                NullLogger<ExecutionGateway>.Instance, SecurityMaster(), liveFeed: cache, costOptions: costs);
-            var report = await gateway.SubmitOrderAsync(request);
-            report.OrderStatus.Should().Be(OrderStatus.Filled);
-            return (report.FillPrice, report.Commission);
-        }
-
-        await using var adapterGateway = new AdapterGateway(
-            NullLogger<AdapterGateway>.Instance, SecurityMaster(), liveFeed: cache, costOptions: costs);
-        await adapterGateway.SubmitAsync(request);
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        await foreach (var update in adapterGateway.StreamOrderUpdatesAsync(timeout.Token))
-        {
-            update.Status.Should().Be(Meridian.Execution.Models.OrderStatus.Filled);
-            return (update.AverageFillPrice, update.Commission);
-        }
-
-        throw new InvalidOperationException("No terminal paper fill received.");
+        await using var gateway = new ExecutionGateway(
+            NullLogger<ExecutionGateway>.Instance, SecurityMaster(), liveFeed: cache, costOptions: costs);
+        var report = await gateway.SubmitOrderAsync(request);
+        report.OrderStatus.Should().Be(OrderStatus.Filled);
+        return (report.FillPrice, report.Commission);
     }
 
     private static void RecordTrade(LiveMarketDataCache cache, decimal price) =>

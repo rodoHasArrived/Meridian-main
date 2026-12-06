@@ -9,6 +9,39 @@ namespace Meridian.Tests.Architecture;
 public sealed class ProjectReferenceGraphTests
 {
     [Theory]
+    [InlineData("../Meridian.Ui.Shared/Meridian.Ui.Shared.csproj")]
+    [InlineData("../Meridian.Infrastructure/Meridian.Infrastructure.csproj")]
+    public async Task MultipleForbiddenProjects_ShouldReject_ImportedUnusedReportingDependency(string reference)
+    {
+        using var fixture = new ProjectGraphFixture();
+        var ui = fixture.WriteProject("Meridian.Ui.Shared");
+        var infrastructure = fixture.WriteProject("Meridian.Infrastructure");
+        var unrelated = fixture.WriteProject("Unrelated");
+        var reporting = fixture.WriteProject("Meridian.Reporting.ReadModels", """
+            <Import Project="References.props" />
+            """);
+        File.WriteAllText(Path.Combine(Path.GetDirectoryName(reporting)!, "References.props"), $$"""
+            <Project>
+              <ItemGroup Condition="'$(Configuration)' == 'Release'">
+                <ProjectReference Include="{{reference}}" ReferenceOutputAssembly="false" />
+              </ItemGroup>
+            </Project>
+            """);
+        Assert.Empty(Directory.EnumerateFiles(fixture.Root, "*.cs", SearchOption.AllDirectories));
+
+        // The second and third destinations must be checked as well as the first;
+        // an allowed configuration still succeeds with multiple forbidden owners.
+        string[] forbidden = [unrelated, ui, infrastructure];
+        await ProjectReferenceGraph.AssertNoDependencyAsync(reporting, forbidden, "Debug");
+        var failure = await Assert.ThrowsAsync<TrueException>(() =>
+            ProjectReferenceGraph.AssertNoDependencyAsync(reporting, forbidden, "Release"));
+
+        var target = Path.GetFileNameWithoutExtension(reference);
+        Assert.Contains($"Meridian.Reporting.ReadModels -> {target}", failure.Message);
+        Assert.DoesNotContain("Infrastructure must not depend on Storage", failure.Message);
+    }
+
+    [Theory]
     [InlineData("../Storage/Storage.csproj")]
     [InlineData("..\\Storage\\Storage.csproj")]
     public async Task UnusedProjectReference_ShouldFail_WithoutAnyCompiledTypes(string reference)

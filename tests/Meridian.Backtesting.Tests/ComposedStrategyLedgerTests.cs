@@ -247,6 +247,36 @@ public sealed class ComposedStrategyLedgerTests
     //  Plumbing                                                            //
     // ------------------------------------------------------------------ //
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RequireFreshPrices_HidesACarriedPriceFromSignalsWithoutResettingWindows(bool requireFresh)
+    {
+        var definition = new StrategyDefinition
+        {
+            Name = "Fresh",
+            Instruments = [new() { Alias = "A", Symbol = "AAA" }, new() { Alias = "B", Symbol = "BBB" }],
+            Data = new DataPolicy { RequireFreshPrices = requireFresh },
+            Series =
+            [
+                new() { Name = "gap", Expression = "A.close - B.close" },
+                new() { Name = "seen", Expression = "count(A.close, 10)" }
+            ]
+        };
+        var strategy = new ComposedStrategy(definition);
+        var days = Days(("AAA", [10m, 11m, 12m, 13m]), ("BBB", [5m, 5m, 5m, 5m]));
+        days[2]["AAA"] = null; // A prints nothing on the third day
+
+        Drive(strategy, days);
+
+        strategy.Journal.Select(row => row.Series["gap"]).Should().Equal(
+            requireFresh ? [5d, 6d, null, 8d] : [5d, 6d, 6d, 8d]);
+        strategy.Journal[^1].Series["seen"].Should().Be(
+            requireFresh ? 3d : 4d, "the window keeps its earlier observations and only skips the day without a bar");
+        strategy.DailyCloses.Select(day => day[0]).Should().Equal(10m, 11m, null, 13m);
+        strategy.InstrumentAliases.Should().Equal("A", "B");
+    }
+
     private static StrategyDefinition OneInstrument() => new()
     {
         Name = "One",

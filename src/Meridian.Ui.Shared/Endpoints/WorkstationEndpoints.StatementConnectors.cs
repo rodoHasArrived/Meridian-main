@@ -787,6 +787,10 @@ public static partial class WorkstationEndpoints
         }
 
         var form = await request.ReadFormAsync(context.RequestAborted).ConfigureAwait(false);
+        var selectors = form["statementSelector"];
+        if (selectors.Count > 1 || (selectors.Count == 1 && string.IsNullOrWhiteSpace(selectors[0])))
+            return (null, null, MissingDataUploadPayload("statementSelector", "Supply one non-empty statement selector."));
+
         var file = form.Files.GetFile("file");
         if (file is null || file.Length == 0)
         {
@@ -820,7 +824,10 @@ public static partial class WorkstationEndpoints
             file.FileName,
             fileBytes,
             form["mappingProfileId"].FirstOrDefault()?.Trim(),
-            form["externalAccountId"].FirstOrDefault()?.Trim());
+            form["externalAccountId"].FirstOrDefault()?.Trim())
+        {
+            StatementSelector = selectors.FirstOrDefault()?.Trim()
+        };
         return (document, string.IsNullOrWhiteSpace(connectorId) ? null : connectorId, null);
     }
 

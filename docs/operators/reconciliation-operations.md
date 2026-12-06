@@ -62,6 +62,57 @@ are checked separately. For exact statement-to-report inputs, use the
 6. Open the returned Evidence Vault route to inspect retained source/canonical proof and open the
    returned reconciliation route for break or case review.
 
+When a file is scoped to an external account, use the same account for preview, validation and
+import. Meridian checks the account on canonical rows and account snapshots, and checks any explicit
+account on tax lots and borrow positions. If an account conflicts, verify the selected account and
+the institution's export before retrying. A file containing only supplemental evidence has no
+canonical rows to reconcile. A remote fetch carries the requested external account into validation.
+If the connector returns a different account, check the connection and account selection before retrying.
+
+To check a local statement before import, run Meridian with
+`--statement-validate --statement-broker <institution> --statement-source-path <file> --statement-external-account-id <account>`.
+A successful validation checks the document. Import still requires the appropriate account scope.
+
+### Selecting one statement from a camt.053 delivery
+
+Split mixed-account files by account at the source. For a delivery containing multiple statements
+for one account, set that external account before previewing. Choose a statement from the returned
+list, confirm its reporting period, and preview again before
+committing. Each selection reconciles separately. Use the original delivery for retries.
+
+From the CLI, run `--statement-validate --statement-broker custodian` with
+`--statement-source-path` and `--statement-external-account-id`. A delivery requiring selection
+returns a validation failure and prints a JSON object on each `statement-choice=` line. Pass the
+chosen object's `Selector` value to `--statement-selector` and validate again. To import, use
+`--statement-import` with the same file, selector and account, the target
+`--statement-fund-account-id`, and `--statement-source-institution`. The CLI uses period bounds declared on the
+selected statement. Supply missing bounds with `--statement-period-start` or `--statement-period-end` in YYYY-MM-DD format.
+Explicit dates must agree with source dates where present. Multipart preview and commit requests
+carry the chosen selector in `statementSelector`.
+
+From the repository root, this Bash example uses the synthetic BANK-EUR delivery, an isolated
+data directory and `jq`. Discovery reports January and February. The selected February statement
+contains a EUR 1,085 closing balance and a EUR 40 debit.
+
+```bash
+camt_demo=$(mktemp -d)
+camt_file="$PWD/tests/Meridian.Tests/TestData/Golden/statement-connectors/camt053-two-periods.xml"
+printf '{"DataRoot":"%s/data"}\n' "$camt_demo" > "$camt_demo/config.json"
+camt_cli=(dotnet run -c Release --project src/Meridian -- --config "$camt_demo/config.json"
+          --statement-broker custodian --statement-source-path "$camt_file"
+          --statement-source-institution "Synthetic Bank" --statement-external-account-id BANK-EUR)
+
+# Discovery leaves the delivery pending selection.
+"${camt_cli[@]}" --statement-validate > "$camt_demo/inventory.txt"
+camt_selector=$(sed -n 's/^statement-choice=//p' "$camt_demo/inventory.txt" |
+                jq -er 'select(.StatementId == "February") | .Selector')
+"${camt_cli[@]}" --statement-validate --statement-selector "$camt_selector" &&
+  "${camt_cli[@]}" --statement-import --statement-selector "$camt_selector" --statement-fund-account-id FUND
+```
+
+Selected validation reports `valid=True; rows=2`. Import prints the reconciliation run ID.
+Repeating the import with the same file, selection and scope returns that run ID.
+
 The canonical CSV retains `relatedTransactionId` for a receipt reversal's original provider payment.
 Optional receipt evidence extends the existing ordered column suffix after `marketValue` and
 `accruedInterest`: `securityId`, `receiptAllocations`, `obligationKey`, `projectedCashFlowId`.
@@ -127,6 +178,46 @@ mapping profile, or uploaded file.
    Margin Control treats evidence older than 72 hours, or materially future-dated evidence, as stale
    and requires a fresh fetch before certification.
 
+## Compare Financing Costs Across Accounts
+
+The Margin Control Center (`/accounting/margin-control`) ends with **Financing costs by account**.
+It reads the same retained statement evidence as the margin view and shows what each broker
+reported charging: margin interest, stock borrow fees, credit interest and borrow rebates.
+
+1. Import or schedule statements that include the account section and the interest and borrow-fee
+   sections (Alpaca activity, or IB Flex `InterestDetails`, `InterestAccruals`, `BorrowFeeDetails`).
+2. Optionally set **From** and **To** (both inclusive, by the UTC date of the event) and choose
+   **Apply dates**. With no dates the panel shows every retained event.
+3. Read **Charged net** per account and currency. Amounts keep the provider's sign (negative is
+   cash out) and the provider's currency. Currencies are never added together.
+4. Reconcile each account's charged amounts to the financing expense posted in the ledger. The
+   panel posts nothing and does not create a break.
+
+How to read it:
+
+- **Not reported is not zero.** An empty amount means the provider reported no event of that kind.
+  **Margin loan (latest)** is the balance on the most recent statement, not an average for the
+  period, and the panel computes no interest rate from it.
+- **Accrued, not charged** holds interest the provider reported as an accrual. It is kept out of
+  **Charged net**, because the later charge for the same interest would count it twice.
+- **Basis not stated** holds interest from statements imported before the source section was
+  recorded. Re-import the statement to classify it.
+- **Repeated events counted once.** Overlapping statement periods repeat events; each provider
+  event id is counted once, from the most recently retained statement.
+- **Activity-only statements count.** A scheduled fetch that pulls activity without an account
+  section is attributed to the one account its rows name. If no retained statement carries that
+  account's balances, the charges still show and the margin loan reads as not reported.
+- **Events not tied to an account** come from a multi-account delivery whose event names no
+  account, or names one with no account section in the same file. They are counted and excluded.
+
+```powershell
+Invoke-RestMethod "$meridianBaseUrl/api/workstation/reconciliation/financing-costs?from=2026-07-01&to=2026-07-31" -WebSession $operatorSession
+```
+
+Expected result: one entry per provider and account the caller's tenant owns, each with one row
+per reported currency. A date that is not `yyyy-MM-dd`, or a start after the end, returns `400`.
+Evidence imported for a fund account the caller does not own is never returned.
+
 ## Mandatory Checks
 
 - Confirm provider/provider-connection state is current.
@@ -157,6 +248,16 @@ Authenticated reads return the intended scope's queue/schedule/margin data; insp
 findings even when HTTP status is `200`. A completed import retains source/canonical evidence and
 a reconciliation route. A resolved break needs retained evidence and an accepted correction or
 explanation; an empty queue or a successful fetch alone is insufficient.
+
+Prime summaries group visible account snapshots by provider and reported currency. A provider can
+have several rows. Each account contributes its latest retained snapshot, so the rows can span
+different observation times. Inspect account timestamps and evidence before comparing amounts.
+Unrecognized or absent currency produces a count-only row. A missing maintenance margin or excess
+liquidity value withholds that subtotal for the group. A reported zero contributes zero. These are
+native-currency subtotals with no FX conversion, netting agreement or transfer authority implied.
+Completeness is measured against the retained snapshot fields. For example, an IB Flex snapshot
+can already contain defaulted equity or calculated excess liquidity. Inspect the underlying
+statement when distinguishing a provider observation from a connector fallback.
 
 The margin control view and its certification require tenant and company scope. They show only
 provider accounts whose external account id is bound to an active fund account owned by your

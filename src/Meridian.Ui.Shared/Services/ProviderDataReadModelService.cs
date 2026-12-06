@@ -1,4 +1,6 @@
+using System.Runtime.ExceptionServices;
 using System.Threading.Channels;
+using Meridian.Core.Pipeline;
 using Meridian.ProviderSdk;
 
 namespace Meridian.Ui.Shared.Services;
@@ -88,23 +90,12 @@ public sealed class ProviderDataReadModelService
             .ToArray();
     }
 
-    /// <summary>Emits the initial projection and a refreshed snapshot after any optional provider stream changes.</summary>
-    public async IAsyncEnumerable<ProviderDataProjectionSnapshot> WatchAsync([System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken = default)
-    {
-        yield return GetProjection();
-        var updates = Channel.CreateUnbounded<bool>();
-        var pumps = new List<Task>();
-        pumps.AddRange(_providers
-            .Where(static provider => provider is not ITenantScopedProviderDataReadService)
-            .Select(provider => Pump(provider.WatchAsync(cancellationToken), updates.Writer, cancellationToken)));
-        pumps.AddRange(_newsProviders.Select(provider => Pump(provider.WatchNewsAsync(cancellationToken), updates.Writer, cancellationToken)));
-        pumps.AddRange(_calendarProviders.Select(provider => Pump(provider.WatchCalendarEventsAsync(cancellationToken), updates.Writer, cancellationToken)));
-        pumps.AddRange(_instrumentProviders.Select(provider => Pump(provider.WatchInstrumentsAsync(cancellationToken), updates.Writer, cancellationToken)));
-        _ = Task.WhenAll(pumps).ContinueWith(_ => updates.Writer.TryComplete(), CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
-
-        await foreach (var _ in updates.Reader.ReadAllAsync(cancellationToken).ConfigureAwait(false))
-            yield return GetProjection();
-    }
+    /// <summary>
+    /// Emits the initial projection and refreshed snapshots while owning the optional provider streams.
+    /// Consecutive invalidations may coalesce; provider observations remain in their source snapshots.
+    /// </summary>
+    public IAsyncEnumerable<ProviderDataProjectionSnapshot> WatchAsync(CancellationToken cancellationToken = default)
+        => WatchProjectionAsync(null, null, cancellationToken);
 
     /// <summary>
     /// Emits only projection updates owned by the requested tenant and company. Tenant-scoped
@@ -117,31 +108,127 @@ public sealed class ProviderDataReadModelService
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
         ArgumentException.ThrowIfNullOrWhiteSpace(companyId);
-        tenantId = tenantId.Trim();
-        companyId = companyId.Trim();
 
-        yield return GetProjection(tenantId, companyId);
-        var updates = Channel.CreateUnbounded<bool>();
-        var pumps = new List<Task>();
-        pumps.AddRange(_providers.Select(provider => Pump(
-            provider is ITenantScopedProviderDataReadService scoped
-                ? scoped.WatchAsync(tenantId, companyId, cancellationToken)
-                : provider.WatchAsync(cancellationToken),
-            updates.Writer,
-            cancellationToken)));
-        pumps.AddRange(_newsProviders.Select(provider => Pump(provider.WatchNewsAsync(cancellationToken), updates.Writer, cancellationToken)));
-        pumps.AddRange(_calendarProviders.Select(provider => Pump(provider.WatchCalendarEventsAsync(cancellationToken), updates.Writer, cancellationToken)));
-        pumps.AddRange(_instrumentProviders.Select(provider => Pump(provider.WatchInstrumentsAsync(cancellationToken), updates.Writer, cancellationToken)));
-        _ = Task.WhenAll(pumps).ContinueWith(_ => updates.Writer.TryComplete(), CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
-
-        await foreach (var _ in updates.Reader.ReadAllAsync(cancellationToken).ConfigureAwait(false))
-            yield return GetProjection(tenantId, companyId);
+        await foreach (var snapshot in WatchProjectionAsync(tenantId.Trim(), companyId.Trim(), cancellationToken).ConfigureAwait(false))
+            yield return snapshot;
     }
 
-    private static async Task Pump<T>(IAsyncEnumerable<T> stream, ChannelWriter<bool> updates, CancellationToken cancellationToken)
+    private async IAsyncEnumerable<ProviderDataProjectionSnapshot> WatchProjectionAsync(
+        string? tenantId,
+        string? companyId,
+        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
     {
-        await foreach (var _ in stream.WithCancellation(cancellationToken).ConfigureAwait(false))
-            await updates.WriteAsync(true, cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        // Notifications contain no source data. One pending invalidation is enough to request
+        // the latest complete snapshot, even when a workstation reads more slowly than providers.
+        var updates = (EventPipelinePolicy.MessageBuffer with { Capacity = 1 }).CreateChannel<bool>();
+        Exception? firstFailure = null;
+        var pumps = new List<Task>();
+        Task? completion = null;
+        try
+        {
+            foreach (var provider in _providers)
+            {
+                if (tenantId is null && provider is ITenantScopedProviderDataReadService)
+                    continue;
+
+                pumps.Add(Pump(
+                    ct => tenantId is not null && provider is ITenantScopedProviderDataReadService scoped
+                        ? scoped.WatchAsync(tenantId, companyId!, ct)
+                        : provider.WatchAsync(ct),
+                    updates.Writer, lifetime, RecordFailure));
+            }
+            foreach (var provider in _newsProviders)
+                pumps.Add(Pump(provider.WatchNewsAsync, updates.Writer, lifetime, RecordFailure));
+            foreach (var provider in _calendarProviders)
+                pumps.Add(Pump(provider.WatchCalendarEventsAsync, updates.Writer, lifetime, RecordFailure));
+            foreach (var provider in _instrumentProviders)
+                pumps.Add(Pump(provider.WatchInstrumentsAsync, updates.Writer, lifetime, RecordFailure));
+
+            completion = CompleteUpdatesAsync(pumps, updates.Writer);
+            yield return ReadProjection();
+
+            // Use caller cancellation here: cancelling siblings after a provider fault must not
+            // replace that fault with an internal lifetime-cancellation exception.
+            await foreach (var _ in updates.Reader.ReadAllAsync(cancellationToken).ConfigureAwait(false))
+                yield return ReadProjection();
+            cancellationToken.ThrowIfCancellationRequested();
+        }
+        finally
+        {
+            await CancelPumpsAsync(lifetime, RecordFailure).ConfigureAwait(false);
+            await Task.WhenAll(pumps).ConfigureAwait(false);
+            if (completion is not null)
+                await completion.ConfigureAwait(false);
+            // Cleanup callbacks can fail too. Always finish the drain, then surface the first
+            // feed/snapshot failure, or the cleanup error if there was no earlier failure.
+            if (firstFailure is not null)
+                ExceptionDispatchInfo.Capture(firstFailure).Throw();
+        }
+
+        void RecordFailure(Exception error)
+        {
+            if (Interlocked.CompareExchange(ref firstFailure, error, null) is null)
+                updates.Writer.TryComplete(error);
+        }
+
+        ProviderDataProjectionSnapshot ReadProjection()
+        {
+            try
+            {
+                return tenantId is null ? GetProjection() : GetProjection(tenantId, companyId!);
+            }
+            catch (Exception error)
+            {
+                RecordFailure(error);
+                throw;
+            }
+        }
+    }
+
+    private static async Task Pump<T>(
+        Func<CancellationToken, IAsyncEnumerable<T>> watch,
+        ChannelWriter<bool> updates,
+        CancellationTokenSource lifetime,
+        Action<Exception> recordFailure)
+    {
+        try
+        {
+            lifetime.Token.ThrowIfCancellationRequested();
+            await foreach (var _ in watch(lifetime.Token).WithCancellation(lifetime.Token).ConfigureAwait(false))
+                updates.TryWrite(true);
+        }
+        catch (OperationCanceledException) when (lifetime.IsCancellationRequested)
+        {
+            // The owning iterator cancels and awaits all pumps before releasing its lifetime.
+        }
+        catch (Exception error)
+        {
+            // Publish the first fault before stopping siblings. Waiting for every provider to
+            // finish first would hide a failed feed behind another provider's endless stream.
+            recordFailure(error);
+            await CancelPumpsAsync(lifetime, recordFailure).ConfigureAwait(false);
+        }
+    }
+
+    private static async Task CancelPumpsAsync(CancellationTokenSource lifetime, Action<Exception> recordFailure)
+    {
+        try
+        {
+            await lifetime.CancelAsync().ConfigureAwait(false);
+        }
+        catch (Exception error)
+        {
+            // A throwing provider cancellation callback must not skip the remaining cleanup.
+            recordFailure(error);
+        }
+    }
+
+    private static async Task CompleteUpdatesAsync(IReadOnlyList<Task> pumps, ChannelWriter<bool> updates)
+    {
+        await Task.WhenAll(pumps).ConfigureAwait(false);
+        updates.TryComplete();
     }
 
     public ProviderDataProjectionSnapshot GetProjection()

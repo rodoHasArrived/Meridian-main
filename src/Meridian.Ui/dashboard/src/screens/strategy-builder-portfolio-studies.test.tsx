@@ -59,7 +59,7 @@ const definition: StrategyDefinition = {
   rules: [],
   rebalances: [],
   halts: [],
-  data: { maxStaleDays: 3, resetWindowsOnGap: true },
+  data: { maxStaleDays: 3, resetWindowsOnGap: true, requireFreshPrices: false },
   maxOpenTrades: 1,
   allowShort: false
 };

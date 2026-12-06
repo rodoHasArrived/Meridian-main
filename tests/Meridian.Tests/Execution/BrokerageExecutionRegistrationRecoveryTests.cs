@@ -131,8 +131,8 @@ public sealed class BrokerageExecutionRegistrationRecoveryTests
 
         orderGateway.Should().BeOfType<Meridian.Execution.Adapters.OmsGovernedExecutionOrderGateway>();
         orderGateway.BrokerName.Should().Be(provider.GetRequiredService<IExecutionGateway>().GatewayId);
-        var submit = () => orderGateway.SubmitAsync(Request("direct-paper-submit"));
-        await submit.Should().ThrowAsync<InvalidOperationException>().WithMessage("*IOrderManager*");
+        // IOrderGateway has no submit or cancel member (OrderGatewayReadOnlyContractTests), so
+        // the view cannot place an order beside the OMS.
     }
 
     [Fact]

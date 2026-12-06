@@ -192,6 +192,7 @@ REQUIRED OPTIONS:
     --statement-source-path <path>             Source file or directory path
     --statement-broker <broker>                Broker schema for canonical import (samplebroker)
     --statement-date <yyyy-MM-dd>              Statement date for canonical import
+    --statement-selector <selector>            Select a camt.053 statement listed by --statement-validate
 
 EXAMPLES:
     Meridian --statement-validate --statement-source-kind local --statement-source-path ./statements/ibkr-jan.csv

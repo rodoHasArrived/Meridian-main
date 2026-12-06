@@ -108,7 +108,7 @@ internal sealed class CompiledStrategyDefinition
                 continue;
             _instrumentIndex[instrument.Alias] = instruments.Count;
             var reference = _referenceData.For(instrument.Alias);
-            instruments.Add(new StrategyInstrumentSnapshot(instrument.Alias, symbol, Math.Max(0, _definition.Data.MaxStaleDays))
+            instruments.Add(new StrategyInstrumentSnapshot(instrument.Alias, symbol, Math.Max(0, _definition.Data.MaxStaleDays), _definition.Data.RequireFreshPrices)
             {
                 Reference = reference
             });

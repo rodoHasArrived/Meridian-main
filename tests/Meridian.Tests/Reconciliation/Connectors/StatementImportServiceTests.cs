@@ -11,6 +11,7 @@ using Meridian.Execution.Sdk;
 using Meridian.FinancialOperations.Reconciliation;
 using Meridian.FinancialOperations.Reconciliation.Connectors;
 using Meridian.FinancialOperations.Reconciliation.Connectors.Alpaca;
+using Meridian.FinancialOperations.Reconciliation.Connectors.Camt;
 using Meridian.FinancialOperations.Reconciliation.Connectors.IbFlex;
 using Meridian.FinancialOperations.Reconciliation.Connectors.Ofx;
 using Meridian.DataIntegration.Reconciliation;
@@ -27,6 +28,73 @@ namespace Meridian.Tests.Reconciliation.Connectors;
 /// </summary>
 public sealed class StatementImportServiceTests : IDisposable
 {
+    [Fact]
+    public async Task CamtSelection_BindsReviewedRowsAndRetainsIdenticalSiblingsIndependently()
+    {
+        const string balance = "<Acct><Id><Othr><Id>FUND-A</Id></Othr></Id><Ccy>USD</Ccy></Acct>"
+            + "<Bal><Tp><CdOrPrtry><Cd>CLBD</Cd></CdOrPrtry></Tp><Amt Ccy=\"USD\">123.45</Amt>"
+            + "<CdtDbtInd>CRDT</CdtDbtInd><Dt><Dt>2026-06-30</Dt></Dt></Bal>";
+        const string period = "<FrToDt><FrDtTm>2026-06-01T00:00:00Z</FrDtTm><ToDtTm>2026-06-30T23:59:59Z</ToDtTm></FrToDt>";
+        var xml = $"<Document xmlns=\"urn:iso:std:iso:20022:tech:xsd:camt.053.001.02\"><BkToCstmrStmt>"
+            + $"<Stmt><Id>FIRST</Id>{period}{balance}</Stmt><Stmt><Id>SECOND</Id>{period}{balance}</Stmt></BkToCstmrStmt></Document>";
+        var document = new StatementSourceDocument("bank.xml", Encoding.UTF8.GetBytes(xml), ExternalAccountId: "FUND-A");
+        var request = CommitRequest(document) with { TenantId = "tenant", CompanyId = "company" };
+        var wrongAccount = await _service.PreviewReviewAsync(request with
+        {
+            ExternalAccountId = "ANOTHER",
+            Document = document with { ExternalAccountId = null }
+        });
+        wrongAccount.StatementChoices.Should().BeEmpty();
+        wrongAccount.RecordCount.Should().Be(0);
+        var inventory = await _service.PreviewReviewAsync(request);
+        inventory.StatementChoices.Should().HaveCount(2);
+        inventory.Rows.Should().BeEmpty();
+        inventory.ReviewId.Should().BeNull();
+
+        var first = request with { Document = document with { StatementSelector = inventory.StatementChoices[0].Selector } };
+        var second = request with { Document = document with { StatementSelector = inventory.StatementChoices[1].Selector } };
+        await Assert.ThrowsAsync<InvalidDataException>(() => _service.CommitAsync(first with { PeriodStart = new DateOnly(2026, 5, 1) }));
+        (await _workflow.ListImportsAsync()).Should().BeEmpty();
+        var review = await _service.PreviewReviewAsync(first);
+        var secondReview = await _service.PreviewReviewAsync(second);
+        secondReview.ReviewId.Should().NotBe(review.ReviewId);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _service.CommitAsync(second with { ReviewId = review.ReviewId }));
+        var result = await _service.CommitAsync(first with { ReviewId = review.ReviewId });
+        var sibling = await _service.CommitAsync(second);
+        sibling.Duplicate.Should().BeFalse();
+        sibling.RunId.Should().NotBe(result.RunId);
+        sibling.RetainedCanonicalEvidencePath.Should().NotBe(result.RetainedCanonicalEvidencePath);
+        var sidecar = Path.Combine(_root, result.RetainedCanonicalEvidencePath!);
+        var originalEvidence = await File.ReadAllBytesAsync(sidecar);
+        var replays = await Task.WhenAll(_service.CommitAsync(first), _service.CommitAsync(first));
+        replays.Should().OnlyContain(replay => replay.Duplicate && replay.RunId == result.RunId);
+        (await File.ReadAllBytesAsync(sidecar)).Should().Equal(originalEvidence);
+        (await _workflow.ListImportsAsync()).Should().HaveCount(2);
+        var evidence = await File.ReadAllTextAsync(sidecar);
+        evidence.Should().Contain(inventory.StatementChoices[0].Selector);
+        (await File.ReadAllTextAsync(Path.Combine(_root, result.RetainedSourcePath!))).Should().Be(xml);
+    }
+
+    [Fact]
+    public async Task MislabelledUtf16BankDelivery_CannotBeStagedThroughAnotherConnector()
+    {
+        var source = "<?xml version=\"1.0\" encoding=\"utf-16\"?><!--" + new string('x', 1500)
+            + "--><Document><BkToCstmrStmt><Stmt/></BkToCstmrStmt></Document>";
+        var bytes = Encoding.Unicode.GetPreamble().Concat(Encoding.Unicode.GetBytes(source)).ToArray();
+        var request = CommitRequest(new("bank.csv", bytes), connectorId: CsvStatementConnector.ConnectorId);
+        await Assert.ThrowsAsync<InvalidDataException>(() => _service.ValidateRetentionScopeAsync(request));
+    }
+
+    [Fact]
+    public async Task StatementSelector_OnCsvIsRejectedBeforeRetention()
+    {
+        var doc = FixtureDocument("csv-mixed-kinds.csv") with { StatementSelector = "statement-1" };
+        (await _service.PreviewAsync(doc, null)).Issues.Should().Contain(issue => issue.Code == "STATEMENT_SELECTION_UNSUPPORTED");
+        (await _service.ValidateAsync(doc, null)).IsValid.Should().BeFalse();
+        await Assert.ThrowsAsync<InvalidDataException>(() => _service.CommitAsync(CommitRequest(doc)));
+        (await _workflow.ListImportsAsync()).Should().BeEmpty();
+    }
+
     [Fact]
     public async Task ReviewedImport_retains_scoped_rows_exclusion_reasons_and_repeat_outcomes()
     {
@@ -141,6 +209,7 @@ public sealed class StatementImportServiceTests : IDisposable
         _fetchingConnector = new FakeFetchingConnector();
         _registry = new StatementConnectorRegistry(
         [
+            new Camt053StatementConnector(),
             new CsvStatementConnector(_catalog),
             new OfxStatementConnector(_catalog),
             new IbFlexStatementConnector(_catalog),
@@ -860,6 +929,59 @@ public sealed class StatementImportServiceTests : IDisposable
         (await _workflow.ListImportsAsync()).Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData("accountSnapshot")]
+    [InlineData("taxLots")]
+    [InlineData("borrowPositions")]
+    public async Task ScopedAlpacaImport_ConflictingSupplementalIdentityRefusesAllEvidence(string dataset)
+    {
+        const string selected = "PA3ALPACA01";
+        var snapshot = JsonNode.Parse(StatementConnectorTestData.ReadFixture("alpaca-combined-snapshot.json"))!;
+        var item = JsonNode.Parse(dataset switch
+        {
+            "accountSnapshot" => """{"providerId":"alpaca","currency":"USD","status":"ACTIVE","marginRegime":"Cash","cash":200,"equity":350,"buyingPower":200,"asOf":"2026-06-30T21:00:00Z"}""",
+            "taxLots" => """{"lotId":"L1","symbol":"TLT","acquiredDate":"2026-06-01","quantity":2,"costBasis":150,"currency":"USD"}""",
+            _ => """{"symbol":"TLT","quantity":2,"status":"Located","currency":"USD"}"""
+        })!;
+        item["accountId"] = "SECOND-PAPER-ACCOUNT";
+        snapshot["portfolio"]![dataset] = dataset == "accountSnapshot" ? item : new JsonArray(item);
+        var document = new StatementSourceDocument("portfolio.json", Encoding.UTF8.GetBytes(snapshot.ToJsonString()),
+            ExternalAccountId: selected);
+        var request = CommitRequest(document, externalAccountId: selected) with { TenantId = "tenant", CompanyId = "company" };
+
+        var preview = await _service.PreviewAsync(document, null);
+        preview.Status.Should().Be("NeedsAttention");
+        preview.Issues.Should().Contain(issue => issue.Code == "ACCOUNT_SCOPE_MISMATCH");
+        preview.KindSummaries.Should().BeEmpty();
+        preview.AccountSnapshots.Should().BeEmpty();
+        (await _service.ValidateAsync(document, null)).IsValid.Should().BeFalse();
+        await Assert.ThrowsAsync<InvalidDataException>(() => _service.PreviewReviewAsync(request));
+        await Assert.ThrowsAsync<InvalidDataException>(() => _service.CommitAsync(request));
+        Directory.Exists(Path.Combine(_root, "reconciliation", "statement-import-reviews")).Should().BeFalse();
+        Directory.Exists(Path.Combine(_root, "reconciliation", "statement-connector-imports")).Should().BeFalse();
+        (await _workflow.ListImportsAsync()).Should().BeEmpty();
+
+        item["accountId"] = selected;
+        var corrected = document with { Content = Encoding.UTF8.GetBytes(snapshot.ToJsonString()) };
+        (await _service.PreviewAsync(corrected, null)).Status.Should().Be("ReadyToImport");
+        (await _service.CommitAsync(request with { Document = corrected })).RecordCount.Should().BeGreaterThan(0);
+    }
+
+    [Fact]
+    public async Task EmptyParse_ReportsBlockingPreflightWithoutCreatingReview()
+    {
+        var service = new StatementImportService(new StatementConnectorRegistry([new FixedRecordConnector()]), _catalog, _workflow, _root);
+        var document = new StatementSourceDocument("empty.fixed", "empty"u8.ToArray());
+        var request = CommitRequest(document, connectorId: "fixed-record") with { TenantId = "tenant", CompanyId = "company" };
+
+        var preview = await service.PreviewReviewAsync(request);
+        preview.Status.Should().Be("NeedsAttention");
+        preview.Issues.Should().Contain(issue => issue.Code == "STATEMENT_EMPTY");
+        preview.ReviewId.Should().BeNull();
+        (await service.ValidateAsync(document, null)).IsValid.Should().BeFalse();
+        (await _workflow.ListImportsAsync()).Should().BeEmpty();
+    }
+
     [Fact]
     public async Task Commit_MixedParsedAccounts_FailsBeforeEvidenceRetentionOrMatching()
     {
@@ -871,6 +993,13 @@ public sealed class StatementImportServiceTests : IDisposable
             "mixed-accounts.csv",
             Encoding.UTF8.GetBytes(source),
             ExternalAccountId: "FUND-A");
+
+        (await _service.ValidateAsync(document, null)).IsValid.Should().BeFalse();
+        var preview = await _service.PreviewAsync(document, null);
+        preview.Issues.Should().Contain(issue => issue.Code == "ACCOUNT_SCOPE_MISMATCH");
+        preview.KindSummaries.Should().BeEmpty();
+        var unscoped = document with { ExternalAccountId = null };
+        (await _service.ValidateAsync(unscoped, null)).IsValid.Should().BeTrue("unscoped validation inspects only the file format");
 
         var commit = () => _service.CommitAsync(CommitRequest(document));
 
@@ -1294,6 +1423,21 @@ public sealed class StatementImportServiceTests : IDisposable
         var act = () => _service.FetchDocumentAsync(new StatementFetchRequest(CsvStatementConnector.ConnectorId, "EXT-001"));
 
         await act.Should().ThrowAsync<NotSupportedException>();
+    }
+
+    [Fact]
+    public async Task FetchPreview_SelectedAccountIsPreservedAndConflictingProviderScopeIsRejected()
+    {
+        var request = new StatementFetchRequest(FakeFetchingConnector.FakeConnectorId, "EXT-002");
+        var fetched = await _service.FetchDocumentAsync(request);
+        fetched.ExternalAccountId.Should().Be("EXT-002");
+        var preview = await _service.PreviewAsync(fetched, request.ConnectorId);
+        preview.Issues.Should().Contain(issue => issue.Code == "ACCOUNT_SCOPE_MISMATCH");
+        preview.KindSummaries.Should().BeEmpty();
+
+        _fetchingConnector.ReturnedAccountId = "EXT-001";
+        await Assert.ThrowsAsync<InvalidDataException>(() => _service.FetchDocumentAsync(request));
+        (await _workflow.ListImportsAsync()).Should().BeEmpty();
     }
 
     [Fact]
@@ -1793,6 +1937,7 @@ public sealed class StatementImportServiceTests : IDisposable
         public const string FakeConnectorId = "fake-fetch";
 
         public StatementFetchRequest? LastRequest { get; private set; }
+        public string? ReturnedAccountId { get; set; }
 
         public StatementConnectorDescriptor Descriptor { get; } = new(
             FakeConnectorId,
@@ -1812,7 +1957,7 @@ public sealed class StatementImportServiceTests : IDisposable
             const string content =
                 "account,symbol,quantity,price,cashAmount,activityType,tradeDate,settlementDate,currency\n" +
                 "EXT-001,AAPL,5,100,-500,trade,2026-06-20,,USD\n";
-            return Task.FromResult(new StatementSourceDocument("fetched.fake", Encoding.UTF8.GetBytes(content)));
+            return Task.FromResult(new StatementSourceDocument("fetched.fake", Encoding.UTF8.GetBytes(content), ExternalAccountId: ReturnedAccountId));
         }
 
         public async Task<StatementParseResult> ParseAsync(StatementSourceDocument document, CancellationToken ct = default)

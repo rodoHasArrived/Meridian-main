@@ -15,7 +15,7 @@ namespace Meridian.Ui.Shared.Services;
 /// <summary>
 /// Coordinates Plaid linking, institution search, item discovery, and account synchronization.
 /// </summary>
-public sealed class PlaidWorkstationService : IPlaidIngestionService, IPlaidTransferService
+public sealed partial class PlaidWorkstationService : IPlaidIngestionService, IPlaidTransferService
 {
     private const string ProviderId = "plaid";
 
@@ -111,6 +111,28 @@ public sealed class PlaidWorkstationService : IPlaidIngestionService, IPlaidTran
         ArgumentNullException.ThrowIfNull(request);
         var credentials = await ResolveCredentialsAsync(ct).ConfigureAwait(false);
         var exchange = await _client.ExchangePublicTokenAsync(credentials, request.PublicToken, ct).ConfigureAwait(false);
+        await using var lease = await _repository.AcquireItemSyncLeaseAsync(exchange.ItemId, ct).ConfigureAwait(false);
+        var items = await _repository.ListItemsAsync(ct).ConfigureAwait(false);
+        if (items.Any(item => item.ItemId != exchange.ItemId
+            && string.Equals(item.ItemId, exchange.ItemId, StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidOperationException("A different Plaid item already owns this credential key.");
+        if (request.Accounts.Any(account => string.IsNullOrWhiteSpace(account.PlaidAccountId))
+            || request.Accounts.Select(account => account.PlaidAccountId).Distinct(StringComparer.Ordinal).Count() != request.Accounts.Count)
+            throw new InvalidOperationException("Plaid account bindings require unique, nonempty external account IDs.");
+        var previous = items.FirstOrDefault(item => item.ItemId == exchange.ItemId);
+        if (previous is not null)
+        {
+            if (previous.Environment != credentials.Environment)
+                throw new InvalidOperationException("Cannot relink an existing Plaid item in a different environment.");
+            var requested = request.Accounts.ToDictionary(account => account.PlaidAccountId, StringComparer.Ordinal);
+            var priorAccounts = await _repository.ListAccountsAsync(exchange.ItemId, ct).ConfigureAwait(false);
+            foreach (var prior in priorAccounts.Where(account => account.MeridianAccountId.HasValue))
+            {
+                if (!requested.TryGetValue(prior.PlaidAccountId, out var linked)
+                    || linked.MeridianAccountId != prior.MeridianAccountId || linked.EntityId != prior.EntityId)
+                    throw new InvalidOperationException("Relinking cannot remove or redirect a bound Plaid account.");
+            }
+        }
         var accessTokenKey = FilePlaidConnectionRepository.BuildAccessTokenKey(exchange.ItemId);
         await _credentialStore.SaveAsync(
                 new ProviderCredentialSaveRequest(
@@ -157,7 +179,7 @@ public sealed class PlaidWorkstationService : IPlaidIngestionService, IPlaidTran
             account.EntityId,
             VerificationStatus: null)).ToArray();
         await _repository.UpsertItemAsync(item, accounts, ct).ConfigureAwait(false);
-        return new PlaidPublicTokenExchangeResult(item, accounts, exchange.RequestId);
+        return new PlaidPublicTokenExchangeResult(await _repository.GetItemAsync(item.ItemId, ct).ConfigureAwait(false) ?? item, accounts, exchange.RequestId);
     }
 
     public Task<IReadOnlyList<PlaidItemDto>> ListItemsAsync(CancellationToken ct = default)
@@ -169,9 +191,17 @@ public sealed class PlaidWorkstationService : IPlaidIngestionService, IPlaidTran
     public async Task<PlaidSyncResult> SyncItemAsync(PlaidSyncRequest request, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        var credentials = await ResolveCredentialsAsync(ct).ConfigureAwait(false);
+        await using var lease = await _repository.AcquireItemSyncLeaseAsync(request.ItemId, ct).ConfigureAwait(false);
         var item = await _repository.GetItemAsync(request.ItemId, ct).ConfigureAwait(false)
                    ?? throw new InvalidOperationException($"Plaid item '{request.ItemId}' is not linked.");
+        if (!string.Equals(item.ItemId, request.ItemId, StringComparison.Ordinal))
+            throw new InvalidOperationException("Plaid item identity does not match the requested scope.");
+        if (request.SyncTransactions)
+            await _repository.BeginTransactionSyncAsync(item.ItemId, item.TransactionsCursor, ct).ConfigureAwait(false);
+        var credentials = await ResolveCredentialsAsync(ct).ConfigureAwait(false);
+        if (item.Status != PlaidItemStatusDto.Linked || item.Environment != credentials.Environment
+            || item.ConsentExpiresAt <= DateTimeOffset.UtcNow)
+            throw new InvalidOperationException("Plaid account access requires a linked item with current consent in the credential environment.");
         var accessToken = await ResolveAccessTokenAsync(item, ct).ConfigureAwait(false);
         var accounts = await _repository.ListAccountsAsync(item.ItemId, ct).ConfigureAwait(false);
         var warnings = new List<string>();
@@ -180,7 +210,6 @@ public sealed class PlaidWorkstationService : IPlaidIngestionService, IPlaidTran
         var investmentHoldingCount = 0;
         var investmentTransactionCount = 0;
         var identityCount = 0;
-        var syncedCursor = item.TransactionsCursor;
 
         if (request.SyncBalances)
         {
@@ -190,10 +219,8 @@ public sealed class PlaidWorkstationService : IPlaidIngestionService, IPlaidTran
 
         if (request.SyncTransactions)
         {
-            var transactions = await _client.SyncTransactionsAsync(credentials, accessToken, item.TransactionsCursor, ct).ConfigureAwait(false);
-            bankLineCount = await RecordBankStatementLinesAsync(accounts, transactions.Added.Concat(transactions.Modified).ToArray(), request.RequestedBy, warnings, ct)
+            bankLineCount = await SyncTransactionWindowAsync(item, accounts, credentials, accessToken, request.RequestedBy, ct)
                 .ConfigureAwait(false);
-            syncedCursor = transactions.NextCursor;
         }
 
         if (request.SyncInvestments && _options.EnableInvestments)
@@ -214,7 +241,8 @@ public sealed class PlaidWorkstationService : IPlaidIngestionService, IPlaidTran
         }
 
         var syncedAt = DateTimeOffset.UtcNow;
-        await _repository.UpdateTransactionsCursorAsync(item.ItemId, syncedCursor, syncedAt, ct).ConfigureAwait(false);
+        if (!request.SyncTransactions)
+            await _repository.TouchLastSyncAsync(item.ItemId, syncedAt, ct).ConfigureAwait(false);
         _logger.LogInformation(
             "Plaid item {ItemId} synced with {BalanceCount} balance snapshots and {BankLineCount} bank lines",
             item.ItemId,
@@ -241,89 +269,231 @@ public sealed class PlaidWorkstationService : IPlaidIngestionService, IPlaidTran
     public async Task<PlaidTransferResult> CreateSandboxTransferAsync(PlaidTransferRequest request, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        if (!_options.AllowsTransferCreation)
+        if (!_options.EnableTransfers)
         {
             return Blocked("Plaid transfer creation is disabled. Enable sandbox/development transfers explicitly before using this route.", request);
         }
 
-        if (_options.Environment == PlaidEnvironmentDto.Production && !_options.EnableLiveTransfers)
+        // Every environment guard is evaluated against the environment the request will actually be
+        // sent to: the stored credential's environment. A configured default that disagrees with it is
+        // refused rather than reconciled, because either one may be the mistake.
+        var resolved = await ResolveTransferCredentialsAsync(ct).ConfigureAwait(false);
+        if (resolved.Refusal is not null)
         {
-            return Blocked("Plaid live transfers are blocked until live-transfer readiness is explicitly enabled.", request);
+            return Blocked(resolved.Refusal, request);
+        }
+
+        var credentials = resolved.Credentials!;
+        var environment = credentials.Environment;
+        if (!_options.AllowsTransferCreationFor(environment))
+        {
+            return Blocked(
+                environment == PlaidEnvironmentDto.Production
+                    ? "Plaid live transfers are blocked until live-transfer readiness is explicitly enabled."
+                    : "Plaid transfer creation is disabled. Enable sandbox/development transfers explicitly before using this route.",
+                request,
+                environment);
         }
 
         if (_bankingService is null)
         {
-            return Blocked("Banking service is not registered; Meridian payment approval cannot be verified.", request);
+            return Blocked("Banking service is not registered; Meridian payment approval cannot be verified.", request, environment);
         }
 
         var payment = await _bankingService.GetPaymentAsync(request.PendingPaymentId, ct).ConfigureAwait(false);
         if (payment is null)
         {
-            return Blocked("Approved Meridian payment evidence was not found for the requested payment id.", request);
+            return Blocked("Approved Meridian payment evidence was not found for the requested payment id.", request, environment);
         }
 
         if (payment.EntityId != request.EntityId)
         {
-            return Blocked("Approved Meridian payment evidence does not belong to the requested entity.", request);
+            return Blocked("Approved Meridian payment evidence does not belong to the requested entity.", request, environment);
         }
 
         if (payment.Status != PaymentApprovalStatus.Approved)
         {
-            return Blocked("Plaid transfer authorization requires an approved Meridian payment.", request);
+            return Blocked("Plaid transfer authorization requires an approved Meridian payment.", request, environment);
         }
 
         if (payment.Amount != request.Amount)
         {
-            return Blocked("Plaid transfer authorization amount must match the approved Meridian payment.", request);
+            return Blocked("Plaid transfer authorization amount must match the approved Meridian payment.", request, environment);
         }
 
         if (!TryNormalizeCurrency(payment.Currency, out var paymentCurrency))
         {
             return Blocked(
                 "Approved Meridian payment currency is unresolved; remediate the legacy payment intent before transfer authorization.",
-                request);
+                request,
+                environment);
         }
 
         if (!TryNormalizeCurrency(request.Currency, out var requestedCurrency) ||
             !string.Equals(requestedCurrency, paymentCurrency, StringComparison.Ordinal))
         {
-            return Blocked("Plaid transfer authorization currency must match the approved Meridian payment.", request);
+            return Blocked("Plaid transfer authorization currency must match the approved Meridian payment.", request, environment);
         }
 
         if (!string.Equals(requestedCurrency, "USD", StringComparison.Ordinal))
         {
-            return Blocked("Plaid transfer authorization is currently limited to USD.", request);
+            return Blocked("Plaid transfer authorization is currently limited to USD.", request, environment);
         }
 
-        var item = await _repository.GetItemAsync(request.ItemId, ct).ConfigureAwait(false)
-                   ?? throw new InvalidOperationException($"Plaid item '{request.ItemId}' is not linked.");
+        var item = await _repository.GetItemAsync(request.ItemId, ct).ConfigureAwait(false);
+        if (item is null)
+        {
+            return Blocked($"Plaid item '{request.ItemId}' is not linked.", request, environment);
+        }
+
+        if (item.Environment != environment)
+        {
+            return Blocked(
+                $"Plaid item '{item.ItemId}' was linked in {item.Environment} but the stored credential targets {environment}; refusing the transfer.",
+                request,
+                environment);
+        }
+
+        if (item.Status != PlaidItemStatusDto.Linked)
+        {
+            return Blocked($"Plaid item '{item.ItemId}' is {item.Status}; repair the link before requesting a transfer.", request, environment);
+        }
+
+        var accounts = await _repository.ListAccountsAsync(item.ItemId, ct).ConfigureAwait(false);
+        var account = accounts.FirstOrDefault(candidate =>
+            string.Equals(candidate.PlaidAccountId, request.PlaidAccountId, StringComparison.Ordinal));
+        if (account is null)
+        {
+            return Blocked("The requested Plaid account does not belong to the requested Plaid item.", request, environment);
+        }
+
+        if (account.EntityId != request.EntityId)
+        {
+            return Blocked("The requested Plaid account is not bound to the payment's entity.", request, environment);
+        }
+
+        if (string.IsNullOrWhiteSpace(account.OwnerName))
+        {
+            return Blocked(
+                "The account holder's legal name is unknown. Run Plaid identity sync for this item before requesting a transfer.",
+                request,
+                environment);
+        }
+
+        // Refuse a second transfer for a payment that has already reached Plaid. This check runs before
+        // authorization; TryBeginTransferAsync repeats it atomically before /transfer/create.
+        var prior = await _repository.GetTransfersForPaymentAsync(request.PendingPaymentId, ct).ConfigureAwait(false);
+        if (prior.Any(static record => FilePlaidConnectionRepository.BlocksFurtherTransfers(record.Status)))
+        {
+            return Blocked(DuplicateTransferMessage, request, environment);
+        }
+
         var accessToken = await ResolveAccessTokenAsync(item, ct).ConfigureAwait(false);
-        var credentials = await ResolveCredentialsAsync(ct).ConfigureAwait(false);
-        var authorization = await _client.AuthorizeTransferAsync(credentials, accessToken, request, ct).ConfigureAwait(false);
+        var idempotencyKey = BuildTransferIdempotencyKey(request.PendingPaymentId);
+        var context = new PlaidTransferAuthorizationContext(account.OwnerName.Trim(), idempotencyKey);
+        var authorization = await _client.AuthorizeTransferAsync(credentials, accessToken, request, context, ct).ConfigureAwait(false);
         if (!authorization.Approved)
         {
-            var rejected = new PlaidTransferResult(
+            var rejected = Record(
                 PlaidTransferStatusDto.Rejected,
                 authorization.DecisionRationale ?? "Plaid transfer authorization was rejected.",
-                authorization.AuthorizationId,
-                PlaidAccountId: request.PlaidAccountId,
-                PendingPaymentId: request.PendingPaymentId,
-                CreatedAt: DateTimeOffset.UtcNow);
+                request,
+                environment,
+                idempotencyKey,
+                authorization.AuthorizationId);
             await _repository.RecordTransferAsync(rejected, ct).ConfigureAwait(false);
             return rejected;
         }
 
-        var transfer = await _client.CreateTransferAsync(credentials, accessToken, request, authorization.AuthorizationId, ct).ConfigureAwait(false);
-        var result = new PlaidTransferResult(
+        var submitting = Record(
+            PlaidTransferStatusDto.Authorized,
+            "Plaid transfer authorized; submitting /transfer/create.",
+            request,
+            environment,
+            idempotencyKey,
+            authorization.AuthorizationId);
+        if (!await _repository.TryBeginTransferAsync(submitting, ct).ConfigureAwait(false))
+        {
+            return Blocked(DuplicateTransferMessage, request, environment);
+        }
+
+        (string TransferId, string Status) transfer;
+        try
+        {
+            transfer = await _client.CreateTransferAsync(credentials, accessToken, request, authorization.AuthorizationId, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            // The request may have reached Plaid. Never retry here: record the outcome as uncertain so
+            // the payment stays blocked until an operator reconciles it against Plaid transfer events.
+            _logger.LogError(
+                ex,
+                "Plaid /transfer/create outcome is uncertain for payment {PendingPaymentId} (authorization {AuthorizationId}); reconciliation required",
+                request.PendingPaymentId,
+                authorization.AuthorizationId);
+            var uncertain = Record(
+                PlaidTransferStatusDto.Uncertain,
+                "Plaid transfer outcome is uncertain. Reconcile authorization " + authorization.AuthorizationId +
+                " against Plaid transfer events before taking any further action; Meridian will not retry.",
+                request,
+                environment,
+                idempotencyKey,
+                authorization.AuthorizationId);
+            await _repository.RecordTransferAsync(uncertain, CancellationToken.None).ConfigureAwait(false);
+            return uncertain;
+        }
+
+        var result = Record(
             PlaidTransferStatusDto.Created,
-            $"Plaid sandbox transfer created with status '{transfer.Status}'.",
+            $"Plaid {environment.ToString().ToLowerInvariant()} transfer created with status '{transfer.Status}'.",
+            request,
+            environment,
+            idempotencyKey,
             authorization.AuthorizationId,
-            transfer.TransferId,
-            request.PlaidAccountId,
-            request.PendingPaymentId,
-            DateTimeOffset.UtcNow);
-        await _repository.RecordTransferAsync(result, ct).ConfigureAwait(false);
+            transfer.TransferId);
+        await _repository.RecordTransferAsync(result, CancellationToken.None).ConfigureAwait(false);
         return result;
+    }
+
+    /// <summary>
+    /// Derives the Plaid idempotency key for a Meridian payment. One payment maps to one key, so a
+    /// repeated authorization request for the same payment cannot create a second authorization.
+    /// </summary>
+    public static string BuildTransferIdempotencyKey(Guid pendingPaymentId)
+        => $"meridian-pay-{pendingPaymentId:N}";
+
+    private const string DuplicateTransferMessage =
+        "A Plaid transfer has already been authorized, created, or left uncertain for this payment; reconcile it instead of submitting again.";
+
+    private async Task<(PlaidClientCredentials? Credentials, string? Refusal)> ResolveTransferCredentialsAsync(CancellationToken ct)
+    {
+        var read = await _credentialStore.ReadForProviderAsync(ProviderId, ct).ConfigureAwait(false);
+        var clientId = FirstNonBlank(read?.Get("ClientId"), _options.ClientId);
+        var secret = FirstNonBlank(read?.Get("Secret"), _options.Secret);
+        if (string.IsNullOrWhiteSpace(clientId) || string.IsNullOrWhiteSpace(secret))
+        {
+            return (null, "Plaid client credentials are missing. Configure ClientId and Secret for provider 'plaid'.");
+        }
+
+        var storedEnvironment = read?.Environment;
+        if (string.IsNullOrWhiteSpace(storedEnvironment))
+        {
+            return (new PlaidClientCredentials(clientId, secret, _options.Environment), null);
+        }
+
+        if (!TryParseEnvironment(storedEnvironment, out var environment))
+        {
+            return (null, $"The stored Plaid credential environment '{storedEnvironment.Trim()}' is not recognised; refusing the transfer.");
+        }
+
+        if (environment != _options.Environment)
+        {
+            return (null,
+                $"The stored Plaid credential targets {environment} but Plaid is configured for {_options.Environment}; " +
+                "align the configuration and the credential before requesting a transfer.");
+        }
+
+        return (new PlaidClientCredentials(clientId, secret, environment), null);
     }
 
     private async Task<PlaidClientCredentials> ResolveCredentialsAsync(CancellationToken ct)
@@ -388,59 +558,6 @@ public sealed class PlaidWorkstationService : IPlaidIngestionService, IPlaidTran
         return count;
     }
 
-    private async Task<int> RecordBankStatementLinesAsync(
-        IReadOnlyList<PlaidAccountDto> accounts,
-        IReadOnlyList<PlaidTransactionDto> transactions,
-        string actor,
-        List<string> warnings,
-        CancellationToken ct)
-    {
-        if (_fundAccountService is null)
-        {
-            warnings.Add("Fund account service is not registered; Plaid transactions were not persisted.");
-            return 0;
-        }
-
-        var accountLookup = accounts.ToDictionary(static account => account.PlaidAccountId, StringComparer.OrdinalIgnoreCase);
-        var grouped = transactions
-            .Where(transaction => accountLookup.TryGetValue(transaction.PlaidAccountId, out var account) && account.MeridianAccountId is not null)
-            .GroupBy(transaction => accountLookup[transaction.PlaidAccountId].MeridianAccountId!.Value)
-            .ToArray();
-        var total = 0;
-        foreach (var group in grouped)
-        {
-            var batchId = DeterministicGuid($"plaid-bank-batch:{group.Key}:{string.Join('|', group.Select(static transaction => transaction.TransactionId).Order(StringComparer.OrdinalIgnoreCase))}");
-            var lines = group.Select(transaction => new BankStatementLineDto(
-                DeterministicGuid($"plaid-bank-line:{transaction.TransactionId}"),
-                batchId,
-                group.Key,
-                transaction.Date,
-                transaction.AuthorizedDate ?? transaction.Date,
-                -transaction.Amount,
-                transaction.Currency,
-                transaction.TransactionType ?? transaction.PaymentChannel ?? "PlaidTransaction",
-                transaction.MerchantName ?? transaction.Name,
-                transaction.TransactionId,
-                ClosingBalance: null)).ToArray();
-            await _fundAccountService.IngestBankStatementAsync(
-                    new IngestBankStatementRequest(
-                        batchId,
-                        group.Key,
-                        lines.Max(static line => line.StatementDate),
-                        "Plaid",
-                        "Plaid transactions/sync import",
-                        lines,
-                        actor,
-                        IsBackfill: true,
-                        IsTransactionFeed: true),
-                    ct)
-                .ConfigureAwait(false);
-            total += lines.Length;
-        }
-
-        return total;
-    }
-
     private async Task<int> UpdateIdentityStatusAsync(
         PlaidItemDto item,
         IReadOnlyList<PlaidAccountDto> accounts,
@@ -450,9 +567,13 @@ public sealed class PlaidWorkstationService : IPlaidIngestionService, IPlaidTran
         var identityLookup = identities.ToDictionary(static identity => identity.PlaidAccountId, StringComparer.OrdinalIgnoreCase);
         var updated = accounts.Select(account =>
             identityLookup.TryGetValue(account.PlaidAccountId, out var identity)
-                ? account with { VerificationStatus = identity.VerificationStatus }
+                ? account with
+                {
+                    VerificationStatus = identity.VerificationStatus,
+                    OwnerName = string.IsNullOrWhiteSpace(identity.OwnerName) ? account.OwnerName : identity.OwnerName.Trim()
+                }
                 : account).ToArray();
-        await _repository.UpsertItemAsync(item, updated, ct).ConfigureAwait(false);
+        await _repository.UpdateAccountsAsync(item.ItemId, updated, ct).ConfigureAwait(false);
         return identities.Count;
     }
 
@@ -466,13 +587,42 @@ public sealed class PlaidWorkstationService : IPlaidIngestionService, IPlaidTran
         return $"{_options.WebhookBaseUrl.TrimEnd('/')}/api/plaid/webhook";
     }
 
-    private static PlaidTransferResult Blocked(string message, PlaidTransferRequest request)
+    private static PlaidTransferResult Blocked(
+        string message,
+        PlaidTransferRequest request,
+        PlaidEnvironmentDto? environment = null)
         => new(
             PlaidTransferStatusDto.Blocked,
             message,
             PlaidAccountId: request.PlaidAccountId,
             PendingPaymentId: request.PendingPaymentId,
-            CreatedAt: DateTimeOffset.UtcNow);
+            CreatedAt: DateTimeOffset.UtcNow,
+            ItemId: request.ItemId,
+            Environment: environment,
+            Amount: request.Amount,
+            Currency: request.Currency);
+
+    private static PlaidTransferResult Record(
+        PlaidTransferStatusDto status,
+        string message,
+        PlaidTransferRequest request,
+        PlaidEnvironmentDto environment,
+        string idempotencyKey,
+        string authorizationId,
+        string? transferId = null)
+        => new(
+            status,
+            message,
+            authorizationId,
+            transferId,
+            request.PlaidAccountId,
+            request.PendingPaymentId,
+            DateTimeOffset.UtcNow,
+            request.ItemId,
+            environment,
+            idempotencyKey,
+            request.Amount,
+            request.Currency);
 
     private static string? MaskOnly(string? value)
         => string.IsNullOrWhiteSpace(value) ? null : value.Trim()[^Math.Min(value.Trim().Length, 4)..];
@@ -485,6 +635,25 @@ public sealed class PlaidWorkstationService : IPlaidIngestionService, IPlaidTran
         normalized = value?.Trim().ToUpperInvariant() ?? string.Empty;
         return normalized.Length == 3 &&
                normalized.All(static character => char.IsAsciiLetter(character));
+    }
+
+    private static bool TryParseEnvironment(string value, out PlaidEnvironmentDto environment)
+    {
+        switch (value.Trim().ToLowerInvariant())
+        {
+            case "production":
+                environment = PlaidEnvironmentDto.Production;
+                return true;
+            case "development":
+                environment = PlaidEnvironmentDto.Development;
+                return true;
+            case "sandbox":
+                environment = PlaidEnvironmentDto.Sandbox;
+                return true;
+            default:
+                environment = default;
+                return false;
+        }
     }
 
     private static PlaidEnvironmentDto ParseEnvironment(string? value)

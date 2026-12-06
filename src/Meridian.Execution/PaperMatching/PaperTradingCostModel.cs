@@ -24,7 +24,7 @@ public sealed record PaperFillCostBreakdown(
 /// <summary>
 /// Computes commission, fee, slippage, and spread costs for paper fills from
 /// <see cref="PaperTradingCostOptions"/>. This is the documented cost policy
-/// (<see cref="CostModelVersion"/>) shared by both paper gateways and recorded on paper
+/// (<see cref="CostModelVersion"/>) used by the paper gateway and recorded on paper
 /// sessions for promotion evidence.
 /// </summary>
 public sealed class PaperTradingCostModel

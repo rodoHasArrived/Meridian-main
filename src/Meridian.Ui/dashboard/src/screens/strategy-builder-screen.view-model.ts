@@ -52,7 +52,7 @@ export function createOrderSettings(): StrategyOrderSettings {
 }
 
 export function createDataPolicy(): StrategyDataPolicy {
-  return { maxStaleDays: 3, resetWindowsOnGap: true };
+  return { maxStaleDays: 3, resetWindowsOnGap: true, requireFreshPrices: false };
 }
 
 export function createBlankDefinition(): StrategyDefinition {
@@ -367,7 +367,7 @@ export function normalizeDefinition(value: unknown): DefinitionParseResult {
   // A saved definition or an example wraps the definition; accept either form on import.
   const source = isRecord(value.definition) && !("name" in value) ? value.definition : value;
   const root = reader.object(source, "", DEFINITION_KEYS) ?? {};
-  const data = reader.object(root.data, "data", ["maxStaleDays", "resetWindowsOnGap"]) ?? {};
+  const data = reader.object(root.data, "data", ["maxStaleDays", "resetWindowsOnGap", "requireFreshPrices"]) ?? {};
 
   const definition: StrategyDefinition = {
     name: reader.text(root, "name", "", ""),
@@ -445,7 +445,8 @@ export function normalizeDefinition(value: unknown): DefinitionParseResult {
     }),
     data: {
       maxStaleDays: reader.number(data, "maxStaleDays", "data", 3),
-      resetWindowsOnGap: reader.flag(data, "resetWindowsOnGap", "data", true)
+      resetWindowsOnGap: reader.flag(data, "resetWindowsOnGap", "data", true),
+      requireFreshPrices: reader.flag(data, "requireFreshPrices", "data", false)
     },
     maxOpenTrades: reader.number(root, "maxOpenTrades", "", 1),
     allowShort: reader.flag(root, "allowShort", "", false)
@@ -501,7 +502,7 @@ const DEFINITION_SCHEMA = object({
   version: LEAF,
   maxOpenTrades: LEAF,
   allowShort: LEAF,
-  data: object({ maxStaleDays: LEAF, resetWindowsOnGap: LEAF }),
+  data: object({ maxStaleDays: LEAF, resetWindowsOnGap: LEAF, requireFreshPrices: LEAF }),
   instruments: list(object({ alias: LEAF, symbol: LEAF, constants: MAP })),
   parameters: MAP,
   series: list(object({ name: LEAF, expression: LEAF })),

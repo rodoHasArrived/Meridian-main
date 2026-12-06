@@ -1,4 +1,4 @@
-// What each research study returned: the sweep's combinations and two-parameter grid, the
+// What each research study returned: the sweep's combinations and two-parameter heatmap, the
 // walk-forward's out-of-sample totals and windows, and the cost ladder with its breakeven. Every
 // response's error, validation findings and warnings are shown the way the single backtest shows them.
 import { useMemo, type ReactNode } from "react";
@@ -16,6 +16,7 @@ import type {
   StrategyBuilderValidation,
   StrategyBuilderWalkForwardResponse
 } from "@/types";
+import { SweepHeatmap, WalkForwardBars } from "@/screens/strategy-builder-charts";
 import { SECURITY_MASTER_UNAVAILABLE_TITLE, STUDY_STALE_DETAIL, STUDY_STALE_TITLE } from "@/screens/strategy-builder-screen.copy";
 import { formatAmount, formatShare, formatTradeReturn, NOT_AVAILABLE } from "@/screens/strategy-builder-screen.view-model";
 import {
@@ -36,8 +37,6 @@ import {
   sweepParameterNames,
   type CostRow,
   type NeighbourRow,
-  type SweepGridCell,
-  type SweepGridRow,
   type SweepRow,
   type WalkForwardRow
 } from "@/screens/strategy-builder-studies.view-model";
@@ -95,21 +94,6 @@ function RunError({ children }: { children: ReactNode }) {
 }
 
 // --- Parameter sweep ---
-
-/** Shading runs from the lowest objective (none) to the highest; the figure is always printed. */
-function GridCell({ cell, objective }: { cell: SweepGridCell | null; objective: string }) {
-  if (!cell) return <span className="text-muted-foreground">{NOT_AVAILABLE}</span>;
-  if (cell.share === null) return <span className="text-danger">{cell.failed ? "Failed" : NOT_AVAILABLE}</span>;
-  return (
-    <span
-      className={cell.best ? "block rounded-[2px] px-1.5 py-0.5 font-semibold ring-2 ring-[var(--interaction-selected)]" : "block rounded-[2px] px-1.5 py-0.5"}
-      style={{ backgroundColor: `color-mix(in srgb, var(--chart-equity, #2E7655) ${Math.round(cell.share * 40)}%, transparent)` }}
-    >
-      {formatObjective(objective, cell.objective)}
-      {cell.best ? <span className="ml-1 text-xs font-normal">(best)</span> : null}
-    </span>
-  );
-}
 
 /** How far the search itself could explain the best run, and how the runs next to it scored. */
 function SelectionEvidence({ result }: { result: StrategyBuilderSweepResponse }) {
@@ -208,14 +192,6 @@ export function SweepResults({ result, stale, onApply }: {
     }
   ], [names, objective, onApply]);
 
-  const gridColumns = useMemo<DenseDataTableColumn<SweepGridRow>[]>(() => (grid ? [
-    { id: "row", label: `${grid.rowParameter} \\ ${grid.columnParameter}`, rowHeader: true, numeric: true, render: (row) => formatParameterValue(row.value) },
-    ...grid.columnValues.map((value, index): DenseDataTableColumn<SweepGridRow> => ({
-      id: `column:${value}`, label: formatParameterValue(value), numeric: true,
-      render: (row) => <GridCell cell={row.cells[index] ?? null} objective={objective} />
-    }))
-  ] : []), [grid, objective]);
-
   return (
     <div className="min-w-0 space-y-4" data-testid="strategy-builder-sweep-results">
       <StudyNotices subject="sweep" error={result.error} validation={result.validation} completed={Array.isArray(result.runs)} stale={stale}
@@ -237,17 +213,7 @@ export function SweepResults({ result, stale, onApply }: {
             see how chosen parameters hold up on data they were not chosen on. Apply writes a row's values into the definition being edited.
           </p>
           <SelectionEvidence result={result} />
-          {grid ? (
-            <section aria-label="Objective by two parameters" className="min-w-0 space-y-2">
-              <h4 className="text-sm font-semibold text-foreground">{objectiveLabel(objective)} by {grid.rowParameter} and {grid.columnParameter}</h4>
-              <p className="text-xs leading-5 text-muted-foreground">
-                Rows are {grid.rowParameter}, columns are {grid.columnParameter}. Darker cells have a higher objective; a result that holds
-                across neighbouring cells is more believable than a single dark one.
-              </p>
-              <DenseDataTable ariaLabel={`${objectiveLabel(objective)} by ${grid.rowParameter} and ${grid.columnParameter}`}
-                columns={gridColumns} rows={grid.rows} getRowId={(row) => row.id} maxVisibleRows={null} emptyText="No combinations to lay out." />
-            </section>
-          ) : null}
+          {grid ? <SweepHeatmap grid={grid} objective={objective} /> : null}
         </>
       ) : null}
     </div>
@@ -326,6 +292,7 @@ export function WalkForwardResults({ result, stale }: { result: StrategyBuilderW
               that follows. The training figure has the benefit of hindsight; the test figure does not. A large fall from one to the other
               means the chosen parameters fitted the past more than they describe the strategy.
             </p>
+            <WalkForwardBars rows={rows} objective={objective} />
           </section>
           <DenseDataTable ariaLabel="Walk-forward windows" columns={columns} rows={rows} getRowId={(row) => row.id}
             emptyText="The study returned no windows." />
