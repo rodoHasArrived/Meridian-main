@@ -39,91 +39,65 @@ public sealed class AlertDispatcher : IAlertDispatcher, IDisposable
     /// <inheritdoc/>
     public void Publish(MonitoringAlert alert)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        ArgumentNullException.ThrowIfNull(alert);
-
-        // Update statistics
-        Interlocked.Increment(ref _totalAlerts);
-        _alertsBySeverity.AddOrUpdate(alert.Severity, 1, (_, count) => count + 1);
-        _alertsByCategory.AddOrUpdate(alert.Category, 1, (_, count) => count + 1);
-        _alertsBySource.AddOrUpdate(alert.Source, 1, (_, count) => count + 1);
-
-        // Store in recent alerts
-        _recentAlerts.Enqueue(alert);
-        TrimRecentAlerts();
-
-        // Log based on severity
-        LogAlert(alert);
-
-        // Dispatch to subscribers
-        foreach (var subscription in _subscriptions.Values)
-        {
-            if (subscription.Filter.Matches(alert))
-            {
-                try
-                {
-                    subscription.SyncHandler?.Invoke(alert);
-                    subscription.AsyncHandler?.Invoke(alert);
-                }
-                catch (Exception ex)
-                {
-                    _log.LogError(ex, "Error in alert subscriber for alert {AlertId}", alert.Id);
-                }
-            }
-        }
+        // Each subscriber task observes its own failure even when the caller does
+        // not wait for delivery. No queue or background worker is introduced.
+        _ = RecordAndDispatch(alert);
     }
 
-    /// <inheritdoc/>
+    /// <summary>
+    /// Records the alert and waits for admitted subscribers. Cancellation before
+    /// admission records nothing; later cancellation stops only this caller's wait.
+    /// Subscriber delegates have no cancellation token and continue to completion.
+    /// </summary>
     public async Task PublishAsync(MonitoringAlert alert, CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        await RecordAndDispatch(alert).WaitAsync(ct).ConfigureAwait(false);
+    }
+
+    private Task RecordAndDispatch(MonitoringAlert alert)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(alert);
 
-        // Update statistics
         Interlocked.Increment(ref _totalAlerts);
         _alertsBySeverity.AddOrUpdate(alert.Severity, 1, (_, count) => count + 1);
         _alertsByCategory.AddOrUpdate(alert.Category, 1, (_, count) => count + 1);
         _alertsBySource.AddOrUpdate(alert.Source, 1, (_, count) => count + 1);
-
-        // Store in recent alerts
         _recentAlerts.Enqueue(alert);
         TrimRecentAlerts();
-
-        // Log based on severity
         LogAlert(alert);
 
-        // Dispatch to subscribers
         var tasks = new List<Task>();
         foreach (var subscription in _subscriptions.Values)
         {
-            if (subscription.Filter.Matches(alert))
-            {
-                try
-                {
-                    subscription.SyncHandler?.Invoke(alert);
+            if (!subscription.Filter.Matches(alert))
+                continue;
 
-                    if (subscription.AsyncHandler != null)
-                    {
-                        tasks.Add(subscription.AsyncHandler(alert));
-                    }
-                }
-                catch (Exception ex)
-                {
-                    _log.LogError(ex, "Error in alert subscriber for alert {AlertId}", alert.Id);
-                }
-            }
-        }
-
-        if (tasks.Count > 0)
-        {
             try
             {
-                await Task.WhenAll(tasks).ConfigureAwait(false);
+                subscription.SyncHandler?.Invoke(alert);
+                if (subscription.AsyncHandler != null)
+                    tasks.Add(ObserveSubscriberAsync(subscription.AsyncHandler, alert));
             }
             catch (Exception ex)
             {
-                _log.LogError(ex, "Error in async alert subscribers for alert {AlertId}", alert.Id);
+                _log.LogError(ex, "Error in alert subscriber for alert {AlertId}", alert.Id);
             }
+        }
+
+        return tasks.Count == 0 ? Task.CompletedTask : Task.WhenAll(tasks);
+    }
+
+    private async Task ObserveSubscriberAsync(Func<MonitoringAlert, Task> handler, MonitoringAlert alert)
+    {
+        try
+        {
+            await handler(alert).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _log.LogError(ex, "Error in async alert subscriber for alert {AlertId}", alert.Id);
         }
     }
 

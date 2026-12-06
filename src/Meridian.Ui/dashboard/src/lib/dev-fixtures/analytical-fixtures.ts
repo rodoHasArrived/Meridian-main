@@ -1,7 +1,7 @@
 import type { LoanPortfolioSummary, LoanSummary } from "@/types/direct-lending.types";
 import { UI_API_ROUTES } from "../ui-api-routes.generated";
 import { buildAnalyticalFamilyOverview } from "./family-analytical-fixtures";
-import { analyticalMarginControl } from "./margin-analytical-fixtures";
+import { analyticalFinancingCosts, analyticalMarginControl } from "./margin-analytical-fixtures";
 import { analyticalStrategySweeps } from "./strategy-analytical-fixtures";
 import { resolveAnalyticalExecutionAudit } from "./execution-analytical-fixtures";
 import { apiRoutePattern, readFixtureSearchParams, type DynamicFixturePattern } from "./fixture-resolver";
@@ -48,6 +48,7 @@ export const analyticalLoanPortfolio: LoanPortfolioSummary = {
 export const analyticalFixtureRoutes: Record<string, unknown> = {
   [UI_API_ROUTES.DirectLendingPortfolioSummary]: analyticalLoanPortfolio,
   [UI_API_ROUTES.ReconciliationMarginControl]: analyticalMarginControl,
+  [UI_API_ROUTES.ReconciliationFinancingCosts]: analyticalFinancingCosts,
   [UI_API_ROUTES.RunsSweeps]: analyticalStrategySweeps
 };
 

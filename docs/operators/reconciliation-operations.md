@@ -138,6 +138,46 @@ mapping profile, or uploaded file.
    Margin Control treats evidence older than 72 hours, or materially future-dated evidence, as stale
    and requires a fresh fetch before certification.
 
+## Compare Financing Costs Across Accounts
+
+The Margin Control Center (`/accounting/margin-control`) ends with **Financing costs by account**.
+It reads the same retained statement evidence as the margin view and shows what each broker
+reported charging: margin interest, stock borrow fees, credit interest and borrow rebates.
+
+1. Import or schedule statements that include the account section and the interest and borrow-fee
+   sections (Alpaca activity, or IB Flex `InterestDetails`, `InterestAccruals`, `BorrowFeeDetails`).
+2. Optionally set **From** and **To** (both inclusive, by the UTC date of the event) and choose
+   **Apply dates**. With no dates the panel shows every retained event.
+3. Read **Charged net** per account and currency. Amounts keep the provider's sign (negative is
+   cash out) and the provider's currency. Currencies are never added together.
+4. Reconcile each account's charged amounts to the financing expense posted in the ledger. The
+   panel posts nothing and does not create a break.
+
+How to read it:
+
+- **Not reported is not zero.** An empty amount means the provider reported no event of that kind.
+  **Margin loan (latest)** is the balance on the most recent statement, not an average for the
+  period, and the panel computes no interest rate from it.
+- **Accrued, not charged** holds interest the provider reported as an accrual. It is kept out of
+  **Charged net**, because the later charge for the same interest would count it twice.
+- **Basis not stated** holds interest from statements imported before the source section was
+  recorded. Re-import the statement to classify it.
+- **Repeated events counted once.** Overlapping statement periods repeat events; each provider
+  event id is counted once, from the most recently retained statement.
+- **Activity-only statements count.** A scheduled fetch that pulls activity without an account
+  section is attributed to the one account its rows name. If no retained statement carries that
+  account's balances, the charges still show and the margin loan reads as not reported.
+- **Events not tied to an account** come from a multi-account delivery whose event names no
+  account, or names one with no account section in the same file. They are counted and excluded.
+
+```powershell
+Invoke-RestMethod "$meridianBaseUrl/api/workstation/reconciliation/financing-costs?from=2026-07-01&to=2026-07-31" -WebSession $operatorSession
+```
+
+Expected result: one entry per provider and account the caller's tenant owns, each with one row
+per reported currency. A date that is not `yyyy-MM-dd`, or a start after the end, returns `400`.
+Evidence imported for a fund account the caller does not own is never returned.
+
 ## Mandatory Checks
 
 - Confirm provider/provider-connection state is current.
