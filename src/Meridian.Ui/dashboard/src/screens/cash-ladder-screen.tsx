@@ -1,3 +1,4 @@
+import { CashInTransitPanel } from "@/screens/cash-ladder-screen.cash-in-transit";
 import { CashLadderPeriodComparison } from "@/screens/cash-ladder-screen.comparison";
 import { AccountBondPlanningPanel } from "@/components/meridian/account-bond-planning-panel";
 import { useEffect, useRef, useState } from "react";
@@ -629,6 +630,7 @@ function AccountCashLadderScreen({ fundAccountId }: CashLadderScreenProps) {
           <CashLadderPeriodComparison scenario={scenarioId} minimumCash={appliedMinimumCash} fundAccountId={fundAccountId} />
         </>
       ) : null}
+      <CashInTransitPanel />
     </div>
   );
 }

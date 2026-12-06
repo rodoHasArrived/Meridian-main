@@ -218,6 +218,61 @@ Expected result: one entry per provider and account the caller's tenant owns, ea
 per reported currency. A date that is not `yyyy-MM-dd`, or a start after the end, returns `400`.
 Evidence imported for a fund account the caller does not own is never returned.
 
+## Trace Transfers Between A Fund's Own Accounts
+
+The Cash Ladder (`/portfolio/cash-ladder`) ends with **Cash in transit between accounts**. It pairs
+the outflow one institution reported with the inflow another reported, for transfers between
+accounts of the same fund: a bank wire to a broker, a broker withdrawal to the bank, or a journal
+between two brokers.
+
+Use it at a period end. A wire sent on the last day and credited on the first day of the next
+period is in neither account's closing balance, so adding the balances understates the fund's cash
+by that amount.
+
+1. Import broker activity statements (Alpaca activity or IB Flex) for the brokerage accounts.
+   Broker deposits, withdrawals, cash transfers, ACATS cash and cash journals are the movements the
+   trace starts from.
+2. Keep bank lines current for the bank accounts (bank feed, Plaid sync, upload or a bank statement
+   import).
+3. Set **As of** to the period end and choose **Apply date**. With no date the position is stated
+   at today.
+4. Read **In transit** per currency. Then work the rows that are not **Both sides reported**
+   against the source statements.
+
+How to read it:
+
+- **In transit** is confirmed by both institutions: out of one account on or before the date, into
+  the other after it. **Received before sent** is the reverse; adding balances counts it twice.
+- **Sent / Received, other side not seen** are one-sided observations. They are not added to
+  **In transit**. The other side may be an investor, a vendor or an account Meridian does not
+  observe.
+- **Waiting for the other statement** means another account of the fund has no evidence yet for
+  the days in which the other side could appear. Import that account's next statement and reload.
+- **Several possible matches** means more than one movement fits and nothing was paired. That
+  includes a sending account with two debits of the same amount when only one credit arrived: the
+  bank does not say which debit was the transfer. Compare references on the source statements.
+- **Other side not in these accounts** also names accounts that could not be checked because they
+  have no cash evidence, or none in the last 60 days.
+- **What pairs.** Same fund, same currency, exactly equal amount, booking dates within the window
+  (5 days unless `windowDays` is given), and at least one side typed as a transfer by its
+  institution. Two bank lines never pair with each other, because a bank does not say which lines
+  are transfers to the holder's own accounts. A transfer credited net of a wire fee does not pair;
+  it shows as two one-sided rows.
+- **No currency stated** movements are counted and left out. They are never assumed to be in the
+  account's currency.
+- **Nothing is posted.** A pairing is evidence for review. It creates no journal, no break and no
+  reconciliation decision. The trace uses everything retained today, including statements that
+  arrived after the as-of date.
+
+```powershell
+Invoke-RestMethod "$meridianBaseUrl/api/workstation/reconciliation/cash-transfers?asOf=2026-06-30&windowDays=5" -WebSession $operatorSession
+```
+
+Expected result: one row per traced transfer, one position per fund and currency, and one coverage
+row per account the caller's tenant owns. `asOf` must be `yyyy-MM-dd`, `windowDays` 1 to 30 and
+`lookbackDays` 1 to 366 (default 60); anything else returns `400`. Accounts and evidence of a fund
+the caller does not own are never read or returned.
+
 ## Mandatory Checks
 
 - Confirm provider/provider-connection state is current.

@@ -143,6 +143,7 @@ public static class ReconciliationServiceRegistration
         services.TryAddSingleton<StatementConnectorRegistry>();
         services.TryAddSingleton(sp => new StatementCanonicalEvidenceReader(resolveDataRoot(sp)));
         services.TryAddSingleton<Financing.FinancingCostReadService>();
+        services.TryAddSingleton<CashTransfers.StatementEvidenceCashMovementReader>();
 
         services.TryAddSingleton(sp => new StatementImportService(
             sp.GetRequiredService<StatementConnectorRegistry>(),
