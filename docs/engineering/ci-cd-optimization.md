@@ -65,12 +65,13 @@ The shared implementation uses the certification `postgres:17` service, health c
 eight domain connection strings. The database and credentials are disposable within each
 job; no production secrets or privileged PR event are used. Checkout uses the event SHA with
 credentials persistence disabled and `contents: read`. Meridian, Direct Lending, Demo and
-acceptance-rehearsal project restores and test runs are attempted independently, so one failure
-cannot hide another result. The acceptance-rehearsal suite (`rehearsal-integrations`,
+acceptance-rehearsal project restores, builds and test runs are attempted independently, so one
+failure cannot hide another result. The acceptance-rehearsal suite (`rehearsal-integrations`,
 `W9-REHEARSAL-012`) writes one evidence bundle per scenario inside its results directory, so the
 integration receipt's file inventory binds the bundles to the commit and run attempt. The
 Meridian suite is built once and run as two concurrent processes (see the November 25 record
-below). TRX validation
+below); the other three suites run one after another in a third concurrent lane against their own
+database (see the December 6 record below). TRX validation
 runs after failures and rejects missing required suite prefixes, failed/skipped/unknown
 outcomes and every file with zero discovered tests. Coverage and schema evidence retain the
 existing certification artifact contract (90 days); CI companion evidence is retained 14 days.
@@ -621,7 +622,8 @@ the step's wall time. Two changes follow.
 - The suite now runs as two complementary processes declared once in
   `integration_evidence.MERIDIAN_PROCESSES`: that class against a second database,
   `meridian_tax_lot`, and every other test against `meridian`. The project is built once;
-  `run-meridian-integrations.py` gives the second process a copy of the built output, because
+  `run-meridian-integrations.py` (now `run-service-backed-integrations.py`) gives the second
+  process a copy of the built output, because
   the coverage collector instruments assemblies in place, plus a private temporary directory
   and rewritten connection strings. The receipt requires TRX and coverage from both
   processes, rejects a test that ran in the wrong process, and requires schema evidence for
@@ -664,8 +666,8 @@ sets. `LedgerPostgresTestDatabase` and the tax-lot `AmortFixture` now clone a te
 - **Local cleanup.** Templates persist on a long-lived local server. Remove a stale one with
   `ALTER DATABASE <name> IS_TEMPLATE false; DROP DATABASE <name>;`. A clone left by a killed
   test process is a plain `meridian_t_*` database.
-- **Schema evidence is unaffected.** The certification dump lists `meridian` and
-  `meridian_tax_lot` by name.
+- **Schema evidence is unaffected.** The certification dump lists every database in
+  `integration_evidence.DATABASES` by name.
 
 **Shard counts set to one — November 25, 2026.** After the change merged, none of the 40
 most recent Meridian CI runs (10:38 to 13:11 UTC) had completed: every run was cancelled,
@@ -683,6 +685,62 @@ have themselves obtained a runner, so each supersession costs a full queue wait 
 next run for that branch can start. The verdict jobs added on November 25 are two more such
 jobs per run. Skipping gates on cancellation is not a safe fix, because GitHub treats a
 skipped required check as passing.
+
+### Companion integration suites in their own lane — December 6, 2026 (cicd-optimization-002)
+
+**Measured problem.** Over 2026-11-22 to 2026-12-06, 253 attempt-one, full (non-docs-only)
+successful Meridian CI runs in the current job shape (192 pull requests, 61 main pushes) put
+`integration-gate` at a median of 19.2 minutes for pull requests (p90 24.3) against 16.2 for
+`verify-dotnet`; it was the last required check to finish in 48% of pull-request runs and 57% of
+main pushes. In main run 47600833993 (December 6) the job's composite step ran: setup and
+restores 31 s, `Meridian.Tests` build 3 min 58 s, the two concurrent Meridian processes 5 min
+11 s, then Direct Lending 49 s, Demo 1 min 29 s and the acceptance rehearsal 1 min 38 s one
+after another. Those three suites reported 3, 12 and 22 seconds of test time; the rest of their
+3 min 56 s was each project's incremental build and, mostly, coverage instrumentation of the
+Meridian assemblies in its output. They waited behind the Meridian processes only because they
+shared the `meridian` database.
+
+**Change.** `integration_evidence.SUITES` now gives every suite a database. The Meridian
+processes keep `meridian` and `meridian_tax_lot`; Direct Lending, Demo and the rehearsal use
+`meridian_companion`. `run-service-backed-integrations.py` (which replaces
+`run-meridian-integrations.py`) starts one lane per database: lanes run concurrently and a
+lane runs its processes one at a time in declaration order, so no two processes ever share a
+database at once. At most three test processes run, against two today. The action builds every
+suite's project in its own independent step first, so the runner only runs `dotnet test
+--no-build`, and creates both secondary databases. Each suite keeps its project, filter,
+results directory, TRX prefix, coverage settings and, for the rehearsal, its bundle directory.
+The runner attempts every process even after another fails or cannot be prepared, and fails if
+any did. All three suites migrate their own schemas against `TestServer` hosts, so they need
+nothing the Meridian suite leaves behind.
+
+**Evidence that stays the same.** Every TRX prefix, the zero-test, skip and failure rejection,
+per-suite coverage, the receipt's process ownership checks, the producer-file digest and the
+`integration-gate` and Production Certification callers are unchanged. The receipt now also
+requires schema evidence for `meridian_companion`, and the contract test keeps the workflow's
+database lists equal to `integration_evidence.DATABASES`.
+
+**Expected effect (estimate, not measured).** About 2.5 to 3.5 minutes off `integration-gate`
+(the serial 3 min 56 s, less any slowdown from a third concurrent process on the four-vCPU
+runner), and the same off Production Certification's integration job. In December pull
+requests (n=129) `integration-gate` had a median of 20.0 minutes against 16.5 for
+`verify-dotnet` and finished last in 56% of runs, so once it drops below `verify-dotnet` the .NET
+lane becomes the floor: the expected reduction in time to all required checks is about 1.5 to 3
+minutes at the median. Raw runner time falls by the same 2.5 to 3.5 minutes per full run.
+
+**Local same-machine comparison (not hosted evidence).** On one four-vCPU Linux container with a
+local PostgreSQL 16 server (CI uses 17), with warm ledger template databases and identical builds:
+the previous order (the two Meridian processes, then the three suites one after another, each
+`dotnet test` building incrementally) took 758 s; the new runner took 441 s, plus 18 s for the
+three incremental builds now done beforehand. The Meridian `remainder` process slowed from 399 s
+to 441 s under the extra process. The three suites passed on `meridian_companion` (20, 8 and 2
+tests). In both runs one `remainder` test failed and eight were skipped because the container
+has no Docker daemon for Testcontainers; hosted runners do.
+
+**Acceptance and rollback.** Accept after at least 30 attempt-one, full pull-request runs if
+the `integration-gate` median falls by at least 1.5 minutes against the 19.2-minute baseline
+with no new integration failure attributable to concurrency or database isolation. Revert the
+change if a companion suite fails only when run concurrently, if PostgreSQL connection limits
+are reached, or if the Meridian processes slow by more than the companion lane saves.
 
 ### Benchmark promotion criteria
 

@@ -174,6 +174,7 @@ class IntegrationEvidenceTests(unittest.TestCase):
         self.assertEqual(MODULE.SUITES["demo-integrations"], {
             "project": "tests/Meridian.Demo.Tests/Meridian.Demo.Tests.csproj",
             "filter": "Category=Integration&Category!=LiveProvider",
+            "database": MODULE.COMPANION_DATABASE,
         })
 
     def test_missing_or_invalid_coverage_rejects_certification(self):
