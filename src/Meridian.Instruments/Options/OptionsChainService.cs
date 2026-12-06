@@ -525,7 +525,7 @@ public sealed record OptionsExpirationDiscoveryResult(
 internal sealed class AlwaysHealthyProviderConnectionHealthSource : IProviderConnectionHealthSource
 {
     public ValueTask<ProviderConnectionHealthSnapshot> GetHealthAsync(string connectionId, string providerFamilyId, CancellationToken ct = default)
-        => ValueTask.FromResult(new ProviderConnectionHealthSnapshot(connectionId, providerFamilyId, IsHealthy: true, Status: "unknown"));
+        => ValueTask.FromResult(new ProviderConnectionHealthSnapshot(connectionId, providerFamilyId, IsHealthy: true, Status: "unknown", Score: null));
 }
 
 /// <summary>

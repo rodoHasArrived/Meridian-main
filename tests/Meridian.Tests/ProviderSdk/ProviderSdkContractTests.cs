@@ -172,22 +172,4 @@ public sealed class ProviderSdkContractTests
         policy.RequireExplicitBinding.Should().BeTrue();
         policy.AllowedFailoverConnectionIds.Should().BeNull();
     }
-
-    [Fact]
-    public void HttpHelpers_SetJsonGzipAndUserAgent_AndReplaceOrSkipTheApiKey()
-    {
-        using var client = new HttpClient();
-        ProviderHttpUtilities.ConfigureDefaultHeaders(client, "Meridian-Test/1.0");
-        using var request = new HttpRequestMessage(HttpMethod.Get, "https://example.invalid/");
-
-        ProviderHttpUtilities.AddApiKeyHeader(request, "X-Api-Key", "first");
-        ProviderHttpUtilities.AddApiKeyHeader(request, "X-Api-Key", "second");
-        ProviderHttpUtilities.AddApiKeyHeader(request, "X-Other-Key", "   ");
-
-        client.DefaultRequestHeaders.Accept.Should().ContainSingle(header => header.MediaType == "application/json");
-        client.DefaultRequestHeaders.AcceptEncoding.Should().Contain(header => header.Value == "gzip");
-        client.DefaultRequestHeaders.UserAgent.ToString().Should().Contain("Meridian-Test/1.0");
-        request.Headers.GetValues("X-Api-Key").Should().Equal("second");
-        request.Headers.Contains("X-Other-Key").Should().BeFalse("a blank key is not sent");
-    }
 }

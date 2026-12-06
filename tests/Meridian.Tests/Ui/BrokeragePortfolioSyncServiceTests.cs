@@ -1481,8 +1481,8 @@ public sealed class BrokeragePortfolioSyncServiceTests
                 BrokerageAccountKindDto.TraditionalIra,
                 BrokerageAccountKindDto.TaxableBrokerage
             ]);
-            household.TotalEquity.Should().Be(375000m);
-            household.TotalCash.Should().Be(150000m);
+            household.CurrencyTotals.Should().ContainSingle()
+                .Which.Should().Be(new BrokerageHouseholdCurrencyTotalDto("USD", 150000m, 375000m, 3));
             household.Positions.Should().HaveCount(3);
 
             var allowedAccountId = accountSpecs[0].AccountId;
@@ -1500,13 +1500,34 @@ public sealed class BrokeragePortfolioSyncServiceTests
             authorizationCandidates.Should().BeEquivalentTo(accountSpecs.Select(static spec => spec.AccountId));
             scopedHousehold.Accounts.Should().ContainSingle(account => account.FundAccountId == allowedAccountId);
             scopedHousehold.Positions.Should().OnlyContain(position => position.FundAccountId == allowedAccountId);
-            scopedHousehold.TotalEquity.Should().Be(125000m);
-            scopedHousehold.TotalCash.Should().Be(50000m);
+            scopedHousehold.CurrencyTotals.Should().ContainSingle()
+                .Which.Should().Be(new BrokerageHouseholdCurrencyTotalDto("USD", 50000m, 125000m, 1));
         }
         finally
         {
             DeleteTempRoot(root);
         }
+    }
+
+    [Fact]
+    public void HouseholdCurrencyTotals_GroupByCurrencyAndNeverCountUnknownBalancesAsZero()
+    {
+        static BrokerageHouseholdAccountDto Account(string? currency, decimal? cash, decimal? equity, decimal? buyingPower)
+            => new(Guid.NewGuid(), "alpaca", "ext", "Account", BrokerageAccountKindDto.TaxableBrokerage,
+                WorkstationBrokerageSyncHealth.Healthy, cash, equity, buyingPower, currency,
+                DateTimeOffset.UtcNow, 0, 0, []);
+
+        var totals = BrokeragePortfolioSyncService.BuildCurrencyTotals([
+            Account("USD", 100m, 1000m, 4000m),
+            Account("USD", 50m, 500m, 100m),
+            Account("EUR", 10m, null, 20m),
+            Account("EUR", 5m, 60m, null),
+            Account(null, 999m, 999m, 999m)
+        ]);
+
+        totals.Should().Equal(
+            new BrokerageHouseholdCurrencyTotalDto("EUR", 15m, null, 2),
+            new BrokerageHouseholdCurrencyTotalDto("USD", 150m, 1500m, 2));
     }
 
     [Fact]
