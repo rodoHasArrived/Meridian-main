@@ -262,7 +262,7 @@ public sealed partial class ProviderConnectionLifecycleService
                 ProviderVerificationStateDto.NotVerified,
                 ProviderContinuityHealthDto.Blocked,
                 LastVerifiedAt: null,
-                LastError: "Provider credentials are missing or incomplete.",
+                LastError: MissingCredentialsError,
                 ExternalAccountId: null,
                 Warnings: ["Add the required credential fields before verification."]);
         }

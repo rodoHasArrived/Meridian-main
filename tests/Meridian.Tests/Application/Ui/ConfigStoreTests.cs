@@ -133,7 +133,7 @@ public sealed class ConfigStoreTests : IDisposable
         else if (action == "unrelated")
             await connections.UpsertForTenantAsync(request with { ConnectionId = "other", ExternalAccountId = "account-b" }, "tenant-a", "paper");
         var before = await File.ReadAllTextAsync(path);
-        completed.SetResult(new ProviderCertificationRunResult(action == "wrong-result" ? "foreign" : "owned", true, "Passed", [], DateTimeOffset.UtcNow));
+        completed.SetResult(new ProviderCertificationRunResult(action == "wrong-result" ? "foreign" : "owned", true, "Verified", [], DateTimeOffset.UtcNow, ProviderVerificationOutcome.Verified));
         if (action == "unrelated")
         {
             (await pending).Should().NotBeNull();

@@ -208,7 +208,6 @@
 | `src/Meridian.ProviderSdk/IProviderRateLimitDiagnosticsSource.cs` |
 | `src/Meridian.ProviderSdk/IProviderScannerService.cs` |
 | `src/Meridian.ProviderSdk/ITradingCalendarProvider.cs` |
-| `src/Meridian.ProviderSdk/ProviderHttpUtilities.cs` |
 | `src/Meridian.ProviderSdk/ProviderIdentity.cs` |
 | `src/Meridian.ProviderSdk/ProviderModuleCapabilityRegistration.cs` |
 | `src/Meridian.ProviderSdk/ProviderModuleContext.cs` |
