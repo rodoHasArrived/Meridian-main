@@ -119,6 +119,14 @@ public sealed record DataPolicy
     /// signals cold-start on fresh data instead of spanning the gap.
     /// </summary>
     public bool ResetWindowsOnGap { get; set; } = true;
+
+    /// <summary>
+    /// When true, an instrument's price fields (and yields computed from its price) are missing
+    /// on a day it prints no bar, instead of repeating its last price. A series that combines
+    /// instruments then only has a value on days every one of them traded, and rolling windows
+    /// hold only such days. Positions are still valued at the carried price.
+    /// </summary>
+    public bool RequireFreshPrices { get; set; }
 }
 
 /// <summary>

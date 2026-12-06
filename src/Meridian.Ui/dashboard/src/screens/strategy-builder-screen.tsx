@@ -111,6 +111,7 @@ export function StrategyBuilderScreen() {
         summary={builder.summary}
         busy={builder.busy}
         result={builder.backtestResult}
+        resultDefinition={builder.backtestDefinition}
         stale={builder.backtestStale}
         error={builder.backtestError}
         onFormChange={builder.updateBacktestForm}

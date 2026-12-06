@@ -216,7 +216,71 @@ public sealed class StrategyBuilderBacktestService(
             Attribution: attribution,
             Trades: trades,
             TradeStatistics: statistics,
-            DataQuality: dataQuality);
+            DataQuality: dataQuality,
+            SignalBreakdown: SignalBreakdown(request.Definition, strategy.Journal),
+            Daily: request.IncludeDailySeries ? DailySeries(request.Definition, strategy) : null);
+    }
+
+    /// <summary>Per rule, how many entry signals traded and how many each reason turned away.</summary>
+    private static IReadOnlyList<StrategyBuilderRuleSignals> SignalBreakdown(
+        StrategyDefinition definition, IReadOnlyList<ComposedStrategyObservation> journal)
+    {
+        var events = journal.SelectMany(row => row.Events).Where(e => e.Rule is not null).ToArray();
+        return
+        [
+            .. definition.Rules.Select(rule => new StrategyBuilderRuleSignals(
+                rule.Name,
+                events.Count(e => e.Action == ComposedStrategyAction.Enter && e.Rule == rule.Name),
+                [
+                    .. events
+                        .Where(e => e.Action == ComposedStrategyAction.Blocked && e.Rule == rule.Name)
+                        .GroupBy(e => e.Reason ?? "unspecified", StringComparer.Ordinal)
+                        .Select(group => new StrategyBuilderBlockedSignals(group.Key, group.Count()))
+                        .OrderByDescending(blocked => blocked.Count)
+                        .ThenBy(blocked => blocked.Reason, StringComparer.Ordinal)
+                ]))
+        ];
+    }
+
+    private static StrategyBuilderDailySeries DailySeries(StrategyDefinition definition, ComposedStrategy strategy)
+    {
+        var journal = strategy.Journal;
+        var closes = strategy.DailyCloses;
+        var aliases = strategy.InstrumentAliases;
+        return new StrategyBuilderDailySeries(
+            [.. journal.Select(row => row.Date)],
+            definition.Series.Select(series => series.Name).Distinct(StringComparer.OrdinalIgnoreCase).ToDictionary(
+                name => name,
+                name => (IReadOnlyList<double?>)[.. journal.Select(row => row.Series.GetValueOrDefault(name))],
+                StringComparer.OrdinalIgnoreCase),
+            Enumerable.Range(0, aliases.Count).ToDictionary(
+                index => aliases[index],
+                index => (IReadOnlyList<decimal?>)[.. closes.Select(day => day[index])],
+                StringComparer.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    /// Fixes the imported dividend histories a request would use into the request itself, as
+    /// cash events, so a study of many runs reads them once and every run sees the same
+    /// payments even if a history is replaced while the study is running. Returns the request
+    /// unchanged when it would use none, and the symbols whose histories were taken.
+    /// </summary>
+    public async Task<(StrategyBuilderBacktestRequest Request, IReadOnlyList<string> StoredSymbols)> FreezeStoredDividendsAsync(
+        StrategyBuilderBacktestRequest request, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (request.Definition is null || !request.UseStoredDividends || dividends is null
+            || request.CorporateActions == StrategyBuilderCorporateActionSource.AdjustedPrices)
+        {
+            return (request, []);
+        }
+
+        var reference = await _references.ResolveAsync(request.Definition, request.To, ct).ConfigureAwait(false);
+        var (_, events, stored) = await WithRecordedDividendsAsync(
+            request.Definition, reference, request.CashEvents ?? [], request.CorporateActions, useStored: true, ct).ConfigureAwait(false);
+        return stored.Count == 0
+            ? (request, [])
+            : (request with { CashEvents = [.. events], UseStoredDividends = false }, stored);
     }
 
     /// <summary>
