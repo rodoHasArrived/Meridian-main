@@ -43,6 +43,8 @@ import { formatCurrency, formatDecimal, formatMoney as formatMoneyValue, formatP
 import { buildExecutionAuditRow, type ExecutionAuditRow, type ExecutionEvidenceTone } from "./trading-screen.execution-audit-rows";
 import { normalizeFundAccountGuid } from "@/lib/fund-account-scope";
 import { readCancelAllPreview, type CancelAllPreview } from "./trading-screen.cancel-preview";
+import { interventionConfirmBlock, loadInterventionPreview, readStrategyInterventionPreview, type InterventionPreviewLoad } from "./trading-screen.intervention-preview";
+import { strategyLifecycleActionResult } from "./trading-screen.lifecycle-receipt";
 import { useBrokerageRecoveryObservation } from "./trading-screen.brokerage-recovery-state";
 import type { ApiRequestOptions, ApprovePromotionRequest, RejectPromotionRequest } from "@/lib/api";
 import { evidenceWorkbenchPath, normalizeLocalWorkstationRoute, WORKSTATION_ROUTE_CATALOG, workflowTargetPath } from "@/lib/workspace";
@@ -72,8 +74,10 @@ import type {
   PromotionRecord,
   ReplayFileRecord,
   ReplayStatus,
+  StrategyInterventionPreview,
   TradingActionResult,
   UpdateExecutionCircuitBreakerRequest,
+  VerifiedOperationOutcome,
   TradingFill,
   TradingOperatorReadiness,
   TradingOrder,
@@ -2764,6 +2768,8 @@ export interface TradingConfirmState {
   acknowledged: boolean;
   cancelAllPreview?: CancelAllPreview | null;
   previewLoading?: boolean;
+  /** What a pause or stop would affect. Advisory: a failed load leaves the command available. */
+  interventionPreview?: InterventionPreviewLoad | null;
 }
 
 export interface TradingConfirmResultPanel {
@@ -2815,8 +2821,9 @@ export interface TradingConfirmServices {
   cancelOrder: (orderId: string) => Promise<TradingActionResult>;
   cancelAllOrders: () => Promise<TradingActionResult>;
   closePosition: (positionKey: string, fundAccountId?: string | null) => Promise<TradingActionResult>;
-  pauseStrategy: (strategyId: string) => Promise<{ success: boolean; reason: string | null }>;
-  stopStrategy: (strategyId: string) => Promise<{ success: boolean; reason: string | null }>;
+  getStrategyInterventionPreview?: (strategyId: string, action: "pause" | "stop") => Promise<StrategyInterventionPreview>;
+  pauseStrategy: (strategyId: string) => Promise<VerifiedOperationOutcome>;
+  stopStrategy: (strategyId: string) => Promise<VerifiedOperationOutcome>;
   updateExecutionCircuitBreaker: (
     request: UpdateExecutionCircuitBreakerRequest
   ) => Promise<ExecutionCircuitBreakerActivationResponse>;
@@ -2832,6 +2839,7 @@ export interface TradingConfirmViewModel extends TradingConfirmDialogState {
 
 const defaultTradingConfirmServices: TradingConfirmServices = {
   getCancelAllPreview: readCancelAllPreview,
+  getStrategyInterventionPreview: readStrategyInterventionPreview,
   cancelOrder: (orderId) => workstationApi.cancelOrder(orderId),
   cancelAllOrders: () => workstationApi.cancelAllOrders(),
   closePosition: (positionKey, fundAccountId) => workstationApi.closePosition(positionKey, fundAccountId),
@@ -2867,6 +2875,15 @@ export function useTradingConfirmViewModel({
         setState((current) => ({ ...current, previewLoading: false, error: failure instanceof Error ? failure.message : "The OMS open-order population could not be verified." }));
       });
     }
+    const readIntervention = services.getStrategyInterventionPreview;
+    if ((action.kind === "pause-strategy" || action.kind === "stop-strategy") && readIntervention) {
+      const command = action.kind === "pause-strategy" ? "pause" : "stop";
+      setState((current) => current.action === action ? { ...current, interventionPreview: { status: "loading" } } : current);
+      void loadInterventionPreview(() => readIntervention(action.strategyId, command)).then((load) => {
+        if (revision !== previewRevisionRef.current) return;
+        setState((current) => current.action === action ? { ...current, interventionPreview: load } : current);
+      });
+    }
   }, [services]);
 
   const closeConfirm = useCallback(() => {
@@ -2887,7 +2904,7 @@ export function useTradingConfirmViewModel({
 
   const executeConfirm = useCallback(async () => {
     const action = state.action;
-    if (!action || !state.acknowledged || state.busy || state.result || executingRef.current || (action.kind === "cancel-all" && (!state.cancelAllPreview || state.previewLoading))) {
+    if (!action || !state.acknowledged || state.busy || state.result || executingRef.current || (action.kind === "cancel-all" && (!state.cancelAllPreview || state.previewLoading)) || interventionConfirmBlock(state.interventionPreview)) {
       return;
     }
 
@@ -2942,7 +2959,7 @@ export function buildTradingConfirmDialogState(state: TradingConfirmState): Trad
   const errorPanel = state.error ? { text: state.error, ariaLabel: `Confirmation action failed: ${state.error}` } : null;
   const confirmDisabledReason = buildTradingConfirmDisabledReason(state, isCompleted);
   const acknowledgementDisabledReason = buildTradingConfirmAcknowledgementDisabledReason(state, isCompleted);
-  const canConfirm = Boolean(state.action) && !state.busy && !isCompleted && state.acknowledged && !(state.action?.kind === "cancel-all" && (!state.cancelAllPreview || state.previewLoading));
+  const canConfirm = Boolean(state.action) && !state.busy && !isCompleted && state.acknowledged && !(state.action?.kind === "cancel-all" && (!state.cancelAllPreview || state.previewLoading)) && !interventionConfirmBlock(state.interventionPreview);
 
   return {
     open: state.action !== null,
@@ -2997,6 +3014,11 @@ function buildTradingConfirmDisabledReason(state: TradingConfirmState, isComplet
 
   if (isCompleted) {
     return "This trading action already has a result.";
+  }
+
+  const interventionBlock = interventionConfirmBlock(state.interventionPreview);
+  if (interventionBlock) {
+    return interventionBlock;
   }
 
   if (!state.acknowledged) {
@@ -3062,17 +3084,9 @@ async function executeTradingConfirmAction(
     return buildCircuitBreakerActionResult(shouldOpen, response);
   }
 
-  const raw = action.kind === "pause-strategy"
-    ? await services.pauseStrategy(action.strategyId)
-    : await services.stopStrategy(action.strategyId);
-  const actionName = action.kind === "pause-strategy" ? "paused" : "stopped";
-
-  return {
-    actionId: `act-${Date.now()}`,
-    status: raw.success ? "Completed" : "Rejected",
-    message: raw.reason ?? (raw.success ? `Strategy ${actionName}.` : `${capitalizeWord(actionName)} rejected.`),
-    occurredAt: new Date().toISOString()
-  };
+  return action.kind === "pause-strategy"
+    ? strategyLifecycleActionResult("pause", await services.pauseStrategy(action.strategyId))
+    : strategyLifecycleActionResult("stop", await services.stopStrategy(action.strategyId));
 }
 
 function tradingConfirmActionLabel(action: TradingConfirmAction): string {
@@ -3096,9 +3110,9 @@ function tradingConfirmActionDescription(action: TradingConfirmAction): string {
     case "close-position":
       return "A market order will be submitted to flatten the full position at the next available price. You will remain responsible for the resulting fill.";
     case "pause-strategy":
-      return "The strategy will stop processing new signals until manually resumed. Open positions and orders remain unchanged.";
+      return "Pausing stops the strategy from acting on new market events until an operator resumes it. What it does and does not do to open orders and positions is listed below when it can be read.";
     case "stop-strategy":
-      return "The strategy will be stopped and its session will be closed. Open positions remain until manually flattened.";
+      return "Stopping ends the strategy's current run. What it does and does not do to open orders and positions is listed below when it can be read.";
     case "open-circuit-breaker":
       return "This halts new order submission across gateways and immediately sweeps every open order for cancellation. Partial fills that already occurred are not reversed, and positions remain until manually flattened.";
     case "close-circuit-breaker":
@@ -3115,9 +3129,9 @@ function tradingConfirmAcknowledgementDescription(action: TradingConfirmAction):
     case "close-position":
       return `Flatten ${action.symbol} with a market order after reviewing fill risk.`;
     case "pause-strategy":
-      return `Pause strategy ${action.strategyId} while leaving existing orders and positions unchanged.`;
+      return `Pause strategy ${action.strategyId} after reviewing what it does to open orders and positions.`;
     case "stop-strategy":
-      return `Stop strategy ${action.strategyId} while leaving open positions for manual handling.`;
+      return `Stop strategy ${action.strategyId} after reviewing what it does to open orders and positions.`;
     case "open-circuit-breaker":
       return "Halt order submission and cancel every open order after reviewing partial-fill risk.";
     case "close-circuit-breaker":
