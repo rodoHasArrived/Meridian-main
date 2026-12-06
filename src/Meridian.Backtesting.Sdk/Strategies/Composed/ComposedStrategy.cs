@@ -83,6 +83,7 @@ public sealed class ComposedStrategy : BacktestStrategyBase, IBacktestOrderTermi
     private readonly StrategyEvaluationContext _context;
     private readonly Dictionary<Guid, WorkingOrder> _orders = [];
     private readonly List<ComposedStrategyObservation> _journal = [];
+    private readonly List<decimal?[]> _dailyCloses = [];
     private readonly List<OpenTrade> _trades = [];
     private readonly InstrumentCoverage[] _coverage;
     private int _daysWithCarriedPrice;
@@ -125,6 +126,15 @@ public sealed class ComposedStrategy : BacktestStrategyBase, IBacktestOrderTermi
 
     /// <summary>One row per trading day: series values and decisions.</summary>
     public IReadOnlyList<ComposedStrategyObservation> Journal => _journal;
+
+    /// <summary>
+    /// Each instrument's close on each journal day, in instrument order and aligned with
+    /// <see cref="Journal"/>; null on a day the instrument printed no bar.
+    /// </summary>
+    public IReadOnlyList<IReadOnlyList<decimal?>> DailyCloses => _dailyCloses;
+
+    /// <summary>Instrument aliases, in the order <see cref="DailyCloses"/> lists them.</summary>
+    public IReadOnlyList<string> InstrumentAliases => [.. _instruments.Select(instrument => instrument.Alias)];
 
     /// <summary>Symbols the definition declares, for <see cref="BacktestRequest.Symbols"/>.</summary>
     public IReadOnlyList<string> Symbols => [.. _instruments.Select(instrument => instrument.Symbol)];
@@ -252,6 +262,10 @@ public sealed class ComposedStrategy : BacktestStrategyBase, IBacktestOrderTermi
         for (var i = 0; i < _compiled.Series.Length; i++)
             values[_compiled.Series[i].Name] = _context.SeriesValues[i];
         _journal.Add(new ComposedStrategyObservation(date, values, events));
+        var closes = new decimal?[_instruments.Length];
+        for (var i = 0; i < closes.Length; i++)
+            closes[i] = _instruments[i].PrintedToday ? _instruments[i].LastBar?.Close : null;
+        _dailyCloses.Add(closes);
         _context.PreviousPortfolioValue = _context.PortfolioValue;
     }
 

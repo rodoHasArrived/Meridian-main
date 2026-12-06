@@ -38,7 +38,9 @@ const VISUALLY_HIDDEN: CSSProperties = {
 };
 
 // Memoized so a stable `accessibleData` reference is not re-rendered on every crosshair move.
-const ChartDataTable = memo(function ChartDataTable({ data, label }: { data: ChartAccessibleData; label: string }) {
+// Exported for charts that do not render through `ChartSvg` (CategoryBars) and need the same
+// visually hidden table beside them.
+export const ChartDataTable = memo(function ChartDataTable({ data, label }: { data: ChartAccessibleData; label: string }) {
   return (
     <table style={VISUALLY_HIDDEN}>
       <caption>{data.caption ?? `${label} data`}</caption>
