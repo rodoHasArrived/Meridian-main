@@ -1396,7 +1396,11 @@ public sealed partial class InMemoryFundStructureServiceTests
         Assert.Contains(snapshots, entry => entry.EventKind == "Coupon" && entry.Amount == 125m);
         Assert.Contains(snapshots, entry => entry.EventKind == "PendingSettlement" && entry.Amount == -4_000m);
         var attributed = view.ProjectedEntries.Where(entry => entry.SecurityId.HasValue).ToList();
-        Assert.Equal(includeFirstIncomeEstimate ? 2 : 0, attributed.Count);
+        Assert.Equal(includeFirstIncomeEstimate ? 52_275m : 52_125m, view.ProjectedClosingCashBalance);
+        var expectedDates = includeFirstIncomeEstimate
+            ? new[] { new DateOnly(2026, 4, 12), new DateOnly(2026, 4, 19) }
+            : Array.Empty<DateOnly>();
+        Assert.Equal(expectedDates, attributed.Select(entry => DateOnly.FromDateTime(entry.EventDate.UtcDateTime)));
         Assert.All(attributed, entry =>
         {
             Assert.Equal(first, entry.SecurityId);
