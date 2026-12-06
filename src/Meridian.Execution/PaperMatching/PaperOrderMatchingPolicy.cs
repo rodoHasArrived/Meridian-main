@@ -32,7 +32,7 @@ public readonly record struct PaperMatchResult(
 
 /// <summary>
 /// Order-type-aware paper matching over observed market data. This is the documented
-/// matching policy (<see cref="MatchingModelVersion"/>) shared by both paper gateways:
+/// matching policy (<see cref="MatchingModelVersion"/>) used by the paper gateway:
 ///
 /// <list type="bullet">
 /// <item><description><b>Market</b> orders fill from observed market data only — buys at the

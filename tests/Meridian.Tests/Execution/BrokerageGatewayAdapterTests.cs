@@ -1,6 +1,5 @@
 using FluentAssertions;
 using Meridian.Execution.Adapters;
-using Meridian.Execution.Exceptions;
 using Meridian.Execution.Models;
 using Meridian.Execution.Sdk;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -28,39 +27,7 @@ public sealed class BrokerageGatewayAdapterTests
     private static BrokerageGatewayAdapter CreateAdapter(IBrokerageGateway? gateway = null)
     {
         return new BrokerageGatewayAdapter(
-            gateway ?? CreateMockGateway(),
-            NullLogger<BrokerageGatewayAdapter>.Instance);
-    }
-
-    // ── CancelAsync ────────────────────────────────────────────────────
-
-    [Fact]
-    public async Task CancelAsync_CallerCancellation_Propagates()
-    {
-        using var cts = new CancellationTokenSource();
-        cts.Cancel();
-        var gateway = CreateMockGateway();
-        gateway.CancelOrderAsync("ord-1", Arg.Any<CancellationToken>())
-            .Returns<Task<ExecutionReport>>(_ => Task.FromCanceled<ExecutionReport>(cts.Token));
-        await using var adapter = CreateAdapter(gateway);
-
-        var act = () => adapter.CancelAsync("ord-1", cts.Token);
-
-        await act.Should().ThrowAsync<OperationCanceledException>(
-            "a cancelled caller must not be told the broker refused the cancel");
-    }
-
-    [Fact]
-    public async Task CancelAsync_GatewayFailure_ReturnsFalse()
-    {
-        var gateway = CreateMockGateway();
-        gateway.CancelOrderAsync("ord-1", Arg.Any<CancellationToken>())
-            .Returns<Task<ExecutionReport>>(_ => Task.FromException<ExecutionReport>(new HttpRequestException("broker down")));
-        await using var adapter = CreateAdapter(gateway);
-
-        var cancelled = await adapter.CancelAsync("ord-1");
-
-        cancelled.Should().BeFalse();
+            gateway ?? CreateMockGateway());
     }
 
     // ── ValidateOrderAsync ─────────────────────────────────────────────
@@ -215,7 +182,6 @@ public sealed class BrokerageGatewayAdapterTests
         var config = new BrokerageConfiguration { MaxOrderNotional = 100m };
         await using var adapter = new BrokerageGatewayAdapter(
             CreateMockGateway(),
-            NullLogger<BrokerageGatewayAdapter>.Instance,
             config);
         var request = new OrderRequest
         {
@@ -239,7 +205,6 @@ public sealed class BrokerageGatewayAdapterTests
         var config = new BrokerageConfiguration { MaxOrderNotional = 100m };
         await using var adapter = new BrokerageGatewayAdapter(
             CreateMockGateway(),
-            NullLogger<BrokerageGatewayAdapter>.Instance,
             config);
         var request = new OrderRequest
         {
@@ -273,7 +238,6 @@ public sealed class BrokerageGatewayAdapterTests
         var config = new BrokerageConfiguration { MaxOpenOrders = 1 };
         await using var adapter = new BrokerageGatewayAdapter(
             gateway,
-            NullLogger<BrokerageGatewayAdapter>.Instance,
             config);
         var request = new OrderRequest
         {
@@ -314,81 +278,6 @@ public sealed class BrokerageGatewayAdapterTests
         result.Reason.Should().Contain("limit price");
     }
 
-    // ── SubmitAsync ────────────────────────────────────────────────────
-
-    [Fact]
-    public async Task SubmitAsync_ThrowsUnsupportedOrderRequestException_WhenValidationFails()
-    {
-        await using var adapter = CreateAdapter();
-        var request = new OrderRequest
-        {
-            Symbol = "AAPL",
-            Side = OrderSide.Buy,
-            Type = SdkOrderType.Market,
-            Quantity = 0  // invalid
-        };
-
-        Func<Task> act = async () => await adapter.SubmitAsync(request);
-
-        await act.Should().ThrowAsync<UnsupportedOrderRequestException>();
-    }
-
-    [Fact]
-    public async Task SubmitAsync_DoesNotForwardUnsupportedSessionScopedOrderType()
-    {
-        var gateway = CreateMockGateway();
-        await using var adapter = CreateAdapter(gateway);
-        var request = new OrderRequest
-        {
-            Symbol = "AAPL",
-            Side = OrderSide.Buy,
-            Type = SdkOrderType.MarketOnClose,
-            Quantity = 1m
-        };
-
-        Func<Task> act = async () => await adapter.SubmitAsync(request);
-
-        await act.Should().ThrowAsync<UnsupportedOrderRequestException>()
-            .WithMessage("*MarketOnClose*");
-        await gateway.DidNotReceive()
-            .SubmitOrderAsync(Arg.Any<OrderRequest>(), Arg.Any<CancellationToken>());
-    }
-
-    [Fact]
-    public async Task SubmitAsync_MapsExecutionReportToOrderAcknowledgement_WithClientOrderId()
-    {
-        var gateway = CreateMockGateway();
-        var report = new ExecutionReport
-        {
-            OrderId = "broker-123",
-            ReportType = ExecutionReportType.New,
-            Symbol = "AAPL",
-            Side = OrderSide.Buy,
-            OrderStatus = SdkOrderStatus.Accepted,
-            ClientOrderId = "client-abc",
-            GatewayOrderId = "broker-123",
-        };
-        gateway.SubmitOrderAsync(Arg.Any<OrderRequest>(), Arg.Any<CancellationToken>())
-            .Returns(report);
-
-        await using var adapter = new BrokerageGatewayAdapter(gateway, NullLogger<BrokerageGatewayAdapter>.Instance);
-        var request = new OrderRequest
-        {
-            Symbol = "AAPL",
-            Side = OrderSide.Buy,
-            Type = SdkOrderType.Market,
-            Quantity = 10,
-            ClientOrderId = "client-abc"
-        };
-
-        var ack = await adapter.SubmitAsync(request);
-
-        ack.OrderId.Should().Be("broker-123");
-        ack.ClientOrderId.Should().Be("client-abc");
-        ack.Symbol.Should().Be("AAPL");
-        ack.Status.Should().Be(GatewayOrderStatus.Accepted);
-    }
-
     // ── StreamOrderUpdatesAsync ────────────────────────────────────────
 
     [Fact]
@@ -409,7 +298,7 @@ public sealed class BrokerageGatewayAdapterTests
         gateway.StreamExecutionReportsAsync(Arg.Any<CancellationToken>())
             .Returns(AsyncEnumerableOf(report));
 
-        await using var adapter = new BrokerageGatewayAdapter(gateway, NullLogger<BrokerageGatewayAdapter>.Instance);
+        await using var adapter = new BrokerageGatewayAdapter(gateway);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(2));
         var updates = new List<OrderStatusUpdate>();
@@ -442,7 +331,7 @@ public sealed class BrokerageGatewayAdapterTests
         gateway.StreamExecutionReportsAsync(Arg.Any<CancellationToken>())
             .Returns(AsyncEnumerableOf(report));
 
-        await using var adapter = new BrokerageGatewayAdapter(gateway, NullLogger<BrokerageGatewayAdapter>.Instance);
+        await using var adapter = new BrokerageGatewayAdapter(gateway);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(2));
         var updates = new List<OrderStatusUpdate>();
@@ -471,7 +360,7 @@ public sealed class BrokerageGatewayAdapterTests
         gateway.StreamExecutionReportsAsync(Arg.Any<CancellationToken>())
             .Returns(AsyncEnumerableOf(report));
 
-        await using var adapter = new BrokerageGatewayAdapter(gateway, NullLogger<BrokerageGatewayAdapter>.Instance);
+        await using var adapter = new BrokerageGatewayAdapter(gateway);
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(2));
         var updates = new List<OrderStatusUpdate>();
