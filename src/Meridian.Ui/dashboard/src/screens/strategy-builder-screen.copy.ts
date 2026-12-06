@@ -43,6 +43,8 @@ export const STUDY_SETTINGS_INVALID = "Fix the backtest settings above first: th
 
 export const STUDY_STALE_TITLE = "These results are from an earlier version of the definition";
 
+export const COMBINATION_STALE_DETAIL = "The definition, the sleeves or their capital have changed since this combination ran. Run it again to see results for what is entered now.";
+
 export const STUDY_STALE_DETAIL = "The definition has changed since this study ran. Run it again to see results for what is in the editor now.";
 
 export const USE_STORED_DIVIDENDS_HINT =

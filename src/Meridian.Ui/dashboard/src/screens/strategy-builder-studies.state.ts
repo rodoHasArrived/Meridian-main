@@ -2,18 +2,34 @@
 // settings already entered and runs as the builder's one request in flight; decisions live in
 // the studies view-model.
 import { useCallback, useMemo, useState } from "react";
-import { runStrategyBuilderCostSensitivity, runStrategyBuilderSweep, runStrategyBuilderWalkForward } from "@/lib/api";
+import {
+  getStrategyBuilderDefinition,
+  runStrategyBuilderCombination,
+  runStrategyBuilderCostSensitivity,
+  runStrategyBuilderPeriods,
+  runStrategyBuilderSweep,
+  runStrategyBuilderWalkForward
+} from "@/lib/api";
 import { isAbortError } from "@/lib/api-errors";
 import type {
   StrategyBuilderBacktestRequest,
+  StrategyBuilderCombinationResponse,
   StrategyBuilderCostSensitivityResponse,
   StrategyBuilderObjective,
+  StrategyBuilderPeriodLength,
+  StrategyBuilderPeriodResponse,
   StrategyBuilderSweepResponse,
   StrategyBuilderWalkForwardResponse
 } from "@/types";
 import { STUDY_SETTINGS_INVALID } from "@/screens/strategy-builder-screen.copy";
 import type { StrategyBuilderState } from "@/screens/strategy-builder-screen.state";
 import { describeBuilderError } from "@/screens/strategy-builder-screen.view-model";
+import {
+  buildCombinationRequest,
+  MAX_SLEEVES,
+  planCombination,
+  type SleeveDraft
+} from "@/screens/strategy-builder-portfolio-studies.view-model";
 import {
   createParameterRangeDraft,
   createWalkForwardForm,
@@ -29,7 +45,7 @@ import {
   type WalkForwardForm
 } from "@/screens/strategy-builder-studies.view-model";
 
-export type StudyKind = "sweep" | "walkForward" | "costSensitivity";
+export type StudyKind = "sweep" | "walkForward" | "costSensitivity" | "periods" | "combination";
 
 interface StudyOutcome<T> {
   /** Fingerprint of the definition the study ran on. */
@@ -57,10 +73,10 @@ function viewSlot<T>(
   };
 }
 
-type BuilderSeam = Pick<StrategyBuilderState, "definition" | "fingerprint" | "backtestForm" | "busy" | "summary" | "checkedBacktestRequest" | "runStudy">;
+type BuilderSeam = Pick<StrategyBuilderState, "definition" | "fingerprint" | "backtestForm" | "busy" | "summary" | "checkedBacktestRequest" | "runStudy" | "saved">;
 
 export function useStrategyBuilderStudies(builder: BuilderSeam) {
-  const { definition, fingerprint, backtestForm, busy, summary, checkedBacktestRequest, runStudy } = builder;
+  const { definition, fingerprint, backtestForm, busy, summary, checkedBacktestRequest, runStudy, saved } = builder;
 
   const [rangeDrafts, setRangeDrafts] = useState<ParameterRangeDrafts>({});
   const [sweepObjective, setSweepObjective] = useState<StrategyBuilderObjective>(DEFAULT_OBJECTIVE);
@@ -69,11 +85,18 @@ export function useStrategyBuilderStudies(builder: BuilderSeam) {
   const [walkForwardForm, setWalkForwardForm] = useState<WalkForwardForm>(createWalkForwardForm);
   const [walkForwardObjective, setWalkForwardObjective] = useState<StrategyBuilderObjective>(DEFAULT_OBJECTIVE);
   const [slippageLevels, setSlippageLevels] = useState(DEFAULT_SLIPPAGE_LEVELS);
+  const [periodLength, setPeriodLength] = useState<StrategyBuilderPeriodLength>("Year");
+  /** Capital for the editor's definition in a combination, as typed; blank means the backtest's starting cash. */
+  const [ownCapitalText, setOwnCapitalText] = useState<string | null>(null);
+  const [sleeveDrafts, setSleeveDrafts] = useState<SleeveDraft[]>([]);
+  const [nextSleeveKey, setNextSleeveKey] = useState(1);
 
   const [active, setActive] = useState<StudyKind | null>(null);
   const [sweep, setSweep] = useState<StudySlot<StrategyBuilderSweepResponse>>(EMPTY_SLOT);
   const [walkForward, setWalkForward] = useState<StudySlot<StrategyBuilderWalkForwardResponse>>(EMPTY_SLOT);
   const [costSensitivity, setCostSensitivity] = useState<StudySlot<StrategyBuilderCostSensitivityResponse>>(EMPTY_SLOT);
+  const [periods, setPeriods] = useState<StudySlot<StrategyBuilderPeriodResponse>>(EMPTY_SLOT);
+  const [combination, setCombination] = useState<StudySlot<StrategyBuilderCombinationResponse>>(EMPTY_SLOT);
 
   const parameterPlan = useMemo(() => planParameterRanges(definition, rangeDrafts), [definition, rangeDrafts]);
   const priorTrials = useMemo(() => parsePriorTrials(priorTrialsText), [priorTrialsText]);
@@ -83,6 +106,29 @@ export function useStrategyBuilderStudies(builder: BuilderSeam) {
     [backtestForm.from, backtestForm.to, parameterPlan, walkForwardForm]
   );
   const slippagePlan = useMemo(() => parseSlippageLevels(slippageLevels), [slippageLevels]);
+  const ownCapital = ownCapitalText ?? backtestForm.initialCash;
+  const combinationPlan = useMemo(
+    () => planCombination(definition, ownCapital, sleeveDrafts, saved),
+    [definition, ownCapital, saved, sleeveDrafts]
+  );
+
+  /** The sleeves and their capital: a combination is stale once any of them changes. */
+  const combinationInputs = useMemo(() => JSON.stringify(combinationPlan.sleeves), [combinationPlan.sleeves]);
+
+  const addSleeve = useCallback(() => {
+    setSleeveDrafts((current) => (current.length + 1 >= MAX_SLEEVES
+      ? current
+      : [...current, { key: nextSleeveKey, definitionId: "", capital: ownCapital }]));
+    setNextSleeveKey((key) => key + 1);
+  }, [nextSleeveKey, ownCapital]);
+
+  const updateSleeve = useCallback((key: number, patch: Partial<Omit<SleeveDraft, "key">>) => {
+    setSleeveDrafts((current) => current.map((draft) => (draft.key === key ? { ...draft, ...patch } : draft)));
+  }, []);
+
+  const removeSleeve = useCallback((key: number) => {
+    setSleeveDrafts((current) => current.filter((draft) => draft.key !== key));
+  }, []);
 
   const updateRangeDraft = useCallback((name: string, patch: Partial<ParameterRangeDraft>) => {
     setRangeDrafts((current) => ({ ...current, [name]: { ...(current[name] ?? createParameterRangeDraft()), ...patch } }));
@@ -103,14 +149,16 @@ export function useStrategyBuilderStudies(builder: BuilderSeam) {
     kind: StudyKind,
     setSlot: (slot: StudySlot<T>) => void,
     send: (backtest: StrategyBuilderBacktestRequest, signal: AbortSignal | undefined) => Promise<T>,
-    fallback: string
+    fallback: string,
+    /** What else the result depends on besides the definition, so a change to it marks the result stale. */
+    inputs = ""
   ) => {
     const backtest = checkedBacktestRequest();
     if (!backtest) {
       setSlot({ outcome: null, error: STUDY_SETTINGS_INVALID });
       return;
     }
-    const submitted = fingerprint;
+    const submitted = fingerprint + inputs;
     setActive(kind);
     void runStudy(async (signal) => {
       setSlot(EMPTY_SLOT);
@@ -163,6 +211,36 @@ export function useStrategyBuilderStudies(builder: BuilderSeam) {
     );
   }, [sharedBlocker, slippagePlan.error, slippagePlan.levels, start]);
 
+  const runPeriods = useCallback(() => {
+    if (sharedBlocker) return;
+    start(
+      "periods",
+      setPeriods,
+      (backtest, signal) => runStrategyBuilderPeriods({ backtest, period: periodLength }, { signal }),
+      "The period study could not be run."
+    );
+  }, [periodLength, sharedBlocker, start]);
+
+  const runCombination = useCallback(() => {
+    if (sharedBlocker || combinationPlan.blocker) return;
+    start(
+      "combination",
+      setCombination,
+      async (backtest, signal) => {
+        // The saved definitions are read when the study runs, so it combines what is stored now.
+        const definitions = new Map<string, Awaited<ReturnType<typeof getStrategyBuilderDefinition>>["definition"]>();
+        for (const sleeve of combinationPlan.sleeves) {
+          if (sleeve.definitionId === null || definitions.has(sleeve.definitionId)) continue;
+          const stored = await getStrategyBuilderDefinition(sleeve.definitionId, { signal });
+          if (stored?.definition) definitions.set(sleeve.definitionId, stored.definition);
+        }
+        return runStrategyBuilderCombination(buildCombinationRequest(backtest, combinationPlan, definitions), { signal });
+      },
+      "The combination could not be run.",
+      combinationInputs
+    );
+  }, [combinationInputs, combinationPlan, sharedBlocker, start]);
+
   return {
     parameterNames: Object.keys(definition.parameters),
     parameterDefaults: definition.parameters,
@@ -177,7 +255,13 @@ export function useStrategyBuilderStudies(builder: BuilderSeam) {
     sweep: viewSlot(sweep, fingerprint),
     walkForward: viewSlot(walkForward, fingerprint),
     costSensitivity: viewSlot(costSensitivity, fingerprint),
-    runSweep, runWalkForward, runCostSensitivity
+    periodLength, setPeriodLength,
+    periods: viewSlot(periods, fingerprint),
+    savedDefinitions: saved,
+    ownCapital, setOwnCapital: setOwnCapitalText,
+    sleeveDrafts, addSleeve, updateSleeve, removeSleeve, combinationPlan,
+    combination: viewSlot(combination, fingerprint + combinationInputs),
+    runSweep, runWalkForward, runCostSensitivity, runPeriods, runCombination
   };
 }
 
