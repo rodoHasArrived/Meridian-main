@@ -70,14 +70,15 @@ store, which registers `ISecurityTermsValidTimeReader`; other hosts keep "latest
 
 1. **Cash-flow generation.** `SecurityMasterCashFlowService.GetProjectionAsOfAsync` composes a calculated
    schedule from the security's valid-time periods.
-   - Each row takes the terms valid at its accrual start: the accrual start, else the unadjusted start,
-     else the payment date. A change in the middle of a period applies from the next period.
+   - Each row uses the terms effective on its declared accrual start or retained interest measurement start.
+     If neither is available, use the unadjusted start, falling back to the payment date. A change in the middle of a period applies from the next period.
    - Rows before the first valid-from use the first period's terms.
    - Consecutive periods with equal economics merge, so an identifier-only amendment changes nothing.
    - A composed projection lists its `TermsPeriods`. A single economic period returns exactly the
      previous projection.
-   - Fail closed: if one period's terms are blocked, or the leg set differs between periods, the projection
-     is blocked with `ValidTimeCompositionUnsupported` rather than mixing terms silently.
+   - An unprojectable period retains its dated refusal reason. Composition requires unique leg IDs and
+     matching directions, rate kinds and rate sources across periods. An incompatible leg returns
+     `ValidTimeCompositionUnsupported`. Both refusals clear the aggregate, leg and factor schedules.
    - The receipt-capturing context path (`CaptureProjectionAsync` / `ReplayProjectionAsync`) is unchanged,
      because a receipt pins the terms it was computed from.
 2. **Accrual.** `SecurityMasterAccountingEventSourceAdapter` reads the terms valid at the end of the
