@@ -1212,7 +1212,8 @@ export type OperatorWorkItemKind =
   | "ProviderTrustGate"
   | "ExecutionControl"
   | "LedgerPeriodClose"
-  | "BrokerExecutionReconciliation";
+  | "BrokerExecutionReconciliation"
+  | "RunEvidenceGap";
 
 export type OperatorWorkItemTone = "Info" | "Success" | "Warning" | "Critical";
 export type TradingAcceptanceGateStatus = "Ready" | "ReviewRequired" | "Blocked" | "Unknown";

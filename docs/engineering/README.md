@@ -45,6 +45,7 @@ Use the source-module registry and source README workflow before changing code:
 - [Module map](../architecture/module-map.md) *(maintained boundary reference; module ownership is registered in `source/data/source-modules.yml`)*
 - [Project structure](../architecture/project-structure.md) *(maintained repository overview)*
 - [Execution workflows](execution-workflows.md) *(preview, operational journal, alerts, controlled strategy comparison and opt-in paper probe)*
+- [Investment strategy lifecycle assessment](strategy-lifecycle-assessment.md) (run evidence, authority boundaries and transition gaps)
 - [Live trading engine](live-trading-engine.md) *(promotion → execution loop: feed tap, strategy sessions, OMS routing)*
 - [ETL execution ownership](etl-execution-ownership.md) *(single-run admission, guarded publication, takeover, and commit ordering)*
 

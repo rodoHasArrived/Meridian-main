@@ -124,6 +124,15 @@ public sealed partial class WorkstationEndpointsTests
         var localReviewPacket = await client.GetAsync($"/api/workstation/runs/{local.RunId}/review-packet");
         localReviewPacket.StatusCode.Should().Be(HttpStatusCode.OK);
 
+        var unrelatedAccount = Guid.Parse("7b192f0b-4eb4-407b-9263-d674bfbb7b10");
+        using var restricted = await client.GetAsync($"/api/workstation/runs/{local.RunId}/review-packet?fundAccountId={unrelatedAccount}");
+        restricted.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await restricted.Content.ReadAsStringAsync()).Should().NotContain(unrelatedAccount.ToString());
+
+        var inbox = await client.GetFromJsonAsync<OperatorInboxDto>("/api/workstation/operator/inbox", ServerJsonOptions);
+        inbox!.Items.Should().Contain(item => item.RunId == local.RunId);
+        inbox.Items.Should().NotContain(item => item.RunId == foreign.RunId);
+
         var compare = await client.PostAsJsonAsync(
             "/api/workstation/runs/compare",
             new RunComparisonRequest([local.RunId, foreign.RunId]),
