@@ -2,7 +2,13 @@ using Meridian.Contracts.Workstation;
 using Meridian.Execution.Sdk;
 using Meridian.FinancialOperations.Reconciliation.Connectors;
 
-namespace Meridian.Ui.Shared.Services;
+namespace Meridian.FinancialOperations.Reconciliation.Financing;
+
+/// <summary>
+/// Who retained financing evidence belongs to: the fund account its statement was imported for
+/// (null when the evidence predates that record) and the snapshot's provider and external account.
+/// </summary>
+public sealed record FinancingEvidenceOwner(string? FundAccountId, string ProviderId, string AccountId);
 
 /// <summary>
 /// Reads provider-reported financing charges and credits (margin interest, stock borrow fees,
@@ -29,14 +35,14 @@ public sealed class FinancingCostReadService(StatementCanonicalEvidenceReader ev
     /// <param name="fromDate">First event date to include (UTC date of the event), inclusive.</param>
     /// <param name="toDate">Last event date to include, inclusive.</param>
     /// <param name="isAccountVisible">
-    /// Restricts the read to accounts the caller may see, exactly as
-    /// <see cref="MarginControlCenterReadService.GetAsync"/> does. <c>null</c> shows every retained
-    /// account and is for trusted in-process callers only.
+    /// Restricts the read to accounts the caller may see. It receives the fund account the evidence
+    /// was imported for with the snapshot's provider and external account id. <c>null</c> shows
+    /// every retained account and is for trusted in-process callers only.
     /// </param>
     public async Task<FinancingCostCenterDto> GetAsync(
         DateOnly? fromDate = null,
         DateOnly? toDate = null,
-        Func<MarginEvidenceOwner, bool>? isAccountVisible = null,
+        Func<FinancingEvidenceOwner, bool>? isAccountVisible = null,
         CancellationToken ct = default)
     {
         if (fromDate.HasValue && toDate.HasValue && fromDate.Value > toDate.Value)
@@ -61,7 +67,7 @@ public sealed class FinancingCostReadService(StatementCanonicalEvidenceReader ev
                 if (string.IsNullOrWhiteSpace(snapshot.ProviderId) || string.IsNullOrWhiteSpace(snapshot.AccountId))
                     continue;
                 if (isAccountVisible is not null &&
-                    !isAccountVisible(new MarginEvidenceOwner(artifact.FundAccountId, snapshot.ProviderId, snapshot.AccountId)))
+                    !isAccountVisible(new FinancingEvidenceOwner(artifact.FundAccountId, snapshot.ProviderId, snapshot.AccountId)))
                 {
                     continue;
                 }

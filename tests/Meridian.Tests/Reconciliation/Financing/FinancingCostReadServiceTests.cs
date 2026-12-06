@@ -3,11 +3,12 @@ using System.Text.Json.Serialization;
 using FluentAssertions;
 using Meridian.Execution.Sdk;
 using Meridian.FinancialOperations.Reconciliation.Connectors;
+using Meridian.FinancialOperations.Reconciliation.Financing;
 using Meridian.Ui.Shared.Endpoints;
 using Meridian.Ui.Shared.Services;
 using Xunit;
 
-namespace Meridian.Tests.Ui;
+namespace Meridian.Tests.Reconciliation.Financing;
 
 /// <summary>
 /// Scenarios for the cross-account financing cost read. Expected amounts are written out by hand
@@ -223,7 +224,8 @@ public sealed class FinancingCostReadServiceTests : IDisposable
         };
 
         var center = await CreateService().GetAsync(
-            isAccountVisible: owner => WorkstationEndpoints.IsMarginEvidenceVisible(tenantAOwns, owner));
+            isAccountVisible: owner => WorkstationEndpoints.IsMarginEvidenceVisible(
+                tenantAOwns, new MarginEvidenceOwner(owner.FundAccountId, owner.ProviderId, owner.AccountId)));
 
         center.Accounts.Select(account => account.AccountId).Should().BeEquivalentTo(["A1", "U1"]);
         center.CurrencyTotals.Single().ChargedNet.Should().Be(-660.00m);

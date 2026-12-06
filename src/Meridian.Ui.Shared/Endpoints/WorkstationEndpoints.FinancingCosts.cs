@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using Meridian.Contracts.Api;
 using Meridian.Contracts.Workstation;
+using Meridian.FinancialOperations.Reconciliation.Financing;
 using Meridian.Identity.Auth;
 using Meridian.Ui.Shared.Services;
 using Microsoft.AspNetCore.Builder;
@@ -41,7 +42,9 @@ public static partial class WorkstationEndpoints
             var result = await financingCosts.GetAsync(
                 fromDate,
                 toDate,
-                owner => IsMarginEvidenceVisible(visibleAccounts, owner),
+                owner => IsMarginEvidenceVisible(
+                    visibleAccounts,
+                    new MarginEvidenceOwner(owner.FundAccountId, owner.ProviderId, owner.AccountId)),
                 context.RequestAborted).ConfigureAwait(false);
             return Results.Json(result, jsonOptions);
         })
