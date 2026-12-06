@@ -114,6 +114,8 @@ describe("FinancingCostPanel", () => {
     expect(u2).not.toHaveTextContent("$0.00");
 
     const borrow = screen.getByRole("table", { name: "Borrow positions and provider-reported borrow cost" });
+    // A positions table names where its rows come from.
+    expect(borrow.closest("[data-position-source]")).toHaveTextContent("Source: each account's most recently retained broker statement.");
     const amc = within(borrow).getAllByRole("row").find((row) => row.textContent?.includes("AMC"));
     expect(amc).toHaveTextContent("Not reported");
     const gme = within(borrow).getAllByRole("row").find((row) => row.textContent?.includes("GME"));

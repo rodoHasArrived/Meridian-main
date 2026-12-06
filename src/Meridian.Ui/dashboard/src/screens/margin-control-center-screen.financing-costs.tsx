@@ -195,7 +195,10 @@ export function FinancingCostPanel() {
             ) : null}
 
             {borrowRows.length > 0 ? (
-              <div className="overflow-x-auto">
+              <div className="overflow-x-auto" data-position-source="retained-statement">
+                <p className="mb-2 text-xs text-muted-foreground">
+                  Source: each account&apos;s most recently retained broker statement.
+                </p>
                 <TableWorkbench<BorrowRow>
                   workbenchId="financing-cost-borrow-positions"
                   sourceKey={JSON.stringify(borrowRows.map(item => [item.account.providerId, item.account.accountId, item.position.symbol]))}
