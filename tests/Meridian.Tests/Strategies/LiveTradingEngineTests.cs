@@ -81,6 +81,7 @@ public sealed partial class LiveTradingEngineTests
             // that an approved live promotion targets.
             await using var oms = new OrderManagementSystem(gateway, NullLogger<OrderManagementSystem>.Instance,
                 brokerageConfiguration: brokerage, liveOrderReadinessGate: gate, auditTrail: auditTrail,
+                accountPermissions: new Meridian.Tests.TestHelpers.LiveRunOrderAuthority(accountId),
                 strategyRunAuthority: await LivePromotionAuthorityAsync(repository, run.RunId));
             await oms.StartAsync();
             await using var engine = CreateEngine(repository, hub, cache, oms,

@@ -294,6 +294,7 @@ public sealed class LiveBrokeragePortfolioSyncServiceTests
         await fixture.Service.SynchronizeAsync(fixture.AccountId, "broker-a");
         fixture.Clock.Now += TimeSpan.FromSeconds(31);
         fixture.Service.GetStatus(fixture.AccountId).IsFresh.Should().BeFalse();
+        fixture.Service.GetPermissions(fixture.AccountId, "AAPL")!.IsFresh.Should().BeFalse();
         (await fixture.Service.SynchronizeAsync(fixture.AccountId, "broker-a")).IsReady.Should().BeFalse();
         fixture.Current = fixture.Snapshot() with { RetrievedAt = fixture.Clock.Now.AddMinutes(1) };
         (await fixture.Service.SynchronizeAsync(fixture.AccountId, "broker-a")).IsReady.Should().BeFalse();
@@ -327,6 +328,28 @@ public sealed class LiveBrokeragePortfolioSyncServiceTests
             result.Snapshot.Should().NotBeNull();
         result.BlockingReasons.Should().NotBeEmpty();
         _ = fixture.Gateway.DidNotReceive().SubmitOrderAsync(Arg.Any<OrderRequest>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public void PermissionOverrideRequiresTheGrantedAccountsCurrentExternalBinding()
+    {
+        var fixture = new Fixture();
+        var session = (IBrokerageConnectionState)fixture.Gateway;
+        session.VerifiedDispatchAccountId.Returns("broker-a");
+        fixture.Service.GetOverrideScope(fixture.AccountId, fixture.Gateway).Should().BeNull();
+
+        fixture.Service.InvalidateAccountBinding(fixture.AccountId, "alpaca", "broker-a");
+        fixture.Service.InvalidateAccountBinding(fixture.AccountId, "alpaca", "broker-a", committed: false);
+        fixture.Service.GetOverrideScope(fixture.AccountId, fixture.Gateway).Should().BeNull();
+        fixture.Service.InvalidateAccountBinding(fixture.AccountId, "alpaca", "broker-a");
+        var scope = fixture.Service.GetOverrideScope(fixture.AccountId, fixture.Gateway);
+        scope.Should().NotBeNull();
+        fixture.Service.GetOverrideScope(Guid.NewGuid(), fixture.Gateway).Should().BeNull();
+
+        fixture.Service.InvalidateAccountBinding(fixture.AccountId, "alpaca", "broker-b");
+        fixture.Service.GetOverrideScope(fixture.AccountId, fixture.Gateway).Should().BeNull();
+        fixture.Service.InvalidateAccountBinding(fixture.AccountId, "alpaca", "broker-a");
+        fixture.Service.GetOverrideScope(fixture.AccountId, fixture.Gateway).Should().NotBe(scope);
     }
 
     [Fact]
@@ -540,7 +563,7 @@ public sealed class LiveBrokeragePortfolioSyncServiceTests
             new(cash, cash + quantity * 100m, 800m, "USD"),
             [new("AAPL", quantity, 100m, 100m, quantity * 100m, 0m, "us_equity", Currency: "USD")], Clock.Now,
             new("alpaca", "broker-a", Clock.Now, "USD", "active", BrokerageMarginRegime.RegulationT,
-                cash, cash + quantity * 100m, 800m), IsComplete: true);
+                cash, cash + quantity * 100m, 800m, TradingBlocked: false), IsComplete: true);
 
         public OrderState Order() => new()
         {

@@ -114,7 +114,16 @@ public sealed class RiskEscalationQueueService : IRiskEscalationQueue, IAsyncDis
         string? actor = null,
         string? runId = null,
         string? correlationId = null,
-        IReadOnlyList<RiskEscalationEntry>? consumedApprovals = null)
+        IReadOnlyList<RiskEscalationEntry>? consumedApprovals = null) =>
+        ParkCore(request, reason, ruleName, actor, runId, correlationId, consumedApprovals, null);
+
+    internal RiskEscalationEntry ParkPermissionException(OrderRequest request, string reason, string actor,
+        string? runId, string? correlationId, AccountPermissionOverrideScope scope) =>
+        ParkCore(request, reason, "Account permissions", actor, runId, correlationId, null, scope);
+
+    private RiskEscalationEntry ParkCore(OrderRequest request, string reason, string? ruleName, string? actor,
+        string? runId, string? correlationId, IReadOnlyList<RiskEscalationEntry>? consumedApprovals,
+        AccountPermissionOverrideScope? permissionOverride)
     {
         ArgumentNullException.ThrowIfNull(request);
 
@@ -140,6 +149,7 @@ public sealed class RiskEscalationQueueService : IRiskEscalationQueue, IAsyncDis
             Request: frozen,
             Reason: string.IsNullOrWhiteSpace(reason) ? "Escalated for governed approval." : reason,
             RuleName: ruleName,
+            PermissionOverride: permissionOverride,
             Actor: submitter,
             RunId: runId,
             CorrelationId: correlationId,
@@ -439,12 +449,61 @@ public sealed class RiskEscalationQueueService : IRiskEscalationQueue, IAsyncDis
     public static string JoinTokens(IEnumerable<string> escalationIds) =>
         RiskEscalationMetadata.JoinTokens(escalationIds);
 
-    private RiskEscalationEntry? TryConsumeSingleApproval(OrderRequest request, string escalationId)
+    internal bool CarriesPermissionApproval(OrderRequest request)
+    {
+        lock (_resolveLock)
+            return ReadLinkedApprovalIds(request).Any(id => _entries.GetValueOrDefault(id)?.PermissionOverride is not null);
+    }
+
+    // Capture the operator's claim before risk validation consumes any linked risk approvals.
+    internal RiskEscalationEntry? GetClaimedRelease(OrderRequest request, OrderSubmissionAuthority authority)
+    {
+        if (authority.Origin != OrderCommandOrigin.EscalationRelease || authority.ReleasedFrom is null)
+            return null;
+
+        lock (_resolveLock)
+            return ReadLinkedApprovalIds(request).Select(id => _entries.GetValueOrDefault(id)).FirstOrDefault(entry =>
+                entry is { ReleaseInFlight: true, Status: RiskEscalationStatus.Approved } &&
+                entry.Authority == authority.ReleasedFrom.ToRecord() && FingerprintMatches(entry.Request, request));
+    }
+
+    internal RiskEscalationEntry? ConsumePermissionException(OrderRequest request, RiskEscalationEntry? claim,
+        string? consumedRiskApprovals, AccountPermissionOverrideScope scope, string? currentReason)
+    {
+        if (claim is null)
+            return null;
+
+        lock (_resolveLock)
+        {
+            var current = _entries.GetValueOrDefault(claim.EscalationId);
+            if (current is null)
+                return null;
+
+            // A later rule may have parked the same request during a prior release attempt.
+            // Its own approved, claimed release may carry the original permission token.
+            var allowedIds = current.PermissionOverride is not null && current.ReleaseInFlight
+                ? new[] { current.EscalationId }
+                : current.Status == RiskEscalationStatus.Released && SplitTokens(consumedRiskApprovals).Contains(current.EscalationId)
+                    ? ReadLinkedApprovalIds(current.Request) : [];
+            foreach (var id in ReadLinkedApprovalIds(request).Intersect(allowedIds))
+            {
+                if (_entries.GetValueOrDefault(id) is { } entry && entry.PermissionOverride == scope &&
+                    entry.Request.SecurityId == request.SecurityId && entry.Request.SessionIntent == request.SessionIntent &&
+                    (currentReason is null || string.Equals(currentReason, entry.Reason, StringComparison.Ordinal)) &&
+                    TryConsumeSingleApproval(request, id, scope) is { } released)
+                    return released;
+            }
+        }
+        return null;
+    }
+
+    private RiskEscalationEntry? TryConsumeSingleApproval(OrderRequest request, string escalationId,
+        AccountPermissionOverrideScope? scope = null)
     {
         lock (_resolveLock)
         {
             if (!_entries.TryGetValue(escalationId, out var entry) ||
-                entry.Status != RiskEscalationStatus.Approved)
+                entry.Status != RiskEscalationStatus.Approved || entry.PermissionOverride != scope)
             {
                 return null;
             }

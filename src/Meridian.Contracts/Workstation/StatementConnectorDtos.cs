@@ -128,10 +128,10 @@ public sealed record StatementAccountSnapshotPreviewDto(
     decimal? ExcessLiquidity = null,
     decimal? MarginLoan = null,
     decimal? Multiplier = null,
-    bool TradingBlocked = default,
+    bool? TradingBlocked = default,
     bool TransfersBlocked = default,
     bool AccountBlocked = default,
-    bool ShortingEnabled = default,
+    bool? ShortingEnabled = default,
     int? OptionsApprovedLevel = null,
     int? OptionsTradingLevel = null,
     IReadOnlyList<string> Restrictions = default!);

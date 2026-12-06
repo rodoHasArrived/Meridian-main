@@ -13,7 +13,7 @@ namespace Meridian.Tests.TestHelpers;
 /// The run id is read from the order's <c>runId</c> metadata, exactly as the untyped path read
 /// it, so a test's readiness fakes see the same run as before.
 /// </remarks>
-public sealed class LiveRunOrderAuthority
+public sealed class LiveRunOrderAuthority : IOrderAccountPermissionSource
 {
     public const string RuntimeActor = "live-test-runtime";
     public const string DefaultRunId = "live-test-run";
@@ -22,6 +22,10 @@ public sealed class LiveRunOrderAuthority
     public static readonly Guid DefaultAccountId = Guid.Parse("7a1c0b5e-3c2d-4e8f-9a6b-1d2e3f405162");
 
     public static LiveRunOrderAuthority Default { get; } = new(DefaultAccountId);
+
+    public OrderAccountPermissions? GetPermissions(Guid fundAccountId, string symbol, string? excludingOrderId = null) =>
+        fundAccountId == FundAccountId || _source.HasAccount(fundAccountId)
+            ? new(DateTimeOffset.UtcNow, true, false, true, 2, 0m) : null;
 
     private readonly PromotedRunSource _source;
 
@@ -60,6 +64,8 @@ public sealed class LiveRunOrderAuthority
     private sealed class PromotedRunSource(Guid defaultAccountId) : IStrategyRunAuthoritySource
     {
         private readonly System.Collections.Concurrent.ConcurrentDictionary<string, Guid> _accounts = new(StringComparer.Ordinal);
+
+        public bool HasAccount(Guid account) => _accounts.Values.Contains(account);
 
         public void Bind(string runId, Guid fundAccountId) => _accounts[runId] = fundAccountId;
 

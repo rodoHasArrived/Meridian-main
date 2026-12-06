@@ -89,10 +89,10 @@ export interface StatementAccountSnapshotPreview {
   excessLiquidity: number | null;
   marginLoan: number | null;
   multiplier: number | null;
-  tradingBlocked: boolean;
+  tradingBlocked: boolean | null;
   transfersBlocked: boolean;
   accountBlocked: boolean;
-  shortingEnabled: boolean;
+  shortingEnabled: boolean | null;
   optionsApprovedLevel: number | null;
   optionsTradingLevel: number | null;
   restrictions: string[];

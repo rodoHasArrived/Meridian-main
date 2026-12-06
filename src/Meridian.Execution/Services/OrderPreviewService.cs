@@ -25,7 +25,8 @@ public sealed class OrderPreviewService : IOrderPreviewService
         BrokerageConfiguration? configuration = null, ISecurityMasterGate? securityMaster = null,
         ExecutionOperatorControlService? controls = null, IPortfolioState? portfolio = null,
         IOrderSessionPolicy? sessions = null, TimeProvider? clock = null,
-        IOrderInstrumentCoverageSource? coverage = null, ILiveOrderReadinessGate? liveReadiness = null)
+        IOrderInstrumentCoverageSource? coverage = null, ILiveOrderReadinessGate? liveReadiness = null,
+        IOrderAccountPermissionSource? accountPermissions = null)
     {
         _gateway = gateway;
         _orders = orders;
@@ -35,7 +36,7 @@ public sealed class OrderPreviewService : IOrderPreviewService
         _coverage = coverage;
         _admission = new OrderAdmissionPolicy(gateway, logger, configuration, securityMaster, controls,
             liveReadinessGate: liveReadiness, portfolioState: portfolio, sessionPolicy: sessions,
-            marketReferences: prices, instrumentCoverage: coverage, clock: _clock);
+            marketReferences: prices, instrumentCoverage: coverage, clock: _clock, accountPermissions: accountPermissions);
     }
 
     public async Task<OrderPreviewResult> PreviewAsync(OrderRequest request, CancellationToken ct = default)
@@ -51,6 +52,13 @@ public sealed class OrderPreviewService : IOrderPreviewService
             checks.Add(new(refusal.ReasonCode ?? "ADMISSION_REJECTED", "blocked", refusal.Reason ?? "Admission refused."));
         else
             checks.Add(new("ADMISSION_CHECKED", "passed", "Structural, sizing, session and execution controls checked."));
+
+        var permission = decision.Refusal is { Source: not "account permissions" }
+            ? _admission.CheckAccountPermissions(prepared, observationOnly: true) : default;
+        if (permission.Refusal is { } denied)
+            checks.Add(new(denied.ReasonCode!, "blocked", denied.Reason!));
+        if ((decision.PermissionWarning ?? permission.Warning) is { } warning)
+            checks.Add(new("ACCOUNT_PERMISSION_UNKNOWN", "warning", warning));
 
         if (request.ClientOrderId is { } id && (_orders is OrderManagementSystem oms
             ? oms.IsClientOrderIdUnavailable(id) : _orders.GetOrder(id) is not null))

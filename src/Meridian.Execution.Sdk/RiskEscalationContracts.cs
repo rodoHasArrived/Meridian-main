@@ -44,7 +44,11 @@ public sealed record RiskEscalationEntry(
     // The typed authority the order was submitted under, attached by the OMS after it parks.
     // Null for orders submitted through the untyped path and for entries parked before typed
     // authority existed; their release stays on the untyped path.
-    OrderSubmissionAuthorityRecord? Authority = null);
+    OrderSubmissionAuthorityRecord? Authority = null,
+    AccountPermissionOverrideScope? PermissionOverride = null);
+
+/// <summary>Verified broker session and the specific permission evidence an operator reviewed.</summary>
+public sealed record AccountPermissionOverrideScope(string Broker, string ExternalAccountId, string ConnectionScope, long ConnectionGeneration, long BindingGeneration, Guid HostEpoch);
 
 /// <summary>Persisted snapshot of the governed-approval queue.</summary>
 public sealed record RiskEscalationSnapshot(IReadOnlyList<RiskEscalationEntry> Entries);
