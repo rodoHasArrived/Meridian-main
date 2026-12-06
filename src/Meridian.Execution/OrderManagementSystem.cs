@@ -492,6 +492,7 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
                 ContractMultiplier = orderMultiplier,
                 SecurityId = safeRequest.SecurityId,
                 OptionContract = safeRequest.OptionContract,
+                PositionIntent = PositionIntentMetadata.Resolve(safeRequest),
                 // Snapshot the legs. An in-process caller can hand in a mutable list and
                 // clear or edit it after submission returns, while the broker keeps working
                 // the combination it received — the working-order reserve would then value

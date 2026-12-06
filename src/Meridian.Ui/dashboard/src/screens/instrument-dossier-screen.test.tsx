@@ -23,8 +23,8 @@ const brokeragePosition: BrokerageHouseholdPosition = {
   security: { securityId: id, displayName: "Apple", assetClass: "Equity", currency: "USD", status: "Active", primaryIdentifier: "AAPL", subType: null }
 };
 function brokerageHousehold(position: BrokerageHouseholdPosition): BrokerageHouseholdPortfolio {
-  return { providerId: "Alpaca", asOf: "2026-05-07T12:00:00Z", totalCash: 0, totalEquity: 7159.2, totalBuyingPower: 0,
-    currency: "USD", accounts: [], positions: [position], warnings: [] };
+  return { providerId: "Alpaca", asOf: "2026-05-07T12:00:00Z", currencyTotals: [{ currency: "USD", cash: 0, equity: 7159.2, accountCount: 0 }],
+    accounts: [], positions: [position], warnings: [] };
 }
 function Location() { return <output aria-label="Current location">{useLocation().search}</output>; }
 function renderDossier(query = "", props = {}) {
