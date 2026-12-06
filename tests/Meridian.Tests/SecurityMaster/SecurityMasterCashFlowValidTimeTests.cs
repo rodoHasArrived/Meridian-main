@@ -76,6 +76,65 @@ public sealed class SecurityMasterCashFlowValidTimeTests
     }
 
     [Fact]
+    public async Task MeasuredCouponPaidOnAmendmentDate_KeepsItsOriginalPeriodRate()
+    {
+        var id = Guid.Parse("55b83918-6415-444b-98d9-3344f6890488");
+        var before = StructuredCreditNote(id, 1, 5m);
+        var after = StructuredCreditNote(id, 2, 6m);
+        var reader = new FakeValidTimeReader(Segments((IssueInstant, before), (IssueInstant.AddYears(2), after)));
+
+        var projection = await Project(id, after, reader);
+
+        projection!.BlockedReason.Should().BeNull();
+        var boundaryCoupon = projection.Schedule.Single(row => row.PeriodDate == IssueInstant.AddYears(2));
+        boundaryCoupon.AccrualStart.Should().BeNull("this record uses the measured scalar coupon walk");
+        boundaryCoupon.InterestMeasuredFrom.Should().Be(new DateOnly(2027, 1, 1));
+        projection.Schedule.Select(row => row.InterestAmount).Should().Equal(50_000m, 50_000m, 60_000m, 60_000m);
+        projection.Schedule.Sum(row => row.PrincipalAmount).Should().Be(1_000_000m);
+        projection.TermsPeriods!.Select(period => period.StreamVersion).Should().Equal(1L, 2L);
+    }
+
+    [Fact]
+    public async Task MissingEarlierRate_RefusesScheduleAndClearsLatestPrincipalFactors()
+    {
+        var id = Guid.Parse("62576968-7053-47cb-800b-37ead93bbac9");
+        var incomplete = StructuredCreditNote(id, 1, null);
+        var latest = StructuredCreditNote(id, 2, 6m);
+        var reader = new FakeValidTimeReader(Segments((IssueInstant, incomplete), (IssueInstant.AddYears(2), latest)));
+        var current = await Project(id, latest, reader: null);
+        current!.BlockedReason.Should().BeNull();
+        current.FactorSchedule.Should().ContainSingle();
+        current.Schedule.Should().NotBeEmpty();
+
+        var refused = await Project(id, latest, reader);
+
+        refused!.BlockedReason.Should().Contain("version 1");
+        refused.Schedule.Should().BeEmpty();
+        refused.FactorSchedule.Should().BeNullOrEmpty();
+    }
+
+    private static SecurityEconomicDefinitionRecord StructuredCreditNote(Guid id, long version, decimal? coupon)
+        => Definition(id, version, coupon ?? 0m) with
+        {
+            TypeName = "StructuredCredit",
+            SubType = "StructuredCredit",
+            LegacyAssetClass = "StructuredCredit",
+            LegacyAssetSpecificTerms = JsonSerializer.SerializeToElement(new
+            {
+                termsFormat = "flat",
+                assetClassTermsVersion = 6,
+                rateUnit = "Percent",
+                issueDate = DateOnly.FromDateTime(IssueInstant.UtcDateTime),
+                maturityDate = Maturity,
+                par = 1_000_000m,
+                fixedCouponRate = coupon,
+                paymentFrequency = "Annual",
+                dayCountConvention = "30/360",
+                factorScheduleEntries = new[] { new { asOfDate = "2026-01-01", factor = 1m } }
+            })
+        };
+
+    [Fact]
     public async Task CouponChangeInsideAnAccrualPeriod_AppliesFromTheNextAccrualStart()
     {
         var id = Guid.NewGuid();
@@ -209,6 +268,52 @@ public sealed class SecurityMasterCashFlowValidTimeTests
         result.BlockedReason.Should().StartWith(SecurityMasterCashFlowService.ValidTimeCompositionUnsupportedCode)
             .And.Contain("legs differ between term periods");
         result.TermsPeriods.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task SwapDirectionReversalWithStableLegIds_RefusesNetAndPerLegSchedules()
+    {
+        var id = Guid.Parse("d37ec610-fdb8-48e3-bf6e-c16fb3399858");
+        var before = SwapDefinition(1, receiveFirst: true);
+        var latest = SwapDefinition(2, receiveFirst: false);
+        var reader = new FakeValidTimeReader(Segments((IssueInstant, before), (IssueInstant.AddYears(2), latest)));
+        var standalone = await Project(id, latest, reader: null);
+        standalone!.BlockedReason.Should().BeNull();
+        standalone.Schedule.Should().NotBeEmpty();
+        var firstLeg = standalone.LegSchedules!.Single(leg => leg.LegId == "leg-a");
+        firstLeg.Direction.Should().Be(CashFlowLegDirection.Pay);
+        firstLeg.Schedule.Should().NotBeEmpty();
+
+        var refused = await Project(id, latest, reader);
+
+        refused!.BlockedReason.Should().StartWith(SecurityMasterCashFlowService.ValidTimeCompositionUnsupportedCode);
+        refused.Schedule.Should().BeEmpty();
+        refused.LegSchedules.Should().BeNullOrEmpty();
+        refused.TermsPeriods.Should().BeNull();
+
+        SecurityEconomicDefinitionRecord SwapDefinition(long version, bool receiveFirst)
+            => Definition(id, version, 0m) with
+            {
+                AssetClass = "Derivative",
+                TypeName = "Swap",
+                SubType = "Swap",
+                LegacyAssetClass = "Swap",
+                LegacyAssetSpecificTerms = JsonSerializer.SerializeToElement(new
+                {
+                    termsFormat = "flat",
+                    assetClassTermsVersion = 4,
+                    rateUnit = "Fraction",
+                    effectiveDate = DateOnly.FromDateTime(IssueInstant.UtcDateTime),
+                    maturityDate = Maturity,
+                    legs = new[]
+                    {
+                        new { legId = "leg-a", legType = "Fixed", currency = "USD", direction = receiveFirst ? "Receive" : "Pay",
+                            fixedRate = 0.04m, notional = 1_000_000m, paymentFrequency = "Annual", dayCount = "30/360" },
+                        new { legId = "leg-b", legType = "Fixed", currency = "USD", direction = receiveFirst ? "Pay" : "Receive",
+                            fixedRate = 0.03m, notional = 1_000_000m, paymentFrequency = "Annual", dayCount = "30/360" }
+                    }
+                })
+            };
     }
 
     [Fact]
