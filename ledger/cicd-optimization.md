@@ -5,6 +5,18 @@ Three sections: timing baseline (one entry per run), recommendations (by finding
 
 ## Timing baseline
 
+### 2026-12-06 (run 2) · main e340704d (#3947 merged 05:37Z) · focus: nightly secret-scan integrity
+
+- Window: nightly `CI` (ci.yml, schedule) 2026-11-23..2026-12-06, 14 runs. Secret Scan red 14/14:
+  cancelled at the 10-min timeout 10/10 nights since 11-27 (jobs 10.2–10.3 min; runs 45927446188 ..
+  47597412292), failed with findings 4 nights before (3.6–4.7 min, action all-refs mode).
+  verify-full green 14/14, median ~25 min (22.6–35.2). No SARIF evidence produced since 11-27.
+- Local full-history scan, full clone of main d3e32339 (15,993 commits, 5,415 merges, 4 octopus),
+  4 vCPU, gitleaks 8.25.1, repo config: `-m` 37m24s / 16.5 GB / 1,604 findings; first-parent
+  22m46s / 10.4 GB / 1,392; remerge 10m12s / 3.1 GB / 79; octopus `-m` 8 s / 63 MB / 0; new
+  script end to end 10m16s / 79. Local, not hosted; hosted speed unmeasured.
+- Merge-gate baseline unchanged from run 1 below (no new sample; #3947 effect not yet measurable).
+
 ### 2026-12-06 · main 9bf98fce1847f3a8dc713b8e278fd40eb70415c4
 
 - Window 2026-11-22 00:00 to 2026-12-06 ~03:30 UTC (14 days). Meridian CI paged by UTC day because
@@ -59,10 +71,23 @@ NuGet cache exact hits 7/7 (~1.24 GB, 21 s).
   47600833993 serial companion tail 3:56 (37 s test time); integration-gate last in 56% of Dec PRs.
   Expected: −2.5 to −3.5 min integration-gate, −1.5 to −3 min all-checks median, same runner-min per
   full run (estimates from step timings). Local same-machine run: see run log. First raised
-  2026-12-06. Status: draft PR #3947 (head 0bf2b7e26d); unresolved on main. Approvals: CI governance
+  2026-12-06. Status: implemented on main (#3947, e340704d, merged 2026-12-06 05:37Z), awaiting
+  measurement. Approvals: CI governance
   human review; shared with Production Certification. Remaining measurement: ≥30 attempt-one
   full PR runs post-merge; accept if integration-gate median falls ≥1.5 min vs 19.2 baseline with
   no concurrency/isolation failures.
+- **cicd-optimization-005** — Finish the nightly/full-history commit secret scan within its timeout.
+  ci.yml secret-scan; build/scripts/ci/scan-commit-secrets.py. Evidence: 10/10 nightly scans
+  cancelled at 10 min, no SARIF; `-m` needs 37 min locally. Change: two passes (remerge for
+  commits + 2-parent merges; `--min-parents=3 -m` for octopus), both always run, folded SARIF;
+  timeout 30 min for commit-scanner events only (10 kept for PR/push action). Expected: nightly
+  completes in ~11–13 min (estimate from local 10m16s + checkout). First raised 2026-12-06.
+  Status: draft PR #3957 (head d162943a); unresolved on main. Approvals: CI governance + security
+  owner review. Owner decision: the complete scan reports 79 historical findings (70 BLAKE3 test
+  vectors added inside merge ea846ee8; 9 allowlist misses from remerge's `b/` path prefix on
+  conflicted files) → nightly will finish red with evidence until triaged (.gitleaksignore
+  fingerprints or path allowlists). Measurement: 3 consecutive nightlies complete <30 min with
+  uploaded commit-secret-scan artifact. Related: ci-health-014.
 - **cicd-optimization-003** — Investigate quality-gate runner-acquisition tail. meridian-ci.yml
   quality-gate. Evidence: PR p90 13.8 min, max 37.3 min between last lane end and gate start.
   Expected: p90 all-checks tail reduction under contention only. First raised 2026-12-06. Status:
@@ -72,12 +97,30 @@ NuGet cache exact hits 7/7 (~1.24 GB, 21 s).
   concurrency is already correct (cancel-in-progress for PRs). Evidence: 12.7% of current-shape PR
   runner time spent on cancelled runs. Remedy is push cadence (agent workflow guidance), not
   workflow change. First raised 2026-12-06. Status: open, advisory.
+- **ci-health-014** — Nightly Secret Scan timeout. Addressed by cicd-optimization-005 (PR #3957,
+  draft). Last reviewed 2026-12-06.
 - **ci-health-031** — Superseded main verification across merge bursts. Still open; no push runs
   cancelled in the current shape. Last reviewed 2026-12-06.
 - Leave unchanged: four-lane quality-gate, integration-gate change classification, NuGet cache
   key (exact hits), docs/workflows shared job.
 
 ## Run log
+
+### 2026-12-06 run 2 · week 1 · focus: security/validation-integrity override (Passes K, L, M, R)
+
+Override of the week-1 rotation (merge-gate critical path was covered in run 1 today; #3947 merged
+05:37Z, too soon to measure). Consequential defect: nightly Secret Scan produced no evidence for
+10 nights and release evidence depends on the same scanner. Workflows examined: ci.yml (secret-scan,
+verify-full), scan-commit-secrets.py, verify-release-promotion.py consumers, desktop-installer-
+packaging release-evidence call. Neighbor ledgers read: ci-health (-014), slow-tests,
+generated-repair. Material change since run 1: #3947 merged. Implemented cicd-optimization-005:
+draft PR https://github.com/rodoHasArrived/Meridian-main/pull/3957 (head d162943a). Validation:
+scanner tests 14 passed (real-git coverage fixture); CI/release contract suites 73 passed;
+actionlint 0; hygiene/lane checks 0; verify-docs lane 0; script suites 181 pass, 8 fail identically
+on main (no pwsh/dotnet); regen converged; real gitleaks e2e clean rc0 / seeded rc2 / full main
+rc2 79 findings 10m16s. Rejected: first-parent (2.2x slower, no octopus gap but more duplicate
+findings), plain timeout raise with -m (37 min, 1,604 findings). Deferred: 001, 003, 004, 031;
+owner triage of the 79 historical findings.
 
 ### 2026-12-06 · week 1 · focus: merge-gate critical path and runner economics (Passes A, B, H)
 
