@@ -5,13 +5,13 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Meridian.Ui.Shared.Services;
 
-/// <summary>
-/// Resolves <see cref="PlaidOptions"/> from host configuration and the <c>PLAID_*</c> environment
-/// fallbacks for the workstation service registration.
-/// </summary>
-internal static class WorkstationPlaidOptionsResolver
+public static partial class WorkstationServiceCollectionExtensions
 {
-    public static PlaidOptions Resolve(IServiceProvider sp)
+    /// <summary>
+    /// Resolves <see cref="PlaidOptions"/> from host configuration and the <c>PLAID_*</c> environment
+    /// fallbacks for the workstation service registration.
+    /// </summary>
+    private static PlaidOptions ResolvePlaidOptions(IServiceProvider sp)
     {
         var configuration = sp.GetService<IConfiguration>();
         var hostConfiguration = sp.GetService<CompositionConfiguration>() ?? new CompositionConfiguration();

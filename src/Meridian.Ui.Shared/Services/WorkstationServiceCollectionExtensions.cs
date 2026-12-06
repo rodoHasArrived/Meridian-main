@@ -86,7 +86,7 @@ namespace Meridian.Ui.Shared.Services;
 /// <summary>
 /// Registers the shared web-workstation service graph consumed by endpoint and host surfaces.
 /// </summary>
-public static class WorkstationServiceCollectionExtensions
+public static partial class WorkstationServiceCollectionExtensions
 {
     public static IServiceCollection AddWorkstationSharedServices(this IServiceCollection services, IConfiguration? hostConfiguration = null)
     {
@@ -482,7 +482,7 @@ public static class WorkstationServiceCollectionExtensions
             EvidenceVaultAccountingProductionCertificationEvidenceAuthority>();
         services.TryAddSingleton<AccountingProductionCertificationCommandService>();
         services.TryAddSingleton<AccountingProductionReadinessService>();
-        services.TryAddSingleton(WorkstationPlaidOptionsResolver.Resolve);
+        services.TryAddSingleton(ResolvePlaidOptions);
         services.TryAddSingleton<IPlaidConnectionRepository>(sp =>
             new FilePlaidConnectionRepository(ResolveWorkstationDataDirectory(sp), sp.GetRequiredService<IAtomicFileWriter>()));
         services.TryAddSingleton<IPlaidClient>(sp =>
