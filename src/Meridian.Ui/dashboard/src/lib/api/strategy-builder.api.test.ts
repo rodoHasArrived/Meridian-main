@@ -7,7 +7,7 @@ import {
   strategyBuilderSavedScanEndpoint,
   strategyBuilderSavedScanRunEndpoint,
   strategyBuilderScanSymbolsEndpoint
-} from "@/lib/workstation-endpoints";
+} from "@/lib/workstation-endpoints.strategy-builder";
 import type { StrategyDefinition } from "@/types";
 import {
   deleteStrategyBuilderDefinition,

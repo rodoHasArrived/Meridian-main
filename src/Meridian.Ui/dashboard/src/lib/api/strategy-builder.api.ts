@@ -39,7 +39,7 @@ import {
   strategyBuilderSavedScanEndpoint,
   strategyBuilderSavedScanRunEndpoint,
   strategyBuilderScanSymbolsEndpoint
-} from "@/lib/workstation-endpoints";
+} from "@/lib/workstation-endpoints.strategy-builder";
 import { deleteJson, getJson, postJson, putJson, type ApiRequestOptions } from "@/lib/api/http-client";
 
 export function getStrategyBuilderCatalog(options: ApiRequestOptions = {}) {
