@@ -23,7 +23,6 @@ export const STRATEGY_BUILDER_API_ENDPOINTS = {
   savedScanById: UI_API_ROUTES.WorkstationStrategyBuilderSavedScanById,
   savedScanRun: UI_API_ROUTES.WorkstationStrategyBuilderSavedScanRun,
   dividends: UI_API_ROUTES.WorkstationStrategyBuilderDividends,
-  dividends: UI_API_ROUTES.WorkstationStrategyBuilderDividends,
   dividendsBySymbol: UI_API_ROUTES.WorkstationStrategyBuilderDividendsBySymbol,
   research: UI_API_ROUTES.WorkstationStrategyBuilderResearch,
   thesis: UI_API_ROUTES.WorkstationStrategyBuilderThesis,
