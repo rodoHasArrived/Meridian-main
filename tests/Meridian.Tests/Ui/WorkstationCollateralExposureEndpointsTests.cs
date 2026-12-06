@@ -30,7 +30,7 @@ public sealed partial class WorkstationEndpointsTests
         payload!.Counterparties.Should().BeEmpty();
         payload.Breaches.Should().BeEmpty();
         payload.CollateralCalls.Should().BeEmpty();
-        payload.Trend.Should().HaveCount(12);
+        payload.Trend.Should().BeEmpty("nothing was observed, so there is no point to plot");
         payload.IngestionMode.Should().Be("micro-batch buffer (empty)");
     }
 
@@ -334,5 +334,86 @@ public sealed partial class WorkstationEndpointsTests
         buffer.BufferedCount(CollateralTenantScope.For("tenant-beta", "tenant-beta")).Should().Be(0);
         buffer.SnapshotCurrent(CollateralTenantScope.For("tenant-beta", "tenant-beta")).Should().BeEmpty(
             "another tenant reads nothing rather than falling back to a shared buffer");
+    }
+
+    [Fact]
+    public async Task MapWorkstationEndpoints_CollateralExposure_ShouldReportAShortfallAsMoneyInTheExposureCurrency()
+    {
+        await using var app = await CreateAppAsync(services =>
+        {
+            services.AddSingleton<CollateralExposureService>();
+            services.AddSingleton<CollateralIngestionBuffer>();
+        });
+        var client = app.GetTestClient();
+        var observedAt = DateTimeOffset.UtcNow.AddMinutes(-30);
+
+        // Default policy: hard breach below 1.00 coverage, cash haircut 0%.
+        // USD: 400 held against 100 + 50 = 150 required, covered 2.67x.
+        // EUR: 300,000 held against 250,000 + 150,000 = 400,000 required, covered 0.75x,
+        //      so the shortfall to the hard-breach level is 400,000 x 1.00 - 300,000 = 100,000 EUR.
+        var ingest = await client.PostAsJsonAsync(
+            "/api/workstation/collateral/ingest",
+            new[]
+            {
+                new CollateralInputRow(observedAt, "northwind-bank", "swap", 5_000m, 1_000m, 400m, "cash", 100m, 50m, Currency: "USD"),
+                new CollateralInputRow(observedAt, "northwind-bank", "repo", 9_000_000m, 500_000m, 300_000m, "cash", 250_000m, 150_000m, Currency: "EUR")
+            },
+            ServerJsonOptions);
+        ingest.StatusCode.Should().Be(HttpStatusCode.Accepted);
+
+        var payload = await client.GetFromJsonAsync<ExposureSnapshotDto>("/api/workstation/collateral/exposure", ServerJsonOptions);
+
+        payload!.Counterparties.Should().HaveCount(2);
+        var eur = payload.Counterparties.Single(item => item.Currency == "EUR");
+        eur.MarginRequirement.InitialMargin.Should().Be(250_000m);
+        eur.MarginRequirement.VariationMargin.Should().Be(150_000m);
+        eur.MarginRequirement.TotalRequired.Should().Be(400_000m);
+        eur.CollateralSufficient.Should().BeFalse();
+        eur.ObservedAtUtc.Should().Be(observedAt);
+        var usd = payload.Counterparties.Single(item => item.Currency == "USD");
+        usd.NetExposure.Should().Be(1_000m, "the EUR mark is not added to the USD mark");
+        usd.CollateralSufficient.Should().BeTrue();
+
+        var call = payload.CollateralCalls.Should().ContainSingle().Subject;
+        call.Currency.Should().Be("EUR");
+        call.RequiredAmount.Should().Be(400_000m);
+        call.PostedAmount.Should().Be(300_000m);
+        call.ShortfallAmount.Should().Be(100_000m, "a shortfall is an amount of money, not a difference between two ratios");
+        call.DueByUtc.Should().BeNull("no counterparty issued this, so nothing is due");
+        call.Status.Should().Be("ComputedShortfall");
+
+        var breach = payload.Breaches.Should().ContainSingle().Subject;
+        breach.Currency.Should().Be("EUR");
+        breach.ObservedExposure.Should().Be(0.75m);
+        breach.LimitExposure.Should().Be(1.00m);
+
+        payload.Trend.Should().HaveCount(2, "one observed point per currency, not an invented history");
+        payload.Trend.Should().OnlyContain(point => point.AsOfUtc == observedAt);
+        payload.Trend.Single(point => point.Currency == "EUR").NetExposure.Should().Be(500_000m);
+        payload.AsOfUtc.Should().Be(observedAt, "the snapshot is as of the newest observation, not the time it was read");
+    }
+
+    [Theory]
+    [InlineData("US")]
+    [InlineData("dollars")]
+    [InlineData("U$D")]
+    [InlineData("")]
+    public async Task MapWorkstationEndpoints_CollateralIngest_ShouldRejectACurrencyThatIsNotACode(string currency)
+    {
+        await using var app = await CreateAppAsync(services =>
+        {
+            services.AddSingleton<CollateralExposureService>();
+            services.AddSingleton<CollateralIngestionBuffer>();
+        });
+        var client = app.GetTestClient();
+
+        var ingest = await client.PostAsJsonAsync(
+            "/api/workstation/collateral/ingest",
+            new[] { new CollateralInputRow(DateTimeOffset.UtcNow, "northwind-bank", "swap", 5_000m, 1_000m, 400m, "cash", 100m, 50m, Currency: currency) },
+            ServerJsonOptions);
+
+        ingest.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var exposure = await client.GetFromJsonAsync<ExposureSnapshotDto>("/api/workstation/collateral/exposure", ServerJsonOptions);
+        exposure!.Counterparties.Should().BeEmpty("a refused delivery retains nothing");
     }
 }

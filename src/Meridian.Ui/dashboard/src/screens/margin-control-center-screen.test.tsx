@@ -16,7 +16,10 @@ vi.mock("@/lib/api", async () => {
   return {
     ...actual,
     getMarginControlCenter: vi.fn(),
-    certifyMarginSnapshot: vi.fn()
+    certifyMarginSnapshot: vi.fn(),
+    // The financing cost panel on this screen loads on its own; its behavior is covered in
+    // margin-control-center-screen.financing-costs.test.tsx.
+    getFinancingCosts: vi.fn(() => new Promise(() => {}))
   };
 });
 

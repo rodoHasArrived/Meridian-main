@@ -1,0 +1,234 @@
+import { TableWorkbench } from "@/components/meridian/table-workbench";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { PanelReload } from "@/components/ui/panel-reload";
+import { getFinancingCosts } from "@/lib/api";
+import { formatCurrency, formatNumber, VALUE_STATE_LABELS } from "@/lib/format";
+import { formatDateTimeLabel } from "@/screens/accounting-screen.formatting";
+import type { FinancingBorrowPosition, FinancingCostAccount, FinancingCostCenter, FinancingCostCurrency } from "@/types";
+import { useCallback, useEffect, useRef, useState } from "react";
+
+/** One account in one currency, or an account with no financing events at all (`row` is null). */
+interface FinancingRow {
+  account: FinancingCostAccount;
+  row: FinancingCostCurrency | null;
+}
+
+interface BorrowRow {
+  account: FinancingCostAccount;
+  position: FinancingBorrowPosition;
+}
+
+/**
+ * Provider-reported financing charges (margin interest, borrow fees, credit interest, rebates)
+ * for every retained brokerage account, side by side. Amounts stay in the currency the provider
+ * reported and keep the provider's sign; nothing is converted, netted across currencies or
+ * turned into a rate.
+ */
+export function FinancingCostPanel() {
+  const [data, setData] = useState<FinancingCostCenter | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const [applied, setApplied] = useState<{ from: string; to: string }>({ from: "", to: "" });
+  const pendingRead = useRef<AbortController | null>(null);
+
+  const load = useCallback(async (range: { from: string; to: string }) => {
+    pendingRead.current?.abort();
+    const controller = new AbortController();
+    pendingRead.current = controller;
+    setLoading(true);
+    setError(null);
+    try {
+      const response = await getFinancingCosts(
+        { from: range.from || undefined, to: range.to || undefined },
+        { signal: controller.signal });
+      if (!controller.signal.aborted && pendingRead.current === controller) setData(response);
+    } catch (reason) {
+      if (!controller.signal.aborted && pendingRead.current === controller) {
+        setError(reason instanceof Error ? reason.message : "Financing costs could not be loaded.");
+      }
+    } finally {
+      if (!controller.signal.aborted && pendingRead.current === controller) setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load(applied);
+    return () => pendingRead.current?.abort();
+  }, [load, applied]);
+
+  const reversed = from !== "" && to !== "" && from > to;
+  const rows = (data?.accounts ?? []).flatMap<FinancingRow>((account) =>
+    account.currencies.length === 0
+      ? [{ account, row: null }]
+      : account.currencies.map((row) => ({ account, row })));
+  const borrowRows: BorrowRow[] = (data?.accounts ?? []).flatMap((account) =>
+    account.borrowPositions.map((position) => ({ account, position })));
+  const notes = (data?.accounts ?? []).flatMap((account) =>
+    account.notes.map((note) => ({ key: `${account.providerId}:${account.accountId}:${note}`, label: `${account.providerId} · ${account.accountId}`, note })));
+
+  return (
+    <Card aria-label="Financing costs">
+      <CardHeader>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <CardTitle>Financing costs by account</CardTitle>
+            <CardDescription>
+              Margin interest, borrow fees, credit interest and rebates as each provider reported them. Negative is cash
+              out. Each currency is kept on its own row.
+            </CardDescription>
+          </div>
+          <PanelReload reload={() => load(applied)} failed={error !== null} busy={loading} what="financing costs" />
+        </div>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-4 p-4">
+        <form
+          className="flex flex-wrap items-end gap-3"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!reversed) setApplied({ from, to });
+          }}
+        >
+          <label className="text-xs font-medium">
+            From
+            <Input type="date" className="mt-1" value={from} onChange={(event) => setFrom(event.target.value)} />
+          </label>
+          <label className="text-xs font-medium">
+            To
+            <Input type="date" className="mt-1" value={to} onChange={(event) => setTo(event.target.value)} />
+          </label>
+          <Button type="submit" size="sm" disabled={reversed} disabledReason="The start date is after the end date.">Apply dates</Button>
+          <p className="text-xs text-muted-foreground">
+            {applied.from || applied.to
+              ? `Showing events from ${applied.from || "the earliest retained"} to ${applied.to || "the latest retained"}.`
+              : "Showing every retained event."}
+          </p>
+        </form>
+
+        {error ? (
+          <div className="rounded-[2px] border border-destructive/40 bg-destructive/5 p-3 text-xs text-destructive" role="alert">
+            {error}
+            {data ? " The last loaded figures remain visible; the refresh failed." : ""}
+          </div>
+        ) : null}
+
+        {data ? (
+          <>
+            <div className="rounded-[2px] border border-amber-300/70 bg-amber-50 p-3 text-xs leading-5 text-amber-950">
+              {data.authorityNote} <span className="font-medium">Next:</span> {data.nextAction}
+            </div>
+            <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
+              <span>Accounts: <strong className="text-foreground">{data.accountCount}</strong></span>
+              <span>Statements read: <strong className="text-foreground">{data.evidenceFileCount}</strong></span>
+              <span>Repeated events counted once: <strong className="text-foreground">{data.duplicateEventsSuppressed}</strong></span>
+              {data.unattributedEventCount > 0 ? (
+                <Badge variant="warning">{data.unattributedEventCount} events not tied to an account</Badge>
+              ) : null}
+            </div>
+
+            <div className="overflow-x-auto">
+              <TableWorkbench<(typeof data.currencyTotals)[number]>
+                workbenchId="financing-cost-currency-totals"
+                sourceKey={JSON.stringify(data.currencyTotals)}
+                rows={data.currencyTotals}
+                columns={[
+                  { id: "currency", label: "Currency", exportValue: total => total.currency, render: total => <>{total.currency ?? "Not stated"}</> },
+                  { id: "accounts", label: "Accounts", exportValue: total => total.accountCount, render: total => <>{total.accountCount}</> },
+                  { id: "margin-interest", label: "Margin interest", exportValue: total => total.marginInterest, render: total => <>{money(total.marginInterest, total.currency)}</> },
+                  { id: "borrow-fees", label: "Borrow fees", exportValue: total => total.borrowFees, render: total => <>{money(total.borrowFees, total.currency)}</> },
+                  { id: "credit-interest", label: "Credit interest", exportValue: total => total.creditInterest, render: total => <>{money(total.creditInterest, total.currency)}</> },
+                  { id: "rebates", label: "Borrow rebates", exportValue: total => total.borrowRebates, render: total => <>{money(total.borrowRebates, total.currency)}</> },
+                  { id: "charged-net", label: "Charged net", exportValue: total => total.chargedNet, render: total => <strong>{money(total.chargedNet, total.currency)}</strong> }
+                ]}
+                getRowId={total => total.currency ?? "not-stated"}
+                getSearchText={total => total.currency ?? ""}
+                completePopulation
+                sourceDescription="Charged financing events across visible accounts, one row per reported currency; currencies are never added together."
+                ariaLabel="Charged financing by currency"
+                emptyText="No charged financing events are retained for these dates."
+              />
+            </div>
+
+            <div className="overflow-x-auto">
+              <TableWorkbench<FinancingRow>
+                workbenchId="financing-cost-accounts"
+                sourceKey={JSON.stringify(rows.map(item => [item.account.providerId, item.account.accountId, item.row?.currency ?? ""]))}
+                rows={rows}
+                columns={[
+                  { id: "provider", label: "Provider", exportValue: item => item.account.providerId, render: item => <>{item.account.providerId}</> },
+                  { id: "account", label: "Account", exportValue: item => item.account.accountId, render: item => <>{item.account.accountId}</> },
+                  { id: "currency", label: "Currency", exportValue: item => item.row?.currency ?? null, render: item => <>{item.row ? item.row.currency ?? "Not stated" : "No financing events"}</> },
+                  { id: "margin-loan", label: "Margin loan (latest)", exportValue: item => item.account.reportedMarginLoan, render: item => <>{money(item.account.reportedMarginLoan, item.account.principalCurrency, "Not reported")}</> },
+                  { id: "margin-interest", label: "Margin interest", exportValue: item => item.row?.marginInterest ?? null, render: item => <>{money(item.row?.marginInterest, item.row?.currency)}</> },
+                  { id: "borrow-fees", label: "Borrow fees", exportValue: item => item.row?.borrowFees ?? null, render: item => <>{money(item.row?.borrowFees, item.row?.currency)}</> },
+                  { id: "credit-interest", label: "Credit interest", exportValue: item => item.row?.creditInterest ?? null, render: item => <>{money(item.row?.creditInterest, item.row?.currency)}</> },
+                  { id: "rebates", label: "Borrow rebates", exportValue: item => item.row?.borrowRebates ?? null, render: item => <>{money(item.row?.borrowRebates, item.row?.currency)}</> },
+                  { id: "charged-net", label: "Charged net", exportValue: item => item.row?.chargedNet ?? null, render: item => <strong>{money(item.row?.chargedNet, item.row?.currency)}</strong> },
+                  { id: "accrued", label: "Accrued, not charged", exportValue: item => item.row?.accruedNotCharged ?? null, render: item => <>{money(item.row?.accruedNotCharged, item.row?.currency)}</> },
+                  { id: "unclassified", label: "Basis not stated", exportValue: item => item.row?.unclassifiedBasis ?? null, render: item => <>{money(item.row?.unclassifiedBasis, item.row?.currency)}</> },
+                  { id: "events", label: "Event dates", exportValue: item => item.row ? `${item.row.firstEventDate ?? ""}..${item.row.lastEventDate ?? ""}` : null, render: item => <>{item.row?.firstEventDate ? `${item.row.firstEventDate} to ${item.row.lastEventDate}` : VALUE_STATE_LABELS.unavailable}</> },
+                  { id: "activity", label: "Activity complete", exportValue: item => item.account.activityComplete, render: item => <>{item.account.activityComplete == null ? "Not reported" : item.account.activityComplete ? "Yes" : "No"}</> },
+                  { id: "principal-as-of", label: "Loan as of", defaultHidden: true, exportValue: item => item.account.principalAsOf, render: item => <>{item.account.principalAsOf ? formatDateTimeLabel(item.account.principalAsOf) : VALUE_STATE_LABELS.unavailable}</> },
+                  { id: "evidence", label: "Evidence", defaultHidden: true, exportValue: item => item.account.evidencePaths.join("; "), render: item => <>{item.account.evidencePaths.join("; ")}</> }
+                ]}
+                getRowId={item => `${item.account.providerId}:${item.account.accountId}:${item.row?.currency ?? "none"}`}
+                getSearchText={item => `${item.account.providerId} ${item.account.accountId} ${item.row?.currency ?? ""}`}
+                completePopulation
+                sourceDescription="Provider-reported financing events from retained statements, per account and reported currency. The margin loan is the latest reported balance in the account currency, not an average for the period."
+                ariaLabel="Financing costs by account and currency"
+                emptyText="No connector account snapshots are retained yet."
+              />
+            </div>
+
+            {notes.length > 0 ? (
+              <ul className="flex flex-col gap-1 text-xs text-muted-foreground" aria-label="Financing cost notes">
+                {notes.map((item) => (
+                  <li key={item.key}><span className="font-medium text-foreground">{item.label}:</span> {item.note}</li>
+                ))}
+              </ul>
+            ) : null}
+
+            {borrowRows.length > 0 ? (
+              <div className="overflow-x-auto">
+                <TableWorkbench<BorrowRow>
+                  workbenchId="financing-cost-borrow-positions"
+                  sourceKey={JSON.stringify(borrowRows.map(item => [item.account.providerId, item.account.accountId, item.position.symbol]))}
+                  rows={borrowRows}
+                  columns={[
+                    { id: "provider", label: "Provider", exportValue: item => item.account.providerId, render: item => <>{item.account.providerId}</> },
+                    { id: "account", label: "Account", exportValue: item => item.account.accountId, render: item => <>{item.account.accountId}</> },
+                    { id: "symbol", label: "Symbol", exportValue: item => item.position.symbol, render: item => <>{item.position.symbol}</> },
+                    { id: "quantity", label: "Quantity", exportValue: item => item.position.quantity, render: item => <>{formatNumber(item.position.quantity, { maximumFractionDigits: 4 })}</> },
+                    { id: "status", label: "Borrow status", exportValue: item => item.position.status, render: item => <>{item.position.status}</> },
+                    { id: "rate", label: "Provider rate", exportValue: item => item.position.borrowRate, render: item => <>{item.position.borrowRate == null ? "Not reported" : `${formatNumber(item.position.borrowRate, { maximumFractionDigits: 4 })}%`}</> },
+                    { id: "daily-cost", label: "Daily cost", exportValue: item => item.position.dailyCost, render: item => <>{money(item.position.dailyCost, item.position.currency, "Not reported")}</> },
+                    { id: "collateral", label: "Collateral", exportValue: item => item.position.collateral, render: item => <>{money(item.position.collateral, item.position.currency, "Not reported")}</> },
+                    { id: "recall", label: "Recall date", exportValue: item => item.position.recallDate, render: item => <>{item.position.recallDate ?? "None reported"}</> }
+                  ]}
+                  getRowId={item => `${item.account.providerId}:${item.account.accountId}:${item.position.symbol}`}
+                  getSearchText={item => `${item.account.providerId} ${item.account.accountId} ${item.position.symbol}`}
+                  completePopulation
+                  sourceDescription="Borrow positions from each account's most recently retained statement; rate and daily cost are the provider's own figures."
+                  ariaLabel="Borrow positions and provider-reported borrow cost"
+                  emptyText="No borrow positions are retained."
+                />
+              </div>
+            ) : null}
+          </>
+        ) : null}
+      </CardContent>
+    </Card>
+  );
+}
+
+/** A missing amount is "not reported", never zero; an amount with no stated currency is shown bare. */
+function money(value: number | null | undefined, currency: string | null | undefined, missing: string = VALUE_STATE_LABELS.unavailable) {
+  if (value == null) return missing;
+  return currency
+    ? formatCurrency(value, { currency, maximumFractionDigits: 2 })
+    : `${formatNumber(value, { maximumFractionDigits: 2 })} (currency not stated)`;
+}

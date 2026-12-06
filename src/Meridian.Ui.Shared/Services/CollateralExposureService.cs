@@ -20,7 +20,10 @@ public sealed record ExposureSnapshot(
     decimal CollateralBalance,
     decimal HaircutAdjustedCollateral,
     decimal RequiredCollateral,
-    decimal CollateralCoverageRatio);
+    decimal CollateralCoverageRatio,
+    decimal InitialMargin = 0m,
+    decimal VariationMargin = 0m,
+    string? Currency = null);
 
 public sealed record ProductExposure(string ProductType, decimal NetExposure, decimal GrossExposure);
 
@@ -30,7 +33,22 @@ public sealed record HaircutRule(string Counterparty, string CollateralType, dec
 
 public sealed record CollateralCall(string Counterparty, decimal Amount, string Reason, DateTimeOffset CreatedAt);
 
-public sealed record ThresholdBreach(string Counterparty, ThresholdSeverity Severity, decimal CoverageRatio, decimal EarlyWarningLevel, decimal HardBreachLevel, string Message);
+/// <summary>
+/// A coverage ratio below a policy level. The ratio and the two levels are dimensionless; the money
+/// that explains the ratio is carried beside it (<paramref name="RequiredCollateral"/> and
+/// <paramref name="HaircutAdjustedCollateral"/>, both in <paramref name="Currency"/>) so a consumer
+/// never has to present a ratio as an amount.
+/// </summary>
+public sealed record ThresholdBreach(
+    string Counterparty,
+    ThresholdSeverity Severity,
+    decimal CoverageRatio,
+    decimal EarlyWarningLevel,
+    decimal HardBreachLevel,
+    string Message,
+    decimal RequiredCollateral = 0m,
+    decimal HaircutAdjustedCollateral = 0m,
+    string? Currency = null);
 
 public sealed record CounterpartyThresholdPolicy(string Counterparty, decimal EarlyWarningCoverageRatio, decimal HardBreachCoverageRatio);
 
@@ -45,6 +63,13 @@ public sealed record CounterpartyThresholdPolicy(string Counterparty, decimal Ea
 /// chunks both survive. Producers that do not split observations can leave it null and get the
 /// best-effort matching described on <see cref="CollateralIngestionBuffer"/>.
 /// </para>
+/// <para>
+/// <paramref name="Currency"/> is the currency every amount on the row is stated in. It is part of
+/// the exposure's identity: a counterparty's EUR and USD rows are two exposures with two coverage
+/// ratios, never one sum. Rows that omit it form their own unspecified group, which keeps a
+/// producer that predates the field reading exactly as before and keeps its amounts out of any
+/// group whose currency is known.
+/// </para>
 /// </summary>
 public sealed record CollateralInputRow(
     DateTimeOffset AsOf,
@@ -56,7 +81,8 @@ public sealed record CollateralInputRow(
     string CollateralType,
     decimal InitialMargin,
     decimal VariationMargin,
-    string? ChunkId = null);
+    string? ChunkId = null,
+    string? Currency = null);
 
 /// <summary>
 /// Builds collateral exposure snapshots and evaluates counterparty thresholds using configured haircuts.
@@ -98,25 +124,40 @@ public sealed class CollateralExposureService
 
     public IReadOnlyList<ExposureSnapshot> BuildSnapshots(IReadOnlyList<CollateralInputRow> rows)
     {
-        return rows.GroupBy(r => Normalize(r.Counterparty), StringComparer.OrdinalIgnoreCase)
+        // Counterparty and currency together. Adding a EUR mark to a USD mark, or measuring EUR
+        // collateral against a USD requirement, produces a coverage ratio that describes nothing.
+        return rows.GroupBy(r => (Counterparty: Normalize(r.Counterparty).ToUpperInvariant(), Currency: NormalizeCurrency(r.Currency)))
             .Select(group =>
             {
+                var counterparty = Normalize(group.First().Counterparty);
                 var asOf = group.Max(x => x.AsOf);
                 var net = group.Sum(x => x.MarkToMarket);
                 var gross = group.Sum(x => Math.Abs(x.MarkToMarket));
                 var collateralBalance = group.Sum(x => x.CollateralBalance);
-                var required = group.Sum(x => Math.Abs(x.InitialMargin) + Math.Abs(x.VariationMargin));
-                var haircutAdjusted = group.Sum(x => x.CollateralBalance * (1m - ResolveHaircut(group.Key, x.CollateralType)));
+                var initialMargin = group.Sum(x => Math.Abs(x.InitialMargin));
+                var variationMargin = group.Sum(x => Math.Abs(x.VariationMargin));
+                var required = initialMargin + variationMargin;
+                var haircutAdjusted = group.Sum(x => x.CollateralBalance * (1m - ResolveHaircut(counterparty, x.CollateralType)));
                 var byProduct = group.GroupBy(x => Normalize(x.ProductType), StringComparer.OrdinalIgnoreCase)
                     .Select(pg => new ProductExposure(pg.Key, pg.Sum(x => x.MarkToMarket), pg.Sum(x => Math.Abs(x.MarkToMarket))))
                     .OrderByDescending(p => p.GrossExposure)
                     .ToArray();
                 var ratio = ResolveCoverageRatio(haircutAdjusted, required);
-                return new ExposureSnapshot(asOf, group.Key, net, gross, byProduct, collateralBalance, haircutAdjusted, required, ratio);
+                return new ExposureSnapshot(asOf, counterparty, net, gross, byProduct, collateralBalance, haircutAdjusted, required, ratio, initialMargin, variationMargin, group.Key.Currency);
             })
-            .OrderByDescending(x => x.GrossExposure)
+            // Within one currency the larger exposure first; across currencies the amounts are not
+            // comparable, so currencies are simply kept together.
+            .OrderBy(x => x.Currency ?? string.Empty, StringComparer.Ordinal)
+            .ThenByDescending(x => x.GrossExposure)
             .ToArray();
     }
+
+    /// <summary>
+    /// The comparable form of a row's currency: trimmed and upper-cased, or <c>null</c> when the
+    /// producer did not state one.
+    /// </summary>
+    internal static string? NormalizeCurrency(string? currency)
+        => string.IsNullOrWhiteSpace(currency) ? null : currency.Trim().ToUpperInvariant();
 
     /// <summary>
     /// Collateral coverage, saturating at <see cref="MaxReportedCoverageRatio"/> instead of dividing
@@ -185,7 +226,16 @@ public sealed class CollateralExposureService
             var message = severity == ThresholdSeverity.HardBreach
                 ? "Collateral coverage is below hard-breach threshold."
                 : "Collateral coverage is below early-warning threshold.";
-            results.Add(new ThresholdBreach(snapshot.Counterparty, severity, snapshot.CollateralCoverageRatio, policy.EarlyWarningCoverageRatio, policy.HardBreachCoverageRatio, message));
+            results.Add(new ThresholdBreach(
+                snapshot.Counterparty,
+                severity,
+                snapshot.CollateralCoverageRatio,
+                policy.EarlyWarningCoverageRatio,
+                policy.HardBreachCoverageRatio,
+                message,
+                snapshot.RequiredCollateral,
+                snapshot.HaircutAdjustedCollateral,
+                snapshot.Currency));
         }
 
         return results;
@@ -222,7 +272,7 @@ public sealed class CollateralExposureService
 /// change it. Reads used to drain the buffer, which hid this; once reads stopped consuming, the
 /// retained history became the reported total.</para>
 ///
-/// <para><b>Exposure identity</b> is counterparty, product type, and collateral type — the same three
+/// <para><b>Exposure identity</b> is counterparty, product type, collateral type and currency — the
 /// fields <c>BuildSnapshots</c> groups and resolves haircuts by. A delivery replaces every buffered
 /// row whose identity it restates and keeps the rest, so a producer may refresh one counterparty
 /// without erasing the others.</para>
@@ -622,7 +672,7 @@ public sealed class CollateralIngestionBuffer
     }
 
     private static ExposureIdentity ExposureKey(CollateralInputRow row)
-        => ExposureIdentity.For(row.Counterparty, row.ProductType, row.CollateralType);
+        => ExposureIdentity.For(row.Counterparty, row.ProductType, row.CollateralType, row.Currency);
 }
 
 /// <summary>
@@ -652,7 +702,7 @@ internal readonly record struct RetainedRowKey(
 {
     public static RetainedRowKey For(CollateralInputRow row)
         => new(
-            ExposureIdentity.For(row.Counterparty, row.ProductType, row.CollateralType),
+            ExposureIdentity.For(row.Counterparty, row.ProductType, row.CollateralType, row.Currency),
             row.AsOf,
             row.PositionNotional,
             row.MarkToMarket,
@@ -661,10 +711,12 @@ internal readonly record struct RetainedRowKey(
             row.VariationMargin);
 }
 
-internal readonly record struct ExposureIdentity(string Counterparty, string ProductType, string CollateralType)
+internal readonly record struct ExposureIdentity(string Counterparty, string ProductType, string CollateralType, string? Currency)
 {
-    public static ExposureIdentity For(string? counterparty, string? productType, string? collateralType)
-        => new(Fold(counterparty), Fold(productType), Fold(collateralType));
+    // Currency is part of the identity because it is part of the grouping: without it a EUR
+    // restatement would replace the same counterparty's USD exposure instead of standing beside it.
+    public static ExposureIdentity For(string? counterparty, string? productType, string? collateralType, string? currency)
+        => new(Fold(counterparty), Fold(productType), Fold(collateralType), CollateralExposureService.NormalizeCurrency(currency));
 
     // Trimmed as well as lowercased, matching CollateralExposureService.Normalize. Folding one and
     // not the other would make this identity disagree with the grouping the snapshot builder does,
