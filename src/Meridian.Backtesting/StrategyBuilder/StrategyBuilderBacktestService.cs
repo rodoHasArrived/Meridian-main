@@ -168,6 +168,8 @@ public sealed class StrategyBuilderBacktestService(
         var summary = Summarise(result, strategy.Journal.Count);
         var dataQuality = strategy.DataQuality;
         warnings.AddRange(dataQuality.Warnings);
+        var dataSources = DescribeSources(result.EngineMetadata?.InputCoverage?.SourceMix);
+        warnings.AddRange(MixedSourceWarnings(dataSources));
 
         // The baseline answers "what did the rules add?": the same definition with its trade
         // rules switched off, over the same window with the same costs.
@@ -218,7 +220,8 @@ public sealed class StrategyBuilderBacktestService(
             TradeStatistics: statistics,
             DataQuality: dataQuality,
             SignalBreakdown: SignalBreakdown(request.Definition, strategy.Journal),
-            Daily: request.IncludeDailySeries ? DailySeries(request.Definition, strategy) : null);
+            Daily: request.IncludeDailySeries ? DailySeries(request.Definition, strategy) : null,
+            DataSources: dataSources);
     }
 
     /// <summary>Per rule, how many entry signals traded and how many each reason turned away.</summary>
@@ -282,6 +285,29 @@ public sealed class StrategyBuilderBacktestService(
             ? (request, [])
             : (request with { CashEvents = [.. events], UseStoredDividends = false }, stored);
     }
+
+    private static IReadOnlyList<StrategyBuilderDataSource>? DescribeSources(IReadOnlyList<BacktestSourceCount>? mix) =>
+        mix is not { Count: > 0 }
+            ? null
+            : [
+                .. mix
+                    .OrderBy(row => row.Symbol, StringComparer.Ordinal)
+                    .ThenBy(row => row.Source, StringComparer.Ordinal)
+                    .Select(row => new StrategyBuilderDataSource(row.Symbol, row.Source, row.Bars))
+            ];
+
+    /// <summary>
+    /// One warning per instrument whose bars came from more than one source. Providers differ in
+    /// which trades they print and how they adjust prices, so a series stitched from two of them
+    /// can move where the source changes without the market having moved.
+    /// </summary>
+    internal static IEnumerable<string> MixedSourceWarnings(IReadOnlyList<StrategyBuilderDataSource>? sources) =>
+        (sources ?? [])
+            .GroupBy(row => row.Symbol, StringComparer.OrdinalIgnoreCase)
+            .Where(group => group.Count() > 1)
+            .Select(group =>
+                $"{group.Key}'s bars came from {group.Count()} sources ({string.Join(", ", group.Select(row => $"{row.Source}: {row.Bars}"))}). " +
+                "Sources can disagree on a day's prices, so a signal near a change of source may reflect the change, not the market. Compare the sources for this instrument before relying on the result.");
 
     /// <summary>
     /// Adds dividends the Security Master does not hold. An instrument with no recorded

@@ -195,6 +195,20 @@ public static partial class WorkstationEndpoints
             (service, request, ct) => service.CostSensitivityAsync(request, ct),
             response => response.Runs is not null);
 
+        MapStrategyBuilderStudy(
+            group, jsonOptions, UiApiRoutes.WorkstationStrategyBuilderPeriods, "RunStrategyBuilderPeriods",
+            StrategyBuilderJsonContext.Default.StrategyBuilderPeriodRequest,
+            StrategyBuilderJsonContext.Default.StrategyBuilderPeriodResponse,
+            (service, request, ct) => service.PeriodsAsync(request, ct),
+            response => response.Periods is not null);
+
+        MapStrategyBuilderStudy(
+            group, jsonOptions, UiApiRoutes.WorkstationStrategyBuilderCombination, "RunStrategyBuilderCombination",
+            StrategyBuilderJsonContext.Default.StrategyBuilderCombinationRequest,
+            StrategyBuilderJsonContext.Default.StrategyBuilderCombinationResponse,
+            (service, request, ct) => service.CombineAsync(request, ct),
+            response => response.Combined is not null);
+
         group.MapGet(WorkstationSubroute(UiApiRoutes.WorkstationStrategyBuilderDividends), async (HttpContext context) =>
         {
             if (context.RequestServices.GetService<StrategyBuilderDividendStore>() is not { } store)
@@ -292,7 +306,7 @@ public static partial class WorkstationEndpoints
                 statusCode: succeeded(response) ? StatusCodes.Status200OK : StatusCodes.Status400BadRequest);
         })
         .WithName(name)
-        .DeclareNonMutating("Replays stored daily bars through the posted strategy definition repeatedly in memory and returns the comparison; StrategyBuilderResearchService writes nothing, records no run, and grants no trading authority.")
+        .DeclareNonMutating("Replays stored daily bars through the posted strategy definition or definitions in memory and returns the comparison; StrategyBuilderResearchService writes nothing, records no run, and grants no trading authority.")
         .RequirePermission(UserPermission.ManageStrategies)
         .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
         .Produces<TResponse>(200)

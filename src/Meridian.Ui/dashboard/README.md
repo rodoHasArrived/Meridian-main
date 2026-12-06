@@ -3800,6 +3800,21 @@ edits a strategy definition as data and is a sibling of the Strategy Designer. I
   validation findings and `warnings`, like a refused backtest. A study runs as the builder's one
   request in flight, so every other command waits for it. Apply writes a sweep row's parameter
   values into the definition being edited; it does not save.
+- **By period and Combine.** `strategy-builder-portfolio-studies.tsx` adds two more study tabs.
+  *By period* (`/periods`) splits the run by calendar year, quarter or month and states whether
+  the result rests on one period: the result without the best period, how many periods gained,
+  and a table of each period's rule contribution, net P&L, baseline, return, largest fall and
+  closed trades. *Combine* (`/combination`) runs the definition in the editor beside saved
+  definitions, each on capital entered per sleeve, reusing the window and costs of the backtest
+  form. Saved definitions are fetched when the study runs. The results show how much volatility
+  holding the sleeves together removed, the combined figures, a chart of the combined value and
+  each sleeve, each sleeve's share of capital, risk and net P&L, the correlation of every pair,
+  and instruments more than one sleeve names with the shares they traded against each other.
+  Two to eight sleeves are accepted; the plan and what blocks it are stated beside the run
+  button. When a sleeve cannot run the service combines nothing and each sleeve's error is
+  listed. Neither study records a run, proposes orders or grants authority to trade. The single
+  backtest's results also list where each instrument's bars came from and flag an instrument
+  fed by more than one source.
 - **Charts.** `strategy-builder-charts.tsx` draws what `strategy-builder-charts.view-model.ts`
   shapes. The single backtest sends `includeDailySeries: true` (studies never do) and its results
   gain: drawdown from peak for strategy and baseline under the equity curve (computed from
@@ -3823,7 +3838,8 @@ edits a strategy definition as data and is a sibling of the Strategy Designer. I
   deleting and every study need manage, and a 403 is reported in place.
 
 Pure logic is in `strategy-builder-screen.view-model.ts`,
-`strategy-builder-studies.view-model.ts` and `strategy-builder-charts.view-model.ts`; state and requests are in
+`strategy-builder-studies.view-model.ts`, `strategy-builder-portfolio-studies.view-model.ts` and
+`strategy-builder-charts.view-model.ts`; state and requests are in
 `strategy-builder-screen.state.ts`, `strategy-builder-studies.state.ts` and
 `strategy-builder-dividends.state.ts`. There are no development fixtures for these routes, so the
 screen needs a running host.
