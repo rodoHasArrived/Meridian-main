@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
@@ -32,6 +34,13 @@ public sealed class LedgerPostingConsumer : IScopedTradeEventPublisher, IRetaine
     private static readonly TimeSpan DefaultDrainTimeout = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan DefaultCancellationTimeout = TimeSpan.FromSeconds(1);
 
+    /// <summary>First in-process retry delay for a fill whose posting failed.</summary>
+    public static readonly TimeSpan DefaultFailedPostingRetryInterval = TimeSpan.FromMinutes(1);
+
+    // A posting that keeps failing (closed period, unmastered security) needs an operator, so
+    // the delay doubles up to this cap instead of retrying — and logging — every interval.
+    private static readonly TimeSpan MaximumFailedPostingRetryInterval = TimeSpan.FromMinutes(15);
+
     private const string TradeFillActivityType = "trade-fill";
 
     // Opt-in trade-identity tags the statement-reconciliation projection
@@ -59,6 +68,13 @@ public sealed class LedgerPostingConsumer : IScopedTradeEventPublisher, IRetaine
     private readonly bool _requireSecurityMasterPostingGate;
     private readonly TimeSpan _drainTimeout;
     private readonly TimeSpan _cancellationTimeout;
+    private readonly TimeSpan _failedPostingRetryInterval;
+
+    // Fills whose posting failed in this process. Only these are re-read from the store on a
+    // retry pass, so a fill still queued in the channel is never processed twice in a row.
+    private readonly ConcurrentDictionary<Guid, byte> _failedFillIds = new();
+    private TimeSpan _currentRetryDelay;
+    private long _nextRetryAtTimestamp;
     private readonly object _disposeSync = new();
     private readonly object _postingBoundarySync = new();
     private Task? _disposeTask;
@@ -73,6 +89,12 @@ public sealed class LedgerPostingConsumer : IScopedTradeEventPublisher, IRetaine
     private Exception? _processingFailure;
 
     internal Task ProcessingCompletion => _processingTask;
+
+    /// <summary>
+    /// Why the posting loop stopped outside shutdown, or null while it is running. A stopped
+    /// loop accepts no further fills until the host restarts.
+    /// </summary>
+    public string? ProcessingFailure => Volatile.Read(ref _processingFailure)?.Message;
 
     /// <inheritdoc />
     public string PostingScope => _postingScope;
@@ -150,10 +172,11 @@ public sealed class LedgerPostingConsumer : IScopedTradeEventPublisher, IRetaine
         ISecurityValidationGateService? securityValidationGate = null,
         bool requireSecurityMasterPostingGate = true,
         TimeSpan? drainTimeout = null,
-        TimeSpan? cancellationTimeout = null)
+        TimeSpan? cancellationTimeout = null,
+        TimeSpan? failedPostingRetryInterval = null)
         => new(postingTarget, logger, postingStore, postingContext, requireCurrentAccountingEvidence,
             automatedAccounting, projectionLedger, channelCapacity, securityValidationGate,
-            requireSecurityMasterPostingGate, drainTimeout, cancellationTimeout);
+            requireSecurityMasterPostingGate, drainTimeout, cancellationTimeout, failedPostingRetryInterval);
 
     private LedgerPostingConsumer(
         ITradeFillLedgerPostingTarget postingTarget,
@@ -167,7 +190,8 @@ public sealed class LedgerPostingConsumer : IScopedTradeEventPublisher, IRetaine
         ISecurityValidationGateService? securityValidationGate = null,
         bool requireSecurityMasterPostingGate = true,
         TimeSpan? drainTimeout = null,
-        TimeSpan? cancellationTimeout = null)
+        TimeSpan? cancellationTimeout = null,
+        TimeSpan? failedPostingRetryInterval = null)
     {
         ArgumentNullException.ThrowIfNull(postingTarget);
         ArgumentNullException.ThrowIfNull(logger);
@@ -222,6 +246,10 @@ public sealed class LedgerPostingConsumer : IScopedTradeEventPublisher, IRetaine
             cancellationTimeout,
             DefaultCancellationTimeout,
             nameof(cancellationTimeout));
+        _failedPostingRetryInterval = failedPostingRetryInterval ?? DefaultFailedPostingRetryInterval;
+        if (_failedPostingRetryInterval < TimeSpan.Zero)
+            throw new ArgumentOutOfRangeException(nameof(failedPostingRetryInterval));
+        _currentRetryDelay = _failedPostingRetryInterval;
 
         var options = new BoundedChannelOptions(channelCapacity)
         {
@@ -513,9 +541,39 @@ public sealed class LedgerPostingConsumer : IScopedTradeEventPublisher, IRetaine
             }
 
             _initialReplayCompleted.TrySetResult();
-            await foreach (var posting in _channel.Reader.ReadAllAsync(ct).ConfigureAwait(false))
+
+            // One outstanding wait at a time: the channel is single-reader, so the same wait is
+            // carried across retry passes rather than issued again.
+            Task<bool>? channelWait = null;
+            while (true)
             {
-                await ProcessPostingAsync(posting, ct).ConfigureAwait(false);
+                while (_channel.Reader.TryRead(out var posting))
+                    await ProcessPostingAsync(posting, ct).ConfigureAwait(false);
+
+                channelWait ??= _channel.Reader.WaitToReadAsync(ct).AsTask();
+                if (!channelWait.IsCompleted && RetryIsScheduled)
+                {
+                    var remaining = Stopwatch.GetElapsedTime(Stopwatch.GetTimestamp(), Volatile.Read(ref _nextRetryAtTimestamp));
+                    if (remaining > TimeSpan.Zero)
+                    {
+                        using var delayCancellation = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                        var delay = Task.Delay(remaining, delayCancellation.Token);
+                        if (await Task.WhenAny(channelWait, delay).ConfigureAwait(false) != delay)
+                        {
+                            await delayCancellation.CancelAsync().ConfigureAwait(false);
+                            continue;
+                        }
+
+                        await delay.ConfigureAwait(false);
+                    }
+
+                    await RetryFailedPostingsAsync(ct).ConfigureAwait(false);
+                    continue;
+                }
+
+                if (!await channelWait.ConfigureAwait(false))
+                    break;
+                channelWait = null;
             }
         }
         catch (Exception ex)
@@ -562,6 +620,94 @@ public sealed class LedgerPostingConsumer : IScopedTradeEventPublisher, IRetaine
             failure);
     }
 
+    private bool RetryIsScheduled => _failedPostingRetryInterval > TimeSpan.Zero && !_failedFillIds.IsEmpty;
+
+    /// <summary>
+    /// Re-attempts fills whose posting failed in this process. Without this a transient ledger
+    /// outage left accepted fills unbooked until the next host restart. Replay is the same
+    /// idempotent path startup recovery uses: deterministic journals already in the ledger are
+    /// detected rather than posted again.
+    /// </summary>
+    private async Task RetryFailedPostingsAsync(CancellationToken ct)
+    {
+        IReadOnlyList<PendingTradeFillPosting> pending;
+        try
+        {
+            pending = await _postingStore.LoadPendingAsync(ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(
+                ex,
+                "Could not load pending fills for scope {PostingScope} to retry failed postings; retrying later",
+                _postingScope);
+            ScheduleNextRetry(backOff: true);
+            return;
+        }
+
+        var stillPending = new HashSet<Guid>();
+        var attempted = 0;
+        foreach (var posting in pending.OrderBy(static posting => posting.StoreSequence))
+        {
+            var fillId = posting.TradeEvent.FillId;
+            if (!_failedFillIds.ContainsKey(fillId))
+                continue;
+
+            stillPending.Add(fillId);
+            ct.ThrowIfCancellationRequested();
+            attempted++;
+            await ProcessPostingAsync(posting, ct).ConfigureAwait(false);
+        }
+
+        // A fill acknowledged by another path (startup recovery) is no longer pending.
+        foreach (var fillId in _failedFillIds.Keys)
+        {
+            if (!stillPending.Contains(fillId))
+                _failedFillIds.TryRemove(fillId, out _);
+        }
+
+        var remaining = _failedFillIds.Count;
+        _logger.LogInformation(
+            "Retried {AttemptedCount} failed fill posting(s) for scope {PostingScope}; {RemainingCount} still pending",
+            attempted,
+            _postingScope,
+            remaining);
+        ScheduleNextRetry(backOff: remaining > 0);
+    }
+
+    private void ScheduleNextRetry(bool backOff)
+    {
+        if (_failedPostingRetryInterval <= TimeSpan.Zero)
+            return;
+
+        _currentRetryDelay = backOff
+            ? TimeSpan.FromTicks(Math.Min(_currentRetryDelay.Ticks * 2, Math.Max(MaximumFailedPostingRetryInterval.Ticks, _failedPostingRetryInterval.Ticks)))
+            : _failedPostingRetryInterval;
+        Volatile.Write(
+            ref _nextRetryAtTimestamp,
+            Stopwatch.GetTimestamp() + (long)(_currentRetryDelay.TotalSeconds * Stopwatch.Frequency));
+    }
+
+    private void TrackFailedPosting(Guid fillId)
+    {
+        if (_failedPostingRetryInterval <= TimeSpan.Zero)
+            return;
+
+        var hadFailures = !_failedFillIds.IsEmpty;
+        if (_failedFillIds.TryAdd(fillId, 0) && !hadFailures)
+        {
+            // First failure since the backlog was last clear: start from the base interval.
+            _currentRetryDelay = _failedPostingRetryInterval;
+            Volatile.Write(
+                ref _nextRetryAtTimestamp,
+                Stopwatch.GetTimestamp() + (long)(_currentRetryDelay.TotalSeconds * Stopwatch.Frequency));
+        }
+    }
+
     private async Task ProcessPostingAsync(PendingTradeFillPosting posting, CancellationToken ct)
     {
         var evt = posting.TradeEvent;
@@ -570,6 +716,7 @@ public sealed class LedgerPostingConsumer : IScopedTradeEventPublisher, IRetaine
             var result = await PostEventAsync(evt, ct).ConfigureAwait(false);
             if (!result.Posted)
             {
+                TrackFailedPosting(evt.FillId);
                 await RecordFailureSafelyAsync(evt, result.Failure!, null).ConfigureAwait(false);
                 return;
             }
@@ -577,6 +724,7 @@ public sealed class LedgerPostingConsumer : IScopedTradeEventPublisher, IRetaine
             // Acknowledgement is intentionally not cancellable after ledger mutation. If it
             // fails, the pending record survives and replay detects the existing fill journals.
             await _postingStore.MarkPostedAsync(evt.FillId, CancellationToken.None).ConfigureAwait(false);
+            _failedFillIds.TryRemove(evt.FillId, out _);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -584,6 +732,7 @@ public sealed class LedgerPostingConsumer : IScopedTradeEventPublisher, IRetaine
         }
         catch (Exception ex)
         {
+            TrackFailedPosting(evt.FillId);
             await RecordFailureSafelyAsync(evt, ex.Message, ex).ConfigureAwait(false);
         }
     }

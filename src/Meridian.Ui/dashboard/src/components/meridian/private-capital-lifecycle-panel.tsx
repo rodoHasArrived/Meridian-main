@@ -45,6 +45,9 @@ export function PrivateCapitalLifecyclePanel({ holderEntityIds, scopeKey = "", a
   const [group, setGroup] = useState<"vintage" | "strategy">(() =>
     new URLSearchParams(window.location.search).get("pcGroup") === "strategy" ? "strategy" : "vintage");
   const [selected, setSelected] = useState(() => new URLSearchParams(window.location.search).get("pcCommitment") || "");
+  const [currencyFilter, setCurrencyFilter] = useState(() => new URLSearchParams(window.location.search).get("pcCurrency") || "");
+  const [strategyFilter, setStrategyFilter] = useState(() => new URLSearchParams(window.location.search).get("pcStrategy") || "");
+  const [vintageFilter, setVintageFilter] = useState(() => new URLSearchParams(window.location.search).get("pcVintage") || "");
   const [evidence, setEvidence] = useState<PrivateCapitalEvidence>(emptyEvidence);
   const [holder, setHolder] = useState("");
   const [vehicle, setVehicle] = useState("");
@@ -88,6 +91,9 @@ export function PrivateCapitalLifecyclePanel({ holderEntityIds, scopeKey = "", a
       const params = new URLSearchParams(window.location.search);
       setGroup(params.get("pcGroup") === "strategy" ? "strategy" : "vintage");
       setSelected(params.get("pcCommitment") || "");
+      setCurrencyFilter(params.get("pcCurrency") || "");
+      setStrategyFilter(params.get("pcStrategy") || "");
+      setVintageFilter(params.get("pcVintage") || "");
     };
     window.addEventListener("popstate", restore);
     return () => window.removeEventListener("popstate", restore);
@@ -102,7 +108,23 @@ export function PrivateCapitalLifecyclePanel({ holderEntityIds, scopeKey = "", a
   const allowed = useMemo(() => membership === "*" ? null : new Set(membership.split("|")), [membership]);
   const commitments = useMemo(() => (data?.commitments ?? []).filter(item => !allowed || allowed.has(item.holderEntityId)), [data, allowed]);
   const rows = useMemo(() => buildCapitalRows(commitments, data?.snapshots ?? [], group, asOfDate), [commitments, data, group, asOfDate]);
+  const currencyOptions = [...new Set(rows.map(item => item.commitment.currency))].sort();
+  const strategyOptions = [...new Set(rows.map(item => item.commitment.strategy || "Strategy unavailable"))].sort();
+  const vintageOptions = [...new Set(rows.map(item => String(item.commitment.vintageYear ?? "Vintage unavailable")))].sort();
+  const visibleRows = rows.filter(item => (!currencyFilter || item.commitment.currency === currencyFilter)
+    && (!strategyFilter || (item.commitment.strategy || "Strategy unavailable") === strategyFilter)
+    && (!vintageFilter || String(item.commitment.vintageYear ?? "Vintage unavailable") === vintageFilter));
   const chosen = rows.find(item => item.commitment.commitmentId === selected);
+  const selectedOutsideFilters = chosen && !visibleRows.some(item => item.commitment.commitmentId === selected);
+  const clearFilters = () => {
+    setCurrencyFilter(""); setStrategyFilter(""); setVintageFilter("");
+    if (onViewStateChange) onViewStateChange({ pcCurrency: null, pcStrategy: null, pcVintage: null });
+    else {
+      const url = new URL(window.location.href);
+      for (const key of ["pcCurrency", "pcStrategy", "pcVintage"]) url.searchParams.delete(key);
+      window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
+    }
+  };
   const history = (data?.snapshots ?? []).filter(item => item.commitmentId === selected)
     .sort((a, b) => b.recordedAt.localeCompare(a.recordedAt));
   const writableHolders = choices.entities.filter(item => !allowed || allowed.has(item.id));
@@ -178,14 +200,23 @@ export function PrivateCapitalLifecyclePanel({ holderEntityIds, scopeKey = "", a
         <PanelReload reload={() => { if (!locked && (error || !hasDraft)) setRefresh(value => value + 1); }} failed={Boolean(error)} busy={loading || locked} what="private-capital records" />
         {data && <span className="text-xs text-muted-foreground">Read generated {data.generatedAt}</span>}
       </div>
+      <fieldset className="flex flex-wrap items-end gap-3"><legend className="text-sm font-semibold">Filter retained commitments</legend>
+        <label className="text-sm">Currency<Select value={currencyFilter} onChange={event => { setCurrencyFilter(event.target.value); setView("pcCurrency", event.target.value); }}><option value="">All currencies</option>{currencyOptions.map(value => <option key={value} value={value}>{value}</option>)}</Select></label>
+        <label className="text-sm">Strategy<Select value={strategyFilter} onChange={event => { setStrategyFilter(event.target.value); setView("pcStrategy", event.target.value); }}><option value="">All strategies</option>{strategyOptions.map(value => <option key={value} value={value}>{value}</option>)}</Select></label>
+        <label className="text-sm">Vintage<Select value={vintageFilter} onChange={event => { setVintageFilter(event.target.value); setView("pcVintage", event.target.value); }}><option value="">All vintages</option>{vintageOptions.map(value => <option key={value} value={value}>{value}</option>)}</Select></label>
+        <Button variant="outline" size="sm" type="button" onClick={clearFilters}>Clear capital filters</Button>
+        {!loading && data ? <p role="status" className="text-xs text-muted-foreground">{visibleRows.length} of {rows.length} retained commitments</p> : null}
+      </fieldset>
       {loading && <p role="status">Loading retained private-capital records…</p>}
       {error && <StatusBanner role="alert" tone="danger" title={error} />}
       {notice && <p role="status" className="text-sm">{notice}</p>}
       {uncertain && <StatusBanner tone="warning" title="The write outcome is uncertain" detail="Retry the same retained request before starting another write. Inspect the register and source history after a reload." />}
       {!loading && data && rows.length === 0 && <p className="text-sm">No retained commitment register entries for the selected entities. Assignment references do not supply financial values.</p>}
-      {[...new Set(rows.map(item => item.commitment.currency))].map(denomination => {
-        const currencyRows = rows.filter(item => item.commitment.currency === denomination);
-        const values = currencyRows.flatMap(item => capitalMeasures.map(([key]) => item.snapshot?.[key]));
+      {!loading && data && rows.length > 0 && visibleRows.length === 0 ? <p role="status" className="text-sm">No retained commitments match these filters. Clear capital filters to review the loaded records.</p> : null}
+      {[...new Set(visibleRows.map(item => item.commitment.currency))].map(denomination => {
+        const currencyRows = visibleRows.filter(item => item.commitment.currency === denomination);
+        // Filtering rows does not change the magnitude scale for the loaded currency.
+        const values = rows.filter(item => item.commitment.currency === denomination).flatMap(item => capitalMeasures.map(([key]) => item.snapshot?.[key]));
         return <div key={denomination} className="overflow-x-auto">
           <table className="w-full text-sm" aria-label={`Private-capital lifecycle ${denomination}`}>
             <caption className="pb-2 text-left text-xs text-muted-foreground">{denomination} · source amounts, common magnitude scale within this currency. Called and unfunded are independent observations.</caption>
@@ -206,6 +237,7 @@ export function PrivateCapitalLifecyclePanel({ holderEntityIds, scopeKey = "", a
       {selected && !chosen && !loading && <p role="status">The selected commitment is unavailable in this scope.</p>}
       {chosen && <section aria-label="Selected commitment evidence" className="space-y-2 border-t pt-3 text-sm">
         <h3 className="font-semibold">{chosen.commitment.vehicleName} — retained evidence</h3>
+        {selectedOutsideFilters ? <p role="status" className="text-warning">Selected commitment is outside these filters. Its retained evidence remains selected.</p> : null}
         <p>Commitment {chosen.commitment.commitmentId} · holder {chosen.commitment.holderEntityId} · currency {chosen.commitment.currency}</p>
         <p>Source {chosen.snapshot?.sourceReference ?? chosen.commitment.sourceReference} · financial as-of {chosen.snapshot?.asOfDate ?? "Unavailable"} · NAV valuation {chosen.snapshot?.navValuationDate ?? "Unavailable"}</p>
         <details><summary className="cursor-pointer">Observation history ({history.length})</summary>{history.map(item => <div key={item.snapshotId} className="my-2 border-l-2 pl-3">

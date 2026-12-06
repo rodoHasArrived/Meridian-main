@@ -207,7 +207,7 @@ public sealed class DirectLendingOutboxDispatcher : BackgroundService
             // ForEvent retains the role and resolves its historical name/type in the one registry.
             DirectLendingJournalLines.RequiredRole(line);
             lines.Add(new JournalLineDto(
-                Guid.NewGuid(),
+                BuildJournalDraftId(envelope.LoanId, envelope.SourceEventId, lines.Count + 1),
                 lines.Count + 1,
                 line.Account,
                 line.Debit,
@@ -237,8 +237,10 @@ public sealed class DirectLendingOutboxDispatcher : BackgroundService
                 $"Direct lending journal draft for event '{envelope.SourceEventId}' ({sourceEvent.EventType}) does not balance: debits {totalDebits}, credits {totalCredits}.");
         }
 
+        // Identity and recorded time derive from the source event, so a redelivered or concurrent
+        // request writes the same draft row rather than a second journal for one event.
         var entry = new JournalEntryDto(
-            Guid.NewGuid(),
+            BuildJournalDraftId(envelope.LoanId, envelope.SourceEventId, lineNumber: null),
             envelope.LoanId,
             accountingDate,
             accountingDate,
@@ -246,12 +248,24 @@ public sealed class DirectLendingOutboxDispatcher : BackgroundService
             sourceEvent.EventType,
             policy.AccountingBasis.ToString(),
             description,
-            DateTimeOffset.UtcNow,
+            sourceEvent.RecordedAt,
             null,
             JournalEntryStatus.Draft,
             lines);
 
         await _operationsStore.SaveJournalEntryAsync(entry, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Stable id for the journal draft of one loan event, or for one of its lines. The draft store
+    /// upserts on this id, which makes drafting idempotent by identity instead of by a prior read.
+    /// </summary>
+    internal static Guid BuildJournalDraftId(Guid loanId, Guid sourceEventId, int? lineNumber)
+    {
+        var seed = lineNumber is { } line
+            ? FormattableString.Invariant($"direct-lending-journal-draft|loan={loanId:N}|event={sourceEventId:N}|line={line}")
+            : FormattableString.Invariant($"direct-lending-journal-draft|loan={loanId:N}|event={sourceEventId:N}");
+        return new Guid(Meridian.Contracts.Integrity.Sha256Digest.ComputeBytesUtf8(seed).AsSpan(0, 16));
     }
 
     private sealed record DirectLendingOutboxEnvelope(

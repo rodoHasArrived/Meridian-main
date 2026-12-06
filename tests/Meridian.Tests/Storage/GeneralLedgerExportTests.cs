@@ -108,6 +108,62 @@ public sealed class GeneralLedgerExportTests
             .Should().ThrowAsync<OperationCanceledException>();
     }
 
+    [Fact]
+    public async Task Manifest_MarksAnOpenPeriodExportProvisional()
+    {
+        var (book, snapshot) = GeneralLedgerExportTestData.Create();
+
+        var package = await GeneralLedgerExportBuilder.BuildAsync(book, snapshot);
+
+        using var manifest = JsonDocument.Parse(ReadZip(package.Bytes)["manifest.json"]);
+        var binding = manifest.RootElement.GetProperty("closeBinding");
+        binding.GetProperty("state").GetString().Should().Be(GeneralLedgerCloseBinding.Provisional);
+        binding.GetProperty("closeSnapshotSha256").ValueKind.Should().Be(JsonValueKind.Null);
+        binding.GetProperty("detail").GetString().Should().Contain("not final");
+    }
+
+    [Fact]
+    public async Task Manifest_BindsAHardClosedExportToItsRetainedCloseSnapshot()
+    {
+        var (book, snapshot) = GeneralLedgerExportTestData.Create();
+        var closed = snapshot.Period! with { Status = "HardClosed", ClosedAt = snapshot.Period.OpenedAt.AddDays(40), Version = 3 };
+        var closeEvent = new PeriodCloseEventRecord(Guid.NewGuid(), closed.PeriodId, "SoftClosed", "HardClosed",
+            "controller-1", "Month-end close", closed.ClosedAt!.Value);
+        var closeSnapshot = LedgerPeriodCloseSnapshot.Capture(closed, closeEvent, snapshot.Journals);
+        var closedSnapshot = snapshot with { Period = closed };
+
+        var bound = await GeneralLedgerExportBuilder.BuildAsync(book, closedSnapshot, closeSnapshot: closeSnapshot);
+        var unbound = await GeneralLedgerExportBuilder.BuildAsync(book, closedSnapshot);
+
+        using var boundManifest = JsonDocument.Parse(ReadZip(bound.Bytes)["manifest.json"]);
+        var binding = boundManifest.RootElement.GetProperty("closeBinding");
+        binding.GetProperty("state").GetString().Should().Be(GeneralLedgerCloseBinding.BoundToClose);
+        binding.GetProperty("closeSnapshotSha256").GetString().Should().Be(closeSnapshot.ContentHashSha256);
+        binding.GetProperty("closeEventId").GetGuid().Should().Be(closeEvent.EventId);
+        binding.GetProperty("closePeriodVersion").GetInt64().Should().Be(3);
+        using var unboundManifest = JsonDocument.Parse(ReadZip(unbound.Bytes)["manifest.json"]);
+        unboundManifest.RootElement.GetProperty("closeBinding").GetProperty("state").GetString()
+            .Should().Be(GeneralLedgerCloseBinding.ClosedUnbound);
+    }
+
+    [Fact]
+    public void CloseBinding_RejectsASnapshotFromAnotherPeriodVersionOrWithAlteredContent()
+    {
+        var (_, snapshot) = GeneralLedgerExportTestData.Create();
+        var closed = snapshot.Period! with { Status = "HardClosed", ClosedAt = snapshot.Period.OpenedAt.AddDays(40), Version = 3 };
+        var closeEvent = new PeriodCloseEventRecord(Guid.NewGuid(), closed.PeriodId, "SoftClosed", "HardClosed",
+            "controller-1", "Month-end close", closed.ClosedAt!.Value);
+        var closeSnapshot = LedgerPeriodCloseSnapshot.Capture(closed, closeEvent, snapshot.Journals);
+
+        ((Action)(() => GeneralLedgerCloseBinding.For(closed with { Version = 4 }, closeSnapshot)))
+            .Should().Throw<LedgerValidationException>();
+        ((Action)(() => GeneralLedgerCloseBinding.For(closed, closeSnapshot with { ContentHashSha256 = new string('0', 64) })))
+            .Should().Throw<InvalidDataException>();
+        // A reopened period is provisional again even if an earlier close snapshot is offered.
+        GeneralLedgerCloseBinding.For(closed with { Status = "Open" }, closeSnapshot).State
+            .Should().Be(GeneralLedgerCloseBinding.Provisional);
+    }
+
     internal static Dictionary<string, byte[]> ReadZip(byte[] bytes)
     {
         using var archive = new ZipArchive(new MemoryStream(bytes));

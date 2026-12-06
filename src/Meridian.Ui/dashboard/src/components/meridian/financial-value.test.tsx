@@ -26,7 +26,10 @@ describe("FinancialValue", () => {
     expect(screen.getByRole("group", { name: "0.00 USD · Data condition unavailable" })).toBeInTheDocument();
     expect(screen.getByText("Stale")).toBeInTheDocument();
     expect(screen.getByText("10.00 USD")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Open Amount passport for financial value: 25.00 USD · Data condition unavailable" })).toBeInTheDocument();
+    const passportControl = screen.getByRole("button", { name: "Open Amount passport for financial value: 25.00 USD · Data condition unavailable" });
+    expect(passportControl).toBeInTheDocument();
+    expect(passportControl).not.toHaveTextContent("Cash condition was not retained.");
+    expect(passportControl).toHaveAccessibleDescription("Data condition unavailable: The selected source has not recorded these conditions. Cash condition was not retained.");
     expect((await axe(container, { runOnly: { type: "rule", values: ["aria-allowed-attr", "label-content-name-mismatch"] } })).violations).toEqual([]);
   });
 
@@ -100,6 +103,11 @@ describe("FinancialValue", () => {
     const binding = kind === "scoped" ? { amountPassport: reference } : { passport };
     const { container, rerender } = render(<FinancialValue value="25.00" currency="USD" condition="stale" reason="Price observation is old" {...binding} />);
     expect(screen.getByRole("button")).toHaveAccessibleName(`Open Amount passport for ${kind === "scoped" ? "financial value" : "Cash debit"}: 25.00 USD · Stale`);
+    expect(screen.getByRole("button").textContent).toBe("25.00 USD · Stale");
+    expect(screen.getByRole("button")).toHaveAccessibleDescription("Price observation is old");
+    const reason = document.getElementById(screen.getByRole("button").getAttribute("aria-describedby")!);
+    expect(reason).toHaveTextContent("Price observation is old");
+    expect(screen.getByRole("button")).not.toContainElement(reason);
     expect(screen.getByTitle("Price observation is old")).toBeInTheDocument();
     expect((await axe(container, { runOnly: { type: "rule", values: ["label-content-name-mismatch"] } })).violations).toEqual([]);
     rerender(<FinancialValue value="25.00" currency="USD" condition="confirmed" {...binding} />);

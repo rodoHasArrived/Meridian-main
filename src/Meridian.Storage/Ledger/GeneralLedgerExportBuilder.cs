@@ -132,10 +132,12 @@ public static class GeneralLedgerExportBuilder
     }
 
     public static async Task<GeneralLedgerExportPackage> BuildAsync(LedgerBookRecord book,
-        LedgerReportingSnapshot snapshot, CancellationToken ct = default, GeneralLedgerUnrealizedInputs? unrealizedInputs = null)
+        LedgerReportingSnapshot snapshot, CancellationToken ct = default, GeneralLedgerUnrealizedInputs? unrealizedInputs = null,
+        LedgerPeriodCloseSnapshot? closeSnapshot = null)
     {
         ct.ThrowIfCancellationRequested();
         var dataset = BuildDataset(book, snapshot, unrealizedInputs);
+        var closeBinding = GeneralLedgerCloseBinding.For(snapshot.Period!, closeSnapshot);
         var symbolPnl = GeneralLedgerSymbolPnlBuilder.Build(book, snapshot, unrealizedInputs);
         var artifacts = new SortedDictionary<string, byte[]>(StringComparer.Ordinal)
         {
@@ -167,6 +169,7 @@ public static class GeneralLedgerExportBuilder
             periodId = snapshot.Period!.PeriodId,
             periodVersion = snapshot.Period.Version,
             periodStatus = snapshot.Period.Status,
+            closeBinding,
             accountingBasis = book.AccountingBasis.ToString(),
             functionalCurrency = book.BaseCurrency,
             snapshotSha256 = dataset.SnapshotSha256,

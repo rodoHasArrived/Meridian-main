@@ -858,7 +858,7 @@ public sealed partial class StrategyRunReadService
                 TotalReturn: metrics?.TotalReturn,
                 FinalEquity: metrics?.FinalEquity,
                 MaxDrawdown: metrics?.MaxDrawdown,
-                SharpeRatio: metrics?.SharpeRatio,
+                SharpeRatio: run.Metrics?.CoveredCallPerformance?.HasAnnualizedRisk == false ? null : metrics?.SharpeRatio,
                 FillCount: run.RetainedFillCount,
                 LastUpdatedAt: GetLastUpdatedAt(run),
                 PromotionState: BuildPromotionSummary(run, promotionLookup).State,
@@ -934,16 +934,16 @@ public sealed partial class StrategyRunReadService
                 CompletedAt: run.EndedAt,
                 NetPnl: metrics?.NetPnl,
                 TotalReturn: metrics?.TotalReturn,
-                AnnualizedReturn: metrics?.AnnualizedReturn,
+                AnnualizedReturn: run.Metrics?.CoveredCallPerformance?.HasAnnualizedRisk == false ? null : metrics?.AnnualizedReturn,
                 FinalEquity: metrics?.FinalEquity,
-                SharpeRatio: metrics?.SharpeRatio,
+                SharpeRatio: run.Metrics?.CoveredCallPerformance?.HasAnnualizedRisk == false ? null : metrics?.SharpeRatio,
                 SortinoRatio: metrics?.SortinoRatio,
-                CalmarRatio: metrics?.CalmarRatio,
+                CalmarRatio: run.Metrics?.CoveredCallPerformance?.HasAnnualizedRisk == false ? null : metrics?.CalmarRatio,
                 MaxDrawdown: metrics?.MaxDrawdown,
                 MaxDrawdownPercent: metrics?.MaxDrawdownPercent,
                 MaxDrawdownRecoveryDays: metrics?.MaxDrawdownRecoveryDays ?? 0,
-                ProfitFactor: metrics?.ProfitFactor,
-                WinRate: metrics?.WinRate,
+                ProfitFactor: metrics is not null && !double.IsNaN(metrics.ProfitFactor) ? metrics.ProfitFactor : null,
+                WinRate: metrics is not null && !double.IsNaN(metrics.WinRate) ? metrics.WinRate : null,
                 TotalTrades: metrics?.TotalTrades ?? 0,
                 WinningTrades: metrics?.WinningTrades ?? 0,
                 LosingTrades: metrics?.LosingTrades ?? 0,
@@ -1067,6 +1067,11 @@ public sealed partial class StrategyRunReadService
         }
 
         var metadata = run.Metrics?.EngineMetadata;
+        if (run.RunType == RunType.Backtest && IsCoveredCallStrategy(run.StrategyId) &&
+            run.Metrics is { CoveredCallPerformance: null })
+        {
+            warnings.Add("Legacy Covered Call run metrics cover the underlying account. This result lacks retained option-inclusive promotion economics.");
+        }
         if (metadata is not null &&
             string.Equals(metadata.ResultKind, BacktestResultKinds.SummaryOnly, StringComparison.OrdinalIgnoreCase))
         {
@@ -1625,39 +1630,53 @@ public sealed partial class StrategyRunReadService
 
     private static EquityCurveSummary? BuildEquityCurve(StrategyRunEntry run)
     {
-        var snapshots = run.Metrics?.Snapshots;
-        if (snapshots is not { Count: > 0 })
-        {
+        if (run.Metrics is not { } result)
             return null;
+
+        var snapshots = result.Snapshots;
+        IEnumerable<(DateOnly Date, decimal Equity, decimal Cash, decimal? DailyReturn)> observations;
+        if (result.CoveredCallPerformance is { } performance)
+        {
+            // Cash remains the native underlying account observation. The separately modeled
+            // option layer supplies equity and returns, with no invented option cash ledger.
+            observations = performance.EquityCurve.Join(snapshots,
+                static point => point.Date, static snapshot => snapshot.Date,
+                static (point, snapshot) => (point.Date, point.Equity, snapshot.Cash, (decimal?)null));
+        }
+        else
+        {
+            observations = snapshots.Select(static snapshot =>
+                (snapshot.Date, snapshot.TotalEquity, snapshot.Cash, (decimal?)snapshot.DailyReturn));
         }
 
-        var metrics = run.Metrics!.Metrics;
-        var points = new List<EquityCurvePoint>(snapshots.Count);
-        var peak = snapshots[0].TotalEquity;
+        var series = observations.ToArray();
+        if (series.Length == 0)
+            return null;
 
-        foreach (var snapshot in snapshots)
+        var metrics = result.Metrics;
+        var points = new List<EquityCurvePoint>(series.Length);
+        var initial = result.CoveredCallPerformance is null ? series[0].Equity : metrics.InitialCapital;
+        var previous = initial;
+        var peak = previous;
+        foreach (var (date, equity, cash, dailyReturn) in series)
         {
-            if (snapshot.TotalEquity > peak)
-            {
-                peak = snapshot.TotalEquity;
-            }
-
-            var drawdown = peak - snapshot.TotalEquity;
+            peak = Math.Max(peak, equity);
+            var drawdown = peak - equity;
             var drawdownPercent = peak > 0m ? drawdown / peak : 0m;
-
             points.Add(new EquityCurvePoint(
-                Date: snapshot.Date,
-                TotalEquity: snapshot.TotalEquity,
-                Cash: snapshot.Cash,
-                DailyReturn: snapshot.DailyReturn,
+                Date: date,
+                TotalEquity: equity,
+                Cash: cash,
+                DailyReturn: dailyReturn ?? (previous > 0m ? (equity - previous) / previous : 0m),
                 DrawdownFromPeak: drawdown,
                 DrawdownFromPeakPercent: drawdownPercent));
+            previous = equity;
         }
 
         return new EquityCurveSummary(
             RunId: run.RunId,
-            InitialEquity: snapshots[0].TotalEquity,
-            FinalEquity: snapshots[^1].TotalEquity,
+            InitialEquity: initial,
+            FinalEquity: series[^1].Equity,
             MaxDrawdown: metrics.MaxDrawdown,
             MaxDrawdownPercent: metrics.MaxDrawdownPercent,
             MaxDrawdownRecoveryDays: metrics.MaxDrawdownRecoveryDays,

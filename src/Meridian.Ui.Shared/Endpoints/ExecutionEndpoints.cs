@@ -13,8 +13,10 @@ using Meridian.PortfolioRecords.Accounts;
 using Meridian.Ui.Shared.Services;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using SdkOrderStatus = Meridian.Execution.Sdk.OrderStatus;
 
 namespace Meridian.Ui.Shared.Endpoints;
 
@@ -45,6 +47,7 @@ public static partial class ExecutionEndpoints
             }
 
             if (HttpMethods.IsGet(context.Request.Method)
+                && context.GetEndpoint()?.Metadata.GetMetadata<IEndpointNameMetadata>()?.EndpointName != PositionBlotterEndpointName
                 && context.RequestServices.GetService<IPortfolioState>() is BrokeragePortfolioState brokerage)
             {
                 // The legacy execution routes have no selected account parameter. Their
@@ -93,18 +96,11 @@ public static partial class ExecutionEndpoints
         .Produces<ExecutionPosition[]>(200)
         .Produces(503);
 
-        group.MapGet("/positions/blotter", async (HttpContext context) =>
-        {
-            var snapshot = await BuildBlotterSnapshotAsync(
-                context.RequestServices,
-                context.RequestAborted).ConfigureAwait(false);
-
-            return snapshot is null
-                ? Results.Problem("Execution position services are not active.", statusCode: StatusCodes.Status503ServiceUnavailable)
-                : Results.Json(snapshot, jsonOptions);
-        })
-        .WithName("GetExecutionBlotterPositions").RequirePermission(UserPermission.ViewTrades)
+        group.MapGet("/positions/blotter", (Guid? fundAccountId, HttpContext context) =>
+            ReadPositionBlotterAsync(fundAccountId, context, jsonOptions))
+        .WithName(PositionBlotterEndpointName).RequirePermission(UserPermission.ViewTrades)
         .Produces<ExecutionBlotterSnapshotResponse>(200)
+        .Produces(403)
         .Produces(503);
 
         group.MapGet("/portfolio", (HttpContext context) =>
@@ -154,7 +150,8 @@ public static partial class ExecutionEndpoints
                 return Results.Problem("Order management system is not active.", statusCode: StatusCodes.Status503ServiceUnavailable);
 
             var order = oms.GetOrder(orderId);
-            if (order is { IntentId: not null } && (order.FundAccountId is not { } accountId ||
+            if (order is ({ IntentId: not null } or { Status: SdkOrderStatus.AwaitingApproval, FundAccountId: not null })
+                && (order.FundAccountId is not { } accountId ||
                 !await EndpointAuthorization.HasScopedPermissionAsync(context, UserPermission.ViewTrades,
                     AccessScopeKindDto.Account, accountId, context.RequestAborted).ConfigureAwait(false)))
                 return Results.NotFound();
@@ -334,7 +331,8 @@ public static partial class ExecutionEndpoints
             // owning fund. Reaching the same withdrawal through a client order id must not
             // be the cheaper path: without this, an operator holding ManageOrders for one
             // fund could retire another fund's approval just by knowing its id.
-            if (oms.GetOrder(orderId)?.FundAccountId is { } scopedFundAccountId &&
+            var observedOrder = oms.GetOrder(orderId);
+            if (observedOrder?.FundAccountId is { } scopedFundAccountId &&
                 !EndpointAuthorization.HasPermission(context, UserPermission.AdminMaintenance) &&
                 !await EndpointAuthorization.HasScopedPermissionAsync(
                     context,
@@ -348,7 +346,17 @@ public static partial class ExecutionEndpoints
 
             var logger = GetLogger(context.RequestServices);
             var actionId = GenerateActionId();
-            var result = await oms.CancelOrderAsync(orderId, context.RequestAborted).ConfigureAwait(false);
+            OrderResult result;
+            if (oms is Meridian.Execution.OrderManagementSystem concrete)
+            {
+                result = observedOrder is null
+                    ? new OrderResult { Success = false, OrderId = orderId, ErrorMessage = "Order not found" }
+                    : await concrete.CancelObservedOrderAsync(observedOrder, context.RequestAborted).ConfigureAwait(false);
+            }
+            else
+            {
+                result = await oms.CancelOrderAsync(orderId, context.RequestAborted).ConfigureAwait(false);
+            }
 
             if (result.Success)
             {
@@ -844,182 +852,25 @@ public static partial class ExecutionEndpoints
 
         // --- Position actions ---
 
-        group.MapPost("/positions/actions/close", async (ExecutionPositionActionRequest request, HttpContext context) =>
-        {
-            if (!HasExecutionTradingPermission(context, UserPermission.ExecuteTrades))
-            {
-                return EndpointHelpers.Forbidden();
-            }
-
-            var snapshot = await BuildBlotterSnapshotAsync(
-                context.RequestServices,
-                context.RequestAborted).ConfigureAwait(false);
-
-            if (snapshot is null)
-                return Results.Problem("Execution services are not active.", statusCode: StatusCodes.Status503ServiceUnavailable);
-
-            var position = snapshot.Positions.FirstOrDefault(p =>
-                string.Equals(p.PositionKey, request.PositionKey, StringComparison.OrdinalIgnoreCase));
-
-            if (position is null)
-            {
-                var notFound = new TradingActionResult(
-                    ActionId: GenerateActionId(),
-                    Status: "Rejected",
-                    Message: $"Position {request.PositionKey} was not found.",
-                    OccurredAt: DateTimeOffset.UtcNow);
-                return Results.Json(notFound, jsonOptions, statusCode: StatusCodes.Status400BadRequest);
-            }
-
-            if (DescribeUnsupportedLotSelection(request.LotSelection, snapshot, context.RequestServices) is { } lotSelectionRefusal)
-            {
-                var unsupported = new TradingActionResult(
-                    ActionId: GenerateActionId(),
-                    Status: "Rejected",
-                    Message: lotSelectionRefusal,
-                    OccurredAt: DateTimeOffset.UtcNow);
-                return Results.Json(unsupported, jsonOptions, statusCode: StatusCodes.Status400BadRequest);
-            }
-
-            if (await RequireScopedFundAccountOrderAccessAsync(
-                    context,
-                    request.FundAccountId,
-                    UserPermission.ExecuteTrades).ConfigureAwait(false) is { } fundAccountFailure)
-            {
-                return fundAccountFailure;
-            }
-
-            return await SubmitPositionActionAsync(
-                position,
-                snapshot.Source,
-                actionName: "ClosePosition",
-                side: position.Quantity < 0 ? OrderSide.Buy : OrderSide.Sell,
-                quantity: request.Quantity ?? Math.Abs(position.Quantity),
-                positionEffect: IsRobinhoodOrMeridianOptionCode(position.AssetClass) ? "close" : null,
-                fundAccountId: request.FundAccountId,
-                successVerb: "Close",
-                jsonOptions: jsonOptions,
-                context: context).ConfigureAwait(false);
-        })
+        group.MapPost("/positions/actions/close", (ExecutionPositionActionRequest request, HttpContext context) =>
+            ExecutePositionActionAsync(request, close: true, symbol: null, context, jsonOptions))
         .WithName("ClosePositionByKey").RequirePermission(UserPermission.ExecuteTrades)
         .Produces<TradingActionResult>(200)
         .Produces<TradingActionResult>(400)
         .Produces(403)
         .Produces(503);
 
-        group.MapPost("/positions/actions/upsize", async (ExecutionPositionActionRequest request, HttpContext context) =>
-        {
-            if (!HasExecutionTradingPermission(context, UserPermission.ExecuteTrades))
-            {
-                return EndpointHelpers.Forbidden();
-            }
-
-            var snapshot = await BuildBlotterSnapshotAsync(
-                context.RequestServices,
-                context.RequestAborted).ConfigureAwait(false);
-
-            if (snapshot is null)
-                return Results.Problem("Execution services are not active.", statusCode: StatusCodes.Status503ServiceUnavailable);
-
-            var position = snapshot.Positions.FirstOrDefault(p =>
-                string.Equals(p.PositionKey, request.PositionKey, StringComparison.OrdinalIgnoreCase));
-
-            if (position is null)
-            {
-                var notFound = new TradingActionResult(
-                    ActionId: GenerateActionId(),
-                    Status: "Rejected",
-                    Message: $"Position {request.PositionKey} was not found.",
-                    OccurredAt: DateTimeOffset.UtcNow);
-                return Results.Json(notFound, jsonOptions, statusCode: StatusCodes.Status400BadRequest);
-            }
-
-            if (await RequireScopedFundAccountOrderAccessAsync(
-                    context,
-                    request.FundAccountId,
-                    UserPermission.ExecuteTrades).ConfigureAwait(false) is { } fundAccountFailure)
-            {
-                return fundAccountFailure;
-            }
-
-            return await SubmitPositionActionAsync(
-                position,
-                snapshot.Source,
-                actionName: "UpsizePosition",
-                side: position.Quantity < 0 ? OrderSide.Sell : OrderSide.Buy,
-                quantity: request.Quantity ?? Math.Abs(position.Quantity),
-                positionEffect: IsRobinhoodOrMeridianOptionCode(position.AssetClass) ? "open" : null,
-                fundAccountId: request.FundAccountId,
-                successVerb: "Upsize",
-                jsonOptions: jsonOptions,
-                context: context).ConfigureAwait(false);
-        })
+        group.MapPost("/positions/actions/upsize", (ExecutionPositionActionRequest request, HttpContext context) =>
+            ExecutePositionActionAsync(request, close: false, symbol: null, context, jsonOptions))
         .WithName("UpsizePositionByKey").RequirePermission(UserPermission.ExecuteTrades)
         .Produces<TradingActionResult>(200)
         .Produces<TradingActionResult>(400)
         .Produces(403)
         .Produces(503);
 
-        group.MapPost("/positions/{symbol}/close", async (string symbol, Guid? fundAccountId, HttpContext context) =>
-        {
-            if (!HasExecutionTradingPermission(context, UserPermission.ExecuteTrades))
-            {
-                return EndpointHelpers.Forbidden();
-            }
-
-            var snapshot = await BuildBlotterSnapshotAsync(
-                context.RequestServices,
-                context.RequestAborted).ConfigureAwait(false);
-
-            if (snapshot is null)
-                return Results.Problem("Execution services are not active.", statusCode: StatusCodes.Status503ServiceUnavailable);
-
-            var symbolUpper = symbol.ToUpperInvariant();
-            var matches = snapshot.Positions
-                .Where(position => string.Equals(position.Symbol, symbolUpper, StringComparison.OrdinalIgnoreCase))
-                .ToArray();
-
-            if (matches.Length == 0)
-            {
-                var notFound = new TradingActionResult(
-                    ActionId: GenerateActionId(),
-                    Status: "Rejected",
-                    Message: $"No open position found for {symbolUpper}.",
-                    OccurredAt: DateTimeOffset.UtcNow);
-                return Results.Json(notFound, jsonOptions, statusCode: StatusCodes.Status400BadRequest);
-            }
-
-            if (matches.Length > 1)
-            {
-                var ambiguous = new TradingActionResult(
-                    ActionId: GenerateActionId(),
-                    Status: "Rejected",
-                    Message: $"Multiple positions match {symbolUpper}. Use the keyed position action endpoint.",
-                    OccurredAt: DateTimeOffset.UtcNow);
-                return Results.Json(ambiguous, jsonOptions, statusCode: StatusCodes.Status400BadRequest);
-            }
-
-            if (await RequireScopedFundAccountOrderAccessAsync(
-                    context,
-                    fundAccountId,
-                    UserPermission.ExecuteTrades).ConfigureAwait(false) is { } fundAccountFailure)
-            {
-                return fundAccountFailure;
-            }
-
-            var position = matches[0];
-            return await SubmitPositionActionAsync(
-                position,
-                snapshot.Source,
-                actionName: "ClosePosition",
-                side: position.Quantity < 0 ? OrderSide.Buy : OrderSide.Sell,
-                quantity: Math.Abs(position.Quantity),
-                positionEffect: IsRobinhoodOrMeridianOptionCode(position.AssetClass) ? "close" : null,
-                fundAccountId: fundAccountId,
-                successVerb: "Close",
-                jsonOptions: jsonOptions,
-                context: context).ConfigureAwait(false);
-        })
+        group.MapPost("/positions/{symbol}/close", (string symbol, Guid? fundAccountId, HttpContext context) =>
+            ExecutePositionActionAsync(new ExecutionPositionActionRequest(symbol, FundAccountId: fundAccountId),
+                close: true, symbol.ToUpperInvariant(), context, jsonOptions))
         .WithName("ClosePosition").RequirePermission(UserPermission.ExecuteTrades)
         .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
         .Produces<TradingActionResult>(200)
@@ -1036,12 +887,14 @@ public static partial class ExecutionEndpoints
     // Position effect is classified for the Robinhood/Meridian option code only (ignoring
     // case), as before the code table existed; an Alpaca option position carries none.
     // Classifying other providers' option codes would change routing and is a separate change.
-    private static bool IsRobinhoodOrMeridianOptionCode(string? assetClass)
+    internal static string? ResolvePositionActionEffect(string? assetClass, bool close)
         => ProviderAssetClassCodeCatalog.IsCodeIgnoreCase(
             assetClass,
             SecurityAssetClassNames.Option,
             ProviderAssetClassCodeProviders.Robinhood,
-            ProviderAssetClassCodeProviders.Meridian);
+            ProviderAssetClassCodeProviders.Meridian)
+            ? close ? "close" : "open"
+            : null;
 
     private static string GenerateActionId() => $"act-{Guid.NewGuid():N}";
 
@@ -1110,7 +963,8 @@ public static partial class ExecutionEndpoints
         Guid fundAccountId,
         UserPermission requiredPermission,
         HttpContext context,
-        JsonSerializerOptions jsonOptions)
+        JsonSerializerOptions jsonOptions,
+        bool requireScopedDecision = false)
     {
         if (!EndpointAuthorization.TryGetPermissions(context, out _))
         {
@@ -1125,10 +979,12 @@ public static partial class ExecutionEndpoints
         var scopedAuthorization = context.RequestServices.GetService<IScopedAuthorizationService>();
         if (scopedAuthorization is null)
         {
-            return ExecutionPreDispatchUnavailable("Fund account scope authorization is not active.");
+            return requireScopedDecision
+                ? EndpointHelpers.Forbidden()
+                : ExecutionPreDispatchUnavailable("Fund account scope authorization is not active.");
         }
 
-        if (!EndpointAuthorization.HasPermission(context, UserPermission.AdminMaintenance)
+        if ((requireScopedDecision || !EndpointAuthorization.HasPermission(context, UserPermission.AdminMaintenance))
             && !await EndpointAuthorization.HasScopedPermissionAsync(
                 context,
                 requiredPermission,
@@ -1177,27 +1033,6 @@ public static partial class ExecutionEndpoints
 
     private static bool HasExecutionTradingPermission(HttpContext context, UserPermission requiredPermission)
         => EndpointAuthorization.HasPermission(context, requiredPermission);
-
-    private static async Task<IResult?> RequireScopedFundAccountOrderAccessAsync(
-        HttpContext context,
-        Guid? fundAccountId,
-        UserPermission requiredPermission)
-    {
-        if (!fundAccountId.HasValue)
-        {
-            return null;
-        }
-
-        var decision = await EndpointAuthorization.AuthorizeScopedAsync(
-                context,
-                requiredPermission,
-                AccessScopeKindDto.Account,
-                fundAccountId.Value,
-                context.RequestAborted)
-            .ConfigureAwait(false);
-
-        return decision.IsAllowed ? null : EndpointHelpers.Forbidden();
-    }
 
     private static async Task<ExecutionAuditEntry?> RecordOperatorAuditAsync(
         HttpContext context,

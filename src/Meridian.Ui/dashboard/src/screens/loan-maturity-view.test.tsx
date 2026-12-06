@@ -58,4 +58,15 @@ describe("loan maturity concentration", () => {
     expect(screen.getByText(/aggregation was not supplied/)).toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent("selected maturity group is unavailable");
   });
+  it("retains out-of-range exact amounts without poisoning other bar geometry", () => {
+    const huge = "1" + "0".repeat(310);
+    const { container } = render(<LoanMaturityView summary={{ ...summary, maturityBuckets: [
+      { currency: "USD", year: 2028, quarter: 1, principalOutstanding: huge, loanIds: ["a"] },
+      { currency: "USD", year: 2028, quarter: 2, principalOutstanding: "0.3", loanIds: ["b"] }
+    ] }} selectedId={null} onSelect={vi.fn()} />);
+    expect(screen.getByText("Outside chart range; exact amount retained")).toBeInTheDocument();
+    const finite = screen.getByRole("button", { name: "2028 Q2 1 facility USD 0.3" });
+    expect(parseFloat((finite.querySelector("[aria-hidden] > span:last-child") as HTMLElement).style.width)).toBeGreaterThan(0);
+    expect(container.innerHTML).not.toMatch(/(?:NaN|Infinity)(?:%|px)/);
+  });
 });

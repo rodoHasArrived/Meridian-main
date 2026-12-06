@@ -12,17 +12,17 @@ This is a source inventory of public DTOs and related contract objects. Database
 | Classification | Count |
 | --- | ---: |
 | `catalog` | 14 |
-| `class` | 426 |
+| `class` | 425 |
 | `configuration` | 21 |
-| `dto` | 1965 |
+| `dto` | 1967 |
 | `enum` | 555 |
 | `event` | 7 |
 | `payload` | 64 |
-| `record` | 596 |
+| `record` | 594 |
 | `record_struct` | 10 |
-| `request` | 259 |
-| `response` | 95 |
-| `result` | 64 |
+| `request` | 260 |
+| `response` | 94 |
+| `result` | 65 |
 | `service_contract` | 202 |
 | `struct` | 9 |
 

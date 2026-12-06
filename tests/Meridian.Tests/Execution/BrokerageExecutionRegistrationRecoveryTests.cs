@@ -136,6 +136,46 @@ public sealed class BrokerageExecutionRegistrationRecoveryTests
     }
 
     [Fact]
+    public async Task PaperExecution_AdvertisesAndValidatesOnlySupportedMatching()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        // The same case/whitespace normalization selects the workstation and library paper gateway.
+        services.AddBrokerageExecution(config =>
+        {
+            config.LiveExecutionEnabled = true;
+            config.Gateway = " PAPER ";
+        });
+        await using var provider = services.BuildServiceProvider();
+        var view = provider.GetRequiredService<Meridian.Execution.Interfaces.IOrderGateway>();
+        var matcher = provider.GetRequiredService<IExecutionGateway>();
+        var order = Request("unsupported-trailing-stop") with
+        {
+            Type = OrderType.TrailingStop,
+            LimitPrice = null,
+            TrailPrice = 1m
+        };
+
+        view.Capabilities.SupportedOrderTypes.Should().BeEquivalentTo(
+            new[] { OrderType.Market, OrderType.Limit, OrderType.StopMarket, OrderType.StopLimit });
+        view.Capabilities.SupportedExecutionModes.Should().ContainSingle()
+            .Which.Should().Be(Meridian.Execution.Models.ExecutionMode.Paper);
+        view.Capabilities.SupportsPartialFills.Should().BeFalse();
+        view.Capabilities.SupportsOrderModification.Should().BeTrue();
+        var preflight = await view.ValidateOrderAsync(order);
+        preflight.IsValid.Should().BeFalse();
+        preflight.Reason.Should().Contain("TrailingStop");
+        var submit = () => matcher.SubmitOrderAsync(order);
+        await submit.Should().ThrowAsync<NotSupportedException>().WithMessage(preflight.Reason!);
+
+        var stopWithoutTrigger = order with { Type = OrderType.StopMarket, TrailPrice = null };
+        var invalidStop = await view.ValidateOrderAsync(stopWithoutTrigger);
+        invalidStop.Reason.Should().Contain("positive stop price");
+        var submitInvalidStop = () => matcher.SubmitOrderAsync(stopWithoutTrigger);
+        await submitInvalidStop.Should().ThrowAsync<InvalidOperationException>().WithMessage(invalidStop.Reason!);
+    }
+
+    [Fact]
     public async Task PaperExecution_OrderGatewayUpdatesComeFromTheOmsStateBroadcast()
     {
         var services = new ServiceCollection();

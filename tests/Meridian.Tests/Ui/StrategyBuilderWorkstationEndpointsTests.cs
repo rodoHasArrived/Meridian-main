@@ -366,6 +366,107 @@ public sealed class StrategyBuilderWorkstationEndpointsTests : IDisposable
         result.BestRun.Should().Be(
             result.Runs.Select((run, index) => (run, index)).OrderByDescending(x => x.run.Objective).ThenBy(x => x.index).First().index);
         result.Warnings.Should().ContainSingle().Which.Should().Contain("walk-forward");
+        result.Selection!.Status.Should().Be(StrategyBuilderSelectionStatus.NotComputable,
+            "the best run here is one whose rules never traded, so it added nothing over its baseline to assess");
+        result.Selection.DeflatedSharpe.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Sweep_ReportsHowFarTheSearchCouldExplainTheBestRunAndItsNeighbours()
+    {
+        var backtest = await PairRequestAsync(days: 200, 50, 95, 140, 185);
+        await using var app = await CreateAppAsync(UserPermission.ManageStrategies);
+        var request = new StrategyBuilderSweepRequest(
+            backtest,
+            [new("entry_z", [1, 2, 3, 50]), new("max_hold_days", [2, 5, 15])],
+            StrategyBuilderObjective.NetPnl,
+            PriorTrials: 3);
+
+        var response = await app.GetTestClient().PostAsJsonAsync($"{Base}/sweep", request, Json);
+        var result = (await response.Content.ReadFromJsonAsync<StrategyBuilderSweepResponse>(Json))!;
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var selection = result.Selection!;
+        selection.Trials.Should().Be(12);
+        selection.PriorTrials.Should().Be(3);
+        selection.SelectedRun.Should().Be(result.BestRun);
+        selection.Method.Should().NotBeEmpty();
+
+        // Two hundred weekday sessions give 199 returns once the weekend snapshots are dropped.
+        var best = result.Runs![result.BestRun!.Value];
+        best.ReturnStatistics!.Observations.Should().Be(199);
+        selection.Selected.Should().Be(best.ReturnStatistics);
+        StatisticsBasis(best).Should().Be(StrategyBuilderReturnBasis.OverBaseline, "the definition has trade rules, so the rules-off run is taken away");
+        selection.Status.Should().Be(StrategyBuilderSelectionStatus.Computed);
+
+        // The published inputs reproduce the published probability through the textbook formula,
+        // with the normal distribution integrated numerically here instead of by the service.
+        var statistics = selection.Selected!;
+        var z = (statistics.SharpePerPeriod - selection.ExpectedMaximumSharpe!.Value) * Math.Sqrt(statistics.Observations - 1) /
+            Math.Sqrt(1 - statistics.Skewness * statistics.SharpePerPeriod + (statistics.Kurtosis - 1) / 4 * statistics.SharpePerPeriod * statistics.SharpePerPeriod);
+        selection.DeflatedSharpe.Should().BeApproximately(IntegratedNormalCdf(z), 1e-6);
+        selection.DeflatedSharpe.Should().BeLessThanOrEqualTo(statistics.ProbabilisticSharpe!.Value,
+            "the level expected from fifteen runs is above zero, so the allowance can only lower the probability");
+        selection.ExpectedMaximumSharpe.Should().BeGreaterThan(0d);
+
+        // Taken alone the best run passes a 95% test; counted as the best of fifteen it does not,
+        // and the sweep says so.
+        statistics.ProbabilisticSharpe.Should().BeGreaterThan(0.95);
+        selection.DeflatedSharpe.Should().BeLessThan(0.95);
+        result.Warnings.Should().Contain(warning => warning.Contains("best of 15 runs") && warning.Contains("short of the customary 95%"));
+
+        // The best run sits at the lowest value of each parameter, so it has one neighbour along each.
+        var neighbours = result.Stability!.Neighbours;
+        neighbours.Select(neighbour => neighbour.Parameter).Should().BeEquivalentTo(["entry_z", "max_hold_days"]);
+        foreach (var neighbour in neighbours)
+        {
+            var other = neighbour.Parameter == "entry_z" ? "max_hold_days" : "entry_z";
+            result.Runs[neighbour.Run].Parameters[other].Should().Be(best.Parameters[other]);
+            result.Runs[neighbour.Run].Parameters[neighbour.Parameter].Should().Be(neighbour.Value).And.NotBe(best.Parameters[neighbour.Parameter]);
+            neighbour.Objective.Should().Be(result.Runs[neighbour.Run].Objective);
+        }
+
+        result.Stability.WorstNeighbourObjective.Should().Be(neighbours.Min(neighbour => neighbour.Objective));
+        result.Stability.WorstNeighbourObjective.Should().BeNegative("one step up in entry_z the same rules lose money");
+        result.Warnings.Should().Contain(warning => warning.Contains("single step from the best"));
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(1_000_001)]
+    public async Task Sweep_RefusesAnImpossibleCountOfEarlierRuns(int priorTrials)
+    {
+        var backtest = await PairRequestAsync();
+        await using var app = await CreateAppAsync(UserPermission.ManageStrategies);
+
+        var response = await app.GetTestClient().PostAsJsonAsync(
+            $"{Base}/sweep", new StrategyBuilderSweepRequest(backtest, [new("entry_z", [2, 50])], PriorTrials: priorTrials), Json);
+        var result = (await response.Content.ReadFromJsonAsync<StrategyBuilderSweepResponse>(Json))!;
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        result.Runs.Should().BeNull();
+        result.Selection.Should().BeNull();
+        result.Error.Should().Contain("Earlier runs");
+    }
+
+    private static StrategyBuilderReturnBasis StatisticsBasis(StrategyBuilderResearchRun run) => run.ReturnStatistics!.Basis;
+
+    /// <summary>Standard normal distribution by Simpson's rule, independent of the service's own.</summary>
+    private static double IntegratedNormalCdf(double x)
+    {
+        const int Steps = 20_000;
+        var (from, to) = (Math.Min(0d, x), Math.Max(0d, x));
+        var width = (to - from) / Steps;
+        var sum = 0d;
+        for (var i = 0; i <= Steps; i++)
+        {
+            var weight = i == 0 || i == Steps ? 1 : i % 2 == 1 ? 4 : 2;
+            var at = from + i * width;
+            sum += weight * Math.Exp(-at * at / 2) / Math.Sqrt(2 * Math.PI);
+        }
+
+        var area = sum * width / 3;
+        return x >= 0 ? 0.5 + area : 0.5 - area;
     }
 
     [Theory]

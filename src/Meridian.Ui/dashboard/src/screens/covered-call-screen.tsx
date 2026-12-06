@@ -21,7 +21,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { OptionScreeningMap } from "@/components/meridian/option-screening-map";
-import { formatCurrencyAmount, formatDecimal, formatRatioAsPercent } from "@/lib/format";
+import { formatCurrencyAmount, formatDecimal, formatRatioAsPercent, VALUE_STATE_LABELS } from "@/lib/format";
 import { toSeverity } from "@/design-system/status-styles";
 import { coveredCallRunResultEndpoint } from "@/lib/workstation-endpoints";
 
@@ -390,7 +390,7 @@ function ConfigureStage({ vm }: { vm: CoveredCallScreenViewModel }) {
         <CardContent>
           {vm.chainPreview.status === "ready" && vm.chainPreview.data ? <OptionScreeningMap
             preview={vm.chainPreview.data}
-            filters={{ minDte: Number(vm.form.minDte), maxDte: vm.form.maxDte.trim() ? Number(vm.form.maxDte) : null, maxDelta: Number(vm.form.maxDelta) }}
+            filters={vm.chainPreview.appliedFilters ?? { minDte: Number(vm.form.minDte), maxDte: vm.form.maxDte.trim() ? Number(vm.form.maxDte) : null, maxDelta: Number(vm.form.maxDelta) }}
             selectedIndex={vm.chainPreview.selectedIndex} onSelect={vm.selectChainRow}
           /> : null}
           <ChainPreviewTable vm={vm} />
@@ -632,9 +632,10 @@ function ResultsActionPanel({ vm }: { vm: CoveredCallScreenViewModel }) {
 }
 
 function MetricsTable({ result }: { result: NonNullable<CoveredCallScreenViewModel["run"]["result"]> }) {
+  const hasAnnualizedRisk = result.metrics.annualizedRiskAvailable !== false;
   const rows: [string, string][] = [
-    ["CAGR", fmtPct(result.metrics.cagr)],
-    ["Sharpe", formatDecimal(result.metrics.sharpeRatio, 2)],
+    ["CAGR", hasAnnualizedRisk ? fmtPct(result.metrics.cagr) : VALUE_STATE_LABELS.unavailable],
+    ["Sharpe", hasAnnualizedRisk ? formatDecimal(result.metrics.sharpeRatio, 2) : VALUE_STATE_LABELS.unavailable],
     ["Sortino", formatDecimal(result.metrics.sortinoRatio, 2)],
     ["Max DD", fmtPct(result.metrics.maxDrawdownPct)],
     ["Win rate", fmtPct(result.metrics.winRate)],

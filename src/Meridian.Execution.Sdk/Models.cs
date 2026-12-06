@@ -53,7 +53,9 @@ public enum OrderStatus
     PendingCancel,
     Cancelled,
     Rejected,
-    Expired
+    Expired,
+    /// <summary>The risk queue retained this intent for approval; it has not reached a gateway.</summary>
+    AwaitingApproval
 }
 
 /// <summary>Option leg position intent for option orders and multi-leg strategies.</summary>

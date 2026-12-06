@@ -5,6 +5,7 @@ using Meridian.Execution.Sdk;
 using Meridian.Execution.Services;
 using Meridian.Ledger;
 using Meridian.Strategies.Promotions;
+using Meridian.Strategies.Services;
 using Meridian.Ui.Shared.Services;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -370,91 +371,80 @@ public sealed class Wave2PaperTradingCockpitAcceptanceTests
     [Fact]
     public async Task PromotionTraceabilityGate_ApprovalHasCompleteAuditChain()
     {
-        // Arrange
         await using var auditTrail = CreateAuditTrail(nameof(PromotionTraceabilityGate_ApprovalHasCompleteAuditChain));
-        var promotionService = new PromotionRecordService(
-            NullLogger<PromotionRecordService>.Instance);
+        var promotion = CreatePromotionScenario(auditTrail);
+        var sourceRun = await promotion.RecordBacktestAsync("traceable-approval");
+        const string actor = "trader-001";
+        const string reason = "All risk checks passed, backtest P&L positive";
 
-        var runId = Guid.NewGuid();
-        var operatorId = "trader-001";
-        var reason = "All risk checks passed, backtest P&L positive";
-        var override_ = default(string?);
+        var approval = await promotion.OpenService().ApproveAsync(
+            PaperPromotionScenario.ApprovalRequest(sourceRun.RunId, actor, reason));
 
-        // Act: Approve promotion
-        var approval = await promotionService.ApprovePromotionAsync(
-            runId: runId,
-            operatorId: operatorId,
-            reason: reason,
-            manualOverrideId: override_,
-            ct: default);
-
-        // Assert: Approval has complete trace
-        approval.RunId.Should().Be(runId);
-        approval.OperatorId.Should().Be(operatorId);
-        approval.Reason.Should().Be(reason);
-        approval.Decision.Should().Be(PromotionDecision.Approved);
-        approval.DecidedAt.Should().BeCloseTo(DateTimeOffset.UtcNow, TimeSpan.FromSeconds(5));
+        approval.Success.Should().BeTrue(approval.Reason);
         approval.AuditReference.Should().NotBeNullOrEmpty("approval must have audit reference");
+        var history = await promotion.OpenService().GetPromotionHistoryAsync();
+        var decision = history.Should().ContainSingle().Which;
+        decision.SourceRunId.Should().Be(sourceRun.RunId);
+        decision.TargetRunId.Should().Be(approval.NewRunId);
+        decision.ApprovedBy.Should().Be(actor);
+        decision.ApprovalReason.Should().Be(reason);
+        decision.Decision.Should().Be(PromotionDecisionKinds.Approved);
+        decision.PromotedAt.Should().BeCloseTo(DateTimeOffset.UtcNow, TimeSpan.FromSeconds(5));
+        (await auditTrail.GetAllAsync()).Should().Contain(entry =>
+            entry.Action == "PromotionApproved" && entry.RunId == sourceRun.RunId && entry.CorrelationId == approval.PromotionId);
     }
 
     [Fact]
     public async Task PromotionTraceabilityGate_RejectionIncludesRationale()
     {
-        // Arrange
-        var promotionService = new PromotionRecordService(
-            NullLogger<PromotionRecordService>.Instance);
+        await using var auditTrail = CreateAuditTrail(nameof(PromotionTraceabilityGate_RejectionIncludesRationale));
+        var promotion = CreatePromotionScenario(auditTrail);
+        var sourceRun = await promotion.RecordBacktestAsync("traceable-rejection");
+        const string actor = "controller";
+        const string reason = "Portfolio exposure exceeds daily limit";
 
-        var runId = Guid.NewGuid();
-        var operatorId = "controller";
-        var reason = "Portfolio exposure exceeds daily limit";
+        var rejection = await promotion.OpenService().RejectAsync(
+            new PromotionRejectionRequest(sourceRun.RunId, reason, RejectedBy: actor));
 
-        // Act: Reject promotion
-        var rejection = await promotionService.RejectPromotionAsync(
-            runId: runId,
-            operatorId: operatorId,
-            reason: reason,
-            ct: default);
-
-        // Assert: Rejection has complete rationale
-        rejection.RunId.Should().Be(runId);
-        rejection.OperatorId.Should().Be(operatorId);
-        rejection.Reason.Should().Be(reason);
-        rejection.Decision.Should().Be(PromotionDecision.Rejected);
+        rejection.Success.Should().BeTrue(rejection.Reason);
         rejection.AuditReference.Should().NotBeNullOrEmpty("rejection must be auditable");
+        var history = await promotion.OpenService().GetPromotionHistoryAsync();
+        var decision = history.Should().ContainSingle().Which;
+        decision.SourceRunId.Should().Be(sourceRun.RunId);
+        decision.ApprovedBy.Should().Be(actor);
+        decision.ApprovalReason.Should().Be(reason);
+        decision.Decision.Should().Be(PromotionDecisionKinds.Rejected);
+        decision.TargetRunId.Should().BeNull();
+        (await auditTrail.GetAllAsync()).Should().Contain(entry =>
+            entry.Action == "PromotionRejected" && entry.RunId == sourceRun.RunId && entry.CorrelationId == rejection.PromotionId);
     }
 
     [Fact]
     public async Task PromotionTraceabilityGate_HistoryIsRecoverable()
     {
-        // Arrange
-        var promotionService = new PromotionRecordService(
-            NullLogger<PromotionRecordService>.Instance);
+        await using var auditTrail = CreateAuditTrail(nameof(PromotionTraceabilityGate_HistoryIsRecoverable));
+        var promotion = CreatePromotionScenario(auditTrail);
+        var approvedRun = await promotion.RecordBacktestAsync("history-approved");
+        var rejectedRun = await promotion.RecordBacktestAsync("history-rejected");
+        var service = promotion.OpenService();
 
-        var runId = Guid.NewGuid();
+        var approved = await service.ApproveAsync(
+            PaperPromotionScenario.ApprovalRequest(approvedRun.RunId, "trader-a", "First review passed"));
+        var rejected = await service.RejectAsync(
+            new PromotionRejectionRequest(rejectedRun.RunId, "Risk check flagged concern", RejectedBy: "trader-b"));
+        var reversal = await service.RejectAsync(
+            new PromotionRejectionRequest(approvedRun.RunId, "Attempted reversal", RejectedBy: "trader-b"));
 
-        // Create approval
-        await promotionService.ApprovePromotionAsync(
-            runId: runId,
-            operatorId: "trader-a",
-            reason: "First review passed",
-            ct: default);
-
-        // Create rejection
-        await promotionService.RejectPromotionAsync(
-            runId: runId,
-            operatorId: "trader-b",
-            reason: "Risk check flagged concern",
-            ct: default);
-
-        // Act: Retrieve history
-        var history = await promotionService.GetPromotionHistoryAsync(runId);
-
-        // Assert: Full history is reconstructable
-        history.Should().HaveCount(2, "approval and rejection should both be in history");
-        history[0].Decision.Should().Be(PromotionDecision.Approved);
-        history[0].OperatorId.Should().Be("trader-a");
-        history[1].Decision.Should().Be(PromotionDecision.Rejected);
-        history[1].OperatorId.Should().Be("trader-b");
+        approved.Success.Should().BeTrue(approved.Reason);
+        rejected.Success.Should().BeTrue(rejected.Reason);
+        reversal.Success.Should().BeFalse();
+        reversal.PromotionId.Should().Be(approved.PromotionId);
+        var history = await promotion.OpenService().GetPromotionHistoryAsync();
+        history.Should().HaveCount(2);
+        history.Should().ContainSingle(row => row.SourceRunId == approvedRun.RunId &&
+            row.Decision == PromotionDecisionKinds.Approved && row.ApprovedBy == "trader-a");
+        history.Should().ContainSingle(row => row.SourceRunId == rejectedRun.RunId &&
+            row.Decision == PromotionDecisionKinds.Rejected && row.ApprovedBy == "trader-b");
     }
 
     [Fact]
@@ -485,8 +475,7 @@ public sealed class Wave2PaperTradingCockpitAcceptanceTests
         var sessionService = new PaperSessionPersistenceService(
             NullLogger<PaperSessionPersistenceService>.Instance,
             auditTrail: auditTrail);
-        var promotionService = new PromotionRecordService(
-            NullLogger<PromotionRecordService>.Instance);
+        var promotion = CreatePromotionScenario(auditTrail);
 
         await using var provider = new ServiceCollection()
             .AddSingleton(sessionService)
@@ -498,16 +487,18 @@ public sealed class Wave2PaperTradingCockpitAcceptanceTests
             NullLogger<TradingOperatorReadinessService>.Instance);
 
         // Act: Step 1 - Approve backtest promotion
-        var backtestRunId = Guid.NewGuid();
-        var approval = await promotionService.ApprovePromotionAsync(
-            runId: backtestRunId,
-            operatorId: "analyst",
-            reason: "Backtest shows positive P&L with acceptable drawdown",
-            ct: default);
+        var sourceRun = await promotion.RecordBacktestAsync("paper-workflow");
+        var approval = await promotion.OpenService().ApproveAsync(PaperPromotionScenario.ApprovalRequest(
+            sourceRun.RunId, "analyst", "Backtest shows positive P&L with acceptable drawdown"));
+        approval.Success.Should().BeTrue(approval.Reason);
+        approval.NewRunId.Should().NotBeNullOrEmpty();
+        var paperRun = await promotion.Runs.GetRunByIdAsync(approval.NewRunId!);
+        paperRun.Should().NotBeNull();
+        paperRun!.ParentRunId.Should().Be(sourceRun.RunId);
 
         // Act: Step 2 - Create paper session
         var sessionDto = new CreatePaperSessionDto(
-            backtestRunId.ToString(),
+            paperRun.StrategyId,
             "Backtest-Promoted-Strategy",
             50_000m)
         {
@@ -545,7 +536,9 @@ public sealed class Wave2PaperTradingCockpitAcceptanceTests
         var readiness = await readinessService.GetAsync();
 
         // Assert: Full workflow is traceable
-        approval.Decision.Should().Be(PromotionDecision.Approved);
+        (await promotion.OpenService().GetPromotionHistoryAsync()).Should().ContainSingle(row =>
+            row.SourceRunId == sourceRun.RunId && row.TargetRunId == paperRun.RunId &&
+            row.Decision == PromotionDecisionKinds.Approved);
         session.IsActive.Should().BeTrue();
         var sessionDetail = sessionService.GetSession(session.SessionId);
         sessionDetail?.FillHistory.Should().HaveCount(1);
@@ -593,6 +586,9 @@ public sealed class Wave2PaperTradingCockpitAcceptanceTests
     }
 
     // ---- HELPERS ----
+
+    private static PaperPromotionScenario CreatePromotionScenario(ExecutionAuditTrailService auditTrail) =>
+        new(Path.Combine(Path.GetTempPath(), "meridian-tests", Guid.NewGuid().ToString("N")), auditTrail);
 
     private static ExecutionAuditTrailService CreateAuditTrail(string testName)
     {

@@ -38,7 +38,10 @@ finding into implementation work.
   (Risk, Audit, Workflow, Mcp, DataIntegration, archive integrity). Recommends one shared
   governed-action record before more audit stores land, fixing a no-op WPF gap-repair action,
   promoting reporting lifecycle axes into the shared seam ahead of WPF parity, and archive dedup;
-  finds pre-trade risk enforcement healthy across the new broker paths. Changes no status
+  finds pre-trade risk enforcement healthy across the new broker paths. A same-day addendum
+  corrects that verdict (rule semantics, #3921), notes that the follow-up plan narrows the
+  reporting item, and adds one finding: the cash ladder's holdings source is unconnected.
+  Changes no status
 - [Adversarial Value-Proposition Review (2026-11-01)](value-proposition-review-2026-11-01.md) —
   adversarial review of a proposed expansion of the end-user value proposition, checked against
   charter Version 1.6, the roadmap registry, ADR-019, and source at `86a1689f`. It finds that most
@@ -160,6 +163,10 @@ finding into implementation work.
   operator preferences, shared browser/WPF preference contract, notifications panel, saved
   shortcuts, workstation bundle export, searchable settings, versioned config profiles), and
   guardrails keeping credentials and financial settings host-level
+- [Strategy, Order Management & Governed Execution Brainstorm (2026-12-03)](strategy-oms-governance-brainstorm-2026-12-03.md) —
+  fifteen ideas plus four cross-cutting items across strategy formulation, OMS, and governed
+  execution, centred on routing cross-provider data trust into backtest preflight, order
+  admission, and live strategy pauses; grounded in `W13-STRAT-001`, `W13-OMS-001`, `W9-SAFETY-007`
 
 ## Archived Product Material
 
