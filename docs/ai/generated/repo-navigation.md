@@ -1,6 +1,6 @@
 # Meridian AI Repo Navigation
 
-> Auto-generated on 2026-11-30T22:04:27Z by `build/scripts/docs/generate-ai-navigation.py`. Do not edit manually.
+> Auto-generated on 2026-12-05T10:59:34Z by `build/scripts/docs/generate-ai-navigation.py`. Do not edit manually.
 
 ## Quick Start
 
@@ -15,6 +15,9 @@ Use this file when an assistant needs fast orientation before reading subsystem-
 | Storage and WAL investigations | `Meridian.Storage`, `Meridian.Application` | `docs/ai/claude/CLAUDE.storage.md`, `docs/ai/ai-known-errors.md` |
 | MCP tools, prompts, and resources | `Meridian.Mcp` | `docs/ai/navigation/README.md`, `docs/ai/README.md` |
 | Accounting, posting controls, and ledger reads | `Meridian.Mcp`, `Meridian.Ledger` | `src/Meridian.Mcp/README.md`, `docs/ai/context/accounting-context.md` |
+| Accounting preparation, reconciliation, and close | `Meridian.FinancialOperations`, `Meridian.Storage.Accounting`, `Meridian.Ledger` | `src/Meridian.FinancialOperations/README.md`, `src/Meridian.Storage.Accounting/README.md`, `docs/ai/context/accounting-context.md` |
+| Instrument economics, reference data, and cash-flow projections | `Meridian.Instruments`, `Meridian.ReferenceData` | `src/Meridian.Instruments/README.md`, `src/Meridian.ReferenceData/README.md`, `docs/domain/security.md` |
+| Governed reporting, retained populations, and shared read models | `Meridian.Reporting`, `Meridian.Reporting.ReadModels` | `src/Meridian.Reporting/README.md`, `src/Meridian.Reporting.ReadModels/README.md`, `docs/architecture/module-map.md` |
 
 ## Subsystems
 
@@ -88,11 +91,41 @@ MCP hosts, tools, prompts, and resources that expose Meridian capabilities to LL
 - Common tasks: mcp work, new mcp tool, resource routing
 - Related docs: `docs/ai/README.md`, `docs/ai/ai-known-errors.md`, `docs/ai/navigation/README.md`, `src/Meridian.Mcp/README.md`
 
+### Accounting preparation, reconciliation, and close
+
+Trace governed accounting preparation and reconciliation into the ledger without treating projections as posted journals.
+
+- Projects: `Meridian.FinancialOperations`, `Meridian.Storage.Accounting`
+- Entrypoints: `src/Meridian.FinancialOperations/README.md`, `src/Meridian.Storage.Accounting/README.md`
+- Key contracts: `src/Meridian.FinancialOperations`, `src/Meridian.Storage.Accounting`
+- Common tasks: Accounting preparation, reconciliation, and close
+- Related docs: `docs/ai/README.md`, `docs/ai/ai-known-errors.md`, `docs/ai/navigation/README.md`, `src/Meridian.FinancialOperations/README.md`
+
+### Instrument economics, reference data, and cash-flow projections
+
+Find security-keyed economic projections and classification owners; projected cash flows do not authorize ledger posting or execution.
+
+- Projects: `Meridian.Instruments`, `Meridian.ReferenceData`
+- Entrypoints: `src/Meridian.Instruments/README.md`, `src/Meridian.ReferenceData/README.md`
+- Key contracts: `src/Meridian.Instruments`, `src/Meridian.ReferenceData`
+- Common tasks: Instrument economics, reference data, and cash-flow projections
+- Related docs: `docs/ai/README.md`, `docs/ai/ai-known-errors.md`, `docs/ai/navigation/README.md`, `src/Meridian.Instruments/README.md`
+
+### Governed reporting, retained populations, and shared read models
+
+Trace report generation, retained ledger evidence, and shared reporting reads while preserving release and restatement authority.
+
+- Projects: `Meridian.Reporting`, `Meridian.Reporting.ReadModels`
+- Entrypoints: `src/Meridian.Reporting.ReadModels/README.md`, `src/Meridian.Reporting/README.md`
+- Key contracts: `src/Meridian.Reporting`, `src/Meridian.Reporting.ReadModels`
+- Common tasks: Governed reporting, retained populations, and shared read models
+- Related docs: `docs/ai/README.md`, `docs/ai/ai-known-errors.md`, `docs/ai/navigation/README.md`, `src/Meridian.Reporting.ReadModels/README.md`
+
 ## Project Index
 
-Every project under `src/` (46) and `tests/` (19). Subsystem routing above covers only catalogued projects.
+Every project under `src/` (46) and `tests/` (20). Subsystem routing above covers curated seeds and selected registry-backed financial owners.
 
-18 source project(s) are uncatalogued: they have no `PROJECT_SEEDS` entry in `build/scripts/docs/generate-ai-navigation.py`, so no subsystem or task route points at them yet.
+12 source project(s) are uncatalogued: they have no `PROJECT_SEEDS` entry in `build/scripts/docs/generate-ai-navigation.py` and no selected registry-backed financial route, so no subsystem or task route points at them yet.
 
 ### Source projects
 
@@ -115,11 +148,11 @@ Every project under `src/` (46) and `tests/` (19). Subsystem routing above cover
 | `Meridian.FSharp.DirectLending.Aggregates` | `src/Meridian.FSharp.DirectLending.Aggregates` | `domain-ledger-fsharp` |
 | `Meridian.FSharp.Ledger` | `src/Meridian.FSharp.Ledger` | `domain-ledger-fsharp` |
 | `Meridian.FSharp.Trading` | `src/Meridian.FSharp.Trading` | `domain-ledger-fsharp` |
-| `Meridian.FinancialOperations` | `src/Meridian.FinancialOperations` | _uncatalogued_ |
+| `Meridian.FinancialOperations` | `src/Meridian.FinancialOperations` | `accounting-operations` |
 | `Meridian.IbApi.SmokeStub` | `src/Meridian.IbApi.SmokeStub` | _uncatalogued_ |
 | `Meridian.Identity` | `src/Meridian.Identity` | _uncatalogued_ |
 | `Meridian.Infrastructure` | `src/Meridian.Infrastructure` | `providers-data` |
-| `Meridian.Instruments` | `src/Meridian.Instruments` | _uncatalogued_ |
+| `Meridian.Instruments` | `src/Meridian.Instruments` | `instrument-economics` |
 | `Meridian.Launcher` | `src/Meridian.Launcher` | `host-shell` |
 | `Meridian.Ledger` | `src/Meridian.Ledger` | `domain-ledger-fsharp` |
 | `Meridian.LifecycleSupervisor` | `src/Meridian.LifecycleSupervisor` | `host-shell` |
@@ -130,13 +163,13 @@ Every project under `src/` (46) and `tests/` (19). Subsystem routing above cover
 | `Meridian.ProviderSdk` | `src/Meridian.ProviderSdk` | `providers-data` |
 | `Meridian.QuantScript` | `src/Meridian.QuantScript` | `backtesting-research` |
 | `Meridian.QuantScript.Worker` | `src/Meridian.QuantScript.Worker` | _uncatalogued_ |
-| `Meridian.ReferenceData` | `src/Meridian.ReferenceData` | _uncatalogued_ |
-| `Meridian.Reporting` | `src/Meridian.Reporting` | _uncatalogued_ |
-| `Meridian.Reporting.ReadModels` | `src/Meridian.Reporting.ReadModels` | _uncatalogued_ |
+| `Meridian.ReferenceData` | `src/Meridian.ReferenceData` | `instrument-economics` |
+| `Meridian.Reporting` | `src/Meridian.Reporting` | `governed-reporting` |
+| `Meridian.Reporting.ReadModels` | `src/Meridian.Reporting.ReadModels` | `governed-reporting` |
 | `Meridian.Risk` | `src/Meridian.Risk` | `execution-risk` |
 | `Meridian.Setup` | `src/Meridian.Setup` | `host-shell` |
 | `Meridian.Storage` | `src/Meridian.Storage` | `providers-data` |
-| `Meridian.Storage.Accounting` | `src/Meridian.Storage.Accounting` | _uncatalogued_ |
+| `Meridian.Storage.Accounting` | `src/Meridian.Storage.Accounting` | `accounting-operations` |
 | `Meridian.Strategies` | `src/Meridian.Strategies` | `execution-risk` |
 | `Meridian.Ui.Services` | `src/Meridian.Ui.Services` | `workstation-ui` |
 | `Meridian.Ui.Shared` | `src/Meridian.Ui.Shared` | `workstation-ui` |
@@ -162,6 +195,7 @@ Every project under `src/` (46) and `tests/` (19). Subsystem routing above cover
 | `Meridian.LifecycleSupervisor.Tests` | `tests/Meridian.LifecycleSupervisor.Tests` | `Meridian.Contracts`, `Meridian.Launcher`, `Meridian.LifecycleSupervisor` |
 | `Meridian.ProcessTestHelper` | `tests/Meridian.ProcessTestHelper` | `Meridian.Application`, `Meridian.Documents`, `Meridian.Storage`, `Meridian.Storage.Accounting` |
 | `Meridian.QuantScript.Tests` | `tests/Meridian.QuantScript.Tests` | `Meridian.QuantScript`, `Meridian.QuantScript.Worker` |
+| `Meridian.Rehearsal.Tests` | `tests/Meridian.Rehearsal.Tests` | `Meridian` |
 | `Meridian.Setup.Tests` | `tests/Meridian.Setup.Tests` | `Meridian.Setup` |
 | `Meridian.Storage.Tests` | `tests/Meridian.Storage.Tests` | `Meridian.Core`, `Meridian.Domain`, `Meridian.Infrastructure`, `Meridian.Storage` |
 | `Meridian.TestSupport` | `tests/Meridian.TestSupport` | — |
@@ -191,25 +225,25 @@ Every project under `src/` (46) and `tests/` (19). Subsystem routing above cover
 | From | To | Why it matters |
 |---|---|---|
 | `Meridian` | `Meridian.Application` | Meridian references Meridian.Application directly via project reference. |
+| `Meridian` | `Meridian.Audit` | Meridian references Meridian.Audit directly via project reference. |
 | `Meridian` | `Meridian.Backtesting` | Meridian references Meridian.Backtesting directly via project reference. |
 | `Meridian` | `Meridian.Contracts` | Meridian references Meridian.Contracts directly via project reference. |
 | `Meridian` | `Meridian.Core` | Meridian references Meridian.Core directly via project reference. |
 | `Meridian` | `Meridian.Domain` | Meridian references Meridian.Domain directly via project reference. |
+| `Meridian` | `Meridian.Identity` | Meridian references Meridian.Identity directly via project reference. |
 | `Meridian` | `Meridian.Infrastructure` | Meridian references Meridian.Infrastructure directly via project reference. |
 | `Meridian` | `Meridian.ProviderSdk` | Meridian references Meridian.ProviderSdk directly via project reference. |
 | `Meridian` | `Meridian.QuantScript` | Meridian references Meridian.QuantScript directly via project reference. |
+| `Meridian` | `Meridian.QuantScript.Worker` | Meridian references Meridian.QuantScript.Worker directly via project reference. |
 | `Meridian` | `Meridian.Storage` | Meridian references Meridian.Storage directly via project reference. |
+| `Meridian` | `Meridian.Storage.Accounting` | Meridian references Meridian.Storage.Accounting directly via project reference. |
 | `Meridian` | `Meridian.Ui.Services` | Meridian references Meridian.Ui.Services directly via project reference. |
 | `Meridian` | `Meridian.Ui.Shared` | Meridian references Meridian.Ui.Shared directly via project reference. |
 | `Meridian.Application` | `Meridian.Contracts` | Meridian.Application references Meridian.Contracts directly via project reference. |
 | `Meridian.Application` | `Meridian.Core` | Meridian.Application references Meridian.Core directly via project reference. |
+| `Meridian.Application` | `Meridian.DataIntegration` | Meridian.Application references Meridian.DataIntegration directly via project reference. |
 | `Meridian.Application` | `Meridian.Domain` | Meridian.Application references Meridian.Domain directly via project reference. |
-| `Meridian.Application` | `Meridian.FSharp` | Meridian.Application references Meridian.FSharp directly via project reference. |
-| `Meridian.Application` | `Meridian.FSharp.DirectLending.Aggregates` | Meridian.Application references Meridian.FSharp.DirectLending.Aggregates directly via project reference. |
-| `Meridian.Application` | `Meridian.FSharp.Ledger` | Meridian.Application references Meridian.FSharp.Ledger directly via project reference. |
-| `Meridian.Application` | `Meridian.Infrastructure` | Meridian.Application references Meridian.Infrastructure directly via project reference. |
-| `Meridian.Application` | `Meridian.Ledger` | Meridian.Application references Meridian.Ledger directly via project reference. |
-| `Meridian.Application` | `Meridian.ProviderSdk` | Meridian.Application references Meridian.ProviderSdk directly via project reference. |
+| `Meridian.Application` | `Meridian.Entities` | Meridian.Application references Meridian.Entities directly via project reference. |
 
 ## What Changed Recently
 
@@ -217,19 +251,19 @@ Recent source-file activity from the last 14 days.
 
 | File | Subsystem | Last commit | Touches |
 |---|---|---|---|
-| `src/Meridian.Mcp/Services/RepoEditPlanRegistry.cs` | MCP Integration | `4b1fc462` (2026-11-30T21:06:09+00:00) | 2 |
-| `src/Meridian.Ui/dashboard/package.json` | Desktop and UI Workflows | `ec733493` (2026-11-30T20:39:28+00:00) | 22 |
-| `src/Meridian.Ui/dashboard/package-lock.json` | Desktop and UI Workflows | `ec733493` (2026-11-30T20:39:28+00:00) | 21 |
-| `src/Meridian.Mcp/README.md` | MCP Integration | `c5cee760` (2026-11-30T20:30:54+00:00) | 12 |
-| `src/Meridian.Mcp/Tools/RepoEditTools.cs` | MCP Integration | `c5cee760` (2026-11-30T20:30:54+00:00) | 12 |
-| `src/Meridian.Mcp/Program.cs` | MCP Integration | `c5cee760` (2026-11-30T20:30:54+00:00) | 11 |
-| `src/Meridian.Application/SecurityMaster/SecurityMasterWorkbenchCommandService.IdentifierChange.cs` | Host and Composition | `b20c0934` (2026-11-30T20:11:08+00:00) | 5 |
-| `src/Meridian.Application/README.md` | Host and Composition | `ce21566f` (2026-11-30T18:27:01+00:00) | 34 |
-| `src/Meridian.Ui.Shared/README.md` | Desktop and UI Workflows | `ce21566f` (2026-11-30T18:27:01+00:00) | 27 |
-| `src/Meridian.Ui.Shared/Services/LedgerMarkToMarketCarryingValueSource.cs` | Desktop and UI Workflows | `ce21566f` (2026-11-30T18:27:01+00:00) | 13 |
-| `src/Meridian.Ui.Shared/Services/DailyValuationPositionService.cs` | Desktop and UI Workflows | `ce21566f` (2026-11-30T18:27:01+00:00) | 12 |
-| `src/Meridian.Application/SecurityMaster/ApprovedIdentifierChangeHandler.cs` | Host and Composition | `ce21566f` (2026-11-30T18:27:01+00:00) | 3 |
-| `src/Meridian.Storage/README.md` | Providers and Storage | `d42bc596` (2026-11-30T18:06:05+00:00) | 30 |
-| `src/Meridian.FSharp/README.md` | Domain, Ledger, and F# | `d42bc596` (2026-11-30T18:06:05+00:00) | 16 |
-| `src/Meridian.FSharp/Domain/SecurityMasterCommands.fs` | Domain, Ledger, and F# | `d42bc596` (2026-11-30T18:06:05+00:00) | 13 |
+| `src/Meridian.Platform/README.md` | Unmapped | `a3ec061582` (2026-12-05T10:17:18Z) | 2 |
+| `src/Meridian.Platform/Monitoring/BackpressureAlertService.cs` | Unmapped | `a3ec061582` (2026-12-05T10:17:18Z) | 1 |
+| `src/Meridian.Platform/Monitoring/Core/AlertDispatcher.cs` | Unmapped | `a3ec061582` (2026-12-05T10:17:18Z) | 1 |
+| `src/Meridian.Platform/Monitoring/Core/HealthCheckAggregator.cs` | Unmapped | `a3ec061582` (2026-12-05T10:17:18Z) | 1 |
+| `src/Meridian.Ui.Shared/Services/ProviderDataReadModelService.cs` | Desktop and UI Workflows | `a3ec061582` (2026-12-05T10:17:18Z) | 1 |
+| `src/Meridian.Ui.Shared/README.md` | Desktop and UI Workflows | `51ad642460` (2026-12-05T03:25:58-07:00) | 26 |
+| `src/Meridian.Execution/README.md` | Execution, Risk, and Strategies | `51ad642460` (2026-12-05T03:25:58-07:00) | 11 |
+| `src/Meridian/UiServer.cs` | Host and Composition | `51ad642460` (2026-12-05T03:25:58-07:00) | 11 |
+| `src/Meridian.Backtesting/README.md` | Backtesting and Strategy Analytics | `51ad642460` (2026-12-05T03:25:58-07:00) | 10 |
+| `src/Meridian.Strategies/Services/StrategyRunReadService.cs` | Execution, Risk, and Strategies | `51ad642460` (2026-12-05T03:25:58-07:00) | 5 |
+| `src/Meridian.Execution.Sdk/Models.cs` | Execution, Risk, and Strategies | `51ad642460` (2026-12-05T03:25:58-07:00) | 3 |
+| `src/Meridian.Execution/BrokerageServiceRegistration.cs` | Execution, Risk, and Strategies | `51ad642460` (2026-12-05T03:25:58-07:00) | 3 |
+| `src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.cs` | Desktop and UI Workflows | `51ad642460` (2026-12-05T03:25:58-07:00) | 3 |
+| `src/Meridian.Ui/dashboard/src/screens/covered-call-screen.tsx` | Desktop and UI Workflows | `51ad642460` (2026-12-05T03:25:58-07:00) | 3 |
+| `src/Meridian.Execution/OrderManagementSystem.Cancellation.cs` | Execution, Risk, and Strategies | `51ad642460` (2026-12-05T03:25:58-07:00) | 2 |
 

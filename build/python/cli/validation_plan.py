@@ -74,7 +74,7 @@ def project_files(root: Path, tree: str) -> list[Path]:
 def needs_project_graph(root: Path, paths: list[str]) -> bool:
     """Probe nearest ownership without walking or opening unrelated project trees."""
     for path in paths:
-        candidate = Path(path)
+        candidate = PurePosixPath(path)
         if candidate.suffix in {".props", ".targets", ".sln", ".slnf"} or candidate.name.lower() in {"global.json", "nuget.config"}:
             return True
         if not path.startswith(("src/", "tests/")) or path.startswith((BROWSER + "/", "tests/scripts/")):
@@ -84,7 +84,7 @@ def needs_project_graph(root: Path, paths: list[str]) -> bool:
         # Runtime JSON, assets and future/deleted files can still belong to .NET.
         # Inspect only ancestor directories; directory membership establishes ownership.
         for parent in candidate.parents:
-            if parent == Path("."):
+            if parent == PurePosixPath("."):
                 break
             if any(project.suffix in {".csproj", ".fsproj"} for project in (root / parent).glob("*.*proj")):
                 return True
@@ -104,7 +104,7 @@ def profile_build_definitions(root: Path) -> dict[str, str]:
 
 def iteration_profile(project: str, definitions: dict[str, str]) -> str:
     """Keep source edits warm and rotate sessions when build compatibility changes."""
-    label = re.sub(r"[^A-Za-z0-9._-]", "-", Path(project).stem)[:40]
+    label = re.sub(r"[^A-Za-z0-9._-]", "-", PurePosixPath(project).stem)[:40]
     identity = json.dumps([project, definitions], sort_keys=True, separators=(",", ":"))
     digest = hashlib.sha256(identity.encode("utf-8")).hexdigest()[:12]
     return f"session:checks-{label}-{digest}"
@@ -137,13 +137,13 @@ def recommend_validation(root: Path, paths: list[str], *, fresh: bool = False) -
 
     def python_check(path: str, affected: list[str], reason: str) -> None:
         if track(path):
-            add(Path(path).stem, ["python", path, "--summary"], reason, affected)
+            add(PurePosixPath(path).stem, ["python", path, "--summary"], reason, affected)
         else:
             warnings.add(f"Expected validator is unavailable: {path}; select proof manually.")
 
     graph_needed = needs_project_graph(root, paths)
     metadata_paths = [p for p in paths if p.endswith((".props", ".targets", ".sln", ".slnf"))
-                      or Path(p).name.lower() in {"global.json", "nuget.config"}]
+                      or PurePosixPath(p).name.lower() in {"global.json", "nuget.config"}]
     required_metadata = [MATRIX]
     if graph_needed:
         required_metadata += [REGISTRY, "Directory.Build.props", "tests/Directory.Build.props"]
@@ -226,7 +226,7 @@ def recommend_validation(root: Path, paths: list[str], *, fresh: bool = False) -
             argv += ["--profile", iteration_profile(project, profile_definitions)]
         if "Wpf" in project:
             argv.append("--full-wpf-build")
-        add("dotnet-" + Path(project).stem, argv, reason, affected)
+        add("dotnet-" + PurePosixPath(project).stem, argv, reason, affected)
         if "Wpf" in project:
             consumers.add("wpf")
             warnings.add("WPF tests require Windows with full WPF compilation; a non-Windows stub is not consumer proof.")
@@ -248,9 +248,11 @@ def recommend_validation(root: Path, paths: list[str], *, fresh: bool = False) -
         if path.startswith(BROWSER + "/"):
             browser_paths.append(path)
             continue
-        owning = [project for project in projects if path == project or path.startswith(str(Path(project).parent) + "/")]
-        max_parent = max((len(str(Path(p).parent)) for p in owning), default=0)
-        owners = [p for p in owning if len(str(Path(p).parent)) == max_parent]
+        # Repository identities are normalized to POSIX above. Native Windows
+        # separators here would silently drop ownership and exact test matches.
+        owning = [project for project in projects if path == project or path.startswith(str(PurePosixPath(project).parent) + "/")]
+        max_parent = max((len(str(PurePosixPath(p).parent)) for p in owning), default=0)
+        owners = [p for p in owning if len(str(PurePosixPath(p).parent)) == max_parent]
         if path.endswith((".csproj", ".fsproj")):
             owners = [path]
         if owners:
@@ -267,15 +269,19 @@ def recommend_validation(root: Path, paths: list[str], *, fresh: bool = False) -
             if not affected & test_projects:
                 warnings.add(f"No existing test project mapped to {path}; select focused proof manually.")
             continue
+        if path.startswith(("src/", "tests/")) and PurePosixPath(path).suffix in {".cs", ".fs", ".xaml", ".razor"}:
+            warnings.add(f"No .NET project owner found for {path}; linked Compile items and MSBuild Import ownership "
+                         "are not evaluated. Inspect project/build definitions and select focused proof manually.")
+            continue
         if path.startswith("scripts/dev/") and path.endswith((".mjs", ".js")):
-            test = path if ".test." in path else str(Path(path).with_suffix(".test" + Path(path).suffix))
+            test = path if ".test." in path else str(PurePosixPath(path).with_suffix(".test" + PurePosixPath(path).suffix))
             if track(test):
-                add("node-" + Path(test).stem, ["node", "--test", test],
+                add("node-" + PurePosixPath(test).stem, ["node", "--test", test],
                     "Exact existing development launcher test file", [path])
             else:
                 warnings.add(f"No exact Node test filename found for {path}; select focused proof manually.")
         elif path.endswith(".py"):
-            name = Path(path).stem.replace("-", "_")
+            name = PurePosixPath(path).stem.replace("-", "_")
             test_name = name if name.startswith("test_") else "test_" + name
             matches = []
             if name.startswith("test_") and (root / path).is_file():
@@ -287,7 +293,7 @@ def recommend_validation(root: Path, paths: list[str], *, fresh: bool = False) -
             for candidate in sorted(set(matches)):
                 track(candidate)
                 add("python-" + candidate.removesuffix(".py").replace("/", "-"), ["python", "-m", "unittest", "discover", "-s",
-                    str(Path(candidate).parent), "-p", Path(candidate).name], "Exact existing Python test filename", [path])
+                    str(PurePosixPath(candidate).parent), "-p", PurePosixPath(candidate).name], "Exact existing Python test filename", [path])
             if not matches:
                 warnings.add(f"No exact Python test filename found for {path}; select focused proof manually.")
         elif not (path.startswith(("docs/", ".codex/", ".claude/", ".agents/")) or path.endswith(".md")):
@@ -322,7 +328,7 @@ def recommend_validation(root: Path, paths: list[str], *, fresh: bool = False) -
         broad = bool(shared_paths)
         for path in browser_paths:
             relative = path.removeprefix(BROWSER + "/")
-            candidates = [path] if ".test." in path else [str(Path(path).with_suffix(suffix))
+            candidates = [path] if ".test." in path else [str(PurePosixPath(path).with_suffix(suffix))
                           for suffix in (".test.ts", ".test.tsx", ".test.js", ".test.jsx")]
             matches = [p for p in candidates if (root / p).is_file() and ".test." in p]
             targets.update(p.removeprefix(BROWSER + "/") for p in matches)
