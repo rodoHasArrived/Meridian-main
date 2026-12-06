@@ -182,6 +182,9 @@ function SweepStudy({ studies, onApplyParameters }: { studies: StrategyBuilderSt
       <StudyForm label="Parameter sweep settings" blocker={blocker} onRun={studies.runSweep}>
         <ParameterRangesEditor studies={studies} optional={false} />
         <ObjectiveField id={`${id}-objective`} label="Rank combinations by" value={studies.sweepObjective} onChange={studies.setSweepObjective} />
+        <LabeledInput id={`${id}-prior-trials`} label="Runs already tried on this data (optional)" value={studies.priorTrialsText}
+          onChange={studies.setPriorTrialsText} error={studies.priorTrialsError} placeholder="0"
+          hint="Earlier sweeps and single backtests over the same window. They are added to this sweep's combinations when judging whether the best run could be luck; nothing else records them." />
         <StudyRunRow label="Run parameter sweep" busyLabel="Running sweep" running={running} blocker={blocker} plan={studies.sweepPlan.text} />
       </StudyForm>
       <RequestError title="The sweep could not be run" error={studies.sweep.error} />

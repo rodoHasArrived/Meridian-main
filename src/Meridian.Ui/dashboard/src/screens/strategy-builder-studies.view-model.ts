@@ -2,12 +2,14 @@
 // service limits, and the rows, grid and chart built from each study's response. Nothing here
 // touches React, the DOM or the network.
 import type { ChartAccessibleData } from "@/components/charts/chart-a11y";
-import { formatDecimal, formatNumber, formatRatioAsPercent, pluralizeCount } from "@/lib/format";
+import { formatCount, formatDecimal, formatNumber, formatRatioAsPercent, pluralizeCount } from "@/lib/format";
 import type {
   StrategyBuilderCostSensitivityResponse,
   StrategyBuilderObjective,
   StrategyBuilderParameterRange,
+  StrategyBuilderParameterStability,
   StrategyBuilderResearchRun,
+  StrategyBuilderSelectionEvidence,
   StrategyBuilderSweepResponse,
   StrategyBuilderWalkForwardResponse,
   StrategyDefinition
@@ -178,10 +180,25 @@ function parameterBlocker(plan: ParameterPlan): string | null {
   return Object.keys(plan.errors).length > 0 ? "Fix the values of the parameters you chose to vary." : null;
 }
 
-export function planSweep(plan: ParameterPlan): StudyPlan {
+/** Most earlier runs a sweep request may declare; the service's own limit. */
+export const MAX_PRIOR_TRIALS = 1_000_000;
+
+/** Reads the "earlier runs" field: blank means none. */
+export function parsePriorTrials(text: string): { value: number; error: string | null } {
+  const trimmed = text.trim();
+  if (trimmed === "") return { value: 0, error: null };
+  const value = Number(trimmed);
+  if (!/^\d+$/.test(trimmed) || !Number.isSafeInteger(value) || value > MAX_PRIOR_TRIALS) {
+    return { value: 0, error: `Enter a whole number from 0 to ${formatCount(MAX_PRIOR_TRIALS)}, or leave it blank.` };
+  }
+  return { value, error: null };
+}
+
+export function planSweep(plan: ParameterPlan, priorTrialsError: string | null = null): StudyPlan {
   if (plan.selectedCount === 0) return { text: null, blocker: "Choose at least one parameter to vary." };
   const invalid = parameterBlocker(plan);
   if (invalid) return { text: null, blocker: invalid };
+  if (priorTrialsError) return { text: null, blocker: "Fix the number of earlier runs." };
   const text = `${pluralizeCount(plan.combinations, "combination")} of at most ${MAX_SWEEP_COMBINATIONS}`;
   return {
     text,
@@ -541,4 +558,112 @@ export function buildCostChart(rows: readonly CostRow[]): CostChartModel | null 
       rows: drawn.map((point) => [formatBasisPoints(point.level), formatAmount(point.value)])
     }
   };
+}
+
+// --- Selection evidence and neighbours of the best run ---
+
+export interface SelectionTile {
+  id: string;
+  label: string;
+  value: string;
+  tone: "neutral" | "success" | "warning";
+}
+
+export interface SelectionView {
+  /** One sentence saying what the evidence shows, or why there is none. */
+  headline: string;
+  tone: "neutral" | "success" | "warning";
+  tiles: SelectionTile[];
+  method: string[];
+}
+
+const ratio = (value: number | null | undefined) => formatDecimal(value ?? null, 2);
+const probability = (value: number | null | undefined) =>
+  formatRatioAsPercent(value, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+
+/** The customary level a probability has to reach before a result is called unlikely to be chance. */
+export const SELECTION_CONFIDENCE = 0.95;
+
+/** What to show for a sweep's selection evidence; null when the response carries none. */
+export function describeSelection(selection: StrategyBuilderSelectionEvidence | null | undefined): SelectionView | null {
+  if (!selection) return null;
+  const method = selection.method ?? [];
+  const tried = selection.trials + selection.priorTrials;
+  const triedLabel = selection.priorTrials > 0
+    ? `${formatCount(tried)} (${formatCount(selection.trials)} here, ${formatCount(selection.priorTrials)} earlier)`
+    : formatCount(tried);
+  const tiles: SelectionTile[] = [{ id: "trials", label: "Runs counted", value: triedLabel, tone: "neutral" }];
+  if (selection.selected) {
+    tiles.push(
+      { id: "sharpe", label: selection.selected.basis === "OverBaseline" ? "Best run Sharpe over the rules-off baseline" : "Best run Sharpe (weekday returns)", value: ratio(selection.selected.annualizedSharpe), tone: "neutral" },
+      { id: "observations", label: "Weekday returns", value: formatCount(selection.selected.observations), tone: "neutral" }
+    );
+    if (typeof selection.selected.probabilisticSharpe === "number") {
+      tiles.push({ id: "alone", label: "Chance it is above zero, taken alone", value: probability(selection.selected.probabilisticSharpe), tone: "neutral" });
+    }
+  }
+
+  if (selection.status === "NotComputable") {
+    return { headline: `No allowance for the number of runs could be worked out. ${selection.reason ?? ""}`.trim(), tone: "neutral", tiles, method };
+  }
+  if (selection.status === "SingleTrial") {
+    return { headline: "Only one run was counted, so there was no choice among runs to allow for.", tone: "neutral", tiles, method };
+  }
+
+  const passes = typeof selection.deflatedSharpe === "number" && selection.deflatedSharpe >= SELECTION_CONFIDENCE;
+  const tone = passes ? "success" : "warning";
+  tiles.push(
+    { id: "luck", label: "Sharpe expected from luck alone", value: ratio(selection.expectedMaximumAnnualizedSharpe), tone: "neutral" },
+    { id: "deflated", label: "Chance it is above that level", value: probability(selection.deflatedSharpe), tone }
+  );
+  return {
+    headline: passes
+      ? `The best run's Sharpe ratio stands above what picking the best of ${formatCount(tried)} runs with no edge would be expected to produce. That describes this window; it is not a forecast.`
+      : `Picking the best of ${formatCount(tried)} runs with no edge would be expected to produce a Sharpe ratio the best run's does not clearly exceed. The result may owe more to the search than to the strategy.`,
+    tone,
+    tiles,
+    method
+  };
+}
+
+export interface NeighbourRow {
+  id: string;
+  parameter: string;
+  value: number;
+  /** 1-based position of the neighbouring run in the sweep table. */
+  position: number;
+  objective: number | null;
+  /** Neighbour's objective as a fraction of the best; null unless the best objective is positive. */
+  retention: number | null;
+}
+
+export function buildNeighbourRows(response: Pick<StrategyBuilderSweepResponse, "runs" | "bestRun" | "stability">): NeighbourRow[] {
+  const best = typeof response.bestRun === "number" ? response.runs?.[response.bestRun]?.objective : null;
+  return (response.stability?.neighbours ?? []).map((neighbour, index) => {
+    const objective = typeof neighbour.objective === "number" ? neighbour.objective : null;
+    return {
+      id: `neighbour-${index}`,
+      parameter: neighbour.parameter,
+      value: neighbour.value,
+      position: neighbour.run + 1,
+      objective,
+      retention: objective !== null && typeof best === "number" && best > 0 ? objective / best : null
+    };
+  });
+}
+
+/** One sentence on how the best run's neighbours compare; null when there are none. */
+export function describeStability(stability: StrategyBuilderParameterStability | null | undefined): string | null {
+  if (!stability || stability.neighbours.length === 0) return null;
+  const unscored = stability.unscoredNeighbours > 0
+    ? ` ${pluralizeCount(stability.unscoredNeighbours, "neighbouring run")} produced no figure and ${stability.unscoredNeighbours === 1 ? "is" : "are"} not compared.`
+    : "";
+  if (typeof stability.worstNeighbourObjective !== "number") return `No neighbouring run produced a figure to compare.${unscored}`.trim();
+  if (typeof stability.worstRetention !== "number") {
+    return `The best objective is not positive, so neighbours are listed without a share of it.${unscored}`;
+  }
+  if (stability.worstNeighbourObjective <= 0) {
+    return `One step away from the best values the objective falls to zero or below, so the result depends on the exact values chosen.${unscored}`;
+  }
+  return `One step away from the best values, the weakest neighbour keeps ${formatRatioAsPercent(stability.worstRetention, { maximumFractionDigits: 0 })} of the best objective.${unscored}`;
 }

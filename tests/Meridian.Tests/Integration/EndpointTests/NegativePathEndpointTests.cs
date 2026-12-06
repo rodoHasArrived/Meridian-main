@@ -2,7 +2,10 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using FluentAssertions;
+using Meridian.Contracts.Api.Quality;
+using Meridian.DataIntegration.Monitoring.DataQuality;
 using Meridian.Identity.Auth;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace Meridian.Tests.Integration.EndpointTests;
@@ -27,6 +30,8 @@ public sealed class NegativePathEndpointTests : IDisposable, IClassFixture<Endpo
     // returns the absolute storage root path, so the family is not an open read. These negative paths
     // assert payload shape, so they use an authorized client rather than being reduced to a 401 check.
     private readonly HttpClient _healthClient;
+    private readonly HttpClient _analyticsClient;
+    private readonly IServiceProvider _services;
     private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
 
     public NegativePathEndpointTests(EndpointTestFixture fixture)
@@ -38,6 +43,8 @@ public sealed class NegativePathEndpointTests : IDisposable, IClassFixture<Endpo
         _providerClient = fixture.CreatePermittedClient(UserPermission.ManageProviders);
         _configClient = fixture.CreatePermittedClient(UserPermission.ViewConfig, UserPermission.ModifyConfig);
         _healthClient = fixture.CreateSessionClient(UserPermission.ViewDiagnostics);
+        _analyticsClient = fixture.CreatePermittedClient(UserPermission.ViewAnalytics);
+        _services = fixture.Services;
     }
 
     public void Dispose()
@@ -47,6 +54,7 @@ public sealed class NegativePathEndpointTests : IDisposable, IClassFixture<Endpo
         _providerClient.Dispose();
         _configClient.Dispose();
         _healthClient.Dispose();
+        _analyticsClient.Dispose();
     }
 
     // ================================================================
@@ -399,6 +407,55 @@ public sealed class NegativePathEndpointTests : IDisposable, IClassFixture<Endpo
         var content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
         var response = await _backfillClient.PostAsync("/api/backfill/gap-fill", content);
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task AnalyticsGaps_Post_IsNotAllowed()
+    {
+        // Gap analysis is a read: the route answers GET only. Desktop and browser clients must not POST.
+        var content = new StringContent("{}", Encoding.UTF8, "application/json");
+        var response = await _analyticsClient.PostAsync("/api/analytics/gaps", content);
+        response.StatusCode.Should().Be(HttpStatusCode.MethodNotAllowed);
+    }
+
+    [Fact]
+    public async Task AnalyticsGaps_Get_ReturnsSharedContractFilteredBySymbol()
+    {
+        var quality = _services.GetService<DataQualityMonitoringService>();
+        quality.Should().NotBeNull("the endpoint host registers data-quality monitoring");
+
+        // Unique symbols so other tests sharing this host cannot affect the counts.
+        var symbol = $"GAPT{Guid.NewGuid():N}"[..12].ToUpperInvariant();
+        var otherSymbol = $"GAPO{Guid.NewGuid():N}"[..12].ToUpperInvariant();
+        var start = DateTimeOffset.UtcNow.AddHours(-2);
+        foreach (var (sym, eventType) in new[] { (symbol, "Trade"), (symbol, "HistoricalBar"), (otherSymbol, "Trade") })
+        {
+            quality!.GapAnalyzer.RecordEvent(sym, eventType, start);
+            quality.GapAnalyzer.RecordEvent(sym, eventType, start.AddMinutes(45));
+        }
+
+        var response = await _analyticsClient.GetAsync($"/api/analytics/gaps?symbol={symbol.ToLowerInvariant()}");
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var raw = await response.Content.ReadAsStringAsync();
+        var body = JsonSerializer.Deserialize<AnalyticsGapsResponse>(raw, JsonOptions);
+        body.Should().NotBeNull();
+        body!.MonitoringAvailable.Should().BeTrue();
+        body.Symbol.Should().Be(symbol);
+        body.Gaps.Should().HaveCount(2).And.OnlyContain(g => g.Symbol == symbol);
+        body.TotalGaps.Should().Be(2);
+        body.TotalGapDuration.Should().Be(TimeSpan.FromMinutes(90));
+        body.Gaps.Should().ContainSingle(g => g.EventType == "HistoricalBar")
+            .Which.IsBarBackfillRepairable.Should().BeTrue();
+        body.Gaps.Should().ContainSingle(g => g.EventType == "Trade")
+            .Which.IsBarBackfillRepairable.Should().BeFalse("the daily-bar repair never refills trades");
+        body.Gaps.Should().OnlyContain(g => g.GapEnd - g.GapStart == TimeSpan.FromMinutes(45));
+        body.SymbolSummaries.Should().ContainSingle()
+            .Which.Should().Be(new AnalyticsGapSymbolSummary(symbol, 2, TimeSpan.FromMinutes(90)));
+
+        // The wire names are the contract's camelCase names.
+        var json = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(raw, JsonOptions)!;
+        json.Should().ContainKeys("analysisTime", "symbol", "monitoringAvailable", "totalGaps", "totalGapDuration", "gaps", "symbolSummaries");
     }
 
     [Fact]
