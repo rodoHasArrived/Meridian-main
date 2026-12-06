@@ -1747,24 +1747,7 @@ public static class WorkstationServiceCollectionExtensions
         // ISecurityMasterQueryService the extension resolves.
         services.AddMeridianBacktesting();
 
-        services.TryAddSingleton(sp => new Meridian.Backtesting.StrategyBuilder.StrategyDefinitionStore(ResolveConfigDataRoot(sp)));
-        services.TryAddSingleton(sp => new Meridian.Backtesting.StrategyBuilder.StrategyBuilderDividendStore(ResolveConfigDataRoot(sp)));
-        services.TryAddSingleton(sp => new Meridian.Backtesting.StrategyBuilder.StrategyBuilderReferenceService(
-            sp.GetService<Meridian.Contracts.SecurityMaster.ISecurityMasterQueryService>()));
-        services.TryAddSingleton(sp => new Meridian.Backtesting.StrategyBuilder.StrategyBuilderBacktestService(
-            sp.GetRequiredService<Func<BacktestRequest, BacktestEngine>>(),
-            ResolveConfigDataRoot(sp),
-            sp.GetRequiredService<Meridian.Backtesting.StrategyBuilder.StrategyBuilderReferenceService>(),
-            sp.GetRequiredService<Meridian.Backtesting.StrategyBuilder.StrategyBuilderDividendStore>()));
-        services.TryAddSingleton(sp => new Meridian.Backtesting.StrategyBuilder.StrategyBuilderResearchService(
-            sp.GetRequiredService<Meridian.Backtesting.StrategyBuilder.StrategyBuilderBacktestService>()));
-        services.TryAddSingleton(sp => new Meridian.Backtesting.StrategyBuilder.StrategyBuilderEvidenceStore(ResolveConfigDataRoot(sp)));
-        services.TryAddSingleton(sp => new Meridian.Backtesting.StrategyBuilder.StrategyBuilderEvidenceService(
-            sp.GetRequiredService<Meridian.Backtesting.StrategyBuilder.StrategyDefinitionStore>(),
-            sp.GetRequiredService<Meridian.Backtesting.StrategyBuilder.StrategyBuilderEvidenceStore>(),
-            sp.GetRequiredService<Meridian.Backtesting.StrategyBuilder.StrategyBuilderBacktestService>(),
-            sp.GetRequiredService<Meridian.Backtesting.StrategyBuilder.StrategyBuilderResearchService>(),
-            sp.GetService<TimeProvider>()));
+        services.AddMeridianStrategyBuilder(ResolveConfigDataRoot);
 
         services.TryAddSingleton<CoveredCallBacktestService>(sp => new CoveredCallBacktestService(
             engineFactory: sp.GetRequiredService<Func<BacktestRequest, BacktestEngine>>(),

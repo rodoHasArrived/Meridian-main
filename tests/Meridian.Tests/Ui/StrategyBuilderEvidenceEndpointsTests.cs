@@ -201,20 +201,28 @@ public sealed class StrategyBuilderEvidenceEndpointsTests : IDisposable
             new StrategyBuilderRecordEvidenceRequest(
                 StrategyBuilderEvidenceKind.CostSensitivity, saved.Revision, backtest, SlippageBasisPoints: [0m, 20m, 200m])
         };
+        var kept = new List<StrategyBuilderEvidenceRecord>();
         foreach (var request in kinds)
-            (await RecordAsync(client, saved, request)).Status.Should().Be(StrategyBuilderEvidenceStatus.Recorded);
+            kept.Add((await RecordAsync(client, saved, request)).Evidence!);
 
         var complete = await ResearchAsync(client, saved.DefinitionId);
         complete.Evidence.Select(entry => entry.Record.Kind).Should().BeEquivalentTo(
             [StrategyBuilderEvidenceKind.Backtest, StrategyBuilderEvidenceKind.WalkForward, StrategyBuilderEvidenceKind.CostSensitivity]);
         complete.Review.Outcome.Should().NotBe(StrategyBuilderReadinessOutcome.EvidenceIncomplete,
             "the definition, thesis, backtest, walk-forward and cost study are all retained for the saved revision");
-        new[] { "backtest", "out-of-sample", "cost-sensitivity" }.Select(id => Status(complete, id))
-            .Should().OnlyContain(status => status == StrategyBuilderReadinessStatus.Satisfied || status == StrategyBuilderReadinessStatus.ReviewRequired);
-        complete.Review.Outcome.Should().Be(
-            complete.Review.Requirements.Any(requirement => requirement.Status == StrategyBuilderReadinessStatus.ReviewRequired)
-                ? StrategyBuilderReadinessOutcome.FindingsToReview
-                : StrategyBuilderReadinessOutcome.EvidenceComplete);
+        // Each line's standing is read off the retained figures, not off the review itself.
+        var outOfSample = kept[1].WalkForward!.OutOfSampleRuleContribution;
+        var breakeven = kept[2].CostSensitivity!.BreakevenSlippageBasisPoints;
+        var cheapest = kept[2].CostSensitivity!.Levels[0].RuleContribution;
+        Status(complete, "backtest").Should().Be(StrategyBuilderReadinessStatus.Satisfied);
+        Status(complete, "out-of-sample").Should().Be(
+            outOfSample > 0m ? StrategyBuilderReadinessStatus.Satisfied : StrategyBuilderReadinessStatus.ReviewRequired);
+        Status(complete, "cost-sensitivity").Should().Be(
+            breakeven is { } level ? level > backtest.SlippageBasisPoints ? StrategyBuilderReadinessStatus.Satisfied : StrategyBuilderReadinessStatus.ReviewRequired
+            : cheapest > 0m ? StrategyBuilderReadinessStatus.Satisfied : StrategyBuilderReadinessStatus.ReviewRequired);
+        Status(complete, "rule-contribution").Should().Be(
+            kept[0].Backtest!.Attribution!.RuleContribution > 0m ? StrategyBuilderReadinessStatus.Satisfied : StrategyBuilderReadinessStatus.ReviewRequired);
+        Requirement(complete, "out-of-sample").Detail.Should().Contain(string.Create(CultureInfo.InvariantCulture, $"{outOfSample:0.00}"));
 
         // Renaming the strategy changes its revision but not what it trades.
         var relabelled = await SaveAsync(client, definition with { Description = "Reviewed wording." }, saved);
@@ -333,6 +341,43 @@ public sealed class StrategyBuilderEvidenceEndpointsTests : IDisposable
         var unchanged = await client.GetFromJsonAsync<StrategyBuilderEvidenceRecord>(
             $"{Base}/definitions/{saved.DefinitionId}/research/evidence/{evidence.EvidenceId}", Json);
         unchanged.Should().BeEquivalentTo(evidence, "a re-run is kept beside the evidence, which is never rewritten");
+    }
+
+    [Fact]
+    public async Task DefinitionWithoutTradeRules_CanHoldEveryKindOfEvidence_AndStillBeReviewed()
+    {
+        var sessions = Weekdays(new DateOnly(2016, 1, 4), 200);
+        await ImportAsync("HOLD", sessions, i => 25m + i * 0.01m);
+        await using var app = await CreateAppAsync(UserPermission.ManageStrategies);
+        var client = app.GetTestClient();
+        var saved = await SaveAsync(client, new StrategyDefinition
+        {
+            Name = "Hold",
+            Instruments = [new() { Alias = "A", Symbol = "HOLD" }],
+            BaseAllocations = [new() { Instrument = "A", Weight = 0.9m }]
+        });
+        var window = new StrategyBuilderBacktestRequest(null, sessions[0], sessions[^1], MaxParticipationRate: 0m);
+
+        foreach (var request in new StrategyBuilderRecordEvidenceRequest[]
+        {
+            new(StrategyBuilderEvidenceKind.Backtest, saved.Revision, window),
+            new(StrategyBuilderEvidenceKind.WalkForward, saved.Revision, window, Objective: StrategyBuilderObjective.NetPnl, TrainingDays: 100, TestDays: 60),
+            new(StrategyBuilderEvidenceKind.CostSensitivity, saved.Revision, window, SlippageBasisPoints: [0m, 20m])
+        })
+        {
+            await RecordAsync(client, saved, request);
+        }
+
+        var file = await ResearchAsync(client, saved.DefinitionId);
+
+        file.Evidence.Should().HaveCount(3);
+        Status(file, "rule-contribution").Should().Be(StrategyBuilderReadinessStatus.NotApplicable);
+        Status(file, "selection").Should().Be(StrategyBuilderReadinessStatus.NotApplicable);
+        // A steadily rising price gains at every cost level and in every later period.
+        Requirement(file, "cost-sensitivity").Should().BeEquivalentTo(new { Status = StrategyBuilderReadinessStatus.Satisfied });
+        Requirement(file, "cost-sensitivity").Detail.Should().Contain("net result stays positive").And.NotContain("rules");
+        Requirement(file, "out-of-sample").Status.Should().Be(StrategyBuilderReadinessStatus.Satisfied);
+        Requirement(file, "assumptions").Detail.Should().Contain("share of the day's volume");
     }
 
     [Fact]

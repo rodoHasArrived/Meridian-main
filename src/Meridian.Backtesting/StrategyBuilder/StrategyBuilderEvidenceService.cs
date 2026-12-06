@@ -35,6 +35,9 @@ public sealed class StrategyBuilderEvidenceService(
     /// <summary>Longest note kept with a record.</summary>
     public const int MaxNoteLength = 2_000;
 
+    /// <summary>Most cash events a recorded request may carry.</summary>
+    public const int MaxCashEvents = 5_000;
+
     private readonly TimeProvider _clock = clock ?? TimeProvider.System;
 
     /// <summary>
@@ -62,7 +65,7 @@ public sealed class StrategyBuilderEvidenceService(
 
         StrategyBuilderValidation? validation = saved is null
             ? null
-            : await backtests.ValidateAsync(saved.Definition, ct: ct).ConfigureAwait(false);
+            : await backtests.ValidateAsync(saved.Definition, DateOnly.FromDateTime(_clock.GetUtcNow().UtcDateTime), ct).ConfigureAwait(false);
         var review = Review(
             saved, validation, records, entries,
             Math.Clamp(maxEvidenceAgeDays ?? DefaultMaxEvidenceAgeDays, 1, MaxEvidenceAgeDaysLimit),
@@ -110,6 +113,12 @@ public sealed class StrategyBuilderEvidenceService(
 
         if (await definitions.GetAsync(tenantId, companyId, definitionId, ct).ConfigureAwait(false) is not { } saved)
             return new StrategyBuilderEvidenceResult(StrategyBuilderEvidenceStatus.NotFound, "The strategy definition was not found. Save it before recording its thesis.");
+        if ((await store.ReadAsync(tenantId, companyId, definitionId, ct).ConfigureAwait(false)).Theses.Count >= StrategyBuilderEvidenceStore.MaxThesesPerDefinition)
+        {
+            return new StrategyBuilderEvidenceResult(
+                StrategyBuilderEvidenceStatus.LimitReached,
+                $"This definition already holds {StrategyBuilderEvidenceStore.MaxThesesPerDefinition} versions of its thesis, the most that are kept.");
+        }
 
         var revision = await store.AppendThesisAsync(
             tenantId, companyId, definitionId, cleaned, actor, saved.Revision, _clock.GetUtcNow(), ct).ConfigureAwait(false);
@@ -153,6 +162,14 @@ public sealed class StrategyBuilderEvidenceService(
                 saved.Revision);
         }
 
+        // Checked before any research runs, so a request that cannot be kept costs nothing.
+        if (!string.Equals(saved.Revision, StrategyDefinitionStore.ComputeRevision(saved.Definition), StringComparison.Ordinal))
+            return Refused("The saved definition does not match its recorded revision. Save it again before recording evidence.");
+        if (request.Backtest.CashEvents is { Count: > MaxCashEvents })
+            return Refused($"At most {MaxCashEvents} cash events can be kept with a record.");
+        if (await store.CountEvidenceAsync(tenantId, companyId, definitionId, ct).ConfigureAwait(false) >= StrategyBuilderEvidenceStore.MaxEvidencePerDefinition)
+            return LimitReached();
+
         var assumptions = request.Backtest;
         var backtest = assumptions with { Definition = saved.Definition };
         var recordedAt = _clock.GetUtcNow();
@@ -176,12 +193,12 @@ public sealed class StrategyBuilderEvidenceService(
                 {
                     var response = await backtests.RunAsync(backtest, ct).ConfigureAwait(false);
                     error = response.Summary switch
-                {
-                    null => response.Error ?? "The backtest produced no result.",
-                    // Bars outside the window leave a run with nothing in it, which shows nothing about the strategy.
-                    { TradingDays: 0 } => "The window holds no trading days for the definition's instruments, so there is nothing to keep as evidence.",
-                    _ => null
-                };
+                    {
+                        null => response.Error ?? "The backtest produced no result.",
+                        // Bars outside the window leave a run with nothing in it, which shows nothing about the strategy.
+                        { TradingDays: 0 } => "The window holds no trading days for the definition's instruments, so there is nothing to keep as evidence.",
+                        _ => null
+                    };
                     if (error is null)
                     {
                         record = record with
@@ -270,9 +287,7 @@ public sealed class StrategyBuilderEvidenceService(
 
         return await store.AppendEvidenceAsync(tenantId, companyId, record, ct).ConfigureAwait(false)
             ? new StrategyBuilderEvidenceResult(StrategyBuilderEvidenceStatus.Recorded, Evidence: record)
-            : new StrategyBuilderEvidenceResult(
-                StrategyBuilderEvidenceStatus.LimitReached,
-                $"This definition already holds {StrategyBuilderEvidenceStore.MaxEvidencePerDefinition} evidence records, the most that are kept.");
+            : LimitReached();
     }
 
     /// <summary>
@@ -282,8 +297,17 @@ public sealed class StrategyBuilderEvidenceService(
     public async Task<StrategyBuilderEvidenceResult> ReproduceAsync(
         string tenantId, string companyId, string actor, string definitionId, string evidenceId, CancellationToken ct = default)
     {
-        if (await GetEvidenceAsync(tenantId, companyId, definitionId, evidenceId, ct).ConfigureAwait(false) is not { } record)
+        if (!StrategyBuilderEvidenceStore.IsValidRecordId(evidenceId))
             return new StrategyBuilderEvidenceResult(StrategyBuilderEvidenceStatus.NotFound, "The evidence was not found.");
+        var all = await store.ReadAsync(tenantId, companyId, definitionId, ct).ConfigureAwait(false);
+        if (all.Evidence.FirstOrDefault(candidate => string.Equals(candidate.EvidenceId, evidenceId, StringComparison.Ordinal)) is not { } record)
+            return new StrategyBuilderEvidenceResult(StrategyBuilderEvidenceStatus.NotFound, "The evidence was not found.");
+        if (all.Checks.Count >= StrategyBuilderEvidenceStore.MaxChecksPerDefinition)
+        {
+            return new StrategyBuilderEvidenceResult(
+                StrategyBuilderEvidenceStatus.LimitReached,
+                $"This definition already holds {StrategyBuilderEvidenceStore.MaxChecksPerDefinition} re-runs, the most that are kept.");
+        }
         if (record is not { Kind: StrategyBuilderEvidenceKind.Backtest, Backtest: { } recorded, Definition: { } definition })
             return Refused("Only a retained backtest can be run again for comparison.");
 
@@ -315,22 +339,23 @@ public sealed class StrategyBuilderEvidenceService(
     }
 
     /// <summary>
-    /// Hash of a backtest's daily equity, headline counts and listed fills. Two runs share it
-    /// only when they produced the same result.
+    /// Hash of a backtest's daily equity beside its rules-off baseline, headline figures, what
+    /// the rules contributed, and the listed fills. Two runs share it only when they produced
+    /// the same result. Fills beyond those listed are covered by the fill count alone.
     /// </summary>
     public static string OutcomeFingerprint(StrategyBuilderBacktestResponse response)
     {
         ArgumentNullException.ThrowIfNull(response);
         var text = new StringBuilder();
         if (response.Summary is { } summary)
-        {
-            text.Append(CultureInfo.InvariantCulture, $"summary|{summary.FinalEquity}|{summary.FillCount}|{summary.TotalTrades}|{summary.TotalCommissions}|{summary.CashEventIncome}\n");
-        }
+            text.Append(CultureInfo.InvariantCulture, $"summary|{Plain(summary.FinalEquity)}|{summary.FillCount}|{summary.TotalTrades}|{Plain(summary.TotalCommissions)}|{Plain(summary.CashEventIncome)}\n");
+        if (response.Attribution is { } attribution)
+            text.Append(CultureInfo.InvariantCulture, $"attribution|{Plain(attribution.BaselineNetPnl)}|{Plain(attribution.RuleContribution)}|{Plain(attribution.ClosedTradePnl)}\n");
 
         foreach (var point in response.Equity ?? [])
-            text.Append(CultureInfo.InvariantCulture, $"equity|{point.Date:yyyy-MM-dd}|{point.Equity}\n");
+            text.Append(CultureInfo.InvariantCulture, $"equity|{point.Date:yyyy-MM-dd}|{Plain(point.Equity)}|{(point.BaselineEquity is { } baseline ? Plain(baseline) : "")}\n");
         foreach (var fill in response.Fills ?? [])
-            text.Append(CultureInfo.InvariantCulture, $"fill|{fill.Date:yyyy-MM-dd}|{fill.Symbol}|{fill.Quantity}|{fill.Price}|{fill.Commission}\n");
+            text.Append(CultureInfo.InvariantCulture, $"fill|{fill.Date:yyyy-MM-dd}|{fill.Symbol}|{fill.Quantity}|{Plain(fill.Price)}|{Plain(fill.Commission)}\n");
         return Sha256Digest.ComputeUtf8(text.ToString());
     }
 
@@ -387,7 +412,7 @@ public sealed class StrategyBuilderEvidenceService(
             ? new("thesis", "A written thesis with the result that would disprove it", true, StrategyBuilderReadinessStatus.Missing,
                 "No thesis is recorded. Write down why the strategy should work and what result would mean it does not.", [])
             : new("thesis", "A written thesis with the result that would disprove it", true, StrategyBuilderReadinessStatus.Satisfied,
-                $"Drop the idea if: {thesis.Thesis.FalsificationCriterion}", []));
+                $"Written {thesis.RecordedAt.UtcDateTime.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)} by {thesis.RecordedBy}. Drop the idea if: {thesis.Thesis.FalsificationCriterion}", []));
 
         // 3. A backtest of this revision, recent and still reproducible.
         var backtest = Latest(StrategyBuilderEvidenceKind.Backtest);
@@ -410,7 +435,7 @@ public sealed class StrategyBuilderEvidenceService(
         {
             var summary = backtest.Record.Backtest!.Summary;
             requirements.Add(new("backtest", "A retained backtest of the saved revision", true, StrategyBuilderReadinessStatus.Satisfied,
-                FormattableString.Invariant($"Net result {summary.NetPnl:0.00} on {summary.InitialCapital:0.00} from {backtest.Record.Assumptions.From:yyyy-MM-dd} to {backtest.Record.Assumptions.To:yyyy-MM-dd}, {Age(backtest)}.")
+                FormattableString.Invariant($"Net result {summary.NetPnl:0.00} on {summary.InitialCapital:0.00} from {backtest.Record.Assumptions.From:yyyy-MM-dd} to {backtest.Record.Assumptions.To:yyyy-MM-dd}, {Age(backtest)}. Charged {backtest.Record.Assumptions.SlippageBasisPoints:0.#} bp of slippage and {backtest.Record.Assumptions.CommissionPerShare:0.####} commission per share.")
                 + (backtest.Applicability == StrategyBuilderEvidenceApplicability.LabelOnlyDifference
                     ? " It was run before the name, description or version label last changed; what the strategy trades is the same."
                     : ""),
@@ -452,13 +477,19 @@ public sealed class StrategyBuilderEvidenceService(
         else
         {
             var study = walkForward.Record.WalkForward!;
-            var scored = study.WindowsScored > 0 && study.OutOfSampleRuleContribution is not null;
+            // Without trade rules there is no baseline, so the study is read on its net result.
+            var hasRules = saved.Definition.Rules.Count > 0;
+            var result = hasRules ? study.OutOfSampleRuleContribution : study.OutOfSampleNetPnl;
+            var scored = study.WindowsScored > 0 && result is not null;
             requirements.Add(new("out-of-sample", "A walk-forward study of the saved revision", true,
-                !scored || study.OutOfSampleRuleContribution <= 0m ? StrategyBuilderReadinessStatus.ReviewRequired : StrategyBuilderReadinessStatus.Satisfied,
+                !scored || result <= 0m ? StrategyBuilderReadinessStatus.ReviewRequired : StrategyBuilderReadinessStatus.Satisfied,
                 !scored
                     ? $"None of the {Count(study.Windows, "window")} produced an out-of-sample result."
-                    : FormattableString.Invariant($"Over {study.WindowsScored} of {Count(study.Windows, "window")} the rules added {study.OutOfSampleRuleContribution:0.00} out of sample across {Count(study.OutOfSampleClosedTrades, "closed trade")}.")
-                        + (study.OutOfSampleRuleContribution <= 0m ? " The rules did not add to the baseline on data they were not chosen on." : ""),
+                    : hasRules
+                        ? FormattableString.Invariant($"Over {study.WindowsScored} of {Count(study.Windows, "window")} the rules added {result:0.00} out of sample across {Count(study.OutOfSampleClosedTrades, "closed trade")}.")
+                            + (result <= 0m ? " The rules did not add to the baseline on data they were not chosen on." : "")
+                        : FormattableString.Invariant($"Over {study.WindowsScored} of {Count(study.Windows, "window")} the net result out of sample was {result:0.00}.")
+                            + (result <= 0m ? " The strategy did not gain on data its parameters were not chosen on." : ""),
                 [walkForward.Record.EvidenceId]));
         }
 
@@ -476,18 +507,28 @@ public sealed class StrategyBuilderEvidenceService(
         else
         {
             var study = cost.Record.CostSensitivity!;
-            var scoredLevels = study.Levels.Where(level => level.RuleContribution is not null).ToArray();
+            // The study scores what the rules added; a definition without rules is scored on its net result.
+            var hasRules = saved.Definition.Rules.Count > 0;
+            var (stops, keeps) = hasRules
+                ? ("The rules stop adding to the baseline", "The rules keep adding to the baseline")
+                : ("The net result reaches zero", "The net result stays positive");
+            var scoredLevels = study.Levels
+                .Select(level => (level.SlippageBasisPoints, Result: hasRules ? level.RuleContribution : level.NetPnl))
+                .Where(level => level.Result is not null)
+                .ToArray();
             var assumed = (backtest ?? cost).Record.Assumptions.SlippageBasisPoints;
             var (status, detail) = study.BreakevenSlippageBasisPoints switch
             {
+                _ when scoredLevels.Length == 0 => (StrategyBuilderReadinessStatus.ReviewRequired,
+                    "No slippage level produced a result to read."),
                 { } breakeven when breakeven <= assumed => (StrategyBuilderReadinessStatus.ReviewRequired,
-                    FormattableString.Invariant($"The rules stop adding to the baseline at {breakeven:0.#} bp of slippage, at or below the {assumed:0.#} bp the backtest assumed.")),
+                    FormattableString.Invariant($"{stops} at {breakeven:0.#} bp of slippage, at or below the {assumed:0.#} bp the backtest assumed.")),
                 { } breakeven => (StrategyBuilderReadinessStatus.Satisfied,
-                    FormattableString.Invariant($"The rules stop adding to the baseline at {breakeven:0.#} bp of slippage; the backtest assumed {assumed:0.#} bp.")),
-                _ when scoredLevels.Length > 0 && scoredLevels[0].RuleContribution <= 0m => (StrategyBuilderReadinessStatus.ReviewRequired,
-                    FormattableString.Invariant($"The rules already add nothing at the cheapest level tested ({scoredLevels[0].SlippageBasisPoints:0.#} bp), so cost is not what holds the result back.")),
+                    FormattableString.Invariant($"{stops} at {breakeven:0.#} bp of slippage; the backtest assumed {assumed:0.#} bp.")),
+                _ when scoredLevels[0].Result <= 0m => (StrategyBuilderReadinessStatus.ReviewRequired,
+                    FormattableString.Invariant($"The result is already at or below zero at the cheapest level tested ({scoredLevels[0].SlippageBasisPoints:0.#} bp), so cost is not what holds it back.")),
                 _ => (StrategyBuilderReadinessStatus.Satisfied,
-                    FormattableString.Invariant($"The rules keep adding to the baseline up to the most expensive level tested ({scoredLevels[^1].SlippageBasisPoints:0.#} bp); the backtest assumed {assumed:0.#} bp."))
+                    FormattableString.Invariant($"{keeps} up to the most expensive level tested ({scoredLevels[^1].SlippageBasisPoints:0.#} bp); the backtest assumed {assumed:0.#} bp."))
             };
             requirements.Add(new("cost-sensitivity", "A cost study of the saved revision", true, status, detail, [cost.Record.EvidenceId]));
         }
@@ -520,25 +561,42 @@ public sealed class StrategyBuilderEvidenceService(
                     $"The sweep of {Count(trials, "variant")} chose different values for {string.Join(", ", differing)} than the saved revision uses, so its statistics describe another variant."),
                 { Selection: { Status: StrategyBuilderSelectionStatus.Computed, DeflatedSharpe: { } deflated } } => (
                     deflated < 0.95 ? StrategyBuilderReadinessStatus.ReviewRequired : StrategyBuilderReadinessStatus.Satisfied,
-                    FormattableString.Invariant($"The saved parameters are the best of {Count(trials, "variant")}. Allowing for that search, the probability its Sharpe ratio is above what chance alone would produce is {deflated:0.00}.")),
+                    FormattableString.Invariant($"The saved parameters are the best of {Count(trials, "variant")}. Allowing for that search, the probability its Sharpe ratio is above what chance alone would produce is {deflated:0.000}.")),
                 _ => (StrategyBuilderReadinessStatus.ReviewRequired,
                     $"The saved parameters are the best of {Count(trials, "variant")}, but the allowance for that search could not be computed{(study.Selection?.Reason is { Length: > 0 } reason ? $": {reason}" : ".")}")
             };
             requirements.Add(new("selection", "An account of the variants tried", false, status, detail, [sweep.Record.EvidenceId]));
         }
 
-        // 8. What the run reported about its own input data.
+        // 8. What the run's data-quality report found. Other warnings stay with the record.
         if (backtest?.Record.Backtest is { } quality)
         {
+            var others = backtest.Record.Warnings.Count - quality.DataQualityWarnings.Count(backtest.Record.Warnings.Contains);
+            var kept = others > 0 ? $" {Count(others, "other warning")} from the run {(others == 1 ? "is" : "are")} kept with the record." : "";
             requirements.Add(quality.DataQualityWarnings.Count == 0
-                ? new("data-quality", "Input data without reported problems", false, StrategyBuilderReadinessStatus.Satisfied,
-                    "The retained backtest reported no problems with its input data.", [backtest.Record.EvidenceId])
-                : new("data-quality", "Input data without reported problems", false, StrategyBuilderReadinessStatus.ReviewRequired,
-                    $"The retained backtest reported {Count(quality.DataQualityWarnings.Count, "data finding")}: {quality.DataQualityWarnings[0]}", [backtest.Record.EvidenceId]));
+                ? new("data-quality", "A data-quality report without findings", false, StrategyBuilderReadinessStatus.Satisfied,
+                    $"The retained backtest's data-quality report listed no findings.{kept}", [backtest.Record.EvidenceId])
+                : new("data-quality", "A data-quality report without findings", false, StrategyBuilderReadinessStatus.ReviewRequired,
+                    $"The retained backtest's data-quality report listed {Count(quality.DataQualityWarnings.Count, "finding")}: {quality.DataQualityWarnings[0]}{kept}", [backtest.Record.EvidenceId]));
+
+            // The window, costs and cash events come from the researcher, so the review says when they flatter the result.
+            var assumed = backtest.Record.Assumptions;
+            var concerns = new List<string>();
+            if (assumed.SlippageBasisPoints == 0m && assumed.CommissionPerShare == 0m)
+                concerns.Add("no slippage or commission was charged");
+            if (assumed.CashEvents is { Count: > 0 } cashEvents)
+                concerns.Add($"{Count(cashEvents.Count, "cash event")} supplied with the request {(cashEvents.Count == 1 ? "was" : "were")} credited as income");
+            if (assumed.MaxParticipationRate == 0m)
+                concerns.Add("orders were not limited to a share of the day's volume");
+            requirements.Add(concerns.Count == 0
+                ? new("assumptions", "Assumptions that do not flatter the result", false, StrategyBuilderReadinessStatus.Satisfied,
+                    "The retained backtest charged costs, capped orders by volume and took no income from the request.", [backtest.Record.EvidenceId])
+                : new("assumptions", "Assumptions that do not flatter the result", false, StrategyBuilderReadinessStatus.ReviewRequired,
+                    $"In the retained backtest {string.Join("; ", concerns)}.", [backtest.Record.EvidenceId]));
         }
         else
         {
-            requirements.Add(new("data-quality", "Input data without reported problems", false, StrategyBuilderReadinessStatus.Missing, Gap("backtest"), []));
+            requirements.Add(new("data-quality", "A data-quality report without findings", false, StrategyBuilderReadinessStatus.Missing, Gap("backtest"), []));
         }
 
         // 9. Whether the backtest has been run again since it was recorded.
@@ -590,4 +648,11 @@ public sealed class StrategyBuilderEvidenceService(
     private static string Actor(string actor) => string.IsNullOrWhiteSpace(actor) ? "unknown" : actor;
 
     private static StrategyBuilderEvidenceResult Refused(string error) => new(StrategyBuilderEvidenceStatus.Refused, error);
+
+    private static StrategyBuilderEvidenceResult LimitReached() => new(
+        StrategyBuilderEvidenceStatus.LimitReached,
+        $"This definition already holds {StrategyBuilderEvidenceStore.MaxEvidencePerDefinition} evidence records, the most that are kept.");
+
+    /// <summary>A decimal written without trailing zeros, so 10.5 and 10.50 hash alike.</summary>
+    private static string Plain(decimal value) => value.ToString("0.############################", CultureInfo.InvariantCulture);
 }

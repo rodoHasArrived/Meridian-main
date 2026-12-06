@@ -35,6 +35,12 @@ public sealed class StrategyBuilderEvidenceStore
     /// <summary>Most evidence records kept for one definition.</summary>
     public const int MaxEvidencePerDefinition = 500;
 
+    /// <summary>Most thesis versions kept for one definition.</summary>
+    public const int MaxThesesPerDefinition = 200;
+
+    /// <summary>Most re-runs kept for one definition.</summary>
+    public const int MaxChecksPerDefinition = 1_000;
+
     private const string ThesisPrefix = "thesis-";
     private const string EvidencePrefix = "evidence-";
     private const string CheckPrefix = "check-";
@@ -101,6 +107,17 @@ public sealed class StrategyBuilderEvidenceStore
             [.. evidence.OrderByDescending(record => record.RecordedAt).ThenByDescending(record => record.EvidenceId, StringComparer.Ordinal)],
             [.. checks.OrderByDescending(check => check.CheckedAt).ThenByDescending(check => check.CheckId, StringComparer.Ordinal)],
             unreadable);
+    }
+
+    /// <summary>Counts the evidence files kept for a definition, without reading them.</summary>
+    public Task<int> CountEvidenceAsync(string tenantId, string companyId, string definitionId, CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (!StrategyDefinitionStore.IsValidId(definitionId))
+            return Task.FromResult(0);
+
+        var directory = DefinitionDirectory(tenantId, companyId, definitionId);
+        return Task.FromResult(Directory.Exists(directory) ? Directory.EnumerateFiles(directory, $"{EvidencePrefix}*.json").Count() : 0);
     }
 
     /// <summary>Appends a thesis, numbering it after the last one recorded.</summary>
@@ -197,6 +214,14 @@ public sealed class StrategyBuilderEvidenceStore
 
     private static bool IsIntact(StrategyBuilderEvidenceRecord record, string definitionId) =>
         record is { Definition: not null, Assumptions: { Definition: null }, Warnings: not null }
+        && record.Kind switch
+        {
+            StrategyBuilderEvidenceKind.Backtest => record.Backtest is { Summary: not null, DataQualityWarnings: not null },
+            StrategyBuilderEvidenceKind.WalkForward => record.WalkForward is not null,
+            StrategyBuilderEvidenceKind.CostSensitivity => record.CostSensitivity is { Levels: not null },
+            StrategyBuilderEvidenceKind.Sweep => record.Sweep is not null,
+            _ => false
+        }
         && string.Equals(record.DefinitionId, definitionId, StringComparison.Ordinal)
         && IsValidRecordId(record.EvidenceId)
         && string.Equals(record.DefinitionRevision, StrategyDefinitionStore.ComputeRevision(record.Definition), StringComparison.Ordinal)

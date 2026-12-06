@@ -1,0 +1,392 @@
+using System.Text.Json;
+using FluentAssertions;
+using Meridian.Backtesting.Sdk.Strategies.Composed;
+using Meridian.Backtesting.StrategyBuilder;
+using Xunit;
+
+namespace Meridian.Backtesting.Tests;
+
+/// <summary>
+/// The readiness review reads retained research for the revision now saved, the revision
+/// comparison says why earlier research does not carry over, and the store vouches only for
+/// records it can read intact. Every record here is written out by hand, so the expected
+/// standing of each requirement follows from the figures in the test, not from running a backtest.
+/// </summary>
+public sealed class StrategyBuilderEvidenceReviewTests : IDisposable
+{
+    private static readonly DateTimeOffset Now = new(2026, 6, 1, 9, 0, 0, TimeSpan.Zero);
+    private static readonly StrategyDefinition Definition = StrategyDefinitionExamples.PreferredPairRotation();
+    private static readonly StrategyBuilderSavedDefinition Saved = new(
+        "pair", StrategyDefinitionStore.ComputeRevision(Definition), Now.AddDays(-30), "researcher", Definition);
+
+    private readonly string _dataRoot = Path.Combine(Path.GetTempPath(), "meridian-tests", $"builder-evidence-{Guid.NewGuid():N}");
+
+    public void Dispose()
+    {
+        if (Directory.Exists(_dataRoot))
+            Directory.Delete(_dataRoot, recursive: true);
+    }
+
+    [Fact]
+    public void EconomicFingerprint_IgnoresLabels_AndChangesWithAnythingTheStrategyTrades()
+    {
+        var fingerprint = StrategyDefinitionStore.ComputeEconomicFingerprint(Definition);
+        var relabelled = Definition with { Name = "Renamed", Description = "Reworded", Version = "7" };
+        var retuned = Definition with { Parameters = new Dictionary<string, double>(Definition.Parameters) { ["entry_z"] = 99d } };
+
+        StrategyDefinitionStore.ComputeRevision(relabelled).Should().NotBe(Saved.Revision);
+        StrategyDefinitionStore.ComputeEconomicFingerprint(relabelled).Should().Be(fingerprint);
+        StrategyDefinitionStore.ComputeEconomicFingerprint(retuned).Should().NotBe(fingerprint);
+        StrategyDefinitionStore.ComputeEconomicFingerprint(Definition with { AllowShort = !Definition.AllowShort }).Should().NotBe(fingerprint);
+        StrategyDefinitionStore.ComputeEconomicFingerprint(
+            Definition with { Instruments = [Definition.Instruments[0] with { Symbol = "OTHER" }, .. Definition.Instruments.Skip(1)] })
+            .Should().NotBe(fingerprint);
+    }
+
+    [Fact]
+    public void Changes_NameEachDifference_AndSayWhichOnesAreOnlyLabels()
+    {
+        var rules = Definition.Rules;
+        rules.Count.Should().BeGreaterThanOrEqualTo(2, "the example rotates in both directions");
+        var current = Definition with
+        {
+            Version = "2",
+            Parameters = new Dictionary<string, double>(Definition.Parameters.Where(pair => pair.Key != "max_hold_days")) { ["entry_z"] = 3d, ["new_knob"] = 1.5 },
+            Instruments = [Definition.Instruments[0] with { Symbol = "SWAPPED" }, .. Definition.Instruments.Skip(1)],
+            Rules = [rules[1], rules[0], .. rules.Skip(2)],
+            MaxOpenTrades = Definition.MaxOpenTrades + 1
+        };
+
+        var changes = StrategyDefinitionChanges.Between(Definition, current);
+
+        changes.Should().BeEquivalentTo(new StrategyDefinitionChange[]
+        {
+            new("labels", "The version label changed.", Economic: false),
+            new("parameters", FormattableString.Invariant($"entry_z changed from {Definition.Parameters["entry_z"]:R} to 3.")),
+            new("parameters", "new_knob added with value 1.5."),
+            new("parameters", "max_hold_days removed."),
+            new("instruments", $"{Definition.Instruments[0].Alias} changed."),
+            new("trade rules", "The order changed."),
+            new("settings", $"Most open trades changed from {Definition.MaxOpenTrades} to {Definition.MaxOpenTrades + 1}.")
+        });
+        StrategyDefinitionChanges.Between(Definition, Definition).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Review_CompleteEvidenceWithNothingToQuestion_IsComplete()
+    {
+        var review = Reviewed(
+            Backtest(ruleContribution: 400m, slippage: 5m),
+            WalkForward(outOfSample: 150m),
+            Cost(breakeven: 40m));
+
+        review.Outcome.Should().Be(StrategyBuilderReadinessOutcome.EvidenceComplete);
+        review.Requirements.Where(requirement => requirement.Mandatory)
+            .Should().OnlyContain(requirement => requirement.Status == StrategyBuilderReadinessStatus.Satisfied);
+        Line(review, "cost-sensitivity").Detail.Should().Contain("40 bp").And.Contain("assumed 5 bp");
+        Line(review, "selection").Status.Should().Be(StrategyBuilderReadinessStatus.Missing, "no sweep is on record, which is advisory");
+        review.Authority.Should().Be(StrategyBuilderReadinessReview.AuthorityStatement);
+    }
+
+    [Theory]
+    [InlineData("rules-lost", "rule-contribution")]
+    [InlineData("oos-lost", "out-of-sample")]
+    [InlineData("breakeven-inside-assumed", "cost-sensitivity")]
+    [InlineData("data-findings", "data-quality")]
+    public void Review_EvidenceThatRaisesAQuestion_IsCompleteButFlagged(string scenario, string flagged)
+    {
+        var review = Reviewed(
+            Backtest(
+                ruleContribution: scenario == "rules-lost" ? -25m : 400m,
+                slippage: 5m,
+                dataFindings: scenario == "data-findings" ? ["PCG-PA carried a stale price on 4 days."] : []),
+            WalkForward(outOfSample: scenario == "oos-lost" ? -10m : 150m),
+            // A break-even of 5 bp is no margin at all over the 5 bp the backtest charged.
+            Cost(breakeven: scenario == "breakeven-inside-assumed" ? 5m : 40m));
+
+        review.Outcome.Should().Be(StrategyBuilderReadinessOutcome.FindingsToReview);
+        Line(review, flagged).Status.Should().Be(StrategyBuilderReadinessStatus.ReviewRequired);
+        review.Requirements.Where(requirement => requirement.Id != flagged && requirement.Id != "selection" && requirement.Id != "reproduction")
+            .Should().OnlyContain(requirement => requirement.Status == StrategyBuilderReadinessStatus.Satisfied);
+    }
+
+    [Fact]
+    public void Review_NeverReadsEvidenceForARevisionThatTradesDifferently()
+    {
+        var earlier = Definition with { Parameters = new Dictionary<string, double>(Definition.Parameters) { ["entry_z"] = 1d } };
+        var review = Reviewed(
+            Backtest(ruleContribution: 9_999m, slippage: 5m, definition: earlier),
+            WalkForward(outOfSample: 9_999m, definition: earlier),
+            Cost(breakeven: 500m, definition: earlier));
+
+        review.Outcome.Should().Be(StrategyBuilderReadinessOutcome.EvidenceIncomplete);
+        new[] { "backtest", "out-of-sample", "cost-sensitivity" }.Select(id => Line(review, id))
+            .Should().OnlyContain(line => line.Status == StrategyBuilderReadinessStatus.Missing && line.EvidenceIds.Count == 0);
+        review.SupersededEvidence.Should().Be(3);
+        review.ChangesSinceSupersededRevision.Should().ContainSingle()
+            .Which.Should().Be(new StrategyDefinitionChange("parameters", FormattableString.Invariant($"entry_z changed from 1 to {Definition.Parameters["entry_z"]:R}.")));
+    }
+
+    [Fact]
+    public void Review_UsesTheNewestEvidenceOfEachKind()
+    {
+        var review = Reviewed(
+            Backtest(ruleContribution: -80m, slippage: 5m, age: 40),
+            Backtest(ruleContribution: 120m, slippage: 5m, age: 2),
+            WalkForward(outOfSample: 150m),
+            Cost(breakeven: 40m));
+
+        Line(review, "rule-contribution").Status.Should().Be(StrategyBuilderReadinessStatus.Satisfied);
+        Line(review, "rule-contribution").Detail.Should().Contain("120.00");
+    }
+
+    [Fact]
+    public void Review_ARunThatCouldNotBeRepeated_IsAQuestionNotAStaleResult()
+    {
+        var backtest = Backtest(ruleContribution: 400m, slippage: 5m);
+        var check = new StrategyBuilderReproductionCheck(
+            "20260601080000000-0000aaaa", backtest.EvidenceId, Now.AddHours(-1), "researcher",
+            StrategyBuilderReproductionOutcome.CouldNotRun, "The run could not be completed: no stored daily bars.", 400m, null, 12, null);
+
+        var review = Reviewed([backtest, WalkForward(outOfSample: 150m), Cost(breakeven: 40m)], [check]);
+
+        Line(review, "backtest").Status.Should().Be(StrategyBuilderReadinessStatus.Satisfied, "failing to re-run shows nothing about the recorded result");
+        Line(review, "reproduction").Status.Should().Be(StrategyBuilderReadinessStatus.ReviewRequired);
+        review.Outcome.Should().Be(StrategyBuilderReadinessOutcome.FindingsToReview);
+    }
+
+    [Theory]
+    [InlineData("gains", StrategyBuilderReadinessStatus.Satisfied, "net result stays positive")]
+    [InlineData("loses", StrategyBuilderReadinessStatus.ReviewRequired, "already at or below zero")]
+    [InlineData("unscored", StrategyBuilderReadinessStatus.ReviewRequired, "No slippage level produced a result")]
+    public void Review_ADefinitionWithoutTradeRules_IsReadOnItsNetResult(string scenario, StrategyBuilderReadinessStatus expected, string wording)
+    {
+        // No rules means no baseline: the studies report no rule contribution at all.
+        var hold = Definition with { Rules = [] };
+        decimal? net = scenario switch { "gains" => 900m, "loses" => -40m, _ => null };
+        var cost = Record(StrategyBuilderEvidenceKind.CostSensitivity, 5m, 3, hold) with
+        {
+            CostSensitivity = new StrategyBuilderCostEvidence([new(0m, null, net), new(50m, null, net)], null)
+        };
+        var walkForward = Record(StrategyBuilderEvidenceKind.WalkForward, 5m, 4, hold) with
+        {
+            WalkForward = new StrategyBuilderWalkForwardEvidence(
+                120, 60, 0, false, StrategyBuilderObjective.NetPnl, [], 3, net is null ? 0 : 3, net, null, 0, null, null, null)
+        };
+
+        var review = Reviewed([Backtest(0m, 5m, definition: hold), walkForward, cost], [], hold);
+
+        Line(review, "cost-sensitivity").Status.Should().Be(expected);
+        Line(review, "cost-sensitivity").Detail.Should().Contain(wording).And.NotContain("rules");
+        Line(review, "out-of-sample").Status.Should().Be(expected);
+        Line(review, "out-of-sample").Detail.Should().NotContain("rules");
+        if (net is { } value)
+            Line(review, "out-of-sample").Detail.Should().Contain(FormattableString.Invariant($"{value:0.00}"));
+        Line(review, "rule-contribution").Status.Should().Be(StrategyBuilderReadinessStatus.NotApplicable);
+    }
+
+    [Fact]
+    public void Review_SaysWhenTheResearchersAssumptionsFlatterTheResult()
+    {
+        var backtest = Backtest(ruleContribution: 400m, slippage: 0m);
+        backtest = backtest with
+        {
+            Assumptions = backtest.Assumptions with
+            {
+                CommissionPerShare = 0m,
+                MaxParticipationRate = 0m,
+                CashEvents = [new("PCG-PA", new DateOnly(2016, 2, 15), 5m)]
+            }
+        };
+
+        var review = Reviewed(backtest, WalkForward(outOfSample: 150m), Cost(breakeven: 40m));
+
+        var line = Line(review, "assumptions");
+        line.Status.Should().Be(StrategyBuilderReadinessStatus.ReviewRequired);
+        line.Mandatory.Should().BeFalse();
+        line.Detail.Should().Contain("no slippage or commission").And.Contain("1 cash event").And.Contain("share of the day's volume");
+        review.Outcome.Should().Be(StrategyBuilderReadinessOutcome.FindingsToReview);
+    }
+
+    [Fact]
+    public void OutcomeFingerprint_CoversTheBaseline_AndIgnoresHowADecimalIsWritten()
+    {
+        var day = new DateOnly(2016, 1, 4);
+        var summary = new StrategyBuilderBacktestSummary(100m, 110.5m, 10.5m, 0.105m, 0.105m, null, 0m, 1, null, 0m, 0m, 1, 1);
+        var attribution = new StrategyBuilderAttribution(10.5m, 4m, 6.5m, 6.5m, 0m, 0m, 0m, 0m);
+        var response = new StrategyBuilderBacktestResponse(
+            StrategyBuilderValidation.Of(Definition), summary, [new(day, 110.5m, 104m)], [new(day, "PCG-PA", 4, 25m, 0m)], Attribution: attribution);
+
+        var fingerprint = StrategyBuilderEvidenceService.OutcomeFingerprint(response);
+
+        StrategyBuilderEvidenceService.OutcomeFingerprint(response with
+        {
+            Summary = summary with { FinalEquity = 110.50m },
+            Equity = [new(day, 110.500m, 104.0m)],
+            Fills = [new(day, "PCG-PA", 4, 25.00m, 0.0m)]
+        }).Should().Be(fingerprint, "110.5 and 110.50 are the same amount");
+        StrategyBuilderEvidenceService.OutcomeFingerprint(response with { Equity = [new(day, 110.5m, 103m)] })
+            .Should().NotBe(fingerprint, "a different baseline changes what the rules are credited with");
+        StrategyBuilderEvidenceService.OutcomeFingerprint(response with { Attribution = attribution with { RuleContribution = 7.5m, BaselineNetPnl = 3m } })
+            .Should().NotBe(fingerprint);
+        StrategyBuilderEvidenceService.OutcomeFingerprint(response with { Fills = [new(day, "PCG-PA", 4, 25.01m, 0m)] }).Should().NotBe(fingerprint);
+    }
+
+    [Fact]
+    public async Task Store_DoesNotReadARecordWhoseResultIsMissingForItsKind()
+    {
+        var store = new StrategyBuilderEvidenceStore(_dataRoot);
+        var mislabelled = () => store.AppendEvidenceAsync("tenant", "company", Backtest(400m, 5m) with { Kind = StrategyBuilderEvidenceKind.Sweep });
+
+        await mislabelled.Should().ThrowAsync<ArgumentException>();
+        (await store.CountEvidenceAsync("tenant", "company", "pair")).Should().Be(0);
+    }
+
+    [Fact]
+    public void Review_WithoutASavedDefinition_ReviewsNothing()
+    {
+        var records = new StrategyBuilderResearchRecords([], [Backtest(400m, 5m)], [], 0);
+        var entries = records.Evidence
+            .Select(record => new StrategyBuilderEvidenceEntry(record with { Definition = null }, StrategyBuilderEvidenceApplicability.DefinitionMissing))
+            .ToArray();
+
+        var review = StrategyBuilderEvidenceService.Review(null, null, records, entries, 90, Now);
+
+        review.Outcome.Should().Be(StrategyBuilderReadinessOutcome.DefinitionMissing);
+        review.Requirements.Should().ContainSingle().Which.Status.Should().Be(StrategyBuilderReadinessStatus.Missing);
+    }
+
+    [Fact]
+    public async Task Store_CountsAnAlteredRecordAsUnreadable_InsteadOfTrustingIt()
+    {
+        var store = new StrategyBuilderEvidenceStore(_dataRoot);
+        var genuine = Backtest(ruleContribution: 400m, slippage: 5m);
+        var second = Backtest(ruleContribution: 10m, slippage: 5m, age: 1);
+        (await store.AppendEvidenceAsync("tenant", "company", genuine)).Should().BeTrue();
+        (await store.AppendEvidenceAsync("tenant", "company", second)).Should().BeTrue();
+
+        // Someone edits the stored definition snapshot of one record after the fact.
+        var file = Directory.EnumerateFiles(_dataRoot, $"evidence-{second.EvidenceId}.json", SearchOption.AllDirectories).Single();
+        var text = await File.ReadAllTextAsync(file);
+        var edited = text.Replace("\"allowShort\":false", "\"allowShort\":true", StringComparison.Ordinal);
+        edited.Should().NotBe(text, "the fixture must actually alter the snapshot");
+        JsonDocument.Parse(edited).Dispose();
+        await File.WriteAllTextAsync(file, edited);
+
+        var records = await store.ReadAsync("tenant", "company", "pair");
+        var elsewhere = await store.ReadAsync("other-tenant", "company", "pair");
+
+        records.Evidence.Should().ContainSingle().Which.EvidenceId.Should().Be(genuine.EvidenceId);
+        records.Unreadable.Should().Be(1);
+        elsewhere.IsEmpty.Should().BeTrue("research is partitioned by tenant and company");
+    }
+
+    [Fact]
+    public async Task Store_NeverOverwritesARecord_AndRefusesOneWithoutItsDefinition()
+    {
+        var store = new StrategyBuilderEvidenceStore(_dataRoot);
+        var record = Backtest(ruleContribution: 400m, slippage: 5m);
+        await store.AppendEvidenceAsync("tenant", "company", record);
+
+        var again = () => store.AppendEvidenceAsync("tenant", "company", record with { Note = "rewritten" });
+        var bare = () => store.AppendEvidenceAsync("tenant", "company", record with { Definition = null });
+        var misfiled = () => store.AppendEvidenceAsync("tenant", "company", record with { DefinitionRevision = "0000" });
+
+        await again.Should().ThrowAsync<IOException>();
+        await bare.Should().ThrowAsync<ArgumentException>();
+        await misfiled.Should().ThrowAsync<ArgumentException>();
+        (await store.ReadAsync("tenant", "company", "pair")).Evidence.Should().ContainSingle().Which.Note.Should().BeNull();
+        (await store.ReadAsync("tenant", "company", "../pair")).IsEmpty.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Store_NumbersThesesInOrder_AndKeepsEveryOne()
+    {
+        var store = new StrategyBuilderEvidenceStore(_dataRoot);
+        var thesis = new StrategyBuilderThesis("Why", "Where from", "Drop it if the rules add nothing.");
+
+        var first = await store.AppendThesisAsync("tenant", "company", "pair", thesis, "researcher", Saved.Revision, Now.AddDays(-3));
+        var second = await store.AppendThesisAsync("tenant", "company", "pair", thesis with { Horizon = "Weeks" }, "", null, Now);
+
+        (first.Sequence, second.Sequence).Should().Be((1, 2));
+        second.RecordedBy.Should().Be("unknown");
+        (await store.ReadAsync("tenant", "company", "pair")).Theses.Select(revision => revision.Thesis.Horizon).Should().Equal(null, "Weeks");
+    }
+
+    private static StrategyBuilderReadinessRequirement Line(StrategyBuilderReadinessReview review, string id) =>
+        review.Requirements.Single(requirement => requirement.Id == id);
+
+    private static StrategyBuilderReadinessReview Reviewed(params StrategyBuilderEvidenceRecord[] evidence) => Reviewed(evidence, []);
+
+    private static StrategyBuilderReadinessReview Reviewed(
+        StrategyBuilderEvidenceRecord[] evidence, StrategyBuilderReproductionCheck[] checks, StrategyDefinition? savedDefinition = null)
+    {
+        var definition = savedDefinition ?? Definition;
+        var saved = Saved with { Definition = definition, Revision = StrategyDefinitionStore.ComputeRevision(definition) };
+        var ordered = evidence.OrderByDescending(record => record.RecordedAt).ToArray();
+        var fingerprint = StrategyDefinitionStore.ComputeEconomicFingerprint(definition);
+        var entries = ordered
+            .Select(record => new StrategyBuilderEvidenceEntry(
+                record with { Definition = null },
+                record.DefinitionRevision == saved.Revision
+                    ? StrategyBuilderEvidenceApplicability.Current
+                    : record.EconomicFingerprint == fingerprint
+                        ? StrategyBuilderEvidenceApplicability.LabelOnlyDifference
+                        : StrategyBuilderEvidenceApplicability.Superseded,
+                checks.FirstOrDefault(check => check.EvidenceId == record.EvidenceId)))
+            .ToArray();
+        var thesis = new StrategyBuilderThesisRevision(
+            1, new("Why", "Where from", "Drop it if the rules add nothing."), Now.AddDays(-30), "researcher", saved.Revision);
+        return StrategyBuilderEvidenceService.Review(
+            saved, StrategyBuilderValidation.Of(definition), new StrategyBuilderResearchRecords([thesis], ordered, checks, 0), entries, 90, Now);
+    }
+
+    private static int _next;
+
+    private static StrategyBuilderEvidenceRecord Record(StrategyBuilderEvidenceKind kind, decimal slippage, int age, StrategyDefinition? definition)
+    {
+        var evaluated = definition ?? Definition;
+        var at = Now.AddDays(-age);
+        return new StrategyBuilderEvidenceRecord(
+            $"{at.UtcDateTime:yyyyMMddHHmmssfff}-{Interlocked.Increment(ref _next):x8}",
+            "pair",
+            StrategyDefinitionStore.ComputeRevision(evaluated),
+            StrategyDefinitionStore.ComputeEconomicFingerprint(evaluated),
+            kind,
+            at,
+            "researcher",
+            new StrategyBuilderBacktestRequest(null, new DateOnly(2016, 1, 4), new DateOnly(2016, 12, 30), SlippageBasisPoints: slippage),
+            [],
+            evaluated);
+    }
+
+    /// <summary>A backtest that ended 1,000 up on 100,000, of which the trade rules added <paramref name="ruleContribution"/>.</summary>
+    private static StrategyBuilderEvidenceRecord Backtest(
+        decimal ruleContribution, decimal slippage, int age = 5, StrategyDefinition? definition = null, IReadOnlyList<string>? dataFindings = null)
+    {
+        var summary = new StrategyBuilderBacktestSummary(100_000m, 101_000m, 1_000m, 0.01m, 0.01m, 1.1, 2m, 6, 0.5, 30m, 0m, 12, 250);
+        var baseline = summary with { FinalEquity = 101_000m - ruleContribution, NetPnl = 1_000m - ruleContribution, FillCount = 2 };
+        return Record(StrategyBuilderEvidenceKind.Backtest, slippage, age, definition) with
+        {
+            Backtest = new StrategyBuilderBacktestEvidence(
+                summary, baseline,
+                new StrategyBuilderAttribution(1_000m, 1_000m - ruleContribution, ruleContribution, ruleContribution, 0m, 0m, 30m, 5m),
+                null, dataFindings ?? [], "fingerprint")
+        };
+    }
+
+    private static StrategyBuilderEvidenceRecord WalkForward(decimal outOfSample, StrategyDefinition? definition = null) =>
+        Record(StrategyBuilderEvidenceKind.WalkForward, 5m, 4, definition) with
+        {
+            WalkForward = new StrategyBuilderWalkForwardEvidence(
+                120, 60, 0, false, StrategyBuilderObjective.RuleContribution, [new("entry_z", [2, 3])],
+                3, 3, outOfSample + 200m, outOfSample, 5, 0.6, 300d, 50d)
+        };
+
+    private static StrategyBuilderEvidenceRecord Cost(decimal breakeven, StrategyDefinition? definition = null) =>
+        Record(StrategyBuilderEvidenceKind.CostSensitivity, 5m, 3, definition) with
+        {
+            CostSensitivity = new StrategyBuilderCostEvidence(
+                [new(0m, 500m, 1_100m), new(breakeven * 2m, -500m, 100m)], breakeven)
+        };
+}
