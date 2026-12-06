@@ -389,6 +389,7 @@ export function securityMasterCorporateActionSourceProposalAcceptEndpoint(propos
 }
 
 export * from "./workstation-endpoints.security-master-review";
+export * from "./workstation-endpoints.quality-watch";
 
 export const REFERENCE_DATA_API_ENDPOINTS = {
   edgarFiler: UI_API_ROUTES.ReferenceDataEdgarFiler,
@@ -1765,10 +1766,6 @@ export function qualityCompletenessSummaryEndpoint(): string {
 
 export function qualityLowCompletenessEndpoint(options: { date?: string; threshold?: number } = {}): string {
   return `${QUALITY_API_ENDPOINTS.completenessLow}${queryString({ ...options })}`;
-}
-
-export function qualitySymbolGapAnalysisEndpoint(symbol: string, date: string): string {
-  return UI_API_ROUTES.QualityGapAnalysis + queryString({ symbol, date });
 }
 
 export function qualityUnacknowledgedAnomaliesEndpoint(count?: number): string {
