@@ -14,6 +14,7 @@ import type {
   StrategyBuilderCatalog,
   StrategyBuilderCorporateActionSource,
   StrategyBuilderDataQualityReport,
+  StrategyBuilderDataSource,
   StrategyBuilderEquityPoint,
   StrategyBuilderJournalAction,
   StrategyBuilderJournalDay,
@@ -51,7 +52,7 @@ export function createOrderSettings(): StrategyOrderSettings {
 }
 
 export function createDataPolicy(): StrategyDataPolicy {
-  return { maxStaleDays: 3, resetWindowsOnGap: true };
+  return { maxStaleDays: 3, resetWindowsOnGap: true, requireFreshPrices: false };
 }
 
 export function createBlankDefinition(): StrategyDefinition {
@@ -366,7 +367,7 @@ export function normalizeDefinition(value: unknown): DefinitionParseResult {
   // A saved definition or an example wraps the definition; accept either form on import.
   const source = isRecord(value.definition) && !("name" in value) ? value.definition : value;
   const root = reader.object(source, "", DEFINITION_KEYS) ?? {};
-  const data = reader.object(root.data, "data", ["maxStaleDays", "resetWindowsOnGap"]) ?? {};
+  const data = reader.object(root.data, "data", ["maxStaleDays", "resetWindowsOnGap", "requireFreshPrices"]) ?? {};
 
   const definition: StrategyDefinition = {
     name: reader.text(root, "name", "", ""),
@@ -444,7 +445,8 @@ export function normalizeDefinition(value: unknown): DefinitionParseResult {
     }),
     data: {
       maxStaleDays: reader.number(data, "maxStaleDays", "data", 3),
-      resetWindowsOnGap: reader.flag(data, "resetWindowsOnGap", "data", true)
+      resetWindowsOnGap: reader.flag(data, "resetWindowsOnGap", "data", true),
+      requireFreshPrices: reader.flag(data, "requireFreshPrices", "data", false)
     },
     maxOpenTrades: reader.number(root, "maxOpenTrades", "", 1),
     allowShort: reader.flag(root, "allowShort", "", false)
@@ -500,7 +502,7 @@ const DEFINITION_SCHEMA = object({
   version: LEAF,
   maxOpenTrades: LEAF,
   allowShort: LEAF,
-  data: object({ maxStaleDays: LEAF, resetWindowsOnGap: LEAF }),
+  data: object({ maxStaleDays: LEAF, resetWindowsOnGap: LEAF, requireFreshPrices: LEAF }),
   instruments: list(object({ alias: LEAF, symbol: LEAF, constants: MAP })),
   parameters: MAP,
   series: list(object({ name: LEAF, expression: LEAF })),
@@ -1358,6 +1360,25 @@ export function buildDataQualityRows(report: StrategyBuilderDataQualityReport | 
 }
 
 /** Coverage and whole-cent shares are fractions; one decimal is enough to tell 99.6% from 100%. */
+export interface DataSourceLine {
+  symbol: string;
+  /** Each source with its bar count, e.g. "ALPACA (200 bars), STOOQ (52 bars)". */
+  sources: string;
+  /** Bars came from more than one source, so the series may shift where the source changes. */
+  mixed: boolean;
+}
+
+/** One line per instrument saying where its bars came from; empty when the engine recorded none. */
+export function buildDataSourceLines(sources: readonly StrategyBuilderDataSource[] | null | undefined): DataSourceLine[] {
+  const bySymbol = new Map<string, StrategyBuilderDataSource[]>();
+  for (const row of sources ?? []) bySymbol.set(row.symbol, [...(bySymbol.get(row.symbol) ?? []), row]);
+  return [...bySymbol.entries()].map(([symbol, rows]) => ({
+    symbol,
+    sources: rows.map((row) => `${row.source} (${pluralizeCount(row.bars, "bar")})`).join(", "),
+    mixed: rows.length > 1
+  }));
+}
+
 export function formatShare(value: number | null | undefined): string {
   return formatRatioAsPercent(value, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 }

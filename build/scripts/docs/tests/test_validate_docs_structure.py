@@ -306,6 +306,70 @@ SCRIPT_CONFIG: dict = {
                 with self.assertRaisesRegex(ValueError, "Invalid immutable evidence classification"):
                     validate_docs_structure.immutable_evidence_documents(root / "docs")
 
+    def _run_main(self, root: Path, *flags: str) -> tuple[int, str]:
+        argv = ["validate-docs-structure.py", "--docs-dir", str(root / "docs"), "--top-level", "ai", *flags]
+        with patch.object(sys, "argv", argv), redirect_stdout(io.StringIO()) as output:
+            status = validate_docs_structure.main()
+        return status, output.getvalue()
+
+    def _many_undated_guides(self, root: Path, count: int) -> None:
+        write_text(root, "docs/README.md", "# Docs\n")
+        write_text(root, "docs/ai/README.md", "# AI\n")
+        for index in range(count):
+            write_text(root, f"docs/ai/guide-{index:02}.md", "# Guide\n")
+
+    def test_summary_condenses_lifecycle_warnings_without_changing_the_result(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._many_undated_guides(root, 20)
+
+            full_status, full = self._run_main(root)
+            summary_status, summary = self._run_main(root, "--summary")
+
+            self.assertEqual((0, 0), (full_status, summary_status))
+            self.assertEqual(60, full.count("WARN WARNING"))
+            self.assertEqual(validate_docs_structure.SUMMARY_SAMPLE_LIMIT, summary.count("WARN WARNING"))
+            self.assertIn("60 lifecycle warning(s) across 20 document(s).", summary)
+            self.assertIn("missing Status: 20", summary)
+            self.assertIn("By folder: docs/ai: 60", summary)
+            self.assertIn("50 more; rerun without --summary", summary)
+            # The verdict line is the same sentence in both modes.
+            self.assertIn("Validation passed with 60 warning(s)", full)
+            self.assertIn("Validation passed with 60 warning(s)", summary)
+
+    def test_summary_never_hides_strict_failures_or_annotations(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._many_undated_guides(root, 20)
+
+            strict_status, strict = self._run_main(root, "--summary", "--strict")
+            _, annotations = self._run_main(root, "--summary", "--github-actions")
+
+            self.assertEqual(1, strict_status)
+            self.assertEqual(60, strict.count("WARN WARNING"))
+            self.assertEqual(60, annotations.count("::warning file="))
+
+    def test_summary_still_prints_errors_and_a_short_list_in_full(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._many_undated_guides(root, 2)
+            argv = ["validate-docs-structure.py", "--docs-dir", str(root / "docs"),
+                    "--top-level", "ai", "--top-level", "absent", "--summary"]
+            with patch.object(sys, "argv", argv), redirect_stdout(io.StringIO()) as output:
+                status = validate_docs_structure.main()
+
+            self.assertEqual(1, status)
+            self.assertIn("ERROR ERROR", output.getvalue())
+            self.assertEqual(6, output.getvalue().count("WARN WARNING"))
+            self.assertNotIn("rerun without --summary", output.getvalue())
+
+    def test_warning_kinds_group_by_the_action_required(self) -> None:
+        kind = validate_docs_structure.warning_kind
+        self.assertEqual("missing Owner", kind("Missing front-matter field '**Owner:**' in docs/a.md"))
+        self.assertTrue(kind("Stale document in docs/a.md: 'Reviewed: 2020-01-01' is 9 days old").startswith("stale"))
+        self.assertEqual("invalid Reviewed date", kind("Invalid Reviewed date 'x' in docs/a.md; expected YYYY-MM-DD"))
+        self.assertEqual("invalid lifecycle header", kind("Invalid lifecycle header in docs/a.md: bad"))
+
     def test_resolve_top_level_scope_reports_missing_folder(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

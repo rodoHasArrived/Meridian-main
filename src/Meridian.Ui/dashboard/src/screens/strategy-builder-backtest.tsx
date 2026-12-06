@@ -1,6 +1,6 @@
 // Research backtest for the definition in the editor: run assumptions, then the summary, baseline
 // comparison, equity curve, attribution, trades, decisions, fills and data-quality findings the
-// service returns. Nothing here records a run.
+// service returns, with the charts from `strategy-builder-charts.tsx`. Nothing here records a run.
 import { useId, useMemo } from "react";
 import { PlayCircle } from "lucide-react";
 import { ChartCard, EquityCurve } from "@/components/charts";
@@ -16,7 +16,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { LocalDateText } from "@/components/ui/local-date-text";
 import { formatCount, formatDecimal, formatQuantity, pluralizeCount } from "@/lib/format";
-import type { StrategyBuilderBacktestResponse, StrategyBuilderFill } from "@/types";
+import type { StrategyBuilderBacktestResponse, StrategyBuilderFill, StrategyDefinition } from "@/types";
 import {
   RESEARCH_BACKTEST_NOTICE,
   SECURITY_MASTER_UNAVAILABLE_TITLE,
@@ -24,6 +24,7 @@ import {
   USE_STORED_DIVIDENDS_HINT
 } from "@/screens/strategy-builder-screen.copy";
 import { AddButton, RowActions } from "@/screens/strategy-builder-fields";
+import { BacktestDrawdownChart, BlockedSignals, DataCoverageStrip, SignalChartCard, TradeDistribution } from "@/screens/strategy-builder-charts";
 import type { BuilderCommand } from "@/screens/strategy-builder-screen.state";
 import {
   BASELINE_EXPLANATION,
@@ -32,6 +33,7 @@ import {
   buildBacktestTiles,
   buildBaselineComparison,
   buildDataQualityRows,
+  buildDataSourceLines,
   buildDecisionRows,
   buildEquityChart,
   buildExitReasonRows,
@@ -65,6 +67,8 @@ interface BacktestPanelProps {
   summary: ValidationSummary;
   busy: BuilderCommand | null;
   result: StrategyBuilderBacktestResponse | null;
+  /** The definition `result` was run with; the charts read its parameters, rules and instruments. */
+  resultDefinition?: StrategyDefinition | null;
   /** The definition changed after `result` was produced. */
   stale: boolean;
   error: string | null;
@@ -159,7 +163,9 @@ function CashEventsEditor({ form, errors, onFormChange }: Pick<BacktestPanelProp
   );
 }
 
-function BacktestResults({ result, stale }: { result: StrategyBuilderBacktestResponse; stale: boolean }) {
+const NO_INSTRUMENTS: StrategyDefinition["instruments"] = [];
+
+function BacktestResults({ result, definition, stale }: { result: StrategyBuilderBacktestResponse; definition: StrategyDefinition | null; stale: boolean }) {
   const tiles = useMemo(() => (result.summary ? buildBacktestTiles(result.summary) : []), [result.summary]);
   const chart = useMemo(() => buildEquityChart(result.equity), [result.equity]);
   const decisions = useMemo(() => buildDecisionRows(result.journal), [result.journal]);
@@ -179,6 +185,7 @@ function BacktestResults({ result, stale }: { result: StrategyBuilderBacktestRes
   const statisticTiles = useMemo(() => buildTradeStatisticTiles(statistics), [statistics]);
   const exitReasons = useMemo(() => buildExitReasonRows(statistics), [statistics]);
   const dataQualityRows = useMemo(() => buildDataQualityRows(result.dataQuality), [result.dataQuality]);
+  const dataSources = useMemo(() => buildDataSourceLines(result.dataSources), [result.dataSources]);
 
   const comparisonColumns = useMemo<DenseDataTableColumn<BaselineComparisonRow>[]>(() => [
     { id: "metric", label: "Figure", rowHeader: true, render: (row) => row.label },
@@ -343,6 +350,7 @@ function BacktestResults({ result, stale }: { result: StrategyBuilderBacktestRes
             </section>
           ) : null}
 
+          <div className="min-w-0 space-y-3" data-testid="strategy-builder-equity-and-drawdown">
           {chart ? (
             <ChartCard
               title="Equity curve"
@@ -369,6 +377,11 @@ function BacktestResults({ result, stale }: { result: StrategyBuilderBacktestRes
           ) : (
             <p className="text-sm text-muted-foreground">There are too few days to draw an equity curve.</p>
           )}
+          <BacktestDrawdownChart equity={result.equity} />
+          </div>
+
+          <SignalChartCard result={result} definition={definition} />
+          <BlockedSignals breakdown={result.signalBreakdown} />
 
           {attributionTiles.length > 0 ? (
             <section aria-label="Attribution" className="min-w-0 space-y-2">
@@ -403,6 +416,8 @@ function BacktestResults({ result, stale }: { result: StrategyBuilderBacktestRes
                 emptyText="No trades closed in this period." />
             </section>
           ) : null}
+
+          <TradeDistribution trades={result.trades} statistics={statistics} />
 
           {Array.isArray(result.trades) ? (
             <section aria-label="Trades" className="min-w-0 space-y-2">
@@ -442,15 +457,29 @@ function BacktestResults({ result, stale }: { result: StrategyBuilderBacktestRes
             them at least one instrument's price was carried forward. Coverage is days with a bar as a share of trading days. A low share of
             whole-cent closes suggests back-adjusted prices rather than prices as traded.
           </p>
+          <DataCoverageStrip daily={result.daily} instruments={definition?.instruments ?? NO_INSTRUMENTS} />
           <DenseDataTable ariaLabel="Data quality by instrument" columns={dataQualityColumns} rows={dataQualityRows} getRowId={(row) => row.id}
             emptyText="No instruments were reported." />
+        </section>
+      ) : null}
+      {dataSources.length > 0 ? (
+        <section aria-label="Where the bars came from" className="min-w-0 space-y-1" data-testid="strategy-builder-data-sources">
+          <h4 className="text-sm font-semibold text-foreground">Where the bars came from</h4>
+          <ul className="space-y-0.5 text-sm leading-5 text-foreground">
+            {dataSources.map((line) => (
+              <li key={line.symbol}>
+                <code className="font-mono">{line.symbol}</code>: {line.sources}
+                {line.mixed ? <span className="ml-1 text-warning">More than one source: compare them before relying on signals near a change.</span> : null}
+              </li>
+            ))}
+          </ul>
         </section>
       ) : null}
     </div>
   );
 }
 
-export function StrategyBuilderBacktestPanel({ form, formErrors, summary, busy, result, stale, error, onFormChange, onRun }: BacktestPanelProps) {
+export function StrategyBuilderBacktestPanel({ form, formErrors, summary, busy, result, resultDefinition = null, stale, error, onFormChange, onRun }: BacktestPanelProps) {
   const id = useId();
   const running = busy === "running";
   const blocker = running ? "The backtest is running."
@@ -534,7 +563,7 @@ export function StrategyBuilderBacktestPanel({ form, formErrors, summary, busy, 
             </div>
           ) : null}
         </div>
-        {result ? <BacktestResults result={result} stale={stale} /> : null}
+        {result ? <BacktestResults result={result} definition={resultDefinition} stale={stale} /> : null}
       </CardContent>
     </Card>
   );

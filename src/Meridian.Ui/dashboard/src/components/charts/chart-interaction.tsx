@@ -67,6 +67,8 @@ export interface ChartInteractionOverlayProps {
   onCrosshairChange?: (index: number | null) => void;
   onPointActivate?: (index: number) => void;
   ariaLabel: string;
+  /** What the current point is, in words (its date); announced in place of the bare index. */
+  valueText?: string;
 }
 
 /**
@@ -86,7 +88,8 @@ export function ChartInteractionOverlay({
   crosshairIndex,
   onCrosshairChange,
   onPointActivate,
-  ariaLabel
+  ariaLabel,
+  valueText
 }: ChartInteractionOverlayProps) {
   if (!isChartInteractive(count, onCrosshairChange, onPointActivate)) {
     return null;
@@ -143,7 +146,9 @@ export function ChartInteractionOverlay({
         aria-label={ariaLabel}
         aria-valuemin={0}
         aria-valuemax={Math.max(0, count - 1)}
-        aria-valuenow={crosshairIndex ?? undefined}
+        // A slider must always state a value; before any point is chosen it rests on the first.
+        aria-valuenow={crosshairIndex ?? 0}
+        aria-valuetext={crosshairIndex == null ? "No point selected" : valueText}
         onPointerMove={handlePointerMove}
         onPointerLeave={() => onCrosshairChange?.(null)}
         onClick={handleClick}

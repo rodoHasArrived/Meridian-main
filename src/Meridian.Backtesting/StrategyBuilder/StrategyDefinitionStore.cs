@@ -157,6 +157,17 @@ public sealed class StrategyDefinitionStore
     public static string ComputeRevision(StrategyDefinition definition) =>
         Sha256Digest.ComputeUtf8(StrategyDefinitionJson.Serialize(definition));
 
+    /// <summary>
+    /// Content hash of everything that decides what the strategy does: the revision with the
+    /// name, description and version label left out. Two revisions with the same fingerprint
+    /// trade identically, so research on one describes the other.
+    /// </summary>
+    public static string ComputeEconomicFingerprint(StrategyDefinition definition)
+    {
+        ArgumentNullException.ThrowIfNull(definition);
+        return ComputeRevision(definition with { Name = "", Description = "", Version = "" });
+    }
+
     /// <summary>Lower-case letters, digits and hyphens, 1 to 64 characters, not starting or ending with a hyphen.</summary>
     public static bool IsValidId(string? id) =>
         id is { Length: >= 1 and <= 64 }
@@ -208,11 +219,14 @@ public sealed class StrategyDefinitionStore
     /// Scope identifiers come from the authenticated session, but they are still hashed rather
     /// than used as path segments, so no identifier can address another scope's directory.
     /// </summary>
-    private string ScopeDirectory(string tenantId, string companyId)
+    private string ScopeDirectory(string tenantId, string companyId) =>
+        Path.Combine(_root, ScopeKey(tenantId, companyId));
+
+    /// <summary>Directory name that keeps one tenant and company's files apart from every other's.</summary>
+    internal static string ScopeKey(string tenantId, string companyId)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
         ArgumentException.ThrowIfNullOrWhiteSpace(companyId);
-        var hash = Sha256Digest.ComputeUtf8($"{tenantId.Length}:{tenantId}|{companyId.Length}:{companyId}");
-        return Path.Combine(_root, hash[..32]);
+        return Sha256Digest.ComputeUtf8($"{tenantId.Length}:{tenantId}|{companyId.Length}:{companyId}")[..32];
     }
 }

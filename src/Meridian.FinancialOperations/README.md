@@ -840,7 +840,7 @@ brackets ahead of the prose. Otherwise the same document yields an actionable co
 unclassifiable sentence from the others.
 
 These messages advise raising the configured limit deliberately. A deployment does that by registering
-its own `StatementIngressLimits` before `AddReconciliationServices`, since registration uses
+its own `StatementIngressLimits` before `AddStatementReconciliationServices`, since registration uses
 `TryAddSingleton(StatementIngressLimits.Default)` and takes the first registration that wins:
 
 ```csharp

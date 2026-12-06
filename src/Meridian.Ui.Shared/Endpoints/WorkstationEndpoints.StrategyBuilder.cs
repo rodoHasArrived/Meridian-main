@@ -178,22 +178,164 @@ public static partial class WorkstationEndpoints
             group, jsonOptions, UiApiRoutes.WorkstationStrategyBuilderSweep, "RunStrategyBuilderSweep",
             StrategyBuilderJsonContext.Default.StrategyBuilderSweepRequest,
             StrategyBuilderJsonContext.Default.StrategyBuilderSweepResponse,
-            (service, request, ct) => service.SweepAsync(request, ct),
+            (StrategyBuilderResearchService service, StrategyBuilderSweepRequest request, CancellationToken ct) => service.SweepAsync(request, ct),
             response => response.Runs is not null);
 
         MapStrategyBuilderStudy(
             group, jsonOptions, UiApiRoutes.WorkstationStrategyBuilderWalkForward, "RunStrategyBuilderWalkForward",
             StrategyBuilderJsonContext.Default.StrategyBuilderWalkForwardRequest,
             StrategyBuilderJsonContext.Default.StrategyBuilderWalkForwardResponse,
-            (service, request, ct) => service.WalkForwardAsync(request, ct),
+            (StrategyBuilderResearchService service, StrategyBuilderWalkForwardRequest request, CancellationToken ct) => service.WalkForwardAsync(request, ct),
             response => response.Windows is not null);
 
         MapStrategyBuilderStudy(
             group, jsonOptions, UiApiRoutes.WorkstationStrategyBuilderCostSensitivity, "RunStrategyBuilderCostSensitivity",
             StrategyBuilderJsonContext.Default.StrategyBuilderCostSensitivityRequest,
             StrategyBuilderJsonContext.Default.StrategyBuilderCostSensitivityResponse,
-            (service, request, ct) => service.CostSensitivityAsync(request, ct),
+            (StrategyBuilderResearchService service, StrategyBuilderCostSensitivityRequest request, CancellationToken ct) => service.CostSensitivityAsync(request, ct),
             response => response.Runs is not null);
+
+        MapStrategyBuilderStudy(
+            group, jsonOptions, UiApiRoutes.WorkstationStrategyBuilderPeriods, "RunStrategyBuilderPeriods",
+            StrategyBuilderJsonContext.Default.StrategyBuilderPeriodRequest,
+            StrategyBuilderJsonContext.Default.StrategyBuilderPeriodResponse,
+            (StrategyBuilderResearchService service, StrategyBuilderPeriodRequest request, CancellationToken ct) => service.PeriodsAsync(request, ct),
+            response => response.Periods is not null);
+
+        MapStrategyBuilderStudy(
+            group, jsonOptions, UiApiRoutes.WorkstationStrategyBuilderCombination, "RunStrategyBuilderCombination",
+            StrategyBuilderJsonContext.Default.StrategyBuilderCombinationRequest,
+            StrategyBuilderJsonContext.Default.StrategyBuilderCombinationResponse,
+            (StrategyBuilderResearchService service, StrategyBuilderCombinationRequest request, CancellationToken ct) => service.CombineAsync(request, ct),
+            response => response.Combined is not null);
+
+        MapStrategyBuilderStudy(
+            group, jsonOptions, UiApiRoutes.WorkstationStrategyBuilderScanUniverse, "RunStrategyBuilderUniverseScan",
+            StrategyBuilderJsonContext.Default.StrategyBuilderUniverseScanRequest,
+            StrategyBuilderJsonContext.Default.StrategyBuilderUniverseScanResponse,
+            (StrategyBuilderScanService service, StrategyBuilderUniverseScanRequest request, CancellationToken ct) => service.ScanUniverseAsync(request, ct),
+            response => response.Rows is not null);
+
+        MapStrategyBuilderStudy(
+            group, jsonOptions, UiApiRoutes.WorkstationStrategyBuilderScanSignals, "RunStrategyBuilderSignalScan",
+            StrategyBuilderJsonContext.Default.StrategyBuilderSignalScanRequest,
+            StrategyBuilderJsonContext.Default.StrategyBuilderSignalScanResponse,
+            (StrategyBuilderScanService service, StrategyBuilderSignalScanRequest request, CancellationToken ct) => service.ScanSignalsAsync(request, ct),
+            response => response.Rows is not null);
+
+        MapStrategyBuilderStudy(
+            group, jsonOptions, UiApiRoutes.WorkstationStrategyBuilderScanPairs, "RunStrategyBuilderPairStatistics",
+            StrategyBuilderJsonContext.Default.StrategyBuilderPairStatisticsRequest,
+            StrategyBuilderJsonContext.Default.StrategyBuilderPairStatisticsResponse,
+            (StrategyBuilderScanService service, StrategyBuilderPairStatisticsRequest request, CancellationToken ct) => service.PairStatisticsAsync(request, ct),
+            response => response.Rows is not null);
+
+        group.MapGet(WorkstationSubroute(UiApiRoutes.WorkstationStrategyBuilderScanSymbols), async (DateOnly from, DateOnly to, HttpContext context) =>
+        {
+            if (context.RequestServices.GetService<StrategyBuilderScanService>() is not { } service)
+                return StrategyBuilderUnavailable(jsonOptions);
+            return Results.Json(
+                await service.StoredSymbolsAsync(from, to, context.RequestAborted).ConfigureAwait(false),
+                StrategyBuilderJsonContext.Default.IReadOnlyListString);
+        })
+        .WithName("GetStrategyBuilderScanSymbols").RequireAnyPermission(UserPermission.ViewStrategies, UserPermission.ManageStrategies)
+        .Produces<IReadOnlyList<string>>(200)
+        .Produces(400)
+        .Produces(501);
+
+        group.MapGet(WorkstationSubroute(UiApiRoutes.WorkstationStrategyBuilderSavedScans), async (HttpContext context) =>
+        {
+            if (context.RequestServices.GetService<StrategyBuilderSavedScanStore>() is not { } store)
+                return StrategyBuilderUnavailable(jsonOptions);
+            var scope = ResolveDesignerScope(context);
+            return Results.Json(
+                await store.ListAsync(scope.TenantId!, scope.CompanyId!, context.RequestAborted).ConfigureAwait(false),
+                StrategyBuilderJsonContext.Default.IReadOnlyListStrategyBuilderSavedScan);
+        })
+        .WithName("GetStrategyBuilderSavedScans").RequireAnyPermission(UserPermission.ViewStrategies, UserPermission.ManageStrategies)
+        .RequireWorkstationTenantCompanyScope()
+        .Produces<IReadOnlyList<StrategyBuilderSavedScan>>(200)
+        .Produces(501);
+
+        group.MapPost(WorkstationSubroute(UiApiRoutes.WorkstationStrategyBuilderSavedScans), async (HttpContext context) =>
+        {
+            if (!HasPermission(context, UserPermission.ManageStrategies))
+                return Results.StatusCode(StatusCodes.Status403Forbidden);
+            var (request, problem) = await ReadStrategyBuilderBodyAsync(context, StrategyBuilderJsonContext.Default.StrategyBuilderSaveScanRequest).ConfigureAwait(false);
+            if (request is null)
+                return problem!;
+            if (request.Scan?.Definition is null)
+                return StrategyBuilderProblem(StatusCodes.Status400BadRequest, "A scan with a strategy definition is required.");
+            if (context.RequestServices.GetService<StrategyBuilderSavedScanStore>() is not { } store)
+                return StrategyBuilderUnavailable(jsonOptions);
+            if (!EndpointAuthorization.TryResolveActor(context, out var actor))
+                return Results.Unauthorized();
+
+            var scope = ResolveDesignerScope(context);
+            var saved = await store.SaveAsync(scope.TenantId!, scope.CompanyId!, actor, request.Name, request.Scan, context.RequestAborted).ConfigureAwait(false);
+            return saved is null
+                ? StrategyBuilderProblem(StatusCodes.Status409Conflict, $"At most {StrategyBuilderSavedScanStore.MaxScans} scans can be kept. Delete some before saving another.")
+                : Results.Json(saved, StrategyBuilderJsonContext.Default.StrategyBuilderSavedScan);
+        })
+        .WithName("SaveStrategyBuilderScan").RequirePermission(UserPermission.ManageStrategies)
+        .RequireWorkstationTenantCompanyScope()
+        .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
+        .Produces<StrategyBuilderSavedScan>(200)
+        .Produces(400)
+        .Produces(403)
+        .Produces(409)
+        .Produces(501);
+
+        group.MapPost(WorkstationSubroute(UiApiRoutes.WorkstationStrategyBuilderSavedScanRun), async (string scanId, DateOnly? asOf, HttpContext context, CancellationToken ct) =>
+        {
+            if (!HasPermission(context, UserPermission.ManageStrategies))
+                return Results.StatusCode(StatusCodes.Status403Forbidden);
+            if (context.RequestServices.GetService<StrategyBuilderSavedScanStore>() is not { } store
+                || context.RequestServices.GetService<StrategyBuilderScanService>() is not { } scans)
+            {
+                return StrategyBuilderUnavailable(jsonOptions);
+            }
+
+            var scope = ResolveDesignerScope(context);
+            if (await store.GetAsync(scope.TenantId!, scope.CompanyId!, scanId, ct).ConfigureAwait(false) is not { } saved)
+                return StrategyBuilderProblem(StatusCodes.Status404NotFound, "The saved scan was not found.");
+
+            var result = await scans.ScanSignalsAsync(saved.Scan with { AsOf = asOf }, ct).ConfigureAwait(false);
+            if (result.Rows is null)
+                return StrategyBuilderProblem(StatusCodes.Status400BadRequest, result.Error ?? "The scan could not run.");
+
+            var run = await store.RecordRunAsync(scope.TenantId!, scope.CompanyId!, scanId, result, ct).ConfigureAwait(false);
+            return run is null
+                ? StrategyBuilderProblem(StatusCodes.Status404NotFound, "The saved scan was deleted while it ran.")
+                : Results.Json(run, StrategyBuilderJsonContext.Default.StrategyBuilderSavedScanRun);
+        })
+        .WithName("RunStrategyBuilderSavedScan").RequirePermission(UserPermission.ManageStrategies)
+        .RequireWorkstationTenantCompanyScope()
+        .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
+        .Produces<StrategyBuilderSavedScanRun>(200)
+        .Produces(400)
+        .Produces(403)
+        .Produces(404)
+        .Produces(501);
+
+        group.MapDelete(WorkstationSubroute(UiApiRoutes.WorkstationStrategyBuilderSavedScanById), async (string scanId, HttpContext context) =>
+        {
+            if (!HasPermission(context, UserPermission.ManageStrategies))
+                return Results.StatusCode(StatusCodes.Status403Forbidden);
+            if (context.RequestServices.GetService<StrategyBuilderSavedScanStore>() is not { } store)
+                return StrategyBuilderUnavailable(jsonOptions);
+            var scope = ResolveDesignerScope(context);
+            return await store.DeleteAsync(scope.TenantId!, scope.CompanyId!, scanId, context.RequestAborted).ConfigureAwait(false)
+                ? Results.NoContent()
+                : StrategyBuilderProblem(StatusCodes.Status404NotFound, "The saved scan was not found.");
+        })
+        .WithName("DeleteStrategyBuilderSavedScan").RequirePermission(UserPermission.ManageStrategies)
+        .RequireWorkstationTenantCompanyScope()
+        .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
+        .Produces(204)
+        .Produces(403)
+        .Produces(404)
+        .Produces(501);
 
         group.MapGet(WorkstationSubroute(UiApiRoutes.WorkstationStrategyBuilderDividends), async (HttpContext context) =>
         {
@@ -262,18 +404,21 @@ public static partial class WorkstationEndpoints
         .Produces(403)
         .Produces(404)
         .Produces(501);
+
+        MapStrategyBuilderEvidenceEndpoints(group, jsonOptions);
     }
 
     /// <summary>Maps one research study: a posted request answered from repeated in-memory backtests.</summary>
-    private static void MapStrategyBuilderStudy<TRequest, TResponse>(
+    private static void MapStrategyBuilderStudy<TService, TRequest, TResponse>(
         RouteGroupBuilder group,
         JsonSerializerOptions jsonOptions,
         string route,
         string name,
         JsonTypeInfo<TRequest> requestType,
         JsonTypeInfo<TResponse> responseType,
-        Func<StrategyBuilderResearchService, TRequest, CancellationToken, Task<TResponse>> run,
+        Func<TService, TRequest, CancellationToken, Task<TResponse>> run,
         Func<TResponse, bool> succeeded)
+        where TService : class
         where TRequest : class
     {
         group.MapPost(WorkstationSubroute(route), async (HttpContext context, CancellationToken ct) =>
@@ -283,7 +428,7 @@ public static partial class WorkstationEndpoints
             var (request, problem) = await ReadStrategyBuilderBodyAsync(context, requestType).ConfigureAwait(false);
             if (request is null)
                 return problem!;
-            if (context.RequestServices.GetService<StrategyBuilderResearchService>() is not { } service)
+            if (context.RequestServices.GetService<TService>() is not { } service)
                 return StrategyBuilderUnavailable(jsonOptions);
 
             var response = await run(service, request, ct).ConfigureAwait(false);
@@ -292,7 +437,7 @@ public static partial class WorkstationEndpoints
                 statusCode: succeeded(response) ? StatusCodes.Status200OK : StatusCodes.Status400BadRequest);
         })
         .WithName(name)
-        .DeclareNonMutating("Replays stored daily bars through the posted strategy definition repeatedly in memory and returns the comparison; StrategyBuilderResearchService writes nothing, records no run, and grants no trading authority.")
+        .DeclareNonMutating("Replays stored daily bars through the posted strategy definition or definitions in memory and returns the comparison; the strategy builder research and scan services write nothing, record no run, and grant no trading authority.")
         .RequirePermission(UserPermission.ManageStrategies)
         .RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy)
         .Produces<TResponse>(200)

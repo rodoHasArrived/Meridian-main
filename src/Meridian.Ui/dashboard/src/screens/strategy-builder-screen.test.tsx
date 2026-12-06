@@ -65,7 +65,7 @@ const exampleDefinition: StrategyDefinition = {
   }],
   rebalances: [],
   halts: [],
-  data: { maxStaleDays: 3, resetWindowsOnGap: true },
+  data: { maxStaleDays: 3, resetWindowsOnGap: true, requireFreshPrices: false },
   maxOpenTrades: 1,
   allowShort: false
 };
@@ -285,10 +285,14 @@ describe("StrategyBuilderScreen", () => {
     expect(vi.mocked(runStrategyBuilderBacktest).mock.calls[0][0]).toEqual({
       definition: exampleDefinition, from: "2024-01-02", to: "2024-01-04", initialCash: 100000, maxParticipationRate: 0.1,
       slippageBasisPoints: 5, commissionPerShare: 0.005, commissionMinimum: 1, corporateActions: "SecurityMaster",
-      useStoredDividends: true
+      useStoredDividends: true, includeDailySeries: true
     });
 
     const results = within(await screen.findByTestId("strategy-builder-backtest-results"));
+    // A response without the per-day columns or the signal breakdown still renders, and says what is missing.
+    expect(within(results.getByTestId("strategy-builder-signal-chart")).getByText(/carries no day-by-day series/)).toBeInTheDocument();
+    expect(results.queryByTestId("strategy-builder-blocked-signals")).not.toBeInTheDocument();
+    expect(results.queryByTestId("strategy-builder-coverage-strip")).not.toBeInTheDocument();
     expect(results.getByRole("group", { name: "Total return: +12.35%" })).toBeInTheDocument();
     expect(results.getByRole("group", { name: "Max drawdown: 8.75%" })).toBeInTheDocument();
     expect(results.getByRole("group", { name: "Win rate: Not available" })).toBeInTheDocument();
@@ -656,6 +660,68 @@ describe("StrategyBuilderScreen", () => {
     await user.click(screen.getByRole("button", { name: "Back to the form" }));
     expect(nameField()).toHaveValue("From JSON");
     expect(screen.getByText("Unsaved changes")).toBeInTheDocument();
+  });
+
+  it("sets require fresh prices in the data policy and carries it through validation and the JSON view", async () => {
+    const user = userEvent.setup();
+    renderScreen();
+    await loadExample(user);
+
+    const fresh = screen.getByRole("checkbox", { name: /Require fresh prices/ });
+    expect(fresh).not.toBeChecked();
+    expect(screen.getByText(/only counts days every leg traded/)).toBeInTheDocument();
+    await user.click(fresh);
+    await waitFor(() => expect(vi.mocked(validateStrategyBuilderDefinition).mock.calls.at(-1)?.[0].data).toEqual({
+      maxStaleDays: 3, resetWindowsOnGap: true, requireFreshPrices: true
+    }));
+
+    await user.click(screen.getByRole("button", { name: "Edit as JSON" }));
+    const text = screen.getByLabelText("Definition JSON") as HTMLTextAreaElement;
+    expect(JSON.parse(text.value).data.requireFreshPrices).toBe(true);
+    fireEvent.change(text, { target: { value: JSON.stringify({ ...exampleDefinition, data: { maxStaleDays: 5 } }) } });
+    await user.click(screen.getByRole("button", { name: "Apply JSON" }));
+    await waitFor(() => expect(vi.mocked(validateStrategyBuilderDefinition).mock.calls.at(-1)?.[0].data).toEqual({
+      maxStaleDays: 5, resetWindowsOnGap: true, requireFreshPrices: false
+    }));
+  });
+
+  it("draws the signal chart, blocked signals and coverage a backtest with daily series returns", async () => {
+    const user = userEvent.setup();
+    vi.mocked(runStrategyBuilderBacktest).mockResolvedValue({
+      ...attributedResponse,
+      signalBreakdown: [{ rule: "rotate", entered: 1, blocked: [{ reason: "window_warming_up", count: 3 }] }],
+      daily: {
+        dates: ["2024-01-02", "2024-01-03", "2024-01-04"],
+        series: { spread: [0.4, 1.75, null] },
+        closes: { A: [25, 25.1, 25.3], B: [31, null, 31.5] }
+      }
+    });
+    renderScreen();
+    await loadExample(user);
+    fireEvent.change(screen.getByLabelText("From date"), { target: { value: "2024-01-02" } });
+    fireEvent.change(screen.getByLabelText("To date"), { target: { value: "2024-01-04" } });
+    const run = screen.getByRole("button", { name: "Run research backtest" });
+    await waitFor(() => expect(run).toBeEnabled());
+    await user.click(run);
+
+    const results = within(await screen.findByTestId("strategy-builder-backtest-results"));
+    expect(vi.mocked(runStrategyBuilderBacktest).mock.calls[0][0].includeDailySeries).toBe(true);
+    const signal = within(results.getByTestId("strategy-builder-signal-chart"));
+    // The series the rule's entry names is drawn by default, with the instrument closes beneath it.
+    expect(signal.getByRole("checkbox", { name: "Draw spread" })).toBeChecked();
+    expect(signal.getByRole("img", { name: "Signal chart with trade entries and exits" })).toBeInTheDocument();
+    expect(signal.getByRole("img", { name: "A · AAA close" })).toBeInTheDocument();
+    expect(signal.getByRole("img", { name: "B · BBB close" })).toBeInTheDocument();
+    expect(results.getByRole("img", { name: "Drawdown from peak equity" })).toBeInTheDocument();
+    expect(results.getByTestId("strategy-builder-top-blocker")).toHaveTextContent("The most frequent blocker was window_warming_up: 3 signals, 75.0% of all.");
+    expect(results.getByRole("img", { name: "Days with a bar by instrument over the run" })).toBeInTheDocument();
+    expect(results.getByTestId("strategy-builder-trade-distribution")).toBeInTheDocument();
+
+    // A threshold line is added from a definition parameter.
+    await user.selectOptions(signal.getByLabelText("Parameter"), "window");
+    await user.click(signal.getByRole("button", { name: "Add threshold line" }));
+    expect(signal.getByRole("checkbox", { name: "Also draw window at its negative value" })).not.toBeChecked();
+    expect(results.getByTestId("strategy-builder-signal-panes").querySelector("[data-threshold='window = 20']")).not.toBeNull();
   });
 
   it("imports a definition from a JSON file and rejects a file that is not one", async () => {

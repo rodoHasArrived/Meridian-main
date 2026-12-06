@@ -80,6 +80,11 @@ export interface StrategyHalt {
 export interface StrategyDataPolicy {
   maxStaleDays: number;
   resetWindowsOnGap: boolean;
+  /**
+   * When true, an instrument's price fields and dividend yield are missing on a day it prints no
+   * bar, so a series combining instruments only has a value on days every one of them traded.
+   */
+  requireFreshPrices: boolean;
 }
 
 export interface StrategyDefinition {
@@ -257,6 +262,8 @@ export interface StrategyBuilderBacktestRequest {
    * events in the request takes its imported dividend history.
    */
   useStoredDividends?: boolean;
+  /** Ask for `daily` in the response: every series value and close for every trading day, for charting. */
+  includeDailySeries?: boolean;
 }
 
 export interface StrategyBuilderBacktestSummary {
@@ -434,6 +441,33 @@ export interface StrategyBuilderJournalDay {
   events: StrategyBuilderJournalEvent[];
 }
 
+/** Entry signals of one rule turned away for one reason. */
+export interface StrategyBuilderBlockedSignals {
+  /** The filter's reason, or a limit the engine applied (`max_open_trades`, `orders_working`, ...). */
+  reason: string;
+  /** Days it turned a signal away. */
+  count: number;
+}
+
+/** What happened to one rule's entry signals over the run. */
+export interface StrategyBuilderRuleSignals {
+  rule: string;
+  /** Signals that opened a trade. */
+  entered: number;
+  /** Most frequent first. */
+  blocked: StrategyBuilderBlockedSignals[];
+}
+
+/** Every trading day of the run in columns: one value per day in each list. */
+export interface StrategyBuilderDailySeries {
+  /** yyyy-MM-dd */
+  dates: string[];
+  /** Each derived series' value per day, by series name; null where it could not be computed. */
+  series: Record<string, Array<number | null>>;
+  /** Each instrument's close per day, by alias; null on a day it printed no bar. */
+  closes: Record<string, Array<number | null>>;
+}
+
 /** Returned with 200 when the run happened and with 400, in the same shape, when it did not. */
 export interface StrategyBuilderBacktestResponse {
   validation: StrategyBuilderValidation;
@@ -452,6 +486,20 @@ export interface StrategyBuilderBacktestResponse {
   trades?: StrategyBuilderTrade[] | null;
   tradeStatistics?: StrategyBuilderTradeStatistics | null;
   dataQuality?: StrategyBuilderDataQualityReport | null;
+  /** One entry per rule, in definition order; absent from a service that predates it. */
+  signalBreakdown?: StrategyBuilderRuleSignals[] | null;
+  /** Present only when the request set `includeDailySeries`. */
+  daily?: StrategyBuilderDailySeries | null;
+  /** Which source each instrument's bars came from; null when the engine recorded none. */
+  dataSources?: StrategyBuilderDataSource[] | null;
+}
+
+/** How many of one instrument's bars a run read from one source. */
+export interface StrategyBuilderDataSource {
+  symbol: string;
+  /** The provider or import the bars were stored from. */
+  source: string;
+  bars: number;
 }
 
 // --- Research studies (`/sweep`, `/walk-forward`, `/cost-sensitivity`) ---
@@ -641,6 +689,145 @@ export interface StrategyBuilderCostSensitivityResponse {
   error?: string | null;
 }
 
+// --- Period and combination studies (`/periods`, `/combination`) ---
+
+export type StrategyBuilderPeriodLength = "Month" | "Quarter" | "Year";
+
+export interface StrategyBuilderPeriodRequest {
+  backtest: StrategyBuilderBacktestRequest;
+  period: StrategyBuilderPeriodLength;
+}
+
+/** What one calendar period of a run contributed. Dates are yyyy-MM-dd. */
+export interface StrategyBuilderPeriodResult {
+  /** Such as 2021, 2021-Q3 or 2021-07. */
+  label: string;
+  from: string;
+  to: string;
+  /** The run's window misses more than a week of the calendar period. */
+  isPartial: boolean;
+  startEquity: number;
+  endEquity: number;
+  netPnl: number;
+  return?: number | null;
+  /** Null when no rules-off baseline was run. */
+  baselineNetPnl?: number | null;
+  ruleContribution?: number | null;
+  /** Largest fall from a high inside the period, as a fraction of that high. */
+  maxDrawdownPercent: number;
+  closedTrades: number;
+  wins: number;
+  closedTradePnl: number;
+}
+
+/** How a run's result is spread across its periods. */
+export interface StrategyBuilderPeriodConcentration {
+  /** The figure each period is judged by: what the rules added, or net result without trade rules. */
+  measure: "RuleContribution" | "NetPnl";
+  total: number;
+  positivePeriods: number;
+  /** Index into `periods`. */
+  bestPeriod: number;
+  worstPeriod: number;
+  totalWithoutBest: number;
+  /** The best period as a fraction of what the gaining periods made; null when none gained. */
+  bestShareOfGains?: number | null;
+}
+
+export interface StrategyBuilderPeriodResponse {
+  validation: StrategyBuilderValidation;
+  period: StrategyBuilderPeriodLength;
+  periods?: StrategyBuilderPeriodResult[] | null;
+  concentration?: StrategyBuilderPeriodConcentration | null;
+  warnings?: string[] | null;
+  error?: string | null;
+}
+
+/** One strategy in a combination, run on `backtest.initialCash` of its own. */
+export interface StrategyBuilderSleeve {
+  /** The definition's name when omitted. Labels must differ. */
+  label?: string;
+  backtest: StrategyBuilderBacktestRequest;
+}
+
+export interface StrategyBuilderCombinationRequest {
+  sleeves: StrategyBuilderSleeve[];
+}
+
+export interface StrategyBuilderSleeveResult {
+  label: string;
+  capital: number;
+  capitalShare: number;
+  symbols: string[];
+  summary?: StrategyBuilderBacktestSummary | null;
+  /** The sleeve's net result as a fraction of the combination's. */
+  pnlShare?: number | null;
+  annualizedVolatility?: number | null;
+  returnStatistics?: StrategyBuilderReturnStatistics | null;
+  /** Fraction of the combined return's variance the sleeve accounts for; the shares add to one. */
+  riskShare?: number | null;
+  maxDrawdownAmount?: number | null;
+  carriedDays: number;
+  /** Why the sleeve did not run. */
+  error?: string | null;
+}
+
+export interface StrategyBuilderCombinedResult {
+  initialCapital: number;
+  finalEquity: number;
+  netPnl: number;
+  totalReturn: number;
+  maxDrawdownAmount: number;
+  maxDrawdownPercent: number;
+  annualizedVolatility?: number | null;
+  returnStatistics?: StrategyBuilderReturnStatistics | null;
+  /** The sleeves' volatilities averaged by starting capital. */
+  weightedSleeveVolatility?: number | null;
+  /** `weightedSleeveVolatility` over `annualizedVolatility`; 1 means no risk was removed. */
+  diversificationRatio?: number | null;
+  sumOfSleeveDrawdowns: number;
+  /** Combined drawdown over the sum of the sleeves' own; 1 means their worst stretches coincided. */
+  drawdownOverlap?: number | null;
+}
+
+export interface StrategyBuilderSleeveCorrelation {
+  /** Indexes into `sleeves`. */
+  first: number;
+  second: number;
+  correlation?: number | null;
+  observations: number;
+}
+
+export interface StrategyBuilderCombinedEquityPoint {
+  date: string;
+  equity: number;
+  /** Each sleeve's value, in sleeve order. */
+  sleeves: number[];
+}
+
+/** A symbol more than one sleeve names, and how often the sleeves traded it against each other. */
+export interface StrategyBuilderSharedInstrument {
+  symbol: string;
+  sleeves: string[];
+  offsettingDays: number;
+  offsettingShares: number;
+  offsettingNotional: number;
+}
+
+export interface StrategyBuilderCombinationResponse {
+  validation: StrategyBuilderValidation;
+  sleeves?: StrategyBuilderSleeveResult[] | null;
+  /** Null when the study did not run. */
+  combined?: StrategyBuilderCombinedResult | null;
+  correlations?: StrategyBuilderSleeveCorrelation[] | null;
+  equity?: StrategyBuilderCombinedEquityPoint[] | null;
+  sharedInstruments?: StrategyBuilderSharedInstrument[] | null;
+  /** The assumptions the figures rest on. */
+  method?: string[] | null;
+  warnings?: string[] | null;
+  error?: string | null;
+}
+
 // --- Imported dividend histories (`/dividends`) ---
 
 /** One line of the list of recorded dividend histories. */
@@ -675,4 +862,203 @@ export interface StrategyBuilderDividendImportResult {
   history: StrategyBuilderDividendHistory | null;
   /** Why it was refused, one entry per problem. */
   errors: string[];
+}
+
+// --- Retained research: thesis, evidence per revision, re-runs and the readiness review ---
+
+/** Why a strategy is expected to work, written down before the research is read. */
+export interface StrategyBuilderThesis {
+  rationale: string;
+  expectedEdge: string;
+  /** The result that would mean the idea is wrong and should be dropped. */
+  falsificationCriterion: string;
+  benchmark?: string | null;
+  horizon?: string | null;
+}
+
+export interface StrategyBuilderThesisRevision {
+  /** 1 for the first thesis recorded; earlier versions are kept. */
+  sequence: number;
+  thesis: StrategyBuilderThesis;
+  recordedAt: string;
+  recordedBy: string;
+  definitionRevision?: string | null;
+}
+
+export type StrategyBuilderEvidenceKind = "Backtest" | "WalkForward" | "CostSensitivity" | "Sweep";
+
+/** Window, capital and costs of retained research. It never carries a definition: the saved one is used. */
+export type StrategyBuilderEvidenceAssumptions = Omit<StrategyBuilderBacktestRequest, "definition"> & { definition?: null };
+
+export interface StrategyBuilderBacktestEvidence {
+  summary: StrategyBuilderBacktestSummary;
+  baseline?: StrategyBuilderBacktestSummary | null;
+  attribution?: StrategyBuilderAttribution | null;
+  tradeStatistics?: StrategyBuilderTradeStatistics | null;
+  dataQualityWarnings: string[];
+  /** Hash of the daily equity and fills; equal only when a re-run produced the same result. */
+  outcomeFingerprint: string;
+}
+
+export interface StrategyBuilderWalkForwardEvidence {
+  trainingDays: number;
+  testDays: number;
+  stepDays: number;
+  anchoredTraining: boolean;
+  objective: StrategyBuilderObjective;
+  parameters: StrategyBuilderParameterRange[];
+  windows: number;
+  windowsScored: number;
+  outOfSampleNetPnl?: number | null;
+  outOfSampleRuleContribution?: number | null;
+  outOfSampleClosedTrades: number;
+  outOfSampleWinRate?: number | null;
+  meanTrainObjective?: number | null;
+  meanTestObjective?: number | null;
+}
+
+export interface StrategyBuilderCostLevel {
+  slippageBasisPoints: number;
+  ruleContribution?: number | null;
+  netPnl?: number | null;
+}
+
+export interface StrategyBuilderCostEvidence {
+  levels: StrategyBuilderCostLevel[];
+  /** Null when the rules' contribution does not cross zero within the levels tested. */
+  breakevenSlippageBasisPoints?: number | null;
+}
+
+export interface StrategyBuilderSweepEvidence {
+  objective: StrategyBuilderObjective;
+  parameters: StrategyBuilderParameterRange[];
+  runs: number;
+  runsFailed: number;
+  priorTrials: number;
+  selectedParameters?: Record<string, number> | null;
+  selectedObjective?: number | null;
+  selection?: StrategyBuilderSelectionEvidence | null;
+  worstRetention?: number | null;
+}
+
+/** Research the server ran on a saved definition and kept. Written once and never changed. */
+export interface StrategyBuilderEvidenceRecord {
+  evidenceId: string;
+  definitionId: string;
+  /** Content hash of the definition evaluated. */
+  definitionRevision: string;
+  economicFingerprint: string;
+  kind: StrategyBuilderEvidenceKind;
+  recordedAt: string;
+  recordedBy: string;
+  assumptions: StrategyBuilderEvidenceAssumptions;
+  warnings: string[];
+  /** The definition as evaluated; omitted from lists. */
+  definition?: StrategyDefinition | null;
+  note?: string | null;
+  backtest?: StrategyBuilderBacktestEvidence | null;
+  walkForward?: StrategyBuilderWalkForwardEvidence | null;
+  costSensitivity?: StrategyBuilderCostEvidence | null;
+  sweep?: StrategyBuilderSweepEvidence | null;
+}
+
+export type StrategyBuilderReproductionOutcome = "Reproduced" | "Diverged" | "CouldNotRun";
+
+/** A later re-run of a retained backtest, kept beside the evidence it checked. */
+export interface StrategyBuilderReproductionCheck {
+  checkId: string;
+  evidenceId: string;
+  checkedAt: string;
+  checkedBy: string;
+  outcome: StrategyBuilderReproductionOutcome;
+  detail: string;
+  recordedNetPnl?: number | null;
+  observedNetPnl?: number | null;
+  recordedFillCount?: number | null;
+  observedFillCount?: number | null;
+}
+
+export type StrategyBuilderEvidenceApplicability = "Current" | "LabelOnlyDifference" | "Superseded" | "DefinitionMissing";
+
+export interface StrategyBuilderEvidenceEntry {
+  record: StrategyBuilderEvidenceRecord;
+  applicability: StrategyBuilderEvidenceApplicability;
+  latestCheck?: StrategyBuilderReproductionCheck | null;
+  /** The last re-run that completed and compared results; a later failed attempt does not replace it. */
+  latestConclusiveCheck?: StrategyBuilderReproductionCheck | null;
+}
+
+export type StrategyBuilderReadinessStatus = "Satisfied" | "Missing" | "Stale" | "ReviewRequired" | "NotApplicable";
+
+export interface StrategyBuilderReadinessRequirement {
+  id: string;
+  title: string;
+  /** The review is incomplete while a mandatory requirement is missing or stale. */
+  mandatory: boolean;
+  status: StrategyBuilderReadinessStatus;
+  detail: string;
+  evidenceIds: string[];
+}
+
+export type StrategyBuilderReadinessOutcome = "EvidenceComplete" | "FindingsToReview" | "EvidenceIncomplete" | "DefinitionMissing";
+
+export interface StrategyDefinitionChange {
+  area: string;
+  detail: string;
+  /** False when only the name, description or version label changed. */
+  economic: boolean;
+}
+
+/** Whether the saved revision has the research evidence expected. It approves nothing and grants no authority to trade. */
+export interface StrategyBuilderReadinessReview {
+  outcome: StrategyBuilderReadinessOutcome;
+  assessedAt: string;
+  maxEvidenceAgeDays: number;
+  requirements: StrategyBuilderReadinessRequirement[];
+  supersededEvidence: number;
+  supersededRevision?: string | null;
+  changesSinceSupersededRevision?: StrategyDefinitionChange[] | null;
+  /** Statement of what the review does not do; shown verbatim. */
+  authority: string;
+}
+
+export interface StrategyBuilderResearchFile {
+  definitionId: string;
+  /** Null when the definition has been deleted. */
+  currentRevision?: string | null;
+  thesis?: StrategyBuilderThesisRevision | null;
+  thesisHistory: StrategyBuilderThesisRevision[];
+  /** Newest first. */
+  evidence: StrategyBuilderEvidenceEntry[];
+  review: StrategyBuilderReadinessReview;
+  unreadableRecords: number;
+}
+
+/** Asks the server to run research on the saved definition and keep the result. */
+export interface StrategyBuilderRecordEvidenceRequest {
+  kind: StrategyBuilderEvidenceKind;
+  /** Revision the researcher is looking at; refused when the saved definition has moved on. */
+  expectedRevision: string;
+  backtest: Omit<StrategyBuilderBacktestRequest, "definition">;
+  parameters?: StrategyBuilderParameterRange[];
+  objective?: StrategyBuilderObjective;
+  priorTrials?: number;
+  trainingDays?: number;
+  testDays?: number;
+  stepDays?: number;
+  anchoredTraining?: boolean;
+  slippageBasisPoints?: number[];
+  note?: string;
+}
+
+export type StrategyBuilderEvidenceStatus = "Recorded" | "NotFound" | "RevisionConflict" | "Refused" | "LimitReached";
+
+export interface StrategyBuilderEvidenceResult {
+  status: StrategyBuilderEvidenceStatus;
+  error?: string | null;
+  /** On a revision conflict, the revision now saved. */
+  currentRevision?: string | null;
+  evidence?: StrategyBuilderEvidenceRecord | null;
+  thesis?: StrategyBuilderThesisRevision | null;
+  check?: StrategyBuilderReproductionCheck | null;
 }

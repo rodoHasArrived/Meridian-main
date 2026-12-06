@@ -9,10 +9,9 @@ namespace Meridian.Application.FundStructure;
 
 internal sealed partial class FundStructureCashFlowReadService
 {
-    private async Task<SecurityMasterProjectionResult> BuildSecurityMasterProjectedEntriesAsync(
+    private async Task<IReadOnlyList<GovernanceCashFlowEntryDto>> BuildSecurityMasterProjectedEntriesAsync(
         AccountSummaryDto account,
         StructureScope scoped,
-        AccountBalanceSnapshotDto? latestSnapshot,
         string currency,
         DateTimeOffset projectionWindowStart,
         DateTimeOffset projectionWindowEnd,
@@ -21,34 +20,30 @@ internal sealed partial class FundStructureCashFlowReadService
     {
         if (_securityMasterQueryService is null)
         {
-            return SecurityMasterProjectionResult.Empty;
+            return [];
         }
 
         var assignments = ResolveSecurityMasterInstrumentAssignmentsForAccount(account, scoped);
         if (assignments.Count == 0)
         {
-            return SecurityMasterProjectionResult.Empty;
+            return [];
         }
 
         var projections = await Task.WhenAll(assignments.Select(assignment =>
             ProjectSecurityMasterAssignmentAsync(
                 assignment,
                 account,
-                latestSnapshot,
                 currency,
                 projectionWindowStart,
                 projectionWindowEnd,
                 existingEntries,
                 ct))).ConfigureAwait(false);
 
-        return new SecurityMasterProjectionResult(
-            projections
-                .SelectMany(static projection => projection.Entries)
-                .OrderBy(static entry => entry.EventDate)
-                .ThenBy(static entry => entry.EventKind)
-                .ToList(),
-            projections.Any(static projection => projection.ConsumedAccruedInterest),
-            projections.Any(static projection => projection.ConsumedPendingSettlement));
+        return projections
+            .SelectMany(static entries => entries)
+            .OrderBy(static entry => entry.EventDate)
+            .ThenBy(static entry => entry.EventKind)
+            .ToList();
     }
 
     private IReadOnlyList<SecurityMasterInstrumentAssignment> ResolveSecurityMasterInstrumentAssignmentsForAccount(
@@ -225,10 +220,9 @@ internal sealed partial class FundStructureCashFlowReadService
         }
     }
 
-    private async Task<SecurityMasterProjectionResult> ProjectSecurityMasterAssignmentAsync(
+    private async Task<IReadOnlyList<GovernanceCashFlowEntryDto>> ProjectSecurityMasterAssignmentAsync(
         SecurityMasterInstrumentAssignment assignment,
         AccountSummaryDto account,
-        AccountBalanceSnapshotDto? latestSnapshot,
         string currency,
         DateTimeOffset projectionWindowStart,
         DateTimeOffset projectionWindowEnd,
@@ -237,7 +231,7 @@ internal sealed partial class FundStructureCashFlowReadService
     {
         if (_securityMasterQueryService is null)
         {
-            return SecurityMasterProjectionResult.Empty;
+            return [];
         }
 
         var economicTask = _securityMasterQueryService.GetEconomicDefinitionByIdAsync(assignment.SecurityId, ct);
@@ -250,13 +244,13 @@ internal sealed partial class FundStructureCashFlowReadService
         var economic = await economicTask.ConfigureAwait(false);
         if (economic is null)
         {
-            return SecurityMasterProjectionResult.Empty;
+            return [];
         }
 
         var effectiveCurrency = ResolveSecurityMasterProjectionCurrency(assignment, economic, account);
         if (!MatchesCurrency(effectiveCurrency, currency))
         {
-            return SecurityMasterProjectionResult.Empty;
+            return [];
         }
 
         var allEntries = existingEntries.ToList();
@@ -306,20 +300,10 @@ internal sealed partial class FundStructureCashFlowReadService
         }
 
         var recurringEventKind = DetermineSecurityIncomeEventKind(economic);
-        var consumedAccruedInterest = false;
         if (!string.IsNullOrWhiteSpace(recurringEventKind)
             && !(hasDividendActionInWindow && recurringEventKind.Equals("Dividend", StringComparison.OrdinalIgnoreCase)))
         {
             var recurringAmount = assignment.IncomeAmount;
-            if (!recurringAmount.HasValue
-                && recurringEventKind.Equals("Coupon", StringComparison.OrdinalIgnoreCase)
-                && latestSnapshot?.AccruedInterest is decimal accruedInterest
-                && accruedInterest != 0m)
-            {
-                recurringAmount = accruedInterest;
-                consumedAccruedInterest = true;
-            }
-
             if (recurringAmount.HasValue && recurringAmount.Value != 0m)
             {
                 foreach (var dueDate in BuildProjectedScheduleDates(assignment, economic, projectionWindowStart, projectionWindowEnd))
@@ -333,7 +317,7 @@ internal sealed partial class FundStructureCashFlowReadService
                         account.AccountId,
                         account.DisplayName,
                         account.LedgerReference,
-                        $"{economic.DisplayName} {recurringEventKind.ToLowerInvariant()} projected from Security Master terms.",
+                        $"{economic.DisplayName} {recurringEventKind.ToLowerInvariant()} estimate from the instrument assignment.",
                         IsProjected: true,
                         SecurityId: assignment.SecurityId,
                         SecurityDisplayName: economic.DisplayName,
@@ -344,21 +328,12 @@ internal sealed partial class FundStructureCashFlowReadService
         }
 
         var maturityDate = ReadDateOnly(ReadObject(economic.EconomicTerms, "maturity"), "maturityDate");
-        var consumedPendingSettlement = false;
         if (maturityDate.HasValue)
         {
             var maturityEventDate = ToDateTimeOffset(maturityDate.Value);
             if (maturityEventDate >= projectionWindowStart && maturityEventDate < projectionWindowEnd)
             {
                 var principalAmount = assignment.PrincipalAmount;
-                if (!principalAmount.HasValue
-                    && latestSnapshot?.PendingSettlement is decimal pendingSettlement
-                    && pendingSettlement != 0m)
-                {
-                    principalAmount = pendingSettlement;
-                    consumedPendingSettlement = true;
-                }
-
                 if (principalAmount.HasValue && principalAmount.Value != 0m)
                 {
                     var entry = new GovernanceCashFlowEntryDto(
@@ -370,7 +345,7 @@ internal sealed partial class FundStructureCashFlowReadService
                         account.AccountId,
                         account.DisplayName,
                         account.LedgerReference,
-                        $"{economic.DisplayName} principal maturity projected from Security Master terms.",
+                        $"{economic.DisplayName} principal maturity estimate from the instrument assignment.",
                         IsProjected: true,
                         SecurityId: assignment.SecurityId,
                         SecurityDisplayName: economic.DisplayName,
@@ -380,10 +355,7 @@ internal sealed partial class FundStructureCashFlowReadService
             }
         }
 
-        return new SecurityMasterProjectionResult(
-            projectedEntries,
-            consumedAccruedInterest && projectedEntries.Any(entry => entry.EventKind.Equals("Coupon", StringComparison.OrdinalIgnoreCase)),
-            consumedPendingSettlement && projectedEntries.Any(entry => entry.EventKind.Equals("PrincipalMaturity", StringComparison.OrdinalIgnoreCase)));
+        return projectedEntries;
     }
 
     private static bool TryAddSecurityMasterProjectedEntry(

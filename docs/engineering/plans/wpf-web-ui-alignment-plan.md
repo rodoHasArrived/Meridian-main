@@ -163,6 +163,17 @@ strategy pause or stop command yet, so the first row applies when one is added.
 | Intervention preview: `GET /api/strategies/{strategyId}/intervention-preview?action=pause\|stop` (`StrategyInterventionPreviewDto`, `StrategyInterventionPreviewService`). What the command acts on and leaves in place: lifecycle state, the current run's open orders and positions, the live authorization. Read-only. | Trading screen pause and stop confirmation (`trading-screen.intervention-preview.view.tsx`) | Not ported. When desktop pause or stop is added, show the server's effects and unavailable states as given; do not restate them in client copy. |
 | Research comparison: `GET /api/workstation/runs/{runId}/research-comparison[?researchRunId=…]` (`StrategyRunResearchComparisonDto`, `StrategyRunResearchComparisonService`). A paper or live run beside its parent backtest, per weekday. Read-only. | `strategy-screen.research-comparison.tsx` beside the parity panel | Not ported. Place it on `Views/StrategyRunsPage.xaml` for a selected paper or live run; render the server's readings and details. |
 
+## Strategy builder research evidence delta — 2026-12-06
+
+The browser Strategy Builder gained a **Retained research** panel with no WPF consumer. The
+desktop has no Strategy Builder page yet, so this gap sits behind that one. The seam is shared
+and typed (`StrategyBuilderJsonContext`), so the desktop work is presentation only.
+
+| Shared seam | Browser | WPF |
+| --- | --- | --- |
+| `GET /api/workstation/strategy/builder/definitions/{definitionId}/research` (`StrategyBuilderResearchFile`: thesis, evidence list and the readiness review computed by `StrategyBuilderEvidenceService.Review`) | `strategy-builder-evidence.tsx` (`StrategyBuilderEvidencePanel`) below the studies | Not ported. Show the server's requirement lines, statuses and details as given; do not recompute them or derive a score. |
+| `PUT …/research/thesis`, `POST …/research/evidence`, `POST …/research/evidence/{evidenceId}/reproduce` | Thesis form, record buttons and "Run again" in the same panel | Not ported. Send `expectedRevision` and never a definition; surface the 409 message and reload. |
+
 ## Reactivation Summary
 
 - The WPF app (`src/Meridian.Wpf/`) already projects the seven canonical workspaces — Trading,
