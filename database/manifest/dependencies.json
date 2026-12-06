@@ -2158,6 +2158,30 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Api.Quality.AnalyticsGapRepairScope"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Api.Quality.AnalyticsGapRow"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Api.Quality.AnalyticsGapSymbolSummary"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Api.Quality.AnalyticsGapsResponse"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Api.Quality.QualityAnomalyAcknowledgeRequest"
     },
     {
@@ -24136,12 +24160,6 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Workstation.StrategyRunEvidenceSourceDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.StrategyRunExecutionAssumptionsDto"
     },
     {
@@ -38543,6 +38561,18 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Api.ProviderTrustSnapshotDto",
       "target": "contract:Meridian.Contracts.RuleEvaluation.DecisionResult"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Api.Quality.AnalyticsGapsResponse",
+      "target": "contract:Meridian.Contracts.Api.Quality.AnalyticsGapRow"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Api.Quality.AnalyticsGapsResponse",
+      "target": "contract:Meridian.Contracts.Api.Quality.AnalyticsGapSymbolSummary"
     },
     {
       "kind": "contract-reference",
@@ -62272,12 +62302,6 @@
       "kind": "contract-reference",
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.StrategyRunReviewPacketDto",
-      "target": "contract:Meridian.Contracts.Workstation.StrategyRunEvidenceSourceDto"
-    },
-    {
-      "kind": "contract-reference",
-      "label": "",
-      "source": "contract:Meridian.Contracts.Workstation.StrategyRunReviewPacketDto",
       "target": "contract:Meridian.Contracts.Workstation.WorkstationBrokerageSyncStatusDto"
     },
     {
@@ -74918,7 +74942,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "adc577e786dd4ce51507173f5f9639dfd624c632783fefb3d9ac09645605b5a2",
+  "fingerprint": "0f36219a35bd032000ec83c2ce32a1a67cc7a5639185c9c049f1a05262dac63a",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -77124,6 +77148,30 @@
       "id": "contract:Meridian.Contracts.Api.ProviderTypeKind",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Api.ProviderTypeKind"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.Api.Quality.AnalyticsGapRepairScope",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Api.Quality.AnalyticsGapRepairScope"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Api.Quality.AnalyticsGapRow",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Api.Quality.AnalyticsGapRow"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Api.Quality.AnalyticsGapSymbolSummary",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Api.Quality.AnalyticsGapSymbolSummary"
+    },
+    {
+      "classification": "response",
+      "id": "contract:Meridian.Contracts.Api.Quality.AnalyticsGapsResponse",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Api.Quality.AnalyticsGapsResponse"
     },
     {
       "classification": "request",
@@ -99105,12 +99153,6 @@
     },
     {
       "classification": "dto",
-      "id": "contract:Meridian.Contracts.Workstation.StrategyRunEvidenceSourceDto",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Workstation.StrategyRunEvidenceSourceDto"
-    },
-    {
-      "classification": "dto",
       "id": "contract:Meridian.Contracts.Workstation.StrategyRunExecutionAssumptionsDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.StrategyRunExecutionAssumptionsDto"
@@ -110221,11 +110263,11 @@
     }
   ],
   "summary": {
-    "contract_references": 4565,
-    "contract_set_memberships": 6074,
-    "edges": 12446,
+    "contract_references": 4566,
+    "contract_set_memberships": 6077,
+    "edges": 12450,
     "foreign_keys": 225,
     "logical_references": 6,
-    "nodes": 6140
+    "nodes": 6143
   }
 }

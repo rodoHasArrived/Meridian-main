@@ -67,6 +67,7 @@ public sealed class RepoPathService
     public string KnownErrorsFile => Path.Combine(AiDocsPath, "ai-known-errors.md");
     public string CSharpInstructionsFile => Path.Combine(InstructionsPath, "csharp.instructions.md");
     public string CodeReviewAgentFile => Path.Combine(AgentsPath, "code-review-agent.md");
+    public string CodeReviewSkillFile => Path.Combine(Root, ".claude", "skills", "meridian-code-review", "SKILL.md");
     public string ProvidersGuideFile => Path.Combine(AiClaudePath, "CLAUDE.providers.md");
     public string TestingGuideFile => Path.Combine(AiClaudePath, "CLAUDE.testing.md");
     public string StorageGuideFile => Path.Combine(AiClaudePath, "CLAUDE.storage.md");

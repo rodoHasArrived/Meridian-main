@@ -171,10 +171,19 @@ public sealed class GapAnalyzer : IDisposable
     /// <summary>
     /// Gets recent gaps across all symbols.
     /// </summary>
-    public IReadOnlyList<DataGap> GetRecentGaps(int count = 100)
+    public IReadOnlyList<DataGap> GetRecentGaps(int count = 100) => GetRecentGaps(symbol: null, count);
+
+    /// <summary>
+    /// Gets recent gaps, optionally for one symbol only. The symbol filter is applied before the
+    /// count limit, so a quiet symbol's gaps are not crowded out by busier symbols.
+    /// </summary>
+    public IReadOnlyList<DataGap> GetRecentGaps(string? symbol, int count = 100)
     {
+        var normalizedSymbol = string.IsNullOrWhiteSpace(symbol) ? null : symbol.Trim();
+
         return _detectedGaps.Values
             .SelectMany(list => list)
+            .Where(g => normalizedSymbol is null || g.Symbol.Equals(normalizedSymbol, StringComparison.OrdinalIgnoreCase))
             .OrderByDescending(g => g.GapStart)
             .Take(count)
             .ToList();

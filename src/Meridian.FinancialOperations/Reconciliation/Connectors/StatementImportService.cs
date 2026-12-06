@@ -162,6 +162,17 @@ public sealed partial class StatementImportService(
                 suggestions: []);
         }
 
+        if (!string.IsNullOrWhiteSpace(document.ExternalAccountId)
+            && ParsedAccountIssue(parse, document.ExternalAccountId) is { } refusal)
+        {
+            // Scope conflicts must not project another account's rows or snapshots into this preview.
+            return BuildPreview(connector.Descriptor.ConnectorId, connector.Descriptor.DisplayName,
+                parse.ProfileId, document, parse: null, extraIssues: [refusal], suggestions: []);
+        }
+
+        if (parse.Records.Count == 0 && !parse.HasErrors)
+            issues.Add(EmptyStatementIssue());
+
         parse = RequireCurrencyEvidence(parse);
         var profile = await catalog.FindAsync(parse.ProfileId, ct).ConfigureAwait(false);
         if (profile is not null && StatementMappingProfileCatalog.CheckDrift(profile, parse.Fingerprint) is { } drift)
@@ -234,7 +245,7 @@ public sealed partial class StatementImportService(
 
         EnsureParsedAccountAuthority(
             capturedDocument,
-            parse.Records,
+            parse,
             request.ExternalAccountId);
 
         parse = await ApplyReviewedDispositionsAsync(request, parse, ct).ConfigureAwait(false);
@@ -500,14 +511,9 @@ public sealed partial class StatementImportService(
             return new StatementImportValidationResult(false, parse.Records.Count, errors);
         }
 
-        // A well-formed document that yields no canonical rows cannot be imported (CommitAsync rejects
-        // it the same way), so report it as invalid rather than a passing empty validation.
-        if (parse.Records.Count == 0)
+        if (PreflightIssue(document, parse) is { } refusal)
         {
-            return new StatementImportValidationResult(
-                false,
-                0,
-                ["Statement produced no canonical records; nothing to import."]);
+            return new StatementImportValidationResult(false, parse.Records.Count, [Describe(refusal)]);
         }
 
         return new StatementImportValidationResult(true, parse.Records.Count, errors);
@@ -523,7 +529,12 @@ public sealed partial class StatementImportService(
             throw new NotSupportedException($"Statement connector '{request.ConnectorId}' does not support remote fetch.");
         }
 
-        return await fetching.FetchAsync(request, ct).ConfigureAwait(false);
+        ArgumentException.ThrowIfNullOrWhiteSpace(request.ExternalAccountId);
+        var document = await fetching.FetchAsync(request, ct).ConfigureAwait(false);
+        if (document.ExternalAccountId is not null && !AccountsMatch(document.ExternalAccountId, request.ExternalAccountId))
+            throw new InvalidDataException("Fetched statement account scope conflicts with the requested external account.");
+
+        return document with { ExternalAccountId = request.ExternalAccountId };
     }
 
     private static StatementParseResult RequireCurrencyEvidence(StatementParseResult parse)
@@ -572,9 +583,42 @@ public sealed partial class StatementImportService(
         }
     }
 
+    private static StatementParseIssue? PreflightIssue(StatementSourceDocument document, StatementParseResult parse)
+    {
+        if (!string.IsNullOrWhiteSpace(document.ExternalAccountId)
+            && ParsedAccountIssue(parse, document.ExternalAccountId) is { } issue)
+            return issue;
+
+        return parse.Records.Count == 0 && !parse.HasErrors ? EmptyStatementIssue() : null;
+    }
+
+    private static StatementParseIssue EmptyStatementIssue()
+        => StatementParseIssue.Error("STATEMENT_EMPTY", "Statement produced no canonical records; nothing to import.");
+
+    private static StatementParseIssue? ParsedAccountIssue(StatementParseResult parse, string account)
+    {
+        if (parse.Records.Any(row => string.IsNullOrWhiteSpace(row.Account) || !AccountsMatch(row.Account, account)))
+        {
+            return StatementParseIssue.Error("ACCOUNT_SCOPE_MISMATCH",
+                "Statement contains a missing or conflicting parsed account identity; every row must match the authorized external account.");
+        }
+
+        // Lot and borrow observations may inherit their enclosing portfolio account. An explicit
+        // account on either observation cannot override that scope. Account snapshots require an id.
+        if (parse.AccountSnapshots?.Any(row => string.IsNullOrWhiteSpace(row.AccountId) || !AccountsMatch(row.AccountId, account)) == true
+            || parse.TaxLots?.Any(row => row.AccountId is not null && !AccountsMatch(row.AccountId, account)) == true
+            || parse.BorrowPositions?.Any(row => row.AccountId is not null && !AccountsMatch(row.AccountId, account)) == true)
+        {
+            return StatementParseIssue.Error("ACCOUNT_SCOPE_MISMATCH",
+                "Supplemental account, tax lot, or borrow evidence conflicts with the external account scope.");
+        }
+
+        return null;
+    }
+
     private static void EnsureParsedAccountAuthority(
         StatementSourceDocument document,
-        IReadOnlyList<StatementCanonicalRecord> records,
+        StatementParseResult parse,
         string externalAccountId)
     {
         if (string.IsNullOrWhiteSpace(externalAccountId))
@@ -583,21 +627,15 @@ public sealed partial class StatementImportService(
                 "Statement import requires an authorized external account before parsed records can be retained.");
         }
 
-        var authorizedAccountId = externalAccountId.Trim();
         if (!string.IsNullOrWhiteSpace(document.ExternalAccountId)
-            && !AccountsMatch(document.ExternalAccountId, authorizedAccountId))
+            && !AccountsMatch(document.ExternalAccountId, externalAccountId))
         {
             throw new InvalidDataException(
                 "The uploaded statement account scope conflicts with the authorized external account.");
         }
 
-        if (records.Any(record =>
-                string.IsNullOrWhiteSpace(record.Account)
-                || !AccountsMatch(record.Account, authorizedAccountId)))
-        {
-            throw new InvalidDataException(
-                "Statement contains a missing or conflicting parsed account identity; every row must match the authorized external account.");
-        }
+        if (ParsedAccountIssue(parse, externalAccountId) is { } issue)
+            throw new InvalidDataException(Describe(issue));
     }
 
     private static bool AccountsMatch(string? left, string? right)
