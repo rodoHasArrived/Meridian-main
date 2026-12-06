@@ -193,7 +193,10 @@ requests and run on `ready_for_review`. A draft cannot merge, so the required `S
 
 The nightly `Secret Scan` uses the exact-commit scanner on `main`'s checked-out tip, so it scans
 only history reachable from `main`. The gitleaks action's schedule mode scans every fetched ref,
-which let an unmerged branch turn the nightly red.
+which let an unmerged branch turn the nightly red. The scanner runs two gitleaks passes:
+ordinary commits plus two-parent merge resolutions (`--diff-merges=remerge`), then octopus
+merges against every parent. Diffing every merge against every parent (`-m`) did not finish
+inside the job's timeout (cicd-optimization-005).
 
 `verify-browser` sets `MERIDIAN_CI_BROWSER_SHARD=1/1`, runs install, UI contract generation,
 lint, the strict typecheck, the test files (`run-vitest-stable.mjs`), the production bundle and

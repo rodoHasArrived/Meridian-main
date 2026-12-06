@@ -1,5 +1,20 @@
 #!/usr/bin/env python3
-"""Scan the exact merge-group or tag commit without relying on a push commits payload."""
+"""Scan the exact merge-group or tag commit without relying on a push commits payload.
+
+Every commit reachable from the scanned commit is scanned. Ordinary commits are scanned as
+their own patches. Merge commits are scanned for what the merge itself introduced:
+
+* two-parent merges use ``--diff-merges=remerge``: the difference between Git's automatic
+  re-merge of the parents and the recorded merge, i.e. the conflict resolution and any other
+  hand edit made in the merge;
+* merges with three or more parents (octopus merges, for which ``remerge`` shows nothing) are
+  diffed against every parent (``-m``).
+
+Every line a parent carries was introduced by some other reachable commit, which is scanned on
+its own, so the two passes cover the same content as ``-m`` on every merge. ``-m`` on every merge
+re-scans each branch's whole delta against the other parent and does not finish within the
+job's timeout on Meridian's history (cicd-optimization-005).
+"""
 from __future__ import annotations
 
 import argparse
@@ -8,6 +23,29 @@ import os
 from pathlib import Path
 import re
 import subprocess
+
+# Each pass is (name, gitleaks --log-opts without the commit). Both are required evidence.
+PASSES = (
+    ('commits-and-two-parent-merge-resolutions', '--full-history --diff-merges=remerge'),
+    ('octopus-merges-against-every-parent', '--full-history --min-parents=3 -m'),
+)
+
+
+def _scan_pass(binary: str, commit: str, log_opts: str, report: Path) -> int:
+    report.unlink(missing_ok=True)
+    result = subprocess.run([binary, 'git', '--redact', '--config', '.gitleaks.toml',
+                             '--exit-code=2', '--report-format=sarif', f'--report-path={report}',
+                             f'--log-opts={log_opts} {commit}', '.'], check=False)
+    return result.returncode
+
+
+def _load_evidence(report: Path) -> dict:
+    evidence = json.loads(report.read_text(encoding='utf-8'))
+    if evidence.get('version') != '2.1.0' or not evidence.get('runs'):
+        raise ValueError('Gitleaks did not emit a SARIF scan result.')
+    if any(run.get('results') for run in evidence['runs']):
+        raise ValueError('Gitleaks reported findings despite a successful exit code.')
+    return evidence
 
 
 def scan(binary: str, commit: str, report: Path) -> int:
@@ -20,21 +58,30 @@ def scan(binary: str, commit: str, report: Path) -> int:
         raise ValueError('Complete secret scanning requires fetch-depth: 0; shallow history is insufficient.')
     report.parent.mkdir(parents=True, exist_ok=True)
     report.unlink(missing_ok=True)
-    # -m includes merge-resolution changes; the explicit SHA limits history to this commit.
-    # This also scans tag pushes whose webhook contains an empty commits array.
-    result = subprocess.run([binary, 'git', '--redact', '--config', '.gitleaks.toml',
-                             '--exit-code=2', '--report-format=sarif', f'--report-path={report}',
-                             f'--log-opts=--full-history -m {commit}', '.'], check=False)
-    if result.returncode:
-        return result.returncode
-    evidence = json.loads(report.read_text(encoding='utf-8'))
-    if evidence.get('version') != '2.1.0' or not evidence.get('runs'):
-        raise ValueError('Gitleaks did not emit a SARIF scan result.')
-    if any(run.get('results') for run in evidence['runs']):
-        raise ValueError('Gitleaks reported findings despite a successful exit code.')
+    # This also scans tag pushes whose webhook contains an empty commits array. Gitleaks exits 1
+    # when git writes to stderr (for example a Git too old for --diff-merges=remerge), so an
+    # unsupported option fails the scan instead of producing a partial pass.
+    runs = []
+    for name, log_opts in PASSES:
+        part = report.with_name(f'{report.stem}.{name}{report.suffix}')
+        code = _scan_pass(binary, commit, log_opts, part)
+        if code:
+            # Keep the failing pass's (redacted) report as the uploaded evidence.
+            if part.exists():
+                part.replace(report)
+            return code
+        evidence = _load_evidence(part)
+        for run in evidence['runs']:
+            run.setdefault('properties', {})['meridianScanPass'] = name
+            run['properties']['meridianLogOpts'] = f'{log_opts} {commit}'
+        runs.extend(evidence['runs'])
+        part.unlink()
+    report.write_text(json.dumps({'version': '2.1.0', '$schema': evidence.get('$schema'), 'runs': runs},
+                                 indent=1), encoding='utf-8')
     if summary := os.environ.get('GITHUB_STEP_SUMMARY'):
         with open(summary, 'a', encoding='utf-8') as output:
-            output.write(f'### Secret Scan\n\nScanned commit `{commit}` and its complete reachable history, including merge changes. No findings.\n')
+            output.write(f'### Secret Scan\n\nScanned commit `{commit}` and its complete reachable history, '
+                         'including merge-resolution changes and octopus merges. No findings.\n')
     return 0
 
 

@@ -541,7 +541,8 @@ CI ran 341 PR runs on November 25. Each dependent-job hand-off adds a full queue
   still requires review.
 - *Nightly secret scan covers `main` only (ci-health-014).* Scheduled runs use
   `scan-commit-secrets.py` on the checked-out `main` tip
-  (`--log-opts=--full-history -m <sha>`) instead of the action's all-refs scan. The fixture
+  (originally `--log-opts=--full-history -m <sha>`; two cheaper passes with the same coverage
+  since cicd-optimization-005, below) instead of the action's all-refs scan. The fixture
   finding from an unmerged branch is addressed in its own PR (#3807).
 - *No single-package Microsoft.Extensions/AspNetCore majors (ci-health-020).* Every NuGet
   Dependabot entry ignores `version-update:semver-major` for `Microsoft.Extensions.*` and
@@ -1056,7 +1057,8 @@ static workflow tests cannot establish certificate availability or native instal
 The pinned Gitleaks action does not support merge-group events and may skip tag pushes with
 empty commit arrays. Those events use the same Gitleaks 8.25.1 scanner and repository config
 through `scan-commit-secrets.py`, with a verified download checksum. It verifies the checkout
-SHA and scans complete reachable history, including merge-resolution changes. Fresh SARIF
+SHA and scans complete reachable history, including merge-resolution changes and octopus
+merges (two gitleaks passes folded into one SARIF file; cicd-optimization-005). Fresh SARIF
 evidence is mandatory; unsupported events and empty webhook arrays cannot produce a false pass.
 
 ## Runner-queue findings and docs-only CodeQL skip (2026-11-25)
