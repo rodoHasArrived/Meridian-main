@@ -1,16 +1,16 @@
-// Research studies for the definition in the editor: a parameter sweep, a walk-forward study and
-// a cost sensitivity ladder. Each reruns the research backtest with the settings entered above;
-// nothing here records a run.
-import { useId, useState, type FormEvent, type ReactNode } from "react";
-import { PlayCircle } from "lucide-react";
-import { Button } from "@/components/ui/button";
+// Research studies for the definition in the editor: a parameter sweep, a walk-forward study, a
+// cost sensitivity ladder, a split of the result by period and a combination with saved
+// definitions. Each reruns the research backtest with the settings entered above; nothing here
+// records a run.
+import { useId, useState } from "react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { TabPanel, Tabs } from "@/components/ui/tabs";
 import type { StrategyBuilderObjective } from "@/types";
-import { RESEARCH_STUDIES_NOTICE, STUDY_RUNNING_STATUS } from "@/screens/strategy-builder-screen.copy";
+import { RESEARCH_STUDIES_NOTICE } from "@/screens/strategy-builder-screen.copy";
+import { CombinationStudy, PeriodStudy } from "@/screens/strategy-builder-portfolio-studies";
+import { LabeledInput, RequestError, StudyForm, StudyRunRow } from "@/screens/strategy-builder-study-form";
 import type { StrategyBuilderStudiesState, StudyKind } from "@/screens/strategy-builder-studies.state";
 import { CostSensitivityResults, SweepResults, WalkForwardResults } from "@/screens/strategy-builder-study-results";
 import {
@@ -29,29 +29,10 @@ import {
 const TABS: Array<{ id: StudyKind; label: string }> = [
   { id: "sweep", label: "Parameter sweep" },
   { id: "walkForward", label: "Walk-forward" },
-  { id: "costSensitivity", label: "Cost sensitivity" }
+  { id: "costSensitivity", label: "Cost sensitivity" },
+  { id: "periods", label: "By period" },
+  { id: "combination", label: "Combine" }
 ];
-
-export function LabeledInput({ id, label, hint, error, value, onChange, placeholder }: {
-  id: string;
-  label: string;
-  hint?: string;
-  error?: string | null;
-  value: string;
-  onChange: (value: string) => void;
-  placeholder?: string;
-}) {
-  return (
-    <div className="min-w-0">
-      <label htmlFor={id} className="mb-1 block text-xs font-medium text-muted-foreground">{label}</label>
-      <Input id={id} inputMode="decimal" className="font-mono" value={value} error={Boolean(error)} autoComplete="off" placeholder={placeholder}
-        aria-describedby={[hint ? `${id}-hint` : null, error ? `${id}-error` : null].filter(Boolean).join(" ") || undefined}
-        onChange={(event) => onChange(event.target.value)} />
-      {hint ? <p id={`${id}-hint`} className="mt-1 text-xs leading-5 text-muted-foreground">{hint}</p> : null}
-      {error ? <p id={`${id}-error`} className="mt-1 text-xs leading-5 text-danger">{error}</p> : null}
-    </div>
-  );
-}
 
 export function ObjectiveField({ id, label, value, onChange }: {
   id: string;
@@ -120,55 +101,6 @@ function ParameterRangesEditor({ studies, optional }: { studies: StrategyBuilder
         );
       })}
     </fieldset>
-  );
-}
-
-/** The run button with what the study will run and, when it cannot start, why. */
-export function StudyRunRow({ label, busyLabel, running, blocker, plan, runningStatus = STUDY_RUNNING_STATUS }: {
-  label: string;
-  busyLabel: string;
-  running: boolean;
-  blocker: string | null;
-  /** What the study will run, e.g. "12 of at most 200 combinations". */
-  plan: string | null;
-  /** Announced while it runs. */
-  runningStatus?: string;
-}) {
-  return (
-    <div className="space-y-1">
-      {plan ? <p className="text-sm text-foreground" data-testid="study-plan">{plan}</p> : null}
-      <div className="flex flex-wrap items-center gap-3">
-        <Button type="submit" busy={running} busyLabel={busyLabel} disabled={blocker !== null} disabledReason={blocker}>
-          <PlayCircle className="h-4 w-4" aria-hidden="true" />
-          <span className="ml-1.5">{label}</span>
-        </Button>
-        {blocker && !running ? <span className="text-xs text-muted-foreground">{blocker}</span> : null}
-      </div>
-      <div aria-live="polite">
-        {running ? <p role="status" className="text-sm text-muted-foreground">{runningStatus}</p> : null}
-      </div>
-    </div>
-  );
-}
-
-export function StudyForm({ label, blocker, onRun, children }: { label: string; blocker: string | null; onRun: () => void; children: ReactNode }) {
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    if (!blocker) onRun();
-  };
-  return <form className="space-y-4" aria-label={label} noValidate onSubmit={submit}>{children}</form>;
-}
-
-export function RequestError({ title, error }: { title: string; error: string | null }) {
-  return (
-    <div aria-live="polite">
-      {error ? (
-        <div role="alert" className="rounded-[2px] border border-danger/60 border-l-[3px] bg-danger/10 px-3.5 py-3">
-          <p className="font-semibold text-foreground">{title}</p>
-          <p className="mt-0.5 text-sm leading-5 text-foreground">{error}</p>
-        </div>
-      ) : null}
-    </div>
   );
 }
 
@@ -285,6 +217,8 @@ export function StrategyBuilderStudiesPanel({ studies, onApplyParameters }: {
           <TabPanel>{active === "sweep" ? <SweepStudy studies={studies} onApplyParameters={onApplyParameters} /> : null}</TabPanel>
           <TabPanel>{active === "walkForward" ? <WalkForwardStudy studies={studies} /> : null}</TabPanel>
           <TabPanel>{active === "costSensitivity" ? <CostSensitivityStudy studies={studies} /> : null}</TabPanel>
+          <TabPanel>{active === "periods" ? <PeriodStudy studies={studies} /> : null}</TabPanel>
+          <TabPanel>{active === "combination" ? <CombinationStudy studies={studies} /> : null}</TabPanel>
         </Tabs>
       </CardContent>
     </Card>

@@ -61,8 +61,9 @@ Use authoritative commands for scripting, CI parity work, and incident/debug ses
 | `artifacts/docs/` and `docs/generated/` | generated docs and parity reports | `make gen-*`, `make check-workflow-docs-parity`, docs automation scripts | Core Team |
 | `artifacts/build-logs/` | CI build logs and warning reporting | `.github/workflows/meridian-ci.yml` | Core Team |
 
-Local build outputs and logs are disposable according to their retention policy. Tracked generated
-documentation and the tracked browser bundle must be regenerated and reviewed with their inputs;
+Local build outputs and logs are disposable according to their retention policy; the browser
+bundle under `src/Meridian.Ui/wwwroot/workstation/` is one of them and is not tracked. Tracked
+generated documentation must be regenerated and reviewed with its inputs;
 follow [documentation ownership](../documentation-ownership.md) and
 [generated merge recovery](../engineering/generated-merge-recovery.md). Do not delete a tracked
 artifact just because it was generated.

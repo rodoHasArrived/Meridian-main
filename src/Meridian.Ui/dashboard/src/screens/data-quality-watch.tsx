@@ -7,7 +7,9 @@
  * now. Nine rollup routes answer exactly that and had no caller.
  */
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { QualityGapInspector } from "@/screens/data-quality-watch.gap-inspector";
+import { Button } from "@/components/ui/button";
 import { Activity } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { PanelReload } from "@/components/ui/panel-reload";
@@ -56,11 +58,18 @@ import type {
 import { usesTrackedCaps } from "@/design-system/label-case";
 
 /** Matches the route defaults, so the label always states the threshold in force. */
+const ROLLUP_LABELS = [
+  "Health", "Unhealthy symbols", "Latency statistics", "High latency", "Top error symbols",
+  "Completeness summary", "Low completeness", "Unacknowledged anomalies", "Stale symbols"
+];
 const HIGH_LATENCY_THRESHOLD_MS = 100;
 const TOP_ERROR_SYMBOL_COUNT = 10;
 const UNACKNOWLEDGED_ANOMALY_COUNT = 25;
 
 export function DataQualityWatch() {
+  const gapTrigger = useRef<HTMLButtonElement | null>(null);
+  const watchHeading = useRef<HTMLHeadingElement | null>(null);
+  const [gapSelection, setGapSelection] = useState<LowCompletenessRowViewModel | null>(null);
   const [health, setHealth] = useState<QualityHealthSnapshot | null>(null);
   const [unhealthy, setUnhealthy] = useState<QualitySymbolHealth[] | null>(null);
   const [latency, setLatency] = useState<QualityLatencyStatistics | null>(null);
@@ -73,19 +82,27 @@ export function DataQualityWatch() {
   const [loading, setLoading] = useState(true);
   const [errors, setErrors] = useState<string[]>([]);
 
+  const activeRead = useRef<AbortController | null>(null);
+
   const refresh = useCallback(async () => {
+    activeRead.current?.abort();
+    const controller = new AbortController();
+    activeRead.current = controller;
+    const options = { signal: controller.signal, allowDevelopmentFallback: false };
     setLoading(true);
     const results = await Promise.allSettled([
-      getQualityHealth(),
-      getUnhealthyQualitySymbols(),
-      getQualityLatencyStatistics(),
-      getHighLatencyQualitySymbols(HIGH_LATENCY_THRESHOLD_MS),
-      getTopErrorQualitySymbols(TOP_ERROR_SYMBOL_COUNT),
-      getQualityCompletenessSummary(),
-      getLowCompletenessQualitySymbols(),
-      getUnacknowledgedQualityAnomalies(UNACKNOWLEDGED_ANOMALY_COUNT),
-      getStaleQualitySymbols()
+      getQualityHealth(options),
+      getUnhealthyQualitySymbols(options),
+      getQualityLatencyStatistics(options),
+      getHighLatencyQualitySymbols(HIGH_LATENCY_THRESHOLD_MS, options),
+      getTopErrorQualitySymbols(TOP_ERROR_SYMBOL_COUNT, options),
+      getQualityCompletenessSummary(options),
+      getLowCompletenessQualitySymbols({}, options),
+      getUnacknowledgedQualityAnomalies(UNACKNOWLEDGED_ANOMALY_COUNT, options),
+      getStaleQualitySymbols(options)
     ]);
+
+    if (controller.signal.aborted) return;
 
     const [
       healthResult, unhealthyResult, latencyResult, slowResult, errorResult,
@@ -104,18 +121,18 @@ export function DataQualityWatch() {
 
     // Nine independent rollups: one can be unavailable while the rest answer,
     // and naming which failed is the difference between a gap and an outage.
-    const labels = [
-      "Health", "Unhealthy symbols", "Latency statistics", "High latency", "Top error symbols",
-      "Completeness summary", "Low completeness", "Unacknowledged anomalies", "Stale symbols"
-    ];
     setErrors(results.flatMap((result, index) => (
-      result.status === "rejected" ? [`${labels[index]}: ${errorMessage(result.reason)}`] : []
+      result.status === "rejected" ? [`${ROLLUP_LABELS[index]}: ${errorMessage(result.reason)}`] : []
     )));
     setLoading(false);
   }, []);
 
-  useEffect(() => { void refresh(); }, [refresh]);
+  useEffect(() => {
+    void refresh();
+    return () => activeRead.current?.abort();
+  }, [refresh]);
 
+  const unavailableText = loading ? "Loading evidence…" : "Evidence unavailable.";
   const headline = useMemo(() => buildQualityHeadline(health), [health]);
   const unhealthyRows = useMemo(() => (unhealthy ?? []).map(buildUnhealthySymbolRow), [unhealthy]);
   const latencyView = useMemo(() => buildLatencyOverview(latency), [latency]);
@@ -141,7 +158,7 @@ export function DataQualityWatch() {
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <div className="eyebrow-label">Data quality</div>
-            <CardTitle className="flex items-center gap-2">
+            <CardTitle ref={watchHeading} tabIndex={-1} className="flex items-center gap-2">
               <Activity className="h-5 w-5 text-primary" />
               Quality watch
             </CardTitle>
@@ -153,23 +170,30 @@ export function DataQualityWatch() {
         </div>
       </CardHeader>
       <CardContent className="space-y-4">
+        {loading && (
+          <p role="status" className="text-xs text-muted-foreground">
+            Loading quality evidence. Any values shown are from the previous read.
+          </p>
+        )}
         <dl className="flex flex-wrap items-baseline gap-x-6 gap-y-1.5 text-xs">
           <Stat label="Status" value={headline.statusLabel} tone={headline.statusTone} />
           <Stat label="Score" value={headline.scoreLabel} />
-          <Stat label="Symbols with issues" value={headline.symbolsWithIssuesLabel} />
+          <Stat label="Active symbols" value={headline.activeSymbolsLabel} />
+          <Stat label="Symbols with issues in sample" value={headline.symbolsWithIssuesLabel} />
           <Stat label="Latency" value={latencyView.headlineLabel} />
-          <Stat label="Coverage" value={completenessView.coverageLabel} />
+          <Stat label="Events vs expected" value={completenessView.coverageLabel} />
           <Stat label="Stale" value={staleView.label} />
         </dl>
         <p className="text-xs text-muted-foreground">
-          {headline.recentActivityLabel} · as of {headline.asOfLabel}
+          {headline.recentActivityLabel} · health as of {headline.asOfLabel}
+          {health && health.activeSymbols > 50 && " · Health and issue counts cover up to 50 active symbols."}
         </p>
 
         {errors.length > 0 ? (
           <StatusBanner
             role="alert"
-            tone={health === null ? "danger" : "warning"}
-            title={health === null ? "Quality watch unavailable" : "Quality watch loaded with gaps"}
+            tone={errors.length === ROLLUP_LABELS.length ? "danger" : "warning"}
+            title={errors.length === ROLLUP_LABELS.length ? "Quality watch unavailable" : "Quality watch loaded with gaps"}
             detail={(
               <ul className="mt-2 list-disc pl-5">
                 {errors.map((error) => <li key={error}>{error}</li>)}
@@ -181,13 +205,13 @@ export function DataQualityWatch() {
           <StatusBanner role="status" tone="warning" title="Symbols have stopped reporting" detail={staleView.notice} />
         ) : null}
 
-        <Section title="Unhealthy symbols" count={unhealthyRows.length}>
+        <Section title="Unhealthy symbols" count={unhealthy?.length}>
           <DenseDataTable
             columns={unhealthyColumns}
             rows={unhealthyRows}
             getRowId={(row) => row.symbol}
             getRowAriaLabel={(row) => row.ariaLabel}
-            emptyText={loading ? "Loading symbol health…" : "No symbol is reporting an unhealthy state."}
+            emptyText={unhealthy === null ? unavailableText : "No unhealthy symbols returned."}
             ariaLabel="Unhealthy symbols"
             caption="Symbols the quality service scores below healthy, with the issues it attributes to each."
           />
@@ -196,25 +220,25 @@ export function DataQualityWatch() {
         <div className="grid gap-4 lg:grid-cols-2">
           <Section
             title={`Slowest symbols (p99 over ${HIGH_LATENCY_THRESHOLD_MS}ms)`}
-            count={slowRows.length}
-            note={latencyView.spreadLabel}
+            count={slowSymbols?.length}
+            note={latency && latency.totalSamples > 0 ? `${latencyView.spreadLabel} · ${latencyView.sampleLabel}` : undefined}
           >
             <DenseDataTable
               columns={symbolCountColumns("p99 latency")}
               rows={slowRows}
               getRowId={(row) => row.symbol}
-              emptyText={loading ? "Loading latency…" : `No symbol exceeds ${HIGH_LATENCY_THRESHOLD_MS}ms at p99.`}
+              emptyText={slowSymbols === null ? unavailableText : "No symbols returned above the latency threshold."}
               ariaLabel="Symbols above the latency threshold"
               caption={latencyView.extremesLabel}
             />
           </Section>
 
-          <Section title="Noisiest symbols" count={errorRows.length} note={latencyView.sampleLabel}>
+          <Section title="Noisiest symbols" count={errorSymbols?.length}>
             <DenseDataTable
               columns={symbolCountColumns("Sequence errors")}
               rows={errorRows}
               getRowId={(row) => row.symbol}
-              emptyText={loading ? "Loading sequence errors…" : "No symbol has recorded a sequence error."}
+              emptyText={errorSymbols === null ? unavailableText : "No symbols returned with sequence errors."}
               ariaLabel="Symbols with the most sequence errors"
               caption={`Top ${TOP_ERROR_SYMBOL_COUNT} symbols by retained sequence-error count.`}
             />
@@ -223,32 +247,49 @@ export function DataQualityWatch() {
 
         <Section
           title="Lowest completeness"
-          count={lowCompletenessRows.length}
-          note={`Average ${completenessView.averageScoreLabel} across ${completenessView.trackedLabel} · grades ${completenessView.gradeLabel}`}
+          count={lowCompleteness?.length}
+          note={completeness && completeness.totalSymbolDates > 0
+            ? `Average ${completenessView.averageScoreLabel} across ${completenessView.trackedLabel} · grades ${completenessView.gradeLabel}`
+            : undefined}
         >
           <DenseDataTable
-            columns={completenessColumns}
+            columns={[...completenessColumns, {
+              id: "evidence",
+              label: "Detector evidence",
+              render: row => <Button type="button" size="sm" variant="outline" aria-haspopup="dialog"
+                aria-label={`Inspect gaps for ${row.symbol} on ${row.date}`} onClick={event => {
+                  gapTrigger.current = event.currentTarget;
+                  setGapSelection(row);
+                }}>
+                Inspect gaps
+              </Button>
+            }]}
             rows={lowCompletenessRows}
             getRowId={(row) => `${row.symbol}:${row.date}`}
             getRowAriaLabel={(row) => row.ariaLabel}
-            emptyText={loading ? "Loading completeness…" : "Every tracked symbol is above the completeness threshold."}
+            emptyText={lowCompleteness === null ? unavailableText : "No symbol-dates returned below the completeness threshold."}
             ariaLabel="Symbols below the completeness threshold"
             caption={`Score range across tracked symbol-dates: ${completenessView.spreadLabel}.`}
           />
         </Section>
 
-        <Section title="Unacknowledged anomalies" count={anomalyRows.length}>
+        <Section title="Unacknowledged anomalies" count={anomalies?.length}>
           <DenseDataTable
             columns={anomalyColumns}
             rows={anomalyRows}
             getRowId={(row) => row.id}
             getRowAriaLabel={(row) => row.ariaLabel}
-            emptyText={loading ? "Loading anomalies…" : "Every detected anomaly has been acknowledged."}
+            emptyText={anomalies === null ? unavailableText : "No unacknowledged anomalies returned."}
             ariaLabel="Unacknowledged quality anomalies"
             caption={`The ${UNACKNOWLEDGED_ANOMALY_COUNT} most recent anomalies awaiting acknowledgement.`}
           />
         </Section>
 
+        {gapSelection && <QualityGapInspector key={JSON.stringify([gapSelection.symbol, gapSelection.date])}
+          row={gapSelection} onClose={() => {
+            setGapSelection(null);
+            if (!gapTrigger.current?.isConnected) watchHeading.current?.focus();
+          }} />}
         <CrossProviderTolerancePanel />
       </CardContent>
     </Card>
@@ -271,7 +312,7 @@ function Section({
   children
 }: {
   title: string;
-  count: number;
+  count?: number;
   note?: string;
   children: React.ReactNode;
 }) {
@@ -279,7 +320,7 @@ function Section({
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
         <span className="font-medium text-foreground">{title}</span>
-        <Badge variant="outline">{count}</Badge>
+        {count !== undefined && <Badge variant="outline">{count}</Badge>}
         {note ? <span>{note}</span> : null}
       </div>
       {children}
@@ -356,9 +397,9 @@ const completenessColumns: DenseDataTableColumn<LowCompletenessRowViewModel>[] =
   },
   {
     id: "missing",
-    label: "Missing events",
+    label: "Shortfall vs. expected events",
     align: "right",
-    render: (row) => <span className="font-mono tabular-nums text-muted-foreground">{row.missingLabel}</span>
+    render: (row) => <span className="font-mono tabular-nums text-muted-foreground">{row.shortfallLabel}</span>
   },
   {
     id: "coverage",

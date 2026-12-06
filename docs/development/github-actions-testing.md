@@ -50,6 +50,6 @@ lanes, then run the full `bash scripts/ci.sh` gate before submitting the change.
 | Windows Desktop Build | `artifacts/wpf-validation/windows-desktop-build/` and conditional desktop smoke output |
 | Publish Smoke | `artifacts/publish/publish-smoke/`, including failure evidence when available |
 
-Workflow artifacts and local build outputs are distinct from tracked generated documentation and
-the tracked browser bundle. Follow [generated-content ownership](../documentation-ownership.md)
+Workflow artifacts and local build outputs, including the untracked browser bundle, are distinct
+from tracked generated documentation. Follow [generated-content ownership](../documentation-ownership.md)
 when deciding what belongs in the commit; artifact names and retention live in the workflow guide.

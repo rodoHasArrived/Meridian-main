@@ -558,6 +558,10 @@ account reconciliation. Corrected full statements contribute cash flows once; cu
 nullable when evidence is unavailable. Relevant competing statement batches raise
 `BankStatementEvidenceUnavailableException`, surfaced as HTTP 409 by the cash-flow endpoint. Future
 headers and statement evidence outside the requested value-date/currency window cannot block its flows.
+For assigned securities, a coupon forecast takes its amount from the assignment's income estimate,
+and a maturity forecast takes its amount from the assigned principal. The account's accrued interest
+and pending settlement each contribute one account-level balance estimate when present and nonzero.
+Assigning additional securities cannot multiply these balances into instrument payments.
 
 `SecurityMasterPricingService.ClosePrices` builds independently reviewed immutable close-price
 sets through the existing hierarchy and retained selection receipts. Exact account/book/UTC

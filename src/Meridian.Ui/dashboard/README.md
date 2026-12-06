@@ -11,6 +11,8 @@ last_reviewed: 2026-12-04
 
 # src/Meridian.Ui/dashboard
 
+In Data → Storage assurance, a low-completeness row opens a read-only drawer with the selected score snapshot and separately loaded detector intervals. The drawer retains symbol and UTC date through retries. A valid empty result reports the limits of currently retained evidence.
+
 ## Financial investigation visualizations
 
 The browser provides read-only investigation views alongside existing records and commands:
@@ -154,8 +156,12 @@ valuation approval or posting authority.
 Sections load and retry independently, distinguishing empty, unavailable, and HTTP-404 states.
 Corporate actions group remaining dates separately from retained lifecycle state; past payment
 dates never imply payment/posting. Reference field inspectors compare loaded source, operator
-override, and effective panel value with override-set attribution. Local lots remain browser-only;
-manual-price P/L is an estimate, separate from retained positions and ledger amounts.
+override, and effective panel value with override-set attribution. The local lot worksheet under Holdings and the Security Master detail panel reads the same
+browser records per security. Long lots show entry cost including fees. Short lots show gross entry
+proceeds less fees. Unit amounts divide each side by its own absolute quantity. Filter the table
+by side to inspect contributing entries. Net units can be zero while both sides have open entries.
+A manually entered unit price supplies each side's estimated P/L. Missing marks remain unavailable.
+These local entries have no account or book scope, matching, borrowing cost, or ledger posting.
 
 Focused tests: `asset-detail-screen`, `asset-detail-events`, `asset-financial-summary`,
 `asset-passport-summary`, `asset-switcher`, `asset-market-valuation`, `security-instrument-terms`,
@@ -3800,6 +3806,21 @@ edits a strategy definition as data and is a sibling of the Strategy Designer. I
   validation findings and `warnings`, like a refused backtest. A study runs as the builder's one
   request in flight, so every other command waits for it. Apply writes a sweep row's parameter
   values into the definition being edited; it does not save.
+- **By period and Combine.** `strategy-builder-portfolio-studies.tsx` adds two more study tabs.
+  *By period* (`/periods`) splits the run by calendar year, quarter or month and states whether
+  the result rests on one period: the result without the best period, how many periods gained,
+  and a table of each period's rule contribution, net P&L, baseline, return, largest fall and
+  closed trades. *Combine* (`/combination`) runs the definition in the editor beside saved
+  definitions, each on capital entered per sleeve, reusing the window and costs of the backtest
+  form. Saved definitions are fetched when the study runs. The results show how much volatility
+  holding the sleeves together removed, the combined figures, a chart of the combined value and
+  each sleeve, each sleeve's share of capital, risk and net P&L, the correlation of every pair,
+  and instruments more than one sleeve names with the shares they traded against each other.
+  Two to eight sleeves are accepted; the plan and what blocks it are stated beside the run
+  button. When a sleeve cannot run the service combines nothing and each sleeve's error is
+  listed. Neither study records a run, proposes orders or grants authority to trade. The single
+  backtest's results also list where each instrument's bars came from and flag an instrument
+  fed by more than one source.
 - **Charts.** `strategy-builder-charts.tsx` draws what `strategy-builder-charts.view-model.ts`
   shapes. The single backtest sends `includeDailySeries: true` (studies never do) and its results
   gain: drawdown from peak for strategy and baseline under the equity curve (computed from
@@ -3865,9 +3886,10 @@ edits a strategy definition as data and is a sibling of the Strategy Designer. I
   was started.
 
 Pure logic is in `strategy-builder-screen.view-model.ts`,
-`strategy-builder-studies.view-model.ts`, `strategy-builder-charts.view-model.ts`,
-`strategy-builder-trust.view-model.ts` and `strategy-builder-scans.view-model.ts`; state and
-requests are in `strategy-builder-screen.state.ts`, `strategy-builder-studies.state.ts`,
+`strategy-builder-studies.view-model.ts`, `strategy-builder-portfolio-studies.view-model.ts`,
+`strategy-builder-charts.view-model.ts`, `strategy-builder-trust.view-model.ts` and
+`strategy-builder-scans.view-model.ts`; state and requests are in
+`strategy-builder-screen.state.ts`, `strategy-builder-studies.state.ts`,
 `strategy-builder-scans.state.ts` and `strategy-builder-dividends.state.ts`. There are no development fixtures for these routes, so the
 screen needs a running host.
 

@@ -36,6 +36,7 @@ import {
   buildBacktestTiles,
   buildBaselineComparison,
   buildDataQualityRows,
+  buildDataSourceLines,
   buildDecisionRows,
   buildEquityChart,
   buildExitReasonRows,
@@ -226,6 +227,7 @@ function BacktestResults({ result, definition, stale, regimeSeries }: {
   const statisticTiles = useMemo(() => buildTradeStatisticTiles(statistics), [statistics]);
   const exitReasons = useMemo(() => buildExitReasonRows(statistics), [statistics]);
   const dataQualityRows = useMemo(() => buildDataQualityRows(result.dataQuality), [result.dataQuality]);
+  const dataSources = useMemo(() => buildDataSourceLines(result.dataSources), [result.dataSources]);
 
   const comparisonColumns = useMemo<DenseDataTableColumn<BaselineComparisonRow>[]>(() => [
     { id: "metric", label: "Figure", rowHeader: true, render: (row) => row.label },
@@ -503,6 +505,19 @@ function BacktestResults({ result, definition, stale, regimeSeries }: {
           <DataCoverageStrip daily={result.daily} instruments={definition?.instruments ?? NO_INSTRUMENTS} />
           <DenseDataTable ariaLabel="Data quality by instrument" columns={dataQualityColumns} rows={dataQualityRows} getRowId={(row) => row.id}
             emptyText="No instruments were reported." />
+        </section>
+      ) : null}
+      {dataSources.length > 0 ? (
+        <section aria-label="Where the bars came from" className="min-w-0 space-y-1" data-testid="strategy-builder-data-sources">
+          <h4 className="text-sm font-semibold text-foreground">Where the bars came from</h4>
+          <ul className="space-y-0.5 text-sm leading-5 text-foreground">
+            {dataSources.map((line) => (
+              <li key={line.symbol}>
+                <code className="font-mono">{line.symbol}</code>: {line.sources}
+                {line.mixed ? <span className="ml-1 text-warning">More than one source: compare them before relying on signals near a change.</span> : null}
+              </li>
+            ))}
+          </ul>
         </section>
       ) : null}
     </div>

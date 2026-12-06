@@ -14,6 +14,7 @@ import type {
   StrategyBuilderCatalog,
   StrategyBuilderCorporateActionSource,
   StrategyBuilderDataQualityReport,
+  StrategyBuilderDataSource,
   StrategyBuilderEquityPoint,
   StrategyBuilderJournalAction,
   StrategyBuilderJournalDay,
@@ -1373,6 +1374,25 @@ export function buildDataQualityRows(report: StrategyBuilderDataQualityReport | 
 }
 
 /** Coverage and whole-cent shares are fractions; one decimal is enough to tell 99.6% from 100%. */
+export interface DataSourceLine {
+  symbol: string;
+  /** Each source with its bar count, e.g. "ALPACA (200 bars), STOOQ (52 bars)". */
+  sources: string;
+  /** Bars came from more than one source, so the series may shift where the source changes. */
+  mixed: boolean;
+}
+
+/** One line per instrument saying where its bars came from; empty when the engine recorded none. */
+export function buildDataSourceLines(sources: readonly StrategyBuilderDataSource[] | null | undefined): DataSourceLine[] {
+  const bySymbol = new Map<string, StrategyBuilderDataSource[]>();
+  for (const row of sources ?? []) bySymbol.set(row.symbol, [...(bySymbol.get(row.symbol) ?? []), row]);
+  return [...bySymbol.entries()].map(([symbol, rows]) => ({
+    symbol,
+    sources: rows.map((row) => `${row.source} (${pluralizeCount(row.bars, "bar")})`).join(", "),
+    mixed: rows.length > 1
+  }));
+}
+
 export function formatShare(value: number | null | undefined): string {
   return formatRatioAsPercent(value, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 }

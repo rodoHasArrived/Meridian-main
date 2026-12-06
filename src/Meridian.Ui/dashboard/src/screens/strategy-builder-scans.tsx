@@ -35,7 +35,8 @@ import {
 } from "@/screens/strategy-builder-scans.view-model";
 import { RESEARCH_SCANS_NOTICE, SAVED_SCANS_NOTE, SCAN_RUNNING_STATUS } from "@/screens/strategy-builder-screen.copy";
 import { NOT_AVAILABLE } from "@/screens/strategy-builder-screen.view-model";
-import { ObjectiveField, RequestError, StudyForm, StudyRunRow } from "@/screens/strategy-builder-studies";
+import { ObjectiveField } from "@/screens/strategy-builder-studies";
+import { RequestError, StudyForm, StudyRunRow } from "@/screens/strategy-builder-study-form";
 
 const TABS: Array<{ id: ScanKind; label: string }> = [
   { id: "universe", label: "Universe scan" },

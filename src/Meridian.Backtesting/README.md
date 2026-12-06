@@ -306,8 +306,8 @@ definition model) to the workstation:
   seeded bootstrap interval for the average trade return, with a plain verdict and a warning
   under 30 closed trades) and, when `regimeSeries` names a series, closed trades split by whether that series was above zero on
   the day each was entered.
-- `StrategyBuilderResearchService` runs studies made of repeated backtests of one definition,
-  each with the same baseline, trade ledger and data checks as a single run:
+- `StrategyBuilderResearchService` runs studies made of builder backtests, each with the same
+  baseline, trade ledger and data checks as a single run:
   - **Sweep** (`/sweep`): every combination of values for the definition's named parameters
     (at most 200), ranked by an objective. The default objective is the rule contribution, the
     net result less the rules-off baseline. The response also carries two pieces of evidence
@@ -335,6 +335,39 @@ definition model) to the workstation:
     cold, so short periods understate how often rules trade.
   - **Cost sensitivity** (`/cost-sensitivity`): the same run at several slippage levels, with
     the interpolated level at which the rule contribution reaches zero.
+  - **Periods** (`/periods`): one run split by calendar month, quarter or year
+    (`PortfolioStudyStatistics.SplitByPeriod`). Each period reports its change in value, the
+    rules-off baseline's change, the difference (what the rules added), its return, the largest
+    fall inside it and the trades that closed in it. The periods add up to the run's result.
+    `concentration` names the best and worst period, the result without the best one and the
+    best one's share of what the gaining periods made; a result that is at or below zero
+    without its best period adds a warning. Periods are judged on rule contribution, or on net
+    result when the definition has no trade rules or its rules-off run did not complete. A
+    period counts as partial when no instrument had bars for more than a week of it at either
+    end (four days for a month). The run's own warnings are repeated. The best period is picked in hindsight, so removing it shows
+    dependence, not an expectation.
+  - **Combination** (`/combination`): two to eight sleeves, each a builder backtest request
+    whose starting cash is the capital given to it, over one shared window. Each sleeve runs on
+    its own; the combined value on a day is the sum of the sleeves' values. No cash moves
+    between sleeves, nothing is rebalanced back to the starting split and no orders are netted.
+    The response gives each sleeve's share of capital, of net result (only when the combination
+    gained and no sleeve lost) and of risk (the
+    covariance of its daily contribution with the combined return over the combined variance;
+    the shares add to one), the correlation of every pair's weekday returns, the combined
+    volatility against the sleeves' own, each weighted by the share of the combined value it made
+    up day to day (`diversificationRatio`),
+    and the combined drawdown against the sum of the sleeves' own (`drawdownOverlap`). Symbols
+    more than one sleeve names are listed with the shares one sleeve bought while another sold
+    on the same day. Each sleeve's orders are held to the participation cap on its own, so
+    sleeves trading one instrument can together exceed it; the response warns when instruments
+    are shared. If any sleeve cannot run, nothing is combined. Each
+    sleeve's own warnings are repeated under its label. The study describes the past of
+    sleeves that never shared cash; it is not an allocation instruction, proposes no orders and
+    grants no authority to trade.
+- A builder backtest response lists `dataSources`: per instrument, how many replayed bars came
+  from each stored source (from the engine's `BacktestInputCoverage.SourceMix`). An instrument
+  whose bars came from more than one source adds a warning, because providers can disagree on a
+  day's prices and a signal near a change of source may reflect the change, not the market.
 - `StrategyBuilderScanService` tries one definition on many instruments, each evaluation going
   through the same backtest path as a single run (at most 300 candidates):
   - **Universe scan** (`/scan/universe`): backtests the definition on each candidate and ranks
@@ -363,7 +396,7 @@ definition model) to the workstation:
   Cash events in the request feed those fields the same way. `useStoredDividends: false` turns
   the lookup off.
 
-The routes are `/api/workstation/strategy/builder/{catalog,examples,validate,definitions,run-backtest,sweep,walk-forward,cost-sensitivity,scan/*,saved-scans,dividends}`.
+The routes are `/api/workstation/strategy/builder/{catalog,examples,validate,definitions,run-backtest,sweep,walk-forward,cost-sensitivity,periods,combination,scan/*,saved-scans,dividends}`.
 Reads need `ViewStrategies` or `ManageStrategies`; saving, deleting, importing dividends and
 running backtests or studies need `ManageStrategies`. A builder backtest is research: it records no run and grants no authority to
 trade.
@@ -502,6 +535,12 @@ analysis, not a new supported host sweep-launch workflow or promotion authorizat
   The replay engine acts on that result: an order the fill model cancels, and an immediate order
   whose generated fills the account rejected, is removed from the pending set and cannot fill on a
   later event. This applies to every fill model, including the order-book model.
+- Order rules shared by the fill models have one owner each under `FillModels/`.
+  `BarOrderPricing` decides whether an order triggers on a bar and its price before slippage or
+  impact (midpoint, conservative limit and stop rules) for both bar models. `OrderFillRules` holds
+  what a triggered stop executes as and tick rounding. `BarTimeInForce` holds the time-in-force
+  outcomes for all three models. Each model keeps what is its own: slippage (spread-aware on the
+  bar-midpoint model, flat on market impact), impact slicing, volume caps and book-depth walking.
 - `MeridianNativeBacktestStudioEngine` stamps native engine output through
   `CanonicalBacktestResultNormalizer.FromNative`, matching the metadata contract used by
   QuantConnect Lean imports.

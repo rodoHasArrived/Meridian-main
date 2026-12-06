@@ -4,6 +4,8 @@ import type {
   StrategyBuilderBacktestRequest,
   StrategyBuilderBacktestResponse,
   StrategyBuilderCatalog,
+  StrategyBuilderCombinationRequest,
+  StrategyBuilderCombinationResponse,
   StrategyBuilderCostSensitivityRequest,
   StrategyBuilderCostSensitivityResponse,
   StrategyBuilderDefinitionSummary,
@@ -14,6 +16,8 @@ import type {
   StrategyBuilderExample,
   StrategyBuilderPairStatisticsRequest,
   StrategyBuilderPairStatisticsResponse,
+  StrategyBuilderPeriodRequest,
+  StrategyBuilderPeriodResponse,
   StrategyBuilderSaveRequest,
   StrategyBuilderSaveResponse,
   StrategyBuilderSaveScanRequest,
@@ -175,6 +179,22 @@ export function runStrategyBuilderSavedScan(scanId: string, asOf?: string, optio
 
 export async function deleteStrategyBuilderSavedScan(scanId: string, options: ApiRequestOptions = {}) {
   await deleteJson<null>(strategyBuilderSavedScanEndpoint(scanId), options);
+}
+
+/** Splits one backtest's result by calendar period. */
+export function runStrategyBuilderPeriods(
+  request: StrategyBuilderPeriodRequest,
+  options: ApiRequestOptions = {}
+): Promise<StrategyBuilderPeriodResponse> {
+  return postRun<StrategyBuilderPeriodResponse>(STRATEGY_BUILDER_API_ENDPOINTS.periods, request, options);
+}
+
+/** Runs several definitions on their own capital and adds them day by day. */
+export function runStrategyBuilderCombination(
+  request: StrategyBuilderCombinationRequest,
+  options: ApiRequestOptions = {}
+): Promise<StrategyBuilderCombinationResponse> {
+  return postRun<StrategyBuilderCombinationResponse>(STRATEGY_BUILDER_API_ENDPOINTS.combination, request, options);
 }
 
 export function getStrategyBuilderDividends(options: ApiRequestOptions = {}) {
