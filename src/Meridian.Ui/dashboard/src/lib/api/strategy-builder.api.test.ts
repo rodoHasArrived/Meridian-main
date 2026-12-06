@@ -4,10 +4,13 @@ import {
   STRATEGY_BUILDER_API_ENDPOINTS,
   strategyBuilderDefinitionEndpoint,
   strategyBuilderDividendsEndpoint,
+  strategyBuilderEvidenceEndpoint,
+  strategyBuilderResearchEndpoint,
   strategyBuilderSavedScanEndpoint,
   strategyBuilderSavedScanRunEndpoint,
-  strategyBuilderScanSymbolsEndpoint
-} from "@/lib/workstation-endpoints.strategy-builder";
+  strategyBuilderScanSymbolsEndpoint,
+  strategyBuilderThesisEndpoint
+} from "@/lib/workstation-endpoints";
 import type { StrategyDefinition } from "@/types";
 import {
   deleteStrategyBuilderDefinition,
@@ -15,6 +18,8 @@ import {
   deleteStrategyBuilderSavedScan,
   getStrategyBuilderDividendHistory,
   getStrategyBuilderDividends,
+  getStrategyBuilderEvidence,
+  getStrategyBuilderResearch,
   getStrategyBuilderSavedScans,
   getStrategyBuilderScanSymbols,
   importStrategyBuilderDividends,
@@ -25,6 +30,9 @@ import {
   saveStrategyBuilderScan,
   readStrategyBuilderBacktestRefusal,
   readStrategyBuilderDividendImportRefusal,
+  readStrategyBuilderEvidenceRefusal,
+  recordStrategyBuilderEvidence,
+  reproduceStrategyBuilderEvidence,
   readStrategyBuilderSaveConflict,
   runStrategyBuilderBacktest,
   runStrategyBuilderCombination,
@@ -33,6 +41,7 @@ import {
   runStrategyBuilderSweep,
   runStrategyBuilderWalkForward,
   saveStrategyBuilderDefinition,
+  saveStrategyBuilderThesis,
   validateStrategyBuilderDefinition
 } from "./strategy-builder.api";
 
@@ -408,5 +417,80 @@ describe("saved scans", () => {
     await expect(deleteStrategyBuilderSavedScan("ab12")).resolves.toBeUndefined();
     expect(call(deleteMock)[0]).toBe("/api/workstation/strategy/builder/saved-scans/ab12");
     expect(call(deleteMock)[1].method).toBe("DELETE");
+  });
+});
+
+describe("retained research", () => {
+  const research = "/api/workstation/strategy/builder/definitions/pair/research";
+  const thesis = { rationale: "Yields converge.", expectedEdge: "The gap.", falsificationCriterion: "Rules add nothing after costs." };
+  const record = { kind: "Backtest" as const, expectedRevision: "rev-1", backtest: { from: "2024-01-02", to: "2024-12-31" } };
+
+  function sent(fetchMock: ReturnType<typeof respond>) {
+    const [path, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    return { path, method: init.method ?? "GET", body: init.body === undefined ? undefined : JSON.parse(String(init.body)) as unknown };
+  }
+
+  it("builds the research routes from the generated templates", () => {
+    expect(strategyBuilderResearchEndpoint("pair")).toBe(research);
+    expect(strategyBuilderResearchEndpoint("pair", 365)).toBe(`${research}?maxEvidenceAgeDays=365`);
+    expect(strategyBuilderThesisEndpoint("pair")).toBe(`${research}/thesis`);
+    expect(strategyBuilderEvidenceEndpoint("pair")).toBe(`${research}/evidence`);
+    expect(strategyBuilderEvidenceEndpoint("pair", "ev 1")).toBe(`${research}/evidence/ev%201`);
+    expect(strategyBuilderEvidenceEndpoint("pair", "ev-1", "reproduce")).toBe(`${research}/evidence/ev-1/reproduce`);
+    expect(() => strategyBuilderResearchEndpoint(" ")).toThrow(/definitionId is required/);
+  });
+
+  it("reads the research file and one record", async () => {
+    const file = { definitionId: "pair", currentRevision: "rev-1", thesisHistory: [], evidence: [], unreadableRecords: 0 };
+    let fetchMock = respond(200, file);
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(getStrategyBuilderResearch("pair", 30)).resolves.toEqual(file);
+    expect(fetchMock.mock.calls[0]?.[0 as never]).toBe(`${research}?maxEvidenceAgeDays=30`);
+
+    fetchMock = respond(200, { evidenceId: "ev-1" });
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(getStrategyBuilderEvidence("pair", "ev-1")).resolves.toEqual({ evidenceId: "ev-1" });
+    expect(fetchMock.mock.calls[0]?.[0 as never]).toBe(`${research}/evidence/ev-1`);
+  });
+
+  it("puts the thesis, posts the record request and posts a re-run with no body", async () => {
+    let fetchMock = respond(200, { status: "Recorded", thesis: { sequence: 1 } });
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(saveStrategyBuilderThesis("pair", thesis)).resolves.toMatchObject({ status: "Recorded" });
+    expect(sent(fetchMock)).toEqual({ path: `${research}/thesis`, method: "PUT", body: thesis });
+
+    fetchMock = respond(200, { status: "Recorded", evidence: { evidenceId: "ev-1" } });
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(recordStrategyBuilderEvidence("pair", record)).resolves.toMatchObject({ evidence: { evidenceId: "ev-1" } });
+    expect(sent(fetchMock)).toEqual({ path: `${research}/evidence`, method: "POST", body: record });
+
+    fetchMock = respond(200, { status: "Recorded", check: { outcome: "Reproduced" } });
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(reproduceStrategyBuilderEvidence("pair", "ev-1")).resolves.toMatchObject({ check: { outcome: "Reproduced" } });
+    expect(sent(fetchMock)).toEqual({ path: `${research}/evidence/ev-1/reproduce`, method: "POST", body: undefined });
+  });
+
+  it("returns, rather than throws, a write the service declined, and rejects other failures", async () => {
+    vi.stubGlobal("fetch", respond(409, { status: "RevisionConflict", error: "The saved definition changed.", currentRevision: "rev-2" }));
+    await expect(recordStrategyBuilderEvidence("pair", record)).resolves.toEqual({
+      status: "RevisionConflict", error: "The saved definition changed.", currentRevision: "rev-2"
+    });
+    vi.stubGlobal("fetch", respond(400, { status: "Refused", error: "Say what result would mean the idea is wrong." }));
+    await expect(saveStrategyBuilderThesis("pair", thesis)).resolves.toMatchObject({ status: "Refused", currentRevision: null });
+    vi.stubGlobal("fetch", respond(404, { status: "NotFound", error: "The evidence was not found." }));
+    await expect(reproduceStrategyBuilderEvidence("pair", "ev-9")).resolves.toMatchObject({ status: "NotFound" });
+
+    vi.stubGlobal("fetch", respond(403, { error: "Forbidden" }));
+    await expect(recordStrategyBuilderEvidence("pair", record)).rejects.toMatchObject({ status: 403 });
+    vi.stubGlobal("fetch", respond(400, { error: "The request body is not valid." }));
+    await expect(recordStrategyBuilderEvidence("pair", record)).rejects.toMatchObject({ status: 400 });
+  });
+
+  it("reads only a declined research write as a refusal", () => {
+    const refused = new ApiError({ path: "/x", status: 409, responseBody: JSON.stringify({ status: "LimitReached", error: "Full." }) });
+    expect(readStrategyBuilderEvidenceRefusal(refused)).toEqual({ status: "LimitReached", error: "Full.", currentRevision: null });
+    expect(readStrategyBuilderEvidenceRefusal(new ApiError({ path: "/x", status: 409, responseBody: JSON.stringify({ status: "Recorded" }) }))).toBeNull();
+    expect(readStrategyBuilderEvidenceRefusal(new ApiError({ path: "/x", status: 500, responseBody: JSON.stringify({ status: "Refused" }) }))).toBeNull();
+    expect(readStrategyBuilderEvidenceRefusal(new Error("offline"))).toBeNull();
   });
 });

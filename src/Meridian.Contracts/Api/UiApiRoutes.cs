@@ -1184,6 +1184,11 @@ public static class UiApiRoutes
     public const string WorkstationStrategyBuilderSavedScanRun = "/api/workstation/strategy/builder/saved-scans/{scanId}/run";
     public const string WorkstationStrategyBuilderDividends = "/api/workstation/strategy/builder/dividends";
     public const string WorkstationStrategyBuilderDividendsBySymbol = "/api/workstation/strategy/builder/dividends/{symbol}";
+    public const string WorkstationStrategyBuilderResearch = "/api/workstation/strategy/builder/definitions/{definitionId}/research";
+    public const string WorkstationStrategyBuilderThesis = "/api/workstation/strategy/builder/definitions/{definitionId}/research/thesis";
+    public const string WorkstationStrategyBuilderEvidence = "/api/workstation/strategy/builder/definitions/{definitionId}/research/evidence";
+    public const string WorkstationStrategyBuilderEvidenceById = "/api/workstation/strategy/builder/definitions/{definitionId}/research/evidence/{evidenceId}";
+    public const string WorkstationStrategyBuilderEvidenceReproduce = "/api/workstation/strategy/builder/definitions/{definitionId}/research/evidence/{evidenceId}/reproduce";
 
     // Workstation strategy engine endpoints
     public const string WorkstationStrategyEngineDefinitions = "/api/workstation/strategy/engine/definitions";

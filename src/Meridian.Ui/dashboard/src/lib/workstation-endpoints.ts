@@ -375,6 +375,7 @@ export function securityMasterCorporateActionSourceProposalAcceptEndpoint(propos
 }
 
 export * from "./workstation-endpoints.security-master-review";
+export * from "./workstation-endpoints.strategy-builder";
 export * from "./workstation-endpoints.quality-watch";
 
 export const REFERENCE_DATA_API_ENDPOINTS = {
