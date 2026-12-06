@@ -663,6 +663,27 @@ public sealed class AggregatePortfolioExposureProvider : IAccountScopedPortfolio
             ? BuildBrokerageSnapshot(live, fundAccountId)
             : GetSnapshot();
 
+    private static BrokerageAccountEntitlements? BuildEntitlements(BrokerageAccountSnapshotDto? account, bool isFresh)
+    {
+        if (account is null)
+            return null;
+
+        // Only an explicit paper report downgrades the account; a missing environment is treated as live.
+        var isPaper = account.SourceAttributes is { } attributes &&
+                      attributes.TryGetValue("environment", out var environment) &&
+                      string.Equals(environment?.Trim(), "paper", StringComparison.OrdinalIgnoreCase);
+        return new BrokerageAccountEntitlements(
+            account.AsOf,
+            isFresh,
+            IsLiveAccount: !isPaper,
+            account.MarginRegime,
+            account.ShortingEnabled,
+            account.OptionsApprovedLevel,
+            account.TradingBlocked || account.AccountBlocked,
+            account.Cash,
+            account.SettledCash);
+    }
+
     private PortfolioExposureSnapshot BuildBrokerageSnapshot(LiveBrokeragePortfolioSyncService live, Guid? fundAccountId)
     {
         var status = fundAccountId is { } accountId ? live.GetStatus(accountId) : null;
@@ -714,7 +735,8 @@ public sealed class AggregatePortfolioExposureProvider : IAccountScopedPortfolio
             Currency = broker.Balance.Currency,
             BrokerHeldQuantities = heldQuantities,
             BrokerAvailableCoveredSaleQuantities = availableCoveredSales,
-            BlockingReasons = status.BlockingReasons
+            BlockingReasons = status.BlockingReasons,
+            Entitlements = BuildEntitlements(broker.AccountSnapshot, status.IsFresh)
         };
     }
 }

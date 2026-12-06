@@ -1,0 +1,300 @@
+using FluentAssertions;
+using Meridian.Execution.Sdk;
+using Meridian.Risk;
+using Meridian.Risk.Rules;
+using Xunit;
+
+namespace Meridian.Tests.Risk;
+
+/// <summary>
+/// Short, options, and margin-dependent orders are refused before dispatch unless the broker's
+/// account snapshot shows the account is entitled to them. Unknown permissions refuse on a live
+/// account and only warn on a paper account.
+/// </summary>
+public sealed class AccountEntitlementRuleTests
+{
+    private static readonly DateTimeOffset AsOf = new(2026, 12, 3, 14, 30, 0, TimeSpan.Zero);
+    private static readonly Guid FundAccountId = Guid.NewGuid();
+
+    [Fact]
+    public async Task ShortSale_InCashAccount_IsRejectedCitingTheSnapshotTime()
+    {
+        var rule = Rule(Entitlements(margin: BrokerageMarginRegime.Cash, shorting: true));
+
+        var result = await rule.EvaluateAsync(Sell("TSLA", 10m));
+
+        result.IsApproved.Should().BeFalse();
+        result.Code.Should().Be(AccountEntitlementRule.NotEntitledShortCode);
+        result.RejectReason.Should().Contain("cash account").And.Contain("2026-12-03T14:30:00");
+    }
+
+    [Fact]
+    public async Task ShortSale_WhenBrokerReportsShortingDisabled_IsRejected()
+    {
+        var rule = Rule(Entitlements(shorting: false));
+
+        var result = await rule.EvaluateAsync(Sell("TSLA", 10m));
+
+        result.IsApproved.Should().BeFalse();
+        result.Code.Should().Be(AccountEntitlementRule.NotEntitledShortCode);
+    }
+
+    [Fact]
+    public async Task ShortSale_WithUnreportedShortingOnLiveAccount_IsRejectedAsUnknown()
+    {
+        var rule = Rule(Entitlements(shorting: null, live: true));
+
+        var result = await rule.EvaluateAsync(Sell("TSLA", 10m));
+
+        result.IsApproved.Should().BeFalse();
+        result.Code.Should().Be(AccountEntitlementRule.UnknownCode);
+    }
+
+    [Fact]
+    public async Task ShortSale_WithUnreportedShortingOnPaperAccount_IsApprovedWithWarning()
+    {
+        var rule = Rule(Entitlements(shorting: null, live: false));
+
+        var result = await rule.EvaluateAsync(Sell("TSLA", 10m));
+
+        result.IsApproved.Should().BeTrue();
+        result.Warnings.Should().ContainSingle().Which.Should().StartWith("Paper account:");
+    }
+
+    [Theory]
+    [InlineData(BrokerageMarginRegime.RegulationT)]
+    [InlineData(BrokerageMarginRegime.PortfolioMargin)]
+    public async Task ShortSale_InEntitledMarginAccount_IsApproved(BrokerageMarginRegime regime)
+    {
+        var rule = Rule(Entitlements(margin: regime, shorting: true));
+
+        var result = await rule.EvaluateAsync(Sell("TSLA", 10m));
+
+        result.IsApproved.Should().BeTrue();
+        result.Warnings.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task CoveredSale_IsNotTreatedAsShort()
+    {
+        var rule = Rule(Entitlements(margin: BrokerageMarginRegime.Cash, shorting: false), covered: new() { ["AAPL"] = 50m });
+
+        var result = await rule.EvaluateAsync(Sell("AAPL", 50m));
+
+        result.IsApproved.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task StaleSnapshot_MakesShortEntitlementUnknown()
+    {
+        var rule = Rule(Entitlements(shorting: true, fresh: false, live: true));
+
+        var result = await rule.EvaluateAsync(Sell("TSLA", 10m));
+
+        result.IsApproved.Should().BeFalse();
+        result.Code.Should().Be(AccountEntitlementRule.UnknownCode);
+        result.RejectReason.Should().Contain("stale");
+    }
+
+    [Theory]
+    [InlineData(1, PositionIntent.SellToOpen, true)]
+    [InlineData(1, PositionIntent.BuyToOpen, false)]
+    [InlineData(2, PositionIntent.BuyToOpen, true)]
+    [InlineData(0, PositionIntent.SellToOpen, false)]
+    public async Task OptionOrder_RequiresTheApprovalLevelForItsIntent(int approvedLevel, PositionIntent intent, bool approved)
+    {
+        var rule = Rule(Entitlements(optionsLevel: approvedLevel));
+
+        var result = await rule.EvaluateAsync(Option(intent));
+
+        result.IsApproved.Should().Be(approved);
+        if (!approved)
+            result.Code.Should().Be(AccountEntitlementRule.NotEntitledOptionsCode);
+    }
+
+    [Fact]
+    public async Task OptionOrder_WithUnreportedLevelOnLiveAccount_IsRejectedAsUnknown()
+    {
+        var rule = Rule(Entitlements(optionsLevel: null, live: true));
+
+        var result = await rule.EvaluateAsync(Option(PositionIntent.SellToOpen));
+
+        result.IsApproved.Should().BeFalse();
+        result.Code.Should().Be(AccountEntitlementRule.UnknownCode);
+    }
+
+    [Fact]
+    public async Task MultiLegOptionOrder_NeedsLevelThree()
+    {
+        var rule = Rule(Entitlements(optionsLevel: 2));
+        var order = Option(PositionIntent.BuyToOpen) with
+        {
+            OptionContract = null,
+            Legs =
+            [
+                Leg(OrderSide.Buy, PositionIntent.BuyToOpen),
+                Leg(OrderSide.Sell, PositionIntent.SellToOpen)
+            ]
+        };
+
+        var result = await rule.EvaluateAsync(order);
+
+        result.IsApproved.Should().BeFalse();
+        result.Code.Should().Be(AccountEntitlementRule.NotEntitledOptionsCode);
+        result.RejectReason.Should().Contain("level 3");
+    }
+
+    [Fact]
+    public async Task BuyAboveSettledCash_InCashAccount_IsRejectedAsMargin()
+    {
+        var rule = Rule(Entitlements(margin: BrokerageMarginRegime.Cash, cash: 10_000m, settledCash: 4_000m));
+
+        var result = await rule.EvaluateAsync(Buy("AAPL", 50m, limit: 100m));
+
+        result.IsApproved.Should().BeFalse();
+        result.Code.Should().Be(AccountEntitlementRule.NotEntitledMarginCode);
+    }
+
+    [Fact]
+    public async Task BuyWithinSettledCash_IsApproved()
+    {
+        var rule = Rule(Entitlements(margin: BrokerageMarginRegime.Cash, cash: 10_000m, settledCash: 10_000m));
+
+        var result = await rule.EvaluateAsync(Buy("AAPL", 50m, limit: 100m));
+
+        result.IsApproved.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task BuyAboveCash_InRegTAccount_IsApproved()
+    {
+        var rule = Rule(Entitlements(margin: BrokerageMarginRegime.RegulationT, cash: 1_000m));
+
+        var result = await rule.EvaluateAsync(Buy("AAPL", 50m, limit: 100m));
+
+        result.IsApproved.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task TradingBlocked_RejectsAnEntitlementDependentOrder()
+    {
+        var rule = Rule(Entitlements(shorting: true) with { TradingBlocked = true });
+
+        var result = await rule.EvaluateAsync(Sell("TSLA", 10m));
+
+        result.IsApproved.Should().BeFalse();
+        result.Code.Should().Be(AccountEntitlementRule.TradingBlockedCode);
+    }
+
+    [Fact]
+    public async Task BrokerageSnapshotWithoutEntitlements_RejectsAShort()
+    {
+        var rule = Rule(entitlements: null);
+
+        var result = await rule.EvaluateAsync(Sell("TSLA", 10m));
+
+        result.IsApproved.Should().BeFalse();
+        result.Code.Should().Be(AccountEntitlementRule.UnknownCode);
+    }
+
+    [Fact]
+    public async Task NonBrokerageSnapshot_IsNotChecked()
+    {
+        var rule = new AccountEntitlementRule(new FixedExposureProvider(PortfolioExposureSnapshot.Empty));
+
+        var result = await rule.EvaluateAsync(Sell("TSLA", 10m));
+
+        result.IsApproved.Should().BeTrue();
+    }
+
+    private static AccountEntitlementRule Rule(
+        BrokerageAccountEntitlements? entitlements,
+        Dictionary<string, decimal>? covered = null)
+    {
+        var snapshot = PortfolioExposureSnapshot.Empty with
+        {
+            AsOf = AsOf,
+            IsBrokerageSnapshot = true,
+            FundAccountId = FundAccountId,
+            Cash = entitlements?.Cash,
+            Entitlements = entitlements,
+            BrokerAvailableCoveredSaleQuantities = new Dictionary<string, decimal>(
+                covered ?? new Dictionary<string, decimal>(),
+                StringComparer.OrdinalIgnoreCase)
+        };
+        return new AccountEntitlementRule(new FixedExposureProvider(snapshot));
+    }
+
+    private static BrokerageAccountEntitlements Entitlements(
+        BrokerageMarginRegime margin = BrokerageMarginRegime.RegulationT,
+        bool? shorting = true,
+        int? optionsLevel = 2,
+        bool live = true,
+        bool fresh = true,
+        decimal? cash = 100_000m,
+        decimal? settledCash = null)
+        => new(
+            AsOf: AsOf,
+            IsFresh: fresh,
+            IsLiveAccount: live,
+            MarginRegime: margin,
+            ShortingEnabled: shorting,
+            OptionsApprovedLevel: optionsLevel,
+            TradingBlocked: false,
+            Cash: cash,
+            SettledCash: settledCash);
+
+    private static OrderRequest Sell(string symbol, decimal quantity) => new()
+    {
+        Symbol = symbol,
+        Side = OrderSide.Sell,
+        Type = OrderType.Limit,
+        Quantity = quantity,
+        LimitPrice = 100m,
+        FundAccountId = FundAccountId
+    };
+
+    private static OrderRequest Buy(string symbol, decimal quantity, decimal limit) => new()
+    {
+        Symbol = symbol,
+        Side = OrderSide.Buy,
+        Type = OrderType.Limit,
+        Quantity = quantity,
+        LimitPrice = limit,
+        FundAccountId = FundAccountId
+    };
+
+    private static OrderRequest Option(PositionIntent intent) => new()
+    {
+        Symbol = "AAPL261218C00200000",
+        Side = intent == PositionIntent.BuyToOpen ? OrderSide.Buy : OrderSide.Sell,
+        Type = OrderType.Limit,
+        Quantity = 1m,
+        LimitPrice = 1m,
+        PositionIntent = intent,
+        OptionContract = Contract(),
+        FundAccountId = FundAccountId
+    };
+
+    private static OrderLeg Leg(OrderSide side, PositionIntent intent) => new()
+    {
+        Symbol = "AAPL261218C00200000",
+        Side = side,
+        RatioQuantity = 1m,
+        PositionIntent = intent,
+        OptionContract = Contract()
+    };
+
+    private static OptionContractIdentity Contract() => new()
+    {
+        UnderlyingSymbol = "AAPL",
+        ExpirationDate = new DateOnly(2026, 12, 18),
+        StrikePrice = 200m,
+        Right = "C"
+    };
+
+    private sealed class FixedExposureProvider(PortfolioExposureSnapshot snapshot) : IPortfolioExposureProvider
+    {
+        public PortfolioExposureSnapshot GetSnapshot() => snapshot;
+    }
+}

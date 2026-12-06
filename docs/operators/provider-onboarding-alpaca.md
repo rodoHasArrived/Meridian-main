@@ -210,6 +210,14 @@ Read this block with the following in mind:
 - **The limits are starting values.** `MaxOrderNotional`, `MaxPositionSize` and `MaxOpenOrders`
   are pre-trade checks; zero means unlimited. Keep them small until a strategy has completed a
   supervised session.
+- **Account entitlements are checked before every order.** The `AccountEntitlement` risk rule
+  refuses a short sale, an option order, or a buy larger than settled cash unless the latest
+  synchronized account snapshot shows the account may place it: a margin regime (Reg T or
+  portfolio margin) and `shorting_enabled` for shorts, the options approval level for options
+  (1 for any option, 2 to buy to open, 3 for multi-leg), and a margin regime for buys above
+  settled cash. A cash account is never entitled to short or borrow. When the broker did not
+  report a permission, or the snapshot is stale, the order is refused on a live account and only
+  warned on a paper account. Every refusal cites the snapshot time; run brokerage sync to refresh it.
 - **Validation artifacts are still required.** With the default
   `ValidationGates:RequireValidationArtifactsForOrderPlacement=true`, orders are refused until
   `artifacts/provider-validation/_automation/current/wave1-validation-summary.json` and

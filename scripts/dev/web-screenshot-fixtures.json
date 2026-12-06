@@ -3111,10 +3111,14 @@
     "/api/portfolio/household": {
       "providerId": "alpaca",
       "asOf": "2026-05-07T12:00:00Z",
-      "totalCash": 87500,
-      "totalEquity": 312400,
-      "totalBuyingPower": 87500,
-      "currency": "USD",
+      "currencyTotals": [
+        {
+          "currency": "USD",
+          "cash": 87500,
+          "equity": 312400,
+          "accountCount": 3
+        }
+      ],
       "warnings": [],
       "accounts": [
         {

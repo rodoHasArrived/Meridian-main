@@ -484,7 +484,7 @@ public static class WorkstationServiceCollectionExtensions
             EvidenceVaultAccountingProductionCertificationEvidenceAuthority>();
         services.TryAddSingleton<AccountingProductionCertificationCommandService>();
         services.TryAddSingleton<AccountingProductionReadinessService>();
-        services.TryAddSingleton(ResolvePlaidOptions);
+        services.TryAddSingleton(WorkstationPlaidOptionsResolver.Resolve);
         services.TryAddSingleton<IPlaidConnectionRepository>(sp =>
             new FilePlaidConnectionRepository(ResolveWorkstationDataDirectory(sp), sp.GetRequiredService<IAtomicFileWriter>()));
         services.TryAddSingleton<IPlaidClient>(sp =>
@@ -728,6 +728,8 @@ public static class WorkstationServiceCollectionExtensions
 
             var exposureProvider = sp.GetRequiredService<Meridian.Risk.IPortfolioExposureProvider>();
             rules.Add(new Meridian.Risk.Rules.BrokeragePortfolioStateRule(exposureProvider));
+            // Account entitlements (short, options, margin) come from the same broker snapshot.
+            rules.Add(new Meridian.Risk.Rules.AccountEntitlementRule(exposureProvider));
             // Fat-finger runs ahead of the portfolio-aware rules (Priority -10) so a mistyped
             // order is attributed to the mistake rather than to whichever exposure ceiling its
             // inflated size happened to breach.
@@ -1677,57 +1679,6 @@ public static class WorkstationServiceCollectionExtensions
         services.AddBondWorkflowServices();
         return services;
     }
-
-    private static PlaidOptions ResolvePlaidOptions(IServiceProvider sp)
-    {
-        var configuration = sp.GetService<IConfiguration>();
-        var hostConfiguration = sp.GetService<CompositionConfiguration>() ?? new CompositionConfiguration();
-        string? ReadSection(string name) => hostConfiguration.UsesEnvironment
-            ? configuration?["Plaid:" + name]
-            : hostConfiguration["Plaid:" + name];
-        var environment = ParsePlaidEnvironment(
-            ReadSection("Environment") ??
-            hostConfiguration["PLAID_ENV"] ??
-            hostConfiguration["PLAID_ENVIRONMENT"]);
-        var products = ParsePlaidProducts(ReadSection("DefaultProducts"));
-        return new PlaidOptions(
-            Environment: environment,
-            ClientId: ReadSection("ClientId") ?? hostConfiguration["PLAID_CLIENT_ID"],
-            Secret: ReadSection("Secret") ?? hostConfiguration["PLAID_SECRET"],
-            WebhookBaseUrl: ReadSection("WebhookBaseUrl") ?? hostConfiguration["PLAID_WEBHOOK_BASE_URL"],
-            EnableTransfers: ParseBoolean(ReadSection("EnableTransfers")) || ParseBoolean(hostConfiguration["PLAID_ENABLE_TRANSFERS"]),
-            EnableInvestments: !ParseBoolean(ReadSection("DisableInvestments")) && !ParseBoolean(hostConfiguration["PLAID_DISABLE_INVESTMENTS"]),
-            DefaultProducts: products.Length == 0 ? PlaidOptions.Default.DefaultProducts : products,
-            EnableLiveTransfers: ParseBoolean(ReadSection("EnableLiveTransfers")) || ParseBoolean(hostConfiguration["PLAID_ENABLE_LIVE_TRANSFERS"]));
-    }
-
-    private static PlaidEnvironmentDto ParsePlaidEnvironment(string? value)
-        => value?.Trim().ToLowerInvariant() switch
-        {
-            "production" => PlaidEnvironmentDto.Production,
-            "development" => PlaidEnvironmentDto.Development,
-            _ => PlaidEnvironmentDto.Sandbox
-        };
-
-    private static PlaidProductDto[] ParsePlaidProducts(string? value)
-    {
-        if (string.IsNullOrWhiteSpace(value))
-        {
-            return [];
-        }
-
-        return value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Select(static item => Enum.TryParse<PlaidProductDto>(item, ignoreCase: true, out var parsed)
-                ? parsed
-                : (PlaidProductDto?)null)
-            .Where(static item => item.HasValue)
-            .Select(static item => item!.Value)
-            .Distinct()
-            .ToArray();
-    }
-
-    private static bool ParseBoolean(string? value)
-        => bool.TryParse(value, out var parsed) && parsed;
 
     public static IServiceCollection AddLeanAutoExportHostedService(this IServiceCollection services)
     {

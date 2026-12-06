@@ -131,7 +131,7 @@ public sealed record StatementAccountSnapshotPreviewDto(
     bool TradingBlocked = default,
     bool TransfersBlocked = default,
     bool AccountBlocked = default,
-    bool ShortingEnabled = default,
+    bool? ShortingEnabled = null,
     int? OptionsApprovedLevel = null,
     int? OptionsTradingLevel = null,
     IReadOnlyList<string> Restrictions = default!);

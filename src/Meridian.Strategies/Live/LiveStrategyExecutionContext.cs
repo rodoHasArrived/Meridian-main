@@ -185,18 +185,36 @@ public sealed class LiveStrategyExecutionContext : IBacktestContext, IExecutionC
                 ShortMarketValue: shortMarketValue,
                 Equity: _portfolio.PortfolioValue,
                 Positions: positions,
-                // The order gateway publishes no short-selling or margin capability, so infer
-                // what the state proves: margin-aware portfolios report buying power above cash,
-                // and an account holding a short evidently permits short selling. Otherwise stay
-                // conservative and report the capability as unavailable.
-                Rules: new FinancialAccountRules(
-                    AllowMargin: _portfolio.BuyingPower > cash,
-                    AllowShortSelling: holdsShort));
+                // Permissions come from the broker's account snapshot when one is supplied. Buying
+                // power above cash is not evidence of a margin account (it can include unsettled
+                // proceeds), so without a snapshot margin is reported unavailable. Holding a short is
+                // the only state that proves the broker permits short selling.
+                Rules: ResolveFallbackRules(holdsShort));
             return new Dictionary<string, FinancialAccountSnapshot>(StringComparer.OrdinalIgnoreCase)
             {
                 [_defaultAccountId] = snapshot
             };
         }
+    }
+
+    /// <summary>
+    /// Supplies the broker's latest account snapshot for the shared-portfolio view. When it returns a
+    /// snapshot, margin and short-sale permissions come from its margin regime and short flag; an
+    /// unreported value is treated as not permitted.
+    /// </summary>
+    internal Func<Meridian.Execution.Sdk.BrokerageAccountSnapshotDto?>? AccountSnapshotAccessor { get; init; }
+
+    private FinancialAccountRules ResolveFallbackRules(bool holdsShort)
+    {
+        if (AccountSnapshotAccessor?.Invoke() is { } account)
+        {
+            var marginAccount = account.MarginRegime is Meridian.Execution.Sdk.BrokerageMarginRegime.RegulationT or Meridian.Execution.Sdk.BrokerageMarginRegime.PortfolioMargin;
+            return new FinancialAccountRules(
+                AllowMargin: marginAccount,
+                AllowShortSelling: marginAccount && account.ShortingEnabled == true);
+        }
+
+        return new FinancialAccountRules(AllowMargin: false, AllowShortSelling: holdsShort);
     }
 
     /// <inheritdoc/>
@@ -399,8 +417,8 @@ public sealed class LiveStrategyExecutionContext : IBacktestContext, IExecutionC
             account.AccountingLongMarketValue ?? throw new InvalidOperationException("Native long carrying market value is unavailable."),
             account.AccountingShortMarketValue ?? throw new InvalidOperationException("Native short carrying market value is unavailable."),
             RequireEquity(account), ToStrategyPositions(account.Positions),
-            new FinancialAccountRules(AllowMargin: account.MarginType != Meridian.Execution.Margin.MarginAccountType.Cash
-                    || account.BuyingPower > account.Cash,
+            // The native account reports its margin type; buying power above cash is not margin evidence.
+            new FinancialAccountRules(AllowMargin: account.MarginType != Meridian.Execution.Margin.MarginAccountType.Cash,
                 AllowShortSelling: account.Positions.Any(static position => position.ExactQuantity < 0m)))
         { FunctionalCurrency = account.FunctionalCurrency };
         return new Dictionary<string, FinancialAccountSnapshot>(StringComparer.OrdinalIgnoreCase) { [account.AccountId] = snapshot };

@@ -92,7 +92,8 @@ export interface StatementAccountSnapshotPreview {
   tradingBlocked: boolean;
   transfersBlocked: boolean;
   accountBlocked: boolean;
-  shortingEnabled: boolean;
+  /** Null when the statement did not report short permission. */
+  shortingEnabled: boolean | null;
   optionsApprovedLevel: number | null;
   optionsTradingLevel: number | null;
   restrictions: string[];
