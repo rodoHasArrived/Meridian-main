@@ -61,23 +61,28 @@ def scan(binary: str, commit: str, report: Path) -> int:
     # This also scans tag pushes whose webhook contains an empty commits array. Gitleaks exits 1
     # when git writes to stderr (for example a Git too old for --diff-merges=remerge), so an
     # unsupported option fails the scan instead of producing a partial pass.
-    runs = []
+    # Both passes always run, so a failing night's evidence lists every pass's findings.
+    runs, failure, schema = [], 0, None
     for name, log_opts in PASSES:
         part = report.with_name(f'{report.stem}.{name}{report.suffix}')
         code = _scan_pass(binary, commit, log_opts, part)
         if code:
-            # Keep the failing pass's (redacted) report as the uploaded evidence.
-            if part.exists():
-                part.replace(report)
-            return code
-        evidence = _load_evidence(part)
-        for run in evidence['runs']:
+            failure = failure or code
+            evidence = json.loads(part.read_text(encoding='utf-8')) if part.exists() else {'runs': []}
+        else:
+            evidence = _load_evidence(part)
+        schema = schema or evidence.get('$schema')
+        for run in evidence.get('runs', []):
             run.setdefault('properties', {})['meridianScanPass'] = name
             run['properties']['meridianLogOpts'] = f'{log_opts} {commit}'
-        runs.extend(evidence['runs'])
-        part.unlink()
-    report.write_text(json.dumps({'version': '2.1.0', '$schema': evidence.get('$schema'), 'runs': runs},
-                                 indent=1), encoding='utf-8')
+            run['properties']['meridianExitCode'] = code
+        runs.extend(evidence.get('runs', []))
+        part.unlink(missing_ok=True)
+    if runs:
+        report.write_text(json.dumps({'version': '2.1.0', '$schema': schema, 'runs': runs}, indent=1),
+                          encoding='utf-8')
+    if failure:
+        return failure
     if summary := os.environ.get('GITHUB_STEP_SUMMARY'):
         with open(summary, 'a', encoding='utf-8') as output:
             output.write(f'### Secret Scan\n\nScanned commit `{commit}` and its complete reachable history, '

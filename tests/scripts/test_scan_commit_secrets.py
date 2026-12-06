@@ -50,17 +50,31 @@ class CommitSecretScanTests(unittest.TestCase):
                          [name for name, _ in SCANNER.PASSES])
         self.assertEqual(list(Path(self.temp.name).iterdir()), [self.report], 'per-pass reports are folded into one file')
 
-    def test_a_failing_first_pass_stops_and_keeps_its_report_as_evidence(self):
+    def test_a_failing_pass_still_runs_every_pass_and_keeps_all_evidence(self):
         calls = []
 
         def execute(command, **kwargs):
             calls.append(command)
-            Path(next(arg for arg in command if arg.startswith('--report-path=')).split('=', 1)[1]).write_text(self.sarif([{'ruleId': 'x'}]))
-            return types.SimpleNamespace(returncode=2)
+            first = '--min-parents=3' not in ' '.join(command)
+            Path(next(arg for arg in command if arg.startswith('--report-path=')).split('=', 1)[1]).write_text(
+                self.sarif([{'ruleId': 'x'}] if first else []))
+            return types.SimpleNamespace(returncode=2 if first else 0)
         with patch.object(SCANNER.subprocess, 'check_output', side_effect=self.git_output), patch.object(SCANNER.subprocess, 'run', side_effect=execute):
             self.assertEqual(SCANNER.scan('gitleaks', self.sha, self.report), 2)
-        self.assertEqual(len(calls), 1)
-        self.assertEqual(json.loads(self.report.read_text())['runs'][0]['results'], [{'ruleId': 'x'}])
+        self.assertEqual(len(calls), 2)
+        runs = json.loads(self.report.read_text())['runs']
+        self.assertEqual([(run['properties']['meridianExitCode'], run['results']) for run in runs],
+                         [(2, [{'ruleId': 'x'}]), (0, [])])
+        self.assertEqual(list(Path(self.temp.name).iterdir()), [self.report])
+
+    def test_scanner_error_in_the_second_pass_fails_even_after_a_clean_first_pass(self):
+        def execute(command, **kwargs):
+            if '--min-parents=3' not in ' '.join(command):
+                Path(next(arg for arg in command if arg.startswith('--report-path=')).split('=', 1)[1]).write_text(self.sarif())
+                return types.SimpleNamespace(returncode=0)
+            return types.SimpleNamespace(returncode=1)
+        with patch.object(SCANNER.subprocess, 'check_output', side_effect=self.git_output), patch.object(SCANNER.subprocess, 'run', side_effect=execute):
+            self.assertEqual(SCANNER.scan('gitleaks', self.sha, self.report), 1)
 
     def test_octopus_pass_findings_or_missing_evidence_cannot_pass(self):
         for second in ('findings', 'missing'):

@@ -766,7 +766,9 @@ d3e32339, Gitleaks 8.25.1, the repository's `.gitleaks.toml`:
 | `--full-history --min-parents=3 -m` (4 octopus merges) | 8 s | 63 MB | 0 |
 
 **Change.** `scan-commit-secrets.py` runs two passes and folds their SARIF runs into the one
-`commit-secrets.sarif` file, each run tagged with its pass name and log options:
+`commit-secrets.sarif` file, each run tagged with its pass name, log options and exit code. Both
+passes always run, so a failing night's evidence lists every pass's findings, and the scan fails
+with the first nonzero Gitleaks exit code:
 
 1. `--full-history --diff-merges=remerge <sha>`: every ordinary commit's own patch, plus, for each
    two-parent merge, the difference between Git's automatic re-merge of its parents and the
