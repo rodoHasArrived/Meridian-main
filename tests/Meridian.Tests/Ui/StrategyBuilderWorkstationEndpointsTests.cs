@@ -760,6 +760,280 @@ public sealed class StrategyBuilderWorkstationEndpointsTests : IDisposable
         daily.Series["z"][daily.Dates.ToList().IndexOf(entry.Date)].Should().Be(entry.Series["z"]);
     }
 
+    [Fact]
+    public async Task RunBacktest_ReportsSignificanceAndRegimes()
+    {
+        var backtest = await PairRequestAsync(days: 300, 50, 120, 190, 260); // crosses into 2017
+        await using var app = await CreateAppAsync(UserPermission.ManageStrategies);
+        var client = app.GetTestClient();
+
+        var result = await RunAsync(client, backtest with { RegimeSeries = "z" });
+        var refused = await client.PostAsJsonAsync($"{Base}/run-backtest", backtest with { RegimeSeries = "nope" }, Json);
+
+        var closed = result.Trades!.Where(trade => trade.Status == ComposedTradeStatus.Closed).ToArray();
+        closed.Should().NotBeEmpty();
+        result.TradeSignificance!.ClosedTrades.Should().Be(closed.Length);
+        result.TradeSignificance.Verdict.Should().StartWith($"Only {closed.Length} closed trades");
+        result.Warnings.Should().Contain(result.TradeSignificance.Verdict);
+
+        result.Regimes!.Select(regime => regime.Label).Should().Equal(
+            "z above zero at entry", "z at or below zero at entry", "z missing at entry");
+        result.Regimes.Sum(regime => regime.ClosedTrades).Should().Be(closed.Length);
+        result.Regimes[2].ClosedTrades.Should().Be(0, "a rule cannot enter while its z-score is missing");
+        result.Regimes[0].ClosedTrades.Should().Be(
+            closed.Length, "every dislocation here is a fall in A's price, which lifts its yield and so the spread's z-score");
+
+        refused.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await refused.Content.ReadFromJsonAsync<StrategyBuilderBacktestResponse>(Json))!.Error.Should().Contain("'nope' is not a series");
+    }
+
+    // ------------------------------------------------------------------ //
+    //  Scans                                                               //
+    // ------------------------------------------------------------------ //
+
+    /// <summary>
+    /// Four instruments: QUIET-A and QUIET-B sit still, WILD dislocates once mid-window and
+    /// again on the last day, and ANCHOR is flat.
+    /// </summary>
+    private async Task<List<DateOnly>> ImportScanUniverseAsync()
+    {
+        var sessions = Weekdays(new DateOnly(2016, 1, 4), 70);
+        await ImportAsync("WILD", sessions, i => i is 50 or 69 ? 21.00m : 25m + 1.2m * (decimal)Math.Sin(i * 1.3));
+        await ImportAsync("ANCHOR", sessions, _ => 23m);
+        await ImportAsync("QUIET-A", sessions, i => 25m + 0.01m * (i % 2));
+        await ImportAsync("QUIET-B", sessions, _ => 24m);
+        return sessions;
+    }
+
+    [Fact]
+    public async Task UniverseScan_BacktestsEachCandidateAndRanksThem()
+    {
+        var sessions = await ImportScanUniverseAsync();
+        await using var app = await CreateAppAsync(UserPermission.ManageStrategies);
+        var request = new StrategyBuilderUniverseScanRequest(
+            new StrategyBuilderBacktestRequest(StrategyDefinitionExamples.PreferredPairRotation(), sessions[0], sessions[^1], InitialCash: 25_000m),
+            new StrategyBuilderScanUniverse(
+            [
+                new(new Dictionary<string, string> { ["A"] = "quiet-a", ["B"] = "QUIET-B" }),
+                new(new Dictionary<string, string> { ["A"] = "WILD", ["B"] = "ANCHOR" }, "Dislocating pair"),
+                new(new Dictionary<string, string> { ["A"] = "WILD", ["B"] = "NODATA" })
+            ]),
+            StrategyBuilderObjective.ClosedTradePnl);
+
+        var response = await app.GetTestClient().PostAsJsonAsync($"{Base}/scan/universe", request, Json);
+        var result = (await response.Content.ReadFromJsonAsync<StrategyBuilderUniverseScanResponse>(Json))!;
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        result.Rows!.Select(row => row.Label).Should().BeEquivalentTo(["QUIET-A / QUIET-B", "Dislocating pair", "WILD / NODATA"]);
+        result.Rows[^1].Label.Should().Be("WILD / NODATA", "a candidate that could not run sorts last");
+        result.Rows[^1].Run.Error.Should().Contain("NODATA");
+        var wild = result.Rows.Single(row => row.Label == "Dislocating pair");
+        wild.Symbols.Should().BeEquivalentTo(new Dictionary<string, string> { ["A"] = "WILD", ["B"] = "ANCHOR" });
+        wild.Run.TradeStatistics!.ClosedTrades.Should().Be(1);
+        wild.Coverage.Should().Be(1d);
+        var quiet = result.Rows.Single(row => row.Label == "QUIET-A / QUIET-B");
+        quiet.Run.TradeStatistics!.ClosedTrades.Should().Be(0, "its spread never dislocates");
+        quiet.Run.Objective.Should().Be(0d);
+        result.Rows.Take(2).Select(row => row.Run.Objective).Should().BeInDescendingOrder();
+        result.Warnings.Should().Contain(warning => warning.Contains("by chance")).And.Contain(warning => warning.Contains("1 of 3"));
+    }
+
+    [Fact]
+    public async Task UniverseScan_GeneratesEveryPairFromStoredSymbols()
+    {
+        var sessions = await ImportScanUniverseAsync();
+        await using var app = await CreateAppAsync(UserPermission.ManageStrategies);
+        var client = app.GetTestClient();
+        var request = new StrategyBuilderUniverseScanRequest(
+            new StrategyBuilderBacktestRequest(StrategyDefinitionExamples.PreferredPairRotation(), sessions[0], sessions[^1], InitialCash: 25_000m),
+            new StrategyBuilderScanUniverse(AllStoredSymbols: true));
+
+        var symbols = await client.GetFromJsonAsync<IReadOnlyList<string>>(
+            $"{Base}/scan/symbols?from={sessions[0]:yyyy-MM-dd}&to={sessions[^1]:yyyy-MM-dd}", Json);
+        var response = await client.PostAsJsonAsync($"{Base}/scan/universe", request, Json);
+        var result = (await response.Content.ReadFromJsonAsync<StrategyBuilderUniverseScanResponse>(Json))!;
+
+        symbols.Should().Equal("ANCHOR", "QUIET-A", "QUIET-B", "WILD");
+        result.Rows.Should().HaveCount(6, "four symbols make six unordered pairs");
+        result.Rows!.Select(row => row.Label).Should().Contain(["ANCHOR / WILD", "QUIET-A / QUIET-B"]).And.OnlyHaveUniqueItems();
+        result.Rows.Should().OnlyContain(row => row.Run.Summary != null);
+    }
+
+    [Theory]
+    [InlineData("nothing", "Nothing to scan")]
+    [InlineData("missing-alias", "no symbol for B")]
+    [InlineData("unknown-alias", "not an instrument")]
+    public async Task UniverseScan_RefusesAUniverseItCannotUse(string fault, string expected)
+    {
+        var sessions = await ImportScanUniverseAsync();
+        await using var app = await CreateAppAsync(UserPermission.ManageStrategies);
+        StrategyBuilderScanUniverse universe = fault switch
+        {
+            "nothing" => new(),
+            "missing-alias" => new([new(new Dictionary<string, string> { ["A"] = "WILD" })]),
+            _ => new([new(new Dictionary<string, string> { ["A"] = "WILD", ["B"] = "ANCHOR", ["C"] = "QUIET-A" })])
+        };
+
+        var response = await app.GetTestClient().PostAsJsonAsync(
+            $"{Base}/scan/universe",
+            new StrategyBuilderUniverseScanRequest(
+                new StrategyBuilderBacktestRequest(StrategyDefinitionExamples.PreferredPairRotation(), sessions[0], sessions[^1]), universe),
+            Json);
+        var result = (await response.Content.ReadFromJsonAsync<StrategyBuilderUniverseScanResponse>(Json))!;
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        result.Rows.Should().BeNull();
+        result.Error.Should().Contain(expected);
+    }
+
+    [Fact]
+    public async Task SignalScan_ReportsWhichCandidatesAreSignallingOnTheLatestDay()
+    {
+        var sessions = await ImportScanUniverseAsync();
+        await using var app = await CreateAppAsync(UserPermission.ManageStrategies);
+        var definition = StrategyDefinitionExamples.PreferredPairRotation();
+        var request = new StrategyBuilderSignalScanRequest(
+            definition,
+            new StrategyBuilderScanUniverse(
+            [
+                new(new Dictionary<string, string> { ["A"] = "QUIET-A", ["B"] = "QUIET-B" }),
+                new(new Dictionary<string, string> { ["A"] = "WILD", ["B"] = "ANCHOR" })
+            ]),
+            AsOf: sessions[^1].AddDays(2), // a Sunday: both candidates' latest bar is the Friday before
+            LookbackDays: 120);
+
+        var response = await app.GetTestClient().PostAsJsonAsync($"{Base}/scan/signals", request, Json);
+        var result = (await response.Content.ReadFromJsonAsync<StrategyBuilderSignalScanResponse>(Json))!;
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        result.AsOf.Should().Be(sessions[^1].AddDays(2));
+        result.Rows!.Select(row => row.Label).Should().Equal("WILD / ANCHOR", "QUIET-A / QUIET-B");
+        var wild = result.Rows[0];
+        wild.LastBarDate.Should().Be(sessions[^1]);
+        wild.Series!["z"].Should().NotBeNull();
+        Math.Abs(wild.Series["z"]!.Value).Should().BeGreaterThan(2d, "the last day's close is far from its recent range");
+        wild.Rules!.Select(rule => rule.Rule).Should().Equal(definition.Rules.Select(rule => rule.Name));
+        wild.Rules.Should().ContainSingle(rule => rule.State == StrategyBuilderSignalState.Entered || rule.State == StrategyBuilderSignalState.Blocked)
+            .Which.LastSignalDate.Should().Be(sessions[^1]);
+        result.Rows[1].Rules.Should().OnlyContain(rule => rule.State == StrategyBuilderSignalState.Quiet && rule.LastSignalDate == null);
+        result.Warnings.Should().Contain(warning => warning.Contains("not an order")).And.Contain(warning => warning.Contains("2 of 2"));
+    }
+
+    [Fact]
+    public async Task PairStatistics_DescribeEachPairsSpreadAndLiquidity()
+    {
+        var sessions = await ImportScanUniverseAsync();
+        await using var app = await CreateAppAsync(UserPermission.ManageStrategies);
+        var request = new StrategyBuilderPairStatisticsRequest(
+            sessions[0], sessions[^1], Symbols: ["QUIET-A", "QUIET-B", "anchor"], Window: 40, SpreadExpression: "A.close - B.close");
+
+        var response = await app.GetTestClient().PostAsJsonAsync($"{Base}/scan/pairs", request, Json);
+        var result = (await response.Content.ReadFromJsonAsync<StrategyBuilderPairStatisticsResponse>(Json))!;
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        result.Rows.Should().HaveCount(3);
+        var lastSession = sessions[^1];
+        result.Rows.Should().OnlyContain(row => row.Error == null && row.LastDate == lastSession && row.Observations == 40 && row.BothTradedShare == 1d);
+        var flat = result.Rows!.Single(row => row.A == "QUIET-B" && row.B == "ANCHOR");
+        flat.Spread.Should().Be(1d);
+        flat.SpreadMean.Should().Be(1d);
+        flat.SpreadStdev.Should().Be(0d);
+        flat.MedianDollarVolumeA.Should().Be(24d * 5000d);
+        flat.MedianDollarVolumeB.Should().Be(23d * 5000d);
+        var alternating = result.Rows.Single(row => row.A == "QUIET-A" && row.B == "QUIET-B");
+        alternating.SpreadMean.Should().BeApproximately(1.005, 1e-9, "QUIET-A alternates between 25.00 and 25.01 over 40 days");
+        alternating.SpreadStdev.Should().BeGreaterThan(0d);
+    }
+
+    [Theory]
+    [InlineData("A.close -", "cannot be evaluated")]
+    [InlineData("C.close", "cannot be evaluated")]
+    public async Task PairStatistics_RefuseASpreadExpressionThatDoesNotCompile(string expression, string expected)
+    {
+        await using var app = await CreateAppAsync(UserPermission.ManageStrategies);
+
+        var response = await app.GetTestClient().PostAsJsonAsync(
+            $"{Base}/scan/pairs",
+            new StrategyBuilderPairStatisticsRequest(new(2016, 1, 4), new(2016, 3, 1), Symbols: ["X", "Y"], SpreadExpression: expression),
+            Json);
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await response.Content.ReadFromJsonAsync<StrategyBuilderPairStatisticsResponse>(Json))!.Error.Should().Contain(expected);
+    }
+
+    [Theory]
+    [InlineData("scan/universe")]
+    [InlineData("scan/signals")]
+    [InlineData("scan/pairs")]
+    public async Task Scans_NeedPermissionToRunBacktests(string scan)
+    {
+        await using var app = await CreateAppAsync(UserPermission.ViewStrategies);
+
+        var response = await app.GetTestClient().PostAsync($"{Base}/{scan}", new StringContent("{}", Encoding.UTF8, "application/json"));
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task SavedScan_RerunsAndReportsWhatChangedSinceItsLastRun()
+    {
+        var sessions = await ImportScanUniverseAsync();
+        await using var app = await CreateAppAsync(UserPermission.ManageStrategies);
+        await using var other = await CreateAppAsync(UserPermission.ManageStrategies, tenant: "another-tenant");
+        var client = app.GetTestClient();
+        var scan = new StrategyBuilderSignalScanRequest(
+            StrategyDefinitionExamples.PreferredPairRotation(),
+            new StrategyBuilderScanUniverse(
+            [
+                new(new Dictionary<string, string> { ["A"] = "QUIET-A", ["B"] = "QUIET-B" }),
+                new(new Dictionary<string, string> { ["A"] = "WILD", ["B"] = "ANCHOR" })
+            ]),
+            AsOf: new DateOnly(1999, 1, 1), // not kept: each run names its own date
+            LookbackDays: 120);
+
+        var save = await client.PostAsJsonAsync($"{Base}/saved-scans", new StrategyBuilderSaveScanRequest(" Preferred pairs ", scan), Json);
+        var saved = (await save.Content.ReadFromJsonAsync<StrategyBuilderSavedScan>(Json))!;
+        // The day before the last: WILD is back in its range, so nothing signals.
+        var quietDay = await RunSavedScanAsync(client, saved.ScanId, sessions[^2]);
+        // The last day: WILD dislocates.
+        var signalDay = await RunSavedScanAsync(client, saved.ScanId, sessions[^1]);
+        var again = await RunSavedScanAsync(client, saved.ScanId, sessions[^1]);
+        var back = await RunSavedScanAsync(client, saved.ScanId, sessions[^2]);
+        var listed = await client.GetFromJsonAsync<IReadOnlyList<StrategyBuilderSavedScan>>($"{Base}/saved-scans", Json);
+
+        save.StatusCode.Should().Be(HttpStatusCode.OK);
+        saved.Name.Should().Be("Preferred pairs");
+        saved.Scan.AsOf.Should().BeNull();
+        saved.LastRun.Should().BeNull();
+
+        quietDay.HadPreviousRun.Should().BeFalse();
+        quietDay.NewSignals.Should().BeEmpty();
+        quietDay.Saved.LastRun!.AsOf.Should().Be(sessions[^2]);
+
+        signalDay.HadPreviousRun.Should().BeTrue();
+        signalDay.NewSignals.Should().ContainSingle().Which.Label.Should().Be("WILD / ANCHOR");
+        signalDay.EndedSignals.Should().BeEmpty();
+        signalDay.Result.Rows![0].Label.Should().Be("WILD / ANCHOR");
+
+        again.NewSignals.Should().BeEmpty("the signal was already there on the previous run");
+        again.Saved.LastRun!.Signals.Should().ContainSingle();
+
+        back.EndedSignals.Should().ContainSingle().Which.Label.Should().Be("WILD / ANCHOR");
+        listed.Should().ContainSingle().Which.LastRun!.Signals.Should().BeEmpty();
+
+        (await other.GetTestClient().GetFromJsonAsync<IReadOnlyList<StrategyBuilderSavedScan>>($"{Base}/saved-scans", Json)).Should().BeEmpty();
+        (await other.GetTestClient().PostAsync($"{Base}/saved-scans/{saved.ScanId}/run", null)).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await client.DeleteAsync($"{Base}/saved-scans/{saved.ScanId}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await client.PostAsync($"{Base}/saved-scans/{saved.ScanId}/run", null)).StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    private static async Task<StrategyBuilderSavedScanRun> RunSavedScanAsync(HttpClient client, string scanId, DateOnly asOf)
+    {
+        var response = await client.PostAsync($"{Base}/saved-scans/{scanId}/run?asOf={asOf:yyyy-MM-dd}", null);
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        return (await response.Content.ReadFromJsonAsync<StrategyBuilderSavedScanRun>(Json))!;
+    }
+
     // ------------------------------------------------------------------ //
     //  Imported dividend history                                           //
     // ------------------------------------------------------------------ //
@@ -1003,6 +1277,8 @@ public sealed class StrategyBuilderWorkstationEndpointsTests : IDisposable
             new StrategyBuilderDividendStore(_dataRoot)));
         builder.Services.AddSingleton(new StrategyBuilderDividendStore(_dataRoot));
         builder.Services.AddSingleton(sp => new StrategyBuilderResearchService(sp.GetRequiredService<StrategyBuilderBacktestService>()));
+        builder.Services.AddSingleton(new StrategyBuilderSavedScanStore(_dataRoot));
+        builder.Services.AddSingleton(sp => new StrategyBuilderScanService(sp.GetRequiredService<StrategyBuilderBacktestService>(), _dataRoot));
 
         var app = builder.Build();
         app.Use(async (context, next) =>

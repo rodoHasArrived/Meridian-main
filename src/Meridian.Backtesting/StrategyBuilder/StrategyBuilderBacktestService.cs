@@ -170,6 +170,9 @@ public sealed class StrategyBuilderBacktestService(
         warnings.AddRange(dataQuality.Warnings);
         var dataSources = DescribeSources(result.EngineMetadata?.InputCoverage?.SourceMix);
         warnings.AddRange(MixedSourceWarnings(dataSources));
+        var significance = ComposedTradeSignificance.From(strategy.Trades);
+        if (request.Definition.Rules.Count > 0 && significance.ClosedTrades < ComposedTradeSignificance.MinimumTrades)
+            warnings.Add(significance.Verdict);
 
         // The baseline answers "what did the rules add?": the same definition with its trade
         // rules switched off, over the same window with the same costs.
@@ -221,7 +224,39 @@ public sealed class StrategyBuilderBacktestService(
             DataQuality: dataQuality,
             SignalBreakdown: SignalBreakdown(request.Definition, strategy.Journal),
             Daily: request.IncludeDailySeries ? DailySeries(request.Definition, strategy) : null,
+            TradeSignificance: significance,
+            Regimes: Regimes(request.RegimeSeries, strategy.Journal, trades),
             DataSources: dataSources);
+    }
+
+    /// <summary>
+    /// Splits closed trades by the sign of a series on the day each was entered. Null when no
+    /// series was asked for or the definition has none by that name.
+    /// </summary>
+    private static IReadOnlyList<StrategyBuilderRegimeResult>? Regimes(
+        string? series, IReadOnlyList<ComposedStrategyObservation> journal, IReadOnlyList<ComposedTrade> trades)
+    {
+        if (string.IsNullOrWhiteSpace(series) || journal.Count == 0 || !journal[0].Series.ContainsKey(series))
+            return null;
+
+        var byDate = journal.ToDictionary(row => row.Date, row => row.Series.GetValueOrDefault(series));
+        StrategyBuilderRegimeResult Bucket(string label, Func<double?, bool> matches)
+        {
+            var bucket = trades
+                .Where(trade => trade.Status == ComposedTradeStatus.Closed && matches(byDate.GetValueOrDefault(trade.EntryDate)))
+                .ToArray();
+            var returns = bucket.Where(trade => trade.Return is not null).Select(trade => trade.Return!.Value).ToArray();
+            return new StrategyBuilderRegimeResult(
+                label, bucket.Length, bucket.Count(trade => trade.RelativePnl > 0m), bucket.Sum(trade => trade.RelativePnl ?? 0m),
+                returns.Length > 0 ? returns.Average() : null);
+        }
+
+        return
+        [
+            Bucket($"{series} above zero at entry", value => value > 0d),
+            Bucket($"{series} at or below zero at entry", value => value <= 0d),
+            Bucket($"{series} missing at entry", value => value is null)
+        ];
     }
 
     /// <summary>Per rule, how many entry signals traded and how many each reason turned away.</summary>
@@ -417,6 +452,11 @@ public sealed class StrategyBuilderBacktestService(
             return "Every cash event needs a symbol and a non-zero amount per share.";
         if (!Enum.IsDefined(request.CorporateActions))
             return "Unknown corporate action source.";
+        if (!string.IsNullOrWhiteSpace(request.RegimeSeries)
+            && !request.Definition!.Series.Any(series => string.Equals(series.Name, request.RegimeSeries, StringComparison.OrdinalIgnoreCase)))
+        {
+            return $"'{request.RegimeSeries}' is not a series of the definition, so trades cannot be split by it.";
+        }
         if (request.CorporateActions == StrategyBuilderCorporateActionSource.AdjustedPrices && request.CashEvents is { Count: > 0 })
             return "Cash events cannot be combined with adjusted prices: the adjustment already contains the payments.";
         return null;

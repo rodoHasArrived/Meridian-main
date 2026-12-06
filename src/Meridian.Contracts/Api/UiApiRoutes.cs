@@ -1174,6 +1174,13 @@ public static class UiApiRoutes
     public const string WorkstationStrategyBuilderCostSensitivity = "/api/workstation/strategy/builder/cost-sensitivity";
     public const string WorkstationStrategyBuilderPeriods = "/api/workstation/strategy/builder/periods";
     public const string WorkstationStrategyBuilderCombination = "/api/workstation/strategy/builder/combination";
+    public const string WorkstationStrategyBuilderScanUniverse = "/api/workstation/strategy/builder/scan/universe";
+    public const string WorkstationStrategyBuilderScanSignals = "/api/workstation/strategy/builder/scan/signals";
+    public const string WorkstationStrategyBuilderScanPairs = "/api/workstation/strategy/builder/scan/pairs";
+    public const string WorkstationStrategyBuilderScanSymbols = "/api/workstation/strategy/builder/scan/symbols";
+    public const string WorkstationStrategyBuilderSavedScans = "/api/workstation/strategy/builder/saved-scans";
+    public const string WorkstationStrategyBuilderSavedScanById = "/api/workstation/strategy/builder/saved-scans/{scanId}";
+    public const string WorkstationStrategyBuilderSavedScanRun = "/api/workstation/strategy/builder/saved-scans/{scanId}/run";
     public const string WorkstationStrategyBuilderDividends = "/api/workstation/strategy/builder/dividends";
     public const string WorkstationStrategyBuilderDividendsBySymbol = "/api/workstation/strategy/builder/dividends/{symbol}";
 

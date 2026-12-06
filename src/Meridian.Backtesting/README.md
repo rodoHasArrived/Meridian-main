@@ -302,6 +302,10 @@ definition model) to the workstation:
 - Every backtest response also carries a signal breakdown: per rule, how many entry signals
   traded and how many each filter turned away. With `includeDailySeries` it adds every series
   value and every instrument close for every trading day, in columns, for charting.
+- Every backtest also reports a trade significance check (standard error, t-statistic and a
+  seeded bootstrap interval for the average trade return, with a plain verdict and a warning
+  under 30 closed trades) and, when `regimeSeries` names a series, closed trades split by whether that series was above zero on
+  the day each was entered.
 - `StrategyBuilderResearchService` runs studies made of builder backtests, each with the same
   baseline, trade ledger and data checks as a single run:
   - **Sweep** (`/sweep`): every combination of values for the definition's named parameters
@@ -364,6 +368,25 @@ definition model) to the workstation:
   from each stored source (from the engine's `BacktestInputCoverage.SourceMix`). An instrument
   whose bars came from more than one source adds a warning, because providers can disagree on a
   day's prices and a signal near a change of source may reflect the change, not the market.
+- `StrategyBuilderScanService` tries one definition on many instruments, each evaluation going
+  through the same backtest path as a single run (at most 300 candidates):
+  - **Universe scan** (`/scan/universe`): backtests the definition on each candidate and ranks
+    them by an objective, with each candidate's data coverage. Candidates are listed explicitly
+    (a symbol per instrument alias) or generated from symbols: every symbol for a one-instrument
+    definition, every unordered pair for a two-instrument one. `allStoredSymbols` uses every
+    symbol with stored daily bars in the window (`/scan/symbols` lists them).
+  - **Signal scan** (`/scan/signals`): replays a lookback ending on a date and reports, per
+    candidate, each series' latest value and whether each rule entered, was blocked (and why),
+    is in a trade, or is quiet on the candidate's latest bar.
+  - **Pair statistics** (`/scan/pairs`): for each pair, the spread's latest value, mean,
+    deviation, z-score and mean-reversion half-life over a window, the correlation of daily
+    returns, the share of days both traded, and each leg's median dollar volume. The spread is
+    an expression over `A` and `B` (default `log(A.close / B.close)`).
+- `StrategyBuilderSavedScanStore` keeps signal scans for rerunning (`/saved-scans`,
+  `/saved-scans/{scanId}`, `/saved-scans/{scanId}/run?asOf=`), per tenant and company, at most
+  100. Each run records which rules were signalling on which candidates, and the next run
+  reports the signals that are new and those that have ended. Runs are on demand: nothing
+  runs a saved scan unattended.
 - `StrategyBuilderDividendStore` keeps cash dividends imported per symbol from CSV (a date column
   and an amount-per-share column) under `{dataRoot}/strategies/builder/dividends/`
   (`/dividends`, `/dividends/{symbol}`). An import replaces the symbol's history. A backtest
@@ -373,7 +396,7 @@ definition model) to the workstation:
   Cash events in the request feed those fields the same way. `useStoredDividends: false` turns
   the lookup off.
 
-The routes are `/api/workstation/strategy/builder/{catalog,examples,validate,definitions,run-backtest,sweep,walk-forward,cost-sensitivity,periods,combination,dividends}`.
+The routes are `/api/workstation/strategy/builder/{catalog,examples,validate,definitions,run-backtest,sweep,walk-forward,cost-sensitivity,periods,combination,scan/*,saved-scans,dividends}`.
 Reads need `ViewStrategies` or `ManageStrategies`; saving, deleting, importing dividends and
 running backtests or studies need `ManageStrategies`. A builder backtest is research: it records no run and grants no authority to
 trade.
