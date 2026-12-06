@@ -339,6 +339,49 @@ class RunScriptTestsTests(unittest.TestCase):
             self.assertIn("### Script quarantine", summary)
             self.assertNotIn("synthetic fixture summary evidence", summary)
 
+    def test_concurrent_modules_get_private_tool_caches(self):
+        # pwsh rewrites $XDG_CACHE_HOME/powershell/StartupProfileData-* in place on exit;
+        # modules running concurrently must never share that file.
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp_dir:
+            fixture_dir = Path(temp_dir)
+            shared_cache = fixture_dir / "shared-cache"
+            for name in ("first", "second"):
+                (fixture_dir / f"test_{name}.py").write_text(
+                    textwrap.dedent(
+                        f"""\
+                        import os
+                        import unittest
+                        from pathlib import Path
+
+                        class CacheTests(unittest.TestCase):
+                            def test_record_cache(self):
+                                cache = os.environ.get("XDG_CACHE_HOME", "")
+                                Path(__file__).with_suffix(".cache").write_text(cache)
+                                self.assertTrue(cache)
+                                self.assertTrue(Path(cache).is_absolute())
+                                (Path(cache) / "powershell").mkdir(parents=True)
+                                (Path(cache) / "powershell" / "{name}").touch()
+                        """
+                    ),
+                    encoding="utf-8",
+                )
+
+            result = self.run_fixture(
+                fixture_dir, env_overrides={"XDG_CACHE_HOME": str(shared_cache)}
+            )
+            output = result.stdout + result.stderr
+
+            self.assertEqual(result.returncode, 0, output)
+            caches = {
+                name: (fixture_dir / f"test_{name}.cache").read_text()
+                for name in ("first", "second")
+            }
+            self.assertNotEqual(caches["first"], caches["second"], output)
+            for cache in caches.values():
+                self.assertNotEqual(Path(cache), shared_cache, output)
+                self.assertFalse(Path(cache).is_relative_to(shared_cache), output)
+            self.assertFalse(shared_cache.exists(), output)
+
     def test_worker_rejects_tests_disappearing_after_parent_discovery(self):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp_dir:
             fixture_dir = Path(temp_dir)
