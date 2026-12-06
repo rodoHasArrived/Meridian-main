@@ -56,41 +56,45 @@ public sealed class FinancingCostReadService(StatementCanonicalEvidenceReader ev
         var unattributed = 0;
         var contributingFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
+        // First, every account a retained statement carries a snapshot for. The most recently
+        // retained snapshot supplies the principal context and the borrow positions.
         foreach (var envelope in artifacts)
         {
             ct.ThrowIfCancellationRequested();
             var artifact = envelope.Artifact;
             var snapshots = artifact.AccountSnapshots ?? [];
-            var visibleSnapshots = new Dictionary<string, BrokerageAccountSnapshotDto>(StringComparer.OrdinalIgnoreCase);
             foreach (var snapshot in snapshots)
             {
-                if (string.IsNullOrWhiteSpace(snapshot.ProviderId) || string.IsNullOrWhiteSpace(snapshot.AccountId))
-                    continue;
-                if (isAccountVisible is not null &&
-                    !isAccountVisible(new FinancingEvidenceOwner(artifact.FundAccountId, snapshot.ProviderId, snapshot.AccountId)))
+                if (string.IsNullOrWhiteSpace(snapshot.ProviderId) || string.IsNullOrWhiteSpace(snapshot.AccountId) ||
+                    !IsVisible(isAccountVisible, artifact.FundAccountId, snapshot.ProviderId, snapshot.AccountId))
                 {
                     continue;
                 }
 
                 var accountId = snapshot.AccountId.Trim();
-                visibleSnapshots.TryAdd(accountId, snapshot);
                 var key = AccountKey.For(snapshot.ProviderId, accountId);
-                if (!accounts.TryGetValue(key, out var accumulator))
-                {
-                    // First sighting is the most recently retained snapshot: it supplies the
-                    // principal context and the borrow positions for the account.
-                    accumulator = new AccountAccumulator(snapshot, artifact.FundAccountId);
-                    accounts[key] = accumulator;
-                    foreach (var borrow in artifact.BorrowPositions ?? [])
-                    {
-                        if (BelongsTo(borrow.AccountId, accountId, snapshots.Count))
-                            accumulator.BorrowPositions.Add(borrow);
-                    }
+                if (accounts.ContainsKey(key))
+                    continue;
 
-                    accumulator.NoteSource(envelope.RelativePath, artifact.ActivityCursors);
-                    contributingFiles.Add(envelope.RelativePath);
+                var accumulator = new AccountAccumulator(snapshot.ProviderId.Trim(), accountId, artifact.FundAccountId, snapshot);
+                accounts[key] = accumulator;
+                foreach (var borrow in artifact.BorrowPositions ?? [])
+                {
+                    if (BelongsTo(borrow.AccountId, accountId, snapshots.Count))
+                        accumulator.BorrowPositions.Add(borrow);
                 }
+
+                accumulator.NoteSource(envelope.RelativePath, artifact.ActivityCursors);
+                contributingFiles.Add(envelope.RelativePath);
             }
+        }
+
+        // Then the events, newest statement first.
+        foreach (var envelope in artifacts)
+        {
+            ct.ThrowIfCancellationRequested();
+            var artifact = envelope.Artifact;
+            var delivery = ResolveDeliveryAccounts(artifact, accounts, isAccountVisible);
 
             // Keys first seen in this statement. They join the seen set only once the statement is
             // done, so two rows inside one statement are never taken for a re-import of each other.
@@ -107,24 +111,24 @@ public sealed class FinancingCostReadService(StatementCanonicalEvidenceReader ev
                                    activity.Metadata.TryGetValue(BrokerageActivityMetadataKeys.AccountId, out var named) &&
                                    !string.IsNullOrWhiteSpace(named)
                     ? named.Trim()
-                    : snapshots.Count == 1 ? snapshots[0].AccountId?.Trim() : null;
-                if (string.IsNullOrEmpty(eventAccount) || !snapshots.Any(s => SameAccount(s.AccountId, eventAccount)))
+                    : delivery.OnlyAccount;
+                if (string.IsNullOrEmpty(eventAccount) || !delivery.Known.Contains(eventAccount))
                 {
                     // Reported only for a delivery the caller can see part of (or to a trusted
                     // caller). A delivery that is wholly someone else's contributes nothing, not
                     // even a count.
-                    if ((visibleSnapshots.Count > 0 || isAccountVisible is null) && InWindow(activity, fromDate, toDate))
+                    if ((delivery.VisibleProviders.Count > 0 || isAccountVisible is null) && InWindow(activity, fromDate, toDate))
                         unattributed++;
                     continue;
                 }
 
                 // Named, but for an account this caller may not see: not theirs to count or to know of.
-                if (!visibleSnapshots.TryGetValue(eventAccount, out var owner))
+                if (!delivery.VisibleProviders.TryGetValue(eventAccount, out var providerId))
                     continue;
 
                 // Superseded before it is dated. An event restated with a different date in a newer
                 // statement must not also be counted, at its old date, from the older one.
-                var eventKey = EventKey.For(owner.ProviderId, eventAccount, activity, ResolveBasis(activity));
+                var eventKey = EventKey.For(providerId, eventAccount, activity, ResolveBasis(activity));
                 var inWindow = InWindow(activity, fromDate, toDate);
                 if (IsSuperseded(seenEvents, eventKey))
                 {
@@ -137,7 +141,15 @@ public sealed class FinancingCostReadService(StatementCanonicalEvidenceReader ev
                 if (!inWindow)
                     continue;
 
-                var account = accounts[AccountKey.For(owner.ProviderId, eventAccount)];
+                var accountKey = AccountKey.For(providerId, eventAccount);
+                if (!accounts.TryGetValue(accountKey, out var account))
+                {
+                    // A statement with activity but no account section, for an account no retained
+                    // statement carries a snapshot of: the charges are real, the principal is unknown.
+                    account = new AccountAccumulator(providerId, eventAccount, artifact.FundAccountId, latestSnapshot: null);
+                    accounts[accountKey] = account;
+                }
+
                 account.Add(activity, DateOnly.FromDateTime(activity.EffectiveAt.UtcDateTime));
                 if (account.NoteSource(envelope.RelativePath, artifact.ActivityCursors))
                     contributingFiles.Add(envelope.RelativePath);
@@ -186,6 +198,78 @@ public sealed class FinancingCostReadService(StatementCanonicalEvidenceReader ev
                         ? "Some financing events could not be tied to an account. Re-import those statements with their account section so every event is attributed."
                         : "Compare charged financing by account, then reconcile each account's charges to the financing expense posted in the ledger.");
     }
+
+    private static bool IsVisible(
+        Func<FinancingEvidenceOwner, bool>? isAccountVisible, string? fundAccountId, string providerId, string accountId)
+        => isAccountVisible is null || isAccountVisible(new FinancingEvidenceOwner(fundAccountId, providerId, accountId));
+
+    /// <summary>
+    /// The accounts one retained statement speaks for, and which of them the caller may see.
+    /// <para>
+    /// A statement with an account section names its accounts there. A statement fetched for
+    /// activity only has no account section; it speaks for the single account its canonical rows
+    /// name, which the import checked against the account the statement was imported for. Its
+    /// provider is the one a retained snapshot already gives that account under the same fund
+    /// account, so the charges join the account's principal; failing that, the statement's connector.
+    /// </para>
+    /// </summary>
+    private static DeliveryAccounts ResolveDeliveryAccounts(
+        StatementCanonicalEvidenceArtifact artifact,
+        Dictionary<AccountKey, AccountAccumulator> accounts,
+        Func<FinancingEvidenceOwner, bool>? isAccountVisible)
+    {
+        var known = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var visible = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var snapshots = artifact.AccountSnapshots ?? [];
+        if (snapshots.Count > 0)
+        {
+            foreach (var snapshot in snapshots)
+            {
+                if (string.IsNullOrWhiteSpace(snapshot.AccountId))
+                    continue;
+                var accountId = snapshot.AccountId.Trim();
+                known.Add(accountId);
+                if (!string.IsNullOrWhiteSpace(snapshot.ProviderId) &&
+                    IsVisible(isAccountVisible, artifact.FundAccountId, snapshot.ProviderId, accountId))
+                {
+                    visible.TryAdd(accountId, snapshot.ProviderId.Trim());
+                }
+            }
+
+            return new DeliveryAccounts(known, visible, snapshots.Count == 1 && known.Count == 1 ? known.First() : null);
+        }
+
+        foreach (var record in artifact.Records ?? [])
+        {
+            if (!string.IsNullOrWhiteSpace(record.Account))
+                known.Add(record.Account.Trim());
+        }
+
+        // Rows naming more than one account, with no account section to say which is which, speak
+        // for none of them.
+        if (known.Count != 1)
+            return new DeliveryAccounts([], visible, null);
+
+        var only = known.First();
+        var providers = accounts.Values
+            .Where(account => string.Equals(account.AccountId, only, StringComparison.OrdinalIgnoreCase) &&
+                              string.Equals(account.FundAccountId, artifact.FundAccountId, StringComparison.OrdinalIgnoreCase))
+            .Select(static account => account.ProviderId)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        var provider = providers.Length == 1 ? providers[0] : artifact.ConnectorId?.Trim();
+        if (!string.IsNullOrWhiteSpace(provider) && IsVisible(isAccountVisible, artifact.FundAccountId, provider, only))
+            visible[only] = provider;
+        return new DeliveryAccounts(known, visible, only);
+    }
+
+    /// <param name="Known">Every account the statement speaks for, visible to the caller or not.</param>
+    /// <param name="VisibleProviders">The provider of each account the caller may see.</param>
+    /// <param name="OnlyAccount">The statement's account when it speaks for exactly one.</param>
+    private sealed record DeliveryAccounts(
+        HashSet<string> Known,
+        Dictionary<string, string> VisibleProviders,
+        string? OnlyAccount);
 
     /// <summary>
     /// Whether a newer statement already supplied this event. A copy with no stated basis is also
@@ -301,8 +385,18 @@ public sealed class FinancingCostReadService(StatementCanonicalEvidenceReader ev
         }
     }
 
-    private sealed class AccountAccumulator(BrokerageAccountSnapshotDto latestSnapshot, string? fundAccountId)
+    private sealed class AccountAccumulator(
+        string providerId,
+        string accountId,
+        string? fundAccountId,
+        BrokerageAccountSnapshotDto? latestSnapshot)
     {
+        public string ProviderId => providerId;
+
+        public string AccountId => accountId;
+
+        public string? FundAccountId => fundAccountId;
+
         private readonly Dictionary<string, CurrencyAccumulator> _currencies = new(StringComparer.OrdinalIgnoreCase);
 
         public List<BrokerageBorrowPositionSnapshotDto> BorrowPositions { get; } = [];
@@ -345,7 +439,9 @@ public sealed class FinancingCostReadService(StatementCanonicalEvidenceReader ev
                 .OrderBy(static row => row.Currency ?? string.Empty, StringComparer.OrdinalIgnoreCase)
                 .ToArray();
             var notes = new List<string>();
-            if (!latestSnapshot.MarginLoan.HasValue)
+            if (latestSnapshot is null)
+                notes.Add("No retained statement includes this account's balances, so its margin loan is not known.");
+            else if (!latestSnapshot.MarginLoan.HasValue)
                 notes.Add("The provider did not report a margin loan balance in the latest statement.");
             if (currencies.Any(static row => row.Currency is null))
                 notes.Add("Some financing events carry no currency and are listed on their own row.");
@@ -357,12 +453,12 @@ public sealed class FinancingCostReadService(StatementCanonicalEvidenceReader ev
                 notes.Add("Provider activity paging did not complete for at least one contributing statement; charges may be missing.");
 
             return new FinancingCostAccountDto(
-                ProviderId: latestSnapshot.ProviderId.Trim(),
-                AccountId: latestSnapshot.AccountId.Trim(),
+                ProviderId: providerId,
+                AccountId: accountId,
                 FundAccountId: fundAccountId,
-                PrincipalAsOf: latestSnapshot.AsOf,
-                PrincipalCurrency: NormalizeCurrency(latestSnapshot.Currency),
-                ReportedMarginLoan: latestSnapshot.MarginLoan,
+                PrincipalAsOf: latestSnapshot?.AsOf,
+                PrincipalCurrency: NormalizeCurrency(latestSnapshot?.Currency),
+                ReportedMarginLoan: latestSnapshot?.MarginLoan,
                 ActivityComplete: ActivityComplete,
                 Currencies: currencies,
                 BorrowPositions: BorrowPositions

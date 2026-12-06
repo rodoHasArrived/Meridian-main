@@ -153,6 +153,9 @@ How to read it:
   recorded. Re-import the statement to classify it.
 - **Repeated events counted once.** Overlapping statement periods repeat events; each provider
   event id is counted once, from the most recently retained statement.
+- **Activity-only statements count.** A scheduled fetch that pulls activity without an account
+  section is attributed to the one account its rows name. If no retained statement carries that
+  account's balances, the charges still show and the margin loan reads as not reported.
 - **Events not tied to an account** come from a multi-account delivery whose event names no
   account, or names one with no account section in the same file. They are counted and excluded.
 

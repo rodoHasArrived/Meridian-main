@@ -174,6 +174,68 @@ public sealed class FinancingCostReadServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task ActivityOnlyStatement_JoinsTheAccountItWasImportedFor()
+    {
+        // Scheduled fetches pull activity only: no account section. The charges must still land on
+        // the account, under the provider a retained snapshot already gives it.
+        var fund = Guid.NewGuid().ToString("D");
+        await WriteAsync("portfolio", Artifact("alpaca", "A1", new DateTimeOffset(2026, 7, 1, 21, 0, 0, TimeSpan.Zero), marginLoan: 100_000m, events: []) with
+        { FundAccountId = fund });
+        await WriteAsync("scheduled", ActivityOnly("alpaca-activity", "A1", July31, fund,
+        [
+            Feed("a-int-1", BrokerageActivitySubtype.MarginInterest, new DateOnly(2026, 7, 31), "USD", -610.00m)
+        ]));
+        // A different fund account's activity-only import for an account id that happens to match.
+        await WriteAsync("other-fund", ActivityOnly("alpaca-activity", "A1", July31, Guid.NewGuid().ToString("D"),
+        [
+            Feed("b-int-1", BrokerageActivitySubtype.MarginInterest, new DateOnly(2026, 7, 31), "USD", -9_999.00m)
+        ]));
+
+        var center = await CreateService().GetAsync(
+            isAccountVisible: owner => owner.FundAccountId == fund && owner.AccountId == "A1");
+
+        var account = center.Accounts.Should().ContainSingle().Subject;
+        account.ProviderId.Should().Be("alpaca");
+        account.ReportedMarginLoan.Should().Be(100_000m);
+        account.Currencies.Single().MarginInterest.Should().Be(-610.00m);
+        center.UnattributedEventCount.Should().Be(0);
+        center.EvidenceFileCount.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task ActivityOnlyStatement_WithNoSnapshotAnywhere_ReportsChargesWithAnUnknownLoan()
+    {
+        await WriteAsync("scheduled", ActivityOnly("alpaca-activity", "A1", July31, null,
+        [
+            Feed("a-int-1", BrokerageActivitySubtype.MarginInterest, new DateOnly(2026, 7, 31), "USD", -610.00m)
+        ]));
+
+        var account = (await CreateService().GetAsync()).Accounts.Should().ContainSingle().Subject;
+
+        account.ProviderId.Should().Be("alpaca-activity");
+        account.AccountId.Should().Be("A1");
+        account.ReportedMarginLoan.Should().BeNull();
+        account.PrincipalAsOf.Should().BeNull();
+        account.Currencies.Single().ChargedNet.Should().Be(-610.00m);
+        account.Notes.Should().Contain(note => note.Contains("margin loan is not known", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task ActivityOnlyStatement_WhoseRowsNameTwoAccounts_IsNotAttributed()
+    {
+        var artifact = ActivityOnly("alpaca-activity", "A1", July31, null,
+        [
+            Feed("a-int-1", BrokerageActivitySubtype.MarginInterest, new DateOnly(2026, 7, 31), "USD", -610.00m)
+        ]);
+        await WriteAsync("mixed", artifact with { Records = [.. artifact.Records, Row("A2")] });
+
+        var center = await CreateService().GetAsync();
+
+        center.Accounts.Should().BeEmpty();
+        center.UnattributedEventCount.Should().Be(1);
+    }
+
+    [Fact]
     public async Task MultiCurrencyAccount_KeepsEachCurrencyApart()
     {
         await WriteAsync("ib-july", Artifact("ib-flex", "U1", July31, marginLoan: 250_000m, events:
@@ -455,6 +517,29 @@ public sealed class FinancingCostReadServiceTests : IDisposable
         {
             AccountSnapshots = accountIds.Select(accountId => Snapshot(providerId, accountId, asOf, null)).ToArray()
         };
+
+    /// <summary>A statement fetched for activity only: canonical rows name the account, no account section.</summary>
+    private static StatementCanonicalEvidenceArtifact ActivityOnly(
+        string connectorId,
+        string accountId,
+        DateTimeOffset retainedAt,
+        string? fundAccountId,
+        IReadOnlyList<BrokerageActivityEventDto> events)
+        => new(
+            ConnectorId: connectorId,
+            ProfileId: "test",
+            RetainedAtUtc: retainedAt,
+            Fingerprint: new StatementFormatFingerprint("hash", [], "json"),
+            Records: [Row(accountId)],
+            AccountSnapshots: [],
+            ActivityEvents: events,
+            ActivityCursors: [],
+            TaxLots: [],
+            BorrowPositions: [],
+            FundAccountId: fundAccountId);
+
+    private static StatementCanonicalRecord Row(string accountId)
+        => new(StatementRecordKind.Transaction, accountId, string.Empty, 0m, 0m, -610.00m, "interest", new DateOnly(2026, 7, 31));
 
     private static BrokerageAccountSnapshotDto Snapshot(string providerId, string accountId, DateTimeOffset asOf, decimal? marginLoan)
         => new(
