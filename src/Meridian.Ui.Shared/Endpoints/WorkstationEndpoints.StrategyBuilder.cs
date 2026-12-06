@@ -196,6 +196,13 @@ public static partial class WorkstationEndpoints
             response => response.Runs is not null);
 
         MapStrategyBuilderStudy(
+            group, jsonOptions, UiApiRoutes.WorkstationStrategyBuilderProviderSensitivity, "RunStrategyBuilderProviderSensitivity",
+            StrategyBuilderJsonContext.Default.StrategyBuilderProviderSensitivityRequest,
+            StrategyBuilderJsonContext.Default.StrategyBuilderProviderSensitivityResponse,
+            (StrategyBuilderResearchService service, StrategyBuilderProviderSensitivityRequest request, CancellationToken ct) => service.ProviderSensitivityAsync(request, ct),
+            response => response.Runs is not null);
+
+        MapStrategyBuilderStudy(
             group, jsonOptions, UiApiRoutes.WorkstationStrategyBuilderPeriods, "RunStrategyBuilderPeriods",
             StrategyBuilderJsonContext.Default.StrategyBuilderPeriodRequest,
             StrategyBuilderJsonContext.Default.StrategyBuilderPeriodResponse,

@@ -14,6 +14,14 @@ namespace Meridian.Backtesting.Engine;
 internal sealed class BacktestInputEvidence(string dataRoot, HistoricalSessionScheduleResolver scheduleResolver)
 {
     private static readonly TimeZoneInfo UsEquitiesTimeZone = TimeZoneInfo.FindSystemTimeZoneById("America/New_York");
+
+    /// <summary>
+    /// The name a recorded source is counted and matched under: trimmed and upper-cased, with a
+    /// missing source reading as <see cref="MarketDataSources.Unknown"/>.
+    /// </summary>
+    internal static string SourceLabel(string? source) =>
+        MarketDataSources.IsMissing(source) ? MarketDataSources.Unknown : source!.Trim().ToUpperInvariant();
+
     private readonly BackfillBatchStore _batches = new BackfillStatusStore(dataRoot).Batches;
     private readonly DateTimeOffset _capturedAt = DateTimeOffset.UtcNow;
     private readonly Dictionary<string, VerifiedBatch?> _batchCache = new(StringComparer.Ordinal);
@@ -109,9 +117,7 @@ internal sealed class BacktestInputEvidence(string dataRoot, HistoricalSessionSc
                 _observedDates.Add(symbol, dates = []);
             dates.Add(session);
 
-            var source = MarketDataSources.IsMissing(item.Source)
-                ? MarketDataSources.Unknown
-                : item.Source.Trim().ToUpperInvariant();
+            var source = SourceLabel(item.Source);
             var key = (symbol.Trim().ToUpperInvariant(), source);
             _sourceCounts[key] = _sourceCounts.GetValueOrDefault(key) + 1;
         }

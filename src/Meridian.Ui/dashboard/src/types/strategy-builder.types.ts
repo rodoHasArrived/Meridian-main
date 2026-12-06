@@ -264,6 +264,8 @@ export interface StrategyBuilderBacktestRequest {
   useStoredDividends?: boolean;
   /** Ask for `daily` in the response: every series value and close for every trading day, for charting. */
   includeDailySeries?: boolean;
+  /** Read only bars stored from these sources; omitted reads every stored bar. */
+  barSources?: string[];
 }
 
 export interface StrategyBuilderBacktestSummary {
@@ -685,6 +687,92 @@ export interface StrategyBuilderCostSensitivityResponse {
    * stops making money), interpolated between tested levels; null when no tested level crosses zero.
    */
   breakevenSlippageBasisPoints?: number | null;
+  warnings?: string[] | null;
+  error?: string | null;
+}
+
+// --- Source comparison (`/provider-sensitivity`) ---
+
+export interface StrategyBuilderProviderSensitivityRequest {
+  backtest: StrategyBuilderBacktestRequest;
+  /** How far two sources' closes may differ before the day counts as disputed. Server default 10. */
+  priceToleranceBasisPoints?: number;
+  /** Sources to compare; omitted compares every stored source. */
+  sources?: string[];
+}
+
+export type StrategyBuilderProviderRunStatus = "Ran" | "IncompleteCoverage" | "Failed";
+
+/** The backtest as run on one source's bars alone. */
+export interface StrategyBuilderProviderRun {
+  source: string;
+  status: StrategyBuilderProviderRunStatus;
+  /** Bars the source holds for each instrument in the window. */
+  coverage: StrategyBuilderDataSource[];
+  /** Instruments it holds no bars for; a source with any is not run. */
+  missingSymbols: string[];
+  summary?: StrategyBuilderBacktestSummary | null;
+  ruleContribution?: number | null;
+  entries?: number | null;
+  closedTrades?: number | null;
+  error?: string | null;
+}
+
+export interface StrategyBuilderProviderPriceDifference {
+  alias: string;
+  symbol: string;
+  sharedDays: number;
+  /** Shared days the closes differ by more than the tolerance. */
+  disputedDays: number;
+  onlyInFirst: number;
+  onlyInSecond: number;
+  largestDifferenceBasisPoints?: number | null;
+  largestDifferenceDate?: string | null;
+  firstClose?: number | null;
+  secondClose?: number | null;
+}
+
+/** What the stored bars show on the day one source entered and the other did not. */
+export type StrategyBuilderProviderDifferenceCause = "PriceDisputedThatDay" | "BarMissingThatDay" | "EarlierDifference";
+
+export interface StrategyBuilderProviderEntryDifference {
+  rule: string;
+  entryDate: string;
+  /** The source whose run made the trade. */
+  takenBy: string;
+  cause: StrategyBuilderProviderDifferenceCause;
+  relativePnl?: number | null;
+}
+
+export type StrategyBuilderProviderAgreement = "Identical" | "SameTradesDifferentResult" | "DifferentTrades";
+
+/** Two sources' runs set against each other. Differences are the second less the first. */
+export interface StrategyBuilderProviderComparison {
+  first: string;
+  second: string;
+  agreement: StrategyBuilderProviderAgreement;
+  sharedEntries: number;
+  onlyInFirst: number;
+  onlyInSecond: number;
+  exitDifferences: number;
+  netPnlDifference: number;
+  totalReturnDifference: number;
+  netPnlSignDiffers: boolean;
+  /** Null when either run has no rules-off baseline. */
+  ruleContributionSignDiffers?: boolean | null;
+  prices: StrategyBuilderProviderPriceDifference[];
+  /** Trades one run entered and the other did not, earliest first; the server lists at most 200. */
+  entryDifferences: StrategyBuilderProviderEntryDifference[];
+}
+
+export interface StrategyBuilderProviderSensitivityResponse {
+  validation: StrategyBuilderValidation;
+  priceToleranceBasisPoints: number;
+  /** The run on every stored bar, whatever its source. */
+  asStored?: StrategyBuilderBacktestSummary | null;
+  /** One row per source; absent when the study could not run. */
+  runs?: StrategyBuilderProviderRun[] | null;
+  comparisons?: StrategyBuilderProviderComparison[] | null;
   warnings?: string[] | null;
   error?: string | null;
 }

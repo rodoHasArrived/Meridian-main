@@ -23,6 +23,9 @@ public sealed class StrategyBuilderBacktestService(
     /// <summary>Most fills returned in one response; the summary still counts them all.</summary>
     public const int MaxReturnedFills = 5_000;
 
+    /// <summary>Most sources one request may restrict its bars to.</summary>
+    public const int MaxBarSources = 16;
+
     /// <summary>Starter definitions offered by the builder.</summary>
     public static IReadOnlyList<StrategyBuilderExample> Examples { get; } =
     [
@@ -122,7 +125,8 @@ public sealed class StrategyBuilderBacktestService(
             // Thin instruments have multi-day gaps; a gap is not a delisting.
             DelistingPolicy: DelistingPolicy.Hold)
         {
-            ApplyStoredCorporateActions = request.CorporateActions == StrategyBuilderCorporateActionSource.SecurityMaster
+            ApplyStoredCorporateActions = request.CorporateActions == StrategyBuilderCorporateActionSource.SecurityMaster,
+            BarSources = request.BarSources
         };
 
         BacktestResult result;
@@ -136,6 +140,21 @@ public sealed class StrategyBuilderBacktestService(
         }
 
         var missing = strategy.Symbols.Where(symbol => !result.Universe.Contains(symbol)).ToArray();
+        if (missing.Length == 0 && request.BarSources is not null)
+        {
+            // The universe is found from what is stored, not from what the restriction let through,
+            // so an instrument the chosen sources hold nothing for has to be found from the bars read.
+            var read = (result.EngineMetadata?.InputCoverage?.SourceMix ?? [])
+                .Select(row => row.Symbol).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var unread = strategy.Symbols.Where(symbol => !read.Contains(symbol)).ToArray();
+            if (unread.Length > 0)
+            {
+                return Refused(validation,
+                    $"No daily bars from {string.Join(", ", request.BarSources)} are stored for {string.Join(", ", unread)} " +
+                    $"between {request.From:yyyy-MM-dd} and {request.To:yyyy-MM-dd}. Another source's bars were not substituted.");
+            }
+        }
+
         if (missing.Length > 0)
         {
             return Refused(validation,
@@ -170,6 +189,9 @@ public sealed class StrategyBuilderBacktestService(
         warnings.AddRange(dataQuality.Warnings);
         var dataSources = DescribeSources(result.EngineMetadata?.InputCoverage?.SourceMix);
         warnings.AddRange(MixedSourceWarnings(dataSources));
+        warnings.AddRange(RepeatedSessionWarnings(dataSources, SessionsWithBars(request.Definition, strategy)));
+        if (request.BarSources is not null)
+            warnings.Add($"Only bars stored from {string.Join(", ", request.BarSources)} were read; bars from any other source were left out.");
         var significance = ComposedTradeSignificance.From(strategy.Trades);
         if (request.Definition.Rules.Count > 0 && significance.ClosedTrades < ComposedTradeSignificance.MinimumTrades)
             warnings.Add(significance.Verdict);
@@ -344,6 +366,51 @@ public sealed class StrategyBuilderBacktestService(
                 $"{group.Key}'s bars came from {group.Count()} sources ({string.Join(", ", group.Select(row => $"{row.Source}: {row.Bars}"))}). " +
                 "Sources can disagree on a day's prices, so a signal near a change of source may reflect the change, not the market. Compare the sources for this instrument before relying on the result.");
 
+    /// <summary>Per symbol, how many trading days of the run had a bar for it.</summary>
+    internal static IReadOnlyDictionary<string, int> SessionsWithBars(StrategyDefinition definition, ComposedStrategy strategy)
+    {
+        var aliases = strategy.InstrumentAliases;
+        var closes = strategy.DailyCloses;
+        var sessions = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        for (var index = 0; index < aliases.Count; index++)
+        {
+            var symbol = definition.Instruments
+                .FirstOrDefault(instrument => string.Equals(instrument.Alias, aliases[index], StringComparison.OrdinalIgnoreCase))?.Symbol;
+            if (string.IsNullOrWhiteSpace(symbol))
+                continue;
+            var column = index;
+            sessions[symbol.Trim().ToUpperInvariant()] = closes.Count(day => day[column] is not null);
+        }
+
+        return sessions;
+    }
+
+    /// <summary>
+    /// One warning per instrument that was read more bars than it had trading days. The replay
+    /// takes every stored bar, so a session stored from two sources is replayed twice: orders can
+    /// fill against either copy, and the copy read last sets the close the rules see.
+    /// </summary>
+    internal static IEnumerable<string> RepeatedSessionWarnings(
+        IReadOnlyList<StrategyBuilderDataSource>? sources, IReadOnlyDictionary<string, int> sessionsWithBars) =>
+        (sources ?? [])
+            .GroupBy(row => row.Symbol, StringComparer.OrdinalIgnoreCase)
+            .Select(group => (Symbol: group.Key, Bars: group.Sum(row => row.Bars),
+                Sessions: sessionsWithBars.TryGetValue(group.Key, out var sessions) ? sessions : (int?)null))
+            .Where(row => row.Sessions is { } sessions && row.Bars > sessions)
+            .Select(row =>
+                $"{row.Symbol} was read {row.Bars} bars for {row.Sessions} trading days, so {row.Bars - row.Sessions!.Value} sessions were replayed more than once. " +
+                "Orders could fill against either copy of a repeated session and the copy read last set its close. " +
+                "Restrict the run to one source, or run the source comparison, before relying on the result.");
+
+    private static string? BarSourceError(IReadOnlyList<string>? sources) => sources switch
+    {
+        null => null,
+        { Count: 0 } => "A source restriction must name at least one source; leave it out to read every stored bar.",
+        _ when sources.Any(string.IsNullOrWhiteSpace) => "A source name cannot be blank.",
+        { Count: > MaxBarSources } => $"At most {MaxBarSources} sources can be named.",
+        _ => null
+    };
+
     /// <summary>
     /// Adds dividends the Security Master does not hold. An instrument with no recorded
     /// distributions takes the request's cash events for its symbol, or failing those its
@@ -452,6 +519,8 @@ public sealed class StrategyBuilderBacktestService(
             return "Every cash event needs a symbol and a non-zero amount per share.";
         if (!Enum.IsDefined(request.CorporateActions))
             return "Unknown corporate action source.";
+        if (BarSourceError(request.BarSources) is { } sourceError)
+            return sourceError;
         if (!string.IsNullOrWhiteSpace(request.RegimeSeries)
             && !request.Definition!.Series.Any(series => string.Equals(series.Name, request.RegimeSeries, StringComparison.OrdinalIgnoreCase)))
         {

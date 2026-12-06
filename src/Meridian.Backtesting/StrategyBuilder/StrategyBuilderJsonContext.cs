@@ -45,6 +45,8 @@ namespace Meridian.Backtesting.StrategyBuilder;
 [JsonSerializable(typeof(StrategyBuilderWalkForwardResponse))]
 [JsonSerializable(typeof(StrategyBuilderCostSensitivityRequest))]
 [JsonSerializable(typeof(StrategyBuilderCostSensitivityResponse))]
+[JsonSerializable(typeof(StrategyBuilderProviderSensitivityRequest))]
+[JsonSerializable(typeof(StrategyBuilderProviderSensitivityResponse))]
 [JsonSerializable(typeof(StrategyBuilderPeriodRequest))]
 [JsonSerializable(typeof(StrategyBuilderPeriodResponse))]
 [JsonSerializable(typeof(StrategyBuilderCombinationRequest))]
