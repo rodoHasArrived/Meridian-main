@@ -251,7 +251,7 @@ export function useStrategyBuilderStudies(builder: BuilderSeam) {
     parameterDefaults: definition.parameters,
     rangeDrafts, updateRangeDraft, parameterPlan,
     sweepObjective, setSweepObjective, sweepPlan,
-    priorTrialsText, setPriorTrialsText, priorTrialsError: priorTrials.error,
+    priorTrialsText, setPriorTrialsText, priorTrialsError: priorTrials.error, priorTrials: priorTrials.value,
     walkForwardForm, updateWalkForwardForm, walkForwardObjective, setWalkForwardObjective, walkForwardPlan,
     slippageLevels, setSlippageLevels, slippagePlan,
     sharedBlocker,
