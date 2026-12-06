@@ -42,6 +42,7 @@ public sealed partial class LiveBrokeragePortfolioSyncService : IOrderAccountPer
     private readonly BrokerageExecutionReconciliationService _reconciliation;
     private readonly TimeProvider _timeProvider;
     private readonly TimeSpan _maxAge;
+    private readonly Guid _hostEpoch = Guid.NewGuid();
     private readonly ISecurityMasterQueryService? _securityMaster;
     private readonly ConcurrentDictionary<Guid, Entry> _entries = new();
     private readonly ConcurrentDictionary<Guid, AccountBinding> _bindings = new();
@@ -130,7 +131,31 @@ public sealed partial class LiveBrokeragePortfolioSyncService : IOrderAccountPer
                     && string.Equals(binding.ExternalAccountId, snapshot.Account.AccountId, StringComparison.OrdinalIgnoreCase));
     }
 
-    public OrderAccountPermissions? GetPermissions(Guid fundAccountId, string symbol)
+    public AccountPermissionOverrideScope? GetOverrideScope(Guid fundAccountId, IExecutionGateway gateway)
+    {
+        if (!ReferenceEquals(gateway, _gatewayAccessor()) || !gateway.IsConnected ||
+            gateway is not IBrokerageConnectionState { IsExecutionStreamHealthy: true,
+                ScopeIdentity: { Length: > 0 } scope, VerifiedDispatchAccountId: { Length: > 0 } externalId } session)
+            return null;
+
+        var binding = _bindings.GetValueOrDefault(fundAccountId);
+        var linkedId = binding?.ExternalAccountId;
+        if (binding is null)
+        {
+            // After restart a scoped sync can re-establish the persisted link before any relink event.
+            linkedId = GetBoundPositionObservation(fundAccountId)?.ExternalAccountId;
+        }
+        else if (!string.Equals(binding.ProviderId, gateway.GatewayId, StringComparison.OrdinalIgnoreCase))
+            return null;
+
+        if (linkedId is null || !(string.Equals(linkedId, externalId, StringComparison.OrdinalIgnoreCase) ||
+            gateway is IBrokerageAccountIdentity identity && identity.IdentifiesConnectedAccount(linkedId)))
+            return null;
+
+        return new(gateway.GatewayId, externalId, scope, session.ConnectionGeneration, binding?.Generation ?? 0L, _hostEpoch);
+    }
+
+    public OrderAccountPermissions? GetPermissions(Guid fundAccountId, string symbol, string? excludingOrderId = null)
     {
         if (!_entries.TryGetValue(fundAccountId, out var entry) || entry.PermissionScope is not { } scope ||
             !ReferenceEquals(scope.Gateway, _gatewayAccessor()) || !scope.Gateway.IsConnected ||
@@ -146,14 +171,15 @@ public sealed partial class LiveBrokeragePortfolioSyncService : IOrderAccountPer
             return null;
 
         decimal? available = null;
-        if (account.ShortingEnabled != true && EvaluateStatus(fundAccountId, entry, scope.Gateway).IsReady &&
-            _orderManagerAccessor() is { } orders)
+        if (account.ShortingEnabled != true && _orderManagerAccessor() is { } orders)
         {
             var held = snapshot.Positions.Where(p => string.Equals(p.Symbol, symbol, StringComparison.OrdinalIgnoreCase))
                 .Sum(p => p.Quantity);
             var sells = orders.GetUnitReservingOrders().Where(o => (o.FundAccountId == fundAccountId || o.FundAccountId is null) &&
-                o.Side == OrderSide.Sell && string.Equals(o.Symbol, symbol, StringComparison.OrdinalIgnoreCase)).ToArray();
-            if (sells.All(o => o.RoutedNotional is null))
+                o.OrderId != excludingOrderId && o.Side == OrderSide.Sell && string.Equals(o.Symbol, symbol, StringComparison.OrdinalIgnoreCase)).ToArray();
+            // Read reservations before validating the holdings fingerprint. A fill during
+            // these reads must never free units against the pre-fill broker position.
+            if (sells.All(o => o.RoutedNotional is null) && EvaluateStatus(fundAccountId, entry, scope.Gateway).IsReady)
                 available = Math.Max(0m, held - sells.Sum(o => Math.Max(0m, o.Quantity - o.FilledQuantity)));
         }
 
@@ -369,14 +395,14 @@ public sealed partial class LiveBrokeragePortfolioSyncService : IOrderAccountPer
                 {
                     OptionContracts = observedContracts
                 };
-                var scope = new ObservationScope(gateway, generation, bindingGeneration);
+                var observationScope = new ObservationScope(gateway, generation, bindingGeneration);
                 _entries[fundAccountId] = consistent
                     ? new(status, gateway, afterOrders, generation,
-                        capturedOrders, capturedExposure, snapshot, bindingGeneration, observedContracts, scope)
+                        capturedOrders, capturedExposure, snapshot, bindingGeneration, observedContracts, observationScope)
                     : pendingEntry with
                     {
                         Status = status, ObservedContracts = observedContracts,
-                        PermissionScope = scope
+                        PermissionScope = observationScope
                     };
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)

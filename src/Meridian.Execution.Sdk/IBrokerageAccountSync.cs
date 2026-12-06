@@ -11,6 +11,9 @@ public interface IBrokerageConnectionState
 
     /// <summary>True only for a connected, verified paper trading session.</summary>
     bool IsVerifiedPaperSession => false;
+
+    /// <summary>The single externally verified dispatch account, absent for ambiguous sessions.</summary>
+    string? VerifiedDispatchAccountId => null;
 }
 
 /// <summary>

@@ -36,5 +36,8 @@ public sealed record OrderAccountPermissions(DateTimeOffset AsOf, bool IsFresh, 
 
 public interface IOrderAccountPermissionSource
 {
-    OrderAccountPermissions? GetPermissions(Guid fundAccountId, string symbol);
+    /// <summary>Requires an explicit fund-to-external account binding for this connected gateway.</summary>
+    Meridian.Execution.Services.AccountPermissionOverrideScope? GetOverrideScope(Guid fundAccountId, IExecutionGateway gateway) => null;
+
+    OrderAccountPermissions? GetPermissions(Guid fundAccountId, string symbol, string? excludingOrderId = null);
 }

@@ -282,7 +282,8 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
         }
         else if (!claimedTicket)
             await RecordJournalIntentAsync(safeRequest, "Intent", journalAttemptId, ct, RetainedAuthority(prepared)).ConfigureAwait(false);
-        var admission = await _admissionPolicy.EvaluatePreflightAsync(prepared, ct).ConfigureAwait(false);
+        var admission = await _admissionPolicy.EvaluatePreflightAsync(prepared, ct,
+            allowPermissionEscalation: _escalationQueue is not null).ConfigureAwait(false);
         if (admission.Refusal is { } refusal)
         {
             return await RejectOrderAsync(
@@ -302,6 +303,7 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
 
         IReadOnlyList<string>? riskWarnings = admission.PermissionWarning is { } warning ? [warning] : null;
         string? consumedApprovalId = null;
+        RiskEscalationEntry? permissionRelease = null;
 
         // Capacity a stateful rule reserved to admit this order, owned by this method from the
         // moment the gate approves until exactly one settlement below. Null when no validator ran
@@ -339,6 +341,7 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
                     journalAttemptId: journalAttemptId, authority: prepared.Authority).ConfigureAwait(false);
             }
 
+            var releaseClaim = _escalationQueue?.GetClaimedRelease(safeRequest, prepared.Authority);
             if (_riskValidator is not null)
             {
                 // A rule that parks this order retains its typed authority in the same durable
@@ -425,9 +428,34 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
                 var permission = _admissionPolicy.CheckAccountPermissions(prepared, observationOnly: false);
                 if (permission.Warning is { } latestWarning && riskWarnings?.Contains(latestWarning) != true)
                     riskWarnings = riskWarnings is null ? [latestWarning] : [.. riskWarnings, latestWarning];
-                authorityRefusal = permission.Refusal
-                    ?? await _admissionPolicy.EvaluateDispatchAuthorityAsync(prepared, ct, safeRequest.SecurityId)
+                authorityRefusal = await _admissionPolicy.EvaluateDispatchAuthorityAsync(prepared, ct, safeRequest.SecurityId)
                     .ConfigureAwait(false);
+                authorityRefusal ??= permission.Refusal;
+                if (_escalationQueue is { } queue && _admissionPolicy.GetPermissionScope(prepared) is { } scope &&
+                    (authorityRefusal is null || authorityRefusal.ReasonCode == OrderAdmissionPolicy.PermissionUnknown))
+                {
+                    var released = queue.ConsumePermissionException(safeRequest, releaseClaim, consumedApprovalId, scope, authorityRefusal?.Reason);
+                    if (released is not null)
+                    {
+                        consumedApprovalId = RiskEscalationQueueService.JoinTokens(
+                            RiskEscalationQueueService.SplitTokens(consumedApprovalId).Append(released.EscalationId));
+                        permissionRelease = released;
+                        authorityRefusal = null;
+                    }
+                    else if (authorityRefusal is { Reason: { } reason } && !queue.CarriesPermissionApproval(safeRequest))
+                    {
+                        using var staged = queue.StageAuthority(orderId, prepared.Authority.ToRecord());
+                        var parked = queue.ParkPermissionException(safeRequest, reason, prepared.Authority.Actor, runId, correlationId, scope);
+                        SettleRiskReservations(riskDecision, commit: false, orderId);
+                        RestoreConsumedApprovals(consumedApprovalId, "permission evidence requires operator approval", orderId);
+                        return await ParkOrderForApprovalAsync(orderId, safeRequest, actor, brokerName, runId, correlationId,
+                            RiskValidationResult.Escalated(reason, parked.EscalationId), sessionId, ct,
+                            journalAttemptId, prepared.Authority).ConfigureAwait(false);
+                    }
+                }
+                if (permissionRelease is null && _escalationQueue?.CarriesPermissionApproval(safeRequest) == true)
+                    authorityRefusal ??= new("The permission approval does not match this order and broker session.",
+                        "account permissions", "ACCOUNT_OVERRIDE_MISMATCH");
             }
             catch
             {
@@ -665,6 +693,7 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
             //
             // Rollback, not commit: nothing has reached the gateway at this point, so unlike the
             // ambiguous post-dispatch case there is nothing to over-count for.
+            RestoreConsumedApprovals(consumedApprovalId, "an interruption before order registration", orderId);
             SettleRiskReservations(riskDecision, commit: false, orderId);
             throw;
         }
@@ -698,6 +727,14 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
             {
                 if (authorization.Refusal is { } reason)
                     throw new BrokerageRequestNotSentException(reason);
+                if (permissionRelease is { } approved)
+                {
+                    var latest = _admissionPolicy.CheckAccountPermissions(prepared, observationOnly: false);
+                    if (approved.PermissionOverride != _admissionPolicy.GetPermissionScope(prepared) ||
+                        latest.Refusal is { } current && (current.ReasonCode != OrderAdmissionPolicy.PermissionUnknown ||
+                            !string.Equals(current.Reason, approved.Reason, StringComparison.Ordinal)))
+                        throw new BrokerageRequestNotSentException("Account permission evidence changed after operator approval.");
+                }
                 dispatchAttempted = true;
                 submission = _gateway.SubmitOrderAsync(safeRequest with { ClientOrderId = orderId }, ct);
             }

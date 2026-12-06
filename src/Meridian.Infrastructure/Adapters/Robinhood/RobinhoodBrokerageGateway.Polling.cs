@@ -53,6 +53,8 @@ public sealed partial class RobinhoodBrokerageGateway
     /// Robinhood has one trading environment, so the scope is the connected account alone. Null
     /// until a connection has verified the account.
     /// </summary>
+    public string? VerifiedDispatchAccountId => IsConnected ? _connectedAccountNumber : null;
+
     public string? ScopeIdentity => _connected && _connectedAccountNumber is { Length: > 0 } account
         ? $"live:{account}"
         : null;

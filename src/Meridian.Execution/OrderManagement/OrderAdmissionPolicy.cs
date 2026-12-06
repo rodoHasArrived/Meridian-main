@@ -107,7 +107,7 @@ internal sealed partial class OrderAdmissionPolicy
     internal async Task<OrderAdmissionDecision> EvaluatePreflightAsync(
         PreparedOrderAdmission prepared,
         CancellationToken ct,
-        bool observationOnly = false)
+        bool observationOnly = false, bool allowPermissionEscalation = false)
     {
         if (!ValidatedOrder.TryCreate(prepared.SafeRequest, out var validated, out var errors))
         {
@@ -187,7 +187,8 @@ internal sealed partial class OrderAdmissionPolicy
             return new OrderAdmissionDecision(riskRequest, usesFaceValue, null, readiness, authority.Refusal);
 
         var permission = CheckAccountPermissions(prepared, observationOnly);
-        if (permission.Refusal is { } denied)
+        if (permission.Refusal is { } denied &&
+            !(allowPermissionEscalation && denied.ReasonCode == PermissionUnknown && GetPermissionScope(prepared) is not null && authority.IsApproved))
             return new OrderAdmissionDecision(riskRequest, usesFaceValue, null, readiness, denied);
 
         if (!authority.IsApproved)

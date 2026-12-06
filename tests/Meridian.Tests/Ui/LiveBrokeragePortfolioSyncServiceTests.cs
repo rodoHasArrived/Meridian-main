@@ -331,6 +331,25 @@ public sealed class LiveBrokeragePortfolioSyncServiceTests
     }
 
     [Fact]
+    public void PermissionOverrideRequiresTheGrantedAccountsCurrentExternalBinding()
+    {
+        var fixture = new Fixture();
+        var session = (IBrokerageConnectionState)fixture.Gateway;
+        session.VerifiedDispatchAccountId.Returns("broker-a");
+        fixture.Service.GetOverrideScope(fixture.AccountId, fixture.Gateway).Should().BeNull();
+
+        fixture.Service.InvalidateAccountBinding(fixture.AccountId, "alpaca", "broker-a");
+        var scope = fixture.Service.GetOverrideScope(fixture.AccountId, fixture.Gateway);
+        scope.Should().NotBeNull();
+        fixture.Service.GetOverrideScope(Guid.NewGuid(), fixture.Gateway).Should().BeNull();
+
+        fixture.Service.InvalidateAccountBinding(fixture.AccountId, "alpaca", "broker-b");
+        fixture.Service.GetOverrideScope(fixture.AccountId, fixture.Gateway).Should().BeNull();
+        fixture.Service.InvalidateAccountBinding(fixture.AccountId, "alpaca", "broker-a");
+        fixture.Service.GetOverrideScope(fixture.AccountId, fixture.Gateway).Should().NotBe(scope);
+    }
+
+    [Fact]
     public async Task BrokerChangesDuringSynchronization_RemainsBlocked()
     {
         var fixture = new Fixture();

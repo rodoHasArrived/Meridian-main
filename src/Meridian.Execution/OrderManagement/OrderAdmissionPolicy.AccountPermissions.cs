@@ -1,22 +1,35 @@
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Execution.Sdk;
+using Meridian.Execution.Services;
 
 namespace Meridian.Execution.OrderManagement;
 
 internal sealed partial class OrderAdmissionPolicy
 {
+    internal const string PermissionUnknown = "ACCOUNT_PERMISSION_UNKNOWN";
+
+    internal AccountPermissionOverrideScope? GetPermissionScope(PreparedOrderAdmission prepared) =>
+        OrderAuthorityResolver.Root(prepared.Authority).AccountGrant is { } grant &&
+        grant.FundAccountId == prepared.SafeRequest.FundAccountId
+            ? _accountPermissions?.GetOverrideScope(grant.FundAccountId, _gateway) : null;
+
     internal (OrderAdmissionRefusal? Refusal, string? Warning) CheckAccountPermissions(
         PreparedOrderAdmission prepared, bool observationOnly)
     {
-        if (_executionMode == ExecutionMode.Simulation)
-            return default;
-
         var request = prepared.SafeRequest;
         var account = OrderAuthorityResolver.Root(prepared.Authority).AccountGrant?.FundAccountId;
         if (observationOnly)
             account ??= request.FundAccountId;
+        return CheckAccountPermissions(request, account);
+    }
+
+    internal (OrderAdmissionRefusal? Refusal, string? Warning) CheckAccountPermissions(
+        OrderRequest request, Guid? account, string? excludingOrderId = null)
+    {
+        if (_executionMode == ExecutionMode.Simulation)
+            return default;
         var snapshot = account is { } id && id == request.FundAccountId
-            ? _accountPermissions?.GetPermissions(id, request.Symbol) : null;
+            ? _accountPermissions?.GetPermissions(id, request.Symbol, excludingOrderId) : null;
         var asOf = snapshot?.AsOf.ToString("O") ?? "unknown";
         var live = _executionMode == ExecutionMode.Live && _gateway is not IBrokerageConnectionState { IsVerifiedPaperSession: true };
 
@@ -25,7 +38,7 @@ internal sealed partial class OrderAdmissionPolicy
             var label = missing ? "Account permission unknown" : "Account not entitled";
             var reason = $"{label}: {field} (as of {asOf})";
             return missing && !live ? (null, reason) :
-                (new(reason, "account permissions", "ACCOUNT_NOT_ENTITLED"), null);
+                (new(reason, "account permissions", missing ? PermissionUnknown : "ACCOUNT_NOT_ENTITLED"), null);
         }
 
         if (snapshot is null)
@@ -43,6 +56,8 @@ internal sealed partial class OrderAdmissionPolicy
             (!quantityKnown || snapshot.AvailableUnits < request.Quantity);
         if (needsShorting && snapshot.ShortingEnabled == false && quantityKnown)
             return Issue("ShortingEnabled is false");
+        if (needsShorting && snapshot.ShortingEnabled == false && live)
+            return Issue("ShortingEnabled is false and covered quantity is unknown");
         if (!snapshot.IsFresh)
             return Issue("account snapshot is stale", missing: true);
         if (snapshot.TradingBlocked is null)

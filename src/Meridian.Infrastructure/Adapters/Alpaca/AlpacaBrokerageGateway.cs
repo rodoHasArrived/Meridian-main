@@ -162,6 +162,8 @@ public sealed partial class AlpacaBrokerageGateway : IBrokerageGateway, IBrokera
             ? $"{connected.Environment}:{_connectedProviderAccountId ?? _connectedAccountId}"
             : null;
 
+    public string? VerifiedDispatchAccountId => ScopeIdentity is null ? null : _connectedProviderAccountId ?? _connectedAccountId;
+
     public bool IsVerifiedPaperSession => ScopeIdentity is not null && _connectedCredentials is { UseSandbox: true };
 
     public long ConnectionGeneration

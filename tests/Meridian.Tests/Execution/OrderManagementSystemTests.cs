@@ -1483,6 +1483,121 @@ public sealed class OrderManagementSystemGateTests : IDisposable
     }
 
     [Fact]
+    public async Task AmendmentCannotTurnCoveredSaleIntoShortSale()
+    {
+        var permissions = Substitute.For<IOrderAccountPermissionSource>();
+        var snapshot = new OrderAccountPermissions(DateTimeOffset.UtcNow, true, false, false, null, 10m);
+        permissions.GetPermissions(LiveFundAccountId, "AAPL", Arg.Any<string?>()).Returns(snapshot);
+        using var oms = new OrderManagementSystem(_gateway, NullLogger<OrderManagementSystem>.Instance,
+            accountPermissions: permissions);
+        await oms.StartAsync();
+        var placed = await oms.SubmitLiveRunAsync(new OrderRequest
+        {
+            Symbol = "AAPL", Side = OrderSide.Sell, Type = OrderType.Limit, Quantity = 1m, LimitPrice = 10000m
+        }, LiveRuns);
+        placed.Success.Should().BeTrue(placed.ErrorMessage);
+
+        var amended = await oms.ModifyOrderAsync(placed.OrderId, new OrderModification { NewQuantity = 11m });
+
+        amended.Success.Should().BeFalse();
+        amended.ErrorMessage.Should().Contain("ShortingEnabled is false");
+        oms.GetOrder(placed.OrderId)!.Quantity.Should().Be(1m);
+    }
+
+    [Theory]
+    [InlineData("approved", true)]
+    [InlineData("chained", true)]
+    [InlineData("blocked", false)]
+    [InlineData("changed-account", false)]
+    [InlineData("changed-order", false)]
+    [InlineData("unclaimed", false)]
+    public async Task PermissionExceptionRequiresClaimedExactOrderAndCurrentSession(string scenario, bool routes)
+    {
+        var gateway = Substitute.For<IExecutionGateway, IBrokerageConnectionState>();
+        gateway.GatewayId.Returns("test");
+        gateway.IsConnected.Returns(true);
+        var session = (IBrokerageConnectionState)gateway;
+        session.ScopeIdentity.Returns("live:broker-A");
+        session.VerifiedDispatchAccountId.Returns("broker-A");
+        gateway.SubmitOrderAsync(Arg.Any<OrderRequest>(), Arg.Any<CancellationToken>()).Returns(call =>
+        {
+            var r = call.Arg<OrderRequest>();
+            return new ExecutionReport
+            {
+                OrderId = r.ClientOrderId!, ClientOrderId = r.ClientOrderId, ReportType = ExecutionReportType.New,
+                Symbol = r.Symbol, Side = r.Side, OrderStatus = OrderStatus.Accepted,
+                OrderQuantity = r.Quantity, Timestamp = DateTimeOffset.UtcNow
+            };
+        });
+        var root = Path.Combine(Path.GetTempPath(), "Meridian.Tests", Guid.NewGuid().ToString("N"));
+        await using var queue = new RiskEscalationQueueService(NullLogger<RiskEscalationQueueService>.Instance,
+            options: new RiskEscalationQueueOptions(Path.Combine(root, "queue.json")));
+        var source = Substitute.For<IOrderAccountPermissionSource>();
+        source.GetOverrideScope(LiveFundAccountId, gateway).Returns(_ =>
+            new AccountPermissionOverrideScope("test", session.VerifiedDispatchAccountId!, session.ScopeIdentity!, 1, 1, LiveFundAccountId));
+        var snapshot = new OrderAccountPermissions(DateTimeOffset.UtcNow.AddMinutes(-5), false, false, true, 2, 0);
+        source.GetPermissions(LiveFundAccountId, "AAPL").Returns(_ => snapshot);
+        var risk = RiskValidatorSubstitute.Create();
+        var evaluations = 0;
+        risk.ValidateOrderAsync(Arg.Any<OrderRequest>(), Arg.Any<CancellationToken>()).Returns(call =>
+        {
+            var order = call.Arg<OrderRequest>();
+            if (scenario == "chained" && ++evaluations == 2)
+                return RiskValidationResult.Escalated("Risk review", queue.Park(order, "Risk review", "test rule").EscalationId);
+            var consumed = queue.TryConsumeApprovals(order);
+            return RiskValidationResult.Approved() with
+            {
+                ConsumedApprovalId = RiskEscalationQueueService.JoinTokens(consumed.Select(e => e.EscalationId))
+            };
+        });
+        using var oms = new OrderManagementSystem(gateway, NullLogger<OrderManagementSystem>.Instance, riskValidator: risk,
+            brokerageConfiguration: CreateEnabledBrokerageConfiguration("test"),
+            liveOrderReadinessGate: new RecordingLiveOrderReadinessGate(LiveOrderReadinessDecision.Approved("audit://ready")),
+            strategyRunAuthority: LiveRuns.Source, escalationQueue: queue, accountPermissions: source);
+        await oms.StartAsync();
+        var command = LiveRuns.Command(new OrderRequest
+        {
+            ClientOrderId = "permission-exception", Symbol = "AAPL", Side = OrderSide.Buy,
+            Type = OrderType.Limit, Quantity = 1, LimitPrice = 10
+        });
+        var result = await oms.SubmitAsync(command);
+
+        result.RequiresApproval.Should().BeTrue(result.ErrorMessage);
+        var id = result.EscalationId!;
+        var parked = queue.Approve(id, "operator", "verified exception")!;
+        if (scenario != "unclaimed")
+            queue.TryBeginRelease(id).Should().BeTrue();
+        var grant = new ExecutionAccountGrant(LiveFundAccountId, "operator", ExecutionAccountGrantSources.HttpPrincipal, DateTimeOffset.UtcNow);
+        var release = OrderSubmissionAuthority.ForEscalationRelease(command.Authority, "operator", "release", grant);
+        var metadata = new Dictionary<string, string>(parked.Request.Metadata!) { [RiskEscalationQueueService.ApprovalMetadataKey] = id };
+        if (scenario == "blocked")
+            snapshot = snapshot with { TradingBlocked = true };
+        if (scenario == "changed-account")
+            session.VerifiedDispatchAccountId.Returns("broker-B");
+        var request = parked.Request with { Metadata = metadata, Quantity = scenario == "changed-order" ? 2 : 1 };
+
+        var outcome = await oms.SubmitAsync(new OrderSubmitCommand(request, release));
+
+        if (scenario == "chained")
+        {
+            outcome.RequiresApproval.Should().BeTrue(outcome.ErrorMessage);
+            var next = queue.Approve(outcome.EscalationId!, "second-operator")!;
+            queue.TryBeginRelease(next.EscalationId).Should().BeTrue();
+            var nextMetadata = new Dictionary<string, string>(next.Request.Metadata!)
+            {
+                [RiskEscalationQueueService.ApprovalMetadataKey] = RiskEscalationQueueService.JoinTokens([id, next.EscalationId])
+            };
+            var nextAuthority = OrderSubmissionAuthority.ForEscalationRelease(release, "second-operator", "next",
+                new ExecutionAccountGrant(LiveFundAccountId, "second-operator", ExecutionAccountGrantSources.HttpPrincipal, DateTimeOffset.UtcNow));
+            outcome = await oms.SubmitAsync(new OrderSubmitCommand(next.Request with { Metadata = nextMetadata }, nextAuthority));
+        }
+
+        outcome.Success.Should().Be(routes, outcome.ErrorMessage);
+        queue.TryGet(id)!.Status.Should().Be(routes ? RiskEscalationStatus.Released : RiskEscalationStatus.Approved);
+        await gateway.Received(routes ? 1 : 0).SubmitOrderAsync(Arg.Any<OrderRequest>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
     public async Task OptionLevelZeroRefusesBeforeDispatchAndRetainsAuditEvidence()
     {
         var account = Guid.NewGuid();

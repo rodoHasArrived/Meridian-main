@@ -23,7 +23,7 @@ public sealed class LiveRunOrderAuthority : IOrderAccountPermissionSource
 
     public static LiveRunOrderAuthority Default { get; } = new(DefaultAccountId);
 
-    public OrderAccountPermissions? GetPermissions(Guid fundAccountId, string symbol) =>
+    public OrderAccountPermissions? GetPermissions(Guid fundAccountId, string symbol, string? excludingOrderId = null) =>
         fundAccountId == FundAccountId || _source.HasAccount(fundAccountId)
             ? new(DateTimeOffset.UtcNow, true, false, true, 2, 0m) : null;
 

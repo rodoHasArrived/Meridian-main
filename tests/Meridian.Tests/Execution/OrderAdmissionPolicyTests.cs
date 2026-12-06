@@ -399,7 +399,7 @@ public sealed class OrderAdmissionPolicyTests : IDisposable
     private sealed class PermissionSource(OrderAccountPermissions evidence) : IOrderAccountPermissionSource
     {
         public Guid? Account { get; private set; }
-        public OrderAccountPermissions GetPermissions(Guid fundAccountId, string symbol)
+        public OrderAccountPermissions GetPermissions(Guid fundAccountId, string symbol, string? excludingOrderId = null)
         {
             Account = fundAccountId;
             return evidence;
