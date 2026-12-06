@@ -113,6 +113,28 @@ public sealed class AccountEntitlementRuleTests
         newOrder.Code.Should().Be(AccountEntitlementRule.NotEntitledShortCode);
     }
 
+    [Theory]
+    [InlineData("1000", 1000, 100, true)]     // $1,000 at $100 = 10 of 100 held shares
+    [InlineData("true", 1000, 100, true)]     // quantity field carries the dollars
+    [InlineData("20000", 1, 100, false)]      // $20,000 at $100 = 200 shares, 100 held
+    [InlineData("1000", 1000, null, false)]   // no price: the share count is unknown
+    public async Task NotionalSell_IsMeasuredInSharesAtTheExecutablePrice(string notional, int quantity, int? price, bool approved)
+    {
+        var rule = Rule(
+            Entitlements(margin: BrokerageMarginRegime.Cash, shorting: false),
+            covered: new() { ["AAPL"] = 100m },
+            price: price);
+
+        var result = await rule.EvaluateAsync(Sell("AAPL", quantity) with
+        {
+            Metadata = new Dictionary<string, string> { ["notional"] = notional }
+        });
+
+        result.IsApproved.Should().Be(approved);
+        if (!approved)
+            result.Code.Should().Be(AccountEntitlementRule.NotEntitledShortCode);
+    }
+
     [Fact]
     public async Task StaleSnapshot_MakesShortEntitlementUnknown()
     {
@@ -298,7 +320,8 @@ public sealed class AccountEntitlementRuleTests
     private static AccountEntitlementRule Rule(
         BrokerageAccountEntitlements? entitlements,
         Dictionary<string, decimal>? covered = null,
-        Dictionary<string, decimal>? reservations = null)
+        Dictionary<string, decimal>? reservations = null,
+        decimal? price = null)
     {
         var snapshot = PortfolioExposureSnapshot.Empty with
         {
@@ -312,7 +335,7 @@ public sealed class AccountEntitlementRuleTests
                 StringComparer.OrdinalIgnoreCase),
             BrokerCoveredSaleReservationsByOrderId = reservations ?? new Dictionary<string, decimal>()
         };
-        return new AccountEntitlementRule(new FixedExposureProvider(snapshot));
+        return new AccountEntitlementRule(new FixedExposureProvider(snapshot, price));
     }
 
     private static BrokerageAccountEntitlements Entitlements(
@@ -383,8 +406,10 @@ public sealed class AccountEntitlementRuleTests
         Right = "C"
     };
 
-    private sealed class FixedExposureProvider(PortfolioExposureSnapshot snapshot) : IPortfolioExposureProvider
+    private sealed class FixedExposureProvider(PortfolioExposureSnapshot snapshot, decimal? price = null) : IPortfolioExposureProvider
     {
         public PortfolioExposureSnapshot GetSnapshot() => snapshot;
+
+        public decimal? TryGetReferencePrice(string symbol) => price;
     }
 }

@@ -99,7 +99,7 @@ public sealed class AccountEntitlementRule(IPortfolioExposureProvider exposurePr
                 ? snapshot.BrokerCoveredSaleReservationsByOrderId.GetValueOrDefault(orderId)
                 : 0m);
         var isShort = request.PositionIntent == PositionIntent.SellToOpen ||
-                      (request.Side == OrderSide.Sell && request.Quantity > Math.Max(0m, covered));
+                      (request.Side == OrderSide.Sell && !(SoldShares(request) is { } sold && sold <= Math.Max(0m, covered)));
         if (isShort)
         {
             requirements.Add(new Requirement(RequirementKind.Short));
@@ -120,6 +120,19 @@ public sealed class AccountEntitlementRule(IPortfolioExposureProvider exposurePr
         }
 
         return requirements;
+    }
+
+    /// <summary>
+    /// Shares a sell will deliver. A broker-notional sell carries dollars, so it is converted at the
+    /// executable sell price; without a price its share count is unknown and it is not provably covered.
+    /// </summary>
+    private decimal? SoldShares(OrderRequest request)
+    {
+        if (BrokerNotionalMetadata.TryRead(request.Metadata, request.Quantity) is not { } dollars)
+            return request.Quantity;
+        return exposureProvider.TryGetExecutablePrice(request.Symbol, OrderSide.Sell) is { } price && price > 0m
+            ? dollars / price
+            : null;
     }
 
     /// <summary>
