@@ -40,11 +40,15 @@ public static class StrategyDefinitionChanges
             changes.Add(new("settings", $"Short selling {(current.AllowShort ? "is now allowed" : "is no longer allowed")}."));
         if (earlier.MaxOpenTrades != current.MaxOpenTrades)
             changes.Add(new("settings", $"Most open trades changed from {earlier.MaxOpenTrades} to {current.MaxOpenTrades}."));
-        if (earlier.Data != current.Data)
-        {
-            changes.Add(new("data policy",
-                $"Stale-price limit {earlier.Data.MaxStaleDays} to {current.Data.MaxStaleDays} days; reset windows on a gap {YesNo(earlier.Data.ResetWindowsOnGap)} to {YesNo(current.Data.ResetWindowsOnGap)}."));
-        }
+        if (earlier.Data.MaxStaleDays != current.Data.MaxStaleDays)
+            changes.Add(new("data policy", $"Stale-price limit changed from {earlier.Data.MaxStaleDays} to {current.Data.MaxStaleDays} days."));
+        if (earlier.Data.ResetWindowsOnGap != current.Data.ResetWindowsOnGap)
+            changes.Add(new("data policy", $"Resetting windows on a gap changed from {YesNo(earlier.Data.ResetWindowsOnGap)} to {YesNo(current.Data.ResetWindowsOnGap)}."));
+        if (earlier.Data.RequireFreshPrices != current.Data.RequireFreshPrices)
+            changes.Add(new("data policy", $"Requiring fresh prices changed from {YesNo(earlier.Data.RequireFreshPrices)} to {YesNo(current.Data.RequireFreshPrices)}."));
+        // A setting added to the policy later still counts as a change, even before it has wording here.
+        if (earlier.Data != current.Data && changes.TrueForAll(change => change.Area != "data policy"))
+            changes.Add(new("data policy", "The data policy changed."));
 
         return changes;
     }

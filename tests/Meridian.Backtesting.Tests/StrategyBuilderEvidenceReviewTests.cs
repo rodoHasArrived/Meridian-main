@@ -70,6 +70,15 @@ public sealed class StrategyBuilderEvidenceReviewTests : IDisposable
             new("settings", $"Most open trades changed from {Definition.MaxOpenTrades} to {Definition.MaxOpenTrades + 1}.")
         });
         StrategyDefinitionChanges.Between(Definition, Definition).Should().BeEmpty();
+
+        var policy = Definition with { Data = new DataPolicy { MaxStaleDays = 5, ResetWindowsOnGap = false, RequireFreshPrices = true } };
+        StrategyDefinitionChanges.Between(Definition, policy).Should().BeEquivalentTo(new StrategyDefinitionChange[]
+        {
+            new("data policy", "Stale-price limit changed from 3 to 5 days."),
+            new("data policy", "Resetting windows on a gap changed from on to off."),
+            new("data policy", "Requiring fresh prices changed from off to on.")
+        });
+        StrategyDefinitionStore.ComputeEconomicFingerprint(policy).Should().NotBe(StrategyDefinitionStore.ComputeEconomicFingerprint(Definition));
     }
 
     [Fact]
