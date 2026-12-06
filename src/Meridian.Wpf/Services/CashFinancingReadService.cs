@@ -36,8 +36,9 @@ public sealed class CashFinancingReadService
             .Where(run => string.Equals(run.FundProfileId, fundProfileId, StringComparison.OrdinalIgnoreCase))
             .ToArray();
 
-        decimal totalCash = accounts.Sum(account => account.CashBalance);
-        decimal pendingSettlement = accounts.Sum(account => Math.Max(account.SecuritiesMarketValue - account.NetAssetValue + account.CashBalance, 0m));
+        // Same basis as the browser workstation: reported cash and reported pending settlement in the
+        // requested currency only, with other currencies and unobserved accounts stated, not summed.
+        var cashBasis = Meridian.Ui.Shared.Services.TreasuryCashBasis.Build(accounts, currency);
         decimal? financing = 0m; // null once any contributing run's financing is unavailable
         decimal realized = 0m;
         decimal unrealized = 0m;
@@ -121,11 +122,12 @@ public sealed class CashFinancingReadService
                 ? "No run-derived cash-flow projections are available yet."
                 : $"{aggregatedEntries.Length} cash-flow event(s) are grouped into {aggregatedBuckets.Length} projection bucket(s)."
         };
+        highlights.AddRange(cashBasis.Highlights);
 
         return new CashFinancingSummary(
             Currency: currency,
-            TotalCash: totalCash,
-            PendingSettlement: pendingSettlement,
+            TotalCash: cashBasis.ReportingCash,
+            PendingSettlement: cashBasis.ReportingPendingSettlement,
             FinancingCost: financing,
             MarginBalance: 0m,
             RealizedPnl: realized,
@@ -142,6 +144,7 @@ public sealed class CashFinancingReadService
             NetProjectedCashFlow: projectedNetCashFlow,
             ProjectionBucketDays: ProjectionBucketDays,
             CashFlowBuckets: aggregatedBuckets,
-            CashFlowEntries: aggregatedEntries);
+            CashFlowEntries: aggregatedEntries,
+            CashPositions: cashBasis.Positions);
     }
 }
