@@ -14,6 +14,7 @@ import {
   qualityLatencyStatisticsEndpoint,
   qualityLowCompletenessEndpoint,
   qualityStaleSymbolsEndpoint,
+  qualitySymbolGapAnalysisEndpoint,
   qualityTopErrorSymbolsEndpoint,
   qualityUnacknowledgedAnomaliesEndpoint,
   qualityUnhealthySymbolsEndpoint
@@ -27,6 +28,7 @@ import type {
   QualityHighLatencySymbol,
   QualityLatencyStatistics,
   QualitySymbolHealth,
+  QualitySymbolGapAnalysis,
   QualityTopErrorSymbol
 } from "@/types/data-quality-watch.types";
 
@@ -84,4 +86,30 @@ export function getUnacknowledgedQualityAnomalies(
 /** Symbols the detector has stopped seeing data for; the route returns bare tickers. */
 export function getStaleQualitySymbols(options: ApiRequestOptions = {}): Promise<string[]> {
   return apiGetJson<string[]>(qualityStaleSymbolsEndpoint(), options);
+}
+
+/** Only return detector evidence for the selected row, including every row's scope. */
+export async function getQualitySymbolGapAnalysis(
+  symbol: string, date: string, options: ApiRequestOptions = {}
+): Promise<QualitySymbolGapAnalysis> {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    throw new Error("The completeness observation is missing a valid date.");
+  }
+  const analysis = await apiGetJson<QualitySymbolGapAnalysis>(
+    qualitySymbolGapAnalysisEndpoint(symbol, date), { ...options, allowDevelopmentFallback: false }
+  );
+  if (analysis?.symbol !== symbol || analysis.date !== date) {
+    throw new Error("The detector returned a different symbol or date.");
+  }
+  if (!Array.isArray(analysis.gaps) || analysis.totalGaps !== analysis.gaps.length ||
+      !Number.isFinite(Date.parse(analysis.analyzedAt)) || analysis.gaps.some(gap => {
+        const start = Date.parse(gap.gapStart);
+        const end = Date.parse(gap.gapEnd);
+        return gap.symbol?.toUpperCase() !== symbol.toUpperCase() || !Number.isFinite(start) ||
+          !Number.isFinite(end) || end < start || new Date(start).toISOString().slice(0, 10) !== date ||
+          !gap.eventType || !gap.duration;
+      })) {
+    throw new Error("The detector returned incomplete or inconsistent gap evidence.");
+  }
+  return analysis;
 }

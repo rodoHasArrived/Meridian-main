@@ -73,12 +73,16 @@ export interface CompletenessOverviewViewModel {
 }
 
 export interface LowCompletenessRowViewModel {
+  isAutoCalibrated?: boolean;
+  actualEvents: number;
+  expectedEvents: number;
+  calculatedAt: string;
   symbol: string;
   date: string;
   scoreLabel: string;
   grade: string;
   tone: QualityTone;
-  missingLabel: string;
+  shortfallLabel: string;
   coverageLabel: string;
   ariaLabel: string;
 }
@@ -120,11 +124,11 @@ export function buildQualityHeadline(snapshot: QualityHealthSnapshot | null): Qu
   return {
     loaded: true,
     // The server derives status from score; it is restated, not recomputed.
-    statusLabel: snapshot.status,
-    statusTone: healthStatusTone(snapshot.status),
-    scoreLabel: formatPercent(snapshot.score),
+    statusLabel: snapshot.activeSymbols === 0 ? "No active symbols" : snapshot.status,
+    statusTone: snapshot.activeSymbols === 0 ? "default" : healthStatusTone(snapshot.status),
+    scoreLabel: snapshot.activeSymbols === 0 ? VALUE_STATE_LABELS.unavailable : formatPercent(snapshot.score),
     activeSymbolsLabel: String(snapshot.activeSymbols),
-    symbolsWithIssuesLabel: `${snapshot.symbolsWithIssues} of ${snapshot.activeSymbols}`,
+    symbolsWithIssuesLabel: String(snapshot.symbolsWithIssues),
     recentActivityLabel: `${snapshot.gapsLast5Min} gaps, ${snapshot.errorsLast5Min} errors, `
       + `${snapshot.anomaliesLast5Min} anomalies in the last 5 min`,
     asOfLabel: snapshot.timestamp
@@ -159,16 +163,26 @@ export function buildLatencyOverview(statistics: QualityLatencyStatistics | null
     };
   }
 
+  if (statistics.totalSamples === 0) {
+    return {
+      loaded: true,
+      headlineLabel: "No latency samples",
+      spreadLabel: VALUE_STATE_LABELS.unavailable,
+      extremesLabel: "No latency measurements to rank.",
+      sampleLabel: "0 samples"
+    };
+  }
+
   return {
     loaded: true,
-    headlineLabel: `p99 ${formatMs(statistics.globalP99Ms)}`,
-    spreadLabel: `p50 ${formatMs(statistics.globalP50Ms)} · p90 ${formatMs(statistics.globalP90Ms)} `
+    headlineLabel: `Mean tracker p99 ${formatMs(statistics.globalP99Ms)}`,
+    spreadLabel: `Tracker averages: p50 ${formatMs(statistics.globalP50Ms)} · p90 ${formatMs(statistics.globalP90Ms)} `
       + `· mean ${formatMs(statistics.globalMeanMs)}`,
     // Either extreme can be absent when no symbol has enough samples to rank.
     extremesLabel: `Fastest ${statistics.fastestSymbol ?? "not ranked"} · `
       + `slowest ${statistics.slowestSymbol ?? "not ranked"}`,
     sampleLabel: `${formatCount(statistics.totalSamples)} samples across `
-      + `${statistics.symbolsTracked} symbol${statistics.symbolsTracked === 1 ? "" : "s"}`
+      + `${statistics.symbolsTracked} tracker${statistics.symbolsTracked === 1 ? "" : "s"}`
   };
 }
 
@@ -214,9 +228,9 @@ export function buildCompletenessOverview(
 
   return {
     loaded: true,
-    coverageLabel: formatPercent(summary.overallCoverage),
-    averageScoreLabel: formatPercent(summary.averageScore),
-    spreadLabel: `${formatPercent(summary.minScore)} – ${formatPercent(summary.maxScore)}`,
+    coverageLabel: summary.totalExpectedEvents > 0 ? formatPercent(summary.overallCoverage) : "No expected events",
+    averageScoreLabel: summary.totalSymbolDates > 0 ? formatPercent(summary.averageScore) : VALUE_STATE_LABELS.unavailable,
+    spreadLabel: summary.totalSymbolDates > 0 ? `${formatPercent(summary.minScore)} – ${formatPercent(summary.maxScore)}` : "No scored symbol-dates",
     gradeLabel: grades || "No grades recorded",
     trackedLabel: `${summary.symbolsTracked} symbol${summary.symbolsTracked === 1 ? "" : "s"} over `
       + `${summary.datesTracked} date${summary.datesTracked === 1 ? "" : "s"}`
@@ -226,17 +240,21 @@ export function buildCompletenessOverview(
 export function buildLowCompletenessRow(score: QualityCompletenessScore): LowCompletenessRowViewModel {
   const scoreLabel = formatPercent(score.score);
   return {
+    isAutoCalibrated: score.isAutoCalibrated,
+    actualEvents: score.actualEvents,
+    expectedEvents: score.expectedEvents,
+    calculatedAt: score.calculatedAt,
     symbol: score.symbol,
     date: score.date,
     scoreLabel,
     // Grade is computed server-side from the same score; it is shown as sent.
     grade: score.grade,
     tone: score.score < 0.5 ? "danger" : "warning",
-    missingLabel: `${formatCount(score.missingEvents)} of `
-      + `${formatCount(score.expectedEvents)} missing`,
+    shortfallLabel: `${formatCount(score.missingEvents)} below `
+      + `${formatCount(score.expectedEvents)} expected`,
     coverageLabel: formatPercent(score.coveragePercent / 100),
     ariaLabel: `${score.symbol} on ${score.date}: completeness ${scoreLabel}, grade ${score.grade}, `
-      + `${score.missingEvents} of ${score.expectedEvents} events missing.`
+      + `Event shortfall ${score.missingEvents} against ${score.expectedEvents} expected.`
   };
 }
 

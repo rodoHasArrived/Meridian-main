@@ -11,6 +11,8 @@ last_reviewed: 2026-12-04
 
 # src/Meridian.Ui/dashboard
 
+In Data → Storage assurance, a low-completeness row opens a read-only drawer with the selected score snapshot and separately loaded detector intervals. The drawer retains symbol and UTC date through retries. A valid empty result reports the limits of currently retained evidence.
+
 ## Financial investigation visualizations
 
 The browser provides read-only investigation views alongside existing records and commands:

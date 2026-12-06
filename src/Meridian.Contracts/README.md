@@ -11,6 +11,8 @@ last_reviewed: 2026-11-25
 
 # src/Meridian.Contracts
 
+`UiApiRoutes.QualityGapAnalysis` identifies the read-only symbol/day gap analysis route. Query parameters carry the symbol and UTC start date, including symbols that contain a slash.
+
 `Operations/MarketDataInputEvidence.cs` retains observation-time provider, dataset/checkpoint,
 repair and range-bound quality facts through fills and journal tags. Versioned tags use
 source-generated JSON; missing or invalid assertions remain unassessed. Run warnings count logical
