@@ -339,6 +339,9 @@ public sealed class LiveBrokeragePortfolioSyncServiceTests
         fixture.Service.GetOverrideScope(fixture.AccountId, fixture.Gateway).Should().BeNull();
 
         fixture.Service.InvalidateAccountBinding(fixture.AccountId, "alpaca", "broker-a");
+        fixture.Service.InvalidateAccountBinding(fixture.AccountId, "alpaca", "broker-a", committed: false);
+        fixture.Service.GetOverrideScope(fixture.AccountId, fixture.Gateway).Should().BeNull();
+        fixture.Service.InvalidateAccountBinding(fixture.AccountId, "alpaca", "broker-a");
         var scope = fixture.Service.GetOverrideScope(fixture.AccountId, fixture.Gateway);
         scope.Should().NotBeNull();
         fixture.Service.GetOverrideScope(Guid.NewGuid(), fixture.Gateway).Should().BeNull();

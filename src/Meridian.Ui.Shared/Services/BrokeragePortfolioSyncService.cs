@@ -51,6 +51,7 @@ public sealed partial class BrokeragePortfolioSyncService
         Converters = { new JsonStringEnumConverter() }
     };
 
+    private readonly SemaphoreSlim _linkWriteGate = new(1, 1);
     private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, SemaphoreSlim> _activityHistoryGates = new();
     private readonly BrokeragePortfolioSyncOptions _options;
     private readonly IReadOnlyDictionary<string, IBrokerageAccountCatalog> _catalogs;
@@ -511,9 +512,17 @@ public sealed partial class BrokeragePortfolioSyncService
             AccountKind: request.AccountKind);
 
         var liveSync = _services.GetService<LiveBrokeragePortfolioSyncService>();
-        liveSync?.InvalidateAccountBinding(fundAccountId, providerId, externalAccountId);
-        await WriteJsonAsync(BuildLinkPath(fundAccountId), link, ct).ConfigureAwait(false);
-        liveSync?.InvalidateAccountBinding(fundAccountId, providerId, externalAccountId);
+        await _linkWriteGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            liveSync?.InvalidateAccountBinding(fundAccountId, providerId, externalAccountId, committed: false);
+            await WriteJsonAsync(BuildLinkPath(fundAccountId), link, ct).ConfigureAwait(false);
+            liveSync?.InvalidateAccountBinding(fundAccountId, providerId, externalAccountId);
+        }
+        finally
+        {
+            _linkWriteGate.Release();
+        }
         return link;
     }
 

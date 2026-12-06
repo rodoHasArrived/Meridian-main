@@ -69,11 +69,11 @@ public sealed partial class LiveBrokeragePortfolioSyncService : IOrderAccountPer
 
     public TimeSpan MaximumAge => _maxAge;
 
-    public void InvalidateAccountBinding(Guid fundAccountId, string providerId, string externalAccountId)
+    public void InvalidateAccountBinding(Guid fundAccountId, string providerId, string externalAccountId, bool committed = true)
     {
         _bindings.AddOrUpdate(fundAccountId,
-            _ => new(providerId, externalAccountId, 1L),
-            (_, old) => new(providerId, externalAccountId, old.Generation + 1L));
+            _ => new(providerId, externalAccountId, 1L, committed),
+            (_, old) => new(providerId, externalAccountId, old.Generation + 1L, committed));
         if (_entries.TryGetValue(fundAccountId, out var entry))
             _entries[fundAccountId] = entry with
             {
@@ -139,6 +139,8 @@ public sealed partial class LiveBrokeragePortfolioSyncService : IOrderAccountPer
             return null;
 
         var binding = _bindings.GetValueOrDefault(fundAccountId);
+        if (binding is { Committed: false })
+            return null;
         var linkedId = binding?.ExternalAccountId;
         if (binding is null)
         {
@@ -312,7 +314,7 @@ public sealed partial class LiveBrokeragePortfolioSyncService : IOrderAccountPer
                 if (!string.Equals(gateway?.GatewayId, "alpaca", StringComparison.OrdinalIgnoreCase)
                     || gateway is not IBrokeragePortfolioSync portfolioSync)
                     throw new InvalidOperationException("The selected gateway must support Alpaca portfolio synchronization.");
-                if (binding is not null && (!string.Equals(binding.ProviderId, gateway.GatewayId, StringComparison.OrdinalIgnoreCase)
+                if (binding is not null && (!binding.Committed || !string.Equals(binding.ProviderId, gateway.GatewayId, StringComparison.OrdinalIgnoreCase)
                     || !string.Equals(binding.ExternalAccountId, externalAccountId, StringComparison.OrdinalIgnoreCase)))
                     throw new InvalidOperationException("The requested account no longer matches the retained account binding.");
                 if (!gateway.IsConnected)
@@ -519,5 +521,5 @@ public sealed partial class LiveBrokeragePortfolioSyncService : IOrderAccountPer
 
     private sealed record ObservationScope(IBrokerageGateway Gateway, long ConnectionGeneration, long BindingGeneration);
 
-    private sealed record AccountBinding(string ProviderId, string ExternalAccountId, long Generation);
+    private sealed record AccountBinding(string ProviderId, string ExternalAccountId, long Generation, bool Committed);
 }
