@@ -1,11 +1,11 @@
 {
-  "total_files": 1064,
+  "total_files": 1065,
   "orphaned_count": 384,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 298,
   "health_score": 82,
-  "signal_digest": "sha256:e753aaa03b60bbe022d2b851945f0d16c8191fee663a8f9473842ff0ad3cc870",
+  "signal_digest": "sha256:e8af67eb64f91bf0623ac912c54150d03300cbd35e994ff301ba19a998bdc4ce",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -347,12 +347,12 @@
     "docs/ai/exports/LLM_CONTEXT.md",
     "docs/ai/model-routing-telemetry.md",
     "docs/docfx/api/index.md",
-    "docs/engineering/plans/review-remediation-2026-11-12.md",
     "docs/generated/desktop-user-manual.md",
     "docs/generated/interfaces.md",
     "docs/generated/project-dependencies.md",
     "docs/generated/provider-registry.md",
     "docs/product/adversarial-program-review-2026-08-25.md",
+    "docs/product/financial-connectivity-review-2026-12-05.md",
     "docs/roadmap/generated-doc-policy.md",
     "docs/roadmap/roadmap-governance.md",
     "docs/roadmap/roadmap-item-template.md",
@@ -2931,6 +2931,13 @@
       "stale": false
     },
     {
+      "path": "docs/engineering/repository-quality-review-2026-12-05.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/engineering/security-master-adding-an-asset-class.md",
       "has_heading": true,
       "todo_count": 0,
@@ -2946,13 +2953,6 @@
     },
     {
       "path": "docs/engineering/solo-developer-ci-consolidation.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
-      "path": "docs/engineering/strategy-lifecycle-assessment.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
@@ -3772,6 +3772,13 @@
     },
     {
       "path": "docs/product/excel-onboarding-workbook-brainstorm-2026-07.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/product/financial-connectivity-review-2026-12-05.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",

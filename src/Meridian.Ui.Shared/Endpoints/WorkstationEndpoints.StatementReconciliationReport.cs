@@ -154,6 +154,10 @@ public static partial class WorkstationEndpoints
                     tenant.CompanyId),
                 context.RequestAborted).ConfigureAwait(false);
         }
+        catch (InvalidDataException exception)
+        {
+            return MissingDataUploadPayload("statement", exception.Message);
+        }
         catch (StatementReconciliationIntakeAuthorityException exception)
         {
             return Results.Problem(

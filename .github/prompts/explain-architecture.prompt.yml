@@ -154,7 +154,7 @@ messages:
         → BacktestResult → StrategyRunStore → StrategyRunReadService
 
       PaperTradingGateway (live strategy validation):
-        → IOrderGateway.SubmitOrderAsync()
+        → IOrderManager.SubmitAsync() → IExecutionGateway.SubmitOrderAsync()
         → CompositeRiskValidator (position limits, drawdown, rate throttle)
         → PaperTradingPortfolio (simulated fills from live ticks)
         → OrderLifecycleManager → status updates via CompletionQueue channel
@@ -305,7 +305,7 @@ messages:
       | SecurityMaster store | `src/Meridian.Storage/SecurityMaster/` |
       | Direct Lending | `src/Meridian.Application/DirectLending/` |
       | Backtest engine | `src/Meridian.Backtesting/Engine/BacktestEngine.cs` |
-      | Paper trading | `src/Meridian.Execution/Adapters/PaperTradingGateway.cs` |
+      | Paper trading | `src/Meridian.Execution/PaperTradingGateway.cs` |
       | MCP tools | `src/Meridian.Mcp/Tools/` |
       | ADRs | `docs/adr/` |
 

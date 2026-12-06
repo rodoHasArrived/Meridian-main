@@ -67,16 +67,16 @@ class ProductionCertificationWorkflowTests(unittest.TestCase):
         })
         self.assertIn("image: postgres:17", self.integrations)
         self.assertIn('MERIDIAN_DISABLE_DOCKER_TESTS: "false"', self.integrations)
-        # Direct Lending, Demo and the acceptance rehearsal collect in their own steps. The
-        # Meridian suite collects in every process its runner starts, with the same settings file.
-        self.assertEqual(self.integrations.count('--collect:"XPlat Code Coverage"'), 3)
-        self.assertEqual(self.integrations.count("--settings tests/coverlet.runsettings"), 3)
-        self.assertIn("python build/scripts/ci/run-meridian-integrations.py", self.integrations)
-        runner = (REPO_ROOT / "build/scripts/ci/run-meridian-integrations.py").read_text(encoding="utf-8")
+        # Every suite collects in every process the runner starts, with the same settings file;
+        # the action itself runs no test command of its own.
+        self.assertNotIn("dotnet test", self.integrations)
+        self.assertIn("python build/scripts/ci/run-service-backed-integrations.py", self.integrations)
+        runner = (REPO_ROOT / "build/scripts/ci/run-service-backed-integrations.py").read_text(encoding="utf-8")
         self.assertIn('"--collect", "XPlat Code Coverage", "--settings", settings,', runner)
         self.assertIn('parser.add_argument("--settings", default="tests/coverlet.runsettings")', runner)
-        self.assertIn('"Category=Integration&Category!=LiveProvider"', self.integrations)
-        self.assertIn('"Category=Integration"', self.integrations)
+        contract = (REPO_ROOT / "build/scripts/ci/integration_evidence.py").read_text(encoding="utf-8")
+        self.assertIn('"Category=Integration&Category!=LiveProvider"', contract)
+        self.assertIn('"Category=Integration"', contract)
 
         # Coverlet 10 rejects DeterministicReport with its OpenCover reporter.
         # Cobertura is the repository's consumed coverage format, so keep the

@@ -406,42 +406,87 @@ public sealed class InMemoryFundAccountService : IFundAccountService, IAccountMa
             DateTimeOffset.UtcNow,
             request.LoadedBy,
             request.StatementRevision,
-            request.IsTransactionFeed ? true : null);
+            request.IsTransactionFeed ? true : null,
+            FundAccountStatementValidation.FeedReceipt(request));
 
         (long Version, string Json)? snapshot = null;
         lock (_gate)
         {
             var stored = RequireAccountLocked(request.AccountId);
             EnsureAllowed(stored.Summary, "ingest-bank-statement", request.IsBackfill, allowSuspended: true);
-            var retained = stored.BankBatches.FirstOrDefault(existing => existing.BatchId == batch.BatchId);
-            // A feed batch's membership can shrink when a later delivery supersedes one of its transactions,
-            // and its header date is delivery metadata that moves when a redelivery re-dates a transaction.
-            if (retained is not null && (!request.IsTransactionFeed && retained.StatementDate != batch.StatementDate
-                || (retained.StatementRevision ?? 1) != batch.StatementRevision || retained.BankName != batch.BankName
-                || (retained.IsTransactionFeed ?? false) != request.IsTransactionFeed
-                || !request.IsTransactionFeed && (retained.LineCount != batch.LineCount
-                    || !stored.BankLines.Where(line => line.BatchId == batch.BatchId).Select(line => line.LineId).ToHashSet()
-                        .SetEquals(request.Lines.Select(line => line.LineId)))))
-            {
-                throw new InvalidOperationException("A retained bank statement's authority cannot change; use a new batch and revision.");
-            }
-            UpsertBankStatementLines(stored.BankLines, FundAccountStatementValidation.RetainAuthority(request));
-            if (retained is null)
-            {
-                stored.BankBatches.Add(batch);
-            }
-            else if (request.IsTransactionFeed && retained.StatementDate != batch.StatementDate)
-            {
-                stored.BankBatches[stored.BankBatches.IndexOf(retained)] = retained with
-                {
-                    StatementDate = batch.StatementDate,
-                    LineCount = batch.LineCount
-                };
-            }
+            batch = ApplyBankStatement(stored, request, batch);
             snapshot = CaptureSnapshotLocked();
         }
 
         await PersistSnapshotAsync(snapshot, ct).ConfigureAwait(false);
+        return batch;
+    }
+
+    private static BankStatementBatchDto ApplyBankStatement(
+        StoredAccount stored, IngestBankStatementRequest request, BankStatementBatchDto batch)
+    {
+        var retained = stored.BankBatches.FirstOrDefault(existing => existing.BatchId == batch.BatchId);
+        if (retained is not null && (batch.FeedDelivery is not null || retained.FeedDelivery is not null))
+        {
+            if (retained.FeedDelivery?.ContentSha256 != batch.FeedDelivery?.ContentSha256)
+                throw new InvalidOperationException("A retained feed delivery cannot change.");
+            return retained;
+        }
+        // A feed batch's membership can shrink when a later delivery supersedes one of its transactions,
+        // and its header date is delivery metadata that moves when a redelivery re-dates a transaction.
+        if (retained is not null && (!request.IsTransactionFeed && retained.StatementDate != batch.StatementDate
+            || (retained.StatementRevision ?? 1) != batch.StatementRevision || retained.BankName != batch.BankName
+            || (retained.IsTransactionFeed ?? false) != request.IsTransactionFeed
+            || !request.IsTransactionFeed && (retained.LineCount != batch.LineCount
+                || !stored.BankLines.Where(line => line.BatchId == batch.BatchId).Select(line => line.LineId).ToHashSet()
+                    .SetEquals(request.Lines.Select(line => line.LineId)))))
+        {
+            throw new InvalidOperationException("A retained bank statement's authority cannot change; use a new batch and revision.");
+        }
+        var incoming = FundAccountStatementValidation.RetainAuthority(request);
+        if (request.IsTransactionFeed)
+        {
+            var batches = stored.BankBatches.ToDictionary(existing => existing.BatchId);
+            var incomingIds = incoming.Select(line => line.LineId).ToHashSet();
+            var removalIds = batch.FeedDelivery?.RemovedLineIds.ToHashSet();
+            var previous = new List<BankStatementLineDto>();
+            foreach (var line in stored.BankLines)
+            {
+                if (!incomingIds.Contains(line.LineId) && removalIds?.Contains(line.LineId) != true)
+                    continue;
+                if (!batches.TryGetValue(line.BatchId, out var owner) || owner.IsTransactionFeed != true
+                    || owner.BankName != batch.BankName || owner.FeedDelivery is not null && batch.FeedDelivery is null)
+                {
+                    if (incomingIds.Contains(line.LineId))
+                        throw new InvalidOperationException("A feed cannot replace a line belonging to another source.");
+                    continue;
+                }
+                previous.Add(line);
+            }
+            UpsertBankStatementLines(stored.BankLines, incoming);
+            if (batch.FeedDelivery is { } receipt)
+            {
+                var removed = previous.Where(line => removalIds!.Contains(line.LineId)).Select(line => line.LineId).ToHashSet();
+                stored.BankLines.RemoveAll(line => removed.Contains(line.LineId));
+                batch = batch with { FeedDelivery = receipt with { SupersededLines = previous } };
+            }
+        }
+        else
+        {
+            UpsertBankStatementLines(stored.BankLines, incoming);
+        }
+        if (retained is null)
+        {
+            stored.BankBatches.Add(batch);
+        }
+        else if (request.IsTransactionFeed && retained.StatementDate != batch.StatementDate)
+        {
+            stored.BankBatches[stored.BankBatches.IndexOf(retained)] = retained with
+            {
+                StatementDate = batch.StatementDate,
+                LineCount = batch.LineCount
+            };
+        }
         return batch;
     }
 

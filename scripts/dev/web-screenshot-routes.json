@@ -853,7 +853,8 @@
       "name": "web-accounting-margin-control",
       "path": "/accounting/margin-control",
       "requiredApiRoutes": [
-        "/api/workstation/reconciliation/margin-control"
+        "/api/workstation/reconciliation/margin-control",
+        "/api/workstation/reconciliation/financing-costs"
       ],
       "waitForText": "Margin Control Center",
       "allowedContentIssues": [

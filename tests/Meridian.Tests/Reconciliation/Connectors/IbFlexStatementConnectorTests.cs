@@ -171,6 +171,37 @@ public sealed class IbFlexStatementConnectorTests : IDisposable
     }
 
     [Fact]
+    public async Task Parse_InterestAccrualAndInterestDetail_RecordWhichSectionEachCameFrom()
+    {
+        // Both sections map to an interest activity. The section is the only thing that says the
+        // accrual is not a second charge, so a reader summing financing cost depends on it.
+        const string content = """
+            <FlexQueryResponse>
+              <FlexStatements count="1">
+                <FlexStatement accountId="U-MARGIN-1" toDate="2026-07-31">
+                  <AccountInformation accountId="U-MARGIN-1" accountType="Margin" baseCurrency="USD" />
+                  <InterestAccruals><InterestAccrual accountId="U-MARGIN-1" currency="USD" accrualAmount="-38.50" dateTime="2026-07-30" description="Debit interest accrual" interestID="ACC-1" /></InterestAccruals>
+                  <InterestDetails><InterestDetail accountId="U-MARGIN-1" currency="USD" amount="-1180.25" dateTime="2026-07-31" description="Margin interest" transactionID="INT-1" /></InterestDetails>
+                  <BorrowFeeDetails><BorrowFeeDetail accountId="U-MARGIN-1" symbol="GME" currency="USD" quantity="-100" feeAmount="-21.50" dateTime="2026-07-31" transactionID="BRW-1" /></BorrowFeeDetails>
+                </FlexStatement>
+              </FlexStatements>
+            </FlexQueryResponse>
+            """;
+
+        var result = await _connector.ParseAsync(new StatementSourceDocument("interest-flex.xml", Encoding.UTF8.GetBytes(content)));
+
+        result.HasErrors.Should().BeFalse();
+        var sections = result.ActivityEvents!.ToDictionary(
+            item => item.EventId,
+            item => item.Metadata![BrokerageActivityMetadataKeys.SourceSection]);
+        sections["ACC-1"].Should().Be("InterestAccrual");
+        sections["INT-1"].Should().Be("InterestDetail");
+        sections["BRW-1"].Should().Be("BorrowFeeDetail");
+        result.ActivityEvents.Should().OnlyContain(item =>
+            item.Metadata![BrokerageActivityMetadataKeys.AccountId] == "U-MARGIN-1");
+    }
+
+    [Fact]
     public async Task Parse_MarginReportWithoutAccountInformation_StillBuildsProviderSnapshot()
     {
         const string content = """
