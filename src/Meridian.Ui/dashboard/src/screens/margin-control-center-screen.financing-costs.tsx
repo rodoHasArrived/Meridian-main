@@ -64,6 +64,8 @@ export function FinancingCostPanel() {
   }, [load, applied]);
 
   const reversed = from !== "" && to !== "" && from > to;
+  // The range label below describes the figures on screen, so it reads the range the loaded
+  // response reports. After a failed refresh the old figures keep their own dates.
   const rows = (data?.accounts ?? []).flatMap<FinancingRow>((account) =>
     account.currencies.length === 0
       ? [{ account, row: null }]
@@ -104,11 +106,13 @@ export function FinancingCostPanel() {
             <Input type="date" className="mt-1" value={to} onChange={(event) => setTo(event.target.value)} />
           </label>
           <Button type="submit" size="sm" disabled={reversed} disabledReason="The start date is after the end date.">Apply dates</Button>
-          <p className="text-xs text-muted-foreground">
-            {applied.from || applied.to
-              ? `Showing events from ${applied.from || "the earliest retained"} to ${applied.to || "the latest retained"}.`
-              : "Showing every retained event."}
-          </p>
+          {data ? (
+            <p className="text-xs text-muted-foreground">
+              {data.fromDate || data.toDate
+                ? `Showing events from ${data.fromDate ?? "the earliest retained"} to ${data.toDate ?? "the latest retained"}.`
+                : "Showing every retained event."}
+            </p>
+          ) : null}
         </form>
 
         {error ? (

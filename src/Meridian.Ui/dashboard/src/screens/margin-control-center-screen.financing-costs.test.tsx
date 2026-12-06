@@ -140,6 +140,9 @@ describe("FinancingCostPanel", () => {
     await screen.findByRole("table", { name: "Financing costs by account and currency" });
     expect(api.getFinancingCosts).toHaveBeenLastCalledWith({ from: undefined, to: undefined }, expect.anything());
 
+    expect(screen.getByText("Showing every retained event.")).toBeInTheDocument();
+    vi.mocked(api.getFinancingCosts).mockResolvedValue({ ...center, fromDate: "2026-07-01", toDate: "2026-07-31" });
+
     await user.type(screen.getByLabelText("From"), "2026-07-01");
     await user.type(screen.getByLabelText("To"), "2026-07-31");
     await user.click(screen.getByRole("button", { name: "Apply dates" }));
@@ -166,6 +169,9 @@ describe("FinancingCostPanel", () => {
 
     expect(await screen.findByRole("alert")).toHaveTextContent("not registered");
     expect(screen.getByRole("alert")).toHaveTextContent("last loaded figures remain visible");
+    // The figures still on screen are the unfiltered ones, and the label must say so.
+    expect(screen.getByText("Showing every retained event.")).toBeInTheDocument();
+    expect(screen.queryByText(/Showing events from 2026-07-01/)).not.toBeInTheDocument();
     expect(screen.getByRole("table", { name: "Charged financing by currency" })).toHaveTextContent("-$1,854.75");
   });
 });
