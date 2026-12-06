@@ -61,6 +61,9 @@ The `verify-workflows` lane of `scripts/ci.sh` discovers these suites through
 By default, the runner uses at most two fresh module processes, starts the slower recovery suites first,
 and reports each module's result and duration. Modules retain their full tests and fixtures;
 process isolation keeps mocks, environment changes, and fixture summary files separate.
+Each module also gets a private `XDG_CACHE_HOME`: pwsh rewrites its startup JIT profile under
+that cache in place on every exit, and two modules sharing it can tear the file so that later
+pwsh starts crash (`FileLoadException: The given assembly name was invalid` or SIGSEGV).
 Use `--workers 1` for sequential execution with the same discovery and quarantine rules.
 The recovery suites execute the PowerShell producer and validator. PostgreSQL tool stubs exercise
 receipt behavior with real encryption and file restoration; database integration and operator
