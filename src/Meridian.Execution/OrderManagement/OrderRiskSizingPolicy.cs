@@ -141,6 +141,8 @@ internal static class OrderRiskSizingPolicy
         // Without the derivative identity the rules re-value the amended order as shares,
         // repeating the 1x mistake the multiplier above exists to prevent.
         OptionContract = state.OptionContract,
+        // The routed intent is unchanged by an amendment; without it a closing buy reads as opening.
+        PositionIntent = state.PositionIntent,
         Legs = state.Legs
     };
 

@@ -290,7 +290,7 @@ internal static class OrderNotionalResolver
         return Math.Abs(request.Quantity) * effectivePrice;
     }
 
-    private static bool IsOccOptionSymbol(string symbol) =>
+    internal static bool IsOccOptionSymbol(string symbol) =>
         Meridian.Contracts.SecurityMaster.SecurityIdentifierNormalizer.TryValidateFormat(
             Meridian.Contracts.SecurityMaster.SecurityIdentifierKind.OccOptionSymbol,
             symbol,

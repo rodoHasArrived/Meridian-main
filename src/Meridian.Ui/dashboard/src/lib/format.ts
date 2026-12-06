@@ -314,6 +314,24 @@ export function formatCurrencyWithCode(value: number, currency: string | null | 
 }
 
 /**
+ * One amount per currency, never summed across currencies. A single currency renders as a plain
+ * amount; several render code-qualified and joined with " · ". A null amount says the value is
+ * unavailable for that currency instead of showing zero.
+ */
+export function formatCurrencyAmountsByCurrency(
+  amounts: readonly { currency: string; amount: number | null }[] | null | undefined,
+  options: CurrencyAmountFormatOptions = {}
+): string {
+  if (!amounts || amounts.length === 0) return options.fallback ?? VALUE_STATE_LABELS.unavailable;
+  if (amounts.length === 1) return formatCurrencyAmount(amounts[0].amount, amounts[0].currency, options);
+  return amounts
+    .map(({ currency, amount }) => amount === null
+      ? `${currency} ${VALUE_STATE_LABELS.unavailable.toLowerCase()}`
+      : formatCurrencyAmount(amount, currency, { ...options, showCode: true }))
+    .join(" · ");
+}
+
+/**
  * The one currency a set of amounts shares, for labelling their total: the code when every
  * supplied code is the same, otherwise null (none supplied, or mixed). A null result renders the
  * total as a bare amount instead of borrowing one line's currency or assuming USD.

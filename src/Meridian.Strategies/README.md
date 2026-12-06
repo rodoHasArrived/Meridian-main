@@ -512,6 +512,12 @@ dotnet test tests/Meridian.Tests/Meridian.Tests.csproj --filter "Category!=Integ
 
 Preserve evidence lineage and avoid breaking promotion compatibility across browser and desktop workstation consumers.
 
+Promotion evidence references (`CHECKLIST_ITEM:retained-evidence`) are read only through
+`Promotions/PromotionEvidenceReference`, by the promotion gate here and by the operator readiness
+view in `Meridian.Ui.Shared`. Do not add another parser. The format is shared; the rules are not:
+the gate also requires the paper matching and cost model versions and evidence retained on the
+source run, which the readiness view does not report.
+
 ## Related docs
 
 - [`archive/docs/plans/waves-2-4-operator-readiness-addendum.md`](https://github.com/rodoHasArrived/Meridian-main/blob/8a420730765d99de02c2ac4e9ba6cea062987f9b/archive/docs/plans/waves-2-4-operator-readiness-addendum.md)

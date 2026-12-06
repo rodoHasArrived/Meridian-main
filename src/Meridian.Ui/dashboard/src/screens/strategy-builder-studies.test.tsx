@@ -68,7 +68,7 @@ const definition: StrategyDefinition = {
   }],
   rebalances: [],
   halts: [],
-  data: { maxStaleDays: 3, resetWindowsOnGap: true },
+  data: { maxStaleDays: 3, resetWindowsOnGap: true, requireFreshPrices: false },
   maxOpenTrades: 1,
   allowShort: false
 };
@@ -237,6 +237,11 @@ describe("Strategy Builder studies: parameter sweep", () => {
     expect(within(gridRows[0]!).getByText("+4,200.00").parentElement).toHaveTextContent("+4,200.00(best)");
     expect(within(gridRows[1]!).getByText("Failed")).toBeInTheDocument();
     expect(within(gridRows[1]!).getByText("-250.00")).toBeInTheDocument();
+    // Net P&L can be negative, so the shading diverges around zero and has a legend.
+    expect(results.getByRole("table", { name: "Net P&L by window and threshold" })).toHaveAttribute("data-heatmap-scale", "diverging");
+    expect(within(gridRows[0]!).getByText("+4,200.00").closest("td")).toHaveAttribute("data-heatmap-tone", "positive");
+    expect(within(gridRows[1]!).getByText("-250.00").closest("td")).toHaveAttribute("data-heatmap-tone", "negative");
+    expect(results.getByTestId("strategy-builder-sweep-heatmap").querySelector("[data-heatmap-legend]")).not.toBeNull();
   });
 
   it("applies a row's parameter values to the definition being edited and marks the results as stale", async () => {
@@ -466,6 +471,8 @@ describe("Strategy Builder studies: walk-forward", () => {
       "Out of sample, the mean objective (Rule contribution) was 900.00 lower than in training. The chosen parameters kept 10% of their training score."
     );
     expect(results.getByText("One window produced no test result.")).toBeInTheDocument();
+    expect(comparison.getByRole("img", { name: "Rule contribution by walk-forward window, training against test" })).toBeInTheDocument();
+    expect(comparison.getByRole("table", { name: "Rule contribution by window, training against test" })).toBeInTheDocument();
 
     const rows = within(results.getByRole("table", { name: "Walk-forward windows" })).getAllByRole("row").slice(1);
     expect(rows).toHaveLength(3);

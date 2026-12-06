@@ -337,10 +337,7 @@ const brokerageConnection: BrokerageConnectionStatus = {
 const brokeragePortfolio: BrokerageHouseholdPortfolio = {
   providerId: "alpaca",
   asOf: "2026-05-07T12:00:00Z",
-  totalCash: 150000,
-  totalEquity: 375000,
-  totalBuyingPower: 150000,
-  currency: "USD",
+  currencyTotals: [{ currency: "USD", cash: 150000, equity: 375000, accountCount: 2 }],
   warnings: [],
   accounts: [
     {
@@ -1426,10 +1423,11 @@ describe("buildPortfolioScreenViewModel", () => {
       { label: "Accounts", value: "2 accounts", tone: "default" },
       { label: "Equity", value: "$375,000", tone: "default" },
       { label: "Cash", value: "$150,000", tone: "default" },
-      { label: "Buying power", value: "$150,000", tone: "default" },
       { label: "Warnings", value: "0 warnings", tone: "success" },
       { label: "Latest sync", value: "May 7, 2026, 12:00 UTC", tone: "muted" }
     ]);
+    expect(vm.selectedBrokerageAccount.fields.some((field) => field.label === "Buying power"))
+      .toBe(false);
   });
 
   it("keeps selected brokerage position state in the view model", () => {

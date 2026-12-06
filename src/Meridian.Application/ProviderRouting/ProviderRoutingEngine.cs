@@ -134,9 +134,17 @@ public sealed class ProviderRoutingService : ICapabilityRouter
             }
 
             var health = await GetHealthAsync(connection).ConfigureAwait(false);
-            var effectivePolicy = binding.SafetyModeOverride is ProviderSafetyMode safetyOverride
-                ? policy with { Mode = safetyOverride }
-                : policy;
+            // A binding may tighten the policy mode; for account capabilities it may never relax it.
+            // Legacy configuration saved before that rule existed is ignored here rather than honoured.
+            string? ignoredOverride = null;
+            var effectivePolicy = policy;
+            if (binding.SafetyModeOverride is ProviderSafetyMode safetyOverride)
+            {
+                if (ProviderSafetyModes.IsOverrideAllowed(context.Capability, policy.Mode, safetyOverride))
+                    effectivePolicy = policy with { Mode = safetyOverride };
+                else
+                    ignoredOverride = $"Ignored binding safety override '{safetyOverride}' because it would relax policy mode '{policy.Mode}' for account capability '{context.Capability}'.";
+            }
 
             var reasons = new List<string>
             {
@@ -146,6 +154,8 @@ public sealed class ProviderRoutingService : ICapabilityRouter
                     ? $"Health status is {health.Status}."
                     : $"Health status is degraded: {health.Status}."
             };
+            if (ignoredOverride is not null)
+                reasons.Add(ignoredOverride);
 
             var fallbackConnectionIds = ResolveFallbacks(binding, connection, connections, effectivePolicy);
             fallbackConnectionIds = fallbackConnectionIds.Where(id => !connections.TryGetValue(id, out var fallback) ||
@@ -424,6 +434,8 @@ public sealed class ProviderRoutingService : ICapabilityRouter
         IReadOnlyDictionary<string, ProviderConnectionConfig> connections,
         ProviderSafetyPolicy policy)
     {
+        // Only health-aware failover activates backups. SameInstitutionOnly therefore behaves like
+        // NoAutomaticFailover today; it does not yet filter fallbacks by institution.
         if (policy.Mode != ProviderSafetyMode.HealthAwareFailover)
             return Array.Empty<string>();
 
@@ -432,15 +444,6 @@ public sealed class ProviderRoutingService : ICapabilityRouter
         {
             fallbacks = fallbacks
                 .Where(id => policy.AllowedFailoverConnectionIds.Contains(id, StringComparer.OrdinalIgnoreCase))
-                .ToList();
-        }
-
-        if (policy.Mode == ProviderSafetyMode.SameInstitutionOnly)
-        {
-            fallbacks = fallbacks
-                .Where(id => connections.TryGetValue(id, out var fallback) &&
-                    (string.Equals(primary.InstitutionId, fallback.InstitutionId, StringComparison.OrdinalIgnoreCase) ||
-                     string.Equals(primary.ProviderFamilyId, fallback.ProviderFamilyId, StringComparison.OrdinalIgnoreCase)))
                 .ToList();
         }
 
@@ -624,7 +627,10 @@ internal sealed class ProviderFamilyCatalogService : IProviderFamilyCatalogServi
                 // Resolution is asynchronous, so read the credentials ahead of the construction
                 // instead of letting it wait on credential storage.
                 asyncResolver: async ct => await _providerRegistry.CreateStreamingClientAsync(sourceId, ct).ConfigureAwait(false),
-                tester: static (_, _) => Task.FromResult(new ProviderConnectionTestResult(true, ["Streaming factory is registered."], DateTimeOffset.UtcNow, "registered")));
+                // A registered factory proves nothing about the vendor or this connection's credentials.
+                tester: static (_, _) => Task.FromResult(ProviderConnectionTestResult.Unverified(
+                    ["Streaming factory is registered; no vendor contact was made."],
+                    DateTimeOffset.UtcNow)));
         }
 
         foreach (var historical in _providerRegistry.GetProviders<IHistoricalDataProvider>())
@@ -736,12 +742,15 @@ internal sealed class ProviderFamilyCatalogService : IProviderFamilyCatalogServi
         Func<CancellationToken, Task<bool>> availability,
         CancellationToken ct)
     {
+        // The family-level provider instance holds process-wide credentials (or none), and many
+        // IsAvailableAsync implementations return true without contacting anyone, so a pass here
+        // cannot verify a particular connection. A failure is still a real failure.
         var available = await availability(ct).ConfigureAwait(false);
-        return new ProviderConnectionTestResult(
-            Success: available,
-            Checks: available ? ["Availability probe passed."] : ["Availability probe failed."],
-            TestedAt: DateTimeOffset.UtcNow,
-            Status: available ? "healthy" : "unavailable");
+        return available
+            ? ProviderConnectionTestResult.Unverified(
+                ["Family-level availability probe passed; this connection's own credentials were not exercised."],
+                DateTimeOffset.UtcNow)
+            : ProviderConnectionTestResult.Failed(["Family-level availability probe failed."], DateTimeOffset.UtcNow);
     }
 }
 
@@ -776,11 +785,9 @@ internal sealed class MutableProviderFamilyAdapter : IProviderFamilyAdapter
     {
         if (_tester is null)
         {
-            return new ProviderConnectionTestResult(
-                Success: true,
-                Checks: ["No provider-specific test is registered for this family yet."],
-                TestedAt: DateTimeOffset.UtcNow,
-                Status: "unverified");
+            return ProviderConnectionTestResult.Unverified(
+                ["No provider-specific test is registered for this family yet."],
+                DateTimeOffset.UtcNow);
         }
 
         return await _tester(connectionId, ct).ConfigureAwait(false);
@@ -868,9 +875,11 @@ internal sealed class DefaultProviderConnectionHealthSource : IProviderConnectio
         => ValueTask.FromResult(new ProviderConnectionHealthSnapshot(
             ConnectionId: connectionId,
             ProviderFamilyId: providerFamilyId,
+            // Unknown is not the same as healthy: leave IsHealthy true so routing does not go dark,
+            // but report no score so trust and selection treat it as unknown rather than perfect.
             IsHealthy: true,
             Status: "unknown",
-            Score: 100,
+            Score: null,
             CheckedAt: DateTimeOffset.UtcNow));
 }
 
@@ -882,11 +891,22 @@ internal sealed class DefaultProviderCertificationRunner : IProviderCertificatio
         CancellationToken ct = default)
     {
         var test = await adapter.TestConnectionAsync(connectionId, ct).ConfigureAwait(false);
+        return ProviderCertificationOutcomes.ToRunResult(connectionId, test);
+    }
+}
+
+/// <summary>Maps connection test results onto certification run results.</summary>
+internal static class ProviderCertificationOutcomes
+{
+    public static ProviderCertificationRunResult ToRunResult(string connectionId, ProviderConnectionTestResult test)
+    {
+        var outcome = test.VerificationOutcome;
         return new ProviderCertificationRunResult(
             ConnectionId: connectionId,
-            Success: test.Success,
-            Status: test.Success ? "Passed" : "Failed",
+            Success: outcome == ProviderVerificationOutcome.Verified,
+            Status: outcome.ToString(),
             Checks: test.Checks,
-            RanAt: test.TestedAt);
+            RanAt: test.TestedAt,
+            Outcome: outcome);
     }
 }
