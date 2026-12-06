@@ -43,7 +43,8 @@ class CommitSecretScanTests(unittest.TestCase):
         with patch.object(SCANNER.subprocess, 'check_output', side_effect=self.git_output), patch.object(SCANNER.subprocess, 'run', side_effect=execute):
             self.assertEqual(SCANNER.scan('gitleaks', self.sha, self.report), 0)
         self.assertEqual(seen, [f'--log-opts=--full-history --diff-merges=remerge {self.sha}',
-                                f'--log-opts=--full-history --min-parents=3 -m {self.sha}'])
+                                f'--log-opts=--full-history --min-parents=3 -m {self.sha}',
+                                f'--log-opts=--full-history --min-parents=2 --diff-merges=first-parent --no-renames {self.sha}'])
         evidence = json.loads(self.report.read_text())
         self.assertEqual(evidence['version'], '2.1.0')
         self.assertEqual([run['properties']['meridianScanPass'] for run in evidence['runs']],
@@ -55,39 +56,39 @@ class CommitSecretScanTests(unittest.TestCase):
 
         def execute(command, **kwargs):
             calls.append(command)
-            first = '--min-parents=3' not in ' '.join(command)
+            first = '--diff-merges=remerge' in ' '.join(command)
             Path(next(arg for arg in command if arg.startswith('--report-path=')).split('=', 1)[1]).write_text(
                 self.sarif([{'ruleId': 'x'}] if first else []))
             return types.SimpleNamespace(returncode=2 if first else 0)
         with patch.object(SCANNER.subprocess, 'check_output', side_effect=self.git_output), patch.object(SCANNER.subprocess, 'run', side_effect=execute):
             self.assertEqual(SCANNER.scan('gitleaks', self.sha, self.report), 2)
-        self.assertEqual(len(calls), 2)
+        self.assertEqual(len(calls), len(SCANNER.PASSES))
         runs = json.loads(self.report.read_text())['runs']
         self.assertEqual([(run['properties']['meridianExitCode'], run['results']) for run in runs],
-                         [(2, [{'ruleId': 'x'}]), (0, [])])
+                         [(2, [{'ruleId': 'x'}]), (0, []), (0, [])])
         self.assertEqual(list(Path(self.temp.name).iterdir()), [self.report])
 
-    def test_scanner_error_in_the_second_pass_fails_even_after_a_clean_first_pass(self):
-        def execute(command, **kwargs):
-            if '--min-parents=3' not in ' '.join(command):
-                Path(next(arg for arg in command if arg.startswith('--report-path=')).split('=', 1)[1]).write_text(self.sarif())
-                return types.SimpleNamespace(returncode=0)
-            return types.SimpleNamespace(returncode=1)
-        with patch.object(SCANNER.subprocess, 'check_output', side_effect=self.git_output), patch.object(SCANNER.subprocess, 'run', side_effect=execute):
-            self.assertEqual(SCANNER.scan('gitleaks', self.sha, self.report), 1)
-
-    def test_octopus_pass_findings_or_missing_evidence_cannot_pass(self):
-        for second in ('findings', 'missing'):
-            def execute(command, **kwargs):
-                path = Path(next(arg for arg in command if arg.startswith('--report-path=')).split('=', 1)[1])
-                if '--min-parents=3' not in ' '.join(command):
-                    path.write_text(self.sarif())
-                elif second == 'findings':
-                    path.write_text(self.sarif([{'ruleId': 'x'}]))
-                return types.SimpleNamespace(returncode=0)
-            with self.subTest(second=second), patch.object(SCANNER.subprocess, 'check_output', side_effect=self.git_output), patch.object(SCANNER.subprocess, 'run', side_effect=execute):
-                with self.assertRaises((ValueError, FileNotFoundError)): SCANNER.scan('gitleaks', self.sha, self.report)
-                self.assertFalse(self.report.exists(), 'no combined evidence without every pass')
+    def test_any_later_pass_failing_fails_the_scan(self):
+        # Scanner error, findings with a success code, or no fresh evidence in any one pass.
+        for index in range(1, len(SCANNER.PASSES)):
+            marker = SCANNER.PASSES[index][1]
+            for outcome in ('error', 'findings', 'missing'):
+                def execute(command, **kwargs):
+                    path = Path(next(arg for arg in command if arg.startswith('--report-path=')).split('=', 1)[1])
+                    if not any(arg == f'--log-opts={marker} {self.sha}' for arg in command):
+                        path.write_text(self.sarif())
+                        return types.SimpleNamespace(returncode=0)
+                    if outcome == 'error':
+                        return types.SimpleNamespace(returncode=1)
+                    if outcome == 'findings':
+                        path.write_text(self.sarif([{'ruleId': 'x'}]))
+                    return types.SimpleNamespace(returncode=0)
+                with self.subTest(index=index, outcome=outcome), patch.object(SCANNER.subprocess, 'check_output', side_effect=self.git_output), patch.object(SCANNER.subprocess, 'run', side_effect=execute):
+                    if outcome == 'error':
+                        self.assertEqual(SCANNER.scan('gitleaks', self.sha, self.report), 1)
+                    else:
+                        with self.assertRaises((ValueError, FileNotFoundError)): SCANNER.scan('gitleaks', self.sha, self.report)
+                        self.assertFalse(self.report.exists(), 'no combined evidence without every pass')
 
     def test_rejects_mismatched_checkout_before_scanning(self):
         with patch.object(SCANNER.subprocess, 'check_output', return_value='b' * 40), patch.object(SCANNER.subprocess, 'run') as run:
@@ -146,7 +147,8 @@ class CommitSecretScanTests(unittest.TestCase):
         source = (ROOT / 'build/scripts/ci/scan-commit-secrets.py').read_text(encoding='utf-8')
         self.assertNotIn('--all', source)
         self.assertEqual([opts for _, opts in SCANNER.PASSES],
-                         ['--full-history --diff-merges=remerge', '--full-history --min-parents=3 -m'])
+                         ['--full-history --diff-merges=remerge', '--full-history --min-parents=3 -m',
+                          '--full-history --min-parents=2 --diff-merges=first-parent --no-renames'])
 
 
 def git_supports_remerge_diff():
@@ -219,3 +221,63 @@ class ScanPassCoverageTests(unittest.TestCase):
         # Guards the second pass: removing it would silently drop octopus merge content.
         self.assertNotIn('+OCTOPUS_ONLY_MARKER', self.patches(SCANNER.PASSES[0][1]))
         self.assertIn('+OCTOPUS_ONLY_MARKER', self.patches(SCANNER.PASSES[1][1]))
+
+
+@unittest.skipUnless(git_supports_remerge_diff(), 'needs git 2.36+ for --diff-merges=remerge')
+class RenameAcrossAllowlistCoverageTests(unittest.TestCase):
+    """A clean merge can move content scanned only under an allowlisted path to a scanned one.
+
+    Codex review on #3957: one branch renames allowed/c.json to moved/c.json, the other adds a
+    secret to allowed/c.json, and the merge is clean. Ordinary commits show the secret only under
+    allowed/ (allowlisted) and the rename without content; remerge shows nothing for a clean merge.
+    -m showed the line under moved/. The first-parent pass must too, whichever side renamed.
+    """
+
+    def git(self, repo, *args):
+        return subprocess.run(['git', '-C', repo, *args], check=True, capture_output=True, text=True).stdout
+
+    def build(self, rename_on_merged_branch):
+        temp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(temp.cleanup)
+        repo = temp.name
+        for args in (('init', '-q', '-b', 'main'), ('config', 'user.email', 'ci@example.invalid'),
+                     ('config', 'user.name', 'ci'), ('config', 'commit.gpgsign', 'false')):
+            self.git(repo, *args)
+        Path(repo, 'allowed').mkdir()
+        Path(repo, 'allowed/c.json').write_text('a\nb\nc\nd\ne\nf\n', encoding='utf-8')
+        self.git(repo, 'add', '-A'); self.git(repo, 'commit', '-q', '-m', 'root')
+
+        def rename():
+            Path(repo, 'moved').mkdir()
+            self.git(repo, 'mv', 'allowed/c.json', 'moved/c.json'); self.git(repo, 'commit', '-q', '-m', 'rename')
+
+        def add_secret():
+            Path(repo, 'allowed/c.json').write_text('a\nb\nRENAMED_SECRET_MARKER\nd\ne\nf\n', encoding='utf-8')
+            self.git(repo, 'commit', '-q', '-a', '-m', 'secret')
+        self.git(repo, 'checkout', '-q', '-b', 'side')
+        (rename if rename_on_merged_branch else add_secret)()
+        self.git(repo, 'checkout', '-q', 'main')
+        (add_secret if rename_on_merged_branch else rename)()
+        self.git(repo, 'merge', '-q', '--no-ff', 'side', '-m', 'clean merge')
+        self.assertIn('RENAMED_SECRET_MARKER', Path(repo, 'moved/c.json').read_text(encoding='utf-8'))
+        return repo
+
+    def added_paths(self, repo, log_opts):
+        # (path, line) for every added line, with the path taken from the +++ header.
+        added, path = set(), None
+        for line in self.git(repo, 'log', '-p', '-U0', *log_opts.split(), 'HEAD').splitlines():
+            if line.startswith('+++ '):
+                path = line[6:] if line.startswith('+++ b/') else None
+            elif line.startswith('+') and path:
+                added.add((path, line[1:]))
+        return added
+
+    def test_secret_moved_out_of_an_allowlisted_path_is_shown_at_its_new_path(self):
+        target = ('moved/c.json', 'RENAMED_SECRET_MARKER')
+        for rename_on_merged_branch in (True, False):
+            with self.subTest(rename_on_merged_branch=rename_on_merged_branch):
+                repo = self.build(rename_on_merged_branch)
+                self.assertIn(target, self.added_paths(repo, '--full-history -m'), 'reference: -m on every merge')
+                self.assertNotIn(target, set().union(*(self.added_paths(repo, opts) for _, opts in SCANNER.PASSES[:2])),
+                                 'the first two passes alone miss it (the case this pass exists for)')
+                self.assertIn(target, self.added_paths(repo, SCANNER.PASSES[2][1]))

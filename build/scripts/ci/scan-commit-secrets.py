@@ -1,19 +1,23 @@
 #!/usr/bin/env python3
 """Scan the exact merge-group or tag commit without relying on a push commits payload.
 
-Every commit reachable from the scanned commit is scanned. Ordinary commits are scanned as
-their own patches. Merge commits are scanned for what the merge itself introduced:
+Every commit reachable from the scanned commit is scanned, in three passes:
 
-* two-parent merges use ``--diff-merges=remerge``: the difference between Git's automatic
-  re-merge of the parents and the recorded merge, i.e. the conflict resolution and any other
-  hand edit made in the merge;
-* merges with three or more parents (octopus merges, for which ``remerge`` shows nothing) are
-  diffed against every parent (``-m``).
+* ``--diff-merges=remerge``: every ordinary commit's own patch, plus, for two-parent merges, the
+  difference between Git's automatic re-merge of the parents and the recorded merge (the
+  conflict resolution and any other hand edit made in the merge);
+* ``--min-parents=3 -m``: octopus merges, for which ``remerge`` shows nothing, against every
+  parent;
+* ``--min-parents=2 --diff-merges=first-parent --no-renames``: every merge against its first
+  parent, without rename detection. A clean merge can carry content that was only ever scanned
+  under a path ``.gitleaks.toml`` allowlists to a path it does not (one branch renames the file,
+  the other edits it). The first two passes show nothing for such a merge; this pass shows the
+  file at its new path in full, as ``-m`` did. ``--no-renames`` keeps a rename from hiding the
+  content and keeps Git's rename-limit warnings off stderr.
 
-Every line a parent carries was introduced by some other reachable commit, which is scanned on
-its own, so the two passes cover the same content as ``-m`` on every merge. ``-m`` on every merge
-re-scans each branch's whole delta against the other parent and does not finish within the
-job's timeout on Meridian's history (cicd-optimization-005).
+``-m`` on every merge (diffing against every parent) re-scans each branch's whole delta against
+the other parent and did not finish within the job's timeout on Meridian's history
+(cicd-optimization-005).
 """
 from __future__ import annotations
 
@@ -24,10 +28,12 @@ from pathlib import Path
 import re
 import subprocess
 
-# Each pass is (name, gitleaks --log-opts without the commit). Both are required evidence.
+# Each pass is (name, gitleaks --log-opts without the commit). Every pass is required evidence.
 PASSES = (
     ('commits-and-two-parent-merge-resolutions', '--full-history --diff-merges=remerge'),
     ('octopus-merges-against-every-parent', '--full-history --min-parents=3 -m'),
+    ('merges-against-first-parent-without-renames',
+     '--full-history --min-parents=2 --diff-merges=first-parent --no-renames'),
 )
 
 
@@ -61,7 +67,7 @@ def scan(binary: str, commit: str, report: Path) -> int:
     # This also scans tag pushes whose webhook contains an empty commits array. Gitleaks exits 1
     # when git writes to stderr (for example a Git too old for --diff-merges=remerge), so an
     # unsupported option fails the scan instead of producing a partial pass.
-    # Both passes always run, so a failing night's evidence lists every pass's findings.
+    # Every pass always runs, so a failing night's evidence lists every pass's findings.
     runs, failure, schema = [], 0, None
     for name, log_opts in PASSES:
         part = report.with_name(f'{report.stem}.{name}{report.suffix}')
@@ -86,7 +92,7 @@ def scan(binary: str, commit: str, report: Path) -> int:
     if summary := os.environ.get('GITHUB_STEP_SUMMARY'):
         with open(summary, 'a', encoding='utf-8') as output:
             output.write(f'### Secret Scan\n\nScanned commit `{commit}` and its complete reachable history, '
-                         'including merge-resolution changes and octopus merges. No findings.\n')
+                         'including merge resolutions, octopus merges and merges against their first parent. No findings.\n')
     return 0
 
 
