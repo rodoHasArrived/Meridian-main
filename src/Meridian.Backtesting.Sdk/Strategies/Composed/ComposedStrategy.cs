@@ -208,8 +208,7 @@ public sealed class ComposedStrategy : BacktestStrategyBase, IBacktestOrderTermi
                 && order.Owner is TradeRuleState { Open: { BalanceLegs: true } open } state
                 && open.Legs.Contains(leg))
             {
-                open.UnspentProceeds += quantity * fill.FillPrice;
-                PlaceBalancedBuys(state, open, ctx);
+                PlaceBalancedBuys(state, open, ctx, quantity * fill.FillPrice);
             }
         }
         else if (order.ExitLeg is { } exitLeg)
@@ -497,19 +496,22 @@ public sealed class ComposedStrategy : BacktestStrategyBase, IBacktestOrderTermi
     }
 
     /// <summary>
-    /// Turns sale proceeds that have arrived into buy orders, split across the buy legs by
-    /// weight. Less than a share's worth stays as cash until more arrives.
+    /// Turns sale proceeds that have just arrived into buy orders. Each buy leg is credited its
+    /// weight's share of the proceeds and buys what its own credit covers, so a leg whose share
+    /// price exceeds one fill's share keeps accumulating instead of losing its money to a
+    /// cheaper leg. Less than a share's worth stays credited until more arrives.
     /// </summary>
-    private void PlaceBalancedBuys(TradeRuleState state, OpenTrade trade, IBacktestContext ctx)
+    private void PlaceBalancedBuys(TradeRuleState state, OpenTrade trade, IBacktestContext ctx, decimal proceeds)
     {
         var buys = trade.Legs.Where(leg => leg.Leg.Side == TradeLegSide.Buy).ToArray();
         var weight = buys.Sum(leg => leg.Leg.Weight);
         if (weight <= 0m)
             return;
 
-        var budget = trade.UnspentProceeds;
         foreach (var leg in buys)
         {
+            leg.BuyCredit += proceeds * leg.Leg.Weight / weight;
+
             // Today's bar when it has already arrived, since the sale it follows happened today.
             var instrument = _instruments[leg.Leg.Instrument];
             var bar = instrument.PendingBar is not null && instrument.PendingBarDate == ctx.CurrentDate
@@ -518,11 +520,11 @@ public sealed class ComposedStrategy : BacktestStrategyBase, IBacktestOrderTermi
             if (bar is not { Close: > 0m })
                 continue;
 
-            var quantity = (long)Math.Floor(budget * leg.Leg.Weight / weight / bar.Close);
+            var quantity = (long)Math.Floor(leg.BuyCredit / bar.Close);
             if (quantity < 1)
                 continue;
 
-            trade.UnspentProceeds -= quantity * bar.Close;
+            leg.BuyCredit -= quantity * bar.Close;
             Place(
                 ctx, leg.Leg.Instrument, quantity, state.Rule.EntryOrder, state, leg,
                 expires: state.Rule.EntryOrderWorkingDays > 0);
@@ -884,15 +886,15 @@ public sealed class ComposedStrategy : BacktestStrategyBase, IBacktestOrderTermi
 
         /// <summary>True when buys wait for the sells to fill and spend only what they raised.</summary>
         public bool BalanceLegs { get; set; }
-
-        /// <summary>Sale proceeds not yet turned into buy orders.</summary>
-        public decimal UnspentProceeds { get; set; }
     }
 
     private sealed class FilledLeg(CompiledLeg leg)
     {
         public CompiledLeg Leg { get; } = leg;
         public long FilledQuantity { get; set; }
+
+        /// <summary>For a balanced buy leg: its share of sale proceeds not yet turned into an order.</summary>
+        public decimal BuyCredit { get; set; }
         public decimal FilledNotional { get; set; }
         public long ExitQuantity { get; set; }
         public decimal ExitNotional { get; set; }

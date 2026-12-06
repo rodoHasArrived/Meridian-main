@@ -5,7 +5,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Badge } from "@/components/ui/badge";
 import { Callout } from "@/components/ui/callout";
 import { InstrumentReferenceCard, InstrumentSymbolField } from "@/screens/strategy-builder-instruments";
-import { SECURITY_MASTER_UNAVAILABLE_DETAIL, SECURITY_MASTER_UNAVAILABLE_TITLE } from "@/screens/strategy-builder-screen.copy";
+import { BALANCE_LEGS_HINT, SECURITY_MASTER_UNAVAILABLE_DETAIL, SECURITY_MASTER_UNAVAILABLE_TITLE } from "@/screens/strategy-builder-screen.copy";
 import { pluralizeCount } from "@/lib/format";
 import {
   CheckboxField,
@@ -316,6 +316,7 @@ function RuleCard({ index, total }: { index: number; total: number }) {
         <NumberField path={`${path}.cooldownDays`} label="Cooldown days" context={context} integer min={0}
           hint="Days to wait after an exit before this rule may enter again." />
       </div>
+      <CheckboxField path={`${path}.balanceLegs`} label="Balance the legs" context={context} hint={BALANCE_LEGS_HINT} />
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
         <OrderFields path={`${path}.entryOrder`} title="Entry order" context={`${context} entry order`} />
         <OrderFields path={`${path}.exitOrder`} title="Exit order" context={`${context} exit order`} />

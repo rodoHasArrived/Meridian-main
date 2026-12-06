@@ -57,14 +57,47 @@ public sealed record WorkstationBrokerageAccountLinkDto(
     string DisplayName,
     DateTimeOffset LinkedAt,
     string? LinkedBy = null,
-    BrokerageAccountKindDto AccountKind = BrokerageAccountKindDto.Unknown);
+    BrokerageAccountKindDto AccountKind = BrokerageAccountKindDto.Unknown,
+    string? ConnectionId = null);
 
 public sealed record BrokerageAccountLinkRequestDto(
     string ProviderId,
     string ExternalAccountId,
     string? DisplayName = null,
     string? LinkedBy = null,
-    BrokerageAccountKindDto AccountKind = BrokerageAccountKindDto.Unknown);
+    BrokerageAccountKindDto AccountKind = BrokerageAccountKindDto.Unknown,
+    string? ConnectionId = null);
+
+/// <summary>
+/// One immutable, effective-dated link between a fund account and a brokerage account. A relink
+/// appends a new record that supersedes the previous one; records are never rewritten.
+/// </summary>
+public sealed record BrokerageAccountLinkRecordDto(
+    Guid LinkId,
+    int SchemaVersion,
+    Guid FundAccountId,
+    string ProviderId,
+    string ExternalAccountId,
+    string? ConnectionId,
+    string DisplayName,
+    BrokerageAccountKindDto AccountKind,
+    DateTimeOffset EffectiveFrom,
+    string? LinkedBy,
+    Guid? SupersedesLinkId)
+{
+    public const int CurrentSchemaVersion = 1;
+}
+
+/// <summary>A link record with the end of its effective period; <c>EffectiveTo</c> is null for the current link.</summary>
+public sealed record BrokerageAccountLinkPeriodDto(
+    BrokerageAccountLinkRecordDto Record,
+    DateTimeOffset? EffectiveTo,
+    bool IsCurrent);
+
+/// <summary>The append-only link history for one fund account, oldest first.</summary>
+public sealed record BrokerageAccountLinkHistoryDto(
+    Guid FundAccountId,
+    IReadOnlyList<BrokerageAccountLinkPeriodDto> Links);
 
 public sealed record WorkstationBrokerageSyncStatusDto(
     Guid FundAccountId,
