@@ -107,7 +107,8 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
         IStrategyRunAuthoritySource? strategyRunAuthority = null,
         OrderAuthorityOptions? authorityOptions = null,
         IOperationalCaseHistoryStore? orderIntentHistory = null,
-        ILiveStrategyOrderAuthorization? liveStrategyAuthorization = null)
+        ILiveStrategyOrderAuthorization? liveStrategyAuthorization = null,
+        IOrderAccountPermissionSource? accountPermissions = null)
     {
         _gateway = gateway ?? throw new ArgumentNullException(nameof(gateway));
         _intentJournal = orderIntentHistory is null ? null : new OrderIntentJournal(orderIntentHistory);
@@ -149,7 +150,7 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
             operatorControls, liveOrderReadinessGate, portfolioState, sessionPolicy, marketReferences, instrumentCoverage,
             runAuthority: strategyRunAuthority, authorityOptions: authorityOptions,
             liveStrategyAuthorization: liveStrategyAuthorization,
-            requireLiveStrategyAuthorization: _options.RequireProductionSafetyDependencies);
+            requireLiveStrategyAuthorization: _options.RequireProductionSafetyDependencies, accountPermissions: accountPermissions);
         _executionFailureState = new ExecutionFailureState(logger);
         _executionReportHub = new ExecutionReportHub(_options, () => gateway.GatewayId, auditTrail, logger, _executionFailureState);
         _executionAudit = new OrderExecutionAudit(auditTrail, () => gateway.GatewayId, logger);
@@ -299,7 +300,7 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
         var liveOrderReadinessDecision = admission.LiveReadinessDecision;
         var operatorControlDecision = admission.OperatorControlDecision;
 
-        IReadOnlyList<string>? riskWarnings = null;
+        IReadOnlyList<string>? riskWarnings = admission.PermissionWarning is { } warning ? [warning] : null;
         string? consumedApprovalId = null;
 
         // Capacity a stateful rule reserved to admit this order, owned by this method from the
@@ -400,7 +401,7 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
                 // an approved order: carry them on the result and retain them durably.
                 if (riskResult.Warnings.Count > 0)
                 {
-                    riskWarnings = riskResult.Warnings;
+                    riskWarnings = riskWarnings is null ? riskResult.Warnings : [.. riskWarnings, .. riskResult.Warnings];
                     await RecordRiskWarningsAsync(
                         orderId,
                         safeRequest,
@@ -421,7 +422,11 @@ public sealed partial class OrderManagementSystem : IOrderManager, IOrderIntentS
             OrderAdmissionRefusal? authorityRefusal;
             try
             {
-                authorityRefusal = await _admissionPolicy.EvaluateDispatchAuthorityAsync(prepared, ct, safeRequest.SecurityId)
+                var permission = _admissionPolicy.CheckAccountPermissions(prepared, observationOnly: false);
+                if (permission.Warning is { } latestWarning && riskWarnings?.Contains(latestWarning) != true)
+                    riskWarnings = riskWarnings is null ? [latestWarning] : [.. riskWarnings, latestWarning];
+                authorityRefusal = permission.Refusal
+                    ?? await _admissionPolicy.EvaluateDispatchAuthorityAsync(prepared, ct, safeRequest.SecurityId)
                     .ConfigureAwait(false);
             }
             catch

@@ -162,6 +162,8 @@ public sealed partial class AlpacaBrokerageGateway : IBrokerageGateway, IBrokera
             ? $"{connected.Environment}:{_connectedProviderAccountId ?? _connectedAccountId}"
             : null;
 
+    public bool IsVerifiedPaperSession => ScopeIdentity is not null && _connectedCredentials is { UseSandbox: true };
+
     public long ConnectionGeneration
     {
         get
@@ -527,7 +529,7 @@ public sealed partial class AlpacaBrokerageGateway : IBrokerageGateway, IBrokera
                 return BrokerHealthStatus.Unhealthy(_tradeUpdates.UnhealthyReason!);
             var account = await GetAccountInfoAsync(ct).ConfigureAwait(false);
             return string.Equals(account.Status, "active", StringComparison.OrdinalIgnoreCase)
-                && !account.TradingBlocked && !account.AccountBlocked
+                && account.TradingBlocked == false && !account.AccountBlocked
                 ? BrokerHealthStatus.Healthy($"Account {account.AccountId} active")
                 : BrokerHealthStatus.Unhealthy($"Account status: {account.Status}");
         }
@@ -1456,7 +1458,7 @@ public sealed partial class AlpacaBrokerageGateway : IBrokerageGateway, IBrokera
     private static IReadOnlyList<string> BuildAccountRestrictions(AccountInfo account)
     {
         var restrictions = new List<string>();
-        if (account.TradingBlocked)
+        if (account.TradingBlocked == true)
             restrictions.Add("Trading blocked");
         if (account.TransfersBlocked)
             restrictions.Add("Transfers blocked");

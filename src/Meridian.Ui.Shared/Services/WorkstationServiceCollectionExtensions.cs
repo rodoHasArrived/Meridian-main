@@ -544,6 +544,7 @@ public static class WorkstationServiceCollectionExtensions
             // link-local (cloud metadata) hosts — including via a host name that resolves there.
             .ConfigurePrimaryHttpMessageHandler(() =>
                 Meridian.Application.Integrations.ProviderIntegrationHttpClientTransport.CreatePublicOnlyHandler());
+        services.TryAddSingleton<Meridian.Execution.Sdk.IOrderAccountPermissionSource>(sp => sp.GetRequiredService<LiveBrokeragePortfolioSyncService>());
         services.TryAddSingleton(sp => new LiveBrokeragePortfolioSyncService(
             () => sp.GetService<Meridian.Execution.Sdk.IExecutionGateway>() as Meridian.Execution.Sdk.IBrokerageGateway,
             sp.GetService<Meridian.Execution.Sdk.IOrderManager>,

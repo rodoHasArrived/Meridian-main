@@ -11,7 +11,7 @@ namespace Meridian.Execution.OrderManagement;
 /// It returns decisions and evidence without registering orders, writing lifecycle audit, taking
 /// risk reservations, or dispatching to the broker. The OMS owns those ordered transitions.
 /// </summary>
-internal sealed class OrderAdmissionPolicy
+internal sealed partial class OrderAdmissionPolicy
 {
     private readonly IExecutionGateway _gateway;
     private readonly BrokerageConfiguration? _configuration;
@@ -24,6 +24,7 @@ internal sealed class OrderAdmissionPolicy
     private readonly IOrderSessionPolicy? _sessionPolicy;
     private readonly IOrderMarketReferenceSource? _marketReferences;
     private readonly IOrderInstrumentCoverageSource? _instrumentCoverage;
+    private readonly IOrderAccountPermissionSource? _accountPermissions;
     private readonly TimeProvider _clock;
     private readonly ILiveStrategyOrderAuthorization? _liveStrategyAuthorization;
     private readonly bool _requireLiveStrategyAuthorization;
@@ -43,11 +44,13 @@ internal sealed class OrderAdmissionPolicy
         IStrategyRunAuthoritySource? runAuthority = null,
         OrderAuthorityOptions? authorityOptions = null,
         ILiveStrategyOrderAuthorization? liveStrategyAuthorization = null,
-        bool requireLiveStrategyAuthorization = false)
+        bool requireLiveStrategyAuthorization = false,
+        IOrderAccountPermissionSource? accountPermissions = null)
     {
         ArgumentNullException.ThrowIfNull(gateway);
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _gateway = gateway;
+        _accountPermissions = accountPermissions;
         _configuration = configuration;
         _executionMode = gateway is IExecutionGatewayModeProvider modeProvider
             ? modeProvider.ExecutionMode
@@ -180,6 +183,13 @@ internal sealed class OrderAdmissionPolicy
         // orders it is exactly that gate, so the refusal order of the other gates is unchanged.
         var authority = await _authority.EvaluatePreflightAsync(prepared, ct, observationOnly).ConfigureAwait(false);
         var readiness = authority.Readiness;
+        if (!authority.IsApproved && readiness is not { IsApproved: false })
+            return new OrderAdmissionDecision(riskRequest, usesFaceValue, null, readiness, authority.Refusal);
+
+        var permission = CheckAccountPermissions(prepared, observationOnly);
+        if (permission.Refusal is { } denied)
+            return new OrderAdmissionDecision(riskRequest, usesFaceValue, null, readiness, denied);
+
         if (!authority.IsApproved)
             return new OrderAdmissionDecision(riskRequest, usesFaceValue, null, readiness, authority.Refusal);
 
@@ -231,6 +241,7 @@ internal sealed class OrderAdmissionPolicy
 
         return new OrderAdmissionDecision(riskRequest, usesFaceValue, controlDecision, readiness, null, resolved)
         {
+            PermissionWarning = permission.Warning,
             AccountingSecurityId = accountingSecurityId,
             // Only this successful typed admission can mint accounting ownership. A legacy
             // runId label, a preview, or an older retained Origin/RunId pair is not proof.
@@ -452,6 +463,7 @@ internal sealed record OrderAdmissionDecision(
     GatewayResolvedOrder? ResolvedOrder = null)
 {
     public bool IsApproved => Refusal is null;
+    public string? PermissionWarning { get; init; }
     public Guid? AccountingSecurityId { get; init; }
     public string? AccountingRunId { get; init; }
 }

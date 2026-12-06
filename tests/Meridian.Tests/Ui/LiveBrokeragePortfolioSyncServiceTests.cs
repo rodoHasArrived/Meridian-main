@@ -294,6 +294,7 @@ public sealed class LiveBrokeragePortfolioSyncServiceTests
         await fixture.Service.SynchronizeAsync(fixture.AccountId, "broker-a");
         fixture.Clock.Now += TimeSpan.FromSeconds(31);
         fixture.Service.GetStatus(fixture.AccountId).IsFresh.Should().BeFalse();
+        fixture.Service.GetPermissions(fixture.AccountId, "AAPL")!.IsFresh.Should().BeFalse();
         (await fixture.Service.SynchronizeAsync(fixture.AccountId, "broker-a")).IsReady.Should().BeFalse();
         fixture.Current = fixture.Snapshot() with { RetrievedAt = fixture.Clock.Now.AddMinutes(1) };
         (await fixture.Service.SynchronizeAsync(fixture.AccountId, "broker-a")).IsReady.Should().BeFalse();
@@ -540,7 +541,7 @@ public sealed class LiveBrokeragePortfolioSyncServiceTests
             new(cash, cash + quantity * 100m, 800m, "USD"),
             [new("AAPL", quantity, 100m, 100m, quantity * 100m, 0m, "us_equity", Currency: "USD")], Clock.Now,
             new("alpaca", "broker-a", Clock.Now, "USD", "active", BrokerageMarginRegime.RegulationT,
-                cash, cash + quantity * 100m, 800m), IsComplete: true);
+                cash, cash + quantity * 100m, 800m, TradingBlocked: false), IsComplete: true);
 
         public OrderState Order() => new()
         {

@@ -562,6 +562,7 @@ public sealed class OrderManagementSystemTests : IDisposable
             NullLogger<OrderManagementSystem>.Instance,
             auditTrail: auditTrail,
             brokerageConfiguration: CreateEnabledBrokerageConfiguration("robinhood"),
+            accountPermissions: LiveRuns,
             strategyRunAuthority: LiveRuns.Source,
             liveOrderReadinessGate: new RecordingLiveOrderReadinessGate(
                 LiveOrderReadinessDecision.Approved("audit://live/run-disconnected")));
@@ -697,6 +698,7 @@ public sealed class OrderManagementSystemTests : IDisposable
             gateway,
             NullLogger<OrderManagementSystem>.Instance,
             brokerageConfiguration: CreateEnabledBrokerageConfiguration("alpaca"),
+            accountPermissions: LiveRuns,
             strategyRunAuthority: LiveRuns.Source);
         await oms.StartAsync();
 
@@ -729,6 +731,7 @@ public sealed class OrderManagementSystemTests : IDisposable
             gateway,
             NullLogger<OrderManagementSystem>.Instance,
             brokerageConfiguration: CreateEnabledBrokerageConfiguration("alpaca"),
+            accountPermissions: LiveRuns,
             strategyRunAuthority: LiveRuns.Source,
             liveOrderReadinessGate: liveReadinessGate);
         await oms.StartAsync();
@@ -767,6 +770,7 @@ public sealed class OrderManagementSystemTests : IDisposable
             gateway,
             NullLogger<OrderManagementSystem>.Instance,
             brokerageConfiguration: CreateEnabledBrokerageConfiguration("alpaca"),
+            accountPermissions: LiveRuns,
             strategyRunAuthority: LiveRuns.Source,
             liveOrderReadinessGate: liveReadinessGate);
         await oms.StartAsync();
@@ -824,6 +828,7 @@ public sealed class OrderManagementSystemTests : IDisposable
             operatorControls: controls,
             auditTrail: auditTrail,
             brokerageConfiguration: CreateEnabledBrokerageConfiguration("alpaca"),
+            accountPermissions: LiveRuns,
             strategyRunAuthority: LiveRuns.Source,
             liveOrderReadinessGate: liveReadinessGate);
         await oms.StartAsync();
@@ -889,6 +894,7 @@ public sealed class OrderManagementSystemTests : IDisposable
             gateway,
             NullLogger<OrderManagementSystem>.Instance,
             brokerageConfiguration: CreateEnabledBrokerageConfiguration("alpaca"),
+            accountPermissions: LiveRuns,
             strategyRunAuthority: LiveRuns.Source,
             liveOrderReadinessGate: liveReadinessGate);
         await oms.StartAsync();
@@ -1474,6 +1480,35 @@ public sealed class OrderManagementSystemGateTests : IDisposable
         OrderSizingMetadata.UsesFaceValuePercentageOfPar(validatedRequest!.Metadata).Should().BeFalse(
             "only the active gateway may choose face-value sizing semantics");
         result.OrderState!.UsesFaceValuePercentageOfPar.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task OptionLevelZeroRefusesBeforeDispatchAndRetainsAuditEvidence()
+    {
+        var account = Guid.NewGuid();
+        var source = Substitute.For<IOrderAccountPermissionSource>();
+        var observed = DateTimeOffset.UtcNow;
+        source.GetPermissions(account, "AAPL261218C00100000").Returns(
+            new OrderAccountPermissions(observed, true, false, true, 0, 0m));
+        var root = Path.Combine(Path.GetTempPath(), "Meridian.Tests", Guid.NewGuid().ToString("N"));
+        await using var audit = new ExecutionAuditTrailService(new ExecutionAuditTrailOptions(root),
+            NullLogger<ExecutionAuditTrailService>.Instance);
+        using var oms = new OrderManagementSystem(_gateway, NullLogger<OrderManagementSystem>.Instance,
+            auditTrail: audit, accountPermissions: source);
+        await oms.StartAsync();
+        var request = new OrderRequest
+        {
+            FundAccountId = account, Symbol = "AAPL261218C00100000", Side = OrderSide.Buy,
+            Type = OrderType.Limit, Quantity = 1m, LimitPrice = 1m
+        };
+
+        var result = await oms.SubmitLiveRunAsync(request, new LiveRunOrderAuthority(account));
+
+        result.Success.Should().BeFalse();
+        result.ErrorMessage.Should().Contain("OptionsApprovedLevel 0").And.Contain(observed.ToString("O"));
+        oms.GetOpenOrders().Should().BeEmpty();
+        var rejection = (await audit.GetRecentAsync(10)).Single(e => e.Action == "OrderRejected");
+        rejection.Message.Should().Be(result.ErrorMessage);
     }
 
     [Fact]

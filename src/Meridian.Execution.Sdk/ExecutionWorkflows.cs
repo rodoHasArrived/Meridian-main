@@ -29,3 +29,12 @@ public interface IOrderInstrumentCoverageSource
 {
     Task<bool> IsUsdEquityAsync(OrderRequest request, CancellationToken ct = default);
 }
+
+/// <summary>Broker observations for the currently bound account. Available units exclude working sells.</summary>
+public sealed record OrderAccountPermissions(DateTimeOffset AsOf, bool IsFresh, bool? TradingBlocked,
+    bool? ShortingEnabled, int? OptionsApprovedLevel, decimal? AvailableUnits);
+
+public interface IOrderAccountPermissionSource
+{
+    OrderAccountPermissions? GetPermissions(Guid fundAccountId, string symbol);
+}

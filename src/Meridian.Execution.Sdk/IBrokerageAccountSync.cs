@@ -8,6 +8,9 @@ public interface IBrokerageConnectionState
     long ConnectionGeneration { get; }
     bool IsExecutionStreamHealthy { get; }
     string? ScopeIdentity { get; }
+
+    /// <summary>True only for a connected, verified paper trading session.</summary>
+    bool IsVerifiedPaperSession => false;
 }
 
 /// <summary>
@@ -193,10 +196,10 @@ public sealed record BrokerageAccountSnapshotDto(
     decimal? SpecialMemorandumAccount = null,
     decimal? MarginLoan = null,
     decimal? Multiplier = null,
-    bool TradingBlocked = false,
+    bool? TradingBlocked = null,
     bool TransfersBlocked = false,
     bool AccountBlocked = false,
-    bool ShortingEnabled = false,
+    bool? ShortingEnabled = null,
     int? OptionsApprovedLevel = null,
     int? OptionsTradingLevel = null,
     IReadOnlyList<string>? Restrictions = null,

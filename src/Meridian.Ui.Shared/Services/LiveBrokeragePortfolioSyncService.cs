@@ -35,7 +35,7 @@ public sealed record LiveBrokeragePortfolioStatus(
 /// Restart, disconnect, stale evidence, and subsequent order/fill changes require a fresh sync.
 /// No cached snapshot is restored as trading authority after a restart.
 /// </summary>
-public sealed partial class LiveBrokeragePortfolioSyncService
+public sealed partial class LiveBrokeragePortfolioSyncService : IOrderAccountPermissionSource
 {
     private readonly Func<IBrokerageGateway?> _gatewayAccessor;
     private readonly Func<IOrderManager?> _orderManagerAccessor;
@@ -128,6 +128,37 @@ public sealed partial class LiveBrokeragePortfolioSyncService
             && (binding is null
                 || string.Equals(binding.ProviderId, snapshot.Account.ProviderId, StringComparison.OrdinalIgnoreCase)
                     && string.Equals(binding.ExternalAccountId, snapshot.Account.AccountId, StringComparison.OrdinalIgnoreCase));
+    }
+
+    public OrderAccountPermissions? GetPermissions(Guid fundAccountId, string symbol)
+    {
+        if (!_entries.TryGetValue(fundAccountId, out var entry) || entry.PermissionScope is not { } scope ||
+            !ReferenceEquals(scope.Gateway, _gatewayAccessor()) || !scope.Gateway.IsConnected ||
+            scope.Gateway is IBrokerageConnectionState connection &&
+                (!connection.IsExecutionStreamHealthy || connection.ConnectionGeneration != scope.ConnectionGeneration) ||
+            (_bindings.GetValueOrDefault(fundAccountId)?.Generation ?? 0L) != scope.BindingGeneration ||
+            entry.Status.Snapshot is not { } snapshot ||
+            !string.Equals(snapshot.Account.ProviderId, scope.Gateway.GatewayId, StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(snapshot.Account.AccountId, entry.Status.ExternalAccountId, StringComparison.OrdinalIgnoreCase) ||
+            snapshot.AccountSnapshot is not { } account ||
+            !string.Equals(account.AccountId, snapshot.Account.AccountId, StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(account.ProviderId, snapshot.Account.ProviderId, StringComparison.OrdinalIgnoreCase))
+            return null;
+
+        decimal? available = null;
+        if (account.ShortingEnabled != true && EvaluateStatus(fundAccountId, entry, scope.Gateway).IsReady &&
+            _orderManagerAccessor() is { } orders)
+        {
+            var held = snapshot.Positions.Where(p => string.Equals(p.Symbol, symbol, StringComparison.OrdinalIgnoreCase))
+                .Sum(p => p.Quantity);
+            var sells = orders.GetUnitReservingOrders().Where(o => (o.FundAccountId == fundAccountId || o.FundAccountId is null) &&
+                o.Side == OrderSide.Sell && string.Equals(o.Symbol, symbol, StringComparison.OrdinalIgnoreCase)).ToArray();
+            if (sells.All(o => o.RoutedNotional is null))
+                available = Math.Max(0m, held - sells.Sum(o => Math.Max(0m, o.Quantity - o.FilledQuantity)));
+        }
+
+        return new(account.AsOf, IsFresh(snapshot), account.TradingBlocked, account.ShortingEnabled,
+            account.OptionsApprovedLevel, available);
     }
 
     public BrokeragePortfolioSnapshotDto? GetRiskSnapshot(Guid fundAccountId) =>
@@ -248,7 +279,7 @@ public sealed partial class LiveBrokeragePortfolioSyncService
             };
             var pendingEntry = previousEntry is null
                 ? new Entry(pending, gateway, string.Empty)
-                : previousEntry with { Status = pending };
+                : previousEntry with { Status = pending, PermissionScope = null };
             _entries[fundAccountId] = pendingEntry;
             try
             {
@@ -338,10 +369,15 @@ public sealed partial class LiveBrokeragePortfolioSyncService
                 {
                     OptionContracts = observedContracts
                 };
+                var scope = new ObservationScope(gateway, generation, bindingGeneration);
                 _entries[fundAccountId] = consistent
                     ? new(status, gateway, afterOrders, generation,
-                        capturedOrders, capturedExposure, snapshot, bindingGeneration, observedContracts)
-                    : pendingEntry with { Status = status, ObservedContracts = observedContracts };
+                        capturedOrders, capturedExposure, snapshot, bindingGeneration, observedContracts, scope)
+                    : pendingEntry with
+                    {
+                        Status = status, ObservedContracts = observedContracts,
+                        PermissionScope = scope
+                    };
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
@@ -453,7 +489,9 @@ public sealed partial class LiveBrokeragePortfolioSyncService
         long ConnectionGeneration = 0L, IReadOnlyList<OrderState>? CapturedOrders = null,
         IReadOnlyList<OrderState>? CapturedExposureOrders = null, BrokeragePortfolioSnapshotDto? RiskSnapshot = null,
         long BindingGeneration = 0L,
-        IReadOnlyDictionary<string, ObservedOptionContract>? ObservedContracts = null);
+        IReadOnlyDictionary<string, ObservedOptionContract>? ObservedContracts = null, ObservationScope? PermissionScope = null);
+
+    private sealed record ObservationScope(IBrokerageGateway Gateway, long ConnectionGeneration, long BindingGeneration);
 
     private sealed record AccountBinding(string ProviderId, string ExternalAccountId, long Generation);
 }

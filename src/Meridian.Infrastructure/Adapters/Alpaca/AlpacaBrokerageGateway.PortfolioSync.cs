@@ -39,6 +39,7 @@ public sealed partial class AlpacaBrokerageGateway
 
         var completenessIssues = new List<string>();
         var account = await RequireRequestedAccountAsync(externalAccountId, ct, completenessIssues).ConfigureAwait(false);
+        var accountAsOf = DateTimeOffset.UtcNow;
         var positions = await GetPositionsCoreAsync(completenessIssues, ct).ConfigureAwait(false);
         var accountDto = new BrokerageExternalAccountDto(
             ProviderId: GatewayId,
@@ -99,7 +100,7 @@ public sealed partial class AlpacaBrokerageGateway
             AccountSnapshot: new BrokerageAccountSnapshotDto(
                 ProviderId: GatewayId,
                 AccountId: account.AccountId,
-                AsOf: retrievedAt,
+                AsOf: accountAsOf,
                 Currency: account.Currency,
                 Status: account.Status,
                 MarginRegime: marginRegime,

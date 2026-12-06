@@ -345,13 +345,66 @@ public sealed class OrderAdmissionPolicyTests : IDisposable
         ExecutionOperatorControlService? controls = null,
         ReadinessGate? readiness = null,
         SecurityGate? security = null,
-        BrokerageConfiguration? configuration = null) =>
+        BrokerageConfiguration? configuration = null,
+        IOrderAccountPermissionSource? permissions = null) =>
         new(gateway, NullLogger.Instance,
             configuration ?? (gateway.ExecutionMode == ExecutionMode.Live ? LiveConfiguration() : null),
             security ?? new SecurityGate(calls, new SecurityMasterGateResult(true)),
             controls,
             readiness ?? new ReadinessGate(calls, (_, _) => Task.FromResult(LiveOrderReadinessDecision.Approved(" audit://ready "))),
-            runAuthority: LiveRuns.Source);
+            runAuthority: LiveRuns.Source, accountPermissions: permissions ?? LiveRuns);
+
+    [Theory]
+    [InlineData(ExecutionMode.Live, true, false, 0, "OptionsApprovedLevel 0", false)]
+    [InlineData(ExecutionMode.Live, false, false, 1, "snapshot is stale", false)]
+    [InlineData(ExecutionMode.Live, true, true, 1, "TradingBlocked", false)]
+    [InlineData(ExecutionMode.Paper, true, null, null, "TradingBlocked not reported", true)]
+    public async Task PermissionEvidenceIsScopedAndDated(ExecutionMode mode, bool fresh, bool? blocked,
+        int? level, string field, bool warn)
+    {
+        var calls = new List<string>();
+        var asOf = DateTimeOffset.Parse("2026-11-01T14:02:00Z");
+        var source = new PermissionSource(new(asOf, fresh, blocked, null, level, null));
+        var policy = CreatePolicy(new TestGateway(mode, calls), calls, permissions: source);
+        var prepared = PrepareLiveRun(policy, Request() with { Symbol = "AAPL261218C00100000" }, "option");
+
+        var result = await policy.EvaluatePreflightAsync(prepared, default);
+
+        Assert.Equal(prepared.Authority.AccountGrant!.FundAccountId, source.Account);
+        Assert.Equal(warn, result.IsApproved);
+        var message = warn ? result.PermissionWarning : result.Refusal?.Reason;
+        Assert.Contains(field, message);
+        Assert.Contains(asOf.ToString("O"), message);
+    }
+
+    [Theory]
+    [InlineData(10, false, true)]
+    [InlineData(9, false, false)]
+    [InlineData(9, null, false)]
+    [InlineData(9, true, true)]
+    public async Task OnlyUncoveredSellsRequireShorting(int available, bool? shorting, bool allowed)
+    {
+        var calls = new List<string>();
+        var source = new PermissionSource(new(DateTimeOffset.UtcNow, true, false, shorting, null, available));
+        var policy = CreatePolicy(new TestGateway(ExecutionMode.Live, calls), calls, permissions: source);
+        var prepared = PrepareLiveRun(policy, Request() with { Side = OrderSide.Sell }, "sell");
+
+        var decision = await policy.EvaluatePreflightAsync(prepared, default);
+
+        Assert.Equal(allowed, decision.IsApproved);
+        if (!allowed)
+            Assert.Contains("ShortingEnabled", decision.Refusal?.Reason);
+    }
+
+    private sealed class PermissionSource(OrderAccountPermissions evidence) : IOrderAccountPermissionSource
+    {
+        public Guid? Account { get; private set; }
+        public OrderAccountPermissions GetPermissions(Guid fundAccountId, string symbol)
+        {
+            Account = fundAccountId;
+            return evidence;
+        }
+    }
 
     private ExecutionOperatorControlService CreateControls() =>
         new(new ExecutionOperatorControlOptions(_controlsRoot), NullLogger<ExecutionOperatorControlService>.Instance);
