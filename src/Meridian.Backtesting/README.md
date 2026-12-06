@@ -337,10 +337,51 @@ definition model) to the workstation:
   Cash events in the request feed those fields the same way. `useStoredDividends: false` turns
   the lookup off.
 
-The routes are `/api/workstation/strategy/builder/{catalog,examples,validate,definitions,run-backtest,sweep,walk-forward,cost-sensitivity,dividends}`.
-Reads need `ViewStrategies` or `ManageStrategies`; saving, deleting, importing dividends and
-running backtests or studies need `ManageStrategies`. A builder backtest is research: it records no run and grants no authority to
-trade.
+- `AddMeridianStrategyBuilder` registers the builder's services; the workstation host calls it
+  with its data-root resolver.
+- `StrategyBuilderEvidenceService` and `StrategyBuilderEvidenceStore` keep research for a saved
+  definition under `{dataRoot}/strategies/builder-research/`, partitioned like the definitions
+  (`/definitions/{definitionId}/research` and below):
+  - A **thesis** (`PUT …/research/thesis`): why the strategy should earn a return, where the
+    return should come from, and the result that would mean the idea is wrong. Rewriting it adds
+    a version; earlier ones are kept.
+  - **Evidence** (`POST …/research/evidence`): the service loads the saved definition, refuses
+    (409) unless it is the revision the request names, runs a backtest, walk-forward study, cost
+    study or sweep on it, and keeps the result with the window, capital and costs used and a
+    snapshot of the definition. A request that carries its own definition is refused, so nothing
+    a caller computed can be filed as evidence. A backtest whose window holds no trading days is
+    refused. Records are written once under names that are never reused; nothing edits or deletes
+    them, and overwriting or deleting the saved definition leaves them in place. A record whose
+    snapshot no longer hashes to its revision is counted as unreadable and not read.
+  - A **re-run** (`POST …/research/evidence/{evidenceId}/reproduce`) runs a retained backtest
+    again on its own snapshot and assumptions and records whether the daily equity and fills
+    were the same. A different result means something the run reads has changed (stored bars,
+    dividends, corporate actions, Security Master records or the engine); the comparison cannot
+    say which.
+  - The **readiness review** (`GET …/research`) lists what is retained for the revision now
+    saved. Mandatory lines: a runnable definition, a thesis, a backtest, a walk-forward study
+    and a cost study. Advisory lines: what the trade rules added over the baseline, the variants
+    tried, data findings the run reported, assumptions that flatter the result (zero costs,
+    uncapped volume, income supplied with the request), and whether the backtest has been
+    re-run. A definition without trade rules is read on its net result. Evidence
+    older than `maxEvidenceAgeDays` (default 90) or a backtest whose re-run diverged is stale.
+    Evidence counts only when it was run on a definition that trades the same: the economic
+    fingerprint is the revision hash with the name, description and version label left out, so
+    a relabel keeps the evidence and any other change supersedes it, with the differences
+    listed (`StrategyDefinitionChanges`). The outcome is `EvidenceIncomplete` (mandatory
+    evidence missing or stale), `FindingsToReview` (retained and current, with something a
+    person must judge, such as rules that did not beat the baseline or a break-even inside the
+    slippage the backtest assumed) or `EvidenceComplete`. There is no score.
+
+  The review is a reading of retained research. It is not an approval, is not an input to
+  promotion, and grants no authority to trade.
+
+The routes are `/api/workstation/strategy/builder/{catalog,examples,validate,definitions,run-backtest,sweep,walk-forward,cost-sensitivity,dividends}`
+and `/api/workstation/strategy/builder/definitions/{definitionId}/research[/thesis|/evidence[/{evidenceId}[/reproduce]]]`.
+Reads need `ViewStrategies` or `ManageStrategies`; saving, deleting, importing dividends,
+running backtests or studies, and recording a thesis, evidence or a re-run need
+`ManageStrategies`. A builder backtest or study on its own is research that records nothing;
+recording evidence keeps the result. Neither grants authority to trade.
 
 ## Execution realism and result trustworthiness
 
