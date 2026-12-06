@@ -107,6 +107,15 @@ class CommitSecretScanTests(unittest.TestCase):
         self.assertIn("startsWith(github.ref, 'refs/tags/')", scan['if'])
         self.assertIn('sha256sum -c -', scan['run'])
 
+    def test_full_history_events_get_the_longer_timeout_and_others_keep_ten_minutes(self):
+        # cicd-optimization-005: the full-history scan took about 10 minutes locally, so 10 minutes
+        # cancelled the nightly every night. Only the commit-scanner events get the longer bound.
+        import yaml
+        workflow = yaml.load((ROOT / '.github/workflows/ci.yml').read_text(encoding='utf-8'), Loader=yaml.BaseLoader)
+        job = workflow['jobs']['secret-scan']
+        scan = next(step for step in job['steps'] if 'scan-commit-secrets.py' in step.get('run', ''))
+        self.assertEqual(job['timeout-minutes'], '${{ (' + scan['if'] + ') && 30 || 10 }}')
+
     def test_nightly_scans_only_history_reachable_from_main(self):
         # ci-health-014: the action's schedule mode runs git log --all, so an unmerged branch
         # turned main's nightly red. The commit scanner limits history to the scanned commit.

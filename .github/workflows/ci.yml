@@ -42,7 +42,10 @@ jobs:
     # PR ready for review scans it.
     if: github.event_name != 'pull_request' || github.event.pull_request.draft != true
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # Events that run the commit scanner below (same condition) scan the complete reachable
+    # history: about 10 minutes on a 4-vCPU machine at 16,000 commits (cicd-optimization-005).
+    # Everything else runs the action on its own commits (about 3 minutes) and keeps 10.
+    timeout-minutes: ${{ (github.event_name == 'merge_group' || github.event_name == 'schedule' || startsWith(github.ref, 'refs/tags/') || inputs.release-evidence) && 30 || 10 }}
 
     steps:
       - name: Check out repository
@@ -65,6 +68,7 @@ jobs:
       # The upstream action rejects merge_group and skips empty tag-push commit arrays.
       # Keep the same scanner/configuration, but bind these events directly to the checkout.
       # The nightly schedule checks out main's tip, so this scans exactly main's history.
+      # scan-commit-secrets.py documents its two passes and why they replace -m on every merge.
       - name: Scan exact merge-group, release or scheduled main commit
         if: github.event_name == 'merge_group' || github.event_name == 'schedule' || startsWith(github.ref, 'refs/tags/') || inputs.release-evidence
         run: |

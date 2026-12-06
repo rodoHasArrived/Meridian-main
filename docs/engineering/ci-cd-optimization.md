@@ -743,6 +743,77 @@ with no new integration failure attributable to concurrency or database isolatio
 change if a companion suite fails only when run concurrently, if PostgreSQL connection limits
 are reached, or if the Meridian processes slow by more than the companion lane saves.
 
+### Nightly commit secret scan within its timeout — December 6, 2026 (cicd-optimization-005, ci-health-014)
+
+**Measured problem.** Every nightly CI run from 2026-11-23 to 2026-12-06 was red because of
+`Secret Scan` alone (`verify-full` passed on all 14). On the last 10 nights the scan was cancelled
+at its 10-minute job timeout (runs 45927446188 to 47597412292, each job 10.2 to 10.3 minutes) and
+produced no SARIF evidence, so the evidence upload also failed. The same scanner runs for merge
+groups, tags and `release-evidence` calls, and `verify-release-promotion.py` requires the
+`commit-secret-scan` artifact, so a release-evidence run would have timed out the same way.
+
+The scanner passed `--full-history -m <sha>`: every merge was diffed against every parent.
+Meridian's `main` history has 15,993 commits, 5,415 of them merges (2,498 pull-request merges and
+about 700 "merge main into branch" commits), so `-m` re-scans each branch's whole delta against
+the other parent. Measured locally on a four-vCPU container against a full clone of `main` at
+d3e32339, Gitleaks 8.25.1, the repository's `.gitleaks.toml`:
+
+| `--log-opts` | Wall time | Patch bytes | Findings |
+|---|---|---|---|
+| `--full-history -m` (previous) | 37 min 24 s | 16.5 GB | 1,604 |
+| `--full-history --diff-merges=first-parent` | 22 min 46 s | 10.4 GB | 1,392 |
+| `--full-history --diff-merges=remerge` | 10 min 12 s | 3.1 GB | 79 |
+| `--full-history --min-parents=3 -m` (4 octopus merges) | 8 s | 63 MB | 0 |
+
+**Change.** `scan-commit-secrets.py` runs two passes and folds their SARIF runs into the one
+`commit-secrets.sarif` file, each run tagged with its pass name and log options:
+
+1. `--full-history --diff-merges=remerge <sha>`: every ordinary commit's own patch, plus, for each
+   two-parent merge, the difference between Git's automatic re-merge of its parents and the
+   recorded merge, which is the conflict resolution and any other hand edit made in the merge.
+2. `--full-history --min-parents=3 -m <sha>`: octopus merges against every parent, because
+   `remerge` shows nothing for them.
+
+Every line a parent carries was introduced by some other reachable commit, which pass 1 scans on
+its own, so the two passes cover the content `-m` covered. `ScanPassCoverageTests` builds a real
+repository with a secret added and removed on a merged branch, one written only in a conflict
+resolution, and one written only in an octopus merge, and checks that the passes show all three
+and that `remerge` alone would miss the octopus one. Gitleaks exits 1 when Git writes to stderr,
+so a Git without `--diff-merges=remerge` (before 2.36) fails the scan instead of passing it.
+
+The job timeout stays 10 minutes for the gitleaks action's own-commit scans (pull requests, main
+pushes, `workflow_dispatch`) and is 30 minutes for the events that run the full-history scanner,
+using the scanner step's own condition. A contract test keeps the two conditions identical.
+
+**What the complete scan now reports (owner decision needed).** The full-history scan has never
+completed on this history, so these were never reported. Pass 1 reports 79 findings, all inside
+merge commits:
+
+- 70 `generic-api-key` hits in
+  `docs/testing/evidence/wal-checksum-2026-10-07/components/native/blake3-1.8.2-test-vectors.json`,
+  which merge ea846ee8 (2026-10-07) added during the merge itself; pull-request scans never saw it.
+  The values are BLAKE3 test-vector hashes.
+- 9 hits in `Meridian Design System/_ds_bundle.js` (8 merges on 2026-11-11) and
+  `tests/Meridian.Tests/Ui/ProviderDataProjectionEndpointsTests.cs` (merge b75f303d), files that
+  `.gitleaks.toml` already allowlists. For a conflicted file, Git's `remerge CONFLICT` header line
+  makes Gitleaks' diff parser keep the `b/` prefix in the path, so anchored path allowlists do not
+  match. Content is still scanned; the error can only add findings, not hide them.
+
+The nightly will therefore finish red with redacted SARIF evidence instead of being cancelled
+with none. Clearing it is a security-configuration decision for the owner, not made here: for
+example a `.gitleaksignore` listing exactly these historical fingerprints, or path allowlists for
+the test-vector file and tolerant of the `b/` prefix.
+
+**Expected effect (estimate).** Nightly `Secret Scan` completes in roughly 11 to 13 minutes
+(10 minutes of scanning measured locally, plus about 1 minute of checkout); hosted speed is not yet
+measured. Raw runner time per night rises from 10.3 cancelled minutes to about 12 completed ones.
+No required pull-request check changes.
+
+**Acceptance and rollback.** Accept after three consecutive nightly runs in which `Secret Scan`
+completes (success or findings) within 30 minutes and uploads `commit-secret-scan-*`. Revert if a
+hosted run times out at 30 minutes, if Gitleaks reports a partial scan, or if a reviewer shows
+content that `-m` reports and the two passes do not.
+
 ### Benchmark promotion criteria
 
 Hosted defaults remain two .NET test processes and eight browser files per batch; local .NET
