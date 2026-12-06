@@ -14,7 +14,7 @@ namespace Meridian.Execution;
 
 /// <summary>
 /// DI registration helpers for the brokerage execution layer.
-/// Registers brokerage gateways, the OMS, and the <see cref="IOrderGateway"/>
+/// Registers brokerage gateways, the OMS, and the read-only <see cref="IOrderGateway"/>
 /// adapter that bridges <see cref="IBrokerageGateway"/> into the existing
 /// execution framework.
 /// </summary>
@@ -56,10 +56,10 @@ public static class BrokerageServiceRegistration
             return ResolveBrokerageGateway(sp, brokerageConfig.Gateway);
         });
 
-        // Register the DI-resolvable IOrderGateway. Both modes expose a read-only view whose
-        // submit/cancel members are blocked, so order placement cannot bypass the OMS pre-trade
-        // gate stack via IOrderGateway. In paper mode the view sits over the OMS's own paper
-        // IExecutionGateway and reads order updates from the OMS.
+        // Register the DI-resolvable IOrderGateway: a read-only view in both modes. The contract
+        // has no submit or cancel member, so order placement cannot bypass the OMS pre-trade gate
+        // stack. In paper mode the view sits over the OMS's own paper IExecutionGateway and reads
+        // order updates from the OMS.
         services.TryAddSingleton<IOrderGateway>(sp =>
         {
             var brokerageConfig = sp.GetRequiredService<BrokerageConfiguration>();
@@ -70,12 +70,9 @@ public static class BrokerageServiceRegistration
                     sp.GetRequiredService<IExecutionGateway>(),
                     () => sp.GetService<IOrderManager>());
 
-            // Resolve the named brokerage gateway via keyed registration, then expose it as an
-            // OMS-governed read-only view rather than a directly submittable gateway.
-            var gateway = ResolveBrokerageGateway(sp, brokerageConfig.Gateway);
-            var adapterLogger = sp.GetRequiredService<ILogger<BrokerageGatewayAdapter>>();
-            var adapter = new BrokerageGatewayAdapter(gateway, adapterLogger, brokerageConfig);
-            return new OmsGovernedBrokerageOrderGateway(adapter);
+            // Resolve the named brokerage gateway via keyed registration.
+            return new BrokerageGatewayAdapter(
+                ResolveBrokerageGateway(sp, brokerageConfig.Gateway), brokerageConfig);
         });
 
         // Register the OMS with the resolved gateway. Both hosts compose it through the factory.
