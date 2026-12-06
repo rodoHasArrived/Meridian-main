@@ -676,3 +676,200 @@ export interface StrategyBuilderDividendImportResult {
   /** Why it was refused, one entry per problem. */
   errors: string[];
 }
+
+// --- Retained research: thesis, evidence per revision, re-runs and the readiness review ---
+
+/** Why a strategy is expected to work, written down before the research is read. */
+export interface StrategyBuilderThesis {
+  rationale: string;
+  expectedEdge: string;
+  /** The result that would mean the idea is wrong and should be dropped. */
+  falsificationCriterion: string;
+  benchmark?: string | null;
+  horizon?: string | null;
+}
+
+export interface StrategyBuilderThesisRevision {
+  /** 1 for the first thesis recorded; earlier versions are kept. */
+  sequence: number;
+  thesis: StrategyBuilderThesis;
+  recordedAt: string;
+  recordedBy: string;
+  definitionRevision?: string | null;
+}
+
+export type StrategyBuilderEvidenceKind = "Backtest" | "WalkForward" | "CostSensitivity" | "Sweep";
+
+/** Window, capital and costs of retained research. It never carries a definition: the saved one is used. */
+export type StrategyBuilderEvidenceAssumptions = Omit<StrategyBuilderBacktestRequest, "definition"> & { definition?: null };
+
+export interface StrategyBuilderBacktestEvidence {
+  summary: StrategyBuilderBacktestSummary;
+  baseline?: StrategyBuilderBacktestSummary | null;
+  attribution?: StrategyBuilderAttribution | null;
+  tradeStatistics?: StrategyBuilderTradeStatistics | null;
+  dataQualityWarnings: string[];
+  /** Hash of the daily equity and fills; equal only when a re-run produced the same result. */
+  outcomeFingerprint: string;
+}
+
+export interface StrategyBuilderWalkForwardEvidence {
+  trainingDays: number;
+  testDays: number;
+  stepDays: number;
+  anchoredTraining: boolean;
+  objective: StrategyBuilderObjective;
+  parameters: StrategyBuilderParameterRange[];
+  windows: number;
+  windowsScored: number;
+  outOfSampleNetPnl?: number | null;
+  outOfSampleRuleContribution?: number | null;
+  outOfSampleClosedTrades: number;
+  outOfSampleWinRate?: number | null;
+  meanTrainObjective?: number | null;
+  meanTestObjective?: number | null;
+}
+
+export interface StrategyBuilderCostLevel {
+  slippageBasisPoints: number;
+  ruleContribution?: number | null;
+  netPnl?: number | null;
+}
+
+export interface StrategyBuilderCostEvidence {
+  levels: StrategyBuilderCostLevel[];
+  /** Null when the rules' contribution does not cross zero within the levels tested. */
+  breakevenSlippageBasisPoints?: number | null;
+}
+
+export interface StrategyBuilderSweepEvidence {
+  objective: StrategyBuilderObjective;
+  parameters: StrategyBuilderParameterRange[];
+  runs: number;
+  runsFailed: number;
+  priorTrials: number;
+  selectedParameters?: Record<string, number> | null;
+  selectedObjective?: number | null;
+  selection?: StrategyBuilderSelectionEvidence | null;
+  worstRetention?: number | null;
+}
+
+/** Research the server ran on a saved definition and kept. Written once and never changed. */
+export interface StrategyBuilderEvidenceRecord {
+  evidenceId: string;
+  definitionId: string;
+  /** Content hash of the definition evaluated. */
+  definitionRevision: string;
+  economicFingerprint: string;
+  kind: StrategyBuilderEvidenceKind;
+  recordedAt: string;
+  recordedBy: string;
+  assumptions: StrategyBuilderEvidenceAssumptions;
+  warnings: string[];
+  /** The definition as evaluated; omitted from lists. */
+  definition?: StrategyDefinition | null;
+  note?: string | null;
+  backtest?: StrategyBuilderBacktestEvidence | null;
+  walkForward?: StrategyBuilderWalkForwardEvidence | null;
+  costSensitivity?: StrategyBuilderCostEvidence | null;
+  sweep?: StrategyBuilderSweepEvidence | null;
+}
+
+export type StrategyBuilderReproductionOutcome = "Reproduced" | "Diverged" | "CouldNotRun";
+
+/** A later re-run of a retained backtest, kept beside the evidence it checked. */
+export interface StrategyBuilderReproductionCheck {
+  checkId: string;
+  evidenceId: string;
+  checkedAt: string;
+  checkedBy: string;
+  outcome: StrategyBuilderReproductionOutcome;
+  detail: string;
+  recordedNetPnl?: number | null;
+  observedNetPnl?: number | null;
+  recordedFillCount?: number | null;
+  observedFillCount?: number | null;
+}
+
+export type StrategyBuilderEvidenceApplicability = "Current" | "LabelOnlyDifference" | "Superseded" | "DefinitionMissing";
+
+export interface StrategyBuilderEvidenceEntry {
+  record: StrategyBuilderEvidenceRecord;
+  applicability: StrategyBuilderEvidenceApplicability;
+  latestCheck?: StrategyBuilderReproductionCheck | null;
+}
+
+export type StrategyBuilderReadinessStatus = "Satisfied" | "Missing" | "Stale" | "ReviewRequired" | "NotApplicable";
+
+export interface StrategyBuilderReadinessRequirement {
+  id: string;
+  title: string;
+  /** The review is incomplete while a mandatory requirement is missing or stale. */
+  mandatory: boolean;
+  status: StrategyBuilderReadinessStatus;
+  detail: string;
+  evidenceIds: string[];
+}
+
+export type StrategyBuilderReadinessOutcome = "EvidenceComplete" | "FindingsToReview" | "EvidenceIncomplete" | "DefinitionMissing";
+
+export interface StrategyDefinitionChange {
+  area: string;
+  detail: string;
+  /** False when only the name, description or version label changed. */
+  economic: boolean;
+}
+
+/** Whether the saved revision has the research evidence expected. It approves nothing and grants no authority to trade. */
+export interface StrategyBuilderReadinessReview {
+  outcome: StrategyBuilderReadinessOutcome;
+  assessedAt: string;
+  maxEvidenceAgeDays: number;
+  requirements: StrategyBuilderReadinessRequirement[];
+  supersededEvidence: number;
+  supersededRevision?: string | null;
+  changesSinceSupersededRevision?: StrategyDefinitionChange[] | null;
+  /** Statement of what the review does not do; shown verbatim. */
+  authority: string;
+}
+
+export interface StrategyBuilderResearchFile {
+  definitionId: string;
+  /** Null when the definition has been deleted. */
+  currentRevision?: string | null;
+  thesis?: StrategyBuilderThesisRevision | null;
+  thesisHistory: StrategyBuilderThesisRevision[];
+  /** Newest first. */
+  evidence: StrategyBuilderEvidenceEntry[];
+  review: StrategyBuilderReadinessReview;
+  unreadableRecords: number;
+}
+
+/** Asks the server to run research on the saved definition and keep the result. */
+export interface StrategyBuilderRecordEvidenceRequest {
+  kind: StrategyBuilderEvidenceKind;
+  /** Revision the researcher is looking at; refused when the saved definition has moved on. */
+  expectedRevision: string;
+  backtest: Omit<StrategyBuilderBacktestRequest, "definition">;
+  parameters?: StrategyBuilderParameterRange[];
+  objective?: StrategyBuilderObjective;
+  priorTrials?: number;
+  trainingDays?: number;
+  testDays?: number;
+  stepDays?: number;
+  anchoredTraining?: boolean;
+  slippageBasisPoints?: number[];
+  note?: string;
+}
+
+export type StrategyBuilderEvidenceStatus = "Recorded" | "NotFound" | "RevisionConflict" | "Refused" | "LimitReached";
+
+export interface StrategyBuilderEvidenceResult {
+  status: StrategyBuilderEvidenceStatus;
+  error?: string | null;
+  /** On a revision conflict, the revision now saved. */
+  currentRevision?: string | null;
+  evidence?: StrategyBuilderEvidenceRecord | null;
+  thesis?: StrategyBuilderThesisRevision | null;
+  check?: StrategyBuilderReproductionCheck | null;
+}
