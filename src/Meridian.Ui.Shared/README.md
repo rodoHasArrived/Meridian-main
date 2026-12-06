@@ -4253,6 +4253,13 @@ contract while keeping the contract multiplier in exposure totals. `BrokeragePor
 same observed option multiplier on the `PositionState` it projects, so that view's P&L and market
 value are in dollars rather than quote × contracts.
 
+The Trading and Portfolio workspace reads value the filled book with one set of helpers in
+`WorkstationEndpoints.PositionValuation.cs`: the live-marked position row, filled gross/net exposure,
+and the P&L-to-book-value band (strictly below -2% reads Observe, strictly below -5% Constrained).
+Each page still chooses its mark source (Trading also falls back to the broker's reported price) and
+its own wording. These are display figures; the enforced exposure snapshot and the high-water-mark
+drawdown guardrail above are separate and remain authoritative when the runtime risk service is present.
+
 `/api/security-master/asset-classes` and `/api/security-master/asset-classes/{assetClass}`
 return the Security Master asset-class registry (fields, validation, projection, lot and
 cash-flow behaviour, editor hints) for schema-driven forms. The registry lists only the terms a

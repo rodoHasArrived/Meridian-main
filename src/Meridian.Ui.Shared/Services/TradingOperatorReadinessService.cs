@@ -530,7 +530,7 @@ public sealed partial class TradingOperatorReadinessService : ITradingOperatorRe
         string checklistItem)
         => evidenceReferences?
             .FirstOrDefault(reference =>
-                string.Equals(GetPromotionEvidenceReferenceKey(reference), checklistItem, StringComparison.OrdinalIgnoreCase));
+                string.Equals(PromotionEvidenceReference.GetRequirementKey(reference), checklistItem, StringComparison.OrdinalIgnoreCase));
 
     private sealed record PromotionEvidenceReferenceStatus(
         string ChecklistItem,
@@ -580,12 +580,12 @@ public sealed partial class TradingOperatorReadinessService : ITradingOperatorRe
                 RequiredManualOverrideId: Meridian.Contracts.Text.TextPrimitives.NormalizeOptional(manualOverrideId));
         }
 
-        var value = GetPromotionEvidenceReferenceValue(reference);
+        var value = PromotionEvidenceReference.GetValue(reference);
         var hasRetainedEvidence = value.Length > 0;
         var requiredManualOverrideId = Meridian.Contracts.Text.TextPrimitives.NormalizeOptional(manualOverrideId);
         var matchesActiveOverride = !IsLiveOverrideChecklistItem(checklistItem) ||
             (!string.IsNullOrWhiteSpace(requiredManualOverrideId) &&
-             ContainsPromotionEvidenceReferenceToken(value, requiredManualOverrideId));
+             PromotionEvidenceReference.ContainsToken(value, requiredManualOverrideId));
 
         return new PromotionEvidenceReferenceStatus(
             checklistItem,

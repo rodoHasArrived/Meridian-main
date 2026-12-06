@@ -1842,30 +1842,9 @@ public static partial class WorkstationEndpoints
         WorkstationTradingPositionRow[] positions;
         if (portfolio is not null && portfolio.Positions.Count > 0)
         {
-            positions = portfolio.Positions.Values.Select(pos =>
-            {
-                var retainedMark = ResolveLiveMarkWithObservation(pos.Symbol, quoteCollector, tradeCollector);
-                var mark = retainedMark.Price;
-                var hasMark = mark.HasValue && mark.Value > 0m;
-                var effectiveMark = hasMark ? mark!.Value : pos.AverageCostBasis;
-                var liveUnrealized = (effectiveMark - pos.AverageCostBasis) * pos.ExactQuantity * pos.ContractMultiplier;
-                var liveExposure = Math.Abs(pos.ExactQuantity * effectiveMark * pos.ContractMultiplier);
-
-                return new WorkstationTradingPositionRow(
-                    PositionKey: pos.Symbol,
-                    Symbol: pos.Symbol,
-                    Side: pos.ExactQuantity >= 0 ? "Long" : "Short",
-                    Quantity: Math.Abs(pos.ExactQuantity).ToString(CultureInfo.InvariantCulture),
-                    AveragePrice: pos.AverageCostBasis.ToString("F2", CultureInfo.InvariantCulture),
-                    MarkPrice: hasMark ? effectiveMark.ToString("F2", CultureInfo.InvariantCulture) : "—",
-                    DayPnl: "—",
-                    UnrealizedPnl: FormatCurrency(hasMark ? liveUnrealized : pos.UnrealizedPnl),
-                    Exposure: hasMark ? FormatCurrency(liveExposure) : "—",
-                    AveragePriceExact: pos.AverageCostBasis.ToString(CultureInfo.InvariantCulture),
-                    MarkPriceExact: hasMark ? effectiveMark.ToString(CultureInfo.InvariantCulture) : null,
-                    UnrealizedPnlExact: (hasMark ? liveUnrealized : pos.UnrealizedPnl).ToString(CultureInfo.InvariantCulture),
-                    ExposureExact: hasMark ? liveExposure.ToString(CultureInfo.InvariantCulture) : null);
-            }).ToArray();
+            positions = portfolio.Positions.Values
+                .Select(pos => BuildTradingPositionRow(pos, ResolveLiveMark(pos.Symbol, quoteCollector, tradeCollector)))
+                .ToArray();
         }
         else
         {
@@ -1882,23 +1861,20 @@ public static partial class WorkstationEndpoints
 
         if (portfolio is not null)
         {
-            foreach (var pos in portfolio.Positions.Values)
+            (grossExposure, netExposureValue) = ComputeFilledExposure(
+                portfolio.Positions.Values,
+                symbol => ResolveLiveMark(symbol, quoteCollector, tradeCollector));
+
+            switch (ClassifyFilledBookRisk(totalPnl, portfolio.PortfolioValue))
             {
-                var mark = ResolveLiveMark(pos.Symbol, quoteCollector, tradeCollector);
-                var px = mark.HasValue && mark.Value > 0m ? mark.Value : pos.AverageCostBasis;
-                grossExposure += Math.Abs(pos.ExactQuantity * px * pos.ContractMultiplier);
-                netExposureValue += pos.ExactQuantity * px * pos.ContractMultiplier;
-            }
-            var drawdownPct = portfolio.PortfolioValue > 0m ? totalPnl / portfolio.PortfolioValue : 0m;
-            if (drawdownPct < -0.05m)
-            {
-                riskState = "Constrained";
-                riskSummary = "Portfolio has breached the 5% drawdown threshold.";
-            }
-            else if (drawdownPct < -0.02m)
-            {
-                riskState = "Observe";
-                riskSummary = "Exposure nearing guardrail limits.";
+                case FilledBookRiskBand.Constrained:
+                    riskState = "Constrained";
+                    riskSummary = "Portfolio has breached the 5% drawdown threshold.";
+                    break;
+                case FilledBookRiskBand.Observe:
+                    riskState = "Observe";
+                    riskSummary = "Exposure nearing guardrail limits.";
+                    break;
             }
         }
 
@@ -1917,12 +1893,8 @@ public static partial class WorkstationEndpoints
             NetExposure: portfolio is not null ? FormatCurrency(netExposureValue) : "—",
             GrossExposure: portfolio is not null ? FormatCurrency(grossExposure) : "—",
             Var95: "—",
-            MaxDrawdown: portfolio is not null && portfolio.PortfolioValue > 0m
-                ? FormatPercent(totalPnl / portfolio.PortfolioValue)
-                : "—",
-            BuyingPowerUsed: portfolio is not null && portfolio.BuyingPower > 0m
-                ? FormatPercent(grossExposure / portfolio.BuyingPower)
-                : "—",
+            MaxDrawdown: portfolio is not null ? FormatRatioOrDash(totalPnl, portfolio.PortfolioValue) : "—",
+            BuyingPowerUsed: portfolio is not null ? FormatRatioOrDash(grossExposure, portfolio.BuyingPower) : "—",
             ActiveGuardrails: activeGuardrails,
             Guardrails: guardrails);
 
