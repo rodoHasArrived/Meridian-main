@@ -1,8 +1,10 @@
 using FluentAssertions;
+using Meridian.Application.Backfill;
 using Meridian.Application.ProviderRouting;
 using Meridian.Application.Services;
 using Meridian.Application.UI;
 using Meridian.Contracts.Api;
+using Meridian.Contracts.Operations;
 using Meridian.Core.Config;
 using Meridian.DataIntegration.Credentials;
 using Meridian.Infrastructure.Adapters.Alpaca;
@@ -70,26 +72,100 @@ public sealed class ProviderCredentialOwnershipLifecycleTests : IDisposable
     [Theory]
     [InlineData("replacement-account", "paper")]
     [InlineData("account-a", "live")]
-    public async Task RemovedConnectionId_RecreatedWithDifferentOwnerCannotRetargetTheRetainedSelection(string account, string environment)
+    [InlineData("account-a", "paper")]
+    public async Task RetiredConnectionId_CannotBeRecreatedOrRetargeted(string account, string environment)
     {
         await InitializeAsync();
         var vault = new FileProviderCredentialStore(_root);
         await vault.SaveScopedAsync(Credentials("original"), OwnerA);
         await new ProviderRuntimeCredentialService(Config, vault).BindAsync("alpaca", OwnerA.ConnectionId, OwnerA.TenantId);
         var connections = new ProviderConnectionService(Config);
-        await connections.DeleteForTenantAsync(OwnerA.ConnectionId, OwnerA.TenantId);
-        await connections.UpsertForTenantAsync(new(OwnerA.ConnectionId, "alpaca", "Replacement", ExternalAccountId: account),
-            OwnerA.TenantId, environment);
-        var replacement = new ProviderCredentialScope(OwnerA.TenantId, OwnerA.ConnectionId, account, environment);
-        await vault.SaveScopedAsync(Credentials("replacement") with { Environment = environment }, replacement);
+        (await connections.DeleteForTenantAsync(OwnerA.ConnectionId, OwnerA.TenantId)).Should().BeTrue();
+        var retained = await File.ReadAllTextAsync(Config.ConfigPath);
 
+        var recreate = () => connections.UpsertForTenantAsync(new(OwnerA.ConnectionId, "alpaca", "Replacement", ExternalAccountId: account),
+            OwnerA.TenantId, environment);
+        await recreate.Should().ThrowAsync<InvalidOperationException>().WithMessage("*retired*");
+        var caseVariant = () => connections.UpsertForTenantAsync(new(OwnerA.ConnectionId.ToUpperInvariant(), "alpaca", "Replacement",
+            ExternalAccountId: account), OwnerA.TenantId, environment);
+        await caseVariant.Should().ThrowAsync<InvalidOperationException>().WithMessage("*retired*");
+        (await File.ReadAllTextAsync(Config.ConfigPath)).Should().Be(retained);
+
+        var rebind = () => new ProviderRuntimeCredentialService(Config, vault).BindAsync("alpaca", OwnerA.ConnectionId, OwnerA.TenantId);
+        await rebind.Should().ThrowAsync<Exception>();
         Action resolve = () => new StoredProviderCredentialResolver(new FileProviderCredentialStore(_root),
-            Substitute.For<IProviderCredentialResolver>(), Config)
-            .CreateContext(typeof(AlpacaHistoricalDataProvider));
-        resolve.Should().Throw<InvalidDataException>().WithMessage("*Bind the current connection explicitly*");
+            Substitute.For<IProviderCredentialResolver>(), Config).CreateContext(typeof(AlpacaHistoricalDataProvider));
+        resolve.Should().Throw<Exception>();
+    }
+
+    [Fact]
+    public async Task RetiringAConnection_KeepsItsIdentityWithoutRoutingOrCredentials()
+    {
+        await InitializeAsync();
+        var vault = new FileProviderCredentialStore(_root);
+        await vault.SaveScopedAsync(Credentials("original"), OwnerA);
         await new ProviderRuntimeCredentialService(Config, vault).BindAsync("alpaca", OwnerA.ConnectionId, OwnerA.TenantId);
-        new StoredProviderCredentialResolver(vault, new EnvironmentCredentialResolver(), Config)
-            .CreateContext(typeof(AlpacaHistoricalDataProvider)).Get("ALPACA_KEY_ID").Should().Be("replacement");
+        var retiredAt = new DateTimeOffset(2026, 12, 6, 15, 30, 0, TimeSpan.Zero);
+        var connections = new ProviderConnectionService(Config, timeProvider: new FixedTime(retiredAt));
+        await connections.UpsertForTenantAsync(new(OwnerA.ConnectionId, "alpaca", "Primary", Description: "kept",
+            ExternalAccountId: OwnerA.ExternalAccountId), OwnerA.TenantId, OwnerA.Environment);
+
+        var foreign = () => connections.RetireForTenantAsync(OwnerA.ConnectionId, OwnerB.TenantId, "intruder");
+        await foreign.Should().ThrowAsync<InvalidOperationException>("a foreign tenant cannot retire the connection");
+        (await connections.RetireForTenantAsync(OwnerA.ConnectionId, OwnerA.TenantId, " operator ")).Should().BeTrue();
+        (await connections.RetireForTenantAsync(OwnerA.ConnectionId, OwnerA.TenantId)).Should().BeFalse("it is already retired");
+
+        var section = Config.LoadRequired().ProviderConnections!;
+        section.Connections!.Select(c => c.ConnectionId).Should().Equal(OwnerB.ConnectionId);
+        var tombstone = section.RetiredConnections.Should().ContainSingle().Subject;
+        tombstone.ConnectionId.Should().Be(OwnerA.ConnectionId);
+        tombstone.ProviderFamilyId.Should().Be("alpaca");
+        tombstone.TenantId.Should().Be(OwnerA.TenantId);
+        tombstone.ExternalAccountId.Should().Be(OwnerA.ExternalAccountId);
+        tombstone.CredentialEnvironment.Should().Be(OwnerA.Environment);
+        tombstone.Description.Should().Be("kept");
+        tombstone.Enabled.Should().BeFalse();
+        tombstone.ProductionReady.Should().BeFalse();
+        tombstone.CredentialReference.Should().BeNull();
+        tombstone.RetiredAt.Should().Be(retiredAt);
+        tombstone.RetiredBy.Should().Be("operator");
+        tombstone.IsRetired.Should().BeTrue();
+        (await connections.GetConnectionAsync(OwnerA.ConnectionId)).Should().BeNull();
+        (await connections.GetConnectionsForTenantAsync(OwnerA.TenantId)).Should().BeEmpty();
+        (await connections.GetRetiredConnectionsForTenantAsync(OwnerA.TenantId)).Should().ContainSingle()
+            .Which.ConnectionId.Should().Be(OwnerA.ConnectionId);
+        (await connections.GetRetiredConnectionsForTenantAsync(OwnerB.TenantId)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ReceiptLabelsResolveThroughRetirement()
+    {
+        await InitializeAsync();
+        var label = ProviderProvenanceLabels.ConnectionId("alpaca", OwnerA.TenantId, OwnerA.ConnectionId);
+        var source = new ProviderProvenanceSource("alpaca", label, "Paper", "iex", "basic", "bars");
+
+        var active = ProviderConnectionHistoryResolver.Resolve(Config.LoadRequired().ProviderConnections, "alpaca", label);
+        active.Should().NotBeNull();
+        active!.Retired.Should().BeFalse();
+        BackfillCoordinator.RetiredConnectionReason(Config.LoadRequired(), [source]).Should().BeNull();
+
+        await new ProviderConnectionService(Config).RetireForTenantAsync(OwnerA.ConnectionId, OwnerA.TenantId, "operator");
+        var retired = ProviderConnectionHistoryResolver.Resolve(Config.LoadRequired().ProviderConnections, "alpaca", label);
+        retired.Should().BeEquivalentTo(new
+        {
+            OwnerA.ConnectionId,
+            ProviderFamilyId = "alpaca",
+            OwnerA.TenantId,
+            OwnerA.ExternalAccountId,
+            CredentialEnvironment = OwnerA.Environment,
+            Retired = true
+        });
+        BackfillCoordinator.RetiredConnectionReason(Config.LoadRequired(), [source]).Should().Contain("was retired");
+
+        ProviderConnectionHistoryResolver.Resolve(Config.LoadRequired().ProviderConnections, "polygon", label)
+            .Should().BeNull("the label is bound to the provider it was recorded for");
+        ProviderConnectionHistoryResolver.Resolve(Config.LoadRequired().ProviderConnections, "alpaca",
+            ProviderProvenanceLabels.ConnectionId("alpaca", OwnerB.TenantId, OwnerA.ConnectionId)).Should().BeNull();
     }
 
     [Fact]
@@ -144,6 +220,11 @@ public sealed class ProviderCredentialOwnershipLifecycleTests : IDisposable
         foreach (var owner in new[] { OwnerA, OwnerB })
             await connections.UpsertForTenantAsync(new(owner.ConnectionId, "alpaca", owner.ExternalAccountId,
                 ExternalAccountId: owner.ExternalAccountId), owner.TenantId, owner.Environment);
+    }
+
+    private sealed class FixedTime(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
     }
 
     private static ProviderSetupRequest SetupRequest(string account)

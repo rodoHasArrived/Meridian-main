@@ -223,7 +223,7 @@ public sealed class ProviderSetupService
             var section = ProviderRoutingConfigExtensions.GetSection(cfg);
             var connections = (section.Connections ?? Array.Empty<ProviderConnectionConfig>()).ToList();
             var bindings = (section.Bindings ?? Array.Empty<ProviderBindingConfig>()).ToList();
-            var providerId = BuildProviderId(descriptor.ProviderId, sources, connections);
+            var providerId = BuildProviderId(descriptor.ProviderId, sources, [.. connections, .. section.RetiredConnections ?? []]);
             var sourcePriority = sources.Count == 0 ? 10 : Math.Max(10, sources.Count * 10 + 10);
 
             sources.Add(new DataSourceConfig(
