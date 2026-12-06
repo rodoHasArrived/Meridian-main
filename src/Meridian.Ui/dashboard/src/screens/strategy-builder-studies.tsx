@@ -32,7 +32,7 @@ const TABS: Array<{ id: StudyKind; label: string }> = [
   { id: "costSensitivity", label: "Cost sensitivity" }
 ];
 
-export function LabeledInput({ id, label, hint, error, value, onChange, placeholder }: {
+function LabeledInput({ id, label, hint, error, value, onChange, placeholder }: {
   id: string;
   label: string;
   hint?: string;
@@ -53,7 +53,7 @@ export function LabeledInput({ id, label, hint, error, value, onChange, placehol
   );
 }
 
-export function ObjectiveField({ id, label, value, onChange }: {
+function ObjectiveField({ id, label, value, onChange }: {
   id: string;
   label: string;
   value: StrategyBuilderObjective;
@@ -124,15 +124,13 @@ function ParameterRangesEditor({ studies, optional }: { studies: StrategyBuilder
 }
 
 /** The run button with what the study will run and, when it cannot start, why. */
-export function StudyRunRow({ label, busyLabel, running, blocker, plan, runningStatus = STUDY_RUNNING_STATUS }: {
+function StudyRunRow({ label, busyLabel, running, blocker, plan }: {
   label: string;
   busyLabel: string;
   running: boolean;
   blocker: string | null;
   /** What the study will run, e.g. "12 of at most 200 combinations". */
   plan: string | null;
-  /** Announced while it runs. */
-  runningStatus?: string;
 }) {
   return (
     <div className="space-y-1">
@@ -145,13 +143,13 @@ export function StudyRunRow({ label, busyLabel, running, blocker, plan, runningS
         {blocker && !running ? <span className="text-xs text-muted-foreground">{blocker}</span> : null}
       </div>
       <div aria-live="polite">
-        {running ? <p role="status" className="text-sm text-muted-foreground">{runningStatus}</p> : null}
+        {running ? <p role="status" className="text-sm text-muted-foreground">{STUDY_RUNNING_STATUS}</p> : null}
       </div>
     </div>
   );
 }
 
-export function StudyForm({ label, blocker, onRun, children }: { label: string; blocker: string | null; onRun: () => void; children: ReactNode }) {
+function StudyForm({ label, blocker, onRun, children }: { label: string; blocker: string | null; onRun: () => void; children: ReactNode }) {
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (!blocker) onRun();
@@ -159,7 +157,7 @@ export function StudyForm({ label, blocker, onRun, children }: { label: string; 
   return <form className="space-y-4" aria-label={label} noValidate onSubmit={submit}>{children}</form>;
 }
 
-export function RequestError({ title, error }: { title: string; error: string | null }) {
+function RequestError({ title, error }: { title: string; error: string | null }) {
   return (
     <div aria-live="polite">
       {error ? (

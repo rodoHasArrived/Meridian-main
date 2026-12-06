@@ -14,12 +14,10 @@ import { RadioGroup } from "@/components/ui/radio-group";
 import { StatusBadge } from "@/design-system/status";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Select } from "@/components/ui/select";
 import { LocalDateText } from "@/components/ui/local-date-text";
 import { formatCount, formatDecimal, formatQuantity, pluralizeCount } from "@/lib/format";
 import type { StrategyBuilderBacktestResponse, StrategyBuilderFill, StrategyDefinition } from "@/types";
 import {
-  REGIME_SERIES_HINT,
   RESEARCH_BACKTEST_NOTICE,
   SECURITY_MASTER_UNAVAILABLE_TITLE,
   STUDY_RUNNING_BLOCKER,
@@ -28,7 +26,6 @@ import {
 import { AddButton, RowActions } from "@/screens/strategy-builder-fields";
 import { BacktestDrawdownChart, BlockedSignals, DataCoverageStrip, SignalChartCard, TradeDistribution } from "@/screens/strategy-builder-charts";
 import type { BuilderCommand } from "@/screens/strategy-builder-screen.state";
-import { RegimeBreakdown, TradeTrust } from "@/screens/strategy-builder-trust";
 import {
   BASELINE_EXPLANATION,
   BASELINE_LABEL,
@@ -76,43 +73,9 @@ interface BacktestPanelProps {
   error: string | null;
   onFormChange: (update: (form: BacktestForm) => BacktestForm) => void;
   onRun: () => void;
-  /** Names of the definition's series, for "Split trades by series". */
-  seriesNames?: readonly string[];
-  /** The series `result` was split by, when it was. */
-  resultRegimeSeries?: string | null;
 }
 
-type ScalarField = Exclude<keyof BacktestForm, "cashEvents" | "corporateActions" | "requireSecurityMaster" | "useStoredDividends" | "regimeSeries">;
-
-const NO_SERIES: readonly string[] = [];
-
-/** Optional series to split trades by. A choice the definition no longer declares stays listed so it can be seen and changed. */
-function RegimeSeriesField({ id, form, errors, seriesNames, onFormChange }: {
-  id: string;
-  form: BacktestForm;
-  errors: Record<string, string>;
-  seriesNames: readonly string[];
-  onFormChange: BacktestPanelProps["onFormChange"];
-}) {
-  const inputId = `${id}-regimeSeries`;
-  const error = errors.regimeSeries;
-  const names = [...new Set(seriesNames.filter((name) => name.trim() !== ""))];
-  const missing = form.regimeSeries !== "" && !names.includes(form.regimeSeries);
-  return (
-    <div className="min-w-0">
-      <label htmlFor={inputId} className="mb-1 block text-xs font-medium text-muted-foreground">Split trades by series</label>
-      <Select id={inputId} value={form.regimeSeries} error={Boolean(error)}
-        aria-describedby={[`${inputId}-hint`, error ? `${inputId}-error` : null].filter(Boolean).join(" ")}
-        onChange={(event) => onFormChange((current) => ({ ...current, regimeSeries: event.target.value }))}>
-        <option value="">None</option>
-        {names.map((name) => <option key={name} value={name}>{name}</option>)}
-        {missing ? <option value={form.regimeSeries}>{form.regimeSeries} (not in the definition)</option> : null}
-      </Select>
-      <p id={`${inputId}-hint`} className="mt-1 text-xs leading-5 text-muted-foreground">{REGIME_SERIES_HINT}</p>
-      {error ? <p id={`${inputId}-error`} className="mt-1 text-xs leading-5 text-danger">{error}</p> : null}
-    </div>
-  );
-}
+type ScalarField = Exclude<keyof BacktestForm, "cashEvents" | "corporateActions" | "requireSecurityMaster" | "useStoredDividends">;
 
 function FormField({ id, field, label, hint, type = "text", form, errors, onFormChange }: {
   id: string;
@@ -201,12 +164,7 @@ function CashEventsEditor({ form, errors, onFormChange }: Pick<BacktestPanelProp
 
 const NO_INSTRUMENTS: StrategyDefinition["instruments"] = [];
 
-function BacktestResults({ result, definition, stale, regimeSeries }: {
-  result: StrategyBuilderBacktestResponse;
-  definition: StrategyDefinition | null;
-  stale: boolean;
-  regimeSeries: string | null;
-}) {
+function BacktestResults({ result, definition, stale }: { result: StrategyBuilderBacktestResponse; definition: StrategyDefinition | null; stale: boolean }) {
   const tiles = useMemo(() => (result.summary ? buildBacktestTiles(result.summary) : []), [result.summary]);
   const chart = useMemo(() => buildEquityChart(result.equity), [result.equity]);
   const decisions = useMemo(() => buildDecisionRows(result.journal), [result.journal]);
@@ -457,9 +415,6 @@ function BacktestResults({ result, definition, stale, regimeSeries }: {
             </section>
           ) : null}
 
-          <TradeTrust significance={result.tradeSignificance} />
-          <RegimeBreakdown regimes={result.regimes} series={regimeSeries} />
-
           <TradeDistribution trades={result.trades} statistics={statistics} />
 
           {Array.isArray(result.trades) ? (
@@ -509,10 +464,7 @@ function BacktestResults({ result, definition, stale, regimeSeries }: {
   );
 }
 
-export function StrategyBuilderBacktestPanel({
-  form, formErrors, summary, busy, result, resultDefinition = null, stale, error, onFormChange, onRun,
-  seriesNames = NO_SERIES, resultRegimeSeries = null
-}: BacktestPanelProps) {
+export function StrategyBuilderBacktestPanel({ form, formErrors, summary, busy, result, resultDefinition = null, stale, error, onFormChange, onRun }: BacktestPanelProps) {
   const id = useId();
   const running = busy === "running";
   const blocker = running ? "The backtest is running."
@@ -548,7 +500,6 @@ export function StrategyBuilderBacktestPanel({
             <FormField {...field} field="slippageBasisPoints" label="Slippage (bps)" />
             <FormField {...field} field="commissionPerShare" label="Commission per share" hint="0 for none." />
             <FormField {...field} field="commissionMinimum" label="Minimum commission per order" />
-            <RegimeSeriesField id={id} form={form} errors={formErrors} seriesNames={seriesNames} onFormChange={onFormChange} />
           </div>
           <fieldset className="min-w-0 rounded-[var(--radius-card)] border border-border/70 p-3">
             <legend className="px-1 text-sm font-semibold text-foreground">Corporate actions</legend>
@@ -597,7 +548,7 @@ export function StrategyBuilderBacktestPanel({
             </div>
           ) : null}
         </div>
-        {result ? <BacktestResults result={result} definition={resultDefinition} stale={stale} regimeSeries={resultRegimeSeries} /> : null}
+        {result ? <BacktestResults result={result} definition={resultDefinition} stale={stale} /> : null}
       </CardContent>
     </Card>
   );

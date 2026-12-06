@@ -7,7 +7,6 @@ import {
   getStrategyBuilderCatalog,
   getStrategyBuilderDefinitions,
   getStrategyBuilderDividends,
-  getStrategyBuilderSavedScans,
   getStrategyBuilderExamples,
   runStrategyBuilderBacktest,
   runStrategyBuilderCostSensitivity,
@@ -39,14 +38,6 @@ vi.mock("@/lib/api", async () => {
     getStrategyBuilderDefinitions: vi.fn(),
     getStrategyBuilderDividendHistory: vi.fn(),
     getStrategyBuilderDividends: vi.fn(),
-    deleteStrategyBuilderSavedScan: vi.fn(),
-    getStrategyBuilderSavedScans: vi.fn(),
-    getStrategyBuilderScanSymbols: vi.fn(),
-    runStrategyBuilderPairStatistics: vi.fn(),
-    runStrategyBuilderSavedScan: vi.fn(),
-    runStrategyBuilderSignalScan: vi.fn(),
-    runStrategyBuilderUniverseScan: vi.fn(),
-    saveStrategyBuilderScan: vi.fn(),
     getStrategyBuilderExamples: vi.fn(),
     importStrategyBuilderDividends: vi.fn(),
     readStrategyBuilderSaveConflict: actual.readStrategyBuilderSaveConflict,
@@ -72,7 +63,7 @@ const definition: StrategyDefinition = {
     name: "rotate", entry: "spread > threshold", filters: [], notional: "capacity",
     legs: [{ instrument: "A", side: "Sell", weight: 1 }, { instrument: "B", side: "Buy", weight: 1 }],
     exits: [{ reason: "reverted", when: "spread < 0" }],
-    entryOrderWorkingDays: 3, cooldownDays: 0, balanceLegs: false,
+    entryOrderWorkingDays: 3, cooldownDays: 0,
     entryOrder: { type: "Market", limitOffsetBps: 0 }, exitOrder: { type: "Market", limitOffsetBps: 0 }
   }],
   rebalances: [],
@@ -184,7 +175,6 @@ beforeEach(() => {
   vi.mocked(getStrategyBuilderExamples).mockResolvedValue([{ exampleId: "pair", title: "Pair rotation", summary: "", definition }]);
   vi.mocked(getStrategyBuilderDefinitions).mockResolvedValue([]);
   vi.mocked(getStrategyBuilderDividends).mockResolvedValue([]);
-  vi.mocked(getStrategyBuilderSavedScans).mockResolvedValue([]);
   vi.mocked(validateStrategyBuilderDefinition).mockResolvedValue(runnable);
 });
 

@@ -55,27 +55,3 @@ export const DIVIDEND_CSV_FORMAT_NOTE =
   "The CSV needs a date column (Date or Ex-Date) and an amount-per-share column (Dividend, Dividends or Amount), or the two in that order with no header row.";
 
 export const DIVIDEND_SYMBOL_RULE = "The symbol must start with a letter and hold only letters, digits, hyphens and dots (at most 32).";
-
-export const BALANCE_LEGS_HINT =
-  "Buy legs are placed only as the sell legs fill, and are sized by what those sells raised, so a thin sell leg limits the whole trade.";
-
-export const REGIME_SERIES_HINT =
-  "Optional. Trades entered while this series was above zero are reported apart from those entered while it was not.";
-
-/** Scans replay the same definition over other instruments; like a backtest, they record nothing. */
-export const RESEARCH_SCANS_NOTICE =
-  "Scans try the definition being edited on other instruments. They replay stored daily bars, place no orders, and grant no authority to trade, paper trade, or promote the strategy.";
-
-export const SCAN_RUNNING_STATUS = "The scan is running. It replays every candidate, so it can take a while; the page can be left open.";
-
-export const SCAN_SETTINGS_INVALID = "Fix the backtest settings above first: the universe scan reuses them.";
-
-export const SCAN_STALE_TITLE = "These results are from an earlier version of the definition";
-
-export const SCAN_STALE_DETAIL = "The definition has changed since this scan ran. Run it again to see results for what is in the editor now.";
-
-export const SAVED_SCANS_NOTE =
-  "A saved scan keeps the definition, the universe and the lookback as they were when it was saved. It runs only when you run it here; each run is compared with the one before.";
-
-export const SAVED_SCAN_FIRST_RUN =
-  "There is no earlier run to compare with, so every signal below counts as new.";

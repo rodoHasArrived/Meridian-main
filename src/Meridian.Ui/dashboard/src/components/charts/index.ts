@@ -29,9 +29,6 @@ export type { TimeSeriesChartProps, TimeSeriesLine, TimeSeriesMarker, TimeSeries
 export { DivergingBars, divergingBarsHeight } from "./DivergingBars";
 export type { DivergingBarsProps, DivergingBarRow, DivergingBarSeries } from "./DivergingBars";
 
-export { IntervalBar, intervalBarDomain } from "./IntervalBar";
-export type { IntervalBarProps } from "./IntervalBar";
-
 export { CoverageStrip, coverageStripHeight, coverageLevel } from "./CoverageStrip";
 export type { CoverageStripProps, CoverageStripRow, CoverageStripCell, CoverageStripTick, CoverageLevel } from "./CoverageStrip";
 

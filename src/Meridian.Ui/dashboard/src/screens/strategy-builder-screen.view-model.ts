@@ -106,7 +106,6 @@ export function createRule(): StrategyTradeRule {
     exits: [],
     entryOrderWorkingDays: 3,
     cooldownDays: 0,
-    balanceLegs: false,
     entryOrder: createOrderSettings(),
     exitOrder: createOrderSettings()
   };
@@ -392,7 +391,7 @@ export function normalizeDefinition(value: unknown): DefinitionParseResult {
     }),
     rules: reader.list(root, "rules", "", (item, path) => {
       const rule = reader.object(item, path, [
-        "name", "entry", "filters", "notional", "legs", "exits", "entryOrderWorkingDays", "cooldownDays", "balanceLegs", "entryOrder", "exitOrder"
+        "name", "entry", "filters", "notional", "legs", "exits", "entryOrderWorkingDays", "cooldownDays", "entryOrder", "exitOrder"
       ]) ?? {};
       return {
         name: reader.text(rule, "name", path, ""),
@@ -416,7 +415,6 @@ export function normalizeDefinition(value: unknown): DefinitionParseResult {
         }),
         entryOrderWorkingDays: reader.number(rule, "entryOrderWorkingDays", path, 3),
         cooldownDays: reader.number(rule, "cooldownDays", path, 0),
-        balanceLegs: reader.flag(rule, "balanceLegs", path, false),
         entryOrder: reader.order(rule, "entryOrder", path),
         exitOrder: reader.order(rule, "exitOrder", path)
       };
@@ -514,7 +512,6 @@ const DEFINITION_SCHEMA = object({
     notional: LEAF,
     entryOrderWorkingDays: LEAF,
     cooldownDays: LEAF,
-    balanceLegs: LEAF,
     entryOrder: ORDER,
     exitOrder: ORDER,
     filters: list(object({ reason: LEAF, require: LEAF })),
@@ -831,8 +828,6 @@ export interface BacktestForm {
   requireSecurityMaster: boolean;
   /** Fall back to an instrument's imported dividend history; on by default, as on the server. */
   useStoredDividends: boolean;
-  /** Name of the series to split trades by; blank for none. */
-  regimeSeries: string;
 }
 
 export const CORPORATE_ACTION_OPTIONS: ReadonlyArray<{ value: StrategyBuilderCorporateActionSource; label: string; hint: string }> = [
@@ -882,8 +877,7 @@ export function createBacktestForm(): BacktestForm {
     cashEvents: [],
     corporateActions: "SecurityMaster",
     requireSecurityMaster: false,
-    useStoredDividends: true,
-    regimeSeries: ""
+    useStoredDividends: true
   };
 }
 
@@ -948,13 +942,6 @@ export function buildBacktestRequest(definition: StrategyDefinition, form: Backt
     if (symbol && isRealDate(date) && cashPerShare !== null) cashEvents.push({ symbol, date, cashPerShare });
   });
 
-  // The service refuses a name that is not one of the definition's series, so a series renamed or
-  // removed after it was chosen is caught here.
-  const regimeSeries = form.regimeSeries.trim();
-  if (regimeSeries && !definition.series.some((series) => series.name === regimeSeries)) {
-    errors.regimeSeries = `"${regimeSeries}" is no longer a series of the definition. Choose another, or none.`;
-  }
-
   if (Object.keys(errors).length > 0) return { ok: false, errors };
   return {
     ok: true,
@@ -970,8 +957,7 @@ export function buildBacktestRequest(definition: StrategyDefinition, form: Backt
       corporateActions: form.corporateActions,
       useStoredDividends: form.useStoredDividends,
       ...(form.requireSecurityMaster ? { requireSecurityMaster: true } : {}),
-      ...(cashEvents.length > 0 ? { cashEvents } : {}),
-      ...(regimeSeries ? { regimeSeries } : {})
+      ...(cashEvents.length > 0 ? { cashEvents } : {})
     }
   };
 }

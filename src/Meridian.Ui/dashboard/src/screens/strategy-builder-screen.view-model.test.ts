@@ -854,35 +854,3 @@ describe("error copy", () => {
     expect(describeBuilderError("nope", "read", "fallback")).toBe("fallback");
   });
 });
-
-describe("leg balancing and the regime series", () => {
-  it("defaults balanceLegs to false and round-trips it through normalize and the JSON text", () => {
-    expect(createRule().balanceLegs).toBe(false);
-    const omitted = normalizeDefinition({ name: "Minimal", rules: [{ name: "r" }] });
-    expect(omitted.ok === true && omitted.definition.rules[0]!.balanceLegs).toBe(false);
-
-    const definition = { ...createBlankDefinition(), rules: [{ ...createRule(), name: "rotate", balanceLegs: true }] };
-    const parsed = parseDefinitionJson(serializeDefinition(definition));
-    expect(parsed).toEqual({ ok: true, definition, ignored: [] });
-    expect(JSON.parse(serializeDefinition(definition)).rules[0].balanceLegs).toBe(true);
-    // An imported saved definition or example wraps the definition; the flag survives that too.
-    const wrapped = normalizeDefinition({ definitionId: "x", definition });
-    expect(wrapped.ok === true && wrapped.definition.rules[0]!.balanceLegs).toBe(true);
-
-    expect(normalizeDefinition({ name: "Bad", rules: [{ balanceLegs: "yes" }] })).toEqual({ ok: false, errors: ["rules[0].balanceLegs must be true or false."] });
-    expect(getDefinitionValue(setDefinitionValue(definition, "rules[0].balanceLegs", false), "rules[0].balanceLegs")).toBe(false);
-    expect(resolveDiagnosticTarget(definition, "rules[0].balanceLegs")).toBe("rules[0].balanceLegs");
-  });
-
-  it("sends regimeSeries only when one is chosen, and refuses a series the definition no longer has", () => {
-    const definition = { ...createBlankDefinition(), series: [{ name: "z", expression: "1" }] };
-    const dated = { ...createBacktestForm(), from: "2024-01-02", to: "2024-06-28" };
-    expect(createBacktestForm().regimeSeries).toBe("");
-    const none = buildBacktestRequest(definition, dated);
-    expect(none.ok === true && "regimeSeries" in none.request).toBe(false);
-    const chosen = buildBacktestRequest(definition, { ...dated, regimeSeries: "z" });
-    expect(chosen.ok === true && chosen.request.regimeSeries).toBe("z");
-    expect(buildBacktestRequest(definition, { ...dated, regimeSeries: "gone" }))
-      .toEqual({ ok: false, errors: { regimeSeries: '"gone" is no longer a series of the definition. Choose another, or none.' } });
-  });
-});
