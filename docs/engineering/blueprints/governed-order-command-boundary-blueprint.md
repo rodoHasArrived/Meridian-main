@@ -33,7 +33,7 @@ shows **that is already true.** Every production order source ends at
 | Position close / upsize | `ExecutionEndpoints.Positions.cs:115` `SubmitPositionActionAsync` | `Positions.cs:229` |
 | Risk escalation release | `RiskEndpoints.cs:264` `/escalations/{id}/approve` | `:387` |
 | Strategy (paper / live run) | `LiveStrategyRunSession.DrainPendingOrders` (`Meridian.Strategies/Live/LiveStrategyRunSession.cs:561`) → `MapOrder` (`:923`) | `:578` |
-| Direct gateway use | `OmsGovernedBrokerageOrderGateway` / `OmsGovernedExecutionOrderGateway` (`BrokerageServiceRegistration.cs:61-74`) | `SubmitAsync` throws |
+| Direct gateway use | `BrokerageGatewayAdapter` / `OmsGovernedExecutionOrderGateway` (`BrokerageServiceRegistration.cs`) | None: `IOrderGateway` has no submit or cancel member |
 
 So the real problem is not two paths. **One path carries authority as untyped, partly client-supplied
 metadata, and most authority checks run only at preflight or only in the HTTP layer.** This blueprint

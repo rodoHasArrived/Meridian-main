@@ -1326,14 +1326,13 @@ public sealed partial class LiveTradingEngineTests
         ExecutionAuditTrailService? auditTrail = null,
         Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null)
     {
-        // `Meridian.Execution` and `Meridian.Execution.Adapters` both declare `PaperTradingGateway`
-        // and this file imports both. Only the Adapters one implements `IOrderGateway`, which is
-        // what `LiveTradingEngine` takes; the other implements `IExecutionGateway`.
-        var gateway = new Meridian.Execution.Adapters.PaperTradingGateway(
-            NullLogger<Meridian.Execution.Adapters.PaperTradingGateway>.Instance,
+        // The engine reads only the gateway's name and mode; a host hands it this read-only view
+        // over the paper IExecutionGateway.
+        var gateway = new OmsGovernedExecutionOrderGateway(new PaperTradingGateway(
+            NullLogger<PaperTradingGateway>.Instance,
             securityMaster: null,
             options: null,
-            liveFeed: cache);
+            liveFeed: cache));
         return new LiveTradingEngine(
             catalog ?? LiveStrategyCatalog.CreateDefault(),
             feed,

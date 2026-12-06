@@ -43,7 +43,7 @@ using NSubstitute;
 using Xunit;
 using ExecutionSdk = Meridian.Execution.Sdk;
 using LiveCache = Meridian.Execution.Adapters.LiveMarketDataCache;
-using PaperOrderGateway = Meridian.Execution.Adapters.PaperTradingGateway;
+using PaperOrderGateway = Meridian.Execution.Adapters.OmsGovernedExecutionOrderGateway;
 
 namespace Meridian.Tests.Ui;
 
@@ -425,7 +425,7 @@ public sealed class DesignerPaperRehearsalTests
                 return found;
             });
         await using var engine = new LiveTradingEngine(catalog, hub, cache, new PaperOrderGateway(
-                NullLogger<PaperOrderGateway>.Instance, liveFeed: cache), oms, portfolio, repository,
+                new PaperTradingGateway(NullLogger<PaperTradingGateway>.Instance, liveFeed: cache)), oms, portfolio, repository,
             new LiveTradingEngineOptions { Enabled = true },
             auditTrail: audit, artifacts: artifacts,
             designerPaper: new DesignerPaperExecution(repository, new SyntheticReviewAuthority(reviews), sessions));
