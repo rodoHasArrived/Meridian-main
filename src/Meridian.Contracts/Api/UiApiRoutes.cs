@@ -263,6 +263,7 @@ public static class UiApiRoutes
     public const string QualityCompletenessSummary = "/api/quality/completeness/summary";
     public const string QualityCompletenessLow = "/api/quality/completeness/low";
     public const string QualityGaps = "/api/quality/gaps";
+    public const string QualityGapAnalysis = "/api/quality/gap-analysis";
     public const string QualityGapsBySymbol = "/api/quality/gaps/{symbol}";
     public const string QualityGapsTimeline = "/api/quality/gaps/timeline/{symbol}";
     public const string QualityGapsStatistics = "/api/quality/gaps/statistics";

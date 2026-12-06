@@ -83,6 +83,7 @@ import {
   qualityHighLatencySymbolsEndpoint,
   qualityLatencyStatisticsEndpoint,
   qualityLowCompletenessEndpoint,
+  qualitySymbolGapAnalysisEndpoint,
   qualityStaleSymbolsEndpoint,
   qualityTopErrorSymbolsEndpoint,
   qualityUnacknowledgedAnomaliesEndpoint,
@@ -759,6 +760,10 @@ describe("workstation API endpoint catalog", () => {
     expect(qualityHighLatencySymbolsEndpoint(250)).toBe("/api/quality/latency/high?thresholdMs=250");
     expect(qualityTopErrorSymbolsEndpoint(5)).toBe("/api/quality/errors/top-symbols?count=5");
     expect(qualityUnacknowledgedAnomaliesEndpoint(25)).toBe("/api/quality/anomalies/unacknowledged?count=25");
+    expect(qualitySymbolGapAnalysisEndpoint("BTC/USD", "2026-08-26"))
+      .toBe("/api/quality/gap-analysis?symbol=BTC%2FUSD&date=2026-08-26");
+    expect(qualitySymbolGapAnalysisEndpoint("statistics", "2026-08-26"))
+      .toBe("/api/quality/gap-analysis?symbol=statistics&date=2026-08-26");
     expect(qualityLowCompletenessEndpoint()).toBe("/api/quality/completeness/low");
     expect(qualityLowCompletenessEndpoint({ date: "2026-08-26", threshold: 0.5 }))
       .toBe("/api/quality/completeness/low?date=2026-08-26&threshold=0.5");

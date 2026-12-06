@@ -124,6 +124,7 @@ export interface QualityCompletenessSummary {
 
 /** `CompletenessScore`, returned unprojected by `/completeness/low`. */
 export interface QualityCompletenessScore {
+  isAutoCalibrated?: boolean;
   symbol: string;
   date: string;
   score: number;
@@ -261,4 +262,22 @@ export interface QualityDroppedEvents {
   auditFilePath?: string;
   message?: string;
   timestamp: string;
+}
+
+/** Read-only projection of GapAnalyzer.AnalyzeGaps, scoped by UTC gap-start date. */
+export interface QualitySymbolGapAnalysis {
+  symbol: string;
+  date: string;
+  totalGaps: number;
+  analyzedAt: string;
+  gaps: {
+    symbol: string;
+    eventType: string;
+    gapStart: string;
+    gapEnd: string;
+    duration: string;
+    estimatedMissedEvents: number;
+    provider?: string | null;
+    possibleCause?: string | null;
+  }[];
 }

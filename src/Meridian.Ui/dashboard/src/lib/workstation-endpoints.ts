@@ -1767,6 +1767,10 @@ export function qualityLowCompletenessEndpoint(options: { date?: string; thresho
   return `${QUALITY_API_ENDPOINTS.completenessLow}${queryString({ ...options })}`;
 }
 
+export function qualitySymbolGapAnalysisEndpoint(symbol: string, date: string): string {
+  return UI_API_ROUTES.QualityGapAnalysis + queryString({ symbol, date });
+}
+
 export function qualityUnacknowledgedAnomaliesEndpoint(count?: number): string {
   return `${QUALITY_API_ENDPOINTS.anomaliesUnacknowledged}${queryString({ count })}`;
 }
