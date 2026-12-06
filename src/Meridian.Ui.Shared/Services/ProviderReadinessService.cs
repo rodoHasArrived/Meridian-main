@@ -77,6 +77,12 @@ public sealed class ProviderReadinessService
                 : providerMetrics is { IsConnected: false, ConnectionFailures: > 0 };
             var status = ResolveReadinessStatus(connection, isEnabled, isConnected, fallbackActive, degradationScore);
 
+            var transactionReview = status == ProviderReadinessStatusDto.Ready &&
+                providerId.Equals("plaid", StringComparison.OrdinalIgnoreCase) &&
+                plaidItems.Any(static item => item.TransactionsSyncIncomplete);
+            if (transactionReview)
+                status = ProviderReadinessStatusDto.Review;
+
             rows.Add(new ProviderReadinessRowDto(
                 ProviderId: descriptor?.ProviderId ?? providerId,
                 DisplayName: connection?.DisplayName ?? descriptor?.DisplayName ?? source?.Name ?? providerId,
@@ -98,7 +104,9 @@ public sealed class ProviderReadinessService
                 Environment: connection?.Environment ?? descriptor?.DefaultEnvironment,
                 ExternalAccountId: connection?.ExternalAccountId,
                 AffectedWorkflows: connection?.AffectedWorkflows ?? descriptor?.AffectedWorkflows ?? [],
-                RecommendedAction: ResolveRecommendedAction(status, connection, descriptor, degradationScore),
+                RecommendedAction: transactionReview
+                    ? "Resume the incomplete Plaid transaction sync from its retained checkpoint."
+                    : ResolveRecommendedAction(status, connection, descriptor, degradationScore),
                 ActionHref: connection?.ActionHref ?? descriptor?.ResolvedActionHref ?? "/settings#providers",
                 Evidence: BuildEvidence(providerId, connection, providerMetrics, degradationScore, plaidItems, plaidAccounts),
                 RecoveryActions: BuildRecoveryActions(providerId, status, connection, descriptor),
@@ -255,6 +263,15 @@ public sealed class ProviderReadinessService
                     ? $"{linkedItems} linked item(s), {plaidAccounts.Count} account(s)."
                     : "No linked Plaid items retained yet.",
                 plaidItems.OrderByDescending(item => item.LastSyncedAt ?? item.LinkedAt).FirstOrDefault()?.LastSyncedAt));
+
+            var incomplete = plaidItems.Count(static item => item.TransactionsSyncIncomplete);
+            if (incomplete > 0)
+                evidence.Add(new ProviderReadinessEvidenceDto(
+                    ProviderReadinessEvidenceKindDto.Plaid,
+                    "Transaction sync",
+                    ProviderReadinessStatusDto.Review,
+                    $"{incomplete} item(s) have an incomplete transaction update. Resume sync before relying on current transaction coverage.",
+                    null));
         }
 
         return evidence;

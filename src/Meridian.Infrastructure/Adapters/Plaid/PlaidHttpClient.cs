@@ -1,8 +1,10 @@
+using System.Globalization;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Meridian.Contracts.Plaid;
+using Meridian.Core.ReferenceData;
 using Meridian.Infrastructure.Utilities;
 
 namespace Meridian.Infrastructure.Adapters.Plaid;
@@ -151,13 +153,33 @@ public sealed class PlaidHttpClient : IPlaidClient
                 },
                 ct)
             .ConfigureAwait(false);
+        if (response.Added is null || response.Modified is null || response.Removed is null ||
+            response.HasMore is null || response.NextCursor is null)
+            throw new InvalidDataException("Plaid transaction sync returned an incomplete page.");
+
+        // An initial, empty response may explicitly carry an empty cursor until data is available.
+        if (string.IsNullOrWhiteSpace(response.NextCursor) &&
+            (response.NextCursor.Length != 0 || response.HasMore.Value || response.Added.Length != 0 ||
+             response.Modified.Length != 0 || response.Removed.Length != 0 || !string.IsNullOrEmpty(cursor)))
+            throw new InvalidDataException("Plaid transaction sync returned an unusable cursor.");
+
+        var removed = response.Removed.Select(static row =>
+        {
+            if (row is null || string.IsNullOrWhiteSpace(row.TransactionId) || string.IsNullOrWhiteSpace(row.AccountId))
+                throw new InvalidDataException("A Plaid transaction removal is missing its account or transaction identifier.");
+
+            return new PlaidRemovedTransactionDto(row.TransactionId, row.AccountId);
+        }).ToArray();
         return new PlaidTransactionsSyncResult(
             response.NextCursor,
-            response.HasMore,
+            response.HasMore.Value,
             response.Added.Select(MapTransaction).ToArray(),
             response.Modified.Select(MapTransaction).ToArray(),
-            response.Removed.Select(static removed => removed.TransactionId).ToArray(),
-            response.RequestId);
+            removed.Select(static row => row.TransactionId).ToArray(),
+            response.RequestId)
+        {
+            Removed = removed
+        };
     }
 
     public async Task<PlaidInvestmentsSnapshot> GetInvestmentsAsync(
@@ -335,20 +357,35 @@ public sealed class PlaidHttpClient : IPlaidClient
             access_token = accessToken
         };
 
-    private static PlaidTransactionDto MapTransaction(PlaidTransaction transaction)
-        => new(
+    private static PlaidTransactionDto MapTransaction(PlaidTransaction? transaction)
+    {
+        if (transaction is null || string.IsNullOrWhiteSpace(transaction.TransactionId) ||
+            string.IsNullOrWhiteSpace(transaction.AccountId) || transaction.Amount is null ||
+            transaction.Pending is null || transaction.Name is null)
+            throw new InvalidDataException("A Plaid transaction is missing required identity, amount, name or booking status.");
+
+        if (!CurrencyCodeCatalog.IsRecognized(transaction.IsoCurrencyCode) || transaction.UnofficialCurrencyCode is not null)
+            throw new InvalidDataException("A Plaid transaction requires a supported, unambiguous bank statement currency.");
+
+        return new PlaidTransactionDto(
             transaction.TransactionId,
             transaction.AccountId,
-            ParseDate(transaction.Date) ?? DateOnly.FromDateTime(DateTime.UtcNow),
-            ParseDate(transaction.AuthorizedDate),
-            transaction.Amount,
-            transaction.IsoCurrencyCode ?? transaction.UnofficialCurrencyCode ?? "USD",
+            ParseTransactionDate(transaction.Date),
+            transaction.AuthorizedDate is null ? null : ParseTransactionDate(transaction.AuthorizedDate),
+            transaction.Amount.Value,
+            transaction.IsoCurrencyCode!.ToUpperInvariant(),
             transaction.Name,
             transaction.MerchantName,
             transaction.Category is { Length: > 0 } ? string.Join(" / ", transaction.Category) : null,
             transaction.PaymentChannel,
-            transaction.Pending,
+            transaction.Pending.Value,
             transaction.TransactionType);
+    }
+
+    private static DateOnly ParseTransactionDate(string? value)
+        => DateOnly.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)
+            ? date
+            : throw new InvalidDataException("A Plaid transaction date is missing or invalid.");
 
     private static IReadOnlyList<PlaidProductDto> ResolveProducts(IReadOnlyList<PlaidProductDto>? products)
         => products is { Count: > 0 }
@@ -412,11 +449,11 @@ public sealed class PlaidHttpClient : IPlaidClient
         [property: JsonPropertyName("unofficial_currency_code")] string? UnofficialCurrencyCode);
 
     private sealed record TransactionsSyncResponse(
-        [property: JsonPropertyName("added")] PlaidTransaction[] Added,
-        [property: JsonPropertyName("modified")] PlaidTransaction[] Modified,
-        [property: JsonPropertyName("removed")] PlaidRemovedTransaction[] Removed,
+        [property: JsonPropertyName("added")] PlaidTransaction?[]? Added,
+        [property: JsonPropertyName("modified")] PlaidTransaction?[]? Modified,
+        [property: JsonPropertyName("removed")] PlaidRemovedTransaction?[]? Removed,
         [property: JsonPropertyName("next_cursor")] string? NextCursor,
-        [property: JsonPropertyName("has_more")] bool HasMore,
+        [property: JsonPropertyName("has_more")] bool? HasMore,
         [property: JsonPropertyName("request_id")] string? RequestId);
 
     private sealed record PlaidTransaction(
@@ -424,18 +461,19 @@ public sealed class PlaidHttpClient : IPlaidClient
         [property: JsonPropertyName("account_id")] string AccountId,
         [property: JsonPropertyName("date")] string Date,
         [property: JsonPropertyName("authorized_date")] string? AuthorizedDate,
-        [property: JsonPropertyName("amount")] decimal Amount,
+        [property: JsonPropertyName("amount")] decimal? Amount,
         [property: JsonPropertyName("iso_currency_code")] string? IsoCurrencyCode,
         [property: JsonPropertyName("unofficial_currency_code")] string? UnofficialCurrencyCode,
         [property: JsonPropertyName("name")] string Name,
         [property: JsonPropertyName("merchant_name")] string? MerchantName,
         [property: JsonPropertyName("category")] string[]? Category,
         [property: JsonPropertyName("payment_channel")] string? PaymentChannel,
-        [property: JsonPropertyName("pending")] bool Pending,
+        [property: JsonPropertyName("pending")] bool? Pending,
         [property: JsonPropertyName("transaction_type")] string? TransactionType);
 
     private sealed record PlaidRemovedTransaction(
-        [property: JsonPropertyName("transaction_id")] string TransactionId);
+        [property: JsonPropertyName("transaction_id")] string TransactionId,
+        [property: JsonPropertyName("account_id")] string AccountId);
 
     private sealed record InvestmentsHoldingsGetResponse(
         [property: JsonPropertyName("holdings")] PlaidHolding[] Holdings,

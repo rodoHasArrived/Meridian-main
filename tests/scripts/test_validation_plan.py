@@ -4,7 +4,7 @@ from contextlib import redirect_stderr, redirect_stdout
 import importlib.util
 import io
 import json
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 import subprocess
 import tempfile
 import unittest
@@ -45,6 +45,77 @@ class ValidationPlanTests(unittest.TestCase):
     def browser(self):
         self.write(plan.BROWSER + "/package.json", json.dumps({"scripts": {
             "test": "vitest", "lint": "eslint src", "typecheck:strict": "tsc", "build": "vite build"}}))
+
+    def recommend_with_windows_paths(self, *paths):
+        # Keep the temporary filesystem native while making relative path operations
+        # behave as they do on Windows. This exercises the real recommendation flow
+        # without requiring a Windows filesystem or replacing its project graph.
+        def native_path(value):
+            if Path(value).is_absolute():
+                return Path(value)
+            return PureWindowsPath(value)
+
+        with patch.object(plan, "Path", side_effect=native_path):
+            return self.recommend(*paths)
+
+    def test_windows_source_changes_keep_transitive_fsharp_and_nearest_project_coverage(self):
+        self.write("src/Core/Core.fsproj", "<Project/>")
+        self.project("src/Runtime", ["../Core/Core.fsproj"])
+        runtime_tests = self.project("tests/Runtime.Tests", ["../../src/Runtime/Runtime.csproj"])
+        self.project("src/Runtime/Tools")
+        tool_tests = self.project("tests/Tools.Tests", ["../../src/Runtime/Tools/Tools.csproj"])
+        self.write("src/Core/Prices.fs", "module Prices")
+        self.write("src/Runtime/Tools/Command.cs", "// source")
+
+        for source, expected, excluded in (("src/Core/Prices.fs", runtime_tests, tool_tests),
+                                           ("src/Runtime/Tools/Command.cs", tool_tests, runtime_tests)):
+            with self.subTest(source=source), patch.object(plan.subprocess, "run", side_effect=AssertionError("read-only")):
+                windows = self.recommend_with_windows_paths(source.replace("/", "\\"))
+                self.assertEqual(windows, self.recommend(source))
+                commands = [check["argv"] for check in windows["checks"]]
+                self.assertTrue(any(expected in command for command in commands))
+                self.assertFalse(any(excluded in command for command in commands))
+
+    def test_windows_sibling_tests_keep_exact_filters_ids_and_source_hash_paths(self):
+        self.browser()
+        browser_source = plan.BROWSER + "/src/prices.ts"
+        browser_test = plan.BROWSER + "/src/prices.test.ts"
+        fixtures = {
+            browser_source: "export {}", browser_test: "// browser test",
+            "scripts/dev/launch.mjs": "export {}", "scripts/dev/launch.test.mjs": "// node test",
+            "build/scripts/ai/inspect.py": "pass", "tests/scripts/test_inspect.py": "pass",
+        }
+        for path, content in fixtures.items():
+            self.write(path, content)
+        changed = (browser_source, "scripts/dev/launch.mjs", "build/scripts/ai/inspect.py")
+        with patch.object(plan.subprocess, "run", side_effect=AssertionError("read-only")):
+            windows = self.recommend_with_windows_paths(*changed)
+            self.assertEqual(windows, self.recommend(*changed))
+        checks = {check["id"]: check for check in windows["checks"]}
+        self.assertEqual(checks["browser-test"]["argv"][-2:], ["--", "src/prices.test.ts"])
+        self.assertEqual(checks["node-launch.test"]["argv"], ["node", "--test", "scripts/dev/launch.test.mjs"])
+        self.assertEqual(checks["python-tests-scripts-test_inspect"]["argv"],
+                         ["python", "-m", "unittest", "discover", "-s", "tests/scripts", "-p", "test_inspect.py"])
+        sources = {source["path"] for source in windows["sources"]}
+        self.assertTrue({browser_test, "scripts/dev/launch.test.mjs", "tests/scripts/test_inspect.py"} <= sources)
+        self.assertFalse(any("\\" in path for path in sources))
+
+    def test_linked_shared_and_orphan_dotnet_sources_explain_unknown_coverage(self):
+        self.write("tests/Shared/Scenario.cs", "// linked fixture")
+        self.write("tests/Scenario.Tests/Scenario.Tests.csproj", '<Project><PropertyGroup>'
+                   '<IsTestProject>true</IsTestProject></PropertyGroup><ItemGroup>'
+                   '<Compile Include="../Shared/Scenario.cs" Link="Scenario.cs"/></ItemGroup></Project>')
+        self.write("src/Unowned/Scenario.fs", "module Scenario")
+        for source in ("tests/Shared/Scenario.cs", "src/Unowned/Scenario.fs", "src/Planned/New.cs"):
+            with self.subTest(source=source):
+                data = self.recommend(source)
+                warning = next(warning for warning in data["coverageWarnings"] if "No .NET project owner" in warning)
+                self.assertIn(source, warning)
+                self.assertIn("Compile", warning)
+                self.assertIn("Import", warning)
+                self.assertIn("select", warning)
+                self.assertFalse(any(check["id"].startswith("dotnet-") for check in data["checks"]))
+                self.assertEqual(data["schemaVersion"], 1)
 
     def test_transitive_graph_cycle_and_test_only_change(self):
         self.project("src/Core", ["../Middle/Middle.csproj"])

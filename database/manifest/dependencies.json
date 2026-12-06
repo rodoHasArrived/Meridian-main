@@ -7996,6 +7996,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.BankFeedDeliveryReceiptDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.FundStructure.BankStatementBatchDto"
     },
     {
@@ -13624,6 +13630,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Plaid.PlaidRemovedTransactionDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Plaid.PlaidSyncRequest"
     },
     {
@@ -13637,6 +13649,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Plaid.PlaidTransactionDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Plaid.PlaidTransactionSyncWindow"
     },
     {
       "kind": "contract-set-member",
@@ -19505,6 +19523,36 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.FinancialRecordExplorerTone"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.FinancingBorrowPositionDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.FinancingCostAccountDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.FinancingCostCenterDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.FinancingCostCurrencyDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.FinancingCostCurrencyTotalDto"
     },
     {
       "kind": "contract-set-member",
@@ -27341,6 +27389,12 @@
       "label": "",
       "source": "contract-set:fund-governance-contracts",
       "target": "contract:Meridian.Contracts.FundStructure.BankAccountDetailsEnvelopeDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:fund-governance-contracts",
+      "target": "contract:Meridian.Contracts.FundStructure.BankFeedDeliveryReceiptDto"
     },
     {
       "kind": "contract-set-member",
@@ -43947,6 +44001,18 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.FundStructure.BankFeedDeliveryReceiptDto",
+      "target": "contract:Meridian.Contracts.FundStructure.BankStatementLineDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.FundStructure.BankStatementBatchDto",
+      "target": "contract:Meridian.Contracts.FundStructure.BankFeedDeliveryReceiptDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.FundStructure.BondHoldingEconomicsDto",
       "target": "contract:Meridian.Contracts.FundStructure.BondHoldingInvoiceBasis"
     },
@@ -50793,6 +50859,18 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Plaid.PlaidTransactionSyncWindow",
+      "target": "contract:Meridian.Contracts.Plaid.PlaidTransactionsSyncResult"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Plaid.PlaidTransactionsSyncResult",
+      "target": "contract:Meridian.Contracts.Plaid.PlaidRemovedTransactionDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Plaid.PlaidTransactionsSyncResult",
       "target": "contract:Meridian.Contracts.Plaid.PlaidTransactionDto"
     },
@@ -55775,6 +55853,30 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.FinancialRecordExplorerSummaryItemDto",
       "target": "contract:Meridian.Contracts.Workstation.FinancialRecordExplorerTone"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.FinancingCostAccountDto",
+      "target": "contract:Meridian.Contracts.Workstation.FinancingBorrowPositionDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.FinancingCostAccountDto",
+      "target": "contract:Meridian.Contracts.Workstation.FinancingCostCurrencyDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.FinancingCostCenterDto",
+      "target": "contract:Meridian.Contracts.Workstation.FinancingCostAccountDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.FinancingCostCenterDto",
+      "target": "contract:Meridian.Contracts.Workstation.FinancingCostCurrencyTotalDto"
     },
     {
       "kind": "contract-reference",
@@ -74966,7 +75068,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "564379198ab016718b55cfc8f7041776de293ec6e64ccd6eac4125f2489fe98a",
+  "fingerprint": "5c388a907d287c9d17c03b1a0a27a0b2974d00299fc9adec9df27b70c7291509",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -83013,6 +83115,12 @@
     },
     {
       "classification": "dto",
+      "id": "contract:Meridian.Contracts.FundStructure.BankFeedDeliveryReceiptDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.FundStructure.BankFeedDeliveryReceiptDto"
+    },
+    {
+      "classification": "dto",
       "id": "contract:Meridian.Contracts.FundStructure.BankStatementBatchDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.FundStructure.BankStatementBatchDto"
@@ -88640,6 +88748,12 @@
       "label": "Meridian.Contracts.Plaid.PlaidPublicTokenExchangeResult"
     },
     {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Plaid.PlaidRemovedTransactionDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Plaid.PlaidRemovedTransactionDto"
+    },
+    {
       "classification": "request",
       "id": "contract:Meridian.Contracts.Plaid.PlaidSyncRequest",
       "kind": "contract-type",
@@ -88656,6 +88770,12 @@
       "id": "contract:Meridian.Contracts.Plaid.PlaidTransactionDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Plaid.PlaidTransactionDto"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Plaid.PlaidTransactionSyncWindow",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Plaid.PlaidTransactionSyncWindow"
     },
     {
       "classification": "result",
@@ -94524,6 +94644,36 @@
       "id": "contract:Meridian.Contracts.Workstation.FinancialRecordExplorerTone",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.FinancialRecordExplorerTone"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.FinancingBorrowPositionDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.FinancingBorrowPositionDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.FinancingCostAccountDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.FinancingCostAccountDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.FinancingCostCenterDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.FinancingCostCenterDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.FinancingCostCurrencyDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.FinancingCostCurrencyDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.FinancingCostCurrencyTotalDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.FinancingCostCurrencyTotalDto"
     },
     {
       "classification": "dto",
@@ -110299,11 +110449,11 @@
     }
   ],
   "summary": {
-    "contract_references": 4568,
-    "contract_set_memberships": 6079,
-    "edges": 12454,
+    "contract_references": 4576,
+    "contract_set_memberships": 6088,
+    "edges": 12471,
     "foreign_keys": 225,
     "logical_references": 6,
-    "nodes": 6145
+    "nodes": 6153
   }
 }

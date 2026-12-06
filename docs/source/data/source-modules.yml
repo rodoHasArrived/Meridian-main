@@ -644,7 +644,7 @@ modules:
     layer: Design Module
     status: active
     owner_lane: Runtime Host
-    purpose: Physical bounded-context module project for Platform ownership, composition, configuration, runtime policy, deployment context, CLI/runtime mode resolution, startup summary display, console progress helpers, hosted graceful-shutdown flush and shutdown sequence behavior, runtime performance profile activation, operational scheduling and trading-calendar policy, cluster lease management, coordinator election, split-brain detection, scheduled-work ownership, subscription ownership, runtime pipeline backpressure alerting, runtime alert dispatch, health aggregation, SLO and alert-runbook registries, shared operation result semantics, friendly error formatting, API documentation model generation, diagnostic state, diagnostic bundle generation, runtime error ring-buffer retention, system-health resource snapshots, default event-pipeline metrics counters, shutdown lifecycle DTOs, runtime circuit-breaker status dashboards, OpenTelemetry tracing, event-pipeline metrics decoration, domain cutover, and shadow-projection conformance.
+    purpose: Physical bounded-context module project for Platform ownership, composition, configuration, runtime policy, deployment context, CLI/runtime mode resolution, startup summary display, console progress helpers, hosted graceful-shutdown flush and shutdown sequence behavior, runtime performance profile activation, operational scheduling and trading-calendar policy, cluster lease management, coordinator election, split-brain detection, scheduled-work ownership, subscription ownership, runtime pipeline backpressure alerting, runtime alert dispatch, health aggregation, SLO and alert-runbook registries, shared operation result semantics, friendly error formatting, API documentation model generation, diagnostic state, diagnostic bundle generation, runtime error ring-buffer retention, system-health resource snapshots, default event-pipeline metrics counters, shutdown lifecycle DTOs, runtime circuit-breaker status dashboards, OpenTelemetry tracing, event-pipeline metrics decoration, domain cutover, and shadow-projection conformance. Monitoring preserves caller cancellation, observes asynchronous alert delivery, and owns nonoverlapping backpressure checks through shutdown drain.
     readme: src/Meridian.Platform/README.md
     roadmap_items:
       - W1-DATA-001
@@ -653,6 +653,7 @@ modules:
       - DataConfidence
       - AccountingRecords
     validation:
+      - dotnet test tests/Meridian.Tests/Meridian.Tests.csproj --filter "FullyQualifiedName~MonitoringReliabilityTests" /p:EnableWindowsTargeting=true
       - dotnet build src/Meridian.Platform/Meridian.Platform.csproj /p:EnableWindowsTargeting=true
       - dotnet test tests/Meridian.Tests/Meridian.Tests.csproj --filter "FullyQualifiedName~LeaseManagerTests|FullyQualifiedName~ClusterCoordinatorServiceTests|FullyQualifiedName~SplitBrainDetectorTests|FullyQualifiedName~SubscriptionOrchestratorCoordinationTests|FullyQualifiedName~IngestionJobServiceCoordinationTests|FullyQualifiedName~DiagnosticsEndpointsTests" --logger "console;verbosity=normal" /p:EnableWindowsTargeting=true /p:NodeReuse=false
       - dotnet test tests/Meridian.Tests/Meridian.Tests.csproj --filter "FullyQualifiedName~StartupSummaryTests|FullyQualifiedName~GracefulShutdownTests|FullyQualifiedName~GracefulShutdownIntegrationTests|FullyQualifiedName~ConfigurationUnificationTests|FullyQualifiedName~CommandModeRunnerTests|FullyQualifiedName~DiagnosticBundleServiceTests|FullyQualifiedName~DiagnosticsFeatureRegistrationTests|FullyQualifiedName~BackpressureAlertServiceTests|FullyQualifiedName~AlertDispatcherTests|FullyQualifiedName~HealthCheckAggregatorTests|FullyQualifiedName~SloDefinitionRegistryTests|FullyQualifiedName~AlertRunbookRegistryTests|FullyQualifiedName~DiagnosticsEndpointsTests" --logger "console;verbosity=normal" /p:EnableWindowsTargeting=true /p:NodeReuse=false
@@ -669,7 +670,7 @@ modules:
     diagrams:
       - DIA-ASSURANCE-LOOP
     todos: []
-    last_reviewed: 2026-06-07
+    last_reviewed: 2026-12-05
 
   - id: SRC-DESIGN-IDENTITY
     path: src/Meridian.Identity
@@ -1071,7 +1072,7 @@ modules:
     layer: UI Shared
     status: active
     owner_lane: Workstation Shell and UX
-    purpose: Shared UI read models, permissioned contractual cash-flow preview/retention APIs and endpoint adapters, including authoritative reporting capture, exact reconciliation readiness, certified artifact production/retention, governed lifecycle/restatement coordination, tenant-safe action projections, release-gated scheduling, recipient-bound secure distribution, provider receipts, and credential-free legacy reporting compatibility and adapters over Reporting-owned template governance and access policy; also owns Security Master workbench projections, ledger/accounting configuration services, private-capital drill-through, identity/auth adapters, and acceptance filters consumed by browser and desktop surfaces. Whole-journal downloads use retained period membership unless an effective-date window is supplied.
+    purpose: Shared UI read models, permissioned contractual cash-flow preview/retention APIs and endpoint adapters, including authoritative reporting capture, exact reconciliation readiness, certified artifact production/retention, governed lifecycle/restatement coordination, tenant-safe action projections, release-gated scheduling, recipient-bound secure distribution, provider receipts, and credential-free legacy reporting compatibility and adapters over Reporting-owned template governance and access policy; also owns Security Master workbench projections, ledger/accounting configuration services, private-capital drill-through, identity/auth adapters, and acceptance filters consumed by browser and desktop surfaces. Whole-journal downloads use retained period membership unless an effective-date window is supplied. Provider projection watches own and drain source subscriptions, preserve tenant selection, coalesce invalidation-only refreshes, and surface source failures.
     readme: src/Meridian.Ui.Shared/README.md
     roadmap_items:
       - W14-ATTEST-001
@@ -1109,6 +1110,7 @@ modules:
       - AccountingRecords
       - BacktestingEvidence
     validation:
+      - dotnet test tests/Meridian.Tests/Meridian.Tests.csproj --filter "FullyQualifiedName~ProviderDataProjectionLifecycleTests|FullyQualifiedName~ProviderDataProjectionEndpointsTests" /p:EnableWindowsTargeting=true
       - dotnet test tests/Meridian.Tests/Meridian.Tests.csproj --filter "FullyQualifiedName~ExecutionGovernanceEndpointsTests|FullyQualifiedName~EquityOrderSessionPolicyTests" /p:EnableWindowsTargeting=true
       - dotnet test tests/Meridian.Tests/Meridian.Tests.csproj --filter "FullyQualifiedName~CrossProviderToleranceEndpointTests" /p:EnableWindowsTargeting=true
       - dotnet test tests/Meridian.Execution.Tests/Meridian.Execution.Tests.csproj --filter "FullyQualifiedName~ExecutionWorkflowTests|FullyQualifiedName~ExecutionJournalAttemptTests" /p:EnableWindowsTargeting=true
@@ -1120,7 +1122,7 @@ modules:
     diagrams:
       - DIA-BROWSER-WORKSTATION
     todos: []
-    last_reviewed: 2026-11-23
+    last_reviewed: 2026-12-05
 
   - id: SRC-UI-DASHBOARD
     path: src/Meridian.Ui/dashboard

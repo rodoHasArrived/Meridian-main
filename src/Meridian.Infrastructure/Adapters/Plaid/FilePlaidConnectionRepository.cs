@@ -9,7 +9,11 @@ namespace Meridian.Infrastructure.Adapters.Plaid;
 /// <summary>
 /// Persists Plaid items, accounts, sync cursors, and webhook state in files under the data root.
 /// </summary>
-public sealed class FilePlaidConnectionRepository : IPlaidConnectionRepository
+/// <remarks>
+/// Concurrency posture: item leases serialize sync and relink, and a separate exclusive
+/// state-file lease protects shared checkpoint updates across workers.
+/// </remarks>
+public sealed partial class FilePlaidConnectionRepository : IPlaidConnectionRepository
 {
     private readonly IAtomicFileWriter _atomicFileWriter;
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
@@ -19,7 +23,6 @@ public sealed class FilePlaidConnectionRepository : IPlaidConnectionRepository
 
     private static readonly JsonSerializerOptions TransferLineJsonOptions = new(JsonSerializerDefaults.Web);
 
-    private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly string _directory;
     private readonly string _statePath;
     private readonly string _webhookPath;
@@ -51,63 +54,118 @@ public sealed class FilePlaidConnectionRepository : IPlaidConnectionRepository
     {
         var state = await ReadStateAsync(ct).ConfigureAwait(false);
         return state.Accounts.Values
-            .Where(account => string.IsNullOrWhiteSpace(itemId) || string.Equals(account.ItemId, itemId, StringComparison.OrdinalIgnoreCase))
+            .Where(account => string.IsNullOrWhiteSpace(itemId) || string.Equals(account.ItemId, itemId, StringComparison.Ordinal))
             .OrderBy(static account => account.Name, StringComparer.OrdinalIgnoreCase)
             .ToArray();
     }
 
-    public async Task UpsertItemAsync(PlaidItemDto item, IReadOnlyList<PlaidAccountDto> accounts, CancellationToken ct = default)
+    // The item lease spans external reads and local financial evidence writes. The shorter state lock
+    // serializes replacement of the shared JSON file, including writes by workers on different items.
+    private static readonly TimeSpan LockTimeout = TimeSpan.FromSeconds(30);
+
+    public async Task<IAsyncDisposable> AcquireItemSyncLeaseAsync(string itemId, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(itemId);
+        // Credential keys are case-insensitive; serialize colliding exchanges before credential storage.
+        var key = Sha256Digest.ComputeUtf8(itemId.ToUpperInvariant());
+        return await ExclusiveFileLock.AcquireAsync(Path.Combine(_directory, "sync-" + key + ".lock"), LockTimeout, ct)
+            .ConfigureAwait(false);
+    }
+
+    public Task UpsertItemAsync(PlaidItemDto item, IReadOnlyList<PlaidAccountDto> accounts, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(item);
-        ArgumentNullException.ThrowIfNull(accounts);
-        await _gate.WaitAsync(ct).ConfigureAwait(false);
-        try
+        return MutateStateAsync(state =>
         {
-            var state = await LoadStateCoreAsync(ct).ConfigureAwait(false);
-            state.Items[item.ItemId] = item;
-            foreach (var account in accounts)
+            if (state.Items.TryGetValue(item.ItemId, out var prior))
             {
-                state.Accounts[$"{account.ItemId}:{account.PlaidAccountId}"] = account;
+                if (prior.Environment != item.Environment)
+                    throw new InvalidOperationException("A Plaid item cannot move between environments.");
+
+                item = item with
+                {
+                    TransactionsCursor = prior.TransactionsCursor,
+                    LastSyncedAt = prior.LastSyncedAt,
+                    TransactionsSyncIncomplete = prior.TransactionsSyncIncomplete
+                };
             }
 
-            await WriteStateCoreAsync(state, ct).ConfigureAwait(false);
-        }
-        finally
+            state.Items[item.ItemId] = item;
+            StoreAccounts(state, item.ItemId, accounts);
+        }, ct);
+    }
+
+    public Task UpdateAccountsAsync(string itemId, IReadOnlyList<PlaidAccountDto> accounts, CancellationToken ct = default)
+        => MutateStateAsync(state =>
         {
-            _gate.Release();
+            RequireItem(state, itemId);
+            StoreAccounts(state, itemId, accounts);
+        }, ct);
+
+    private static void StoreAccounts(PlaidRepositoryState state, string itemId, IReadOnlyList<PlaidAccountDto> accounts)
+    {
+        ArgumentNullException.ThrowIfNull(accounts);
+        foreach (var account in accounts)
+        {
+            if (!string.Equals(account.ItemId, itemId, StringComparison.Ordinal))
+                throw new InvalidOperationException("A Plaid account belongs to a different item.");
+
+            state.Accounts[AccountKey(account)] = account;
         }
+    }
+
+    private static string AccountKey(PlaidAccountDto account)
+        => $"{Uri.EscapeDataString(account.ItemId)}:{Uri.EscapeDataString(account.PlaidAccountId)}";
+
+    public Task BeginTransactionSyncAsync(string itemId, string? expectedCursor, CancellationToken ct = default)
+        => MutateStateAsync(state =>
+        {
+            var item = RequireCursor(state, itemId, expectedCursor);
+            state.Items[itemId] = item with { TransactionsSyncIncomplete = true };
+        }, ct);
+
+    public Task TouchLastSyncAsync(string itemId, DateTimeOffset syncedAt, CancellationToken ct = default)
+        => MutateStateAsync(state =>
+        {
+            var item = RequireItem(state, itemId);
+            state.Items[itemId] = item with { LastSyncedAt = syncedAt };
+        }, ct);
+
+    private static PlaidItemDto RequireItem(PlaidRepositoryState state, string itemId)
+        => state.Items.TryGetValue(itemId, out var item) ? item : throw new InvalidOperationException("Plaid item is no longer linked.");
+
+    private static PlaidItemDto RequireCursor(PlaidRepositoryState state, string itemId, string? expectedCursor)
+    {
+        var item = RequireItem(state, itemId);
+        if (!string.Equals(item.TransactionsCursor, expectedCursor, StringComparison.Ordinal))
+            throw new InvalidOperationException("Plaid transaction checkpoint changed. Reload the item before retrying.");
+        return item;
     }
 
     public async Task UpdateTransactionsCursorAsync(string itemId, string? cursor, DateTimeOffset syncedAt, CancellationToken ct = default)
     {
-        await _gate.WaitAsync(ct).ConfigureAwait(false);
-        try
+        await using var lease = await AcquireItemSyncLeaseAsync(itemId, ct).ConfigureAwait(false);
+        await MutateStateAsync(state =>
         {
-            var state = await LoadStateCoreAsync(ct).ConfigureAwait(false);
             if (state.Items.TryGetValue(itemId, out var item))
             {
+                if (item.TransactionsSyncIncomplete)
+                    throw new InvalidOperationException("Resume the incomplete Plaid transaction update before replacing its checkpoint.");
+
                 state.Items[itemId] = item with { TransactionsCursor = cursor, LastSyncedAt = syncedAt, Status = PlaidItemStatusDto.Linked, LastError = null };
-                await WriteStateCoreAsync(state, ct).ConfigureAwait(false);
             }
-        }
-        finally
-        {
-            _gate.Release();
-        }
+        }, ct).ConfigureAwait(false);
     }
 
-    public async Task UpdateItemStatusAsync(
+    public Task UpdateItemStatusAsync(
         string itemId,
         PlaidItemStatusDto status,
         string? webhookType,
         string? webhookCode,
         string? error,
         CancellationToken ct = default)
-    {
-        await _gate.WaitAsync(ct).ConfigureAwait(false);
-        try
+        => MutateStateAsync(state =>
         {
-            var state = await LoadStateCoreAsync(ct).ConfigureAwait(false);
             if (state.Items.TryGetValue(itemId, out var item))
             {
                 state.Items[itemId] = item with
@@ -117,13 +175,15 @@ public sealed class FilePlaidConnectionRepository : IPlaidConnectionRepository
                     LastWebhookCode = webhookCode,
                     LastError = error
                 };
-                await WriteStateCoreAsync(state, ct).ConfigureAwait(false);
             }
-        }
-        finally
-        {
-            _gate.Release();
-        }
+        }, ct);
+
+    private async Task MutateStateAsync(Action<PlaidRepositoryState> mutate, CancellationToken ct)
+    {
+        await using var lease = await ExclusiveFileLock.AcquireAsync(_statePath + ".lock", LockTimeout, ct).ConfigureAwait(false);
+        var state = await ReadStateAsync(ct).ConfigureAwait(false);
+        mutate(state);
+        await WriteStateCoreAsync(state, ct).ConfigureAwait(false);
     }
 
     public async Task<bool> TryAppendWebhookAsync(PlaidWebhookEventDto webhook, CancellationToken ct = default)
@@ -158,30 +218,16 @@ public sealed class FilePlaidConnectionRepository : IPlaidConnectionRepository
     public async Task RecordTransferAsync(PlaidTransferResult result, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(result);
-        await _gate.WaitAsync(ct).ConfigureAwait(false);
-        try
-        {
-            await AppendTransferAsync(result, ct).ConfigureAwait(false);
-        }
-        finally
-        {
-            _gate.Release();
-        }
+        await using var lease = await AcquireTransferJournalLeaseAsync(ct).ConfigureAwait(false);
+        await AppendTransferAsync(result, ct).ConfigureAwait(false);
     }
 
     public async Task<IReadOnlyList<PlaidTransferResult>> GetTransfersForPaymentAsync(
         Guid pendingPaymentId,
         CancellationToken ct = default)
     {
-        await _gate.WaitAsync(ct).ConfigureAwait(false);
-        try
-        {
-            return await ReadTransfersForPaymentAsync(pendingPaymentId, ct).ConfigureAwait(false);
-        }
-        finally
-        {
-            _gate.Release();
-        }
+        await using var lease = await AcquireTransferJournalLeaseAsync(ct).ConfigureAwait(false);
+        return await ReadTransfersForPaymentAsync(pendingPaymentId, ct).ConfigureAwait(false);
     }
 
     public async Task<bool> TryBeginTransferAsync(PlaidTransferResult authorized, CancellationToken ct = default)
@@ -194,22 +240,23 @@ public sealed class FilePlaidConnectionRepository : IPlaidConnectionRepository
                 nameof(authorized));
         }
 
-        await _gate.WaitAsync(ct).ConfigureAwait(false);
-        try
+        await using var lease = await AcquireTransferJournalLeaseAsync(ct).ConfigureAwait(false);
+        var existing = await ReadTransfersForPaymentAsync(paymentId, ct).ConfigureAwait(false);
+        if (existing.Any(static record => BlocksFurtherTransfers(record.Status)))
         {
-            var existing = await ReadTransfersForPaymentAsync(paymentId, ct).ConfigureAwait(false);
-            if (existing.Any(static record => BlocksFurtherTransfers(record.Status)))
-            {
-                return false;
-            }
+            return false;
+        }
 
-            await AppendTransferAsync(authorized, CancellationToken.None).ConfigureAwait(false);
-            return true;
-        }
-        finally
-        {
-            _gate.Release();
-        }
+        await AppendTransferAsync(authorized, CancellationToken.None).ConfigureAwait(false);
+        return true;
+    }
+
+    // Serializes the transfer journal across workers, so the duplicate check and the write-ahead
+    // append in TryBeginTransferAsync are atomic.
+    private Task<FileStream> AcquireTransferJournalLeaseAsync(CancellationToken ct)
+    {
+        Directory.CreateDirectory(_directory);
+        return ExclusiveFileLock.AcquireAsync(_transferPath + ".lock", LockTimeout, ct);
     }
 
     /// <summary>
@@ -270,27 +317,17 @@ public sealed class FilePlaidConnectionRepository : IPlaidConnectionRepository
 
     private async Task<PlaidRepositoryState> ReadStateAsync(CancellationToken ct)
     {
-        await _gate.WaitAsync(ct).ConfigureAwait(false);
-        try
-        {
-            return await LoadStateCoreAsync(ct).ConfigureAwait(false);
-        }
-        finally
-        {
-            _gate.Release();
-        }
-    }
-
-    private async Task<PlaidRepositoryState> LoadStateCoreAsync(CancellationToken ct)
-    {
         if (!File.Exists(_statePath))
         {
             return new PlaidRepositoryState();
         }
 
-        await using var stream = File.OpenRead(_statePath);
-        return await JsonSerializer.DeserializeAsync<PlaidRepositoryState>(stream, JsonOptions, ct).ConfigureAwait(false)
-               ?? new PlaidRepositoryState();
+        await using var stream = new FileStream(_statePath, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+        var state = await JsonSerializer.DeserializeAsync<PlaidRepositoryState>(stream, JsonOptions, ct).ConfigureAwait(false)
+            ?? throw new InvalidDataException("The Plaid connection repository has no state.");
+        // Rebuild from the recorded scope, including legacy unescaped item:account keys.
+        state.Accounts = state.Accounts.Values.ToDictionary(AccountKey, StringComparer.Ordinal);
+        return state;
     }
 
     private async Task WriteStateCoreAsync(PlaidRepositoryState state, CancellationToken ct)
@@ -311,7 +348,9 @@ public sealed class FilePlaidConnectionRepository : IPlaidConnectionRepository
 
     private sealed class PlaidRepositoryState
     {
-        public Dictionary<string, PlaidItemDto> Items { get; set; } = new(StringComparer.OrdinalIgnoreCase);
-        public Dictionary<string, PlaidAccountDto> Accounts { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+        public Dictionary<string, WindowPointer> PendingTransactions { get; set; } = new();
+        public Dictionary<string, string> CompletedTransactions { get; set; } = new();
+        public Dictionary<string, PlaidItemDto> Items { get; set; } = new(StringComparer.Ordinal);
+        public Dictionary<string, PlaidAccountDto> Accounts { get; set; } = new(StringComparer.Ordinal);
     }
 }
