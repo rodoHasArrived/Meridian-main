@@ -82,6 +82,13 @@ public sealed record PortfolioExposureSnapshot(
         new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase);
     public IReadOnlyDictionary<string, decimal> BrokerAvailableCoveredSaleQuantities { get; init; } =
         new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Held shares each working sell reserves out of <see cref="BrokerAvailableCoveredSaleQuantities"/>,
+    /// keyed by order ID, so an amendment of that order can count its own reservation as coverage.
+    /// </summary>
+    public IReadOnlyDictionary<string, decimal> BrokerCoveredSaleReservationsByOrderId { get; init; } =
+        new Dictionary<string, decimal>(StringComparer.Ordinal);
     public IReadOnlyList<string> BlockingReasons { get; init; } = [];
 
     /// <summary>

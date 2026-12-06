@@ -221,8 +221,8 @@ public static class PlaidEndpoints
                 return EndpointHelpers.Forbidden();
             }
 
-            var trusted = request with { RequestedBy = ResolveActor(context) };
-            var result = await service.CreateSandboxTransferAsync(trusted, context.RequestAborted).ConfigureAwait(false);
+            var attributed = request with { RequestedBy = ResolveActor(context) };
+            var result = await service.CreateSandboxTransferAsync(attributed, context.RequestAborted).ConfigureAwait(false);
             return Results.Json(result, jsonOptions, statusCode: result.Status switch
             {
                 PlaidTransferStatusDto.Created => StatusCodes.Status201Created,

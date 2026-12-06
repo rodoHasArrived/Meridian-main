@@ -92,7 +92,12 @@ public sealed class AccountEntitlementRule(IPortfolioExposureProvider exposurePr
         if (request.Legs is { Count: > 0 })
             return requirements;
 
-        var covered = snapshot.BrokerAvailableCoveredSaleQuantities.GetValueOrDefault(request.Symbol);
+        // An amendment probe carries the working order's ID and its full amended quantity, while the
+        // snapshot has already subtracted that order's own reservation; count it back as coverage.
+        var covered = snapshot.BrokerAvailableCoveredSaleQuantities.GetValueOrDefault(request.Symbol) +
+            (request.ClientOrderId is { } orderId
+                ? snapshot.BrokerCoveredSaleReservationsByOrderId.GetValueOrDefault(orderId)
+                : 0m);
         var isShort = request.PositionIntent == PositionIntent.SellToOpen ||
                       (request.Side == OrderSide.Sell && request.Quantity > Math.Max(0m, covered));
         if (isShort)

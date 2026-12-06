@@ -85,6 +85,35 @@ public sealed class AccountEntitlementRuleTests
     }
 
     [Fact]
+    public async Task AmendingACoveredWorkingSell_CountsItsOwnReservationAsCoverage()
+    {
+        // 100 shares held, all reserved by the working sell being repriced.
+        var rule = Rule(
+            Entitlements(margin: BrokerageMarginRegime.Cash, shorting: false),
+            covered: new() { ["AAPL"] = 0m },
+            reservations: new() { ["working-sell"] = 100m });
+
+        var result = await rule.EvaluateAsync(Sell("AAPL", 100m) with { ClientOrderId = "working-sell" });
+
+        result.IsApproved.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task AmendingAWorkingSell_DoesNotBorrowAnotherOrdersReservation()
+    {
+        var rule = Rule(
+            Entitlements(margin: BrokerageMarginRegime.Cash, shorting: false),
+            covered: new() { ["AAPL"] = 0m },
+            reservations: new() { ["working-sell"] = 50m, ["other-sell"] = 50m });
+
+        var increased = await rule.EvaluateAsync(Sell("AAPL", 100m) with { ClientOrderId = "working-sell" });
+        var newOrder = await rule.EvaluateAsync(Sell("AAPL", 10m));
+
+        increased.Code.Should().Be(AccountEntitlementRule.NotEntitledShortCode);
+        newOrder.Code.Should().Be(AccountEntitlementRule.NotEntitledShortCode);
+    }
+
+    [Fact]
     public async Task StaleSnapshot_MakesShortEntitlementUnknown()
     {
         var rule = Rule(Entitlements(shorting: true, fresh: false, live: true));
@@ -268,7 +297,8 @@ public sealed class AccountEntitlementRuleTests
 
     private static AccountEntitlementRule Rule(
         BrokerageAccountEntitlements? entitlements,
-        Dictionary<string, decimal>? covered = null)
+        Dictionary<string, decimal>? covered = null,
+        Dictionary<string, decimal>? reservations = null)
     {
         var snapshot = PortfolioExposureSnapshot.Empty with
         {
@@ -279,7 +309,8 @@ public sealed class AccountEntitlementRuleTests
             Entitlements = entitlements,
             BrokerAvailableCoveredSaleQuantities = new Dictionary<string, decimal>(
                 covered ?? new Dictionary<string, decimal>(),
-                StringComparer.OrdinalIgnoreCase)
+                StringComparer.OrdinalIgnoreCase),
+            BrokerCoveredSaleReservationsByOrderId = reservations ?? new Dictionary<string, decimal>()
         };
         return new AccountEntitlementRule(new FixedExposureProvider(snapshot));
     }

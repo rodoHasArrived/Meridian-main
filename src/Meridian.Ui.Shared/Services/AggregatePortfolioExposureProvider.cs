@@ -663,6 +663,31 @@ public sealed class AggregatePortfolioExposureProvider : IAccountScopedPortfolio
             ? BuildBrokerageSnapshot(live, fundAccountId)
             : GetSnapshot();
 
+    /// <summary>
+    /// Held shares still free for a covered sale after every working sell takes its share, and the
+    /// shares each working sell took, by order ID.
+    /// </summary>
+    internal static (Dictionary<string, decimal> Available, Dictionary<string, decimal> ReservedByOrderId) BuildCoveredSaleAvailability(
+        IReadOnlyDictionary<string, decimal> heldQuantities,
+        IEnumerable<OrderState> workingOrders)
+    {
+        var availableCoveredSales = heldQuantities.ToDictionary(pair => pair.Key,
+            pair => Math.Max(0m, pair.Value), StringComparer.OrdinalIgnoreCase);
+        var reservations = new Dictionary<string, decimal>(StringComparer.Ordinal);
+        foreach (var order in workingOrders.Where(order => order.Side == OrderSide.Sell))
+        {
+            var available = availableCoveredSales.GetValueOrDefault(order.Symbol);
+            // Dollar-sized sell orders cannot be measured as shares. Until the next broker
+            // observation, do not let their placeholder quantity free shares for another sell.
+            var reserved = Math.Min(available, order.RoutedNotional is > 0m ? available : Math.Max(0m, order.Quantity - order.FilledQuantity));
+            availableCoveredSales[order.Symbol] = available - reserved;
+            if (!string.IsNullOrWhiteSpace(order.OrderId))
+                reservations[order.OrderId] = reservations.GetValueOrDefault(order.OrderId) + reserved;
+        }
+
+        return (availableCoveredSales, reservations);
+    }
+
     private static BrokerageAccountEntitlements? BuildEntitlements(BrokerageAccountSnapshotDto? account, bool isFresh)
     {
         if (account is null)
@@ -715,16 +740,7 @@ public sealed class AggregatePortfolioExposureProvider : IAccountScopedPortfolio
         ApplyWorkingOrderExposure(symbols, ref gross, ref netExposure, fundAccountId, workingOrders);
         var heldQuantities = broker.Positions.GroupBy(p => p.Symbol, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => g.Sum(p => p.Quantity), StringComparer.OrdinalIgnoreCase);
-        var availableCoveredSales = heldQuantities.ToDictionary(pair => pair.Key,
-            pair => Math.Max(0m, pair.Value), StringComparer.OrdinalIgnoreCase);
-        foreach (var order in workingOrders.Where(order => order.Side == OrderSide.Sell))
-        {
-            var available = availableCoveredSales.GetValueOrDefault(order.Symbol);
-            // Dollar-sized sell orders cannot be measured as shares. Until the next broker
-            // observation, do not let their placeholder quantity free shares for another sell.
-            var reserved = order.RoutedNotional is > 0m ? available : Math.Max(0m, order.Quantity - order.FilledQuantity);
-            availableCoveredSales[order.Symbol] = available - Math.Min(available, reserved);
-        }
+        var (availableCoveredSales, coveredSaleReservations) = BuildCoveredSaleAvailability(heldQuantities, workingOrders);
         return new PortfolioExposureSnapshot(gross, netExposure, broker.Balance.Equity, symbols, broker.RetrievedAt)
         {
             IsBrokerageSnapshot = true,
@@ -735,6 +751,7 @@ public sealed class AggregatePortfolioExposureProvider : IAccountScopedPortfolio
             Currency = broker.Balance.Currency,
             BrokerHeldQuantities = heldQuantities,
             BrokerAvailableCoveredSaleQuantities = availableCoveredSales,
+            BrokerCoveredSaleReservationsByOrderId = coveredSaleReservations,
             BlockingReasons = status.BlockingReasons,
             Entitlements = BuildEntitlements(broker.AccountSnapshot, status.IsFresh)
         };

@@ -370,6 +370,35 @@ public sealed class AggregatePortfolioExposureProviderTests
     }
 
     [Fact]
+    public void CoveredSaleAvailability_RecordsTheSharesEachWorkingSellReserves()
+    {
+        static Meridian.Execution.Sdk.OrderState Working(string id, decimal quantity, decimal filled = 0m, decimal? routedNotional = null) => new()
+        {
+            OrderId = id,
+            Symbol = "AAPL",
+            Side = Meridian.Execution.Sdk.OrderSide.Sell,
+            Type = Meridian.Execution.Sdk.OrderType.Limit,
+            Quantity = quantity,
+            FilledQuantity = filled,
+            RoutedNotional = routedNotional,
+            LimitPrice = 100m,
+            Status = Meridian.Execution.Sdk.OrderStatus.Accepted,
+            CreatedAt = DateTimeOffset.UtcNow
+        };
+
+        var (available, reserved) = AggregatePortfolioExposureProvider.BuildCoveredSaleAvailability(
+            new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase) { ["AAPL"] = 100m },
+            [Working("partly-filled", 70m, filled: 10m), Working("over-reserving", 80m)]);
+
+        available["AAPL"].Should().Be(0m);
+        reserved.Should().BeEquivalentTo(new Dictionary<string, decimal>
+        {
+            ["partly-filled"] = 60m,
+            ["over-reserving"] = 40m
+        });
+    }
+
+    [Fact]
     public void GetSnapshot_WorkingOrderCrossingThroughFlat_ReservesOnlyTheNewSide()
     {
         // Long $100k with a working $150k sell: after the fill the account is $50k short,
