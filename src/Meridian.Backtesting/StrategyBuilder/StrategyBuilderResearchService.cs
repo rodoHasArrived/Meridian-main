@@ -18,6 +18,9 @@ public sealed class StrategyBuilderResearchService(StrategyBuilderBacktestServic
     /// <summary>Most parameter combinations one sweep or one training period may hold.</summary>
     public const int MaxCombinations = 200;
 
+    /// <summary>Most earlier runs a sweep request may declare.</summary>
+    public const int MaxPriorTrials = 1_000_000;
+
     /// <summary>Most backtests one walk-forward study may run.</summary>
     public const int MaxWalkForwardRuns = 1_000;
 
@@ -38,6 +41,8 @@ public sealed class StrategyBuilderResearchService(StrategyBuilderBacktestServic
         var (grid, gridError) = BuildGrid(request.Backtest!.Definition!, request.Parameters);
         if (gridError is not null)
             return new StrategyBuilderSweepResponse(validation, request.Objective, Error: gridError);
+        if (request.PriorTrials is < 0 or > MaxPriorTrials)
+            return new StrategyBuilderSweepResponse(validation, request.Objective, Error: $"Earlier runs must be between 0 and {MaxPriorTrials}.");
 
         var runs = await RunGridAsync(request.Backtest, grid, request.Objective, ct).ConfigureAwait(false);
         var best = Best(runs);
@@ -46,7 +51,120 @@ public sealed class StrategyBuilderResearchService(StrategyBuilderBacktestServic
             warnings.Add("No combination produced a result to rank.");
         else if (grid.Count > 1)
             warnings.Add("The best combination was chosen on the same data it is scored on. Use a walk-forward study to see whether the choice holds up on later data.");
-        return new StrategyBuilderSweepResponse(validation, request.Objective, runs, best, warnings);
+
+        var selection = AssessSelection(runs, best, request.PriorTrials);
+        var stability = AssessStability(runs, best);
+        if (selection is { Status: StrategyBuilderSelectionStatus.Computed, DeflatedSharpe: < 0.95 } computed)
+        {
+            warnings.Add(FormattableString.Invariant(
+                $"Choosing the best of {computed.Trials + computed.PriorTrials} runs would be expected to turn up an annualized Sharpe ratio of {computed.ExpectedMaximumAnnualizedSharpe:0.00} from strategies with no edge. The best run's is {computed.Selected!.AnnualizedSharpe:0.00}, and the probability that it is above that level is {Math.Floor(computed.DeflatedSharpe!.Value * 1000d) / 10d:0.0}%, short of the customary 95%."));
+        }
+
+        if (stability is { WorstNeighbourObjective: <= 0d } && best is { } bestIndex && runs[bestIndex].Objective > 0d)
+            warnings.Add("At least one combination a single step from the best has an objective at or below zero, so the result depends on the exact values chosen.");
+        return new StrategyBuilderSweepResponse(validation, request.Objective, runs, best, warnings, Selection: selection, Stability: stability);
+    }
+
+    /// <summary>
+    /// Discounts the best run's Sharpe ratio for the number of runs it was chosen from. A run
+    /// whose returns do not vary counts as a trial with a Sharpe ratio of zero; a run that failed
+    /// is not a trial.
+    /// </summary>
+    internal static StrategyBuilderSelectionEvidence AssessSelection(
+        IReadOnlyList<StrategyBuilderResearchRun> runs, int? best, int priorTrials)
+    {
+        var overBaseline = runs.Any(run => run.ReturnStatistics?.Basis == StrategyBuilderReturnBasis.OverBaseline);
+        string[] method =
+        [
+            overBaseline
+                ? "Sharpe ratios here are measured on each run's weekday return less the return of the same definition with its trade rules off, so they describe what the rules add and differ from each run's headline Sharpe ratio."
+                : "Sharpe ratios here are measured on returns between weekday closes with no risk-free deduction, so they differ from each run's headline Sharpe ratio. The definition has no rules-off baseline to take away, so a holding that earns a return on its own raises every run's figure and the level expected from luck does not allow for it.",
+            "The level expected from luck treats the runs as independent. Neighbouring parameter values give related runs, which makes the level, and so the discount, larger than it need be.",
+            "Each weekday is counted as a separate observation. Holidays and days on which a thinly traded instrument's price was carried forward add observations without adding information, which makes the probabilities higher than they should be.",
+            "The spread of Sharpe ratios is measured across this study's runs only, however few, and earlier runs declared in the request are assumed to have had the same spread.",
+            "The best run is the one with the highest objective. When the objective is not the Sharpe ratio it need not have the highest Sharpe ratio of the study.",
+            "Only this study's runs and the earlier runs declared in the request are counted; nothing records other studies made on the same data.",
+            "The probability describes this sample. It is not a forecast and gives no authority to trade."
+        ];
+        var scored = runs.Where(run => run.Summary is not null).ToArray();
+        var prior = Math.Max(priorTrials, 0);
+        var trials = scored.Length + prior;
+        StrategyBuilderSelectionEvidence Unavailable(string reason, StrategyBuilderReturnStatistics? selected = null) => new(
+            StrategyBuilderSelectionStatus.NotComputable, scored.Length, prior, best, selected, Reason: reason, Method: method);
+
+        if (best is not { } index)
+            return Unavailable("No run produced a result to assess.");
+        if (runs[index].ReturnStatistics is not { } statistics)
+            return Unavailable("The best run's daily returns are too few, do not vary, or its equity reached zero, so it has no Sharpe ratio to assess.");
+        if (statistics.Observations < SelectionBiasStatistics.MinimumObservations)
+        {
+            return Unavailable(
+                $"The best run has {statistics.Observations} weekday returns; at least {SelectionBiasStatistics.MinimumObservations} are needed.", statistics);
+        }
+
+        if (trials < 2)
+            return new StrategyBuilderSelectionEvidence(StrategyBuilderSelectionStatus.SingleTrial, scored.Length, prior, index, statistics, Method: method);
+
+        var variance = SelectionBiasStatistics.SampleVariance([.. scored.Select(run => run.ReturnStatistics?.SharpePerPeriod ?? 0d)]);
+        if (variance is not > 0d)
+        {
+            return Unavailable(
+                scored.Length < 2
+                    ? "The spread of Sharpe ratios across runs cannot be measured from one run, so earlier runs alone cannot set the level expected from luck."
+                    : "Every run has the same Sharpe ratio, so the spread across runs that the level expected from luck depends on is zero.",
+                statistics);
+        }
+
+        var expected = SelectionBiasStatistics.ExpectedMaximumSharpe(trials, variance.Value);
+        var deflated = expected is { } level
+            ? SelectionBiasStatistics.ProbabilisticSharpe(statistics.SharpePerPeriod, level, statistics.Observations, statistics.Skewness, statistics.Kurtosis)
+            : null;
+        if (expected is null || deflated is null)
+            return Unavailable("The best run's returns are too skewed for the Sharpe ratio's sampling error to be estimated.", statistics);
+
+        return new StrategyBuilderSelectionEvidence(
+            StrategyBuilderSelectionStatus.Computed, scored.Length, prior, index, statistics, variance, expected,
+            expected * Math.Sqrt(SelectionBiasStatistics.PeriodsPerYear), deflated, Method: method);
+    }
+
+    /// <summary>The runs one grid step from the best along each parameter, and the weakest of them.</summary>
+    internal static StrategyBuilderParameterStability? AssessStability(IReadOnlyList<StrategyBuilderResearchRun> runs, int? best)
+    {
+        if (best is not { } index)
+            return null;
+
+        var chosen = runs[index].Parameters;
+        var neighbours = new List<StrategyBuilderNeighbour>();
+        foreach (var (name, value) in chosen.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+        {
+            // Runs that differ from the best in this parameter alone, by position along its values.
+            var along = runs
+                .Select((run, position) => (run, position))
+                .Where(item => item.run.Parameters.Count == chosen.Count && item.run.Parameters.ContainsKey(name) &&
+                    item.run.Parameters.All(pair => pair.Key == name || (chosen.TryGetValue(pair.Key, out var other) && other == pair.Value)))
+                .OrderBy(item => item.run.Parameters[name])
+                .ToArray();
+            var at = Array.FindIndex(along, item => item.position == index);
+            foreach (var offset in (int[])[-1, 1])
+            {
+                if (at + offset < 0 || at + offset >= along.Length)
+                    continue;
+                var (run, position) = along[at + offset];
+                neighbours.Add(new StrategyBuilderNeighbour(name, run.Parameters[name], position, run.Objective));
+            }
+        }
+
+        if (neighbours.Count == 0)
+            return null;
+
+        var scored = neighbours.Where(neighbour => neighbour.Objective is not null).Select(neighbour => neighbour.Objective!.Value).ToArray();
+        double? worst = scored.Length > 0 ? scored.Min() : null;
+        var top = runs[index].Objective;
+        return new StrategyBuilderParameterStability(
+            neighbours,
+            worst,
+            worst is { } low && top is > 0d && double.IsFinite(low / top.Value) ? low / top.Value : null,
+            neighbours.Count - scored.Length);
     }
 
     /// <summary>Chooses parameters on each training period and scores them on the period after it.</summary>
@@ -293,7 +411,26 @@ public sealed class StrategyBuilderResearchService(StrategyBuilderBacktestServic
             _ => null
         };
         return new StrategyBuilderResearchRun(
-            parameters, score is { } finite && double.IsFinite(finite) ? finite : null, summary, contribution, statistics);
+            parameters, score is { } finite && double.IsFinite(finite) ? finite : null, summary, contribution, statistics,
+            ReturnStatistics: DescribeReturns(response.Equity ?? []));
+    }
+
+    /// <summary>
+    /// Statistics of the run's weekday returns: over the rules-off baseline when every day has
+    /// one, so that a base holding's own return is not credited to the rules, otherwise in total.
+    /// </summary>
+    internal static StrategyBuilderReturnStatistics? DescribeReturns(IReadOnlyList<StrategyBuilderEquityPoint> equity)
+    {
+        var own = SelectionBiasStatistics.WeekdayReturns(equity.Select(point => (point.Date, point.Equity)));
+        if (equity.Count == 0 || equity.Any(point => point.BaselineEquity is null))
+            return SelectionBiasStatistics.Describe(own);
+
+        var baseline = SelectionBiasStatistics.WeekdayReturns(equity.Select(point => (point.Date, point.BaselineEquity!.Value)));
+        if (own.Count == 0 || baseline.Count != own.Count)
+            return null;
+        return SelectionBiasStatistics.Describe([.. own.Zip(baseline, (run, off) => run - off)]) is { } statistics
+            ? statistics with { Basis = StrategyBuilderReturnBasis.OverBaseline }
+            : null;
     }
 
     /// <summary>Index of the highest objective; the earliest wins a tie so results are repeatable.</summary>

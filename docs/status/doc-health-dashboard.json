@@ -1,11 +1,11 @@
 {
   "total_files": 1063,
-  "orphaned_count": 383,
+  "orphaned_count": 384,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 298,
   "health_score": 82,
-  "signal_digest": "sha256:3631e010262aa1af435ba9bb11634d453eeb83b3d576414efc6dc1ee757350d3",
+  "signal_digest": "sha256:4a41dfa7c21b371bd49acc775dc3514edce43885b36747a81c9f944496d7a7ce",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -347,6 +347,7 @@
     "docs/ai/exports/LLM_CONTEXT.md",
     "docs/ai/model-routing-telemetry.md",
     "docs/docfx/api/index.md",
+    "docs/engineering/plans/review-remediation-2026-11-12.md",
     "docs/generated/desktop-user-manual.md",
     "docs/generated/interfaces.md",
     "docs/generated/project-dependencies.md",
@@ -2930,13 +2931,6 @@
       "stale": false
     },
     {
-      "path": "docs/engineering/repository-quality-review-2026-12-05.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
       "path": "docs/engineering/security-master-adding-an-asset-class.md",
       "has_heading": true,
       "todo_count": 0,
@@ -3822,6 +3816,13 @@
       "path": "docs/product/plans/certification-unblock-verification-2026-10-12.md",
       "has_heading": true,
       "todo_count": 1,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/product/plans/financial-connectivity-review-2026-12-05.md",
+      "has_heading": true,
+      "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },
