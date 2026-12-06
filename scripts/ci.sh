@@ -389,6 +389,9 @@ verify_docs() {
 
   # Keep the early validator and its regression fixtures for actionable feedback;
   # the shared generation profile also validates definitions before producing docs.
+  run_step "Validate portable skill packages" \
+    bash -c '"$0" build/scripts/docs/validate-skill-packages.py && "$0" -m unittest tests/scripts/test_validate_skill_packages.py' "$python_cmd"
+
   run_step "Validate Claude agent definitions" \
     bash -c '"$0" build/scripts/docs/validate-agent-definitions.py && "$0" -m unittest tests/scripts/test_validate_agent_definitions.py' "$python_cmd"
 
