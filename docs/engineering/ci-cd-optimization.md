@@ -1147,7 +1147,7 @@ empty commit arrays. Those events use the same Gitleaks 8.25.1 scanner and repos
 through `scan-commit-secrets.py`, with a verified download checksum. It verifies the checkout
 SHA and scans complete reachable history, including merge resolutions, merges against their
 first parent and octopus
-merges (two gitleaks passes folded into one SARIF file; cicd-optimization-005). Fresh SARIF
+merges (three gitleaks passes folded into one SARIF file; cicd-optimization-005). Fresh SARIF
 evidence is mandatory; unsupported events and empty webhook arrays cannot produce a false pass.
 
 ## Runner-queue findings and docs-only CodeQL skip (2026-11-25)
