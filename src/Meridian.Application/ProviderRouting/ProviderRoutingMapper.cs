@@ -176,9 +176,32 @@ internal static class ProviderRoutingMapper
                 AccountId = scope.AccountId
             };
 
+    /// <summary>
+    /// Parses an optional enum field. A blank value takes <paramref name="fallback"/>; any other value
+    /// must name a defined member. Unrecognised or numeric strings are rejected rather than silently
+    /// mapped to the fallback, which is often the most permissive value.
+    /// </summary>
     public static TEnum ParseEnum<TEnum>(string? value, TEnum fallback)
         where TEnum : struct, Enum
-        => Enum.TryParse<TEnum>(value, ignoreCase: true, out var parsed) ? parsed : fallback;
+        => string.IsNullOrWhiteSpace(value) ? fallback : ParseRequiredEnum<TEnum>(value);
+
+    /// <summary>Parses a required enum field by member name only.</summary>
+    public static TEnum ParseRequiredEnum<TEnum>(string? value)
+        where TEnum : struct, Enum
+    {
+        var trimmed = value?.Trim();
+        if (string.IsNullOrEmpty(trimmed) ||
+            !char.IsAsciiLetter(trimmed[0]) ||
+            !Enum.TryParse<TEnum>(trimmed, ignoreCase: true, out var parsed) ||
+            !Enum.IsDefined(parsed))
+        {
+            throw new ArgumentException(
+                $"'{value}' is not a valid {typeof(TEnum).Name}. Expected one of: {string.Join(", ", Enum.GetNames<TEnum>())}.",
+                nameof(value));
+        }
+
+        return parsed;
+    }
 }
 
 internal static class ProviderRoutingConfigExtensions
@@ -204,7 +227,8 @@ internal static class ProviderRoutingConfigExtensions
                 Enabled: source.Enabled,
                 Description: source.Description,
                 Tags: source.Tags,
-                ProductionReady: true));
+                // Legacy data-source entries were never certified against the vendor.
+                ProductionReady: false));
         }
 
         return connections;

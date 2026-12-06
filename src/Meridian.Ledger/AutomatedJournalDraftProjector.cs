@@ -14,7 +14,7 @@ public static class AutomatedJournalDraftProjector
         ArgumentNullException.ThrowIfNull(journalEvent);
         ValidateAmount(journalEvent.Amount);
 
-        var symbol = NormalizeSymbol(journalEvent.Symbol);
+        var symbol = LedgerSecurityKey.NormalizeSymbol(journalEvent.Symbol);
         var financialAccountId = NormalizeOptional(journalEvent.FinancialAccountId);
         var description = string.IsNullOrWhiteSpace(journalEvent.Description)
             ? DefaultDescription(journalEvent.Kind, symbol)
@@ -156,11 +156,5 @@ public static class AutomatedJournalDraftProjector
     {
         if (amount <= 0m)
             throw new ArgumentOutOfRangeException(nameof(amount), "Automated journal event amount must be positive.");
-    }
-
-    private static string NormalizeSymbol(string symbol)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(symbol);
-        return symbol.Trim().ToUpperInvariant();
     }
 }

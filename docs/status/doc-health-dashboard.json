@@ -1,11 +1,11 @@
 {
   "total_files": 1067,
-  "orphaned_count": 383,
+  "orphaned_count": 384,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 298,
   "health_score": 82,
-  "signal_digest": "sha256:b2429830c4ab863addacf316a03067b662982cb17dcb78ea21236207939bd3c9",
+  "signal_digest": "sha256:e57cc6600ea6101b227c812b8452ec3f43c7c34f56a0d680d84f00f7805cfcbb",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -352,6 +352,7 @@
     "docs/generated/project-dependencies.md",
     "docs/generated/provider-registry.md",
     "docs/product/adversarial-program-review-2026-08-25.md",
+    "docs/product/financial-connectivity-review-2026-12-05.md",
     "docs/roadmap/generated-doc-policy.md",
     "docs/roadmap/roadmap-governance.md",
     "docs/roadmap/roadmap-item-template.md",
@@ -2937,6 +2938,13 @@
       "stale": false
     },
     {
+      "path": "docs/engineering/repository-quality-review-2026-12-06.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/engineering/security-master-adding-an-asset-class.md",
       "has_heading": true,
       "todo_count": 0,
@@ -3815,13 +3823,6 @@
       "path": "docs/product/implementation-todo-list.md",
       "has_heading": true,
       "todo_count": 1,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
-      "path": "docs/product/lot-direction-product-review-2026-12-06.md",
-      "has_heading": true,
-      "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },

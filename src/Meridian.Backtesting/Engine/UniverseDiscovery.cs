@@ -31,7 +31,7 @@ internal static class UniverseDiscovery
         return new HashSet<string>(available.Where(s => requested.Contains(s)), StringComparer.OrdinalIgnoreCase);
     }
 
-    private static async Task<IReadOnlySet<string>> DiscoverAvailableSymbolsAsync(
+    internal static async Task<IReadOnlySet<string>> DiscoverAvailableSymbolsAsync(
         StorageCatalogService catalogService,
         string dataRoot,
         DateOnly from,
@@ -72,6 +72,23 @@ internal static class UniverseDiscovery
         // Discover all JSONL files and extract the symbol from the filename or path segment.
         foreach (var file in Directory.EnumerateFiles(dataRoot, "*.jsonl*", SearchOption.AllDirectories))
         {
+            // Standard by-symbol store layout: {root}/{symbol}/{eventType}/{prefix}{date}.jsonl,
+            // which is what provider backfills and CSV bar imports write.
+            var segments = Path.GetRelativePath(dataRoot, file)
+                .Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            if (segments.Length == 3 &&
+                !int.TryParse(segments[1], out _) &&
+                Enum.TryParse<MarketEventType>(segments[1], ignoreCase: true, out _))
+            {
+                var storeSymbol = segments[0].ToUpperInvariant();
+                if (IsValidSymbol(storeSymbol))
+                    symbols.Add(storeSymbol);
+
+                // The symbol is the directory here; the file name (bars_csv_2016-01-04) is a
+                // prefix and a date, and reading it as SYMBOL_kind_date would invent "BARS".
+                continue;
+            }
+
             var name = Path.GetFileNameWithoutExtension(file);
             if (name.EndsWith(".jsonl", StringComparison.OrdinalIgnoreCase))
                 name = Path.GetFileNameWithoutExtension(name);  // strip .jsonl from .jsonl.gz
@@ -92,19 +109,6 @@ internal static class UniverseDiscovery
                 var dirName = Path.GetFileName(dir)?.ToUpperInvariant();
                 if (dirName is not null && IsValidSymbol(dirName))
                     symbols.Add(dirName);
-            }
-
-            // Standard by-symbol store layout: {root}/{symbol}/{eventType}/{prefix}{date}.jsonl,
-            // which is what provider backfills and CSV bar imports write.
-            var segments = Path.GetRelativePath(dataRoot, file)
-                .Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-            if (segments.Length == 3 &&
-                !int.TryParse(segments[1], out _) &&
-                Enum.TryParse<MarketEventType>(segments[1], ignoreCase: true, out _))
-            {
-                var storeSymbol = segments[0].ToUpperInvariant();
-                if (IsValidSymbol(storeSymbol))
-                    symbols.Add(storeSymbol);
             }
         }
 

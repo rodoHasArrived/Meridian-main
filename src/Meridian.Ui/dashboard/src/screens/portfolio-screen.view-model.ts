@@ -14,7 +14,7 @@ import {
   multiAssetStatusLabel,
   multiAssetStatusTone
 } from "./portfolio-screen.multi-asset-coverage";
-import { formatCount, formatCurrencyAmount, sharedCurrency, VALUE_STATE_LABELS, isUnavailableLabel } from "@/lib/format";
+import { formatCount, formatCurrencyAmount, VALUE_STATE_LABELS, isUnavailableLabel } from "@/lib/format";
 import { buildHoldingsModel, holdingRowFigures, holdingsTotalLine, type HoldingFigure, type HoldingsTotalLine } from "@/lib/holdings-model";
 import { PORTFOLIO_API_ENDPOINTS, WORKSTATION_API_ENDPOINTS } from "@/lib/workstation-endpoints";
 import {
@@ -31,6 +31,7 @@ import {
   riskTone,
   runStatusTone
 } from "@/screens/portfolio-screen.presentation";
+import { buildHouseholdCurrencyTotals, currencyTotalsLabel, householdCurrencyLabel, householdTotalLabel } from "@/lib/brokerage-household-totals";
 import type {
   BrokerageConnectionStatus,
   BrokerageHouseholdAccount,
@@ -1045,18 +1046,17 @@ function buildBrokerageTrustSnapshot({
     title: `${providerLabel} household snapshot`,
     statusLabel,
     statusTone,
-    summary: `${providerLabel} snapshot was generated at ${formatDateTime(portfolio.asOf)} with ${formatCurrencyAmount(portfolio.totalEquity, portfolio.currency, { context: "summary" })} equity, ${formatCurrencyAmount(portfolio.totalCash, portfolio.currency, { context: "summary" })} cash, and ${formatCurrencyAmount(portfolio.totalBuyingPower, portfolio.currency, { context: "summary" })} buying power.`,
+    summary: `${providerLabel} snapshot was generated at ${formatDateTime(portfolio.asOf)} with ${householdTotalLabel(portfolio, "equity")} equity and ${householdTotalLabel(portfolio, "cash")} cash. Buying power is reported per account.`,
     chips: [
       { label: "Accounts", value: formatCountLabel(portfolio.accounts.length, "account") },
       { label: "Positions", value: formatCountLabel(portfolio.positions.length, "position") },
-      { label: "Currency", value: portfolio.currency },
+      { label: "Currency", value: householdCurrencyLabel(portfolio) },
       { label: "Issues", value: formatCountLabel(issueCount, "issue") }
     ],
     fields: [
       { label: "As of", value: formatDateTime(portfolio.asOf), tone: "muted" },
-      { label: "Total equity", value: formatCurrencyAmount(portfolio.totalEquity, portfolio.currency, { context: "summary" }), tone: "default" },
-      { label: "Cash", value: formatCurrencyAmount(portfolio.totalCash, portfolio.currency, { context: "summary" }), tone: "default" },
-      { label: "Buying power", value: formatCurrencyAmount(portfolio.totalBuyingPower, portfolio.currency, { context: "summary" }), tone: "default" },
+      { label: "Total equity", value: householdTotalLabel(portfolio, "equity"), tone: "default" },
+      { label: "Cash", value: householdTotalLabel(portfolio, "cash"), tone: "default" },
       { label: "Account health", value: accountHealthLabel, tone: unhealthyCount > 0 ? "warning" : "success" },
       { label: "Warnings", value: formatCountLabel(warningCount, "warning"), tone: warningCount > 0 ? "warning" : "success" }
     ]
@@ -1347,8 +1347,8 @@ function buildPortfolioHeaderChips({
   providerLabel: string;
 }): PortfolioHeaderChip[] {
   const chips: PortfolioHeaderChip[] = [
-    { label: `${providerLabel} equity`, value: brokeragePortfolio ? formatCurrencyAmount(brokeragePortfolio.totalEquity, brokeragePortfolio.currency, { context: "summary" }) : VALUE_STATE_LABELS.unavailable },
-    { label: `${providerLabel} cash`, value: brokeragePortfolio ? formatCurrencyAmount(brokeragePortfolio.totalCash, brokeragePortfolio.currency, { context: "summary" }) : VALUE_STATE_LABELS.unavailable },
+    { label: `${providerLabel} equity`, value: householdTotalLabel(brokeragePortfolio, "equity") },
+    { label: `${providerLabel} cash`, value: householdTotalLabel(brokeragePortfolio, "cash") },
     { label: "Open positions", value: positionCountValue },
     { label: "Exposure", value: totalExposure },
     {
@@ -1692,9 +1692,8 @@ function buildAllBrokerageAccountsDetail(
     statusBadgeVariant: brokerageAccountStatusBadgeVariant(statusTone),
     fields: [
       { label: "Accounts", value: formatCountLabel(accounts.length, "account"), tone: hasAccounts ? "default" : "warning" },
-      { label: "Equity", value: formatCurrencyAmount(portfolio?.totalEquity ?? sumAccountValue(accounts, "equity"), portfolio?.currency ?? sharedCurrency(accounts.map((item) => item.currency)), { context: "summary" }), tone: "default" },
-      { label: "Cash", value: formatCurrencyAmount(portfolio?.totalCash ?? sumAccountValue(accounts, "cash"), portfolio?.currency ?? sharedCurrency(accounts.map((item) => item.currency)), { context: "summary" }), tone: "default" },
-      { label: "Buying power", value: formatCurrencyAmount(portfolio?.totalBuyingPower ?? sumAccountValue(accounts, "buyingPower"), portfolio?.currency ?? sharedCurrency(accounts.map((item) => item.currency)), { context: "summary" }), tone: "default" },
+      { label: "Equity", value: currencyTotalsLabel(portfolio?.currencyTotals ?? buildHouseholdCurrencyTotals(accounts), "equity"), tone: "default" },
+      { label: "Cash", value: currencyTotalsLabel(portfolio?.currencyTotals ?? buildHouseholdCurrencyTotals(accounts), "cash"), tone: "default" },
       { label: "Warnings", value: formatCountLabel(warningCount, "warning"), tone: warningCount > 0 ? "warning" : "success" },
       { label: "Latest sync", value: latestSync, tone: isUnavailableLabel(latestSync) ? "warning" : "muted" }
     ]
@@ -1707,12 +1706,6 @@ function brokerageAccountStatusBadgeVariant(
   return tone === "default" ? "outline" : tone;
 }
 
-function sumAccountValue(
-  accounts: BrokerageHouseholdAccount[],
-  key: "equity" | "cash" | "buyingPower"
-): number {
-  return accounts.reduce((sum, account) => sum + account[key], 0);
-}
 
 function latestAccountSync(accounts: BrokerageHouseholdAccount[]): string {
   const latest = accounts
@@ -1889,7 +1882,7 @@ function brokerageConnectionDetail(
   providerLabel: string
 ): string {
   if (connection?.isConnected && portfolio) {
-    return `${portfolio.accounts.length} ${providerLabel} account${portfolio.accounts.length === 1 ? "" : "s"} synced with ${formatCurrencyAmount(portfolio.totalEquity, portfolio.currency, { context: "summary" })} total equity.`;
+    return `${portfolio.accounts.length} ${providerLabel} account${portfolio.accounts.length === 1 ? "" : "s"} synced with ${householdTotalLabel(portfolio, "equity")} total equity.`;
   }
 
   if (connection?.authorizationUrl) {

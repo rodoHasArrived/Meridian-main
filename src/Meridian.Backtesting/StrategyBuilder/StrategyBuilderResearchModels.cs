@@ -39,6 +39,7 @@ public sealed record StrategyBuilderParameterRange(string Name, IReadOnlyList<do
 /// <param name="RuleContribution">Net result less the rules-off baseline; null without trade rules.</param>
 /// <param name="TradeStatistics">Closed-trade statistics.</param>
 /// <param name="Error">Why the run produced no result.</param>
+/// <param name="Warnings">What qualifies this run's result: its data-quality findings, and a note when its rules-off baseline failed. Null when there is nothing to say.</param>
 /// <param name="ReturnStatistics">Sharpe ratio of the run's weekday returns, over the rules-off baseline when there is one, with its sampling inputs; null when the returns are too few or do not vary.</param>
 public sealed record StrategyBuilderResearchRun(
     IReadOnlyDictionary<string, double> Parameters,
@@ -47,7 +48,8 @@ public sealed record StrategyBuilderResearchRun(
     decimal? RuleContribution = null,
     ComposedTradeStatistics? TradeStatistics = null,
     string? Error = null,
-    StrategyBuilderReturnStatistics? ReturnStatistics = null);
+    StrategyBuilderReturnStatistics? ReturnStatistics = null,
+    IReadOnlyList<string>? Warnings = null);
 
 /// <summary>Which returns a run's statistics were measured on.</summary>
 public enum StrategyBuilderReturnBasis

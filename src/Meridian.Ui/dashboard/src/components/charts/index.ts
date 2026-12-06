@@ -23,6 +23,21 @@ export type { DepthChartProps, DepthLevel } from "./DepthChart";
 export { CorrelationHeatmap } from "./CorrelationHeatmap";
 export type { CorrelationHeatmapProps } from "./CorrelationHeatmap";
 
+export { TimeSeriesChart } from "./TimeSeriesChart";
+export type { TimeSeriesChartProps, TimeSeriesLine, TimeSeriesMarker, TimeSeriesPoint, TimeSeriesThreshold } from "./TimeSeriesChart";
+
+export { DivergingBars, divergingBarsHeight } from "./DivergingBars";
+export type { DivergingBarsProps, DivergingBarRow, DivergingBarSeries } from "./DivergingBars";
+
+export { CoverageStrip, coverageStripHeight, coverageLevel } from "./CoverageStrip";
+export type { CoverageStripProps, CoverageStripRow, CoverageStripCell, CoverageStripTick, CoverageLevel } from "./CoverageStrip";
+
+export { ValueHeatmap, heatmapShade, heatmapDomain } from "./ValueHeatmap";
+export type { ValueHeatmapProps, ValueHeatmapCell, ValueHeatmapScale } from "./ValueHeatmap";
+
+export { CategoryBars } from "./CategoryBars";
+export type { CategoryBar } from "./CategoryBars";
+
 export { Sparkline } from "./Sparkline";
 export type { SparklineProps } from "./Sparkline";
 

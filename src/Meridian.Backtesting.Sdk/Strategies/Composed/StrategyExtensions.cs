@@ -277,12 +277,14 @@ public sealed record StrategyVariable(
 public sealed class StrategyInstrumentSnapshot
 {
     private readonly int _maxStaleDays;
+    private readonly bool _requireFreshPrices;
 
-    internal StrategyInstrumentSnapshot(string alias, string symbol, int maxStaleDays)
+    internal StrategyInstrumentSnapshot(string alias, string symbol, int maxStaleDays, bool requireFreshPrices = false)
     {
         Alias = alias;
         Symbol = symbol;
         _maxStaleDays = maxStaleDays;
+        _requireFreshPrices = requireFreshPrices;
     }
 
     /// <summary>Alias used in expressions.</summary>
@@ -308,6 +310,12 @@ public sealed class StrategyInstrumentSnapshot
 
     /// <summary>Last close while it is still usable as a current price.</summary>
     public decimal? Close => CurrentBar?.Close;
+
+    /// <summary>
+    /// The bar signals may read: <see cref="CurrentBar"/>, or nothing on a day without a bar
+    /// when the definition requires fresh prices.
+    /// </summary>
+    public HistoricalBar? SignalBar => _requireFreshPrices && !PrintedToday ? null : CurrentBar;
 
     /// <summary>Signed shares held: negative when short.</summary>
     public long Position { get; internal set; }

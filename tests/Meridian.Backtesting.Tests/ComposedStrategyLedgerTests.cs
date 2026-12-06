@@ -247,6 +247,103 @@ public sealed class ComposedStrategyLedgerTests
     //  Plumbing                                                            //
     // ------------------------------------------------------------------ //
 
+    [Theory]
+    [InlineData(false, 50L, 6_000)]
+    [InlineData(true, 41L, 4_920)]
+    public void BalanceLegs_BuysOnlyWhatTheSaleRaised(bool balance, long expectedBought, int expectedCost)
+    {
+        var definition = new StrategyDefinition
+        {
+            Name = "Rotation",
+            Instruments = [new() { Alias = "A", Symbol = "AAA" }, new() { Alias = "B", Symbol = "BBB" }],
+            BaseAllocations = [new() { Instrument = "B", Weight = 0.8m }],
+            Rules =
+            [
+                new()
+                {
+                    Name = "into_a",
+                    Entry = "trading_day == 3",
+                    Notional = "5000",
+                    BalanceLegs = balance,
+                    Legs = [new() { Instrument = "B", Side = TradeLegSide.Sell }, new() { Instrument = "A", Side = TradeLegSide.Buy }],
+                    Exits = [new() { Reason = "time", When = "holding_days >= 4" }]
+                }
+            ]
+        };
+        var strategy = new ComposedStrategy(definition);
+
+        // Sized with A at 100, but A is 120 by the time anything fills. 100 B sell for 5,000.
+        // Unbalanced, the 50 A planned are bought for 6,000; balanced, the 5,000 buys 41.
+        Drive(strategy, Days(
+            ("AAA", [100m, 100m, 100m, 120m, 120m, 120m, 120m, 120m, 120m]),
+            ("BBB", [50m, 50m, 50m, 50m, 50m, 50m, 50m, 50m, 50m])));
+
+        var trade = strategy.Trades.Should().ContainSingle().Subject;
+        var bought = trade.Legs.Single(leg => leg.Side == TradeLegSide.Buy);
+        bought.EntryQuantity.Should().Be(expectedBought);
+        bought.EntryNotional.Should().Be(expectedCost);
+        trade.Legs.Single(leg => leg.Side == TradeLegSide.Sell).EntryNotional.Should().Be(5_000m);
+        trade.Status.Should().Be(ComposedTradeStatus.Closed);
+        bought.ExitQuantity.Should().Be(expectedBought, "the unwind sells exactly what was bought");
+    }
+
+    [Fact]
+    public void Significance_SaysWhenThereAreTooFewTradesToJudge()
+    {
+        ComposedTrade Trade(double result) => new(
+            "r", ComposedTradeStatus.Closed, Start, Start, "x", Start, 1, 1_000m, (decimal)result * 1_000m, 0m, []);
+
+        var none = ComposedTradeSignificance.From([]);
+        var few = ComposedTradeSignificance.From([Trade(0.02), Trade(-0.01), Trade(0.03)]);
+        var strong = ComposedTradeSignificance.From([.. Enumerable.Range(0, 40).Select(i => Trade(0.01 + 0.001 * (i % 5)))]);
+        var mixed = ComposedTradeSignificance.From([.. Enumerable.Range(0, 40).Select(i => Trade(i % 2 == 0 ? 0.03 : -0.03))]);
+
+        none.Should().BeEquivalentTo(new { ClosedTrades = 0, MeanReturn = (double?)null, MeanReturnLow = (double?)null });
+        few.ClosedTrades.Should().Be(3);
+        few.MeanReturn.Should().BeApproximately(0.04 / 3, 1e-12);
+        few.Verdict.Should().StartWith("Only 3 closed trades");
+        strong.MeanReturnLow.Should().BeGreaterThan(0d);
+        strong.ShareOfResamplesPositive.Should().Be(1d);
+        strong.TStatistic.Should().BeGreaterThan(10d);
+        strong.Verdict.Should().Contain("above zero");
+        mixed.MeanReturn.Should().BeApproximately(0d, 1e-12);
+        mixed.MeanReturnLow.Should().BeLessThan(0d);
+        mixed.MeanReturnHigh.Should().BeGreaterThan(0d);
+        mixed.Verdict.Should().Contain("not distinguishable from zero");
+        ComposedTradeSignificance.From([.. Enumerable.Range(0, 40).Select(i => Trade(i % 2 == 0 ? 0.03 : -0.03))])
+            .Should().Be(mixed, "the resampling is seeded, so the same trades give the same interval");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RequireFreshPrices_HidesACarriedPriceFromSignalsWithoutResettingWindows(bool requireFresh)
+    {
+        var definition = new StrategyDefinition
+        {
+            Name = "Fresh",
+            Instruments = [new() { Alias = "A", Symbol = "AAA" }, new() { Alias = "B", Symbol = "BBB" }],
+            Data = new DataPolicy { RequireFreshPrices = requireFresh },
+            Series =
+            [
+                new() { Name = "gap", Expression = "A.close - B.close" },
+                new() { Name = "seen", Expression = "count(A.close, 10)" }
+            ]
+        };
+        var strategy = new ComposedStrategy(definition);
+        var days = Days(("AAA", [10m, 11m, 12m, 13m]), ("BBB", [5m, 5m, 5m, 5m]));
+        days[2]["AAA"] = null; // A prints nothing on the third day
+
+        Drive(strategy, days);
+
+        strategy.Journal.Select(row => row.Series["gap"]).Should().Equal(
+            requireFresh ? [5d, 6d, null, 8d] : [5d, 6d, 6d, 8d]);
+        strategy.Journal[^1].Series["seen"].Should().Be(
+            requireFresh ? 3d : 4d, "the window keeps its earlier observations and only skips the day without a bar");
+        strategy.DailyCloses.Select(day => day[0]).Should().Equal(10m, 11m, null, 13m);
+        strategy.InstrumentAliases.Should().Equal("A", "B");
+    }
+
     private static StrategyDefinition OneInstrument() => new()
     {
         Name = "One",

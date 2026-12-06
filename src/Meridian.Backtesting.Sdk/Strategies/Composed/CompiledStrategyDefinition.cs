@@ -108,7 +108,7 @@ internal sealed class CompiledStrategyDefinition
                 continue;
             _instrumentIndex[instrument.Alias] = instruments.Count;
             var reference = _referenceData.For(instrument.Alias);
-            instruments.Add(new StrategyInstrumentSnapshot(instrument.Alias, symbol, Math.Max(0, _definition.Data.MaxStaleDays))
+            instruments.Add(new StrategyInstrumentSnapshot(instrument.Alias, symbol, Math.Max(0, _definition.Data.MaxStaleDays), _definition.Data.RequireFreshPrices)
             {
                 Reference = reference
             });
@@ -257,7 +257,7 @@ internal sealed class CompiledStrategyDefinition
             {
                 rules.Add(new CompiledTradeRule(
                     rule.Name, entry!, [.. filters], notional!, [.. legs], [.. exits],
-                    rule.EntryOrderWorkingDays, rule.CooldownDays, rule.EntryOrder, rule.ExitOrder));
+                    rule.EntryOrderWorkingDays, rule.CooldownDays, rule.EntryOrder, rule.ExitOrder, rule.BalanceLegs));
             }
         }
 
@@ -415,7 +415,8 @@ internal sealed record CompiledTradeRule(
     int EntryOrderWorkingDays,
     int CooldownDays,
     OrderStyle EntryOrder,
-    OrderStyle ExitOrder);
+    OrderStyle ExitOrder,
+    bool BalanceLegs);
 
 internal sealed record CompiledRebalance(
     string Name,
