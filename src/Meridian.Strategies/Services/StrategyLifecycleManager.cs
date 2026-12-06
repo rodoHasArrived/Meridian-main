@@ -851,6 +851,51 @@ public sealed class StrategyLifecycleManager : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// Reads what a lifecycle command would act on, without taking the command gate and without
+    /// changing anything. Null when the strategy is not registered.
+    /// </summary>
+    public StrategyControlSnapshot? GetControlSnapshot(string strategyId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(strategyId);
+        lock (_lock)
+        {
+            if (!_registered.TryGetValue(strategyId, out var entry))
+            {
+                return null;
+            }
+
+            _sessions.TryGetValue(strategyId, out var session);
+            return new StrategyControlSnapshot(
+                strategyId,
+                entry.Strategy.Status,
+                entry.Strategy.FaultReason,
+                entry.CurrentRun,
+                session?.RunId,
+                session?.Active == true);
+        }
+    }
+
+    /// <summary>
+    /// As <see cref="GetControlSnapshot"/>, with the run read from the repository the way a
+    /// command reads it. An engine session records a run's end in the repository, so the
+    /// registration alone can still show an ended run as open.
+    /// </summary>
+    public async Task<StrategyControlSnapshot?> GetControlSnapshotAsync(
+        string strategyId,
+        CancellationToken ct = default)
+    {
+        if (GetControlSnapshot(strategyId) is not { } snapshot)
+        {
+            return null;
+        }
+
+        var retained = snapshot.CurrentRun is { } bound
+            ? await _repository.GetRunByIdAsync(bound.RunId, ct).ConfigureAwait(false)
+            : await _repository.GetLatestRunAsync(strategyId, ct).ConfigureAwait(false);
+        return retained is null ? snapshot : snapshot with { CurrentRun = retained };
+    }
+
     private async Task<T> ExecuteSerializedAsync<T>(
         string strategyId,
         CancellationToken ct,
@@ -1249,3 +1294,17 @@ public sealed class StrategyLifecycleManager : IAsyncDisposable
         }
     }
 }
+
+/// <summary>
+/// The registration a lifecycle command would act on at one moment.
+/// </summary>
+/// <param name="CurrentRun">The run last bound to the registration; it may already have ended.</param>
+/// <param name="SessionRunId">The run of the engine session bound to this strategy, when there is one.</param>
+/// <param name="SessionActive">True while that session still executes.</param>
+public sealed record StrategyControlSnapshot(
+    string StrategyId,
+    StrategyStatus Status,
+    string? FaultReason,
+    StrategyRunEntry? CurrentRun,
+    string? SessionRunId,
+    bool SessionActive);
