@@ -73,6 +73,8 @@ interface SettledValidation {
 interface BacktestOutcome {
   fingerprint: string;
   response: StrategyBuilderBacktestResponse;
+  /** The definition the run was sent with: its parameters and rules explain the result's charts. */
+  definition: StrategyDefinition;
 }
 
 interface ExpressionFocus {
@@ -412,8 +414,9 @@ export function useStrategyBuilder() {
     void command("running", async () => {
       setBacktestError(null);
       try {
-        const response = await runStrategyBuilderBacktest(built.request, { signal: lifetime.current?.signal });
-        if (mounted.current) setBacktest({ fingerprint: submitted, response });
+        // Only the single backtest asks for the per-day columns its charts draw; studies never do.
+        const response = await runStrategyBuilderBacktest({ ...built.request, includeDailySeries: true }, { signal: lifetime.current?.signal });
+        if (mounted.current) setBacktest({ fingerprint: submitted, response, definition });
       } catch (error) {
         if (!mounted.current || isAbortError(error)) return;
         setBacktest(null);
@@ -460,6 +463,7 @@ export function useStrategyBuilder() {
     busy, notice, conflict,
     backtestForm, backtestFormErrors, backtestError,
     backtestResult: backtest?.response ?? null,
+    backtestDefinition: backtest?.definition ?? null,
     backtestStale: backtest !== null && backtest.fingerprint !== fingerprint,
     focusedExpression,
     setField, editStructure, noteExpressionFocus, insertVocabulary, insertExpressionText,
