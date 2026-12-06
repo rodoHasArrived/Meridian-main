@@ -3528,6 +3528,7 @@
       "primeSummaries": [
         {
           "providerId": "ibkr-prime",
+          "currency": "USD",
           "accountCount": 1,
           "totalEquity": 2450000,
           "providerMaintenanceMargin": 812500,
@@ -3536,6 +3537,7 @@
         },
         {
           "providerId": "alpaca-live",
+          "currency": "USD",
           "accountCount": 1,
           "totalEquity": 486200,
           "providerMaintenanceMargin": 96900,

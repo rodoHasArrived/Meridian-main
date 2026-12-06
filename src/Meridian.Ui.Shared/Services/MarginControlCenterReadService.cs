@@ -1,4 +1,5 @@
 using Meridian.Contracts.Workstation;
+using Meridian.Core.ReferenceData;
 using Meridian.Execution.Sdk;
 using Meridian.FinancialOperations.Reconciliation.Connectors;
 
@@ -50,16 +51,19 @@ public sealed class MarginControlCenterReadService(
             .ToArray();
 
         var accounts = latestAccounts.Select(item => BuildAccount(item, now, certifications)).ToArray();
-        var primes = accounts
-            .GroupBy(static account => account.ProviderId, StringComparer.OrdinalIgnoreCase)
-            .Select(static group => new MarginControlPrimeSummaryDto(
-                ProviderId: group.Key,
-                AccountCount: group.Count(),
-                TotalEquity: group.Sum(static account => account.Equity),
-                ProviderMaintenanceMargin: SumNullable(group.Select(static account => account.ProviderMaintenanceMargin)),
-                ProviderExcessLiquidity: SumNullable(group.Select(static account => account.ProviderExcessLiquidity)),
-                CriticalAccountCount: group.Count(static account => account.RiskLevel == "Critical")))
-            .OrderBy(static prime => prime.ProviderId, StringComparer.OrdinalIgnoreCase)
+        var providerGroups = accounts.ToLookup(static account => account.ProviderId, StringComparer.OrdinalIgnoreCase);
+        var primes = providerGroups
+            .SelectMany(provider => provider
+                .GroupBy(static account => CurrencyCodeCatalog.TryNormalizeRecognized(account.Currency, out var currency) ? currency : null)
+                .OrderBy(static group => group.Key, StringComparer.Ordinal)
+                .Select(group => new MarginControlPrimeSummaryDto(
+                    ProviderId: provider.Key,
+                    AccountCount: group.Count(),
+                    TotalEquity: group.Key is null ? null : group.Sum(static account => account.Equity),
+                    ProviderMaintenanceMargin: group.Key is null ? null : SumComplete(group.Select(static account => account.ProviderMaintenanceMargin)),
+                    ProviderExcessLiquidity: group.Key is null ? null : SumComplete(group.Select(static account => account.ProviderExcessLiquidity)),
+                    CriticalAccountCount: group.Count(static account => account.RiskLevel == "Critical"),
+                    Currency: group.Key)))
             .ToArray();
         var alerts = accounts.SelectMany(BuildAlerts)
             .OrderBy(static alert => AlertRank(alert.Severity))
@@ -72,7 +76,7 @@ public sealed class MarginControlCenterReadService(
             Accounts: accounts,
             PrimeSummaries: primes,
             Alerts: alerts,
-            ProviderCount: primes.Length,
+            ProviderCount: providerGroups.Count,
             AccountCount: accounts.Length,
             ProvisionalAccountCount: accounts.Count(static account => account.SnapshotPhase == "IntradayProvisional"),
             EndOfDayCertificationCandidateCount: accounts.Count(static account => account.CertificationState == "AwaitingOperatorCertification"),
@@ -351,10 +355,17 @@ public sealed class MarginControlCenterReadService(
         }
     }
 
-    private static decimal? SumNullable(IEnumerable<decimal?> values)
+    private static decimal? SumComplete(IEnumerable<decimal?> values)
     {
-        var materialized = values.Where(static value => value.HasValue).Select(static value => value!.Value).ToArray();
-        return materialized.Length == 0 ? null : materialized.Sum();
+        decimal total = 0;
+        foreach (var value in values)
+        {
+            if (!value.HasValue)
+                return null;
+            total += value.Value;
+        }
+
+        return total;
     }
 
     private static int AlertRank(string severity) => severity switch

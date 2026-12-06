@@ -3,6 +3,8 @@ import { useState } from "react";
 import userEvent from "@testing-library/user-event";
 import { axe } from "jest-axe";
 import { describe, expect, it, vi } from "vitest";
+import { downloadCsv } from "@/lib/csv";
+import { VALUE_STATE_LABELS } from "@/lib/format";
 import * as api from "@/lib/api";
 import { MarginControlCenterScreen } from "@/screens/margin-control-center-screen";
 import { renderWithRouter } from "@/test/render";
@@ -10,6 +12,11 @@ import type { MarginControlCenter } from "@/types";
 import { MarginComparisonViews } from "@/screens/margin-control-center-screen.visualizations";
 import { marginAccountAnchor } from "@/screens/margin-comparison-overview";
 import { GlobalRefreshProvider } from "@/lib/global-refresh";
+
+vi.mock("@/lib/csv", async importOriginal => ({
+  ...await importOriginal<typeof import("@/lib/csv")>(),
+  downloadCsv: vi.fn(() => true)
+}));
 
 vi.mock("@/lib/api", async () => {
   const actual = await vi.importActual<typeof import("@/lib/api")>("@/lib/api");
@@ -34,6 +41,7 @@ const center: MarginControlCenter = {
   primeSummaries: [
     {
       providerId: "ib-flex",
+      currency: "USD",
       accountCount: 1,
       totalEquity: 200000,
       providerMaintenanceMargin: 32000,
@@ -42,8 +50,9 @@ const center: MarginControlCenter = {
     },
     {
       providerId: "alpaca",
+      currency: null,
       accountCount: 0,
-      totalEquity: 0,
+      totalEquity: null,
       providerMaintenanceMargin: null,
       providerExcessLiquidity: null,
       criticalAccountCount: 0
@@ -154,6 +163,39 @@ describe("MarginControlCenterScreen", () => {
       });
       expect(api.getMarginControlCenter).toHaveBeenCalledTimes(2);
     });
+  });
+
+  it("shows separate native-currency subtotals for one prime and preserves missing margin", async () => {
+    const usd = center.primeSummaries[0];
+    vi.mocked(api.getMarginControlCenter).mockResolvedValue({
+      ...center,
+      accounts: [{ ...center.accounts[0], currency: " " }],
+      primeSummaries: [
+        usd,
+        { ...usd, currency: "EUR", totalEquity: 41000, providerMaintenanceMargin: null, providerExcessLiquidity: 0 },
+        { ...usd, currency: "KWD", totalEquity: 200.001 }
+      ]
+    });
+
+    renderWithRouter(<MarginControlCenterScreen />);
+    const table = await screen.findByRole("table", { name: "Provider margin account summaries" });
+    const usdRow = within(table).getByRole("row", { name: /ib-flex.*USD/ });
+    const eurRow = within(table).getByRole("row", { name: /ib-flex.*EUR/ });
+    expect(usdRow).toHaveTextContent("200,000");
+    expect(eurRow).toHaveTextContent("41,000");
+    expect(eurRow).not.toHaveTextContent("$");
+    expect(within(eurRow).getByText(VALUE_STATE_LABELS.unavailable)).toBeInTheDocument();
+    expect(within(eurRow).getByText(/€0/)).toBeInTheDocument();
+    expect(within(table).getByRole("row", { name: /ib-flex.*KWD/ })).toHaveTextContent("200.001");
+    expect(within(screen.getByLabelText("Margin evidence ib-flex U12345")).getAllByText("Currency unavailable").length).toBeGreaterThan(0);
+
+    const user = userEvent.setup();
+    const controls = screen.getByRole("region", { name: "Provider margin account summaries controls and results" });
+    await user.click(within(controls).getByLabelText("Provider margin account summaries more table actions"));
+    await user.click(within(controls).getByRole("button", { name: "Export CSV" }));
+    const csv = vi.mocked(downloadCsv).mock.calls.at(-1)?.[1];
+    expect(csv).toContain("ib-flex,USD,1,200000,32000,168000,0");
+    expect(csv).toContain("ib-flex,EUR,1,41000,,0,0");
   });
 
   it("ignores an aborted response when a newer refresh has completed", async () => {
