@@ -59,6 +59,54 @@ public sealed class MarginControlCenterReadServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task GetAsync_MultiCurrencyPrime_ShowsCompleteVisibleSubtotalsInTheirReportedCurrency()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var asOf = new DateTimeOffset(2026, 7, 17, 20, 0, 0, TimeSpan.Zero);
+        await WriteMarginAccountAsync("US1", "USD", asOf, 1500.37m, 250m, 0m);
+        await WriteMarginAccountAsync("US2", " usd ", asOf, 499.63m, null, 0m);
+        await WriteMarginAccountAsync("EU1", "EUR", asOf, 900m, 0m, -10.50m);
+        await WriteMarginAccountAsync("HIDDEN", "EUR", asOf, 700m, 15m, -40m);
+
+        var center = await CreateService().GetAsync(owner => owner.AccountId != "HIDDEN", timeout.Token);
+
+        center.ProviderCount.Should().Be(1);
+        center.AccountCount.Should().Be(3);
+        center.PrimeSummaries.Should().HaveCount(2);
+        var usd = center.PrimeSummaries.Single(row => row.Currency == "USD");
+        usd.AccountCount.Should().Be(2);
+        usd.TotalEquity.Should().Be(2000m);
+        usd.ProviderMaintenanceMargin.Should().BeNull("one visible USD account omitted its requirement");
+        usd.ProviderExcessLiquidity.Should().Be(0m);
+        usd.CriticalAccountCount.Should().Be(0);
+
+        var eur = center.PrimeSummaries.Single(row => row.Currency == "EUR");
+        eur.AccountCount.Should().Be(1);
+        eur.TotalEquity.Should().Be(900m);
+        eur.ProviderMaintenanceMargin.Should().Be(0m);
+        eur.ProviderExcessLiquidity.Should().Be(-10.50m);
+        eur.CriticalAccountCount.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task GetAsync_MissingReportingCurrency_CountsAccountAndSuppressesMonetarySubtotals()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var asOf = new DateTimeOffset(2026, 7, 17, 20, 0, 0, TimeSpan.Zero);
+        await WriteMarginAccountAsync("UNSCOPED", " ", asOf, 100m, 50m, 0m);
+
+        var center = await CreateService().GetAsync(ct: timeout.Token);
+
+        var summary = center.PrimeSummaries.Should().ContainSingle().Which;
+        summary.Currency.Should().BeNull();
+        summary.AccountCount.Should().Be(1);
+        summary.TotalEquity.Should().BeNull();
+        summary.ProviderMaintenanceMargin.Should().BeNull();
+        summary.ProviderExcessLiquidity.Should().BeNull();
+        center.Accounts.Should().ContainSingle().Which.Equity.Should().Be(100m);
+    }
+
+    [Fact]
     public async Task CertifyAsync_IntradaySnapshot_IsRejected()
     {
         var asOf = DateTimeOffset.UtcNow;
@@ -197,6 +245,20 @@ public sealed class MarginControlCenterReadServiceTests : IDisposable
         var options = new JsonSerializerOptions(JsonSerializerDefaults.Web) { WriteIndented = true };
         options.Converters.Add(new JsonStringEnumConverter());
         await File.WriteAllTextAsync(path, JsonSerializer.Serialize(artifact, options));
+    }
+
+    private Task WriteMarginAccountAsync(
+        string accountId, string currency, DateTimeOffset asOf, decimal equity, decimal? maintenance, decimal? excess)
+    {
+        var artifact = Artifact("ib-flex", accountId, asOf, 0m, 0m, []);
+        var snapshot = artifact.AccountSnapshots!.Single() with
+        {
+            Currency = currency,
+            Equity = equity,
+            MaintenanceMargin = maintenance,
+            ExcessLiquidity = excess
+        };
+        return WriteArtifactAsync(accountId, artifact with { AccountSnapshots = [snapshot] });
     }
 
     private static StatementCanonicalEvidenceArtifact Artifact(

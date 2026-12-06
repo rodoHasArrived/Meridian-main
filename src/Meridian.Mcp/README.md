@@ -6,7 +6,7 @@ module_id: SRC-MCP
 path: src/Meridian.Mcp
 status: active
 owner_lane: Docs and Automation
-last_reviewed: 2026-05-20
+last_reviewed: 2026-12-05
 ---
 
 # src/Meridian.Mcp
@@ -25,6 +25,9 @@ This layer should expose AI/tooling access without mixing MCP mechanics into UI 
 - `Tools/RepoEditTools.cs` - preview/apply wrappers for deterministic scoped repo edits.
 - `Tools/ToolProcessRunner.cs` and `Tools/ToolProcessExecution.cs` - bounded tool execution and
   operating-system process containment.
+- `Prompts/` - the `implement_provider`, `review_code`, and `write_tests` prompt builders.
+- `Services/ProviderTemplateCatalog.cs` - the one mapping from provider template type to scaffold
+  file, shared by the template tool, resource, and prompt.
 - Tool, resource, and prompt entrypoints for MCP clients.
 
 ## Accounting reads
@@ -46,6 +49,27 @@ first broken record. It uses the same session flow and never opens journal files
 ## Important workflows
 
 Use this module for MCP host behavior and AI-assisted tool/resource access.
+
+### Prompts
+
+Prompts quote repository files instead of restating them, so a prompt cannot drift from the guide
+or scaffold it describes.
+
+| Prompt | Arguments | Text it quotes |
+| --- | --- | --- |
+| `implement_provider` | `providerName`, `providerType` (`streaming`, `historical`, `symbol-search`), `description` | The class declaration and scaffold from `docs/examples/provider-template/` for that type, then `docs/ai/claude/CLAUDE.providers.md` |
+| `review_code` | `code`, `focus` (`all`, `mvvm`, `performance`, `errors`, `tests`, `provider`, `conventions`, `storage`, `financial`) | `all`: the whole of `.github/agents/code-review-agent.md` plus the financial and security overlay from `.claude/skills/meridian-code-review/SKILL.md`. One lens: that lens and the output format. `financial`: the overlay only |
+| `write_tests` | `componentType`, `className`, optional `sourceCode` | `docs/ai/claude/CLAUDE.testing.md`, after the test location and scaffold for the component type |
+
+An unknown `providerType`, `focus`, or `componentType`, or a name that is not a valid identifier,
+is refused with JSON-RPC "invalid params" and the accepted values; nothing falls back to a default.
+A missing scaffold, review guide, or lens heading is an error, not a shorter prompt. Pasted `code`
+and `sourceCode` are placed in a fence longer than any backtick run they contain and labelled as
+material to assess.
+
+`PromptTests` runs each prompt against this checkout: every decision record, type, method, path,
+focus, and test location a prompt names must exist. Renaming a `### Lens N: …` heading in the review
+guide, or the provider base classes in the scaffolds, fails that test until the prompt agrees.
 
 ### Ledger reads
 
@@ -172,6 +196,7 @@ See `DIA-ASSURANCE-LOOP` in `docs/source/data/diagram-index.yml`.
 dotnet run --project src/Meridian.Mcp/Meridian.Mcp.csproj -- --help
 dotnet build src/Meridian.Mcp/Meridian.Mcp.csproj
 dotnet test tests/Meridian.Tests/Meridian.Tests.csproj --filter "FullyQualifiedName~ToolProcessRunnerTests"
+dotnet test tests/Meridian.Tests/Meridian.Tests.csproj --filter "FullyQualifiedName~Meridian.Tests.Mcp.PromptTests"
 python -m unittest build.scripts.ai.tests.test_ai_edit_tool
 ```
 
