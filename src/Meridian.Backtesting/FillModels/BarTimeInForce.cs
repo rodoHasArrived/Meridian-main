@@ -3,10 +3,10 @@ using Meridian.Backtesting.Sdk;
 namespace Meridian.Backtesting.FillModels;
 
 /// <summary>
-/// Time-in-force rules shared by the bar-based fill models. A bar model sees an order once per
-/// bar, so "immediate" means the first bar on which the order is executable: an
+/// Time-in-force rules shared by the fill models. A model sees an order once per bar (or once
+/// per order-book snapshot), so "immediate" means the first one on which the order is executable: an
 /// <see cref="TimeInForce.ImmediateOrCancel"/> or <see cref="TimeInForce.FillOrKill"/> order
-/// takes what that bar offers and is then cancelled rather than left working on later bars.
+/// takes what that bar or snapshot offers and is then cancelled rather than left working on later ones.
 /// </summary>
 internal static class BarTimeInForce
 {
@@ -19,7 +19,7 @@ internal static class BarTimeInForce
         => order.AllowPartialFills && order.TimeInForce != TimeInForce.FillOrKill;
 
     /// <summary>
-    /// Result for an executable order that receives no fill on this bar: a resting order stays
+    /// Result for an executable order that receives no fill on this bar or snapshot: a resting order stays
     /// working, an immediate order is cancelled and removed.
     /// </summary>
     public static OrderFillResult NoFillThisBar(Order order, bool triggered)

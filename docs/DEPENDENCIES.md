@@ -128,7 +128,6 @@ compatibility/security pins when updating the central manifest.
 | ModelContextProtocol | MCP protocol support |
 | ModelContextProtocol.AspNetCore | ASP.NET Core MCP host support |
 | Sharpino | F# event-sourcing support |
-| Websocket.Client | High-performance WebSocket client |
 | FluentValidation | Validation for configuration/options |
 
 ### Optional integrations

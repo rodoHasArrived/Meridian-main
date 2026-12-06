@@ -491,7 +491,7 @@ public sealed class ReportPackDeliveryEvidenceContributor : IEvidenceContributor
                 .OrderBy(static artifact => artifact.Format)
                 .ThenBy(static artifact => artifact.ArtifactName, StringComparer.OrdinalIgnoreCase)
                 .Select(artifact => DeliveryArtifact(
-                    $"{artifactsId}:{SanitizeDeliveryPart(artifact.ArtifactName)}",
+                    $"{artifactsId}:{EvidenceContributionHelpers.SanitizeNodePart(artifact.ArtifactName)}",
                     $"delivery-artifact-{artifact.Format.ToString().ToLowerInvariant()}",
                     context.Subject,
                     path: string.IsNullOrWhiteSpace(artifact.DownloadRoute) ? artifact.RetainedPath : null,
@@ -956,13 +956,6 @@ public sealed class ReportPackDeliveryEvidenceContributor : IEvidenceContributor
             Retained: retained,
             CanonicalSubjectKind: subject.SubjectKind,
             CanonicalSubjectId: subject.SubjectId);
-
-    private static string SanitizeDeliveryPart(string value)
-        => string.IsNullOrWhiteSpace(value)
-            ? "artifact"
-            : string.Join("-", value.Trim().Split(
-                Path.GetInvalidFileNameChars().Concat([':', '/', '\\', '?', '&', '=']).Distinct().ToArray(),
-                StringSplitOptions.RemoveEmptyEntries));
 }
 
 /// <summary>
@@ -1650,7 +1643,7 @@ public sealed class PrivateCapitalFundEventEvidenceContributor : IEvidenceContri
             record.FundEvent.UpdatedAtUtc,
             artifacts: record.LedgerImpacts
                 .Select(impact => Artifact(
-                    $"{ledgerImpactId}:{SanitizeNodePart(impact.LedgerImpactId)}",
+                    $"{ledgerImpactId}:{EvidenceContributionHelpers.SanitizeNodePart(impact.LedgerImpactId)}",
                     "private-capital-ledger-impact-route",
                     route: record.ActivityRoute,
                     generatedAt: generatedAt))
@@ -1672,7 +1665,7 @@ public sealed class PrivateCapitalFundEventEvidenceContributor : IEvidenceContri
             record.FundEvent.UpdatedAtUtc,
             artifacts: record.ReportOutputs
                 .Select(output => Artifact(
-                    $"{reportOutputId}:{SanitizeNodePart(output.ReportOutputId)}",
+                    $"{reportOutputId}:{EvidenceContributionHelpers.SanitizeNodePart(output.ReportOutputId)}",
                     output.IsPublished ? "published-report-output-route" : "report-output-route",
                     route: string.IsNullOrWhiteSpace(output.ReportOutputRoute)
                         ? output.ReportRoute
@@ -1761,13 +1754,6 @@ public sealed class PrivateCapitalFundEventEvidenceContributor : IEvidenceContri
             ? parts[1]
             : null;
     }
-
-    private static string SanitizeNodePart(string value)
-        => string.IsNullOrWhiteSpace(value)
-            ? "artifact"
-            : string.Join("-", value.Trim().Split(
-                Path.GetInvalidFileNameChars().Concat([':', '/', '\\', '?', '&', '=']).Distinct().ToArray(),
-                StringSplitOptions.RemoveEmptyEntries));
 }
 
 /// <summary>
@@ -2060,7 +2046,7 @@ public sealed class PaymentIntentEvidenceContributor : IEvidenceContributor
             record.FundEvent.UpdatedAtUtc,
             artifacts: record.LedgerImpacts
                 .Select(impact => Artifact(
-                    $"{ledgerImpactId}:{SanitizeNodePart(impact.LedgerImpactId)}",
+                    $"{ledgerImpactId}:{EvidenceContributionHelpers.SanitizeNodePart(impact.LedgerImpactId)}",
                     "private-capital-ledger-impact-route",
                     route: record.ActivityRoute,
                     generatedAt: generatedAt))
@@ -2082,7 +2068,7 @@ public sealed class PaymentIntentEvidenceContributor : IEvidenceContributor
             record.FundEvent.UpdatedAtUtc,
             artifacts: record.ReportOutputs
                 .Select(output => Artifact(
-                    $"{reportOutputId}:{SanitizeNodePart(output.ReportOutputId)}",
+                    $"{reportOutputId}:{EvidenceContributionHelpers.SanitizeNodePart(output.ReportOutputId)}",
                     output.IsPublished ? "published-report-output-route" : "report-output-route",
                     route: string.IsNullOrWhiteSpace(output.ReportOutputRoute)
                         ? output.ReportRoute
@@ -2218,7 +2204,7 @@ public sealed class PaymentIntentEvidenceContributor : IEvidenceContributor
         DateTimeOffset generatedAt)
         => bankEvidence
             .Select((evidence, index) => BuildRouteOrPathArtifact(
-                    $"{nodeId}:{SanitizeNodePart(evidence.EvidenceId)}-{index + 1}",
+                    $"{nodeId}:{EvidenceContributionHelpers.SanitizeNodePart(evidence.EvidenceId)}-{index + 1}",
                     evidence.EvidenceKind,
                     evidence.EvidenceRoute,
                     evidence.RecordedAtUtc ?? generatedAt) with
@@ -2456,7 +2442,7 @@ public sealed class PaymentIntentEvidenceContributor : IEvidenceContributor
         => links
             .Where(static link => !string.IsNullOrWhiteSpace(link.EvidenceRoute))
             .Select((link, index) => BuildRouteOrPathArtifact(
-                $"{nodeId}:{SanitizeNodePart(link.LinkId)}-{index + 1}",
+                $"{nodeId}:{EvidenceContributionHelpers.SanitizeNodePart(link.LinkId)}-{index + 1}",
                 "payment-intent-reconciliation-route",
                 link.EvidenceRoute,
                 generatedAt))
@@ -2475,7 +2461,7 @@ public sealed class PaymentIntentEvidenceContributor : IEvidenceContributor
             {
                 index++;
                 artifacts.Add(BuildRouteOrPathArtifact(
-                    $"{nodeId}:{SanitizeNodePart(auditEvent.AuditEventId)}-{index}",
+                    $"{nodeId}:{EvidenceContributionHelpers.SanitizeNodePart(auditEvent.AuditEventId)}-{index}",
                     "payment-intent-audit-evidence-link",
                     link,
                     auditEvent.RecordedAtUtc));
@@ -2525,13 +2511,6 @@ public sealed class PaymentIntentEvidenceContributor : IEvidenceContributor
 
     private static EvidenceContribution Empty(string warning)
         => new([], [], [], [], [warning]);
-
-    private static string SanitizeNodePart(string value)
-        => string.IsNullOrWhiteSpace(value)
-            ? "artifact"
-            : string.Join("-", value.Trim().Split(
-                Path.GetInvalidFileNameChars().Concat([':', '/', '\\', '?', '&', '=']).Distinct().ToArray(),
-                StringSplitOptions.RemoveEmptyEntries));
 }
 
 /// <summary>
@@ -2620,7 +2599,7 @@ public sealed class EvidenceVaultEvidenceContributor : IEvidenceContributor
 
         foreach (var artifact in identity.Artifacts.OrderBy(static artifact => artifact.ArtifactId, StringComparer.OrdinalIgnoreCase))
         {
-            var artifactId = NodeId(context.Subject, $"artifact-{SanitizeNodePart(artifact.ArtifactId)}");
+            var artifactId = NodeId(context.Subject, $"artifact-{EvidenceContributionHelpers.SanitizeNodePart(artifact.ArtifactId)}");
             nodes.Add(Node(
                 context.Subject,
                 artifactId,
@@ -2648,17 +2627,22 @@ public sealed class EvidenceVaultEvidenceContributor : IEvidenceContributor
 
         return new EvidenceContribution(nodes, edges, [], required, []);
     }
-
-    private static string SanitizeNodePart(string value)
-        => string.IsNullOrWhiteSpace(value)
-            ? "artifact"
-            : string.Join("-", value.Trim().Split(
-                Path.GetInvalidFileNameChars().Concat([':', '/', '\\', '?', '&', '=']).Distinct().ToArray(),
-                StringSplitOptions.RemoveEmptyEntries));
 }
 
 internal static class EvidenceContributionHelpers
 {
+    private static readonly char[] NodePartSeparators =
+        Path.GetInvalidFileNameChars().Concat([':', '/', '\\', '?', '&', '=']).Distinct().ToArray();
+
+    /// <summary>
+    /// Makes an identifier safe to embed in an evidence node or artifact id: separator and
+    /// file-name characters collapse to single hyphens, and a blank value becomes "artifact".
+    /// </summary>
+    public static string SanitizeNodePart(string value)
+        => string.IsNullOrWhiteSpace(value)
+            ? "artifact"
+            : string.Join("-", value.Trim().Split(NodePartSeparators, StringSplitOptions.RemoveEmptyEntries));
+
     public static string NodeId(EvidenceSubjectDto subject, string suffix)
         => $"{subject.SubjectKind}:{subject.SubjectId}:{suffix}";
 

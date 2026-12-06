@@ -448,7 +448,14 @@ data from the provider.
 
 1. Read the rejection breakdown by error type before acting — a single malformed field and a broad
    schema drift look identical in the aggregate.
-2. `GET /api/quality/gaps` for gap analysis.
+2. In **Data → Storage assurance → Quality watch**, inspect a low-completeness symbol for its UTC
+   date. The score compares observed activity with expected activity. The gap inspector reads
+   `GET /api/quality/gap-analysis?symbol=...&date=yyyy-MM-dd` and shows intervals between events whose
+   duration reached the detector threshold. The date selects intervals by their UTC start.
+   Inspect the event type and provider before drawing a conclusion. Two streams may have overlapping
+   intervals. Estimated missed events depend on the expected event rate. An empty response means
+   the running host retained no matching interval. A restart or retention limit can remove older evidence. A failed read leaves coverage unresolved.
+   Inspecting or retrying the evidence read never schedules a backfill.
 3. `GET /api/quality/comparison/{symbol}` to compare across providers for an affected symbol and
    establish whether the fault is provider-specific. The symbol segment is required; the route
    does not exist without it.

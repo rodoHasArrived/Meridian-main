@@ -385,6 +385,12 @@ public sealed class AuditChainService : IAuditChainService
                 _log.Information("Audit chain verification successful. {EntriesChecked} entries checked", result.EntriesChecked);
             }
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // An interrupted verification is not a verdict. Returning IsValid = false here would
+            // be indistinguishable from tamper evidence for a chain that was never fully read.
+            throw;
+        }
         catch (Exception ex)
         {
             _log.Error(ex, "Error during audit chain verification");

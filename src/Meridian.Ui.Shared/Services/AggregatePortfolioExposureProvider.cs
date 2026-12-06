@@ -704,7 +704,7 @@ public sealed class AggregatePortfolioExposureProvider : IAccountScopedPortfolio
             account.MarginRegime,
             account.ShortingEnabled,
             EffectiveOptionsLevel(account.OptionsApprovedLevel, account.OptionsTradingLevel),
-            account.TradingBlocked || account.AccountBlocked,
+            account.TradingBlocked == true || account.AccountBlocked,
             account.Cash,
             account.SettledCash);
     }

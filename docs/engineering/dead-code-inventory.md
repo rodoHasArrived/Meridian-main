@@ -2,7 +2,7 @@
 
 **Status:** active
 **Owner:** core-team
-**Reviewed:** 2026-06-20
+**Reviewed:** 2026-12-06
 
 This inventory records conservative dead-code cleanup evidence for Meridian. It replaces the old
 status snapshot route at `docs/status/dead-code-inventory.md` (historical copy retained at
@@ -32,6 +32,21 @@ rg -n "^\s*//\s*(public|private|protected|internal|var |if \(|foreach \(|for \(|
 | `src/Meridian.Backtesting/MeridianNativeBacktestStudioEngine.cs` | `resultTask.Result` is present after `IsCompletedSuccessfully`. | No cleanup in this pass. The value read is guarded and needs behavioral review before changing async flow. |
 | `src/Meridian.Infrastructure/Adapters/Robinhood/RobinhoodBrokerageGateway.cs` | Audit-style `.Result` search also matches response `.Results` properties. | No cleanup. These are collection properties, not sync-over-async calls. |
 | Comment-like code scan | Matches are explanatory comments in `WorkstationEndpoints.cs`, `SchemaServiceBase.cs`, and `ParquetStorageSink.cs`. | No cleanup. They are not commented-out code tombstones. |
+
+### 2026-12-06 pass: build tooling, scripts and one package
+
+Each removal had zero references by file name, stem, and declared symbol across the repository
+(retained evidence under `docs/testing/evidence/` excluded), and no use on any open pull request
+branch. See the [2026-12-06 review](repository-quality-review-2026-12-06.md).
+
+| Area | Finding | Cleanup decision |
+| --- | --- | --- |
+| `build/python/adapters/`, `build/python/analytics/`, `build/python/knowledge/`, `build/python/core/events.py`, `build/python/diagnostics/{env_diff,error_matcher,validate_data}.py` | Modules nothing imported. `buildctl.py` implements `env-diff`, `validate-data`, `metrics` and `history` itself. | Removed. |
+| `build/scripts/run/{start,stop}-collector.{sh,ps1}` | Referenced nowhere, and resolved `src/Meridian` relative to their own directory, so they could not start the host. | Removed. Use `dotnet run --project src/Meridian/Meridian.csproj`. |
+| `build/scripts/hooks/commit-msg`, `build/scripts/docs/test-scripts.py`, `scripts/ai/common.sh` | Never installed (`core.hooksPath` is `.githooks`), never run, never sourced. | Removed. |
+| `Websocket.Client` | No type from the package is used; streaming adapters use `System.Net.WebSockets`. | Package reference and central version removed. |
+| `src/Meridian.Ui.Services/Services/ErrorMessages.cs`, unused WPF workstation base view models, controls and converters | No references found, but they are public symbols or need a Windows build to prove. | Retain until a Windows-validated change removes them. |
+| `Microsoft.Extensions.ObjectPool` in `Meridian.Infrastructure` | No use in code; its central version is asserted by `tests/scripts/test_central_package_versions.py`. | Retain until the pin's intent is confirmed. |
 
 No `#if false`, `#if LEGACY_*`, `#if DEPRECATED_*`, `TODO remove`, `FIXME remove`,
 `HACK remove`, or `NotImplementedException` candidates were found under `src/**` in this pass.

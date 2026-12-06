@@ -186,6 +186,12 @@ public sealed record StrategyBuilderAttribution(
     decimal Commissions,
     decimal BaselineCommissions);
 
+/// <summary>How many of one instrument's bars a run read from one source.</summary>
+/// <param name="Symbol">The instrument's symbol.</param>
+/// <param name="Source">The provider or import the bars were stored from, as recorded on them.</param>
+/// <param name="Bars">Bars the run replayed from that source.</param>
+public sealed record StrategyBuilderDataSource(string Symbol, string Source, long Bars);
+
 /// <summary>Result of a backtest request.</summary>
 /// <param name="Validation">Findings about the definition. When it is not runnable nothing else is populated.</param>
 /// <param name="Summary">Headline results; null when the run did not happen.</param>
@@ -200,6 +206,7 @@ public sealed record StrategyBuilderAttribution(
 /// <param name="Trades">Every trade the rules opened, in entry order.</param>
 /// <param name="TradeStatistics">Summary of the closed trades.</param>
 /// <param name="DataQuality">How complete each instrument's history was and whether its prices look as traded.</param>
+/// <param name="DataSources">Which source each instrument's bars came from, ordered by symbol then source; null when the engine recorded none.</param>
 public sealed record StrategyBuilderBacktestResponse(
     StrategyBuilderValidation Validation,
     StrategyBuilderBacktestSummary? Summary = null,
@@ -217,7 +224,8 @@ public sealed record StrategyBuilderBacktestResponse(
     IReadOnlyList<StrategyBuilderRuleSignals>? SignalBreakdown = null,
     StrategyBuilderDailySeries? Daily = null,
     ComposedTradeSignificance? TradeSignificance = null,
-    IReadOnlyList<StrategyBuilderRegimeResult>? Regimes = null);
+    IReadOnlyList<StrategyBuilderRegimeResult>? Regimes = null,
+    IReadOnlyList<StrategyBuilderDataSource>? DataSources = null);
 
 /// <summary>Closed trades entered under one condition.</summary>
 /// <param name="Label">The condition, in words.</param>
