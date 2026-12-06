@@ -20,7 +20,7 @@ It replaces hand-built planning and historical engineering prose with active ope
 - **CI-produced files and reviewed snapshots:** [Generated output delivery](generated-output-delivery.md)
 - **Detailed implementation and tooling guides:** [Development](../development/README.md)
 - **Writing or moving docs:** [Documentation Contribution Guide](../development/documentation-contribution-guide.md)
-- **Repository maintainability review:** [2026-12-05 evidence, selected tooling fixes and remaining opportunities](repository-quality-review-2026-12-05.md) *(dated review; roadmap registries remain authoritative)*
+- **Repository maintainability reviews:** [2026-12-06 cancellation fixes, dead tooling removal and open decisions](repository-quality-review-2026-12-06.md) and [2026-12-05 evidence, selected tooling fixes and remaining opportunities](repository-quality-review-2026-12-05.md) *(dated reviews; roadmap registries remain authoritative)*
 - **Dead-code cleanup inventory:** [Dead-Code Inventory](dead-code-inventory.md)
 - **Production readiness and test debt:** [Production Readiness Audit 2026-07-27](production-readiness-audit-2026-07-27.md)
 - **Security Master architecture review:** [Archived review and October dispositions](https://github.com/rodoHasArrived/Meridian-main/blob/9c0c9de471fb1adbff73321c7d1ccfa871eb669a/archive/docs/architecture/security-master-extensibility-review.md#consolidated-october-review-and-dispositions--2026-10-28), with the [remediation working plan](plans/security-master-review-remediation-plan.md). The [2026-08-13 audit](security-master-architecture-audit-2026-08-13.md) remains historical evidence.
@@ -475,8 +475,9 @@ pwsh ./scripts/dev/run-desktop.ps1 -LaunchMode Development
 For browser development, `npm run dev` coordinates the seeded host, backend watch mode, and
 Vite; `npm run dev:fixtures` selects fixture-only API responses. See the
 [browser development launcher](web-development.md) for prerequisites, port/data options,
-readiness, process ownership, and hot-reload/restart/shutdown acceptance checks. To serve the
-tracked browser bundle directly with a configured host, use
+readiness, process ownership, and hot-reload/restart/shutdown acceptance checks. The browser
+bundle is a build output, not a tracked file: after `npm --prefix src/Meridian.Ui/dashboard run build`,
+serve it directly with a configured host using
 `dotnet run --project src/Meridian/Meridian.csproj -- --mode workstation --http-port 8080`.
 
 Use `pwsh ./scripts/dev/run-desktop.ps1 -LaunchMode Production -BuildOnly` for a Release
