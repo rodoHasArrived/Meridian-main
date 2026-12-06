@@ -37,10 +37,19 @@ Read routes, all account-scoped and bound to one captured current environment:
 | `GET /api/execution/journal/orders?accountId=...` | Orders; optional symbol, strategy/run, tag, status, from, to and take (1–500) |
 | `GET /api/execution/journal/orders/{orderId}?accountId=...` | Retained events for the latest attempt under an exact root ID, or for the attempt selected by `attemptId` |
 | `GET /api/execution/journal/summary?accountId=...&from=...&to=...` | Operational aggregates for a half-open UTC date window |
+| `GET /api/execution/journal/execution-quality?accountId=...&from=...&to=...` | Each order's fills against its dispatch quote, with totals by strategy and symbol |
 
 FIFO uses the canonical ledger lot-consumption and basis-relief helpers, without posting accounting entries. Acquisition and disposal costs are allocated to opening strategy/run/tag lots. Reporting replays older lots before calculating a selected time window. Gross P&L, net P&L, commissions, fees and signed executable-reference slippage are separate nullable operands. Unknown cost is never zero. Unpriced execution, missing initial basis, unsupported economics, external/unassociated history, corporate actions, position transfers and trade corrections prevent complete attribution. Those cases require authoritative basis/reconciliation work; this journal does not rebuild tax basis. The UI labels coverage and leaves unavailable values explicit.
 
-The Orders screen includes filters, an inspector for retained events and notification deep links. Account/date totals are labeled separately from order-list symbol/strategy/tag/status filters.
+### Execution quality
+
+`ExecutionJournal.ExecutionQualityAsync` measures each retained order against the quote the OMS retained when it dispatched the order (`OrderMarketReference`). The shortfall is the sum over the order's fills of (fill price − quote) × quantity, signed so that a positive figure is a cost: a buy filled above the quote or a sell below it. Basis points divide that by the filled quantity valued at the quote. Commissions and fees are reported beside it and are not added in. The report also gives the quote's age at dispatch and the time from dispatch to the first and last fill.
+
+An order is measured only when every retained fill is priced, the fills account for the whole filled quantity, a quote was retained no more than 30 seconds before dispatch (the bound order admission uses), and the dispatch was recorded as a US-dollar US equity. Otherwise its row carries the reason (`unfilled`, `no-reference`, `stale-reference`, `fills-incomplete`, `unsupported-instrument`) and null figures. Totals by strategy, by symbol and overall add up measured orders only and state `measuredOrders` of `filledOrders`, so a partly covered total is never read as complete. This differs from the summary's `slippage`, which stays all-or-nothing for the account and window.
+
+The quote is the one observed at dispatch. The interval between a strategy's decision and dispatch is not priced, and neither is quantity left unfilled; `unfilledQuantity` is reported so it is not overlooked. The window selects orders by dispatch time and measures all of an order's fills, so an order belongs to one window; the summary's window selects fills by fill time, so the two need not agree for the same dates. Quantity that filled without a price is recovered only by a later cumulative-average report; a later increment price is not applied to it, and the order (and the summary's economics) is then incomplete. The report reads retained evidence, posts nothing and is not an input to any risk control or promotion check.
+
+The Orders screen includes filters, an inspector for retained events and notification deep links. Under the journal, an Execution quality panel shows the totals, a table by strategy and a row per order for the same account. Account/date totals are labeled separately from order-list symbol/strategy/tag/status filters.
 
 ## Alerts and external delivery
 

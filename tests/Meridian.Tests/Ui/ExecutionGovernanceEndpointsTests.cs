@@ -53,6 +53,7 @@ public sealed class ExecutionGovernanceEndpointsTests
     [Theory]
     [InlineData("/api/execution/journal/orders")]
     [InlineData("/api/execution/journal/summary")]
+    [InlineData("/api/execution/journal/execution-quality")]
     [InlineData("/api/execution/notifications")]
     public async Task WorkflowReads_RejectUnauthorizedAccountsBeforeResolvingJournal(string path)
     {
