@@ -78,7 +78,6 @@ The capability matrix covers 22 direct adapter folders across six shared contrac
 | `src/Meridian.ProviderSdk/CredentialValidator.cs` | Credential validation |
 | `src/Meridian.ProviderSdk/HistoricalDataCapabilities.cs` | Historical capability flags |
 | `src/Meridian.ProviderSdk/ImplementsAdrAttribute.cs` | ADR implementation tracking |
-| `src/Meridian.ProviderSdk/ProviderHttpUtilities.cs` | HTTP utility methods |
 
 ### Infrastructure Base Classes
 | File | Purpose |

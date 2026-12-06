@@ -338,6 +338,16 @@ public sealed class StatementImportCommandsTests
 
             result.Success.Should().BeTrue("a BAI2 bank file must validate from the CLI, not be rejected as invalid CSV");
             writer.ToString().Should().Contain("valid=True");
+
+            writer.GetStringBuilder().Clear();
+            var otherAccount = await command.ExecuteAsync(
+                [
+                    "--statement-validate", "--statement-broker", "custodian",
+                    "--statement-source-path", statementPath, "--statement-external-account-id", "ANOTHER-ACCOUNT"
+                ]);
+            otherAccount.Error.Should().Be(ErrorCode.ValidationFailed);
+            writer.ToString().Should().Contain("ACCOUNT_SCOPE_MISMATCH");
+            (await provider.GetRequiredService<ICanonicalStatementStore>().ListImportsAsync()).Should().BeEmpty();
         }
         finally
         {
@@ -382,8 +392,119 @@ public sealed class StatementImportCommandsTests
         }
     }
 
+    [Fact]
+    public async Task CamtValidationListsSourceBoundChoicesAndValidatesOnlySelectedStatement()
+    {
+        var root = Directory.CreateTempSubdirectory("meridian-camt-cli-");
+        var originalOut = Console.Out;
+        try
+        {
+            var path = Path.Combine(root.FullName, "bank.053");
+            await File.WriteAllTextAsync(path, """
+                <Document xmlns="urn:iso:std:iso:20022:tech:xsd:camt.053.001.02"><BkToCstmrStmt>
+                  <Stmt><Id>May</Id><Acct><Id><Othr><Id>bank-a</Id></Othr></Id><Ccy>USD</Ccy></Acct>
+                    <Bal><Tp><CdOrPrtry><Cd>CLBD</Cd></CdOrPrtry></Tp><Amt Ccy="USD">125.00</Amt><CdtDbtInd>CRDT</CdtDbtInd><Dt><Dt>2026-05-31</Dt></Dt></Bal></Stmt>
+                  <Stmt><Id>June</Id><Acct><Id><Othr><Id>bank-a</Id></Othr></Id><Ccy>USD</Ccy></Acct>
+                    <Bal><Tp><CdOrPrtry><Cd>CLBD</Cd></CdOrPrtry></Tp><Amt Ccy="USD">222.00</Amt><CdtDbtInd>CRDT</CdtDbtInd><Dt><Dt>2026-06-30</Dt></Dt></Bal></Stmt>
+                </BkToCstmrStmt></Document>
+                """);
+            var services = new ServiceCollection();
+            services.AddStatementReconciliationServices(root.FullName);
+            using var provider = services.BuildServiceProvider();
+            var command = new StatementImportCommands(provider.GetRequiredService<IStatementImportCommitService>(), Logger.None);
+            using var writer = new StringWriter();
+            Console.SetOut(writer);
+            string[] args = ["--statement-validate", "--statement-broker", "custodian",
+                "--statement-source-path", path, "--statement-external-account-id", "bank-a"];
+            (await command.ExecuteAsync(args)).Success.Should().BeFalse();
+            const string prefix = "statement-choice=";
+            var choices = writer.ToString().Split(Environment.NewLine)
+                .Where(line => line.StartsWith(prefix, StringComparison.Ordinal))
+                .Select(line => System.Text.Json.JsonSerializer.Deserialize<StatementChoiceDto>(line[prefix.Length..])!)
+                .ToArray();
+            choices.Select(choice => choice.StatementId).Should().Equal("May", "June");
+            writer.GetStringBuilder().Clear();
+            (await command.ExecuteAsync([.. args, "--statement-selector", choices[1].Selector])).Success.Should().BeTrue();
+            writer.ToString().Should().Contain("valid=True; rows=1");
+        }
+        finally
+        {
+            Console.SetOut(originalOut);
+            root.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task SelectedStatementRequiresExplicitPeriodAndPassesExactSelector()
+    {
+        var path = Path.GetTempFileName();
+        try
+        {
+            var service = new StubStatementImportCommitService();
+            var command = new StatementImportCommands(service, Logger.None);
+            string[] args = ["--statement-import", "--statement-selector", "source-bound-token",
+                "--statement-fund-account-id", "fund-a", "--statement-external-account-id", "bank-a",
+                "--statement-source-path", path];
+            command.CanHandle(args).Should().BeTrue();
+            (await command.ExecuteAsync(args)).Success.Should().BeFalse();
+            service.Requests.Should().BeEmpty();
+            var result = await command.ExecuteAsync([.. args,
+                "--statement-period-start", "2026-05-01", "--statement-period-end", "2026-05-31"]);
+            result.Success.Should().BeTrue();
+            var request = service.Requests.Should().ContainSingle().Subject;
+            request.Document.StatementSelector.Should().Be("source-bound-token");
+            request.PeriodStart.Should().Be(new DateOnly(2026, 5, 1));
+            request.PeriodEnd.Should().Be(new DateOnly(2026, 5, 31));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData("2026-05-01", true)]
+    [InlineData("2026-04-30", false)]
+    [InlineData("invalid", false)]
+    public async Task SelectedStatementUsesDeclaredDatesAndChecksExplicitBoundary(string? start, bool valid)
+    {
+        var path = Path.GetTempFileName();
+        try
+        {
+            var service = new StubStatementImportCommitService
+            {
+                SourceStart = new DateOnly(2026, 5, 1),
+                SourceEnd = new DateOnly(2026, 5, 31)
+            };
+            var command = new StatementImportCommands(service, Logger.None);
+            string[] args = ["--statement-import", "--statement-selector", "source-bound-token",
+                "--statement-fund-account-id", "fund-a", "--statement-external-account-id", "bank-a",
+                "--statement-source-path", path];
+            if (start is not null)
+                args = [.. args, "--statement-period-start", start];
+            (await command.ExecuteAsync(args)).Success.Should().Be(valid);
+            if (valid)
+            {
+                var request = service.Requests.Should().ContainSingle().Subject;
+                request.PeriodStart.Should().Be(new DateOnly(2026, 5, 1));
+                request.PeriodEnd.Should().Be(new DateOnly(2026, 5, 31));
+            }
+            else
+            {
+                service.Requests.Should().BeEmpty();
+            }
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
     private sealed class StubStatementImportCommitService : IStatementImportCommitService
     {
+        public DateOnly? SourceStart { get; init; }
+        public DateOnly? SourceEnd { get; init; }
         public List<StatementImportCommitRequest> Requests { get; } = [];
         public List<StatementSourceDocument> ValidatedDocuments { get; } = [];
 
@@ -409,7 +530,11 @@ public sealed class StatementImportCommandsTests
             CancellationToken ct = default)
         {
             ValidatedDocuments.Add(document);
-            return Task.FromResult(new StatementImportValidationResult(true, 1, []));
+            return Task.FromResult(new StatementImportValidationResult(true, 1, [])
+            {
+                SelectedStatement = document.StatementSelector is { } selector
+                    ? new StatementChoiceDto(selector, null, SourceStart, SourceEnd, null) : null
+            });
         }
     }
 }

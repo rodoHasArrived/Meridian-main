@@ -5,10 +5,14 @@ using GatewayExecutionMode = Meridian.Execution.Models.ExecutionMode;
 namespace Meridian.Execution.Interfaces;
 
 /// <summary>
-/// Broker-agnostic abstraction for submitting, cancelling, and monitoring orders.
-/// Implementations include <c>PaperTradingGateway</c> (simulated) and future live
-/// broker adapters (Interactive Brokers, Alpaca). Enforced by ADR-015.
+/// Read-only, broker-agnostic view of the execution gateway the OMS routes through: its name,
+/// mode, capabilities, order pre-flight validation and order-status updates.
 /// </summary>
+/// <remarks>
+/// This contract deliberately has no submit, cancel or modify member. Orders are placed and
+/// cancelled only through <see cref="IOrderManager"/>, which runs the pre-trade gate stack and owns
+/// the authoritative order state, so resolving <see cref="IOrderGateway"/> cannot bypass it.
+/// </remarks>
 public interface IOrderGateway : IAsyncDisposable
 {
     /// <summary>Human-readable name of the broker or simulator (e.g., "Paper", "Alpaca").</summary>
@@ -28,18 +32,6 @@ public interface IOrderGateway : IAsyncDisposable
     /// implementation rules published through <see cref="OrderGatewayCapabilities"/>.
     /// </summary>
     Task<OrderValidationResult> ValidateOrderAsync(OrderRequest request, CancellationToken ct = default);
-
-    /// <summary>
-    /// Submits an order to the gateway. Returns an acknowledgement immediately; fills
-    /// arrive asynchronously via <see cref="StreamOrderUpdatesAsync"/>.
-    /// </summary>
-    Task<OrderAcknowledgement> SubmitAsync(OrderRequest request, CancellationToken ct = default);
-
-    /// <summary>
-    /// Requests cancellation of a working order. Returns <c>true</c> if the cancellation
-    /// was accepted, <c>false</c> if the order was already terminal.
-    /// </summary>
-    Task<bool> CancelAsync(string orderId, CancellationToken ct = default);
 
     /// <summary>
     /// Streams all order lifecycle events (fills, partial fills, cancellations, rejections)

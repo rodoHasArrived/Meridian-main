@@ -80,6 +80,26 @@ public sealed class OrderManagementSystemTests : IDisposable
         completed.Should().BeEmpty("an accepted (open) limit order must not appear in the completed feed");
     }
 
+    [Fact]
+    public async Task PlaceOrderAsync_RetainsThePositionIntentFromMetadata()
+    {
+        // An amendment is rechecked from order state, so the routed intent must survive there.
+        var request = new OrderRequest
+        {
+            Symbol = "AAPL",
+            Side = OrderSide.Buy,
+            Type = OrderType.Limit,
+            Quantity = 10,
+            LimitPrice = 150m,
+            Metadata = new Dictionary<string, string> { ["position_intent"] = "buy_to_close" }
+        };
+
+        await _oms.PlaceOrderAsync(request);
+
+        _oms.GetOpenOrders().Should().ContainSingle(o => o.Symbol == "AAPL")
+            .Which.PositionIntent.Should().Be(PositionIntent.BuyToClose);
+    }
+
     // ---- GetCompletedOrders — filled orders are included ----
 
     [Fact]

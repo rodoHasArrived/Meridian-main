@@ -122,10 +122,7 @@ const brokerageConnection: BrokerageConnectionStatus = {
 const brokeragePortfolio: BrokerageHouseholdPortfolio = {
   providerId: "alpaca",
   asOf: "2026-05-07T12:00:00Z",
-  totalCash: 150000,
-  totalEquity: 375000,
-  totalBuyingPower: 150000,
-  currency: "USD",
+  currencyTotals: [{ currency: "USD", cash: 150000, equity: 375000, accountCount: 2 }],
   warnings: [],
   accounts: [
     {

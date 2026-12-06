@@ -168,7 +168,12 @@ and typed (`StrategyBuilderJsonContext`), so the desktop work is presentation on
 
 - The WPF app (`src/Meridian.Wpf/`) already projects the seven canonical workspaces — Trading,
   Portfolio, Accounting, Reporting, Strategy, Data, Settings — through a workspace shell, command
-  palette (~55 nav + 8 action commands), 50+ pages, and MVVM view models backed by shared services.
+  palette (~55 nav + 7 action commands), 50+ pages, and MVVM view models backed by shared services.
+- The desktop is light-only: `Styles/ThemeTokens.xaml` holds one palette, so the theme selector,
+  its hotkey, and its palette action were removed (2026-12-01). `ThemeService` still tracks the
+  value so operator-preference sync round-trips the browser's appearance setting.
+- Removed 2026-12-01 as unreachable or superseded: `CarryTradeBacktestPage`, `ScatterAnalysisPage`,
+  and the legacy `CommandPaletteWindow` (Ctrl+K opens the main page's palette everywhere).
 - Reactivation therefore does **not** rebuild the shell. It closes the parity gap that opened while
   the desktop lane was deferred (v0.24), i.e. browser-first screens that never received a WPF
   equivalent.

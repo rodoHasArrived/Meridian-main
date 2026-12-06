@@ -216,7 +216,8 @@ public sealed class StrategyRunEvidenceContributor : IEvidenceContributor
             detailId,
             "continuity",
             "run-continuity",
-            packet.Continuity?.ContinuityStatus.Warnings.Count > 0 ? EvidenceStatusDto.ReviewRequired : EvidenceStatusDto.Ready,
+            packet.Continuity is null ? EvidenceStatusDto.Missing :
+                packet.Continuity.ContinuityStatus.Warnings.Count > 0 ? EvidenceStatusDto.ReviewRequired : EvidenceStatusDto.Ready,
             packet.Continuity is null
                 ? "Continuity detail is not available."
                 : packet.Continuity.ContinuityStatus.Warnings.Count == 0
@@ -226,6 +227,7 @@ public sealed class StrategyRunEvidenceContributor : IEvidenceContributor
             packet.GeneratedAt,
             workItemIds: packet.WorkItems.Select(static item => item.WorkItemId).ToArray());
 
+        var fillEvidence = packet.EvidenceSources.FirstOrDefault(static source => source.Source == "fills");
         AddLinkedNode(
             nodes,
             edges,
@@ -234,8 +236,14 @@ public sealed class StrategyRunEvidenceContributor : IEvidenceContributor
             detailId,
             "fills",
             "run-fills",
-            packet.Fills is null ? EvidenceStatusDto.Missing : EvidenceStatusDto.Ready,
-            packet.Fills is null ? "Fill summary is not available." : "Fill summary evidence is available.",
+            fillEvidence?.State is StrategyRunEvidenceSourceDto.Observed or StrategyRunEvidenceSourceDto.ObservedEmpty
+                ? EvidenceStatusDto.Ready : EvidenceStatusDto.Missing,
+            fillEvidence?.State switch
+            {
+                StrategyRunEvidenceSourceDto.Observed => "Retained fill rows are available.",
+                StrategyRunEvidenceSourceDto.ObservedEmpty => "The run recorded zero fills.",
+                _ => "Complete fill detail is unavailable."
+            },
             "StrategyRunReadService",
             packet.GeneratedAt);
 

@@ -80,6 +80,11 @@ export interface StrategyHalt {
 export interface StrategyDataPolicy {
   maxStaleDays: number;
   resetWindowsOnGap: boolean;
+  /**
+   * When true, an instrument's price fields and dividend yield are missing on a day it prints no
+   * bar, so a series combining instruments only has a value on days every one of them traded.
+   */
+  requireFreshPrices: boolean;
 }
 
 export interface StrategyDefinition {
@@ -257,6 +262,8 @@ export interface StrategyBuilderBacktestRequest {
    * events in the request takes its imported dividend history.
    */
   useStoredDividends?: boolean;
+  /** Ask for `daily` in the response: every series value and close for every trading day, for charting. */
+  includeDailySeries?: boolean;
 }
 
 export interface StrategyBuilderBacktestSummary {
@@ -434,6 +441,33 @@ export interface StrategyBuilderJournalDay {
   events: StrategyBuilderJournalEvent[];
 }
 
+/** Entry signals of one rule turned away for one reason. */
+export interface StrategyBuilderBlockedSignals {
+  /** The filter's reason, or a limit the engine applied (`max_open_trades`, `orders_working`, ...). */
+  reason: string;
+  /** Days it turned a signal away. */
+  count: number;
+}
+
+/** What happened to one rule's entry signals over the run. */
+export interface StrategyBuilderRuleSignals {
+  rule: string;
+  /** Signals that opened a trade. */
+  entered: number;
+  /** Most frequent first. */
+  blocked: StrategyBuilderBlockedSignals[];
+}
+
+/** Every trading day of the run in columns: one value per day in each list. */
+export interface StrategyBuilderDailySeries {
+  /** yyyy-MM-dd */
+  dates: string[];
+  /** Each derived series' value per day, by series name; null where it could not be computed. */
+  series: Record<string, Array<number | null>>;
+  /** Each instrument's close per day, by alias; null on a day it printed no bar. */
+  closes: Record<string, Array<number | null>>;
+}
+
 /** Returned with 200 when the run happened and with 400, in the same shape, when it did not. */
 export interface StrategyBuilderBacktestResponse {
   validation: StrategyBuilderValidation;
@@ -452,6 +486,10 @@ export interface StrategyBuilderBacktestResponse {
   trades?: StrategyBuilderTrade[] | null;
   tradeStatistics?: StrategyBuilderTradeStatistics | null;
   dataQuality?: StrategyBuilderDataQualityReport | null;
+  /** One entry per rule, in definition order; absent from a service that predates it. */
+  signalBreakdown?: StrategyBuilderRuleSignals[] | null;
+  /** Present only when the request set `includeDailySeries`. */
+  daily?: StrategyBuilderDailySeries | null;
 }
 
 // --- Research studies (`/sweep`, `/walk-forward`, `/cost-sensitivity`) ---

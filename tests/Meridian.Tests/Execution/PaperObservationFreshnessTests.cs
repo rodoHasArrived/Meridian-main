@@ -6,7 +6,6 @@ using Meridian.Execution.PaperMatching;
 using Meridian.Execution.Sdk;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
-using AdapterGateway = Meridian.Execution.Adapters.PaperTradingGateway;
 using ExecutionGateway = Meridian.Execution.PaperTradingGateway;
 using OrderSide = Meridian.Execution.Sdk.OrderSide;
 
@@ -183,37 +182,4 @@ public sealed class PaperObservationFreshnessTests
             "a limit that only looks marketable against a stale print must wait for current data");
     }
 
-    [Fact]
-    public async Task AdapterGateway_MarketOrder_StaleFeed_Rejects()
-    {
-        var cache = new LiveMarketDataCache();
-        cache.RecordQuote("AAPL", QuoteAt(DateTimeOffset.UtcNow.AddMinutes(-10), 99m, 100m, "AAPL"));
-        await using var gateway = new AdapterGateway(
-            NullLogger<AdapterGateway>.Instance,
-            options: new PaperTradingGatewayOptions
-            {
-                MaxObservationAgeSeconds = 60,
-                AllowScaffoldMarketFills = true
-            },
-            liveFeed: cache);
-
-        await gateway.SubmitAsync(new OrderRequest
-        {
-            Symbol = "AAPL",
-            Side = OrderSide.Buy,
-            Type = OrderType.Market,
-            Quantity = 10m
-        });
-
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        await foreach (var update in gateway.StreamOrderUpdatesAsync(cts.Token))
-        {
-            update.Status.Should().Be(Meridian.Execution.Models.OrderStatus.Rejected);
-            update.AverageFillPrice.Should().BeNull();
-            update.RejectReason.Should().Contain("AAPL").And.Contain("MaxObservationAgeSeconds");
-            return;
-        }
-
-        Assert.Fail("No order update was received from the paper gateway.");
-    }
 }

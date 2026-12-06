@@ -4,6 +4,7 @@ import { RunComparisonOverlayCharts, RunCompareTray } from "@/screens/strategy-s
 import { Histogram } from "@/components/charts";
 import { CompareToggle } from "@/components/charts/SelectionCompare";
 import { Sparkline } from "@/components/charts/Sparkline";
+import { RunReviewSourceList, useRunReviewNavigation } from "./strategy-screen.review-sources";
 import { StrategyRunParityPanel } from "./strategy-screen.parity";
 import { StrategyVersionDiffPanel } from "./strategy-screen.version-diff";
 import { StrategyReplayProvenance } from "./strategy-screen.replay-provenance";
@@ -69,7 +70,7 @@ import {
   Sigma,
   Sparkles
 } from "lucide-react";
-import { useEffect, useMemo, useRef } from "react";
+import { useMemo, useRef } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { StrategyOverviewHub } from "./strategy-overview-hub";
 import { toSeverity } from "@/design-system/status-styles";
@@ -280,24 +281,8 @@ function StrategyScreenContent({ data, fundAccountId }: StrategyScreenProps) {
   const routeCopy = strategyRouteViewCopy[routeView];
   const showLab = routeView === "lab";
   const showRuns = routeView === "promotions";
-  const requestedRunId = new URLSearchParams(search).get("runId")?.trim() ?? "";
   const plotToolTabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
-  const openedDeepLinkRunId = useRef<string | null>(null);
-
-  useEffect(() => {
-    if (!showRuns || !requestedRunId) {
-      openedDeepLinkRunId.current = null;
-      return;
-    }
-
-    if (openedDeepLinkRunId.current === requestedRunId ||
-        !vm.runs.some((run) => run.id === requestedRunId)) {
-      return;
-    }
-
-    openedDeepLinkRunId.current = requestedRunId;
-    vm.openRunDetailById(requestedRunId);
-  }, [requestedRunId, showRuns, vm.openRunDetailById, vm.runs]);
+  useRunReviewNavigation(search, showRuns, vm.runs, vm.openRunDetailById);
   const selectedRunStrategyName = vm.runs.find((run) => run.id === vm.selectedRunDetail?.runId)?.strategyName ?? null;
 
   const runColumns = useMemo<TableWorkbenchColumn<StrategyRunTableRow>[]>(() => [
@@ -975,7 +960,7 @@ function StrategyScreenContent({ data, fundAccountId }: StrategyScreenProps) {
             )}
             <section aria-label="Run diff artifact completeness" className="rounded-lg border border-border/70 bg-secondary/20 px-3 py-3">
               <div className="eyebrow-label eyebrow-label--sentence">Version, engine, and artifact context</div>
-              <p className="mt-2 text-sm leading-6 text-muted-foreground">{vm.diffPanel.metadataSummary}</p>
+              <p className="mt-2 break-words text-sm leading-6 text-muted-foreground">{vm.diffPanel.metadataSummary}</p>
               <p className="mt-2 text-sm leading-6 text-muted-foreground">{vm.diffPanel.artifactCompletenessSummary}</p>
               {vm.diffPanel.compatibilityWarnings.length > 0 ? (
                 <ul className="mt-2 list-disc space-y-1 pl-5 text-xs leading-5 text-warning" aria-label="Run diff compatibility warnings">
@@ -1012,33 +997,38 @@ function StrategyScreenContent({ data, fundAccountId }: StrategyScreenProps) {
               <section aria-label={vm.diffPanel.positionSectionLabel} className="rounded-lg border border-border/70 bg-secondary/20 p-4">
                 <div className="flex items-center justify-between gap-3">
                   <div className="text-sm font-semibold">Position changes</div>
-                  <Badge variant={vm.diffPanel.hasPositionChanges ? "outline" : "warning"}>
-                    {vm.diffPanel.positionChanges.length} rows
+                  <Badge variant={vm.diffPanel.positionsComparable ? "outline" : "warning"}>
+                    {vm.diffPanel.positionsComparable ? `${vm.diffPanel.positionChanges.length} rows` : VALUE_STATE_LABELS.unavailable}
                   </Badge>
                 </div>
-                <div className="mt-3 grid gap-3 xl:grid-cols-[minmax(0,1fr)_minmax(260px,0.42fr)]">
-                  <TableWorkbench workbenchId="strategy-position-diff"
-                columns={tableColumnsWithExport(diffPositionColumns, { symbol: row => row.symbolText, change: row => row.changeTypeText, quantity: row => row.quantityText, pnl: row => row.pnlText })}
-                sourceDescription="Complete position difference for the selected base and target runs; source units retained."
-                completePopulation
-                    rows={vm.diffPanel.positionTable.rows}
-                    getRowId={(row) => row.key}
-                    getRowAriaLabel={(row) => row.ariaLabel}
-                    getRowSelectAriaLabel={(row) => row.rowSelectAriaLabel}
-                    getRowAriaControls={(row) => row.detailPanelId}
-                    getRowAriaExpanded={(row) => row.detailExpanded}
-                    selectedRowId={vm.diffPanel.selectedPositionKey}
-                    onRowSelect={(row) => vm.selectDiffPositionChange(row.key)}
-                    emptyText={vm.diffPanel.positionTable.emptyText}
-                    ariaLabel={vm.diffPanel.positionListLabel}
-                    caption={vm.diffPanel.positionTable.caption}
-                  />
-                  <StrategyDiffDetailPanel
-                    id={vm.diffPanel.selectedPositionDetailPanelId}
-                    detail={vm.diffPanel.selectedPositionDetail}
-                    emptyText={vm.diffPanel.positionEmptyText}
-                  />
-                </div>
+                {vm.diffPanel.positionsComparable ? (
+                  <div className="mt-3 grid gap-3 xl:grid-cols-[minmax(0,1fr)_minmax(260px,0.42fr)]">
+                    <TableWorkbench workbenchId="strategy-position-diff"
+                      columns={tableColumnsWithExport(diffPositionColumns, { symbol: row => row.symbolText, change: row => row.changeTypeText, quantity: row => row.quantityText, pnl: row => row.pnlText })}
+                      sourceDescription="Position differences between retained base and target portfolio snapshots. P&L uses reported amounts without currency conversion."
+                      exportContext={{ "Run comparison": vm.diffPanel.metadataSummary }}
+                      completePopulation
+                      rows={vm.diffPanel.positionTable.rows}
+                      getRowId={(row) => row.key}
+                      getRowAriaLabel={(row) => row.ariaLabel}
+                      getRowSelectAriaLabel={(row) => row.rowSelectAriaLabel}
+                      getRowAriaControls={(row) => row.detailPanelId}
+                      getRowAriaExpanded={(row) => row.detailExpanded}
+                      selectedRowId={vm.diffPanel.selectedPositionKey}
+                      onRowSelect={(row) => vm.selectDiffPositionChange(row.key)}
+                      emptyText={vm.diffPanel.positionTable.emptyText}
+                      ariaLabel={vm.diffPanel.positionListLabel}
+                      caption={vm.diffPanel.positionTable.caption}
+                    />
+                    <StrategyDiffDetailPanel
+                      id={vm.diffPanel.selectedPositionDetailPanelId}
+                      detail={vm.diffPanel.selectedPositionDetail}
+                      emptyText={vm.diffPanel.positionEmptyText}
+                    />
+                  </div>
+                ) : (
+                  <p className="mt-3 text-sm text-muted-foreground">{vm.diffPanel.positionEmptyText}</p>
+                )}
               </section>
               <section aria-label={vm.diffPanel.parameterSectionLabel} className="rounded-lg border border-border/70 bg-secondary/20 p-4">
                 <div className="flex items-center justify-between gap-3">
@@ -1051,6 +1041,7 @@ function StrategyScreenContent({ data, fundAccountId }: StrategyScreenProps) {
                   <TableWorkbench workbenchId="strategy-parameter-diff"
                 columns={tableColumnsWithExport(diffParameterColumns, { parameter: row => row.key, base: row => row.baseValueText, target: row => row.targetValueText })}
                 sourceDescription="Complete parameter difference for the explicitly selected base and target runs."
+                exportContext={{ "Run comparison": vm.diffPanel.metadataSummary }}
                 completePopulation
                     rows={vm.diffPanel.parameterTable.rows}
                     getRowId={(row) => row.key}
@@ -1174,6 +1165,8 @@ function StrategyScreenContent({ data, fundAccountId }: StrategyScreenProps) {
                 </div>
               ))}
             </section>
+
+            {vm.selectedReviewPacket && <RunReviewSourceList packet={vm.selectedReviewPacket} />}
 
             <StrategyRunParityPanel accountId={fundAccountId} runId={vm.selectedRunDetail.runId} />
 

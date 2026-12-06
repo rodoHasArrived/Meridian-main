@@ -11,10 +11,10 @@ using SdkOrderStatus = Meridian.Execution.Sdk.OrderStatus;
 namespace Meridian.Execution.Adapters;
 
 /// <summary>
-/// Compatibility view that exposes health, capabilities and validation from the same
+/// Read-only view that exposes health, capabilities and validation from the same
 /// <see cref="IExecutionGateway"/> instance owned by the OMS, and order updates from the OMS's
-/// own report publication. Direct mutations are structurally blocked so there is only one
-/// authoritative order state and one risk-gated path.
+/// own report publication. <see cref="IOrderGateway"/> has no submit or cancel member, so there is
+/// only one authoritative order state and one risk-gated path.
 /// </summary>
 /// <remarks>
 /// Order updates never read <see cref="IExecutionGateway.StreamExecutionReportsAsync"/>: the OMS
@@ -83,14 +83,6 @@ public sealed class OmsGovernedExecutionOrderGateway : IOrderGateway
 
         return Task.FromResult(new OrderValidationResult(true));
     }
-
-    public Task<OrderAcknowledgement> SubmitAsync(OrderRequest request, CancellationToken ct = default)
-        => throw new InvalidOperationException(
-            "Order submission must go through IOrderManager so the OMS risk and control gates cannot be bypassed.");
-
-    public Task<bool> CancelAsync(string orderId, CancellationToken ct = default)
-        => throw new InvalidOperationException(
-            "Order cancellation must go through IOrderManager so authoritative OMS state cannot be bypassed.");
 
     /// <summary>
     /// Order snapshots (status, cumulative filled quantity and average price) for every OMS

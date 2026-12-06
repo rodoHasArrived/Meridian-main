@@ -570,6 +570,39 @@ public sealed class StrategyBuilderWorkstationEndpointsTests : IDisposable
         (await response.Content.ReadFromJsonAsync<StrategyBuilderCostSensitivityResponse>(Json))!.Error.Should().Contain("1000");
     }
 
+    [Fact]
+    public async Task Studies_CarryTheirRunsDataWarningsAndFreezeImportedDividends()
+    {
+        // B prints no bar on one day in four, which every run reports as a data-quality finding.
+        var sessions = Weekdays(new DateOnly(2016, 1, 4), 70);
+        await ImportAsync("PCG-PA", sessions, i => i == 50 ? 21.00m : 25m + 1.2m * (decimal)Math.Sin(i * 1.3));
+        await ImportAsync("PCG-PB", [.. sessions.Where((_, i) => i % 4 != 3)], _ => 23m);
+        await using var app = await CreateAppAsync(UserPermission.ManageStrategies);
+        var client = app.GetTestClient();
+        (await client.PutAsJsonAsync(
+            $"{Base}/dividends/PCG-PA", new StrategyBuilderDividendImportRequest("2016-02-15,0.375"), Json)).StatusCode.Should().Be(HttpStatusCode.OK);
+        var backtest = new StrategyBuilderBacktestRequest(
+            StrategyDefinitionExamples.PreferredPairRotation(), sessions[0], sessions[^1], InitialCash: 25_000m);
+
+        var single = await RunAsync(client, backtest);
+        var sweep = (await (await client.PostAsJsonAsync(
+            $"{Base}/sweep", new StrategyBuilderSweepRequest(backtest, [new("entry_z", [2, 50])]), Json))
+            .Content.ReadFromJsonAsync<StrategyBuilderSweepResponse>(Json))!;
+        var cost = (await (await client.PostAsJsonAsync(
+            $"{Base}/cost-sensitivity", new StrategyBuilderCostSensitivityRequest(backtest, [0m, 10m]), Json))
+            .Content.ReadFromJsonAsync<StrategyBuilderCostSensitivityResponse>(Json))!;
+
+        var findings = single.DataQuality!.Warnings;
+        findings.Should().NotBeEmpty();
+        sweep.Runs.Should().OnlyContain(run => run.Warnings != null);
+        sweep.Runs![0].Warnings.Should().BeEquivalentTo(findings);
+        sweep.Warnings.Should().Contain(findings, "what qualifies the runs qualifies the study");
+        sweep.Warnings!.Count(warning => warning == findings[0]).Should().Be(1, "a finding shared by every run is listed once");
+        sweep.Warnings.Should().Contain(warning => warning.Contains("PCG-PA") && warning.Contains("as it stood when the study started"));
+        sweep.Runs.Should().OnlyContain(run => run.Summary!.CashEventIncome == single.Summary!.CashEventIncome && run.Summary.CashEventIncome > 0m);
+        cost.Warnings.Should().Contain(findings).And.Contain(warning => warning.Contains("as it stood when the study started"));
+    }
+
     [Theory]
     [InlineData("sweep")]
     [InlineData("walk-forward")]
@@ -581,6 +614,34 @@ public sealed class StrategyBuilderWorkstationEndpointsTests : IDisposable
         var response = await app.GetTestClient().PostAsync($"{Base}/{study}", new StringContent("{}", Encoding.UTF8, "application/json"));
 
         response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task RunBacktest_ReportsWhatHappenedToEachRulesSignals_AndDailySeriesOnRequest()
+    {
+        var backtest = await PairRequestAsync();
+        await using var app = await CreateAppAsync(UserPermission.ManageStrategies);
+        var client = app.GetTestClient();
+
+        var plain = await RunAsync(client, backtest);
+        var charted = await RunAsync(client, backtest with { IncludeDailySeries = true });
+
+        plain.Daily.Should().BeNull("every day of every series is only sent when asked for");
+        plain.SignalBreakdown!.Select(rule => rule.Rule).Should().Equal("into_a", "into_b");
+        plain.SignalBreakdown.Sum(rule => rule.Entered).Should().Be(plain.Trades!.Count);
+        plain.SignalBreakdown.SelectMany(rule => rule.Blocked).Should().OnlyContain(blocked => blocked.Count > 0);
+        plain.SignalBreakdown.Sum(rule => rule.Blocked.Sum(blocked => blocked.Count)).Should().Be(
+            plain.Journal!.Sum(row => row.Events.Count(e => e.Action == ComposedStrategyAction.Blocked)));
+
+        var daily = charted.Daily!;
+        daily.Dates.Should().HaveCount(charted.Summary!.TradingDays).And.BeInAscendingOrder();
+        daily.Series.Keys.Should().BeEquivalentTo(charted.SeriesNames);
+        daily.Series.Values.Should().OnlyContain(values => values.Count == daily.Dates.Count);
+        daily.Closes.Keys.Should().BeEquivalentTo(["A", "B"]);
+        daily.Closes["B"].Should().OnlyContain(close => close == 23m);
+        daily.Closes["A"][50].Should().Be(21.00m, "the dislocation day's close is the one imported");
+        var entry = charted.Journal!.First(row => row.Events.Any(e => e.Action == ComposedStrategyAction.Enter));
+        daily.Series["z"][daily.Dates.ToList().IndexOf(entry.Date)].Should().Be(entry.Series["z"]);
     }
 
     // ------------------------------------------------------------------ //

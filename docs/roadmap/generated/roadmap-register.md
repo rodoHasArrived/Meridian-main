@@ -1093,7 +1093,6 @@ W9-PAPER-003: accepted; health green; evidence complete. Retained correction and
 - Evidence: [docs/product/w9-operator-acceptance-2026-08-29.md](../../product/w9-operator-acceptance-2026-08-29.md)
 - Evidence: [src/Meridian.Execution/PaperMatching/PaperOrderMatchingPolicy.cs](../../../src/Meridian.Execution/PaperMatching/PaperOrderMatchingPolicy.cs)
 - Evidence: [src/Meridian.Execution/PaperMatching/PaperTradingCostModel.cs](../../../src/Meridian.Execution/PaperMatching/PaperTradingCostModel.cs)
-- Evidence: [src/Meridian.Execution/Adapters/PaperTradingGateway.cs](../../../src/Meridian.Execution/Adapters/PaperTradingGateway.cs)
 - Evidence: [src/Meridian.Execution/PaperTradingGateway.cs](../../../src/Meridian.Execution/PaperTradingGateway.cs)
 - Evidence: [src/Meridian.Strategies/Promotions/PromotionApprovalChecklist.cs](../../../src/Meridian.Strategies/Promotions/PromotionApprovalChecklist.cs)
 - Evidence: [tests/Meridian.Tests/Execution/PaperOrderMatchingPolicyTests.cs](../../../tests/Meridian.Tests/Execution/PaperOrderMatchingPolicyTests.cs)
