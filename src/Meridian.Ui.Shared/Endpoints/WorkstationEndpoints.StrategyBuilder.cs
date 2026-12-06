@@ -404,6 +404,8 @@ public static partial class WorkstationEndpoints
         .Produces(403)
         .Produces(404)
         .Produces(501);
+
+        MapStrategyBuilderEvidenceEndpoints(group, jsonOptions);
     }
 
     /// <summary>Maps one research study: a posted request answered from repeated in-memory backtests.</summary>

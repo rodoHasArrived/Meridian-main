@@ -157,6 +157,17 @@ public sealed class StrategyDefinitionStore
     public static string ComputeRevision(StrategyDefinition definition) =>
         Sha256Digest.ComputeUtf8(StrategyDefinitionJson.Serialize(definition));
 
+    /// <summary>
+    /// Content hash of everything that decides what the strategy does: the revision with the
+    /// name, description and version label left out. Two revisions with the same fingerprint
+    /// trade identically, so research on one describes the other.
+    /// </summary>
+    public static string ComputeEconomicFingerprint(StrategyDefinition definition)
+    {
+        ArgumentNullException.ThrowIfNull(definition);
+        return ComputeRevision(definition with { Name = "", Description = "", Version = "" });
+    }
+
     /// <summary>Lower-case letters, digits and hyphens, 1 to 64 characters, not starting or ending with a hyphen.</summary>
     public static bool IsValidId(string? id) =>
         id is { Length: >= 1 and <= 64 }
