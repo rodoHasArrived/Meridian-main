@@ -81,7 +81,7 @@ public sealed class AccountEntitlementRule(IPortfolioExposureProvider exposurePr
         {
             var requiredLevel = (request.Legs?.Count ?? 0) > 1
                 ? 3
-                : OpensLongOption(request.Side, EffectivePositionIntent(request)) ||
+                : OpensLongOption(request.Side, PositionIntentMetadata.Resolve(request)) ||
                   (request.Legs ?? []).Any(static leg => OpensLongOption(leg.Side, leg.PositionIntent))
                     ? 2
                     : 1;
@@ -146,26 +146,6 @@ public sealed class AccountEntitlementRule(IPortfolioExposureProvider exposurePr
            (TryReadMetadata(request.Metadata, out var assetClass, "asset_class", "assetClass", "alpaca:asset_class") &&
             assetClass.Contains("option", StringComparison.OrdinalIgnoreCase)) ||
            OrderNotionalResolver.IsOccOptionSymbol(request.Symbol);
-
-    /// <summary>
-    /// The position intent the gateway will send: the typed property first, then the metadata
-    /// fallback. An unrecognized metadata value is treated as unspecified.
-    /// </summary>
-    private static PositionIntent? EffectivePositionIntent(OrderRequest request)
-    {
-        if (request.PositionIntent is { } intent)
-            return intent;
-        if (!TryReadMetadata(request.Metadata, out var raw, "position_intent", "positionIntent", "alpaca:position_intent"))
-            return null;
-        return raw.Trim().Replace("_", string.Empty, StringComparison.Ordinal).ToLowerInvariant() switch
-        {
-            "buytoopen" => PositionIntent.BuyToOpen,
-            "buytoclose" => PositionIntent.BuyToClose,
-            "selltoopen" => PositionIntent.SellToOpen,
-            "selltoclose" => PositionIntent.SellToClose,
-            _ => null
-        };
-    }
 
     // A buy with no stated intent may open a long option, so it needs the level that allows one.
     private static bool OpensLongOption(OrderSide side, PositionIntent? intent)

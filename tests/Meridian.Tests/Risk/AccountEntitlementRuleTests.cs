@@ -236,6 +236,33 @@ public sealed class AccountEntitlementRuleTests
         result.RejectReason.Should().Contain("level 2");
     }
 
+    [Fact]
+    public async Task RepricingAClosingOptionBuy_NeedsOnlyLevelOne()
+    {
+        // A level-1 account closing a covered call: the amendment probe carries the admitted intent.
+        var rule = Rule(Entitlements(optionsLevel: 1));
+        var working = new OrderState
+        {
+            OrderId = "closing-buy",
+            Symbol = "AAPL261218C00200000",
+            Side = OrderSide.Buy,
+            Type = OrderType.Limit,
+            Quantity = 1m,
+            LimitPrice = 1m,
+            FundAccountId = FundAccountId,
+            OptionContract = Contract(),
+            PositionIntent = PositionIntent.BuyToClose,
+            Status = OrderStatus.Accepted,
+            CreatedAt = AsOf
+        };
+        var probe = Meridian.Execution.OrderManagement.OrderRiskSizingPolicy.BuildAmendmentProbe(
+            working, new OrderModification { NewLimitPrice = 1.25m });
+
+        var result = await rule.EvaluateAsync(probe);
+
+        result.IsApproved.Should().BeTrue();
+    }
+
     [Theory]
     [InlineData(OrderSide.Buy, false)]
     [InlineData(OrderSide.Sell, true)]
