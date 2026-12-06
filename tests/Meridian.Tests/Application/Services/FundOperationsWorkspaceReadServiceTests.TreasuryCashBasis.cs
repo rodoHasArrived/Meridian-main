@@ -44,7 +44,7 @@ public sealed partial class FundOperationsWorkspaceReadServiceTests
         gbpPosition.AccountsWithoutObservation.Should().Be(1);
 
         cash.Highlights.Should().Contain(
-            "Cash reported in other currencies (50.00 EUR) is shown separately and is not converted into USD.");
+            "Cash reported in other currencies (50.00 EUR with 12.00 EUR pending settlement) is shown separately and is not converted into USD.");
         cash.Highlights.Should().Contain(
             "1 account(s) have no balance observation; their cash is unknown and is not counted as zero.");
 
@@ -62,8 +62,10 @@ public sealed partial class FundOperationsWorkspaceReadServiceTests
         fundCut.CashBasisNote.Should().Contain("50.00 EUR").And.Contain("not counted as zero");
 
         var liveView = workspace.Reporting.LivePortfolioViews!.Single(static view => view.ViewId == "live:fund:consolidated");
-        liveView.LiquiditySummary.Should().StartWith("100.00 USD cash")
-            .And.Contain("is not converted into USD");
+        liveView.LiquiditySummary.Should()
+            .StartWith("100.00 USD cash is available with no USD pending settlement in this reporting cut.",
+                "the EUR 12 pending settlement means the cut as a whole is not clear of settlement")
+            .And.Contain("50.00 EUR with 12.00 EUR pending settlement");
     }
 
     [Fact]
@@ -100,6 +102,8 @@ public sealed partial class FundOperationsWorkspaceReadServiceTests
         workspace.CashFinancing.Highlights.Should().HaveCount(3, "only the account, run and financing lines apply");
         var fundCut = workspace.Reporting.PortfolioCuts!.Single(static cut => cut.CutId == "fund:consolidated");
         fundCut.CashBasisNote.Should().BeNull();
+        workspace.Reporting.LivePortfolioViews!.Single(static view => view.ViewId == "live:fund:consolidated")
+            .LiquiditySummary.Should().Be("100.00 USD cash is available with no pending settlement in this reporting cut.");
     }
 
     private static (FundOperationsWorkspaceReadService Service, InMemoryFundAccountService Accounts) CreateTreasuryCashService()

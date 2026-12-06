@@ -93,10 +93,14 @@ public static class TreasuryCashBasis
 
         var otherCurrencies = positions
             .Where(static position => !position.IsReportingCurrency && position.ReportedCash is not null)
-            .Select(static position => $"{FormatAmount(position.ReportedCash!.Value)} {position.Currency}")
+            .Select(static position => position.ReportedPendingSettlement is { } pending && pending != 0m
+                ? $"{FormatAmount(position.ReportedCash!.Value)} {position.Currency} with {FormatAmount(pending)} {position.Currency} pending settlement"
+                : $"{FormatAmount(position.ReportedCash!.Value)} {position.Currency}")
             .ToArray();
         if (otherCurrencies.Length > 0)
         {
+            // Name the pending settlement too: a reader of the reporting-currency total must not
+            // conclude that nothing is pending when it is pending in another currency.
             highlights.Add(
                 $"Cash reported in other currencies ({string.Join(", ", otherCurrencies)}) is shown separately and is not converted into {reportingCurrency}.");
         }

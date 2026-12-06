@@ -28,6 +28,20 @@ public sealed class TreasuryCashBasisTests
         eur.ReportedCash.Should().Be(50m);
         eur.ReportedPendingSettlement.Should().Be(12m, "the source-reported EUR pending settlement survives in EUR");
         result.Highlights.Should().Contain(
+            "Cash reported in other currencies (50.00 EUR with 12.00 EUR pending settlement) is shown separately and is not converted into USD.");
+    }
+
+    [Fact]
+    public void Build_OtherCurrencyWithoutReportedPendingSettlement_NamesOnlyItsCash()
+    {
+        var result = TreasuryCashBasis.Build(
+            [
+                Account("USD", cash: 100m, observed: December1, pending: 0m),
+                Account("EUR", cash: 50m, observed: December1, pending: 0m)
+            ],
+            "USD");
+
+        result.Highlights.Should().ContainSingle().Which.Should().Be(
             "Cash reported in other currencies (50.00 EUR) is shown separately and is not converted into USD.");
     }
 

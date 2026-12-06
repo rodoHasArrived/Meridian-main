@@ -1,6 +1,10 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { buildReportingCutCashBasisRows, ReportingCutCashBasis } from "@/screens/reporting-cut-cash-basis";
+import {
+  buildReportingCutCashBasisRows,
+  describeReportingCutTotalCoverage,
+  ReportingCutCashBasis
+} from "@/screens/reporting-cut-cash-basis";
 import type { PortfolioReportingCut, TreasuryCashPosition } from "@/types";
 
 function position(overrides: Partial<TreasuryCashPosition>): TreasuryCashPosition {
@@ -93,12 +97,19 @@ describe("reporting cut cash basis", () => {
     expect(rows[0].coverage).toBe("0 of 1 account observed");
   });
 
-  it("lists the reporting currency when one of its accounts has no observation", () => {
-    const rows = buildReportingCutCashBasisRows(
-      cut({ cashPositions: [position({ accountCount: 2, accountsWithoutObservation: 1 })] })
+  it("states coverage of the total without listing its observed cash as excluded", () => {
+    const partial = cut({ cashPositions: [position({ accountCount: 2, accountsWithoutObservation: 1 })] });
+
+    expect(buildReportingCutCashBasisRows(partial)).toEqual([]);
+    expect(describeReportingCutTotalCoverage(partial)).toBe(
+      "The USD total covers 1 of 2 accounts observed, latest 2026-12-01."
     );
 
-    expect(rows.map((row) => row.coverage)).toEqual(["1 of 2 accounts observed, latest 2026-12-01"]);
+    render(<ReportingCutCashBasis cut={partial} />);
+    const group = screen.getByRole("group", { name: "Consolidated fund cash basis" });
+    expect(group).toHaveTextContent("The USD total covers 1 of 2 accounts observed");
+    expect(group).not.toHaveTextContent("Cash not in the USD total");
+    expect(group).not.toHaveTextContent("$100.00");
   });
 
   it("renders nothing for a cut whose cash is complete in its own currency", () => {
