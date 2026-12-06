@@ -1,11 +1,11 @@
 {
-  "total_files": 1067,
+  "total_files": 1068,
   "orphaned_count": 384,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 298,
   "health_score": 82,
-  "signal_digest": "sha256:e57cc6600ea6101b227c812b8452ec3f43c7c34f56a0d680d84f00f7805cfcbb",
+  "signal_digest": "sha256:ace0f24d37a387873bf160b4d9ad73746aa6e20c6f289245f58d09c03d5fccf3",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -3961,6 +3961,13 @@
     },
     {
       "path": "docs/product/strategy-oms-governance-brainstorm-2026-12-03.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/product/strategy-oms-governance-review-2026-12-06.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
