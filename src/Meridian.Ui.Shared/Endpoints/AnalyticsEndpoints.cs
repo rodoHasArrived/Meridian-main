@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Meridian.Application.Monitoring;
 using Meridian.Contracts.Api;
+using Meridian.Contracts.Api.Quality;
 using Meridian.Contracts.Monitoring;
 using Meridian.DataIntegration.Monitoring.DataQuality;
 using Meridian.Identity.Auth;
@@ -25,17 +26,12 @@ public static class AnalyticsEndpoints
     {
         var group = app.MapGroup("").WithTags("Analytics");
 
-        // Gap analysis
+        // Gap analysis: one GET with an optional symbol filter, returning the shared
+        // AnalyticsGapsResponse contract that both the browser and desktop workstations read.
         group.MapGet(UiApiRoutes.AnalyticsGaps, (string? symbol, [FromServices] DataQualityMonitoringService? qualityService) =>
-        {
-            if (qualityService is null)
-                return Results.Json(new { gaps = Array.Empty<object>(), message = "Quality monitoring not available" }, jsonOptions);
-
-            var gaps = qualityService.GapAnalyzer.GetRecentGaps();
-            return Results.Json(new { gaps, timestamp = DateTimeOffset.UtcNow }, jsonOptions);
-        })
+            Results.Json(BuildGapsResponse(symbol, qualityService, DateTimeOffset.UtcNow), jsonOptions))
         .WithName("GetAnalyticsGaps").RequireAnyPermission(UserPermission.ViewAnalytics, UserPermission.ViewHistoricalData, UserPermission.ViewDiagnostics, UserPermission.TriggerBackfill)
-        .Produces(200);
+        .Produces<AnalyticsGapsResponse>(200);
 
         // Gap repair: runs a real, bounded daily-bar backfill for the requested symbols through the
         // shared backfill coordinator (the same path as the backfill gap-fill endpoint). It never
@@ -308,6 +304,65 @@ public static class AnalyticsEndpoints
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToArray();
     }
+
+    /// <summary>Upper bound on gap rows returned by one gap-analysis request.</summary>
+    internal const int MaxAnalyzedGaps = 500;
+
+    internal static AnalyticsGapsResponse BuildGapsResponse(
+        string? symbol,
+        DataQualityMonitoringService? qualityService,
+        DateTimeOffset now)
+    {
+        var symbolFilter = string.IsNullOrWhiteSpace(symbol) ? null : symbol.Trim().ToUpperInvariant();
+
+        if (qualityService is null)
+        {
+            return new AnalyticsGapsResponse(
+                AnalysisTime: now,
+                Symbol: symbolFilter,
+                MonitoringAvailable: false,
+                TotalGaps: 0,
+                TotalGapDuration: TimeSpan.Zero,
+                Gaps: [],
+                SymbolSummaries: [],
+                Message: "Quality monitoring not available");
+        }
+
+        var gaps = qualityService.GapAnalyzer.GetRecentGaps(symbolFilter, MaxAnalyzedGaps)
+            .Select(ToGapRow)
+            .ToArray();
+
+        var summaries = gaps
+            .GroupBy(g => g.Symbol, StringComparer.OrdinalIgnoreCase)
+            .Select(group => new AnalyticsGapSymbolSummary(
+                Symbol: group.Key,
+                GapCount: group.Count(),
+                TotalGapDuration: group.Aggregate(TimeSpan.Zero, (sum, g) => sum + g.Duration)))
+            .OrderBy(s => s.Symbol, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+
+        return new AnalyticsGapsResponse(
+            AnalysisTime: now,
+            Symbol: symbolFilter,
+            MonitoringAvailable: true,
+            TotalGaps: gaps.Length,
+            TotalGapDuration: gaps.Aggregate(TimeSpan.Zero, (sum, g) => sum + g.Duration),
+            Gaps: gaps,
+            SymbolSummaries: summaries);
+    }
+
+    private static AnalyticsGapRow ToGapRow(Meridian.DataIntegration.Monitoring.DataQuality.DataGap gap) =>
+        new(
+            Symbol: gap.Symbol,
+            EventType: gap.EventType,
+            GapStart: gap.GapStart,
+            GapEnd: gap.GapEnd,
+            Duration: gap.Duration,
+            EstimatedMissedEvents: gap.EstimatedMissedEvents,
+            Severity: (byte)gap.Severity,
+            PossibleCause: gap.PossibleCause,
+            Provider: gap.Provider,
+            IsBarBackfillRepairable: AnalyticsGapRepairScope.IsBarEventType(gap.EventType));
 
     internal sealed record GapRepairRequest(
         string? Symbol,

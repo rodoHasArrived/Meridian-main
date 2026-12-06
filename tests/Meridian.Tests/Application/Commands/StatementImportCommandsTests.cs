@@ -338,6 +338,16 @@ public sealed class StatementImportCommandsTests
 
             result.Success.Should().BeTrue("a BAI2 bank file must validate from the CLI, not be rejected as invalid CSV");
             writer.ToString().Should().Contain("valid=True");
+
+            writer.GetStringBuilder().Clear();
+            var otherAccount = await command.ExecuteAsync(
+                [
+                    "--statement-validate", "--statement-broker", "custodian",
+                    "--statement-source-path", statementPath, "--statement-external-account-id", "ANOTHER-ACCOUNT"
+                ]);
+            otherAccount.Error.Should().Be(ErrorCode.ValidationFailed);
+            writer.ToString().Should().Contain("ACCOUNT_SCOPE_MISMATCH");
+            (await provider.GetRequiredService<ICanonicalStatementStore>().ListImportsAsync()).Should().BeEmpty();
         }
         finally
         {

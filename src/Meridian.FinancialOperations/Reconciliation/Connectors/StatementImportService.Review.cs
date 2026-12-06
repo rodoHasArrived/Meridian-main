@@ -84,7 +84,7 @@ public sealed partial class StatementImportService
         {
             // Inventory has no canonical rows yet. Bind the upload to the server-authorized
             // account before the connector can disclose any sibling statement metadata.
-            EnsureParsedAccountAuthority(request.Document, [], request.ExternalAccountId);
+            EnsureParsedAccountAuthority(request.Document, parse: null, request.ExternalAccountId);
             request = request with { Document = request.Document with { ExternalAccountId = request.ExternalAccountId } };
         }
         var preview = await PreviewAsync(request.Document, request.ConnectorId, ct).ConfigureAwait(false);
@@ -94,8 +94,11 @@ public sealed partial class StatementImportService
         if (parse.TotalRetainedRows > _ingressLimits.MaxRecords)
             return preview;
         // Account mismatch is an authority error, not an exception that may be excluded.
-        EnsureParsedAccountAuthority(request.Document, parse.Records, request.ExternalAccountId);
+        EnsureParsedAccountAuthority(request.Document, parse, request.ExternalAccountId);
         EnsureSelectedStatementPeriod(request, parse);
+        if (parse.Records.Count == 0)
+            return preview;
+
         var binding = ComputeReviewBinding(request, parse);
         var reviewId = "sir-" + Sha256Digest.ComputeUtf8(binding);
         var canExclude = !parse.HasErrors && parse.TotalRetainedRows == parse.Records.Count;
@@ -254,7 +257,7 @@ public sealed partial class StatementImportService
         var parse = RequireCurrencyEvidence(await connector.ParseAsync(request.Document, ct).ConfigureAwait(false));
         if (parse.HasErrors || parse.TotalRetainedRows > _ingressLimits.MaxRecords)
             throw new InvalidDataException("Statement source validation failed. Correct the source before importing.");
-        EnsureParsedAccountAuthority(request.Document, parse.Records, request.ExternalAccountId);
+        EnsureParsedAccountAuthority(request.Document, parse, request.ExternalAccountId);
         EnsureSelectedStatementPeriod(request, parse);
         if (!string.Equals(review.Binding, ComputeReviewBinding(request, parse), StringComparison.Ordinal))
             throw new InvalidOperationException("The source, mapping, or scope changed since preview.");

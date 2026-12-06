@@ -1,3 +1,4 @@
+using Meridian.Backtesting.Sdk;
 using Meridian.Backtesting.Sdk.Strategies.OptionsOverwrite;
 using Meridian.Contracts.Workstation;
 using Meridian.Strategies.Models;
@@ -139,7 +140,10 @@ internal static class CoveredCallRunProjection
             MonthlyCVar5Pct: metrics.MonthlyCVar5Pct,
             ReturnSkewness: metrics.ReturnSkewness,
             ReturnKurtosis: metrics.ReturnKurtosis,
-            AnnualizedTurnover: metrics.AnnualizedTurnover);
+            AnnualizedTurnover: metrics.AnnualizedTurnover)
+        {
+            AnnualizedRiskAvailable = metrics.HasAnnualizedRisk
+        };
     }
 
     /// <summary>Maps an equity curve tuple to its DTO mirror.</summary>
@@ -202,14 +206,13 @@ internal static class CoveredCallRunProjection
         string runId,
         CoveredCallBacktestRequest request,
         CoveredCallOverwriteStrategy strategy,
-        IReadOnlyList<(DateOnly, decimal, decimal)> equityCurve)
+        OptionsOverwriteMetrics metrics)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(runId);
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(strategy);
 
-        var metrics = strategy.Metrics ?? throw new InvalidOperationException(
-            "Strategy.Metrics is null — CoveredCallOverwriteStrategy.OnFinished must run before projection.");
+        ArgumentNullException.ThrowIfNull(metrics);
 
         var trades = strategy.CompletedTrades.Select(ToTrade).ToArray();
         var openPositions = strategy.OpenPositions.Select(ToOpenPosition).ToArray();
@@ -221,9 +224,65 @@ internal static class CoveredCallRunProjection
             To: request.To,
             Label: request.Label,
             Metrics: ToMetrics(metrics),
-            EquityCurve: ToEquityCurve(equityCurve),
+            EquityCurve: ToEquityCurve(metrics.EquityCurve),
             Trades: trades,
             OpenPositionsAtEnd: openPositions);
+    }
+
+    /// <summary>Projects the same option-inclusive equity and risk metrics used by the Covered Call review.</summary>
+    public static BacktestResult ToCanonicalResult(BacktestResult native, OptionsOverwriteMetrics overlay)
+    {
+        var equityCurve = overlay.EquityCurve.Select(static point =>
+            new CoveredCallEquityObservation(point.Date, point.StrategyEquity)).ToArray();
+        var nativeMetrics = native.Metrics;
+        var initial = nativeMetrics.InitialCapital;
+        var final = equityCurve.Length == 0 ? initial : equityCurve[^1].Equity;
+        var netPnl = final - initial;
+        var coverage = new List<string>(native.EngineMetadata?.CoverageWarnings ?? [])
+        {
+            "Covered Call return and risk use the modeled short-call overlay. Cash, positions, fills, TCA and ledger entries cover the underlying account only.",
+            "Combined closed-trade, attribution and money-weighted return metrics are unavailable. Covered Call research retains separate modeled option trades.",
+            "Option inputs can include current snapshots applied to historical dates. Consult the retained provider provenance for input limitations."
+        };
+        if (equityCurve.Length < 2 || overlay.TotalOptionTrades == 0)
+        {
+            coverage.Add("Insufficient option trades or equity observations for promotion evaluation.");
+        }
+        if (!overlay.HasAnnualizedRisk)
+        {
+            coverage.Add("Annualized return, Sharpe and Calmar are unavailable for this equity series.");
+        }
+
+        return native with
+        {
+            Metrics = nativeMetrics with
+            {
+                FinalEquity = final,
+                GrossPnl = netPnl + nativeMetrics.TotalCommissions + nativeMetrics.TotalMarginInterest - nativeMetrics.TotalShortRebates,
+                NetPnl = netPnl,
+                TotalReturn = initial > 0m ? netPnl / initial : 0m,
+                AnnualizedReturn = (decimal)overlay.Cagr,
+                SharpeRatio = overlay.SharpeRatio,
+                SortinoRatio = overlay.SortinoRatio,
+                CalmarRatio = overlay.CalmarRatio,
+                MaxDrawdown = overlay.MaxDrawdown,
+                MaxDrawdownPercent = (decimal)overlay.MaxDrawdownPct,
+                MaxDrawdownRecoveryDays = overlay.MaxDrawdownRecoveryDays,
+                ProfitFactor = double.NaN,
+                WinRate = double.NaN,
+                TotalTrades = 0,
+                WinningTrades = 0,
+                LosingTrades = 0,
+                Xirr = double.NaN,
+                SymbolAttribution = new Dictionary<string, SymbolAttribution>()
+            },
+            EngineMetadata = (native.EngineMetadata ?? new BacktestEngineMetadata("MeridianNative")) with
+            {
+                ResultKind = BacktestResultKinds.SummaryOnly,
+                CoverageWarnings = coverage
+            },
+            CoveredCallPerformance = new CoveredCallPerformance(equityCurve, overlay.TotalOptionTrades, overlay.HasAnnualizedRisk)
+        };
     }
 
     /// <summary>Maps an <see cref="OptionCandidateInfo"/> + filter outcome into a UI row.</summary>

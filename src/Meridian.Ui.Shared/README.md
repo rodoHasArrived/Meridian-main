@@ -1859,6 +1859,12 @@ disable live manual submission with the reason up front, and each working-order 
 `KillSwitch` authority naming the operator. Cancel-all correlates to its action id and records an
 unresolved identity as `unidentified-operator` rather than refusing the sweep.
 
+The broker-backed blotter reads the retained observation for the authorized fund account and uses
+the broker observation's timestamp. Stale observations remain visible with position actions
+disabled. Close and upsize resolve the position again against fresh, reconciled evidence for that
+account before sizing the request. A keyed action requires the observation that issued its key, so
+a new observation calls for a fresh selection in the blotter.
+
 The `execution-webhook` client dials only public addresses: it resolves the host, refuses loopback, private, link-local and other internal addresses at connection time, pins the connection to the validated addresses, follows no redirects and uses no system proxy.
 
 `GET /api/config` requires configuration-read permission and masks every configured backfill
@@ -3142,6 +3148,10 @@ session as a promotion substitute. A checklist item becomes ready only from a du
 promotion record with operator, time, audit reference, the canonical checklist id, keyed evidence
 matching the source run, and an exact same-scope Paper child with matching parent and strategy
 identity. Missing or mismatched authority stays review-required.
+New Covered Call promotion decisions use the retained option-inclusive performance shown in
+review. Older runs without those economics need a new backtest for a new decision. The native
+ledger, fills, and cash flows still cover the underlying account, and the result discloses that
+coverage along with the option input limitations.
 Covered Call lifecycle publication also follows durable truth: `Completed`, `Failed`, and
 `Cancelled` are exposed only after their matching repository append succeeds. Queue rejection or a
 terminal-append outage reports `PersistenceDegraded` instead of inventing a terminal lifecycle, and

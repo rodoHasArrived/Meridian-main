@@ -1,12 +1,14 @@
 using Meridian.Execution.Logging;
 using System.Runtime.CompilerServices;
 using System.Collections.Concurrent;
+using System.Collections.Frozen;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Execution.OrderManagement;
 using Meridian.Execution.PaperMatching;
 using Meridian.Execution.Sdk;
 using Meridian.Core.Pipeline;
 using Microsoft.Extensions.Logging;
+using GatewayExecutionMode = Meridian.Execution.Models.ExecutionMode;
 
 namespace Meridian.Execution;
 
@@ -32,6 +34,34 @@ public sealed class PaperTradingGateway :
     Interfaces.IPaperFillEvaluationTrigger,
     IAsyncDisposable
 {
+    private const string MissingSyntheticPrice =
+        "Canonical synthetic pricing requires an immediate market order with an explicit positive simulated price.";
+
+    private static readonly Models.OrderGatewayCapabilities NativeCapabilities = new(
+        SupportedOrderTypes: new[] { OrderType.Market, OrderType.Limit, OrderType.StopMarket, OrderType.StopLimit }.ToFrozenSet(),
+        SupportedTimeInForce: new[] { TimeInForce.Day, TimeInForce.GoodTilCancelled, TimeInForce.ImmediateOrCancel, TimeInForce.FillOrKill }.ToFrozenSet(),
+        SupportedExecutionModes: new[] { GatewayExecutionMode.Paper }.ToFrozenSet(),
+        SupportsOrderModification: true,
+        SupportsPartialFills: false,
+        ProviderExtensions: new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["priceSource"] = "observed-market-data",
+            ["supportsNativeTrailingStops"] = "false",
+            ["matchingModel"] = PaperOrderMatchingPolicy.MatchingModelVersion,
+            ["costModel"] = PaperTradingCostModel.CostModelVersion
+        }.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase));
+
+    private static readonly Models.OrderGatewayCapabilities CanonicalCapabilities = NativeCapabilities with
+    {
+        SupportedOrderTypes = new[] { OrderType.Market }.ToFrozenSet(),
+        SupportsOrderModification = false,
+        ProviderExtensions = NativeCapabilities.ProviderExtensions!
+            .ToFrozenDictionary(
+                extension => extension.Key,
+                extension => extension.Key == "priceSource" ? "explicit-simulated-price" : extension.Value,
+                StringComparer.OrdinalIgnoreCase)
+    };
+
     private readonly ILogger<PaperTradingGateway> _logger;
     private readonly Adapters.PaperTradingGatewayTradingParameters _tradingParameters;
     private readonly decimal _scaffoldMarketFillPrice;
@@ -132,6 +162,45 @@ public sealed class PaperTradingGateway :
     /// <inheritdoc />
     public ExecutionMode ExecutionMode => ExecutionMode.Paper;
 
+    internal Models.OrderGatewayCapabilities Capabilities =>
+        _canonicalSyntheticPricing ? CanonicalCapabilities : NativeCapabilities;
+
+    internal async Task<Models.OrderValidationResult> ValidateOrderAsync(OrderRequest request, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ct.ThrowIfCancellationRequested();
+
+        if (_canonicalSyntheticPricing && (request.Type != OrderType.Market || request.LimitPrice is not > 0m))
+            return new(false, MissingSyntheticPrice);
+
+        var requestError = GetUnsupportedOrderReason(request)
+            ?? await ValidateOrderTermsAsync(request, ct).ConfigureAwait(false);
+        return new(requestError is null, requestError);
+    }
+
+    private async Task<string?> ValidateOrderTermsAsync(OrderRequest request, CancellationToken ct)
+    {
+        if (request.Quantity <= 0m)
+            return "Order quantity must be positive.";
+        if (request.Type is OrderType.Limit or OrderType.StopLimit && request.LimitPrice is not > 0m)
+            return "Limit-style orders require a positive limit price.";
+        if (request.Type is OrderType.StopMarket or OrderType.StopLimit && request.StopPrice is not > 0m)
+            return "Stop and stop-limit orders require a positive stop price.";
+
+        return await _tradingParameters.ValidateLotSizeAsync(request, ct).ConfigureAwait(false);
+    }
+
+    private string? GetUnsupportedOrderReason(OrderRequest request)
+    {
+        if (request.Type is OrderType.MarketOnOpen or OrderType.MarketOnClose or OrderType.LimitOnOpen or OrderType.LimitOnClose)
+            return $"Paper trading gateway does not preserve the {request.Type} session timing qualifier.";
+        if (!Capabilities.SupportedOrderTypes.Contains(request.Type))
+            return $"Order type '{request.Type}' is not supported by the paper gateway.";
+        if (!Capabilities.SupportedTimeInForce.Contains(request.TimeInForce))
+            return $"Time in force '{request.TimeInForce}' is not supported by the paper gateway.";
+        return null;
+    }
+
     /// <summary>
     /// Mirrors the live brokerage convention (see <c>AlpacaBrokerageGateway</c>): a treasury or
     /// corporate fixed-income order routes its quantity as face value with prices quoted as a
@@ -191,21 +260,16 @@ public sealed class PaperTradingGateway :
     /// <inheritdoc />
     public async Task<ExecutionReport> SubmitOrderAsync(OrderRequest request, CancellationToken ct = default)
     {
+        ArgumentNullException.ThrowIfNull(request);
+        ct.ThrowIfCancellationRequested();
         if (_canonicalSyntheticPricing && (request.Type != OrderType.Market || request.LimitPrice is not > 0m))
-            throw new InvalidOperationException("Canonical synthetic pricing requires an immediate market order with an explicit positive simulated price.");
+            throw new InvalidOperationException(MissingSyntheticPrice);
         var fillSeq = Interlocked.Increment(ref _fillSequence);
 
-        var lotSizeError = await _tradingParameters.ValidateLotSizeAsync(request, ct).ConfigureAwait(false);
-        if (lotSizeError is not null)
-        {
-            throw new InvalidOperationException(lotSizeError);
-        }
-
-        if (request.Type is OrderType.MarketOnOpen or OrderType.MarketOnClose or OrderType.LimitOnOpen or OrderType.LimitOnClose)
-        {
-            throw new NotSupportedException(
-                $"Paper trading gateway does not preserve the {request.Type} session timing qualifier.");
-        }
+        if (GetUnsupportedOrderReason(request) is { } unsupported)
+            throw new NotSupportedException(unsupported);
+        if (await ValidateOrderTermsAsync(request, ct).ConfigureAwait(false) is { } invalidTerms)
+            throw new InvalidOperationException(invalidTerms);
 
         var orderId = request.ClientOrderId ?? $"PAPER-{fillSeq}";
         var gatewayOrderId = $"PAPER-{fillSeq}";

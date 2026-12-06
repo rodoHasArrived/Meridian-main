@@ -1,11 +1,11 @@
 {
   "total_files": 1063,
-  "orphaned_count": 385,
+  "orphaned_count": 384,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 298,
-  "health_score": 81,
-  "signal_digest": "sha256:3a95f570b517c24d7cd58c4f84cd5c1d6fb396a8d44f8ed69ef71645d2f038f0",
+  "health_score": 82,
+  "signal_digest": "sha256:4a41dfa7c21b371bd49acc775dc3514edce43885b36747a81c9f944496d7a7ce",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -353,7 +353,6 @@
     "docs/generated/project-dependencies.md",
     "docs/generated/provider-registry.md",
     "docs/product/adversarial-program-review-2026-08-25.md",
-    "docs/product/financial-connectivity-review-2026-12-05.md",
     "docs/roadmap/generated-doc-policy.md",
     "docs/roadmap/roadmap-governance.md",
     "docs/roadmap/roadmap-item-template.md",
@@ -3772,13 +3771,6 @@
       "stale": false
     },
     {
-      "path": "docs/product/financial-connectivity-review-2026-12-05.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
       "path": "docs/product/functionality-deepening-brainstorm-2026-07.md",
       "has_heading": true,
       "todo_count": 0,
@@ -3824,6 +3816,13 @@
       "path": "docs/product/plans/certification-unblock-verification-2026-10-12.md",
       "has_heading": true,
       "todo_count": 1,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/product/plans/financial-connectivity-review-2026-12-05.md",
+      "has_heading": true,
+      "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
       "stale": false
     },

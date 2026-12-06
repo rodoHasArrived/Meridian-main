@@ -26,6 +26,7 @@ using Meridian.Strategies.Storage;
 using Meridian.Testing;
 using Meridian.Tests.TestHelpers;
 using Meridian.Ui.Shared.Endpoints;
+using Meridian.Ui.Shared.Services;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Routing;
@@ -181,6 +182,60 @@ public sealed partial class ExecutionWriteEndpointsTests
 
         response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
         orderManager.CancelledOrderIds.Should().BeEmpty("an unauthorized cancel must not reach the OMS");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CancelRestartedParkedOrder_UsesRetainedFundScope(bool authorized)
+    {
+        var accountId = Guid.NewGuid();
+        var options = new RiskEscalationQueueOptions(
+            Path.Combine(Path.GetTempPath(), "Meridian.Tests", $"escalations-{Guid.NewGuid():N}", "escalations.json"));
+        RiskEscalationEntry parked;
+        await using (var queue = new RiskEscalationQueueService(
+            NullLogger<RiskEscalationQueueService>.Instance, options: options))
+        {
+            parked = queue.Park(new ExecutionOrderRequest
+            {
+                ClientOrderId = "restarted-parked-order",
+                Symbol = "AAPL",
+                Type = Meridian.Execution.Sdk.OrderType.Limit,
+                Side = Meridian.Execution.Sdk.OrderSide.Buy,
+                LimitPrice = 100m,
+                Quantity = 1m,
+                FundAccountId = accountId
+            }, "above band");
+        }
+
+        await using var restartedQueue = new RiskEscalationQueueService(
+            NullLogger<RiskEscalationQueueService>.Instance, options: options);
+        await using var gateway = new PaperTradingGateway(NullLogger<PaperTradingGateway>.Instance);
+        await using var oms = new OrderManagementSystem(gateway, NullLogger<OrderManagementSystem>.Instance,
+            escalationQueue: restartedQueue);
+        await oms.StartAsync();
+        await using var app = await CreateAppAsync(services =>
+        {
+            services.AddSingleton<IOrderManager>(oms);
+            services.AddSingleton<IScopedAuthorizationService>(
+                new SingleAccountScopedAuthorizationService(authorized ? accountId : Guid.NewGuid()));
+        });
+
+        using var client = app.GetTestClient();
+        using var read = await client.GetAsync("/api/execution/orders/restarted-parked-order");
+        read.StatusCode.Should().Be(authorized ? HttpStatusCode.OK : HttpStatusCode.NotFound);
+        if (authorized)
+        {
+            var state = await ReadAsync<OrderState>(read);
+            state.Status.Should().Be(Meridian.Execution.Sdk.OrderStatus.AwaitingApproval);
+            state.FundAccountId.Should().Be(accountId);
+        }
+
+        using var response = await client.PostAsync("/api/execution/orders/restarted-parked-order/cancel", null);
+
+        response.StatusCode.Should().Be(authorized ? HttpStatusCode.OK : HttpStatusCode.Forbidden);
+        restartedQueue.TryGet(parked.EscalationId)!.Status.Should().Be(
+            authorized ? RiskEscalationStatus.Denied : RiskEscalationStatus.PendingApproval);
     }
 
     private sealed class SingleAccountScopedAuthorizationService(Guid allowedAccountId) : IScopedAuthorizationService
@@ -456,35 +511,6 @@ public sealed partial class ExecutionWriteEndpointsTests
     }
 
     [Fact]
-    public async Task ClosePositionByKey_WhenProductionRoutingDisabled_Returns403AndDoesNotSubmit()
-    {
-        var gateway = new RecordingBrokerageGateway(CreateRobinhoodOptionPosition("opt-close"));
-        await using var app = await CreateAppAsync(services =>
-        {
-            RegisterBrokerageOms(services, gateway);
-            services.AddSingleton(new BrokerageConfiguration
-            {
-                Gateway = "robinhood",
-                BrokerFlows = new Dictionary<string, BrokerFlowFlags>(StringComparer.OrdinalIgnoreCase)
-                {
-                    ["robinhood"] = new() { ProductionOrderRoutingEnabled = false }
-                }
-            });
-        });
-
-        var client = app.GetTestClient();
-        var response = await client.PostAsync(
-            UiApiRoutes.ExecutionPositionActionClose,
-            JsonContent(new ExecutionPositionActionRequest("opt-close", Quantity: 1m)));
-
-        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
-        var result = await ReadActionResultAsync(response);
-        result.Status.Should().Be("Rejected");
-        result.Message.Should().Contain("Production order routing is disabled");
-        gateway.SubmittedRequests.Should().BeEmpty();
-    }
-
-    [Fact]
     public async Task ClosePositionByKey_WhenLotSelectionNamesThePaperReliefMethod_SubmitsOrder()
     {
         // The paper book relieves FIFO, so naming FIFO asks for what will happen anyway.
@@ -576,23 +602,16 @@ public sealed partial class ExecutionWriteEndpointsTests
     [Fact]
     public async Task ClosePositionByKey_WhenBrokerBackedAndLotSelectionSupplied_RejectsAndDoesNotSubmit()
     {
-        // Even FIFO is refused here: the broker relieves its own lots and the order cannot say otherwise.
-        var gateway = new RecordingBrokerageGateway(CreateRobinhoodOptionPosition("opt-close"));
-        await using var app = await CreateAppAsync(services => RegisterBrokerageOms(services, gateway));
-
-        var response = await app.GetTestClient().PostAsync(
-            UiApiRoutes.ExecutionPositionActionClose,
-            JsonContent(new ExecutionPositionActionRequest(
-                "opt-close",
-                Quantity: 1m,
+        var fixture = new RetainedPositionFixture();
+        await using var app = await CreateAppAsync(services => fixture.Register(services));
+        var snapshot = await fixture.SynchronizeAndReadAsync(app);
+        var response = await app.GetTestClient().PostAsync(UiApiRoutes.ExecutionPositionActionClose, JsonContent(
+            new ExecutionPositionActionRequest(snapshot.Positions.Single().PositionKey,
                 LotSelection: new PositionLotSelection(PositionLotSelectionMethod.Fifo))));
 
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        var result = await ReadActionResultAsync(response);
-        result.Status.Should().Be("Rejected");
-        result.Message.Should().Contain("Robinhood (test)");
-        result.Message.Should().Contain("broker's own relief method applies");
-        gateway.SubmittedRequests.Should().BeEmpty();
+        (await ReadActionResultAsync(response)).Message.Should().Contain("broker's own relief method");
+        fixture.Gateway.SubmittedRequests.Should().BeEmpty();
     }
 
     [Fact]
@@ -632,300 +651,233 @@ public sealed partial class ExecutionWriteEndpointsTests
     }
 
     [Fact]
-    public async Task ClosePosition_WhenBrokerSnapshotHasMultipleMatches_ReturnsAmbiguousResult()
+    public async Task BrokerPositions_WhenNoRetainedObservationExists_DoNotFallBackToRawGateway()
     {
-        var gateway = new RecordingBrokerageGateway(
-            CreateRobinhoodOptionPosition("opt-1"),
-            CreateRobinhoodOptionPosition("opt-2", expiration: new DateOnly(2026, 6, 19), strike: 185m));
+        var fixture = new RetainedPositionFixture();
+        await using var app = await CreateAppAsync(services => fixture.Register(services));
+        var client = app.GetTestClient();
 
-        await using var app = await CreateAppAsync(services => RegisterBrokerageOms(services, gateway));
+        var blotter = await client.GetAsync(UiApiRoutes.ExecutionBlotterPositions);
+        var close = await client.PostAsync($"/api/execution/positions/AAPL/close?fundAccountId={fixture.FundAccountId:D}", null);
+
+        blotter.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
+        close.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
+        fixture.Gateway.UnscopedPositionReads.Should().Be(0);
+        fixture.Gateway.SubmittedRequests.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public async Task BrokerPositionAction_UsesExactRetainedQuantitySideAndAccount(bool close, bool bySymbol)
+    {
+        var fixture = new RetainedPositionFixture();
+        await using var app = await CreateAppAsync(services => fixture.Register(services));
+        var snapshot = await fixture.SynchronizeAndReadAsync(app);
+        var position = snapshot.Positions.Should().ContainSingle().Subject;
+        snapshot.AsOf.Should().Be(fixture.Clock.Now);
+        position.Symbol.Should().Be("AAPL");
+        position.Quantity.Should().Be(-2.5m);
 
         var client = app.GetTestClient();
-        var response = await client.PostAsync("/api/execution/positions/AAPL/close", null);
+        var response = bySymbol
+            ? await client.PostAsync($"/api/execution/positions/AAPL/close?fundAccountId={fixture.FundAccountId:D}", null)
+            : await client.PostAsync(close ? UiApiRoutes.ExecutionPositionActionClose : UiApiRoutes.ExecutionPositionActionUpsize,
+                JsonContent(new ExecutionPositionActionRequest(position.PositionKey)));
 
-        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        var result = await ReadActionResultAsync(response);
-        result.Status.Should().Be("Rejected");
-        result.Message.Should().Contain("Use the keyed position action endpoint");
-        gateway.SubmittedRequests.Should().BeEmpty();
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        var request = fixture.Gateway.SubmittedRequests.Should().ContainSingle().Subject;
+        request.Symbol.Should().Be("AAPL");
+        request.Quantity.Should().Be(2.5m);
+        request.Side.Should().Be(close ? OrderSide.Buy : OrderSide.Sell);
+        request.FundAccountId.Should().Be(fixture.FundAccountId);
+        request.Metadata.Should().ContainKey("positionSource").WhoseValue.Should().Be("Alpaca (test)");
+        request.Metadata!.Should().NotContainKeys("broker_account_id", "account_id", "manualOverrideId", "runId");
+        fixture.Gateway.UnscopedPositionReads.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData("us_option", true, null)]
+    [InlineData("us_option", false, null)]
+    [InlineData("OPTION", true, "close")]
+    [InlineData("OPTION", false, "open")]
+    public void PositionAction_PreservesProviderOptionEffectMapping(string assetClass, bool close, string? expected)
+    {
+        ExecutionEndpoints.ResolvePositionActionEffect(assetClass, close).Should().Be(expected);
     }
 
     [Fact]
-    public async Task ClosePositionByKey_WithBrokerOptionPosition_PassesRobinhoodOptionMetadata()
+    public async Task BrokerPositionAction_CannotCloseMoreThanTheRetainedOpenQuantity()
     {
-        var gateway = new RecordingBrokerageGateway(CreateRobinhoodOptionPosition("opt-close"));
+        var fixture = new RetainedPositionFixture();
+        await using var app = await CreateAppAsync(services => fixture.Register(services));
+        var snapshot = await fixture.SynchronizeAndReadAsync(app);
+        var response = await app.GetTestClient().PostAsync(UiApiRoutes.ExecutionPositionActionClose, JsonContent(
+            new ExecutionPositionActionRequest(snapshot.Positions.Single().PositionKey, Quantity: 3m)));
 
-        await using var app = await CreateAppAsync(services => RegisterPositionActionMappingOms(services, gateway));
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await ReadActionResultAsync(response)).Message.Should().Contain("retained open quantity");
+        fixture.Gateway.SubmittedRequests.Should().BeEmpty();
+    }
 
+    [Fact]
+    public async Task BrokerPositionAction_StaleObservationRemainsReadableButCannotSizeAnOrder()
+    {
+        var fixture = new RetainedPositionFixture();
+        await using var app = await CreateAppAsync(services => fixture.Register(services));
+        var observed = await fixture.SynchronizeAndReadAsync(app);
         var client = app.GetTestClient();
-        var response = await client.PostAsync(
-            UiApiRoutes.ExecutionPositionActionClose,
-            JsonContent(new ExecutionPositionActionRequest("opt-close", Quantity: 1m)));
+        fixture.Clock.Now = fixture.Clock.Now.AddMinutes(1);
+
+        var response = await client.GetAsync(UiApiRoutes.ExecutionBlotterPositions);
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var stale = await ReadAsync<ExecutionBlotterSnapshotResponse>(response);
+        stale.AsOf.Should().Be(observed.AsOf);
+        stale.Positions.Single().SupportsClose.Should().BeFalse();
+        stale.Positions.Single().SupportsUpsize.Should().BeFalse();
+
+        foreach (var route in new[] { UiApiRoutes.ExecutionPositionActionClose, UiApiRoutes.ExecutionPositionActionUpsize })
+        {
+            var action = await client.PostAsync(route,
+                JsonContent(new ExecutionPositionActionRequest(observed.Positions.Single().PositionKey)));
+            action.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
+        }
+
+        fixture.Gateway.UnscopedPositionReads.Should().Be(0);
+        fixture.Gateway.SubmittedRequests.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task BrokerPositionAction_KeyCannotBeUsedWithAnotherAccountOrAfterRelinking()
+    {
+        var fixture = new RetainedPositionFixture();
+        await using var app = await CreateAppAsync(services => fixture.Register(services));
+        var observed = await fixture.SynchronizeAndReadAsync(app);
+        var client = app.GetTestClient();
+        var key = observed.Positions.Single().PositionKey;
+
+        var wrongAccount = await client.PostAsync(UiApiRoutes.ExecutionPositionActionClose,
+            JsonContent(new ExecutionPositionActionRequest(key, FundAccountId: Guid.NewGuid())));
+        wrongAccount.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        var sync = app.Services.GetRequiredService<LiveBrokeragePortfolioSyncService>();
+        sync.InvalidateAccountBinding(fixture.FundAccountId, fixture.Gateway.GatewayId, "broker-b");
+        var afterRelink = await client.GetAsync(UiApiRoutes.ExecutionBlotterPositions);
+        afterRelink.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
+
+        fixture.SetBrokerAccount("broker-b");
+        var newlyObserved = await fixture.SynchronizeAndReadAsync(app);
+        newlyObserved.Positions.Single().PositionKey.Should().NotBe(key);
+        var oldKey = await client.PostAsync(UiApiRoutes.ExecutionPositionActionClose,
+            JsonContent(new ExecutionPositionActionRequest(key)));
+        oldKey.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        fixture.Gateway.SubmittedRequests.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task BrokerPositionAction_KeyFromEarlierSynchronizationCannotSizeAnOrder()
+    {
+        var fixture = new RetainedPositionFixture();
+        await using var app = await CreateAppAsync(services => fixture.Register(services));
+        var oldBlotter = await fixture.SynchronizeAndReadAsync(app);
+        fixture.Clock.Now = fixture.Clock.Now.AddSeconds(1);
+        fixture.SetBrokerAccount("broker-a");
+        var newBlotter = await fixture.SynchronizeAndReadAsync(app);
+        newBlotter.Positions.Single().PositionKey.Should().NotBe(oldBlotter.Positions.Single().PositionKey);
+
+        var response = await app.GetTestClient().PostAsync(UiApiRoutes.ExecutionPositionActionClose, JsonContent(
+            new ExecutionPositionActionRequest(oldBlotter.Positions.Single().PositionKey)));
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        fixture.Gateway.SubmittedRequests.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task BrokerPositionAction_DuplicateHoldingsCannotAuthorizeSymbolClose()
+    {
+        var fixture = new RetainedPositionFixture();
+        var broker = fixture.Gateway.PortfolioSnapshot!;
+        fixture.Gateway.PortfolioSnapshot = broker with
+        {
+            Positions = [broker.Positions.Single(), broker.Positions.Single()]
+        };
+        await using var app = await CreateAppAsync(services => fixture.Register(services));
+        var sync = app.Services.GetRequiredService<LiveBrokeragePortfolioSyncService>();
+        var status = await sync.SynchronizeAsync(fixture.FundAccountId, "broker-a");
+        status.BlockingReasons.Should().Contain(reason => reason.Contains("duplicate symbols"));
+
+        var response = await app.GetTestClient().PostAsync(
+            $"/api/execution/positions/AAPL/close?fundAccountId={fixture.FundAccountId:D}", null);
+
+        response.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
+        fixture.Gateway.UnscopedPositionReads.Should().Be(0);
+        fixture.Gateway.SubmittedRequests.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task BrokerBlotter_PreservesRetainedOptionDisplayFieldsWhenSizingIsBlocked()
+    {
+        var fixture = new RetainedPositionFixture();
+        var broker = fixture.Gateway.PortfolioSnapshot!;
+        var expiry = new DateOnly(2026, 6, 19);
+        fixture.Gateway.PortfolioSnapshot = broker with
+        {
+            Positions = [broker.Positions.Single() with
+            {
+                Symbol = "AAPL260619P00185000", AssetClass = "us_option",
+                UnderlyingSymbol = "AAPL", Expiration = expiry, Strike = 185m, Right = "put"
+            }]
+        };
+        await using var app = await CreateAppAsync(services => fixture.Register(services));
+        var sync = app.Services.GetRequiredService<LiveBrokeragePortfolioSyncService>();
+        (await sync.SynchronizeAsync(fixture.FundAccountId, "broker-a")).IsReady.Should().BeFalse();
+
+        var response = await app.GetTestClient().GetAsync(UiApiRoutes.ExecutionBlotterPositions);
 
         response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
-        var result = await ReadActionResultAsync(response);
-        result.Status.Should().Be("Accepted");
+        var snapshot = await ReadAsync<ExecutionBlotterSnapshotResponse>(response);
+        var position = snapshot.Positions.Should().ContainSingle().Subject;
+        position.UnderlyingSymbol.Should().Be("AAPL");
+        position.Expiration.Should().Be(expiry);
+        position.Strike.Should().Be(185m);
+        position.Right.Should().Be("put");
+        position.SupportsClose.Should().BeFalse();
+        fixture.Gateway.UnscopedPositionReads.Should().Be(0);
+    }
 
-        var request = gateway.SubmittedRequests.Should().ContainSingle().Subject;
-        using (new AssertionScope())
-        {
-            request.Symbol.Should().Be("AAPL");
-            request.Side.Should().Be(OrderSide.Sell);
-            request.Quantity.Should().Be(1m);
-            request.Metadata.Should().NotBeNull();
-            request.Metadata!["asset_class"].Should().Be("option");
-            request.Metadata["option_instrument_url"].Should().Be("https://api.robinhood.com/options/instruments/opt-close/");
-            request.Metadata["position_effect"].Should().Be("close");
-            request.Metadata["positionKey"].Should().Be("opt-close");
-            request.Metadata["positionSource"].Should().Be("Robinhood (test)");
-        }
+    [Fact]
+    public async Task BrokerBlotterAndActions_WithUnscopedFundAccount_ReturnForbidden()
+    {
+        var fixture = new RetainedPositionFixture();
+        await using var app = await CreateAppAsync(services => fixture.Register(services, isAllowed: false));
+        var sync = app.Services.GetRequiredService<LiveBrokeragePortfolioSyncService>();
+        (await sync.SynchronizeAsync(fixture.FundAccountId, "broker-a")).IsReady.Should().BeTrue();
+        var client = app.GetTestClient();
+
+        var blotter = await client.GetAsync($"{UiApiRoutes.ExecutionBlotterPositions}?fundAccountId={fixture.FundAccountId:D}");
+        var close = await client.PostAsync(UiApiRoutes.ExecutionPositionActionClose, JsonContent(
+            new ExecutionPositionActionRequest($"{fixture.FundAccountId:N}/unused/AAPL", FundAccountId: fixture.FundAccountId)));
+
+        blotter.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        close.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        fixture.Gateway.SubmittedRequests.Should().BeEmpty();
     }
 
     [Fact]
     public async Task ClosePositionByKey_LiveBroker_WithVerifiedAccount_IsRefusedPendingManualIntentContract()
     {
-        // A position action is a manual order. Live manual orders need a reviewed manual-intent
-        // authority contract, which does not exist yet, so nothing reaches the broker.
-        var fundAccountId = Guid.Parse("53bf0251-17f6-4fb7-8dbe-6fb4966e2749");
-        var gateway = new RecordingBrokerageGateway(CreateRobinhoodOptionPosition("opt-close"));
-
-        await using var app = await CreateAppAsync(services =>
-        {
-            RegisterBrokerageOms(services, gateway);
-            RegisterFundAccountScope(services, fundAccountId, isAllowed: true);
-        });
-
-        var response = await app.GetTestClient().PostAsync(
-            UiApiRoutes.ExecutionPositionActionClose,
-            JsonContent(new ExecutionPositionActionRequest("opt-close", Quantity: 1m, FundAccountId: fundAccountId)));
+        var fixture = new RetainedPositionFixture();
+        await using var app = await CreateAppAsync(services => fixture.Register(services, useRealOms: true));
+        var snapshot = await fixture.SynchronizeAndReadAsync(app);
+        var position = snapshot.Positions.Should().ContainSingle().Subject;
+        position.Metadata.Should().ContainKey("runId").WhoseValue.Should().Be(ApprovedLiveRunId);
+        var response = await app.GetTestClient().PostAsync(UiApiRoutes.ExecutionPositionActionClose,
+            JsonContent(new ExecutionPositionActionRequest(position.PositionKey, Quantity: 1m)));
 
         response.StatusCode.Should().NotBe(HttpStatusCode.OK);
         (await response.Content.ReadAsStringAsync()).Should().Contain("manual-intent");
-        gateway.SubmittedRequests.Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task ClosePositionByKey_LiveBroker_BrokerReportedRunId_ConfersNoRunAuthority()
-    {
-        // The fixture position carries the approved run id in its broker-reported metadata. Broker
-        // data never authorizes an order: the run id is stripped, and the order is refused live.
-        var gateway = new RecordingBrokerageGateway(CreateRobinhoodOptionPosition("opt-close"));
-
-        await using var app = await CreateAppAsync(services => RegisterBrokerageOms(services, gateway));
-
-        var response = await app.GetTestClient().PostAsync(
-            UiApiRoutes.ExecutionPositionActionClose,
-            JsonContent(new ExecutionPositionActionRequest("opt-close", Quantity: 1m)));
-
-        response.StatusCode.Should().NotBe(HttpStatusCode.OK);
-        gateway.SubmittedRequests.Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task ClosePositionByKey_WithFundAccountScope_PassesScopeToBrokerOrder()
-    {
-        var fundAccountId = Guid.Parse("53bf0251-17f6-4fb7-8dbe-6fb4966e2749");
-        var gateway = new RecordingBrokerageGateway(CreateRobinhoodOptionPosition("opt-close"));
-
-        await using var app = await CreateAppAsync(services =>
-        {
-            RegisterPositionActionMappingOms(services, gateway);
-            RegisterFundAccountScope(services, fundAccountId, isAllowed: true);
-        });
-
-        var client = app.GetTestClient();
-        var response = await client.PostAsync(
-            UiApiRoutes.ExecutionPositionActionClose,
-            JsonContent(new ExecutionPositionActionRequest("opt-close", Quantity: 1m, FundAccountId: fundAccountId)));
-
-        response.StatusCode.Should().Be(HttpStatusCode.OK);
-
-        var request = gateway.SubmittedRequests.Should().ContainSingle().Subject;
-        request.FundAccountId.Should().Be(fundAccountId);
-    }
-
-    [Fact]
-    public async Task ClosePosition_WithFundAccountQuery_PassesScopeToBrokerOrder()
-    {
-        var fundAccountId = Guid.Parse("53bf0251-17f6-4fb7-8dbe-6fb4966e2749");
-        var gateway = new RecordingBrokerageGateway(CreateRobinhoodOptionPosition("opt-close"));
-
-        await using var app = await CreateAppAsync(services =>
-        {
-            RegisterPositionActionMappingOms(services, gateway);
-            RegisterFundAccountScope(services, fundAccountId, isAllowed: true);
-        });
-
-        var client = app.GetTestClient();
-        var response = await client.PostAsync($"/api/execution/positions/AAPL/close?fundAccountId={fundAccountId:D}", null);
-
-        response.StatusCode.Should().Be(HttpStatusCode.OK);
-
-        var request = gateway.SubmittedRequests.Should().ContainSingle().Subject;
-        request.FundAccountId.Should().Be(fundAccountId);
-    }
-
-    [Fact]
-    public async Task ClosePositionByKey_WithUnscopedFundAccount_ReturnsForbiddenAndDoesNotSubmit()
-    {
-        var fundAccountId = Guid.Parse("53bf0251-17f6-4fb7-8dbe-6fb4966e2749");
-        var gateway = new RecordingBrokerageGateway(CreateRobinhoodOptionPosition("opt-close"));
-
-        await using var app = await CreateAppAsync(
-            services => RegisterBrokerageOms(services, gateway),
-            allowedAccountScopes: []);
-
-        var client = app.GetTestClient();
-        var response = await client.PostAsync(
-            UiApiRoutes.ExecutionPositionActionClose,
-            JsonContent(new ExecutionPositionActionRequest("opt-close", Quantity: 1m, FundAccountId: fundAccountId)));
-
-        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
-        gateway.SubmittedRequests.Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task ClosePositionByKey_WithBrokerSuppliedAccountMetadata_StripsServerOwnedRoutingKeys()
-    {
-        var position = CreateRobinhoodOptionPosition("opt-close") with
-        {
-            Metadata = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-            {
-                ["asset_class"] = "option",
-                ["option_instrument_url"] = "https://api.robinhood.com/options/instruments/opt-close/",
-                ["broker_account_id"] = "attacker-controlled-account",
-                ["account_id"] = "attacker-ledger-account",
-                ["manualOverrideId"] = "forged-override",
-                ["runId"] = ApprovedLiveRunId
-            }
-        };
-        var gateway = new RecordingBrokerageGateway(position);
-
-        await using var app = await CreateAppAsync(services => RegisterPositionActionMappingOms(services, gateway));
-
-        var client = app.GetTestClient();
-        var response = await client.PostAsync(
-            UiApiRoutes.ExecutionPositionActionClose,
-            JsonContent(new ExecutionPositionActionRequest("opt-close", Quantity: 1m)));
-
-        response.StatusCode.Should().Be(HttpStatusCode.OK);
-        var request = gateway.SubmittedRequests.Should().ContainSingle().Subject;
-        request.Metadata.Should().NotBeNull();
-        request.Metadata!.Should().NotContainKey("broker_account_id");
-        request.Metadata.Should().NotContainKey("account_id");
-        request.Metadata.Should().NotContainKey("manualOverrideId");
-        request.Metadata["asset_class"].Should().Be("option");
-        request.Metadata["option_instrument_url"].Should().Be("https://api.robinhood.com/options/instruments/opt-close/");
-    }
-
-    [Fact]
-    public async Task UpsizePositionByKey_WithBrokerOptionPosition_UsesOpenPositionEffect()
-    {
-        var gateway = new RecordingBrokerageGateway(CreateRobinhoodOptionPosition("opt-upsize"));
-
-        await using var app = await CreateAppAsync(services => RegisterPositionActionMappingOms(services, gateway));
-
-        var client = app.GetTestClient();
-        var response = await client.PostAsync(
-            UiApiRoutes.ExecutionPositionActionUpsize,
-            JsonContent(new ExecutionPositionActionRequest("opt-upsize", Quantity: 2m)));
-
-        response.StatusCode.Should().Be(HttpStatusCode.OK);
-        var result = await ReadActionResultAsync(response);
-        result.Status.Should().Be("Accepted");
-
-        var request = gateway.SubmittedRequests.Should().ContainSingle().Subject;
-        request.Side.Should().Be(OrderSide.Buy);
-        request.Quantity.Should().Be(2m);
-        request.Metadata.Should().NotBeNull();
-        request.Metadata!["position_effect"].Should().Be("open");
-        request.Metadata["option_instrument_url"].Should().Be("https://api.robinhood.com/options/instruments/opt-upsize/");
-    }
-
-    [Theory]
-    [InlineData("us_option", null)]
-    [InlineData("OPTION", "close")]
-    public async Task ClosePositionByKey_PositionEffect_IsDecidedByRobinhoodAndMeridianOptionCodesOnly(
-        string assetClass,
-        string? expectedPositionEffect)
-    {
-        // B4 classifies only the Robinhood/Meridian "option" code (ignoring case); an Alpaca
-        // "us_option" position gets no position_effect. Classifying it is a separate change.
-        var position = CreateRobinhoodOptionPosition("opt-b4") with { AssetClass = assetClass };
-        var gateway = new RecordingBrokerageGateway(position);
-
-        await using var app = await CreateAppAsync(services => RegisterPositionActionMappingOms(services, gateway));
-
-        var client = app.GetTestClient();
-        var response = await client.PostAsync(
-            UiApiRoutes.ExecutionPositionActionClose,
-            JsonContent(new ExecutionPositionActionRequest("opt-b4", Quantity: 1m)));
-
-        response.StatusCode.Should().Be(HttpStatusCode.OK);
-        var request = gateway.SubmittedRequests.Should().ContainSingle().Subject;
-        request.Metadata.Should().NotBeNull();
-        if (expectedPositionEffect is null)
-        {
-            request.Metadata!.Should().NotContainKey("position_effect");
-        }
-        else
-        {
-            request.Metadata!["position_effect"].Should().Be(expectedPositionEffect);
-        }
-    }
-
-    [Theory]
-    [InlineData("us_option", null)]
-    [InlineData("OPTION", "open")]
-    public async Task UpsizePositionByKey_PositionEffect_IsDecidedByRobinhoodAndMeridianOptionCodesOnly(
-        string assetClass,
-        string? expectedPositionEffect)
-    {
-        var position = CreateRobinhoodOptionPosition("opt-b4-upsize") with { AssetClass = assetClass };
-        var gateway = new RecordingBrokerageGateway(position);
-
-        await using var app = await CreateAppAsync(services => RegisterPositionActionMappingOms(services, gateway));
-
-        var client = app.GetTestClient();
-        var response = await client.PostAsync(
-            UiApiRoutes.ExecutionPositionActionUpsize,
-            JsonContent(new ExecutionPositionActionRequest("opt-b4-upsize", Quantity: 1m)));
-
-        response.StatusCode.Should().Be(HttpStatusCode.OK);
-        AssertPositionEffect(gateway, expectedPositionEffect);
-    }
-
-    [Theory]
-    [InlineData("us_option", null)]
-    [InlineData("OPTION", "close")]
-    public async Task ClosePositionBySymbol_PositionEffect_IsDecidedByRobinhoodAndMeridianOptionCodesOnly(
-        string assetClass,
-        string? expectedPositionEffect)
-    {
-        var position = CreateRobinhoodOptionPosition("opt-b4-symbol") with { AssetClass = assetClass };
-        var gateway = new RecordingBrokerageGateway(position);
-
-        await using var app = await CreateAppAsync(services => RegisterPositionActionMappingOms(services, gateway));
-
-        var client = app.GetTestClient();
-        var response = await client.PostAsync($"/api/execution/positions/{position.Symbol}/close", null);
-
-        response.StatusCode.Should().Be(HttpStatusCode.OK);
-        AssertPositionEffect(gateway, expectedPositionEffect);
-    }
-
-    private static void AssertPositionEffect(RecordingBrokerageGateway gateway, string? expectedPositionEffect)
-    {
-        var request = gateway.SubmittedRequests.Should().ContainSingle().Subject;
-        request.Metadata.Should().NotBeNull();
-        if (expectedPositionEffect is null)
-        {
-            request.Metadata!.Should().NotContainKey("position_effect");
-        }
-        else
-        {
-            request.Metadata!["position_effect"].Should().Be(expectedPositionEffect);
-        }
+        fixture.Gateway.SubmittedRequests.Should().BeEmpty();
     }
 
     [Fact]
@@ -1278,32 +1230,28 @@ public sealed partial class ExecutionWriteEndpointsTests
     [Fact]
     public async Task ClosePositionAction_WhenProductionRoutingDisabled_Returns403AndDoesNotSubmit()
     {
-        var gateway = new RecordingBrokerageGateway(CreateRobinhoodOptionPosition("opt-close"));
+        var fixture = new RetainedPositionFixture();
         await using var app = await CreateAppAsync(services =>
         {
-            RegisterBrokerageOms(services, gateway);
+            fixture.Register(services);
             services.AddSingleton(new BrokerageConfiguration
             {
-                Gateway = "robinhood",
+                Gateway = fixture.Gateway.GatewayId,
                 BrokerFlows = new Dictionary<string, BrokerFlowFlags>(StringComparer.OrdinalIgnoreCase)
                 {
-                    ["robinhood"] = new() { ProductionOrderRoutingEnabled = false }
+                    [fixture.Gateway.GatewayId] = new() { ProductionOrderRoutingEnabled = false }
                 }
             });
         });
 
-        var client = app.GetTestClient();
-        var response = await client.PostAsync(
-            UiApiRoutes.ExecutionPositionActionClose,
-            JsonContent(new ExecutionPositionActionRequest("opt-close", Quantity: 1m)));
+        var snapshot = await fixture.SynchronizeAndReadAsync(app);
+        var response = await app.GetTestClient().PostAsync(UiApiRoutes.ExecutionPositionActionClose, JsonContent(
+            new ExecutionPositionActionRequest(snapshot.Positions.Single().PositionKey, Quantity: 1m)));
 
         response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
-        var result = await ReadActionResultAsync(response);
-        result.Status.Should().Be("Rejected");
-        result.Message.Should().Contain("Production order routing is disabled");
-        gateway.SubmittedRequests.Should().BeEmpty();
+        (await ReadActionResultAsync(response)).Message.Should().Contain("Production order routing is disabled");
+        fixture.Gateway.SubmittedRequests.Should().BeEmpty();
     }
-
 
     [Fact]
     public async Task PaperSessionLifecycleEndpoints_PreserveSymbolsAndExposeReplayContinuityAudit()
@@ -1783,18 +1731,66 @@ public sealed partial class ExecutionWriteEndpointsTests
                 liveOrderReadinessGate: sp.GetService<ILiveOrderReadinessGate>()));
     }
 
-    /// <summary>
-    /// The broker-backed composition with an order manager that hands the endpoint's order
-    /// straight to the recording gateway. Position-action mapping tests (option metadata,
-    /// position effect, routing-key stripping, account scope) assert what the endpoint builds:
-    /// the real OMS refuses live position actions, because a manual live order needs a reviewed
-    /// manual-intent contract and broker position data never carried run authority. The live
-    /// refusal is asserted separately against the real OMS.
-    /// </summary>
-    private static void RegisterPositionActionMappingOms(IServiceCollection services, RecordingBrokerageGateway gateway)
+    private sealed class RetainedPositionFixture
     {
-        RegisterBrokerageOms(services, gateway);
-        services.AddSingleton<IOrderManager>(new GatewayForwardingOrderManager(gateway));
+        public Guid FundAccountId { get; } = Guid.NewGuid();
+        public PortfolioClock Clock { get; } = new();
+        public RecordingBrokerageGateway Gateway { get; } = new(
+            new BrokerPosition { Symbol = "WRONG", Quantity = 100m, MarketPrice = 1m })
+        {
+            GatewayId = "alpaca",
+            BrokerDisplayName = "Alpaca (test)"
+        };
+
+        public RetainedPositionFixture() => SetBrokerAccount("broker-a");
+
+        public void SetBrokerAccount(string accountId)
+        {
+            Gateway.PortfolioSnapshot = new BrokeragePortfolioSnapshotDto(
+                new("alpaca", accountId, "Broker account", "active", "USD", Clock.Now),
+                new(1000m, 750m, 800m, "USD"),
+                [new("AAPL", -2.5m, 100m, 100m, -250m, 0m, "us_equity", Currency: "USD",
+                    Metadata: new Dictionary<string, string>
+                    {
+                        ["broker_account_id"] = "untrusted",
+                        ["account_id"] = "untrusted",
+                        ["manualOverrideId"] = "untrusted",
+                        ["runId"] = ApprovedLiveRunId
+                    })], Clock.Now,
+                new("alpaca", accountId, Clock.Now, "USD", "active", BrokerageMarginRegime.RegulationT,
+                    1000m, 750m, 800m),
+                IsComplete: true);
+        }
+
+        public void Register(IServiceCollection services, bool useRealOms = false, bool isAllowed = true)
+        {
+            RegisterBrokerageOms(services, Gateway);
+            if (!useRealOms)
+                services.AddSingleton<IOrderManager>(new GatewayForwardingOrderManager(Gateway));
+            RegisterFundAccountScope(services, FundAccountId, isAllowed);
+            services.AddSingleton(sp => new LiveBrokeragePortfolioSyncService(() => Gateway,
+                sp.GetRequiredService<IOrderManager>,
+                new BrokerageExecutionReconciliationService(NullLogger<BrokerageExecutionReconciliationService>.Instance),
+                Clock));
+            services.AddSingleton<IPortfolioState>(sp =>
+                new BrokeragePortfolioState(sp.GetRequiredService<LiveBrokeragePortfolioSyncService>()));
+        }
+
+        public async Task<ExecutionBlotterSnapshotResponse> SynchronizeAndReadAsync(SharedEndpointGraph.EndpointTestApp app)
+        {
+            var sync = app.Services.GetRequiredService<LiveBrokeragePortfolioSyncService>();
+            var status = await sync.SynchronizeAsync(FundAccountId, Gateway.PortfolioSnapshot!.Account.AccountId);
+            status.IsReady.Should().BeTrue(string.Join(" ", status.BlockingReasons));
+            var response = await app.GetTestClient().GetAsync(UiApiRoutes.ExecutionBlotterPositions);
+            response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+            return await ReadAsync<ExecutionBlotterSnapshotResponse>(response);
+        }
+    }
+
+    private sealed class PortfolioClock : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = new(2026, 6, 4, 14, 30, 0, TimeSpan.Zero);
+        public override DateTimeOffset GetUtcNow() => Now;
     }
 
     private static void RegisterBrokerageOmsWithoutConfiguration(
@@ -2253,14 +2249,21 @@ file sealed class RecordingOrderManager(params OrderState[] openOrders) : IOrder
     public IReadOnlyList<OrderState> GetCompletedOrders(int take = 20) => Array.Empty<OrderState>();
 }
 
-sealed class RecordingBrokerageGateway(params BrokerPosition[] positions) : IBrokerageGateway
+sealed class RecordingBrokerageGateway(params BrokerPosition[] positions) : IBrokerageGateway, IBrokeragePortfolioSync
 {
     private readonly IReadOnlyList<BrokerPosition> _positions = positions;
 
     public List<ExecutionOrderRequest> SubmittedRequests { get; } = new();
 
-    public string GatewayId => "robinhood";
-    public string BrokerDisplayName => "Robinhood (test)";
+    public string GatewayId { get; init; } = "robinhood";
+    public string BrokerDisplayName { get; init; } = "Robinhood (test)";
+    public int UnscopedPositionReads { get; private set; }
+    public BrokeragePortfolioSnapshotDto? PortfolioSnapshot { get; set; }
+    string IBrokeragePortfolioSync.ProviderId => GatewayId;
+
+    public Task<BrokeragePortfolioSnapshotDto> GetPortfolioSnapshotAsync(string accountId, CancellationToken ct = default) =>
+        Task.FromResult(PortfolioSnapshot is { } snapshot && snapshot.Account.AccountId == accountId
+            ? snapshot : throw new InvalidOperationException("No retained test account matches the request."));
     public bool IsConnected { get; private set; }
     public BrokerageCapabilities BrokerageCapabilities { get; } = BrokerageCapabilities.UsEquity();
 
@@ -2333,8 +2336,11 @@ sealed class RecordingBrokerageGateway(params BrokerPosition[] positions) : IBro
             BuyingPower = 100_000m
         });
 
-    public Task<IReadOnlyList<BrokerPosition>> GetPositionsAsync(CancellationToken ct = default) =>
-        Task.FromResult(_positions);
+    public Task<IReadOnlyList<BrokerPosition>> GetPositionsAsync(CancellationToken ct = default)
+    {
+        UnscopedPositionReads++;
+        return Task.FromResult(_positions);
+    }
 
     public Task<IReadOnlyList<BrokerOrder>> GetOpenOrdersAsync(CancellationToken ct = default) =>
         Task.FromResult<IReadOnlyList<BrokerOrder>>(Array.Empty<BrokerOrder>());

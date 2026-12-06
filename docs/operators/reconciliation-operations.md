@@ -62,6 +62,17 @@ are checked separately. For exact statement-to-report inputs, use the
 6. Open the returned Evidence Vault route to inspect retained source/canonical proof and open the
    returned reconciliation route for break or case review.
 
+When a file is scoped to an external account, use the same account for preview, validation and
+import. Meridian checks the account on canonical rows and account snapshots, and checks any explicit
+account on tax lots and borrow positions. If an account conflicts, verify the selected account and
+the institution's export before retrying. A file containing only supplemental evidence has no
+canonical rows to reconcile. A remote fetch carries the requested external account into validation.
+If the connector returns a different account, check the connection and account selection before retrying.
+
+To check a local statement before import, run Meridian with
+`--statement-validate --statement-broker <institution> --statement-source-path <file> --statement-external-account-id <account>`.
+A successful validation checks the document. Import still requires the appropriate account scope.
+
 ### Selecting one statement from a camt.053 delivery
 
 Split mixed-account files by account at the source. For a delivery containing multiple statements
@@ -197,6 +208,16 @@ Authenticated reads return the intended scope's queue/schedule/margin data; insp
 findings even when HTTP status is `200`. A completed import retains source/canonical evidence and
 a reconciliation route. A resolved break needs retained evidence and an accepted correction or
 explanation; an empty queue or a successful fetch alone is insufficient.
+
+Prime summaries group visible account snapshots by provider and reported currency. A provider can
+have several rows. Each account contributes its latest retained snapshot, so the rows can span
+different observation times. Inspect account timestamps and evidence before comparing amounts.
+Unrecognized or absent currency produces a count-only row. A missing maintenance margin or excess
+liquidity value withholds that subtotal for the group. A reported zero contributes zero. These are
+native-currency subtotals with no FX conversion, netting agreement or transfer authority implied.
+Completeness is measured against the retained snapshot fields. For example, an IB Flex snapshot
+can already contain defaulted equity or calculated excess liquidity. Inspect the underlying
+statement when distinguishing a provider observation from a connector fallback.
 
 The margin control view and its certification require tenant and company scope. They show only
 provider accounts whose external account id is bound to an active fund account owned by your

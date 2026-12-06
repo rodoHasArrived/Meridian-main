@@ -134,6 +134,12 @@ unchanged; operational logs do not carry those payloads or storage paths.
 
 Paper mode has one paper book: the DI-resolved `IOrderGateway` is `OmsGovernedExecutionOrderGateway`, a read-only view over the OMS's own paper `IExecutionGateway`, so direct submit/cancel through `IOrderGateway` is refused in paper as well as live mode. Its order-update stream reads `OrderManagementSystem.SubscribeOrderStateChanges()`: the OMS order table publishes every order-state transition (acceptance, fills, amendment, cancellation, rejection) at write time, in write order. Each subscription keeps only the latest unread state per order incarnation (a token issued when an order id is registered or a terminal id is reused), so a slow subscriber never blocks the OMS, skips only intermediate states, and still receives every order's final state, including orders already evicted from retention. Terminal order-status checks share `OrderManagement.OrderStatusFacts.IsTerminal`.
 
+The workstation and library registrations compose the same paper gateway with the available
+Security Master, market feed, cost, and bond analytics services. The read-only view takes its
+capabilities and order validation from that gateway. Native paper matches market, limit,
+stop-market, and stop-limit orders in full. The canonical synthetic configuration accepts
+immediate market orders with explicit simulated prices.
+
 Paper matching reads the live feed cache as it is by default, however old the last quote or print.
 `PaperTrading:Gateway:RequireBondAccruedInterest=true` opts the hosted execution gateway into
 required bond settlement economics. Before emitting an immediate or resting face-value fill,
@@ -709,6 +715,9 @@ OMS's own routing sanitization keeps these keys.
 Broker-backed readiness also includes open-order reconciliation: `BrokerageExecutionReconciliationService`
 compares broker-reported open orders with the OMS open-order ledger, treats missing client order IDs
 as untraceable breaks, and reports OMS/broker divergence before live operators rely on the gateway.
+An order awaiting governed approval reads its status and fund scope from the durable risk queue.
+After restart, cancellation can withdraw the parked intent without a broker request. Linked
+approvals for the same order withdraw together, and an in-flight release blocks withdrawal.
 Ledger posting from trade-fill events is explicit and Security Master gated. `LedgerPostingConsumer`
 and `PaperTradingPortfolio` use Ledger's `SecurityTradePostingProjector` and shared
 `IChartOfAccounts` / `StandardChartOfAccounts` registry for opening/closing trades, financing,

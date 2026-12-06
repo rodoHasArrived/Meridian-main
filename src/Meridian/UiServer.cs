@@ -16,7 +16,6 @@ using Meridian.Identity.Auth;
 using Meridian.Contracts.Configuration;
 using Meridian.Contracts.Lifecycle;
 using Meridian.Contracts.Operations;
-using Meridian.Contracts.SecurityMaster;
 using Meridian.Domain.Collectors;
 using Meridian.Execution;
 using Meridian.Execution.Events;
@@ -443,20 +442,15 @@ public sealed class UiServer : IAsyncDisposable
                     Path.Combine(resolvedDataRoot, "compliance", "audit", "audit-log.jsonl")));
             builder.Services.AddSingleton<AccessReviewService>();
 
-            // Execution layer — brokerage-configuration-aware gateway composition. The default
-            // configuration ("paper", live execution disabled) preserves the paper-first host:
-            // the paper gateways below are registered ahead of AddBrokerageExecution's TryAdd
-            // fallbacks and now price market fills from the live feed cache. When
-            // "Execution:Brokerage" enables live execution with a named gateway, the host skips
-            // the paper registrations so AddBrokerageExecution routes orders to the registered
-            // brokerage gateway behind the OMS pre-trade gate stack.
+            // Select the host portfolio and market-data trigger for the execution mode.
+            // AddBrokerageExecution composes the corresponding gateway and its read-only view.
             var brokerageConfiguration = builder.Configuration
                 .GetSection(ExecutionBrokerageSectionKey)
                 .Get<BrokerageConfiguration>()
                 ?? new BrokerageConfiguration();
             var usesPaperGateway = !brokerageConfiguration.LiveExecutionEnabled
-                || string.IsNullOrWhiteSpace(brokerageConfiguration.Gateway)
-                || string.Equals(brokerageConfiguration.Gateway, "paper", StringComparison.OrdinalIgnoreCase);
+                || BrokerageOrderPlacementGate.ResolveExecutionMode(brokerageConfiguration)
+                    == Meridian.Execution.Sdk.ExecutionMode.Paper;
             if (!usesPaperGateway && tradeFillPostingOptions.Enabled && tradeFillPostingOptions.CanonicalAccounting is not null)
                 throw new InvalidOperationException("Canonical fill accounting supports the in-process synthetic paper gateway only.");
             builder.Services.AddSingleton(
@@ -484,17 +478,6 @@ public sealed class UiServer : IAsyncDisposable
             builder.Services.Configure<Meridian.Execution.Margin.RegTMarginOptions>(
                 builder.Configuration.GetSection(Meridian.Execution.Margin.RegTMarginOptions.SectionKey));
             builder.Services.AddHostedBrokerageGateways();
-            if (usesPaperGateway)
-            {
-                // One paper book: IOrderGateway is a read-only view over the OMS's own paper
-                // IExecutionGateway (registered below), not a second simulator. A separate
-                // submittable paper gateway kept its own orders outside the OMS book, portfolio
-                // and risk gates, so strategy code could place paper orders the OMS never saw.
-                builder.Services.AddSingleton<IOrderGateway>(sp =>
-                    new Meridian.Execution.Adapters.OmsGovernedExecutionOrderGateway(
-                        sp.GetRequiredService<IExecutionGateway>(),
-                        () => sp.GetService<IOrderManager>()));
-            }
             if (usesPaperGateway)
             {
                 builder.Services.AddSingleton<PaperTradingPortfolio>(sp => tradeFillPostingOptions.Enabled && tradeFillPostingOptions.CanonicalAccounting is { } canonical
@@ -534,23 +517,12 @@ public sealed class UiServer : IAsyncDisposable
                 OrderManagementSystemFactory.Create(sp, OrderManagementSystemComposition.HostedWorkstation));
             if (usesPaperGateway)
             {
-                builder.Services.AddSingleton<IExecutionGateway>(sp =>
-                    new Meridian.Execution.PaperTradingGateway(
-                        sp.GetRequiredService<ILogger<Meridian.Execution.PaperTradingGateway>>(),
-                        sp.GetService<ISecurityMasterQueryService>(),
-                        sp.GetRequiredService<Meridian.Execution.Adapters.PaperTradingGatewayOptions>(),
-                        sp.GetService<Meridian.Execution.Adapters.LiveMarketDataCache>(),
-                        sp.GetRequiredService<Meridian.Execution.PaperMatching.PaperTradingCostOptions>(),
-                        sp.GetService<ISecurityMasterQueryService>(),
-                        sp.GetService<Meridian.Contracts.FixedIncome.IBondAnalyticsService>()));
                 // Resting limit/stop orders re-evaluate when the market event tap records
                 // fresh data for their symbol (W9-PAPER-003 matching loop).
-                builder.Services.AddSingleton<Meridian.Execution.Interfaces.IPaperFillEvaluationTrigger>(sp =>
+                builder.Services.AddSingleton<IPaperFillEvaluationTrigger>(sp =>
                     (Meridian.Execution.PaperTradingGateway)sp.GetRequiredService<IExecutionGateway>());
             }
 
-            // Registers BrokerageConfiguration plus the live-mode IExecutionGateway/IOrderGateway
-            // selection (TryAdd: the paper registrations above win when paper mode is configured).
             builder.Services.AddBrokerageExecution(config =>
                 builder.Configuration.GetSection(ExecutionBrokerageSectionKey).Bind(config));
 
