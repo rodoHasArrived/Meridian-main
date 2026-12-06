@@ -214,6 +214,7 @@ export function FinancingCostPanel() {
                     { id: "symbol", label: "Symbol", exportValue: item => item.position.symbol, render: item => <>{item.position.symbol}</> },
                     { id: "quantity", label: "Quantity", exportValue: item => item.position.quantity, render: item => <>{formatNumber(item.position.quantity, { maximumFractionDigits: 4 })}</> },
                     { id: "status", label: "Borrow status", exportValue: item => item.position.status, render: item => <>{item.position.status}</> },
+                    { id: "currency", label: "Currency", exportValue: item => item.position.currency, render: item => <>{item.position.currency ?? "Not stated"}</> },
                     { id: "rate", label: "Provider rate", exportValue: item => item.position.borrowRate, render: item => <>{item.position.borrowRate == null ? "Not reported" : `${formatNumber(item.position.borrowRate, { maximumFractionDigits: 4 })}%`}</> },
                     { id: "daily-cost", label: "Daily cost", exportValue: item => item.position.dailyCost, render: item => <>{money(item.position.dailyCost, item.position.currency, "Not reported")}</> },
                     { id: "collateral", label: "Collateral", exportValue: item => item.position.collateral, render: item => <>{money(item.position.collateral, item.position.currency, "Not reported")}</> },

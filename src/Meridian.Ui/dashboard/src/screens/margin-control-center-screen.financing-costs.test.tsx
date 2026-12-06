@@ -129,6 +129,9 @@ describe("FinancingCostPanel", () => {
     const gme = within(borrow).getAllByRole("row").find((row) => row.textContent?.includes("GME"));
     expect(gme).toHaveTextContent("18.5%");
     expect(gme).toHaveTextContent("$4.21");
+    // Daily cost and collateral are money, so the table (and its export) names their currency.
+    expect(within(borrow).getByRole("columnheader", { name: /Currency/ })).toBeInTheDocument();
+    expect(gme).toHaveTextContent("USD");
   });
 
   it("surfaces data-quality signals: repeated events, unattributed events and per-account notes", async () => {
