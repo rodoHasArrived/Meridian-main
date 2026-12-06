@@ -1,4 +1,5 @@
 import type { EntitySummaryField } from "@/components/meridian/ui-kit-primitives";
+import { sumAmounts } from "@/lib/exact-decimal";
 import { formatAmountWithCode, formatNumber as formatNumberAmount } from "@/lib/format";
 import type { SecurityIdentityDrillIn, SecurityMasterEntry, TradingParameters } from "@/types";
 
@@ -671,7 +672,7 @@ export function buildLotsTrackerViewModel({
     draftStatus: buildLotsDraftStatus(securityId, addCommand.disabledReason),
     addCommand,
     summaries: buildSideSummaries(lots, mark, currency),
-    netUnits: formatNumber(lots.reduce((sum, lot) => sum + lot.quantity, 0)),
+    netUnits: formatNumber(sumAmounts(lots.map((lot) => lot.quantity))),
     rows,
     selectedLotId: resolvedSelectedLotId,
     selectedDetail: selectedLot ? buildLotDetail(selectedLot, currency, securityId, detailPanelId) : null,
@@ -908,7 +909,7 @@ function buildSideSummaries(lots: readonly SecurityLot[], mark: number | null, c
     const members = lots.filter((lot) => isLong ? lot.quantity > 0 : lot.quantity < 0);
     if (members.length === 0) continue;
 
-    const units = members.reduce((sum, lot) => sum + Math.abs(lot.quantity), 0);
+    const units = sumAmounts(members.map((lot) => Math.abs(lot.quantity)));
     const amount = members.reduce((sum, lot) => sum + lotEntryAmount(lot), 0);
     const markedValue = mark === null ? null : units * mark;
     const estimate = markedValue === null ? null : isLong ? markedValue - amount : amount - markedValue;
@@ -941,11 +942,15 @@ function parseDraftNumber(value: string): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
-export function formatNumber(value: number, fractionDigits = 4): string {
-  return formatNumberAmount(value, { maximumFractionDigits: fractionDigits, fallback: "-" });
+export function formatNumber(value: number, fractionDigits = 8): string {
+  const tiny = value !== 0 && Math.abs(value) < 10 ** -fractionDigits;
+  return formatNumberAmount(value, { maximumFractionDigits: fractionDigits, notation: tiny ? "scientific" : "standard", fallback: "-" });
 }
 
 function formatUnitPrice(value: number, currency: string | null): string {
+  if (value !== 0 && Math.abs(value) < 0.000001) {
+    return [formatNumber(value, 6), currency?.trim()].filter(Boolean).join(" ");
+  }
   return formatAmountWithCode(value, currency, { minimumFractionDigits: 2, maximumFractionDigits: 6, fallback: "-" });
 }
 

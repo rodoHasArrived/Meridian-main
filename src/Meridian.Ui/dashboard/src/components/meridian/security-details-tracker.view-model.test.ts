@@ -175,6 +175,16 @@ describe("buildLotsTrackerViewModel", () => {
       .toEqual(["10,000", "11.00 USD", "0.0011 USD", "1.00 USD"]);
   });
 
+  it("preserves fractional units and cancels exactly offsetting decimal quantities", () => {
+    const entries = [0.1, 0.2, -0.3].map((quantity, index) => ({ ...lots[0], lotId: String(index), quantity }));
+    expect(buildVm({ lots: entries }).netUnits).toBe("0");
+    const tiny = buildVm({ lots: [{ ...lots[0], quantity: -0.00001, price: 0.000000001, fees: 0 }] });
+    expect(tiny.netUnits).toBe("-0.00001");
+    expect(tiny.rows[0].quantityLabel).toBe("-0.00001");
+    expect(tiny.summaries[0].metrics[0].value).toBe("0.00001");
+    expect(tiny.rows[0].priceLabel).toBe("1E-9 USD");
+  });
+
   it("keeps a short rebate and a zero valuation price distinct from an unavailable mark", () => {
     const short = { ...lots[0], quantity: -2.5, price: 10, fees: -1 };
     const vm = buildVm({ lots: [short], marketPriceOverride: 0 });

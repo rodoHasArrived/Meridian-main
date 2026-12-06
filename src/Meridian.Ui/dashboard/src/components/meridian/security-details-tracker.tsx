@@ -832,7 +832,7 @@ function SecurityLotsWorksheet({ securityId, currency }: { securityId: string; c
             "rounded-md border px-3 py-2 text-xs leading-5",
             vm.draftStatus.tone === "success"
               ? "border-success/30 bg-success/10 text-success"
-              : "border-warning/30 bg-warning/10 text-warning"
+              : "border-warning/30 bg-warning/10 text-foreground"
           )}
         >
           {vm.draftStatus.text}
