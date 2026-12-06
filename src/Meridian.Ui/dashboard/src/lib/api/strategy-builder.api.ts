@@ -16,11 +16,8 @@ import type {
   StrategyBuilderPairStatisticsResponse,
   StrategyBuilderSaveRequest,
   StrategyBuilderSaveResponse,
-  StrategyBuilderSaveRunRequest,
   StrategyBuilderSaveScanRequest,
   StrategyBuilderSavedDefinition,
-  StrategyBuilderSavedRun,
-  StrategyBuilderSavedRunSummary,
   StrategyBuilderSavedScan,
   StrategyBuilderSavedScanRun,
   StrategyBuilderSignalScanRequest,
@@ -39,7 +36,6 @@ import {
   STRATEGY_BUILDER_API_ENDPOINTS,
   strategyBuilderDefinitionEndpoint,
   strategyBuilderDividendsEndpoint,
-  strategyBuilderRunEndpoint,
   strategyBuilderSavedScanEndpoint,
   strategyBuilderSavedScanRunEndpoint,
   strategyBuilderScanSymbolsEndpoint
@@ -162,27 +158,6 @@ export async function runStrategyBuilderPairStatistics(
 /** Symbols with stored daily bars between two days (yyyy-MM-dd), in order. */
 export function getStrategyBuilderScanSymbols(from: string, to: string, options: ApiRequestOptions = {}) {
   return getJson<string[]>(strategyBuilderScanSymbolsEndpoint(from, to), options);
-}
-
-export function getStrategyBuilderRuns(options: ApiRequestOptions = {}) {
-  return getJson<StrategyBuilderSavedRunSummary[]>(STRATEGY_BUILDER_API_ENDPOINTS.runs, options);
-}
-
-/** Rejects with a 404 `ApiError` when the run no longer exists. */
-export function getStrategyBuilderRun(runId: string, options: ApiRequestOptions = {}) {
-  return getJson<StrategyBuilderSavedRun>(strategyBuilderRunEndpoint(runId), options);
-}
-
-/**
- * Saves a run. The server reruns the backtest itself; it rejects with 400 (the reason in the
- * error's `detail`) when the backtest cannot run and with 409 at the limit of kept runs.
- */
-export function saveStrategyBuilderRun(request: StrategyBuilderSaveRunRequest, options: ApiRequestOptions = {}) {
-  return postJson<StrategyBuilderSavedRun>(STRATEGY_BUILDER_API_ENDPOINTS.runs, request, options);
-}
-
-export async function deleteStrategyBuilderRun(runId: string, options: ApiRequestOptions = {}) {
-  await deleteJson<null>(strategyBuilderRunEndpoint(runId), options);
 }
 
 export function getStrategyBuilderSavedScans(options: ApiRequestOptions = {}) {

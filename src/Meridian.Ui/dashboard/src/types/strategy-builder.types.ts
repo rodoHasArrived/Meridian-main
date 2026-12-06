@@ -502,8 +502,6 @@ export interface StrategyBuilderBacktestResponse {
   daily?: StrategyBuilderDailySeries | null;
   /** How far the closed trades' average return can be told from zero; absent from a service that predates it. */
   tradeSignificance?: StrategyBuilderTradeSignificance | null;
-  /** One entry per calendar year the run covers; absent from a service that predates it. */
-  yearly?: StrategyBuilderPeriodResult[] | null;
   /** Closed trades by the regime they were entered in; null unless the request named a `regimeSeries`. */
   regimes?: StrategyBuilderRegimeResult[] | null;
 }
@@ -522,22 +520,6 @@ export interface StrategyBuilderTradeSignificance {
   shareOfResamplesPositive: number | null;
   /** One sentence saying what the figures support. */
   verdict: string;
-}
-
-/** One calendar year of a run. */
-export interface StrategyBuilderPeriodResult {
-  year: number;
-  /** Change in equity over the part of the year the run covers. */
-  netPnl: number;
-  /** The same for the rules-off baseline; null without one. */
-  baselineNetPnl: number | null;
-  /** The difference; null without a baseline. */
-  ruleContribution: number | null;
-  /** Trades that finished closing in the year. */
-  closedTrades: number;
-  wins: number;
-  /** Their combined gain or loss against not having traded. */
-  tradePnl: number;
 }
 
 /** Closed trades entered under one condition of the regime series. */
@@ -910,50 +892,6 @@ export interface StrategyBuilderPairStatisticsResponse {
   rows?: StrategyBuilderPairStatisticsRow[] | null;
   warnings?: string[] | null;
   error?: string | null;
-}
-
-// --- Saved runs (`/runs`) ---
-
-/** The server reruns `backtest` itself and stores what the engine produced. */
-export interface StrategyBuilderSaveRunRequest {
-  /** Blank lets the server name it from the definition and window. */
-  name?: string;
-  backtest: StrategyBuilderBacktestRequest;
-}
-
-export interface StrategyBuilderSavedRunResult {
-  summary: StrategyBuilderBacktestSummary;
-  baseline: StrategyBuilderBacktestSummary | null;
-  attribution: StrategyBuilderAttribution | null;
-  tradeStatistics: StrategyBuilderTradeStatistics | null;
-  tradeSignificance: StrategyBuilderTradeSignificance | null;
-  yearly: StrategyBuilderPeriodResult[];
-  signalBreakdown: StrategyBuilderRuleSignals[];
-  equity: StrategyBuilderEquityPoint[];
-  warnings: string[];
-}
-
-export interface StrategyBuilderSavedRun {
-  runId: string;
-  name: string;
-  savedAt: string;
-  savedBy: string;
-  /** Exactly what was run, with every setting the server defaulted filled in. */
-  request: StrategyBuilderBacktestRequest;
-  result: StrategyBuilderSavedRunResult;
-}
-
-export interface StrategyBuilderSavedRunSummary {
-  runId: string;
-  name: string;
-  savedAt: string;
-  savedBy: string;
-  definitionName: string;
-  from: string;
-  to: string;
-  netPnl: number;
-  ruleContribution: number | null;
-  closedTrades: number;
 }
 
 // --- Saved scans (`/saved-scans`) ---

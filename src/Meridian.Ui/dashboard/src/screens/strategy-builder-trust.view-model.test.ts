@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { StrategyBuilderTradeSignificance } from "@/types";
-import { buildRegimeBars, buildRegimeRows, buildTradeTrust, buildYearlyBars, buildYearlyRows, formatMeanReturn } from "./strategy-builder-trust.view-model";
+import { buildRegimeBars, buildRegimeRows, buildTradeTrust, formatMeanReturn } from "./strategy-builder-trust.view-model";
 
 const significance: StrategyBuilderTradeSignificance = {
   closedTrades: 53, meanReturn: -0.00024, standardError: 0.004, tStatistic: -0.06, meanReturnLow: -0.00796, meanReturnHigh: 0.00707,
@@ -43,29 +43,6 @@ describe("trade significance", () => {
     expect(buildTradeTrust(null)).toBeNull();
     expect(buildTradeTrust(undefined)).toBeNull();
     expect(formatMeanReturn(null)).toBe("Not available");
-  });
-});
-
-describe("by year", () => {
-  const yearly = [
-    { year: 2015, netPnl: 2555.9, baselineNetPnl: 2573.32, ruleContribution: -17.42, closedTrades: 7, wins: 3, tradePnl: -127.32 },
-    { year: 2014, netPnl: 4289.21, baselineNetPnl: 4085.23, ruleContribution: 203.98, closedTrades: 6, wins: 3, tradePnl: 160.29 }
-  ];
-
-  it("orders years oldest first and draws rule contribution per year", () => {
-    const rows = buildYearlyRows(yearly);
-    expect(rows.map((row) => row.year)).toEqual([2014, 2015]);
-    const bars = buildYearlyBars(rows)!;
-    expect(bars.measure).toBe("ruleContribution");
-    expect(bars.rows.map((row) => [row.label, row.values[0], row.valueLabels[0]])).toEqual([["2014", 203.98, "+203.98"], ["2015", -17.42, "-17.42"]]);
-    expect(bars.description).toContain("positive in 1 of 2 years");
-  });
-
-  it("falls back to net P&L when no year has a baseline, and to nothing with no years", () => {
-    const rows = buildYearlyRows([{ year: 2024, netPnl: 120, baselineNetPnl: null, ruleContribution: null, closedTrades: 0, wins: 0, tradePnl: 0 }]);
-    expect(buildYearlyBars(rows)).toMatchObject({ measure: "netPnl", rows: [{ values: [120], valueLabels: ["+120.00"] }] });
-    expect(buildYearlyRows(null)).toEqual([]);
-    expect(buildYearlyBars([])).toBeNull();
   });
 });
 

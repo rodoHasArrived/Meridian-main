@@ -7,7 +7,6 @@ import {
   getStrategyBuilderCatalog,
   getStrategyBuilderDefinitions,
   getStrategyBuilderDividends,
-  getStrategyBuilderRuns,
   getStrategyBuilderSavedScans,
   getStrategyBuilderExamples,
   runStrategyBuilderBacktest,
@@ -40,17 +39,13 @@ vi.mock("@/lib/api", async () => {
     getStrategyBuilderDefinitions: vi.fn(),
     getStrategyBuilderDividendHistory: vi.fn(),
     getStrategyBuilderDividends: vi.fn(),
-    deleteStrategyBuilderRun: vi.fn(),
     deleteStrategyBuilderSavedScan: vi.fn(),
-    getStrategyBuilderRun: vi.fn(),
-    getStrategyBuilderRuns: vi.fn(),
     getStrategyBuilderSavedScans: vi.fn(),
     getStrategyBuilderScanSymbols: vi.fn(),
     runStrategyBuilderPairStatistics: vi.fn(),
     runStrategyBuilderSavedScan: vi.fn(),
     runStrategyBuilderSignalScan: vi.fn(),
     runStrategyBuilderUniverseScan: vi.fn(),
-    saveStrategyBuilderRun: vi.fn(),
     saveStrategyBuilderScan: vi.fn(),
     getStrategyBuilderExamples: vi.fn(),
     importStrategyBuilderDividends: vi.fn(),
@@ -189,7 +184,6 @@ beforeEach(() => {
   vi.mocked(getStrategyBuilderExamples).mockResolvedValue([{ exampleId: "pair", title: "Pair rotation", summary: "", definition }]);
   vi.mocked(getStrategyBuilderDefinitions).mockResolvedValue([]);
   vi.mocked(getStrategyBuilderDividends).mockResolvedValue([]);
-  vi.mocked(getStrategyBuilderRuns).mockResolvedValue([]);
   vi.mocked(getStrategyBuilderSavedScans).mockResolvedValue([]);
   vi.mocked(validateStrategyBuilderDefinition).mockResolvedValue(runnable);
 });

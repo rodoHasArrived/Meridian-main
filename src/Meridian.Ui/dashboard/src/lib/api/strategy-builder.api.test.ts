@@ -4,7 +4,6 @@ import {
   STRATEGY_BUILDER_API_ENDPOINTS,
   strategyBuilderDefinitionEndpoint,
   strategyBuilderDividendsEndpoint,
-  strategyBuilderRunEndpoint,
   strategyBuilderSavedScanEndpoint,
   strategyBuilderSavedScanRunEndpoint,
   strategyBuilderScanSymbolsEndpoint
@@ -13,12 +12,9 @@ import type { StrategyDefinition } from "@/types";
 import {
   deleteStrategyBuilderDefinition,
   deleteStrategyBuilderDividends,
-  deleteStrategyBuilderRun,
   deleteStrategyBuilderSavedScan,
   getStrategyBuilderDividendHistory,
   getStrategyBuilderDividends,
-  getStrategyBuilderRun,
-  getStrategyBuilderRuns,
   getStrategyBuilderSavedScans,
   getStrategyBuilderScanSymbols,
   importStrategyBuilderDividends,
@@ -26,7 +22,6 @@ import {
   runStrategyBuilderSavedScan,
   runStrategyBuilderSignalScan,
   runStrategyBuilderUniverseScan,
-  saveStrategyBuilderRun,
   saveStrategyBuilderScan,
   readStrategyBuilderBacktestRefusal,
   readStrategyBuilderDividendImportRefusal,
@@ -281,17 +276,15 @@ describe("scans", () => {
   const validation = { isRunnable: true, diagnostics: [] };
   const call = (mock: ReturnType<typeof respond>) => mock.mock.calls[0] as unknown as [string, RequestInit];
 
-  it("builds the scan, saved-run and saved-scan routes from the generated templates", () => {
+  it("builds the scan and saved-scan routes from the generated templates", () => {
     expect(STRATEGY_BUILDER_API_ENDPOINTS.scanUniverse).toBe("/api/workstation/strategy/builder/scan/universe");
     expect(STRATEGY_BUILDER_API_ENDPOINTS.scanSignals).toBe("/api/workstation/strategy/builder/scan/signals");
     expect(STRATEGY_BUILDER_API_ENDPOINTS.scanPairs).toBe("/api/workstation/strategy/builder/scan/pairs");
     expect(strategyBuilderScanSymbolsEndpoint("2024-01-02", "2024-12-31"))
       .toBe("/api/workstation/strategy/builder/scan/symbols?from=2024-01-02&to=2024-12-31");
-    expect(strategyBuilderRunEndpoint("0a1b2c3d4e5f6a7b")).toBe("/api/workstation/strategy/builder/runs/0a1b2c3d4e5f6a7b");
     expect(strategyBuilderSavedScanEndpoint("ab12")).toBe("/api/workstation/strategy/builder/saved-scans/ab12");
     expect(strategyBuilderSavedScanRunEndpoint("ab12", "2024-06-28")).toBe("/api/workstation/strategy/builder/saved-scans/ab12/run?asOf=2024-06-28");
     expect(strategyBuilderSavedScanRunEndpoint("ab12")).toBe("/api/workstation/strategy/builder/saved-scans/ab12/run");
-    expect(() => strategyBuilderRunEndpoint(" ")).toThrow(/runId is required/);
   });
 
   it("posts a universe scan and returns a refused one instead of throwing", async () => {
@@ -349,53 +342,6 @@ describe("scans", () => {
     vi.stubGlobal("fetch", fetchMock);
     await expect(getStrategyBuilderScanSymbols("2012-01-03", "2018-12-31")).resolves.toEqual(["PCG-PA", "PCG-PB"]);
     expect(call(fetchMock)[0]).toBe("/api/workstation/strategy/builder/scan/symbols?from=2012-01-03&to=2018-12-31");
-  });
-});
-
-describe("saved runs", () => {
-  const backtest = { definition, from: "2024-01-02", to: "2024-12-31", initialCash: 25000 };
-  const call = (mock: ReturnType<typeof respond>) => mock.mock.calls[0] as unknown as [string, RequestInit];
-
-  it("lists runs and reads one", async () => {
-    const listMock = respond(200, [{ runId: "ab12", name: "First" }]);
-    vi.stubGlobal("fetch", listMock);
-    await expect(getStrategyBuilderRuns()).resolves.toHaveLength(1);
-    expect(call(listMock)[0]).toBe(STRATEGY_BUILDER_API_ENDPOINTS.runs);
-
-    const oneMock = respond(200, { runId: "ab12", name: "First" });
-    vi.stubGlobal("fetch", oneMock);
-    await expect(getStrategyBuilderRun("ab12")).resolves.toMatchObject({ runId: "ab12" });
-    expect(call(oneMock)[0]).toBe("/api/workstation/strategy/builder/runs/ab12");
-    vi.stubGlobal("fetch", respond(404, { error: "The saved run was not found." }));
-    await expect(getStrategyBuilderRun("ab12")).rejects.toMatchObject({ status: 404, detail: "The saved run was not found." });
-  });
-
-  it("posts the name and the backtest to save, and rejects with the service's reason when it cannot", async () => {
-    const fetchMock = respond(200, { runId: "ab12", name: "First" });
-    vi.stubGlobal("fetch", fetchMock);
-    await expect(saveStrategyBuilderRun({ name: "First", backtest })).resolves.toMatchObject({ runId: "ab12" });
-    const [path, init] = call(fetchMock);
-    expect(path).toBe(STRATEGY_BUILDER_API_ENDPOINTS.runs);
-    expect(init.method).toBe("POST");
-    expect(JSON.parse(String(init.body))).toEqual({ name: "First", backtest });
-
-    vi.stubGlobal("fetch", respond(400, { error: "No stored daily bars for AAA." }));
-    await expect(saveStrategyBuilderRun({ backtest })).rejects.toMatchObject({ status: 400, detail: "No stored daily bars for AAA." });
-    vi.stubGlobal("fetch", respond(409, { error: "At most 200 runs can be kept. Delete some before saving another." }));
-    await expect(saveStrategyBuilderRun({ backtest })).rejects.toMatchObject({ status: 409, detail: "At most 200 runs can be kept. Delete some before saving another." });
-    vi.stubGlobal("fetch", respond(403, undefined));
-    await expect(saveStrategyBuilderRun({ backtest })).rejects.toMatchObject({ status: 403 });
-  });
-
-  it("deletes a run", async () => {
-    const fetchMock = respond(204, undefined);
-    vi.stubGlobal("fetch", fetchMock);
-    await expect(deleteStrategyBuilderRun("ab12")).resolves.toBeUndefined();
-    const [path, init] = call(fetchMock);
-    expect(path).toBe("/api/workstation/strategy/builder/runs/ab12");
-    expect(init.method).toBe("DELETE");
-    vi.stubGlobal("fetch", respond(403, undefined));
-    await expect(deleteStrategyBuilderRun("ab12")).rejects.toMatchObject({ status: 403 });
   });
 });
 

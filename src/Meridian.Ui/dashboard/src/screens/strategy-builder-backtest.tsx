@@ -1,7 +1,7 @@
 // Research backtest for the definition in the editor: run assumptions, then the summary, baseline
 // comparison, equity curve, attribution, trades, decisions, fills and data-quality findings the
 // service returns, with the charts from `strategy-builder-charts.tsx`. Nothing here records a run.
-import { useId, useMemo, type ReactNode } from "react";
+import { useId, useMemo } from "react";
 import { PlayCircle } from "lucide-react";
 import { ChartCard, EquityCurve } from "@/components/charts";
 import { MetricTile } from "@/components/data/metric-tile";
@@ -28,7 +28,7 @@ import {
 import { AddButton, RowActions } from "@/screens/strategy-builder-fields";
 import { BacktestDrawdownChart, BlockedSignals, DataCoverageStrip, SignalChartCard, TradeDistribution } from "@/screens/strategy-builder-charts";
 import type { BuilderCommand } from "@/screens/strategy-builder-screen.state";
-import { RegimeBreakdown, TradeTrust, YearlyBreakdown } from "@/screens/strategy-builder-trust";
+import { RegimeBreakdown, TradeTrust } from "@/screens/strategy-builder-trust";
 import {
   BASELINE_EXPLANATION,
   BASELINE_LABEL,
@@ -80,8 +80,6 @@ interface BacktestPanelProps {
   seriesNames?: readonly string[];
   /** The series `result` was split by, when it was. */
   resultRegimeSeries?: string | null;
-  /** Rendered under the run button: saving the run for comparison. */
-  saveRun?: ReactNode;
 }
 
 type ScalarField = Exclude<keyof BacktestForm, "cashEvents" | "corporateActions" | "requireSecurityMaster" | "useStoredDividends" | "regimeSeries">;
@@ -460,7 +458,6 @@ function BacktestResults({ result, definition, stale, regimeSeries }: {
           ) : null}
 
           <TradeTrust significance={result.tradeSignificance} />
-          <YearlyBreakdown yearly={result.yearly} />
           <RegimeBreakdown regimes={result.regimes} series={regimeSeries} />
 
           <TradeDistribution trades={result.trades} statistics={statistics} />
@@ -514,7 +511,7 @@ function BacktestResults({ result, definition, stale, regimeSeries }: {
 
 export function StrategyBuilderBacktestPanel({
   form, formErrors, summary, busy, result, resultDefinition = null, stale, error, onFormChange, onRun,
-  seriesNames = NO_SERIES, resultRegimeSeries = null, saveRun = null
+  seriesNames = NO_SERIES, resultRegimeSeries = null
 }: BacktestPanelProps) {
   const id = useId();
   const running = busy === "running";
@@ -591,7 +588,6 @@ export function StrategyBuilderBacktestPanel({
             {blocker && !running ? <span className="text-xs text-muted-foreground">{blocker}</span> : null}
           </div>
         </form>
-        {saveRun}
 
         <div aria-live="polite">
           {error ? (

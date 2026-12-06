@@ -1,9 +1,9 @@
 // Pure logic for the backtest's "how far to trust it" sections: the significance of the closed
-// trades' average return, the result by calendar year and the trades by regime. Nothing here
+// trades' average return and the trades by regime. Nothing here
 // touches React, the DOM or the network.
 import type { ChartAccessibleData } from "@/components/charts/chart-a11y";
 import { formatCount, formatDecimal, formatRatioAsPercent, pluralizeCount } from "@/lib/format";
-import type { StrategyBuilderPeriodResult, StrategyBuilderRegimeResult, StrategyBuilderTradeSignificance } from "@/types";
+import type { StrategyBuilderRegimeResult, StrategyBuilderTradeSignificance } from "@/types";
 import type { SignedBarsModel } from "@/screens/strategy-builder-charts.view-model";
 import { formatShare, formatTradeReturn, type BacktestTile } from "@/screens/strategy-builder-screen.view-model";
 
@@ -79,63 +79,6 @@ export function buildTradeTrust(significance: StrategyBuilderTradeSignificance |
       { id: "share-positive", label: "Resamples above zero", value: formatShare(significance.shareOfResamplesPositive), tone: "neutral" },
       { id: "closed-trades", label: "Closed trades", value: formatCount(significance.closedTrades), tone: "neutral" }
     ]
-  };
-}
-
-// --- By year ---
-
-export interface YearlyRow {
-  id: string;
-  year: number;
-  netPnl: number;
-  baselineNetPnl: number | null;
-  ruleContribution: number | null;
-  closedTrades: number;
-  wins: number;
-  tradePnl: number;
-}
-
-/** Oldest year first. */
-export function buildYearlyRows(yearly: readonly StrategyBuilderPeriodResult[] | null | undefined): YearlyRow[] {
-  return [...(yearly ?? [])]
-    .sort((left, right) => left.year - right.year)
-    .map((entry) => ({
-      id: `year-${entry.year}`,
-      year: entry.year,
-      netPnl: entry.netPnl,
-      baselineNetPnl: entry.baselineNetPnl ?? null,
-      ruleContribution: entry.ruleContribution ?? null,
-      closedTrades: entry.closedTrades,
-      wins: entry.wins,
-      tradePnl: entry.tradePnl
-    }));
-}
-
-export interface YearlyBarsModel extends SignedBarsModel {
-  /** What the bars measure: rule contribution, or net P&L when the run had no baseline. */
-  measure: "ruleContribution" | "netPnl";
-}
-
-/** One bar per year: what the rules added or cost; net P&L when no year has a baseline. Null with no years. */
-export function buildYearlyBars(rows: readonly YearlyRow[]): YearlyBarsModel | null {
-  if (rows.length === 0) return null;
-  const measure = rows.some((row) => row.ruleContribution !== null) ? "ruleContribution" : "netPnl";
-  const read = (row: YearlyRow) => (measure === "ruleContribution" ? row.ruleContribution : row.netPnl);
-  const title = measure === "ruleContribution" ? "Rule contribution" : "Net P&L";
-  const gains = rows.filter((row) => {
-    const value = read(row);
-    return value !== null && value > 0;
-  }).length;
-  const scored = rows.filter((row) => read(row) !== null).length;
-  return {
-    measure,
-    rows: rows.map((row) => ({ id: row.id, label: String(row.year), values: [read(row)], valueLabels: [signedAmount(read(row))] })),
-    description: `${title} was positive in ${gains} of ${pluralizeCount(scored, "year")}: ${rows.map((row) => `${row.year} ${signedAmount(read(row))}`).join("; ")}.`,
-    accessibleData: {
-      caption: `${title} by year`,
-      columns: ["Year", title],
-      rows: rows.map((row) => [String(row.year), signedAmount(read(row))])
-    }
   };
 }
 

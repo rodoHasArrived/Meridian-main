@@ -1,8 +1,8 @@
 // Strategy Builder: a form editor for a strategy described as data, with live validation, a
-// vocabulary reference, saved definitions, a research backtest, research studies, scans, saved
-// runs and imported dividend histories. Sibling of the Strategy Designer; state lives in
-// `useStrategyBuilder` (with `useStrategyBuilderStudies`, `useStrategyBuilderScans`,
-// `useStrategyBuilderSavedRuns` and `useStrategyBuilderDividends` beside it), decisions in the view-models.
+// vocabulary reference, saved definitions, a research backtest, research studies, scans and
+// imported dividend histories. Sibling of the Strategy Designer; state lives in
+// `useStrategyBuilder` (with `useStrategyBuilderStudies`, `useStrategyBuilderScans` and
+// `useStrategyBuilderDividends` beside it), decisions in the view-models.
 import { useMemo, useState } from "react";
 import { Braces, Workflow } from "lucide-react";
 import { StatusBadge } from "@/design-system/status";
@@ -30,8 +30,6 @@ import {
 } from "@/screens/strategy-builder-screen.copy";
 import { useStrategyBuilder, type StrategyBuilderState } from "@/screens/strategy-builder-screen.state";
 import { BUILDER_SECTIONS, countDiagnosticsBySection } from "@/screens/strategy-builder-screen.view-model";
-import { SaveRunForm, StrategyBuilderSavedRunsPanel } from "@/screens/strategy-builder-saved-runs";
-import { useStrategyBuilderSavedRuns } from "@/screens/strategy-builder-saved-runs.state";
 import { StrategyBuilderScansPanel } from "@/screens/strategy-builder-scans";
 import { useStrategyBuilderScans } from "@/screens/strategy-builder-scans.state";
 import { StrategyBuilderStudiesPanel } from "@/screens/strategy-builder-studies";
@@ -43,7 +41,6 @@ export function StrategyBuilderScreen() {
   const builder = useStrategyBuilder();
   const studies = useStrategyBuilderStudies(builder);
   const scans = useStrategyBuilderScans(builder);
-  const savedRuns = useStrategyBuilderSavedRuns(builder);
   const seriesNames = useMemo(() => builder.definition.series.map((series) => series.name), [builder.definition.series]);
   const dividends = useStrategyBuilderDividends(builder.definition);
   const [jsonView, setJsonView] = useState(false);
@@ -126,10 +123,7 @@ export function StrategyBuilderScreen() {
         onRun={builder.runBacktest}
         seriesNames={seriesNames}
         resultRegimeSeries={builder.backtestRegimeSeries}
-        saveRun={<SaveRunForm savedRuns={savedRuns} />}
       />
-
-      <StrategyBuilderSavedRunsPanel savedRuns={savedRuns} />
 
       <StrategyBuilderStudiesPanel studies={studies} onApplyParameters={builder.applyParameters} />
 

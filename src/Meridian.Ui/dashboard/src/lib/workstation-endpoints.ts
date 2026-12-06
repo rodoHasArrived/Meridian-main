@@ -331,8 +331,6 @@ export const STRATEGY_BUILDER_API_ENDPOINTS = {
   scanSignals: UI_API_ROUTES.WorkstationStrategyBuilderScanSignals,
   scanPairs: UI_API_ROUTES.WorkstationStrategyBuilderScanPairs,
   scanSymbols: UI_API_ROUTES.WorkstationStrategyBuilderScanSymbols,
-  runs: UI_API_ROUTES.WorkstationStrategyBuilderRuns,
-  runById: UI_API_ROUTES.WorkstationStrategyBuilderRunById,
   savedScans: UI_API_ROUTES.WorkstationStrategyBuilderSavedScans,
   savedScanById: UI_API_ROUTES.WorkstationStrategyBuilderSavedScanById,
   savedScanRun: UI_API_ROUTES.WorkstationStrategyBuilderSavedScanRun,
@@ -1412,11 +1410,6 @@ export function strategyBuilderDividendsEndpoint(symbol: string): string {
 /** Symbols with stored daily bars between two days (yyyy-MM-dd), for a scan's universe. */
 export function strategyBuilderScanSymbolsEndpoint(from: string, to: string): string {
   return `${STRATEGY_BUILDER_API_ENDPOINTS.scanSymbols}${queryString({ from, to })}`;
-}
-
-/** One saved research run. */
-export function strategyBuilderRunEndpoint(runId: string): string {
-  return STRATEGY_BUILDER_API_ENDPOINTS.runById.replace("{runId}", pathSegment(runId, "runId"));
 }
 
 /** One saved scan. */

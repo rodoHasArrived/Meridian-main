@@ -20,11 +20,9 @@ import type {
   StrategyBuilderCatalog,
   StrategyBuilderDefinitionSummary,
   StrategyBuilderExample,
-  StrategyBuilderSavedRun,
   StrategyBuilderValidation,
   StrategyDefinition
 } from "@/types";
-import { backtestFormFromRequest } from "@/screens/strategy-builder-saved-runs.view-model";
 import { DISCARD_CHANGES_PROMPT, NO_EXPRESSION_FOCUS_HINT } from "@/screens/strategy-builder-screen.copy";
 import {
   buildBacktestRequest,
@@ -52,7 +50,7 @@ import {
 
 export const VALIDATION_DEBOUNCE_MS = 400;
 
-/** `scanning`: a scan over many candidates. `keeping`: saving, opening or deleting a saved run or saved scan. */
+/** `scanning`: a scan over many candidates. `keeping`: saving or deleting a saved scan. */
 export type BuilderCommand = "opening" | "saving" | "deleting" | "running" | "studying" | "scanning" | "keeping";
 
 export interface BuilderNotice {
@@ -451,7 +449,7 @@ export function useStrategyBuilder() {
   );
 
   /**
-   * Runs a scan, or a save, open or delete of a saved run or scan, as the one request in flight.
+   * Runs a scan, or a save or delete of a saved scan, as the one request in flight.
    * The task reports its own failures where the operator started it.
    */
   const runExclusive = useCallback(
@@ -483,18 +481,6 @@ export function useStrategyBuilder() {
     });
   }, [definition.instruments]);
 
-  /**
-   * Puts a saved run's definition and settings back into the editor. It is content from another
-   * place, so it is detached from whatever was open and starts unsaved. The caller asks before
-   * discarding unsaved edits (`confirmDiscard`), since this runs after the run has been fetched.
-   */
-  const loadSavedRun = useCallback((run: StrategyBuilderSavedRun) => {
-    replaceDefinition(fromServer(run.request.definition), { origin: `Saved run: ${run.name}`, identity: null, stored: false });
-    setBacktestForm(backtestFormFromRequest(run.request));
-    setBacktestFormErrors({});
-    setNotice({ tone: "info", text: `Loaded the definition and backtest settings of the saved run "${run.name}". The definition is not saved.` });
-  }, [replaceDefinition]);
-
   /** Writes a study's parameter values over the definition's own; names it does not declare are skipped. */
   const applyParameters = useCallback((values: Record<string, number>) => {
     const applied = Object.entries(values).filter(([name, value]) => name in definition.parameters && Number.isFinite(value));
@@ -522,7 +508,7 @@ export function useStrategyBuilder() {
     openSaved, save, reloadLatest, dismissConflict, removeSaved, refreshSaved,
     updateBacktestForm, runBacktest,
     checkedBacktestRequest, runStudy, applyParameters,
-    runExclusive, applyInstrumentSymbols, loadSavedRun,
+    runExclusive, applyInstrumentSymbols,
     dismissNotice: () => setNotice(null)
   };
 }

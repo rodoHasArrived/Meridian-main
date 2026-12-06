@@ -8,7 +8,6 @@ import {
   getStrategyBuilderDefinitions,
   getStrategyBuilderDividends,
   getStrategyBuilderExamples,
-  getStrategyBuilderRuns,
   getStrategyBuilderSavedScans,
   getStrategyBuilderScanSymbols,
   runStrategyBuilderPairStatistics,
@@ -37,7 +36,6 @@ vi.mock("@/lib/api", async () => {
   return {
     deleteStrategyBuilderDefinition: vi.fn(),
     deleteStrategyBuilderDividends: vi.fn(),
-    deleteStrategyBuilderRun: vi.fn(),
     deleteStrategyBuilderSavedScan: vi.fn(),
     getStrategyBuilderCatalog: vi.fn(),
     getStrategyBuilderDefinition: vi.fn(),
@@ -45,8 +43,6 @@ vi.mock("@/lib/api", async () => {
     getStrategyBuilderDividendHistory: vi.fn(),
     getStrategyBuilderDividends: vi.fn(),
     getStrategyBuilderExamples: vi.fn(),
-    getStrategyBuilderRun: vi.fn(),
-    getStrategyBuilderRuns: vi.fn(),
     getStrategyBuilderSavedScans: vi.fn(),
     getStrategyBuilderScanSymbols: vi.fn(),
     importStrategyBuilderDividends: vi.fn(),
@@ -60,7 +56,6 @@ vi.mock("@/lib/api", async () => {
     runStrategyBuilderUniverseScan: vi.fn(),
     runStrategyBuilderWalkForward: vi.fn(),
     saveStrategyBuilderDefinition: vi.fn(),
-    saveStrategyBuilderRun: vi.fn(),
     saveStrategyBuilderScan: vi.fn(),
     searchSecurities: vi.fn(),
     validateStrategyBuilderDefinition: vi.fn()
@@ -186,7 +181,6 @@ beforeEach(() => {
   vi.mocked(getStrategyBuilderExamples).mockResolvedValue([{ exampleId: "pair", title: "Pair rotation", summary: "", definition }]);
   vi.mocked(getStrategyBuilderDefinitions).mockResolvedValue([]);
   vi.mocked(getStrategyBuilderDividends).mockResolvedValue([]);
-  vi.mocked(getStrategyBuilderRuns).mockResolvedValue([]);
   vi.mocked(getStrategyBuilderSavedScans).mockResolvedValue([]);
   vi.mocked(validateStrategyBuilderDefinition).mockResolvedValue(runnable);
 });
@@ -349,7 +343,6 @@ describe("Strategy Builder scans: universe", () => {
     expect(scans().getByRole("tab", { name: "Signals now" })).toBeDisabled();
     expect(screen.getByRole("button", { name: /Run research backtest/ })).toBeDisabled();
     expect(within(screen.getByTestId("strategy-builder-studies")).getByRole("button", { name: /Run parameter sweep/ })).toBeDisabled();
-    expect(within(screen.getByTestId("strategy-builder-save-run")).getByRole("button", { name: /Save this run/ })).toBeDisabled();
 
     pending.resolve(universeResponse);
     await screen.findByTestId("strategy-builder-universe-scan-results");

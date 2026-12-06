@@ -79,12 +79,3 @@ export const SAVED_SCANS_NOTE =
 
 export const SAVED_SCAN_FIRST_RUN =
   "There is no earlier run to compare with, so every signal below counts as new.";
-
-export const SAVED_RUNS_NOTICE =
-  "Saved runs are research backtests kept for comparison. Saving reruns the backtest on the server and keeps what the engine produced; it grants no authority to trade, paper trade, or promote the strategy.";
-
-export const SAVE_RUN_HINT =
-  "Saving reruns the backtest on the server with the settings above and keeps that result, so it can differ from an older result still shown here.";
-
-export const NORMALISED_EQUITY_NOTE =
-  "The two runs started with different cash, so each curve is shown as a percentage of its own starting equity (100 at the start).";

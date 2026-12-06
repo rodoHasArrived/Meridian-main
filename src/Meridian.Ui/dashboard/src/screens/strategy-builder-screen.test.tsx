@@ -9,7 +9,6 @@ import {
   getStrategyBuilderDefinition,
   getStrategyBuilderDefinitions,
   getStrategyBuilderDividends,
-  getStrategyBuilderRuns,
   getStrategyBuilderSavedScans,
   getStrategyBuilderExamples,
   runStrategyBuilderBacktest,
@@ -38,17 +37,13 @@ vi.mock("@/lib/api", async () => {
     getStrategyBuilderDefinition: vi.fn(),
     getStrategyBuilderDefinitions: vi.fn(),
     getStrategyBuilderDividends: vi.fn(),
-    deleteStrategyBuilderRun: vi.fn(),
     deleteStrategyBuilderSavedScan: vi.fn(),
-    getStrategyBuilderRun: vi.fn(),
-    getStrategyBuilderRuns: vi.fn(),
     getStrategyBuilderSavedScans: vi.fn(),
     getStrategyBuilderScanSymbols: vi.fn(),
     runStrategyBuilderPairStatistics: vi.fn(),
     runStrategyBuilderSavedScan: vi.fn(),
     runStrategyBuilderSignalScan: vi.fn(),
     runStrategyBuilderUniverseScan: vi.fn(),
-    saveStrategyBuilderRun: vi.fn(),
     saveStrategyBuilderScan: vi.fn(),
     getStrategyBuilderExamples: vi.fn(),
     readStrategyBuilderSaveConflict: actual.readStrategyBuilderSaveConflict,
@@ -256,7 +251,6 @@ beforeEach(() => {
   ]);
   vi.mocked(getStrategyBuilderDefinitions).mockResolvedValue([savedSummary]);
   vi.mocked(getStrategyBuilderDividends).mockResolvedValue([]);
-  vi.mocked(getStrategyBuilderRuns).mockResolvedValue([]);
   vi.mocked(getStrategyBuilderSavedScans).mockResolvedValue([]);
   vi.mocked(validateStrategyBuilderDefinition).mockImplementation(async (definition) => validate(definition));
   vi.spyOn(window, "confirm").mockReturnValue(true);
