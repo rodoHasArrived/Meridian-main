@@ -180,3 +180,76 @@ public sealed record ComposedDataQualityReport(
     int DaysWithCarriedPrice,
     IReadOnlyList<ComposedInstrumentDataQuality> Instruments,
     IReadOnlyList<string> Warnings);
+
+/// <summary>
+/// How much the closed trades' average return can be trusted: whether it is distinguishable
+/// from zero given how many trades there are and how much they vary.
+/// </summary>
+/// <param name="ClosedTrades">Closed trades with a return.</param>
+/// <param name="MeanReturn">Average return per trade.</param>
+/// <param name="StandardError">Standard error of that average; null with fewer than two trades.</param>
+/// <param name="TStatistic">Average divided by its standard error.</param>
+/// <param name="MeanReturnLow">Lower end of a 95% bootstrap interval for the average.</param>
+/// <param name="MeanReturnHigh">Upper end of that interval.</param>
+/// <param name="ShareOfResamplesPositive">Share of resamples whose average was above zero.</param>
+/// <param name="Verdict">One sentence saying what the figures support.</param>
+public sealed record ComposedTradeSignificance(
+    int ClosedTrades,
+    double? MeanReturn,
+    double? StandardError,
+    double? TStatistic,
+    double? MeanReturnLow,
+    double? MeanReturnHigh,
+    double? ShareOfResamplesPositive,
+    string Verdict)
+{
+    /// <summary>Fewest closed trades for the interval to be worth reading.</summary>
+    public const int MinimumTrades = 30;
+
+    private const int Resamples = 2_000;
+
+    /// <summary>
+    /// Assesses <paramref name="trades"/>. The bootstrap resamples trades with replacement
+    /// using a fixed seed, so the same trades always give the same interval.
+    /// </summary>
+    public static ComposedTradeSignificance From(IReadOnlyList<ComposedTrade> trades)
+    {
+        ArgumentNullException.ThrowIfNull(trades);
+        var returns = trades
+            .Where(trade => trade.Status == ComposedTradeStatus.Closed && trade.Return is not null)
+            .Select(trade => trade.Return!.Value)
+            .ToArray();
+        var n = returns.Length;
+        if (n == 0)
+            return new ComposedTradeSignificance(0, null, null, null, null, null, null, "No trades closed, so there is nothing to assess.");
+
+        var mean = returns.Average();
+        if (n == 1)
+            return new ComposedTradeSignificance(1, mean, null, null, null, null, null, "One closed trade says nothing about the next.");
+
+        var deviation = Math.Sqrt(returns.Sum(value => (value - mean) * (value - mean)) / (n - 1));
+        var standardError = deviation / Math.Sqrt(n);
+        double? t = standardError > 0d ? mean / standardError : null;
+
+        var random = new Random(20_240_117);
+        var means = new double[Resamples];
+        for (var i = 0; i < Resamples; i++)
+        {
+            var total = 0d;
+            for (var j = 0; j < n; j++)
+                total += returns[random.Next(n)];
+            means[i] = total / n;
+        }
+
+        Array.Sort(means);
+        var low = means[(int)(Resamples * 0.025)];
+        var high = means[(int)(Resamples * 0.975) - 1];
+        var positive = (double)means.Count(value => value > 0d) / Resamples;
+        var verdict = n < MinimumTrades
+            ? $"Only {n} closed trades: too few to tell the average return from zero, whatever it is."
+            : low > 0d ? "The average return per trade is above zero across nearly all resamples of these trades."
+            : high < 0d ? "The average return per trade is below zero across nearly all resamples of these trades."
+            : "The average return per trade is not distinguishable from zero: resampling these trades gives averages on both sides of it.";
+        return new ComposedTradeSignificance(n, mean, standardError, t, low, high, positive, verdict);
+    }
+}
