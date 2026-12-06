@@ -29,3 +29,15 @@ public interface IOrderInstrumentCoverageSource
 {
     Task<bool> IsUsdEquityAsync(OrderRequest request, CancellationToken ct = default);
 }
+
+/// <summary>Broker observations for the currently bound account. Available units exclude working sells.</summary>
+public sealed record OrderAccountPermissions(DateTimeOffset AsOf, bool IsFresh, bool? TradingBlocked,
+    bool? ShortingEnabled, int? OptionsApprovedLevel, decimal? AvailableUnits);
+
+public interface IOrderAccountPermissionSource
+{
+    /// <summary>Requires an explicit fund-to-external account binding for this connected gateway.</summary>
+    Meridian.Execution.Services.AccountPermissionOverrideScope? GetOverrideScope(Guid fundAccountId, IExecutionGateway gateway) => null;
+
+    OrderAccountPermissions? GetPermissions(Guid fundAccountId, string symbol, string? excludingOrderId = null);
+}

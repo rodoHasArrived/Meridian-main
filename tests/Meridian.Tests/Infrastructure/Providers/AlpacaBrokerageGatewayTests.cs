@@ -60,6 +60,20 @@ public sealed partial class AlpacaBrokerageGatewayTests
             status
         });
 
+    [Theory]
+    [InlineData("{}", null, null, null)]
+    [InlineData("{\"trading_blocked\":false,\"shorting_enabled\":false,\"options_approved_level\":0}", false, false, 0)]
+    public async Task AccountPermissionsPreserveExplicitDenialAndOmission(string json, bool? blocked,
+        bool? shorting, int? level)
+    {
+        await using var gateway = CreateSut(new ConstantStubHandler(HttpStatusCode.OK,
+            new StringContent(json, Encoding.UTF8, "application/json")));
+        var account = await gateway.GetAccountInfoAsync();
+        account.TradingBlocked.Should().Be(blocked);
+        account.ShortingEnabled.Should().Be(shorting);
+        account.OptionsApprovedLevel.Should().Be(level);
+    }
+
     private static StringContent BuildOrderResponse(
         string id = "order-001",
         string status = "accepted",
@@ -1397,6 +1411,7 @@ public sealed partial class AlpacaBrokerageGatewayTests
         portfolio.AccountSnapshot.MaintenanceMargin.Should().Be(10000m);
         portfolio.AccountSnapshot.ExcessLiquidity.Should().Be(90000m);
         portfolio.AccountSnapshot.ShortingEnabled.Should().BeTrue();
+        portfolio.AccountSnapshot.OptionsApprovedLevel.Should().Be(2);
         portfolio.AccountSnapshot.OptionsTradingLevel.Should().Be(2);
         portfolio.Positions.Should().ContainSingle(position =>
             position.Symbol == "AAPL" &&

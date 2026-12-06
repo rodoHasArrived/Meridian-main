@@ -93,7 +93,8 @@ public static class OrderManagementSystemFactory
             strategyRunAuthority: services.GetService<IStrategyRunAuthoritySource>(),
             authorityOptions: services.GetService<OrderAuthorityOptions>(),
             orderIntentHistory: services.GetService<IOperationalCaseHistoryStore>(),
-            liveStrategyAuthorization: services.GetService<ILiveStrategyOrderAuthorization>())
+            liveStrategyAuthorization: services.GetService<ILiveStrategyOrderAuthorization>(),
+            accountPermissions: services.GetService<IOrderAccountPermissionSource>())
         {
             BindNativePaperSessions = hosted && gateway is PaperTradingGateway
                 && portfolioState is PaperTradingPortfolio { UsesCanonicalAccounting: false }

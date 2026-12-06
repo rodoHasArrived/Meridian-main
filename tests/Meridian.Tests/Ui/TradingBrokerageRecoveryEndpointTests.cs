@@ -340,7 +340,7 @@ public sealed class TradingBrokerageRecoveryEndpointTests
                 new BrokerageBalanceSnapshotDto(10_000m, 10_500m, 20_000m, "USD"),
                 [new BrokeragePositionSnapshotDto("AAPL", 5m, 100m, 100m, 500m, 0m, "us_equity", Currency: "USD")], now,
                 new BrokerageAccountSnapshotDto("alpaca", LinkedExternalAccount, now, "USD", "active",
-                    BrokerageMarginRegime.RegulationT, 10_000m, 10_500m, 20_000m),
+                    BrokerageMarginRegime.RegulationT, 10_000m, 10_500m, 20_000m, TradingBlocked: false),
                 IsComplete: true);
             var gateway = Substitute.For<IBrokerageGateway, IBrokeragePortfolioSync>();
             gateway.GatewayId.Returns("alpaca");

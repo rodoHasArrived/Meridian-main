@@ -8,6 +8,12 @@ public interface IBrokerageConnectionState
     long ConnectionGeneration { get; }
     bool IsExecutionStreamHealthy { get; }
     string? ScopeIdentity { get; }
+
+    /// <summary>True only for a connected, verified paper trading session.</summary>
+    bool IsVerifiedPaperSession => false;
+
+    /// <summary>The single externally verified dispatch account, absent for ambiguous sessions.</summary>
+    string? VerifiedDispatchAccountId => null;
 }
 
 /// <summary>
@@ -193,7 +199,7 @@ public sealed record BrokerageAccountSnapshotDto(
     decimal? SpecialMemorandumAccount = null,
     decimal? MarginLoan = null,
     decimal? Multiplier = null,
-    bool TradingBlocked = false,
+    bool? TradingBlocked = null,
     bool TransfersBlocked = false,
     bool AccountBlocked = false,
     // Null means the provider did not report short permission; it is not the same as "disabled".

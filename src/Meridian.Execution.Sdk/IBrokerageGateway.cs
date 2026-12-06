@@ -195,13 +195,13 @@ public sealed record AccountInfo
 
     public decimal? NonMarginableBuyingPower { get; init; }
 
-    public bool TradingBlocked { get; init; }
+    public bool? TradingBlocked { get; init; }
 
     public bool TransfersBlocked { get; init; }
 
     public bool AccountBlocked { get; init; }
 
-    public bool ShortingEnabled { get; init; }
+    public bool? ShortingEnabled { get; init; }
 
     public int? OptionsApprovedLevel { get; init; }
 
