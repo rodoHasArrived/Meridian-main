@@ -346,6 +346,47 @@ public sealed class StrategyBuilderPortfolioStudyTests : IDisposable
     }
 
     [Fact]
+    public async Task Periods_CallAYearPartial_WhenTheWindowOpensLongBeforeTheBars()
+    {
+        await ImportAsync("AAA", i => 100m + i); // bars start on 2 November 2020
+        var request = Request(Hold("AAA")) with { From = new DateOnly(2020, 1, 1) };
+
+        var study = await Research().PeriodsAsync(new StrategyBuilderPeriodRequest(request, StrategyBuilderPeriodLength.Year));
+
+        study.Error.Should().BeNull();
+        study.Periods!.Single(period => period.Label == "2020").IsPartial.Should().BeTrue(
+            "the portfolio is valued from January, but there is nothing to trade until November");
+        study.Warnings.Should().Contain(warning => warning.Contains("2020") && warning.Contains("only part of the calendar year"));
+    }
+
+    [Fact]
+    public async Task Combination_DoesNotCallAShrinkingSleeveDiversification()
+    {
+        // The two instruments move as one: every day the slow one's return is a tenth of the fast
+        // one's. The fast one trends down, so it becomes a smaller part of the whole. Nothing was
+        // diversified, and weighting by starting capital would have reported that something was.
+        var fast = new decimal[_sessions.Count];
+        var slow = new decimal[_sessions.Count];
+        fast[0] = slow[0] = 100m;
+        for (var i = 1; i < fast.Length; i++)
+        {
+            var move = -0.01 + 0.03 * Math.Sin(i * 1.7);
+            fast[i] = fast[i - 1] * (decimal)(1d + move);
+            slow[i] = slow[i - 1] * (decimal)(1d + move / 10d);
+        }
+
+        await ImportAsync("AAA", i => fast[i]);
+        await ImportAsync("BBB", i => slow[i]);
+
+        var study = await Research().CombineAsync(new StrategyBuilderCombinationRequest(
+            [new("Fast", Request(Hold("AAA"))), new("Slow", Request(Hold("BBB")))]));
+
+        study.Error.Should().BeNull();
+        study.Correlations!.Single().Correlation.Should().BeGreaterThan(0.99);
+        study.Combined!.DiversificationRatio.Should().BeInRange(0.97, 1.03);
+    }
+
+    [Fact]
     public async Task Periods_RefuseARunThatCannotBeMade()
     {
         var study = await Research().PeriodsAsync(new StrategyBuilderPeriodRequest(Request(Hold("MISSING"))));
@@ -426,9 +467,14 @@ public sealed class StrategyBuilderPortfolioStudyTests : IDisposable
         study.Combined!.AnnualizedVolatility.Should().BeApproximately(Annualized(summed), 1e-12);
         study.Sleeves!.Select(sleeve => sleeve.AnnualizedVolatility!.Value).Should().Equal(
             sleeveVolatility, (actual, expected) => Math.Abs(actual - expected) < 1e-12);
-        study.Combined.WeightedSleeveVolatility.Should().BeApproximately(0.6 * sleeveVolatility[0] + 0.4 * sleeveVolatility[1], 1e-12);
-        study.Combined.DiversificationRatio.Should().BeApproximately(
-            (0.6 * sleeveVolatility[0] + 0.4 * sleeveVolatility[1]) / Annualized(summed), 1e-9);
+        // Each sleeve's volatility is weighted by its average share of the combined value on the
+        // weekdays the returns start from (every weekday but the last).
+        var weekdayPoints = alone[0].Equity!.Zip(alone[1].Equity!, (a, b) => (a.Date, A: (double)a.Equity, B: (double)b.Equity))
+            .Where(point => point.Date.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday)).ToArray();
+        var shareOfFirst = weekdayPoints.Take(weekdayPoints.Length - 1).Average(point => point.A / (point.A + point.B));
+        var weighted = shareOfFirst * sleeveVolatility[0] + (1d - shareOfFirst) * sleeveVolatility[1];
+        study.Combined.WeightedSleeveVolatility.Should().BeApproximately(weighted, 1e-9);
+        study.Combined.DiversificationRatio.Should().BeApproximately(weighted / Annualized(summed), 1e-9);
     }
 
     [Fact]

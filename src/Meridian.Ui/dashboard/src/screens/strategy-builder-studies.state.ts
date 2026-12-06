@@ -112,8 +112,12 @@ export function useStrategyBuilderStudies(builder: BuilderSeam) {
     [definition, ownCapital, saved, sleeveDrafts]
   );
 
-  /** The sleeves and their capital: a combination is stale once any of them changes. */
-  const combinationInputs = useMemo(() => JSON.stringify(combinationPlan.sleeves), [combinationPlan.sleeves]);
+  /** The backtest settings these two studies reuse: window, cash, costs and corporate actions. */
+  const settingsKey = useMemo(() => JSON.stringify(backtestForm), [backtestForm]);
+  /** A period study is stale once the period or the settings change. */
+  const periodInputs = periodLength + settingsKey;
+  /** A combination is stale once a sleeve, its capital or the settings change. */
+  const combinationInputs = useMemo(() => JSON.stringify(combinationPlan.sleeves) + settingsKey, [combinationPlan.sleeves, settingsKey]);
 
   const addSleeve = useCallback(() => {
     setSleeveDrafts((current) => (current.length + 1 >= MAX_SLEEVES
@@ -217,9 +221,10 @@ export function useStrategyBuilderStudies(builder: BuilderSeam) {
       "periods",
       setPeriods,
       (backtest, signal) => runStrategyBuilderPeriods({ backtest, period: periodLength }, { signal }),
-      "The period study could not be run."
+      "The period study could not be run.",
+      periodInputs
     );
-  }, [periodLength, sharedBlocker, start]);
+  }, [periodInputs, periodLength, sharedBlocker, start]);
 
   const runCombination = useCallback(() => {
     if (sharedBlocker || combinationPlan.blocker) return;
@@ -256,7 +261,7 @@ export function useStrategyBuilderStudies(builder: BuilderSeam) {
     walkForward: viewSlot(walkForward, fingerprint),
     costSensitivity: viewSlot(costSensitivity, fingerprint),
     periodLength, setPeriodLength,
-    periods: viewSlot(periods, fingerprint),
+    periods: viewSlot(periods, fingerprint + periodInputs),
     savedDefinitions: saved,
     ownCapital, setOwnCapital: setOwnCapitalText,
     sleeveDrafts, addSleeve, updateSleeve, removeSleeve, combinationPlan,

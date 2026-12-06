@@ -20,7 +20,7 @@ import type {
   StrategyBuilderValidation,
   StrategyDefinition
 } from "@/types";
-import { COMBINATION_STALE_DETAIL, STUDY_STALE_TITLE } from "./strategy-builder-screen.copy";
+import { COMBINATION_STALE_DETAIL, PERIOD_STALE_DETAIL, STUDY_STALE_TITLE } from "./strategy-builder-screen.copy";
 import { StrategyBuilderScreen } from "./strategy-builder-screen";
 
 vi.mock("@/lib/api", async () => {
@@ -168,6 +168,15 @@ describe("Strategy Builder studies: by period", () => {
     expect(within(rows[2]!).getByText("Part")).toBeInTheDocument();
     expect(within(rows[2]!).getByText("+2,000.00")).toBeInTheDocument();
     expect(within(rows[2]!).getByText("+500.00")).toBeInTheDocument();
+
+    // The table describes quarters over 2024 at 5 bp; a different period or window is another study.
+    expect(results.queryByText(STUDY_STALE_TITLE)).not.toBeInTheDocument();
+    await user.selectOptions(studies().getByLabelText("Split the result by"), "Month");
+    expect(await results.findByText(PERIOD_STALE_DETAIL)).toBeInTheDocument();
+    await user.selectOptions(studies().getByLabelText("Split the result by"), "Quarter");
+    await waitFor(() => expect(results.queryByText(STUDY_STALE_TITLE)).not.toBeInTheDocument());
+    fireEvent.change(screen.getByLabelText("To date"), { target: { value: "2024-06-30" } });
+    expect(await results.findByText(STUDY_STALE_TITLE)).toBeInTheDocument();
   });
 
   it("shows why a refused study did not run", async () => {

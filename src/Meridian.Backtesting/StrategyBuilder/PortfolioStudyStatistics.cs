@@ -25,8 +25,8 @@ public static class PortfolioStudyStatistics
     /// <param name="equity">The run's value per day, with the rules-off baseline when one was run.</param>
     /// <param name="trades">The run's trades.</param>
     /// <param name="initialCapital">Starting cash, which opens the first period.</param>
-    /// <param name="from">First day of the run's window.</param>
-    /// <param name="to">Last day of the run's window.</param>
+    /// <param name="from">First day the run had bars for, or of its window.</param>
+    /// <param name="to">Last day the run had bars for, or of its window.</param>
     /// <param name="length">Length of each period.</param>
     /// <returns>The periods in date order; empty when there is no equity.</returns>
     public static IReadOnlyList<StrategyBuilderPeriodResult> SplitByPeriod(

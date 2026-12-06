@@ -24,7 +24,7 @@ public sealed record StrategyBuilderPeriodRequest(
 /// <param name="Label">The period, such as 2021, 2021-Q3 or 2021-07.</param>
 /// <param name="From">First day of the run inside the period.</param>
 /// <param name="To">Last day of the run inside the period.</param>
-/// <param name="IsPartial">True when the run has no values for more than a week of the calendar period at either end (four days for a month).</param>
+/// <param name="IsPartial">True when no instrument had bars for more than a week of the calendar period at either end (four days for a month).</param>
 /// <param name="StartEquity">Portfolio value at the previous period's last close; the starting cash for the first period.</param>
 /// <param name="EndEquity">Portfolio value at the period's last close.</param>
 /// <param name="NetPnl"><paramref name="EndEquity"/> less <paramref name="StartEquity"/>.</param>
@@ -148,7 +148,7 @@ public sealed record StrategyBuilderSleeveResult(
 /// <param name="MaxDrawdownPercent">Largest fall from a high as a fraction of that high.</param>
 /// <param name="AnnualizedVolatility">Standard deviation of the combined weekday returns, scaled to a year of weekday periods.</param>
 /// <param name="ReturnStatistics">Sharpe ratio of the combined weekday returns with its sampling inputs.</param>
-/// <param name="WeightedSleeveVolatility">The sleeves' annualized volatilities averaged by starting capital: what the combination's would be if they always moved together.</param>
+/// <param name="WeightedSleeveVolatility">The sleeves' annualized volatilities, each weighted by the average share of the combined value the sleeve made up over the days measured: roughly what the combination's would be if they always moved together.</param>
 /// <param name="DiversificationRatio"><paramref name="WeightedSleeveVolatility"/> over <paramref name="AnnualizedVolatility"/>. One means holding them together removed no risk; higher means it removed more.</param>
 /// <param name="SumOfSleeveDrawdowns">Sum of each sleeve's own largest fall, in money: the combined fall had every sleeve's worst stretch coincided.</param>
 /// <param name="DrawdownOverlap"><paramref name="MaxDrawdownAmount"/> over <paramref name="SumOfSleeveDrawdowns"/>. One means the sleeves' worst stretches coincided.</param>

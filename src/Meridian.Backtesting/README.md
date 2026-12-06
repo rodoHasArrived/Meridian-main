@@ -339,7 +339,7 @@ definition model) to the workstation:
     best one's share of what the gaining periods made; a result that is at or below zero
     without its best period adds a warning. Periods are judged on rule contribution, or on net
     result when the definition has no trade rules or its rules-off run did not complete. A
-    period counts as partial when the run has no values for more than a week of it at either
+    period counts as partial when no instrument had bars for more than a week of it at either
     end (four days for a month). The run's own warnings are repeated. The best period is picked in hindsight, so removing it shows
     dependence, not an expectation.
   - **Combination** (`/combination`): two to eight sleeves, each a builder backtest request
@@ -350,7 +350,8 @@ definition model) to the workstation:
     gained and no sleeve lost) and of risk (the
     covariance of its daily contribution with the combined return over the combined variance;
     the shares add to one), the correlation of every pair's weekday returns, the combined
-    volatility against the capital-weighted average of the sleeves' (`diversificationRatio`),
+    volatility against the sleeves' own, each weighted by the share of the combined value it made
+    up day to day (`diversificationRatio`),
     and the combined drawdown against the sum of the sleeves' own (`drawdownOverlap`). Symbols
     more than one sleeve names are listed with the shares one sleeve bought while another sold
     on the same day. Each sleeve's orders are held to the participation cap on its own, so

@@ -30,7 +30,7 @@ import {
   type PeriodRow,
   type SleeveRow
 } from "@/screens/strategy-builder-portfolio-studies.view-model";
-import { COMBINATION_STALE_DETAIL } from "@/screens/strategy-builder-screen.copy";
+import { COMBINATION_STALE_DETAIL, PERIOD_STALE_DETAIL } from "@/screens/strategy-builder-screen.copy";
 import { formatAmount, formatShare, NOT_AVAILABLE } from "@/screens/strategy-builder-screen.view-model";
 import type { StrategyBuilderStudiesState } from "@/screens/strategy-builder-studies.state";
 import { LabeledInput, RequestError, StudyForm, StudyRunRow } from "@/screens/strategy-builder-study-form";
@@ -117,7 +117,7 @@ export function PeriodResults({ result, stale }: { result: StrategyBuilderPeriod
   return (
     <div className="min-w-0 space-y-4 [contain:inline-size]" data-testid="strategy-builder-period-results">
       <StudyNotices subject="period study" error={result.error} validation={result.validation} completed={completed} stale={stale}
-        warnings={result.warnings} />
+        warnings={result.warnings} staleDetail={PERIOD_STALE_DETAIL} />
       {completed ? (
         <>
           {headline ? (

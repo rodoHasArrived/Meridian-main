@@ -185,7 +185,7 @@ describe("combination results view-model", () => {
     expect(describeDiversification(combination)).toEqual({
       tone: "info",
       title: "Holding these together removed 20.0% of the volatility",
-      text: "The sleeves' volatilities average 16.0% a year by capital; together they ran at 12.8%. The combined drawdown was 80.0% of the sleeves' own worst falls added up."
+      text: "Weighted by the share of the whole each made up day to day, the sleeves' volatilities average 16.0% a year; together they ran at 12.8%. The combined drawdown was 80.0% of the sleeves' own worst falls added up."
     });
     expect(describeDiversification({ combined: { ...combination.combined!, diversificationRatio: 1.01, drawdownOverlap: 0.99 } }))
       .toMatchObject({ tone: "warning", title: "Holding these together removed almost no risk", text: expect.stringContaining("their worst stretches came together") });

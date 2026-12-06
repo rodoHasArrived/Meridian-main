@@ -284,7 +284,7 @@ export function describeDiversification(response: Pick<StrategyBuilderCombinatio
   return {
     tone: little ? "warning" : "info",
     title: little ? "Holding these together removed almost no risk" : `Holding these together removed ${share(removed)} of the volatility`,
-    text: `The sleeves' volatilities average ${share(combined.weightedSleeveVolatility)} a year by capital; together they ran at ${share(combined.annualizedVolatility)}. ` +
+    text: `Weighted by the share of the whole each made up day to day, the sleeves' volatilities average ${share(combined.weightedSleeveVolatility)} a year; together they ran at ${share(combined.annualizedVolatility)}. ` +
       (typeof combined.drawdownOverlap === "number"
         ? `The combined drawdown was ${share(combined.drawdownOverlap)} of the sleeves' own worst falls added up` +
           `${combined.drawdownOverlap > 0.95 ? ": their worst stretches came together." : "."}`

@@ -26,8 +26,17 @@ public sealed partial class StrategyBuilderResearchService
         if (run.Summary is not { } summary)
             return new StrategyBuilderPeriodResponse(run.Validation, request.Period, Error: DescribeFailure(run));
 
+        // The engine values the portfolio on every day of the window, bars or not, so a period is
+        // whole only if some instrument had bars across it.
+        var bars = (run.DataQuality?.Instruments ?? []).Where(instrument => instrument is { FirstBar: not null, LastBar: not null }).ToArray();
+        var observedFrom = bars.Length > 0 && bars.Min(instrument => instrument.FirstBar!.Value) is var first && first > request.Backtest.From
+            ? first
+            : request.Backtest.From;
+        var observedTo = bars.Length > 0 && bars.Max(instrument => instrument.LastBar!.Value) is var last && last < request.Backtest.To
+            ? last
+            : request.Backtest.To;
         var periods = PortfolioStudyStatistics.SplitByPeriod(
-            run.Equity ?? [], run.Trades ?? [], summary.InitialCapital, request.Backtest.From, request.Backtest.To, request.Period);
+            run.Equity ?? [], run.Trades ?? [], summary.InitialCapital, observedFrom, observedTo, request.Period);
         if (PortfolioStudyStatistics.Concentrate(periods) is not { } concentration)
             return new StrategyBuilderPeriodResponse(run.Validation, request.Period, Error: "The run produced no daily values to split.");
 
@@ -164,9 +173,18 @@ public sealed partial class StrategyBuilderResearchService
         var netPnl = finalEquity - totalCapital;
         var (drawdownAmount, drawdownPercent) = PortfolioStudyStatistics.MaxDrawdown(totalCapital, combined);
         var combinedVolatility = Volatility(combinedReturns);
-        double? weightedVolatility = sleeveVolatility.All(volatility => volatility is not null) && totalCapital > 0m
-            ? sleeveVolatility.Select((volatility, index) => volatility!.Value * (double)(capitals[index] / totalCapital)).Sum()
-            : null;
+        // Each sleeve's volatility is weighted by the share of the combined value it made up on
+        // the days the returns were measured from, not by its starting capital: a volatile sleeve
+        // that shrinks would otherwise make the whole look diversified when it only got smaller.
+        double? weightedVolatility = null;
+        if (weekdays.Length > 1 && sleeveVolatility.All(volatility => volatility is not null)
+            && weekdays.Take(weekdays.Length - 1).All(t => combined[t] > 0m))
+        {
+            weightedVolatility = Enumerable.Range(0, runs.Length).Sum(index =>
+                sleeveVolatility[index]!.Value *
+                weekdays.Take(weekdays.Length - 1).Average(t => (double)(values[index][t] / combined[t])));
+        }
+
         var sumOfDrawdowns = sleeveDrawdowns.Sum();
 
         // A share of the result means something only when nothing cancels: +1,000 and -999 would
@@ -250,6 +268,7 @@ public sealed partial class StrategyBuilderResearchService
             "The combined value on a day is the sum of the sleeves' values. Cash one sleeve leaves idle is not lent to another.",
             "Volatility, Sharpe ratios, correlations and risk shares are measured on returns between weekday closes with no risk-free deduction, so they differ from each run's headline figures.",
             "A sleeve's returns include whatever its base holdings earned, not only its trade rules. Two sleeves that hold the same instrument will be correlated for that reason alone.",
+            "The diversification ratio weighs each sleeve's volatility by the share of the combined value it made up day to day. Shares that drift a great deal make it a rougher guide.",
             "A sleeve's risk share is the covariance of its daily contribution with the combined return, over the combined variance. The shares add to one; a share above the capital share means the sleeve carries more of the risk than of the money.",
             "Correlations are measured over this window only. They change, and tend to rise when markets fall together.",
             "This describes how these sleeves would have behaved together in the past. It is not a forecast or a recommended allocation, and gives no authority to trade."
