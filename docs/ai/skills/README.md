@@ -17,7 +17,7 @@ discovery.
 
 ## Package Contract
 
-Each portable skill package follows this shape:
+Run `python3 build/scripts/docs/validate-skill-packages.py` to check both portable roots. Each immediate directory except `_shared/` is a package and requires a `SKILL.md` manifest. Each portable skill package follows this shape:
 
 ```text
 <skill-name>/

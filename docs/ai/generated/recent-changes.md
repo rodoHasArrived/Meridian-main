@@ -1,49 +1,49 @@
 # Meridian AI Recent Changes
 
-> Auto-generated on 2026-11-30T22:04:27Z by `build/scripts/docs/generate-ai-navigation.py`. Do not edit manually.
+> Auto-generated on 2026-12-05T10:59:34Z by `build/scripts/docs/generate-ai-navigation.py`. Do not edit manually.
 
 Rolling source-file activity for the last 14 days.
 
 | File | Subsystem | Last modified | Commit | Summary | Touches |
 |---|---|---|---|---|---|
-| `src/Meridian.Mcp/Services/RepoEditPlanRegistry.cs` | MCP Integration | 2026-11-30T21:06:09+00:00 | `4b1fc462` | fix(mcp): hash edit plans with Sha256Digest | 2 |
-| `src/Meridian.Ui/dashboard/package.json` | Desktop and UI Workflows | 2026-11-30T20:39:28+00:00 | `ec733493` | deps(dashboard)(deps-dev): bump vitest (#3828) | 22 |
-| `src/Meridian.Ui/dashboard/package-lock.json` | Desktop and UI Workflows | 2026-11-30T20:39:28+00:00 | `ec733493` | deps(dashboard)(deps-dev): bump vitest (#3828) | 21 |
-| `src/Meridian.Mcp/README.md` | MCP Integration | 2026-11-30T20:30:54+00:00 | `c5cee760` | fix(mcp): apply_repo_edit only applies plans preview_repo_edit wrote | 12 |
-| `src/Meridian.Mcp/Tools/RepoEditTools.cs` | MCP Integration | 2026-11-30T20:30:54+00:00 | `c5cee760` | fix(mcp): apply_repo_edit only applies plans preview_repo_edit wrote | 12 |
-| `src/Meridian.Mcp/Program.cs` | MCP Integration | 2026-11-30T20:30:54+00:00 | `c5cee760` | fix(mcp): apply_repo_edit only applies plans preview_repo_edit wrote | 11 |
-| `src/Meridian.Application/SecurityMaster/SecurityMasterWorkbenchCommandService.IdentifierChange.cs` | Host and Composition | 2026-11-30T20:11:08+00:00 | `b20c0934` | Log only store-issued ids for an identifier-change proposal (CodeQL) | 5 |
-| `src/Meridian.Application/README.md` | Host and Composition | 2026-11-30T18:27:01+00:00 | `ce21566f` | Address Codex re-review: ticker-less valuation, ambiguous legacy balances, backdated renames | 34 |
-| `src/Meridian.Ui.Shared/README.md` | Desktop and UI Workflows | 2026-11-30T18:27:01+00:00 | `ce21566f` | Address Codex re-review: ticker-less valuation, ambiguous legacy balances, backdated renames | 27 |
-| `src/Meridian.Ui.Shared/Services/LedgerMarkToMarketCarryingValueSource.cs` | Desktop and UI Workflows | 2026-11-30T18:27:01+00:00 | `ce21566f` | Address Codex re-review: ticker-less valuation, ambiguous legacy balances, backdated renames | 13 |
-| `src/Meridian.Ui.Shared/Services/DailyValuationPositionService.cs` | Desktop and UI Workflows | 2026-11-30T18:27:01+00:00 | `ce21566f` | Address Codex re-review: ticker-less valuation, ambiguous legacy balances, backdated renames | 12 |
-| `src/Meridian.Application/SecurityMaster/ApprovedIdentifierChangeHandler.cs` | Host and Composition | 2026-11-30T18:27:01+00:00 | `ce21566f` | Address Codex re-review: ticker-less valuation, ambiguous legacy balances, backdated renames | 3 |
-| `src/Meridian.Storage/README.md` | Providers and Storage | 2026-11-30T18:06:05+00:00 | `d42bc596` | Address Codex review: rotation re-amend, posting-window scope, identifier-change receipts, idempotency | 30 |
-| `src/Meridian.FSharp/README.md` | Domain, Ledger, and F# | 2026-11-30T18:06:05+00:00 | `d42bc596` | Address Codex review: rotation re-amend, posting-window scope, identifier-change receipts, idempotency | 16 |
-| `src/Meridian.FSharp/Domain/SecurityMasterCommands.fs` | Domain, Ledger, and F# | 2026-11-30T18:06:05+00:00 | `d42bc596` | Address Codex review: rotation re-amend, posting-window scope, identifier-change receipts, idempotency | 13 |
-| `src/Meridian.Application/SecurityMaster/CorporateActions/CorporateActionIdentifierChangeRouter.cs` | Host and Composition | 2026-11-30T18:06:05+00:00 | `d42bc596` | Address Codex review: rotation re-amend, posting-window scope, identifier-change receipts, idempotency | 2 |
-| `src/Meridian.Application/SecurityMaster/SecurityMasterIdentifierChange.cs` | Host and Composition | 2026-11-30T18:06:05+00:00 | `d42bc596` | Address Codex review: rotation re-amend, posting-window scope, identifier-change receipts, idempotency | 2 |
-| `src/Meridian.Application/SecurityMaster/SecurityMasterImpactPreviewService.cs` | Host and Composition | 2026-11-30T18:06:05+00:00 | `d42bc596` | Address Codex review: rotation re-amend, posting-window scope, identifier-change receipts, idempotency | 2 |
-| `src/Meridian.Storage/Ledger/LedgerLegacyPostingWindows.cs` | Providers and Storage | 2026-11-30T18:06:05+00:00 | `d42bc596` | Address Codex review: rotation re-amend, posting-window scope, identifier-change receipts, idempotency | 2 |
-| `src/Meridian.Ui.Shared/Services/WorkstationServiceCollectionExtensions.cs` | Desktop and UI Workflows | 2026-11-30T14:50:38-07:00 | `d57b6ccd` | Intercompany confirmation: cross-company pairs and adjustment drafts from resolved disputes (#3765) | 25 |
-| `src/Meridian.FinancialOperations/Intercompany/IntercompanyBalanceConfirmationService.cs` | Unmapped | 2026-11-30T14:50:38-07:00 | `d57b6ccd` | Intercompany confirmation: cross-company pairs and adjustment drafts from resolved disputes (#3765) | 12 |
-| `src/Meridian.Ui.Services/Services/Accounting/IntercompanyBalanceConfirmationWorkspace.cs` | Desktop and UI Workflows | 2026-11-30T14:50:38-07:00 | `d57b6ccd` | Intercompany confirmation: cross-company pairs and adjustment drafts from resolved disputes (#3765) | 12 |
-| `src/Meridian.Ui/dashboard/src/lib/api/entity-operations.api.ts` | Desktop and UI Workflows | 2026-11-30T14:50:38-07:00 | `d57b6ccd` | Intercompany confirmation: cross-company pairs and adjustment drafts from resolved disputes (#3765) | 12 |
-| `src/Meridian.Ui/dashboard/src/screens/accounting-screen.entity-confirmations.test.tsx` | Desktop and UI Workflows | 2026-11-30T14:50:38-07:00 | `d57b6ccd` | Intercompany confirmation: cross-company pairs and adjustment drafts from resolved disputes (#3765) | 12 |
-| `src/Meridian.Ui/dashboard/src/screens/accounting-screen.entity-confirmations.tsx` | Desktop and UI Workflows | 2026-11-30T14:50:38-07:00 | `d57b6ccd` | Intercompany confirmation: cross-company pairs and adjustment drafts from resolved disputes (#3765) | 12 |
-| `src/Meridian.Ui/dashboard/src/types/intercompany-confirmations.ts` | Desktop and UI Workflows | 2026-11-30T14:50:38-07:00 | `d57b6ccd` | Intercompany confirmation: cross-company pairs and adjustment drafts from resolved disputes (#3765) | 12 |
-| `src/Meridian.Wpf/Views/IntercompanyBalanceConfirmationControl.xaml` | Desktop and UI Workflows | 2026-11-30T14:50:38-07:00 | `d57b6ccd` | Intercompany confirmation: cross-company pairs and adjustment drafts from resolved disputes (#3765) | 12 |
-| `src/Meridian.Contracts/Ledger/IntercompanyBalanceConfirmationDtos.cs` | Host and Composition | 2026-11-30T14:50:38-07:00 | `d57b6ccd` | Intercompany confirmation: cross-company pairs and adjustment drafts from resolved disputes (#3765) | 11 |
-| `src/Meridian.FinancialOperations/Intercompany/IntercompanyBalanceConfirmationRules.cs` | Unmapped | 2026-11-30T14:50:38-07:00 | `d57b6ccd` | Intercompany confirmation: cross-company pairs and adjustment drafts from resolved disputes (#3765) | 11 |
-| `src/Meridian.Storage/Ledger/FileIntercompanyBalanceConfirmationStore.cs` | Providers and Storage | 2026-11-30T14:50:38-07:00 | `d57b6ccd` | Intercompany confirmation: cross-company pairs and adjustment drafts from resolved disputes (#3765) | 11 |
-| `src/Meridian.Storage/Ledger/PostgresIntercompanyBalanceConfirmationStore.cs` | Providers and Storage | 2026-11-30T14:50:38-07:00 | `d57b6ccd` | Intercompany confirmation: cross-company pairs and adjustment drafts from resolved disputes (#3765) | 11 |
-| `src/Meridian.Ui.Shared/Endpoints/IntercompanyBalanceConfirmationEndpoints.cs` | Desktop and UI Workflows | 2026-11-30T14:50:38-07:00 | `d57b6ccd` | Intercompany confirmation: cross-company pairs and adjustment drafts from resolved disputes (#3765) | 11 |
-| `src/Meridian.FinancialOperations/Intercompany/IntercompanyConfirmationAdjustmentDraftService.cs` | Unmapped | 2026-11-30T14:50:38-07:00 | `d57b6ccd` | Intercompany confirmation: cross-company pairs and adjustment drafts from resolved disputes (#3765) | 1 |
-| `src/Meridian.Storage/Ledger/Migrations/V_ledger_087__intercompany_confirmation_party_companies.sql` | Providers and Storage | 2026-11-30T14:50:38-07:00 | `d57b6ccd` | Intercompany confirmation: cross-company pairs and adjustment drafts from resolved disputes (#3765) | 1 |
-| `src/Meridian.Ui.Services/Services/Accounting/IntercompanyBalanceConfirmationWorkspace.Adjustments.cs` | Desktop and UI Workflows | 2026-11-30T14:50:38-07:00 | `d57b6ccd` | Intercompany confirmation: cross-company pairs and adjustment drafts from resolved disputes (#3765) | 1 |
-| `src/Meridian.Ui.Services/Services/Accounting/WorkstationIntercompanyAgreementApiClient.ConfirmationAdjustments.cs` | Desktop and UI Workflows | 2026-11-30T14:50:38-07:00 | `d57b6ccd` | Intercompany confirmation: cross-company pairs and adjustment drafts from resolved disputes (#3765) | 1 |
-| `src/Meridian.Contracts/Api/UiApiRoutes.cs` | Host and Composition | 2026-11-30T13:01:32-07:00 | `86f13a48` | Strategy version comparison beside the promotion checklist; map 15 strategy/OMS/execution proposals to slices (#3840) | 18 |
-| `src/Meridian.Ui/dashboard/src/lib/workstation-endpoints.ts` | Desktop and UI Workflows | 2026-11-30T13:01:32-07:00 | `86f13a48` | Strategy version comparison beside the promotion checklist; map 15 strategy/OMS/execution proposals to slices (#3840) | 14 |
-| `src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs` | Desktop and UI Workflows | 2026-11-30T13:01:32-07:00 | `86f13a48` | Strategy version comparison beside the promotion checklist; map 15 strategy/OMS/execution proposals to slices (#3840) | 13 |
-| `src/Meridian.Ui/dashboard/src/screens/strategy-screen.tsx` | Desktop and UI Workflows | 2026-11-30T13:01:32-07:00 | `86f13a48` | Strategy version comparison beside the promotion checklist; map 15 strategy/OMS/execution proposals to slices (#3840) | 13 |
+| `src/Meridian.Platform/README.md` | Unmapped | 2026-12-05T10:17:18Z | `a3ec061582` | fix(runtime): own projection and monitoring lifetimes | 2 |
+| `src/Meridian.Platform/Monitoring/BackpressureAlertService.cs` | Unmapped | 2026-12-05T10:17:18Z | `a3ec061582` | fix(runtime): own projection and monitoring lifetimes | 1 |
+| `src/Meridian.Platform/Monitoring/Core/AlertDispatcher.cs` | Unmapped | 2026-12-05T10:17:18Z | `a3ec061582` | fix(runtime): own projection and monitoring lifetimes | 1 |
+| `src/Meridian.Platform/Monitoring/Core/HealthCheckAggregator.cs` | Unmapped | 2026-12-05T10:17:18Z | `a3ec061582` | fix(runtime): own projection and monitoring lifetimes | 1 |
+| `src/Meridian.Ui.Shared/Services/ProviderDataReadModelService.cs` | Desktop and UI Workflows | 2026-12-05T10:17:18Z | `a3ec061582` | fix(runtime): own projection and monitoring lifetimes | 1 |
+| `src/Meridian.Ui.Shared/README.md` | Desktop and UI Workflows | 2026-12-05T03:25:58-07:00 | `51ad642460` | Unify retained trading authority and paper execution (#3931) | 26 |
+| `src/Meridian.Execution/README.md` | Execution, Risk, and Strategies | 2026-12-05T03:25:58-07:00 | `51ad642460` | Unify retained trading authority and paper execution (#3931) | 11 |
+| `src/Meridian/UiServer.cs` | Host and Composition | 2026-12-05T03:25:58-07:00 | `51ad642460` | Unify retained trading authority and paper execution (#3931) | 11 |
+| `src/Meridian.Backtesting/README.md` | Backtesting and Strategy Analytics | 2026-12-05T03:25:58-07:00 | `51ad642460` | Unify retained trading authority and paper execution (#3931) | 10 |
+| `src/Meridian.Strategies/Services/StrategyRunReadService.cs` | Execution, Risk, and Strategies | 2026-12-05T03:25:58-07:00 | `51ad642460` | Unify retained trading authority and paper execution (#3931) | 5 |
+| `src/Meridian.Execution.Sdk/Models.cs` | Execution, Risk, and Strategies | 2026-12-05T03:25:58-07:00 | `51ad642460` | Unify retained trading authority and paper execution (#3931) | 3 |
+| `src/Meridian.Execution/BrokerageServiceRegistration.cs` | Execution, Risk, and Strategies | 2026-12-05T03:25:58-07:00 | `51ad642460` | Unify retained trading authority and paper execution (#3931) | 3 |
+| `src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.cs` | Desktop and UI Workflows | 2026-12-05T03:25:58-07:00 | `51ad642460` | Unify retained trading authority and paper execution (#3931) | 3 |
+| `src/Meridian.Ui/dashboard/src/screens/covered-call-screen.tsx` | Desktop and UI Workflows | 2026-12-05T03:25:58-07:00 | `51ad642460` | Unify retained trading authority and paper execution (#3931) | 3 |
+| `src/Meridian.Execution/OrderManagementSystem.Cancellation.cs` | Execution, Risk, and Strategies | 2026-12-05T03:25:58-07:00 | `51ad642460` | Unify retained trading authority and paper execution (#3931) | 2 |
+| `src/Meridian.Execution/OrderManagementSystem.KillSwitch.cs` | Execution, Risk, and Strategies | 2026-12-05T03:25:58-07:00 | `51ad642460` | Unify retained trading authority and paper execution (#3931) | 2 |
+| `src/Meridian.Execution/OrderManagementSystem.Retention.cs` | Execution, Risk, and Strategies | 2026-12-05T03:25:58-07:00 | `51ad642460` | Unify retained trading authority and paper execution (#3931) | 2 |
+| `src/Meridian.Execution/OrderManagementSystem.RiskOutcomes.cs` | Execution, Risk, and Strategies | 2026-12-05T03:25:58-07:00 | `51ad642460` | Unify retained trading authority and paper execution (#3931) | 2 |
+| `src/Meridian.Execution/OrderManagementSystem.cs` | Execution, Risk, and Strategies | 2026-12-05T03:25:58-07:00 | `51ad642460` | Unify retained trading authority and paper execution (#3931) | 2 |
+| `src/Meridian.Execution/PaperTradingGateway.cs` | Execution, Risk, and Strategies | 2026-12-05T03:25:58-07:00 | `51ad642460` | Unify retained trading authority and paper execution (#3931) | 2 |
+| `src/Meridian.Strategies/Services/IAggregatePortfolioService.cs` | Execution, Risk, and Strategies | 2026-12-05T03:25:58-07:00 | `51ad642460` | Unify retained trading authority and paper execution (#3931) | 2 |
+| `src/Meridian.Ui.Shared/Services/BrokeragePortfolioState.cs` | Desktop and UI Workflows | 2026-12-05T03:25:58-07:00 | `51ad642460` | Unify retained trading authority and paper execution (#3931) | 2 |
+| `src/Meridian.Workstation.Abstractions/Contracts/CoveredCallContracts.cs` | Unmapped | 2026-12-05T03:25:58-07:00 | `51ad642460` | Unify retained trading authority and paper execution (#3931) | 2 |
+| `src/Meridian.Backtesting.Sdk/BacktestResult.cs` | Backtesting and Strategy Analytics | 2026-12-05T03:25:58-07:00 | `51ad642460` | Unify retained trading authority and paper execution (#3931) | 1 |
+| `src/Meridian.Backtesting.Sdk/Strategies/OptionsOverwrite/CoveredCallOverwriteStrategy.cs` | Backtesting and Strategy Analytics | 2026-12-05T03:25:58-07:00 | `51ad642460` | Unify retained trading authority and paper execution (#3931) | 1 |
+| `src/Meridian.Backtesting.Sdk/Strategies/OptionsOverwrite/OptionsOverwriteMetricsCalculator.cs` | Backtesting and Strategy Analytics | 2026-12-05T03:25:58-07:00 | `51ad642460` | Unify retained trading authority and paper execution (#3931) | 1 |
+| `src/Meridian.Backtesting.Sdk/Strategies/OptionsOverwrite/OptionsOverwriteModels.cs` | Backtesting and Strategy Analytics | 2026-12-05T03:25:58-07:00 | `51ad642460` | Unify retained trading authority and paper execution (#3931) | 1 |
+| `src/Meridian.Execution.Sdk/IBrokerageAccountSync.cs` | Execution, Risk, and Strategies | 2026-12-05T03:25:58-07:00 | `51ad642460` | Unify retained trading authority and paper execution (#3931) | 1 |
+| `src/Meridian.Execution/Adapters/OmsGovernedExecutionOrderGateway.cs` | Execution, Risk, and Strategies | 2026-12-05T03:25:58-07:00 | `51ad642460` | Unify retained trading authority and paper execution (#3931) | 1 |
+| `src/Meridian.Execution/OrderManagement/OrderApprovalReservations.cs` | Execution, Risk, and Strategies | 2026-12-05T03:25:58-07:00 | `51ad642460` | Unify retained trading authority and paper execution (#3931) | 1 |
+| `src/Meridian.Execution/OrderManagementSystem.Journal.cs` | Execution, Risk, and Strategies | 2026-12-05T03:25:58-07:00 | `51ad642460` | Unify retained trading authority and paper execution (#3931) | 1 |
+| `src/Meridian.Execution/Services/RiskEscalationQueueService.cs` | Execution, Risk, and Strategies | 2026-12-05T03:25:58-07:00 | `51ad642460` | Unify retained trading authority and paper execution (#3931) | 1 |
+| `src/Meridian.Infrastructure/Adapters/Alpaca/AlpacaBrokerageGateway.PortfolioSync.cs` | Providers and Storage | 2026-12-05T03:25:58-07:00 | `51ad642460` | Unify retained trading authority and paper execution (#3931) | 1 |
+| `src/Meridian.Strategies/Services/AggregatePortfolioService.cs` | Execution, Risk, and Strategies | 2026-12-05T03:25:58-07:00 | `51ad642460` | Unify retained trading authority and paper execution (#3931) | 1 |
+| `src/Meridian.Strategies/Services/PromotionService.cs` | Execution, Risk, and Strategies | 2026-12-05T03:25:58-07:00 | `51ad642460` | Unify retained trading authority and paper execution (#3931) | 1 |
+| `src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.Positions.cs` | Desktop and UI Workflows | 2026-12-05T03:25:58-07:00 | `51ad642460` | Unify retained trading authority and paper execution (#3931) | 1 |
+| `src/Meridian.Ui.Shared/Services/CoveredCall/CoveredCallBacktestService.cs` | Desktop and UI Workflows | 2026-12-05T03:25:58-07:00 | `51ad642460` | Unify retained trading authority and paper execution (#3931) | 1 |
+| `src/Meridian.Ui.Shared/Services/CoveredCall/CoveredCallRunProjection.cs` | Desktop and UI Workflows | 2026-12-05T03:25:58-07:00 | `51ad642460` | Unify retained trading authority and paper execution (#3931) | 1 |
+| `src/Meridian.Ui.Shared/Services/LiveBrokeragePortfolioSyncService.ContractMultipliers.cs` | Desktop and UI Workflows | 2026-12-05T03:25:58-07:00 | `51ad642460` | Unify retained trading authority and paper execution (#3931) | 1 |
+| `src/Meridian.Ui.Shared/Services/LiveBrokeragePortfolioSyncService.cs` | Desktop and UI Workflows | 2026-12-05T03:25:58-07:00 | `51ad642460` | Unify retained trading authority and paper execution (#3931) | 1 |
 

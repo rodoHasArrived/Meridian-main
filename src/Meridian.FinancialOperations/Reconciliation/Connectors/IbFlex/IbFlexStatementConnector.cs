@@ -1032,7 +1032,11 @@ public sealed class IbFlexStatementConnector : IFetchingStatementConnector
             Metadata: new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
             {
                 ["accountId"] = accountId,
-                ["sourceAuthority"] = "ProviderReported"
+                ["sourceAuthority"] = "ProviderReported",
+                // The Flex section the row came from. InterestAccrual and InterestDetail both map to
+                // an interest activity, and only the section says whether the amount was accrued or
+                // charged; a reader that sums them without it counts the same interest twice.
+                [BrokerageActivityMetadataKeys.SourceSection] = element.Name.LocalName
             });
     }
 

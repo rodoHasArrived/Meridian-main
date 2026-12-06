@@ -12,6 +12,7 @@ import { PanelSurface } from "@/components/ui/panel-surface";
 import { certifyMarginSnapshot, getMarginControlCenter } from "@/lib/api";
 import type { MarginControlAccount, MarginControlCenter } from "@/types";
 import { MarginComparisonViews } from "@/screens/margin-control-center-screen.visualizations";
+import { FinancingCostPanel } from "@/screens/margin-control-center-screen.financing-costs";
 import { marginAccountAnchor, marginAccountKey } from "@/screens/margin-comparison-overview";
 import { cn } from "@/lib/utils";
 import { usesTrackedCaps } from "@/design-system/label-case";
@@ -87,6 +88,8 @@ export function MarginControlCenterScreen() {
           </div>
         </>
       ) : null}
+
+      <FinancingCostPanel />
     </section>
   );
 }

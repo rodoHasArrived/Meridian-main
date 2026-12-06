@@ -221,6 +221,72 @@ export interface MarginControlCenter {
   nextAction: string;
 }
 
+/** Provider-reported financing events for one account in one currency. `null` means none was reported, not zero. */
+export interface FinancingCostCurrency {
+  currency: string | null;
+  marginInterest: number | null;
+  borrowFees: number | null;
+  creditInterest: number | null;
+  borrowRebates: number | null;
+  chargedNet: number | null;
+  chargedEventCount: number;
+  accruedNotCharged: number | null;
+  accruedEventCount: number;
+  unclassifiedBasis: number | null;
+  unclassifiedEventCount: number;
+  firstEventDate: string | null;
+  lastEventDate: string | null;
+}
+
+export interface FinancingBorrowPosition {
+  symbol: string;
+  quantity: number;
+  status: string;
+  currency: string | null;
+  borrowRate: number | null;
+  dailyCost: number | null;
+  collateral: number | null;
+  recallDate: string | null;
+}
+
+export interface FinancingCostAccount {
+  providerId: string;
+  accountId: string;
+  fundAccountId: string | null;
+  principalAsOf: string | null;
+  principalCurrency: string | null;
+  reportedMarginLoan: number | null;
+  activityComplete: boolean | null;
+  currencies: FinancingCostCurrency[];
+  borrowPositions: FinancingBorrowPosition[];
+  evidencePaths: string[];
+  notes: string[];
+}
+
+export interface FinancingCostCurrencyTotal {
+  currency: string | null;
+  accountCount: number;
+  marginInterest: number | null;
+  borrowFees: number | null;
+  creditInterest: number | null;
+  borrowRebates: number | null;
+  chargedNet: number | null;
+}
+
+export interface FinancingCostCenter {
+  generatedAtUtc: string;
+  fromDate: string | null;
+  toDate: string | null;
+  accounts: FinancingCostAccount[];
+  currencyTotals: FinancingCostCurrencyTotal[];
+  accountCount: number;
+  evidenceFileCount: number;
+  duplicateEventsSuppressed: number;
+  unattributedEventCount: number;
+  authorityNote: string;
+  nextAction: string;
+}
+
 export interface MarginCertificationRequest {
   providerId: string;
   accountId: string;
