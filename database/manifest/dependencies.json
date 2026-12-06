@@ -24214,6 +24214,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRunEvidenceSourceDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.StrategyRunExecutionAssumptionsDto"
     },
     {
@@ -62416,6 +62422,12 @@
       "kind": "contract-reference",
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.StrategyRunReviewPacketDto",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRunEvidenceSourceDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategyRunReviewPacketDto",
       "target": "contract:Meridian.Contracts.Workstation.WorkstationBrokerageSyncStatusDto"
     },
     {
@@ -75056,7 +75068,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "58d8c612529d1a85b766a69a0393414a465f21d7b3a734c29f3a56c77f2f6d39",
+  "fingerprint": "adf6855b36f1fd2ee362330721e9a6920a2d6965d67fa65375de8c233a53e657",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -99321,6 +99333,12 @@
     },
     {
       "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyRunEvidenceSourceDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyRunEvidenceSourceDto"
+    },
+    {
+      "classification": "dto",
       "id": "contract:Meridian.Contracts.Workstation.StrategyRunExecutionAssumptionsDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.StrategyRunExecutionAssumptionsDto"
@@ -110431,11 +110449,11 @@
     }
   ],
   "summary": {
-    "contract_references": 4575,
-    "contract_set_memberships": 6087,
-    "edges": 12469,
+    "contract_references": 4576,
+    "contract_set_memberships": 6088,
+    "edges": 12471,
     "foreign_keys": 225,
     "logical_references": 6,
-    "nodes": 6152
+    "nodes": 6153
   }
 }

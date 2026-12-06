@@ -1,11 +1,11 @@
 {
-  "total_files": 1065,
+  "total_files": 1066,
   "orphaned_count": 384,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 298,
   "health_score": 82,
-  "signal_digest": "sha256:e8af67eb64f91bf0623ac912c54150d03300cbd35e994ff301ba19a998bdc4ce",
+  "signal_digest": "sha256:db33dddeb3d32f4438baf17694ff2449f6b0312df1559585914a45a19070e540",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -2953,6 +2953,13 @@
     },
     {
       "path": "docs/engineering/solo-developer-ci-consolidation.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/engineering/strategy-lifecycle-assessment.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",

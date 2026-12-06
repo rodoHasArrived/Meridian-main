@@ -14,7 +14,8 @@ public enum OperatorWorkItemKindDto
     ProviderTrustGate = 6,
     ExecutionControl = 7,
     LedgerPeriodClose = 8,
-    BrokerExecutionReconciliation = 9
+    BrokerExecutionReconciliation = 9,
+    RunEvidenceGap = 10
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<OperatorWorkItemToneDto>))]
@@ -415,6 +416,14 @@ public sealed record TradingAccountingHandoffReadinessDto(
     int RetainedHandoffFailureCount,
     IReadOnlyList<TradingAccountingHandoffIssueDto> Issues);
 
+/// <summary>Coverage of one requested read. TargetRoute is the scoped GET that supplies the evidence.</summary>
+public sealed record StrategyRunEvidenceSourceDto(string Source, string State, string TargetRoute)
+{
+    public const string Observed = "observed";
+    public const string ObservedEmpty = "observed-empty";
+    public const string Unavailable = "unavailable";
+}
+
 public sealed record StrategyRunReviewPacketDto(
     string RunId,
     DateTimeOffset GeneratedAt,
@@ -424,4 +433,7 @@ public sealed record StrategyRunReviewPacketDto(
     RunAttributionSummary? Attribution,
     WorkstationBrokerageSyncStatusDto? BrokerageSync,
     IReadOnlyList<OperatorWorkItemDto> WorkItems,
-    IReadOnlyList<string> Warnings);
+    IReadOnlyList<string> Warnings)
+{
+    public IReadOnlyList<StrategyRunEvidenceSourceDto> EvidenceSources { get; init; } = [];
+}
