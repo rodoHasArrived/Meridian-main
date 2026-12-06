@@ -43,23 +43,22 @@ public sealed partial class SecurityMasterCashFlowService
             var periodProjection = project(detail);
             if (periodProjection.BlockedReason is { } blocked)
             {
-                return latestProjection with
-                {
-                    Schedule = [],
-                    BlockedReason = $"The terms valid from {period.ValidFrom:yyyy-MM-dd} (version {period.StreamVersion}) cannot be projected: {blocked}"
-                };
+                return Refuse(latestProjection,
+                    $"The terms valid from {period.ValidFrom:yyyy-MM-dd} (version {period.StreamVersion}) cannot be projected: {blocked}",
+                    periodProjection.Blocker);
             }
 
             projections.Add((period, periodProjection));
         }
 
-        var legIds = projections
-            .Select(static item => string.Join("|", (item.Projection.LegSchedules ?? []).Select(static leg => leg.LegId).OrderBy(static id => id, StringComparer.Ordinal)))
-            .Distinct(StringComparer.Ordinal)
-            .Count();
-        if (legIds > 1)
+        // A composed leg exposes one direction, rate kind and rate source for its entire schedule.
+        // Joining solely by ID could present a payable as a receivable after an amendment.
+        var firstLegs = LegSignatures(projections[0].Projection);
+        if (firstLegs.Select(static leg => leg.LegId).Distinct(StringComparer.Ordinal).Count() != firstLegs.Length
+            || projections.Skip(1).Any(item => !firstLegs.SequenceEqual(LegSignatures(item.Projection))))
         {
-            return Refuse(latestProjection, "the legs differ between term periods, so their rows cannot be joined into one schedule.");
+            return Refuse(latestProjection,
+                $"{ValidTimeCompositionUnsupportedCode}: the legs differ between term periods or have ambiguous IDs, so their rows cannot be joined into one schedule.");
         }
 
         var governing = projections.LastOrDefault(item => item.Period.ValidFrom <= asOf);
@@ -128,9 +127,16 @@ public sealed partial class SecurityMasterCashFlowService
         return merged;
     }
 
+    private static (string LegId, CashFlowLegDirection? Direction, CashFlowLegRateKind RateKind, string? RateSource)[] LegSignatures(
+        StructuredCashFlowProjectionDto projection)
+        => (projection.LegSchedules ?? [])
+            .OrderBy(static leg => leg.LegId, StringComparer.Ordinal)
+            .Select(static leg => (leg.LegId, leg.Direction, leg.RateKind, leg.RateSource))
+            .ToArray();
+
     /// <summary>A row belongs to the period valid at its accrual start: a mid-period change applies from the next period.</summary>
     private static DateOnly RowKey(StructuredCashFlowScheduleEntry row)
-        => row.AccrualStart ?? row.UnadjustedStart ?? DateOnly.FromDateTime(row.PeriodDate.UtcDateTime);
+        => row.InterestAccrualStart ?? row.UnadjustedStart ?? DateOnly.FromDateTime(row.PeriodDate.UtcDateTime);
 
     /// <summary>
     /// True when <paramref name="date"/> belongs to <paramref name="period"/>. Dates before the first
@@ -147,10 +153,15 @@ public sealed partial class SecurityMasterCashFlowService
                || (ReferenceEquals(period, projections[0].Period) && instant < period.ValidFrom);
     }
 
-    private static StructuredCashFlowProjectionDto Refuse(StructuredCashFlowProjectionDto latestProjection, string reason)
+    private static StructuredCashFlowProjectionDto Refuse(
+        StructuredCashFlowProjectionDto latestProjection, string reason, SecurityCashFlowBlockerDto? blocker = null)
         => latestProjection with
         {
             Schedule = [],
-            BlockedReason = $"{ValidTimeCompositionUnsupportedCode}: the security's terms changed in valid time and {reason}"
+            LegSchedules = null,
+            FactorSchedule = null,
+            TermsPeriods = null,
+            BlockedReason = reason,
+            Blocker = blocker
         };
 }
