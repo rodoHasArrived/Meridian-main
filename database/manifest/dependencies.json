@@ -24088,6 +24088,54 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyInterventionAuthorizationDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyInterventionEffectDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyInterventionOrderDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyInterventionPositionDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyInterventionPositionsDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyInterventionPreviewDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyInterventionTokens"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyInterventionWorkingOrdersDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.StrategyPositionAccountingEvidence"
     },
     {
@@ -24107,6 +24155,18 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.StrategyRunArtifactCompleteness"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRunBehaviourMeasureDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRunBehaviourWindowDto"
     },
     {
       "kind": "contract-set-member",
@@ -24317,6 +24377,18 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.StrategyRunReplaySourceCountDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRunResearchComparisonDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRunResearchComparisonTokens"
     },
     {
       "kind": "contract-set-member",
@@ -62031,6 +62103,42 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategyInterventionPositionsDto",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyInterventionPositionDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategyInterventionPreviewDto",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyInterventionAuthorizationDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategyInterventionPreviewDto",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyInterventionEffectDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategyInterventionPreviewDto",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyInterventionPositionsDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategyInterventionPreviewDto",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyInterventionWorkingOrdersDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategyInterventionWorkingOrdersDto",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyInterventionOrderDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Workstation.StrategyRunAcceptanceChecklistItemDto",
       "target": "contract:Meridian.Contracts.Workstation.StrategyRunAcceptanceChecklistStatusDto"
     },
@@ -62387,6 +62495,18 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.StrategyRunReplayProvenanceDto",
       "target": "contract:Meridian.Contracts.Workstation.StrategyRunReplaySourceCountDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategyRunResearchComparisonDto",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRunBehaviourMeasureDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.StrategyRunResearchComparisonDto",
+      "target": "contract:Meridian.Contracts.Workstation.StrategyRunBehaviourWindowDto"
     },
     {
       "kind": "contract-reference",
@@ -75068,7 +75188,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "adf6855b36f1fd2ee362330721e9a6920a2d6965d67fa65375de8c233a53e657",
+  "fingerprint": "2f7325ebc64afd286f9be5fb3af90f36b2f1d16190d1021f317cad9c311af09f",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -99206,6 +99326,54 @@
       "label": "Meridian.Contracts.Workstation.StrategyDesignValidationResult"
     },
     {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyInterventionAuthorizationDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyInterventionAuthorizationDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyInterventionEffectDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyInterventionEffectDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyInterventionOrderDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyInterventionOrderDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyInterventionPositionDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyInterventionPositionDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyInterventionPositionsDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyInterventionPositionsDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyInterventionPreviewDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyInterventionPreviewDto"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyInterventionTokens",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyInterventionTokens"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyInterventionWorkingOrdersDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyInterventionWorkingOrdersDto"
+    },
+    {
       "classification": "record",
       "id": "contract:Meridian.Contracts.Workstation.StrategyPositionAccountingEvidence",
       "kind": "contract-type",
@@ -99228,6 +99396,18 @@
       "id": "contract:Meridian.Contracts.Workstation.StrategyRunArtifactCompleteness",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.StrategyRunArtifactCompleteness"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyRunBehaviourMeasureDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyRunBehaviourMeasureDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyRunBehaviourWindowDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyRunBehaviourWindowDto"
     },
     {
       "classification": "record",
@@ -99438,6 +99618,18 @@
       "id": "contract:Meridian.Contracts.Workstation.StrategyRunReplaySourceCountDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.StrategyRunReplaySourceCountDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyRunResearchComparisonDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyRunResearchComparisonDto"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.Workstation.StrategyRunResearchComparisonTokens",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.StrategyRunResearchComparisonTokens"
     },
     {
       "classification": "dto",
@@ -110449,11 +110641,11 @@
     }
   ],
   "summary": {
-    "contract_references": 4576,
-    "contract_set_memberships": 6088,
-    "edges": 12471,
+    "contract_references": 4584,
+    "contract_set_memberships": 6100,
+    "edges": 12491,
     "foreign_keys": 225,
     "logical_references": 6,
-    "nodes": 6153
+    "nodes": 6165
   }
 }
