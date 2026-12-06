@@ -1,11 +1,11 @@
 {
-  "total_files": 1065,
+  "total_files": 1066,
   "orphaned_count": 384,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 298,
   "health_score": 82,
-  "signal_digest": "sha256:e8af67eb64f91bf0623ac912c54150d03300cbd35e994ff301ba19a998bdc4ce",
+  "signal_digest": "sha256:ff215f40f899013cf771f8e1e4bb7714bd0e987a4daa97a2db8eaab6ab0ea7ba",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -3835,6 +3835,13 @@
     },
     {
       "path": "docs/product/plans/financial-connectivity-review-2026-12-05.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/product/plans/financial-connectivity-review-2026-12-06.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",

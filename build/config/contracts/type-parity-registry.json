@@ -734,6 +734,12 @@
       "csharp_record": "RunFillSummary",
       "typescript_file": "src/Meridian.Ui/dashboard/src/types/workstation-6.ts",
       "typescript_interface": "RunFillSummary"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Workstation/FundOperationsDtos.cs",
+      "csharp_record": "TreasuryCashPositionDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/workstation-4.ts",
+      "typescript_interface": "TreasuryCashPosition"
     }
   ],
   "known_divergences": [

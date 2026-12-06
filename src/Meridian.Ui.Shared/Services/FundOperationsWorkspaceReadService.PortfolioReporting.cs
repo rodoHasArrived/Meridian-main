@@ -455,7 +455,9 @@ public sealed partial class FundOperationsWorkspaceReadService
                 asOf,
                 UiApiRoutes.FundReportPacks,
                 "Shadow NAV is sourced from the shared NAV attribution service and compared with run equity.",
-                BuildPortfolioCutVersionStamp(asOf, runSources.Count, accounts.Count))
+                BuildPortfolioCutVersionStamp(asOf, runSources.Count, accounts.Count),
+                CashPositions: cashFinancing.CashPositions,
+                CashBasisNote: TreasuryCashBasis.Build(accounts, cashFinancing.Currency).Note)
         };
 
         cuts.AddRange(runSources
@@ -496,7 +498,7 @@ public sealed partial class FundOperationsWorkspaceReadService
             {
                 var groupedAccounts = group.ToArray();
                 var securitiesMarketValue = groupedAccounts.Sum(static account => account.SecuritiesMarketValue);
-                var cash = groupedAccounts.Sum(static account => account.CashBalance);
+                var cashBasis = TreasuryCashBasis.Build(groupedAccounts, cashFinancing.Currency);
                 var shadowNav = groupedAccounts.Sum(static account => account.NetAssetValue);
                 return new PortfolioReportingCutDto(
                     $"tag:{NormalizeCutId(group.Key)}",
@@ -507,8 +509,8 @@ public sealed partial class FundOperationsWorkspaceReadService
                     securitiesMarketValue,
                     Math.Max(securitiesMarketValue, 0m),
                     Math.Min(securitiesMarketValue, 0m),
-                    cash,
-                    0m,
+                    cashBasis.ReportingCash,
+                    cashBasis.ReportingPendingSettlement,
                     0m,
                     0m,
                     0m,
@@ -519,7 +521,9 @@ public sealed partial class FundOperationsWorkspaceReadService
                     asOf,
                     UiApiRoutes.FundReportPacks,
                     "Tag shadow NAV uses account-level net asset value until administrator NAV statements are linked.",
-                    BuildPortfolioCutVersionStamp(asOf, 0, groupedAccounts.Length));
+                    BuildPortfolioCutVersionStamp(asOf, 0, groupedAccounts.Length),
+                    CashPositions: cashBasis.Positions,
+                    CashBasisNote: cashBasis.Note);
             }));
 
         return cuts
