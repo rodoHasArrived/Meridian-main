@@ -9,6 +9,7 @@ import type {
   StatementImportIssue,
   StatementRecordPreview,
 } from "../types";
+import type { TreasuryCashPosition } from "./treasury-cash";
 
 export interface StatementKindSummary {
   kind: string;
@@ -459,6 +460,10 @@ export interface PortfolioReportingCut {
   evidenceRoute: string | null;
   shadowNavNote: string | null;
   versionStamp: string | null;
+  /** Externally reported account cash behind the cut, by currency. `totalCash` counts the cut currency only. */
+  cashPositions?: TreasuryCashPosition[] | null;
+  /** What `totalCash` leaves out, or null when it is complete. */
+  cashBasisNote?: string | null;
 }
 
 export interface PortfolioReportingLiveViewFreshnessPolicy {

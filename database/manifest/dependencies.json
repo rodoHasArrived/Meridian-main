@@ -24802,6 +24802,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.TreasuryCashPositionDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.UpdateCostAndFillPresetRequest"
     },
     {
@@ -54885,6 +54891,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.CashFinancingSummary",
+      "target": "contract:Meridian.Contracts.Workstation.TreasuryCashPositionDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Workstation.CashForecastResult",
       "target": "contract:Meridian.Contracts.Workstation.CashFlowProjectionPoint"
     },
@@ -58817,6 +58829,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.PortfolioReportingCutDto",
       "target": "contract:Meridian.Contracts.Workstation.PortfolioReportingCutKindDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.PortfolioReportingCutDto",
+      "target": "contract:Meridian.Contracts.Workstation.TreasuryCashPositionDto"
     },
     {
       "kind": "contract-reference",
@@ -75248,7 +75266,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "83e9afd34227c73e1056f584deee350d5b067d39e1eb75f6a67aed5ee8a318a8",
+  "fingerprint": "aacc34241573fcc2fc17405b3da949c0c14caf67d7c74417202f44a0492443d9",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -100100,6 +100118,12 @@
       "label": "Meridian.Contracts.Workstation.TradingTrustGateSampleReviewDto"
     },
     {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.TreasuryCashPositionDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.TreasuryCashPositionDto"
+    },
+    {
       "classification": "request",
       "id": "contract:Meridian.Contracts.Workstation.UpdateCostAndFillPresetRequest",
       "kind": "contract-type",
@@ -110731,11 +110755,11 @@
     }
   ],
   "summary": {
-    "contract_references": 4589,
-    "contract_set_memberships": 6105,
-    "edges": 12501,
+    "contract_references": 4591,
+    "contract_set_memberships": 6106,
+    "edges": 12504,
     "foreign_keys": 225,
     "logical_references": 6,
-    "nodes": 6170
+    "nodes": 6171
   }
 }

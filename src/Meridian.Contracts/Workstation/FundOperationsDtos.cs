@@ -95,7 +95,17 @@ public sealed record FundAccountSummary(
     string? StrategyId = null,
     string? RunId = null,
     string StructureLabel = "Unassigned",
-    string WorkflowLabel = "Manual");
+    string WorkflowLabel = "Manual",
+    /// <summary>
+    /// Pending settlement as the latest balance observation reported it, or <see langword="null"/>
+    /// when there is no observation or the source did not report one. Unknown is not zero.
+    /// </summary>
+    decimal? ReportedPendingSettlement = null,
+    /// <summary>
+    /// Currency the latest balance observation was reported in, or <see langword="null"/> when the
+    /// account has no observation. Cash totals group on this before the account's base currency.
+    /// </summary>
+    string? BalanceCurrency = null);
 
 /// <summary>
 /// Banking-focused projection for statement and balance review tabs.
@@ -163,7 +173,49 @@ public sealed record CashFinancingSummary(
     decimal NetProjectedCashFlow = 0m,
     int ProjectionBucketDays = 0,
     IReadOnlyList<CashLadderBucketDto>? CashFlowBuckets = null,
-    IReadOnlyList<CashFlowEntryDto>? CashFlowEntries = null);
+    IReadOnlyList<CashFlowEntryDto>? CashFlowEntries = null,
+    /// <summary>
+    /// Externally reported cash grouped by the currency it was reported in. <see cref="TotalCash"/>
+    /// and <see cref="PendingSettlement"/> cover only the position whose currency is
+    /// <see cref="Currency"/>; other currencies are listed here and are never converted or added in.
+    /// </summary>
+    IReadOnlyList<TreasuryCashPositionDto>? CashPositions = null);
+
+/// <summary>
+/// Externally reported cash for the accounts of one scope that report in one currency.
+/// </summary>
+/// <remarks>
+/// These are observations from banks, brokers and custodians at their own dates, not ledger cash.
+/// An account with no balance observation contributes to <see cref="AccountsWithoutObservation"/>
+/// and to nothing else: its cash is unknown, which is different from a reported zero.
+/// </remarks>
+/// <param name="Currency">ISO currency the amounts are reported in.</param>
+/// <param name="IsReportingCurrency">Whether this is the currency the enclosing summary totals in.</param>
+/// <param name="ReportedCash">
+/// Sum of the latest reported cash balance of each observed account, or <see langword="null"/>
+/// when no account in this currency has an observation.
+/// </param>
+/// <param name="ReportedPendingSettlement">
+/// Sum of the pending settlement reported by observed accounts, or <see langword="null"/> when none
+/// of them reported one.
+/// </param>
+/// <param name="AccountCount">Accounts in this currency, observed or not.</param>
+/// <param name="AccountsWithoutObservation">Accounts with no balance observation at all.</param>
+/// <param name="AccountsWithoutPendingSettlement">
+/// Observed accounts whose source did not report pending settlement; the pending total excludes them.
+/// </param>
+/// <param name="OldestObservationDate">Earliest as-of date among the contributing observations.</param>
+/// <param name="LatestObservationDate">Latest as-of date among the contributing observations.</param>
+public sealed record TreasuryCashPositionDto(
+    string Currency,
+    bool IsReportingCurrency,
+    decimal? ReportedCash,
+    decimal? ReportedPendingSettlement,
+    int AccountCount,
+    int AccountsWithoutObservation,
+    int AccountsWithoutPendingSettlement,
+    DateOnly? OldestObservationDate,
+    DateOnly? LatestObservationDate);
 
 /// <summary>
 /// Reconciliation row shown in Accounting operator queues.

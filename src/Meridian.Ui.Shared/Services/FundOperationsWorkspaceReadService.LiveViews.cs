@@ -155,9 +155,19 @@ public sealed partial class FundOperationsWorkspaceReadService
     }
 
     private static string BuildLivePortfolioLiquiditySummary(PortfolioReportingCutDto cut)
-        => cut.PendingSettlement == 0m
-            ? $"{cut.TotalCash:N2} {cut.Currency} cash is available with no pending settlement in this reporting cut."
-            : $"{cut.TotalCash:N2} {cut.Currency} cash with {cut.PendingSettlement:N2} pending settlement in this reporting cut.";
+    {
+        // With cash in more than one currency the figures are the cut currency's alone, so the
+        // settlement statement is scoped to that currency instead of clearing the whole cut.
+        var scope = cut.CashPositions?.Any(static position => !position.IsReportingCurrency) == true
+            ? $"{cut.Currency} "
+            : string.Empty;
+        var summary = cut.PendingSettlement == 0m
+            ? $"{cut.TotalCash:N2} {cut.Currency} cash is available with no {scope}pending settlement in this reporting cut."
+            : $"{cut.TotalCash:N2} {cut.Currency} cash with {cut.PendingSettlement:N2} {scope}pending settlement in this reporting cut.";
+
+        // The cut total is one currency of reported cash; say what it leaves out next to the figure.
+        return cut.CashBasisNote is null ? summary : $"{summary} {cut.CashBasisNote}";
+    }
 
     private static string BuildLivePortfolioCashLadderSummary(PortfolioReportingCutDto cut, string? cashLadderRoute)
         => string.IsNullOrWhiteSpace(cashLadderRoute)

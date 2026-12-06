@@ -189,7 +189,17 @@ public sealed record PortfolioReportingCutDto(
     DateTimeOffset AsOf,
     string? EvidenceRoute = null,
     string? ShadowNavNote = null,
-    string? VersionStamp = null);
+    string? VersionStamp = null,
+    /// <summary>
+    /// Externally reported account cash behind this cut, by currency. <see cref="TotalCash"/> counts
+    /// only the cut currency; absent for cuts whose cash comes from strategy runs.
+    /// </summary>
+    IReadOnlyList<TreasuryCashPositionDto>? CashPositions = null,
+    /// <summary>
+    /// What <see cref="TotalCash"/> leaves out (other currencies, unobserved accounts, unreported
+    /// pending settlement), or <see langword="null"/> when it is complete.
+    /// </summary>
+    string? CashBasisNote = null);
 
 /// <summary>
 /// Server-owned freshness policy evidence for a portfolio reporting live view.
