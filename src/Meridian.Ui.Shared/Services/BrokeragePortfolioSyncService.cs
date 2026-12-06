@@ -626,10 +626,10 @@ public sealed partial class BrokeragePortfolioSyncService
                 DisplayName: projection.Link.DisplayName,
                 AccountKind: projection.Link.AccountKind,
                 Health: projection.Status.Health,
-                Cash: projection.Balance?.Cash ?? 0m,
-                Equity: projection.Balance?.Equity ?? 0m,
-                BuyingPower: projection.Balance?.BuyingPower ?? 0m,
-                Currency: projection.Balance?.Currency ?? "USD",
+                Cash: projection.Balance?.Cash,
+                Equity: projection.Balance?.Equity,
+                BuyingPower: projection.Balance?.BuyingPower,
+                Currency: string.IsNullOrWhiteSpace(projection.Balance?.Currency) ? null : projection.Balance!.Currency.Trim().ToUpperInvariant(),
                 SyncedAt: projection.SyncedAt,
                 PositionCount: projection.Positions.Count,
                 CashTransactionCount: projection.CashTransactions.Count,
@@ -659,18 +659,45 @@ public sealed partial class BrokeragePortfolioSyncService
             }))
             .OrderBy(static position => position.Symbol, StringComparer.OrdinalIgnoreCase)
             .ToArray();
-        var currency = accounts.Select(static account => account.Currency).FirstOrDefault(static value => !string.IsNullOrWhiteSpace(value)) ?? "USD";
+        var warnings = new List<string>();
+        if (projections.Count == 0)
+            warnings.Add("No brokerage sync projections match the requested provider.");
+        var unknownCurrency = accounts.Count(static account => account.Currency is null);
+        if (unknownCurrency > 0)
+            warnings.Add($"{unknownCurrency} account(s) did not report a balance currency and are excluded from household totals.");
 
         return new BrokerageHouseholdPortfolioDto(
             ProviderId: providerFilter ?? "all",
             AsOf: _timeProvider.GetUtcNow(),
-            TotalCash: accounts.Sum(static account => account.Cash),
-            TotalEquity: accounts.Sum(static account => account.Equity),
-            TotalBuyingPower: accounts.Sum(static account => account.BuyingPower),
-            Currency: currency,
+            CurrencyTotals: BuildCurrencyTotals(accounts),
             Accounts: accounts,
             Positions: positions,
-            Warnings: projections.Count == 0 ? ["No brokerage sync projections match the requested provider."] : []);
+            Warnings: warnings);
+    }
+
+    internal static IReadOnlyList<BrokerageHouseholdCurrencyTotalDto> BuildCurrencyTotals(IReadOnlyList<BrokerageHouseholdAccountDto> accounts)
+        => accounts
+            .Where(static account => account.Currency is not null)
+            .GroupBy(static account => account.Currency!, StringComparer.Ordinal)
+            .OrderBy(static group => group.Key, StringComparer.Ordinal)
+            .Select(static group => new BrokerageHouseholdCurrencyTotalDto(
+                Currency: group.Key,
+                Cash: SumKnown(group.Select(static account => account.Cash)),
+                Equity: SumKnown(group.Select(static account => account.Equity)),
+                AccountCount: group.Count()))
+            .ToArray();
+
+    private static decimal? SumKnown(IEnumerable<decimal?> values)
+    {
+        var total = 0m;
+        foreach (var value in values)
+        {
+            if (value is not { } known)
+                return null;
+            total += known;
+        }
+
+        return total;
     }
 
     private async Task<IReadOnlyDictionary<string, HashSet<string>>> ResolveAuthorizedExternalAccountsAsync(

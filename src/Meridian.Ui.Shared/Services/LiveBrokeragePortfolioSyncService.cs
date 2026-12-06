@@ -134,8 +134,11 @@ public sealed partial class LiveBrokeragePortfolioSyncService : IOrderAccountPer
     public AccountPermissionOverrideScope? GetOverrideScope(Guid fundAccountId, IExecutionGateway gateway)
     {
         if (!ReferenceEquals(gateway, _gatewayAccessor()) || !gateway.IsConnected ||
-            gateway is not IBrokerageConnectionState { IsExecutionStreamHealthy: true,
-                ScopeIdentity: { Length: > 0 } scope, VerifiedDispatchAccountId: { Length: > 0 } externalId } session)
+            gateway is not IBrokerageConnectionState
+            {
+                IsExecutionStreamHealthy: true,
+                ScopeIdentity: { Length: > 0 } scope, VerifiedDispatchAccountId: { Length: > 0 } externalId
+            } session)
             return null;
 
         var binding = _bindings.GetValueOrDefault(fundAccountId);
@@ -403,7 +406,8 @@ public sealed partial class LiveBrokeragePortfolioSyncService : IOrderAccountPer
                         capturedOrders, capturedExposure, snapshot, bindingGeneration, observedContracts, observationScope)
                     : pendingEntry with
                     {
-                        Status = status, ObservedContracts = observedContracts,
+                        Status = status,
+                        ObservedContracts = observedContracts,
                         PermissionScope = observationScope
                     };
             }

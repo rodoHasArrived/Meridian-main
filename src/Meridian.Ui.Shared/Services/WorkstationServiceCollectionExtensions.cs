@@ -86,7 +86,7 @@ namespace Meridian.Ui.Shared.Services;
 /// <summary>
 /// Registers the shared web-workstation service graph consumed by endpoint and host surfaces.
 /// </summary>
-public static class WorkstationServiceCollectionExtensions
+public static partial class WorkstationServiceCollectionExtensions
 {
     public static IServiceCollection AddWorkstationSharedServices(this IServiceCollection services, IConfiguration? hostConfiguration = null)
     {
@@ -378,7 +378,6 @@ public static class WorkstationServiceCollectionExtensions
         services.TryAddSingleton<CashFlowProjectionService>();
         services.TryAddSingleton<StrategyRunContinuityService>();
         services.TryAddSingleton<IBacktestPreflightService, BacktestPreflightService>();
-
         services.TryAddSingleton(BrokerageConnectionOptions.RobinhoodFromConfiguration(configuration));
         services.TryAddSingleton<BrokerageConnectionService>();
         services.TryAddSingleton<AlpacaBrokerageConnectionService>();
@@ -389,6 +388,7 @@ public static class WorkstationServiceCollectionExtensions
             sp.GetRequiredService<ProviderCredentialOwnershipPolicy>(),
             sp.GetService<IProviderRuntimeCredentialApplier>(), sp.GetService<ProviderRuntimeCredentialApplicationTracker>()));
         services.TryAddSingleton<ProviderConnectionLifecycleService>();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IProviderConnectionVerifier, LifecycleProviderConnectionVerifier>()); // certification uses each connection's own scoped credentials
         services.TryAddSingleton<ProviderConnectionTemplateService>();
         services.AddHttpClient(ProviderConnectionLifecycleService.TemplateProbeClientName)
             .ConfigurePrimaryHttpMessageHandler(static () => new HttpClientHandler { AllowAutoRedirect = false });
@@ -727,6 +727,8 @@ public static class WorkstationServiceCollectionExtensions
 
             var exposureProvider = sp.GetRequiredService<Meridian.Risk.IPortfolioExposureProvider>();
             rules.Add(new Meridian.Risk.Rules.BrokeragePortfolioStateRule(exposureProvider));
+            // Account entitlements (short, options, margin) come from the same broker snapshot.
+            rules.Add(new Meridian.Risk.Rules.AccountEntitlementRule(exposureProvider));
             // Fat-finger runs ahead of the portfolio-aware rules (Priority -10) so a mistyped
             // order is attributed to the mistake rather than to whichever exposure ceiling its
             // inflated size happened to breach.
@@ -1677,57 +1679,6 @@ public static class WorkstationServiceCollectionExtensions
         return services;
     }
 
-    private static PlaidOptions ResolvePlaidOptions(IServiceProvider sp)
-    {
-        var configuration = sp.GetService<IConfiguration>();
-        var hostConfiguration = sp.GetService<CompositionConfiguration>() ?? new CompositionConfiguration();
-        string? ReadSection(string name) => hostConfiguration.UsesEnvironment
-            ? configuration?["Plaid:" + name]
-            : hostConfiguration["Plaid:" + name];
-        var environment = ParsePlaidEnvironment(
-            ReadSection("Environment") ??
-            hostConfiguration["PLAID_ENV"] ??
-            hostConfiguration["PLAID_ENVIRONMENT"]);
-        var products = ParsePlaidProducts(ReadSection("DefaultProducts"));
-        return new PlaidOptions(
-            Environment: environment,
-            ClientId: ReadSection("ClientId") ?? hostConfiguration["PLAID_CLIENT_ID"],
-            Secret: ReadSection("Secret") ?? hostConfiguration["PLAID_SECRET"],
-            WebhookBaseUrl: ReadSection("WebhookBaseUrl") ?? hostConfiguration["PLAID_WEBHOOK_BASE_URL"],
-            EnableTransfers: ParseBoolean(ReadSection("EnableTransfers")) || ParseBoolean(hostConfiguration["PLAID_ENABLE_TRANSFERS"]),
-            EnableInvestments: !ParseBoolean(ReadSection("DisableInvestments")) && !ParseBoolean(hostConfiguration["PLAID_DISABLE_INVESTMENTS"]),
-            DefaultProducts: products.Length == 0 ? PlaidOptions.Default.DefaultProducts : products,
-            EnableLiveTransfers: ParseBoolean(ReadSection("EnableLiveTransfers")) || ParseBoolean(hostConfiguration["PLAID_ENABLE_LIVE_TRANSFERS"]));
-    }
-
-    private static PlaidEnvironmentDto ParsePlaidEnvironment(string? value)
-        => value?.Trim().ToLowerInvariant() switch
-        {
-            "production" => PlaidEnvironmentDto.Production,
-            "development" => PlaidEnvironmentDto.Development,
-            _ => PlaidEnvironmentDto.Sandbox
-        };
-
-    private static PlaidProductDto[] ParsePlaidProducts(string? value)
-    {
-        if (string.IsNullOrWhiteSpace(value))
-        {
-            return [];
-        }
-
-        return value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Select(static item => Enum.TryParse<PlaidProductDto>(item, ignoreCase: true, out var parsed)
-                ? parsed
-                : (PlaidProductDto?)null)
-            .Where(static item => item.HasValue)
-            .Select(static item => item!.Value)
-            .Distinct()
-            .ToArray();
-    }
-
-    private static bool ParseBoolean(string? value)
-        => bool.TryParse(value, out var parsed) && parsed;
-
     public static IServiceCollection AddLeanAutoExportHostedService(this IServiceCollection services)
     {
         services.TryAddSingleton<LeanAutoExportService>();
@@ -1759,6 +1710,10 @@ public static class WorkstationServiceCollectionExtensions
             sp.GetRequiredService<Meridian.Backtesting.StrategyBuilder.StrategyBuilderDividendStore>()));
         services.TryAddSingleton(sp => new Meridian.Backtesting.StrategyBuilder.StrategyBuilderResearchService(
             sp.GetRequiredService<Meridian.Backtesting.StrategyBuilder.StrategyBuilderBacktestService>()));
+        services.TryAddSingleton(sp => new Meridian.Backtesting.StrategyBuilder.StrategyBuilderSavedScanStore(ResolveConfigDataRoot(sp)));
+        services.TryAddSingleton(sp => new Meridian.Backtesting.StrategyBuilder.StrategyBuilderScanService(
+            sp.GetRequiredService<Meridian.Backtesting.StrategyBuilder.StrategyBuilderBacktestService>(),
+            ResolveConfigDataRoot(sp)));
 
         services.TryAddSingleton<CoveredCallBacktestService>(sp => new CoveredCallBacktestService(
             engineFactory: sp.GetRequiredService<Func<BacktestRequest, BacktestEngine>>(),

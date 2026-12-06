@@ -93,6 +93,22 @@ version and evidence atomically, including when another version was published in
   curve's as-of and every forward curve's as-of the projection read, which the forward provenance
   (`forwardCurve:{index}@{yyyy-MM-dd}`, written in the invariant culture) carries.
 
+### Historical instrument terms in security valuation
+
+Supply both `AsOf` and `KnownAt` to the security valuation endpoint to select the revision
+effective at the first instant from evidence recorded by the second. A quoted percent-of-par
+valuation scales original face by the outstanding principal under that revision. The
+`SecurityTerms` input identifies the instrument and stream version. Its `AsOf` identifies
+the start of the governing interval and its `RecordedAt` identifies the event recording.
+The separate price-selection receipt identifies the market observation.
+
+A known security with unavailable history returns `HistoricalTermsUnavailable`. A revision at
+or beyond its exclusive instrument end returns `TermsNotEffective`. A historical DCF request
+with several governing periods returns `HistoricalProjectionSpansTerms`, including when an
+identifier-only amendment created another period. Its projection currently takes one snapshot
+for opening balances and remaining payments. A request omitting `KnownAt` uses the current
+projection. Book-position valuation has its own operand and evidence requirements.
+
 ## Examples
 
 - The curve `USD-DISCOUNT-TEST`, as of 2026-01-01, with pillars (2026-01-01, 1.00),

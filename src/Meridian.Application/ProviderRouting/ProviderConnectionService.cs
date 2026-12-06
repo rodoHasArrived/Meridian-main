@@ -141,7 +141,8 @@ public sealed class ProviderConnectionService
                 Scope: ProviderRoutingMapper.ToConnectionScope(request.Scope),
                 Tags: request.Tags,
                 Description: request.Description,
-                ProductionReady: request.ProductionReady,
+                // Only certification establishes production readiness; a caller cannot assert it.
+                ProductionReady: existing?.ProductionReady ?? false,
                 TenantId: tenantId,
                 CredentialEnvironment: environment)
             { SetupTemplate = existing?.SetupTemplate, TemplateSetupId = existing?.TemplateSetupId };

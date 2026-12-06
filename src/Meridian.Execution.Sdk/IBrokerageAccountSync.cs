@@ -202,6 +202,7 @@ public sealed record BrokerageAccountSnapshotDto(
     bool? TradingBlocked = null,
     bool TransfersBlocked = false,
     bool AccountBlocked = false,
+    // Null means the provider did not report short permission; it is not the same as "disabled".
     bool? ShortingEnabled = null,
     int? OptionsApprovedLevel = null,
     int? OptionsTradingLevel = null,

@@ -798,10 +798,11 @@ export interface BrokerageHouseholdAccount {
   displayName: string;
   accountKind: BrokerageAccountKind;
   health: WorkstationBrokerageSyncStatus["health"];
-  cash: number;
-  equity: number;
-  buyingPower: number;
-  currency: string;
+  /** Null when the broker did not report the balance; never zero-filled. */
+  cash: number | null;
+  equity: number | null;
+  buyingPower: number | null;
+  currency: string | null;
   syncedAt: string;
   positionCount: number;
   cashTransactionCount: number;
@@ -828,13 +829,22 @@ export interface BrokerageHouseholdPosition {
   currency: string | null;
 }
 
+/** Household cash and equity for the accounts in one currency; null when any account did not report it. */
+export interface BrokerageHouseholdCurrencyTotal {
+  currency: string;
+  cash: number | null;
+  equity: number | null;
+  accountCount: number;
+}
+
+/**
+ * Totals are grouped by currency and never summed across currencies. Buying power is per account
+ * only: each broker derives it from its own margin regime.
+ */
 export interface BrokerageHouseholdPortfolio {
   providerId: string;
   asOf: string;
-  totalCash: number;
-  totalEquity: number;
-  totalBuyingPower: number;
-  currency: string;
+  currencyTotals: BrokerageHouseholdCurrencyTotal[];
   accounts: BrokerageHouseholdAccount[];
   positions: BrokerageHouseholdPosition[];
   warnings: string[];

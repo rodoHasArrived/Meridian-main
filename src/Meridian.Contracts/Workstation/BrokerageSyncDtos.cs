@@ -164,10 +164,10 @@ public sealed record BrokerageHouseholdAccountDto(
     string DisplayName,
     BrokerageAccountKindDto AccountKind,
     WorkstationBrokerageSyncHealth Health,
-    decimal Cash,
-    decimal Equity,
-    decimal BuyingPower,
-    string Currency,
+    decimal? Cash,
+    decimal? Equity,
+    decimal? BuyingPower,
+    string? Currency,
     DateTimeOffset SyncedAt,
     int PositionCount,
     int CashTransactionCount,
@@ -201,13 +201,25 @@ public sealed record BrokerageHouseholdPositionDto(
     public IReadOnlyDictionary<string, AmountPassportReferenceDto>? AmountPassports { get; init; }
 }
 
+/// <summary>
+/// Household cash and equity for the accounts reported in one currency. A total is null when any
+/// account in the group did not report that balance; unknown balances are never counted as zero.
+/// </summary>
+public sealed record BrokerageHouseholdCurrencyTotalDto(
+    string Currency,
+    decimal? Cash,
+    decimal? Equity,
+    int AccountCount);
+
+/// <summary>
+/// The synchronized brokerage household. Totals are grouped by currency and never summed across
+/// currencies. Buying power is reported per account only, because each broker derives it from its
+/// own margin regime and it cannot be added across accounts.
+/// </summary>
 public sealed record BrokerageHouseholdPortfolioDto(
     string ProviderId,
     DateTimeOffset AsOf,
-    decimal TotalCash,
-    decimal TotalEquity,
-    decimal TotalBuyingPower,
-    string Currency,
+    IReadOnlyList<BrokerageHouseholdCurrencyTotalDto> CurrencyTotals,
     IReadOnlyList<BrokerageHouseholdAccountDto> Accounts,
     IReadOnlyList<BrokerageHouseholdPositionDto> Positions,
     IReadOnlyList<string> Warnings);

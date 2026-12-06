@@ -116,6 +116,18 @@ public sealed class ProviderTrustScoringService
                     EvidenceRefs: [$"connection:{connection.ConnectionId}"]));
             }
 
+            if (!health.IsKnown)
+            {
+                score -= 10;
+                reasons.Add(new DecisionReason(
+                    RuleId: "provider-trust.health-unknown",
+                    Weight: -10,
+                    ReasonCode: "HEALTH_UNKNOWN",
+                    HumanExplanation: "Health is unknown: no telemetry measures this connection.",
+                    Severity: DecisionSeverity.Warning,
+                    EvidenceRefs: [$"health-status:{health.Status}"]));
+            }
+
             if (!health.IsHealthy)
             {
                 score -= 35;
@@ -153,7 +165,19 @@ public sealed class ProviderTrustScoringService
                     Severity: DecisionSeverity.Warning,
                     EvidenceRefs: [$"connection:{connection.ConnectionId}"]));
             }
-            else if (!isCertificationFresh)
+            else if (string.Equals(certification.Status, nameof(ProviderSdk.ProviderVerificationOutcome.Unverified), StringComparison.OrdinalIgnoreCase))
+            {
+                score -= 15;
+                reasons.Add(new DecisionReason(
+                    RuleId: "provider-trust.verification",
+                    Weight: -15,
+                    ReasonCode: "CERTIFICATION_UNVERIFIED",
+                    HumanExplanation: "Unverified: certification made no vendor contact with this connection's credentials.",
+                    Severity: DecisionSeverity.Warning,
+                    EvidenceRefs: [$"certification-status:{certification.Status}"]));
+            }
+
+            if (certification is not null && !isCertificationFresh)
             {
                 score -= 20;
                 reasons.Add(new DecisionReason(
@@ -205,15 +229,18 @@ public sealed class ProviderCertificationService
     private readonly UI.ConfigStore _store;
     private readonly IProviderFamilyCatalogService _catalog;
     private readonly ProviderSdk.IProviderCertificationRunner _runner;
+    private readonly IReadOnlyList<IProviderConnectionVerifier> _verifiers;
 
     public ProviderCertificationService(
         UI.ConfigStore store,
         IProviderFamilyCatalogService catalog,
-        ProviderSdk.IProviderCertificationRunner runner)
+        ProviderSdk.IProviderCertificationRunner runner,
+        IEnumerable<IProviderConnectionVerifier>? verifiers = null)
     {
         _store = store;
         _catalog = catalog;
         _runner = runner;
+        _verifiers = verifiers?.ToArray() ?? [];
     }
 
     public Task<IReadOnlyList<ProviderCertificationDto>> GetCertificationsAsync(CancellationToken ct = default)
@@ -238,11 +265,26 @@ public sealed class ProviderCertificationService
         var connection = matches[0];
         var expectedConnection = System.Text.Json.JsonSerializer.Serialize(connection);
 
-        var adapter = _catalog.GetFamily(connection.ProviderFamilyId);
-        if (adapter is null)
-            return null;
+        // Prefer a verifier that contacts the vendor with this connection's own credentials. The family
+        // runner cannot prove a connection, so its best possible outcome is Unverified.
+        ProviderSdk.ProviderCertificationRunResult result;
+        var verifier = _verifiers.FirstOrDefault(candidate => candidate.CanVerify(connection));
+        if (verifier is not null)
+        {
+            var test = await verifier.VerifyAsync(connection, ct).ConfigureAwait(false);
+            result = ProviderCertificationOutcomes.ToRunResult(connection.ConnectionId, test);
+        }
+        else
+        {
+            var adapter = _catalog.GetFamily(connection.ProviderFamilyId);
+            if (adapter is null)
+                return null;
 
-        var result = await _runner.RunAsync(connection.ConnectionId, adapter, ct).ConfigureAwait(false);
+            result = await _runner.RunAsync(connection.ConnectionId, adapter, ct).ConfigureAwait(false);
+        }
+
+        var outcome = result.VerificationOutcome;
+        var productionReady = outcome == ProviderSdk.ProviderVerificationOutcome.Verified;
 
         if (!string.Equals(result.ConnectionId, connection.ConnectionId, StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("Certification result does not match the requested connection.");
@@ -256,12 +298,17 @@ public sealed class ProviderCertificationService
             var certifications = (currentSection.Certifications ?? Array.Empty<ProviderCertificationConfig>()).ToList();
             var nextCertification = new ProviderCertificationConfig(
                 ConnectionId: connection.ConnectionId,
-                Status: result.Status,
+                Status: outcome.ToString(),
                 LastRunAt: result.RanAt,
-                ExpiresAt: result.Success ? result.RanAt.AddDays(30) : result.RanAt.AddDays(7),
-                ProductionReady: result.Success,
+                ExpiresAt: productionReady ? result.RanAt.AddDays(30) : result.RanAt.AddDays(7),
+                ProductionReady: productionReady,
                 Checks: result.Checks.ToArray(),
-                Notes: result.Success ? ["Certification passed."] : ["Certification failed."]);
+                Notes: outcome switch
+                {
+                    ProviderSdk.ProviderVerificationOutcome.Verified => ["Certification passed: the vendor confirmed this connection's credentials."],
+                    ProviderSdk.ProviderVerificationOutcome.Unverified => ["Certification unverified: no vendor contact proved this connection, so it is not production ready."],
+                    _ => ["Certification failed."]
+                });
 
             var existingIndex = certifications.FindIndex(c => string.Equals(c.ConnectionId, connection.ConnectionId, StringComparison.OrdinalIgnoreCase));
             if (existingIndex >= 0)
@@ -271,7 +318,7 @@ public sealed class ProviderCertificationService
 
             var connections = (currentSection.Connections ?? Array.Empty<ProviderConnectionConfig>())
                 .Select(c => string.Equals(c.ConnectionId, connection.ConnectionId, StringComparison.OrdinalIgnoreCase)
-                    ? c with { ProductionReady = result.Success }
+                    ? c with { ProductionReady = productionReady }
                     : c)
                 .ToArray();
 

@@ -92,6 +92,7 @@ export interface StatementAccountSnapshotPreview {
   tradingBlocked: boolean | null;
   transfersBlocked: boolean;
   accountBlocked: boolean;
+  /** Null when the statement did not report short permission. */
   shortingEnabled: boolean | null;
   optionsApprovedLevel: number | null;
   optionsTradingLevel: number | null;

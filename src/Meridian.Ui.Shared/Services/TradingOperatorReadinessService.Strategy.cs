@@ -194,7 +194,7 @@ public sealed partial class TradingOperatorReadinessService
     private static IReadOnlyList<string> GetMissingLivePromotionEvidenceReferences(IReadOnlyList<string>? evidenceReferences)
     {
         var provided = evidenceReferences?
-            .Select(GetPromotionEvidenceReferenceKey)
+            .Select(PromotionEvidenceReference.GetRequirementKey)
             .Where(static item => item.Length > 0)
             .ToHashSet(StringComparer.OrdinalIgnoreCase)
             ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -212,44 +212,6 @@ public sealed partial class TradingOperatorReadinessService
             .Where(static status => status.HasReference && !status.IsSatisfied)
             .Select(static status => status.MissingOrInvalidField!)
             .ToArray();
-
-    private static string GetPromotionEvidenceReferenceKey(string? evidenceReference)
-    {
-        if (string.IsNullOrWhiteSpace(evidenceReference))
-        {
-            return string.Empty;
-        }
-
-        var separatorIndex = evidenceReference.IndexOf(':', StringComparison.Ordinal);
-        var key = separatorIndex >= 0 ? evidenceReference[..separatorIndex] : evidenceReference;
-        return key.Trim().Replace(' ', '_').Replace('-', '_').ToUpperInvariant();
-    }
-
-    private static string GetPromotionEvidenceReferenceValue(string? evidenceReference)
-    {
-        if (string.IsNullOrWhiteSpace(evidenceReference))
-        {
-            return string.Empty;
-        }
-
-        var separatorIndex = evidenceReference.IndexOf(':', StringComparison.Ordinal);
-        return separatorIndex < 0 || separatorIndex == evidenceReference.Length - 1
-            ? string.Empty
-            : evidenceReference[(separatorIndex + 1)..].Trim();
-    }
-
-    private static bool ContainsPromotionEvidenceReferenceToken(string referenceValue, string token)
-    {
-        if (string.Equals(referenceValue, token, StringComparison.OrdinalIgnoreCase))
-        {
-            return true;
-        }
-
-        var segments = referenceValue.Split(
-            ['/', '\\', '#', '?', '&', '=', ',', ';', ' ', '\t', '\r', '\n'],
-            StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        return segments.Any(segment => string.Equals(segment, token, StringComparison.OrdinalIgnoreCase));
-    }
 
     private static bool IsLiveOverrideChecklistItem(string checklistItem) =>
         string.Equals(checklistItem, PromotionApprovalChecklist.LiveOverrideReviewed, StringComparison.OrdinalIgnoreCase);

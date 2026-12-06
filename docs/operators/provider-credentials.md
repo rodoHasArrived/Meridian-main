@@ -292,6 +292,38 @@ binding recommendation; it requires a new template name and a portable scope and
 secrets. See [provider connection templates](../../src/Meridian.Ui.Shared/README.md#provider-connection-templates)
 for the contract detail.
 
+## Certification and production readiness
+
+Certification sets `ProductionReady` only when the vendor confirmed the connection's own scoped
+credentials. Each run records one of three outcomes:
+
+| Outcome | Meaning | `ProductionReady` | Expires |
+| --- | --- | --- | --- |
+| `Verified` | The vendor accepted this connection's credentials. | true | 30 days |
+| `Unverified` | No vendor contact proved the connection: a streaming-only family, a family without a connection-scoped verifier, or a family-level availability probe. | false | 7 days |
+| `Failed` | The vendor check failed, or the credentials are missing or have no owner. | false | 7 days |
+
+Connection-scoped verification currently covers Alpaca (account probe), Tiingo, Polygon and
+OpenFIGI (sample request), and accounting providers that bind a verifier to the connection, such as
+QuickBooks. Every other family certifies as `Unverified`.
+
+Most connections that used to show "ready" will therefore show "unverified". That is the honest
+state, not a regression. Routes that require production readiness need a `Verified` connection; by
+default these are `OrderExecution` and `BankStatements`.
+
+Other changes in the same release:
+
+- The connection API no longer accepts a caller-supplied `ProductionReady`.
+- Legacy `DataSources` entries are never production ready.
+- Unknown health is reported as unknown (no score) instead of a perfect 100. Trust snapshots show
+  "Health is unknown" and "Unverified" signals.
+
+A binding's `SafetyModeOverride` may tighten an account capability's policy but never relax it.
+Account capabilities are order execution, execution history, balances, positions, cash
+transactions, bank statements, and P&L streams. Routing ignores a relaxing override saved before
+this rule existed and records that in the decision reasons. Enum fields that do not name a defined
+member, including numeric strings, are rejected instead of falling back to a default.
+
 ## Quick credential validation checklist
 
 1. Start or inspect the host using [preflight startup](preflight-checklist.md#mandatory-command-set).

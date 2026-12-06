@@ -369,6 +369,44 @@ public sealed class AggregatePortfolioExposureProviderTests
             "a working order that reduces its account's position adds no gross exposure");
     }
 
+    [Theory]
+    [InlineData(3, 1, 1)]       // approved 3, configured down to 1: trades at 1
+    [InlineData(2, 3, 2)]       // a trading level above approval never raises it
+    [InlineData(null, 2, 2)]
+    [InlineData(2, null, 2)]
+    [InlineData(null, null, null)]
+    public void EffectiveOptionsLevel_IsTheLowerOfApprovedAndTradingLevels(int? approved, int? trading, int? expected)
+        => AggregatePortfolioExposureProvider.EffectiveOptionsLevel(approved, trading).Should().Be(expected);
+
+    [Fact]
+    public void CoveredSaleAvailability_CreditsEachWorkingSellWithItsReservationAndFills()
+    {
+        static Meridian.Execution.Sdk.OrderState Working(string id, decimal quantity, decimal filled = 0m, decimal? routedNotional = null) => new()
+        {
+            OrderId = id,
+            Symbol = "AAPL",
+            Side = Meridian.Execution.Sdk.OrderSide.Sell,
+            Type = Meridian.Execution.Sdk.OrderType.Limit,
+            Quantity = quantity,
+            FilledQuantity = filled,
+            RoutedNotional = routedNotional,
+            LimitPrice = 100m,
+            Status = Meridian.Execution.Sdk.OrderStatus.Accepted,
+            CreatedAt = DateTimeOffset.UtcNow
+        };
+
+        var (available, coverage) = AggregatePortfolioExposureProvider.BuildCoveredSaleAvailability(
+            new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase) { ["AAPL"] = 100m },
+            [Working("partly-filled", 70m, filled: 10m), Working("over-reserving", 80m)]);
+
+        available["AAPL"].Should().Be(0m);
+        coverage.Should().BeEquivalentTo(new Dictionary<string, decimal>
+        {
+            ["partly-filled"] = 70m,
+            ["over-reserving"] = 40m
+        });
+    }
+
     [Fact]
     public void GetSnapshot_WorkingOrderCrossingThroughFlat_ReservesOnlyTheNewSide()
     {

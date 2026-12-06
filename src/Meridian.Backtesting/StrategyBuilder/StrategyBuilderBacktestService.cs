@@ -168,6 +168,9 @@ public sealed class StrategyBuilderBacktestService(
         var summary = Summarise(result, strategy.Journal.Count);
         var dataQuality = strategy.DataQuality;
         warnings.AddRange(dataQuality.Warnings);
+        var significance = ComposedTradeSignificance.From(strategy.Trades);
+        if (request.Definition.Rules.Count > 0 && significance.ClosedTrades < ComposedTradeSignificance.MinimumTrades)
+            warnings.Add(significance.Verdict);
 
         // The baseline answers "what did the rules add?": the same definition with its trade
         // rules switched off, over the same window with the same costs.
@@ -216,7 +219,103 @@ public sealed class StrategyBuilderBacktestService(
             Attribution: attribution,
             Trades: trades,
             TradeStatistics: statistics,
-            DataQuality: dataQuality);
+            DataQuality: dataQuality,
+            SignalBreakdown: SignalBreakdown(request.Definition, strategy.Journal),
+            Daily: request.IncludeDailySeries ? DailySeries(request.Definition, strategy) : null,
+            TradeSignificance: significance,
+            Regimes: Regimes(request.RegimeSeries, strategy.Journal, trades));
+    }
+
+    /// <summary>
+    /// Splits closed trades by the sign of a series on the day each was entered. Null when no
+    /// series was asked for or the definition has none by that name.
+    /// </summary>
+    private static IReadOnlyList<StrategyBuilderRegimeResult>? Regimes(
+        string? series, IReadOnlyList<ComposedStrategyObservation> journal, IReadOnlyList<ComposedTrade> trades)
+    {
+        if (string.IsNullOrWhiteSpace(series) || journal.Count == 0 || !journal[0].Series.ContainsKey(series))
+            return null;
+
+        var byDate = journal.ToDictionary(row => row.Date, row => row.Series.GetValueOrDefault(series));
+        StrategyBuilderRegimeResult Bucket(string label, Func<double?, bool> matches)
+        {
+            var bucket = trades
+                .Where(trade => trade.Status == ComposedTradeStatus.Closed && matches(byDate.GetValueOrDefault(trade.EntryDate)))
+                .ToArray();
+            var returns = bucket.Where(trade => trade.Return is not null).Select(trade => trade.Return!.Value).ToArray();
+            return new StrategyBuilderRegimeResult(
+                label, bucket.Length, bucket.Count(trade => trade.RelativePnl > 0m), bucket.Sum(trade => trade.RelativePnl ?? 0m),
+                returns.Length > 0 ? returns.Average() : null);
+        }
+
+        return
+        [
+            Bucket($"{series} above zero at entry", value => value > 0d),
+            Bucket($"{series} at or below zero at entry", value => value <= 0d),
+            Bucket($"{series} missing at entry", value => value is null)
+        ];
+    }
+
+    /// <summary>Per rule, how many entry signals traded and how many each reason turned away.</summary>
+    private static IReadOnlyList<StrategyBuilderRuleSignals> SignalBreakdown(
+        StrategyDefinition definition, IReadOnlyList<ComposedStrategyObservation> journal)
+    {
+        var events = journal.SelectMany(row => row.Events).Where(e => e.Rule is not null).ToArray();
+        return
+        [
+            .. definition.Rules.Select(rule => new StrategyBuilderRuleSignals(
+                rule.Name,
+                events.Count(e => e.Action == ComposedStrategyAction.Enter && e.Rule == rule.Name),
+                [
+                    .. events
+                        .Where(e => e.Action == ComposedStrategyAction.Blocked && e.Rule == rule.Name)
+                        .GroupBy(e => e.Reason ?? "unspecified", StringComparer.Ordinal)
+                        .Select(group => new StrategyBuilderBlockedSignals(group.Key, group.Count()))
+                        .OrderByDescending(blocked => blocked.Count)
+                        .ThenBy(blocked => blocked.Reason, StringComparer.Ordinal)
+                ]))
+        ];
+    }
+
+    private static StrategyBuilderDailySeries DailySeries(StrategyDefinition definition, ComposedStrategy strategy)
+    {
+        var journal = strategy.Journal;
+        var closes = strategy.DailyCloses;
+        var aliases = strategy.InstrumentAliases;
+        return new StrategyBuilderDailySeries(
+            [.. journal.Select(row => row.Date)],
+            definition.Series.Select(series => series.Name).Distinct(StringComparer.OrdinalIgnoreCase).ToDictionary(
+                name => name,
+                name => (IReadOnlyList<double?>)[.. journal.Select(row => row.Series.GetValueOrDefault(name))],
+                StringComparer.OrdinalIgnoreCase),
+            Enumerable.Range(0, aliases.Count).ToDictionary(
+                index => aliases[index],
+                index => (IReadOnlyList<decimal?>)[.. closes.Select(day => day[index])],
+                StringComparer.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    /// Fixes the imported dividend histories a request would use into the request itself, as
+    /// cash events, so a study of many runs reads them once and every run sees the same
+    /// payments even if a history is replaced while the study is running. Returns the request
+    /// unchanged when it would use none, and the symbols whose histories were taken.
+    /// </summary>
+    public async Task<(StrategyBuilderBacktestRequest Request, IReadOnlyList<string> StoredSymbols)> FreezeStoredDividendsAsync(
+        StrategyBuilderBacktestRequest request, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (request.Definition is null || !request.UseStoredDividends || dividends is null
+            || request.CorporateActions == StrategyBuilderCorporateActionSource.AdjustedPrices)
+        {
+            return (request, []);
+        }
+
+        var reference = await _references.ResolveAsync(request.Definition, request.To, ct).ConfigureAwait(false);
+        var (_, events, stored) = await WithRecordedDividendsAsync(
+            request.Definition, reference, request.CashEvents ?? [], request.CorporateActions, useStored: true, ct).ConfigureAwait(false);
+        return stored.Count == 0
+            ? (request, [])
+            : (request with { CashEvents = [.. events], UseStoredDividends = false }, stored);
     }
 
     /// <summary>
@@ -327,6 +426,11 @@ public sealed class StrategyBuilderBacktestService(
             return "Every cash event needs a symbol and a non-zero amount per share.";
         if (!Enum.IsDefined(request.CorporateActions))
             return "Unknown corporate action source.";
+        if (!string.IsNullOrWhiteSpace(request.RegimeSeries)
+            && !request.Definition!.Series.Any(series => string.Equals(series.Name, request.RegimeSeries, StringComparison.OrdinalIgnoreCase)))
+        {
+            return $"'{request.RegimeSeries}' is not a series of the definition, so trades cannot be split by it.";
+        }
         if (request.CorporateActions == StrategyBuilderCorporateActionSource.AdjustedPrices && request.CashEvents is { Count: > 0 })
             return "Cash events cannot be combined with adjusted prices: the adjustment already contains the payments.";
         return null;

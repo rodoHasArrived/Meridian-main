@@ -269,7 +269,11 @@ internal static class StrategyRunRepositoryVisibility
         return false;
     }
 
-    private static bool IsCoveredCall(string strategyId) =>
+    /// <summary>
+    /// Whether a strategy id is the covered-call overwrite strategy or one of its scoped variants.
+    /// Covered-call runs are never legacy-unscoped, so visibility and promotion ask the same question.
+    /// </summary>
+    internal static bool IsCoveredCall(string strategyId) =>
         string.Equals(strategyId, CoveredCallStrategyId, StringComparison.Ordinal) ||
         strategyId.StartsWith(CoveredCallScopedStrategyIdPrefix, StringComparison.Ordinal);
 }

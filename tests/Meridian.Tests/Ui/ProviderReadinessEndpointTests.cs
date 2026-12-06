@@ -487,6 +487,12 @@ public sealed class ProviderReadinessEndpointTests
 
         public Task RecordTransferAsync(PlaidTransferResult result, CancellationToken ct = default)
             => Task.CompletedTask;
+
+        public Task<IReadOnlyList<PlaidTransferResult>> GetTransfersForPaymentAsync(Guid pendingPaymentId, CancellationToken ct = default)
+            => Task.FromResult<IReadOnlyList<PlaidTransferResult>>([]);
+
+        public Task<bool> TryBeginTransferAsync(PlaidTransferResult authorized, CancellationToken ct = default)
+            => Task.FromResult(false);
     }
 
     private sealed class ProviderConnectionEnvironmentScope : IDisposable
