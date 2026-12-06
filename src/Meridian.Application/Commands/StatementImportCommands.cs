@@ -1,3 +1,4 @@
+using System.Globalization;
 using Meridian.FinancialOperations.Reconciliation;
 using Meridian.FinancialOperations.Reconciliation.Connectors;
 using Meridian.Domain.Reconciliation;
@@ -19,7 +20,8 @@ public sealed class StatementImportCommands(
         => (args.Contains("--statement-validate", StringComparer.OrdinalIgnoreCase)
             || args.Contains("--statement-import", StringComparer.OrdinalIgnoreCase))
            && (Has(args, "--statement-broker")
-               || Has(args, "--statement-date"));
+               || Has(args, "--statement-date")
+               || Has(args, "--statement-selector"));
 
     public async Task<CliResult> ExecuteAsync(string[] args, CancellationToken ct = default)
     {
@@ -77,7 +79,16 @@ public sealed class StatementImportCommands(
             Path.GetFileName(path),
             content,
             MappingProfileId: Get(args, "--statement-mapping-profile-id"),
-            ExternalAccountId: Get(args, "--statement-external-account-id"));
+            ExternalAccountId: Get(args, "--statement-external-account-id"))
+        {
+            StatementSelector = Get(args, "--statement-selector")
+        };
+        if (Has(args, "--statement-selector") && (string.IsNullOrWhiteSpace(document.StatementSelector)
+            || document.StatementSelector.StartsWith("--", StringComparison.Ordinal)))
+        {
+            Console.Error.WriteLine("--statement-selector requires a selector from statement validation.");
+            return CliResult.Fail(ErrorCode.ValidationFailed);
+        }
 
         if (args.Contains("--statement-validate", StringComparer.OrdinalIgnoreCase))
         {
@@ -85,6 +96,8 @@ public sealed class StatementImportCommands(
                 .ValidateAsync(document, Get(args, "--statement-connector-id"), ct)
                 .ConfigureAwait(false);
             Console.WriteLine($"valid={result.IsValid}; rows={result.RecordCount}");
+            foreach (var choice in result.StatementChoices)
+                Console.WriteLine($"statement-choice={System.Text.Json.JsonSerializer.Serialize(choice)}");
             foreach (var error in result.Errors)
                 Console.WriteLine($"error={error}");
             return result.IsValid ? CliResult.Ok() : CliResult.Fail(ErrorCode.ValidationFailed);
@@ -96,6 +109,38 @@ public sealed class StatementImportCommands(
         var sourceKind = Get(args, "--statement-source-kind")
             ?? (string.Equals(broker, "custodian", StringComparison.OrdinalIgnoreCase) ? "custodian" : "broker");
 
+        if (document.StatementSelector is not null
+            && (string.IsNullOrWhiteSpace(document.ExternalAccountId) || string.IsNullOrWhiteSpace(Get(args, "--statement-fund-account-id"))))
+        {
+            Console.Error.WriteLine("A selected statement requires --statement-external-account-id and --statement-fund-account-id.");
+            return CliResult.Fail(ErrorCode.ValidationFailed);
+        }
+        DateOnly periodStart;
+        DateOnly periodEnd;
+        if (document.StatementSelector is not null)
+        {
+            var validation = await importCommitService.ValidateAsync(document, Get(args, "--statement-connector-id"), ct).ConfigureAwait(false);
+            if (!validation.IsValid || validation.SelectedStatement is not { } selected)
+            {
+                Console.Error.WriteLine($"Cannot validate the selected statement. {string.Join(" ", validation.Errors)}");
+                return CliResult.Fail(ErrorCode.ValidationFailed);
+            }
+            var selectedStart = SelectedBoundary(args, "--statement-period-start", selected.PeriodStart);
+            var selectedEnd = SelectedBoundary(args, "--statement-period-end", selected.PeriodEnd);
+            if (selectedStart is null || selectedEnd is null || selectedStart > selectedEnd)
+            {
+                Console.Error.WriteLine("Supply --statement-period-start and --statement-period-end for missing source dates. Dates must agree with the statement and be in chronological order.");
+                return CliResult.Fail(ErrorCode.ValidationFailed);
+            }
+            periodStart = selectedStart.Value;
+            periodEnd = selectedEnd.Value;
+        }
+        else
+        {
+            periodStart = TryGetDate(args, "--statement-period-start", out var start) ? start : statementDate;
+            periodEnd = TryGetDate(args, "--statement-period-end", out var end) ? end : statementDate;
+        }
+
         var commitRequest = new StatementImportCommitRequest(
             document,
             ConnectorId: Get(args, "--statement-connector-id"),
@@ -103,8 +148,8 @@ public sealed class StatementImportCommands(
             SourceInstitution: Get(args, "--statement-source-institution") ?? Get(args, "--statement-custodian") ?? broker,
             FundAccountId: Get(args, "--statement-fund-account-id") ?? "legacy-fund-account",
             ExternalAccountId: Get(args, "--statement-external-account-id") ?? "legacy-external-account",
-            PeriodStart: TryGetDate(args, "--statement-period-start", out var periodStart) ? periodStart : statementDate,
-            PeriodEnd: TryGetDate(args, "--statement-period-end", out var periodEnd) ? periodEnd : statementDate,
+            PeriodStart: periodStart,
+            PeriodEnd: periodEnd,
             ToleranceProfileId: Get(args, "--statement-tolerance-profile-id") ?? StatementToleranceProfile.DefaultProfileId,
             ImportedBy: Get(args, "--statement-imported-by") ?? Environment.UserName);
 
@@ -112,6 +157,15 @@ public sealed class StatementImportCommands(
         Console.WriteLine($"imported={imported.RunId}; rows={imported.RecordCount}; breaks={imported.BreakCount}; cases={imported.CaseCount}");
         log.Information("Imported statement {RunId} from {SourcePath} through the connector pipeline", imported.RunId, path);
         return CliResult.Ok();
+    }
+
+    private static DateOnly? SelectedBoundary(string[] args, string key, DateOnly? source)
+    {
+        if (!Has(args, key))
+            return source;
+        if (!DateOnly.TryParseExact(Get(args, key), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var value))
+            return null;
+        return source is null || source == value ? value : null;
     }
 
     private static bool Has(string[] args, string key)

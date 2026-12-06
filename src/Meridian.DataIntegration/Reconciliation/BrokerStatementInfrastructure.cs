@@ -371,7 +371,7 @@ public sealed class CsvBrokerStatementService(ICanonicalStatementStore store) : 
     [
         "settlementDate", "currency", "feesCommission", "externalTransactionId", "activityCategory",
         "activitySubtype", "providerActivityCode", "relatedTransactionId", "orderId", "description",
-        "marketValue", "accruedInterest", "securityId", "receiptAllocations", "obligationKey", "projectedCashFlowId"
+        "marketValue", "accruedInterest", "securityId", "receiptAllocations", "obligationKey", "projectedCashFlowId", "statementSelector"
     ];
     private const int MarketValueColumnIndex = 17;
     private const int AccruedInterestColumnIndex = 18;

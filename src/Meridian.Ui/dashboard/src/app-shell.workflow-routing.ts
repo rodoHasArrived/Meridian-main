@@ -5,9 +5,19 @@ import {
   workflowTargetPath,
   workspaceForPath
 } from "@/lib/workspace";
+import { normalizeFundAccountGuid } from "@/lib/fund-account-scope";
+import { UI_API_ROUTES } from "@/lib/ui-api-routes.generated";
+import { routeWithParam } from "@/lib/workstation-endpoints";
 import type { OperatorWorkItem } from "@/types";
 
 export function routeForOperatorWorkItem(item: OperatorWorkItem): string {
+  if (item.kind === "RunEvidenceGap") {
+    const accountId = normalizeFundAccountGuid(item.fundAccountId);
+    const brokerageEvidenceAccountId = accountId && item.targetRoute === routeWithParam(UI_API_ROUTES.FundAccountBrokerageSyncStatus, "accountId", accountId)
+      ? accountId
+      : undefined;
+    return withOperatorWorkItemScope(appendRouteQuery(WORKSTATION_ROUTE_CATALOG.strategyPromotions, { runId: item.runId, brokerageEvidenceAccountId }), item);
+  }
   const route = item.kind === "BrokerageSync"
     ? WORKSTATION_ROUTE_CATALOG.settingsAlpacaProviderSetup
     : normalizeLocalWorkstationRoute(item.targetRoute)
@@ -25,6 +35,8 @@ export function withOperatorWorkItemScope(route: string, item: Pick<OperatorWork
 
 export function actionLabelForOperatorWorkItem(item: OperatorWorkItem): string {
   switch (item.kind) {
+    case "RunEvidenceGap":
+      return "Inspect run evidence";
     case "PaperReplay":
       return "Open replay evidence";
     case "PromotionReview":
@@ -62,6 +74,8 @@ function routeFromOperatorWorkItemTarget(item: OperatorWorkItem): string | null 
 
 function fallbackRouteForOperatorWorkItemKind(kind: OperatorWorkItem["kind"]): string {
   switch (kind) {
+    case "RunEvidenceGap":
+      return WORKSTATION_ROUTE_CATALOG.strategyPromotions;
     case "PaperReplay":
       return `${WORKSTATION_ROUTE_CATALOG.trading}#session-replay-panel`;
     case "PromotionReview":

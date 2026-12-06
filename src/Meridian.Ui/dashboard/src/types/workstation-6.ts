@@ -1442,6 +1442,7 @@ export type StrategyRunPromotionState =
   | "LiveManaged";
 
 export interface StrategyRunSummary {
+  fundAccountId?: string | null;
   runId: string;
   strategyId: string;
   strategyName: string;
@@ -1681,6 +1682,7 @@ export interface StrategyRunContinuityDto {
 }
 
 export interface StrategyRunReviewPacket {
+  evidenceSources?: { source: string; state: string; targetRoute: string | null }[] | null;
   runId: string;
   generatedAt: string;
   run: StrategyRunDetail;

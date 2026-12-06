@@ -1,3 +1,4 @@
+using Meridian.Contracts.Workstation;
 using Meridian.Execution.Sdk;
 
 namespace Meridian.FinancialOperations.Reconciliation.Connectors;
@@ -23,7 +24,10 @@ public sealed record StatementSourceDocument(
     string FileName,
     ReadOnlyMemory<byte> Content,
     string? MappingProfileId = null,
-    string? ExternalAccountId = null);
+    string? ExternalAccountId = null)
+{
+    public string? StatementSelector { get; init; }
+}
 
 public enum StatementMappingConfidence
 {
@@ -152,6 +156,9 @@ public sealed record StatementParseResult(
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? ExecutedMappingFingerprint { get; init; }
 
+    public IReadOnlyList<StatementChoiceDto> StatementChoices { get; init; } = [];
+    public StatementChoiceDto? SelectedStatement { get; init; }
+
     public bool HasErrors => Issues.Any(static issue =>
         string.Equals(issue.Severity, StatementParseIssue.ErrorSeverity, StringComparison.OrdinalIgnoreCase));
 
@@ -197,7 +204,11 @@ public sealed record StatementCanonicalEvidenceArtifact(
     IReadOnlyList<BrokerageActivityCursorDto> ActivityCursors,
     IReadOnlyList<BrokerageTaxLotSnapshotDto> TaxLots,
     IReadOnlyList<BrokerageBorrowPositionSnapshotDto> BorrowPositions,
-    string? FundAccountId = null);
+    string? FundAccountId = null)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public StatementChoiceDto? SelectedStatement { get; init; }
+}
 
 /// <summary>
 /// Parses a source statement document into normalized statement entities and parse issues.
