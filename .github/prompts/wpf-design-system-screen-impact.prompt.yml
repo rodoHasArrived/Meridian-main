@@ -119,7 +119,7 @@ messages:
         and `DiagnosticsPage`
       - `ui_kits/security_master*.html`: `SecurityMasterPage`, `ShellNavigationCatalog.Accounting.cs`,
         and `SecurityMasterEndpoints.cs` if new data is required
-      - `ui_kits/plottool_workstation.html`: `ChartingPage`, `ScatterAnalysisPage`,
+      - `ui_kits/plottool_workstation.html`: `ChartingPage`,
         `QuantScriptPage`, `BacktestPage`, and Strategy shell links
 
       ## Required Workflow

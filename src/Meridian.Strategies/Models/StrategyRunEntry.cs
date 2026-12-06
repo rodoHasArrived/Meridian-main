@@ -174,7 +174,31 @@ public sealed record StrategyRunEntry(
     /// </summary>
     [JsonIgnore]
     public int RetainedFillCount =>
-        Math.Max(Metrics?.Fills?.Count ?? 0, GetRetainedCount(RetainedFillCountMetadataKey));
+        Math.Max(Metrics?.Fills?.Count ?? 0, GetRetainedCount(RetainedFillCountMetadataKey) ?? 0);
+
+    /// <summary>Known fill population, including measured zero, or null without fill evidence.</summary>
+    [JsonIgnore]
+    public int? ObservedFillCount
+    {
+        get
+        {
+            if (HasSummaryOnlyResult)
+                return null;
+
+            var rows = Metrics?.Fills?.Count;
+            var count = GetRetainedCount(RetainedFillCountMetadataKey);
+            if (OutputMetadata.TryGetValue("retainedDetail", out var detail) && detail == "summary")
+                return rows > count ? null : count;
+            if (!OutputMetadata.ContainsKey(RetainedFillCountMetadataKey))
+                return rows;
+
+            return rows.HasValue && rows != count ? null : count;
+        }
+    }
+
+    [JsonIgnore]
+    public bool HasSummaryOnlyResult =>
+        string.Equals(Metrics?.EngineMetadata?.ResultKind, BacktestResultKinds.SummaryOnly, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// The number of journal entries the run's ledger actually posted, surviving the same retention
@@ -182,13 +206,13 @@ public sealed record StrategyRunEntry(
     /// </summary>
     [JsonIgnore]
     public int RetainedJournalEntryCount =>
-        Math.Max(Metrics?.Ledger?.JournalEntryCount ?? 0, GetRetainedCount(RetainedJournalEntryCountMetadataKey));
+        Math.Max(Metrics?.Ledger?.JournalEntryCount ?? 0, GetRetainedCount(RetainedJournalEntryCountMetadataKey) ?? 0);
 
-    private int GetRetainedCount(string key) =>
+    private int? GetRetainedCount(string key) =>
         OutputMetadata.TryGetValue(key, out var text) &&
         int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var count)
             ? count
-            : 0;
+            : null;
 
     /// <summary>Creates a new run entry with a generated run ID and current timestamp.</summary>
     public static StrategyRunEntry Start(string strategyId, string strategyName, RunType runType)

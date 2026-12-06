@@ -484,15 +484,15 @@ describe("strategy-screen view model", () => {
 
     const emptyDiff = buildDiffPanel(diff);
     expect(emptyDiff.summaryLabel).toBe("Run diff metric summary");
-    expect(emptyDiff.metrics[0]).toMatchObject({ label: "Net P&L delta", value: "+$1,200", tone: "success" });
+    expect(emptyDiff.metrics[0]).toMatchObject({ label: "Net P&L delta", value: "+1,200", tone: "success" });
     expect(emptyDiff.metrics[1]).toMatchObject({ label: "Return delta", value: "+1.00%", tone: "success" });
-    expect(emptyDiff.metrics[2]).toMatchObject({ label: "Fill delta", value: "+5", tone: "success" });
-    expect(emptyDiff.metrics[3]).toMatchObject({ label: "Final equity delta", value: "+$2,500", tone: "success" });
-    expect(emptyDiff.metrics[4]).toMatchObject({ label: "Drawdown delta", value: "-$750", tone: "success" });
+    expect(emptyDiff.metrics[2]).toMatchObject({ label: "Fill delta", value: "+5", tone: "muted" });
+    expect(emptyDiff.metrics[3]).toMatchObject({ label: "Final equity delta", value: "+2,500", tone: "success" });
+    expect(emptyDiff.metrics[4]).toMatchObject({ label: "Drawdown delta", value: "-750", tone: "success" });
     expect(emptyDiff.metrics[5]).toMatchObject({ label: "Sharpe delta", value: "+0.250", tone: "success" });
     expect(emptyDiff.compatibilityWarnings).toEqual(["Fill-level evidence is incomplete for at least one run."]);
     expect(emptyDiff.metadataSummary).toBe(
-      "Compatibility CrossEngine | Lineage DirectChild | Base strategy-alpha @ v1.0.0 | Target strategy-alpha @ v1.1.0"
+      "Compatibility CrossEngine | Lineage DirectChild | Base strategy-alpha @ v1.0.0 (run run-1, artifact Not available) | Target strategy-alpha @ v1.1.0 (run run-2, artifact Not available)"
     );
     expect(emptyDiff.compatibilityLevel).toBe("CrossEngine");
     expect(emptyDiff.lineageRelation).toBe("DirectChild");
@@ -648,6 +648,17 @@ describe("strategy-screen view model", () => {
     expect(detail.executionAssumptions).toBe(assumptions);
   });
 
+  it("retains distinct artifact identities when both runs share a version label", () => {
+    const panel = buildDiffPanel({
+      ...diff,
+      targetStrategyVersion: diff.baseStrategyVersion,
+      baseStrategyArtifactId: "artifact-initial",
+      targetStrategyArtifactId: "artifact-revised"
+    });
+    expect(panel.metadataSummary).toContain("v1.0.0 (run run-1, artifact artifact-initial)");
+    expect(panel.metadataSummary).toContain("v1.0.0 (run run-2, artifact artifact-revised)");
+  });
+
   it("shows assumption changes and never claims identical assumptions without both runs", () => {
     const changed = buildDiffPanel({
       ...diff,
@@ -682,11 +693,11 @@ describe("strategy-screen view model", () => {
       baseQuantityText: "0",
       targetQuantityText: "100",
       quantityText: "Qty +100",
-      basePnlText: "$0",
-      targetPnlText: "$250",
-      pnlText: "P&L +$250",
+      basePnlText: "0",
+      targetPnlText: "250",
+      pnlText: "P&L +250",
       badgeVariant: "success",
-      ariaLabel: "AAPL Added. Qty +100. P&L +$250.",
+      ariaLabel: "AAPL Added. Qty +100. P&L +250.",
       rowSelectAriaLabel: "Inspect AAPL added position diff",
       detailPanelId: "strategy-run-diff-selected-position-detail",
       detailExpanded: true
@@ -731,7 +742,7 @@ describe("strategy-screen view model", () => {
     expect(selectedSecond.positionChanges[1]).toMatchObject({
       detailExpanded: true,
       quantityText: "Qty +15",
-      pnlText: "P&L +$60"
+      pnlText: "P&L +60"
     });
     expect(selectedSecond.selectedParameterKey).toBe("threshold");
     expect(selectedSecond.parameterChanges[1]).toMatchObject({

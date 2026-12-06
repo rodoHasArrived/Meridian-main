@@ -109,44 +109,6 @@ public sealed class DesignSystemResourceTests
         });
     }
 
-    [Fact]
-    public void QuickstartAction_ShouldKeepReadableTextAcrossPaperHoverAndPressedSurfaces()
-    {
-        WpfTestThread.Run(() =>
-        {
-            XNamespace presentation = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
-            XNamespace xaml = "http://schemas.microsoft.com/winfx/2006/xaml";
-            var source = XDocument.Load(RunMatUiAutomationFacade.GetRepoFilePath("src/Meridian.Wpf/Views/ScatterAnalysisPage.xaml"));
-            var authoredStyle = source.Descendants(presentation + "Style")
-                .Single(element => (string?)element.Attribute(xaml + "Key") == "QuickstartItemStyle");
-            var dictionarySource = new XElement(presentation + "ResourceDictionary",
-                new XAttribute(XNamespace.Xmlns + "x", xaml), new XElement(authoredStyle));
-            var resources = (ResourceDictionary)XamlReader.Parse(dictionarySource.ToString());
-            var button = new Button { Style = (Style)resources["QuickstartItemStyle"] };
-            var labelTemplate = source.Descendants(presentation + "TextBlock")
-                .Single(element => (string?)element.Attribute("Text") == "{Binding Name}");
-            var label = (TextBlock)XamlReader.Parse(labelTemplate.ToString());
-            button.Content = label;
-            button.ApplyTemplate();
-            button.Measure(new Size(220, 50));
-            button.Arrange(new Rect(0, 0, 220, 50));
-            button.UpdateLayout();
-            var foreground = ((SolidColorBrush)label.Foreground).Color;
-            foreground.Should().Be(BrushColor("ConsoleTextBrush"));
-
-            var hover = button.Template.Triggers.OfType<Trigger>().Single(trigger => trigger.Property == Button.IsMouseOverProperty);
-            var pressed = button.Template.Triggers.OfType<Trigger>().Single(trigger => trigger.Property == Button.IsPressedProperty);
-            var hoverColor = ((SolidColorBrush)hover.Setters.OfType<Setter>().Single().Value).Color;
-            var pressedColor = ((SolidColorBrush)pressed.Setters.OfType<Setter>().Single().Value).Color;
-            hoverColor.Should().Be(BrushColor("ConsoleBackgroundHoverBrush"));
-            pressedColor.Should().Be(BrushColor("ConsoleBackgroundActiveBrush"));
-            foreach (var surface in new[] { BrushColor("ChartSurfaceBrush"), hoverColor, pressedColor })
-            {
-                ContrastRatio(foreground, surface).Should().BeGreaterThanOrEqualTo(4.5);
-            }
-        });
-    }
-
     private static double ContrastRatio(Color first, Color second)
     {
         static double Linear(byte channel)

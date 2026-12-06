@@ -24,7 +24,6 @@ import type {
   MetricsDiff,
   ParameterDiff,
   PositionDiffEntry,
-  ProviderProvenanceReceipt,
   PromotionDecisionResult,
   PromotionEvaluationResult,
   PromotionRecord,
@@ -58,7 +57,7 @@ export interface StrategyRunLibraryServices {
   getPromotionHistory: () => Promise<PromotionRecord[]>;
   evaluatePromotion: (runId: string) => Promise<PromotionEvaluationResult>;
   approvePromotion: (request: ApprovePromotionRequest) => Promise<PromotionDecisionResult>;
-  getRunReviewPacket: (runId: string) => Promise<StrategyRunReviewPacket>;
+  getRunReviewPacket: (runId: string, fundAccountId?: string) => Promise<StrategyRunReviewPacket>;
   /**
    * Published equity curve of one run, read only when the operator charts equity paths. Optional
    * so callers that inject the run-library commands keep working; the existing workstation
@@ -448,6 +447,7 @@ export interface StrategyDiffPanelState {
   selectedParameterDetailPanelId: string;
   selectedPositionDetail: StrategyDiffDetailState | null;
   selectedParameterDetail: StrategyDiffDetailState | null;
+  positionsComparable: boolean;
   positionSectionLabel: string;
   parameterSectionLabel: string;
   positionListLabel: string;
@@ -746,7 +746,7 @@ const defaultStrategyServices: StrategyRunLibraryServices = {
   getPromotionHistory: () => workstationApi.getPromotionHistory(),
   evaluatePromotion: (runId) => workstationApi.evaluatePromotion(runId),
   approvePromotion: (request) => workstationApi.approvePromotion(request),
-  getRunReviewPacket: (runId) => workstationApi.getRunReviewPacket(runId),
+  getRunReviewPacket: (...args) => workstationApi.getRunReviewPacket(...args),
   getRunEquityCurve: defaultGetRunEquityCurve
 };
 
@@ -755,11 +755,11 @@ export function useStrategyRunLibraryViewModel(
   services: StrategyRunLibraryServices = defaultStrategyServices
 ) {
   const [selectedRun, setSelectedRun] = useState<StrategyRunRecord | null>(null);
-  const [selectedRunEvidenceLoop, setSelectedRunEvidenceLoop] = useState<StrategyRunEvidenceLoop | null>(null);
-  const [selectedRunReplayProvenance, setSelectedRunReplayProvenance] = useState<StrategyRunReplayProvenance | null>(null);
-  const [selectedRunExecutionAssumptions, setSelectedRunExecutionAssumptions] = useState<StrategyRunExecutionAssumptions | null>(null);
-  const [selectedRunProvenance, setSelectedRunProvenance] = useState<ProviderProvenanceReceipt | null>(null);
-  const [selectedRunAcceptanceChecklist, setSelectedRunAcceptanceChecklist] = useState<StrategyRunAcceptanceChecklistItem[]>([]);
+  const [selectedReviewPacket, setSelectedReviewPacket] = useState<StrategyRunReviewPacket | null>(null);
+  const selectedRunEvidenceLoop = selectedReviewPacket?.run.evidenceLoop;
+  const selectedRunReplayProvenance = selectedReviewPacket?.run.replayProvenance;
+  const selectedRunExecutionAssumptions = selectedReviewPacket?.run.executionAssumptions;
+  const selectedRunAcceptanceChecklist = selectedReviewPacket?.run.acceptanceChecklist ?? undefined;
   const [selectedRunEvidenceStatus, setSelectedRunEvidenceStatus] = useState<StrategyRunEvidenceLoadStatus>("idle");
   const [inspectedRunId, setInspectedRunId] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -893,29 +893,27 @@ export function useStrategyRunLibraryViewModel(
     setActiveCommand((current) => current === "history" ? current : null);
   }, [runs, selectedIds]);
 
-  const openRunDetail = useCallback((run: StrategyRunRecord) => {
+  const openRunDetail = useCallback((run: StrategyRunRecord, evidenceAccountId?: string) => {
     const requestId = reviewPacketRequestId.current + 1;
     reviewPacketRequestId.current = requestId;
     setSelectedRun(run);
-    setSelectedRunProvenance(null);
-    setSelectedRunEvidenceLoop(null);
-    setSelectedRunReplayProvenance(null);
-    setSelectedRunExecutionAssumptions(null);
-    setSelectedRunAcceptanceChecklist([]);
+    setSelectedReviewPacket(null);
     setSelectedRunEvidenceStatus("loading");
 
-    void services.getRunReviewPacket(run.id)
+    const read = evidenceAccountId
+      ? services.getRunReviewPacket(run.id, evidenceAccountId)
+      : services.getRunReviewPacket(run.id);
+    void read
       .then((packet) => {
         if (reviewPacketRequestId.current !== requestId) {
           return;
         }
 
-        const evidenceLoop = packet.run.evidenceLoop ?? null;
-        setSelectedRunProvenance(packet.run.providerProvenance ?? null);
-        setSelectedRunEvidenceLoop(evidenceLoop);
-        setSelectedRunReplayProvenance(packet.run.replayProvenance ?? null);
-        setSelectedRunExecutionAssumptions(packet.run.executionAssumptions ?? null);
-        setSelectedRunAcceptanceChecklist(packet.run.acceptanceChecklist ?? []);
+        if (packet.runId !== run.id || packet.run.summary.runId !== run.id) {
+          setSelectedRunEvidenceStatus("unavailable");
+          return;
+        }
+        setSelectedReviewPacket(packet);
         setSelectedRunEvidenceStatus("ready");
       })
       .catch(() => {
@@ -923,8 +921,7 @@ export function useStrategyRunLibraryViewModel(
           return;
         }
 
-        setSelectedRunEvidenceLoop(null);
-        setSelectedRunAcceptanceChecklist([]);
+        setSelectedReviewPacket(null);
         setSelectedRunEvidenceStatus("unavailable");
       });
   }, [services]);
@@ -933,21 +930,17 @@ export function useStrategyRunLibraryViewModel(
     setInspectedRunId(runId);
   }, []);
 
-  const openRunDetailById = useCallback((runId: string) => {
+  const openRunDetailById = useCallback((runId: string, evidenceAccountId?: string) => {
     const run = runs.find((candidate) => candidate.id === runId);
     if (run) {
-      openRunDetail(run);
+      openRunDetail(run, evidenceAccountId);
     }
   }, [openRunDetail, runs]);
 
   const closeRunDetail = useCallback(() => {
     reviewPacketRequestId.current += 1;
     setSelectedRun(null);
-    setSelectedRunProvenance(null);
-    setSelectedRunEvidenceLoop(null);
-    setSelectedRunReplayProvenance(null);
-    setSelectedRunExecutionAssumptions(null);
-    setSelectedRunAcceptanceChecklist([]);
+    setSelectedReviewPacket(null);
     setSelectedRunEvidenceStatus("idle");
   }, []);
 
@@ -1190,7 +1183,8 @@ export function useStrategyRunLibraryViewModel(
     comparisonOverlay,
     comparisonCurvesLoading,
     clearRunSelection,
-    selectedRunProvenance,
+    selectedReviewPacket,
+    selectedRunProvenance: selectedReviewPacket?.run.providerProvenance ?? null,
     toggleRun,
     openRunDetail,
     closeRunDetail,
@@ -1952,7 +1946,9 @@ export function buildPlotToolState({
   const promotionCue = formatPromotionState(activeRun?.promotionState ?? comparison[0]?.promotionState ?? null);
   const evidenceCue = comparison[0] ? buildComparisonEvidenceText(comparison[0]) : "Compare a pair to attach ledger and audit evidence.";
   const diffCue = runDiff
-    ? `${runDiff.parameterChanges.length} parameter changes and ${runDiff.addedPositions.length + runDiff.removedPositions.length + runDiff.modifiedPositions.length} position changes linked.`
+    ? !hasBothPortfolioSnapshots(runDiff)
+      ? `${runDiff.parameterChanges.length} parameter changes. Position comparison unavailable.`
+      : `${runDiff.parameterChanges.length} parameter changes and ${runDiff.addedPositions.length + runDiff.removedPositions.length + runDiff.modifiedPositions.length} position changes linked.`
     : "Load a diff to attach position and parameter drift.";
   const chartStudyLabel = companionName ? `${studyName} vs ${companionName}` : studyName;
   const latestObservation = plotToolSampleRows[0];
@@ -2406,6 +2402,7 @@ export function buildDiffPanel(
       selectedParameterDetailPanelId: STRATEGY_DIFF_PARAMETER_DETAIL_PANEL_ID,
       selectedPositionDetail: null,
       selectedParameterDetail: null,
+      positionsComparable: false,
       positionSectionLabel: "Position changes",
       parameterSectionLabel: "Parameter changes",
       positionListLabel: "No position diff rows",
@@ -2419,11 +2416,15 @@ export function buildDiffPanel(
     };
   }
 
-  const positionChanges = [
+  const positionsComparable = hasBothPortfolioSnapshots(runDiff);
+  const positionEmptyText = positionsComparable
+    ? "No position changes returned for this diff."
+    : "Position comparison unavailable. Both runs need a retained portfolio snapshot.";
+  const positionChanges = (positionsComparable ? [
     ...runDiff.addedPositions,
     ...runDiff.removedPositions,
     ...runDiff.modifiedPositions
-  ].map((item) => buildPositionDiffRow(item, options.selectedPositionKey));
+  ] : []).map((item) => buildPositionDiffRow(item, options.selectedPositionKey));
   const parameterChanges = runDiff.parameterChanges.map((item) => buildParameterDiffRow(item, options.selectedParameterKey));
   const selectedPositionKey = resolveSelectedDiffKey(positionChanges, options.selectedPositionKey);
   const selectedParameterKey = resolveSelectedDiffKey(parameterChanges, options.selectedParameterKey);
@@ -2444,7 +2445,7 @@ export function buildDiffPanel(
 
   return {
     title: "Position & parameter diff",
-    description: `${runDiff.baseStrategyName} compared with ${runDiff.targetStrategyName}.`,
+    description: `${runDiff.baseStrategyName} compared with ${runDiff.targetStrategyName}. Monetary differences use reported amounts. Verify both runs use the same currency before interpreting them.`,
     ariaLabel: `Strategy run diff for ${runDiff.baseStrategyName} and ${runDiff.targetStrategyName}`,
     summaryLabel: "Run diff metric summary",
     metadataSummary: buildRunDiffMetadataSummary(runDiff),
@@ -2459,7 +2460,7 @@ export function buildDiffPanel(
       rows: selectedPositionRows,
       hasRows: selectedPositionRows.length > 0,
       caption: "Position changes returned by the Strategy diff command. Select a row to inspect base and target exposure.",
-      emptyText: "No position changes returned for this diff."
+      emptyText: positionEmptyText
     },
     parameterTable: {
       rows: selectedParameterRows,
@@ -2473,17 +2474,22 @@ export function buildDiffPanel(
     selectedParameterDetailPanelId: STRATEGY_DIFF_PARAMETER_DETAIL_PANEL_ID,
     selectedPositionDetail: selectedPosition ? buildPositionDiffDetail(selectedPosition) : null,
     selectedParameterDetail: selectedParameter ? buildParameterDiffDetail(selectedParameter) : null,
-    positionSectionLabel: `${positionChanges.length} position ${positionChanges.length === 1 ? "change" : "changes"} returned`,
+    positionsComparable,
+    positionSectionLabel: !positionsComparable ? "Position comparison unavailable" : `${positionChanges.length} position ${positionChanges.length === 1 ? "change" : "changes"} returned`,
     parameterSectionLabel: `${parameterChanges.length} parameter ${parameterChanges.length === 1 ? "change" : "changes"} returned`,
     positionListLabel: "Position diff rows",
     parameterListLabel: "Parameter diff rows",
     hasPositionChanges: positionChanges.length > 0,
     hasParameterChanges: parameterChanges.length > 0,
-    positionEmptyText: "No position changes returned for this diff.",
+    positionEmptyText,
     parameterEmptyText: "No parameter changes returned for this diff.",
     assumptionChanges: runDiff.assumptionChanges ?? [],
     assumptionSummary: describeAssumptionChanges(runDiff.assumptionChanges)
   };
+}
+
+function hasBothPortfolioSnapshots(diff: RunDiff): boolean {
+  return diff.baseArtifactCompleteness?.hasPortfolio === true && diff.targetArtifactCompleteness?.hasPortfolio === true;
 }
 
 /** Never reports "same assumptions" unless both runs recorded them and nothing differs. */
@@ -2499,12 +2505,16 @@ export function describeAssumptionChanges(changes: RunDiff["assumptionChanges"])
   return `${changes.length} cost and fill ${changes.length === 1 ? "setting differs" : "settings differ"} between the runs.`;
 }
 
+function formatRunDiffAmount(value: number | null | undefined, signed = false): string {
+  return formatNumber(value, { signed, maximumFractionDigits: 12, fallback: VALUE_STATE_LABELS.unavailable });
+}
+
 function buildDiffMetricRows(metrics: MetricsDiff): StrategyDiffMetricRow[] {
-  const netPnlValue = formatMoney(metrics.netPnlDelta, STRATEGY_SIGNED_MONEY);
+  const netPnlValue = formatRunDiffAmount(metrics.netPnlDelta, true);
   const returnValue = formatRatioAsPercentValue(metrics.totalReturnDelta, STRATEGY_SIGNED_RETURN);
   const fillValue = formatCountValue(metrics.fillCountDelta, { signed: true, fallback: VALUE_STATE_LABELS.unavailable });
-  const finalEquityValue = formatMoney(metrics.finalEquityDelta ?? null, STRATEGY_SIGNED_MONEY);
-  const drawdownValue = formatMoney(metrics.maxDrawdownDelta ?? null, STRATEGY_SIGNED_MONEY);
+  const finalEquityValue = formatRunDiffAmount(metrics.finalEquityDelta ?? null, true);
+  const drawdownValue = formatRunDiffAmount(metrics.maxDrawdownDelta ?? null, true);
   const sharpeValue = formatNumber(metrics.sharpeRatioDelta ?? null, { signed: true, minimumFractionDigits: 3, maximumFractionDigits: 3, fallback: VALUE_STATE_LABELS.unavailable });
 
   return [
@@ -2513,7 +2523,7 @@ function buildDiffMetricRows(metrics: MetricsDiff): StrategyDiffMetricRow[] {
       label: "Net P&L delta",
       value: netPnlValue,
       tone: toneForSignedValue(metrics.netPnlDelta),
-      ariaLabel: `Net P&L delta ${netPnlValue}. Base ${formatMoney(metrics.baseNetPnl, STRATEGY_MONEY)}. Target ${formatMoney(metrics.targetNetPnl, STRATEGY_MONEY)}.`
+      ariaLabel: `Net P&L delta ${netPnlValue}. Base ${formatRunDiffAmount(metrics.baseNetPnl)}. Target ${formatRunDiffAmount(metrics.targetNetPnl)}.`
     },
     {
       id: "return-delta",
@@ -2526,7 +2536,7 @@ function buildDiffMetricRows(metrics: MetricsDiff): StrategyDiffMetricRow[] {
       id: "fill-delta",
       label: "Fill delta",
       value: fillValue,
-      tone: toneForSignedValue(metrics.fillCountDelta),
+      tone: "muted",
       ariaLabel: `Fill count delta ${fillValue}.`
     },
     {
@@ -2534,14 +2544,14 @@ function buildDiffMetricRows(metrics: MetricsDiff): StrategyDiffMetricRow[] {
       label: "Final equity delta",
       value: finalEquityValue,
       tone: toneForSignedValue(metrics.finalEquityDelta ?? null),
-      ariaLabel: `Final equity delta ${finalEquityValue}. Base ${formatMoney(metrics.baseFinalEquity ?? null, STRATEGY_MONEY)}. Target ${formatMoney(metrics.targetFinalEquity ?? null, STRATEGY_MONEY)}.`
+      ariaLabel: `Final equity delta ${finalEquityValue}. Base ${formatRunDiffAmount(metrics.baseFinalEquity ?? null)}. Target ${formatRunDiffAmount(metrics.targetFinalEquity ?? null)}.`
     },
     {
       id: "drawdown-delta",
       label: "Drawdown delta",
       value: drawdownValue,
       tone: toneForDrawdownDelta(metrics.maxDrawdownDelta ?? null),
-      ariaLabel: `Max drawdown delta ${drawdownValue}. Base ${formatMoney(metrics.baseMaxDrawdown ?? null, STRATEGY_MONEY)}. Target ${formatMoney(metrics.targetMaxDrawdown ?? null, STRATEGY_MONEY)}.`
+      ariaLabel: `Max drawdown delta ${drawdownValue}. Base ${formatRunDiffAmount(metrics.baseMaxDrawdown ?? null)}. Target ${formatRunDiffAmount(metrics.targetMaxDrawdown ?? null)}.`
     },
     {
       id: "sharpe-delta",
@@ -2565,9 +2575,9 @@ function buildPositionDiffRow(
   const baseQuantityText = formatCount(item.baseQuantity);
   const targetQuantityText = formatCount(item.targetQuantity);
   const quantityText = `Qty ${formatCountValue(quantityDelta, { signed: true, fallback: VALUE_STATE_LABELS.unavailable })}`;
-  const basePnlText = formatMoney(item.basePnl, STRATEGY_MONEY);
-  const targetPnlText = formatMoney(item.targetPnl, STRATEGY_MONEY);
-  const pnlText = `P&L ${formatMoney(pnlDelta, STRATEGY_SIGNED_MONEY)}`;
+  const basePnlText = formatRunDiffAmount(item.basePnl);
+  const targetPnlText = formatRunDiffAmount(item.targetPnl);
+  const pnlText = `P&L ${formatRunDiffAmount(pnlDelta, true)}`;
 
   return {
     key,
@@ -3022,8 +3032,8 @@ function buildRunDiffMetadataSummary(runDiff: RunDiff): string {
   return [
     `Compatibility ${formatText(runDiff.compatibilityLevel)}`,
     `Lineage ${formatText(runDiff.lineageRelation)}`,
-    `Base ${baseStrategy}`,
-    `Target ${targetStrategy}`
+    `Base ${baseStrategy} (run ${runDiff.baseRunId}, artifact ${formatText(runDiff.baseStrategyArtifactId)})`,
+    `Target ${targetStrategy} (run ${runDiff.targetRunId}, artifact ${formatText(runDiff.targetStrategyArtifactId)})`
   ].join(" | ");
 }
 

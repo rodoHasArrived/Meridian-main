@@ -52,13 +52,11 @@
                     </Border>
 
                     <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                        <TextBlock Text="Data Quality"
+                        <!-- The shell header already names the page; this strip says what it covers. -->
+                        <TextBlock Text="Scores, alerts, and trend posture"
                                    FontSize="13"
                                    FontWeight="SemiBold"
-                                   Foreground="{StaticResource ConsoleTextPrimaryBrush}" />
-                        <TextBlock Text="Scores, alerts, and trend posture"
-                                   FontSize="11"
-                                   Foreground="{StaticResource ConsoleTextMutedBrush}"
+                                   Foreground="{StaticResource ConsoleTextPrimaryBrush}"
                                    TextTrimming="CharacterEllipsis" />
                     </StackPanel>
 
@@ -209,7 +207,7 @@
                         <TextBlock Text="Last Analysis" Style="{StaticResource CardHeaderStyle}" />
                         <StackPanel Margin="0,12,0,0">
                             <TextBlock x:Name="LastCheckTimeText" Text="{Binding LastCheckTimeText}" FontWeight="Bold" FontSize="16" />
-                            <TextBlock Text="Last quality check completed" Foreground="{StaticResource ConsoleTextSecondaryBrush}" />
+                            <TextBlock Text="Last quality check completed" Foreground="{StaticResource ConsoleTextSecondaryBrush}" TextWrapping="Wrap" />
                         </StackPanel>
                         <StackPanel Margin="0,12,0,0">
                             <TextBlock Text="Next scheduled check:" Foreground="{StaticResource ConsoleTextMutedBrush}" />
