@@ -370,7 +370,7 @@ public sealed class AggregatePortfolioExposureProviderTests
     }
 
     [Fact]
-    public void CoveredSaleAvailability_RecordsTheSharesEachWorkingSellReserves()
+    public void CoveredSaleAvailability_CreditsEachWorkingSellWithItsReservationAndFills()
     {
         static Meridian.Execution.Sdk.OrderState Working(string id, decimal quantity, decimal filled = 0m, decimal? routedNotional = null) => new()
         {
@@ -386,14 +386,14 @@ public sealed class AggregatePortfolioExposureProviderTests
             CreatedAt = DateTimeOffset.UtcNow
         };
 
-        var (available, reserved) = AggregatePortfolioExposureProvider.BuildCoveredSaleAvailability(
+        var (available, coverage) = AggregatePortfolioExposureProvider.BuildCoveredSaleAvailability(
             new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase) { ["AAPL"] = 100m },
             [Working("partly-filled", 70m, filled: 10m), Working("over-reserving", 80m)]);
 
         available["AAPL"].Should().Be(0m);
-        reserved.Should().BeEquivalentTo(new Dictionary<string, decimal>
+        coverage.Should().BeEquivalentTo(new Dictionary<string, decimal>
         {
-            ["partly-filled"] = 60m,
+            ["partly-filled"] = 70m,
             ["over-reserving"] = 40m
         });
     }

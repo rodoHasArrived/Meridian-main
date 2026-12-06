@@ -99,6 +99,22 @@ public sealed class AccountEntitlementRuleTests
     }
 
     [Fact]
+    public async Task AmendingAPartlyFilledCoveredSell_CountsItsFillsAsCoverage()
+    {
+        // 100 held, 60 sold by the working sell: 40 held and reserved, coverage credit 40 + 60.
+        var rule = Rule(
+            Entitlements(margin: BrokerageMarginRegime.Cash, shorting: false),
+            covered: new() { ["AAPL"] = 0m },
+            reservations: new() { ["working-sell"] = 100m });
+
+        var repriced = await rule.EvaluateAsync(Sell("AAPL", 100m) with { ClientOrderId = "working-sell" });
+        var increased = await rule.EvaluateAsync(Sell("AAPL", 101m) with { ClientOrderId = "working-sell" });
+
+        repriced.IsApproved.Should().BeTrue();
+        increased.Code.Should().Be(AccountEntitlementRule.NotEntitledShortCode);
+    }
+
+    [Fact]
     public async Task AmendingAWorkingSell_DoesNotBorrowAnotherOrdersReservation()
     {
         var rule = Rule(
@@ -333,7 +349,7 @@ public sealed class AccountEntitlementRuleTests
             BrokerAvailableCoveredSaleQuantities = new Dictionary<string, decimal>(
                 covered ?? new Dictionary<string, decimal>(),
                 StringComparer.OrdinalIgnoreCase),
-            BrokerCoveredSaleReservationsByOrderId = reservations ?? new Dictionary<string, decimal>()
+            BrokerWorkingSellCoverageByOrderId = reservations ?? new Dictionary<string, decimal>()
         };
         return new AccountEntitlementRule(new FixedExposureProvider(snapshot, price));
     }

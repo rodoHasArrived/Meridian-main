@@ -84,10 +84,11 @@ public sealed record PortfolioExposureSnapshot(
         new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
-    /// Held shares each working sell reserves out of <see cref="BrokerAvailableCoveredSaleQuantities"/>,
-    /// keyed by order ID, so an amendment of that order can count its own reservation as coverage.
+    /// Coverage each working sell holds, keyed by order ID: the held shares it reserves out of
+    /// <see cref="BrokerAvailableCoveredSaleQuantities"/> plus the shares it has already sold. An
+    /// amendment of that order carries its full quantity, fills included, so it adds this credit back.
     /// </summary>
-    public IReadOnlyDictionary<string, decimal> BrokerCoveredSaleReservationsByOrderId { get; init; } =
+    public IReadOnlyDictionary<string, decimal> BrokerWorkingSellCoverageByOrderId { get; init; } =
         new Dictionary<string, decimal>(StringComparer.Ordinal);
     public IReadOnlyList<string> BlockingReasons { get; init; } = [];
 

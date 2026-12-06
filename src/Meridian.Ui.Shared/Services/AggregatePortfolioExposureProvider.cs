@@ -664,16 +664,16 @@ public sealed class AggregatePortfolioExposureProvider : IAccountScopedPortfolio
             : GetSnapshot();
 
     /// <summary>
-    /// Held shares still free for a covered sale after every working sell takes its share, and the
-    /// shares each working sell took, by order ID.
+    /// Held shares still free for a covered sale after every working sell takes its share, and each
+    /// working sell's coverage by order ID: the shares it took plus the shares it has already sold.
     /// </summary>
-    internal static (Dictionary<string, decimal> Available, Dictionary<string, decimal> ReservedByOrderId) BuildCoveredSaleAvailability(
+    internal static (Dictionary<string, decimal> Available, Dictionary<string, decimal> CoverageByOrderId) BuildCoveredSaleAvailability(
         IReadOnlyDictionary<string, decimal> heldQuantities,
         IEnumerable<OrderState> workingOrders)
     {
         var availableCoveredSales = heldQuantities.ToDictionary(pair => pair.Key,
             pair => Math.Max(0m, pair.Value), StringComparer.OrdinalIgnoreCase);
-        var reservations = new Dictionary<string, decimal>(StringComparer.Ordinal);
+        var coverage = new Dictionary<string, decimal>(StringComparer.Ordinal);
         foreach (var order in workingOrders.Where(order => order.Side == OrderSide.Sell))
         {
             var available = availableCoveredSales.GetValueOrDefault(order.Symbol);
@@ -682,10 +682,10 @@ public sealed class AggregatePortfolioExposureProvider : IAccountScopedPortfolio
             var reserved = Math.Min(available, order.RoutedNotional is > 0m ? available : Math.Max(0m, order.Quantity - order.FilledQuantity));
             availableCoveredSales[order.Symbol] = available - reserved;
             if (!string.IsNullOrWhiteSpace(order.OrderId))
-                reservations[order.OrderId] = reservations.GetValueOrDefault(order.OrderId) + reserved;
+                coverage[order.OrderId] = coverage.GetValueOrDefault(order.OrderId) + reserved + Math.Max(0m, order.FilledQuantity);
         }
 
-        return (availableCoveredSales, reservations);
+        return (availableCoveredSales, coverage);
     }
 
     private static BrokerageAccountEntitlements? BuildEntitlements(BrokerageAccountSnapshotDto? account, bool isFresh)
@@ -740,7 +740,7 @@ public sealed class AggregatePortfolioExposureProvider : IAccountScopedPortfolio
         ApplyWorkingOrderExposure(symbols, ref gross, ref netExposure, fundAccountId, workingOrders);
         var heldQuantities = broker.Positions.GroupBy(p => p.Symbol, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => g.Sum(p => p.Quantity), StringComparer.OrdinalIgnoreCase);
-        var (availableCoveredSales, coveredSaleReservations) = BuildCoveredSaleAvailability(heldQuantities, workingOrders);
+        var (availableCoveredSales, workingSellCoverage) = BuildCoveredSaleAvailability(heldQuantities, workingOrders);
         return new PortfolioExposureSnapshot(gross, netExposure, broker.Balance.Equity, symbols, broker.RetrievedAt)
         {
             IsBrokerageSnapshot = true,
@@ -751,7 +751,7 @@ public sealed class AggregatePortfolioExposureProvider : IAccountScopedPortfolio
             Currency = broker.Balance.Currency,
             BrokerHeldQuantities = heldQuantities,
             BrokerAvailableCoveredSaleQuantities = availableCoveredSales,
-            BrokerCoveredSaleReservationsByOrderId = coveredSaleReservations,
+            BrokerWorkingSellCoverageByOrderId = workingSellCoverage,
             BlockingReasons = status.BlockingReasons,
             Entitlements = BuildEntitlements(broker.AccountSnapshot, status.IsFresh)
         };
