@@ -84,8 +84,8 @@ NuGet cache exact hits 7/7 (~1.24 GB, 21 s).
   review (owner chose option 1): third pass `--min-parents=2 --diff-merges=first-parent
   --no-renames` closes a clean-rename-merge gap across path allowlists; it costs 17m40s / 9.3 GB /
   1,400 findings locally. Expected: nightly completes in ~29–31 min (local 28m + checkout) vs -m
-  37 min. First raised 2026-12-06. Status: PR #3957 ready for review (head 3dd3948e); unresolved
-  on main. Approvals: CI governance + security
+  37 min. First raised 2026-12-06. Status: implemented on main (#3957 merged 2026-12-06 ~18:49Z, main d8808b9673),
+  awaiting measurement. Approvals: CI governance + security
   owner review. Owner decision: the complete scan reports 79 historical findings (70 BLAKE3 test
   vectors added inside merge ea846ee8; 9 allowlist misses from remerge's `b/` path prefix on
   conflicted files) → nightly will finish red with evidence until triaged (.gitleaksignore
@@ -100,8 +100,8 @@ NuGet cache exact hits 7/7 (~1.24 GB, 21 s).
   concurrency is already correct (cancel-in-progress for PRs). Evidence: 12.7% of current-shape PR
   runner time spent on cancelled runs. Remedy is push cadence (agent workflow guidance), not
   workflow change. First raised 2026-12-06. Status: open, advisory.
-- **ci-health-014** — Nightly Secret Scan timeout. Addressed by cicd-optimization-005 (PR #3957,
-  draft). Last reviewed 2026-12-06.
+- **ci-health-014** — Nightly Secret Scan timeout. Addressed by cicd-optimization-005 (#3957 merged;
+  awaiting nightly evidence). Last reviewed 2026-12-06.
 - **ci-health-031** — Superseded main verification across merge bursts. Still open; no push runs
   cancelled in the current shape. Last reviewed 2026-12-06.
 - Leave unchanged: four-lane quality-gate, integration-gate change classification, NuGet cache
