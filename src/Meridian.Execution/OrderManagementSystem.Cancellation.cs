@@ -14,6 +14,14 @@ public sealed partial class OrderManagementSystem
         return await CancelOrderCoreAsync(orderId, ct).ConfigureAwait(false);
     }
 
+    /// <summary>Cancels the order incarnation the caller authorized after reading its state.</summary>
+    public async Task<OrderResult> CancelObservedOrderAsync(OrderState observedOrder, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(observedOrder);
+        using var operation = _lifecycle.EnterOperation(allowCancellationAfterFailure: true);
+        return await CancelOrderCoreAsync(observedOrder.OrderId, ct, observedOrder: observedOrder).ConfigureAwait(false);
+    }
+
     /// <param name="authority">
     /// The authority the cancellation runs under, recorded on its journal and audit evidence. Only
     /// the kill-switch sweep supplies one today; a cancellation is never refused on authority.
@@ -23,9 +31,20 @@ public sealed partial class OrderManagementSystem
         CancellationToken ct,
         string? gatewayOrderId = null,
         OrderSubmissionAuthority? authority = null,
-        string? cancelAllIncidentId = null)
+        string? cancelAllIncidentId = null,
+        OrderState? observedOrder = null)
     {
-        if (!_orders.TryGetValue(orderId, out var state))
+        _orders.TryGetValue(orderId, out var state);
+        if ((state is null || OrderStatusFacts.IsTerminal(state.Status)) &&
+            _approvalReservations.GetParkedOrder(orderId) is { } parked)
+        {
+            if (!MatchesObservedOrder(observedOrder, ProjectParkedOrder(parked)))
+                return CancellationObservationChanged(orderId);
+
+            return await CancelParkedOrderAsync(parked, ct, authority, cancelAllIncidentId).ConfigureAwait(false);
+        }
+
+        if (state is null)
         {
             await _executionAudit.RecordLifecycleAsync(
                 action: "OrderCancelRejected",
@@ -41,12 +60,8 @@ public sealed partial class OrderManagementSystem
             return new OrderResult { Success = false, OrderId = orderId, ErrorMessage = "Order not found" };
         }
 
-        // A parked order has no broker order to cancel: withdraw the escalation and
-        // complete the cancellation locally instead of failing at the gateway.
-        if (await TryCancelParkedOrderAsync(orderId, ct, authority, cancelAllIncidentId).ConfigureAwait(false) is { } parkedCancellation)
-        {
-            return parkedCancellation;
-        }
+        if (!MatchesObservedOrder(observedOrder, state))
+            return CancellationObservationChanged(orderId);
 
         gatewayOrderId ??= _gateway is IExplicitOrderCancellationGateway
             && _brokerIdentities.TryGetActiveId(orderId, out var knownBrokerId) ? knownBrokerId : null;
@@ -164,6 +179,20 @@ public sealed partial class OrderManagementSystem
             OrderState = updated
         };
     }
+
+    private static bool MatchesObservedOrder(OrderState? observed, OrderState current) => observed is null
+        || (observed.FundAccountId == current.FundAccountId
+            && observed.CreatedAt == current.CreatedAt
+            && observed.JournalAttemptId == current.JournalAttemptId
+            && observed.IntentId == current.IntentId
+            && (observed.Status == OrderStatus.AwaitingApproval) == (current.Status == OrderStatus.AwaitingApproval));
+
+    private static OrderResult CancellationObservationChanged(string orderId) => new()
+    {
+        Success = false,
+        OrderId = orderId,
+        ErrorMessage = "The order changed after it was read. Refresh the order before cancelling."
+    };
 
     private async Task RecordCancellationEvidenceAsync(string orderId, Func<Task> record, CancellationToken ct = default)
     {

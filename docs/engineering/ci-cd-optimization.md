@@ -210,7 +210,10 @@ Collect a bounded Actions history with `build/scripts/ci/collect-actions.py`, th
 snapshot to `ci-metrics.py`. Collection is read-only: it does not dispatch, rerun, cancel or
 delete workflows, modify checks or protections, or change concurrency. Keep the raw snapshot
 with the report so workflow/run/attempt/job IDs and collection gaps can be audited. A first-page
-or latest-attempt-only export is insufficient for rollout acceptance.
+or latest-attempt-only export is insufficient for rollout acceptance. After collecting jobs,
+the collector pages the same creation window again to verify run IDs and latest attempt numbers
+together. A changed inventory, retry counter or unreadable page marks run data incomplete and
+retains the observations already collected.
 
 The report separates PRs, main pushes and other events. It measures time from the first workflow
 creation for a change until all configured required checks finish, quality-gate latency,
@@ -650,7 +653,10 @@ sets. `LedgerPostgresTestDatabase` and the tax-lot `AmortFixture` now clone a te
   still runs against the clone as a no-op verification. A whole-database clone is used instead
   of a schema copy because migrated function bodies embed their literal schema name.
 - **Concurrency.** Concurrent processes (CI's two integration processes) each build under a
-  private `_b<guid>` name and rename it into place; the loser of the rename drops its copy. No
+  private `_b<guid>` name and rename it into place; the loser of the rename drops its copy. The
+  loser can see either `duplicate_database` (42P04) or a unique violation on
+  `pg_database_datname_index` (23505) when both renames land at once; only the rename treats
+  either as "another builder published first", and migration errors stay real failures. No
   advisory locks are involved.
 - **Fallback.** Tests keep the old per-schema path when the server is container-backed, when
   `MERIDIAN_TEST_POSTGRES_TEMPLATES=false`, or when the role lacks `CREATEDB`. CI's `postgres`

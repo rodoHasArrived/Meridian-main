@@ -52,12 +52,6 @@ public sealed partial class OrderManagementSystem
                 OrderStatus.Cancelled or
                 OrderStatus.Rejected or
                 OrderStatus.Expired)
-            // A parked order is recorded Rejected but is not finished: its escalation is
-            // still live in the durable queue and can still route. Evicting its tracked
-            // state makes CancelOrderAsync answer "order not found", stranding an approval
-            // the submitter can no longer withdraw. Retain it until the escalation
-            // resolves, which is exactly when its reservation is dropped.
-            .Where(order => !_approvalReservations.Contains(order.OrderId))
             .Where(order => !_brokerageSubmittingOrderIds.ContainsKey(order.OrderId))
             .Where(order => !_dispatchRegistry.Contains(order.OrderId))
             .Where(order => !_recoveryJournal.RequiresRecovery(order.OrderId))

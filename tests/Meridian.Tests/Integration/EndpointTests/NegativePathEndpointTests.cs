@@ -402,6 +402,24 @@ public sealed class NegativePathEndpointTests : IDisposable, IClassFixture<Endpo
     }
 
     [Fact]
+    public async Task AnalyticsGapsRepair_WithNoSymbols_ReturnsBadRequestInsteadOfQueued()
+    {
+        var content = new StringContent("{}", Encoding.UTF8, "application/json");
+        var response = await _backfillClient.PostAsync("/api/analytics/gaps/repair", content);
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await response.Content.ReadAsStringAsync()).Should().NotContain("queued");
+    }
+
+    [Fact]
+    public async Task AnalyticsGapsRepair_WithInvertedWindow_ReturnsBadRequest()
+    {
+        var payload = new { Symbols = new[] { "SPY" }, From = "2026-02-01", To = "2026-01-01" };
+        var content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
+        var response = await _backfillClient.PostAsync("/api/analytics/gaps/repair", content);
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
     public async Task BackfillScheduleById_NonExistent_ReturnsNotFound()
     {
         var response = await _backfillClient.GetAsync("/api/backfill/schedules/nonexistent-schedule-id-xyz");

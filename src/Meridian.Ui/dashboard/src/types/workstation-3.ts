@@ -867,6 +867,29 @@ export interface BrokerageCashFlowSummary {
   warnings: string[];
 }
 
+/** One accepted fill that is not yet booked to the ledger. */
+export interface TradingAccountingHandoffIssue {
+  fillId: string;
+  orderId: string;
+  symbol: string;
+  stage: "LedgerPosting" | "PublisherAcceptance";
+  retainedAt: string;
+  failureCount: number;
+  lastFailure: string;
+  lastAttemptAt: string | null;
+}
+
+/** Whether fills on this host are booked to a ledger, and which accepted fills are not yet booked. */
+export interface TradingAccountingHandoffReadiness {
+  state: "NotConnected" | "Healthy" | "Degraded" | "Stopped" | "Unavailable";
+  detail: string;
+  postingScope: string | null;
+  pendingPostingCount: number;
+  failedPostingCount: number;
+  retainedHandoffFailureCount: number;
+  issues: TradingAccountingHandoffIssue[];
+}
+
 export interface TradingOperatorReadiness {
   asOf: string;
   overallStatus: TradingAcceptanceGateStatus;
@@ -884,6 +907,7 @@ export interface TradingOperatorReadiness {
   brokerageSync: WorkstationBrokerageSyncStatus | null;
   executionReconciliation?: TradingExecutionReconciliationReadiness | null;
   brokerageRecovery?: import("./brokerage-recovery").TradingBrokerageRecovery | null;
+  accountingHandoff?: TradingAccountingHandoffReadiness | null;
   workItems: OperatorWorkItem[];
   warnings: string[];
 }

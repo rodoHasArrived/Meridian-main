@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using Meridian.Execution.Logging;
 using Meridian.Execution.Sdk;
 using Meridian.Execution.Services;
 using Microsoft.Extensions.Logging;
@@ -20,9 +19,9 @@ internal sealed class OrderApprovalReservations(RiskEscalationQueueService? queu
     internal void Reserve(string orderId, string escalationId) => _reservations[orderId] = escalationId;
     internal void Release(string orderId) => _reservations.TryRemove(orderId, out _);
     internal bool Contains(string orderId) => _reservations.ContainsKey(orderId);
-    internal string? FindParkedEscalationId(string orderId) =>
-        _reservations.TryGetValue(orderId, out var id) &&
-        _queue?.TryGet(id)?.Status is RiskEscalationStatus.PendingApproval or RiskEscalationStatus.Approved ? id : null;
+    internal RiskEscalationEntry? GetParkedOrder(string orderId) =>
+        _reservations.TryGetValue(orderId, out var id) && _queue?.TryGet(id) is
+        { Status: RiskEscalationStatus.PendingApproval or RiskEscalationStatus.Approved } entry ? entry : null;
     internal string[] SnapshotOrderIds() => _reservations.Keys.ToArray();
 
     internal bool IsApprovedRelease(string orderId, OrderRequest request) =>
@@ -38,7 +37,7 @@ internal sealed class OrderApprovalReservations(RiskEscalationQueueService? queu
         }
 
         var reclaimed = 0;
-        foreach (var entry in _queue.GetUnresolved())
+        foreach (var entry in _queue.GetUnresolved().Reverse())
         {
             if (entry.Request.ClientOrderId is not { Length: > 0 } clientOrderId)
             {
@@ -77,7 +76,7 @@ internal sealed class OrderApprovalReservations(RiskEscalationQueueService? queu
         // A denied escalation can never be released, so the reservation on this client
         // order id is dead too; drop it here rather than waiting for the next placement
         // to clear it lazily.
-        _reservations.TryRemove(orderId, out _);
+        _reservations.TryRemove(new KeyValuePair<string, string>(orderId, escalationId));
         return true;
     }
 
@@ -92,7 +91,7 @@ internal sealed class OrderApprovalReservations(RiskEscalationQueueService? queu
         if (entry is null ||
             entry.Status is RiskEscalationStatus.Denied or RiskEscalationStatus.Released)
         {
-            _reservations.TryRemove(orderId, out _);
+            _reservations.TryRemove(new KeyValuePair<string, string>(orderId, escalationId));
             return false;
         }
 
@@ -141,39 +140,23 @@ internal sealed class OrderApprovalReservations(RiskEscalationQueueService? queu
         }
     }
 
-    internal string? TryWithdrawEscalation(string orderId)
+    internal RiskEscalationEntry? TryWithdrawEscalation(string orderId, string escalationId)
     {
-        if (!_reservations.TryGetValue(orderId, out var escalationId) || _queue is null)
+        if (_queue is null || !_reservations.TryGetValue(orderId, out var reservedId) ||
+            !string.Equals(reservedId, escalationId, StringComparison.OrdinalIgnoreCase))
         {
             return null;
         }
 
-        var entry = _queue.TryGet(escalationId);
-        if (entry is null || entry.Status is not RiskEscalationStatus.PendingApproval and not RiskEscalationStatus.Approved)
-        {
-            // Already resolved: nothing to withdraw, and the id is free.
-            _reservations.TryRemove(orderId, out _);
-            return null;
-        }
-
-        // Withdraw, not Deny: an operator may already have approved without releasing, and
-        // a plain denial only resolves pending entries. Fail closed on the result — if the
-        // entry survives, the escalation can still route, so this cancellation must not
-        // report success or drop the reservation that keeps its client order id.
-        if (_queue.Withdraw(
+        var withdrawn = _queue.Withdraw(
                 escalationId,
                 actor: "order-management-system",
-                reason: "The submitter cancelled the order while it awaited governed approval.") is null)
+                reason: "The submitter cancelled the order while it awaited governed approval.");
+        if (withdrawn is not null)
         {
-            _logger.LogWarning(
-                "Order {OrderId} could not be cancelled: escalation {EscalationId} could not be withdrawn",
-                LogSanitizer.Sanitize(orderId),
-                escalationId);
-            return null;
+            _reservations.TryRemove(new KeyValuePair<string, string>(orderId, reservedId));
         }
 
-        _reservations.TryRemove(orderId, out _);
-
-        return escalationId;
+        return withdrawn;
     }
 }

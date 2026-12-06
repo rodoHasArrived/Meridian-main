@@ -6,7 +6,8 @@ namespace Meridian.Ui.Shared.Services;
 
 /// <summary>
 /// Meridian.Risk rule adapter for the operator-tuned drawdown circuit breaker. Evaluates the
-/// live portfolio drawdown against the threshold managed (and dashboard-reported) by
+/// live portfolio drawdown from its persisted equity high-water mark (not the loss since
+/// inception) against the threshold managed (and dashboard-reported) by
 /// <see cref="RiskRuleRuntimeService"/>, so the enforced <see cref="CompositeRiskValidator"/>
 /// and the risk dashboard can never disagree about the guardrail.
 /// </summary>

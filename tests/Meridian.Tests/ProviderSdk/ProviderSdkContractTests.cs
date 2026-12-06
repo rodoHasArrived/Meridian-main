@@ -106,6 +106,73 @@ public sealed class ProviderSdkContractTests
         marketData.RequireExplicitBinding.Should().BeFalse();
     }
 
+    // Every capability kind must be classified here on purpose. Adding a kind to
+    // ProviderCapabilityKind fails EveryCapabilityKind_HasADeliberateSafetyClassification until
+    // its expected safety mode is recorded, so a financing or transfer capability cannot inherit
+    // automatic failover by accident.
+    private static readonly IReadOnlyDictionary<ProviderCapabilityKind, ProviderSafetyMode> ExpectedSafetyModes =
+        new Dictionary<ProviderCapabilityKind, ProviderSafetyMode>
+        {
+            [ProviderCapabilityKind.RealtimeMarketData] = ProviderSafetyMode.HealthAwareFailover,
+            [ProviderCapabilityKind.HistoricalBars] = ProviderSafetyMode.HealthAwareFailover,
+            [ProviderCapabilityKind.HistoricalTrades] = ProviderSafetyMode.HealthAwareFailover,
+            [ProviderCapabilityKind.HistoricalQuotes] = ProviderSafetyMode.HealthAwareFailover,
+            [ProviderCapabilityKind.SymbolSearch] = ProviderSafetyMode.HealthAwareFailover,
+            [ProviderCapabilityKind.ReferenceData] = ProviderSafetyMode.HealthAwareFailover,
+            [ProviderCapabilityKind.SecurityMasterSeed] = ProviderSafetyMode.HealthAwareFailover,
+            [ProviderCapabilityKind.CorporateActions] = ProviderSafetyMode.HealthAwareFailover,
+            [ProviderCapabilityKind.OptionsChain] = ProviderSafetyMode.HealthAwareFailover,
+            [ProviderCapabilityKind.OrderExecution] = ProviderSafetyMode.NoAutomaticFailover,
+            [ProviderCapabilityKind.ExecutionHistory] = ProviderSafetyMode.NoAutomaticFailover,
+            [ProviderCapabilityKind.AccountBalances] = ProviderSafetyMode.NoAutomaticFailover,
+            [ProviderCapabilityKind.AccountPositions] = ProviderSafetyMode.NoAutomaticFailover,
+            [ProviderCapabilityKind.CashTransactions] = ProviderSafetyMode.NoAutomaticFailover,
+            [ProviderCapabilityKind.BankStatements] = ProviderSafetyMode.NoAutomaticFailover,
+            [ProviderCapabilityKind.ReconciliationFeed] = ProviderSafetyMode.SameInstitutionOnly,
+            [ProviderCapabilityKind.FactorSchedule] = ProviderSafetyMode.HealthAwareFailover,
+            [ProviderCapabilityKind.TradingCalendar] = ProviderSafetyMode.HealthAwareFailover,
+            [ProviderCapabilityKind.News] = ProviderSafetyMode.HealthAwareFailover,
+            [ProviderCapabilityKind.Scanner] = ProviderSafetyMode.HealthAwareFailover,
+            [ProviderCapabilityKind.PnLStream] = ProviderSafetyMode.NoAutomaticFailover,
+            [ProviderCapabilityKind.MarketRules] = ProviderSafetyMode.HealthAwareFailover,
+            [ProviderCapabilityKind.InstrumentDiscovery] = ProviderSafetyMode.HealthAwareFailover,
+        };
+
+    [Fact]
+    public void EveryCapabilityKind_HasADeliberateSafetyClassification()
+    {
+        var defined = Enum.GetValues<ProviderCapabilityKind>();
+
+        defined.Should().BeEquivalentTo(
+            ExpectedSafetyModes.Keys,
+            "each new ProviderCapabilityKind needs an explicit safety classification in this test and in ProviderSafetyPolicy.DefaultFor");
+
+        foreach (var capability in defined)
+        {
+            var policy = ProviderSafetyPolicy.DefaultFor(capability);
+
+            policy.Capability.Should().Be(capability);
+            policy.Mode.Should().Be(ExpectedSafetyModes[capability], $"{capability} has a recorded safety classification");
+            if (policy.Mode != ProviderSafetyMode.HealthAwareFailover)
+            {
+                policy.RequireExplicitBinding.Should().BeTrue($"{capability} does not fail over, so it must be bound explicitly");
+            }
+        }
+    }
+
+    [Fact]
+    public void UnlistedCapabilityKind_FailsClosed()
+    {
+        // Stands in for a kind added to the enum without an entry in DefaultFor.
+        var unlisted = (ProviderCapabilityKind)byte.MaxValue;
+
+        var policy = ProviderSafetyPolicy.DefaultFor(unlisted);
+
+        policy.Mode.Should().Be(ProviderSafetyMode.NoAutomaticFailover);
+        policy.RequireExplicitBinding.Should().BeTrue();
+        policy.AllowedFailoverConnectionIds.Should().BeNull();
+    }
+
     [Fact]
     public void HttpHelpers_SetJsonGzipAndUserAgent_AndReplaceOrSkipTheApiKey()
     {

@@ -45,8 +45,11 @@ public class AdvancedAnalyticsServiceBase
         GapRepairOptions options,
         CancellationToken ct = default)
     {
-        var response = await ApiClientService.Instance.PostWithResponseAsync<GapRepairResponse>(
-            "/api/analytics/gaps/repair", options, ct);
+        // The repair runs a real backfill synchronously, so it uses the long-running backfill client
+        // rather than the ordinary API client and its short service timeout.
+        var apiClient = ApiClientService.Instance;
+        var response = await apiClient.PostWithResponseAsync<GapRepairResponse>(
+            "/api/analytics/gaps/repair", options, ct, apiClient.GetBackfillClient());
 
         if (response.Success && response.Data != null)
         {

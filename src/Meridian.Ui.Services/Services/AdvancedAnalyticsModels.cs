@@ -77,6 +77,9 @@ public sealed class SymbolGapSummary
 public sealed class GapRepairOptions
 {
     public string? Symbol { get; set; }
+    public List<string>? Symbols { get; set; }
+    public DateOnly? From { get; set; }
+    public DateOnly? To { get; set; }
     public List<string>? GapIds { get; set; }
     public bool UseAlternativeProviders { get; set; } = true;
     public bool DryRun { get; set; }
@@ -114,8 +117,8 @@ public sealed class GapRepairResponse
 public sealed class GapRepairDetail
 {
     public string Symbol { get; set; } = string.Empty;
-    public DateTime GapStart { get; set; }
-    public DateTime GapEnd { get; set; }
+    public DateTime? GapStart { get; set; }
+    public DateTime? GapEnd { get; set; }
     public bool Repaired { get; set; }
     public int RecordsRecovered { get; set; }
     public string? SourceProvider { get; set; }

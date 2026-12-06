@@ -130,6 +130,28 @@ public sealed class RiskEndpointsTests
     }
 
     [Fact]
+    public async Task DrawdownHighWaterMarkReset_WithoutReason_IsBadRequest()
+    {
+        await using var app = await CreateAppAsync(services =>
+        {
+            services.AddSingleton<IPositionTracker, StaticPositionTracker>();
+            services.AddSingleton(new ExecutionOperatorControlOptions(Path.Combine(Path.GetTempPath(), $"execution-controls-{Guid.NewGuid():N}")));
+            services.AddSingleton<ExecutionOperatorControlService>();
+            services.AddSingleton<RiskRuleRuntimeService>();
+            services.AddSingleton(new RiskRuleRuntimeOptions(Path.Combine(Path.GetTempPath(), $"risk-rules-{Guid.NewGuid():N}.json")));
+        });
+
+        var client = app.GetTestClient();
+
+        // Clearing the peak re-arms trading on a book in drawdown; it must carry a reason.
+        var unreasoned = await client.PutAsync(
+            "/api/risk/rules/DrawdownCircuitBreaker/config",
+            JsonContent(new { resetDrawdownHighWaterMark = true }));
+
+        unreasoned.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
     public async Task RiskEscalations_ApproveReleasesParkedOrderThroughRiskGate()
     {
         await using var app = await CreateAppAsync(services =>
@@ -166,7 +188,8 @@ public sealed class RiskEndpointsTests
                     sp.GetRequiredService<IExecutionGateway>(),
                     NullLogger<OrderManagementSystem>.Instance,
                     riskValidator: sp.GetRequiredService<IRiskValidator>(),
-                    portfolioState: sp.GetRequiredService<PaperTradingPortfolio>()));
+                    portfolioState: sp.GetRequiredService<PaperTradingPortfolio>(),
+                    escalationQueue: sp.GetRequiredService<RiskEscalationQueueService>()));
         }, includeExecutionEndpoints: true);
 
         var client = app.GetTestClient();
@@ -311,7 +334,8 @@ public sealed class RiskEndpointsTests
                 sp.GetRequiredService<IExecutionGateway>(),
                 NullLogger<OrderManagementSystem>.Instance,
                 riskValidator: sp.GetRequiredService<IRiskValidator>(),
-                portfolioState: sp.GetRequiredService<PaperTradingPortfolio>()));
+                portfolioState: sp.GetRequiredService<PaperTradingPortfolio>(),
+                escalationQueue: sp.GetRequiredService<RiskEscalationQueueService>()));
         }, includeExecutionEndpoints: true);
 
         var client = app.GetTestClient();

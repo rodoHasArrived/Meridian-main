@@ -1,21 +1,18 @@
-using System.Runtime.CompilerServices;
 using System.Threading.Channels;
 using FluentAssertions;
 using Meridian.Execution;
 using Meridian.Execution.Interfaces;
-using Meridian.Execution.Models;
 using Meridian.Execution.Sdk;
 using Meridian.Execution.Services;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Xunit;
-using GatewayOrderStatus = Meridian.Execution.Models.OrderStatus;
+using OrderStatus = Meridian.Execution.Sdk.OrderStatus;
 
 namespace Meridian.Tests.Execution;
 
 /// <summary>
-/// Coverage for <see cref="OrderManagementHostedService"/> and <see cref="OrderLifecycleManager"/>,
-/// which previously had no test references.
+/// Coverage for hosted order management and authoritative OMS report consumption.
 /// </summary>
 public sealed class OrderLifecycleServicesTests
 {
@@ -47,26 +44,27 @@ public sealed class OrderLifecycleServicesTests
     }
 
     [Fact]
-    public async Task LifecycleManager_KeepsTheLatestUpdatePerOrderAndStopsOnDispose()
+    public async Task OrderManager_RetainsTheLatestUpdatePerOrderAndStopsOnDispose()
     {
-        var updates = Channel.CreateUnbounded<OrderStatusUpdate>();
-        var gateway = Substitute.For<IOrderGateway>();
-        gateway.StreamOrderUpdatesAsync(Arg.Any<CancellationToken>())
+        var updates = Channel.CreateUnbounded<ExecutionReport>();
+        var gateway = CreateGateway();
+        gateway.StreamExecutionReportsAsync(Arg.Any<CancellationToken>())
             .Returns(call => updates.Reader.ReadAllAsync(call.Arg<CancellationToken>()));
-        var manager = new OrderLifecycleManager(gateway, NullLogger<OrderLifecycleManager>.Instance);
+        await using var manager = new OrderManagementSystem(gateway, NullLogger<OrderManagementSystem>.Instance);
 
-        manager.Start();
-        manager.Start(); // idempotent
-        await updates.Writer.WriteAsync(Update("o-1", GatewayOrderStatus.Working, 0m));
-        await updates.Writer.WriteAsync(Update("o-1", GatewayOrderStatus.PartiallyFilled, 40m));
-        await updates.Writer.WriteAsync(Update("o-2", GatewayOrderStatus.Rejected, 0m));
-        await WaitUntilAsync(() => manager.GetAllOrders().Count == 2
-            && manager.GetStatus("o-1")?.FilledQuantity == 40m);
+        await manager.StartAsync();
+        await manager.StartAsync();
+        (await manager.PlaceOrderAsync(CreateOrder("o-1"))).Success.Should().BeTrue();
+        (await manager.PlaceOrderAsync(CreateOrder("o-2"))).Success.Should().BeTrue();
+        await updates.Writer.WriteAsync(Update("o-1", OrderStatus.PartiallyFilled, ExecutionReportType.PartialFill, 40m));
+        await updates.Writer.WriteAsync(Update("o-2", OrderStatus.Rejected, ExecutionReportType.Rejected));
+        await WaitUntilAsync(() => manager.GetOrder("o-1")?.FilledQuantity == 40m
+            && manager.GetOrder("o-2")?.Status == OrderStatus.Rejected);
 
-        manager.GetStatus("o-1")!.Status.Should().Be(GatewayOrderStatus.PartiallyFilled);
-        manager.GetStatus("o-2")!.Status.Should().Be(GatewayOrderStatus.Rejected);
-        manager.GetStatus("unknown").Should().BeNull();
-        gateway.Received(1).StreamOrderUpdatesAsync(Arg.Any<CancellationToken>());
+        manager.GetAllRetainedOrderStates().Should().HaveCount(2);
+        manager.GetOrder("o-1")!.Status.Should().Be(OrderStatus.PartiallyFilled);
+        manager.GetOrder("unknown").Should().BeNull();
+        gateway.Received(1).StreamExecutionReportsAsync(Arg.Any<CancellationToken>());
 
         var dispose = manager.DisposeAsync().AsTask();
         (await Task.WhenAny(dispose, Task.Delay(TimeSpan.FromSeconds(10)))).Should().BeSameAs(dispose,
@@ -74,31 +72,68 @@ public sealed class OrderLifecycleServicesTests
     }
 
     [Fact]
-    public async Task LifecycleManager_StreamFailure_KeepsAlreadyTrackedOrders()
+    public async Task OrderManager_StreamFailure_KeepsAlreadyTrackedOrders()
     {
-        var gateway = Substitute.For<IOrderGateway>();
-        gateway.StreamOrderUpdatesAsync(Arg.Any<CancellationToken>())
-            .Returns(_ => FailingStream(Update("o-1", GatewayOrderStatus.Filled, 10m)));
-        var manager = new OrderLifecycleManager(gateway, NullLogger<OrderLifecycleManager>.Instance);
+        var updates = Channel.CreateUnbounded<ExecutionReport>();
+        var restarted = Channel.CreateUnbounded<ExecutionReport>();
+        var streamRestarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var gateway = CreateGateway();
+        gateway.StreamExecutionReportsAsync(Arg.Any<CancellationToken>())
+            .Returns(
+                call => updates.Reader.ReadAllAsync(call.Arg<CancellationToken>()),
+                call =>
+                {
+                    streamRestarted.TrySetResult();
+                    return restarted.Reader.ReadAllAsync(call.Arg<CancellationToken>());
+                });
+        await using var manager = new OrderManagementSystem(gateway, NullLogger<OrderManagementSystem>.Instance);
 
-        manager.Start();
-        await WaitUntilAsync(() => manager.GetStatus("o-1") is not null);
-        await manager.DisposeAsync();
+        await manager.StartAsync();
+        (await manager.PlaceOrderAsync(CreateOrder("o-1"))).Success.Should().BeTrue();
+        await updates.Writer.WriteAsync(Update("o-1", OrderStatus.Filled, ExecutionReportType.Fill, 100m));
+        updates.Writer.Complete(new InvalidOperationException("stream broke"));
+        await streamRestarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
 
-        manager.GetStatus("o-1")!.Status.Should().Be(GatewayOrderStatus.Filled);
+        manager.GetOrder("o-1")!.Status.Should().Be(OrderStatus.Filled);
+        manager.GetOrder("o-1")!.FilledQuantity.Should().Be(100m);
     }
 
-    private static async IAsyncEnumerable<OrderStatusUpdate> FailingStream(
-        OrderStatusUpdate first,
-        [EnumeratorCancellation] CancellationToken ct = default)
+    private static IExecutionGateway CreateGateway()
     {
-        yield return first;
-        await Task.Yield();
-        throw new InvalidOperationException("stream broke");
+        var gateway = Substitute.For<IExecutionGateway, IExecutionGatewayModeProvider>();
+        gateway.GatewayId.Returns("paper-test");
+        gateway.IsConnected.Returns(true);
+        ((IExecutionGatewayModeProvider)gateway).ExecutionMode.Returns(ExecutionMode.Paper);
+        gateway.SubmitOrderAsync(Arg.Any<OrderRequest>(), Arg.Any<CancellationToken>())
+            .Returns(call => Task.FromResult(Update(
+                call.Arg<OrderRequest>().ClientOrderId!, OrderStatus.Accepted, ExecutionReportType.New)));
+        return gateway;
     }
 
-    private static OrderStatusUpdate Update(string orderId, GatewayOrderStatus status, decimal filled) =>
-        new(orderId, orderId, "AAPL", status, filled, filled > 0m ? 100m : null, null, DateTimeOffset.UtcNow);
+    private static OrderRequest CreateOrder(string orderId) => new()
+    {
+        ClientOrderId = orderId,
+        Symbol = "AAPL",
+        Side = OrderSide.Buy,
+        Type = OrderType.Limit,
+        Quantity = 100m,
+        LimitPrice = 100m
+    };
+
+    private static ExecutionReport Update(
+        string orderId, OrderStatus status, ExecutionReportType type, decimal filled = 0m) => new()
+        {
+            OrderId = orderId,
+            ClientOrderId = orderId,
+            Symbol = "AAPL",
+            Side = OrderSide.Buy,
+            OrderStatus = status,
+            ReportType = type,
+            OrderQuantity = 100m,
+            FilledQuantity = filled,
+            FillPrice = filled > 0m ? 100m : null,
+            Timestamp = DateTimeOffset.UtcNow
+        };
 
     private static async Task WaitUntilAsync(Func<bool> condition)
     {

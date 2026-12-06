@@ -1,10 +1,12 @@
 using System.Text.Json;
 using Meridian.Contracts.Api;
+using Meridian.Contracts.Integrity;
 using Meridian.Execution.Interfaces;
 using Meridian.Execution.Models;
 using Meridian.Execution.Sdk;
 using Meridian.Execution.Services;
 using Meridian.Identity.Auth;
+using Meridian.Ui.Shared.Services;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -13,37 +15,173 @@ namespace Meridian.Ui.Shared.Endpoints;
 
 public static partial class ExecutionEndpoints
 {
-    private static async Task<ExecutionBlotterSnapshotResponse?> BuildBlotterSnapshotAsync(
-        IServiceProvider services,
-        CancellationToken ct)
+    private const string PositionBlotterEndpointName = "GetExecutionBlotterPositions";
+
+    private static async Task<IResult> ReadPositionBlotterAsync(
+        Guid? fundAccountId, HttpContext context, JsonSerializerOptions jsonOptions)
     {
-        var executionGateway = services.GetService<IExecutionGateway>();
-        var orderGateway = services.GetService<IOrderGateway>();
-
-        if (executionGateway is IBrokerageGateway brokerageGateway)
+        var services = context.RequestServices;
+        if (!IsBrokeragePositionBook(services))
         {
-            var positions = await brokerageGateway.GetPositionsAsync(ct).ConfigureAwait(false);
-            var details = positions
-                .Select(MapBrokerPositionToDetail)
-                .ToArray();
-
-            var source = string.IsNullOrWhiteSpace(brokerageGateway.BrokerDisplayName)
-                ? brokerageGateway.GatewayId
-                : brokerageGateway.BrokerDisplayName;
-
-            var statusMessage = details.Length == 0
-                ? $"No live positions returned by {source}."
-                : $"Showing {details.Length} live position(s) from {source}.";
-
-            return new ExecutionBlotterSnapshotResponse(
-                Positions: details,
-                IsBrokerBacked: true,
-                IsLive: orderGateway?.Mode == Meridian.Execution.Models.ExecutionMode.Live || executionGateway.IsConnected,
-                Source: source,
-                StatusMessage: statusMessage,
-                AsOf: DateTimeOffset.UtcNow);
+            return BuildPaperBlotterSnapshot(services) is { } paper
+                ? Results.Json(paper, jsonOptions)
+                : Results.Problem("Execution position services are not active.", statusCode: StatusCodes.Status503ServiceUnavailable);
         }
 
+        // The unselected legacy read can display one retained account. Its authorization
+        // covers the exact account whose holdings are read, including when a link is changed.
+        var sync = services.GetService<LiveBrokeragePortfolioSyncService>();
+        var accountId = fundAccountId ?? sync?.GetSingleBoundPositionAccountId();
+        if (accountId is not { } selected)
+        {
+            return Results.Problem("A retained brokerage observation for one linked account is required.",
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+
+        if (!await FundAccountEndpoints.CanAccessFundAccountBrokerageSyncAsync(selected, context).ConfigureAwait(false))
+        {
+            return EndpointHelpers.Forbidden();
+        }
+
+        return sync?.GetBoundPositionObservation(selected) is { } observation
+            ? Results.Json(BuildBrokerBlotterSnapshot(services, observation), jsonOptions)
+            : Results.Problem("A retained brokerage observation for one linked account is required.",
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+
+    private static async Task<IResult> ExecutePositionActionAsync(
+        ExecutionPositionActionRequest request,
+        bool close,
+        string? symbol,
+        HttpContext context,
+        JsonSerializerOptions jsonOptions)
+    {
+        if (!HasExecutionTradingPermission(context, UserPermission.ExecuteTrades))
+            return EndpointHelpers.Forbidden();
+        if (!TryResolveActor(context, out var actor))
+            return Results.Unauthorized();
+
+        var services = context.RequestServices;
+        var fundAccountId = request.FundAccountId;
+        var brokerBacked = IsBrokeragePositionBook(services);
+        if (brokerBacked && symbol is null)
+        {
+            var separator = request.PositionKey?.IndexOf('/') ?? -1;
+            if (separator < 0 || !Guid.TryParseExact(request.PositionKey.AsSpan(0, separator), "N", out var positionAccount)
+                || positionAccount == Guid.Empty || fundAccountId.HasValue && fundAccountId != positionAccount)
+            {
+                return RejectPositionAction("Select a position from the linked brokerage account's blotter.", jsonOptions);
+            }
+
+            fundAccountId = positionAccount;
+        }
+
+        if (brokerBacked && fundAccountId is null)
+            return RejectPositionAction("A linked fund account is required for a brokerage position action.", jsonOptions);
+
+        if (fundAccountId is { } accountId
+            && await RequireExecutionFundAccountAccessAsync(accountId, UserPermission.ExecuteTrades, context, jsonOptions,
+                requireScopedDecision: true).ConfigureAwait(false) is { } accountScopeFailure)
+        {
+            return accountScopeFailure;
+        }
+
+        ExecutionBlotterSnapshotResponse? snapshot;
+        if (brokerBacked)
+        {
+            var observation = services.GetService<LiveBrokeragePortfolioSyncService>()
+                ?.GetBoundPositionObservation(fundAccountId!.Value);
+            if (observation is not { IsReady: true })
+            {
+                return ExecutionPreDispatchUnavailable(
+                    "Synchronize and reconcile the linked brokerage account before sizing a position action.");
+            }
+
+            snapshot = BuildBrokerBlotterSnapshot(services, observation);
+        }
+        else
+        {
+            snapshot = BuildPaperBlotterSnapshot(services);
+            if (snapshot is null)
+                return ExecutionPreDispatchUnavailable("Execution services are not active.");
+        }
+
+        var matches = snapshot.Positions.Where(position => symbol is null
+            ? string.Equals(position.PositionKey, request.PositionKey, StringComparison.OrdinalIgnoreCase)
+            : string.Equals(position.Symbol, symbol, StringComparison.OrdinalIgnoreCase)).Take(2).ToArray();
+        if (matches.Length == 0)
+        {
+            return RejectPositionAction(symbol is null
+                ? $"Position {request.PositionKey} was not found."
+                : $"No open position found for {symbol}.", jsonOptions);
+        }
+
+        if (matches.Length != 1)
+        {
+            return RejectPositionAction(symbol is null
+                ? "Multiple positions have the selected key. Reconcile the position book."
+                : $"Multiple positions match {symbol}. Use the keyed position action endpoint.", jsonOptions);
+        }
+
+        if (close && DescribeUnsupportedLotSelection(request.LotSelection, snapshot, services) is { } refusal)
+            return RejectPositionAction(refusal, jsonOptions);
+
+        var position = matches[0];
+        var openQuantity = Math.Abs(position.Quantity);
+        var quantity = request.Quantity ?? openQuantity;
+        if (brokerBacked && close && quantity > openQuantity)
+        {
+            return RejectPositionAction(
+                $"The close quantity cannot exceed the retained open quantity for {position.ProductDescription}.", jsonOptions);
+        }
+
+        return await SubmitPositionActionAsync(
+            position,
+            snapshot.Source,
+            actionName: close ? "ClosePosition" : "UpsizePosition",
+            side: (position.Quantity < 0m) == close ? OrderSide.Buy : OrderSide.Sell,
+            quantity: quantity,
+            positionEffect: ResolvePositionActionEffect(position.AssetClass, close),
+            fundAccountId: fundAccountId,
+            successVerb: close ? "Close" : "Upsize",
+            actor: actor,
+            jsonOptions: jsonOptions,
+            context: context).ConfigureAwait(false);
+    }
+
+    private static IResult RejectPositionAction(string message, JsonSerializerOptions jsonOptions) =>
+        Results.Json(new TradingActionResult(GenerateActionId(), "Rejected", message, DateTimeOffset.UtcNow),
+            jsonOptions, statusCode: StatusCodes.Status400BadRequest);
+
+    private static bool IsBrokeragePositionBook(IServiceProvider services) =>
+        services.GetService<IExecutionGateway>() is IBrokerageGateway
+        || services.GetService<IPortfolioState>() is BrokeragePortfolioState;
+
+    private static ExecutionBlotterSnapshotResponse BuildBrokerBlotterSnapshot(
+        IServiceProvider services, LiveBrokeragePortfolioStatus observation)
+    {
+        var snapshot = observation.Snapshot!;
+        var gateway = services.GetService<IExecutionGateway>() as IBrokerageGateway;
+        var source = string.IsNullOrWhiteSpace(gateway?.BrokerDisplayName) ? observation.ProviderId : gateway.BrokerDisplayName;
+        var observationIdentity = FormattableString.Invariant(
+            $"{snapshot.Account.ProviderId.ToUpperInvariant()}:{snapshot.Account.AccountId.ToUpperInvariant()}:{snapshot.RetrievedAt.UtcTicks}");
+        var details = snapshot.Positions.Where(static position => !string.IsNullOrWhiteSpace(position.Symbol))
+            .Select(position => MapBrokerPositionToDetail(position, observation, observationIdentity)).ToArray();
+
+        var statusMessage = observation.IsReady
+            ? $"Showing {details.Length} retained brokerage position(s) from {source}."
+            : $"Showing the retained brokerage observation from {source}. Synchronize and reconcile before placing position actions.";
+        return new ExecutionBlotterSnapshotResponse(
+            Positions: details,
+            IsBrokerBacked: true,
+            IsLive: services.GetService<IOrderGateway>()?.Mode == Meridian.Execution.Models.ExecutionMode.Live || observation.IsConnected,
+            Source: source,
+            StatusMessage: statusMessage,
+            AsOf: snapshot.RetrievedAt);
+    }
+
+    private static ExecutionBlotterSnapshotResponse? BuildPaperBlotterSnapshot(IServiceProvider services)
+    {
         var portfolio = services.GetService<IPortfolioState>();
         if (portfolio is null)
             return null;
@@ -121,14 +259,10 @@ public static partial class ExecutionEndpoints
         string? positionEffect,
         Guid? fundAccountId,
         string successVerb,
+        string actor,
         JsonSerializerOptions jsonOptions,
         HttpContext context)
     {
-        if (!TryResolveActor(context, out var actor))
-        {
-            return Results.Unauthorized();
-        }
-
         if (quantity <= 0m)
         {
             var invalid = new TradingActionResult(
@@ -178,29 +312,6 @@ public static partial class ExecutionEndpoints
 
         var logger = GetLogger(context.RequestServices);
         var actionId = GenerateActionId();
-
-        var gateDecision = BrokerageOrderPlacementGate.Evaluate(
-            context.RequestServices.GetService<BrokerageConfiguration>(),
-            activeGatewayId);
-        if (!gateDecision.IsAllowed)
-        {
-            var blocked = new TradingActionResult(
-                ActionId: actionId,
-                Status: "Rejected",
-                Message: gateDecision.RejectReason ?? "Broker order routing is disabled by validation gates.",
-                OccurredAt: DateTimeOffset.UtcNow);
-            return Results.Json(blocked, jsonOptions, statusCode: StatusCodes.Status403Forbidden);
-        }
-
-        if (fundAccountId is { } requestedFundAccountId
-            && await RequireExecutionFundAccountAccessAsync(
-                requestedFundAccountId,
-                UserPermission.ExecuteTrades,
-                context,
-                jsonOptions).ConfigureAwait(false) is { } accountScopeFailure)
-        {
-            return accountScopeFailure;
-        }
 
         var metadata = MergeMetadata(
             RemoveServerOwnedExecutionMetadata(position.Metadata),
@@ -310,11 +421,15 @@ public static partial class ExecutionEndpoints
         };
     }
 
-    private static ExecutionPositionDetailResponse MapBrokerPositionToDetail(BrokerPosition position)
+    private static ExecutionPositionDetailResponse MapBrokerPositionToDetail(
+        BrokeragePositionSnapshotDto position, LiveBrokeragePortfolioStatus observation, string observationIdentity)
     {
         var quantity = position.Quantity;
+        var key = Sha256Digest.ComputeUtf8(FormattableString.Invariant(
+            $"{observationIdentity}:{position.Symbol.ToUpperInvariant()}:{quantity:G29}"));
+        var option = observation.OptionContracts.GetValueOrDefault(position.Symbol);
         return new ExecutionPositionDetailResponse(
-            PositionKey: position.PositionId ?? position.Symbol,
+            PositionKey: $"{observation.FundAccountId:N}/{key}",
             Symbol: position.Symbol,
             UnderlyingSymbol: position.UnderlyingSymbol ?? position.Symbol,
             ProductDescription: string.IsNullOrWhiteSpace(position.Description) ? position.Symbol : position.Description,
@@ -327,11 +442,11 @@ public static partial class ExecutionEndpoints
             RealisedPnl: 0m,
             AssetClass: position.AssetClass,
             Side: quantity < 0m ? "Sell" : "Buy",
-            Expiration: position.Expiration,
-            Strike: position.Strike,
-            Right: position.Right,
-            SupportsClose: quantity != 0m,
-            SupportsUpsize: quantity != 0m,
+            Expiration: option?.Expiration ?? position.Expiration,
+            Strike: option?.Strike ?? position.Strike,
+            Right: option?.Right ?? position.Right,
+            SupportsClose: observation.IsReady && quantity != 0m,
+            SupportsUpsize: observation.IsReady && quantity != 0m,
             Metadata: position.Metadata);
     }
 

@@ -305,7 +305,7 @@ Shows the order execution architecture:
 - **PaperTradingGateway** — Simulated fills: Market at notional, Limit if crossed, Stop variants; no partial fills in paper mode
 - **Order Types & TIF** — Market, Limit, StopMarket, StopLimit × Day, GTC, IOC, FOK
 - **Order State Machine** — Pending → Acknowledged → Filled/PartiallyFilled/Cancelled/Rejected
-- **OMS** — OrderManagementSystem + OrderLifecycleManager: thread-safe registry, timeout handling, audit trail
+- **OMS** — OrderManagementSystem owns order state, report handling, and lifecycle audit evidence.
 - **Notification** — EventPipelinePolicy.CompletionQueue: terminal status events pushed async to strategy
 
 ### Domain Event Model

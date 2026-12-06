@@ -225,6 +225,14 @@ authenticated tenant/company scope. Count, value-length, and aggregate budgets a
 Vault I/O. The shared store, replay, run detail, review packet, and Trading readiness path preserve
 that scope and evidence lineage.
 
+Covered Call review, shared run comparisons, and new promotion evaluation use the same equity
+series. Each point adds the modeled short-call mark and realized P&L to the native day-end
+underlying equity, with performance anchored to actual initial capital. Native account positions,
+fills, cash flows, and journals retain their underlying-only scope. Provider provenance describes
+the current-chain approximation where applicable. A Covered Call result needs a retained modeled
+option outcome and a usable performance series for a new promotion assessment. Historical
+results and recorded promotion decisions remain readable under their original evidence.
+
 Acceptance text remains a review requirement until the governed Backtest-to-Paper promotion path
 records an approved decision with operator, timestamp, audit reference, all four canonical Paper
 checklist ids, keyed evidence that exactly matches the source run, and an exact retained Paper child
@@ -281,6 +289,13 @@ definition model) to the workstation:
   the Security Master's confirmed actions applied to positions and cash on unadjusted prices
   (the default, with any supplied cash events added), supplied cash events only, or back-adjusted
   prices with nothing credited. `requireSecurityMaster` refuses a run with an unknown instrument.
+  On unadjusted prices, a run is refused when the engine applied a split or other share-count
+  change to an instrument the definition trades: the engine rescales the position, but trade
+  rules, rolling series, the trade ledger and dividend fields still read pre-split quantities and
+  closes, so a 2:1 split would read as a 50% loss and fire false exits. The refusal names the
+  symbol and date; run that window on adjusted prices or choose one that does not span the
+  change. A definition made only of base allocations (no rules, series, rebalances or halts)
+  reads none of that state and still runs.
 - `StrategyBuilderJsonContext` is the API's wire format: camelCase, enums as strings, unknown
   request properties rejected. The endpoints use it for both directions instead of the host's
   serializer options.
@@ -288,7 +303,26 @@ definition model) to the workstation:
   each with the same baseline, trade ledger and data checks as a single run:
   - **Sweep** (`/sweep`): every combination of values for the definition's named parameters
     (at most 200), ranked by an objective. The default objective is the rule contribution, the
-    net result less the rules-off baseline.
+    net result less the rules-off baseline. The response also carries two pieces of evidence
+    about the best run:
+    - `selection` discounts its Sharpe ratio for the number of runs it was chosen from
+      (`SelectionBiasStatistics`, after Bailey and López de Prado's deflated Sharpe ratio). It
+      reports the Sharpe ratio expected from the best of that many runs with no edge and the
+      probability that the best run's is above it. Sharpe ratios here use returns between
+      weekday closes, less the rules-off baseline's return when the definition has trade rules
+      (so a base holding's own return is not credited to the rules), with no risk-free deduction, because the simulator carries equity across
+      weekends unchanged and those days are not observations; they therefore differ from the
+      headline Sharpe ratio. The runs are treated as independent, which overstates the level
+      for related parameter values. A request may declare `priorTrials`, runs already made on
+      the same data, since the service keeps no record of earlier studies. When a requirement
+      is not met (fewer than 30 returns, one run, no spread across runs) the status says why
+      and no figure is returned. A sweep whose probability is below 95% adds a warning.
+    - `stability` lists the runs one grid step from the best along each parameter and the
+      weakest of them as a share of the best objective. A neighbour at or below zero adds a
+      warning.
+
+    Both describe the sample only. Neither is a forecast, a statement that the research is
+    statistically valid, or an input to promotion.
   - **Walk-forward** (`/walk-forward`): picks the best combination on each training period and
     scores it on the period after it, then totals the out-of-sample results. Each period starts
     cold, so short periods understate how often rules trade.
