@@ -167,8 +167,9 @@ export function FinancingCostPanel() {
                 columns={[
                   { id: "provider", label: "Provider", exportValue: item => item.account.providerId, render: item => <>{item.account.providerId}</> },
                   { id: "account", label: "Account", exportValue: item => item.account.accountId, render: item => <>{item.account.accountId}</> },
-                  { id: "currency", label: "Currency", exportValue: item => item.row?.currency ?? null, render: item => <>{item.row ? item.row.currency ?? "Not stated" : "No financing events"}</> },
+                  { id: "currency", label: "Event currency", exportValue: item => item.row?.currency ?? null, render: item => <>{item.row ? item.row.currency ?? "Not stated" : "No financing events"}</> },
                   { id: "margin-loan", label: "Margin loan (latest)", exportValue: item => item.account.reportedMarginLoan, render: item => <>{money(item.account.reportedMarginLoan, item.account.principalCurrency, "Not reported")}</> },
+                  { id: "margin-loan-currency", label: "Loan currency", exportValue: item => item.account.reportedMarginLoan == null ? null : item.account.principalCurrency, render: item => <>{item.account.reportedMarginLoan == null ? VALUE_STATE_LABELS.unavailable : item.account.principalCurrency ?? "Not stated"}</> },
                   { id: "margin-interest", label: "Margin interest", exportValue: item => item.row?.marginInterest ?? null, render: item => <>{money(item.row?.marginInterest, item.row?.currency)}</> },
                   { id: "borrow-fees", label: "Borrow fees", exportValue: item => item.row?.borrowFees ?? null, render: item => <>{money(item.row?.borrowFees, item.row?.currency)}</> },
                   { id: "credit-interest", label: "Credit interest", exportValue: item => item.row?.creditInterest ?? null, render: item => <>{money(item.row?.creditInterest, item.row?.currency)}</> },

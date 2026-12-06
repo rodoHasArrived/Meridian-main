@@ -96,6 +96,12 @@ public sealed class FinancingCostReadService(StatementCanonicalEvidenceReader ev
             var artifact = envelope.Artifact;
             var delivery = ResolveDeliveryAccounts(artifact, accounts, isAccountVisible);
 
+            foreach (var (visibleAccount, visibleProvider) in delivery.VisibleProviders)
+            {
+                if (accounts.TryGetValue(AccountKey.For(visibleProvider, visibleAccount), out var spokenFor))
+                    spokenFor.NoteLatestPaging(artifact.ActivityCursors);
+            }
+
             // Keys first seen in this statement. They join the seen set only once the statement is
             // done, so two rows inside one statement are never taken for a re-import of each other.
             var firstSeenHere = new HashSet<EventKey>();
@@ -405,9 +411,28 @@ public sealed class FinancingCostReadService(StatementCanonicalEvidenceReader ev
 
         /// <summary>
         /// Whether provider activity paging completed in every statement that supplied this account's
-        /// figures; <c>null</c> when none of them recorded a cursor.
+        /// figures and in the newest statement that speaks for it; <c>null</c> when none recorded a
+        /// cursor.
         /// </summary>
-        public bool? ActivityComplete { get; private set; }
+        public bool? ActivityComplete
+            => _contributingComplete == false || _latestComplete == false
+                ? false
+                : _contributingComplete ?? _latestComplete;
+
+        private bool? _contributingComplete;
+        private bool? _latestComplete;
+
+        /// <summary>
+        /// Records paging completeness for the most recently retained statement that speaks for this
+        /// account, whether or not it supplied a figure: a statement cut short may be missing exactly
+        /// the charges it would have supplied. Only the newest statement with a cursor is recorded,
+        /// so an old incomplete fetch that a later complete one replaced does not warn for ever.
+        /// </summary>
+        public void NoteLatestPaging(IReadOnlyList<BrokerageActivityCursorDto>? cursors)
+        {
+            if (_latestComplete is null && cursors is { Count: > 0 })
+                _latestComplete = cursors.All(static cursor => cursor.IsComplete);
+        }
 
         /// <summary>Records a statement as a source for this account. Returns false if already recorded.</summary>
         public bool NoteSource(string evidencePath, IReadOnlyList<BrokerageActivityCursorDto>? cursors)
@@ -415,7 +440,7 @@ public sealed class FinancingCostReadService(StatementCanonicalEvidenceReader ev
             if (!EvidencePaths.Add(evidencePath))
                 return false;
             if (cursors is { Count: > 0 })
-                ActivityComplete = (ActivityComplete ?? true) && cursors.All(static cursor => cursor.IsComplete);
+                _contributingComplete = (_contributingComplete ?? true) && cursors.All(static cursor => cursor.IsComplete);
             return true;
         }
 
@@ -450,7 +475,7 @@ public sealed class FinancingCostReadService(StatementCanonicalEvidenceReader ev
             if (currencies.Any(static row => row.UnclassifiedEventCount > 0))
                 notes.Add("Some interest events do not state whether they were accrued or charged; they are excluded from the charged totals. Re-import the statement to classify them.");
             if (ActivityComplete == false)
-                notes.Add("Provider activity paging did not complete for at least one contributing statement; charges may be missing.");
+                notes.Add("Provider activity paging did not complete for the latest statement or one that supplied these figures; charges may be missing.");
 
             return new FinancingCostAccountDto(
                 ProviderId: providerId,

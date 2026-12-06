@@ -441,6 +441,54 @@ public sealed class FinancingCostReadServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task NewestStatementCutShort_WarnsEvenWhenItSuppliedNoFinancingRow()
+    {
+        // An older complete statement supplied the charge. The newest fetch for the account stopped
+        // paging early and returned nothing new, which is exactly when charges may be missing.
+        var fund = Guid.NewGuid().ToString("D");
+        await WriteAsync("older", Artifact("alpaca", "A1", new DateTimeOffset(2026, 7, 15, 21, 0, 0, TimeSpan.Zero), marginLoan: 100_000m, events:
+        [
+            Feed("a-int-1", BrokerageActivitySubtype.MarginInterest, new DateOnly(2026, 7, 15), "USD", -300.00m)
+        ]) with
+        {
+            FundAccountId = fund,
+            ActivityCursors = [new BrokerageActivityCursorDto("a-int-1", July31, 1, 10, IsComplete: true)]
+        });
+        await WriteAsync("newest", ActivityOnly("alpaca-activity", "A1", July31, fund,
+        [
+            Feed("a-int-1", BrokerageActivitySubtype.MarginInterest, new DateOnly(2026, 7, 15), "USD", -300.00m)
+        ]) with
+        { ActivityCursors = [new BrokerageActivityCursorDto("a-int-1", July31, 3, 300, IsComplete: false)] });
+
+        var account = (await CreateService().GetAsync()).Accounts.Single();
+
+        account.Currencies.Single().ChargedNet.Should().Be(-300.00m);
+        account.ActivityComplete.Should().BeFalse();
+        account.Notes.Should().Contain(note => note.Contains("paging did not complete", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task OldIncompleteStatementReplacedByAComplete_DoesNotWarnWhenItSuppliedNothing()
+    {
+        await WriteAsync("old-cut-short", Artifact("alpaca", "A1", new DateTimeOffset(2026, 7, 15, 21, 0, 0, TimeSpan.Zero), marginLoan: 100_000m, events:
+        [
+            Feed("a-int-1", BrokerageActivitySubtype.MarginInterest, new DateOnly(2026, 7, 15), "USD", -300.00m)
+        ]) with
+        { ActivityCursors = [new BrokerageActivityCursorDto("a-int-1", July31, 3, 300, IsComplete: false)] });
+        await WriteAsync("newer-complete", Artifact("alpaca", "A1", July31, marginLoan: 100_000m, events:
+        [
+            Feed("a-int-1", BrokerageActivitySubtype.MarginInterest, new DateOnly(2026, 7, 15), "USD", -300.00m),
+            Feed("a-int-2", BrokerageActivitySubtype.MarginInterest, new DateOnly(2026, 7, 31), "USD", -310.00m)
+        ]) with
+        { ActivityCursors = [new BrokerageActivityCursorDto("a-int-2", July31, 4, 400, IsComplete: true)] });
+
+        var account = (await CreateService().GetAsync()).Accounts.Single();
+
+        account.Currencies.Single().ChargedNet.Should().Be(-610.00m);
+        account.ActivityComplete.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task BorrowPositions_CarryTheProvidersRateAndDailyCost_AndLeaveUnreportedFieldsEmpty()
     {
         var artifact = Artifact("ib-flex", "U1", July31, marginLoan: 250_000m, events: []) with

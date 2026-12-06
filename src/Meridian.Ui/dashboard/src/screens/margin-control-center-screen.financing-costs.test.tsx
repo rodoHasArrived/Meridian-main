@@ -87,12 +87,20 @@ describe("FinancingCostPanel", () => {
     const { container } = renderWithRouter(<FinancingCostPanel />);
 
     const accounts = await screen.findByRole("table", { name: "Financing costs by account and currency" });
-    const ibUsd = within(accounts).getAllByRole("row").find((row) => row.textContent?.includes("U1") && row.textContent.includes("USD"));
+    const ibUsd = within(accounts).getAllByRole("row").find((row) => row.textContent?.includes("U1") && row.textContent.includes("-$1,249.25"));
     expect(ibUsd).toBeDefined();
     expect(ibUsd).toHaveTextContent("-$1,180.25");
     expect(ibUsd).toHaveTextContent("-$1,249.25");
     expect(ibUsd).toHaveTextContent("-$76.50");
     expect(ibUsd).toHaveTextContent("$250,000.00");
+
+    // The loan is in the account currency, which can differ from the event currency on the row,
+    // so the table (and its export) carries the loan's own currency.
+    const ibEur = within(accounts).getAllByRole("row").find((row) => row.textContent?.includes("U1") && row.textContent.includes("-€300.00"));
+    expect(within(accounts).getByRole("columnheader", { name: /Loan currency/ })).toBeInTheDocument();
+    expect(within(accounts).getByRole("columnheader", { name: /Event currency/ })).toBeInTheDocument();
+    expect(ibEur).toHaveTextContent("EUR");
+    expect(ibEur).toHaveTextContent("USD");
 
     const totals = screen.getByRole("table", { name: "Charged financing by currency" });
     expect(within(totals).getAllByRole("row")).toHaveLength(3);
