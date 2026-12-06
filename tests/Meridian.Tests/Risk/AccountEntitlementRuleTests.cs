@@ -124,6 +124,65 @@ public sealed class AccountEntitlementRuleTests
     }
 
     [Fact]
+    public async Task OccSymbolWithoutContract_IsCheckedAsAnOption()
+    {
+        var rule = Rule(Entitlements(optionsLevel: 0));
+        var order = Option(PositionIntent.BuyToOpen) with { OptionContract = null };
+
+        var result = await rule.EvaluateAsync(order);
+
+        result.IsApproved.Should().BeFalse();
+        result.Code.Should().Be(AccountEntitlementRule.NotEntitledOptionsCode);
+    }
+
+    [Fact]
+    public async Task OptionAssetClassInMetadata_IsCheckedAsAnOption()
+    {
+        var rule = Rule(Entitlements(optionsLevel: null, live: true));
+        var order = Buy("SPXW-WEEKLY", 1m, limit: 1m) with
+        {
+            Metadata = new Dictionary<string, string> { ["asset_class"] = "us_option" }
+        };
+
+        var result = await rule.EvaluateAsync(order);
+
+        result.IsApproved.Should().BeFalse();
+        result.Code.Should().Be(AccountEntitlementRule.UnknownCode);
+    }
+
+    [Theory]
+    [InlineData("buy_to_open")]
+    [InlineData("BuyToOpen")]
+    public async Task BuyToOpenIntentInMetadata_NeedsLevelTwo(string metadataIntent)
+    {
+        var rule = Rule(Entitlements(optionsLevel: 1));
+        var order = Option(PositionIntent.BuyToOpen) with
+        {
+            PositionIntent = null,
+            Metadata = new Dictionary<string, string> { ["position_intent"] = metadataIntent }
+        };
+
+        var result = await rule.EvaluateAsync(order);
+
+        result.IsApproved.Should().BeFalse();
+        result.Code.Should().Be(AccountEntitlementRule.NotEntitledOptionsCode);
+        result.RejectReason.Should().Contain("level 2");
+    }
+
+    [Theory]
+    [InlineData(OrderSide.Buy, false)]
+    [InlineData(OrderSide.Sell, true)]
+    public async Task OptionWithoutStatedIntent_TreatsABuyAsOpeningALongOption(OrderSide side, bool approved)
+    {
+        var rule = Rule(Entitlements(optionsLevel: 1));
+        var order = Option(PositionIntent.BuyToOpen) with { PositionIntent = null, Side = side };
+
+        var result = await rule.EvaluateAsync(order);
+
+        result.IsApproved.Should().Be(approved);
+    }
+
+    [Fact]
     public async Task MultiLegOptionOrder_NeedsLevelThree()
     {
         var rule = Rule(Entitlements(optionsLevel: 2));

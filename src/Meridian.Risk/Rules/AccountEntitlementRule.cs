@@ -18,7 +18,7 @@ namespace Meridian.Risk.Rules;
 /// <para>
 /// Options approval levels follow Alpaca's scheme: level 1 covers covered calls and cash-secured puts,
 /// level 2 adds buying calls and puts, and level 3 adds multi-leg spreads. Any option order needs
-/// level 1 or higher, a buy-to-open needs level 2, and a multi-leg option order needs level 3.
+/// level 1 or higher, a buy-to-open (or a buy with no stated intent) needs level 2, and a multi-leg option order needs level 3.
 /// </para>
 /// </remarks>
 public sealed class AccountEntitlementRule(IPortfolioExposureProvider exposureProvider) : IRiskRule
@@ -77,13 +77,12 @@ public sealed class AccountEntitlementRule(IPortfolioExposureProvider exposurePr
     private IReadOnlyList<Requirement> Classify(OrderRequest request, PortfolioExposureSnapshot snapshot)
     {
         var requirements = new List<Requirement>();
-        var optionLegs = request.Legs?.Where(static leg => leg.OptionContract is not null).ToArray() ?? [];
-        var isOption = request.OptionContract is not null || optionLegs.Length > 0;
-        if (isOption)
+        if (IsOptionOrder(request))
         {
             var requiredLevel = (request.Legs?.Count ?? 0) > 1
                 ? 3
-                : request.PositionIntent == PositionIntent.BuyToOpen || optionLegs.Any(static leg => leg.PositionIntent == PositionIntent.BuyToOpen)
+                : OpensLongOption(request.Side, EffectivePositionIntent(request)) ||
+                  (request.Legs ?? []).Any(static leg => OpensLongOption(leg.Side, leg.PositionIntent))
                     ? 2
                     : 1;
             requirements.Add(new Requirement(RequirementKind.Options, requiredLevel));
@@ -116,6 +115,61 @@ public sealed class AccountEntitlementRule(IPortfolioExposureProvider exposurePr
         }
 
         return requirements;
+    }
+
+    /// <summary>
+    /// Classifies the instrument that will actually route: an explicit contract, an option leg, an
+    /// option asset class in metadata, or an OCC option symbol the broker adapter would infer.
+    /// </summary>
+    private static bool IsOptionOrder(OrderRequest request)
+        => request.OptionContract is not null ||
+           (request.Legs ?? []).Any(static leg => leg.OptionContract is not null || OrderNotionalResolver.IsOccOptionSymbol(leg.Symbol)) ||
+           (TryReadMetadata(request.Metadata, out var assetClass, "asset_class", "assetClass", "alpaca:asset_class") &&
+            assetClass.Contains("option", StringComparison.OrdinalIgnoreCase)) ||
+           OrderNotionalResolver.IsOccOptionSymbol(request.Symbol);
+
+    /// <summary>
+    /// The position intent the gateway will send: the typed property first, then the metadata
+    /// fallback. An unrecognized metadata value is treated as unspecified.
+    /// </summary>
+    private static PositionIntent? EffectivePositionIntent(OrderRequest request)
+    {
+        if (request.PositionIntent is { } intent)
+            return intent;
+        if (!TryReadMetadata(request.Metadata, out var raw, "position_intent", "positionIntent", "alpaca:position_intent"))
+            return null;
+        return raw.Trim().Replace("_", string.Empty, StringComparison.Ordinal).ToLowerInvariant() switch
+        {
+            "buytoopen" => PositionIntent.BuyToOpen,
+            "buytoclose" => PositionIntent.BuyToClose,
+            "selltoopen" => PositionIntent.SellToOpen,
+            "selltoclose" => PositionIntent.SellToClose,
+            _ => null
+        };
+    }
+
+    // A buy with no stated intent may open a long option, so it needs the level that allows one.
+    private static bool OpensLongOption(OrderSide side, PositionIntent? intent)
+        => intent == PositionIntent.BuyToOpen || (intent is null && side == OrderSide.Buy);
+
+    private static bool TryReadMetadata(IReadOnlyDictionary<string, string>? metadata, out string value, params string[] keys)
+    {
+        value = string.Empty;
+        if (metadata is null)
+            return false;
+        foreach (var key in keys)
+        {
+            foreach (var (candidateKey, candidateValue) in metadata)
+            {
+                if (string.Equals(candidateKey, key, StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(candidateValue))
+                {
+                    value = candidateValue;
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     private static Decision Evaluate(Requirement requirement, BrokerageAccountEntitlements entitlements)
