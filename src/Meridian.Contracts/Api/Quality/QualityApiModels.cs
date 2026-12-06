@@ -362,3 +362,54 @@ public sealed record QualityProviderDiscrepancyResponse(
 /// </summary>
 public sealed record QualityAnomalyAcknowledgementResponse(
     bool Acknowledged);
+
+/// <summary>
+/// Gap-analysis payload returned by <c>GET /api/analytics/gaps</c> (optional <c>symbol</c> query
+/// filter). Shared by the browser and desktop workstations so neither forks the gap read model.
+/// </summary>
+public sealed record AnalyticsGapsResponse(
+    DateTimeOffset AnalysisTime,
+    string? Symbol,
+    bool MonitoringAvailable,
+    int TotalGaps,
+    TimeSpan TotalGapDuration,
+    IReadOnlyList<AnalyticsGapRow> Gaps,
+    IReadOnlyList<AnalyticsGapSymbolSummary> SymbolSummaries,
+    string? Message = null);
+
+/// <summary>
+/// One detected gap. <see cref="IsBarBackfillRepairable"/> is true only for bar event types, the
+/// only gaps the daily-bar backfill behind <c>/api/analytics/gaps/repair</c> can refill; trade and
+/// quote gaps are never repairable there.
+/// </summary>
+public sealed record AnalyticsGapRow(
+    string Symbol,
+    string EventType,
+    DateTimeOffset GapStart,
+    DateTimeOffset GapEnd,
+    TimeSpan Duration,
+    long EstimatedMissedEvents,
+    byte Severity,
+    string? PossibleCause,
+    string? Provider,
+    bool IsBarBackfillRepairable);
+
+/// <summary>
+/// Per-symbol gap count and total missing duration within an <see cref="AnalyticsGapsResponse"/>.
+/// </summary>
+public sealed record AnalyticsGapSymbolSummary(
+    string Symbol,
+    int GapCount,
+    TimeSpan TotalGapDuration);
+
+/// <summary>
+/// Decides which gaps the analytics gap repair can refill. The repair backfills daily price bars
+/// only, so a gap is repairable only when its event type is a bar type.
+/// </summary>
+public static class AnalyticsGapRepairScope
+{
+    /// <summary>Returns true when <paramref name="eventType"/> names a bar event type.</summary>
+    public static bool IsBarEventType(string? eventType) =>
+        !string.IsNullOrWhiteSpace(eventType)
+        && eventType.Contains("bar", StringComparison.OrdinalIgnoreCase);
+}
