@@ -9,6 +9,39 @@ public sealed class FundAccountServiceTests
 {
     private static InMemoryFundAccountService CreateService() => new();
 
+    [Fact]
+    public async Task RemovedFeedObservation_RestartRetainsOriginalEvidenceWithoutReactivatingIt()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"meridian-feed-{Guid.NewGuid():N}.json");
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var ct = timeout.Token;
+        try
+        {
+            var service = new InMemoryFundAccountService(path);
+            var account = await service.CreateAccountAsync(MakeBankRequest(), ct);
+            var date = new DateOnly(2026, 11, 30);
+            var batchId = Guid.NewGuid();
+            var line = new BankStatementLineDto(Guid.NewGuid(), batchId, account.AccountId, date, date,
+                -13.45m, "GBP", "fee", "Bank fee", "bank-tx-1", null);
+            var added = new IngestBankStatementRequest(batchId, account.AccountId, date, "Bank", null,
+                [line], "operator", IsTransactionFeed: true, RemovedFeedLineIds: []);
+            await service.IngestBankStatementAsync(added, ct);
+            var removed = added with { BatchId = Guid.NewGuid(), Lines = [], RemovedFeedLineIds = [line.LineId] };
+            await service.IngestBankStatementAsync(removed, ct);
+
+            var restarted = new InMemoryFundAccountService(path);
+            await restarted.IngestBankStatementAsync(added, ct);
+            var retained = await restarted.IngestBankStatementAsync(removed, ct);
+            retained.FeedDelivery!.SupersededLines.Should().ContainSingle().Which
+                .Should().BeEquivalentTo(new { line.LineId, Amount = -13.45m, Currency = "GBP" });
+            (await restarted.GetBankStatementLinesAsync(account.AccountId, ct: ct)).Should().BeEmpty();
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
     [Theory]
     [InlineData("{truncated")]
     [InlineData("")]

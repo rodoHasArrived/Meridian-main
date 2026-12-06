@@ -153,7 +153,8 @@ public sealed record PlaidItemDto(
     DateTimeOffset? ConsentExpiresAt,
     string? LastWebhookType,
     string? LastWebhookCode,
-    string? LastError);
+    string? LastError,
+    bool TransactionsSyncIncomplete = false);
 
 public sealed record PlaidAccountDto(
     string PlaidAccountId,
@@ -190,13 +191,26 @@ public sealed record PlaidTransactionDto(
     bool Pending,
     string? TransactionType);
 
+public sealed record PlaidRemovedTransactionDto(string TransactionId, string PlaidAccountId);
+
 public sealed record PlaidTransactionsSyncResult(
     string? NextCursor,
     bool HasMore,
     IReadOnlyList<PlaidTransactionDto> Added,
     IReadOnlyList<PlaidTransactionDto> Modified,
     IReadOnlyList<string> RemovedTransactionIds,
-    string? RequestId);
+    string? RequestId)
+{
+    public IReadOnlyList<PlaidRemovedTransactionDto> Removed { get; init; } = [];
+}
+
+/// <summary>Complete provider update and its account bindings retained before fund-account ingestion.</summary>
+public sealed record PlaidTransactionSyncWindow(
+    string? StartCursor,
+    string NextCursor,
+    IReadOnlyList<PlaidTransactionsSyncResult> Pages,
+    IReadOnlyDictionary<string, Guid> AccountBindings,
+    DateTimeOffset ObservedAt);
 
 public sealed record PlaidInvestmentHoldingDto(
     string PlaidAccountId,
@@ -348,6 +362,22 @@ public interface IPlaidConnectionRepository
     Task<IReadOnlyList<PlaidAccountDto>> ListAccountsAsync(string? itemId = null, CancellationToken ct = default);
 
     Task UpsertItemAsync(PlaidItemDto item, IReadOnlyList<PlaidAccountDto> accounts, CancellationToken ct = default);
+
+    /// <summary>Serialize sync and relink operations for the same item across workers sharing this data root.</summary>
+    Task<IAsyncDisposable> AcquireItemSyncLeaseAsync(string itemId, CancellationToken ct = default);
+
+    Task<PlaidTransactionSyncWindow?> GetPendingTransactionsAsync(string itemId, CancellationToken ct = default);
+
+    Task StageTransactionsAsync(string itemId, string? expectedCursor, PlaidTransactionSyncWindow window, CancellationToken ct = default);
+
+    Task BeginTransactionSyncAsync(string itemId, string? expectedCursor, CancellationToken ct = default);
+
+    /// <summary>Publish the completed update only if the stored starting cursor still matches.</summary>
+    Task CommitTransactionSyncAsync(string itemId, string? expectedCursor, string? nextCursor, DateTimeOffset syncedAt, CancellationToken ct = default);
+
+    Task TouchLastSyncAsync(string itemId, DateTimeOffset syncedAt, CancellationToken ct = default);
+
+    Task UpdateAccountsAsync(string itemId, IReadOnlyList<PlaidAccountDto> accounts, CancellationToken ct = default);
 
     Task UpdateTransactionsCursorAsync(string itemId, string? cursor, DateTimeOffset syncedAt, CancellationToken ct = default);
 

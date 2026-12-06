@@ -99,6 +99,9 @@ public sealed class InMemoryFundAccountServiceContractTests : FundAccountService
     public Task IngestBankStatementAsync_TransactionFeedBatches_AreAdditiveAndSupersedeByLineIdentity() => IngestBankStatementAsync_TransactionFeedBatches_AreAdditiveAndSupersedeByLineIdentity_Core();
 
     [Fact]
+    public Task IngestBankStatementAsync_ReplayingRetractedFeedDelivery_PreservesLaterEvidence() => IngestBankStatementAsync_ReplayingRetractedFeedDelivery_PreservesLaterEvidence_Core();
+
+    [Fact]
     public Task IngestBankStatementAsync_TransactionFeedRedelivery_MovesItsHeaderDate() => IngestBankStatementAsync_TransactionFeedRedelivery_MovesItsHeaderDate_Core();
 
     [Fact]

@@ -627,4 +627,80 @@ public sealed class CollateralExposureServiceTests
 
     private static CollateralInputRow Row(int index)
         => new(DateTimeOffset.UnixEpoch.AddSeconds(index), $"CPTY-{index}", "repo", 1m, 1m, 1m, "cash", 1m, 0m);
+
+    [Fact]
+    public void BuildSnapshots_OneCounterpartyInTwoCurrencies_IsTwoExposuresWithTheirOwnCoverage()
+    {
+        // 1,000,000 EUR of collateral against a 900,000 EUR requirement is covered; 100,000 USD
+        // against 400,000 USD is not. Summed, 1,100,000 against 1,300,000 reads as 85% covered and
+        // describes neither position.
+        var service = new CollateralExposureService();
+        var asOf = DateTimeOffset.UtcNow;
+
+        var snapshots = service.BuildSnapshots([
+            new CollateralInputRow(asOf, "CPTY-A", "repo", 5_000_000m, 800_000m, 1_000_000m, "cash", 600_000m, 300_000m, Currency: "EUR"),
+            new CollateralInputRow(asOf, "CPTY-A", "swap", 2_000_000m, 350_000m, 100_000m, "cash", 250_000m, 150_000m, Currency: "usd")
+        ]);
+
+        snapshots.Should().HaveCount(2);
+        var eur = snapshots.Single(snapshot => snapshot.Currency == "EUR");
+        eur.RequiredCollateral.Should().Be(900_000m);
+        eur.InitialMargin.Should().Be(600_000m);
+        eur.VariationMargin.Should().Be(300_000m);
+        eur.NetExposure.Should().Be(800_000m);
+        eur.CollateralCoverageRatio.Should().BeApproximately(1.1111m, 0.0001m);
+        var usd = snapshots.Single(snapshot => snapshot.Currency == "USD");
+        usd.RequiredCollateral.Should().Be(400_000m);
+        usd.CollateralCoverageRatio.Should().Be(0.25m);
+
+        var breaches = service.EvaluateBreaches(snapshots);
+        var breach = breaches.Should().ContainSingle().Subject;
+        breach.Currency.Should().Be("USD");
+        breach.Severity.Should().Be(ThresholdSeverity.HardBreach);
+        breach.RequiredCollateral.Should().Be(400_000m);
+        breach.HaircutAdjustedCollateral.Should().Be(100_000m);
+    }
+
+    [Fact]
+    public void BuildSnapshots_RowsWithoutACurrency_StayInTheirOwnGroupAndOutOfKnownCurrencies()
+    {
+        var service = new CollateralExposureService();
+        var asOf = DateTimeOffset.UtcNow;
+
+        var snapshots = service.BuildSnapshots([
+            new CollateralInputRow(asOf, "CPTY-A", "repo", 1_000m, 100m, 80m, "cash", 50m, 30m),
+            new CollateralInputRow(asOf, "cpty-a", "swap", 1_000m, 40m, 20m, "cash", 10m, 10m),
+            new CollateralInputRow(asOf, "CPTY-A", "repo", 1_000m, 7m, 5m, "cash", 3m, 2m, Currency: "USD")
+        ]);
+
+        snapshots.Should().HaveCount(2);
+        var unspecified = snapshots.Single(snapshot => snapshot.Currency is null);
+        unspecified.NetExposure.Should().Be(140m, "rows that predate the currency field aggregate exactly as before");
+        unspecified.RequiredCollateral.Should().Be(100m);
+        unspecified.CollateralBalance.Should().Be(100m);
+        snapshots.Single(snapshot => snapshot.Currency == "USD").NetExposure.Should().Be(7m);
+    }
+
+    [Fact]
+    public void CollateralIngestionBuffer_RestatingOneCurrency_LeavesTheSameCounterpartysOtherCurrencyStanding()
+    {
+        var buffer = new CollateralIngestionBuffer();
+        var scope = CollateralTenantScope.Unscoped;
+        var first = DateTimeOffset.UtcNow.AddMinutes(-10);
+        buffer.IngestBatch(scope,
+        [
+            new CollateralInputRow(first, "CPTY-A", "repo", 1_000m, 100m, 80m, "cash", 50m, 30m, Currency: "EUR"),
+            new CollateralInputRow(first, "CPTY-A", "repo", 1_000m, 200m, 90m, "cash", 60m, 40m, Currency: "USD")
+        ]);
+
+        buffer.IngestBatch(scope,
+        [
+            new CollateralInputRow(first.AddMinutes(5), "CPTY-A", "repo", 1_000m, 250m, 95m, "cash", 60m, 40m, Currency: "usd")
+        ]);
+
+        var rows = buffer.SnapshotCurrent(scope);
+        rows.Should().HaveCount(2);
+        rows.Single(row => row.Currency == "EUR").MarkToMarket.Should().Be(100m, "a USD restatement is not a EUR restatement");
+        rows.Single(row => row.Currency == "usd").MarkToMarket.Should().Be(250m, "the newer USD observation replaces the older one");
+    }
 }

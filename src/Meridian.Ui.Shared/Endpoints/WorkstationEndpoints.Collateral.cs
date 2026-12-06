@@ -185,6 +185,14 @@ public static partial class WorkstationEndpoints
                 return false;
             }
 
+            // Currency is optional, but a stated one becomes part of the exposure's identity and
+            // its reported unit, so it has to be a currency code and not free text.
+            if (row.Currency is not null && !IsCollateralCurrencyCode(row.Currency))
+            {
+                rejection = $"Row {index} carries a currency that is not a three-letter code.";
+                return false;
+            }
+
             if (row.AsOf > horizon)
             {
                 rejection = $"Row {index} is dated beyond the permitted {MaxCollateralClockSkew.TotalMinutes:F0}-minute clock skew.";
@@ -214,6 +222,20 @@ public static partial class WorkstationEndpoints
     /// buffer's row cap bounds retained bytes as well as retained rows.
     /// </summary>
     private const int MaxCollateralIdentityLength = 256;
+
+    private static bool IsCollateralCurrencyCode(string value)
+    {
+        // The raw value is bounded before it is trimmed: the buffer retains the row as delivered,
+        // so padding around a valid code would otherwise be held and re-scanned on every read.
+        if (value.Length > MaxCollateralCurrencyLength)
+            return false;
+
+        var trimmed = value.Trim();
+        return trimmed.Length == 3 && trimmed.All(static character => char.IsAsciiLetter(character));
+    }
+
+    /// <summary>A three-letter code with room for incidental padding, and no more.</summary>
+    private const int MaxCollateralCurrencyLength = 8;
 
     private static bool ExceedsIdentityLength(string? value) => value is not null && value.Length > MaxCollateralIdentityLength;
 

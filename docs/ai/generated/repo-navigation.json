@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-11-30T22:04:27Z",
-  "generatorVersion": "1.1",
+  "generatedAt": "2026-12-05T10:59:34Z",
+  "generatorVersion": "1.2",
   "repositoryRoot": "Meridian-main",
   "subsystems": [
     {
@@ -443,6 +443,129 @@
       ],
       "recommendedStart": "Meridian.Mcp",
       "docCoverageHint": "high"
+    },
+    {
+      "id": "accounting-operations",
+      "title": "Accounting preparation, reconciliation, and close",
+      "summary": "Trace governed accounting preparation and reconciliation into the ledger without treating projections as posted journals.",
+      "projects": [
+        "Meridian.FinancialOperations",
+        "Meridian.Storage.Accounting"
+      ],
+      "projectPaths": [
+        "src/Meridian.FinancialOperations",
+        "src/Meridian.Storage.Accounting"
+      ],
+      "commonTasks": [
+        "Accounting preparation, reconciliation, and close"
+      ],
+      "keywords": [
+        "accounting preparation",
+        "book context",
+        "close",
+        "financial operations",
+        "reconciliation"
+      ],
+      "keyContracts": [
+        "src/Meridian.FinancialOperations",
+        "src/Meridian.Storage.Accounting"
+      ],
+      "entrypoints": [
+        "src/Meridian.FinancialOperations/README.md",
+        "src/Meridian.Storage.Accounting/README.md"
+      ],
+      "relatedDocs": [
+        "docs/ai/README.md",
+        "docs/ai/ai-known-errors.md",
+        "docs/ai/navigation/README.md",
+        "src/Meridian.FinancialOperations/README.md",
+        "src/Meridian.Storage.Accounting/README.md"
+      ],
+      "recommendedStart": "Meridian.FinancialOperations",
+      "docCoverageHint": "medium"
+    },
+    {
+      "id": "instrument-economics",
+      "title": "Instrument economics, reference data, and cash-flow projections",
+      "summary": "Find security-keyed economic projections and classification owners; projected cash flows do not authorize ledger posting or execution.",
+      "projects": [
+        "Meridian.Instruments",
+        "Meridian.ReferenceData"
+      ],
+      "projectPaths": [
+        "src/Meridian.Instruments",
+        "src/Meridian.ReferenceData"
+      ],
+      "commonTasks": [
+        "Instrument economics, reference data, and cash-flow projections"
+      ],
+      "keywords": [
+        "asset operations",
+        "cash flow",
+        "cash-flow",
+        "instrument",
+        "instrument economics",
+        "reference data",
+        "security"
+      ],
+      "keyContracts": [
+        "src/Meridian.Instruments",
+        "src/Meridian.ReferenceData"
+      ],
+      "entrypoints": [
+        "src/Meridian.Instruments/README.md",
+        "src/Meridian.ReferenceData/README.md"
+      ],
+      "relatedDocs": [
+        "docs/ai/README.md",
+        "docs/ai/ai-known-errors.md",
+        "docs/ai/navigation/README.md",
+        "src/Meridian.Instruments/README.md",
+        "src/Meridian.ReferenceData/README.md"
+      ],
+      "recommendedStart": "Meridian.Instruments",
+      "docCoverageHint": "medium"
+    },
+    {
+      "id": "governed-reporting",
+      "title": "Governed reporting, retained populations, and shared read models",
+      "summary": "Trace report generation, retained ledger evidence, and shared reporting reads while preserving release and restatement authority.",
+      "projects": [
+        "Meridian.Reporting",
+        "Meridian.Reporting.ReadModels"
+      ],
+      "projectPaths": [
+        "src/Meridian.Reporting",
+        "src/Meridian.Reporting.ReadModels"
+      ],
+      "commonTasks": [
+        "Governed reporting, retained populations, and shared read models"
+      ],
+      "keywords": [
+        "report generation",
+        "report pack",
+        "report writer",
+        "reporting",
+        "restatement",
+        "retained population"
+      ],
+      "keyContracts": [
+        "src/Meridian.Reporting",
+        "src/Meridian.Reporting.ReadModels"
+      ],
+      "entrypoints": [
+        "src/Meridian.Reporting.ReadModels/README.md",
+        "src/Meridian.Reporting/README.md"
+      ],
+      "relatedDocs": [
+        "docs/ai/README.md",
+        "docs/ai/ai-known-errors.md",
+        "docs/ai/navigation/README.md",
+        "src/Meridian.Reporting.ReadModels/README.md",
+        "src/Meridian.Reporting/README.md"
+      ],
+      "recommendedStart": "Meridian.Reporting",
+      "docCoverageHint": "medium"
     }
   ],
   "projects": [
@@ -1378,6 +1501,208 @@
       ]
     },
     {
+      "name": "Meridian.FinancialOperations",
+      "path": "src/Meridian.FinancialOperations",
+      "kind": "source-module",
+      "subsystem": "accounting-operations",
+      "summary": "Physical bounded-context module project for reconciliation, portfolio-vs-ledger reconciliation engine behavior, accounting records, concurrent legacy external-GL review state and mapping-content pinning, accounting-close projections, accounting-basis policy, ledger text-journal reporting, payment approvals, bank-transaction records, close workflows, casework, and operational-record ownership conformance.",
+      "commonTasks": [
+        "Accounting preparation, reconciliation, and close"
+      ],
+      "keywords": [
+        "financial operations",
+        "accounting preparation",
+        "reconciliation",
+        "close",
+        "book context"
+      ],
+      "entrypoints": [
+        "src/Meridian.FinancialOperations/README.md"
+      ],
+      "keyContracts": [
+        "src/Meridian.FinancialOperations"
+      ],
+      "projectReferences": [
+        "Meridian.Contracts",
+        "Meridian.DataIntegration",
+        "Meridian.Domain",
+        "Meridian.Entities",
+        "Meridian.Execution.Sdk",
+        "Meridian.FSharp",
+        "Meridian.Identity",
+        "Meridian.Instruments",
+        "Meridian.Ledger",
+        "Meridian.ProviderSdk",
+        "Meridian.Storage",
+        "Meridian.Storage.Accounting"
+      ],
+      "relatedDocs": [
+        "src/Meridian.FinancialOperations/README.md"
+      ]
+    },
+    {
+      "name": "Meridian.Storage.Accounting",
+      "path": "src/Meridian.Storage.Accounting",
+      "kind": "source-module",
+      "subsystem": "accounting-operations",
+      "summary": "Accounting export projections including period income and as-of balance sheets, portable ledger-payload validation and PostgreSQL business persistence adapters with immutable close-balance checkpoints, scoped as-of reads and external-GL evidence truncate guards, composing Storage primitives with Ledger and Reporting contracts while retaining existing source namespaces, transaction authority and migration output paths through explicit linked compilation. Default complete-journal exports follow retained period membership; explicit effective-date windows narrow that population.",
+      "commonTasks": [
+        "Accounting preparation, reconciliation, and close"
+      ],
+      "keywords": [
+        "financial operations",
+        "accounting preparation",
+        "reconciliation",
+        "close",
+        "book context"
+      ],
+      "entrypoints": [
+        "src/Meridian.Storage.Accounting/README.md"
+      ],
+      "keyContracts": [
+        "src/Meridian.Storage.Accounting"
+      ],
+      "projectReferences": [
+        "Meridian.Ledger",
+        "Meridian.Reporting",
+        "Meridian.Storage"
+      ],
+      "relatedDocs": [
+        "src/Meridian.Storage.Accounting/README.md"
+      ]
+    },
+    {
+      "name": "Meridian.Instruments",
+      "path": "src/Meridian.Instruments",
+      "kind": "source-module",
+      "subsystem": "instrument-economics",
+      "summary": "Physical bounded-context module project for instrument terms, contracts, obligations, classifications, option-chain query/failover, asset operations projections, money-market liquidity and sweep projections, and ledger-projection ownership conformance.",
+      "commonTasks": [
+        "Instrument economics, reference data, and cash-flow projections"
+      ],
+      "keywords": [
+        "instrument economics",
+        "cash flow",
+        "cash-flow",
+        "asset operations",
+        "reference data",
+        "security",
+        "instrument"
+      ],
+      "entrypoints": [
+        "src/Meridian.Instruments/README.md"
+      ],
+      "keyContracts": [
+        "src/Meridian.Instruments"
+      ],
+      "projectReferences": [
+        "Meridian.Contracts",
+        "Meridian.Core",
+        "Meridian.Domain",
+        "Meridian.ProviderSdk",
+        "Meridian.Storage",
+        "Meridian.Storage.Accounting"
+      ],
+      "relatedDocs": [
+        "src/Meridian.Instruments/README.md"
+      ]
+    },
+    {
+      "name": "Meridian.ReferenceData",
+      "path": "src/Meridian.ReferenceData",
+      "kind": "source-module",
+      "subsystem": "instrument-economics",
+      "summary": "Physical bounded-context module project for Security Master identifiers, classifications, taxonomies, profile catalogs, and data-governance ownership conformance.",
+      "commonTasks": [
+        "Instrument economics, reference data, and cash-flow projections"
+      ],
+      "keywords": [
+        "instrument economics",
+        "cash flow",
+        "cash-flow",
+        "asset operations",
+        "reference data",
+        "security",
+        "instrument"
+      ],
+      "entrypoints": [
+        "src/Meridian.ReferenceData/README.md"
+      ],
+      "keyContracts": [
+        "src/Meridian.ReferenceData"
+      ],
+      "projectReferences": [
+        "Meridian.Contracts"
+      ],
+      "relatedDocs": [
+        "src/Meridian.ReferenceData/README.md"
+      ]
+    },
+    {
+      "name": "Meridian.Reporting",
+      "path": "src/Meridian.Reporting",
+      "kind": "source-module",
+      "subsystem": "governed-reporting",
+      "summary": "Physical bounded-context module project for exact point-in-time reporting contracts, certified snapshot and artifact declarations, governed Draft-to-Released lifecycle, maker-checker approval, new-revision restatement, immutable release authorization, scoped grants and durable delivery state, template catalogs, template-governance lifecycle and scoped-access evaluation, Security Master-enriched report generation, NAV attribution, orchestration, no-code report-writer grid rendering, saved filters, formulas, lineage, and reporting ownership conformance.",
+      "commonTasks": [
+        "Governed reporting, retained populations, and shared read models"
+      ],
+      "keywords": [
+        "reporting",
+        "report writer",
+        "report pack",
+        "retained population",
+        "restatement",
+        "report generation"
+      ],
+      "entrypoints": [
+        "src/Meridian.Reporting/README.md"
+      ],
+      "keyContracts": [
+        "src/Meridian.Reporting"
+      ],
+      "projectReferences": [
+        "Meridian.Contracts",
+        "Meridian.Ledger"
+      ],
+      "relatedDocs": [
+        "src/Meridian.Reporting/README.md"
+      ]
+    },
+    {
+      "name": "Meridian.Reporting.ReadModels",
+      "path": "src/Meridian.Reporting.ReadModels",
+      "kind": "source-module",
+      "subsystem": "governed-reporting",
+      "summary": "Independent shared readers for retained reporting comparisons, report access, journal-backed disposal tax, partners capital, exact ledger-population replay and amount bindings; excludes endpoint and workstation orchestration dependencies.",
+      "commonTasks": [
+        "Governed reporting, retained populations, and shared read models"
+      ],
+      "keywords": [
+        "reporting",
+        "report writer",
+        "report pack",
+        "retained population",
+        "restatement",
+        "report generation"
+      ],
+      "entrypoints": [
+        "src/Meridian.Reporting.ReadModels/README.md"
+      ],
+      "keyContracts": [
+        "src/Meridian.Reporting.ReadModels"
+      ],
+      "projectReferences": [
+        "Meridian.Contracts",
+        "Meridian.Ledger",
+        "Meridian.Reporting",
+        "Meridian.Storage.Accounting"
+      ],
+      "relatedDocs": [
+        "src/Meridian.Reporting.ReadModels/README.md"
+      ]
+    },
+    {
       "name": "Meridian.Ui.Dashboard",
       "path": "src/Meridian.Ui/dashboard",
       "kind": "browser-ui",
@@ -1637,8 +1962,8 @@
       "name": "Meridian.FinancialOperations",
       "path": "src/Meridian.FinancialOperations",
       "area": "source",
-      "catalogued": false,
-      "subsystem": null,
+      "catalogued": true,
+      "subsystem": "accounting-operations",
       "projectReferences": [
         "Meridian.Contracts",
         "Meridian.DataIntegration",
@@ -1693,8 +2018,8 @@
       "name": "Meridian.Instruments",
       "path": "src/Meridian.Instruments",
       "area": "source",
-      "catalogued": false,
-      "subsystem": null,
+      "catalogued": true,
+      "subsystem": "instrument-economics",
       "projectReferences": [
         "Meridian.Contracts",
         "Meridian.Core",
@@ -1816,8 +2141,8 @@
       "name": "Meridian.ReferenceData",
       "path": "src/Meridian.ReferenceData",
       "area": "source",
-      "catalogued": false,
-      "subsystem": null,
+      "catalogued": true,
+      "subsystem": "instrument-economics",
       "projectReferences": [
         "Meridian.Contracts"
       ]
@@ -1826,8 +2151,8 @@
       "name": "Meridian.Reporting",
       "path": "src/Meridian.Reporting",
       "area": "source",
-      "catalogued": false,
-      "subsystem": null,
+      "catalogued": true,
+      "subsystem": "governed-reporting",
       "projectReferences": [
         "Meridian.Contracts",
         "Meridian.Ledger"
@@ -1837,8 +2162,8 @@
       "name": "Meridian.Reporting.ReadModels",
       "path": "src/Meridian.Reporting.ReadModels",
       "area": "source",
-      "catalogued": false,
-      "subsystem": null,
+      "catalogued": true,
+      "subsystem": "governed-reporting",
       "projectReferences": [
         "Meridian.Contracts",
         "Meridian.Ledger",
@@ -1883,8 +2208,8 @@
       "name": "Meridian.Storage.Accounting",
       "path": "src/Meridian.Storage.Accounting",
       "area": "source",
-      "catalogued": false,
-      "subsystem": null,
+      "catalogued": true,
+      "subsystem": "accounting-operations",
       "projectReferences": [
         "Meridian.Ledger",
         "Meridian.Reporting",
@@ -2258,6 +2583,18 @@
       "covers": [
         "Meridian.QuantScript",
         "Meridian.QuantScript.Worker"
+      ]
+    },
+    {
+      "name": "Meridian.Rehearsal.Tests",
+      "path": "tests/Meridian.Rehearsal.Tests",
+      "area": "test",
+      "projectReferences": [
+        "Meridian",
+        "Meridian.TestSupport"
+      ],
+      "covers": [
+        "Meridian"
       ]
     },
     {
@@ -2986,6 +3323,105 @@
       ],
       "recommendedSkill": "meridian-accounting",
       "recommendedAgent": "repo-navigation-agent"
+    },
+    {
+      "id": "accounting-operations",
+      "title": "Accounting preparation, reconciliation, and close",
+      "description": "Trace governed accounting preparation and reconciliation into the ledger without treating projections as posted journals.",
+      "keywords": [
+        "financial operations",
+        "accounting preparation",
+        "reconciliation",
+        "close",
+        "book context"
+      ],
+      "subsystems": [
+        "accounting-operations",
+        "domain-ledger-fsharp"
+      ],
+      "subsystemTitles": [
+        "Accounting preparation, reconciliation, and close",
+        "Domain, Ledger, and F#"
+      ],
+      "startProjects": [
+        "Meridian.FinancialOperations",
+        "Meridian.Storage.Accounting",
+        "Meridian.Ledger"
+      ],
+      "startSymbols": [],
+      "authoritativeDocs": [
+        "src/Meridian.FinancialOperations/README.md",
+        "src/Meridian.Storage.Accounting/README.md",
+        "docs/ai/context/accounting-context.md",
+        "docs/domain/account-and-book-scopes.md"
+      ],
+      "recommendedSkill": "meridian-code-review",
+      "recommendedAgent": "code-review-agent"
+    },
+    {
+      "id": "instrument-economics",
+      "title": "Instrument economics, reference data, and cash-flow projections",
+      "description": "Find security-keyed economic projections and classification owners; projected cash flows do not authorize ledger posting or execution.",
+      "keywords": [
+        "instrument economics",
+        "cash flow",
+        "cash-flow",
+        "asset operations",
+        "reference data",
+        "security",
+        "instrument"
+      ],
+      "subsystems": [
+        "instrument-economics"
+      ],
+      "subsystemTitles": [
+        "Instrument economics, reference data, and cash-flow projections"
+      ],
+      "startProjects": [
+        "Meridian.Instruments",
+        "Meridian.ReferenceData"
+      ],
+      "startSymbols": [],
+      "authoritativeDocs": [
+        "src/Meridian.Instruments/README.md",
+        "src/Meridian.ReferenceData/README.md",
+        "docs/domain/security.md",
+        "docs/domain/contractual-cash-flow-projection.md"
+      ],
+      "recommendedSkill": "meridian-code-review",
+      "recommendedAgent": "code-review-agent"
+    },
+    {
+      "id": "governed-reporting",
+      "title": "Governed reporting, retained populations, and shared read models",
+      "description": "Trace report generation, retained ledger evidence, and shared reporting reads while preserving release and restatement authority.",
+      "keywords": [
+        "reporting",
+        "report writer",
+        "report pack",
+        "retained population",
+        "restatement",
+        "report generation"
+      ],
+      "subsystems": [
+        "governed-reporting"
+      ],
+      "subsystemTitles": [
+        "Governed reporting, retained populations, and shared read models"
+      ],
+      "startProjects": [
+        "Meridian.Reporting",
+        "Meridian.Reporting.ReadModels"
+      ],
+      "startSymbols": [],
+      "authoritativeDocs": [
+        "src/Meridian.Reporting/README.md",
+        "src/Meridian.Reporting.ReadModels/README.md",
+        "docs/architecture/module-map.md",
+        "docs/domain/operational-evidence-graph.md"
+      ],
+      "recommendedSkill": "meridian-code-review",
+      "recommendedAgent": "code-review-agent"
     }
   ],
   "dependencies": [
@@ -2993,6 +3429,11 @@
       "from": "Meridian",
       "to": "Meridian.Application",
       "reason": "Meridian references Meridian.Application directly via project reference."
+    },
+    {
+      "from": "Meridian",
+      "to": "Meridian.Audit",
+      "reason": "Meridian references Meridian.Audit directly via project reference."
     },
     {
       "from": "Meridian",
@@ -3016,6 +3457,11 @@
     },
     {
       "from": "Meridian",
+      "to": "Meridian.Identity",
+      "reason": "Meridian references Meridian.Identity directly via project reference."
+    },
+    {
+      "from": "Meridian",
       "to": "Meridian.Infrastructure",
       "reason": "Meridian references Meridian.Infrastructure directly via project reference."
     },
@@ -3031,8 +3477,18 @@
     },
     {
       "from": "Meridian",
+      "to": "Meridian.QuantScript.Worker",
+      "reason": "Meridian references Meridian.QuantScript.Worker directly via project reference."
+    },
+    {
+      "from": "Meridian",
       "to": "Meridian.Storage",
       "reason": "Meridian references Meridian.Storage directly via project reference."
+    },
+    {
+      "from": "Meridian",
+      "to": "Meridian.Storage.Accounting",
+      "reason": "Meridian references Meridian.Storage.Accounting directly via project reference."
     },
     {
       "from": "Meridian",
@@ -3056,8 +3512,18 @@
     },
     {
       "from": "Meridian.Application",
+      "to": "Meridian.DataIntegration",
+      "reason": "Meridian.Application references Meridian.DataIntegration directly via project reference."
+    },
+    {
+      "from": "Meridian.Application",
       "to": "Meridian.Domain",
       "reason": "Meridian.Application references Meridian.Domain directly via project reference."
+    },
+    {
+      "from": "Meridian.Application",
+      "to": "Meridian.Entities",
+      "reason": "Meridian.Application references Meridian.Entities directly via project reference."
     },
     {
       "from": "Meridian.Application",
@@ -3076,8 +3542,23 @@
     },
     {
       "from": "Meridian.Application",
+      "to": "Meridian.FinancialOperations",
+      "reason": "Meridian.Application references Meridian.FinancialOperations directly via project reference."
+    },
+    {
+      "from": "Meridian.Application",
+      "to": "Meridian.Identity",
+      "reason": "Meridian.Application references Meridian.Identity directly via project reference."
+    },
+    {
+      "from": "Meridian.Application",
       "to": "Meridian.Infrastructure",
       "reason": "Meridian.Application references Meridian.Infrastructure directly via project reference."
+    },
+    {
+      "from": "Meridian.Application",
+      "to": "Meridian.Instruments",
+      "reason": "Meridian.Application references Meridian.Instruments directly via project reference."
     },
     {
       "from": "Meridian.Application",
@@ -3086,13 +3567,48 @@
     },
     {
       "from": "Meridian.Application",
+      "to": "Meridian.Platform",
+      "reason": "Meridian.Application references Meridian.Platform directly via project reference."
+    },
+    {
+      "from": "Meridian.Application",
+      "to": "Meridian.PortfolioRecords",
+      "reason": "Meridian.Application references Meridian.PortfolioRecords directly via project reference."
+    },
+    {
+      "from": "Meridian.Application",
       "to": "Meridian.ProviderSdk",
       "reason": "Meridian.Application references Meridian.ProviderSdk directly via project reference."
     },
     {
       "from": "Meridian.Application",
+      "to": "Meridian.ReferenceData",
+      "reason": "Meridian.Application references Meridian.ReferenceData directly via project reference."
+    },
+    {
+      "from": "Meridian.Application",
       "to": "Meridian.Storage",
       "reason": "Meridian.Application references Meridian.Storage directly via project reference."
+    },
+    {
+      "from": "Meridian.Application",
+      "to": "Meridian.Storage.Accounting",
+      "reason": "Meridian.Application references Meridian.Storage.Accounting directly via project reference."
+    },
+    {
+      "from": "Meridian.Application",
+      "to": "Meridian.Workflow",
+      "reason": "Meridian.Application references Meridian.Workflow directly via project reference."
+    },
+    {
+      "from": "Meridian.Audit",
+      "to": "Meridian.Identity",
+      "reason": "Meridian.Audit references Meridian.Identity directly via project reference."
+    },
+    {
+      "from": "Meridian.Audit",
+      "to": "Meridian.Storage",
+      "reason": "Meridian.Audit references Meridian.Storage directly via project reference."
     },
     {
       "from": "Meridian.Backtesting",
@@ -3103,6 +3619,16 @@
       "from": "Meridian.Backtesting",
       "to": "Meridian.Contracts",
       "reason": "Meridian.Backtesting references Meridian.Contracts directly via project reference."
+    },
+    {
+      "from": "Meridian.Backtesting",
+      "to": "Meridian.Instruments",
+      "reason": "Meridian.Backtesting references Meridian.Instruments directly via project reference."
+    },
+    {
+      "from": "Meridian.Backtesting",
+      "to": "Meridian.Platform",
+      "reason": "Meridian.Backtesting references Meridian.Platform directly via project reference."
     },
     {
       "from": "Meridian.Backtesting",
@@ -3140,6 +3666,56 @@
       "reason": "Meridian.Core references Meridian.ProviderSdk directly via project reference."
     },
     {
+      "from": "Meridian.DataIntegration",
+      "to": "Meridian.Contracts",
+      "reason": "Meridian.DataIntegration references Meridian.Contracts directly via project reference."
+    },
+    {
+      "from": "Meridian.DataIntegration",
+      "to": "Meridian.Core",
+      "reason": "Meridian.DataIntegration references Meridian.Core directly via project reference."
+    },
+    {
+      "from": "Meridian.DataIntegration",
+      "to": "Meridian.Domain",
+      "reason": "Meridian.DataIntegration references Meridian.Domain directly via project reference."
+    },
+    {
+      "from": "Meridian.DataIntegration",
+      "to": "Meridian.FSharp",
+      "reason": "Meridian.DataIntegration references Meridian.FSharp directly via project reference."
+    },
+    {
+      "from": "Meridian.DataIntegration",
+      "to": "Meridian.ProviderSdk",
+      "reason": "Meridian.DataIntegration references Meridian.ProviderSdk directly via project reference."
+    },
+    {
+      "from": "Meridian.DataIntegration",
+      "to": "Meridian.Storage",
+      "reason": "Meridian.DataIntegration references Meridian.Storage directly via project reference."
+    },
+    {
+      "from": "Meridian.Documents",
+      "to": "Meridian.Contracts",
+      "reason": "Meridian.Documents references Meridian.Contracts directly via project reference."
+    },
+    {
+      "from": "Meridian.Documents",
+      "to": "Meridian.Core",
+      "reason": "Meridian.Documents references Meridian.Core directly via project reference."
+    },
+    {
+      "from": "Meridian.Documents",
+      "to": "Meridian.Ledger",
+      "reason": "Meridian.Documents references Meridian.Ledger directly via project reference."
+    },
+    {
+      "from": "Meridian.Documents",
+      "to": "Meridian.Storage",
+      "reason": "Meridian.Documents references Meridian.Storage directly via project reference."
+    },
+    {
       "from": "Meridian.Domain",
       "to": "Meridian.Contracts",
       "reason": "Meridian.Domain references Meridian.Contracts directly via project reference."
@@ -3148,6 +3724,11 @@
       "from": "Meridian.Domain",
       "to": "Meridian.ProviderSdk",
       "reason": "Meridian.Domain references Meridian.ProviderSdk directly via project reference."
+    },
+    {
+      "from": "Meridian.Entities",
+      "to": "Meridian.Contracts",
+      "reason": "Meridian.Entities references Meridian.Contracts directly via project reference."
     },
     {
       "from": "Meridian.Execution",
@@ -3175,9 +3756,114 @@
       "reason": "Meridian.Execution references Meridian.Storage directly via project reference."
     },
     {
+      "from": "Meridian.Execution",
+      "to": "Meridian.Storage.Accounting",
+      "reason": "Meridian.Execution references Meridian.Storage.Accounting directly via project reference."
+    },
+    {
       "from": "Meridian.Execution.Sdk",
       "to": "Meridian.Contracts",
       "reason": "Meridian.Execution.Sdk references Meridian.Contracts directly via project reference."
+    },
+    {
+      "from": "Meridian.FSharp",
+      "to": "Meridian.Backtesting.Sdk",
+      "reason": "Meridian.FSharp references Meridian.Backtesting.Sdk directly via project reference."
+    },
+    {
+      "from": "Meridian.FSharp",
+      "to": "Meridian.Contracts",
+      "reason": "Meridian.FSharp references Meridian.Contracts directly via project reference."
+    },
+    {
+      "from": "Meridian.FSharp",
+      "to": "Meridian.Execution.Sdk",
+      "reason": "Meridian.FSharp references Meridian.Execution.Sdk directly via project reference."
+    },
+    {
+      "from": "Meridian.FSharp",
+      "to": "Meridian.Identity",
+      "reason": "Meridian.FSharp references Meridian.Identity directly via project reference."
+    },
+    {
+      "from": "Meridian.FSharp.DirectLending.Aggregates",
+      "to": "Meridian.Contracts",
+      "reason": "Meridian.FSharp.DirectLending.Aggregates references Meridian.Contracts directly via project reference."
+    },
+    {
+      "from": "Meridian.FSharp.DirectLending.Aggregates",
+      "to": "Meridian.FSharp",
+      "reason": "Meridian.FSharp.DirectLending.Aggregates references Meridian.FSharp directly via project reference."
+    },
+    {
+      "from": "Meridian.FinancialOperations",
+      "to": "Meridian.Contracts",
+      "reason": "Meridian.FinancialOperations references Meridian.Contracts directly via project reference."
+    },
+    {
+      "from": "Meridian.FinancialOperations",
+      "to": "Meridian.DataIntegration",
+      "reason": "Meridian.FinancialOperations references Meridian.DataIntegration directly via project reference."
+    },
+    {
+      "from": "Meridian.FinancialOperations",
+      "to": "Meridian.Domain",
+      "reason": "Meridian.FinancialOperations references Meridian.Domain directly via project reference."
+    },
+    {
+      "from": "Meridian.FinancialOperations",
+      "to": "Meridian.Entities",
+      "reason": "Meridian.FinancialOperations references Meridian.Entities directly via project reference."
+    },
+    {
+      "from": "Meridian.FinancialOperations",
+      "to": "Meridian.Execution.Sdk",
+      "reason": "Meridian.FinancialOperations references Meridian.Execution.Sdk directly via project reference."
+    },
+    {
+      "from": "Meridian.FinancialOperations",
+      "to": "Meridian.FSharp",
+      "reason": "Meridian.FinancialOperations references Meridian.FSharp directly via project reference."
+    },
+    {
+      "from": "Meridian.FinancialOperations",
+      "to": "Meridian.Identity",
+      "reason": "Meridian.FinancialOperations references Meridian.Identity directly via project reference."
+    },
+    {
+      "from": "Meridian.FinancialOperations",
+      "to": "Meridian.Instruments",
+      "reason": "Meridian.FinancialOperations references Meridian.Instruments directly via project reference."
+    },
+    {
+      "from": "Meridian.FinancialOperations",
+      "to": "Meridian.Ledger",
+      "reason": "Meridian.FinancialOperations references Meridian.Ledger directly via project reference."
+    },
+    {
+      "from": "Meridian.FinancialOperations",
+      "to": "Meridian.ProviderSdk",
+      "reason": "Meridian.FinancialOperations references Meridian.ProviderSdk directly via project reference."
+    },
+    {
+      "from": "Meridian.FinancialOperations",
+      "to": "Meridian.Storage",
+      "reason": "Meridian.FinancialOperations references Meridian.Storage directly via project reference."
+    },
+    {
+      "from": "Meridian.FinancialOperations",
+      "to": "Meridian.Storage.Accounting",
+      "reason": "Meridian.FinancialOperations references Meridian.Storage.Accounting directly via project reference."
+    },
+    {
+      "from": "Meridian.Identity",
+      "to": "Meridian.Contracts",
+      "reason": "Meridian.Identity references Meridian.Contracts directly via project reference."
+    },
+    {
+      "from": "Meridian.Identity",
+      "to": "Meridian.Storage",
+      "reason": "Meridian.Identity references Meridian.Storage directly via project reference."
     },
     {
       "from": "Meridian.Infrastructure",
@@ -3201,8 +3887,43 @@
     },
     {
       "from": "Meridian.Infrastructure",
+      "to": "Meridian.IbApi.SmokeStub",
+      "reason": "Meridian.Infrastructure references Meridian.IbApi.SmokeStub directly via project reference."
+    },
+    {
+      "from": "Meridian.Infrastructure",
       "to": "Meridian.ProviderSdk",
       "reason": "Meridian.Infrastructure references Meridian.ProviderSdk directly via project reference."
+    },
+    {
+      "from": "Meridian.Instruments",
+      "to": "Meridian.Contracts",
+      "reason": "Meridian.Instruments references Meridian.Contracts directly via project reference."
+    },
+    {
+      "from": "Meridian.Instruments",
+      "to": "Meridian.Core",
+      "reason": "Meridian.Instruments references Meridian.Core directly via project reference."
+    },
+    {
+      "from": "Meridian.Instruments",
+      "to": "Meridian.Domain",
+      "reason": "Meridian.Instruments references Meridian.Domain directly via project reference."
+    },
+    {
+      "from": "Meridian.Instruments",
+      "to": "Meridian.ProviderSdk",
+      "reason": "Meridian.Instruments references Meridian.ProviderSdk directly via project reference."
+    },
+    {
+      "from": "Meridian.Instruments",
+      "to": "Meridian.Storage",
+      "reason": "Meridian.Instruments references Meridian.Storage directly via project reference."
+    },
+    {
+      "from": "Meridian.Instruments",
+      "to": "Meridian.Storage.Accounting",
+      "reason": "Meridian.Instruments references Meridian.Storage.Accounting directly via project reference."
     },
     {
       "from": "Meridian.Launcher",
@@ -3228,6 +3949,31 @@
       "from": "Meridian.Mcp",
       "to": "Meridian.Core",
       "reason": "Meridian.Mcp references Meridian.Core directly via project reference."
+    },
+    {
+      "from": "Meridian.Platform",
+      "to": "Meridian.Contracts",
+      "reason": "Meridian.Platform references Meridian.Contracts directly via project reference."
+    },
+    {
+      "from": "Meridian.Platform",
+      "to": "Meridian.Core",
+      "reason": "Meridian.Platform references Meridian.Core directly via project reference."
+    },
+    {
+      "from": "Meridian.PortfolioRecords",
+      "to": "Meridian.Contracts",
+      "reason": "Meridian.PortfolioRecords references Meridian.Contracts directly via project reference."
+    },
+    {
+      "from": "Meridian.PortfolioRecords",
+      "to": "Meridian.Storage",
+      "reason": "Meridian.PortfolioRecords references Meridian.Storage directly via project reference."
+    },
+    {
+      "from": "Meridian.PortfolioRecords",
+      "to": "Meridian.Storage.Accounting",
+      "reason": "Meridian.PortfolioRecords references Meridian.Storage.Accounting directly via project reference."
     },
     {
       "from": "Meridian.ProviderSdk",
@@ -3256,6 +4002,11 @@
     },
     {
       "from": "Meridian.QuantScript",
+      "to": "Meridian.ProcessIsolation",
+      "reason": "Meridian.QuantScript references Meridian.ProcessIsolation directly via project reference."
+    },
+    {
+      "from": "Meridian.QuantScript",
       "to": "Meridian.ProviderSdk",
       "reason": "Meridian.QuantScript references Meridian.ProviderSdk directly via project reference."
     },
@@ -3263,6 +4014,46 @@
       "from": "Meridian.QuantScript",
       "to": "Meridian.Storage",
       "reason": "Meridian.QuantScript references Meridian.Storage directly via project reference."
+    },
+    {
+      "from": "Meridian.QuantScript.Worker",
+      "to": "Meridian.QuantScript",
+      "reason": "Meridian.QuantScript.Worker references Meridian.QuantScript directly via project reference."
+    },
+    {
+      "from": "Meridian.ReferenceData",
+      "to": "Meridian.Contracts",
+      "reason": "Meridian.ReferenceData references Meridian.Contracts directly via project reference."
+    },
+    {
+      "from": "Meridian.Reporting",
+      "to": "Meridian.Contracts",
+      "reason": "Meridian.Reporting references Meridian.Contracts directly via project reference."
+    },
+    {
+      "from": "Meridian.Reporting",
+      "to": "Meridian.Ledger",
+      "reason": "Meridian.Reporting references Meridian.Ledger directly via project reference."
+    },
+    {
+      "from": "Meridian.Reporting.ReadModels",
+      "to": "Meridian.Contracts",
+      "reason": "Meridian.Reporting.ReadModels references Meridian.Contracts directly via project reference."
+    },
+    {
+      "from": "Meridian.Reporting.ReadModels",
+      "to": "Meridian.Ledger",
+      "reason": "Meridian.Reporting.ReadModels references Meridian.Ledger directly via project reference."
+    },
+    {
+      "from": "Meridian.Reporting.ReadModels",
+      "to": "Meridian.Reporting",
+      "reason": "Meridian.Reporting.ReadModels references Meridian.Reporting directly via project reference."
+    },
+    {
+      "from": "Meridian.Reporting.ReadModels",
+      "to": "Meridian.Storage.Accounting",
+      "reason": "Meridian.Reporting.ReadModels references Meridian.Storage.Accounting directly via project reference."
     },
     {
       "from": "Meridian.Risk",
@@ -3298,6 +4089,21 @@
       "from": "Meridian.Storage",
       "to": "Meridian.ProviderSdk",
       "reason": "Meridian.Storage references Meridian.ProviderSdk directly via project reference."
+    },
+    {
+      "from": "Meridian.Storage.Accounting",
+      "to": "Meridian.Ledger",
+      "reason": "Meridian.Storage.Accounting references Meridian.Ledger directly via project reference."
+    },
+    {
+      "from": "Meridian.Storage.Accounting",
+      "to": "Meridian.Reporting",
+      "reason": "Meridian.Storage.Accounting references Meridian.Reporting directly via project reference."
+    },
+    {
+      "from": "Meridian.Storage.Accounting",
+      "to": "Meridian.Storage",
+      "reason": "Meridian.Storage.Accounting references Meridian.Storage directly via project reference."
     },
     {
       "from": "Meridian.Strategies",
@@ -3341,6 +4147,11 @@
     },
     {
       "from": "Meridian.Strategies",
+      "to": "Meridian.Instruments",
+      "reason": "Meridian.Strategies references Meridian.Instruments directly via project reference."
+    },
+    {
+      "from": "Meridian.Strategies",
       "to": "Meridian.ProviderSdk",
       "reason": "Meridian.Strategies references Meridian.ProviderSdk directly via project reference."
     },
@@ -3353,6 +4164,16 @@
       "from": "Meridian.Ui.Services",
       "to": "Meridian.Infrastructure",
       "reason": "Meridian.Ui.Services references Meridian.Infrastructure directly via project reference."
+    },
+    {
+      "from": "Meridian.Ui.Services",
+      "to": "Meridian.Platform",
+      "reason": "Meridian.Ui.Services references Meridian.Platform directly via project reference."
+    },
+    {
+      "from": "Meridian.Ui.Services",
+      "to": "Meridian.Reporting",
+      "reason": "Meridian.Ui.Services references Meridian.Reporting directly via project reference."
     },
     {
       "from": "Meridian.Ui.Services",
@@ -3371,6 +4192,11 @@
     },
     {
       "from": "Meridian.Ui.Shared",
+      "to": "Meridian.Audit",
+      "reason": "Meridian.Ui.Shared references Meridian.Audit directly via project reference."
+    },
+    {
+      "from": "Meridian.Ui.Shared",
       "to": "Meridian.Backtesting",
       "reason": "Meridian.Ui.Shared references Meridian.Backtesting directly via project reference."
     },
@@ -3383,6 +4209,21 @@
       "from": "Meridian.Ui.Shared",
       "to": "Meridian.Contracts",
       "reason": "Meridian.Ui.Shared references Meridian.Contracts directly via project reference."
+    },
+    {
+      "from": "Meridian.Ui.Shared",
+      "to": "Meridian.DataIntegration",
+      "reason": "Meridian.Ui.Shared references Meridian.DataIntegration directly via project reference."
+    },
+    {
+      "from": "Meridian.Ui.Shared",
+      "to": "Meridian.Documents",
+      "reason": "Meridian.Ui.Shared references Meridian.Documents directly via project reference."
+    },
+    {
+      "from": "Meridian.Ui.Shared",
+      "to": "Meridian.Entities",
+      "reason": "Meridian.Ui.Shared references Meridian.Entities directly via project reference."
     },
     {
       "from": "Meridian.Ui.Shared",
@@ -3401,6 +4242,31 @@
     },
     {
       "from": "Meridian.Ui.Shared",
+      "to": "Meridian.FinancialOperations",
+      "reason": "Meridian.Ui.Shared references Meridian.FinancialOperations directly via project reference."
+    },
+    {
+      "from": "Meridian.Ui.Shared",
+      "to": "Meridian.Identity",
+      "reason": "Meridian.Ui.Shared references Meridian.Identity directly via project reference."
+    },
+    {
+      "from": "Meridian.Ui.Shared",
+      "to": "Meridian.Instruments",
+      "reason": "Meridian.Ui.Shared references Meridian.Instruments directly via project reference."
+    },
+    {
+      "from": "Meridian.Ui.Shared",
+      "to": "Meridian.Platform",
+      "reason": "Meridian.Ui.Shared references Meridian.Platform directly via project reference."
+    },
+    {
+      "from": "Meridian.Ui.Shared",
+      "to": "Meridian.PortfolioRecords",
+      "reason": "Meridian.Ui.Shared references Meridian.PortfolioRecords directly via project reference."
+    },
+    {
+      "from": "Meridian.Ui.Shared",
       "to": "Meridian.ProviderSdk",
       "reason": "Meridian.Ui.Shared references Meridian.ProviderSdk directly via project reference."
     },
@@ -3408,6 +4274,21 @@
       "from": "Meridian.Ui.Shared",
       "to": "Meridian.QuantScript",
       "reason": "Meridian.Ui.Shared references Meridian.QuantScript directly via project reference."
+    },
+    {
+      "from": "Meridian.Ui.Shared",
+      "to": "Meridian.ReferenceData",
+      "reason": "Meridian.Ui.Shared references Meridian.ReferenceData directly via project reference."
+    },
+    {
+      "from": "Meridian.Ui.Shared",
+      "to": "Meridian.Reporting",
+      "reason": "Meridian.Ui.Shared references Meridian.Reporting directly via project reference."
+    },
+    {
+      "from": "Meridian.Ui.Shared",
+      "to": "Meridian.Reporting.ReadModels",
+      "reason": "Meridian.Ui.Shared references Meridian.Reporting.ReadModels directly via project reference."
     },
     {
       "from": "Meridian.Ui.Shared",
@@ -3421,8 +4302,48 @@
     },
     {
       "from": "Meridian.Ui.Shared",
+      "to": "Meridian.Storage.Accounting",
+      "reason": "Meridian.Ui.Shared references Meridian.Storage.Accounting directly via project reference."
+    },
+    {
+      "from": "Meridian.Ui.Shared",
       "to": "Meridian.Strategies",
       "reason": "Meridian.Ui.Shared references Meridian.Strategies directly via project reference."
+    },
+    {
+      "from": "Meridian.Ui.Shared",
+      "to": "Meridian.Workstation.Abstractions",
+      "reason": "Meridian.Ui.Shared references Meridian.Workstation.Abstractions directly via project reference."
+    },
+    {
+      "from": "Meridian.Workflow",
+      "to": "Meridian.Contracts",
+      "reason": "Meridian.Workflow references Meridian.Contracts directly via project reference."
+    },
+    {
+      "from": "Meridian.Workflow",
+      "to": "Meridian.Entities",
+      "reason": "Meridian.Workflow references Meridian.Entities directly via project reference."
+    },
+    {
+      "from": "Meridian.Workflow",
+      "to": "Meridian.Storage",
+      "reason": "Meridian.Workflow references Meridian.Storage directly via project reference."
+    },
+    {
+      "from": "Meridian.Workstation.Abstractions",
+      "to": "Meridian.Contracts",
+      "reason": "Meridian.Workstation.Abstractions references Meridian.Contracts directly via project reference."
+    },
+    {
+      "from": "Meridian.Workstation.Abstractions",
+      "to": "Meridian.Identity",
+      "reason": "Meridian.Workstation.Abstractions references Meridian.Identity directly via project reference."
+    },
+    {
+      "from": "Meridian.Workstation.Abstractions",
+      "to": "Meridian.ProviderSdk",
+      "reason": "Meridian.Workstation.Abstractions references Meridian.ProviderSdk directly via project reference."
     },
     {
       "from": "Meridian.Wpf",
@@ -3436,8 +4357,18 @@
     },
     {
       "from": "Meridian.Wpf",
+      "to": "Meridian.Identity",
+      "reason": "Meridian.Wpf references Meridian.Identity directly via project reference."
+    },
+    {
+      "from": "Meridian.Wpf",
       "to": "Meridian.Infrastructure",
       "reason": "Meridian.Wpf references Meridian.Infrastructure directly via project reference."
+    },
+    {
+      "from": "Meridian.Wpf",
+      "to": "Meridian.Platform",
+      "reason": "Meridian.Wpf references Meridian.Platform directly via project reference."
     },
     {
       "from": "Meridian.Wpf",
@@ -3446,8 +4377,23 @@
     },
     {
       "from": "Meridian.Wpf",
+      "to": "Meridian.QuantScript.Worker",
+      "reason": "Meridian.Wpf references Meridian.QuantScript.Worker directly via project reference."
+    },
+    {
+      "from": "Meridian.Wpf",
+      "to": "Meridian.Reporting",
+      "reason": "Meridian.Wpf references Meridian.Reporting directly via project reference."
+    },
+    {
+      "from": "Meridian.Wpf",
       "to": "Meridian.Storage",
       "reason": "Meridian.Wpf references Meridian.Storage directly via project reference."
+    },
+    {
+      "from": "Meridian.Wpf",
+      "to": "Meridian.Storage.Accounting",
+      "reason": "Meridian.Wpf references Meridian.Storage.Accounting directly via project reference."
     },
     {
       "from": "Meridian.Wpf",
@@ -3465,357 +4411,338 @@
       "reason": "Meridian.Wpf references Meridian.Ui.Shared directly via project reference."
     },
     {
-      "from": "Meridian.FSharp",
-      "to": "Meridian.Backtesting.Sdk",
-      "reason": "Meridian.FSharp references Meridian.Backtesting.Sdk directly via project reference."
-    },
-    {
-      "from": "Meridian.FSharp",
-      "to": "Meridian.Contracts",
-      "reason": "Meridian.FSharp references Meridian.Contracts directly via project reference."
-    },
-    {
-      "from": "Meridian.FSharp",
-      "to": "Meridian.Execution.Sdk",
-      "reason": "Meridian.FSharp references Meridian.Execution.Sdk directly via project reference."
-    },
-    {
-      "from": "Meridian.FSharp.DirectLending.Aggregates",
-      "to": "Meridian.Contracts",
-      "reason": "Meridian.FSharp.DirectLending.Aggregates references Meridian.Contracts directly via project reference."
-    },
-    {
-      "from": "Meridian.FSharp.DirectLending.Aggregates",
-      "to": "Meridian.FSharp",
-      "reason": "Meridian.FSharp.DirectLending.Aggregates references Meridian.FSharp directly via project reference."
+      "from": "Meridian.Wpf",
+      "to": "Meridian.Workflow",
+      "reason": "Meridian.Wpf references Meridian.Workflow directly via project reference."
     }
   ],
   "recentChanges": [
     {
-      "path": "src/Meridian.Mcp/Services/RepoEditPlanRegistry.cs",
-      "subsystem": "MCP Integration",
-      "lastModified": "2026-11-30T21:06:09+00:00",
-      "lastCommit": "4b1fc462",
-      "lastSummary": "fix(mcp): hash edit plans with Sha256Digest",
+      "path": "src/Meridian.Platform/README.md",
+      "subsystem": "Unmapped",
+      "lastModified": "2026-12-05T10:17:18Z",
+      "lastCommit": "a3ec061582",
+      "lastSummary": "fix(runtime): own projection and monitoring lifetimes",
       "touches": 2
     },
     {
-      "path": "src/Meridian.Ui/dashboard/package.json",
+      "path": "src/Meridian.Platform/Monitoring/BackpressureAlertService.cs",
+      "subsystem": "Unmapped",
+      "lastModified": "2026-12-05T10:17:18Z",
+      "lastCommit": "a3ec061582",
+      "lastSummary": "fix(runtime): own projection and monitoring lifetimes",
+      "touches": 1
+    },
+    {
+      "path": "src/Meridian.Platform/Monitoring/Core/AlertDispatcher.cs",
+      "subsystem": "Unmapped",
+      "lastModified": "2026-12-05T10:17:18Z",
+      "lastCommit": "a3ec061582",
+      "lastSummary": "fix(runtime): own projection and monitoring lifetimes",
+      "touches": 1
+    },
+    {
+      "path": "src/Meridian.Platform/Monitoring/Core/HealthCheckAggregator.cs",
+      "subsystem": "Unmapped",
+      "lastModified": "2026-12-05T10:17:18Z",
+      "lastCommit": "a3ec061582",
+      "lastSummary": "fix(runtime): own projection and monitoring lifetimes",
+      "touches": 1
+    },
+    {
+      "path": "src/Meridian.Ui.Shared/Services/ProviderDataReadModelService.cs",
       "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-11-30T20:39:28+00:00",
-      "lastCommit": "ec733493",
-      "lastSummary": "deps(dashboard)(deps-dev): bump vitest (#3828)",
-      "touches": 22
-    },
-    {
-      "path": "src/Meridian.Ui/dashboard/package-lock.json",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-11-30T20:39:28+00:00",
-      "lastCommit": "ec733493",
-      "lastSummary": "deps(dashboard)(deps-dev): bump vitest (#3828)",
-      "touches": 21
-    },
-    {
-      "path": "src/Meridian.Mcp/README.md",
-      "subsystem": "MCP Integration",
-      "lastModified": "2026-11-30T20:30:54+00:00",
-      "lastCommit": "c5cee760",
-      "lastSummary": "fix(mcp): apply_repo_edit only applies plans preview_repo_edit wrote",
-      "touches": 12
-    },
-    {
-      "path": "src/Meridian.Mcp/Tools/RepoEditTools.cs",
-      "subsystem": "MCP Integration",
-      "lastModified": "2026-11-30T20:30:54+00:00",
-      "lastCommit": "c5cee760",
-      "lastSummary": "fix(mcp): apply_repo_edit only applies plans preview_repo_edit wrote",
-      "touches": 12
-    },
-    {
-      "path": "src/Meridian.Mcp/Program.cs",
-      "subsystem": "MCP Integration",
-      "lastModified": "2026-11-30T20:30:54+00:00",
-      "lastCommit": "c5cee760",
-      "lastSummary": "fix(mcp): apply_repo_edit only applies plans preview_repo_edit wrote",
-      "touches": 11
-    },
-    {
-      "path": "src/Meridian.Application/SecurityMaster/SecurityMasterWorkbenchCommandService.IdentifierChange.cs",
-      "subsystem": "Host and Composition",
-      "lastModified": "2026-11-30T20:11:08+00:00",
-      "lastCommit": "b20c0934",
-      "lastSummary": "Log only store-issued ids for an identifier-change proposal (CodeQL)",
-      "touches": 5
-    },
-    {
-      "path": "src/Meridian.Application/README.md",
-      "subsystem": "Host and Composition",
-      "lastModified": "2026-11-30T18:27:01+00:00",
-      "lastCommit": "ce21566f",
-      "lastSummary": "Address Codex re-review: ticker-less valuation, ambiguous legacy balances, backdated renames",
-      "touches": 34
+      "lastModified": "2026-12-05T10:17:18Z",
+      "lastCommit": "a3ec061582",
+      "lastSummary": "fix(runtime): own projection and monitoring lifetimes",
+      "touches": 1
     },
     {
       "path": "src/Meridian.Ui.Shared/README.md",
       "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-11-30T18:27:01+00:00",
-      "lastCommit": "ce21566f",
-      "lastSummary": "Address Codex re-review: ticker-less valuation, ambiguous legacy balances, backdated renames",
-      "touches": 27
+      "lastModified": "2026-12-05T03:25:58-07:00",
+      "lastCommit": "51ad642460",
+      "lastSummary": "Unify retained trading authority and paper execution (#3931)",
+      "touches": 26
     },
     {
-      "path": "src/Meridian.Ui.Shared/Services/LedgerMarkToMarketCarryingValueSource.cs",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-11-30T18:27:01+00:00",
-      "lastCommit": "ce21566f",
-      "lastSummary": "Address Codex re-review: ticker-less valuation, ambiguous legacy balances, backdated renames",
-      "touches": 13
+      "path": "src/Meridian.Execution/README.md",
+      "subsystem": "Execution, Risk, and Strategies",
+      "lastModified": "2026-12-05T03:25:58-07:00",
+      "lastCommit": "51ad642460",
+      "lastSummary": "Unify retained trading authority and paper execution (#3931)",
+      "touches": 11
     },
     {
-      "path": "src/Meridian.Ui.Shared/Services/DailyValuationPositionService.cs",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-11-30T18:27:01+00:00",
-      "lastCommit": "ce21566f",
-      "lastSummary": "Address Codex re-review: ticker-less valuation, ambiguous legacy balances, backdated renames",
-      "touches": 12
-    },
-    {
-      "path": "src/Meridian.Application/SecurityMaster/ApprovedIdentifierChangeHandler.cs",
+      "path": "src/Meridian/UiServer.cs",
       "subsystem": "Host and Composition",
-      "lastModified": "2026-11-30T18:27:01+00:00",
-      "lastCommit": "ce21566f",
-      "lastSummary": "Address Codex re-review: ticker-less valuation, ambiguous legacy balances, backdated renames",
+      "lastModified": "2026-12-05T03:25:58-07:00",
+      "lastCommit": "51ad642460",
+      "lastSummary": "Unify retained trading authority and paper execution (#3931)",
+      "touches": 11
+    },
+    {
+      "path": "src/Meridian.Backtesting/README.md",
+      "subsystem": "Backtesting and Strategy Analytics",
+      "lastModified": "2026-12-05T03:25:58-07:00",
+      "lastCommit": "51ad642460",
+      "lastSummary": "Unify retained trading authority and paper execution (#3931)",
+      "touches": 10
+    },
+    {
+      "path": "src/Meridian.Strategies/Services/StrategyRunReadService.cs",
+      "subsystem": "Execution, Risk, and Strategies",
+      "lastModified": "2026-12-05T03:25:58-07:00",
+      "lastCommit": "51ad642460",
+      "lastSummary": "Unify retained trading authority and paper execution (#3931)",
+      "touches": 5
+    },
+    {
+      "path": "src/Meridian.Execution.Sdk/Models.cs",
+      "subsystem": "Execution, Risk, and Strategies",
+      "lastModified": "2026-12-05T03:25:58-07:00",
+      "lastCommit": "51ad642460",
+      "lastSummary": "Unify retained trading authority and paper execution (#3931)",
       "touches": 3
     },
     {
-      "path": "src/Meridian.Storage/README.md",
-      "subsystem": "Providers and Storage",
-      "lastModified": "2026-11-30T18:06:05+00:00",
-      "lastCommit": "d42bc596",
-      "lastSummary": "Address Codex review: rotation re-amend, posting-window scope, identifier-change receipts, idempotency",
-      "touches": 30
+      "path": "src/Meridian.Execution/BrokerageServiceRegistration.cs",
+      "subsystem": "Execution, Risk, and Strategies",
+      "lastModified": "2026-12-05T03:25:58-07:00",
+      "lastCommit": "51ad642460",
+      "lastSummary": "Unify retained trading authority and paper execution (#3931)",
+      "touches": 3
     },
     {
-      "path": "src/Meridian.FSharp/README.md",
-      "subsystem": "Domain, Ledger, and F#",
-      "lastModified": "2026-11-30T18:06:05+00:00",
-      "lastCommit": "d42bc596",
-      "lastSummary": "Address Codex review: rotation re-amend, posting-window scope, identifier-change receipts, idempotency",
-      "touches": 16
-    },
-    {
-      "path": "src/Meridian.FSharp/Domain/SecurityMasterCommands.fs",
-      "subsystem": "Domain, Ledger, and F#",
-      "lastModified": "2026-11-30T18:06:05+00:00",
-      "lastCommit": "d42bc596",
-      "lastSummary": "Address Codex review: rotation re-amend, posting-window scope, identifier-change receipts, idempotency",
-      "touches": 13
-    },
-    {
-      "path": "src/Meridian.Application/SecurityMaster/CorporateActions/CorporateActionIdentifierChangeRouter.cs",
-      "subsystem": "Host and Composition",
-      "lastModified": "2026-11-30T18:06:05+00:00",
-      "lastCommit": "d42bc596",
-      "lastSummary": "Address Codex review: rotation re-amend, posting-window scope, identifier-change receipts, idempotency",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Application/SecurityMaster/SecurityMasterIdentifierChange.cs",
-      "subsystem": "Host and Composition",
-      "lastModified": "2026-11-30T18:06:05+00:00",
-      "lastCommit": "d42bc596",
-      "lastSummary": "Address Codex review: rotation re-amend, posting-window scope, identifier-change receipts, idempotency",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Application/SecurityMaster/SecurityMasterImpactPreviewService.cs",
-      "subsystem": "Host and Composition",
-      "lastModified": "2026-11-30T18:06:05+00:00",
-      "lastCommit": "d42bc596",
-      "lastSummary": "Address Codex review: rotation re-amend, posting-window scope, identifier-change receipts, idempotency",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Storage/Ledger/LedgerLegacyPostingWindows.cs",
-      "subsystem": "Providers and Storage",
-      "lastModified": "2026-11-30T18:06:05+00:00",
-      "lastCommit": "d42bc596",
-      "lastSummary": "Address Codex review: rotation re-amend, posting-window scope, identifier-change receipts, idempotency",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Ui.Shared/Services/WorkstationServiceCollectionExtensions.cs",
+      "path": "src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.cs",
       "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-11-30T14:50:38-07:00",
-      "lastCommit": "d57b6ccd",
-      "lastSummary": "Intercompany confirmation: cross-company pairs and adjustment drafts from resolved disputes (#3765)",
-      "touches": 25
+      "lastModified": "2026-12-05T03:25:58-07:00",
+      "lastCommit": "51ad642460",
+      "lastSummary": "Unify retained trading authority and paper execution (#3931)",
+      "touches": 3
     },
     {
-      "path": "src/Meridian.FinancialOperations/Intercompany/IntercompanyBalanceConfirmationService.cs",
+      "path": "src/Meridian.Ui/dashboard/src/screens/covered-call-screen.tsx",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-05T03:25:58-07:00",
+      "lastCommit": "51ad642460",
+      "lastSummary": "Unify retained trading authority and paper execution (#3931)",
+      "touches": 3
+    },
+    {
+      "path": "src/Meridian.Execution/OrderManagementSystem.Cancellation.cs",
+      "subsystem": "Execution, Risk, and Strategies",
+      "lastModified": "2026-12-05T03:25:58-07:00",
+      "lastCommit": "51ad642460",
+      "lastSummary": "Unify retained trading authority and paper execution (#3931)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Execution/OrderManagementSystem.KillSwitch.cs",
+      "subsystem": "Execution, Risk, and Strategies",
+      "lastModified": "2026-12-05T03:25:58-07:00",
+      "lastCommit": "51ad642460",
+      "lastSummary": "Unify retained trading authority and paper execution (#3931)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Execution/OrderManagementSystem.Retention.cs",
+      "subsystem": "Execution, Risk, and Strategies",
+      "lastModified": "2026-12-05T03:25:58-07:00",
+      "lastCommit": "51ad642460",
+      "lastSummary": "Unify retained trading authority and paper execution (#3931)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Execution/OrderManagementSystem.RiskOutcomes.cs",
+      "subsystem": "Execution, Risk, and Strategies",
+      "lastModified": "2026-12-05T03:25:58-07:00",
+      "lastCommit": "51ad642460",
+      "lastSummary": "Unify retained trading authority and paper execution (#3931)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Execution/OrderManagementSystem.cs",
+      "subsystem": "Execution, Risk, and Strategies",
+      "lastModified": "2026-12-05T03:25:58-07:00",
+      "lastCommit": "51ad642460",
+      "lastSummary": "Unify retained trading authority and paper execution (#3931)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Execution/PaperTradingGateway.cs",
+      "subsystem": "Execution, Risk, and Strategies",
+      "lastModified": "2026-12-05T03:25:58-07:00",
+      "lastCommit": "51ad642460",
+      "lastSummary": "Unify retained trading authority and paper execution (#3931)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Strategies/Services/IAggregatePortfolioService.cs",
+      "subsystem": "Execution, Risk, and Strategies",
+      "lastModified": "2026-12-05T03:25:58-07:00",
+      "lastCommit": "51ad642460",
+      "lastSummary": "Unify retained trading authority and paper execution (#3931)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Ui.Shared/Services/BrokeragePortfolioState.cs",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-05T03:25:58-07:00",
+      "lastCommit": "51ad642460",
+      "lastSummary": "Unify retained trading authority and paper execution (#3931)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Workstation.Abstractions/Contracts/CoveredCallContracts.cs",
       "subsystem": "Unmapped",
-      "lastModified": "2026-11-30T14:50:38-07:00",
-      "lastCommit": "d57b6ccd",
-      "lastSummary": "Intercompany confirmation: cross-company pairs and adjustment drafts from resolved disputes (#3765)",
-      "touches": 12
+      "lastModified": "2026-12-05T03:25:58-07:00",
+      "lastCommit": "51ad642460",
+      "lastSummary": "Unify retained trading authority and paper execution (#3931)",
+      "touches": 2
     },
     {
-      "path": "src/Meridian.Ui.Services/Services/Accounting/IntercompanyBalanceConfirmationWorkspace.cs",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-11-30T14:50:38-07:00",
-      "lastCommit": "d57b6ccd",
-      "lastSummary": "Intercompany confirmation: cross-company pairs and adjustment drafts from resolved disputes (#3765)",
-      "touches": 12
+      "path": "src/Meridian.Backtesting.Sdk/BacktestResult.cs",
+      "subsystem": "Backtesting and Strategy Analytics",
+      "lastModified": "2026-12-05T03:25:58-07:00",
+      "lastCommit": "51ad642460",
+      "lastSummary": "Unify retained trading authority and paper execution (#3931)",
+      "touches": 1
     },
     {
-      "path": "src/Meridian.Ui/dashboard/src/lib/api/entity-operations.api.ts",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-11-30T14:50:38-07:00",
-      "lastCommit": "d57b6ccd",
-      "lastSummary": "Intercompany confirmation: cross-company pairs and adjustment drafts from resolved disputes (#3765)",
-      "touches": 12
+      "path": "src/Meridian.Backtesting.Sdk/Strategies/OptionsOverwrite/CoveredCallOverwriteStrategy.cs",
+      "subsystem": "Backtesting and Strategy Analytics",
+      "lastModified": "2026-12-05T03:25:58-07:00",
+      "lastCommit": "51ad642460",
+      "lastSummary": "Unify retained trading authority and paper execution (#3931)",
+      "touches": 1
     },
     {
-      "path": "src/Meridian.Ui/dashboard/src/screens/accounting-screen.entity-confirmations.test.tsx",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-11-30T14:50:38-07:00",
-      "lastCommit": "d57b6ccd",
-      "lastSummary": "Intercompany confirmation: cross-company pairs and adjustment drafts from resolved disputes (#3765)",
-      "touches": 12
+      "path": "src/Meridian.Backtesting.Sdk/Strategies/OptionsOverwrite/OptionsOverwriteMetricsCalculator.cs",
+      "subsystem": "Backtesting and Strategy Analytics",
+      "lastModified": "2026-12-05T03:25:58-07:00",
+      "lastCommit": "51ad642460",
+      "lastSummary": "Unify retained trading authority and paper execution (#3931)",
+      "touches": 1
     },
     {
-      "path": "src/Meridian.Ui/dashboard/src/screens/accounting-screen.entity-confirmations.tsx",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-11-30T14:50:38-07:00",
-      "lastCommit": "d57b6ccd",
-      "lastSummary": "Intercompany confirmation: cross-company pairs and adjustment drafts from resolved disputes (#3765)",
-      "touches": 12
+      "path": "src/Meridian.Backtesting.Sdk/Strategies/OptionsOverwrite/OptionsOverwriteModels.cs",
+      "subsystem": "Backtesting and Strategy Analytics",
+      "lastModified": "2026-12-05T03:25:58-07:00",
+      "lastCommit": "51ad642460",
+      "lastSummary": "Unify retained trading authority and paper execution (#3931)",
+      "touches": 1
     },
     {
-      "path": "src/Meridian.Ui/dashboard/src/types/intercompany-confirmations.ts",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-11-30T14:50:38-07:00",
-      "lastCommit": "d57b6ccd",
-      "lastSummary": "Intercompany confirmation: cross-company pairs and adjustment drafts from resolved disputes (#3765)",
-      "touches": 12
+      "path": "src/Meridian.Execution.Sdk/IBrokerageAccountSync.cs",
+      "subsystem": "Execution, Risk, and Strategies",
+      "lastModified": "2026-12-05T03:25:58-07:00",
+      "lastCommit": "51ad642460",
+      "lastSummary": "Unify retained trading authority and paper execution (#3931)",
+      "touches": 1
     },
     {
-      "path": "src/Meridian.Wpf/Views/IntercompanyBalanceConfirmationControl.xaml",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-11-30T14:50:38-07:00",
-      "lastCommit": "d57b6ccd",
-      "lastSummary": "Intercompany confirmation: cross-company pairs and adjustment drafts from resolved disputes (#3765)",
-      "touches": 12
+      "path": "src/Meridian.Execution/Adapters/OmsGovernedExecutionOrderGateway.cs",
+      "subsystem": "Execution, Risk, and Strategies",
+      "lastModified": "2026-12-05T03:25:58-07:00",
+      "lastCommit": "51ad642460",
+      "lastSummary": "Unify retained trading authority and paper execution (#3931)",
+      "touches": 1
     },
     {
-      "path": "src/Meridian.Contracts/Ledger/IntercompanyBalanceConfirmationDtos.cs",
-      "subsystem": "Host and Composition",
-      "lastModified": "2026-11-30T14:50:38-07:00",
-      "lastCommit": "d57b6ccd",
-      "lastSummary": "Intercompany confirmation: cross-company pairs and adjustment drafts from resolved disputes (#3765)",
-      "touches": 11
+      "path": "src/Meridian.Execution/OrderManagement/OrderApprovalReservations.cs",
+      "subsystem": "Execution, Risk, and Strategies",
+      "lastModified": "2026-12-05T03:25:58-07:00",
+      "lastCommit": "51ad642460",
+      "lastSummary": "Unify retained trading authority and paper execution (#3931)",
+      "touches": 1
     },
     {
-      "path": "src/Meridian.FinancialOperations/Intercompany/IntercompanyBalanceConfirmationRules.cs",
-      "subsystem": "Unmapped",
-      "lastModified": "2026-11-30T14:50:38-07:00",
-      "lastCommit": "d57b6ccd",
-      "lastSummary": "Intercompany confirmation: cross-company pairs and adjustment drafts from resolved disputes (#3765)",
-      "touches": 11
+      "path": "src/Meridian.Execution/OrderManagementSystem.Journal.cs",
+      "subsystem": "Execution, Risk, and Strategies",
+      "lastModified": "2026-12-05T03:25:58-07:00",
+      "lastCommit": "51ad642460",
+      "lastSummary": "Unify retained trading authority and paper execution (#3931)",
+      "touches": 1
     },
     {
-      "path": "src/Meridian.Storage/Ledger/FileIntercompanyBalanceConfirmationStore.cs",
+      "path": "src/Meridian.Execution/Services/RiskEscalationQueueService.cs",
+      "subsystem": "Execution, Risk, and Strategies",
+      "lastModified": "2026-12-05T03:25:58-07:00",
+      "lastCommit": "51ad642460",
+      "lastSummary": "Unify retained trading authority and paper execution (#3931)",
+      "touches": 1
+    },
+    {
+      "path": "src/Meridian.Infrastructure/Adapters/Alpaca/AlpacaBrokerageGateway.PortfolioSync.cs",
       "subsystem": "Providers and Storage",
-      "lastModified": "2026-11-30T14:50:38-07:00",
-      "lastCommit": "d57b6ccd",
-      "lastSummary": "Intercompany confirmation: cross-company pairs and adjustment drafts from resolved disputes (#3765)",
-      "touches": 11
-    },
-    {
-      "path": "src/Meridian.Storage/Ledger/PostgresIntercompanyBalanceConfirmationStore.cs",
-      "subsystem": "Providers and Storage",
-      "lastModified": "2026-11-30T14:50:38-07:00",
-      "lastCommit": "d57b6ccd",
-      "lastSummary": "Intercompany confirmation: cross-company pairs and adjustment drafts from resolved disputes (#3765)",
-      "touches": 11
-    },
-    {
-      "path": "src/Meridian.Ui.Shared/Endpoints/IntercompanyBalanceConfirmationEndpoints.cs",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-11-30T14:50:38-07:00",
-      "lastCommit": "d57b6ccd",
-      "lastSummary": "Intercompany confirmation: cross-company pairs and adjustment drafts from resolved disputes (#3765)",
-      "touches": 11
-    },
-    {
-      "path": "src/Meridian.FinancialOperations/Intercompany/IntercompanyConfirmationAdjustmentDraftService.cs",
-      "subsystem": "Unmapped",
-      "lastModified": "2026-11-30T14:50:38-07:00",
-      "lastCommit": "d57b6ccd",
-      "lastSummary": "Intercompany confirmation: cross-company pairs and adjustment drafts from resolved disputes (#3765)",
+      "lastModified": "2026-12-05T03:25:58-07:00",
+      "lastCommit": "51ad642460",
+      "lastSummary": "Unify retained trading authority and paper execution (#3931)",
       "touches": 1
     },
     {
-      "path": "src/Meridian.Storage/Ledger/Migrations/V_ledger_087__intercompany_confirmation_party_companies.sql",
-      "subsystem": "Providers and Storage",
-      "lastModified": "2026-11-30T14:50:38-07:00",
-      "lastCommit": "d57b6ccd",
-      "lastSummary": "Intercompany confirmation: cross-company pairs and adjustment drafts from resolved disputes (#3765)",
+      "path": "src/Meridian.Strategies/Services/AggregatePortfolioService.cs",
+      "subsystem": "Execution, Risk, and Strategies",
+      "lastModified": "2026-12-05T03:25:58-07:00",
+      "lastCommit": "51ad642460",
+      "lastSummary": "Unify retained trading authority and paper execution (#3931)",
       "touches": 1
     },
     {
-      "path": "src/Meridian.Ui.Services/Services/Accounting/IntercompanyBalanceConfirmationWorkspace.Adjustments.cs",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-11-30T14:50:38-07:00",
-      "lastCommit": "d57b6ccd",
-      "lastSummary": "Intercompany confirmation: cross-company pairs and adjustment drafts from resolved disputes (#3765)",
+      "path": "src/Meridian.Strategies/Services/PromotionService.cs",
+      "subsystem": "Execution, Risk, and Strategies",
+      "lastModified": "2026-12-05T03:25:58-07:00",
+      "lastCommit": "51ad642460",
+      "lastSummary": "Unify retained trading authority and paper execution (#3931)",
       "touches": 1
     },
     {
-      "path": "src/Meridian.Ui.Services/Services/Accounting/WorkstationIntercompanyAgreementApiClient.ConfirmationAdjustments.cs",
+      "path": "src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.Positions.cs",
       "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-11-30T14:50:38-07:00",
-      "lastCommit": "d57b6ccd",
-      "lastSummary": "Intercompany confirmation: cross-company pairs and adjustment drafts from resolved disputes (#3765)",
+      "lastModified": "2026-12-05T03:25:58-07:00",
+      "lastCommit": "51ad642460",
+      "lastSummary": "Unify retained trading authority and paper execution (#3931)",
       "touches": 1
     },
     {
-      "path": "src/Meridian.Contracts/Api/UiApiRoutes.cs",
-      "subsystem": "Host and Composition",
-      "lastModified": "2026-11-30T13:01:32-07:00",
-      "lastCommit": "86f13a48",
-      "lastSummary": "Strategy version comparison beside the promotion checklist; map 15 strategy/OMS/execution proposals to slices (#3840)",
-      "touches": 18
+      "path": "src/Meridian.Ui.Shared/Services/CoveredCall/CoveredCallBacktestService.cs",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-05T03:25:58-07:00",
+      "lastCommit": "51ad642460",
+      "lastSummary": "Unify retained trading authority and paper execution (#3931)",
+      "touches": 1
     },
     {
-      "path": "src/Meridian.Ui/dashboard/src/lib/workstation-endpoints.ts",
+      "path": "src/Meridian.Ui.Shared/Services/CoveredCall/CoveredCallRunProjection.cs",
       "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-11-30T13:01:32-07:00",
-      "lastCommit": "86f13a48",
-      "lastSummary": "Strategy version comparison beside the promotion checklist; map 15 strategy/OMS/execution proposals to slices (#3840)",
-      "touches": 14
+      "lastModified": "2026-12-05T03:25:58-07:00",
+      "lastCommit": "51ad642460",
+      "lastSummary": "Unify retained trading authority and paper execution (#3931)",
+      "touches": 1
     },
     {
-      "path": "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs",
+      "path": "src/Meridian.Ui.Shared/Services/LiveBrokeragePortfolioSyncService.ContractMultipliers.cs",
       "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-11-30T13:01:32-07:00",
-      "lastCommit": "86f13a48",
-      "lastSummary": "Strategy version comparison beside the promotion checklist; map 15 strategy/OMS/execution proposals to slices (#3840)",
-      "touches": 13
+      "lastModified": "2026-12-05T03:25:58-07:00",
+      "lastCommit": "51ad642460",
+      "lastSummary": "Unify retained trading authority and paper execution (#3931)",
+      "touches": 1
     },
     {
-      "path": "src/Meridian.Ui/dashboard/src/screens/strategy-screen.tsx",
+      "path": "src/Meridian.Ui.Shared/Services/LiveBrokeragePortfolioSyncService.cs",
       "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-11-30T13:01:32-07:00",
-      "lastCommit": "86f13a48",
-      "lastSummary": "Strategy version comparison beside the promotion checklist; map 15 strategy/OMS/execution proposals to slices (#3840)",
-      "touches": 13
+      "lastModified": "2026-12-05T03:25:58-07:00",
+      "lastCommit": "51ad642460",
+      "lastSummary": "Unify retained trading authority and paper execution (#3931)",
+      "touches": 1
     }
   ],
   "recentChangesWindowDays": 14,
   "notes": {
     "purpose": "Orientation-first navigation dataset for assistants working inside Meridian.",
     "scope": "High-signal subsystems, contracts, docs, and task routes rather than exhaustive symbol search.",
-    "projectIndex": "Every src/ and tests/ project. 'projects' and 'subsystems' cover only seeded (catalogued) projects."
+    "projectIndex": "Every src/ and tests/ project. 'projects' and 'subsystems' cover curated seeds and selected registry-backed financial owners.",
+    "dependencies": "All declared source-to-source ProjectReference edges, including unseeded projects; excludes test edges. XML inventory, not evaluated MSBuild."
   }
 }

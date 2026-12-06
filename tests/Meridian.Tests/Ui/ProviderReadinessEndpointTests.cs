@@ -260,11 +260,14 @@ public sealed class ProviderReadinessEndpointTests
         configStore.Load().DataSources!.Sources!.Should().ContainSingle().Subject.Id.Should().Be(connectionId);
     }
 
-    [Fact]
-    public async Task GetProviderReadiness_ComposesCredentialAndPlaidEvidenceWithoutSecrets()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GetProviderReadiness_ComposesCredentialAndPlaidEvidenceWithoutSecrets(bool incomplete)
     {
         using var env = ProviderConnectionEnvironmentScope.Clear();
         await using var app = await CreateAppAsync();
+        ((FakePlaidConnectionRepository)app.Services.GetRequiredService<IPlaidConnectionRepository>()).Incomplete = incomplete;
         var store = app.Services.GetRequiredService<IProviderCredentialStore>();
         await store.SaveAsync(new ProviderCredentialSaveRequest(
             "plaid",
@@ -287,7 +290,9 @@ public sealed class ProviderReadinessEndpointTests
         var readiness = await response.Content.ReadFromJsonAsync<ProviderReadinessSummaryDto>(JsonOptions);
         readiness.Should().NotBeNull();
         var plaid = readiness!.Providers.Should().ContainSingle(row => row.ProviderId == "plaid").Subject;
-        plaid.Status.Should().Be(ProviderReadinessStatusDto.Ready);
+        plaid.Status.Should().Be(incomplete ? ProviderReadinessStatusDto.Review : ProviderReadinessStatusDto.Ready);
+        plaid.Evidence.Any(evidence => evidence.Label == "Transaction sync" &&
+            evidence.Status == ProviderReadinessStatusDto.Review).Should().Be(incomplete);
         plaid.CredentialState.Should().Be(ProviderCredentialStateDto.Verified);
         plaid.CredentialFields.Should().Contain(field =>
             field.Name == "ClientId" &&
@@ -405,6 +410,8 @@ public sealed class ProviderReadinessEndpointTests
 
     private sealed class FakePlaidConnectionRepository : IPlaidConnectionRepository
     {
+        public bool Incomplete { get; set; }
+
         public Task<IReadOnlyList<PlaidItemDto>> ListItemsAsync(CancellationToken ct = default)
             => Task.FromResult<IReadOnlyList<PlaidItemDto>>(
             [
@@ -421,7 +428,8 @@ public sealed class ProviderReadinessEndpointTests
                     ConsentExpiresAt: null,
                     LastWebhookType: null,
                     LastWebhookCode: null,
-                    LastError: null)
+                    LastError: null,
+                    TransactionsSyncIncomplete: Incomplete)
             ]);
 
         public Task<PlaidItemDto?> GetItemAsync(string itemId, CancellationToken ct = default)
@@ -446,6 +454,27 @@ public sealed class ProviderReadinessEndpointTests
 
         public Task UpsertItemAsync(PlaidItemDto item, IReadOnlyList<PlaidAccountDto> accounts, CancellationToken ct = default)
             => Task.CompletedTask;
+
+        public Task<IAsyncDisposable> AcquireItemSyncLeaseAsync(string itemId, CancellationToken ct = default)
+            => throw new NotSupportedException();
+
+        public Task<PlaidTransactionSyncWindow?> GetPendingTransactionsAsync(string itemId, CancellationToken ct = default)
+            => throw new NotSupportedException();
+
+        public Task StageTransactionsAsync(string itemId, string? expectedCursor, PlaidTransactionSyncWindow window, CancellationToken ct = default)
+            => throw new NotSupportedException();
+
+        public Task BeginTransactionSyncAsync(string itemId, string? expectedCursor, CancellationToken ct = default)
+            => throw new NotSupportedException();
+
+        public Task CommitTransactionSyncAsync(string itemId, string? expectedCursor, string? nextCursor, DateTimeOffset syncedAt, CancellationToken ct = default)
+            => throw new NotSupportedException();
+
+        public Task TouchLastSyncAsync(string itemId, DateTimeOffset syncedAt, CancellationToken ct = default)
+            => throw new NotSupportedException();
+
+        public Task UpdateAccountsAsync(string itemId, IReadOnlyList<PlaidAccountDto> accounts, CancellationToken ct = default)
+            => throw new NotSupportedException();
 
         public Task UpdateTransactionsCursorAsync(string itemId, string? cursor, DateTimeOffset syncedAt, CancellationToken ct = default)
             => Task.CompletedTask;

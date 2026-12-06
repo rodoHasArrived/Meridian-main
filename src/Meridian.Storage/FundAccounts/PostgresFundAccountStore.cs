@@ -605,10 +605,19 @@ public sealed class PostgresFundAccountStore : IFundAccountStore
         CancellationToken ct = default)
     {
         RequireWriteTenant();
-        if (_tenantScope.IsFailClosed && lines.Any(line => line.AccountId != batch.AccountId || line.BatchId != batch.BatchId))
+        if (lines.Any(line => line.AccountId != batch.AccountId || line.BatchId != batch.BatchId))
             throw new UnauthorizedAccessException("Statement lines must belong to their account and batch.");
         await using var connection = await OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var tx = await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
+        // Serialize a fund account's feed windows with other bank ingests, including removal-only
+        // windows whose target transaction may not yet have a line to lock.
+        await using (var accountLock = connection.CreateCommand())
+        {
+            accountLock.Transaction = tx;
+            accountLock.CommandText = "SELECT pg_advisory_xact_lock(hashtextextended(@scope, 0))";
+            accountLock.Parameters.AddWithValue("scope", $"{_options.Schema}|bank-feed|{batch.AccountId:N}");
+            await accountLock.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        }
         await RequireAccountOwnerAsync(connection, tx, batch.AccountId, ct).ConfigureAwait(false);
         await InsertBankStatementBatchAsync(connection, tx, batch, lines, ct).ConfigureAwait(false);
         await tx.CommitAsync(ct).ConfigureAwait(false);
@@ -621,6 +630,23 @@ public sealed class PostgresFundAccountStore : IFundAccountStore
         IReadOnlyList<BankStatementLineDto> lines,
         CancellationToken ct)
     {
+        await using (var replay = connection.CreateCommand())
+        {
+            replay.Transaction = transaction;
+            replay.CommandText = $"""
+                SELECT COALESCE(feed_delivery->>'contentSha256', '') FROM {Qualified("bank_statement_batch")}
+                WHERE account_id = @account AND batch_id = @batch
+                """;
+            replay.Parameters.AddWithValue("account", batch.AccountId);
+            replay.Parameters.AddWithValue("batch", batch.BatchId);
+            if (await replay.ExecuteScalarAsync(ct).ConfigureAwait(false) is string prior
+                && (prior.Length != 0 || batch.FeedDelivery is not null))
+            {
+                if (prior == batch.FeedDelivery?.ContentSha256)
+                    return;
+                throw new InvalidOperationException("A retained feed delivery cannot change.");
+            }
+        }
         bool isNewBatch;
         await using (var cmd = connection.CreateCommand())
         {
@@ -635,7 +661,8 @@ public sealed class PostgresFundAccountStore : IFundAccountStore
                     -- transaction; a complete statement's date is authority and never changes.
                     statement_date = CASE WHEN EXCLUDED.transaction_feed THEN EXCLUDED.statement_date
                         ELSE bank_statement_batch.statement_date END
-                WHERE bank_statement_batch.account_id = EXCLUDED.account_id
+                WHERE bank_statement_batch.feed_delivery IS NULL
+                  AND bank_statement_batch.account_id = EXCLUDED.account_id
                   AND (EXCLUDED.transaction_feed OR bank_statement_batch.statement_date = EXCLUDED.statement_date)
                   AND bank_statement_batch.statement_revision = EXCLUDED.statement_revision
                   AND bank_statement_batch.transaction_feed = EXCLUDED.transaction_feed
@@ -655,6 +682,34 @@ public sealed class PostgresFundAccountStore : IFundAccountStore
             if (await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false) is not bool inserted)
                 throw new UnauthorizedAccessException("The retained statement batch belongs to another account or has different statement authority.");
             isNewBatch = inserted;
+        }
+
+        if (batch.FeedDelivery is { } receipt)
+        {
+            if (batch.IsTransactionFeed != true)
+                throw new InvalidOperationException("Only transaction feeds can retain retractions.");
+            await using var retain = connection.CreateCommand();
+            retain.Transaction = transaction;
+            retain.CommandText = $"""
+                UPDATE {Qualified("bank_statement_batch")} SET feed_delivery =
+                    @receipt || jsonb_build_object('supersededRows', (
+                        SELECT COALESCE(jsonb_agg(to_jsonb(l)), '[]'::jsonb)
+                        FROM {Qualified("bank_statement_line")} l
+                        JOIN {Qualified("bank_statement_batch")} b ON b.batch_id = l.batch_id AND b.account_id = l.account_id
+                        WHERE l.account_id = @account AND b.bank_name = @source AND b.transaction_feed
+                          AND l.statement_line_id = ANY(@affected)))
+                WHERE batch_id = @batch AND account_id = @account;
+                DELETE FROM {Qualified("bank_statement_line")} l USING {Qualified("bank_statement_batch")} b
+                WHERE l.batch_id = b.batch_id AND l.account_id = b.account_id AND l.account_id = @account
+                  AND b.bank_name = @source AND b.transaction_feed AND l.statement_line_id = ANY(@removed)
+                """;
+            retain.Parameters.AddWithValue("receipt", NpgsqlDbType.Jsonb, JsonSerializer.Serialize(receipt, JsonOpts));
+            retain.Parameters.AddWithValue("account", batch.AccountId);
+            retain.Parameters.AddWithValue("source", batch.BankName);
+            retain.Parameters.AddWithValue("batch", batch.BatchId);
+            retain.Parameters.AddWithValue("removed", receipt.RemovedLineIds.ToArray());
+            retain.Parameters.AddWithValue("affected", receipt.RemovedLineIds.Concat(lines.Select(line => line.LineId)).ToArray());
+            await retain.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
         }
 
         // A feed batch's membership can shrink when a later delivery supersedes one of its transactions.
@@ -723,7 +778,8 @@ public sealed class PostgresFundAccountStore : IFundAccountStore
                   -- A transaction feed's later delivery of a transaction supersedes the earlier one.
                   @transaction_feed AND EXISTS (
                       SELECT 1 FROM {Qualified("bank_statement_batch")} retained
-                      WHERE retained.batch_id = bank_statement_line.batch_id AND retained.transaction_feed)
+                      WHERE retained.batch_id = bank_statement_line.batch_id AND retained.transaction_feed
+                        AND retained.bank_name = @source AND (retained.feed_delivery IS NULL OR @tracked))
                   OR bank_statement_line.batch_id = EXCLUDED.batch_id
                   AND bank_statement_line.statement_date = EXCLUDED.statement_date
                   AND bank_statement_line.value_date = EXCLUDED.value_date
@@ -736,6 +792,8 @@ public sealed class PostgresFundAccountStore : IFundAccountStore
                   AND (bank_statement_line.line_sequence IS NULL
                        OR bank_statement_line.line_sequence IS NOT DISTINCT FROM EXCLUDED.line_sequence))
                 """;
+            cmd.Parameters.AddWithValue("source", batch.BankName);
+            cmd.Parameters.AddWithValue("tracked", batch.FeedDelivery is not null);
             cmd.Parameters.AddWithValue("statement_line_id", line.LineId);
             cmd.Parameters.AddWithValue("batch_id", line.BatchId);
             cmd.Parameters.AddWithValue("account_id", line.AccountId);

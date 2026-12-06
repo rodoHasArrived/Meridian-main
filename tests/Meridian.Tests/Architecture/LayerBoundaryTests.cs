@@ -1,3 +1,5 @@
+using System.Text.RegularExpressions;
+using ArchUnitNET.Domain;
 using ArchUnitNET.Fluent;
 using ArchUnitNET.Loader;
 using ArchUnitNET.xUnit;
@@ -24,6 +26,17 @@ namespace Meridian.Tests.Architecture;
 /// </summary>
 public sealed class LayerBoundaryTests
 {
+    // Assembly ownership includes SDK contracts retained in Infrastructure namespaces
+    // for plugin compatibility, as well as ProviderSdk subnamespaces.
+    // ArchUnit compares the full assembly identity, including version/culture/token.
+    // Anchoring the runtime identity avoids both empty simple-name matches and
+    // accidental selection of an assembly that merely shares the name prefix.
+    private static readonly IObjectProvider<IType> ProviderSdkTypes = Types()
+        .That().ResideInAssemblyMatching("^" + Regex.Escape(typeof(Meridian.Infrastructure.IMarketDataClient).Assembly.FullName!) + "$");
+
+    private static readonly IObjectProvider<IType> InfrastructureTypes = Types()
+        .That().ResideInAssemblyMatching("^" + Regex.Escape(typeof(Meridian.Infrastructure.Adapters.Core.ProviderTemplate).Assembly.FullName!) + "$");
+
     // Assembly/type inspection cannot see an unused ProjectReference. Evaluate the
     // source project graph separately, including imported and transitive edges.
     [Theory]
@@ -82,7 +95,7 @@ public sealed class LayerBoundaryTests
         var rule = Types()
             .That().ResideInNamespaceMatching(@"^Meridian\.Contracts\.")
             .Should().NotDependOnAny(
-                Types().That().ResideInAssemblyMatching(@"^Meridian\.Infrastructure$"))
+                Types().That().Are(InfrastructureTypes))
             .Because("Contracts is a leaf project that must have zero upstream project dependencies (ADR-001).");
 
         rule.Check(Architecture.Value);
@@ -114,7 +127,7 @@ public sealed class LayerBoundaryTests
     public void ProviderSdk_ShouldNot_DependOn_Domain()
     {
         var rule = Types()
-            .That().ResideInNamespace("Meridian.ProviderSdk")
+            .That().Are(ProviderSdkTypes)
             .Should().NotDependOnAny(
                 Types().That().ResideInNamespaceMatching(@"^Meridian\.Domain\."))
             .Because("ProviderSdk must only reference Contracts to stay thin and reusable (ADR-001).");
@@ -126,12 +139,38 @@ public sealed class LayerBoundaryTests
     public void ProviderSdk_ShouldNot_DependOn_Infrastructure()
     {
         var rule = Types()
-            .That().ResideInNamespace("Meridian.ProviderSdk")
+            .That().Are(ProviderSdkTypes)
             .Should().NotDependOnAny(
-                Types().That().ResideInAssemblyMatching(@"^Meridian\.Infrastructure$"))
+                Types().That().Are(InfrastructureTypes))
             .Because("ProviderSdk must only reference Contracts to stay thin and reusable (ADR-001).");
 
         rule.Check(Architecture.Value);
+    }
+
+    [Fact]
+    public void InfrastructureSelector_UsesAssemblyOwnershipRatherThanSharedNamespace()
+    {
+        var selected = InfrastructureTypes.GetObjects(Architecture.Value).ToArray();
+        Assert.Contains(selected, type => type.FullName == typeof(Meridian.Infrastructure.Adapters.Core.ProviderTemplate).FullName);
+        Assert.DoesNotContain(selected, type => type.FullName == typeof(Meridian.Infrastructure.IMarketDataClient).FullName);
+    }
+
+    [Theory]
+    [InlineData(typeof(Meridian.Infrastructure.IMarketDataClient), typeof(Meridian.Contracts.Configuration.SymbolConfig))]
+    [InlineData(typeof(Meridian.ProviderSdk.AccountingSystem.IAccountingSystemProvider), typeof(Meridian.Contracts.AccountingSystem.AccountingSystemImportRequestDto))]
+    public void ProviderSdkSelector_CoversCompatibilityAndNestedNamespaceDependencyEdges(System.Type contract, System.Type dependency)
+    {
+        Assert.Contains(ProviderSdkTypes.GetObjects(Architecture.Value), type => type.FullName == contract.FullName);
+
+        // Deliberately forbid an existing, permitted Contracts edge for this one
+        // contract. Rejection proves the owner selector reaches its dependencies,
+        // even when the contract's namespace differs from its owning assembly.
+        var characterization = Types().That().Are(ProviderSdkTypes).And().HaveFullName(contract.FullName!)
+            .Should().NotDependOnAny(Types().That().HaveFullName(dependency.FullName!));
+
+        var failure = Assert.Throws<FailedArchRuleException>(() => characterization.Check(Architecture.Value));
+        Assert.Contains(contract.FullName!, failure.Message);
+        Assert.Contains(dependency.FullName!, failure.Message);
     }
 
     // ------------------------------------------------------------------ //
