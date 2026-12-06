@@ -19,6 +19,8 @@ interface FinancingRow {
 interface BorrowRow {
   account: FinancingCostAccount;
   position: FinancingBorrowPosition;
+  /** Position of the row within its account; an account can hold two borrow rows for one symbol. */
+  index: number;
 }
 
 /**
@@ -67,7 +69,7 @@ export function FinancingCostPanel() {
       ? [{ account, row: null }]
       : account.currencies.map((row) => ({ account, row })));
   const borrowRows: BorrowRow[] = (data?.accounts ?? []).flatMap((account) =>
-    account.borrowPositions.map((position) => ({ account, position })));
+    account.borrowPositions.map((position, index) => ({ account, position, index })));
   const notes = (data?.accounts ?? []).flatMap((account) =>
     account.notes.map((note) => ({ key: `${account.providerId}:${account.accountId}:${note}`, label: `${account.providerId} · ${account.accountId}`, note })));
 
@@ -209,7 +211,7 @@ export function FinancingCostPanel() {
                     { id: "collateral", label: "Collateral", exportValue: item => item.position.collateral, render: item => <>{money(item.position.collateral, item.position.currency, "Not reported")}</> },
                     { id: "recall", label: "Recall date", exportValue: item => item.position.recallDate, render: item => <>{item.position.recallDate ?? "None reported"}</> }
                   ]}
-                  getRowId={item => `${item.account.providerId}:${item.account.accountId}:${item.position.symbol}`}
+                  getRowId={item => `${item.account.providerId}:${item.account.accountId}:${item.position.symbol}:${item.index}`}
                   getSearchText={item => `${item.account.providerId} ${item.account.accountId} ${item.position.symbol}`}
                   completePopulation
                   sourceDescription="Borrow positions from each account's most recently retained statement; rate and daily cost are the provider's own figures."

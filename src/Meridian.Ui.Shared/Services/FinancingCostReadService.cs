@@ -86,13 +86,12 @@ public sealed class FinancingCostReadService(StatementCanonicalEvidenceReader ev
                 }
             }
 
+            // Keys first seen in this statement. They join the seen set only once the statement is
+            // done, so two rows inside one statement are never taken for a re-import of each other.
+            var firstSeenHere = new HashSet<EventKey>();
             foreach (var activity in artifact.ActivityEvents ?? [])
             {
                 if (!IsFinancing(activity.Subtype))
-                    continue;
-
-                var eventDate = DateOnly.FromDateTime(activity.EffectiveAt.UtcDateTime);
-                if ((fromDate.HasValue && eventDate < fromDate.Value) || (toDate.HasValue && eventDate > toDate.Value))
                     continue;
 
                 // The event's own account when the delivery names it; otherwise the delivery's only
@@ -103,11 +102,12 @@ public sealed class FinancingCostReadService(StatementCanonicalEvidenceReader ev
                                    !string.IsNullOrWhiteSpace(named)
                     ? named.Trim()
                     : snapshots.Count == 1 ? snapshots[0].AccountId?.Trim() : null;
-                if (eventAccount is null || !snapshots.Any(s => SameAccount(s.AccountId, eventAccount)))
+                if (string.IsNullOrEmpty(eventAccount) || !snapshots.Any(s => SameAccount(s.AccountId, eventAccount)))
                 {
-                    // Reported only for a delivery the caller can see part of. A delivery that is
-                    // wholly someone else's contributes nothing, not even a count.
-                    if (visibleSnapshots.Count > 0)
+                    // Reported only for a delivery the caller can see part of (or to a trusted
+                    // caller). A delivery that is wholly someone else's contributes nothing, not
+                    // even a count.
+                    if ((visibleSnapshots.Count > 0 || isAccountVisible is null) && InWindow(activity, fromDate, toDate))
                         unattributed++;
                     continue;
                 }
@@ -116,17 +116,28 @@ public sealed class FinancingCostReadService(StatementCanonicalEvidenceReader ev
                 if (!visibleSnapshots.TryGetValue(eventAccount, out var owner))
                     continue;
 
-                var account = accounts[AccountKey.For(owner.ProviderId, eventAccount)];
-                if (!seenEvents.Add(EventKey.For(owner.ProviderId, eventAccount, activity)))
+                // Superseded before it is dated. An event restated with a different date in a newer
+                // statement must not also be counted, at its old date, from the older one.
+                var eventKey = EventKey.For(owner.ProviderId, eventAccount, activity, ResolveBasis(activity));
+                var inWindow = InWindow(activity, fromDate, toDate);
+                if (seenEvents.Contains(eventKey))
                 {
-                    duplicates++;
+                    if (inWindow)
+                        duplicates++;
                     continue;
                 }
 
-                account.Add(activity, eventDate);
+                firstSeenHere.Add(eventKey);
+                if (!inWindow)
+                    continue;
+
+                var account = accounts[AccountKey.For(owner.ProviderId, eventAccount)];
+                account.Add(activity, DateOnly.FromDateTime(activity.EffectiveAt.UtcDateTime));
                 if (account.NoteSource(envelope.RelativePath, artifact.ActivityCursors))
                     contributingFiles.Add(envelope.RelativePath);
             }
+
+            seenEvents.UnionWith(firstSeenHere);
         }
 
         var accountDtos = accounts.Values
@@ -168,6 +179,12 @@ public sealed class FinancingCostReadService(StatementCanonicalEvidenceReader ev
                     : unattributed > 0
                         ? "Some financing events could not be tied to an account. Re-import those statements with their account section so every event is attributed."
                         : "Compare charged financing by account, then reconcile each account's charges to the financing expense posted in the ledger.");
+    }
+
+    private static bool InWindow(BrokerageActivityEventDto activity, DateOnly? fromDate, DateOnly? toDate)
+    {
+        var eventDate = DateOnly.FromDateTime(activity.EffectiveAt.UtcDateTime);
+        return (!fromDate.HasValue || eventDate >= fromDate.Value) && (!toDate.HasValue || eventDate <= toDate.Value);
     }
 
     private static bool IsFinancing(BrokerageActivitySubtype subtype)
@@ -246,17 +263,22 @@ public sealed class FinancingCostReadService(StatementCanonicalEvidenceReader ev
             => new(providerId.Trim().ToUpperInvariant(), accountId.Trim().ToUpperInvariant());
     }
 
-    private readonly record struct EventKey(AccountKey Account, string Identity)
+    /// <summary>
+    /// What makes two retained rows the same provider event: the account, the provider's event id,
+    /// the currency and the basis. Currency and basis are part of it because a provider id is not
+    /// always unique across them: a connector that has to synthesise an id for a row with none can
+    /// give an accrual and a charge, or a USD row and a EUR row, the same one.
+    /// </summary>
+    private readonly record struct EventKey(AccountKey Account, string Identity, string? Currency, FinancingBasis Basis)
     {
-        public static EventKey For(string providerId, string accountId, BrokerageActivityEventDto activity)
+        public static EventKey For(string providerId, string accountId, BrokerageActivityEventDto activity, FinancingBasis basis)
         {
             // Without a provider event id the event is identified by everything it says, which is
-            // the safer way to be wrong: two genuinely identical charges read as one rather than a
-            // re-imported charge reading as two.
+            // the safer way to be wrong: a re-imported charge reads as one rather than as two.
             var identity = string.IsNullOrWhiteSpace(activity.EventId)
-                ? $"\u001f{activity.Subtype}\u001f{activity.EffectiveAt.UtcDateTime:O}\u001f{NormalizeCurrency(activity.Currency)}\u001f{activity.NetAmount}\u001f{activity.Symbol?.Trim().ToUpperInvariant()}"
+                ? $"\u001f{activity.Subtype}\u001f{activity.EffectiveAt.UtcDateTime:O}\u001f{activity.NetAmount:G29}\u001f{activity.Symbol?.Trim().ToUpperInvariant()}"
                 : activity.EventId.Trim().ToUpperInvariant();
-            return new EventKey(AccountKey.For(providerId, accountId), identity);
+            return new EventKey(AccountKey.For(providerId, accountId), identity, NormalizeCurrency(activity.Currency), basis);
         }
     }
 

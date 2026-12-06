@@ -273,6 +273,67 @@ public sealed class FinancingCostReadServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task RowsSharingASynthesisedIdInsideOneStatement_AreNotTakenForARepeat()
+    {
+        // Rows with no provider id get one synthesised from date, symbol and amount, so an accrual
+        // and a charge of the same amount on one day, or a USD and a EUR charge, share it.
+        await WriteAsync("ib", Artifact("ib-flex", "U1", July31, marginLoan: 250_000m, events:
+        [
+            Sectioned("ib-flex:Interest:2026-07-31::::-38.00", "InterestAccrual", new DateOnly(2026, 7, 31), -38.00m, "U1"),
+            Sectioned("ib-flex:Interest:2026-07-31::::-38.00", "InterestDetail", new DateOnly(2026, 7, 31), -38.00m, "U1"),
+            Charged("ib-flex:Interest:2026-07-31::::-5.00", BrokerageActivitySubtype.MarginInterest, new DateOnly(2026, 7, 31), "EUR", -5.00m, "U1"),
+            Charged("ib-flex:Interest:2026-07-31::::-5.00", BrokerageActivitySubtype.MarginInterest, new DateOnly(2026, 7, 31), "GBP", -5.00m, "U1"),
+            Charged("SAME", BrokerageActivitySubtype.BorrowFee, new DateOnly(2026, 7, 31), "USD", -2.00m, "U1"),
+            Charged("SAME", BrokerageActivitySubtype.BorrowFee, new DateOnly(2026, 7, 31), "USD", -2.00m, "U1")
+        ]));
+
+        var center = await CreateService().GetAsync();
+
+        var account = center.Accounts.Single();
+        var usd = account.Currencies.Single(row => row.Currency == "USD");
+        usd.MarginInterest.Should().Be(-38.00m);
+        usd.AccruedNotCharged.Should().Be(-38.00m);
+        usd.BorrowFees.Should().Be(-4.00m, "two rows in one statement are two charges, not a re-import");
+        account.Currencies.Single(row => row.Currency == "EUR").ChargedNet.Should().Be(-5.00m);
+        account.Currencies.Single(row => row.Currency == "GBP").ChargedNet.Should().Be(-5.00m);
+        center.DuplicateEventsSuppressed.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task EventRestatedWithANewDate_IsCountedOnlyAtTheDateInTheNewestStatement()
+    {
+        await WriteAsync("older", Artifact("ib-flex", "U1", new DateTimeOffset(2026, 3, 31, 21, 0, 0, TimeSpan.Zero), marginLoan: 1m, events:
+        [
+            Charged("E1", BrokerageActivitySubtype.MarginInterest, new DateOnly(2026, 3, 31), "USD", -100.00m, "U1")
+        ]));
+        await WriteAsync("newer", Artifact("ib-flex", "U1", new DateTimeOffset(2026, 4, 30, 21, 0, 0, TimeSpan.Zero), marginLoan: 1m, events:
+        [
+            Charged("E1", BrokerageActivitySubtype.MarginInterest, new DateOnly(2026, 4, 1), "USD", -100.00m, "U1")
+        ]));
+        var service = CreateService();
+
+        var march = await service.GetAsync(toDate: new DateOnly(2026, 3, 31));
+        var april = await service.GetAsync(fromDate: new DateOnly(2026, 4, 1));
+
+        march.Accounts.Single().Currencies.Should().BeEmpty("the March copy was superseded by the newer statement");
+        april.Accounts.Single().Currencies.Single().ChargedNet.Should().Be(-100.00m);
+    }
+
+    [Fact]
+    public async Task SingleAccountDeliveryWithABlankAccountId_ReportsItsEventsAsUnattributed()
+    {
+        await WriteAsync("blank", Artifact("ib-flex", "", July31, marginLoan: null, events:
+        [
+            Feed("INT-1", BrokerageActivitySubtype.MarginInterest, new DateOnly(2026, 7, 31), "USD", -50.00m)
+        ]));
+
+        var center = await CreateService().GetAsync();
+
+        center.Accounts.Should().BeEmpty();
+        center.UnattributedEventCount.Should().Be(1, "the event is surfaced as a data problem, not dropped silently");
+    }
+
+    [Fact]
     public async Task IncompleteActivityPaging_IsCarriedOntoTheAccount()
     {
         var artifact = Artifact("alpaca", "A1", July31, marginLoan: 100_000m, events:

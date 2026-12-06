@@ -59,7 +59,7 @@ public static partial class WorkstationEndpoints
                 return new CollateralCallDto(
                     breach.Currency is null
                         ? $"call-{NormalizeOperatorInboxToken(breach.Counterparty)}"
-                        : $"call-{NormalizeOperatorInboxToken(breach.Counterparty)}-{breach.Currency.ToLowerInvariant()}",
+                        : $"call-{NormalizeOperatorInboxToken(breach.Counterparty)}:{breach.Currency.ToLowerInvariant()}",
                     breach.Counterparty,
                     needed,
                     breach.HaircutAdjustedCollateral,
