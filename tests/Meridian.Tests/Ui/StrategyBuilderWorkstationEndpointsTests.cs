@@ -570,10 +570,126 @@ public sealed class StrategyBuilderWorkstationEndpointsTests : IDisposable
         (await response.Content.ReadFromJsonAsync<StrategyBuilderCostSensitivityResponse>(Json))!.Error.Should().Contain("1000");
     }
 
+    [Fact]
+    public async Task Periods_SplitsTheRunByMonthOverTheWire()
+    {
+        var backtest = await PairRequestAsync(days: 70, 30);
+        await using var app = await CreateAppAsync(UserPermission.ManageStrategies);
+        var client = app.GetTestClient();
+        var run = await RunAsync(client, backtest);
+
+        var response = await client.PostAsJsonAsync(
+            $"{Base}/periods", new StrategyBuilderPeriodRequest(backtest, StrategyBuilderPeriodLength.Month), Json);
+        var result = (await response.Content.ReadFromJsonAsync<StrategyBuilderPeriodResponse>(Json))!;
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await response.Content.ReadAsStringAsync()).Should().Contain("\"period\":\"Month\"", "enums travel as names");
+        // Seventy sessions from 4 January 2016 run into April.
+        result.Periods!.Select(period => period.Label).Should().Equal("2016-01", "2016-02", "2016-03", "2016-04");
+        result.Concentration!.Measure.Should().Be(StrategyBuilderPeriodMeasure.RuleContribution);
+        result.Periods.Sum(period => period.RuleContribution!.Value).Should().Be(run.Attribution!.RuleContribution);
+        result.Periods.Sum(period => period.NetPnl).Should().Be(run.Summary!.NetPnl);
+        result.Periods.Sum(period => period.ClosedTrades).Should().Be(run.TradeStatistics!.ClosedTrades);
+    }
+
+    [Fact]
+    public async Task Periods_RefusesAnUnknownPeriodLength()
+    {
+        var backtest = await PairRequestAsync();
+        await using var app = await CreateAppAsync(UserPermission.ManageStrategies);
+
+        var response = await app.GetTestClient().PostAsJsonAsync(
+            $"{Base}/periods", new StrategyBuilderPeriodRequest(backtest, (StrategyBuilderPeriodLength)42), Json);
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task Combination_AddsTheSleevesOverTheWire_AndNamesWhatTheyShare()
+    {
+        var pair = await PairRequestAsync(days: 70, 30);
+        var hold = pair with
+        {
+            InitialCash = 75_000m,
+            Definition = new StrategyDefinition
+            {
+                Name = "Hold the A series",
+                Instruments = [new() { Alias = "A", Symbol = "PCG-PA" }],
+                BaseAllocations = [new() { Instrument = "A", Weight = 0.9m }]
+            }
+        };
+        await using var app = await CreateAppAsync(UserPermission.ManageStrategies);
+        var client = app.GetTestClient();
+        var alone = new[] { await RunAsync(client, pair), await RunAsync(client, hold) };
+
+        var response = await client.PostAsJsonAsync(
+            $"{Base}/combination", new StrategyBuilderCombinationRequest([new("Rotation", pair), new(null, hold)]), Json);
+        var result = (await response.Content.ReadFromJsonAsync<StrategyBuilderCombinationResponse>(Json))!;
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        result.Sleeves!.Select(sleeve => sleeve.Label).Should().Equal("Rotation", "Hold the A series");
+        result.Sleeves.Select(sleeve => sleeve.Capital).Should().Equal(25_000m, 75_000m);
+        result.Combined!.InitialCapital.Should().Be(100_000m);
+        result.Combined.FinalEquity.Should().Be(alone.Sum(run => run.Summary!.FinalEquity));
+        result.Sleeves.Sum(sleeve => sleeve.RiskShare!.Value).Should().BeApproximately(1d, 1e-9);
+        result.Correlations.Should().ContainSingle();
+        result.Equity.Should().HaveCount(alone[0].Equity!.Count);
+        result.SharedInstruments!.Select(item => item.Symbol).Should().Equal("PCG-PA");
+        result.SharedInstruments![0].Sleeves.Should().Equal("Rotation", "Hold the A series");
+        result.Warnings.Should().Contain(warning => warning.Contains("PCG-PA") && warning.Contains("participation cap"));
+        result.Method.Should().Contain(line => line.Contains("no authority to trade"));
+    }
+
+    [Fact]
+    public async Task Combination_SaysTheSecurityMasterWasConsulted_WhenEverySleeveUsedIt()
+    {
+        var pair = await PairRequestAsync(days: 70, 30);
+        await using var app = await CreateAppAsync(UserPermission.ManageStrategies, securityMaster: SeedPreferredPair());
+        var client = app.GetTestClient();
+        var run = await RunAsync(client, pair);
+        run.Validation.SecurityMasterAvailable.Should().BeTrue();
+
+        var response = await client.PostAsJsonAsync(
+            $"{Base}/combination", new StrategyBuilderCombinationRequest([new("One", pair), new("Two", pair)]), Json);
+        var result = (await response.Content.ReadFromJsonAsync<StrategyBuilderCombinationResponse>(Json))!;
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        result.Validation.SecurityMasterAvailable.Should().BeTrue("the browser otherwise says no recorded dividends or splits were applied");
+    }
+
+    [Fact]
+    public async Task Combination_RefusesASingleSleeve()
+    {
+        var backtest = await PairRequestAsync();
+        await using var app = await CreateAppAsync(UserPermission.ManageStrategies);
+
+        var response = await app.GetTestClient().PostAsJsonAsync(
+            $"{Base}/combination", new StrategyBuilderCombinationRequest([new("Only", backtest)]), Json);
+        var result = (await response.Content.ReadFromJsonAsync<StrategyBuilderCombinationResponse>(Json))!;
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        result.Error.Should().Contain("between 2 and 8");
+        result.Validation.Should().NotBeNull("the browser reads a refusal by its validation");
+    }
+
+    [Fact]
+    public async Task Backtest_ReportsItsDataSourcesOverTheWire()
+    {
+        var backtest = await PairRequestAsync();
+        await using var app = await CreateAppAsync(UserPermission.ManageStrategies);
+
+        var run = await RunAsync(app.GetTestClient(), backtest);
+
+        run.DataSources!.Select(source => source.Symbol).Should().Equal("PCG-PA", "PCG-PB");
+        run.DataSources.Should().OnlyContain(source => source.Bars == 70 && source.Source.Length > 0);
+    }
+
     [Theory]
     [InlineData("sweep")]
     [InlineData("walk-forward")]
     [InlineData("cost-sensitivity")]
+    [InlineData("periods")]
+    [InlineData("combination")]
     public async Task Studies_NeedPermissionToRunBacktests(string study)
     {
         await using var app = await CreateAppAsync(UserPermission.ViewStrategies);

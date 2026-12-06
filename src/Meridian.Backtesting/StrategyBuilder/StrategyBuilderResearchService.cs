@@ -4,16 +4,17 @@ using Meridian.Backtesting.WalkForward;
 namespace Meridian.Backtesting.StrategyBuilder;
 
 /// <summary>
-/// Studies built from repeated backtests of one strategy definition: a sweep over its
-/// parameters, a walk-forward test of how well chosen parameters hold up on later data, and a
-/// rerun at rising trading costs.
+/// Studies built from backtests of strategy definitions: a sweep over one definition's
+/// parameters, a walk-forward test of how well chosen parameters hold up on later data, a rerun
+/// at rising trading costs, a split of one run's result by calendar period, and several
+/// definitions held side by side on their own capital.
 /// </summary>
 /// <remarks>
 /// Every run goes through <see cref="StrategyBuilderBacktestService"/>, so each has the same
 /// baseline, trade ledger and data checks as a single backtest. Like that service this is
 /// research only: nothing is stored and no authority to trade is granted.
 /// </remarks>
-public sealed class StrategyBuilderResearchService(StrategyBuilderBacktestService backtests)
+public sealed partial class StrategyBuilderResearchService(StrategyBuilderBacktestService backtests)
 {
     /// <summary>Most parameter combinations one sweep or one training period may hold.</summary>
     public const int MaxCombinations = 200;
