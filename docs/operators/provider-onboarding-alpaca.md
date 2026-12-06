@@ -213,8 +213,9 @@ Read this block with the following in mind:
 - **Account entitlements are checked before every order.** The `AccountEntitlement` risk rule
   refuses a short sale, an option order, or a buy larger than settled cash unless the latest
   synchronized account snapshot shows the account may place it: a margin regime (Reg T or
-  portfolio margin) and `shorting_enabled` for shorts, the options approval level for options
-  (1 for any option, 2 to buy to open, 3 for multi-leg), and a margin regime for buys above
+  portfolio margin) and `shorting_enabled` for shorts, the effective options level for options
+  (the lower of `options_approved_level` and `options_trading_level`; 1 for any option, 2 to buy
+  to open or for a buy with no stated intent, 3 for multi-leg), and a margin regime for buys above
   settled cash. A cash account is never entitled to short or borrow. When the broker did not
   report a permission, or the snapshot is stale, the order is refused on a live account and only
   warned on a paper account. Every refusal cites the snapshot time; run brokerage sync to refresh it.

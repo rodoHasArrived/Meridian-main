@@ -369,6 +369,15 @@ public sealed class AggregatePortfolioExposureProviderTests
             "a working order that reduces its account's position adds no gross exposure");
     }
 
+    [Theory]
+    [InlineData(3, 1, 1)]       // approved 3, configured down to 1: trades at 1
+    [InlineData(2, 3, 2)]       // a trading level above approval never raises it
+    [InlineData(null, 2, 2)]
+    [InlineData(2, null, 2)]
+    [InlineData(null, null, null)]
+    public void EffectiveOptionsLevel_IsTheLowerOfApprovedAndTradingLevels(int? approved, int? trading, int? expected)
+        => AggregatePortfolioExposureProvider.EffectiveOptionsLevel(approved, trading).Should().Be(expected);
+
     [Fact]
     public void CoveredSaleAvailability_CreditsEachWorkingSellWithItsReservationAndFills()
     {

@@ -395,7 +395,7 @@ public sealed class AccountEntitlementRuleTests
             IsLiveAccount: live,
             MarginRegime: margin,
             ShortingEnabled: shorting,
-            OptionsApprovedLevel: optionsLevel,
+            EffectiveOptionsLevel: optionsLevel,
             TradingBlocked: false,
             Cash: cash,
             SettledCash: settledCash);

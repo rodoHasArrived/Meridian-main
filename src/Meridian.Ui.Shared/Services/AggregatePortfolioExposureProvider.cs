@@ -703,11 +703,20 @@ public sealed class AggregatePortfolioExposureProvider : IAccountScopedPortfolio
             IsLiveAccount: !isPaper,
             account.MarginRegime,
             account.ShortingEnabled,
-            account.OptionsApprovedLevel,
+            EffectiveOptionsLevel(account.OptionsApprovedLevel, account.OptionsTradingLevel),
             account.TradingBlocked || account.AccountBlocked,
             account.Cash,
             account.SettledCash);
     }
+
+    /// <summary>
+    /// The options level the account can trade at: Alpaca's trading level is the lower of the approved
+    /// level and the account's configured maximum, so take the lower of the two when both are reported.
+    /// </summary>
+    internal static int? EffectiveOptionsLevel(int? approvedLevel, int? tradingLevel)
+        => approvedLevel is { } approved && tradingLevel is { } trading
+            ? Math.Min(approved, trading)
+            : tradingLevel ?? approvedLevel;
 
     private PortfolioExposureSnapshot BuildBrokerageSnapshot(LiveBrokeragePortfolioSyncService live, Guid? fundAccountId)
     {

@@ -238,13 +238,18 @@ public static class PortfolioExposureProviderExtensions
 /// <param name="AsOf">When the broker observed the account.</param>
 /// <param name="IsFresh">False when the observation is older than the live-sync freshness window.</param>
 /// <param name="IsLiveAccount">True for a live (real-money) account; false only when the broker reported paper.</param>
+/// <param name="EffectiveOptionsLevel">
+/// The options level the account can trade at now: the lower of the broker's approved level and its
+/// configured trading level when both are reported (Alpaca's <c>options_trading_level</c>), else
+/// whichever is reported.
+/// </param>
 public sealed record BrokerageAccountEntitlements(
     DateTimeOffset AsOf,
     bool IsFresh,
     bool IsLiveAccount,
     Meridian.Execution.Sdk.BrokerageMarginRegime MarginRegime,
     bool? ShortingEnabled,
-    int? OptionsApprovedLevel,
+    int? EffectiveOptionsLevel,
     bool TradingBlocked,
     decimal? Cash,
     decimal? SettledCash);

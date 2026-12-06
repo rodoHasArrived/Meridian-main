@@ -197,12 +197,12 @@ public sealed class AccountEntitlementRule(IPortfolioExposureProvider exposurePr
                 return Decision.Entitled;
 
             case RequirementKind.Options:
-                if (entitlements.OptionsApprovedLevel is not { } level)
-                    return Decision.Unknown("The broker did not report an options approval level.");
+                if (entitlements.EffectiveOptionsLevel is not { } level)
+                    return Decision.Unknown("The broker did not report an options approval or trading level.");
                 if (level < requirement.OptionsLevel)
                     return Decision.NotEntitled(
                         NotEntitledOptionsCode,
-                        $"The order needs options approval level {requirement.OptionsLevel} but the account is approved for level {level}.");
+                        $"The order needs options approval level {requirement.OptionsLevel} but the account can trade at level {level}.");
                 return Decision.Entitled;
 
             default:
