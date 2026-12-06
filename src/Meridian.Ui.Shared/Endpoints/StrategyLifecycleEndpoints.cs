@@ -89,10 +89,18 @@ public static class StrategyLifecycleEndpoints
                     AccessScopeKindDto.Account, scopedAccounts, context.RequestAborted).ConfigureAwait(false);
             }
 
+            // A run bound to a fund account exposes that account's orders and positions, so its
+            // rows need the caller's access to that account, as the paper-session routes require.
+            var runAccount = (await manager.GetControlSnapshotAsync(strategyId, context.RequestAborted).ConfigureAwait(false))
+                ?.CurrentRun?.FundAccountId;
+            var runAccountReadable = canViewTrades && (runAccount is not { } boundAccount ||
+                await EndpointAuthorization.HasScopedPermissionAsync(context, UserPermission.ViewTrades,
+                    AccessScopeKindDto.Account, boundAccount, context.RequestAborted).ConfigureAwait(false));
+
             var access = new StrategyInterventionReadAccess(
-                order => canViewTrades && (!order.IntentId.HasValue ||
+                order => runAccountReadable && (!order.IntentId.HasValue ||
                     (order.FundAccountId is { } account && readableAccounts.Contains(account))),
-                canViewTrades);
+                runAccountReadable);
             var preview = await new StrategyInterventionPreviewService(
                     manager,
                     orderManager,

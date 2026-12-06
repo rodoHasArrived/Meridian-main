@@ -378,6 +378,24 @@ public sealed class StrategyInterventionPreviewTests
         fixture.Strategy.StopCalls.Should().Be(0);
     }
 
+    [Fact]
+    public async Task Endpoint_ForAnAccountBoundRun_WithholdsEveryRowFromACallerWithoutThatAccount()
+    {
+        // The run is bound to a fund account. The caller has global trade-read permission, but
+        // this host has no scoped-authorization service, so access to the account is unconfirmed.
+        var fixture = new Fixture(RunType.Paper, fundAccountId: Guid.NewGuid()).WithStandardBook();
+        await using var app = await fixture.CreateAppAsync(UserPermission.ManageStrategies | UserPermission.ViewTrades);
+
+        var preview = await ReadAsync(app, "stop");
+
+        preview.WorkingOrders.Count.Should().Be(3);
+        preview.WorkingOrders.WithheldCount.Should().Be(3);
+        preview.WorkingOrders.Orders.Should().BeEmpty();
+        preview.Positions.Count.Should().Be(2);
+        preview.Positions.RowsWithheld.Should().BeTrue();
+        preview.Positions.Positions.Should().BeEmpty("symbols and quantities belong to an account the caller cannot read");
+    }
+
     private static async Task<StrategyInterventionPreviewDto> ReadAsync(WebApplication app, string action)
     {
         var response = await app.GetTestClient().GetAsync($"/api/strategies/{StrategyId}/intervention-preview?action={action}");
@@ -412,13 +430,22 @@ public sealed class StrategyInterventionPreviewTests
     {
         private readonly StrategyLifecycleManager _manager;
 
-        public Fixture(RunType runType, bool ended = false, StrategyStatus status = StrategyStatus.Running)
+        public Fixture(
+            RunType runType,
+            bool ended = false,
+            StrategyStatus status = StrategyStatus.Running,
+            Guid? fundAccountId = null)
         {
             Strategy = new StubStrategy(StrategyId, status);
             var run = StrategyRunEntry.StartWithEvidence(StrategyId, "Mean reversion", runType, RunId);
             if (ended)
             {
                 run = run with { EndedAt = run.StartedAt.AddHours(1) };
+            }
+
+            if (fundAccountId is { } account)
+            {
+                run = run with { FundAccountId = account };
             }
 
             RegisteredRun = run;

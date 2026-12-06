@@ -177,7 +177,7 @@ public sealed class StrategyRunResearchComparisonService(IStrategyRepository rep
             Measure("max-drawdown", "Largest fall from a peak, as a fraction of the peak", "fraction",
                 research.MaxDrawdownFraction, observed.MaxDrawdownFraction,
                 lowerMultiple: null, upperMultiple: 1m, smallSample: fewDays, daysDetail,
-                "The result does not retain a drawdown.", readAboveOnSmallSample: true),
+                "The result is an imported summary that carries no measured drawdown.", readAboveOnSmallSample: true),
             new StrategyRunBehaviourMeasureDto(
                 "return-per-day", "Net return per weekday", "fraction",
                 Round(research.TotalReturn / research.Weekdays), Round(observed.TotalReturn / observed.Weekdays),
@@ -359,7 +359,9 @@ public sealed class StrategyRunResearchComparisonService(IStrategyRepository rep
             notional,
             commissions,
             metrics.TotalReturn,
-            metrics.MaxDrawdownPercent);
+            // An imported summary-only backtest carries a placeholder zero, not a measured
+            // drawdown. A paper or live result is summary-only by kind but measures its own.
+            run.RunType == RunType.Backtest && run.HasSummaryOnlyResult ? null : metrics.MaxDrawdownPercent);
     }
 
     private async Task<StrategyRunEntry?> FindResearchParentAsync(
@@ -430,7 +432,7 @@ public sealed class StrategyRunResearchComparisonService(IStrategyRepository rep
         decimal? TradedNotional,
         decimal? Commissions,
         decimal TotalReturn,
-        decimal MaxDrawdownFraction)
+        decimal? MaxDrawdownFraction)
     {
         public StrategyRunBehaviourWindowDto ToWindow() =>
             new(From, To, Weekdays, InitialCapital, FillCount, TradedNotional);

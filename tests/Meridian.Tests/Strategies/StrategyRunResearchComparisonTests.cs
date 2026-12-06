@@ -171,7 +171,11 @@ public sealed class StrategyRunResearchComparisonTests
         var frequency = Measure(comparison, "fills-per-day");
         frequency.Research.Should().BeNull();
         frequency.Reading.Should().Be(Tokens.ReadingUnavailable, "an unknown fill count must not make the run look overactive");
-        Measure(comparison, "max-drawdown").Reading.Should().Be(Tokens.ReadingAbove);
+        var drawdown = Measure(comparison, "max-drawdown");
+        drawdown.Research.Should().BeNull("an imported summary carries a placeholder zero, not a measured drawdown");
+        drawdown.Reading.Should().Be(Tokens.ReadingUnavailable,
+            "a 10% paper drawdown must not be read as above a research maximum nobody measured");
+        drawdown.Detail.Should().StartWith("Research:");
     }
 
     [Fact]
