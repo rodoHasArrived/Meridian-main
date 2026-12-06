@@ -88,9 +88,8 @@ These paths/behaviors follow `build/python/cli/buildctl.py` and the current work
 | `metrics` | A stdout summary of source/test file and recent-commit counts |
 | `history` | Recent Git commits printed to stdout |
 
-The reusable emitter in `build/python/core/events.py` can write `build-events.jsonl` and
-`build-events.log` when explicitly used. The current CLI does not promise those files, a
-`.build-system/` telemetry directory, Prometheus metrics, or a historical build database for every
+The CLI does not write `build-events.jsonl` or `build-events.log`, and does not promise a
+`.build-system/` telemetry directory, Prometheus metrics, or a historical build database for any
 command. Consult the invoked command's output before looking for artifacts.
 
 Use `python build/python/cli/buildctl.py --help` and subcommand `--help` for current options.
@@ -330,5 +329,5 @@ execution pass.
 
 The CLI entrypoint is `build/python/cli/buildctl.py`; reusable support lives under
 `build/python/core/`. Update the owning command's tests and this guide when its output contract
-changes. Keep diagnostics distinct from the tracked generated documentation and browser bundle;
-follow [documentation ownership](../documentation-ownership.md) for those outputs.
+changes. Keep diagnostics distinct from tracked generated documentation and from the untracked
+browser bundle; follow [documentation ownership](../documentation-ownership.md) for those outputs.

@@ -387,7 +387,7 @@ public static class LedgerAccounts
     /// </summary>
     public static LedgerAccount OptionPremiumAsset(string symbol, string? financialAccountId = null)
     {
-        var normalizedSymbol = NormalizeSymbol(symbol);
+        var normalizedSymbol = LedgerSecurityKey.NormalizeSymbol(symbol);
         return new("Option Premium Asset", LedgerAccountType.Asset, normalizedSymbol, TextPrimitives.NormalizeOptional(financialAccountId));
     }
 
@@ -397,7 +397,7 @@ public static class LedgerAccounts
     /// </summary>
     public static LedgerAccount OptionPremiumLiability(string symbol, string? financialAccountId = null)
     {
-        var normalizedSymbol = NormalizeSymbol(symbol);
+        var normalizedSymbol = LedgerSecurityKey.NormalizeSymbol(symbol);
         return new("Option Premium Liability", LedgerAccountType.Liability, normalizedSymbol, TextPrimitives.NormalizeOptional(financialAccountId));
     }
 
@@ -407,7 +407,7 @@ public static class LedgerAccounts
     /// </summary>
     public static LedgerAccount FuturesMtmSettlement(string symbol, string? financialAccountId = null)
     {
-        var normalizedSymbol = NormalizeSymbol(symbol);
+        var normalizedSymbol = LedgerSecurityKey.NormalizeSymbol(symbol);
         return new("Futures MTM Settlement", LedgerAccountType.Asset, normalizedSymbol, TextPrimitives.NormalizeOptional(financialAccountId));
     }
 
@@ -506,12 +506,6 @@ public static class LedgerAccounts
             throw new ArgumentException("A security key is required.", nameof(security));
 
         return new(name, accountType, security.Symbol, TextPrimitives.NormalizeOptional(financialAccountId), security.SecurityId);
-    }
-
-    private static string NormalizeSymbol(string symbol)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(symbol);
-        return symbol.Trim().ToUpperInvariant();
     }
 
     private static string NormalizeAccountId(string? financialAccountId)

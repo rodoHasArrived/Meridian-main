@@ -47,6 +47,10 @@ python3 build/scripts/docs/validate-docs-structure.py --summary
 python3 build/scripts/docs/validate-docs-structure.py --top-level operators --summary
 ```
 
+`--summary` condenses lifecycle warnings into counts by kind and folder plus the first ten;
+omit it to list every warning. Errors, exit codes, `--strict` and `--github-actions` output are
+the same in both modes.
+
 `Status`, `Owner`, and `Reviewed` must be in opening YAML front matter or the opening Markdown
 title/metadata block. YAML keys are case-insensitive and use the pinned PyYAML dependency in
 `build/scripts/docs/requirements.txt`. Fields in examples, code fences, later sections, or body

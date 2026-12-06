@@ -109,7 +109,14 @@ GOVERNANCE_ONLY_PLANNING = {"development", "architecture", "providers", "operati
 def parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser(description="Validate docs/ directory structure and front matter.")
     p.add_argument("--docs-dir", default="docs", help="Path to docs directory (default: docs)")
-    p.add_argument("--summary", action="store_true", help="Accepted for compatibility; output is already summarized")
+    p.add_argument(
+        "--summary",
+        action="store_true",
+        help=(
+            "Condense lifecycle warnings into counts and a bounded sample. Errors, exit codes, "
+            "--strict and --github-actions output are unchanged; omit for every warning."
+        ),
+    )
     p.add_argument("--strict", action="store_true", help="Treat warnings as errors")
     p.add_argument(
         "--top-level",
@@ -125,12 +132,46 @@ def parse_args() -> argparse.Namespace:
     return p.parse_args()
 
 
+# Lifecycle warnings held back for the --summary digest; None means print each one as found.
+_held_warnings: list[tuple[str, str]] | None = None
+SUMMARY_SAMPLE_LIMIT = 10
+
+
 def emit(level: str, path: str, message: str, github_actions: bool) -> None:
+    if level == "warning" and _held_warnings is not None and not github_actions:
+        _held_warnings.append((path, message))
+        return
     if github_actions:
         print(f"::{level} file={path}::{message}")
     else:
         icon = "ERROR" if level == "error" else "WARN"
         print(f"  {icon} {level.upper()}: {path}: {message}")
+
+
+def warning_kind(message: str) -> str:
+    """Group a lifecycle warning by what the author has to do about it."""
+    if message.startswith("Missing front-matter field"):
+        return "missing " + message.split("'")[1].strip("*:")
+    if message.startswith("Stale document"):
+        return f"stale review (over {STALE_DAYS} days)"
+    if message.startswith("Invalid Reviewed date"):
+        return "invalid Reviewed date"
+    return "invalid lifecycle header"
+
+
+def print_warning_digest(held: list[tuple[str, str]]) -> None:
+    """Counts by kind and folder plus a bounded sample; the full list stays one flag away."""
+    kinds = Counter(warning_kind(message) for _, message in held)
+    folders = Counter("/".join(Path(path).parts[:2]) for path, _ in held)
+    documents = len({path for path, _ in held})
+    print(f"  {len(held)} lifecycle warning(s) across {documents} document(s).")
+    print("  By kind: " + "; ".join(f"{kind}: {count}" for kind, count in kinds.most_common()))
+    print("  By folder: " + "; ".join(f"{folder}: {count}" for folder, count in folders.most_common()))
+    for path, message in held[:SUMMARY_SAMPLE_LIMIT]:
+        print(f"  WARN WARNING: {path}: {message}")
+    if len(held) > SUMMARY_SAMPLE_LIMIT:
+        print(f"  ... {len(held) - SUMMARY_SAMPLE_LIMIT} more; rerun without --summary "
+              "(optionally with --top-level <folder>) to list every warning.")
 
 
 def check_readme_exists(docs_dir: Path, github_actions: bool) -> list[str]:
@@ -533,6 +574,11 @@ def main() -> int:
     # ── Check 2: Front-matter lifecycle fields ────────────────────────────
     print("Check 2: Lifecycle front-matter fields (Status, Owner, Reviewed)")
     print("         Note: These are encouraged, not required — warnings only.")
+    # Under --strict every warning is a failure the author must see, and annotations are
+    # consumed one per line, so the digest applies to neither.
+    global _held_warnings
+    condense = args.summary and not args.strict and not args.github_actions
+    _held_warnings = [] if condense else None
     try:
         if args.top_level:
             fm_issues = check_front_matter_in_dirs(docs_dir, scoped_dirs, args.github_actions, args.strict)
@@ -541,8 +587,12 @@ def main() -> int:
     except ValueError as exc:
         emit("error", "docs/testing/evidence", str(exc), args.github_actions)
         return 1
+    finally:
+        held, _held_warnings = _held_warnings, None
     if not fm_issues:
         print("  OK All checked files have lifecycle front matter")
+    elif held is not None:
+        print_warning_digest(held)
     else:
         print(f"  Found {len(fm_issues)} front-matter warning(s) — see above for details.")
     print()
