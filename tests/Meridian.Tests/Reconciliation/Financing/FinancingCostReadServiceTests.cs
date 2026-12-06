@@ -147,6 +147,33 @@ public sealed class FinancingCostReadServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task LegacyUnclassifiedCopy_IsSupersededByANewerClassifiedCopyOfTheSameEvent()
+    {
+        // June's charge was retained before statements recorded their section. A later overlapping
+        // statement reports the same event with its section, and a July accrual with the same id
+        // as nothing else. The June charge must appear once, as charged.
+        await WriteAsync("legacy", Artifact("ib-flex", "U1", new DateTimeOffset(2026, 6, 30, 21, 0, 0, TimeSpan.Zero), marginLoan: 1m, events:
+        [
+            Legacy("INT-JUN", BrokerageActivitySubtype.MarginInterest, new DateOnly(2026, 6, 30), "USD", -900.00m, "U1"),
+            Legacy("INT-ONLY-LEGACY", BrokerageActivitySubtype.MarginInterest, new DateOnly(2026, 6, 15), "USD", -7.00m, "U1")
+        ]));
+        await WriteAsync("newer", Artifact("ib-flex", "U1", July31, marginLoan: 1m, events:
+        [
+            Sectioned("INT-JUN", "InterestDetail", new DateOnly(2026, 6, 30), -900.00m, "U1"),
+            Sectioned("ACC-JUL", "InterestAccrual", new DateOnly(2026, 7, 31), -38.00m, "U1")
+        ]));
+
+        var center = await CreateService().GetAsync();
+
+        var usd = center.Accounts.Single().Currencies.Single();
+        usd.MarginInterest.Should().Be(-900.00m);
+        usd.AccruedNotCharged.Should().Be(-38.00m);
+        usd.UnclassifiedBasis.Should().Be(-7.00m, "only the event with no classified copy stays unclassified");
+        usd.UnclassifiedEventCount.Should().Be(1);
+        center.DuplicateEventsSuppressed.Should().Be(1);
+    }
+
+    [Fact]
     public async Task MultiCurrencyAccount_KeepsEachCurrencyApart()
     {
         await WriteAsync("ib-july", Artifact("ib-flex", "U1", July31, marginLoan: 250_000m, events:

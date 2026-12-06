@@ -225,9 +225,17 @@ public static partial class WorkstationEndpoints
 
     private static bool IsCollateralCurrencyCode(string value)
     {
+        // The raw value is bounded before it is trimmed: the buffer retains the row as delivered,
+        // so padding around a valid code would otherwise be held and re-scanned on every read.
+        if (value.Length > MaxCollateralCurrencyLength)
+            return false;
+
         var trimmed = value.Trim();
         return trimmed.Length == 3 && trimmed.All(static character => char.IsAsciiLetter(character));
     }
+
+    /// <summary>A three-letter code with room for incidental padding, and no more.</summary>
+    private const int MaxCollateralCurrencyLength = 8;
 
     private static bool ExceedsIdentityLength(string? value) => value is not null && value.Length > MaxCollateralIdentityLength;
 

@@ -126,7 +126,7 @@ public sealed class FinancingCostReadService(StatementCanonicalEvidenceReader ev
                 // statement must not also be counted, at its old date, from the older one.
                 var eventKey = EventKey.For(owner.ProviderId, eventAccount, activity, ResolveBasis(activity));
                 var inWindow = InWindow(activity, fromDate, toDate);
-                if (seenEvents.Contains(eventKey))
+                if (IsSuperseded(seenEvents, eventKey))
                 {
                     if (inWindow)
                         duplicates++;
@@ -186,6 +186,19 @@ public sealed class FinancingCostReadService(StatementCanonicalEvidenceReader ev
                         ? "Some financing events could not be tied to an account. Re-import those statements with their account section so every event is attributed."
                         : "Compare charged financing by account, then reconcile each account's charges to the financing expense posted in the ledger.");
     }
+
+    /// <summary>
+    /// Whether a newer statement already supplied this event. A copy with no stated basis is also
+    /// superseded by a newer copy that states one: it is the same provider event retained before
+    /// statements recorded their section, and counting it beside its classified copy would show
+    /// one charge twice. A classified accrual and a classified charge still never supersede each
+    /// other.
+    /// </summary>
+    private static bool IsSuperseded(HashSet<EventKey> seen, EventKey key)
+        => seen.Contains(key)
+           || (key.Basis == FinancingBasis.Unclassified
+               && (seen.Contains(key with { Basis = FinancingBasis.Charged })
+                   || seen.Contains(key with { Basis = FinancingBasis.Accrued })));
 
     private static bool InWindow(BrokerageActivityEventDto activity, DateOnly? fromDate, DateOnly? toDate)
     {

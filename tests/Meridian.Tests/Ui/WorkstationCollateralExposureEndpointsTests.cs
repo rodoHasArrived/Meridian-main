@@ -398,6 +398,7 @@ public sealed partial class WorkstationEndpointsTests
     [InlineData("dollars")]
     [InlineData("U$D")]
     [InlineData("")]
+    [InlineData("          USD          ")]
     public async Task MapWorkstationEndpoints_CollateralIngest_ShouldRejectACurrencyThatIsNotACode(string currency)
     {
         await using var app = await CreateAppAsync(services =>
