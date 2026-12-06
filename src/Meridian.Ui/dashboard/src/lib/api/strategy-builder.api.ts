@@ -16,16 +16,25 @@ import type {
   StrategyBuilderEvidenceRecord,
   StrategyBuilderEvidenceResult,
   StrategyBuilderExample,
+  StrategyBuilderPairStatisticsRequest,
+  StrategyBuilderPairStatisticsResponse,
   StrategyBuilderPeriodRequest,
   StrategyBuilderPeriodResponse,
   StrategyBuilderRecordEvidenceRequest,
   StrategyBuilderResearchFile,
   StrategyBuilderSaveRequest,
   StrategyBuilderSaveResponse,
+  StrategyBuilderSaveScanRequest,
   StrategyBuilderSavedDefinition,
+  StrategyBuilderSavedScan,
+  StrategyBuilderSavedScanRun,
+  StrategyBuilderSignalScanRequest,
+  StrategyBuilderSignalScanResponse,
   StrategyBuilderSweepRequest,
   StrategyBuilderSweepResponse,
   StrategyBuilderThesis,
+  StrategyBuilderUniverseScanRequest,
+  StrategyBuilderUniverseScanResponse,
   StrategyBuilderValidation,
   StrategyBuilderWalkForwardRequest,
   StrategyBuilderWalkForwardResponse,
@@ -38,8 +47,11 @@ import {
   strategyBuilderDividendsEndpoint,
   strategyBuilderEvidenceEndpoint,
   strategyBuilderResearchEndpoint,
+  strategyBuilderSavedScanEndpoint,
+  strategyBuilderSavedScanRunEndpoint,
+  strategyBuilderScanSymbolsEndpoint,
   strategyBuilderThesisEndpoint
-} from "@/lib/workstation-endpoints";
+} from "@/lib/workstation-endpoints.strategy-builder";
 import { deleteJson, getJson, postJson, putJson, type ApiRequestOptions } from "@/lib/api/http-client";
 
 export function getStrategyBuilderCatalog(options: ApiRequestOptions = {}) {
@@ -116,6 +128,65 @@ export function runStrategyBuilderCostSensitivity(
   options: ApiRequestOptions = {}
 ): Promise<StrategyBuilderCostSensitivityResponse> {
   return postRun<StrategyBuilderCostSensitivityResponse>(STRATEGY_BUILDER_API_ENDPOINTS.costSensitivity, request, options);
+}
+
+/**
+ * Scans try the posted definition on many candidates. Like a study, a scan the service declined
+ * (400 in the ordinary response shape) is returned, not thrown; any other failure rejects.
+ */
+export function runStrategyBuilderUniverseScan(
+  request: StrategyBuilderUniverseScanRequest,
+  options: ApiRequestOptions = {}
+): Promise<StrategyBuilderUniverseScanResponse> {
+  return postRun<StrategyBuilderUniverseScanResponse>(STRATEGY_BUILDER_API_ENDPOINTS.scanUniverse, request, options);
+}
+
+export function runStrategyBuilderSignalScan(
+  request: StrategyBuilderSignalScanRequest,
+  options: ApiRequestOptions = {}
+): Promise<StrategyBuilderSignalScanResponse> {
+  return postRun<StrategyBuilderSignalScanResponse>(STRATEGY_BUILDER_API_ENDPOINTS.scanSignals, request, options);
+}
+
+/**
+ * Pair statistics carry no validation, so a refusal is a 400 whose body has only `error`; it is
+ * returned as `{ error }` for the caller to render. Any other failure rejects.
+ */
+export async function runStrategyBuilderPairStatistics(
+  request: StrategyBuilderPairStatisticsRequest,
+  options: ApiRequestOptions = {}
+): Promise<StrategyBuilderPairStatisticsResponse> {
+  try {
+    return await postJson<StrategyBuilderPairStatisticsResponse>(STRATEGY_BUILDER_API_ENDPOINTS.scanPairs, request, options);
+  } catch (error) {
+    if (isApiError(error) && error.status === 400) {
+      const body = parseObject(error.responseBody);
+      if (typeof body?.error === "string" && body.error.trim()) return { error: body.error.trim() };
+    }
+    throw error;
+  }
+}
+
+/** Symbols with stored daily bars between two days (yyyy-MM-dd), in order. */
+export function getStrategyBuilderScanSymbols(from: string, to: string, options: ApiRequestOptions = {}) {
+  return getJson<string[]>(strategyBuilderScanSymbolsEndpoint(from, to), options);
+}
+
+export function getStrategyBuilderSavedScans(options: ApiRequestOptions = {}) {
+  return getJson<StrategyBuilderSavedScan[]>(STRATEGY_BUILDER_API_ENDPOINTS.savedScans, options);
+}
+
+export function saveStrategyBuilderScan(request: StrategyBuilderSaveScanRequest, options: ApiRequestOptions = {}) {
+  return postJson<StrategyBuilderSavedScan>(STRATEGY_BUILDER_API_ENDPOINTS.savedScans, request, options);
+}
+
+/** Runs a saved scan now, as of `asOf` (today on the server when omitted), and records the run. */
+export function runStrategyBuilderSavedScan(scanId: string, asOf?: string, options: ApiRequestOptions = {}) {
+  return postJson<StrategyBuilderSavedScanRun>(strategyBuilderSavedScanRunEndpoint(scanId, asOf), undefined, options);
+}
+
+export async function deleteStrategyBuilderSavedScan(scanId: string, options: ApiRequestOptions = {}) {
+  await deleteJson<null>(strategyBuilderSavedScanEndpoint(scanId), options);
 }
 
 /** Splits one backtest's result by calendar period. */

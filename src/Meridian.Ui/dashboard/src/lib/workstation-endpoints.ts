@@ -1955,7 +1955,7 @@ function reportingTemplateLifecycleEndpoint(
   )}/versions/${version}/${action}`;
 }
 
-function pathSegment(value: string, name: string): string {
+export function pathSegment(value: string, name: string): string {
   const trimmed = value.trim();
   if (!trimmed) {
     throw new Error(`Cannot build Meridian API endpoint: ${name} is required.`);
