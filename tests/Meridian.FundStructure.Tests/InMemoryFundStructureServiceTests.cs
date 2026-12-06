@@ -1356,6 +1356,55 @@ public sealed partial class InMemoryFundStructureServiceTests
         Assert.DoesNotContain(view.ProjectedEntries, entry => entry.SourceKind == "BalanceTrend");
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GetCashFlowViewAsync_TwoAssignedNotes_AccountBalancesAreAttributedOnce(bool includeFirstIncomeEstimate)
+    {
+        var first = Guid.Parse("04120000-0000-4000-8000-000000000001");
+        var second = Guid.Parse("04120000-0000-4000-8000-000000000002");
+        var noteIds = new[] { first, second };
+        var notes = noteIds.Select(id => CreateEconomicDefinition(id, $"Note {id}", "FixedIncome",
+            "CorporateBond", "USD", new
+            {
+                payment = new { paymentFrequency = "Weekly", paymentCurrency = "USD" },
+                maturity = new { maturityDate = new DateOnly(2026, 4, 20) }
+            })).ToArray();
+        var fixture = await CreateHybridFixtureAsync(securityMasterQueryService: new FakeSecurityMasterQueryService(notes));
+        await fixture.AccountService.RecordBalanceSnapshotAsync(new RecordAccountBalanceSnapshotRequest(
+            fixture.SleeveAccountId, new DateOnly(2026, 4, 7), "USD", 56_000m, "custody", "test",
+            AccruedInterest: 125m, PendingSettlement: -4_000m));
+        foreach (var id in noteIds)
+        {
+            await fixture.StructureService.AssignNodeAsync(new AssignFundStructureNodeRequest(
+                id, fixture.SleeveAccountId, "SecurityMasterInstrument", JsonSerializer.Serialize(new
+                {
+                    securityId = id,
+                    incomeAmount = id == first && includeFirstIncomeEstimate ? (decimal?)75m : null,
+                    firstProjectedDate = new DateOnly(2026, 4, 12)
+                }), new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero), "test"));
+        }
+
+        var view = await fixture.StructureService.GetCashFlowViewAsync(new GovernanceCashFlowQuery(
+            GovernanceCashFlowScopeKindDto.Account, AccountId: fixture.SleeveAccountId,
+            AsOf: new DateTimeOffset(2026, 4, 7, 12, 0, 0, TimeSpan.Zero), ForecastDays: 14, BucketDays: 7));
+
+        Assert.NotNull(view);
+        var snapshots = view!.ProjectedEntries.Where(entry => entry.SourceKind == "BalanceSnapshot").ToList();
+        Assert.Equal(2, snapshots.Count);
+        Assert.All(snapshots, entry => Assert.Null(entry.SecurityId));
+        Assert.Contains(snapshots, entry => entry.EventKind == "Coupon" && entry.Amount == 125m);
+        Assert.Contains(snapshots, entry => entry.EventKind == "PendingSettlement" && entry.Amount == -4_000m);
+        var attributed = view.ProjectedEntries.Where(entry => entry.SecurityId.HasValue).ToList();
+        Assert.Equal(includeFirstIncomeEstimate ? 2 : 0, attributed.Count);
+        Assert.All(attributed, entry =>
+        {
+            Assert.Equal(first, entry.SecurityId);
+            Assert.Equal("Coupon", entry.EventKind);
+            Assert.Equal(75m, entry.Amount);
+        });
+    }
+
     [Fact]
     public async Task GetCashFlowViewAsync_Account_FallsBackWhenSecurityMasterInstrumentDefinitionIsMissing()
     {
