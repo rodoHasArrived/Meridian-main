@@ -118,35 +118,18 @@ public static partial class WorkstationEndpoints
         var pnlTone = totalPnl >= 0m ? "success" : "warning";
 
         // --- Positions (live execution layer when available) — PR-03: typed rows ---
-        // Live marks (BBO mid → last trade → cost basis) drive MarkPrice, UnrealizedPnl,
-        // and Exposure so operators see real-time PnL as quotes update.
+        // A live mark (quote, then last trade, then the broker's reported price) drives MarkPrice,
+        // UnrealizedPnl and Exposure. Without one the row keeps the position's own P&L and shows no price.
         WorkstationTradingPositionRow[] positions;
         if (portfolio is not null && portfolio.Positions.Count > 0)
         {
-            positions = portfolio.Positions.Values.Select(pos =>
-            {
-                var retainedMark = ResolveLiveMarkWithObservation(pos.Symbol, quoteCollector, tradeCollector);
-                var mark = retainedMark.Price ?? brokerPortfolio?.GetPosition(pos.Symbol).MarketPrice;
-                var hasMark = mark.HasValue && mark.Value > 0m;
-                var effectiveMark = hasMark ? mark!.Value : pos.AverageCostBasis;
-                var liveUnrealized = (effectiveMark - pos.AverageCostBasis) * pos.ExactQuantity * pos.ContractMultiplier;
-                var liveExposure = Math.Abs(pos.ExactQuantity * effectiveMark * pos.ContractMultiplier);
-
-                return new WorkstationTradingPositionRow(
-                    PositionKey: pos.Symbol,
-                    Symbol: pos.Symbol,
-                    Side: pos.ExactQuantity >= 0 ? "Long" : "Short",
-                    Quantity: Math.Abs(pos.ExactQuantity).ToString(CultureInfo.InvariantCulture),
-                    AveragePrice: pos.AverageCostBasis.ToString("F2", CultureInfo.InvariantCulture),
-                    MarkPrice: hasMark ? effectiveMark.ToString("F2", CultureInfo.InvariantCulture) : "—",
-                    DayPnl: "—",
-                    UnrealizedPnl: FormatCurrency(hasMark ? liveUnrealized : pos.UnrealizedPnl),
-                    Exposure: hasMark ? FormatCurrency(liveExposure) : "—",
-                    AveragePriceExact: pos.AverageCostBasis.ToString(CultureInfo.InvariantCulture),
-                    MarkPriceExact: hasMark ? effectiveMark.ToString(CultureInfo.InvariantCulture) : null,
-                    UnrealizedPnlExact: (hasMark ? liveUnrealized : pos.UnrealizedPnl).ToString(CultureInfo.InvariantCulture),
-                    ExposureExact: hasMark ? liveExposure.ToString(CultureInfo.InvariantCulture) : null);
-            }).ToArray();
+            positions = portfolio.Positions.Values
+                .Select(pos => BuildTradingPositionRow(
+                    pos,
+                    // The trading page falls back to the broker's own reported price.
+                    ResolveLiveMark(pos.Symbol, quoteCollector, tradeCollector)
+                        ?? brokerPortfolio?.GetPosition(pos.Symbol).MarketPrice))
+                .ToArray();
         }
         else
         {
@@ -187,26 +170,20 @@ public static partial class WorkstationEndpoints
 
         if (portfolio is not null)
         {
-            foreach (var pos in portfolio.Positions.Values)
-            {
-                var mark = ResolveLiveMark(pos.Symbol, quoteCollector, tradeCollector);
-                var px = mark.HasValue && mark.Value > 0m ? mark.Value : pos.AverageCostBasis;
-                grossExposure += Math.Abs(pos.ExactQuantity * px * pos.ContractMultiplier);
-                netExposureValue += pos.ExactQuantity * px * pos.ContractMultiplier;
-            }
-            var drawdownPct = portfolio.PortfolioValue > 0m
-                ? totalPnl / portfolio.PortfolioValue
-                : 0m;
+            (grossExposure, netExposureValue) = ComputeFilledExposure(
+                portfolio.Positions.Values,
+                symbol => ResolveLiveMark(symbol, quoteCollector, tradeCollector));
 
-            if (drawdownPct < -0.05m)
+            switch (ClassifyFilledBookRisk(totalPnl, portfolio.PortfolioValue))
             {
-                riskState = "Constrained";
-                riskSummary = "Portfolio has breached the 5% drawdown threshold. Promotion to live is blocked.";
-            }
-            else if (drawdownPct < -0.02m)
-            {
-                riskState = "Observe";
-                riskSummary = "Exposure nearing guardrail limits. Monitoring intraday drawdown closely.";
+                case FilledBookRiskBand.Constrained:
+                    riskState = "Constrained";
+                    riskSummary = "Portfolio has breached the 5% drawdown threshold. Promotion to live is blocked.";
+                    break;
+                case FilledBookRiskBand.Observe:
+                    riskState = "Observe";
+                    riskSummary = "Exposure nearing guardrail limits. Monitoring intraday drawdown closely.";
+                    break;
             }
         }
         else if (run is not null && run.NetPnl.HasValue && run.NetPnl < 0m)
@@ -238,12 +215,12 @@ public static partial class WorkstationEndpoints
             netExposureValue = exposureSnapshot.NetExposure;
         }
 
-        var maxDrawdownDisplay = portfolio is not null && portfolio.PortfolioValue > 0m
-            ? FormatPercent(totalPnl / portfolio.PortfolioValue)
+        var maxDrawdownDisplay = portfolio is not null
+            ? FormatRatioOrDash(totalPnl, portfolio.PortfolioValue)
             : "—";
 
-        var buyingPowerUsedDisplay = portfolio is not null && portfolio.BuyingPower > 0m
-            ? FormatPercent(grossExposure / portfolio.BuyingPower)
+        var buyingPowerUsedDisplay = portfolio is not null
+            ? FormatRatioOrDash(grossExposure, portfolio.BuyingPower)
             : "—";
 
         // --- Fills (completed orders from OMS) — PR-03: typed rows ---

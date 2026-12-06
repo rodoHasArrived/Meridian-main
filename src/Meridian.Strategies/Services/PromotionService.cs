@@ -118,7 +118,7 @@ public sealed class PromotionService
             return PromotionEvaluationResult.NotReady(runId, "Run has no metrics available for evaluation.");
         }
 
-        if (run.RunType == RunType.Backtest && IsCoveredCallStrategy(run.StrategyId) &&
+        if (run.RunType == RunType.Backtest && StrategyRunRepositoryVisibility.IsCoveredCall(run.StrategyId) &&
             !HasCoveredCallPerformance(run.Metrics))
         {
             return PromotionEvaluationResult.NotReady(runId,
@@ -1093,7 +1093,7 @@ public sealed class PromotionService
         }
 
         var evidenceSet = evidenceReferences
-            .Select(GetEvidenceRequirementKey)
+            .Select(PromotionEvidenceReference.GetRequirementKey)
             .Where(static item => item.Length > 0)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
@@ -1117,13 +1117,13 @@ public sealed class PromotionService
         foreach (var requiredItem in PromotionApprovalChecklist.CreateRequiredFor(targetRunType))
         {
             var reference = evidenceReferences.FirstOrDefault(item =>
-                string.Equals(GetEvidenceRequirementKey(item), requiredItem, StringComparison.OrdinalIgnoreCase));
+                string.Equals(PromotionEvidenceReference.GetRequirementKey(item), requiredItem, StringComparison.OrdinalIgnoreCase));
             if (string.IsNullOrWhiteSpace(reference))
             {
                 continue;
             }
 
-            var value = GetEvidenceReferenceValue(reference);
+            var value = PromotionEvidenceReference.GetValue(reference);
             if (value.Length == 0)
             {
                 invalid.Add($"{requiredItem} must include retained evidence after ':'");
@@ -1138,7 +1138,7 @@ public sealed class PromotionService
             }
 
             if (string.Equals(requiredItem, PromotionApprovalChecklist.LiveOverrideReviewed, StringComparison.OrdinalIgnoreCase) &&
-                !ContainsEvidenceReferenceToken(value, manualOverrideId!))
+                !PromotionEvidenceReference.ContainsToken(value, manualOverrideId!))
             {
                 invalid.Add($"{requiredItem} must reference active manual override {manualOverrideId}");
             }
@@ -1174,20 +1174,20 @@ public sealed class PromotionService
             .Select(static reference => reference.Trim())
             .Where(static reference => reference.Length > 0)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var requiresEvidenceVaultAuthority = IsCoveredCallStrategy(sourceRun.StrategyId) &&
+        var requiresEvidenceVaultAuthority = StrategyRunRepositoryVisibility.IsCoveredCall(sourceRun.StrategyId) &&
             StrategyRunRepositoryVisibility.TryGetRetainedScope(sourceRun, out _);
         var invalid = new List<string>();
 
         foreach (var requiredItem in PromotionApprovalChecklist.CreateRequiredFor(targetRunType))
         {
             var reference = evidenceReferences.FirstOrDefault(item =>
-                string.Equals(GetEvidenceRequirementKey(item), requiredItem, StringComparison.OrdinalIgnoreCase));
+                string.Equals(PromotionEvidenceReference.GetRequirementKey(item), requiredItem, StringComparison.OrdinalIgnoreCase));
             if (string.IsNullOrWhiteSpace(reference))
             {
                 continue;
             }
 
-            var value = GetEvidenceReferenceValue(reference);
+            var value = PromotionEvidenceReference.GetValue(reference);
             if (value.Length == 0)
             {
                 continue;
@@ -1208,10 +1208,6 @@ public sealed class PromotionService
         return invalid.ToArray();
     }
 
-    private static bool IsCoveredCallStrategy(string strategyId) =>
-        string.Equals(strategyId, "covered-call-overwrite", StringComparison.Ordinal) ||
-        strategyId.StartsWith("covered-call-overwrite:", StringComparison.Ordinal);
-
     private static bool HasCoveredCallPerformance(BacktestResult result)
     {
         if (result.CoveredCallPerformance is not
@@ -1227,34 +1223,6 @@ public sealed class PromotionService
             metrics.TotalReturn == (curve[^1].Equity - initial) / initial &&
             double.IsFinite(metrics.SharpeRatio) && metrics.MaxDrawdownPercent >= 0m &&
             curve.Zip(curve.Skip(1)).All(static pair => pair.First.Date < pair.Second.Date);
-    }
-
-    private static string GetEvidenceRequirementKey(string evidenceReference)
-    {
-        var separatorIndex = evidenceReference.IndexOf(':', StringComparison.Ordinal);
-        var key = separatorIndex >= 0 ? evidenceReference[..separatorIndex] : evidenceReference;
-        return key.Trim().Replace(' ', '_').Replace('-', '_').ToUpperInvariant();
-    }
-
-    private static string GetEvidenceReferenceValue(string evidenceReference)
-    {
-        var separatorIndex = evidenceReference.IndexOf(':', StringComparison.Ordinal);
-        return separatorIndex < 0 || separatorIndex == evidenceReference.Length - 1
-            ? string.Empty
-            : evidenceReference[(separatorIndex + 1)..].Trim();
-    }
-
-    private static bool ContainsEvidenceReferenceToken(string evidenceReferenceValue, string token)
-    {
-        if (string.Equals(evidenceReferenceValue, token, StringComparison.OrdinalIgnoreCase))
-        {
-            return true;
-        }
-
-        var segments = evidenceReferenceValue.Split(
-            ['/', '\\', '#', '?', '&', '=', ',', ';', ' ', '\t', '\r', '\n'],
-            StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        return segments.Any(segment => string.Equals(segment, token, StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>
@@ -1619,7 +1587,7 @@ public sealed class PromotionService
         // that unscoped audit trail readable after restart, while scoped reads continue to fail
         // closed without the exact retained source-run scope. Scoped Covered Call identities are
         // never admitted through this compatibility fallback.
-        return scope is null && !IsCoveredCallStrategy(record.StrategyId);
+        return scope is null && !StrategyRunRepositoryVisibility.IsCoveredCall(record.StrategyId);
     }
 
     /// <summary>
