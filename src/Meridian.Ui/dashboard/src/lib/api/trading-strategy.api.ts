@@ -2,11 +2,13 @@
 // Re-exported through @/lib/api.
 import type { ApprovePromotionRequest, RejectPromotionRequest } from "./promotion.contracts";
 import type { StrategySweepResultGroup } from "@/types/workstation-6";
-import type { EquityCurveSummary, LedgerJournalLine, LedgerSummary, LedgerTrialBalanceLine, OrderResult, OrderSubmitRequest, PaperSessionSummary, PromotionDecisionResult, PromotionEvaluationResult, PromotionRecord, RiskRuleConfig, RiskRuleConfigUpdateRequest, RiskRuleStatus, StrategyRunSummaryApiRecord, RunAttributionSummary, RunCashFlowSummary, RunComparisonRow, RunDiff, RunFillSummary, ReplayFileRecord, ReplayStatus, StrategyRunContinuityDto, StrategyRunReviewPacket, TradingActionResult, CreateExecutionManualOverrideRequest, ExecutionManualOverride } from "@/types";
+import type { EquityCurveSummary, LedgerJournalLine, LedgerSummary, LedgerTrialBalanceLine, OrderResult, OrderSubmitRequest, PaperSessionSummary, PromotionDecisionResult, PromotionEvaluationResult, PromotionRecord, RiskRuleConfig, RiskRuleConfigUpdateRequest, RiskRuleStatus, StrategyRunSummaryApiRecord, RunAttributionSummary, RunCashFlowSummary, RunComparisonRow, RunDiff, RunFillSummary, ReplayFileRecord, ReplayStatus, StrategyRunContinuityDto, StrategyRunReviewPacket, TradingActionResult, CreateExecutionManualOverrideRequest, ExecutionManualOverride, StrategyInterventionPreview, VerifiedOperationOutcome } from "@/types";
 import { EXECUTION_API_ENDPOINTS, PROMOTION_API_ENDPOINTS, REPLAY_API_ENDPOINTS, executionManualOverrideClearEndpoint, executionOrderCancelEndpoint, executionPositionCloseEndpoint, executionSessionCloseEndpoint, riskRuleConfigEndpoint, riskRuleStatusEndpoint, portfolioRunCashFlowsEndpoint, promotionEvaluateEndpoint, replayFilesEndpoint, replaySessionActionEndpoint, strategyActionEndpoint, workstationRunAttributionEndpoint, workstationRunCompareEndpoint, workstationRunContinuityEndpoint, workstationRunDiffEndpoint, workstationRunEquityCurveEndpoint, workstationRunFillsEndpoint, workstationRunHistoryEndpoint, workstationRunLedgerEndpoint, workstationRunLedgerJournalEndpoint, workstationRunLedgerTrialBalanceEndpoint, workstationRunReconciliationEndpoint, workstationRunReconciliationHistoryEndpoint, workstationRunReviewPacketEndpoint, workstationRunSweepsEndpoint, workstationRunTimelineEndpoint, RISK_API_ENDPOINTS, type LedgerJournalQueryOptions, type LedgerTrialBalanceQueryOptions } from "@/lib/workstation-endpoints";
 import { normalizeFundAccountGuid } from "@/lib/fund-account-scope";
 import { isApiError } from "@/lib/api-errors";
-import { getJson, postJson, putJson } from "@/lib/api/http-client";
+import { getJson, postJson, putJson, type ApiRequestOptions } from "@/lib/api/http-client";
+import { sendForOperationReceipt } from "@/lib/api/verified-operation-receipt";
+import { strategyInterventionPreviewEndpoint } from "@/lib/workstation-endpoints.strategy-lifecycle";
 import { promotionLiveAuthorizationRevokeEndpoint } from "@/lib/workstation-endpoints";
 
 // --- Promotion workflow ---
@@ -116,16 +118,17 @@ export function updateRiskRuleConfig(ruleName: string, request: RiskRuleConfigUp
 
 // --- Strategy lifecycle ---
 
+/** Resolves with the receipt for a completed and for a refused command; see sendForOperationReceipt. */
 export function pauseStrategy(strategyId: string) {
-  return postJson<{ strategyId: string; action: string; success: boolean; reason: string | null }>(
-    strategyActionEndpoint(strategyId, "pause")
-  );
+  return sendForOperationReceipt(() => postJson<VerifiedOperationOutcome>(strategyActionEndpoint(strategyId, "pause")));
 }
 
 export function stopStrategy(strategyId: string) {
-  return postJson<{ strategyId: string; action: string; success: boolean; reason: string | null }>(
-    strategyActionEndpoint(strategyId, "stop")
-  );
+  return sendForOperationReceipt(() => postJson<VerifiedOperationOutcome>(strategyActionEndpoint(strategyId, "stop")));
+}
+
+export function getStrategyInterventionPreview(strategyId: string, action: "pause" | "stop", options: ApiRequestOptions = {}) {
+  return getJson<StrategyInterventionPreview>(strategyInterventionPreviewEndpoint(strategyId, action), { ...options, allowDevelopmentFallback: false });
 }
 
 // --- Replay controls ---
