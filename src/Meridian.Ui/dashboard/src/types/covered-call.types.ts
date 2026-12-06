@@ -97,6 +97,7 @@ export interface CoveredCallOpenPosition {
 }
 
 export interface CoveredCallMetrics {
+  annualizedRiskAvailable?: boolean | null;
   cagr: number;
   annualizedVolatility: number;
   sharpeRatio: number;

@@ -634,7 +634,7 @@ public static class WorkstationServiceCollectionExtensions
 
             return registry;
         });
-        services.AddPortfolioAccountingReconciliation();
+        services.AddPortfolioAccountingReconciliation().AddReconciliationBreakAdjustment();
         services.TryAddSingleton<IAggregatePortfolioService, AggregatePortfolioService>();
         // Exposure feed for the portfolio-aware rules: sourced from the same aggregation
         // service the Portfolio workspace reports, so enforcement and display agree.
@@ -1473,7 +1473,7 @@ public static class WorkstationServiceCollectionExtensions
                 sp.GetService<IPrivateCapitalStore>(),
                 sp.GetService<Meridian.Contracts.Banking.IBankTransactionSource>(),
                 sp.GetService<Meridian.FinancialOperations.FundAdministration.IDistributionRegister>(),
-                journalStore);
+                journalStore, DividendSettlementEventProducer.CreateOrNull(sp.GetRequiredService<IManualJournalEntryDraftStore>(), securityMaster));
         });
         // Durable ledger and reporting-evidence services are present only when persistence-backed
         // storage is configured. Resolve them optionally so lightweight hosts still compose; when

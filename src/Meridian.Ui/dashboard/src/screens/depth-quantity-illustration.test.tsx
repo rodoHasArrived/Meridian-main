@@ -9,6 +9,16 @@ const level = (side: string, price: number, size: number, index: number) => ({ s
 const book: OrderBookResponse = { symbol: "ABC", timestamp: "2026-06-01T12:00:00Z", bids: [level("Bid", 98, 50, 2), level("Bid", 99, 10, 1)], asks: [level("Ask", 102, 40, 2), level("Ask", 101, 20, 1)], midPrice: 100, imbalance: null, marketState: "Open", sequenceNumber: 55, isStale: false, streamId: "test", venue: "TEST" };
 
 describe("displayed depth quantity illustration", () => {
+  it("shows the weighted indicative price for covered size and never prices a shortfall", () => {
+    const partialLevel = buildDepthQuantityIllustration(book, "Buy", "25");
+    expect(partialLevel.indicativeAveragePrice).toBeCloseTo((101 * 20 + 102 * 5) / 25);
+    const outsideSnapshot = buildDepthQuantityIllustration(book, "Buy", "70");
+    expect(outsideSnapshot.covered).toBe(60);
+    expect(outsideSnapshot.shortfall).toBe(10);
+    expect(outsideSnapshot.indicativeAveragePrice).toBeCloseTo((101 * 20 + 102 * 40) / 60);
+    expect(buildDepthQuantityIllustration({ ...book, asks: [] }, "Buy", "20").indicativeAveragePrice).toBeNull();
+  });
+
   it("walks asks from best price and distinguishes partial final coverage", () => {
     const vm = buildDepthQuantityIllustration(book, "Buy", "25");
     expect(vm.levels.map((row) => [row.price, row.used])).toEqual([[101, 20], [102, 5]]);

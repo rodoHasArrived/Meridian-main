@@ -102,19 +102,32 @@ public sealed class PostgresDatabaseTemplateTests
         if (!TemplatesApply())
             return;
 
+        const int Builders = 2;
         var source = Source();
+
+        // Every builder finishes migrating before any of them renames, so the renames onto the
+        // template name collide instead of depending on how the two builds happen to interleave.
+        var migrated = 0;
+        var allMigrated = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var template = new PostgresDatabaseTemplate("race", Guid.NewGuid().ToString("N"), async (connectionString, ct) =>
         {
-            await using var connection = new NpgsqlConnection(connectionString);
-            await connection.OpenAsync(ct);
-            await using var command = connection.CreateCommand();
-            command.CommandText = "create schema race; create table race.marker (id int); select pg_sleep(0.5);";
-            await command.ExecuteNonQueryAsync(ct);
+            await using (var connection = new NpgsqlConnection(connectionString))
+            {
+                await connection.OpenAsync(ct);
+                await using var command = connection.CreateCommand();
+                command.CommandText = "create schema race; create table race.marker (id int);";
+                await command.ExecuteNonQueryAsync(ct);
+            }
+
+            if (Interlocked.Increment(ref migrated) == Builders)
+                allMigrated.TrySetResult();
+            await allMigrated.Task.WaitAsync(TimeSpan.FromSeconds(30), ct);
         });
 
         // A different application name gives each caller its own in-process build, standing in for
         // CI's two concurrent test processes racing to publish the same template.
-        var variables = new[] { "a", "b" }.Select(name => $"MERIDIAN_TEST_TEMPLATE_RACE_{name}_{Guid.NewGuid():N}").ToArray();
+        var variables = Enumerable.Range(0, Builders)
+            .Select(index => $"MERIDIAN_TEST_TEMPLATE_RACE_{index}_{Guid.NewGuid():N}").ToArray();
         for (var i = 0; i < variables.Length; i++)
             Environment.SetEnvironmentVariable(variables[i],
                 new NpgsqlConnectionStringBuilder(source) { ApplicationName = $"template-race-{i}" }.ConnectionString);

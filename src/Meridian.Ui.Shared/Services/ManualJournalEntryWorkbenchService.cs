@@ -366,6 +366,10 @@ public sealed partial class ManualJournalEntryWorkbenchService : IManualJournalE
             DistributionDeclarationJson = existing is null
                 ? (trustedAutomatedIntake ? request.Draft.DistributionDeclarationJson : null)
                 : existing.DistributionDeclarationJson,
+            // The break link is a control fact: only governed preparation states it, once.
+            ReconciliationBreakId = existing is null
+                ? (trustedAutomatedIntake ? NormalizeOptional(request.Draft.ReconciliationBreakId) : null)
+                : existing.ReconciliationBreakId,
             TreasuryContext = existing is not null &&
                 (existing.PrivateCapitalAuthorityJson is not null ||
                  DistributionDeclarationDraftProducer.IsDeclarationDraft(existing) ||

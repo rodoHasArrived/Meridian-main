@@ -162,7 +162,11 @@ public sealed record CoveredCallMetricsDto(
     double MonthlyCVar5Pct,
     double ReturnSkewness,
     double ReturnKurtosis,
-    double AnnualizedTurnover);
+    double AnnualizedTurnover)
+{
+    /// <summary>False when CAGR, Sharpe and Calmar are unavailable. Null denotes a legacy result.</summary>
+    public bool? AnnualizedRiskAvailable { get; init; }
+}
 
 /// <summary>Full result for a completed run.</summary>
 public sealed record CoveredCallRunResult(

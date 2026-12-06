@@ -188,7 +188,8 @@ public sealed class RiskEndpointsTests
                     sp.GetRequiredService<IExecutionGateway>(),
                     NullLogger<OrderManagementSystem>.Instance,
                     riskValidator: sp.GetRequiredService<IRiskValidator>(),
-                    portfolioState: sp.GetRequiredService<PaperTradingPortfolio>()));
+                    portfolioState: sp.GetRequiredService<PaperTradingPortfolio>(),
+                    escalationQueue: sp.GetRequiredService<RiskEscalationQueueService>()));
         }, includeExecutionEndpoints: true);
 
         var client = app.GetTestClient();
@@ -333,7 +334,8 @@ public sealed class RiskEndpointsTests
                 sp.GetRequiredService<IExecutionGateway>(),
                 NullLogger<OrderManagementSystem>.Instance,
                 riskValidator: sp.GetRequiredService<IRiskValidator>(),
-                portfolioState: sp.GetRequiredService<PaperTradingPortfolio>()));
+                portfolioState: sp.GetRequiredService<PaperTradingPortfolio>(),
+                escalationQueue: sp.GetRequiredService<RiskEscalationQueueService>()));
         }, includeExecutionEndpoints: true);
 
         var client = app.GetTestClient();

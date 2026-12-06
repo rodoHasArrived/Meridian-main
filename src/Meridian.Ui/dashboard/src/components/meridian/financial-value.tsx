@@ -111,33 +111,36 @@ function AccessibleFinancialValue({ value, currency, unit, condition = "unavaila
     ? text : `${text} · ${CONDITION_LABELS[effectiveCondition]}`;
   const sharedConditionId = condition === "unavailable" ? conditionContextId?.trim() || conditionDescription || undefined : undefined;
   const descriptionIds = [...new Set([
-    describedBy, sharedConditionId, sharedConditionId && detail ? detailId : undefined
+    describedBy, sharedConditionId, detail ? detailId : undefined
   ].filter((id): id is string => Boolean(id)).flatMap((id) => id.trim().split(/\s+/)).filter(Boolean))].join(" ") || undefined;
+  // A reason describes the value; it is not part of the action's visible label.
+  // Keep this outside the proof button and reference it explicitly in either proof lane.
+  const detailDescription = formatted !== null && detail ? <span id={detailId} className="sr-only">{detail}</span> : null;
   const content = <span data-value-state={valueState} className={cn("inline-flex max-w-full flex-col items-end gap-0.5 align-top", className)} title={detail || undefined}
     role={sharedConditionId ? "group" : undefined} aria-label={sharedConditionId ? accessibleValue : undefined} aria-describedby={descriptionIds}>
     {formatted !== null ? <span className="font-mono tabular-nums">{text}</span>
       : notApplicable ? <span className="text-muted-foreground"><span aria-hidden="true">{VALUE_STATE_LABELS.notApplicable}</span><span className="sr-only">{text}</span></span>
         : <span className="rounded-sm border border-dashed border-border px-1.5 text-xs leading-5 text-muted-foreground">{text}</span>}
-    {effectiveCondition !== "confirmed" && formatted !== null && !sharedConditionId ? <span className="inline-flex items-center gap-1 text-xs text-muted-foreground"><span aria-hidden="true">•</span>{CONDITION_LABELS[effectiveCondition]}</span> : null}
+    {effectiveCondition !== "confirmed" && formatted !== null && !sharedConditionId ? <>{" "}<span className="inline-flex items-center gap-1 text-xs text-muted-foreground"><span aria-hidden="true">·</span>{" "}{CONDITION_LABELS[effectiveCondition]}</span></> : null}
     {formatted === null && detail ? <span id={detailId} className="max-w-64 whitespace-normal text-xs text-muted-foreground">{detail}</span> : null}
-    {formatted !== null && detail ? <span id={detailId} className="sr-only">{detail}</span> : null}
     {!passportMatches ? <span className="text-xs text-muted-foreground">Amount passport unavailable</span> : null}
   </span>;
-  if (!passportMatches || formatted === null) return content;
+  if (!passportMatches || formatted === null) return <>{content}{detailDescription}</>;
   if (amountPassport) {
     const exact = parseExactDecimal(value);
     const reference = exact && amountPassport.exactValue == null ? { ...amountPassport, exactValue: exactDecimalText(exact) } : amountPassport;
-    return <AmountPassportTrigger compact selection={{ label: passport?.label ?? "Financial value", reference, displayValue: text,
+    return <><AmountPassportTrigger compact selection={{ label: passport?.label ?? "Financial value", reference, displayValue: text,
       currency: amountPassport.currency, unit: amountPassport.unit, basis }}
-      ariaLabel={`Open Amount passport for ${passport?.label ?? "financial value"}: ${accessibleValue}`} ariaDescribedBy={descriptionIds}>{content}</AmountPassportTrigger>;
+      ariaLabel={`Open Amount passport for ${passport?.label ?? "financial value"}: ${accessibleValue}`} ariaDescribedBy={descriptionIds}>{content}</AmountPassportTrigger>{detailDescription}</>;
   }
-  if (!passport) return content;
+  if (!passport) return <>{content}{detailDescription}</>;
   return <>
     <button type="button" className="max-w-full rounded-sm hover:underline hover:decoration-dotted hover:underline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
       aria-label={`Open Amount passport for ${passport.label}: ${accessibleValue}`}
       aria-description={detail || undefined}
       aria-describedby={descriptionIds}
       onClick={(event) => { event.stopPropagation(); setOpen(true); }} onKeyDown={(event) => event.stopPropagation()}>{content}</button>
+    {detailDescription}
     <LedgerAmountProofDrawer selection={open ? passport : null} onClose={() => setOpen(false)} />
   </>;
 }

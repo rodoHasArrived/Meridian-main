@@ -6,10 +6,44 @@ module_id: SRC-UI-DASHBOARD
 path: src/Meridian.Ui/dashboard
 status: active
 owner_lane: Workstation Shell and UX
-last_reviewed: 2026-11-25
+last_reviewed: 2026-12-04
 ---
 
 # src/Meridian.Ui/dashboard
+
+## Financial investigation visualizations
+
+The browser provides read-only investigation views alongside existing records and commands:
+
+- Trading audit events support a selected chronological execution trace with explicit object
+  relationships, correlation, result limits and retained event detail. Event order does not
+  establish causality or service latency. Margin comparisons separate provider excess liquidity
+  from shadow maintenance estimates, with independent currency/regime scales.
+- Covered Call provides a DTE/delta screening map synchronized with candidate selection and the
+  applied chain filters. The returned chain remains a snapshot, not point-in-time backtest data.
+  Live Quotes provides a separate displayed-depth illustration for an illustrative order size;
+  book coverage and staleness remain explicit and no order is submitted by the illustration.
+- Loan Book renders server-supplied principal by contractual maturity quarter and currency, with facility
+  drilldown. This display aggregation is not an amortization or cash-repayment forecast. Bond
+  analytics visualizes supplied exercise yields, notice dates and per-100 projected payments;
+  calculation support and blockers remain server-owned.
+- Family Office exposes supplied directed ownership relationships and per-vehicle private-capital
+  lifecycle amounts. Legal edges do not imply beneficial exposure, look-through valuation or
+  consolidation. Amount comparisons stay within their retained denominations.
+- The corporate-action calendar distinguishes ex, record and payable dates. A deadline appears
+  only when supplied as a deadline. Tax-parcel investigation uses retained holding days, character,
+  economic/recognized results and deferred losses; visualization never reclassifies or settles a
+  provisional tax result.
+
+All visual encodings preserve exact source readouts and existing evidence access. Selection is
+keyboard accessible; essential values are available without hover. Missing or invalid chart inputs
+remain explicit rather than becoming zero. Selections retain their existing scope and URL contracts, and reset or become
+unavailable when the selected source no longer exists. No new financial command, calculation
+authority, provider dependency or visualization library is introduced.
+
+Focused component tests accompany these views. Run `npm run build`, `npm run typecheck:strict`,
+`npm run lint` and the affected component/screen suites from this directory. Browser QA uses
+deterministic synthetic fixtures at desktop and smaller-laptop sizes.
 
 The existing Accounting Security Master route opens governed rate-unit repair on demand
 (`?rateRepair=queue`): paged live discovery exposes source gaps, compatible evidence cohorts preserve
