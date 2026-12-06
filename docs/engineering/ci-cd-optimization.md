@@ -541,8 +541,8 @@ CI ran 341 PR runs on November 25. Each dependent-job hand-off adds a full queue
   still requires review.
 - *Nightly secret scan covers `main` only (ci-health-014).* Scheduled runs use
   `scan-commit-secrets.py` on the checked-out `main` tip
-  (originally `--log-opts=--full-history -m <sha>`; two cheaper passes with the same coverage
-  since cicd-optimization-005, below) instead of the action's all-refs scan. The fixture
+  (originally `--log-opts=--full-history -m <sha>`; three cheaper passes since
+  cicd-optimization-005, below) instead of the action's all-refs scan. The fixture
   finding from an unmerged branch is addressed in its own PR (#3807).
 - *No single-package Microsoft.Extensions/AspNetCore majors (ci-health-020).* Every NuGet
   Dependabot entry ignores `version-update:semver-major` for `Microsoft.Extensions.*` and
@@ -764,10 +764,11 @@ d3e32339, Gitleaks 8.25.1, the repository's `.gitleaks.toml`:
 | `--full-history --diff-merges=first-parent` | 22 min 46 s | 10.4 GB | 1,392 |
 | `--full-history --diff-merges=remerge` | 10 min 12 s | 3.1 GB | 79 |
 | `--full-history --min-parents=3 -m` (4 octopus merges) | 8 s | 63 MB | 0 |
+| `--full-history --min-parents=2 --diff-merges=first-parent --no-renames` (merges only) | 17 min 40 s | 9.3 GB | 1,400 |
 
-**Change.** `scan-commit-secrets.py` runs two passes and folds their SARIF runs into the one
-`commit-secrets.sarif` file, each run tagged with its pass name, log options and exit code. Both
-passes always run, so a failing night's evidence lists every pass's findings, and the scan fails
+**Change.** `scan-commit-secrets.py` runs three passes and folds their SARIF runs into the one
+`commit-secrets.sarif` file, each run tagged with its pass name, log options and exit code. Every
+pass always runs, so a failing night's evidence lists every pass's findings, and the scan fails
 with the first nonzero Gitleaks exit code:
 
 1. `--full-history --diff-merges=remerge <sha>`: every ordinary commit's own patch, plus, for each
@@ -775,21 +776,34 @@ with the first nonzero Gitleaks exit code:
    recorded merge, which is the conflict resolution and any other hand edit made in the merge.
 2. `--full-history --min-parents=3 -m <sha>`: octopus merges against every parent, because
    `remerge` shows nothing for them.
+3. `--full-history --min-parents=2 --diff-merges=first-parent --no-renames <sha>`: every merge
+   against its first parent, without rename detection.
 
 Every line a parent carries was introduced by some other reachable commit, which pass 1 scans on
-its own, so the two passes cover the content `-m` covered. `ScanPassCoverageTests` builds a real
+its own, so passes 1 and 2 cover the content `-m` covered, but not always under the same path.
+Codex review on #3957 showed the gap: one branch renames `allowed/c.json` to `moved/c.json`,
+the other adds a secret to `allowed/c.json`, and the merge is clean. The secret was only ever
+scanned under the allowlisted path, the rename shows no content, and `remerge` shows nothing for
+a clean merge, while `-m` showed the line under `moved/`. The owner chose pass 3 to close it: it
+shows every file a merge changed relative to its first parent in full at its merged path.
+`RenameAcrossAllowlistCoverageTests` reproduces the case with the rename on either side and
+checks that `-m` and pass 3 show the secret at `moved/c.json` and passes 1 and 2 do not. A
+rename in an ordinary (non-merge) commit is still shown without content, by `-m` as before.
+`ScanPassCoverageTests` builds a real
 repository with a secret added and removed on a merged branch, one written only in a conflict
 resolution, and one written only in an octopus merge, and checks that the passes show all three
 and that `remerge` alone would miss the octopus one. Gitleaks exits 1 when Git writes to stderr,
 so a Git without `--diff-merges=remerge` (before 2.36) fails the scan instead of passing it.
 
 The job timeout stays 10 minutes for the gitleaks action's own-commit scans (pull requests, main
-pushes, `workflow_dispatch`) and is 30 minutes for the events that run the full-history scanner,
+pushes, `workflow_dispatch`) and is 60 minutes for the events that run the full-history scanner,
 using the scanner step's own condition. A contract test keeps the two conditions identical.
 
 **What the complete scan now reports (owner decision needed).** The full-history scan has never
 completed on this history, so these were never reported. Pass 1 reports 79 findings, all inside
-merge commits:
+merge commits, and pass 3 reports 1,400 (mostly the same evidence files seen through first-parent
+merge diffs: 1,120 in the BLAKE3 test vectors, 150 in a WAL receipt, the rest in documentation,
+design-system templates and tests). Pass 1:
 
 - 70 `generic-api-key` hits in
   `docs/testing/evidence/wal-checksum-2026-10-07/components/native/blake3-1.8.2-test-vectors.json`,
@@ -806,15 +820,16 @@ with none. Clearing it is a security-configuration decision for the owner, not m
 example a `.gitleaksignore` listing exactly these historical fingerprints, or path allowlists for
 the test-vector file and tolerant of the `b/` prefix.
 
-**Expected effect (estimate).** Nightly `Secret Scan` completes in roughly 11 to 13 minutes
-(10 minutes of scanning measured locally, plus about 1 minute of checkout); hosted speed is not yet
-measured. Raw runner time per night rises from 10.3 cancelled minutes to about 12 completed ones.
+**Expected effect (estimate).** Nightly `Secret Scan` completes in roughly 29 to 31 minutes
+(10 min 12 s + 8 s + 17 min 40 s of scanning measured locally, plus about 1 minute of checkout),
+against 37 minutes for `-m`; hosted speed is not yet measured. Raw runner time per night rises
+from 10.3 cancelled minutes to about 30 completed ones.
 No required pull-request check changes.
 
 **Acceptance and rollback.** Accept after three consecutive nightly runs in which `Secret Scan`
-completes (success or findings) within 30 minutes and uploads `commit-secret-scan-*`. Revert if a
-hosted run times out at 30 minutes, if Gitleaks reports a partial scan, or if a reviewer shows
-content that `-m` reports and the two passes do not.
+completes (success or findings) within 60 minutes and uploads `commit-secret-scan-*`. Revert if a
+hosted run times out at 60 minutes, if Gitleaks reports a partial scan, or if a reviewer shows
+content that `-m` reports and the three passes do not.
 
 ### Benchmark promotion criteria
 
@@ -1130,7 +1145,8 @@ static workflow tests cannot establish certificate availability or native instal
 The pinned Gitleaks action does not support merge-group events and may skip tag pushes with
 empty commit arrays. Those events use the same Gitleaks 8.25.1 scanner and repository config
 through `scan-commit-secrets.py`, with a verified download checksum. It verifies the checkout
-SHA and scans complete reachable history, including merge-resolution changes and octopus
+SHA and scans complete reachable history, including merge resolutions, merges against their
+first parent and octopus
 merges (two gitleaks passes folded into one SARIF file; cicd-optimization-005). Fresh SARIF
 evidence is mandatory; unsupported events and empty webhook arrays cannot produce a false pass.
 
