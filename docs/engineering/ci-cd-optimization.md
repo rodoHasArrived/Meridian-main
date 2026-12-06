@@ -822,7 +822,8 @@ The 1,120 BLAKE3 fingerprints were each checked against upstream `test_vectors/t
 at BLAKE3 tag 1.8.2. The rest are SHA-256 file digests in evidence receipts, values
 `.gitleaks.toml` already allowlists but reported under the `b/` path, design-system key names,
 test placeholders, credential-attribute names and a code comment. No path allowlist was widened,
-so new commits that touch these files are still scanned.
+so new commits that touch these files are still scanned. A local rerun of passes 1 and 3 with the
+updated ignore file at 72ae0a0b reported zero findings (pass 2 reports none either way).
 
 **Expected effect (estimate).** Nightly `Secret Scan` completes in roughly 29 to 31 minutes
 (10 min 12 s + 8 s + 17 min 40 s of scanning measured locally, plus about 1 minute of checkout),
