@@ -1,22 +1,96 @@
 # CI/CD architecture and optimization ledger
 
-## 2026-12-05 · America/Phoenix · week 1
+Three sections: timing baseline (one entry per run), recommendations (by finding ID), run log
+(newest first, older entries compressed). Week of month: days 1–7 are week 1, 8–14 week 2, and so on.
 
-First recorded run. Reviewed origin/main at 34cd3074db14cda033e2bf054c07ec48660ab8b9. The ci-health ledger exists. The dev-pace ledger was absent from the accessible branch directory. No prior optimization-ledger cohorts. The workflow and composite trees, scripts/ci.sh and build/scripts/ci were identical to the ci-health November 30 review at 3239cd3b.
+## Timing baseline
 
-### Measurements
+### 2026-12-06 · main 9bf98fce1847f3a8dc713b8e278fd40eb70415c4
 
-- Window 2026-11-21 09:20 through 2026-12-05 09:20 UTC. Two non-overlapping windows returned 556 and 469 Meridian CI runs. Outcomes: 431 success, 128 failure, 464 cancelled and two in progress.
-- Eight latest attempt-one successes per event. Exclude docs-only PR 47184156697 from full-run timing. Seven full PR IDs: 47224208540, 47223035698, 47218588238, 47196692382, 47152843518, 47148379884, 47094295666. Medians from workflow creation: first completed lane 9.45 min, quality-gate 16.22, latest Meridian CI gate 17.37. Summed job execution 56.47 raw runner min. Integration last 4/7. Eight main pushes: 10.52, 16.14, 18.17, 54.69 respectively. Neither population establishes an all-checks SLA.
-- All seven exact NuGet cache hits (~1.24 GB, median step 21 s). Eight recent cancelled main runs started no jobs. Eight cancelled PRs consumed median 42.62 runner min. Cancellation reason was not established. Classic required-check configuration inaccessible (403).
-- Five uniquely matched PR heads with quality, integration, Secret Scan and two successful CodeQL language checks: C# analysis last 5/5; median 29.05 min, range 27.43–36.13. Verified C# build and analysis actually executed. Two heads excluded for incomplete/ambiguous matching. CodeQL run 47224208614 had 19m10s build + 14m53s analysis, 15s restore.
-- Both scheduled installers skipped. Both release-readiness jobs failed protected signing readiness. No production dispatch or authority changes.
+- Window 2026-11-22 00:00 to 2026-12-06 ~03:30 UTC (14 days). Meridian CI paged by UTC day because
+  the API caps a query at 1,000 runs: 1,065 runs (PR 365 success / 118 failure / 407 cancelled / 2
+  open; push 90 / 14 / 68 / 1). Jobs read for all 1,065 runs.
+- Current job shape (single job per lane, from 2026-11-26 10:20 UTC): 395 runs. Population for
+  timing = attempt-one, successful, full (.NET not skipped): 192 PR, 61 push.
+  - PR: verify-dotnet med 16.2 min (p90 20.0, max 21.7); verify-browser 9.8; verify-docs-workflows
+    13.0; integration-gate 19.2 (p90 24.3, max 27.1). quality-gate end med 25.2 min from creation;
+    all required checks done med 27.7 (max 99.2). Integration-gate finished last in 48%.
+  - Push: integration-gate 18.4; all done med 24.8 (max 164.2); integration last 57%.
+  - December only (PR n=129): integration-gate med 20.0 vs verify-dotnet 16.5; all done 24.8;
+    integration last 56%. Push n=45: all done 24.4.
+  - Runner minutes per full run med 59.1 (sum of job execution, raw, not billed).
+- Queueing (creation to first job start, includes no dependency waits): PR med 0.9 min, p90 19.7,
+  max 53.2; push med 0.05, p90 20.0. quality-gate runner wait after its last lane: PR med 0.05
+  min, p90 13.8, max 37.3 (runner acquisition, not dependency).
+- Cancelled work: whole window 407 cancelled PR runs consumed ~6,250 real runner-min (jobs with a
+  runner and executed steps); a further ~15,600 job-min on cancelled runs were queue-only phantom
+  durations (jobs never got a runner). Burst on 2026-11-25 (365 runs in one day). Current shape:
+  78 cancelled PR runs, 2,131 runner-min = 12.7% of PR Meridian CI runner time. 0 push runs
+  cancelled in current shape (16 earlier push cancellations started no jobs).
+- integration-gate step profile, main run 47600833993 (14.7 min): setup+restores 31 s, Meridian.Tests
+  build 3:58, two Meridian processes 5:11, then DirectLending 0:49, Demo 1:29, Rehearsal 1:38
+  serially (test time 3 s, 12 s, 22 s; rest is incremental build + coverage instrumentation).
+  verify-dotnet run 47600833993: workstation assets 47 s, restore 7 s, format 43 s, ratchets 11 s,
+  build 2:40, tests 7:32.
+- Comparable prior baseline: 2026-12-05 (7 PR runs, quality-gate med 16.22 from creation, latest
+  gate 17.37). Not directly comparable: different population size and definition (latest gate vs
+  all checks). No regression claimed.
+- Limitations: classic required-check configuration unreadable (403); no billing data; Nov 25
+  burst dominates cancellation totals.
 
-### Findings
+### 2026-12-05 · main 34cd3074 (compressed)
 
-- **ci-health-016 — Changed, still open.** Final per-run verification contributes one GET/run to API pressure. Development batch on codex/ci-metrics-attempt-verification pages the closed creation window again. Missing/duplicate IDs, retries and failed reads invalidate completeness; preserve all collected evidence. Exact bounded live before/after, Dec 4 15:14:42–49 UTC, five runs: 26 vs 22 GETs, identical workflow/attempt/job evidence. Both preserve unavailable classic protection and push change boundaries. No hosted benefit verified. Compare daily request counts normalized for volume, pagination and reruns after merge; monitor incomplete exports.
-- **cicd-001 — New.** Benchmark C# CodeQL instrumented build and analysis at fixed SHA with matching extracted code, alerts and query set. Do not narrow scope or substitute an ordinary compiled artifact. Benchmark design and any security-validation changes need owner review.
-- **ci-health-031 — Still open.** Follow superseded main verification across merge bursts. Preserve running main validation. No trigger or gate change selected.
-- Additional sharding deferred. Require repository's matched benchmark evidence, complete assignment and failure propagation. PR #3924 owns template-race reliability. Cache-key retuning rejected for this batch because the recent full PR population has exact hits.
+Window 11-21..12-05; 1,025 runs; 7 full PR successes: first lane 9.45, quality-gate 16.22, latest
+gate 17.37 min; 56.47 runner-min; integration last 4/7. CodeQL C# median 29.05 min (5 heads).
+NuGet cache exact hits 7/7 (~1.24 GB, 21 s).
 
-Draft PR [#3933](https://github.com/rodoHasArrived/Meridian-main/pull/3933), head be61eb30ab. 28 collector and 73 metrics tests passed. Final verify-workflows ran 2,641 tests, zero failures or errors and 16 skipped. Full regeneration converged and the tracked pre-push hook verified the exact tree. Solution whitespace verification exited zero with workspace-load warnings. The full local four-lane gate was not run. PR remains subject to hosted validation and owner review. Post-merge outcomes are unmeasured.
+## Recommendations
+
+- **ci-health-016** — Batch retry verification in the CI metrics collector. ci-metrics.yml. First
+  raised by ci-health; implemented via PR #3933 (merged). Status: implemented on main, awaiting
+  measurement (compare daily GET counts normalized for volume). Last reviewed 2026-12-06.
+- **cicd-optimization-001** — Benchmark C# CodeQL instrumented build and analysis at a fixed SHA.
+  codeql.yml. Evidence: run 47224208614 (19m10 build + 14m53 analysis). Expected saving unknown.
+  First raised 2026-12-05; last reviewed 2026-12-06. Status: open, owner review required for any
+  security-validation change. Not a required merge-gate path today.
+- **cicd-optimization-002** — Run Direct Lending, Demo and rehearsal integration suites as a third
+  concurrent lane on their own database. .github/actions/service-backed-integrations,
+  build/scripts/ci/run-service-backed-integrations.py, integration_evidence.py. Evidence: run
+  47600833993 serial companion tail 3:56 (37 s test time); integration-gate last in 56% of Dec PRs.
+  Expected: −2.5 to −3.5 min integration-gate, −1.5 to −3 min all-checks median, same runner-min per
+  full run (estimates from step timings). Local same-machine run: see run log. First raised
+  2026-12-06. Status: draft PR #3947 (head 0bf2b7e26d); unresolved on main. Approvals: CI governance
+  human review; shared with Production Certification. Remaining measurement: ≥30 attempt-one
+  full PR runs post-merge; accept if integration-gate median falls ≥1.5 min vs 19.2 baseline with
+  no concurrency/isolation failures.
+- **cicd-optimization-003** — Investigate quality-gate runner-acquisition tail. meridian-ci.yml
+  quality-gate. Evidence: PR p90 13.8 min, max 37.3 min between last lane end and gate start.
+  Expected: p90 all-checks tail reduction under contention only. First raised 2026-12-06. Status:
+  open; no change selected (any fold-in of the aggregator into a lane changes required-check
+  semantics → owner approval).
+- **cicd-optimization-004** — Reduce superseded PR work from rapid agent pushes. meridian-ci.yml
+  concurrency is already correct (cancel-in-progress for PRs). Evidence: 12.7% of current-shape PR
+  runner time spent on cancelled runs. Remedy is push cadence (agent workflow guidance), not
+  workflow change. First raised 2026-12-06. Status: open, advisory.
+- **ci-health-031** — Superseded main verification across merge bursts. Still open; no push runs
+  cancelled in the current shape. Last reviewed 2026-12-06.
+- Leave unchanged: four-lane quality-gate, integration-gate change classification, NuGet cache
+  key (exact hits), docs/workflows shared job.
+
+## Run log
+
+### 2026-12-06 · week 1 · focus: merge-gate critical path and runner economics (Passes A, B, H)
+
+Rotation text for week 1 was inferred from the 2026-12-05 entry (same week); no other mapping is
+recorded. Workflows examined in depth: meridian-ci.yml (all jobs, steps, logs for 3 runs),
+.github/actions/service-backed-integrations, run-meridian-integrations.py, integration_evidence.py,
+production-certification/service-backed-integrations callers. Material workflow change since the
+preceding review: none on main between 34cd3074 and 9bf98fce in CI files; PR #3933 merged.
+Selected and implemented cicd-optimization-002: draft PR https://github.com/rodoHasArrived/Meridian-main/pull/3947 (head 0bf2b7e26d). Validation: contract tests 31 passed; workflow hygiene + actionlint 0; regen converged; verify-docs lane 0; local PostgreSQL 16 end-to-end: companion suites 30/30 passed concurrently, old flow 758 s vs new 441 s + 18 s builds (local, not hosted); remainder 1 fail + 8 skips from missing Docker in both flows. Hosted run 47608023057 all green; integration-gate 15.3 min; test step 473 s + 19 s builds vs reference 547 s (~55 s raw, ~3 min runner-speed-normalized, single sample); remainder 3:47→5:51 under contention. Not run: verify-workflows lane (no pwsh), verify-dotnet (no C# change). Deferred: 001,
+003, 004, ci-health-031.
+
+### 2026-12-05 · week 1 (compressed)
+
+First run. Focus: measurement and gate evidence. Implemented ci-health-016 (PR #3933, merged).
+Raised cicd-optimization-001. Sharding deferred pending matched benchmarks; cache-key retune rejected
+(exact hits). Full local four-lane gate not run.
