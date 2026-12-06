@@ -37,8 +37,8 @@ public sealed class StrategyInterventionPreviewTests
     [Fact]
     public async Task Stop_OnPaperRunWithWorkingOrders_CountsThemAndSaysCompletionIsBlocked()
     {
-        // Run-paper-1 owns three open orders: two sent for execution (one 40 of 100 filled) and one
-        // still waiting for risk approval. Two more orders belong to someone else. The run owns
+        // Run-paper-1 owns three open orders, one of them 40 of 100 filled. Two more orders belong
+        // to someone else. The run owns
         // its paper session, which holds 30 shares of AAPL.
         var fixture = new Fixture(RunType.Paper) { PaperSessionBook = [new ExecutionPosition("AAPL", 30, 185m, 0m, 0m)] }
             .WithStandardBook();
@@ -50,7 +50,6 @@ public sealed class StrategyInterventionPreviewTests
         preview.RunMode.Should().Be("Paper");
         preview.WorkingOrders.State.Should().Be(Tokens.Observed);
         preview.WorkingOrders.Count.Should().Be(3);
-        preview.WorkingOrders.AwaitingApprovalCount.Should().Be(1);
         preview.WorkingOrders.PartiallyFilledCount.Should().Be(1);
         preview.WorkingOrders.WithheldCount.Should().Be(0);
         preview.WorkingOrders.OtherRunCount.Should().Be(1, "one open order names the strategy under an earlier run");
@@ -59,11 +58,13 @@ public sealed class StrategyInterventionPreviewTests
 
         var blocks = preview.Effects.Should().ContainSingle(effect => effect.Applies == Tokens.EffectBlocks).Subject;
         blocks.Code.Should().Be("paper-completion-needs-no-working-orders");
-        blocks.Text.Should().Contain("With 2 still open", "the order awaiting approval is withdrawn, the two sent orders are not");
+        blocks.Text.Should().Contain("With 3 still open");
         preview.Effects.Should().Contain(effect =>
-            effect.Code == "approval-queue-withdrawn" && effect.Applies == Tokens.EffectWill && effect.Text.Contains("The 1 order(s)"));
+            effect.Code == "orders-not-cancelled" && effect.Applies == Tokens.EffectWillNot && effect.Text.Contains("the 3 open order(s)"));
         preview.Effects.Should().Contain(effect =>
-            effect.Code == "orders-not-cancelled" && effect.Applies == Tokens.EffectWillNot && effect.Text.Contains("the 2 order(s)"));
+            effect.Code == "approval-queue-not-withdrawn" && effect.Applies == Tokens.EffectWillNot,
+            "no engine session is bound in this fixture, so nothing withdraws the approval queue");
+        preview.Effects.Should().NotContain(effect => effect.Code == "approval-queue-withdrawn");
         preview.Warnings.Should().ContainSingle().Which.Should().Contain("1 open order(s) name this strategy but not its current run");
         preview.Positions.Positions.Should().Equal([new StrategyInterventionPositionDto("AAPL", 30)],
             "a run that owns a paper session is read from that session, not from the engine registry");
@@ -81,7 +82,56 @@ public sealed class StrategyInterventionPreviewTests
         preview!.WorkingOrders.Count.Should().Be(3);
         preview.Effects.Should().NotContain(effect => effect.Applies == Tokens.EffectBlocks);
         preview.Effects.Should().Contain(effect =>
-            effect.Code == "orders-not-cancelled" && effect.Text.Contains("the 2 order(s)"));
+            effect.Code == "orders-not-cancelled" && effect.Text.Contains("the 3 open order(s)"));
+    }
+
+    [Fact]
+    public async Task EngineSession_DecidesWhatIsPromised_AndAcceptsAStopTheTransitionRuleWouldRefuse()
+    {
+        // The engine binds its session before the strategy leaves Registered. The manager accepts
+        // a stop for a bound session without consulting the transition rule, so the preview must.
+        var fixture = new Fixture(RunType.Paper, status: StrategyStatus.Registered).WithStandardBook().WithActiveSession();
+
+        var stop = await fixture.PreviewAsync(Tokens.ActionStop);
+        stop!.Status.Should().Be("Registered");
+        stop.CommandAccepted.Should().BeTrue();
+        stop.Effects.Should().Contain(effect =>
+            effect.Code == "approval-queue-withdrawn" && effect.Applies == Tokens.EffectWill && effect.Text.Contains("attempts to withdraw"));
+
+        var pause = await fixture.PreviewAsync(Tokens.ActionPause);
+        pause!.CommandAccepted.Should().BeFalse("a pause still rests on the transition rule");
+        pause.Effects.Should().Contain(effect => effect.Code == "strategy-stops-deciding");
+        pause.Effects.Should().Contain(effect => effect.Code == "fills-still-processed");
+        pause.Effects.Should().Contain(effect =>
+            effect.Code == "approval-queue-not-withdrawn" && effect.Applies == Tokens.EffectWillNot);
+    }
+
+    [Fact]
+    public async Task WithoutAnEngineSession_ThePreviewVouchesForLess()
+    {
+        var fixture = new Fixture(RunType.Paper).WithStandardBook();
+
+        var pause = await fixture.PreviewAsync(Tokens.ActionPause);
+
+        pause!.Effects.Should().Contain(effect => effect.Code == "strategy-asked-to-pause");
+        pause.Effects.Should().NotContain(effect => effect.Code == "strategy-stops-deciding" || effect.Code == "fills-still-processed");
+    }
+
+    [Fact]
+    public async Task FractionalHolding_IsAnOpenPosition_NotAMeasuredZero()
+    {
+        // Half a share rounds to zero whole shares; the exact quantity is what is held.
+        var fractional = Substitute.For<ExecutionSdk.IPosition>();
+        fractional.Symbol.Returns("BRK");
+        fractional.Quantity.Returns(0L);
+        fractional.ExactQuantity.Returns(0.5m);
+        var fixture = new Fixture(RunType.Paper) { PaperSessionBook = [fractional] };
+
+        var preview = await fixture.PreviewAsync(Tokens.ActionStop);
+
+        preview!.Positions.State.Should().Be(Tokens.Observed);
+        preview.Positions.Positions.Should().Equal(new StrategyInterventionPositionDto("BRK", 0.5m));
+        preview.Positions.Detail.Should().StartWith("The run's paper session holds 1 open position(s)");
     }
 
     [Fact]
@@ -102,6 +152,8 @@ public sealed class StrategyInterventionPreviewTests
         preview.Positions.Positions.Should().Equal(
             new StrategyInterventionPositionDto("AAPL", 60),
             new StrategyInterventionPositionDto("MSFT", -25));
+        preview.Positions.Detail.Should().Contain("can be shared with other activity on the account",
+            "outside a run-owned paper session the registered book is the account book");
         preview.Effects.Should().Contain(effect =>
             effect.Code == "positions-not-closed" && effect.Applies == Tokens.EffectWillNot &&
             effect.Text.Contains("the 2 open position(s)") && effect.Text.Contains("No liquidation order is created"));
@@ -303,8 +355,8 @@ public sealed class StrategyInterventionPreviewTests
         preview.Positions.Count.Should().Be(2);
         preview.Positions.RowsWithheld.Should().BeTrue();
         preview.Effects.Should().Contain(effect =>
-            effect.Code == "orders-not-cancelled" && effect.Text.Contains("the 2 order(s)"),
-            "the operator still learns two orders stay open without seeing their rows");
+            effect.Code == "orders-not-cancelled" && effect.Text.Contains("the 3 open order(s)"),
+            "the operator still learns three orders stay open without seeing their rows");
     }
 
     [Fact]
@@ -384,6 +436,14 @@ public sealed class StrategyInterventionPreviewTests
         /// <summary>Positions of the paper session the run opened for itself; null when it has none.</summary>
         public IReadOnlyCollection<ExecutionSdk.IPosition>? PaperSessionBook { get; set; }
 
+        /// <summary>Binds an engine session to the registered run, as the engine does on launch.</summary>
+        public Fixture WithActiveSession()
+        {
+            _manager.RegisterSession(Strategy, RegisteredRun,
+                _ => throw new InvalidOperationException("A preview must not stop the session."));
+            return this;
+        }
+
         public Fixture WithOrders(params ExecutionSdk.OrderState[] orders)
         {
             Orders.GetOpenOrders().Returns(orders);
@@ -406,7 +466,7 @@ public sealed class StrategyInterventionPreviewTests
             {
                 Order("o-1", StrategyId, RunId, minute: 0),
                 Order("o-2", StrategyId, RunId, filled: 40m, status: ExecutionSdk.OrderStatus.PartiallyFilled, minute: 1),
-                Order("o-3", StrategyId, RunId, status: ExecutionSdk.OrderStatus.AwaitingApproval, minute: 2),
+                Order("o-3", StrategyId, RunId, status: ExecutionSdk.OrderStatus.PendingNew, minute: 2),
                 Order("o-4", StrategyId, "run-paper-0", minute: 3),
                 Order("o-5", "another-strategy", "run-other", minute: 4)
             };

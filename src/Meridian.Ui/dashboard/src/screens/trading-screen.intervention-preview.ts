@@ -55,13 +55,12 @@ export async function loadInterventionPreview(read: () => Promise<StrategyInterv
   }
 }
 
-/** Why the confirm button is held back because of the preview, or null when the preview does not hold it back. */
-export function interventionConfirmBlock(load: InterventionPreviewLoad | null | undefined): string | null {
-  if (!load) return null;
-  if (load.status === "loading") return "Loading what this command will affect.";
-  if (load.status === "loaded" && !load.preview.commandAccepted) {
-    return load.preview.commandRefusal?.trim() || "The service will not accept this command now.";
-  }
+/**
+ * The preview never holds the confirm button back. It is a reading taken a moment ago: while it
+ * loads, when it fails, and when it expects a refusal, an operator who must stop a strategy can
+ * still send the command, and the service's own answer is what counts.
+ */
+export function interventionConfirmBlock(_load: InterventionPreviewLoad | null | undefined): string | null {
   return null;
 }
 
@@ -84,7 +83,7 @@ export interface InterventionPreviewDisplay {
   statusText: string;
   runText: string;
   observedAt: string;
-  /** Set when the service will not accept the command; the confirm button is disabled. */
+  /** Set when the service expected to refuse the command at the time of the reading. The command can still be sent. */
   refusal: string | null;
   will: string[];
   willNot: string[];

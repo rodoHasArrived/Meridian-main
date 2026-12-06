@@ -35,7 +35,6 @@ export interface StrategyInterventionPreview {
   workingOrders: {
     state: StrategyInterventionReadState;
     count: number | null;
-    awaitingApprovalCount: number | null;
     partiallyFilledCount: number | null;
     withheldCount: number | null;
     otherRunCount: number | null;

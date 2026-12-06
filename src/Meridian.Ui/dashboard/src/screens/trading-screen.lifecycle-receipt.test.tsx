@@ -69,6 +69,19 @@ describe("strategy lifecycle receipts", () => {
     expect(vm.state.result?.message).toBe("The strategy has no open run to pause.");
   });
 
+  it("carries the recovery instruction of a failed stop whose outcome is uncertain", async () => {
+    const uncertain = buildSuccessfulVerifiedOperationOutcome({
+      operationId: "op-uncertain",
+      state: "Failed",
+      isSuccessful: false,
+      issues: [{ code: "external-state-requires-reconciliation", message: "The stop request failed before a retained terminal receipt was returned.", severity: "Error", isBlocking: false }],
+      recovery: [{ actionId: "reconcile-before-retry", label: "Reconcile before retry", guidance: "Do not repeat the lifecycle command. Reconcile first.", retryable: false, requiresHumanAction: true, route: "/api/strategies/strat-1/reconcile", evidenceIds: [], artifactIds: [] }]
+    });
+    const vm = await confirm(services({ stopStrategy: vi.fn().mockResolvedValue(uncertain) }), "stop-strategy");
+    expect(vm.state.result?.status).toBe("Rejected");
+    expect(vm.state.result?.message).toBe("The stop request failed before a retained terminal receipt was returned. Do not repeat the lifecycle command. Reconcile first.");
+  });
+
   it("still raises a failure whose body is not a receipt", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ error: "Strategy lifecycle is not active." }), { status: 503 })));
     await expect(pauseStrategy("strat-1")).rejects.toThrow("Strategy lifecycle is not active.");

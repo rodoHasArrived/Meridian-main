@@ -14,7 +14,6 @@ export function buildStrategyInterventionPreview(overrides: Partial<StrategyInte
     workingOrders: {
       state: "observed",
       count: 1,
-      awaitingApprovalCount: 0,
       partiallyFilledCount: 1,
       withheldCount: 0,
       otherRunCount: 0,

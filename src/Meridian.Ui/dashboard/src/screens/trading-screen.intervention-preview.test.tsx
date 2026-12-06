@@ -71,15 +71,15 @@ describe("intervention preview display", () => {
     expect(panel.textContent).not.toMatch(/\b0 (open )?(order|position)/);
   });
 
-  it("holds the confirm button while loading and when the command is refused, but not after a failed load", () => {
+  it("never holds the confirm button: not while loading, after a failed load, or on an expected refusal", () => {
     expect(interventionConfirmBlock(undefined)).toBeNull();
-    expect(interventionConfirmBlock({ status: "loading" })).toBe("Loading what this command will affect.");
+    expect(interventionConfirmBlock({ status: "loading" })).toBeNull();
     expect(interventionConfirmBlock({ status: "failed", message: "down" })).toBeNull();
     expect(interventionConfirmBlock({ status: "loaded", preview: buildStrategyInterventionPreview() })).toBeNull();
     expect(interventionConfirmBlock({
       status: "loaded",
       preview: buildStrategyInterventionPreview({ commandAccepted: false, commandRefusal: "The strategy has no open run to pause." })
-    })).toBe("The strategy has no open run to pause.");
+    })).toBeNull();
   });
 
   it("turns a failed read into a failed state with the service's reason", async () => {
@@ -103,12 +103,23 @@ describe("intervention preview display", () => {
 });
 
 describe("pause and stop confirmation with a preview", () => {
-  it("loads the preview on open and allows confirmation once it is read and acknowledged", async () => {
+  it("lets a stop be sent before the preview has answered", async () => {
+    const api = services({ getStrategyInterventionPreview: vi.fn().mockReturnValue(new Promise(() => undefined)) });
+    const { result } = renderHook(() => useTradingConfirmViewModel({ services: api }));
+    act(() => result.current.openConfirm({ kind: "stop-strategy", strategyId: "strat-1" }));
+    expect(result.current.state.interventionPreview?.status).toBe("loading");
+    act(() => result.current.setReviewAcknowledged(true));
+    expect(result.current.canConfirm).toBe(true);
+    await act(async () => result.current.executeConfirm());
+    expect(api.stopStrategy).toHaveBeenCalledWith("strat-1");
+  });
+
+  it("loads the preview on open and allows confirmation once it is acknowledged", async () => {
     const api = services();
     const { result } = renderHook(() => useTradingConfirmViewModel({ services: api }));
     act(() => result.current.openConfirm({ kind: "stop-strategy", strategyId: "strat-1" }));
     expect(result.current.canConfirm).toBe(false);
-    expect(result.current.confirmDisabledReason).toBe("Loading what this command will affect.");
+    expect(result.current.confirmDisabledReason).toBe("Review and acknowledge the trading action before confirming.");
     await waitFor(() => expect(result.current.state.interventionPreview?.status).toBe("loaded"));
     expect(api.getStrategyInterventionPreview).toHaveBeenCalledWith("strat-1", "stop");
     act(() => result.current.setReviewAcknowledged(true));
@@ -118,7 +129,7 @@ describe("pause and stop confirmation with a preview", () => {
     expect(result.current.state.result?.status).toBe("Completed");
   });
 
-  it("disables confirmation and gives the refusal when the service will not accept the command", async () => {
+  it("shows an expected refusal but still lets the command be sent", async () => {
     const api = services({
       getStrategyInterventionPreview: vi.fn().mockResolvedValue(buildStrategyInterventionPreview({ commandAccepted: false, commandRefusal: "The strategy has no open run to pause." }))
     });
@@ -126,10 +137,9 @@ describe("pause and stop confirmation with a preview", () => {
     act(() => result.current.openConfirm({ kind: "pause-strategy", strategyId: "strat-1" }));
     await waitFor(() => expect(result.current.state.interventionPreview?.status).toBe("loaded"));
     act(() => result.current.setReviewAcknowledged(true));
-    expect(result.current.canConfirm).toBe(false);
-    expect(result.current.confirmDisabledReason).toBe("The strategy has no open run to pause.");
+    expect(result.current.canConfirm).toBe(true);
     await act(async () => result.current.executeConfirm());
-    expect(api.pauseStrategy).not.toHaveBeenCalled();
+    expect(api.pauseStrategy).toHaveBeenCalledWith("strat-1");
   });
 
   it("keeps the command available when the preview cannot be loaded", async () => {

@@ -78,8 +78,12 @@ public sealed class StrategyInterventionPreviewService(
             ? current
             : null;
 
+        // A stop is accepted whenever an engine session is bound, before the transition rule is
+        // consulted (StrategyLifecycleManager.StopCoreAsync), so that an activating run can be
+        // stopped. Only a stop with no session, and every pause, rests on the transition rule.
+        var sessionOwnsStop = !isPause && control.SessionActive;
         string? refusal = null;
-        if (!transition.IsValid)
+        if (!sessionOwnsStop && !transition.IsValid)
         {
             refusal = transition.Reason;
         }
@@ -91,7 +95,7 @@ public sealed class StrategyInterventionPreviewService(
         var warnings = new List<string>();
         var workingOrders = ReadWorkingOrders(strategyId, run, access);
         var runPortfolio = ReadRunPortfolio(run);
-        var positions = ReadPositions(run, runPortfolio.Positions, access);
+        var positions = ReadPositions(run, runPortfolio.Positions, runPortfolio.OwnsPaperSession, access);
         var authorization = await ReadAuthorizationAsync(run, ct).ConfigureAwait(false);
 
         if (run is null)
@@ -119,7 +123,7 @@ public sealed class StrategyInterventionPreviewService(
             workingOrders,
             positions,
             authorization,
-            BuildEffects(isPause, run, runPortfolio.OwnsPaperSession, workingOrders, positions, authorization),
+            BuildEffects(isPause, control.SessionActive, runPortfolio.OwnsPaperSession, workingOrders, positions, authorization),
             warnings);
     }
 
@@ -130,7 +134,7 @@ public sealed class StrategyInterventionPreviewService(
     {
         if (orders is null)
         {
-            return new(StrategyInterventionTokens.Unavailable, null, null, null, null, null, [],
+            return new(StrategyInterventionTokens.Unavailable, null, null, null, null, [],
                 "The order manager is not active, so open orders could not be read.");
         }
 
@@ -141,7 +145,7 @@ public sealed class StrategyInterventionPreviewService(
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
-            return new(StrategyInterventionTokens.Unavailable, null, null, null, null, null, [],
+            return new(StrategyInterventionTokens.Unavailable, null, null, null, null, [],
                 "The order manager could not report its open orders.");
         }
 
@@ -150,7 +154,7 @@ public sealed class StrategyInterventionPreviewService(
             (run is null || !string.Equals(order.RunId, run.RunId, StringComparison.Ordinal)));
         if (run is null)
         {
-            return new(StrategyInterventionTokens.Unavailable, null, null, null, null, otherRun, [],
+            return new(StrategyInterventionTokens.Unavailable, null, null, null, otherRun, [],
                 "No open run is bound to this strategy, so no order can be attributed to it.");
         }
 
@@ -181,7 +185,6 @@ public sealed class StrategyInterventionPreviewService(
         return new(
             attributed.Length == 0 ? StrategyInterventionTokens.ObservedEmpty : StrategyInterventionTokens.Observed,
             attributed.Length,
-            attributed.Count(static order => order.Status == Meridian.Execution.Sdk.OrderStatus.AwaitingApproval),
             attributed.Count(static order => order.FilledQuantity > 0m),
             attributed.Length - readable.Length,
             otherRun,
@@ -223,8 +226,14 @@ public sealed class StrategyInterventionPreviewService(
     private static StrategyInterventionPositionsDto ReadPositions(
         StrategyRunEntry? run,
         IReadOnlyCollection<IPosition>? book,
+        bool ownsPaperSession,
         StrategyInterventionReadAccess access)
     {
+        // Outside a run-owned paper session the engine registers the account book under the run,
+        // and that book can also hold positions from other activity on the account.
+        var source = ownsPaperSession
+            ? "The run's paper session"
+            : "The book registered for this run, which can be shared with other activity on the account,";
         if (run is null)
         {
             return new(StrategyInterventionTokens.Unavailable, null, false, [],
@@ -238,13 +247,13 @@ public sealed class StrategyInterventionPreviewService(
         }
 
         var held = book
-            .Where(static position => position.Quantity != 0)
+            .Where(static position => position.ExactQuantity != 0m)
             .OrderBy(static position => position.Symbol, StringComparer.OrdinalIgnoreCase)
             .ToArray();
         if (held.Length == 0)
         {
             return new(StrategyInterventionTokens.ObservedEmpty, 0, false, [],
-                "The run's portfolio holds no open position.");
+                $"{source} holds no open position.");
         }
 
         return new(
@@ -252,9 +261,9 @@ public sealed class StrategyInterventionPreviewService(
             held.Length,
             RowsWithheld: !access.CanReadPositions,
             access.CanReadPositions
-                ? held.Select(static position => new StrategyInterventionPositionDto(position.Symbol, position.Quantity)).ToArray()
+                ? held.Select(static position => new StrategyInterventionPositionDto(position.Symbol, position.ExactQuantity)).ToArray()
                 : [],
-            $"The run's portfolio holds {held.Length} open position(s).");
+            $"{source} holds {held.Length} open position(s).");
     }
 
     private async Task<StrategyInterventionAuthorizationDto> ReadAuthorizationAsync(
@@ -287,19 +296,19 @@ public sealed class StrategyInterventionPreviewService(
 
     private static IReadOnlyList<StrategyInterventionEffectDto> BuildEffects(
         bool isPause,
-        StrategyRunEntry? run,
+        bool sessionActive,
         bool ownsPaperSession,
         StrategyInterventionWorkingOrdersDto workingOrders,
         StrategyInterventionPositionsDto positions,
         StrategyInterventionAuthorizationDto authorization)
     {
         var effects = new List<StrategyInterventionEffectDto>();
-        var routed = workingOrders.Count is { } count ? count - (workingOrders.AwaitingApprovalCount ?? 0) : (int?)null;
+        var open = workingOrders.Count;
         var orderPhrase = workingOrders.State switch
         {
             StrategyInterventionTokens.Unavailable => "any open order (the open orders could not be read)",
             StrategyInterventionTokens.ObservedEmpty => "any open order (none is open now)",
-            _ => $"the {routed} order(s) already sent for execution"
+            _ => $"the {open} open order(s)"
         };
         var positionPhrase = positions.State switch
         {
@@ -308,31 +317,50 @@ public sealed class StrategyInterventionPreviewService(
             _ => $"the {positions.Count} open position(s)"
         };
 
+        // What an engine session guarantees is stated only while one is bound. Without a session
+        // the manager calls the strategy's own pause or stop, and nothing here can vouch for it.
         if (isPause)
         {
-            effects.Add(new("strategy-stops-deciding", StrategyInterventionTokens.EffectWill,
-                "The strategy stops receiving market events and creates no new orders until an operator resumes it."));
-            effects.Add(new("fills-still-processed", StrategyInterventionTokens.EffectWill,
-                "Fills for orders already sent are still received and applied to the run."));
+            effects.Add(sessionActive
+                ? new("strategy-stops-deciding", StrategyInterventionTokens.EffectWill,
+                    "The engine stops passing market events to the strategy, so it creates no new orders until an operator resumes it.")
+                : new("strategy-asked-to-pause", StrategyInterventionTokens.EffectWill,
+                    "The strategy is asked to pause. No engine session is bound to it, so whether it stops creating orders depends on the strategy."));
+            if (sessionActive)
+            {
+                effects.Add(new("fills-still-processed", StrategyInterventionTokens.EffectWill,
+                    "Fills for orders already sent are still received and applied to the run."));
+            }
+
             effects.Add(new("orders-not-cancelled", StrategyInterventionTokens.EffectWillNot,
                 $"Pausing does not cancel {orderPhrase}. They can still fill while the strategy is paused."));
+            effects.Add(new("approval-queue-not-withdrawn", StrategyInterventionTokens.EffectWillNot,
+                "Pausing does not withdraw orders waiting for risk approval. They are not listed here; check the approval queue."));
         }
         else
         {
             effects.Add(new("run-ends", StrategyInterventionTokens.EffectWill,
                 "The run is closed to new orders and ends. It cannot be resumed; a later start is a new run."));
-            effects.Add(new("approval-queue-withdrawn", StrategyInterventionTokens.EffectWill,
-                workingOrders.AwaitingApprovalCount is > 0
-                    ? $"The {workingOrders.AwaitingApprovalCount} order(s) waiting for risk approval are withdrawn, so a later approval cannot send them."
-                    : "Orders waiting for risk approval, if any arrive before the stop, are withdrawn."));
+            if (sessionActive)
+            {
+                effects.Add(new("approval-queue-withdrawn", StrategyInterventionTokens.EffectWill,
+                    "The engine attempts to withdraw this run's orders waiting for risk approval, so a later approval cannot send them. " +
+                    "They are not listed here, and a withdrawal that fails is reported in the stop result."));
+            }
+            else
+            {
+                effects.Add(new("approval-queue-not-withdrawn", StrategyInterventionTokens.EffectWillNot,
+                    "No engine session is bound to this strategy, so orders waiting for risk approval are not withdrawn. Check the approval queue."));
+            }
+
             effects.Add(new("orders-not-cancelled", StrategyInterventionTokens.EffectWillNot,
                 $"Stopping does not cancel {orderPhrase}. Cancel them separately."));
-            if (ownsPaperSession && routed is > 0)
+            if (ownsPaperSession && open is > 0)
             {
                 // LiveStrategyRunSession refuses to reconcile a run-owned paper session that still
                 // has open orders, and records the completion as failed.
                 effects.Add(new("paper-completion-needs-no-working-orders", StrategyInterventionTokens.EffectBlocks,
-                    $"A paper run that owns its paper session is not recorded as completed while it has working orders. With {routed} still open, " +
+                    $"A paper run that owns its paper session is not recorded as completed while it has open orders. With {open} still open, " +
                     "the stop ends in a failed completion that needs reconciliation. Cancel them first."));
             }
         }

@@ -39,8 +39,8 @@ function respondWith(body: unknown, status = 200) {
   return fetchMock;
 }
 
-function row(table: HTMLElement, label: string) {
-  return within(table).getByRole("rowheader", { name: label }).closest("tr")!;
+function row(list: HTMLElement, label: string) {
+  return within(list).getByText(label, { selector: "span" }).closest("li")!;
 }
 
 afterEach(() => vi.unstubAllGlobals());
@@ -86,7 +86,7 @@ describe("StrategyRunResearchComparisonPanel", () => {
     expect(await within(panel).findByText("One of four measures is outside its range.")).toBeInTheDocument();
     expect(fetchMock.mock.calls[0][0]).toBe("/api/workstation/runs/run-paper-7/research-comparison");
 
-    const table = within(panel).getByRole("table", { name: "Run behaviour compared with the backtest" });
+    const table = within(panel).getByRole("list", { name: "Run behaviour compared with the backtest" });
     const fills = row(table, "Fills per day");
     expect(fills).toHaveTextContent("4.00");
     expect(fills).toHaveTextContent("7.20");
@@ -111,7 +111,7 @@ describe("StrategyRunResearchComparisonPanel", () => {
   it("renders missing figures as not available, never as zero, and a measured zero as zero", async () => {
     respondWith(compared);
     render(<StrategyRunResearchComparisonPanel runId="run-paper-7" />);
-    const table = await screen.findByRole("table", { name: "Run behaviour compared with the backtest" });
+    const table = await screen.findByRole("list", { name: "Run behaviour compared with the backtest" });
 
     const slippage = row(table, "Slippage");
     expect(within(slippage).getAllByText(VALUE_STATE_LABELS.unavailable)).toHaveLength(3);
@@ -130,7 +130,6 @@ describe("StrategyRunResearchComparisonPanel", () => {
     render(<StrategyRunResearchComparisonPanel runId="run-paper-7" />);
     const panel = screen.getByRole("region", { name: "Compared with research" });
     expect(await within(panel).findByText("No backtest was found in this run's history, so there is nothing to compare.")).toBeInTheDocument();
-    expect(within(panel).queryByRole("table")).not.toBeInTheDocument();
     expect(within(panel).queryByText("How this is measured")).not.toBeInTheDocument();
     expect(within(panel).queryByText(/^Run:/)).not.toBeInTheDocument();
     expect(within(panel).queryByRole("list")).not.toBeInTheDocument();
@@ -140,6 +139,6 @@ describe("StrategyRunResearchComparisonPanel", () => {
     respondWith({ error: "Run is not visible to this session." }, 404);
     render(<StrategyRunResearchComparisonPanel runId="run-paper-7" />);
     expect(await screen.findByText("The comparison with research could not be loaded: Run is not visible to this session.")).toBeInTheDocument();
-    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+    expect(screen.queryByRole("list")).not.toBeInTheDocument();
   });
 });

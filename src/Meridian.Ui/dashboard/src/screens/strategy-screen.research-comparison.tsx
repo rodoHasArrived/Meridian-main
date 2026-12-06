@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import { DenseDataTable, type DenseDataTableColumn } from "@/components/meridian/ui-kit-primitives";
 import { TechnicalDetails } from "@/components/ui/technical-details";
 import { StatusBadge } from "@/design-system/status";
 import { apiGetJson } from "@/lib/api";
@@ -7,15 +6,28 @@ import { workstationRunResearchComparisonEndpoint } from "@/lib/workstation-endp
 import type { StrategyRunBehaviourMeasure, StrategyRunResearchComparison } from "@/types";
 import { behaviourReading, formatBehaviourRange, formatBehaviourRatio, formatBehaviourValue, formatBehaviourWindow } from "./strategy-screen.research-comparison.format";
 
-const MEASURE_COLUMNS: DenseDataTableColumn<StrategyRunBehaviourMeasure>[] = [
-  { id: "measure", label: "Measure", rowHeader: true, render: (measure) => measure.label },
-  { id: "research", label: "Backtest", numeric: true, render: (measure) => formatBehaviourValue(measure.research, measure.unit) },
-  { id: "observed", label: "This run", numeric: true, render: (measure) => formatBehaviourValue(measure.observed, measure.unit) },
-  { id: "ratio", label: "Ratio", numeric: true, render: (measure) => formatBehaviourRatio(measure.ratio) },
-  { id: "range", label: "Range for this run", render: (measure) => formatBehaviourRange(measure) },
-  { id: "reading", label: "Reading", render: (measure) => { const reading = behaviourReading(measure.reading); return <StatusBadge status={reading.severity} label={reading.label} />; } },
-  { id: "detail", label: "Detail", render: (measure) => measure.detail }
-];
+/**
+ * One measure as a stacked block. The panel sits in a narrow dialog, where a seven-column table
+ * pushed the run's own figures and the reading off screen.
+ */
+function MeasureItem({ measure }: { measure: StrategyRunBehaviourMeasure }) {
+  const reading = behaviourReading(measure.reading);
+  return (
+    <li aria-label={`${measure.label}: ${reading.label}`} className="space-y-1 rounded border border-border p-2">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <span className="font-medium">{measure.label}</span>
+        <StatusBadge status={reading.severity} label={reading.label} />
+      </div>
+      <dl className="grid grid-cols-2 gap-x-3 gap-y-1 sm:grid-cols-4">
+        <div><dt className="text-muted-foreground">Backtest</dt><dd className="tabular-nums">{formatBehaviourValue(measure.research, measure.unit)}</dd></div>
+        <div><dt className="text-muted-foreground">This run</dt><dd className="tabular-nums">{formatBehaviourValue(measure.observed, measure.unit)}</dd></div>
+        <div><dt className="text-muted-foreground">Ratio</dt><dd className="tabular-nums">{formatBehaviourRatio(measure.ratio)}</dd></div>
+        <div><dt className="text-muted-foreground">Range for this run</dt><dd className="tabular-nums">{formatBehaviourRange(measure)}</dd></div>
+      </dl>
+      <p>{measure.detail}</p>
+    </li>
+  );
+}
 
 /** How a paper or live run behaved beside the backtest it descends from. */
 export function StrategyRunResearchComparisonPanel({ runId }: { runId: string }) {
@@ -41,15 +53,9 @@ export function StrategyRunResearchComparisonPanel({ runId }: { runId: string })
       {error ? <p role="status">{error}</p> : !comparison ? <p role="status">Loading the comparison with research…</p> : <>
         <p>{comparison.summary}</p>
         {compared ? <>
-          <DenseDataTable<StrategyRunBehaviourMeasure>
-            ariaLabel="Run behaviour compared with the backtest"
-            columns={MEASURE_COLUMNS}
-            rows={comparison.measures ?? []}
-            getRowId={(measure) => measure.code}
-            getRowAriaLabel={(measure) => `${measure.label}: ${behaviourReading(measure.reading).label}`}
-            emptyText="No measures were returned for this comparison."
-            maxVisibleRows={null}
-          />
+          {comparison.measures?.length
+            ? <ul aria-label="Run behaviour compared with the backtest" className="space-y-2">{comparison.measures.map((measure) => <MeasureItem key={measure.code} measure={measure} />)}</ul>
+            : <p>No measures were returned for this comparison.</p>}
           {comparison.observed ? <p>{formatBehaviourWindow("Run", comparison.observed)}</p> : null}
           {comparison.research ? <p>{formatBehaviourWindow("Backtest", comparison.research)}</p> : null}
           {comparison.notes?.length ? <ul aria-label="Comparison notes" className="list-disc space-y-1 pl-5">{comparison.notes.map((note) => <li key={note}>{note}</li>)}</ul> : null}

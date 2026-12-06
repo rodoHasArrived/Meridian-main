@@ -893,7 +893,9 @@ public sealed class StrategyLifecycleManager : IAsyncDisposable
         var retained = snapshot.CurrentRun is { } bound
             ? await _repository.GetRunByIdAsync(bound.RunId, ct).ConfigureAwait(false)
             : await _repository.GetLatestRunAsync(strategyId, ct).ConfigureAwait(false);
-        return retained is null ? snapshot : snapshot with { CurrentRun = retained };
+        return retained is null || !ShouldUseRetainedRun(snapshot.CurrentRun, retained)
+            ? snapshot
+            : snapshot with { CurrentRun = retained };
     }
 
     private async Task<T> ExecuteSerializedAsync<T>(

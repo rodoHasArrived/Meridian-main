@@ -46,11 +46,11 @@ public sealed record StrategyInterventionPreviewDto(
     IReadOnlyList<string> Warnings);
 
 /// <summary>
-/// Open orders the order manager attributes to the strategy's current run.
+/// Open orders the order manager attributes to the strategy's current run. Orders held for risk
+/// approval have not reached the order book and are not counted here.
 /// </summary>
 /// <param name="State">Observed, observed-empty or unavailable.</param>
 /// <param name="Count">Open orders carrying the current run's identifier; null when unavailable.</param>
-/// <param name="AwaitingApprovalCount">Of those, orders held for risk approval that never reached a gateway.</param>
 /// <param name="PartiallyFilledCount">Of those, orders with a filled quantity above zero.</param>
 /// <param name="WithheldCount">Of those, orders whose rows the caller may not read.</param>
 /// <param name="OtherRunCount">
@@ -59,7 +59,6 @@ public sealed record StrategyInterventionPreviewDto(
 public sealed record StrategyInterventionWorkingOrdersDto(
     string State,
     int? Count,
-    int? AwaitingApprovalCount,
     int? PartiallyFilledCount,
     int? WithheldCount,
     int? OtherRunCount,
@@ -79,7 +78,10 @@ public sealed record StrategyInterventionOrderDto(
     string Status,
     DateTimeOffset CreatedAt);
 
-/// <summary>Open positions in the portfolio the engine registered for the current run.</summary>
+/// <summary>
+/// Open positions in the paper session a run owns, otherwise in the book the engine registered for
+/// the run. That registered book can be an account book shared with other activity.
+/// </summary>
 /// <param name="Count">Symbols with a non-zero quantity; null when unavailable.</param>
 /// <param name="RowsWithheld">True when the caller may read the count but not the rows.</param>
 public sealed record StrategyInterventionPositionsDto(
@@ -89,8 +91,8 @@ public sealed record StrategyInterventionPositionsDto(
     IReadOnlyList<StrategyInterventionPositionDto> Positions,
     string Detail);
 
-/// <param name="Quantity">Signed units held; negative is short.</param>
-public sealed record StrategyInterventionPositionDto(string Symbol, long Quantity);
+/// <param name="Quantity">Signed units held, without whole-share rounding; negative is short.</param>
+public sealed record StrategyInterventionPositionDto(string Symbol, decimal Quantity);
 
 /// <summary>The live authorization retained for the run, which neither command withdraws.</summary>
 /// <param name="State">

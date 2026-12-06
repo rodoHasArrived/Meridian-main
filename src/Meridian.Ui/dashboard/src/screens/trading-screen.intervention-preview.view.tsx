@@ -54,8 +54,9 @@ export function StrategyInterventionPreviewPanel({ load }: { load: InterventionP
 
       {display.refusal ? (
         <div role="alert" className="rounded-lg border border-danger/30 bg-danger/10 px-4 py-3 text-danger">
-          <p className="font-semibold">This command cannot be sent now</p>
+          <p className="font-semibold">The service expected to refuse this command when this was read</p>
           <p>{display.refusal}</p>
+          <p>You can still send it; the result will say what happened.</p>
         </div>
       ) : null}
 

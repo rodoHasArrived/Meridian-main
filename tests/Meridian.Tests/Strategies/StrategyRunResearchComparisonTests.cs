@@ -110,6 +110,71 @@ public sealed class StrategyRunResearchComparisonTests
     }
 
     [Fact]
+    public async Task ShortWindow_WithDrawdownInsideResearch_IsNotReadAsWithinRange()
+    {
+        // Three weekdays with a 2% fall against an 8% research maximum: too soon to say it held.
+        var comparison = await Compare(Paper(fills: 6, maxDrawdown: 0.02m, to: new DateOnly(2026, 11, 4)), Research());
+
+        Measure(comparison!, "max-drawdown").Reading.Should().Be(Tokens.ReadingSmallSample);
+        comparison!.Summary.Should().StartWith("Nothing could be read against research yet");
+    }
+
+    [Fact]
+    public async Task ThinResearch_IsTooLittleToReadAgainst()
+    {
+        // A backtest of 4 fills over Monday 1 to Wednesday 3 January 2024 (3 weekdays).
+        var research = Run("bt-1", RunType.Backtest, new DateOnly(2024, 1, 1), new DateOnly(2024, 1, 3),
+            totalReturn: 0.01m, maxDrawdown: 0.08m,
+            tca: new TcaCostSummary(20m, 100_000m, 100_000m, 200_000m, 1.0, 4, 2, 2), retainedFillCount: 4);
+
+        var comparison = await Compare(Paper(), research);
+
+        foreach (var code in new[] { "fills-per-day", "turnover-per-day", "average-fill-notional", "commission-bps" })
+        {
+            Measure(comparison!, code).Reading.Should().Be(Tokens.ReadingSmallSample, code);
+        }
+
+        Measure(comparison!, "commission-bps").Detail.Should().Contain("75 fill(s) and the backtest 4");
+    }
+
+    [Fact]
+    public async Task Rebates_ReduceCommissionOnBothSides_AndANegativeResearchFigureIsNotJudged()
+    {
+        // 75 fills each paid a 5.00 rebate: -375 / 3,750,000 x 10,000 = -1.0 bps observed.
+        var rebated = await Compare(Paper(commissionPerFill: -5m), Research());
+        var observed = Measure(rebated!, "commission-bps");
+        observed.Observed.Should().Be(-1m);
+        observed.Reading.Should().Be(Tokens.ReadingBelow, "a net rebate is below the 2.5 bps lower bound");
+
+        // Research net rebate: -13,100 / 26,200,000 x 10,000 = -5.0 bps. No multiple of that is a range.
+        var research = Run("bt-1", RunType.Backtest, new DateOnly(2024, 1, 1), new DateOnly(2024, 12, 31),
+            totalReturn: 0.131m, maxDrawdown: 0.08m,
+            tca: new TcaCostSummary(-13_100m, 13_100_000m, 13_100_000m, 26_200_000m, -5.0, 524, 262, 262),
+            retainedFillCount: 524);
+        var negative = Measure((await Compare(Paper(), research))!, "commission-bps");
+        negative.Research.Should().Be(-5m);
+        negative.Reading.Should().Be(Tokens.ReadingNotJudged);
+        negative.LowerBound.Should().BeNull();
+        negative.UpperBound.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task SummaryOnlyBacktest_WithNoFillEvidence_IsUnknown_NotZeroFills()
+    {
+        // An imported result: no fill rows, no retained count, no cost report.
+        var research = Run("bt-1", RunType.Backtest, new DateOnly(2024, 1, 1), new DateOnly(2024, 12, 31),
+            totalReturn: 0.131m, maxDrawdown: 0.08m, summaryOnly: true);
+
+        var comparison = await Compare(Paper(), research);
+
+        comparison!.Research!.FillCount.Should().BeNull();
+        var frequency = Measure(comparison, "fills-per-day");
+        frequency.Research.Should().BeNull();
+        frequency.Reading.Should().Be(Tokens.ReadingUnavailable, "an unknown fill count must not make the run look overactive");
+        Measure(comparison, "max-drawdown").Reading.Should().Be(Tokens.ReadingAbove);
+    }
+
+    [Fact]
     public async Task RunThatNeverTraded_ReportsZeroActivity_AndNoFillSizeOrCost()
     {
         var comparison = await Compare(Paper(fills: 0, maxDrawdown: 0m), Research());

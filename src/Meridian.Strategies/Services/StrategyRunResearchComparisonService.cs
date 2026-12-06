@@ -38,8 +38,10 @@ public sealed class StrategyRunResearchComparisonService(IStrategyRepository rep
         "Friday, holidays not removed) between that result's first and last date. Traded notional is the sum of " +
         "|quantity| x fill price with no contract multiplier, as in the research cost report. Activity measures " +
         "are within range between 0.5x and 2x the research figure, commission between 0.5x and 1.5x, and " +
-        "drawdown up to the research maximum. Frequency and turnover are not read below 5 observed weekdays; " +
-        "fill size and commission are not read below 10 observed fills. Readings are observations: they do not " +
+        "drawdown up to the research maximum. Frequency and turnover are not read when either side covers fewer " +
+        "than 5 weekdays; fill size and commission are not read when either side has fewer than 10 fills. A " +
+        "drawdown beyond the research maximum is read at any length; one inside it is not read below 5 weekdays. " +
+        "Commission is summed with its sign, so rebates reduce it. Readings are observations: they do not " +
         "identify a cause and are not a statistical test.";
 
     /// <summary>
@@ -141,10 +143,15 @@ public sealed class StrategyRunResearchComparisonService(IStrategyRepository rep
 
     private static IReadOnlyList<StrategyRunBehaviourMeasureDto> BuildMeasures(Side research, Side observed)
     {
-        var fewDays = observed.Weekdays < MinimumWeekdays;
-        var fewFills = observed.FillCount is null or < MinimumFills;
-        var daysDetail = $"Observed over {observed.Weekdays} weekday(s); at least {MinimumWeekdays} are needed to read this.";
-        var fillsDetail = $"Observed over {observed.FillCount ?? 0} fill(s); at least {MinimumFills} are needed to read this.";
+        // A rate from a handful of days or fills is noise on either side of the comparison.
+        var fewDays = observed.Weekdays < MinimumWeekdays || research.Weekdays < MinimumWeekdays;
+        var fewFills = observed.FillCount is null or < MinimumFills || research.FillCount is null or < MinimumFills;
+        var daysDetail =
+            $"The run covers {observed.Weekdays} weekday(s) and the backtest {research.Weekdays}; " +
+            $"at least {MinimumWeekdays} on each side are needed to read this.";
+        var fillsDetail =
+            $"The run has {Count(observed.FillCount)} fill(s) and the backtest {Count(research.FillCount)}; " +
+            $"at least {MinimumFills} on each side are needed to read this.";
 
         return
         [
@@ -165,10 +172,12 @@ public sealed class StrategyRunResearchComparisonService(IStrategyRepository rep
                 Bps(research), Bps(observed),
                 CostLowerMultiple, CostUpperMultiple, fewFills, fillsDetail,
                 "No traded notional is retained, so commission cannot be expressed per unit traded."),
+            // A drawdown beyond the research maximum is read at any length. One inside it says
+            // little until the run has had time to fall, so a short window is not read as within.
             Measure("max-drawdown", "Largest fall from a peak, as a fraction of the peak", "fraction",
                 research.MaxDrawdownFraction, observed.MaxDrawdownFraction,
-                lowerMultiple: null, upperMultiple: 1m, smallSample: false, smallSampleDetail: string.Empty,
-                "The result does not retain a drawdown."),
+                lowerMultiple: null, upperMultiple: 1m, smallSample: fewDays, daysDetail,
+                "The result does not retain a drawdown.", readAboveOnSmallSample: true),
             new StrategyRunBehaviourMeasureDto(
                 "return-per-day", "Net return per weekday", "fraction",
                 Round(research.TotalReturn / research.Weekdays), Round(observed.TotalReturn / observed.Weekdays),
@@ -187,7 +196,8 @@ public sealed class StrategyRunResearchComparisonService(IStrategyRepository rep
         decimal? upperMultiple,
         bool smallSample,
         string smallSampleDetail,
-        string unavailableDetail)
+        string unavailableDetail,
+        bool readAboveOnSmallSample = false)
     {
         if (research is null || observed is null)
         {
@@ -195,17 +205,25 @@ public sealed class StrategyRunResearchComparisonService(IStrategyRepository rep
                 (research is null ? "Research: " : "Observed: ") + unavailableDetail);
         }
 
+        if (research.Value < 0m)
+        {
+            // A negative research figure (a net commission rebate) has no meaningful multiple.
+            return new(code, label, unit, Round(research), Round(observed), null, null, null, Tokens.ReadingNotJudged,
+                "The research figure is negative, so no range applies.");
+        }
+
         var lower = lowerMultiple is { } low ? research.Value * low : (decimal?)null;
         var upper = upperMultiple is { } high ? research.Value * high : (decimal?)null;
         var ratio = research.Value == 0m ? (decimal?)null : observed.Value / research.Value;
         string reading;
         string detail;
-        if (smallSample)
+        var above = upper is { } limit && observed.Value > limit;
+        if (smallSample && !(readAboveOnSmallSample && above))
         {
             reading = Tokens.ReadingSmallSample;
             detail = smallSampleDetail;
         }
-        else if (upper is { } ceiling && observed.Value > ceiling)
+        else if (above)
         {
             reading = Tokens.ReadingAbove;
             detail = research.Value == 0m
@@ -303,7 +321,8 @@ public sealed class StrategyRunResearchComparisonService(IStrategyRepository rep
             // Every fill row is retained: measure from the rows themselves.
             fillCount = fills.Count;
             notional = fills.Sum(static fill => Math.Abs(fill.FilledQuantity) * fill.FillPrice);
-            commissions = fills.Sum(static fill => Math.Abs(fill.Commission));
+            // Signed, as the research cost report sums it, so a rebate reduces cost on both sides.
+            commissions = fills.Sum(static fill => fill.Commission);
         }
         else if (result.TcaReport?.CostSummary is { } cost)
         {
@@ -313,9 +332,13 @@ public sealed class StrategyRunResearchComparisonService(IStrategyRepository rep
             commissions = cost.TotalCommissions;
         }
         else if (run.RetainedFillCount == 0 && run.Metrics.Fills is not null &&
-                 !run.OutputMetadata.ContainsKey(StrategyRunEntry.RetainedFillCountMetadataKey))
+                 !run.OutputMetadata.ContainsKey(StrategyRunEntry.RetainedFillCountMetadataKey) &&
+                 (run.RunType != RunType.Backtest || !run.HasSummaryOnlyResult))
         {
             // The rows are present and empty, and nothing says rows were dropped: a measured zero.
+            // A summary-only backtest (an imported or external result) never had rows to keep,
+            // so its empty list is unknown. A paper or live result is summary-only by kind but
+            // the engine keeps every fill row it recorded.
             fillCount = 0;
             notional = 0m;
             commissions = 0m;
@@ -392,6 +415,9 @@ public sealed class StrategyRunResearchComparisonService(IStrategyRepository rep
         side.TradedNotional is null or 0m || side.Commissions is null
             ? null
             : side.Commissions.Value / side.TradedNotional.Value * 10_000m;
+
+    private static string Count(int? value) =>
+        value?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "an unknown number of";
 
     private static decimal? Round(decimal? value) => value is null ? null : Math.Round(value.Value, 6);
 
