@@ -738,7 +738,7 @@
     {
       "csharp_file": "src/Meridian.Contracts/Workstation/FundOperationsDtos.cs",
       "csharp_record": "TreasuryCashPositionDto",
-      "typescript_file": "src/Meridian.Ui/dashboard/src/types/workstation-4.ts",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/treasury-cash.ts",
       "typescript_interface": "TreasuryCashPosition"
     }
   ],

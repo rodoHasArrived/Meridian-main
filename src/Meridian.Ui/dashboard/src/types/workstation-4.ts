@@ -9,6 +9,7 @@ import type {
   StatementImportIssue,
   StatementRecordPreview,
 } from "../types";
+import type { TreasuryCashPosition } from "./treasury-cash";
 
 export interface StatementKindSummary {
   kind: string;
@@ -462,19 +463,6 @@ export interface PortfolioReportingCut {
   cashPositions?: TreasuryCashPosition[] | null;
   /** What `totalCash` leaves out, or null when it is complete. */
   cashBasisNote?: string | null;
-}
-
-/** Reported cash for the accounts of one scope that report in one currency. Null amounts are unknown, not zero. */
-export interface TreasuryCashPosition {
-  currency: string;
-  isReportingCurrency: boolean;
-  reportedCash: number | null;
-  reportedPendingSettlement: number | null;
-  accountCount: number;
-  accountsWithoutObservation: number;
-  accountsWithoutPendingSettlement: number;
-  oldestObservationDate: string | null;
-  latestObservationDate: string | null;
 }
 
 export interface PortfolioReportingLiveViewFreshnessPolicy {
