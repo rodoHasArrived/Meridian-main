@@ -41,9 +41,11 @@ public sealed class DirectLendingServicerStatementService : IDirectLendingServic
         var issues = new List<ServicerStatementValidationIssueDto>();
         var portfolio = await _directLendingService.GetPortfolioSummaryAsync(ct).ConfigureAwait(false);
         var contractByLoan = new Dictionary<Guid, LoanContractDetailDto>();
-        var loanBySymbol = new Dictionary<string, Guid>(StringComparer.OrdinalIgnoreCase);
-        var loanByBorrower = new Dictionary<string, Guid>(StringComparer.OrdinalIgnoreCase);
-        var loanByFacility = new Dictionary<string, Guid>(StringComparer.OrdinalIgnoreCase);
+        // Each reference keeps every loan that carries it. One borrower commonly has several
+        // facilities, so a reference is only an identification when it names exactly one loan.
+        var loansBySymbol = new Dictionary<string, HashSet<Guid>>(StringComparer.OrdinalIgnoreCase);
+        var loansByBorrower = new Dictionary<string, HashSet<Guid>>(StringComparer.OrdinalIgnoreCase);
+        var loansByFacility = new Dictionary<string, HashSet<Guid>>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var loan in portfolio.Loans)
         {
@@ -55,25 +57,56 @@ public sealed class DirectLendingServicerStatementService : IDirectLendingServic
             }
 
             contractByLoan[loan.LoanId] = contract;
-            loanByBorrower.TryAdd(contract.Borrower.BorrowerName, loan.LoanId);
-            loanByFacility.TryAdd(contract.FacilityName, loan.LoanId);
-            if (!string.IsNullOrWhiteSpace(contract.CurrentTerms.SecurityMasterReference?.Symbol))
-            {
-                loanBySymbol.TryAdd(contract.CurrentTerms.SecurityMasterReference.Symbol, loan.LoanId);
-            }
+            IndexLoanReference(loansByBorrower, contract.Borrower.BorrowerName, loan.LoanId);
+            IndexLoanReference(loansByFacility, contract.FacilityName, loan.LoanId);
+            IndexLoanReference(loansBySymbol, contract.CurrentTerms.SecurityMasterReference?.Symbol, loan.LoanId);
         }
 
         foreach (var row in rows)
         {
             var rowIssues = new List<ServicerStatementValidationIssueDto>();
-            var loanId = ResolveLoanId(row, contractByLoan, loanBySymbol, loanByBorrower, loanByFacility);
+            var resolution = ResolveLoan(row, contractByLoan, loansBySymbol, loansByBorrower, loansByFacility);
+            var loanId = resolution.LoanId;
             var contract = loanId is Guid id && contractByLoan.TryGetValue(id, out var resolvedContract) ? resolvedContract : null;
             var status = row.Status;
 
             if (loanId is null)
             {
                 status = ServicerStatementRowStatus.Unmapped;
-                rowIssues.Add(Issue("servicer-statement.loan-unmapped", "Error", "Row does not resolve to a Direct Lending loan.", row.RowId, "loanId"));
+                rowIssues.Add(resolution.Outcome switch
+                {
+                    LoanResolutionOutcome.UnknownLoanId => Issue(
+                        "servicer-statement.loan-id-unknown",
+                        "Error",
+                        "Row names a loan id that is not a Direct Lending loan. Its other references were not used in its place.",
+                        row.RowId,
+                        "loanId"),
+                    LoanResolutionOutcome.Conflicting => Issue(
+                        "servicer-statement.loan-reference-conflict",
+                        "Error",
+                        $"Row references disagree about the loan ({resolution.Detail}). Correct the row so every reference names the same loan.",
+                        row.RowId,
+                        "loanId"),
+                    LoanResolutionOutcome.Ambiguous => Issue(
+                        "servicer-statement.loan-ambiguous",
+                        "Error",
+                        $"Row references match {resolution.CandidateCount} loans ({resolution.Detail}). Add the loan id, security symbol or facility name that singles one out.",
+                        row.RowId,
+                        "loanId"),
+                    _ => Issue("servicer-statement.loan-unmapped", "Error", "Row does not resolve to a Direct Lending loan.", row.RowId, "loanId")
+                });
+            }
+
+            else if (!string.IsNullOrWhiteSpace(row.SecuritySymbol) && !loansBySymbol.ContainsKey(row.SecuritySymbol.Trim()))
+            {
+                // The row resolved on its other references, but it names a security no loan
+                // carries. That is worth a reviewer's eye before the row is applied.
+                rowIssues.Add(Issue(
+                    "servicer-statement.security-symbol-unrecognised",
+                    "Warning",
+                    "Row names a security symbol no Direct Lending loan carries; it was matched on its other references.",
+                    row.RowId,
+                    "securitySymbol"));
             }
 
             if (row.StatementDate is DateOnly rowStatementDate && rowStatementDate != request.StatementDate)
@@ -523,25 +556,98 @@ public sealed class DirectLendingServicerStatementService : IDirectLendingServic
             transactionLines);
     }
 
-    private static Guid? ResolveLoanId(ServicerStatementRowDto row, IReadOnlyDictionary<Guid, LoanContractDetailDto> contractByLoan, IReadOnlyDictionary<string, Guid> loanBySymbol, IReadOnlyDictionary<string, Guid> loanByBorrower, IReadOnlyDictionary<string, Guid> loanByFacility)
+    private enum LoanResolutionOutcome
     {
-        if (row.LoanId is Guid rowLoanId && contractByLoan.ContainsKey(rowLoanId))
+        Resolved,
+        Unmapped,
+        UnknownLoanId,
+        Conflicting,
+        Ambiguous
+    }
+
+    private readonly record struct LoanResolution(LoanResolutionOutcome Outcome, Guid? LoanId, int CandidateCount, string? Detail);
+
+    private static void IndexLoanReference(Dictionary<string, HashSet<Guid>> index, string? reference, Guid loanId)
+    {
+        if (string.IsNullOrWhiteSpace(reference))
         {
-            return rowLoanId;
+            return;
         }
-        if (!string.IsNullOrWhiteSpace(row.SecuritySymbol) && loanBySymbol.TryGetValue(row.SecuritySymbol, out var symbolLoanId))
+
+        var key = reference.Trim();
+        if (!index.TryGetValue(key, out var loans))
         {
-            return symbolLoanId;
+            index[key] = loans = [];
         }
-        if (!string.IsNullOrWhiteSpace(row.BorrowerReference) && loanByBorrower.TryGetValue(row.BorrowerReference, out var borrowerLoanId))
+
+        loans.Add(loanId);
+    }
+
+    /// <summary>
+    /// Identifies the loan a servicer row belongs to from every reference the row supplies.
+    /// <para>
+    /// A row resolves only when the references that match any loan agree on exactly one. A row
+    /// whose references name different loans, or whose only matching reference is shared by
+    /// several loans (a borrower with two facilities), is left unresolved so that no payment,
+    /// fee or penalty can be applied to a loan the servicer did not single out. A reference that
+    /// matches no loan says nothing either way, except an explicit loan id, which is never
+    /// replaced by a weaker reference.
+    /// </para>
+    /// </summary>
+    private static LoanResolution ResolveLoan(
+        ServicerStatementRowDto row,
+        IReadOnlyDictionary<Guid, LoanContractDetailDto> contractByLoan,
+        IReadOnlyDictionary<string, HashSet<Guid>> loansBySymbol,
+        IReadOnlyDictionary<string, HashSet<Guid>> loansByBorrower,
+        IReadOnlyDictionary<string, HashSet<Guid>> loansByFacility)
+    {
+        HashSet<Guid>? candidates = null;
+        var matched = new List<string>(4);
+
+        if (row.LoanId is Guid rowLoanId)
         {
-            return borrowerLoanId;
+            if (!contractByLoan.ContainsKey(rowLoanId))
+            {
+                return new LoanResolution(LoanResolutionOutcome.UnknownLoanId, null, 0, null);
+            }
+
+            candidates = [rowLoanId];
+            matched.Add("loan id");
         }
-        if (!string.IsNullOrWhiteSpace(row.ExternalLoanReference) && loanByFacility.TryGetValue(row.ExternalLoanReference, out var facilityLoanId))
+
+        if (!Narrow(loansBySymbol, row.SecuritySymbol, "security symbol") ||
+            !Narrow(loansByBorrower, row.BorrowerReference, "borrower") ||
+            !Narrow(loansByFacility, row.ExternalLoanReference, "facility"))
         {
-            return facilityLoanId;
+            return new LoanResolution(LoanResolutionOutcome.Conflicting, null, 0, string.Join(", ", matched));
         }
-        return null;
+
+        if (candidates is null)
+        {
+            return new LoanResolution(LoanResolutionOutcome.Unmapped, null, 0, null);
+        }
+
+        return candidates.Count == 1
+            ? new LoanResolution(LoanResolutionOutcome.Resolved, candidates.Single(), 1, null)
+            : new LoanResolution(LoanResolutionOutcome.Ambiguous, null, candidates.Count, string.Join(", ", matched));
+
+        bool Narrow(IReadOnlyDictionary<string, HashSet<Guid>> index, string? reference, string label)
+        {
+            if (string.IsNullOrWhiteSpace(reference) || !index.TryGetValue(reference.Trim(), out var loans))
+            {
+                return true;
+            }
+
+            matched.Add(label);
+            if (candidates is null)
+            {
+                candidates = [.. loans];
+                return true;
+            }
+
+            candidates.IntersectWith(loans);
+            return candidates.Count > 0;
+        }
     }
 
     private static ServicerStatementApplyMode InferApplyMode(ServicerStatementRowDto row)
