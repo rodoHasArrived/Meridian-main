@@ -163,6 +163,10 @@ finding into implementation work.
   operator preferences, shared browser/WPF preference contract, notifications panel, saved
   shortcuts, workstation bundle export, searchable settings, versioned config profiles), and
   guardrails keeping credentials and financial settings host-level
+- [Strategy, Order Management & Governed Execution Brainstorm (2026-12-03)](strategy-oms-governance-brainstorm-2026-12-03.md) —
+  fifteen ideas plus four cross-cutting items across strategy formulation, OMS, and governed
+  execution, centred on routing cross-provider data trust into backtest preflight, order
+  admission, and live strategy pauses; grounded in `W13-STRAT-001`, `W13-OMS-001`, `W9-SAFETY-007`
 
 ## Archived Product Material
 

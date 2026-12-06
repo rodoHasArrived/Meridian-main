@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Meridian.Contracts.Api.Quality;
 
 namespace Meridian.Ui.Services;
 
@@ -9,66 +10,29 @@ namespace Meridian.Ui.Services;
 
 
 /// <summary>
-/// Selects symbols, dates, event types, and the minimum duration for detecting data gaps.
+/// Selects the symbol to analyze. The server's <c>GET /api/analytics/gaps</c> takes only an
+/// optional symbol filter; leave it empty to analyze every monitored symbol.
 /// </summary>
 public sealed class GapAnalysisOptions
 {
     public string? Symbol { get; set; }
-    public DateOnly? FromDate { get; set; }
-    public DateOnly? ToDate { get; set; }
-    public List<string>? EventTypes { get; set; }
-    public int MinGapMinutes { get; set; } = 5;
 }
 
 /// <summary>
-/// Reports gap-analysis success, detected intervals, total duration, and per-symbol coverage.
+/// Reports gap-analysis success, detected intervals, total duration, and per-symbol summaries.
+/// Gap rows and summaries are the shared <see cref="AnalyticsGapsResponse"/> contract types.
 /// </summary>
 public sealed class GapAnalysisResult
 {
     public bool Success { get; set; }
     public string? Error { get; set; }
-    public DateTime AnalysisTime { get; set; }
+    public DateTimeOffset AnalysisTime { get; set; }
+    public bool MonitoringAvailable { get; set; } = true;
+    public string? Message { get; set; }
     public int TotalGaps { get; set; }
     public TimeSpan TotalGapDuration { get; set; }
-    public List<AnalyticsDataGap> Gaps { get; set; } = new();
-    public List<SymbolGapSummary> SymbolSummaries { get; set; } = new();
-}
-
-/// <summary>
-/// Carries the API gap-analysis timestamp, detected intervals, and symbol summaries.
-/// </summary>
-public sealed class GapAnalysisResponse
-{
-    public DateTime AnalysisTime { get; set; }
-    public int TotalGaps { get; set; }
-    public TimeSpan TotalGapDuration { get; set; }
-    public List<AnalyticsDataGap>? Gaps { get; set; }
-    public List<SymbolGapSummary>? SymbolSummaries { get; set; }
-}
-
-/// <summary>
-/// Describes a missing event interval for a symbol, its possible cause, and repair eligibility.
-/// </summary>
-public sealed class AnalyticsDataGap
-{
-    public string Symbol { get; set; } = string.Empty;
-    public string EventType { get; set; } = string.Empty;
-    public DateTime StartTime { get; set; }
-    public DateTime EndTime { get; set; }
-    public TimeSpan Duration { get; set; }
-    public string? PossibleReason { get; set; }
-    public bool IsRepairable { get; set; }
-}
-
-/// <summary>
-/// Summarizes a symbol's gap count, missing duration, and coverage percentage.
-/// </summary>
-public sealed class SymbolGapSummary
-{
-    public string Symbol { get; set; } = string.Empty;
-    public int GapCount { get; set; }
-    public TimeSpan TotalGapDuration { get; set; }
-    public double CoveragePercent { get; set; }
+    public List<AnalyticsGapRow> Gaps { get; set; } = new();
+    public List<AnalyticsGapSymbolSummary> SymbolSummaries { get; set; } = new();
 }
 
 /// <summary>

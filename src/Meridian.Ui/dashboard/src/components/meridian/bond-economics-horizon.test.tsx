@@ -62,4 +62,17 @@ describe("bond economics horizon", () => {
     const { container } = render(<BondEconomicsHorizon result={{ ...result, isBlocked: true }} />);
     expect(container).toBeEmptyDOMElement();
   });
+  it("does not turn missing yields or payment amounts into zero-valued marks", () => {
+    const { container } = render(<BondEconomicsHorizon result={{ ...result,
+      redemptionScenarios: [{ kind: "Call", exerciseDate: "2027-01-15", redemptionPrice: "100", yield: null as unknown as string }],
+      cashFlows: [{ ...result.cashFlows[0], interest: null as unknown as string }]
+    }} />);
+    expect(screen.getByText(/1 scenarios have an unavailable or invalid/)).toBeInTheDocument();
+    expect(screen.getByText(/1 payments have an unavailable or invalid/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Inspect projected payment/ })).not.toBeInTheDocument();
+    expect(container.innerHTML).not.toMatch(/(?:NaN|Infinity)/);
+    // The invalid scenario remains inspectable without inventing a plotted yield.
+    fireEvent.click(screen.getByRole("button", { name: "Call 2027-01-15" }));
+    expect(screen.getByRole("status")).toHaveTextContent("Annual yield: Unavailable");
+  });
 });

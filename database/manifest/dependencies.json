@@ -2158,6 +2158,30 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Api.Quality.AnalyticsGapRepairScope"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Api.Quality.AnalyticsGapRow"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Api.Quality.AnalyticsGapSymbolSummary"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Api.Quality.AnalyticsGapsResponse"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Api.Quality.QualityAnomalyAcknowledgeRequest"
     },
     {
@@ -13624,12 +13648,6 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Plaid.PlaidTransferAuthorizationContext"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Plaid.PlaidTransferRequest"
     },
     {
@@ -21478,6 +21496,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.PrepareReconciliationBreakAdjustmentRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.PrepareThreeWayAdjustmentRequestDto"
     },
     {
@@ -21701,6 +21725,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.RecommendedActionDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.ReconciliationBreakAdjustmentResult"
     },
     {
       "kind": "contract-set-member",
@@ -24479,6 +24509,18 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.TradingAcceptanceGateStatusDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.TradingAccountingHandoffIssueDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.TradingAccountingHandoffReadinessDto"
     },
     {
       "kind": "contract-set-member",
@@ -38523,6 +38565,18 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Api.Quality.AnalyticsGapsResponse",
+      "target": "contract:Meridian.Contracts.Api.Quality.AnalyticsGapRow"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Api.Quality.AnalyticsGapsResponse",
+      "target": "contract:Meridian.Contracts.Api.Quality.AnalyticsGapSymbolSummary"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Api.Quality.QualityAnomalyStatisticsResponse",
       "target": "contract:Meridian.Contracts.Api.Quality.QualityCountBySymbolResponse"
     },
@@ -50734,12 +50788,6 @@
       "kind": "contract-reference",
       "label": "",
       "source": "contract:Meridian.Contracts.Plaid.PlaidTransferResult",
-      "target": "contract:Meridian.Contracts.Plaid.PlaidEnvironmentDto"
-    },
-    {
-      "kind": "contract-reference",
-      "label": "",
-      "source": "contract:Meridian.Contracts.Plaid.PlaidTransferResult",
       "target": "contract:Meridian.Contracts.Plaid.PlaidTransferStatusDto"
     },
     {
@@ -58929,6 +58977,18 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.ReconciliationBreakAdjustmentResult",
+      "target": "contract:Meridian.Contracts.Ledger.ManualJournalEntryDraftDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.ReconciliationBreakAdjustmentResult",
+      "target": "contract:Meridian.Contracts.Workstation.ReconciliationBreakQueueItem"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Workstation.ReconciliationBreakDto",
       "target": "contract:Meridian.Contracts.Workstation.OperationsContinuityCorrelationKeysDto"
     },
@@ -62481,6 +62541,12 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.TradingAccountingHandoffReadinessDto",
+      "target": "contract:Meridian.Contracts.Workstation.TradingAccountingHandoffIssueDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Workstation.TradingBrokerageRecoveryDto",
       "target": "contract:Meridian.Contracts.Workstation.TradingBrokerageAffectedRunDto"
     },
@@ -62549,6 +62615,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.TradingOperatorReadinessDto",
       "target": "contract:Meridian.Contracts.Workstation.TradingAcceptanceGateStatusDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.TradingOperatorReadinessDto",
+      "target": "contract:Meridian.Contracts.Workstation.TradingAccountingHandoffReadinessDto"
     },
     {
       "kind": "contract-reference",
@@ -74870,7 +74942,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "64a57cf86f714364fc25973144fa23269b464510686597493cdee08aef450a37",
+  "fingerprint": "0f36219a35bd032000ec83c2ce32a1a67cc7a5639185c9c049f1a05262dac63a",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -77076,6 +77148,30 @@
       "id": "contract:Meridian.Contracts.Api.ProviderTypeKind",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Api.ProviderTypeKind"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.Api.Quality.AnalyticsGapRepairScope",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Api.Quality.AnalyticsGapRepairScope"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Api.Quality.AnalyticsGapRow",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Api.Quality.AnalyticsGapRow"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.Api.Quality.AnalyticsGapSymbolSummary",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Api.Quality.AnalyticsGapSymbolSummary"
+    },
+    {
+      "classification": "response",
+      "id": "contract:Meridian.Contracts.Api.Quality.AnalyticsGapsResponse",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Api.Quality.AnalyticsGapsResponse"
     },
     {
       "classification": "request",
@@ -88544,12 +88640,6 @@
       "label": "Meridian.Contracts.Plaid.PlaidTransactionsSyncResult"
     },
     {
-      "classification": "record",
-      "id": "contract:Meridian.Contracts.Plaid.PlaidTransferAuthorizationContext",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Plaid.PlaidTransferAuthorizationContext"
-    },
-    {
       "classification": "request",
       "id": "contract:Meridian.Contracts.Plaid.PlaidTransferRequest",
       "kind": "contract-type",
@@ -96398,6 +96488,12 @@
       "label": "Meridian.Contracts.Workstation.PostLedgerEntries"
     },
     {
+      "classification": "request",
+      "id": "contract:Meridian.Contracts.Workstation.PrepareReconciliationBreakAdjustmentRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.PrepareReconciliationBreakAdjustmentRequest"
+    },
+    {
       "classification": "dto",
       "id": "contract:Meridian.Contracts.Workstation.PrepareThreeWayAdjustmentRequestDto",
       "kind": "contract-type",
@@ -96624,6 +96720,12 @@
       "id": "contract:Meridian.Contracts.Workstation.RecommendedActionDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.RecommendedActionDto"
+    },
+    {
+      "classification": "result",
+      "id": "contract:Meridian.Contracts.Workstation.ReconciliationBreakAdjustmentResult",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.ReconciliationBreakAdjustmentResult"
     },
     {
       "classification": "enum",
@@ -99402,6 +99504,18 @@
       "id": "contract:Meridian.Contracts.Workstation.TradingAcceptanceGateStatusDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.TradingAcceptanceGateStatusDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.TradingAccountingHandoffIssueDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.TradingAccountingHandoffIssueDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.TradingAccountingHandoffReadinessDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.TradingAccountingHandoffReadinessDto"
     },
     {
       "classification": "dto",
@@ -110149,11 +110263,11 @@
     }
   ],
   "summary": {
-    "contract_references": 4561,
-    "contract_set_memberships": 6070,
-    "edges": 12438,
+    "contract_references": 4566,
+    "contract_set_memberships": 6077,
+    "edges": 12450,
     "foreign_keys": 225,
     "logical_references": 6,
-    "nodes": 6136
+    "nodes": 6143
   }
 }

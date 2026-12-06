@@ -616,6 +616,28 @@ public sealed record ReconciliationBreakQueueItem(
 public sealed record ReconciliationPermittedCommandDto(string Action, bool Enabled, string? DisabledReason);
 
 /// <summary>
+/// Prepares the adjusting journal that corrects a reconciliation break. The amount defaults to the
+/// break's absolute variance. The result is a workbench draft: it is never approved or posted here.
+/// </summary>
+public sealed record PrepareReconciliationBreakAdjustmentRequest(
+    string BreakId,
+    long ExpectedVersion,
+    DateOnly AccountingDate,
+    string PeriodId,
+    string Currency,
+    string DebitAccountPath,
+    string CreditAccountPath,
+    string Reason,
+    decimal? Amount = null,
+    string? EntityId = null);
+
+/// <summary>The prepared draft and the break as linked to it.</summary>
+public sealed record ReconciliationBreakAdjustmentResult(
+    Meridian.Contracts.Ledger.ManualJournalEntryDraftDto Draft,
+    ReconciliationBreakQueueItem Break,
+    bool DraftAlreadyExisted);
+
+/// <summary>
 /// Server-resolved access scope for reconciliation queue reads and mutations. This value is never
 /// accepted from a workstation request body; endpoint adapters build it from the authenticated
 /// session.

@@ -133,6 +133,7 @@ public sealed partial class TradingOperatorReadinessService : ITradingOperatorRe
         AddBrokerageSyncWorkItem(workItems, brokerageStatus);
         AddExecutionReconciliationWorkItem(workItems, executionReconciliation);
         AddSecurityMasterCoverageWorkItem(workItems, latestRun);
+        var accountingHandoff = await ResolveAccountingHandoffAsync(workItems, ct).ConfigureAwait(false);
 
         var acceptanceGates = BuildAcceptanceGates(
             activeSession,
@@ -212,7 +213,8 @@ public sealed partial class TradingOperatorReadinessService : ITradingOperatorRe
             ProviderPromotionChecklist = BuildProviderPromotionChecklist(trustGate, replay, asOf),
             PortfolioLedgerWorkflowStatus = portfolioLedgerWorkflowStatus,
             ExecutionReconciliation = executionReconciliation,
-            BrokerageRecovery = brokerageRecovery
+            BrokerageRecovery = brokerageRecovery,
+            AccountingHandoff = accountingHandoff
         };
 
         ValidateRequiredReadinessFields(readiness);

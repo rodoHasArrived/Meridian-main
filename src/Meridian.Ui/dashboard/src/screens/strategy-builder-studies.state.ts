@@ -19,6 +19,7 @@ import {
   createWalkForwardForm,
   DEFAULT_OBJECTIVE,
   DEFAULT_SLIPPAGE_LEVELS,
+  parsePriorTrials,
   parseSlippageLevels,
   planParameterRanges,
   planSweep,
@@ -63,6 +64,8 @@ export function useStrategyBuilderStudies(builder: BuilderSeam) {
 
   const [rangeDrafts, setRangeDrafts] = useState<ParameterRangeDrafts>({});
   const [sweepObjective, setSweepObjective] = useState<StrategyBuilderObjective>(DEFAULT_OBJECTIVE);
+  /** Runs already tried on this data before the sweep, as typed; blank means none. */
+  const [priorTrialsText, setPriorTrialsText] = useState("");
   const [walkForwardForm, setWalkForwardForm] = useState<WalkForwardForm>(createWalkForwardForm);
   const [walkForwardObjective, setWalkForwardObjective] = useState<StrategyBuilderObjective>(DEFAULT_OBJECTIVE);
   const [slippageLevels, setSlippageLevels] = useState(DEFAULT_SLIPPAGE_LEVELS);
@@ -73,7 +76,8 @@ export function useStrategyBuilderStudies(builder: BuilderSeam) {
   const [costSensitivity, setCostSensitivity] = useState<StudySlot<StrategyBuilderCostSensitivityResponse>>(EMPTY_SLOT);
 
   const parameterPlan = useMemo(() => planParameterRanges(definition, rangeDrafts), [definition, rangeDrafts]);
-  const sweepPlan = useMemo(() => planSweep(parameterPlan), [parameterPlan]);
+  const priorTrials = useMemo(() => parsePriorTrials(priorTrialsText), [priorTrialsText]);
+  const sweepPlan = useMemo(() => planSweep(parameterPlan, priorTrials.error), [parameterPlan, priorTrials.error]);
   const walkForwardPlan = useMemo(
     () => planWalkForward(walkForwardForm, backtestForm.from, backtestForm.to, parameterPlan),
     [backtestForm.from, backtestForm.to, parameterPlan, walkForwardForm]
@@ -125,10 +129,15 @@ export function useStrategyBuilderStudies(builder: BuilderSeam) {
     start(
       "sweep",
       setSweep,
-      (backtest, signal) => runStrategyBuilderSweep({ backtest, parameters: parameterPlan.ranges, objective: sweepObjective }, { signal }),
+      (backtest, signal) => runStrategyBuilderSweep({
+        backtest,
+        parameters: parameterPlan.ranges,
+        objective: sweepObjective,
+        ...(priorTrials.value > 0 ? { priorTrials: priorTrials.value } : {})
+      }, { signal }),
       "The sweep could not be run."
     );
-  }, [parameterPlan.ranges, sharedBlocker, start, sweepObjective, sweepPlan.blocker]);
+  }, [parameterPlan.ranges, priorTrials.value, sharedBlocker, start, sweepObjective, sweepPlan.blocker]);
 
   const runWalkForward = useCallback(() => {
     const settings = walkForwardPlan.settings;
@@ -159,6 +168,7 @@ export function useStrategyBuilderStudies(builder: BuilderSeam) {
     parameterDefaults: definition.parameters,
     rangeDrafts, updateRangeDraft, parameterPlan,
     sweepObjective, setSweepObjective, sweepPlan,
+    priorTrialsText, setPriorTrialsText, priorTrialsError: priorTrials.error,
     walkForwardForm, updateWalkForwardForm, walkForwardObjective, setWalkForwardObjective, walkForwardPlan,
     slippageLevels, setSlippageLevels, slippagePlan,
     sharedBlocker,

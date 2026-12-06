@@ -1,3 +1,4 @@
+using Meridian.Contracts.Api.Quality;
 using Meridian.Ui.Services;
 using Meridian.Wpf.ViewModels;
 
@@ -56,10 +57,29 @@ public sealed class AdvancedAnalyticsViewModelTests
     [Fact]
     public void IsBarBackfillRepairable_TreatsTradeAndQuoteGapsAsNotRepairable()
     {
-        AdvancedAnalyticsViewModel.IsBarBackfillRepairable(new AnalyticsDataGap { EventType = "HistoricalBar", IsRepairable = true }).Should().BeTrue();
-        AdvancedAnalyticsViewModel.IsBarBackfillRepairable(new AnalyticsDataGap { EventType = "Trade", IsRepairable = true }).Should().BeFalse();
-        AdvancedAnalyticsViewModel.IsBarBackfillRepairable(new AnalyticsDataGap { EventType = "BboQuote", IsRepairable = true }).Should().BeFalse();
-        AdvancedAnalyticsViewModel.IsBarBackfillRepairable(new AnalyticsDataGap { EventType = "HistoricalBar", IsRepairable = false }).Should().BeFalse();
+        AdvancedAnalyticsViewModel.IsBarBackfillRepairable(Gap("HistoricalBar", repairable: true)).Should().BeTrue();
+        AdvancedAnalyticsViewModel.IsBarBackfillRepairable(Gap("Trade", repairable: true)).Should().BeFalse();
+        AdvancedAnalyticsViewModel.IsBarBackfillRepairable(Gap("BboQuote", repairable: true)).Should().BeFalse();
+        AdvancedAnalyticsViewModel.IsBarBackfillRepairable(Gap("HistoricalBar", repairable: false)).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task AnalyzeGaps_WhenMonitoringUnavailable_ShowsUnavailableInsteadOfEmptySummary()
+    {
+        var service = new FakeAdvancedAnalyticsService();
+        var viewModel = new AdvancedAnalyticsViewModel(service);
+        await viewModel.AnalyzeGapsAsync();
+        viewModel.CanRepairGaps.Should().BeTrue();
+
+        service.MonitoringAvailable = false;
+        await viewModel.AnalyzeGapsAsync();
+
+        viewModel.IsGapSummaryVisible.Should().BeFalse();
+        viewModel.GapItems.Should().BeEmpty();
+        viewModel.CanRepairGaps.Should().BeFalse();
+        viewModel.RequestRepairGapsCommand.CanExecute(null).Should().BeFalse();
+        viewModel.StatusTitle.Should().Be("Gap analysis unavailable");
+        viewModel.StatusMessage.Should().Contain("Quality monitoring not available");
     }
 
     [Fact]
@@ -151,8 +171,31 @@ public sealed class AdvancedAnalyticsViewModelTests
         throw new DirectoryNotFoundException($"Could not locate repository file '{relativePath}' from '{AppContext.BaseDirectory}'.");
     }
 
+    private static AnalyticsGapRow Gap(
+        string eventType,
+        bool repairable,
+        string symbol = "AAPL",
+        DateTimeOffset? start = null,
+        DateTimeOffset? end = null)
+    {
+        var gapStart = start ?? new DateTimeOffset(2026, 4, 28, 11, 0, 0, TimeSpan.Zero);
+        var gapEnd = end ?? gapStart.AddHours(1);
+        return new AnalyticsGapRow(
+            Symbol: symbol,
+            EventType: eventType,
+            GapStart: gapStart,
+            GapEnd: gapEnd,
+            Duration: gapEnd - gapStart,
+            EstimatedMissedEvents: 0,
+            Severity: 4,
+            PossibleCause: null,
+            Provider: null,
+            IsBarBackfillRepairable: repairable);
+    }
+
     private sealed class FakeAdvancedAnalyticsService : AdvancedAnalyticsServiceBase
     {
+        public bool MonitoringAvailable { get; set; } = true;
         public int AnalyzeCalls { get; private set; }
         public int RepairCalls { get; private set; }
         public GapRepairOptions? LastRepairOptions { get; private set; }
@@ -163,7 +206,18 @@ public sealed class AdvancedAnalyticsViewModelTests
         {
             AnalyzeCalls++;
 
-            var now = new DateTime(2026, 4, 28, 14, 0, 0, DateTimeKind.Utc);
+            if (!MonitoringAvailable)
+            {
+                return Task.FromResult(new GapAnalysisResult
+                {
+                    Success = true,
+                    MonitoringAvailable = false,
+                    Message = "Quality monitoring not available"
+                });
+            }
+
+            var now = new DateTimeOffset(2026, 4, 28, 14, 0, 0, TimeSpan.Zero);
+            var symbol = options.Symbol ?? "AAPL";
             return Task.FromResult(new GapAnalysisResult
             {
                 Success = true,
@@ -171,24 +225,8 @@ public sealed class AdvancedAnalyticsViewModelTests
                 TotalGapDuration = TimeSpan.FromHours(3),
                 Gaps =
                 [
-                    new AnalyticsDataGap
-                    {
-                        Symbol = options.Symbol ?? "AAPL",
-                        EventType = "HistoricalBar",
-                        StartTime = now.AddHours(-3),
-                        EndTime = now.AddHours(-1),
-                        Duration = TimeSpan.FromHours(2),
-                        IsRepairable = true
-                    },
-                    new AnalyticsDataGap
-                    {
-                        Symbol = options.Symbol ?? "AAPL",
-                        EventType = "trade",
-                        StartTime = now.AddHours(-1),
-                        EndTime = now,
-                        Duration = TimeSpan.FromHours(1),
-                        IsRepairable = true
-                    }
+                    Gap("HistoricalBar", repairable: true, symbol, now.AddHours(-3), now.AddHours(-1)),
+                    Gap("trade", repairable: false, symbol, now.AddHours(-1), now)
                 ]
             });
         }

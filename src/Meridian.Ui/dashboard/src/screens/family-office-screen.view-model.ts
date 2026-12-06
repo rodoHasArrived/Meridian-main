@@ -1,5 +1,5 @@
 import type { FamilyOwnershipGraph, FamilyAssetSummary, PrivateAssetSummary, CapitalCommitment, CapitalActivity } from "@/types/family-office.types";
-import { formatCurrencyAmount, formatNumber, formatPercent as formatPercentValue, pluralizeCount, VALUE_STATE_LABELS } from "@/lib/format";
+import { formatCurrencyAmount, formatNumber, pluralizeCount, VALUE_STATE_LABELS } from "@/lib/format";
 import { WORKSTATION_ROUTE_CATALOG } from "@/lib/workspace";
 
 export type FamilyOfficeTone = "default" | "success" | "warning" | "danger";
@@ -85,6 +85,8 @@ export interface FamilyOfficeEntityStructure {
   ownershipSource?: { graph: FamilyOwnershipGraph; publicAssets: FamilyAssetSummary[]; privateAssets: PrivateAssetSummary[] };
   capitalLifecycle?: { commitments: CapitalCommitment[]; activities: CapitalActivity[]; asOfDate: string };
   sourceWarnings?: string[];
+  /** The retained household balance and its own denomination, never a child roll-up. */
+  consolidatedNetWorth?: { amount: number; currency: string };
 }
 
 export interface FamilyOfficeOwnershipNode {
@@ -132,6 +134,7 @@ export interface FamilyOfficeOwnershipGraphViewModel {
   selectedNode: FamilyOfficeOwnershipNode | null;
   nodes: FamilyOfficeOwnershipNode[];
   edges: FamilyOfficeOwnershipEdge[];
+  asOfDate?: string | null;
 }
 
 export interface FamilyOfficeScreenViewModel {
@@ -310,6 +313,7 @@ export function buildFamilyOfficeScreenViewModel(
       selectedNodeId: stableSelectedNodeId,
       selectedNode,
       nodes,
+      asOfDate: entityStructure.ownershipGraph?.asOfDate || null,
       edges: buildOwnershipEdges(entityStructure)
     }
   };
@@ -466,9 +470,12 @@ function buildOwnershipNodes(entityStructure: FamilyOfficeEntityStructure): Arra
   const source = entityStructure.ownershipGraph?.nodes;
   const entities = source ? source.map((node) => ({
     id: node.nodeId, label: node.displayName,
-    type: node.nodeId === entityStructure.familyOfficeId ? "family" as const : "entity" as const,
-    value: "See source evidence", percentage: "See relationships",
-    detail: `${node.nodeType}. Retained structure node; legal ownership is recorded on relationships.`,
+    type: (node.entityId ?? node.nodeId) === entityStructure.familyOfficeId ? "family" as const : "entity" as const,
+    value: (node.entityId ?? node.nodeId) === entityStructure.familyOfficeId
+      ? recordedHouseholdValue(entityStructure.consolidatedNetWorth) : "See source evidence",
+    percentage: "See relationships",
+    detail: `${node.nodeType}. Retained structure node; legal ownership is recorded on relationships.${node.currency ? ` Node currency: ${node.currency}.` : ""}`,
+
     parentId: null, tone: "default" as FamilyOfficeTone
   })) : entityStructure.entities.map((entity) => ({
     id: entity.entityId, label: entity.displayName,
@@ -513,6 +520,12 @@ function buildOwnershipEdges(entityStructure: FamilyOfficeEntityStructure): Fami
   return [...retained, ...associations];
 }
 
+function recordedHouseholdValue(balance: FamilyOfficeEntityStructure["consolidatedNetWorth"]): string {
+  return balance?.currency?.trim() && Number.isFinite(balance.amount)
+    ? `${formatNumber(balance.amount, { minimumFractionDigits: 2, maximumFractionDigits: 20 })} ${balance.currency}`
+    : "See source evidence";
+}
+
 function entityTone(entity: FamilyOfficeEntityNode): FamilyOfficeTone {
   if (entity.reconciliationBreakCount > 0 && entity.unfundedCommitments > 0) return "danger";
   if (entity.staleValuationWarningCount > 0 || entity.liabilities > 0) return "warning";
@@ -538,11 +551,11 @@ function entityDisplayName(entityStructure: FamilyOfficeEntityStructure, entityI
 
 /** Input is already in percent units (42.5 -> "42.5%"). For fractions use `formatRatioAsPercent`. */
 function formatPercent(value: number | null): string {
-  if (value === null) {
+  if (value === null || !Number.isFinite(value)) {
     return "Unmapped";
   }
 
-  return Number.isInteger(value) ? `${value}%` : formatPercentValue(value, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  return `${value}%`;
 }
 
 function formatCountLabel(count: number, singular: string, plural = `${singular}s`): string {

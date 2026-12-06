@@ -85,6 +85,21 @@ public sealed class DirectLendingOutboxDispatcherTests
         dimensions.RootElement.GetProperty("accountingPolicyVersion").GetString().Should().Be("legacy-v1");
         dimensions.RootElement.GetProperty("ruleId").GetString().Should().Be(sourceEvent.EventType);
         dimensions.RootElement.GetProperty("sourceEventId").GetGuid().Should().Be(sourceEventId);
+
+        // A redelivery that races the "already drafted" read must write the same draft row,
+        // not a second journal for the same loan event.
+        var first = savedEntry;
+        await InvokeProcessAsync(dispatcher, message);
+
+        savedEntry.Should().NotBeSameAs(first);
+        savedEntry!.JournalEntryId.Should().Be(first.JournalEntryId)
+            .And.Be(DirectLendingOutboxDispatcher.BuildJournalDraftId(loanId, sourceEventId, lineNumber: null));
+        savedEntry.Lines.Select(static line => line.JournalLineId)
+            .Should().Equal(first.Lines.Select(static line => line.JournalLineId))
+            .And.OnlyHaveUniqueItems();
+        savedEntry.RecordedAt.Should().Be(sourceEvent.RecordedAt, "the draft is stamped from its source event, not the wall clock");
+        DirectLendingOutboxDispatcher.BuildJournalDraftId(Guid.NewGuid(), sourceEventId, lineNumber: null)
+            .Should().NotBe(first.JournalEntryId);
     }
 
     [Fact]
