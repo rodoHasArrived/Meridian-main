@@ -58,6 +58,7 @@ For a broader docs map, return to the main [docs index](../README.md).
 | [Start](../start/README.md) | bootstrap a fresh checkout from the repository root |
 | [Engineering](../engineering/README.md) | choose a narrow build, test, or local run command |
 | [Tooling Architecture](tooling-architecture.md) | understand tooling layers, ownership, and local-to-CI command mapping |
+| [Local Development Tools](local-dev-tools.md) | run PostgreSQL suites on an isolated local cluster, find fixtures, reproduce pinned financial defects |
 | [Publish Standalone EXE archive](https://github.com/rodoHasArrived/Meridian-main/blob/8a420730765d99de02c2ac4e9ba6cea062987f9b/archive/docs/developer/publish-standalone-exe.md) | review historical standalone publish guidance |
 | [Repository Organization Guide](repository-organization-guide.md) | place code, docs, assets, or new project files in the right location |
 | [Repository Rule Set](repository-rule-set.md) | understand non-negotiable contribution, quality, and repo hygiene rules |

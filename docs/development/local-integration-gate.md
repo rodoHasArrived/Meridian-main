@@ -16,6 +16,14 @@ A local pass is rehearsal evidence. The hosted `integration-gate` (PostgreSQL 17
 `ubuntu-latest`) remains the required check; `recommend-validation` lists it as required and
 names this command as its optional local rehearsal.
 
+## When to use this or `dev-db`
+
+[`buildctl.py dev-db`](local-dev-tools.md) is a different tool. It runs a native, checkout-owned
+PostgreSQL cluster and exports only `MERIDIAN_TEST_POSTGRES_CONNECTION_STRING`, the test-only
+fallback. Use it for everyday PostgreSQL-backed test runs. Use `integration-env` when you need
+what the hosted gate does: the eight host `MERIDIAN_*_CONNECTION_STRING` variables, the declared
+suite processes and databases, and TRX validation.
+
 ## Quick start
 
 With Docker running (a disposable PostgreSQL 17 container, the image the hosted job pins):
