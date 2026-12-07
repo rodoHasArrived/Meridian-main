@@ -203,6 +203,7 @@ public static partial class WorkstationEndpoints
         MapCollateralEndpoints(group, jsonOptions);
         MapOperatorScopePreferenceEndpoints(group, jsonOptions);
         MapOperatorPreferencesEndpoints(group, jsonOptions);
+        MapLocalFirstWorkspaceEndpoints(group, jsonOptions);
         MapScopeOptionEndpoints(group, jsonOptions);
         MapOperatorSurfaceVisitEndpoints(group, jsonOptions);
 
