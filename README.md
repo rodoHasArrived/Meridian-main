@@ -62,7 +62,7 @@ and audit trails so an operator can answer:
 ## Capabilities
 
 <p align="center">
-  <img src="docs/images/readme/meridian-capabilities.svg" alt="Capability map: data confidence, strategy, orders and execution, and financial operations on a shared evidence and governance foundation, served by browser, WPF, and MCP clients" width="100%">
+  <img src="docs/diagrams/readme/meridian-capabilities.svg" alt="Capability map: data confidence, strategy, orders and execution, and financial operations on a shared evidence and governance foundation, served by browser, WPF, and MCP clients" width="100%">
 </p>
 
 | | Highlights |
@@ -78,7 +78,7 @@ and audit trails so an operator can answer:
 ### One number, fully traceable
 
 <p align="center">
-  <img src="docs/images/readme/meridian-evidence-trail.svg" alt="Illustrative evidence trail from a reported P&amp;L figure back through the ledger entry, broker fill, order, strategy run, and source market data" width="100%">
+  <img src="docs/diagrams/readme/meridian-evidence-trail.svg" alt="Illustrative evidence trail from a reported P&amp;L figure back through the ledger entry, broker fill, order, strategy run, and source market data" width="100%">
 </p>
 
 <sub><em>Illustrative values. The seeded demo shows the same linkage on real workstation screens.</em></sub>
@@ -230,7 +230,7 @@ styles (`src/Meridian.Wpf/Styles/*.xaml`). It is built for long, dense operator 
 trust in each number matters more than decoration.
 
 <p align="center">
-  <img src="docs/images/readme/meridian-design-language.svg" alt="Meridian design language: paper, rail, plate, and well surfaces, graphite chrome, a single terracotta signal, blue focus, desaturated status trios, environment modes, and IBM Plex Sans and Mono type" width="100%">
+  <img src="docs/diagrams/readme/meridian-design-language.svg" alt="Meridian design language: paper, rail, plate, and well surfaces, graphite chrome, a single terracotta signal, blue focus, desaturated status trios, environment modes, and IBM Plex Sans and Mono type" width="100%">
 </p>
 
 | Choice | Why it matters to an operator |
