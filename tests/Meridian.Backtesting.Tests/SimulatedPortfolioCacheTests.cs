@@ -1,6 +1,7 @@
 using FluentAssertions;
 using Meridian.Backtesting.Portfolio;
 using Meridian.Backtesting.Sdk;
+using Meridian.Contracts.SecurityMaster;
 
 namespace Meridian.Backtesting.Tests;
 
@@ -283,6 +284,153 @@ public sealed class SimulatedPortfolioCacheTests
         after["QQQ"].Should().BeSameAs(before["QQQ"]);
         after["SPY"].Should().NotBeSameAs(before["SPY"]);
         after.Keys.Should().Equal(before.Keys);
+    }
+
+    // ── Equity read without building account snapshots ───────────────────────
+
+    [Fact]
+    public void CurrentEquity_MatchesSnapshotEquity_AndAnIndependentValuation_AtEveryStep()
+    {
+        // ComputeCurrentEquity no longer builds account snapshots. It must still equal, to the
+        // last decimal digit, both the snapshots' equity sum and an independent valuation from
+        // the snapshot positions at the last price: across two accounts, longs, shorts, flips,
+        // closes, margin interest and a face-value bond quoted in percent of par. Reads alternate
+        // between equity-first and snapshots-first so neither cache can mask the other.
+        var portfolio = new SimulatedPortfolio(
+            [
+                FinancialAccount.CreateDefaultBrokerage(1_000_000m, 0.05, 0.02),
+                FinancialAccount.CreateDefaultBrokerage(250_000m, 0.05, 0.02, accountId: "second", displayName: "Second")
+            ],
+            BacktestDefaults.DefaultBrokerageAccountId,
+            new FixedCommissionModel(1.25m),
+            lotConventions: new Dictionary<string, (SecurityLotUnitKind UnitKind, decimal Multiplier)>
+            {
+                ["BOND"] = (SecurityLotUnitKind.FaceValue, 1m)
+            });
+        var symbols = new[] { "AAA", "BBB", "CCC", "BOND" };
+        var prices = symbols.ToDictionary(symbol => symbol, _ => 100m);
+        var random = new Random(20261208);
+        var start = new DateTimeOffset(2026, 1, 2, 14, 30, 0, TimeSpan.Zero);
+
+        for (var step = 0; step < 2_000; step++)
+        {
+            var symbol = symbols[random.Next(symbols.Length)];
+            switch (random.Next(8))
+            {
+                case 0 or 1:
+                    var lot = symbol == "BOND" ? 1_000 : 1;
+                    var quantity = random.Next(-15, 16) * lot;
+                    if (quantity == 0)
+                        quantity = lot;
+                    portfolio.ProcessFill(new FillEvent(Guid.NewGuid(), Guid.NewGuid(), symbol, quantity, prices[symbol], 0m,
+                        start.AddMinutes(step), random.Next(3) == 0 ? "second" : null));
+                    break;
+                case 2:
+                    portfolio.AccrueDailyInterest(DateOnly.FromDateTime(start.UtcDateTime).AddDays(step));
+                    break;
+                default:
+                    prices[symbol] = Math.Max(1m, prices[symbol] + random.Next(-250, 251) / 100m);
+                    portfolio.UpdateLastPrice(symbol, prices[symbol]);
+                    break;
+            }
+
+            decimal equity;
+            IReadOnlyDictionary<string, FinancialAccountSnapshot> accounts;
+            if (random.Next(2) == 0)
+            {
+                equity = portfolio.ComputeCurrentEquity();
+                accounts = portfolio.GetAccountSnapshots();
+            }
+            else
+            {
+                accounts = portfolio.GetAccountSnapshots();
+                equity = portfolio.ComputeCurrentEquity();
+            }
+
+            equity.Should().Be(accounts.Values.Sum(account => account.Equity), "step {0}", step);
+            equity.Should().Be(IndependentEquity(accounts.Values, portfolio.LastPrices), "step {0}", step);
+        }
+    }
+
+    [Fact]
+    public void CurrentEquity_AfterAPriceTick_DoesNotCopyPositionsOrLotHistory()
+    {
+        // Structural guard for the per-bar cost: reading equity after a tick used to rebuild every
+        // account snapshot, copying every open lot and the whole closed-lot history. With 600
+        // closed lots on the book the read must now allocate nothing that grows with the book.
+        var portfolio = CreatePortfolio(10_000_000m);
+        for (var i = 0; i < 600; i++)
+        {
+            portfolio.ProcessFill(Fill("SPY", 10, 400m));
+            portfolio.ProcessFill(Fill("SPY", -10, 401m));
+        }
+
+        portfolio.ProcessFill(Fill("QQQ", 25, 300m));
+        portfolio.GetClosedLots().Should().HaveCount(600);
+        portfolio.UpdateLastPrice("QQQ", 301m);
+        portfolio.ComputeCurrentEquity();
+
+        portfolio.UpdateLastPrice("QQQ", 302m);
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        var equity = portfolio.ComputeCurrentEquity();
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        allocated.Should().BeLessThan(1_024);
+        equity.Should().Be(portfolio.GetAccountSnapshots().Values.Sum(account => account.Equity));
+    }
+
+    // ── Closed-lot history shared by snapshots ───────────────────────────────
+
+    [Fact]
+    public void DayEndSnapshots_KeepTheirOwnClosedLots_WhileSharingHistoryStorage()
+    {
+        // Each day-end snapshot is retained evidence of the closed lots at that day end. Later
+        // closures must not appear in an earlier snapshot, a day without closures shares the
+        // previous snapshot's view instead of copying it, and every view matches the history.
+        var portfolio = CreatePortfolio(10_000_000m);
+        var day = new DateOnly(2026, 1, 2);
+        var snapshots = new List<PortfolioSnapshot>();
+        var expectedCounts = new List<int>();
+        for (var i = 0; i < 40; i++)
+        {
+            if (i % 4 != 3)
+            {
+                portfolio.ProcessFill(Fill("SPY", 10, 400m + i));
+                portfolio.ProcessFill(Fill("SPY", -10, 401m + i));
+            }
+
+            portfolio.UpdateLastPrice("SPY", 401m + i);
+            snapshots.Add(portfolio.TakeSnapshot(new DateTimeOffset(day.AddDays(i).ToDateTime(TimeOnly.MaxValue), TimeSpan.Zero), day.AddDays(i)));
+            expectedCounts.Add(portfolio.GetClosedLots().Count);
+        }
+
+        var history = portfolio.GetClosedLots();
+        for (var i = 0; i < snapshots.Count; i++)
+        {
+            var closed = snapshots[i].Accounts[BacktestDefaults.DefaultBrokerageAccountId].ClosedLots!;
+            closed.Should().HaveCount(expectedCounts[i]);
+            closed.Should().Equal(history.Take(expectedCounts[i]));
+            closed.Select((lot, index) => closed[index]).Should().Equal(closed);
+            if (i > 0 && expectedCounts[i] == expectedCounts[i - 1])
+                closed.Should().BeSameAs(snapshots[i - 1].Accounts[BacktestDefaults.DefaultBrokerageAccountId].ClosedLots);
+        }
+    }
+
+    private static decimal IndependentEquity(IEnumerable<FinancialAccountSnapshot> accounts, IReadOnlyDictionary<string, decimal> lastPrices)
+    {
+        var total = 0m;
+        foreach (var account in accounts)
+        {
+            decimal Value(Position position)
+                => position.Quantity * lastPrices.GetValueOrDefault(position.Symbol, position.AverageCostBasis)
+                    / (position.Symbol == "BOND" ? 100m : 1m);
+
+            var longMv = account.Positions.Values.Where(position => position.Quantity > 0).Sum(Value);
+            var shortMv = account.Positions.Values.Where(position => position.Quantity < 0).Sum(Value);
+            total += account.Cash + longMv + shortMv + account.DividendReceivable;
+        }
+
+        return total;
     }
 
     private static void AssertPositionsMatchRebuild(SimulatedPortfolio portfolio)
