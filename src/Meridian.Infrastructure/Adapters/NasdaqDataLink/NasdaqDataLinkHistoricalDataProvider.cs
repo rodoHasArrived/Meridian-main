@@ -135,7 +135,8 @@ public sealed class NasdaqDataLinkHistoricalDataProvider : BaseHistoricalDataPro
             }
             var result = DeserializeResponse<QuandlDatasetResponse>(json, symbol);
 
-            if (result?.Dataset is not { Data: not null } dataset)
+            var dataset = result?.Dataset;
+            if (dataset?.Data is null)
                 throw InvalidDataset(symbol, "missing dataset or observations");
 
             var bars = ParseDatasetResponse(dataset, symbol, normalizedSymbol, from, to, ct);
@@ -273,8 +274,8 @@ public sealed class NasdaqDataLinkHistoricalDataProvider : BaseHistoricalDataPro
         if ((adjOpen.HasValue || adjHigh.HasValue || adjLow.HasValue || adjClose.HasValue)
             && !adjustedComplete)
             throw InvalidDataset(symbol, "partial adjusted OHLC price set");
-        if (adjustedComplete && (adjVolume is null || adjVolume < 0))
-            throw InvalidDataset(symbol, "missing or invalid adjusted volume");
+        if (adjVolume is < 0)
+            throw InvalidDataset(symbol, "invalid adjusted volume");
 
         if (!rawComplete)
         {
@@ -284,7 +285,7 @@ public sealed class NasdaqDataLinkHistoricalDataProvider : BaseHistoricalDataPro
             high = adjHigh;
             low = adjLow;
             close = adjClose;
-            volume = adjVolume;
+            volume = adjVolume ?? volume;
         }
 
         if (volume is null || volume < 0)
