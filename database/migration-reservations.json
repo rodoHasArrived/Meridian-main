@@ -115,6 +115,12 @@
       "reservations": []
     },
     {
+      "id": "reconciliation-casework",
+      "filename_template": "{ordinal:03d}_{slug}.sql",
+      "ordinal_pattern": "^(?P<ordinal>\\d+)_",
+      "reservations": []
+    },
+    {
       "id": "entity-master",
       "filename_template": "{ordinal:03d}_{slug}.sql",
       "ordinal_pattern": "^(?P<ordinal>\\d+)_",

@@ -10,7 +10,7 @@ public interface IReconciliationBreakObservationRepository
     Task ObserveCompletedRunAsync(ReconciliationCompletedRunObservation run, CancellationToken ct = default);
 }
 
-public sealed partial class FileReconciliationBreakQueueRepository : IReconciliationBreakObservationRepository
+public partial class ReconciliationBreakQueueRepository : IReconciliationBreakObservationRepository
 {
     private const string ObservationReceipt = "SourceRunObserved";
 
@@ -18,7 +18,14 @@ public sealed partial class FileReconciliationBreakQueueRepository : IReconcilia
     /// Atomically retains a successful, complete source comparison with its receipt. A cleared
     /// source observation never disposes of casework or removes a close blocker.
     /// </summary>
-    public async Task ObserveCompletedRunAsync(ReconciliationCompletedRunObservation run, CancellationToken ct = default)
+    public Task ObserveCompletedRunAsync(ReconciliationCompletedRunObservation run, CancellationToken ct = default)
+        => RetryOnConcurrencyConflictAsync(async () =>
+        {
+            await ObserveCompletedRunOnceAsync(run, ct).ConfigureAwait(false);
+            return true;
+        }, ct);
+
+    private async Task ObserveCompletedRunOnceAsync(ReconciliationCompletedRunObservation run, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(run);
         ArgumentNullException.ThrowIfNull(run.Scope);

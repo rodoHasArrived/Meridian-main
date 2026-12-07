@@ -68591,6 +68591,48 @@
     {
       "kind": "normal",
       "label": "",
+      "source": "database:reconciliation_casework.reconciliation_break_audit_audit_sequence_check on reconciliation_casework.reconciliation_break_audit",
+      "target": "database:reconciliation_casework.reconciliation_break_audit.audit_sequence"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:reconciliation_casework.reconciliation_break_close_scope_locks_row_version_check on reconciliation_casework.reconciliation_break_close_scope_locks",
+      "target": "database:reconciliation_casework.reconciliation_break_close_scope_locks.row_version"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:reconciliation_casework.reconciliation_break_items_row_version_check on reconciliation_casework.reconciliation_break_items",
+      "target": "database:reconciliation_casework.reconciliation_break_items.row_version"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:reconciliation_casework.reconciliation_break_queue_state_audit_sequence_check on reconciliation_casework.reconciliation_break_queue_state",
+      "target": "database:reconciliation_casework.reconciliation_break_queue_state.audit_sequence"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:reconciliation_casework.reconciliation_break_queue_state_close_scope_revision_check on reconciliation_casework.reconciliation_break_queue_state",
+      "target": "database:reconciliation_casework.reconciliation_break_queue_state.close_scope_revision"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:reconciliation_casework.reconciliation_break_queue_state_revision_check on reconciliation_casework.reconciliation_break_queue_state",
+      "target": "database:reconciliation_casework.reconciliation_break_queue_state.revision"
+    },
+    {
+      "kind": "normal",
+      "label": "",
+      "source": "database:reconciliation_casework.reconciliation_break_queue_state_state_id_check on reconciliation_casework.reconciliation_break_queue_state",
+      "target": "database:reconciliation_casework.reconciliation_break_queue_state.state_id"
+    },
+    {
+      "kind": "normal",
+      "label": "",
       "source": "database:reporting.ck_reporting_access_grant_artifacts_valid on reporting.reporting_access_grants",
       "target": "database:reporting.reporting_access_grants.artifact_ids"
     },
@@ -74230,6 +74272,66 @@
       "target": "migration-module:operator-triage"
     },
     {
+      "kind": "contains",
+      "label": "",
+      "source": "schema:reconciliation_casework",
+      "target": "database:reconciliation_casework.reconciliation_break_audit"
+    },
+    {
+      "kind": "contains",
+      "label": "",
+      "source": "schema:reconciliation_casework",
+      "target": "database:reconciliation_casework.reconciliation_break_bulk_idempotency"
+    },
+    {
+      "kind": "contains",
+      "label": "",
+      "source": "schema:reconciliation_casework",
+      "target": "database:reconciliation_casework.reconciliation_break_bulk_receipts"
+    },
+    {
+      "kind": "contains",
+      "label": "",
+      "source": "schema:reconciliation_casework",
+      "target": "database:reconciliation_casework.reconciliation_break_bulk_results"
+    },
+    {
+      "kind": "contains",
+      "label": "",
+      "source": "schema:reconciliation_casework",
+      "target": "database:reconciliation_casework.reconciliation_break_close_scope_locks"
+    },
+    {
+      "kind": "contains",
+      "label": "",
+      "source": "schema:reconciliation_casework",
+      "target": "database:reconciliation_casework.reconciliation_break_command_receipts"
+    },
+    {
+      "kind": "contains",
+      "label": "",
+      "source": "schema:reconciliation_casework",
+      "target": "database:reconciliation_casework.reconciliation_break_items"
+    },
+    {
+      "kind": "contains",
+      "label": "",
+      "source": "schema:reconciliation_casework",
+      "target": "database:reconciliation_casework.reconciliation_break_queue_state"
+    },
+    {
+      "kind": "contains",
+      "label": "",
+      "source": "schema:reconciliation_casework",
+      "target": "database:reconciliation_casework.reconciliation_casework_schema_migrations"
+    },
+    {
+      "kind": "hosts-migration-module",
+      "label": "",
+      "source": "schema:reconciliation_casework",
+      "target": "migration-module:reconciliation-casework"
+    },
+    {
       "kind": "module-contract-map",
       "label": "explicit module mapping",
       "source": "schema:reporting",
@@ -75266,7 +75368,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "aacc34241573fcc2fc17405b3da949c0c14caf67d7c74417202f44a0492443d9",
+  "fingerprint": "722ed3e00c73c2706013ae065e6dfb222f053fc34e595a728acc25dc0c9fbb59",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -105624,6 +105726,130 @@
       "schema": "operator_triage"
     },
     {
+      "id": "database:reconciliation_casework.reconciliation_break_audit",
+      "kind": "database-table",
+      "label": "reconciliation_casework.reconciliation_break_audit",
+      "schema": "reconciliation_casework"
+    },
+    {
+      "id": "database:reconciliation_casework.reconciliation_break_audit.audit_sequence",
+      "kind": "database-object",
+      "label": "reconciliation_casework.reconciliation_break_audit.audit_sequence"
+    },
+    {
+      "id": "database:reconciliation_casework.reconciliation_break_audit_audit_sequence_check on reconciliation_casework.reconciliation_break_audit",
+      "kind": "database-object",
+      "label": "reconciliation_casework.reconciliation_break_audit_audit_sequence_check on reconciliation_casework.reconciliation_break_audit"
+    },
+    {
+      "id": "database:reconciliation_casework.reconciliation_break_bulk_idempotency",
+      "kind": "database-table",
+      "label": "reconciliation_casework.reconciliation_break_bulk_idempotency",
+      "schema": "reconciliation_casework"
+    },
+    {
+      "id": "database:reconciliation_casework.reconciliation_break_bulk_receipts",
+      "kind": "database-table",
+      "label": "reconciliation_casework.reconciliation_break_bulk_receipts",
+      "schema": "reconciliation_casework"
+    },
+    {
+      "id": "database:reconciliation_casework.reconciliation_break_bulk_results",
+      "kind": "database-table",
+      "label": "reconciliation_casework.reconciliation_break_bulk_results",
+      "schema": "reconciliation_casework"
+    },
+    {
+      "id": "database:reconciliation_casework.reconciliation_break_close_scope_locks",
+      "kind": "database-table",
+      "label": "reconciliation_casework.reconciliation_break_close_scope_locks",
+      "schema": "reconciliation_casework"
+    },
+    {
+      "id": "database:reconciliation_casework.reconciliation_break_close_scope_locks.row_version",
+      "kind": "database-object",
+      "label": "reconciliation_casework.reconciliation_break_close_scope_locks.row_version"
+    },
+    {
+      "id": "database:reconciliation_casework.reconciliation_break_close_scope_locks_row_version_check on reconciliation_casework.reconciliation_break_close_scope_locks",
+      "kind": "database-object",
+      "label": "reconciliation_casework.reconciliation_break_close_scope_locks_row_version_check on reconciliation_casework.reconciliation_break_close_scope_locks"
+    },
+    {
+      "id": "database:reconciliation_casework.reconciliation_break_command_receipts",
+      "kind": "database-table",
+      "label": "reconciliation_casework.reconciliation_break_command_receipts",
+      "schema": "reconciliation_casework"
+    },
+    {
+      "id": "database:reconciliation_casework.reconciliation_break_items",
+      "kind": "database-table",
+      "label": "reconciliation_casework.reconciliation_break_items",
+      "schema": "reconciliation_casework"
+    },
+    {
+      "id": "database:reconciliation_casework.reconciliation_break_items.row_version",
+      "kind": "database-object",
+      "label": "reconciliation_casework.reconciliation_break_items.row_version"
+    },
+    {
+      "id": "database:reconciliation_casework.reconciliation_break_items_row_version_check on reconciliation_casework.reconciliation_break_items",
+      "kind": "database-object",
+      "label": "reconciliation_casework.reconciliation_break_items_row_version_check on reconciliation_casework.reconciliation_break_items"
+    },
+    {
+      "id": "database:reconciliation_casework.reconciliation_break_queue_state",
+      "kind": "database-table",
+      "label": "reconciliation_casework.reconciliation_break_queue_state",
+      "schema": "reconciliation_casework"
+    },
+    {
+      "id": "database:reconciliation_casework.reconciliation_break_queue_state.audit_sequence",
+      "kind": "database-object",
+      "label": "reconciliation_casework.reconciliation_break_queue_state.audit_sequence"
+    },
+    {
+      "id": "database:reconciliation_casework.reconciliation_break_queue_state.close_scope_revision",
+      "kind": "database-object",
+      "label": "reconciliation_casework.reconciliation_break_queue_state.close_scope_revision"
+    },
+    {
+      "id": "database:reconciliation_casework.reconciliation_break_queue_state.revision",
+      "kind": "database-object",
+      "label": "reconciliation_casework.reconciliation_break_queue_state.revision"
+    },
+    {
+      "id": "database:reconciliation_casework.reconciliation_break_queue_state.state_id",
+      "kind": "database-object",
+      "label": "reconciliation_casework.reconciliation_break_queue_state.state_id"
+    },
+    {
+      "id": "database:reconciliation_casework.reconciliation_break_queue_state_audit_sequence_check on reconciliation_casework.reconciliation_break_queue_state",
+      "kind": "database-object",
+      "label": "reconciliation_casework.reconciliation_break_queue_state_audit_sequence_check on reconciliation_casework.reconciliation_break_queue_state"
+    },
+    {
+      "id": "database:reconciliation_casework.reconciliation_break_queue_state_close_scope_revision_check on reconciliation_casework.reconciliation_break_queue_state",
+      "kind": "database-object",
+      "label": "reconciliation_casework.reconciliation_break_queue_state_close_scope_revision_check on reconciliation_casework.reconciliation_break_queue_state"
+    },
+    {
+      "id": "database:reconciliation_casework.reconciliation_break_queue_state_revision_check on reconciliation_casework.reconciliation_break_queue_state",
+      "kind": "database-object",
+      "label": "reconciliation_casework.reconciliation_break_queue_state_revision_check on reconciliation_casework.reconciliation_break_queue_state"
+    },
+    {
+      "id": "database:reconciliation_casework.reconciliation_break_queue_state_state_id_check on reconciliation_casework.reconciliation_break_queue_state",
+      "kind": "database-object",
+      "label": "reconciliation_casework.reconciliation_break_queue_state_state_id_check on reconciliation_casework.reconciliation_break_queue_state"
+    },
+    {
+      "id": "database:reconciliation_casework.reconciliation_casework_schema_migrations",
+      "kind": "database-table",
+      "label": "reconciliation_casework.reconciliation_casework_schema_migrations",
+      "schema": "reconciliation_casework"
+    },
+    {
       "id": "database:reporting.ck_reporting_access_grant_artifacts_valid on reporting.reporting_access_grants",
       "kind": "database-object",
       "label": "reporting.ck_reporting_access_grant_artifacts_valid on reporting.reporting_access_grants"
@@ -110684,6 +110910,11 @@
       "label": "operator-triage"
     },
     {
+      "id": "migration-module:reconciliation-casework",
+      "kind": "migration-module",
+      "label": "reconciliation-casework"
+    },
+    {
       "id": "migration-module:reporting",
       "kind": "migration-module",
       "label": "reporting"
@@ -110744,6 +110975,11 @@
       "label": "public"
     },
     {
+      "id": "schema:reconciliation_casework",
+      "kind": "database-schema",
+      "label": "reconciliation_casework"
+    },
+    {
       "id": "schema:reporting",
       "kind": "database-schema",
       "label": "reporting"
@@ -110757,9 +110993,9 @@
   "summary": {
     "contract_references": 4591,
     "contract_set_memberships": 6106,
-    "edges": 12504,
+    "edges": 12521,
     "foreign_keys": 225,
     "logical_references": 6,
-    "nodes": 6171
+    "nodes": 6196
   }
 }

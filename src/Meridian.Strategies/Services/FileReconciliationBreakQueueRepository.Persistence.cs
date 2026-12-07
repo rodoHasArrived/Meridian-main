@@ -1,16 +1,12 @@
-using System.Text;
 using System.Text.Json;
-using System.Text.Json.Nodes;
-using System.Text.Json.Serialization;
 using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Operations;
 using Meridian.Contracts.Workstation;
-using Meridian.Storage.Archival;
 using Microsoft.Extensions.Logging;
 
 namespace Meridian.Strategies.Services;
 
-public sealed partial class FileReconciliationBreakQueueRepository
+public partial class ReconciliationBreakQueueRepository
 {
     public async Task VerifyAsync(CancellationToken ct = default)
     {
@@ -40,8 +36,7 @@ public sealed partial class FileReconciliationBreakQueueRepository
     {
         if (_items is not null)
         {
-            var currentStamp = ReadSnapshotStamp();
-            if (Equals(_loadedSnapshotStamp, currentStamp))
+            if (await _stateStore.IsCurrentAsync(_loadedSnapshotStamp, ct).ConfigureAwait(false))
             {
                 return;
             }
@@ -49,26 +44,13 @@ public sealed partial class FileReconciliationBreakQueueRepository
             ResetCachedState();
         }
 
-        var snapshotStampAtRead = ReadSnapshotStamp();
-        BreakQueueSnapshot? snapshot = null;
-        var migrateLegacy = false;
-        if (File.Exists(_snapshotPath))
-        {
-            await using var stream = File.OpenRead(_snapshotPath);
-            snapshot = await JsonSerializer.DeserializeAsync<BreakQueueSnapshot>(stream, _jsonOptions, ct).ConfigureAwait(false);
-            if (snapshot is null)
-            {
-                throw new InvalidDataException(
-                    $"Reconciliation break queue snapshot '{_snapshotPath}' did not contain a readable snapshot.");
-            }
-
-            ValidateSnapshotIntegrity(snapshot);
-            migrateLegacy = snapshot.SchemaVersion < CurrentSnapshotSchemaVersion;
-        }
-        else if (File.Exists(_auditPath))
-        {
-            migrateLegacy = true;
-        }
+        // The store reads and integrity-checks its retained envelope (for the file store: the
+        // snapshot content hash) and reports the version it read.
+        var stored = await _stateStore.ReadAsync(ct).ConfigureAwait(false);
+        var snapshot = stored.Snapshot;
+        var migrateLegacy = snapshot is null
+            ? stored.LegacyAuditPresent
+            : snapshot.SchemaVersion < CurrentSnapshotSchemaVersion;
 
         var loaded = snapshot?.Items ?? [];
         _items = loaded
@@ -187,25 +169,37 @@ public sealed partial class FileReconciliationBreakQueueRepository
 
         if (migrateLegacy)
         {
+            _loadedSnapshotStamp = stored.Stamp;
             await PersistSnapshotAsync(ct).ConfigureAwait(false);
         }
         else
         {
-            var snapshotStampAfterRead = ReadSnapshotStamp();
-            if (!Equals(snapshotStampAtRead, snapshotStampAfterRead))
+            if (!await _stateStore.IsCurrentAsync(stored.Stamp, ct).ConfigureAwait(false))
             {
                 ResetCachedState();
                 await EnsureLoadedAsync(ct).ConfigureAwait(false);
                 return;
             }
-            _loadedSnapshotStamp = snapshotStampAfterRead;
+            _loadedSnapshotStamp = _stateStore.TracksCommittedState
+                ? _stateStore.AttachCommittedState(stored.Stamp, CaptureCommittedState())
+                : stored.Stamp;
         }
     }
 
     private async Task PersistSnapshotAsync(CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        var snapshot = new BreakQueueSnapshot(
+        var commit = new ReconciliationBreakQueueCommit(
+            _loadedSnapshotStamp,
+            BuildSnapshot,
+            _stateStore.TracksCommittedState ? CaptureCommittedState() : null,
+            _commitIsolation,
+            _commitDependencies.ToArray());
+        _loadedSnapshotStamp = await _stateStore.CommitAsync(commit, ct).ConfigureAwait(false);
+    }
+
+    private BreakQueueSnapshot BuildSnapshot()
+        => new(
             _items!.Values.OrderByDescending(static item => item.LastUpdatedAt).ToArray(),
             _auditEvents.OrderBy(static item => item.Sequence).ThenBy(static item => item.OccurredAt).ToArray(),
             _bulkResults.Values.OrderBy(static item => item.BulkActionId, StringComparer.Ordinal).ToArray(),
@@ -216,12 +210,6 @@ public sealed partial class FileReconciliationBreakQueueRepository
         {
             SchemaVersion = CurrentSnapshotSchemaVersion
         };
-        var contentHash = ComputeSnapshotContentHash(snapshot);
-        snapshot = snapshot with { ContentHashSha256 = contentHash };
-        var json = JsonSerializer.Serialize(snapshot, _jsonOptions);
-        await _stateWriter(_snapshotPath, json, ct).ConfigureAwait(false);
-        _loadedSnapshotStamp = ReadSnapshotStamp();
-    }
 
     private void ResetCachedState()
     {
@@ -235,38 +223,86 @@ public sealed partial class FileReconciliationBreakQueueRepository
         _closeScopeLocks.Clear();
     }
 
-    private SnapshotStamp? ReadSnapshotStamp()
-    {
-        if (!File.Exists(_snapshotPath))
-        {
-            return null;
-        }
+    /// <summary>Serialized mutation lease: the commit must not interleave with any other writer.</summary>
+    private Task<IAsyncDisposable> AcquireMutationLeaseAsync(CancellationToken ct)
+        => AcquireLeaseAsync(
+            ReconciliationBreakQueueLeaseKind.Mutation,
+            ReconciliationBreakQueueCommitIsolation.Serialized,
+            [],
+            ct);
 
-        var info = new FileInfo(_snapshotPath);
-        return new SnapshotStamp(info.Length, info.LastWriteTimeUtc.Ticks);
+    /// <summary>
+    /// Mutation lease for an operation whose decisions read only the named breaks (plus close-scope
+    /// locks and its own command receipt). A row-level store may commit it alongside concurrent
+    /// writers to other breaks; the file store still serializes it.
+    /// </summary>
+    private Task<IAsyncDisposable> AcquireBreakScopedMutationLeaseAsync(
+        CancellationToken ct,
+        params string?[] dependentBreakIds)
+        => AcquireLeaseAsync(
+            ReconciliationBreakQueueLeaseKind.Mutation,
+            ReconciliationBreakQueueCommitIsolation.BreakScoped,
+            dependentBreakIds,
+            ct);
+
+    /// <summary>Lease for close-scope coordination; exclusive across processes for every store.</summary>
+    private Task<IAsyncDisposable> AcquireCloseScopeMutationLeaseAsync(
+        ReconciliationBreakQueueCommitIsolation isolation,
+        CancellationToken ct)
+        => AcquireLeaseAsync(ReconciliationBreakQueueLeaseKind.CloseScope, isolation, [], ct);
+
+    private async Task<IAsyncDisposable> AcquireLeaseAsync(
+        ReconciliationBreakQueueLeaseKind kind,
+        ReconciliationBreakQueueCommitIsolation isolation,
+        IReadOnlyList<string?> dependentBreakIds,
+        CancellationToken ct)
+    {
+        var lease = await _stateStore.AcquireMutationLeaseAsync(kind, ct).ConfigureAwait(false);
+        UseCommitIsolation(isolation, dependentBreakIds);
+        return lease;
     }
 
-    private async Task<FileStream> AcquireMutationLeaseAsync(CancellationToken ct)
+    private void UseCommitIsolation(
+        ReconciliationBreakQueueCommitIsolation isolation,
+        IReadOnlyList<string?>? dependentBreakIds = null)
     {
-        while (true)
+        _commitIsolation = isolation;
+        _commitDependencies.Clear();
+        foreach (var breakId in dependentBreakIds ?? [])
         {
-            ct.ThrowIfCancellationRequested();
+            if (!string.IsNullOrWhiteSpace(breakId))
+            {
+                _commitDependencies.Add(breakId.Trim());
+            }
+        }
+    }
+
+    /// <summary>
+    /// Re-runs a whole mutation (gate, lease, fresh load, decision, commit) when the store reports
+    /// that a concurrent writer committed first. The re-run sees the winner's state, so a stale
+    /// expected version produces the ordinary conflict result instead of a lost update. The file
+    /// store never raises the conflict because its lease serializes writers.
+    /// </summary>
+    private async Task<T> RetryOnConcurrencyConflictAsync<T>(Func<Task<T>> operation, CancellationToken ct)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
             try
             {
-                return new FileStream(
-                    _mutationLockPath,
-                    FileMode.OpenOrCreate,
-                    FileAccess.ReadWrite,
-                    FileShare.None,
-                    bufferSize: 1,
-                    FileOptions.Asynchronous);
+                return await operation().ConfigureAwait(false);
             }
-            catch (IOException)
+            catch (ReconciliationBreakQueueConcurrencyException ex) when (attempt < MaximumConcurrencyAttempts)
             {
-                await Task.Delay(TimeSpan.FromMilliseconds(25), ct).ConfigureAwait(false);
+                _logger.LogDebug(
+                    ex,
+                    "Reconciliation break queue commit lost a concurrency race on attempt {Attempt}; re-running against current state",
+                    attempt);
+                await Task.Delay(TimeSpan.FromMilliseconds(Random.Shared.Next(5, 25 * attempt)), ct).ConfigureAwait(false);
             }
         }
     }
+
+    private RepositoryState CaptureCommittedState() => CaptureState() with { LoadedSnapshotStamp = null };
 
     private RepositoryState CaptureState()
         => new(
@@ -374,7 +410,8 @@ public sealed partial class FileReconciliationBreakQueueRepository
 
     private async Task LoadLegacyAuditEventsAsync(bool migrateLegacy, CancellationToken ct)
     {
-        if (!File.Exists(_auditPath))
+        using var reader = await _stateStore.OpenLegacyAuditAsync(ct).ConfigureAwait(false);
+        if (reader is null)
         {
             return;
         }
@@ -388,8 +425,6 @@ public sealed partial class FileReconciliationBreakQueueRepository
                     $"Duplicate reconciliation audit event id '{retained.EventId}' was retained in the snapshot.");
             }
         }
-        await using var stream = File.OpenRead(_auditPath);
-        using var reader = new StreamReader(stream, Encoding.UTF8);
         while (await reader.ReadLineAsync(ct).ConfigureAwait(false) is { } line)
         {
             if (string.IsNullOrWhiteSpace(line))
@@ -401,7 +436,7 @@ public sealed partial class FileReconciliationBreakQueueRepository
             {
                 var auditEvent = JsonSerializer.Deserialize<ReconciliationBreakQueueAuditEvent>(line, _jsonOptions)
                     ?? throw new InvalidDataException(
-                        $"Reconciliation break queue audit evidence is null at '{_auditPath}'.");
+                        $"Reconciliation break queue audit evidence is null at '{_stateStore.LegacyAuditLocation}'.");
                 if (retainedEvents.TryGetValue(auditEvent.EventId, out var existing))
                 {
                     var validatedDuplicate = migrateLegacy
@@ -424,7 +459,7 @@ public sealed partial class FileReconciliationBreakQueueRepository
             catch (JsonException ex)
             {
                 throw new InvalidDataException(
-                    $"Reconciliation break queue audit evidence is malformed at '{_auditPath}'. Repair or quarantine is required before casework can continue.",
+                    $"Reconciliation break queue audit evidence is malformed at '{_stateStore.LegacyAuditLocation}'. Repair or quarantine is required before casework can continue.",
                     ex);
             }
         }
@@ -665,43 +700,6 @@ public sealed partial class FileReconciliationBreakQueueRepository
             }
             expectedSequence++;
         }
-    }
-
-    private void ValidateSnapshotIntegrity(BreakQueueSnapshot snapshot)
-    {
-        if (snapshot.SchemaVersion is < 1 or > CurrentSnapshotSchemaVersion)
-        {
-            throw new InvalidDataException(
-                $"Unsupported reconciliation break queue snapshot schema version '{snapshot.SchemaVersion}'.");
-        }
-
-        if (snapshot.SchemaVersion < CurrentSnapshotSchemaVersion)
-        {
-            return;
-        }
-
-        var expectedHash = ComputeSnapshotContentHash(snapshot);
-        var legacyTypedSerializationHash = HashPayload(JsonSerializer.Serialize(
-            snapshot with { ContentHashSha256 = null },
-            _jsonOptions));
-        if (string.IsNullOrWhiteSpace(snapshot.ContentHashSha256) ||
-            (!string.Equals(snapshot.ContentHashSha256, expectedHash, StringComparison.Ordinal) &&
-             !string.Equals(snapshot.ContentHashSha256, legacyTypedSerializationHash, StringComparison.Ordinal)))
-        {
-            throw new InvalidDataException(
-                "Reconciliation break queue snapshot failed content hash verification.");
-        }
-    }
-
-    private string ComputeSnapshotContentHash(BreakQueueSnapshot snapshot)
-    {
-        var node = JsonSerializer.SerializeToNode(
-            snapshot with { ContentHashSha256 = null },
-            _jsonOptions)?.AsObject()
-            ?? throw new InvalidDataException(
-                "Reconciliation break queue snapshot could not be canonicalized for content hash verification.");
-        node["contentHashSha256"] = null;
-        return HashPayload(node.ToJsonString())!;
     }
 
     private static void ValidateBulkResultIntegrity(ReconciliationBulkCaseworkResult result)
