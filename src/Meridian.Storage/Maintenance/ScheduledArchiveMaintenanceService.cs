@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Threading.Channels;
 using Meridian.Storage.Interfaces;
+using Meridian.Storage.Lifecycle;
 using Meridian.Storage.Services;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -12,7 +13,7 @@ namespace Meridian.Storage.Maintenance;
 /// Background service that schedules and executes archive maintenance tasks.
 /// Integrates with FileMaintenanceService and TierMigrationService for actual operations.
 /// </summary>
-public sealed class ScheduledArchiveMaintenanceService : BackgroundService, IArchiveMaintenanceService
+public sealed partial class ScheduledArchiveMaintenanceService : BackgroundService, IArchiveMaintenanceService
 {
     private readonly ILogger<ScheduledArchiveMaintenanceService> _logger;
     private readonly ArchiveMaintenanceScheduleManager _scheduleManager;
@@ -47,8 +48,25 @@ public sealed class ScheduledArchiveMaintenanceService : BackgroundService, IArc
         IFileMaintenanceService fileMaintenanceService,
         ITierMigrationService tierMigrationService,
         StorageOptions storageOptions)
+        : this(logger, scheduleManager, fileMaintenanceService, tierMigrationService, storageOptions, dispositionAssessor: null)
+    {
+    }
+
+    /// <summary>
+    /// Creates the service with a disposition assessor, so retention enforcement preserves held and
+    /// depended-on market data and retains a receipt for every disposal.
+    /// </summary>
+    public ScheduledArchiveMaintenanceService(
+        ILogger<ScheduledArchiveMaintenanceService> logger,
+        ArchiveMaintenanceScheduleManager scheduleManager,
+        IFileMaintenanceService fileMaintenanceService,
+        ITierMigrationService tierMigrationService,
+        StorageOptions storageOptions,
+        MarketDataDispositionAssessor? dispositionAssessor)
     {
         _logger = logger;
+        _dispositionAssessor = dispositionAssessor;
+        _dispositionReceipts = dispositionAssessor is null ? null : new MarketDataDispositionReceiptLog(storageOptions.RootPath);
         _scheduleManager = scheduleManager;
         _fileMaintenanceService = fileMaintenanceService;
         _tierMigrationService = tierMigrationService;
@@ -1154,6 +1172,11 @@ public sealed class ScheduledArchiveMaintenanceService : BackgroundService, IArc
                        f.EndsWith(".jsonl.gz", StringComparison.OrdinalIgnoreCase))
             .Select(f => new FileInfo(f))
             .Where(f => f.LastWriteTimeUtc < cutoffDate);
+
+        // With an assessor wired, disposal is guarded by preservation holds and retained
+        // dependencies, revalidated per file, and evidenced by receipts.
+        if (_dispositionAssessor is not null)
+            return RunGuardedRetentionEnforcementAsync(allFiles.ToList(), retentionDays, options, execution, ct);
 
         foreach (var file in allFiles)
         {
