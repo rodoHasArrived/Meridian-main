@@ -23692,6 +23692,30 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.SetupUpgradeCheckDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.SetupUpgradeCheckStatus"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.SetupUpgradeReadinessDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.SetupUpgradeReadinessStatus"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.ShadowBookNotBookOfRecordException"
     },
     {
@@ -61923,6 +61947,30 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.SetupUpgradeCheckDto",
+      "target": "contract:Meridian.Contracts.Workstation.SetupRemediationDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.SetupUpgradeCheckDto",
+      "target": "contract:Meridian.Contracts.Workstation.SetupUpgradeCheckStatus"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.SetupUpgradeReadinessDto",
+      "target": "contract:Meridian.Contracts.Workstation.SetupUpgradeCheckDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.SetupUpgradeReadinessDto",
+      "target": "contract:Meridian.Contracts.Workstation.SetupUpgradeReadinessStatus"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Workstation.SinglePrincipalAttestationStateDto",
       "target": "contract:Meridian.Contracts.Workstation.PreparerAttestationReceiptDto"
     },
@@ -75746,7 +75794,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "0c2fc72371412ac63432af9e94015b3df48a2b6939e24c0a9e588b060a46b6ab",
+  "fingerprint": "3c39505cc2d38a0675564a5e54288410b0393f6d8e37b2ef83a050e0d22161a0",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -99488,6 +99536,30 @@
       "label": "Meridian.Contracts.Workstation.SetupRemediationDto"
     },
     {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.SetupUpgradeCheckDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.SetupUpgradeCheckDto"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.Workstation.SetupUpgradeCheckStatus",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.SetupUpgradeCheckStatus"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.SetupUpgradeReadinessDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.SetupUpgradeReadinessDto"
+    },
+    {
+      "classification": "enum",
+      "id": "contract:Meridian.Contracts.Workstation.SetupUpgradeReadinessStatus",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.SetupUpgradeReadinessStatus"
+    },
+    {
       "classification": "class",
       "id": "contract:Meridian.Contracts.Workstation.ShadowBookNotBookOfRecordException",
       "kind": "contract-type",
@@ -111561,11 +111633,11 @@
     }
   ],
   "summary": {
-    "contract_references": 4616,
-    "contract_set_memberships": 6144,
-    "edges": 12584,
+    "contract_references": 4620,
+    "contract_set_memberships": 6148,
+    "edges": 12592,
     "foreign_keys": 225,
     "logical_references": 6,
-    "nodes": 6228
+    "nodes": 6232
   }
 }
