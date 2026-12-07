@@ -257,6 +257,52 @@ public sealed class DirectLendingPostgresIntegrationTests
     }
 
     [DirectLendingDatabaseFact]
+    public async Task Amounts_WithMorePrecisionThanTheProjectionColumns_AreRefusedSoBothReadPathsAgree()
+    {
+        // The aggregate is retained as JSON with every digit; the servicing projection is
+        // numeric(24,2), which PostgreSQL rounds on insert. A 1,000.005 drawdown would read
+        // 1,000.005 from the aggregate and 1,000.01 from the projection. It is refused instead.
+        await using var db = await DirectLendingPostgresTestDatabase.CreateOrSkipAsync();
+        if (db is null)
+        {
+            return;
+        }
+
+        var created = await db.Service.CreateLoanAsync(BuildCreateRequest());
+        await db.Service.ActivateLoanAsync(created.LoanId, new ActivateLoanRequest(new DateOnly(2026, 3, 22)));
+
+        var overPrecise = async () => await db.Service.BookDrawdownAsync(created.LoanId,
+            new BookDrawdownRequest(1_000.005m, new DateOnly(2026, 3, 22), new DateOnly(2026, 3, 22), "wire-precise"));
+        (await overPrecise.Should().ThrowAsync<DirectLendingCommandException>())
+            .Which.Error.Code.Should().Be(DirectLendingErrorCode.Validation);
+
+        await db.Service.BookDrawdownAsync(created.LoanId,
+            new BookDrawdownRequest(1_000.01m, new DateOnly(2026, 3, 22), new DateOnly(2026, 3, 22), "wire-cents"));
+        var reader = new PostgresDirectLendingStateStore(db.Options);
+        var aggregate = (await reader.LoadAsync(created.LoanId))!.Servicing.Balances.PrincipalOutstanding;
+        var projection = (await reader.LoadServicingProjectionAsync(created.LoanId))!.Balances.PrincipalOutstanding;
+        aggregate.Should().Be(1_000.01m);
+        projection.Should().Be(aggregate, "the aggregate and the projection describe one principal");
+        (await db.Service.GetHistoryAsync(created.LoanId)).Should().HaveCount(3, "the refused drawdown left no event");
+
+        // A JPY loan books whole yen: a fractional yen is not a payable amount.
+        var yenRequest = BuildCreateRequest();
+        var fractionalYen = async () => await db.Service.CreateLoanAsync(yenRequest with
+        {
+            Terms = yenRequest.Terms with { BaseCurrency = CurrencyCode.JPY, CommitmentAmount = 150_000_000.5m }
+        });
+        await fractionalYen.Should().ThrowAsync<DirectLendingCommandException>();
+        var yen = await db.Service.CreateLoanAsync(yenRequest with
+        {
+            Terms = yenRequest.Terms with { BaseCurrency = CurrencyCode.JPY, CommitmentAmount = 150_000_000m }
+        });
+        await db.Service.ActivateLoanAsync(yen.LoanId, new ActivateLoanRequest(new DateOnly(2026, 3, 22)));
+        var fractionalYenDrawdown = async () => await db.Service.BookDrawdownAsync(yen.LoanId,
+            new BookDrawdownRequest(1_000.5m, new DateOnly(2026, 3, 22), new DateOnly(2026, 3, 22), "wire-yen"));
+        await fractionalYenDrawdown.Should().ThrowAsync<DirectLendingCommandException>();
+    }
+
+    [DirectLendingDatabaseFact]
     public async Task PostgresService_ShouldPersistSchemaVersionedHistoryAndSnapshots()
     {
         await using var db = await DirectLendingPostgresTestDatabase.CreateOrSkipAsync();

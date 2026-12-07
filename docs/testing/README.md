@@ -42,6 +42,14 @@ the existing Docker fallback and disable-Docker policy remain unchanged.
 
 The alias is consumed by test infrastructure. Leave production connection variables unset when
 testing an unconfigured host, so fixture server selection does not change startup configuration.
+
+The domain variables (for example `MERIDIAN_LEDGER_CONNECTION_STRING`) are the same ones the host
+reads, and fixtures create schemas and clone and drop template databases on whatever server they
+resolve. `PostgresTestServer` therefore accepts an external endpoint only when every host is
+`localhost`, a loopback address, or a Unix socket path. Any other host fails the fixture with an
+error naming the variable, host and database (never the password). For a disposable test server
+elsewhere, set `MERIDIAN_TEST_POSTGRES_ALLOW_REMOTE=1`. A database on your own machine still
+passes, so do not point these variables at local data you want to keep.
 Linux containers running process-containment tests need an init or subreaper that collects exited
 orphan processes; the containment assertions still require every worker and descendant to stop.
 

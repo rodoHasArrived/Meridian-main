@@ -38,6 +38,9 @@ public sealed class CrossProviderComparisonService : IDisposable
             _config.PriceDiscrepancyThresholdPercent);
     }
 
+    /// <summary>Comparison window and retention settings this monitor was created with.</summary>
+    public CrossProviderConfig Config => _config;
+
     /// <summary>The tolerance policy currently used for new comparisons.</summary>
     public CrossProviderTolerancePolicy Policy => _policy;
 
@@ -136,7 +139,10 @@ public sealed class CrossProviderComparisonService : IDisposable
             Discrepancies: discrepancies,
             RecommendedProvider: recommended,
             ComparedAt: DateTimeOffset.UtcNow
-        );
+        )
+        {
+            ComparisonCount = tracker.GetComparisonCount(date)
+        };
     }
 
     /// <summary>
@@ -231,6 +237,8 @@ public sealed class CrossProviderComparisonService : IDisposable
                 if (p1Data.Count == 0 || p2Data.Count == 0)
                     continue;
 
+                tracker.RecordComparison(timestamp);
+
                 var latestP1 = p1Data[^1];
                 var latestP2 = p2Data[^1];
 
@@ -254,7 +262,8 @@ public sealed class CrossProviderComparisonService : IDisposable
                             Severity: ClassifyDiscrepancySeverity(priceDiffPercent)
                         )
                         {
-                            PolicyResolution = resolution
+                            PolicyResolution = resolution,
+                            RelativeDifferencePercent = priceDiffPercent
                         };
 
                         tracker.RecordDiscrepancy(discrepancy);
@@ -284,7 +293,8 @@ public sealed class CrossProviderComparisonService : IDisposable
                         )
                         {
                             IsInformational = informational,
-                            PolicyResolution = resolution
+                            PolicyResolution = resolution,
+                            RelativeDifferencePercent = volumeDiffPercent
                         };
 
                         tracker.RecordDiscrepancy(discrepancy);
@@ -315,6 +325,8 @@ public sealed class CrossProviderComparisonService : IDisposable
                 if (q1List.Count == 0 || q2List.Count == 0)
                     continue;
 
+                tracker.RecordComparison(timestamp);
+
                 var q1 = q1List[^1];
                 var q2 = q2List[^1];
 
@@ -338,7 +350,8 @@ public sealed class CrossProviderComparisonService : IDisposable
                             Severity: ClassifyDiscrepancySeverity(bidDiffPercent)
                         )
                         {
-                            PolicyResolution = resolution
+                            PolicyResolution = resolution,
+                            RelativeDifferencePercent = bidDiffPercent
                         };
 
                         tracker.RecordDiscrepancy(discrepancy);
@@ -365,7 +378,8 @@ public sealed class CrossProviderComparisonService : IDisposable
                             Severity: ClassifyDiscrepancySeverity(askDiffPercent)
                         )
                         {
-                            PolicyResolution = resolution
+                            PolicyResolution = resolution,
+                            RelativeDifferencePercent = askDiffPercent
                         };
 
                         tracker.RecordDiscrepancy(discrepancy);
@@ -463,6 +477,7 @@ public sealed class CrossProviderComparisonService : IDisposable
         private readonly Dictionary<string, List<ProviderDataPoint>> _dataByProvider = new();
         private readonly Dictionary<string, List<QuoteDataPoint>> _quotesByProvider = new();
         private readonly List<ProviderDiscrepancy> _discrepancies = new();
+        private readonly Dictionary<DateOnly, int> _comparisonsByUtcDate = new();
 
         public ProviderDataTracker(string symbol, string eventType)
         {
@@ -523,6 +538,23 @@ public sealed class CrossProviderComparisonService : IDisposable
             }
         }
 
+        public void RecordComparison(DateTimeOffset timestamp)
+        {
+            var date = DateOnly.FromDateTime(timestamp.UtcDateTime);
+            lock (_lock)
+            {
+                _comparisonsByUtcDate[date] = _comparisonsByUtcDate.GetValueOrDefault(date) + 1;
+            }
+        }
+
+        public int GetComparisonCount(DateOnly date)
+        {
+            lock (_lock)
+            {
+                return _comparisonsByUtcDate.GetValueOrDefault(date);
+            }
+        }
+
         public IReadOnlyList<string> GetProviders()
         {
             lock (_lock)
@@ -561,9 +593,18 @@ public sealed class CrossProviderComparisonService : IDisposable
             {
                 var summaries = new List<ProviderDataSummary>();
 
-                foreach (var (provider, data) in _dataByProvider)
+                // A tracker holds either trades or quotes (the key includes the event type), so
+                // quote trackers must be summarized from their quote observations.
+                var observationsByProvider = _dataByProvider
+                    .Select(kvp => (Provider: kvp.Key, Timestamps: kvp.Value.Select(d => d.Timestamp)))
+                    .Concat(_quotesByProvider.Select(kvp => (Provider: kvp.Key, Timestamps: kvp.Value.Select(q => q.Timestamp))));
+
+                foreach (var (provider, timestamps) in observationsByProvider)
                 {
-                    var dateData = data.Where(d => DateOnly.FromDateTime(d.Timestamp.UtcDateTime) == date).ToList();
+                    var dateData = timestamps
+                        .Where(t => DateOnly.FromDateTime(t.UtcDateTime) == date)
+                        .Select(t => new { Timestamp = t })
+                        .ToList();
                     if (dateData.Count == 0)
                         continue;
 
@@ -636,6 +677,12 @@ public sealed class CrossProviderComparisonService : IDisposable
                 }
 
                 _discrepancies.RemoveAll(d => d.Timestamp < cutoff);
+
+                var cutoffDate = DateOnly.FromDateTime(cutoff.UtcDateTime);
+                foreach (var date in _comparisonsByUtcDate.Keys.Where(d => d < cutoffDate).ToList())
+                {
+                    _comparisonsByUtcDate.Remove(date);
+                }
             }
         }
     }
