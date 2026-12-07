@@ -18442,6 +18442,36 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.AnalyticalClassificationAssignmentDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.AnalyticalClassificationCatalogDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.AnalyticalClassificationRevisionDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.AnalyticalClassificationSchemeDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.AnalyticalClassificationScopes"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.ApprovalDecision"
     },
     {
@@ -18473,6 +18503,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.ApproveWorkflow"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.ArchiveAnalyticalClassificationRequest"
     },
     {
       "kind": "contract-set-member",
@@ -18820,6 +18856,30 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.ClassificationChangePreviewDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.ClassificationSymbolMoveDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.ClassifiedExposureBucketDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.ClassifiedExposureReportDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.CloseReadinessBlockerDto"
     },
     {
@@ -18935,6 +18995,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.CouponEvent"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.CreateAnalyticalClassificationRequest"
     },
     {
       "kind": "contract-set-member",
@@ -23008,6 +23074,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.RestoreAnalyticalClassificationRequest"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.RetainedLedgerAmountDto"
     },
     {
@@ -24899,6 +24971,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.TreasuryCashPositionDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Workstation.UpdateAnalyticalClassificationRequest"
     },
     {
       "kind": "contract-set-member",
@@ -54831,6 +54909,24 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.AnalyticalClassificationCatalogDto",
+      "target": "contract:Meridian.Contracts.Workstation.AnalyticalClassificationSchemeDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.AnalyticalClassificationRevisionDto",
+      "target": "contract:Meridian.Contracts.Workstation.AnalyticalClassificationAssignmentDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.AnalyticalClassificationSchemeDto",
+      "target": "contract:Meridian.Contracts.Workstation.AnalyticalClassificationRevisionDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Workstation.ApproveSecurityMasterOverrides",
       "target": "contract:Meridian.Contracts.Workstation.FundWorkflowCommandMetadata"
     },
@@ -55107,6 +55203,24 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.ClassificationChangePreviewDto",
+      "target": "contract:Meridian.Contracts.Workstation.ClassificationSymbolMoveDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.ClassificationChangePreviewDto",
+      "target": "contract:Meridian.Contracts.Workstation.ClassifiedExposureReportDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.ClassifiedExposureReportDto",
+      "target": "contract:Meridian.Contracts.Workstation.ClassifiedExposureBucketDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.Workstation.CloseReadinessProjectionDto",
       "target": "contract:Meridian.Contracts.Ledger.IntercompanyObligationMonitorDto"
     },
@@ -55175,6 +55289,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.CounterpartyExposureDto",
       "target": "contract:Meridian.Contracts.Workstation.ProductExposureDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.CreateAnalyticalClassificationRequest",
+      "target": "contract:Meridian.Contracts.Workstation.AnalyticalClassificationAssignmentDto"
     },
     {
       "kind": "contract-reference",
@@ -63227,6 +63347,12 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.TradingTrustGateReadinessDto",
       "target": "contract:Meridian.Contracts.Workstation.TradingTrustGateSampleReviewDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.Workstation.UpdateAnalyticalClassificationRequest",
+      "target": "contract:Meridian.Contracts.Workstation.AnalyticalClassificationAssignmentDto"
     },
     {
       "kind": "contract-reference",
@@ -75560,7 +75686,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "bd9c98b074d6cb0fca6eb14d165a933b2f2ac4beccacd5c117fe2623e759b25b",
+  "fingerprint": "54ea7109a205481729aeba88aca37edfafcc886d700cc7b502899ac732d08342",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -94052,6 +94178,36 @@
       "label": "Meridian.Contracts.Workstation.AmountPassportScopeDto"
     },
     {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.AnalyticalClassificationAssignmentDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.AnalyticalClassificationAssignmentDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.AnalyticalClassificationCatalogDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.AnalyticalClassificationCatalogDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.AnalyticalClassificationRevisionDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.AnalyticalClassificationRevisionDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.AnalyticalClassificationSchemeDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.AnalyticalClassificationSchemeDto"
+    },
+    {
+      "classification": "class",
+      "id": "contract:Meridian.Contracts.Workstation.AnalyticalClassificationScopes",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.AnalyticalClassificationScopes"
+    },
+    {
       "classification": "record",
       "id": "contract:Meridian.Contracts.Workstation.ApprovalDecision",
       "kind": "contract-type",
@@ -94086,6 +94242,12 @@
       "id": "contract:Meridian.Contracts.Workstation.ApproveWorkflow",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.ApproveWorkflow"
+    },
+    {
+      "classification": "request",
+      "id": "contract:Meridian.Contracts.Workstation.ArchiveAnalyticalClassificationRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.ArchiveAnalyticalClassificationRequest"
     },
     {
       "classification": "dto",
@@ -94431,6 +94593,30 @@
     },
     {
       "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.ClassificationChangePreviewDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.ClassificationChangePreviewDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.ClassificationSymbolMoveDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.ClassificationSymbolMoveDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.ClassifiedExposureBucketDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.ClassifiedExposureBucketDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.Workstation.ClassifiedExposureReportDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.ClassifiedExposureReportDto"
+    },
+    {
+      "classification": "dto",
       "id": "contract:Meridian.Contracts.Workstation.CloseReadinessBlockerDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.CloseReadinessBlockerDto"
@@ -94548,6 +94734,12 @@
       "id": "contract:Meridian.Contracts.Workstation.CouponEvent",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.CouponEvent"
+    },
+    {
+      "classification": "request",
+      "id": "contract:Meridian.Contracts.Workstation.CreateAnalyticalClassificationRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.CreateAnalyticalClassificationRequest"
     },
     {
       "classification": "request",
@@ -98618,6 +98810,12 @@
       "label": "Meridian.Contracts.Workstation.RestatementCandidateDto"
     },
     {
+      "classification": "request",
+      "id": "contract:Meridian.Contracts.Workstation.RestoreAnalyticalClassificationRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.RestoreAnalyticalClassificationRequest"
+    },
+    {
       "classification": "dto",
       "id": "contract:Meridian.Contracts.Workstation.RetainedLedgerAmountDto",
       "kind": "contract-type",
@@ -100512,6 +100710,12 @@
       "id": "contract:Meridian.Contracts.Workstation.TreasuryCashPositionDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.TreasuryCashPositionDto"
+    },
+    {
+      "classification": "request",
+      "id": "contract:Meridian.Contracts.Workstation.UpdateAnalyticalClassificationRequest",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Workstation.UpdateAnalyticalClassificationRequest"
     },
     {
       "classification": "request",
@@ -111279,11 +111483,11 @@
     }
   ],
   "summary": {
-    "contract_references": 4601,
-    "contract_set_memberships": 6128,
-    "edges": 12553,
+    "contract_references": 4609,
+    "contract_set_memberships": 6141,
+    "edges": 12574,
     "foreign_keys": 225,
     "logical_references": 6,
-    "nodes": 6212
+    "nodes": 6225
   }
 }

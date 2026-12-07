@@ -740,6 +740,78 @@
       "csharp_record": "TreasuryCashPositionDto",
       "typescript_file": "src/Meridian.Ui/dashboard/src/types/treasury-cash.ts",
       "typescript_interface": "TreasuryCashPosition"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Workstation/AnalyticalClassificationDtos.cs",
+      "csharp_record": "AnalyticalClassificationAssignmentDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/analytical-classifications.ts",
+      "typescript_interface": "AnalyticalClassificationAssignment"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Workstation/AnalyticalClassificationDtos.cs",
+      "csharp_record": "AnalyticalClassificationRevisionDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/analytical-classifications.ts",
+      "typescript_interface": "AnalyticalClassificationRevision"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Workstation/AnalyticalClassificationDtos.cs",
+      "csharp_record": "AnalyticalClassificationSchemeDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/analytical-classifications.ts",
+      "typescript_interface": "AnalyticalClassificationScheme"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Workstation/AnalyticalClassificationDtos.cs",
+      "csharp_record": "AnalyticalClassificationCatalogDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/analytical-classifications.ts",
+      "typescript_interface": "AnalyticalClassificationCatalog"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Workstation/AnalyticalClassificationDtos.cs",
+      "csharp_record": "CreateAnalyticalClassificationRequest",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/analytical-classifications.ts",
+      "typescript_interface": "CreateAnalyticalClassificationRequest"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Workstation/AnalyticalClassificationDtos.cs",
+      "csharp_record": "UpdateAnalyticalClassificationRequest",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/analytical-classifications.ts",
+      "typescript_interface": "UpdateAnalyticalClassificationRequest"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Workstation/AnalyticalClassificationDtos.cs",
+      "csharp_record": "RestoreAnalyticalClassificationRequest",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/analytical-classifications.ts",
+      "typescript_interface": "RestoreAnalyticalClassificationRequest"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Workstation/AnalyticalClassificationDtos.cs",
+      "csharp_record": "ArchiveAnalyticalClassificationRequest",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/analytical-classifications.ts",
+      "typescript_interface": "ArchiveAnalyticalClassificationRequest"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Workstation/AnalyticalClassificationDtos.cs",
+      "csharp_record": "ClassifiedExposureBucketDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/analytical-classifications.ts",
+      "typescript_interface": "ClassifiedExposureBucket"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Workstation/AnalyticalClassificationDtos.cs",
+      "csharp_record": "ClassifiedExposureReportDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/analytical-classifications.ts",
+      "typescript_interface": "ClassifiedExposureReport"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Workstation/AnalyticalClassificationDtos.cs",
+      "csharp_record": "ClassificationSymbolMoveDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/analytical-classifications.ts",
+      "typescript_interface": "ClassificationSymbolMove"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Workstation/AnalyticalClassificationDtos.cs",
+      "csharp_record": "ClassificationChangePreviewDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/analytical-classifications.ts",
+      "typescript_interface": "ClassificationChangePreview"
     }
   ],
   "known_divergences": [
