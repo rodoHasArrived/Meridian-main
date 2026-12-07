@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Net.Http;
 using System.Threading;
@@ -17,7 +18,15 @@ public interface IDataQualityApiClient
     Task<IReadOnlyList<QualityGapResponse>> GetGapsAsync(int count, CancellationToken ct = default);
     Task<IReadOnlyList<QualityAnomalyResponse>> GetAnomaliesAsync(int count, CancellationToken ct = default);
     Task<QualityLatencyStatisticsResponse?> GetLatencyStatisticsAsync(CancellationToken ct = default);
-    Task<QualityComparisonResponse?> GetProviderComparisonAsync(string symbol, CancellationToken ct = default);
+    /// <summary>
+    /// Reads what each streaming provider recorded for <paramref name="symbol"/> on a UTC date and
+    /// whether their simultaneous observations differed by more than tolerance.
+    /// </summary>
+    Task<SourceAgreementResponse?> GetSourceAgreementAsync(
+        string symbol,
+        DateOnly? utcDate = null,
+        string eventType = "Trade",
+        CancellationToken ct = default);
     Task<bool> AcknowledgeAnomalyAsync(string anomalyId, CancellationToken ct = default);
     Task<QualityGapRemediationResponse?> RepairGapAsync(
         string symbol,

@@ -139,7 +139,9 @@ public static partial class WorkstationEndpoints
         MapDataUploadEndpoints(group, jsonOptions);
         MapDataOperationsAssuranceEndpoints(group);
         MapStatementConnectorEndpoints(group, jsonOptions);
+        MapStatementLineageEndpoints(group, jsonOptions);
         MapFinancingCostEndpoints(group, jsonOptions);
+        MapMarginStressEndpoints(group, jsonOptions);
         MapCashTransferTraceEndpoints(group, jsonOptions);
         MapProviderIntegrationEndpoints(group, jsonOptions);
         MapIBResultEndpoints(group, jsonOptions);
@@ -203,6 +205,7 @@ public static partial class WorkstationEndpoints
         MapCollateralEndpoints(group, jsonOptions);
         MapOperatorScopePreferenceEndpoints(group, jsonOptions);
         MapOperatorPreferencesEndpoints(group, jsonOptions);
+        MapLocalFirstWorkspaceEndpoints(group, jsonOptions);
         MapScopeOptionEndpoints(group, jsonOptions);
         MapOperatorSurfaceVisitEndpoints(group, jsonOptions);
 
@@ -682,6 +685,32 @@ public static partial class WorkstationEndpoints
         })
         .WithName("GetRunStrategyVersionDiff")
         .Produces<StrategyVersionDiffDto>(200)
+        .Produces(404)
+        .Produces(501)
+        .RequireWorkstationTenantCompanyScope()
+        .RequireAnyPermission(UserPermission.ViewStrategies, UserPermission.ManageStrategies)
+        .AddEndpointFilter(RequireStrategyRunReadAccessAsync);
+
+        group.MapGet(WorkstationSubroute(UiApiRoutes.RunsRevisionAssessment), async (string runId, string? againstRunId, HttpContext context) =>
+        {
+            var assessmentService = context.RequestServices.GetService<StrategyRevisionAssessmentService>();
+            if (assessmentService is null)
+            {
+                return Results.Problem("Strategy revision assessment service is not registered.", statusCode: StatusCodes.Status501NotImplemented);
+            }
+
+            var assessment = await assessmentService.GetAsync(
+                    runId,
+                    againstRunId,
+                    ResolveStrategyRunReadScope(context),
+                    context.RequestAborted)
+                .ConfigureAwait(false);
+            return assessment is null
+                ? Results.NotFound()
+                : Results.Json(assessment, jsonOptions);
+        })
+        .WithName("GetRunRevisionAssessment")
+        .Produces<StrategyRevisionAssessmentDto>(200)
         .Produces(404)
         .Produces(501)
         .RequireWorkstationTenantCompanyScope()

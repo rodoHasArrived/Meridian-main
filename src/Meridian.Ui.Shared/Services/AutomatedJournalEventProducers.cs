@@ -224,7 +224,9 @@ public sealed class CorporateActionDividendEventProducer
                         continue;
                     }
 
-                    var amount = decimal.Round(grossAmount, 2, MidpointRounding.AwayFromZero);
+                    // Round to the dividend currency's minor unit (verified equal to the scope
+                    // currency above): a JPY dividend is posted in whole yen, a KWD one in fils.
+                    var amount = RoundCurrency(grossAmount, expectedCurrency);
                     if (amount <= 0m)
                     {
                         skipped.Add(new AutomatedJournalEventProductionSkip(
@@ -274,8 +276,7 @@ public sealed class CorporateActionDividendEventProducer
                     if (request.WithholdingTaxRate <= 0m)
                         continue;
 
-                    var withholding = decimal.Round(
-                        amount * request.WithholdingTaxRate, 2, MidpointRounding.AwayFromZero);
+                    var withholding = RoundCurrency(amount * request.WithholdingTaxRate, expectedCurrency);
                     if (withholding <= 0m)
                     {
                         skipped.Add(new AutomatedJournalEventProductionSkip(

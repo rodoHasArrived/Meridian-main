@@ -16,7 +16,9 @@ public sealed class DirectLendingViewModelTests
             .Contain("USD 100; EUR 200").And.NotContain("$");
         DirectLendingViewModel.BuildPortfolioStatusText(mixed with
         {
-            CurrencyTotals = null, TotalCurrency = CurrencyCode.EUR, TotalPrincipalOutstanding = 200m
+            CurrencyTotals = null,
+            TotalCurrency = CurrencyCode.EUR,
+            TotalPrincipalOutstanding = 200m
         }).Should().Contain("EUR 200").And.NotContain("$");
         DirectLendingViewModel.BuildPortfolioStatusText(mixed with { CurrencyTotals = null })
             .Should().Contain("unavailable (currency not reported)").And.NotContain("$");
@@ -25,6 +27,33 @@ public sealed class DirectLendingViewModelTests
             CurrencyTotals = [new(CurrencyCode.Other, null, null, null, null, null, null)]
         }).Should().Contain("Other unavailable");
     }
+
+    [Fact]
+    public void BuildObligations_ShouldKeepUnavailablePastDueExcessAndCurrencyExplicit()
+    {
+        var unavailable = Obligations("Unavailable", "No projection run is retained for this loan.", []);
+        DirectLendingViewModel.BuildObligationsStatus(unavailable).Should().StartWith("Obligations unavailable.");
+
+        var partial = new LoanObligationDto(Guid.NewGuid(), 1, "Interest", "Interest", new DateOnly(2026, 9, 30), null, null, "EUR",
+            100m, 60m, 40m, "Partial", "PastDue", 15, null, null, null, 90m,
+            [new(Guid.NewGuid(), null, new DateOnly(2026, 9, 30), 60m, "Receipt", "wire-60")]);
+        var view = Obligations("Current", "1 obligation(s) in the window.", [partial]) with
+        {
+            Totals = [new("Interest", "EUR", 1, 100m, 60m, 40m, 40m, 10m)],
+            UnattributedReceipts = [new(Guid.NewGuid(), null, "Interest", new DateOnly(2026, 9, 30), "EUR", 10m, "ExceedsExpected", "beyond", "wire-70")]
+        };
+
+        DirectLendingViewModel.BuildObligationsStatus(view).Should().StartWith("1 past-due obligation(s) outstanding.");
+        DirectLendingViewModel.BuildObligationsDetail(view).Should()
+            .Contain("Interest EUR: expected 100.00, covered 60.00, outstanding 40.00, past due 40.00, received beyond expected 10.00.")
+            .And.Contain("Not counted: 2026-09-30 10.00 EUR (ExceedsExpected) wire-70.")
+            .And.Contain("not a posting or reconciliation result")
+            .And.NotContain("$");
+    }
+
+    private static LoanObligationFulfillmentDto Obligations(string status, string detail, IReadOnlyList<LoanObligationDto> rows) =>
+        new(Guid.NewGuid(), "Northwind", new DateOnly(2026, 10, 15), 90, status, detail, "oldest-due-first-by-component-and-currency/v1",
+            null, null, rows, [], [], [], null, [], DateTimeOffset.UnixEpoch);
 
     [Fact]
     public void CanPostAccrualForState_ShouldRequireSelectedIdleLoan()
