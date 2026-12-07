@@ -1,6 +1,6 @@
 using System.IO.Compression;
-using System.Security.Cryptography;
 using System.Threading;
+using Meridian.Contracts.Integrity;
 using Meridian.Core.IO;
 using Meridian.Storage.Archival;
 using Meridian.Storage.Interfaces;
@@ -596,10 +596,9 @@ public sealed class TierMigrationService : ITierMigrationService
     private static async Task<byte[]> ComputeLogicalPayloadHashAsync(string path, RootedPathGuard guard, CancellationToken ct)
     {
         guard.EnsurePath(path);
-        using var sha256 = SHA256.Create();
         await using var fileStream = File.OpenRead(path);
         await using var payload = CompressedJsonlStream.Decompress(fileStream, path);
-        return await sha256.ComputeHashAsync(payload, ct).ConfigureAwait(false);
+        return await Sha256Digest.ComputeBytesAsync(payload, ct).ConfigureAwait(false);
     }
 
     private static string RemoveCompressionExtension(string path)

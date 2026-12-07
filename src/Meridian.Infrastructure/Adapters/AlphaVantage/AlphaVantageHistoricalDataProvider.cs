@@ -102,6 +102,11 @@ public sealed class AlphaVantageHistoricalDataProvider : BaseHistoricalDataProvi
             // Check for rate limit error message in response
             return !json.Contains("Note") && !json.Contains("Thank you for using Alpha Vantage");
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // A cancelled probe says nothing about availability; let the caller stop.
+            throw;
+        }
         catch
         {
             return false;

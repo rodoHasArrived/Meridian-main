@@ -1,8 +1,8 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.IO.Compression;
-using System.Security.Cryptography;
 using System.Text.Json;
+using Meridian.Contracts.Integrity;
 using Meridian.Core.Logging;
 using Meridian.Core.Serialization;
 using Meridian.Contracts.Catalog;
@@ -893,15 +893,14 @@ public sealed partial class StorageCatalogService : IStorageCatalogService
 
     private static async Task<string> ComputeFileChecksumAsync(string filePath, CancellationToken ct)
     {
-        using var sha256 = SHA256.Create();
         var info = new FileInfo(filePath);
         var length = info.Length;
         var modified = info.LastWriteTimeUtc;
         await using var stream = OpenCatalogRead(filePath);
         using var snapshot = new CatalogReadWindow(stream, length);
-        var hash = await sha256.ComputeHashAsync(snapshot, ct);
+        var checksum = await Sha256Digest.ComputeAsync(snapshot, ct);
         EnsureReadSnapshotUnchanged(filePath, length, modified);
-        return Convert.ToHexString(hash).ToLowerInvariant();
+        return checksum;
     }
 
     private void FinalizeDirectoryIndex(DirectoryIndex index)
