@@ -1470,7 +1470,10 @@ lookup paths, and evidence trails those layers rely on.
   corruption at a partial tail. Same-process readers of a source serialize preparation. Owner-only
   Unix spools retain one final run, read in bounded UTF-8 pages by offset without duplicate page
   files. Handles and admission close before each public yield. Atomic preparation admission keeps
-  merge reader/writer use bounded. Sorting still scans the capture before first yield. `JsonFileIBDataResultStore` requires tenant/company scope on writes
+  merge reader/writer use bounded. Sorting still scans the capture before first yield. Each spool
+  line carries its sort key (UTC ticks, symbol rank, file index, line number) ahead of the event
+  JSON, which is serialized once per run; merge passes compare keys and copy lines verbatim, and
+  only the final paged read-back deserializes. Spool streams use 64 KiB buffers. `JsonFileIBDataResultStore` requires tenant/company scope on writes
   and queries, keys matching result identities by that scope, and excludes unscoped legacy rows
   during restart hydration.
 - `Services/CanonicalSymbolRegistry.cs` - storage-backed canonical symbol resolver implementing

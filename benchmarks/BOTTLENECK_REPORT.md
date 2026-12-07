@@ -2,7 +2,7 @@
 
 **Date:** 2026-03-04 | **Updated:** 2026-12-07
 **Scope:** Event pipeline hot paths — publish → canonicalize → deduplicate → WAL → storage;
-backtest replay and ledger account reads (2026-12-07)
+backtest replay and ledger account reads; report pack line provenance and trial-balance proof binding (2026-12-07)
 
 ---
 
@@ -68,6 +68,89 @@ above retains about 250 million characters of it (over 3.5 GB working set). Redu
 change to the evidence contract, for example referencing a retained history instead of
 repeating it, and is not a performance-only change. Per-day snapshots also copy every open and
 closed lot, which is O(lots) per day.
+
+---
+
+## Report Pack Line Provenance and Trial-Balance Proof Binding (2026-12-07)
+
+**Scope:** the "Still open" item above, the line provenance of `LedgerReportPackBuilder.Build`,
+and `TrialBalanceAmountProvenanceService.BindAsync`, which runs on every
+`GET` of the ledger period trial balance (`UiApiRoutes.LedgerPeriodTrialBalance`) when an
+authorized scope is supplied.
+
+A `dotnet-trace` thread-time sample of `Build` over 30,000 trades in a nested chart put 48% of
+the time in line provenance: 28% building rows and 20% writing `line-provenance.csv`. General-ledger
+line selection also ran twice.
+
+| Finding | Cause | Fix |
+|---|---|---|
+| Ancestor rows and repeated tables redo the same work | Each row re-read, filtered and sorted every descendant account's lines. The trial balance and balance sheet repeat most rows, and each row compared every posted account through an interpolated `"{path}:"` string | Each account's scoped lines are read and sorted once. Each distinct (account type, path, income restriction) row is built once and shared. Path matching allocates nothing |
+| One link string per line per row | Each row formatted a `ledger-entry:` link for every line, then de-duplicated the request links again with a case-insensitive set | The request links are de-duplicated once. Each line's link is formatted once. A line link is dropped only if the request already supplied it, as before |
+| Joined strings for every CSV cell | `string.Join` built each identifier and link list as one string before `EscapeCsv` | Identifier lists are written straight into the builder: a `D`-form GUID list never needs escaping. Link lists are written straight in when escaping would leave them unchanged, and are escaped as before otherwise |
+| General-ledger lines selected twice | Provenance and the detail artifact each called `SelectGeneralLedgerLines` | It is selected once and passed to both |
+| Trial-balance binding was 2·R² serialize-and-hash calls | Each summary row compared its `RowIdentity` against every projected row, computing JSON plus SHA-256 on both sides of every pair | `BindRows` hashes each row once and looks rows up by identity. `GetPacketAsync` also checks a row's journals and lines against sets instead of lists |
+
+**Financial equivalence.**
+- Line identifiers are unique within a ledger, because `ValidateJournalEntry` rejects a repeat.
+  So lines gathered from different accounts never duplicate, and ordering by timestamp then line
+  id is total.
+- A scratch harness built packs over a deterministic 6,000-trade book under eight scenarios: plain;
+  a mid-period start; duplicate and case-variant request links, including one equal to a line's
+  `ledger-entry:` link; a formula-leading link; a comma-bearing link; a financial-account scope; a
+  line-dimension scope; and a mid-book as-of. It hashed every artifact, the signature and the
+  serialized `LineProvenance`. All eight fingerprints were byte-identical before and after.
+- `LedgerReportPackLineProvenanceTests` pins every row to a support set computed independently
+  from the public ledger API, and pins the CSV escaping cases.
+- `TrialBalanceRowBindingTests` holds `BindRows` to the replaced pairwise rule on unique,
+  ambiguous, total-mismatched, empty and absent rows.
+
+```bash
+dotnet run --project benchmarks/Meridian.Benchmarks -c Release -- --filter "*LedgerReportPackProvenance*" "*LedgerAccountReadBenchmarks.BuildReportPack*" --memory --inProcess --warmupCount 2 --iterationCount 10
+```
+
+**Benchmark setup.** `LedgerReportPackProvenanceBenchmarks` (new) uses a seed-42 book with
+deterministic ids: 30,000 trades in two financial accounts, half of them sells with realized
+gains, each with a commission journal. The chart is nested (`Assets:Securities:SYMnnnn`,
+`Revenue:Trading:Realized:SYMnnnn`), and the request carries evidence links.
+
+**Host.** 4-vCPU Xeon 2.3 GHz Linux container, .NET 10.0.100, Release, BenchmarkDotNet in-process
+toolchain, 2 warmup and 10 iterations. The before and after runs were made back to back on the
+same host, swapping only `LedgerReportPackBuilder.cs`.
+
+| Benchmark | Size | Before | After | Change |
+|---|---|---|---|---|
+| `LedgerReportPackProvenanceBenchmarks` | 30,000 trades, 100 symbols | 1,787 ms ± 207, 1.19 GB | 918 ms ± 76, 722 MB | −49% time, −39% alloc |
+| `LedgerReportPackProvenanceBenchmarks` | 30,000 trades, 2,000 symbols | 3,238 ms ± 486, 2.50 GB | 1,265 ms ± 190, 765 MB | −61% time, −69% alloc |
+| `LedgerAccountReadBenchmarks.BuildReportPack` (flat) | 10,000 | 202 ms ± 23, 210 MB | 126 ms ± 5, 153 MB | −38% time, −27% alloc |
+| `LedgerAccountReadBenchmarks.BuildReportPack` (flat) | 50,000 | 1,208 ms ± 95, 1.03 GB | 1,101 ms ± 219, 756 MB | within noise, −27% alloc |
+
+**Trial-balance binding.** `BindRows` is internal, so it was measured with a scratch harness
+calling it by reflection against the pairwise code it replaced. The input was R synthetic rows,
+each projected row matching one summary row. Results were checked equal before timing. Medians
+are over 7 runs (one run for pairwise at R = 4,000).
+
+| Rows (R) | Pairwise (before) | Grouped (after) |
+|---|---|---|
+| 250 | 187 ms, 116 MB | 1.1 ms, 0.7 MB |
+| 1,000 | 2,329 ms, 1.85 GB | 2.6 ms, 2.7 MB |
+| 4,000 | 41.4 s, 29.6 GB | 11.2 ms, 10.7 MB |
+
+These are development-container numbers with 5–20% run-to-run spread. The binding figures
+exclude the endpoint's journal query and population hash, which are unchanged. Cost: the
+per-build caches hold one array of line references per account and one link string per line,
+all released when `Build` returns.
+
+**Still open, not changed here.**
+- `line-provenance.csv` still lists every supporting line under every ancestor row, so its size
+  grows with lines × chart depth × three tables. Its content is a retained, signed artifact, so
+  shrinking it is an evidence-contract change.
+- Statement building (`BuildForPeriod`, about 15%) and the general-ledger detail artifact (about
+  10%) are now the next largest parts of `Build`.
+- The report amount evidence packet (`ReportLedgerAmountProvenanceService`) still scans the
+  whole journal population for each supporting line, and replays the reporting snapshot on every
+  request.
+- `ThreeWayFillMatcher` pairs fills with nested scans and `List.Remove`.
+- Backtest corporate actions rescan every instruction four times per simulated day.
 
 ---
 
@@ -137,7 +220,8 @@ compare ratios, not absolute times. Cost: one more reference (8 bytes) per balan
 
 **Still open:** the remaining report-pack time scales with its output. Per-row provenance builds an
 evidence link for every supporting ledger entry, and the provenance artifact lists every entry id.
-Statement building is the other part. Neither is changed here.
+Statement building is the other part. Neither is changed here. The per-row work behind it was addressed later; see "Report Pack Line
+Provenance and Trial-Balance Proof Binding" above.
 
 ---
 
@@ -613,3 +697,58 @@ configured rules.
   trades in one instrument keeps that bucket large.
 - `MatchStage` sorts all admissible pairs and allocates two member-key strings per pair for the
   assignment kernel.
+
+---
+
+## Historical JSONL Replay (`JsonlReplayer`, 2026-12-07)
+
+**Scope:** `JsonlReplayer.ReadEventsAsync`, the reader behind every backtest
+(`BacktestEngine.BuildSymbolStreamsAsync`), collector replay mode and the replay endpoints. It
+validates each source line, external-sorts into 4,096-record runs, merges runs 16 at a time, and
+pages the final run back. The daily-bar profile above put it at ~7% of a backtest; with
+intraday or tick data it is most of the run's input cost. Benchmark: `JsonlReplayerBenchmarks`
+(20 symbols of seed-42 synthetic trades, one file per symbol, replayed with a rank map).
+
+```bash
+dotnet run --project benchmarks/Meridian.Benchmarks/Meridian.Benchmarks.csproj -c Release -- --filter "*JsonlReplayer*" --job short
+```
+
+### Findings (100k and 400k events: 25 or 98 sorted runs, two merge passes)
+
+| Cost | Cause |
+|---|---|
+| ~16.5 KB and ~26 µs per event | Every merge pass deserialized each spooled event (to get its sort key) and serialized it again, so an event was parsed 4× and written 3× across two passes. |
+| ~1.6 KB per source line | The required-field check built a case-insensitive `HashSet` of every top-level property name, after a `JsonDocument` parse that was then deserialized element-wise. |
+| Thread-pool hops | Spool streams used 4 KiB buffers (~10 events); on Linux every async `FileStream` refill is a pool work item. Source archives already used 64 KiB. |
+
+### Fixes applied
+
+| Fix | Status | Evidence |
+|---|---|---|
+| Spool lines carry `utcTicks, rank, file, line` ahead of the event JSON; merge passes compare that key and copy lines verbatim; only the final page read deserializes. The JSON is still produced once per run, so the replayed events are the same | ✅ Applied | `JsonlReplayerSpoolEquivalenceTests` (independent in-memory oracle, dense ties, mixed offsets, negative/filtered ranks, 2–16-way merges); existing `JsonlReplayerTests` |
+| Field check scans top-level names with `Utf8JsonReader` (ASCII case-insensitive; escaped or non-ASCII names fall back to the same `OrdinalIgnoreCase` comparison) and deserializes the UTF-8 once | ✅ Applied | `JsonlReplayerSpoolEquivalenceTests.EnvelopeFieldNames_*`; existing missing-field and invalid-envelope tests |
+| Spool streams use 64 KiB buffers (worst case 128 handles × 64 KiB = 8 MiB) | ✅ Applied | Page reads alone: 4 KiB → 64 KiB saved ~1 s of 5.3 s at 400k events |
+
+### Measured effect (4-vCPU Xeon 2.30 GHz container, .NET 10.0.0, Release, workstation GC)
+
+BenchmarkDotNet `--job short` (3 iterations), same host, baseline `origin/main` 7d7b11ab:
+
+| Events | Before | After | Change |
+|---|---|---|---|
+| 100,000 | 2.603 s, 1.65 GB | 1.172 s, 0.92 GB | −55% time, −44% alloc |
+| 400,000 | 10.401 s, 6.63 GB | 4.193 s, 3.70 GB | −60% time, −44% alloc |
+
+A stopwatch harness (not committed) replayed the same data with one late arrival every 7 events,
+ranked and unranked, and hashed every replayed event's JSON. Digests were identical before and
+after (`FC7E9DBB9E641907` at 1k, `8963BB6244A4A77A` at 100k, `0C987B40C9AE0643` at 400k). Warm
+medians for one ranked replay: 3.25 → 1.19 s at 100k (5 reps) and 12.99 → 4.84 s at 400k (3 reps).
+Peak working set was unchanged (~345 MB, mostly fixture generation).
+
+### Remaining replay bottlenecks (not changed)
+
+- Sorting still reads every file under the data root before the first yield, including dates
+  outside the backtest window; `BacktestEngine` filters dates after replay.
+- Each event is still serialized once into its run and deserialized at source and on read-back.
+  Spooling the validated source line instead would remove one round trip but changes which JSON
+  is replayed, so it needs its own equivalence decision.
+- Each 128-record page reopens the final run and allocates fresh stream buffers.

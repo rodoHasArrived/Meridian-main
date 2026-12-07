@@ -504,6 +504,9 @@ internal sealed class PaperPosition(string symbol, decimal marketPrice = 0m)
     {
         OwnerQuantities = new Dictionary<string, decimal>(_ownerQuantities, StringComparer.OrdinalIgnoreCase),
         ContractMultiplier = ContractMultiplier,
+        // Cost is held in money per unit of face once a face-value fill touched the position,
+        // while market quotes for the symbol stay a percentage of par.
+        MarkQuotation = UsesFaceValuePricing ? PositionPriceQuotation.PercentOfPar : PositionPriceQuotation.PerUnit,
         // The record's Quantity is whole shares; owner attribution is not. Carry the
         // unrounded size so the unattributed remainder is a real remainder.
         ExactQuantity = Quantity,
