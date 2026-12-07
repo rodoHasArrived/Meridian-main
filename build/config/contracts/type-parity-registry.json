@@ -812,6 +812,84 @@
       "csharp_record": "StatementToleranceImpactPreviewDto",
       "typescript_file": "src/Meridian.Ui/dashboard/src/types/statement-tolerance-profiles.ts",
       "typescript_interface": "StatementToleranceImpactPreview"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Workstation/PortfolioWatchConditionDtos.cs",
+      "csharp_record": "PortfolioWatchMetricDescriptorDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/portfolio-watch-conditions.ts",
+      "typescript_interface": "PortfolioWatchMetricDescriptor"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Workstation/PortfolioWatchConditionDtos.cs",
+      "csharp_record": "PortfolioWatchConditionDefinitionDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/portfolio-watch-conditions.ts",
+      "typescript_interface": "PortfolioWatchConditionDefinition"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Workstation/PortfolioWatchConditionDtos.cs",
+      "csharp_record": "PortfolioWatchConditionRevisionDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/portfolio-watch-conditions.ts",
+      "typescript_interface": "PortfolioWatchConditionRevision"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Workstation/PortfolioWatchConditionDtos.cs",
+      "csharp_record": "PortfolioWatchEvaluationDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/portfolio-watch-conditions.ts",
+      "typescript_interface": "PortfolioWatchEvaluation"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Workstation/PortfolioWatchConditionDtos.cs",
+      "csharp_record": "PortfolioWatchConditionDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/portfolio-watch-conditions.ts",
+      "typescript_interface": "PortfolioWatchCondition"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Workstation/PortfolioWatchConditionDtos.cs",
+      "csharp_record": "PortfolioWatchConditionCatalogDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/portfolio-watch-conditions.ts",
+      "typescript_interface": "PortfolioWatchConditionCatalog"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Workstation/PortfolioWatchConditionDtos.cs",
+      "csharp_record": "CreatePortfolioWatchConditionRequest",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/portfolio-watch-conditions.ts",
+      "typescript_interface": "CreatePortfolioWatchConditionRequest"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Workstation/PortfolioWatchConditionDtos.cs",
+      "csharp_record": "RevisePortfolioWatchConditionRequest",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/portfolio-watch-conditions.ts",
+      "typescript_interface": "RevisePortfolioWatchConditionRequest"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Workstation/PortfolioWatchConditionDtos.cs",
+      "csharp_record": "RestorePortfolioWatchConditionRequest",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/portfolio-watch-conditions.ts",
+      "typescript_interface": "RestorePortfolioWatchConditionRequest"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Workstation/PortfolioWatchConditionDtos.cs",
+      "csharp_record": "ArchivePortfolioWatchConditionRequest",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/portfolio-watch-conditions.ts",
+      "typescript_interface": "ArchivePortfolioWatchConditionRequest"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Workstation/PortfolioWatchConditionDtos.cs",
+      "csharp_record": "PreviewPortfolioWatchConditionRequest",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/portfolio-watch-conditions.ts",
+      "typescript_interface": "PreviewPortfolioWatchConditionRequest"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Workstation/PortfolioWatchConditionDtos.cs",
+      "csharp_record": "PortfolioWatchConditionPreviewDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/portfolio-watch-conditions.ts",
+      "typescript_interface": "PortfolioWatchConditionPreview"
+    },
+    {
+      "csharp_file": "src/Meridian.Contracts/Workstation/PortfolioWatchConditionDtos.cs",
+      "csharp_record": "PortfolioWatchEvaluationRunDto",
+      "typescript_file": "src/Meridian.Ui/dashboard/src/types/portfolio-watch-conditions.ts",
+      "typescript_interface": "PortfolioWatchEvaluationRun"
     }
   ],
   "known_divergences": [

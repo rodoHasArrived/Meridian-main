@@ -48,6 +48,7 @@ public sealed partial class FundOperationsWorkspaceReadService
     private readonly ReportPackRunReadService? _reportPackRunReadService;
     private readonly DirectLendingOperationsReadService? _directLendingOperationsReadService;
     private readonly ILedgerJournalStore? _ledgerJournalStore;
+    private readonly BrokeragePortfolioSyncService? _brokerageSync;
 
     public FundOperationsWorkspaceReadService(
         IFundAccountService fundAccountService,
@@ -67,7 +68,8 @@ public sealed partial class FundOperationsWorkspaceReadService
         ReportingScheduleService? reportingScheduleService = null,
         ReportPackRunReadService? reportPackRunReadService = null,
         DirectLendingOperationsReadService? directLendingOperationsReadService = null,
-        ILedgerJournalStore? ledgerJournalStore = null)
+        ILedgerJournalStore? ledgerJournalStore = null,
+        BrokeragePortfolioSyncService? brokerageSync = null)
     {
         _fundAccountService = fundAccountService ?? throw new ArgumentNullException(nameof(fundAccountService));
         _strategyRepository = strategyRepository ?? throw new ArgumentNullException(nameof(strategyRepository));
@@ -87,6 +89,7 @@ public sealed partial class FundOperationsWorkspaceReadService
         _reportPackRunReadService = reportPackRunReadService;
         _directLendingOperationsReadService = directLendingOperationsReadService;
         _ledgerJournalStore = ledgerJournalStore;
+        _brokerageSync = brokerageSync;
     }
 
     public async Task<FundOperationsWorkspaceDto> GetWorkspaceAsync(

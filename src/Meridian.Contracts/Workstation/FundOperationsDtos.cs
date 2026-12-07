@@ -179,7 +179,37 @@ public sealed record CashFinancingSummary(
     /// and <see cref="PendingSettlement"/> cover only the position whose currency is
     /// <see cref="Currency"/>; other currencies are listed here and are never converted or added in.
     /// </summary>
-    IReadOnlyList<TreasuryCashPositionDto>? CashPositions = null);
+    IReadOnlyList<TreasuryCashPositionDto>? CashPositions = null,
+    /// <summary>
+    /// Broker-reported margin debit grouped by currency. <see cref="MarginBalance"/> is the debit in
+    /// <see cref="Currency"/> alone, and is zero both when brokers reported no debit and when no
+    /// broker reported at all; this list tells the two apart. Null when broker sync is not available.
+    /// </summary>
+    IReadOnlyList<TreasuryMarginPositionDto>? MarginPositions = null);
+
+/// <summary>
+/// Margin debit reported by the brokers of one scope's brokerage accounts in one currency.
+/// </summary>
+/// <remarks>
+/// A broker observation at its own time. It is not a ledger liability and is never converted.
+/// Buying power and borrowing capacity are not part of it: this is what has been borrowed.
+/// </remarks>
+/// <param name="ReportedMarginDebit">
+/// Sum over accounts whose broker's figures show a debit or show there is none, or
+/// <see langword="null"/> when no account's do. Zero means those brokers show no debit.
+/// </param>
+/// <param name="AccountsWithoutObservation">
+/// Brokerage accounts whose debit is unknown: not linked, never synced, or the broker's figures
+/// cannot show whether there is a loan. They contribute to nothing else.
+/// </param>
+public sealed record TreasuryMarginPositionDto(
+    string Currency,
+    bool IsReportingCurrency,
+    decimal? ReportedMarginDebit,
+    int AccountCount,
+    int AccountsWithoutObservation,
+    DateTimeOffset? OldestObservationAt,
+    DateTimeOffset? LatestObservationAt);
 
 /// <summary>
 /// Externally reported cash for the accounts of one scope that report in one currency.
