@@ -80,8 +80,13 @@ internal sealed class PipelineFeatureRegistration : IServiceFeatureRegistration
         // DataFreshnessSlaMonitor - monitors data freshness SLA compliance
         services.AddSingleton<DataFreshnessSlaMonitor>(sp =>
         {
+            // The trading calendar keeps the SLA window on the exchange's regular session through
+            // daylight saving, holidays and early closes; a fixed UTC window drifts by an hour
+            // every winter and pages on holidays.
             var monitor = new DataFreshnessSlaMonitor(
-                sp.GetService<SlaConfig>(), sp.GetService<TimeProvider>());
+                sp.GetService<SlaConfig>(),
+                sp.GetService<TimeProvider>(),
+                sp.GetService<Meridian.Contracts.Services.IOperationalTradingCalendar>() ?? new Meridian.Platform.Scheduling.TradingCalendar());
             // Configuration is not evidence of an active feed. In desktop mode the UI
             // and collector have separate containers; only a monitor observing ingress
             // or subscription attempts may publish into the process-wide SLA gauges.

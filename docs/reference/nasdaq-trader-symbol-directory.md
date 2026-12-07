@@ -93,9 +93,18 @@ Tiingo's convention. Parse that form only with an explicit `NasdaqIntegrated` co
 | `mdc_reference_import_rows_total{source="nasdaq-trader",outcome}` | Rows imported, skipped (already mastered) or failed. |
 | `mdc_reference_import_last_success_timestamp_seconds{source="nasdaq-trader"}` | Unix time of the last run with no failed rows. Alert on its age. |
 
+## Freshness for illiquid listings
+
+Set `LiquidityProfile` on a preferred's `SymbolConfig` (usually `Low` or `Minimal`). The
+subscription orchestrator passes it to `DataFreshnessSlaMonitor`, which then allows that
+profile's quiet period (600 s for `Low`, 3,600 s for `Minimal`) before reporting the symbol stale,
+and only during the exchange's regular session. See [data uniformity](data-uniformity.md).
+
 ## Not covered
 
 - Quotes and trades for preferred shares need an equity feed (SIP, direct feed or vendor).
 - FINRA TRACE reports fixed income. It covers only TRACE-eligible hybrids, such as some trust
   preferreds and $1,000-par preferreds, not typical $25-par listed preferred stock. Meridian has
   no TRACE integration.
+- Unchanged-quote suppression with a heartbeat, a once-per-episode stale-quote event, and a
+  persisted `SpreadBps` on BBO quotes are not implemented. Every quote is still stored.
