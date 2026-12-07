@@ -451,12 +451,13 @@ public sealed class BacktestEngine(
             symbols.TryAdd(symbol, rank);
         }
 
+        var allowedSources = NormalizeBarSources(request.BarSources);
         var streams = new List<IAsyncEnumerable<MarketEvent>>();
         foreach (var (sourceRoot, symbols) in sourceSymbols)
         {
             // JsonlReplayer filters selected symbols before sorting and uses the same ranks as the
             // outer merge. Shared roots are therefore captured once, rather than once per symbol.
-            var source = FilterBySymbolsAndDate(sourceFactory(sourceRoot, symbols, ct), symbols, request.From, request.To, ct);
+            var source = FilterBySymbolsAndDate(sourceFactory(sourceRoot, symbols, ct), symbols, request.From, request.To, allowedSources, ct);
             if (inputEvidence is not null)
                 source = inputEvidence.VerifyAsync(source, ct);
             if (request.CorporateActionMode == BacktestCorporateActionMode.Legacy && request.AdjustForCorporateActions && corporateActionAdjustment != null)
@@ -801,17 +802,35 @@ public sealed class BacktestEngine(
         IReadOnlyDictionary<string, int> symbols,
         DateOnly from,
         DateOnly to,
+        IReadOnlySet<string>? allowedSources,
         [EnumeratorCancellation] CancellationToken ct = default)
     {
         await foreach (var evt in source.WithCancellation(ct))
         {
             if (!symbols.ContainsKey(evt.EffectiveSymbol))
                 continue;
+            if (allowedSources is not null && !allowedSources.Contains(BacktestInputEvidence.SourceLabel(evt.Source)))
+                continue;
             var date = DateOnly.FromDateTime(evt.Timestamp.UtcDateTime);
             if (date < from || date > to)
                 continue;
             yield return evt;
         }
+    }
+
+    /// <summary>
+    /// The request's source restriction in the form events are labelled with, or null when the
+    /// request has none. A restriction that names nothing is refused: it would replay no events
+    /// and read as an instrument with no history.
+    /// </summary>
+    internal static IReadOnlySet<string>? NormalizeBarSources(IReadOnlyList<string>? sources)
+    {
+        if (sources is null)
+            return null;
+        var set = sources.Select(BacktestInputEvidence.SourceLabel).ToHashSet(StringComparer.Ordinal);
+        if (set.Count == 0 || sources.Any(string.IsNullOrWhiteSpace))
+            throw new InvalidOperationException("A bar-source restriction must name at least one source, and no name may be blank.");
+        return set;
     }
 
     private static void UpdateLastPrice(SimulatedPortfolio portfolio, MarketEvent evt)

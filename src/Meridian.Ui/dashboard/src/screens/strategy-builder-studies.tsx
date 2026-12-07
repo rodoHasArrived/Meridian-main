@@ -1,6 +1,6 @@
 // Research studies for the definition in the editor: a parameter sweep, a walk-forward study, a
-// cost sensitivity ladder, a split of the result by period and a combination with saved
-// definitions. Each reruns the research backtest with the settings entered above; nothing here
+// cost sensitivity ladder, a comparison of data sources, a split of the result by period and a
+// combination with saved definitions. Each reruns the research backtest with the settings entered above; nothing here
 // records a run.
 import { useId, useState } from "react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -10,6 +10,7 @@ import { TabPanel, Tabs } from "@/components/ui/tabs";
 import type { StrategyBuilderObjective } from "@/types";
 import { RESEARCH_STUDIES_NOTICE } from "@/screens/strategy-builder-screen.copy";
 import { CombinationStudy, PeriodStudy } from "@/screens/strategy-builder-portfolio-studies";
+import { SourceComparisonStudy } from "@/screens/strategy-builder-source-study";
 import { LabeledInput, RequestError, StudyForm, StudyRunRow } from "@/screens/strategy-builder-study-form";
 import type { StrategyBuilderStudiesState, StudyKind } from "@/screens/strategy-builder-studies.state";
 import { CostSensitivityResults, SweepResults, WalkForwardResults } from "@/screens/strategy-builder-study-results";
@@ -30,6 +31,7 @@ const TABS: Array<{ id: StudyKind; label: string }> = [
   { id: "sweep", label: "Parameter sweep" },
   { id: "walkForward", label: "Walk-forward" },
   { id: "costSensitivity", label: "Cost sensitivity" },
+  { id: "providerSensitivity", label: "Data sources" },
   { id: "periods", label: "By period" },
   { id: "combination", label: "Combine" }
 ];
@@ -217,6 +219,7 @@ export function StrategyBuilderStudiesPanel({ studies, onApplyParameters }: {
           <TabPanel>{active === "sweep" ? <SweepStudy studies={studies} onApplyParameters={onApplyParameters} /> : null}</TabPanel>
           <TabPanel>{active === "walkForward" ? <WalkForwardStudy studies={studies} /> : null}</TabPanel>
           <TabPanel>{active === "costSensitivity" ? <CostSensitivityStudy studies={studies} /> : null}</TabPanel>
+          <TabPanel>{active === "providerSensitivity" ? <SourceComparisonStudy studies={studies} /> : null}</TabPanel>
           <TabPanel>{active === "periods" ? <PeriodStudy studies={studies} /> : null}</TabPanel>
           <TabPanel>{active === "combination" ? <CombinationStudy studies={studies} /> : null}</TabPanel>
         </Tabs>

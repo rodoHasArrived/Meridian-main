@@ -70,6 +70,14 @@ public static partial class ExecutionEndpoints
                 scope: WorkflowScope(context), from: from, to: to).ConfigureAwait(false);
             return Results.Json(summary, ExecutionWorkflowJsonContext.Default.JournalSummary);
         }).RequirePermission(UserPermission.ViewTrades);
+        group.MapGet("/execution-quality", async (Guid accountId, DateTimeOffset? from, DateTimeOffset? to, HttpContext context) =>
+        {
+            if (await AuthorizeWorkflowRead(accountId, context, jsonOptions).ConfigureAwait(false) is { } failure)
+                return failure;
+            var quality = await context.RequestServices.GetRequiredService<ExecutionJournal>().ExecutionQualityAsync(accountId, context.RequestAborted,
+                scope: WorkflowScope(context), from: from, to: to).ConfigureAwait(false);
+            return Results.Json(quality, ExecutionWorkflowJsonContext.Default.JournalExecutionQuality);
+        }).RequirePermission(UserPermission.ViewTrades);
 
         app.MapGet("/api/execution/notifications", async (Guid accountId, HttpContext context) =>
         {

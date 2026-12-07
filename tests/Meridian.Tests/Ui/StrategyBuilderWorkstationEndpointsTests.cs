@@ -717,10 +717,44 @@ public sealed class StrategyBuilderWorkstationEndpointsTests : IDisposable
         cost.Warnings.Should().Contain(findings).And.Contain(warning => warning.Contains("as it stood when the study started"));
     }
 
+    [Fact]
+    public async Task ProviderSensitivity_RunsEachStoredSourceAndRefusesWhatItCannotCompare()
+    {
+        // The fixture's bars were all imported from one source, so there is one run and no pair.
+        var backtest = await PairRequestAsync();
+        await using var app = await CreateAppAsync(UserPermission.ManageStrategies);
+        var client = app.GetTestClient();
+        var single = await RunAsync(client, backtest);
+        var stored = single.DataSources!.Select(row => row.Source).Distinct().Should().ContainSingle().Subject;
+
+        var response = await client.PostAsJsonAsync($"{Base}/provider-sensitivity", new StrategyBuilderProviderSensitivityRequest(backtest), Json);
+        var result = (await response.Content.ReadFromJsonAsync<StrategyBuilderProviderSensitivityResponse>(Json))!;
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        result.AsStored.Should().Be(single.Summary);
+        var run = result.Runs.Should().ContainSingle().Subject;
+        run.Should().BeEquivalentTo(new { Source = stored, Status = StrategyBuilderProviderRunStatus.Ran });
+        run.Summary.Should().Be(single.Summary, "restricting to the only stored source reads the same bars");
+        result.Comparisons.Should().BeEmpty();
+        result.Warnings.Should().Contain(warning => warning.Contains("nothing to compare"));
+
+        var unknown = await client.PostAsJsonAsync(
+            $"{Base}/provider-sensitivity", new StrategyBuilderProviderSensitivityRequest(backtest, Sources: ["not-a-stored-source"]), Json);
+        unknown.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var refused = (await unknown.Content.ReadFromJsonAsync<StrategyBuilderProviderSensitivityResponse>(Json))!;
+        refused.Runs.Should().BeNull();
+        refused.Error.Should().Contain("NOT-A-STORED-SOURCE").And.Contain(stored);
+
+        var restricted = await client.PostAsJsonAsync($"{Base}/run-backtest", backtest with { BarSources = ["not-a-stored-source"] }, Json);
+        restricted.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await restricted.Content.ReadFromJsonAsync<StrategyBuilderBacktestResponse>(Json))!.Error.Should().Contain("not substituted");
+    }
+
     [Theory]
     [InlineData("sweep")]
     [InlineData("walk-forward")]
     [InlineData("cost-sensitivity")]
+    [InlineData("provider-sensitivity")]
     [InlineData("periods")]
     [InlineData("combination")]
     public async Task Studies_NeedPermissionToRunBacktests(string study)

@@ -34,7 +34,9 @@ vi.mock("@/lib/api/execution-workflows.api", async () => {
     previewExecutionOrder: vi.fn().mockImplementation(async () => ({ fingerprint: "test", canSubmit: true, requiresApproval: false,
       evaluatedAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 30_000).toISOString(), checks: [] })),
     getJournal: vi.fn().mockResolvedValue([]),
-    getJournalSummary: vi.fn().mockResolvedValue({ orders: 0, fills: 0, coverage: "incomplete", method: "FIFO operational attribution" })
+    getJournalSummary: vi.fn().mockResolvedValue({ orders: 0, fills: 0, coverage: "incomplete", method: "FIFO operational attribution" }),
+    getJournalExecutionQuality: vi.fn().mockResolvedValue({ orders: [], byStrategy: [], bySymbol: [], method: "Dispatch quote",
+      total: { key: null, filledOrders: 0, measuredOrders: 0, referenceValue: 0 } })
   };
 });
 

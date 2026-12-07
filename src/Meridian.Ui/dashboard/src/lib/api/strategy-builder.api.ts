@@ -20,6 +20,8 @@ import type {
   StrategyBuilderPairStatisticsResponse,
   StrategyBuilderPeriodRequest,
   StrategyBuilderPeriodResponse,
+  StrategyBuilderProviderSensitivityRequest,
+  StrategyBuilderProviderSensitivityResponse,
   StrategyBuilderRecordEvidenceRequest,
   StrategyBuilderResearchFile,
   StrategyBuilderSaveRequest,
@@ -53,6 +55,7 @@ import {
   strategyBuilderThesisEndpoint
 } from "@/lib/workstation-endpoints.strategy-builder";
 import { deleteJson, getJson, postJson, putJson, type ApiRequestOptions } from "@/lib/api/http-client";
+import { UI_API_ROUTES } from "@/lib/ui-api-routes.generated";
 
 export function getStrategyBuilderCatalog(options: ApiRequestOptions = {}) {
   return getJson<StrategyBuilderCatalog>(STRATEGY_BUILDER_API_ENDPOINTS.catalog, options);
@@ -121,6 +124,14 @@ export function runStrategyBuilderWalkForward(
   options: ApiRequestOptions = {}
 ): Promise<StrategyBuilderWalkForwardResponse> {
   return postRun<StrategyBuilderWalkForwardResponse>(STRATEGY_BUILDER_API_ENDPOINTS.walkForward, request, options);
+}
+
+/** Reruns the backtest on each stored source's bars alone and compares the runs. */
+export function runStrategyBuilderProviderSensitivity(
+  request: StrategyBuilderProviderSensitivityRequest,
+  options: ApiRequestOptions = {}
+): Promise<StrategyBuilderProviderSensitivityResponse> {
+  return postRun<StrategyBuilderProviderSensitivityResponse>(UI_API_ROUTES.WorkstationStrategyBuilderProviderSensitivity, request, options);
 }
 
 export function runStrategyBuilderCostSensitivity(

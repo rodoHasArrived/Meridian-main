@@ -45,7 +45,7 @@ These are inspection scenarios. Existing tests identified above establish where 
 | Scenario | Financial expectation, authoritative evidence and correction |
 |---|---|
 | One thesis, two parameter variants | Compare separate run IDs and artifacts, retain both results. An operator must still establish a common economic question and test period. |
-| Two providers disagree | Compare source-mix hashes and inspect component data. Treat divergence as source sensitivity until a controlled replay isolates the change. |
+| Two providers disagree | Compare source-mix hashes and inspect component data. Treat divergence as source sensitivity until a controlled replay isolates the change. For a Strategy Builder definition the data-sources study is that replay: one run per stored source on its bars alone, with the disputed closes and the trades only one source made. Registered strategies and retained runs have no equivalent yet. |
 | Aggregate return unavailable on one side | Suppress the delta, retain observed values including genuine zero, allow correction by selecting a measured run. The diff service owns presentation arithmetic. |
 | Net profit changes when fees change | Inspect execution realism and commission assumptions. Compare net returns only under explicit currency and period assumptions. |
 | Best in-sample parameter collapses out of sample | Inspect WalkForwardService evidence and promotion gate. Retain failure and revisit the experiment before seeking qualification. |
@@ -78,6 +78,7 @@ Each row proposes the smallest useful deliverable and a falsifiable review condi
 | M order recovery | Operator drills from a run to an unresolved partial fill | Brokerage reconciliation | Show scope, confirmed quantity, unknown remainder and recovery action | Medium / medium |
 | N/V exception handling | Operator sees unavailable evidence as an investigation item | Existing run review packet | An empty upstream observation cannot produce a healthy finding | Low / low |
 | O financial attribution | Accountant inspects run attribution and coverage per journal | Review packet, posting store | Disclose unmatched postings and remaining residual | High / medium |
+| D/M execution quality | Trader reads each order's fills against its dispatch quote, by strategy | Execution journal, Trading | Implemented: `GET /api/execution/journal/execution-quality`. Unmeasured orders stay out of totals with a stated reason | Low / low |
 | P behavior comparison | Analyst compares observed fee burden to research assumptions | Scoped fills, cost assumptions | Reject incompatible currency, period and instrument units | Medium / medium |
 | Q deterioration | Reviewer opens periodic review after persistent deviation | Retained run metrics | Minimum sample and data-coverage criteria visible, no automatic risk changes | Medium / medium |
 | R intervention | Operator previews outstanding orders before pausing | Lifecycle manager and OMS | Pause leaves existing order obligations explicit | Medium / low |

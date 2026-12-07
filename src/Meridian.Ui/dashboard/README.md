@@ -3794,6 +3794,11 @@ edits a strategy definition as data and is a sibling of the Strategy Designer. I
   `securityMasterAvailable` are response-only and never part of a request. `useStoredDividends`
   ("Use imported dividend histories", on by default) is always sent, with the single backtest and
   with every study.
+- **Data sources study.** `strategy-builder-source-study.tsx` adds a "Data sources" tab to the
+  studies (`/provider-sensitivity`): the backtest rerun on each stored source's bars alone, a row
+  per source, and for each pair of sources the disputed closes and the trades only one run made.
+  The headline states the worst disagreement found; one stored source reads "Nothing to compare",
+  never as agreement.
 - **Studies.** `strategy-builder-studies.tsx` adds a parameter sweep (`/sweep`), a walk-forward
   study (`/walk-forward`) and a cost sensitivity ladder (`/cost-sensitivity`). Each posts the same
   backtest request the single run would send, so the window, cash, costs and cash events are
