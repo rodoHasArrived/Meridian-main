@@ -35,29 +35,3 @@ public sealed class SecurityMasterDatabaseFactAttribute : FactAttribute
         }
     }
 }
-
-file static class DockerAvailability
-{
-    public static bool IsDockerAvailable()
-    {
-        try
-        {
-            if (OperatingSystem.IsWindows())
-            {
-                using var pipe = new System.IO.Pipes.NamedPipeClientStream(
-                    ".",
-                    "docker_engine",
-                    System.IO.Pipes.PipeDirection.InOut,
-                    System.IO.Pipes.PipeOptions.Asynchronous);
-                pipe.Connect(250);
-                return pipe.IsConnected;
-            }
-
-            return File.Exists("/var/run/docker.sock");
-        }
-        catch
-        {
-            return false;
-        }
-    }
-}

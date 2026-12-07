@@ -1,10 +1,12 @@
 using System.Globalization;
+using Meridian.Core.Exceptions;
 using Meridian.Contracts.Domain.Models;
 using Meridian.Domain.Models;
 using Meridian.Infrastructure.Adapters.Core;
 using Meridian.Infrastructure.Contracts;
 using Meridian.Infrastructure.DataSources;
 using Meridian.Infrastructure.Http;
+using Meridian.Infrastructure.Resilience;
 using Meridian.Infrastructure.Utilities;
 using Serilog;
 
@@ -69,55 +71,76 @@ public sealed class StooqHistoricalDataProvider : BaseHistoricalDataProvider
 
         Log.Information("Requesting Stooq history for {Symbol} ({Url})", symbol, url);
         var csv = await ExecuteGetAndReadAsync(url, symbol, "daily bars", ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
         if (csv is null)
             return Array.Empty<HistoricalBar>();
-        var bars = ParseCsvResponse(csv, symbol, from, to);
+        var bars = ParseCsvResponse(csv, symbol, from, to, ct);
+        ct.ThrowIfCancellationRequested();
 
         Log.Information("Fetched {Count} bars for {Symbol} from Stooq", bars.Count, symbol);
         return bars.OrderBy(b => b.SessionDate).ToArray();
     }
 
-    private List<HistoricalBar> ParseCsvResponse(string csv, string symbol, DateOnly? from, DateOnly? to)
+    protected override Task<HttpHandleResult> HandleHttpResponseAsync(
+        HttpResponseMessage response, string symbol, string dataType, CancellationToken ct)
     {
-        var bars = new List<HistoricalBar>();
+        if (CorporateActionFetchResult.IsPartialResponse(response))
+            throw InvalidCsv(symbol, "incomplete HTTP response");
+        return base.HandleHttpResponseAsync(response, symbol, dataType, ct);
+    }
+
+    private List<HistoricalBar> ParseCsvResponse(
+        string csv, string symbol, DateOnly? from, DateOnly? to, CancellationToken ct)
+    {
+        // Stooq explicitly uses N/D (and sometimes "No data") for absent history.
+        // Every other non-CSV payload is unverified, not a successful empty dataset.
+        var responseText = csv.Trim();
+        if (string.Equals(responseText, "N/D", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(responseText, "No data", StringComparison.OrdinalIgnoreCase))
+            return [];
+
         using var reader = new StringReader(csv);
+        var header = reader.ReadLine()?.TrimStart('\uFEFF');
+        string[] expectedColumns = ["Date", "Open", "High", "Low", "Close", "Volume"];
+        if (header is null || !header.Split(',', StringSplitOptions.TrimEntries)
+                .SequenceEqual(expectedColumns, StringComparer.OrdinalIgnoreCase))
+            throw InvalidCsv(symbol, "invalid CSV header");
 
-        // Skip header row
-        reader.ReadLine();
-
+        var bars = new List<HistoricalBar>();
+        var sessions = new HashSet<DateOnly>();
         string? line;
         while ((line = reader.ReadLine()) is not null)
         {
+            ct.ThrowIfCancellationRequested();
             if (string.IsNullOrWhiteSpace(line))
                 continue;
 
             var parts = line.Split(',', StringSplitOptions.TrimEntries);
-            if (parts.Length < 6)
-                continue;
-
+            if (parts.Length != expectedColumns.Length)
+                throw InvalidCsv(symbol, "invalid CSV column count");
             if (!ProviderDateParsing.TryParseProviderDate(parts[0], out var date))
-                continue;
+                throw InvalidCsv(symbol, "invalid session date");
 
-            // Apply date filter
+            // Stooq can return a wider history than requested. Unrequested records
+            // cannot affect the completeness of the requested observation window.
             if (from is not null && date < from.Value)
                 continue;
             if (to is not null && date > to.Value)
                 continue;
 
-            if (!decimal.TryParse(parts[1], NumberStyles.Any, CultureInfo.InvariantCulture, out var open))
-                continue;
-            if (!decimal.TryParse(parts[2], NumberStyles.Any, CultureInfo.InvariantCulture, out var high))
-                continue;
-            if (!decimal.TryParse(parts[3], NumberStyles.Any, CultureInfo.InvariantCulture, out var low))
-                continue;
-            if (!decimal.TryParse(parts[4], NumberStyles.Any, CultureInfo.InvariantCulture, out var close))
-                continue;
-            if (!long.TryParse(parts[5], NumberStyles.Any, CultureInfo.InvariantCulture, out var volume))
-                continue;
+            if (!sessions.Add(date))
+                throw InvalidCsv(symbol, "duplicate session date");
+            if (!decimal.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out var open)
+                || !decimal.TryParse(parts[2], NumberStyles.Float, CultureInfo.InvariantCulture, out var high)
+                || !decimal.TryParse(parts[3], NumberStyles.Float, CultureInfo.InvariantCulture, out var low)
+                || !decimal.TryParse(parts[4], NumberStyles.Float, CultureInfo.InvariantCulture, out var close)
+                || !long.TryParse(parts[5], NumberStyles.Integer, CultureInfo.InvariantCulture, out var volume)
+                || volume < 0)
+                throw InvalidCsv(symbol, "invalid OHLCV value");
 
-            // Validate OHLC
-            if (!IsValidOhlc(open, high, low, close))
-                continue;
+            if (!IsValidOhlc(open, high, low, close)
+                || low > high || open < low || open > high || close < low || close > high)
+                throw InvalidCsv(symbol, "inconsistent OHLC prices");
 
             bars.Add(new HistoricalBar(
                 Symbol: symbol.ToUpperInvariant(),
@@ -135,4 +158,8 @@ public sealed class StooqHistoricalDataProvider : BaseHistoricalDataProvider
 
         return bars;
     }
+
+    private DataProviderException InvalidCsv(string symbol, string reason)
+        => new($"Stooq historical response rejected: {reason}.", provider: Name, symbol: symbol);
+
 }
