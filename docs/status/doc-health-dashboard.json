@@ -5,7 +5,7 @@
   "stale_count": 0,
   "todo_count": 298,
   "health_score": 82,
-  "signal_digest": "sha256:23a6525fe5945cfdea5f0645bf408c9c30d84c29b69001abd2df5847c724fc5b",
+  "signal_digest": "sha256:b0dcde75a725f16fa314a36c55fea8a33804ac520cc902b24807cd38a331beb3",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -2944,13 +2944,6 @@
       "stale": false
     },
     {
-      "path": "docs/engineering/repository-quality-review-2026-12-07.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
       "path": "docs/engineering/security-master-adding-an-asset-class.md",
       "has_heading": true,
       "todo_count": 0,
@@ -3897,6 +3890,13 @@
     },
     {
       "path": "docs/product/plans/financial-connectivity-review-2026-12-06.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/product/plans/financial-connectivity-review-2026-12-07.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",

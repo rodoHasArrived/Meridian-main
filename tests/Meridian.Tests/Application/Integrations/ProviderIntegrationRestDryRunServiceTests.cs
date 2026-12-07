@@ -557,6 +557,164 @@ public sealed class ProviderIntegrationRestDryRunServiceTests : IDisposable
         (await store.ListQuarantinedRecordsAsync("sync-run-rest-1")).Should().BeEmpty();
     }
 
+    // A source that pages by page number, offset or next-URL would be read to its first page only.
+    // The run is refused before anything is claimed, sent or retained, so a partial population can
+    // never be staged as the whole.
+    [Theory]
+    [InlineData(ProviderIntegrationPaginationTypeDto.PageNumber, "PageNumber pagination")]
+    [InlineData(ProviderIntegrationPaginationTypeDto.Offset, "Offset pagination")]
+    [InlineData(ProviderIntegrationPaginationTypeDto.NextUrl, "NextUrl pagination")]
+    public async Task RunRestDryRunAsync_PaginationTheRunDoesNotFollow_IsRefusedBeforeAnyRequestOrEvidence(
+        ProviderIntegrationPaginationTypeDto type, string expected)
+    {
+        var store = new FileProviderIntegrationManifestStore(testRoot);
+        var manifest = WithPositionsPagination(new EndpointPaginationDto(type, null, null, "$.next", 100));
+        var connection = CreateConnection(manifest);
+        await store.SaveManifestAsync(manifest);
+        await store.SaveConnectionAsync(connection);
+        var transport = new RecordingTransport(new ProviderIntegrationHttpResponse(
+            200, new Dictionary<string, string>(), SinglePositionPage));
+        var service = new ProviderIntegrationRestDryRunService(store, transport);
+
+        var act = () => service.RunRestDryRunAsync(CreateRequest(manifest, connection));
+
+        (await act.Should().ThrowAsync<InvalidOperationException>())
+            .Which.Message.Should().Contain(expected).And.Contain("'positions'");
+        transport.Requests.Should().BeEmpty();
+        (await store.GetSyncRunAsync("sync-run-rest-1")).Should().BeNull();
+        (await store.ListStagingRecordsAsync("sync-run-rest-1")).Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(null, "cursor", "without a cursor path")]
+    [InlineData("  ", "cursor", "without a cursor path")]
+    [InlineData("$.nextCursor", null, "without a cursor parameter")]
+    public async Task RunRestDryRunAsync_CursorPaginationMissingItsPathOrParameter_IsRefused(
+        string? cursorPath, string? cursorParam, string expected)
+    {
+        var store = new FileProviderIntegrationManifestStore(testRoot);
+        var manifest = WithPositionsPagination(new EndpointPaginationDto(
+            ProviderIntegrationPaginationTypeDto.Cursor, cursorPath, cursorParam, null, 500));
+        var connection = CreateConnection(manifest);
+        await store.SaveManifestAsync(manifest);
+        await store.SaveConnectionAsync(connection);
+        var transport = new RecordingTransport(new ProviderIntegrationHttpResponse(
+            200, new Dictionary<string, string>(), SinglePositionPage));
+        var service = new ProviderIntegrationRestDryRunService(store, transport);
+
+        var act = () => service.RunRestDryRunAsync(CreateRequest(manifest, connection));
+
+        (await act.Should().ThrowAsync<InvalidOperationException>()).Which.Message.Should().Contain(expected);
+        transport.Requests.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task RunRestDryRunAsync_EndpointWithNoPaginationBlock_IsRefusedBeforeAnyRequest()
+    {
+        var store = new FileProviderIntegrationManifestStore(testRoot);
+        var manifest = WithPositionsPagination(null!);
+        var connection = CreateConnection(manifest);
+        var transport = new RecordingTransport(new ProviderIntegrationHttpResponse(
+            200, new Dictionary<string, string>(), SinglePositionPage));
+        var service = new ProviderIntegrationRestDryRunService(store, transport);
+        await store.SaveConnectionAsync(connection);
+
+        var act = () => service.RunRestDryRunAsync(null, CreateRequest(manifest, connection), manifest);
+
+        (await act.Should().ThrowAsync<InvalidOperationException>()).Which.Message.Should().Contain("no pagination block");
+        transport.Requests.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task RunRestDryRunAsync_EndpointDeclaringNoPagination_FetchesOnePageAndStagesIt()
+    {
+        var store = new FileProviderIntegrationManifestStore(testRoot);
+        var manifest = WithPositionsPagination(new EndpointPaginationDto(
+            ProviderIntegrationPaginationTypeDto.None, null, null, null, null));
+        var connection = CreateConnection(manifest);
+        await store.SaveManifestAsync(manifest);
+        await store.SaveConnectionAsync(connection);
+        var transport = new RecordingTransport(new ProviderIntegrationHttpResponse(
+            200, new Dictionary<string, string>(), SinglePositionPage));
+        var service = new ProviderIntegrationRestDryRunService(store, transport);
+
+        var result = await service.RunRestDryRunAsync(CreateRequest(manifest, connection));
+
+        transport.Requests.Should().ContainSingle();
+        result.RecordsReceived.Should().Be(1);
+        result.RecordsAccepted.Should().Be(1);
+    }
+
+    // Evidence retained before the refusal existed: the same one-page capture is a whole population
+    // under cursor pagination that reported no further page, and is not one under offset pagination,
+    // where the first page says nothing about the rest.
+    [Fact]
+    public async Task HasCompletePageChainAsync_SameCapture_IsCompleteOnlyUnderPaginationTheRunFollows()
+    {
+        var store = new FileProviderIntegrationManifestStore(testRoot);
+        var manifest = new ProviderIntegrationTemplateCatalog().GetManifest("template-custodian-positions-v1")!;
+        var connection = CreateConnection(manifest);
+        await store.SaveManifestAsync(manifest);
+        await store.SaveConnectionAsync(connection);
+        var transport = new RecordingTransport(new ProviderIntegrationHttpResponse(
+            200, new Dictionary<string, string>(), SinglePositionPage));
+        var service = new ProviderIntegrationRestDryRunService(store, transport);
+        var result = await service.RunRestDryRunAsync(CreateRequest(manifest, connection));
+        var run = (await store.GetSyncRunAsync(result.SyncRunId))!;
+        var first = (await store.GetRawPayloadAsync(result.SyncRunId, result.RawPayloadId))!;
+        var staged = (await store.ListStagingRecordsAsync(result.SyncRunId)).Select(record => (string?)record.RawPayloadId).ToArray();
+        staged.Should().ContainSingle();
+        var offsetManifest = WithPositionsPagination(new EndpointPaginationDto(
+            ProviderIntegrationPaginationTypeDto.Offset, null, null, null, 1));
+
+        var underCursor = await ProviderIntegrationRunCompleteness.HasCompletePageChainAsync(
+            store, run, manifest, first, staged, CancellationToken.None);
+        var underOffset = await ProviderIntegrationRunCompleteness.HasCompletePageChainAsync(
+            store, run, offsetManifest, first, staged, CancellationToken.None);
+
+        // A cursor path alone is enough to read "no further page" from the retained response.
+        var cursorWithoutParameter = WithPositionsPagination(new EndpointPaginationDto(
+            ProviderIntegrationPaginationTypeDto.Cursor, "$.nextCursor", null, null, 500));
+        var underCursorWithoutParameter = await ProviderIntegrationRunCompleteness.HasCompletePageChainAsync(
+            store, run, cursorWithoutParameter, first, staged, CancellationToken.None);
+        var cursorWithoutPath = WithPositionsPagination(new EndpointPaginationDto(
+            ProviderIntegrationPaginationTypeDto.Cursor, null, "cursor", null, 500));
+        var underCursorWithoutPath = await ProviderIntegrationRunCompleteness.HasCompletePageChainAsync(
+            store, run, cursorWithoutPath, first, staged, CancellationToken.None);
+
+        underCursor.Should().BeTrue();
+        underCursorWithoutParameter.Should().BeTrue();
+        underOffset.Should().BeFalse();
+        underCursorWithoutPath.Should().BeFalse();
+    }
+
+    private const string SinglePositionPage =
+        """
+        {
+          "positions": [
+            {
+              "account_id": "A-100",
+              "cusip": "9128285M8",
+              "quantity": "100",
+              "currency": "usd",
+              "as_of_date": "2026-06-16",
+              "position_id": "POS-1"
+            }
+          ]
+        }
+        """;
+
+    private static ProviderIntegrationManifestDto WithPositionsPagination(EndpointPaginationDto pagination)
+    {
+        var manifest = new ProviderIntegrationTemplateCatalog().GetManifest("template-custodian-positions-v1")!;
+        return manifest with
+        {
+            Endpoints = manifest.Endpoints
+                .Select(endpoint => endpoint.EndpointKey == "positions" ? endpoint with { Pagination = pagination } : endpoint)
+                .ToArray()
+        };
+    }
+
     private static ProviderIntegrationRestDryRunRequestDto CreateRequest(
         ProviderIntegrationManifestDto manifest,
         ProviderConnectionDto connection)
