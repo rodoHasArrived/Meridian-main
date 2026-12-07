@@ -980,6 +980,9 @@ public static class UiApiRoutes
     public const string ReconciliationMarginControl = "/api/workstation/reconciliation/margin-control";
     public const string ReconciliationMarginCertifications = "/api/workstation/reconciliation/margin-control/certifications";
     public const string ReconciliationFinancingCosts = "/api/workstation/reconciliation/financing-costs";
+    public const string ReconciliationMarginStressRuns = "/api/workstation/reconciliation/margin-control/stress-runs";
+    public const string ReconciliationMarginStressRunById = "/api/workstation/reconciliation/margin-control/stress-runs/{runId}";
+    public const string ReconciliationMarginStressRunVerify = "/api/workstation/reconciliation/margin-control/stress-runs/{runId}/verify";
     public const string ReconciliationCashTransfers = "/api/workstation/reconciliation/cash-transfers";
     public const string ReconciliationCashTransferCases = "/api/workstation/reconciliation/cash-transfers/cases";
     public const string ReconciliationOpenCases = "/api/workstation/reconciliation/cases";

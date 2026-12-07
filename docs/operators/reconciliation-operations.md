@@ -218,6 +218,56 @@ Expected result: one entry per provider and account the caller's tenant owns, ea
 per reported currency. A date that is not `yyyy-MM-dd`, or a start after the end, returns `400`.
 Evidence imported for a fund account the caller does not own is never returned.
 
+## Stress Margin Accounts Under Hypothetical Scenarios
+
+The Margin Control Center ends with **Stress scenarios (hypothetical)**. It applies price and
+financing shocks to the same latest retained account snapshots the screen shows and reports the
+modeled outcome per account. Every figure is a Meridian model estimate: it is not a balance, not
+a broker requirement and not a liquidation level, and nothing in the panel places orders, moves
+cash or collateral, changes borrowing, posts to the ledger or certifies a snapshot.
+
+1. Define one to eight scenarios: a name, a uniform price change in percent (`-20` is a 20% fall),
+   optional `SYMBOL=change` overrides, an optional long maintenance rate, optional base and
+   stressed annual financing rates, a horizon in days and an Actual/360 or Actual/365 basis.
+2. Choose **Run scenarios**. All scenarios run against one identical set of baselines, so they
+   compare. Tick **Retain this run** to keep the run, its baselines, assumptions, model identity
+   and results.
+3. Read each account row: modeled equity and change, modeled headroom (equity less modeled
+   maintenance), whether it falls below modeled maintenance, extra financing over the horizon, the
+   uniform price move at which modeled headroom reaches zero, and the break-even financing rate.
+   Select an account for position-level effects and warnings.
+4. **Verify** a retained run to recompute it from its own retained baselines with the current
+   model, and to see whether each account's evidence has changed since.
+
+How to read it:
+
+- **Equity starts from the provider's reported equity.** Only revalued positions move it. Cash and
+  the margin loan stay as reported; an asset loss never reduces what is owed.
+- **Coverage.** Options (OCC symbols), positions reported in another currency and positions with
+  no reported market value are listed but not revalued; the account reads **Partial**. A position
+  with no reported value leaves modeled maintenance and headroom unavailable rather than zero.
+- **Maintenance is modeled.** Defaults are Reg T 25% long and 130% short, portfolio margin 12%,
+  cash accounts 0%; a scenario may override the long rate. Provider maintenance stays the
+  authoritative figure above the panel.
+- **The reverse-stress move is exact only within the linear model.** It assumes every revalued
+  position moves by the same percentage and ignores symbol overrides.
+- **Totals stay within one currency.** Accounts reporting in different currencies are never added.
+- **A retained run is never rewritten.** A later run against changed evidence is a new run;
+  verification reports `Reproduced`, `NotReproduced`, `ModelVersionChanged` or
+  `RetainedBaselineAltered`, and each account's evidence as `Unchanged`, `Changed` or
+  `NotAvailable`.
+
+```powershell
+$body = @{ retain = $true; scenarios = @(@{ name = "Equity -20%"; equityPriceChangePercent = -20; horizonDays = 30; dayCountBasis = 360 }) } | ConvertTo-Json -Depth 5
+Invoke-RestMethod "$meridianBaseUrl/api/workstation/reconciliation/margin-control/stress-runs" -Method Post -ContentType "application/json" -Body $body -WebSession $operatorSession
+```
+
+Expected result: one result per scenario and visible account. Invalid assumptions (a fall of 100%
+or more, an unknown day-count basis, duplicate scenario names) return `400`; an account the caller
+cannot see returns `404`. Retained runs are listed at `GET .../stress-runs`, read at
+`GET .../stress-runs/{runId}` and re-verified at `POST .../stress-runs/{runId}/verify`, and a run
+is shown only to callers who may see every account it was built from.
+
 ## Trace Transfers Between A Fund's Own Accounts
 
 The Cash Ladder (`/portfolio/cash-ladder`) ends with **Cash in transit between accounts**. It pairs

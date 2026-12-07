@@ -501,8 +501,17 @@ export const STATEMENT_CONNECTOR_API_ENDPOINTS = {
   fetchScheduleRun: UI_API_ROUTES.ReconciliationStatementFetchScheduleRun,
   marginControl: UI_API_ROUTES.ReconciliationMarginControl,
   marginCertifications: UI_API_ROUTES.ReconciliationMarginCertifications,
-  financingCosts: UI_API_ROUTES.ReconciliationFinancingCosts
+  financingCosts: UI_API_ROUTES.ReconciliationFinancingCosts,
+  marginStressRuns: UI_API_ROUTES.ReconciliationMarginStressRuns
 } as const;
+
+export function marginStressRunEndpoint(runId: string): string {
+  return UI_API_ROUTES.ReconciliationMarginStressRunById.replace("{runId}", encodeURIComponent(runId));
+}
+
+export function marginStressRunVerifyEndpoint(runId: string): string {
+  return UI_API_ROUTES.ReconciliationMarginStressRunVerify.replace("{runId}", encodeURIComponent(runId));
+}
 
 export function financingCostsEndpoint(options: { from?: string; to?: string } = {}): string {
   return `${STATEMENT_CONNECTOR_API_ENDPOINTS.financingCosts}${queryString({ from: options.from, to: options.to })}`;
