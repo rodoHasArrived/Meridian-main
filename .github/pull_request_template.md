@@ -2,7 +2,7 @@
 
 Briefly explain the behavior changed and intended outcome.
 
-- Hand-authored files: __ (split into stacked PRs if > ~40; say which part this is)
+- Hand-authored files: __ (split into stacked PRs if > ~80; say which part this is)
 - Overlaps: none / #NNNN
 
 ## Risk and verification
