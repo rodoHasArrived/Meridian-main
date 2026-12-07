@@ -232,6 +232,45 @@
                             </Grid>
                         </TabItem>
 
+                        <TabItem Header="Obligations"
+                                 AutomationProperties.AutomationId="DirectLendingObligationsTab">
+                            <Grid Margin="0,12,0,0">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="*" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+
+                                <StackPanel Grid.Row="0" Margin="0,0,0,12">
+                                    <TextBlock Text="Due Obligations"
+                                               Style="{StaticResource CardHeaderStyle}"
+                                               Margin="0,0,0,4" />
+                                    <TextBlock Text="Projected obligations for the selected loan beside the retained receipts that cover them. Read-only: nothing is projected, reconciled or posted here."
+                                               Style="{StaticResource CardDescriptionStyle}"
+                                               TextWrapping="Wrap" />
+                                    <TextBlock Text="{Binding ObligationsStatusText}"
+                                               Margin="0,8,0,0"
+                                               TextWrapping="Wrap"
+                                               AutomationProperties.AutomationId="DirectLendingObligationsStatus"
+                                               AutomationProperties.LiveSetting="Polite" />
+                                </StackPanel>
+
+                                <workstation:DenseDataGridControl Grid.Row="1"
+                                                                  Table="{Binding ObligationsTable}"
+                                                                  Height="280"
+                                                                  GridAutomationId="DirectLendingObligationsGrid"
+                                                                  EmptyAutomationId="DirectLendingObligationsEmptyState"
+                                                                  AutomationProperties.Name="Direct lending due obligations table" />
+
+                                <TextBlock Grid.Row="2"
+                                           Margin="0,8,0,0"
+                                           Text="{Binding ObligationsDetailText}"
+                                           Style="{StaticResource CardDescriptionStyle}"
+                                           TextWrapping="Wrap"
+                                           AutomationProperties.AutomationId="DirectLendingObligationsDetail" />
+                            </Grid>
+                        </TabItem>
+
                         <TabItem Header="Cash"
                                  AutomationProperties.AutomationId="DirectLendingCashTab">
                             <Grid Margin="0,12,0,0">

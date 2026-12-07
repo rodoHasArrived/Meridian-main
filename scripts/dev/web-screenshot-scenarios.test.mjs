@@ -301,7 +301,7 @@ test("exact report review readiness targets the selected accessible tab and its 
   assert.ok(capture.waitForSelectors.includes('[role="tabpanel"][id$="-panel-changes"]:not([hidden])'));
   assert.ok(!capture.waitForSelectors.includes("#tab-panel-changes:not([hidden])"));
   assert.ok(capture.requiredApiRoutes.includes("/api/fund-structure/reporting/runs/report-run-investor-202605/review"));
-  assert.ok(capture.waitForTexts.includes("Current retained version 6"));
+  assert.ok(capture.waitForTexts.includes("Reviewed run version 6"));
   const detail = routeConfig.captures.find((item) => item.id === "W04I2");
   assert.ok(detail.requiredApiRoutes.includes("/api/fund-structure/reporting/runs/report-run-investor-202605/review"));
   assert.ok(detail.waitForTexts.includes("Materiality not assessed"));

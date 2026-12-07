@@ -412,6 +412,45 @@ public class PortableDataPackagerTests : TempDirectoryTestBase
     }
 
     [Fact]
+    public async Task ImportPackageAsync_WithADeclaredFileMissing_RefusesTheIncompletePackage()
+    {
+        // data-pipeline-013: a package truncated after creation used to import what was left and
+        // report success.
+        await CreateTestJsonlFileAsync("AAPL/Trade/2026-01-03.jsonl", new[]
+        {
+            new { Timestamp = "2026-01-03T10:00:00Z", Symbol = "AAPL", Price = 185.50m, Size = 100 }
+        });
+        await CreateTestJsonlFileAsync("MSFT/Trade/2026-01-03.jsonl", new[]
+        {
+            new { Timestamp = "2026-01-03T10:00:00Z", Symbol = "MSFT", Price = 410.25m, Size = 50 }
+        });
+        var createResult = await _packager.CreatePackageAsync(new PackageOptions
+        {
+            Name = "truncated-import",
+            OutputDirectory = TestOutputDir,
+            VerifyChecksums = true
+        });
+        createResult.Success.Should().BeTrue();
+
+        string removed;
+        using (var archive = System.IO.Compression.ZipFile.Open(createResult.PackagePath!, System.IO.Compression.ZipArchiveMode.Update))
+        {
+            var entry = archive.Entries.First(e => e.FullName.EndsWith(".jsonl", StringComparison.OrdinalIgnoreCase));
+            removed = entry.FullName;
+            entry.Delete();
+        }
+
+        var extractDir = Path.Combine(TestOutputDir, "extract-truncated");
+        var result = await _packager.ImportPackageAsync(createResult.PackagePath!, extractDir, validateChecksums: true);
+
+        result.Success.Should().BeFalse();
+        result.Error.Should().Contain("incomplete");
+        result.ValidationErrors.Should().ContainSingle(error => error.ErrorType == "MissingFile" && error.FilePath == removed);
+        (Directory.Exists(extractDir) ? Directory.GetFiles(extractDir, "*", SearchOption.AllDirectories) : [])
+            .Should().BeEmpty("an incomplete package must not partially import");
+    }
+
+    [Fact]
     public async Task ImportPackageAsync_WithPathTraversalEntry_ShouldRejectPackage()
     {
         var packagePath = Path.Combine(TestOutputDir, "path-traversal.zip");

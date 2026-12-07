@@ -1,6 +1,6 @@
 // Statement connector library endpoints. Re-exported through @/lib/api.
-import type { FinancingCostCenter, ReconciliationBreakQueueAuditEvent, MarginControlCenter, MarginCertificationRequest, MarginCertificationResult, ReconciliationBreakQueueItem, ReconciliationBulkCaseworkRequest, ReconciliationBulkCaseworkResult, ReconciliationCalibrationSummary, StatementConnectorDescriptor, StatementFetchPreviewRequest, StatementFetchSchedule, StatementFetchScheduleUpsertRequest, StatementImportCommitResult, StatementImportPreview, StatementImportPreviewRequest, StatementImportSourceKind, StatementImportRowDisposition, StatementMappingProfile, ReconciliationCaseworkCommand, ReconciliationCaseworkOperationResult, ResolveReconciliationBreakRequest, ReviewReconciliationBreakRequest } from "@/types";
-import { RECONCILIATION_API_ENDPOINTS, reconciliationBreakAssignEndpoint, reconciliationBreakAuditEndpoint, reconciliationBreakBulkDryRunEndpoint, reconciliationBreakBulkExecuteEndpoint, reconciliationBreakBulkResultEndpoint, reconciliationBreakBulkStatusEndpoint, reconciliationBreakCommentEndpoint, reconciliationBreakCommentsEndpoint, reconciliationBreakEndpoint, reconciliationBreakQueueEndpoint, reconciliationBreakReopenEndpoint, reconciliationBreakResolutionEndpoint, reconciliationBreakResolveEndpoint, reconciliationBreakReviewEndpoint, reconciliationBreakSupersedeEndpoint, reconciliationBreakRootCauseEndpoint, reconciliationBreakSignOffEndpoint, reconciliationBreakTransitionEndpoint, reconciliationBreakWaiveEndpoint, reconciliationStatementFetchScheduleEndpoint, reconciliationStatementFetchScheduleRunEndpoint, reconciliationStatementMappingProfileEndpoint, financingCostsEndpoint, STATEMENT_CONNECTOR_API_ENDPOINTS } from "@/lib/workstation-endpoints";
+import type { FinancingCostCenter, MarginStressRun, MarginStressRunRequest, MarginStressRunSummary, MarginStressRunVerification, ReconciliationBreakQueueAuditEvent, MarginControlCenter, MarginCertificationRequest, MarginCertificationResult, ReconciliationBreakQueueItem, ReconciliationBulkCaseworkRequest, ReconciliationBulkCaseworkResult, ReconciliationCalibrationSummary, StatementConnectorDescriptor, StatementFetchPreviewRequest, StatementFetchSchedule, StatementFetchScheduleUpsertRequest, StatementImportCommitResult, StatementImportPreview, StatementImportPreviewRequest, StatementImportSourceKind, StatementImportRowDisposition, StatementMappingProfile, ReconciliationCaseworkCommand, ReconciliationCaseworkOperationResult, ResolveReconciliationBreakRequest, ReviewReconciliationBreakRequest } from "@/types";
+import { RECONCILIATION_API_ENDPOINTS, reconciliationBreakAssignEndpoint, reconciliationBreakAuditEndpoint, reconciliationBreakBulkDryRunEndpoint, reconciliationBreakBulkExecuteEndpoint, reconciliationBreakBulkResultEndpoint, reconciliationBreakBulkStatusEndpoint, reconciliationBreakCommentEndpoint, reconciliationBreakCommentsEndpoint, reconciliationBreakEndpoint, reconciliationBreakQueueEndpoint, reconciliationBreakReopenEndpoint, reconciliationBreakResolutionEndpoint, reconciliationBreakResolveEndpoint, reconciliationBreakReviewEndpoint, reconciliationBreakSupersedeEndpoint, reconciliationBreakRootCauseEndpoint, reconciliationBreakSignOffEndpoint, reconciliationBreakTransitionEndpoint, reconciliationBreakWaiveEndpoint, reconciliationStatementFetchScheduleEndpoint, reconciliationStatementFetchScheduleRunEndpoint, reconciliationStatementMappingProfileEndpoint, financingCostsEndpoint, marginStressRunEndpoint, marginStressRunVerifyEndpoint, STATEMENT_CONNECTOR_API_ENDPOINTS } from "@/lib/workstation-endpoints";
 import { isApiError } from "@/lib/api-errors";
 import { deleteJson, getJson, postFormData, postJson, putJson, type ApiRequestOptions } from "@/lib/api/http-client";
 
@@ -17,6 +17,23 @@ export function getMarginControlCenter(options: ApiRequestOptions = {}) {
 /** Provider-reported financing charges by account and currency; `from`/`to` are inclusive yyyy-MM-dd dates. */
 export function getFinancingCosts(range: { from?: string; to?: string } = {}, options: ApiRequestOptions = {}) {
   return getJson<FinancingCostCenter>(financingCostsEndpoint(range), options);
+}
+
+/** Evaluates hypothetical scenarios against retained account snapshots; optionally retains the run. */
+export function runMarginStress(request: MarginStressRunRequest, options: ApiRequestOptions = {}) {
+  return postJson<MarginStressRun>(STATEMENT_CONNECTOR_API_ENDPOINTS.marginStressRuns, request, options);
+}
+
+export function listMarginStressRuns(options: ApiRequestOptions = {}) {
+  return getJson<MarginStressRunSummary[]>(STATEMENT_CONNECTOR_API_ENDPOINTS.marginStressRuns, options);
+}
+
+export function getMarginStressRun(runId: string, options: ApiRequestOptions = {}) {
+  return getJson<MarginStressRun>(marginStressRunEndpoint(runId), options);
+}
+
+export function verifyMarginStressRun(runId: string, options: ApiRequestOptions = {}) {
+  return postJson<MarginStressRunVerification>(marginStressRunVerifyEndpoint(runId), {}, options);
 }
 
 export function certifyMarginSnapshot(request: MarginCertificationRequest, options: ApiRequestOptions = {}) {

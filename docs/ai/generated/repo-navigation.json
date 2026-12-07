@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-05T10:59:34Z",
+  "generatedAt": "2026-12-07T09:41:43Z",
   "generatorVersion": "1.2",
   "repositoryRoot": "Meridian-main",
   "subsystems": [
@@ -1140,7 +1140,8 @@
       "projectReferences": [
         "Meridian.Contracts",
         "Meridian.Execution.Sdk",
-        "Meridian.FSharp"
+        "Meridian.FSharp",
+        "Meridian.Storage"
       ],
       "relatedDocs": []
     },
@@ -2180,7 +2181,8 @@
       "projectReferences": [
         "Meridian.Contracts",
         "Meridian.Execution.Sdk",
-        "Meridian.FSharp"
+        "Meridian.FSharp",
+        "Meridian.Storage"
       ]
     },
     {
@@ -4071,6 +4073,11 @@
       "reason": "Meridian.Risk references Meridian.FSharp directly via project reference."
     },
     {
+      "from": "Meridian.Risk",
+      "to": "Meridian.Storage",
+      "reason": "Meridian.Risk references Meridian.Storage directly via project reference."
+    },
+    {
       "from": "Meridian.Storage",
       "to": "Meridian.Contracts",
       "reason": "Meridian.Storage references Meridian.Contracts directly via project reference."
@@ -4418,324 +4425,324 @@
   ],
   "recentChanges": [
     {
-      "path": "src/Meridian.Platform/README.md",
-      "subsystem": "Unmapped",
-      "lastModified": "2026-12-05T10:17:18Z",
-      "lastCommit": "a3ec061582",
-      "lastSummary": "fix(runtime): own projection and monitoring lifetimes",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Platform/Monitoring/BackpressureAlertService.cs",
-      "subsystem": "Unmapped",
-      "lastModified": "2026-12-05T10:17:18Z",
-      "lastCommit": "a3ec061582",
-      "lastSummary": "fix(runtime): own projection and monitoring lifetimes",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Platform/Monitoring/Core/AlertDispatcher.cs",
-      "subsystem": "Unmapped",
-      "lastModified": "2026-12-05T10:17:18Z",
-      "lastCommit": "a3ec061582",
-      "lastSummary": "fix(runtime): own projection and monitoring lifetimes",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Platform/Monitoring/Core/HealthCheckAggregator.cs",
-      "subsystem": "Unmapped",
-      "lastModified": "2026-12-05T10:17:18Z",
-      "lastCommit": "a3ec061582",
-      "lastSummary": "fix(runtime): own projection and monitoring lifetimes",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Ui.Shared/Services/ProviderDataReadModelService.cs",
+      "path": "src/Meridian.Ui/dashboard/package-lock.json",
       "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-05T10:17:18Z",
-      "lastCommit": "a3ec061582",
-      "lastSummary": "fix(runtime): own projection and monitoring lifetimes",
-      "touches": 1
+      "lastModified": "2026-12-07T09:32:21+00:00",
+      "lastCommit": "88387e9e",
+      "lastSummary": "deps(dashboard)(deps): bump lucide-react in /src/Meridian.Ui/dashboard (#3982)",
+      "touches": 4
     },
     {
-      "path": "src/Meridian.Ui.Shared/README.md",
+      "path": "src/Meridian.Ui/dashboard/package.json",
       "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-05T03:25:58-07:00",
-      "lastCommit": "51ad642460",
-      "lastSummary": "Unify retained trading authority and paper execution (#3931)",
-      "touches": 26
+      "lastModified": "2026-12-07T09:32:21+00:00",
+      "lastCommit": "88387e9e",
+      "lastSummary": "deps(dashboard)(deps): bump lucide-react in /src/Meridian.Ui/dashboard (#3982)",
+      "touches": 4
     },
     {
-      "path": "src/Meridian.Execution/README.md",
-      "subsystem": "Execution, Risk, and Strategies",
-      "lastModified": "2026-12-05T03:25:58-07:00",
-      "lastCommit": "51ad642460",
-      "lastSummary": "Unify retained trading authority and paper execution (#3931)",
-      "touches": 11
+      "path": "src/Meridian.Ui/dashboard/src/screens/margin-control-center-screen.stress.tsx",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-07T08:32:05+00:00",
+      "lastCommit": "32c0752c",
+      "lastSummary": "Use the design-system Select for the stress day-count picker",
+      "touches": 3
     },
     {
-      "path": "src/Meridian/UiServer.cs",
-      "subsystem": "Host and Composition",
-      "lastModified": "2026-12-05T03:25:58-07:00",
-      "lastCommit": "51ad642460",
-      "lastSummary": "Unify retained trading authority and paper execution (#3931)",
-      "touches": 11
-    },
-    {
-      "path": "src/Meridian.Backtesting/README.md",
-      "subsystem": "Backtesting and Strategy Analytics",
-      "lastModified": "2026-12-05T03:25:58-07:00",
-      "lastCommit": "51ad642460",
-      "lastSummary": "Unify retained trading authority and paper execution (#3931)",
-      "touches": 10
-    },
-    {
-      "path": "src/Meridian.Strategies/Services/StrategyRunReadService.cs",
-      "subsystem": "Execution, Risk, and Strategies",
-      "lastModified": "2026-12-05T03:25:58-07:00",
-      "lastCommit": "51ad642460",
-      "lastSummary": "Unify retained trading authority and paper execution (#3931)",
+      "path": "src/Meridian.Ui.Shared/Services/MarginControlCenterReadService.cs",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-07T06:35:41+00:00",
+      "lastCommit": "deb43943",
+      "lastSummary": "Margin stress review fixes: unvalued before option, Q x price row fallback, no cross-currency maintenance, invariant warnings, visibility before list cap, stale UI replies dropped",
       "touches": 5
     },
     {
-      "path": "src/Meridian.Execution.Sdk/Models.cs",
+      "path": "src/Meridian.Risk/Scenarios/LinearAccountStressModel.cs",
       "subsystem": "Execution, Risk, and Strategies",
-      "lastModified": "2026-12-05T03:25:58-07:00",
-      "lastCommit": "51ad642460",
-      "lastSummary": "Unify retained trading authority and paper execution (#3931)",
+      "lastModified": "2026-12-07T06:35:41+00:00",
+      "lastCommit": "deb43943",
+      "lastSummary": "Margin stress review fixes: unvalued before option, Q x price row fallback, no cross-currency maintenance, invariant warnings, visibility before list cap, stale UI replies dropped",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Risk/Scenarios/MarginStressRunStore.cs",
+      "subsystem": "Execution, Risk, and Strategies",
+      "lastModified": "2026-12-07T06:35:41+00:00",
+      "lastCommit": "deb43943",
+      "lastSummary": "Margin stress review fixes: unvalued before option, Q x price row fallback, no cross-currency maintenance, invariant warnings, visibility before list cap, stale UI replies dropped",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Risk/Scenarios/MarginStressScenarioService.cs",
+      "subsystem": "Execution, Risk, and Strategies",
+      "lastModified": "2026-12-07T06:35:41+00:00",
+      "lastCommit": "deb43943",
+      "lastSummary": "Margin stress review fixes: unvalued before option, Q x price row fallback, no cross-currency maintenance, invariant warnings, visibility before list cap, stale UI replies dropped",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Ui.Shared/Services/WorkstationServiceCollectionExtensions.cs",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-07T06:31:49+00:00",
+      "lastCommit": "de7ca452",
+      "lastSummary": "Hypothetical margin stress: price and financing shocks, reverse stress, retained and verifiable runs",
+      "touches": 9
+    },
+    {
+      "path": "src/Meridian.Ui/dashboard/src/lib/api.ts",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-07T06:31:49+00:00",
+      "lastCommit": "de7ca452",
+      "lastSummary": "Hypothetical margin stress: price and financing shocks, reverse stress, retained and verifiable runs",
+      "touches": 8
+    },
+    {
+      "path": "src/Meridian.Ui/dashboard/src/lib/workstation-endpoints.ts",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-07T06:31:49+00:00",
+      "lastCommit": "de7ca452",
+      "lastSummary": "Hypothetical margin stress: price and financing shocks, reverse stress, retained and verifiable runs",
+      "touches": 8
+    },
+    {
+      "path": "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.TableViews.cs",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-07T06:31:49+00:00",
+      "lastCommit": "de7ca452",
+      "lastSummary": "Hypothetical margin stress: price and financing shocks, reverse stress, retained and verifiable runs",
+      "touches": 6
+    },
+    {
+      "path": "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.cs",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-07T06:31:49+00:00",
+      "lastCommit": "de7ca452",
+      "lastSummary": "Hypothetical margin stress: price and financing shocks, reverse stress, retained and verifiable runs",
+      "touches": 6
+    },
+    {
+      "path": "src/Meridian.Ui/dashboard/src/screens/margin-control-center-screen.test.tsx",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-07T06:31:49+00:00",
+      "lastCommit": "de7ca452",
+      "lastSummary": "Hypothetical margin stress: price and financing shocks, reverse stress, retained and verifiable runs",
+      "touches": 5
+    },
+    {
+      "path": "src/Meridian.Ui/dashboard/src/screens/margin-control-center-screen.tsx",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-07T06:31:49+00:00",
+      "lastCommit": "de7ca452",
+      "lastSummary": "Hypothetical margin stress: price and financing shocks, reverse stress, retained and verifiable runs",
+      "touches": 5
+    },
+    {
+      "path": "src/Meridian.Ui/dashboard/src/types.ts",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-07T06:31:49+00:00",
+      "lastCommit": "de7ca452",
+      "lastSummary": "Hypothetical margin stress: price and financing shocks, reverse stress, retained and verifiable runs",
+      "touches": 5
+    },
+    {
+      "path": "src/Meridian.Contracts/Workstation/MarginControlCenterDtos.cs",
+      "subsystem": "Host and Composition",
+      "lastModified": "2026-12-07T06:31:49+00:00",
+      "lastCommit": "de7ca452",
+      "lastSummary": "Hypothetical margin stress: price and financing shocks, reverse stress, retained and verifiable runs",
       "touches": 3
     },
     {
-      "path": "src/Meridian.Execution/BrokerageServiceRegistration.cs",
-      "subsystem": "Execution, Risk, and Strategies",
-      "lastModified": "2026-12-05T03:25:58-07:00",
-      "lastCommit": "51ad642460",
-      "lastSummary": "Unify retained trading authority and paper execution (#3931)",
+      "path": "src/Meridian.Ui/dashboard/src/lib/api/statement-connectors.api.ts",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-07T06:31:49+00:00",
+      "lastCommit": "de7ca452",
+      "lastSummary": "Hypothetical margin stress: price and financing shocks, reverse stress, retained and verifiable runs",
       "touches": 3
     },
     {
-      "path": "src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.cs",
+      "path": "src/Meridian.Risk/Meridian.Risk.csproj",
+      "subsystem": "Execution, Risk, and Strategies",
+      "lastModified": "2026-12-07T06:31:49+00:00",
+      "lastCommit": "de7ca452",
+      "lastSummary": "Hypothetical margin stress: price and financing shocks, reverse stress, retained and verifiable runs",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Risk/README.md",
+      "subsystem": "Execution, Risk, and Strategies",
+      "lastModified": "2026-12-07T06:31:49+00:00",
+      "lastCommit": "de7ca452",
+      "lastSummary": "Hypothetical margin stress: price and financing shocks, reverse stress, retained and verifiable runs",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Contracts/Workstation/MarginStressDtos.cs",
+      "subsystem": "Host and Composition",
+      "lastModified": "2026-12-07T06:31:49+00:00",
+      "lastCommit": "de7ca452",
+      "lastSummary": "Hypothetical margin stress: price and financing shocks, reverse stress, retained and verifiable runs",
+      "touches": 1
+    },
+    {
+      "path": "src/Meridian.Risk/Scenarios/IMarginStressBaselineSource.cs",
+      "subsystem": "Execution, Risk, and Strategies",
+      "lastModified": "2026-12-07T06:31:49+00:00",
+      "lastCommit": "de7ca452",
+      "lastSummary": "Hypothetical margin stress: price and financing shocks, reverse stress, retained and verifiable runs",
+      "touches": 1
+    },
+    {
+      "path": "src/Meridian.Ui.Shared/Endpoints/WorkstationEndpoints.MarginStress.cs",
       "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-05T03:25:58-07:00",
-      "lastCommit": "51ad642460",
-      "lastSummary": "Unify retained trading authority and paper execution (#3931)",
-      "touches": 3
+      "lastModified": "2026-12-07T06:31:49+00:00",
+      "lastCommit": "de7ca452",
+      "lastSummary": "Hypothetical margin stress: price and financing shocks, reverse stress, retained and verifiable runs",
+      "touches": 1
     },
     {
-      "path": "src/Meridian.Ui/dashboard/src/screens/covered-call-screen.tsx",
+      "path": "src/Meridian.Ui.Shared/Services/MarginControlStressBaselineSource.cs",
       "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-05T03:25:58-07:00",
-      "lastCommit": "51ad642460",
-      "lastSummary": "Unify retained trading authority and paper execution (#3931)",
-      "touches": 3
+      "lastModified": "2026-12-07T06:31:49+00:00",
+      "lastCommit": "de7ca452",
+      "lastSummary": "Hypothetical margin stress: price and financing shocks, reverse stress, retained and verifiable runs",
+      "touches": 1
     },
     {
-      "path": "src/Meridian.Execution/OrderManagementSystem.Cancellation.cs",
-      "subsystem": "Execution, Risk, and Strategies",
-      "lastModified": "2026-12-05T03:25:58-07:00",
-      "lastCommit": "51ad642460",
-      "lastSummary": "Unify retained trading authority and paper execution (#3931)",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Execution/OrderManagementSystem.KillSwitch.cs",
-      "subsystem": "Execution, Risk, and Strategies",
-      "lastModified": "2026-12-05T03:25:58-07:00",
-      "lastCommit": "51ad642460",
-      "lastSummary": "Unify retained trading authority and paper execution (#3931)",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Execution/OrderManagementSystem.Retention.cs",
-      "subsystem": "Execution, Risk, and Strategies",
-      "lastModified": "2026-12-05T03:25:58-07:00",
-      "lastCommit": "51ad642460",
-      "lastSummary": "Unify retained trading authority and paper execution (#3931)",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Execution/OrderManagementSystem.RiskOutcomes.cs",
-      "subsystem": "Execution, Risk, and Strategies",
-      "lastModified": "2026-12-05T03:25:58-07:00",
-      "lastCommit": "51ad642460",
-      "lastSummary": "Unify retained trading authority and paper execution (#3931)",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Execution/OrderManagementSystem.cs",
-      "subsystem": "Execution, Risk, and Strategies",
-      "lastModified": "2026-12-05T03:25:58-07:00",
-      "lastCommit": "51ad642460",
-      "lastSummary": "Unify retained trading authority and paper execution (#3931)",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Execution/PaperTradingGateway.cs",
-      "subsystem": "Execution, Risk, and Strategies",
-      "lastModified": "2026-12-05T03:25:58-07:00",
-      "lastCommit": "51ad642460",
-      "lastSummary": "Unify retained trading authority and paper execution (#3931)",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Strategies/Services/IAggregatePortfolioService.cs",
-      "subsystem": "Execution, Risk, and Strategies",
-      "lastModified": "2026-12-05T03:25:58-07:00",
-      "lastCommit": "51ad642460",
-      "lastSummary": "Unify retained trading authority and paper execution (#3931)",
-      "touches": 2
-    },
-    {
-      "path": "src/Meridian.Ui.Shared/Services/BrokeragePortfolioState.cs",
+      "path": "src/Meridian.Ui/dashboard/src/screens/margin-control-center-screen.stress.test.tsx",
       "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-05T03:25:58-07:00",
-      "lastCommit": "51ad642460",
-      "lastSummary": "Unify retained trading authority and paper execution (#3931)",
+      "lastModified": "2026-12-07T06:31:49+00:00",
+      "lastCommit": "de7ca452",
+      "lastSummary": "Hypothetical margin stress: price and financing shocks, reverse stress, retained and verifiable runs",
+      "touches": 1
+    },
+    {
+      "path": "src/Meridian.Ui/dashboard/src/types/margin-stress.ts",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-07T06:31:49+00:00",
+      "lastCommit": "de7ca452",
+      "lastSummary": "Hypothetical margin stress: price and financing shocks, reverse stress, retained and verifiable runs",
+      "touches": 1
+    },
+    {
+      "path": "src/Meridian.FinancialOperations/Reconciliation/StatementMatchingEngine.ConfiguredRules.cs",
+      "subsystem": "Accounting preparation, reconciliation, and close",
+      "lastModified": "2026-12-07T02:30:24-07:00",
+      "lastCommit": "431862cd",
+      "lastSummary": "Reconciliation: match statement rows only within their identity partition (#4024)",
       "touches": 2
     },
     {
-      "path": "src/Meridian.Workstation.Abstractions/Contracts/CoveredCallContracts.cs",
-      "subsystem": "Unmapped",
-      "lastModified": "2026-12-05T03:25:58-07:00",
-      "lastCommit": "51ad642460",
-      "lastSummary": "Unify retained trading authority and paper execution (#3931)",
+      "path": "src/Meridian.FinancialOperations/Reconciliation/StatementMatchingEngine.cs",
+      "subsystem": "Accounting preparation, reconciliation, and close",
+      "lastModified": "2026-12-07T02:30:24-07:00",
+      "lastCommit": "431862cd",
+      "lastSummary": "Reconciliation: match statement rows only within their identity partition (#4024)",
       "touches": 2
     },
     {
-      "path": "src/Meridian.Backtesting.Sdk/BacktestResult.cs",
+      "path": "src/Meridian.FinancialOperations/Reconciliation/StatementMatchingEngine.Partitions.cs",
+      "subsystem": "Accounting preparation, reconciliation, and close",
+      "lastModified": "2026-12-07T02:30:24-07:00",
+      "lastCommit": "431862cd",
+      "lastSummary": "Reconciliation: match statement rows only within their identity partition (#4024)",
+      "touches": 1
+    },
+    {
+      "path": "src/Meridian.Contracts/Api/UiApiRoutes.cs",
+      "subsystem": "Host and Composition",
+      "lastModified": "2026-12-07T02:29:27-07:00",
+      "lastCommit": "6a36cdb4",
+      "lastSummary": "[Level 2] Fund capital management: unit dealing priced only on a complete valuation, largest-remainder allocation, and sleeve reservations that cannot over-reserve cash (#3985)",
+      "touches": 14
+    },
+    {
+      "path": "src/Meridian.Ui.Shared/Endpoints/UiEndpoints.cs",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-07T02:29:27-07:00",
+      "lastCommit": "6a36cdb4",
+      "lastSummary": "[Level 2] Fund capital management: unit dealing priced only on a complete valuation, largest-remainder allocation, and sleeve reservations that cannot over-reserve cash (#3985)",
+      "touches": 2
+    },
+    {
+      "path": "src/Meridian.Application/FundStructure/SleeveCapitalReservationPlanner.cs",
+      "subsystem": "Host and Composition",
+      "lastModified": "2026-12-07T02:29:27-07:00",
+      "lastCommit": "6a36cdb4",
+      "lastSummary": "[Level 2] Fund capital management: unit dealing priced only on a complete valuation, largest-remainder allocation, and sleeve reservations that cannot over-reserve cash (#3985)",
+      "touches": 1
+    },
+    {
+      "path": "src/Meridian.Ledger/FundAmountAllocator.cs",
+      "subsystem": "Domain, Ledger, and F#",
+      "lastModified": "2026-12-07T02:29:27-07:00",
+      "lastCommit": "6a36cdb4",
+      "lastSummary": "[Level 2] Fund capital management: unit dealing priced only on a complete valuation, largest-remainder allocation, and sleeve reservations that cannot over-reserve cash (#3985)",
+      "touches": 1
+    },
+    {
+      "path": "src/Meridian.Ledger/FundDealingStrike.cs",
+      "subsystem": "Domain, Ledger, and F#",
+      "lastModified": "2026-12-07T02:29:27-07:00",
+      "lastCommit": "6a36cdb4",
+      "lastSummary": "[Level 2] Fund capital management: unit dealing priced only on a complete valuation, largest-remainder allocation, and sleeve reservations that cannot over-reserve cash (#3985)",
+      "touches": 1
+    },
+    {
+      "path": "src/Meridian.Ui.Shared/Endpoints/FundCapitalEndpoints.cs",
+      "subsystem": "Desktop and UI Workflows",
+      "lastModified": "2026-12-07T02:29:27-07:00",
+      "lastCommit": "6a36cdb4",
+      "lastSummary": "[Level 2] Fund capital management: unit dealing priced only on a complete valuation, largest-remainder allocation, and sleeve reservations that cannot over-reserve cash (#3985)",
+      "touches": 1
+    },
+    {
+      "path": "src/Meridian.Backtesting/Portfolio/SimulatedPortfolio.cs",
       "subsystem": "Backtesting and Strategy Analytics",
-      "lastModified": "2026-12-05T03:25:58-07:00",
-      "lastCommit": "51ad642460",
-      "lastSummary": "Unify retained trading authority and paper execution (#3931)",
-      "touches": 1
+      "lastModified": "2026-12-07T02:07:53-07:00",
+      "lastCommit": "7a448ef8",
+      "lastSummary": "Backtest replay: read equity without building account snapshots; share closed-lot history across snapshots (#4023)",
+      "touches": 4
     },
     {
-      "path": "src/Meridian.Backtesting.Sdk/Strategies/OptionsOverwrite/CoveredCallOverwriteStrategy.cs",
+      "path": "src/Meridian.Backtesting/Portfolio/AppendOnlyHistory.cs",
       "subsystem": "Backtesting and Strategy Analytics",
-      "lastModified": "2026-12-05T03:25:58-07:00",
-      "lastCommit": "51ad642460",
-      "lastSummary": "Unify retained trading authority and paper execution (#3931)",
+      "lastModified": "2026-12-07T02:07:53-07:00",
+      "lastCommit": "7a448ef8",
+      "lastSummary": "Backtest replay: read equity without building account snapshots; share closed-lot history across snapshots (#4023)",
       "touches": 1
     },
     {
-      "path": "src/Meridian.Backtesting.Sdk/Strategies/OptionsOverwrite/OptionsOverwriteMetricsCalculator.cs",
+      "path": "src/Meridian.Backtesting/Portfolio/SimulatedPortfolio.Views.cs",
       "subsystem": "Backtesting and Strategy Analytics",
-      "lastModified": "2026-12-05T03:25:58-07:00",
-      "lastCommit": "51ad642460",
-      "lastSummary": "Unify retained trading authority and paper execution (#3931)",
+      "lastModified": "2026-12-07T02:07:53-07:00",
+      "lastCommit": "7a448ef8",
+      "lastSummary": "Backtest replay: read equity without building account snapshots; share closed-lot history across snapshots (#4023)",
       "touches": 1
     },
     {
-      "path": "src/Meridian.Backtesting.Sdk/Strategies/OptionsOverwrite/OptionsOverwriteModels.cs",
+      "path": "src/Meridian.Backtesting/Portfolio/SimulatedPortfolio.CanonicalActions.cs",
       "subsystem": "Backtesting and Strategy Analytics",
-      "lastModified": "2026-12-05T03:25:58-07:00",
-      "lastCommit": "51ad642460",
-      "lastSummary": "Unify retained trading authority and paper execution (#3931)",
-      "touches": 1
+      "lastModified": "2026-12-07T02:06:33-07:00",
+      "lastCommit": "90ccf8da",
+      "lastSummary": "[Level 2] Ledger running balance from the account index, and a first end-to-end report-pack benchmark (stacked on #4015) (#4019)",
+      "touches": 2
     },
     {
-      "path": "src/Meridian.Execution.Sdk/IBrokerageAccountSync.cs",
-      "subsystem": "Execution, Risk, and Strategies",
-      "lastModified": "2026-12-05T03:25:58-07:00",
-      "lastCommit": "51ad642460",
-      "lastSummary": "Unify retained trading authority and paper execution (#3931)",
-      "touches": 1
+      "path": "src/Meridian.Ledger/Ledger.cs",
+      "subsystem": "Domain, Ledger, and F#",
+      "lastModified": "2026-12-07T02:06:33-07:00",
+      "lastCommit": "90ccf8da",
+      "lastSummary": "[Level 2] Ledger running balance from the account index, and a first end-to-end report-pack benchmark (stacked on #4015) (#4019)",
+      "touches": 2
     },
     {
-      "path": "src/Meridian.Execution/Adapters/OmsGovernedExecutionOrderGateway.cs",
-      "subsystem": "Execution, Risk, and Strategies",
-      "lastModified": "2026-12-05T03:25:58-07:00",
-      "lastCommit": "51ad642460",
-      "lastSummary": "Unify retained trading authority and paper execution (#3931)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Execution/OrderManagement/OrderApprovalReservations.cs",
-      "subsystem": "Execution, Risk, and Strategies",
-      "lastModified": "2026-12-05T03:25:58-07:00",
-      "lastCommit": "51ad642460",
-      "lastSummary": "Unify retained trading authority and paper execution (#3931)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Execution/OrderManagementSystem.Journal.cs",
-      "subsystem": "Execution, Risk, and Strategies",
-      "lastModified": "2026-12-05T03:25:58-07:00",
-      "lastCommit": "51ad642460",
-      "lastSummary": "Unify retained trading authority and paper execution (#3931)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Execution/Services/RiskEscalationQueueService.cs",
-      "subsystem": "Execution, Risk, and Strategies",
-      "lastModified": "2026-12-05T03:25:58-07:00",
-      "lastCommit": "51ad642460",
-      "lastSummary": "Unify retained trading authority and paper execution (#3931)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Infrastructure/Adapters/Alpaca/AlpacaBrokerageGateway.PortfolioSync.cs",
-      "subsystem": "Providers and Storage",
-      "lastModified": "2026-12-05T03:25:58-07:00",
-      "lastCommit": "51ad642460",
-      "lastSummary": "Unify retained trading authority and paper execution (#3931)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Strategies/Services/AggregatePortfolioService.cs",
-      "subsystem": "Execution, Risk, and Strategies",
-      "lastModified": "2026-12-05T03:25:58-07:00",
-      "lastCommit": "51ad642460",
-      "lastSummary": "Unify retained trading authority and paper execution (#3931)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Strategies/Services/PromotionService.cs",
-      "subsystem": "Execution, Risk, and Strategies",
-      "lastModified": "2026-12-05T03:25:58-07:00",
-      "lastCommit": "51ad642460",
-      "lastSummary": "Unify retained trading authority and paper execution (#3931)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Ui.Shared/Endpoints/ExecutionEndpoints.Positions.cs",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-05T03:25:58-07:00",
-      "lastCommit": "51ad642460",
-      "lastSummary": "Unify retained trading authority and paper execution (#3931)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Ui.Shared/Services/CoveredCall/CoveredCallBacktestService.cs",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-05T03:25:58-07:00",
-      "lastCommit": "51ad642460",
-      "lastSummary": "Unify retained trading authority and paper execution (#3931)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Ui.Shared/Services/CoveredCall/CoveredCallRunProjection.cs",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-05T03:25:58-07:00",
-      "lastCommit": "51ad642460",
-      "lastSummary": "Unify retained trading authority and paper execution (#3931)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Ui.Shared/Services/LiveBrokeragePortfolioSyncService.ContractMultipliers.cs",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-05T03:25:58-07:00",
-      "lastCommit": "51ad642460",
-      "lastSummary": "Unify retained trading authority and paper execution (#3931)",
-      "touches": 1
-    },
-    {
-      "path": "src/Meridian.Ui.Shared/Services/LiveBrokeragePortfolioSyncService.cs",
-      "subsystem": "Desktop and UI Workflows",
-      "lastModified": "2026-12-05T03:25:58-07:00",
-      "lastCommit": "51ad642460",
-      "lastSummary": "Unify retained trading authority and paper execution (#3931)",
-      "touches": 1
+      "path": "src/Meridian.Ledger/README.md",
+      "subsystem": "Domain, Ledger, and F#",
+      "lastModified": "2026-12-07T02:06:33-07:00",
+      "lastCommit": "90ccf8da",
+      "lastSummary": "[Level 2] Ledger running balance from the account index, and a first end-to-end report-pack benchmark (stacked on #4015) (#4019)",
+      "touches": 2
     }
   ],
   "recentChangesWindowDays": 14,

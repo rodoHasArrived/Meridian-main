@@ -170,14 +170,14 @@ classDiagram
         +int AuditDrillThroughCount
         +IReadOnlyList~CapitalAccountWorkbenchAuditDrillThroughDto~ AuditDrillThroughs
         +string? CapitalAccountId
+        +DateOnly? CertifiedCapitalAsOf
         +string? CertifiedCapitalRunId
         +string Currency
         +int FundEventCount
+        +IReadOnlyList~PrivateCapitalPerformanceDto~ FundPerformance
         +string FundProfileId
         +int InvestorAccountCount
         +IReadOnlyList~CapitalAccountWorkbenchInvestorAccountDto~ InvestorAccounts
-        +string? InvestorId
-        +Guid? LedgerBookId
     }
     class Meridian_Contracts_Ledger_CapitalAccountWorkbenchInvestorAccountDto["CapitalAccountWorkbenchInvestorAccountDto"] {
         +string AccountKey
