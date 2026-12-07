@@ -1,9 +1,11 @@
 import { useState, type ChangeEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Select } from "@/components/ui/select";
 import { DenseDataTable, type DenseDataTableColumn } from "@/components/meridian/ui-kit-primitives";
 import { describeApiError, type ApiErrorDisplay } from "@/lib/api-errors";
 import { pluralizeCount } from "@/lib/format";
+import { accountingBasisDisplayName } from "@/screens/accounting-screen.basis-bridge.view-model";
 import {
   acceptJournalFileImport, getGeneralLedgerImportProfile, previewJournalFileImport,
   type JournalFileImportCurrencyTotal, type JournalFileImportJournal, type JournalFileImportPreview, type JournalFileImportPreviewRequest,
@@ -185,10 +187,10 @@ export function JournalFileImportPanel({ fundProfileId, ledgerBookId, entityId: 
           <input id="journal-file-import-entity" className="w-full rounded border border-border bg-background p-1 text-sm" value={entityId}
             onChange={(event) => { setEntityId(event.target.value); reset(); }} />
           <label className="block text-sm font-medium" htmlFor="journal-file-import-basis">Accounting basis</label>
-          <select id="journal-file-import-basis" className="rounded border border-border bg-background p-1 text-sm" value={basis}
-            onChange={(event) => { setBasis(event.target.value as typeof basis); reset(); }}>
-            {(["Primary", "Gaap", "Cash", "Tax", "Statutory"] as const).map((value) => <option key={value} value={value}>{value}</option>)}
-          </select>
+          <Select id="journal-file-import-basis" value={basis}
+            onChange={(event) => { setBasis(event.currentTarget.value as typeof basis); reset(); }}>
+            {(["Primary", "Gaap", "Cash", "Tax", "Statutory"] as const).map((value) => <option key={value} value={value}>{accountingBasisDisplayName(value)}</option>)}
+          </Select>
           <div className="flex flex-wrap gap-2">
             <Button type="button" variant="outline" onClick={loadTemplate}>Use the Meridian general-ledger.v1 profile</Button>
             <Button type="button" variant="outline" disabled={previewDisabledReason !== null} disabledReason={previewDisabledReason} onClick={runPreview}>
