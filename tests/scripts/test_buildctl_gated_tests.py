@@ -469,7 +469,7 @@ class ConsumerIntegrationTests(SyntheticRepository):
 
 class TrxSummaryTests(unittest.TestCase):
     def test_skips_are_grouped_by_first_sentence_and_database_skips_counted(self) -> None:
-        with tempfile.TemporaryDirectory() as temporary:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temporary:
             directory = Path(temporary) / "nested"
             directory.mkdir()
             (directory / "results.trx").write_text(TRX, encoding="utf-8")
@@ -485,7 +485,7 @@ class TrxSummaryTests(unittest.TestCase):
         self.assertIn("dev-db up", rendered)
 
     def test_missing_or_corrupt_trx_is_not_an_error(self) -> None:
-        with tempfile.TemporaryDirectory() as temporary:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temporary:
             self.assertIsNone(gated.summarize_trx(Path(temporary)))
             (Path(temporary) / "broken.trx").write_text("<TestRun", encoding="utf-8")
             self.assertEqual(gated.summarize_trx(Path(temporary))["total"], 0)
