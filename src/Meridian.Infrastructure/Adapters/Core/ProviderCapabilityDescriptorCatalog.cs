@@ -157,6 +157,7 @@ public static class ProviderCapabilityDescriptorCatalog
     public static IReadOnlyList<ProviderAdapterFamilyExclusion> ExcludedAdapterFamilies { get; } =
     [
         new("Core", "Shared provider primitives and orchestration, not a vendor adapter family."),
+        new("Declarative", "Configuration-defined provider instances registered from Backfill.DeclarativeConnectors; each instance is its own identity, not a catalogued vendor family."),
         new("Failover", "Composite streaming orchestration over catalogued providers, not an independent provider family."),
         new("Plaid", "Runtime financial-connectivity adapters implement Plaid-specific Contracts ports, not market-data provider capabilities."),
         new("Templates", "Copy-only provider and brokerage scaffolds are not runtime registrations."),

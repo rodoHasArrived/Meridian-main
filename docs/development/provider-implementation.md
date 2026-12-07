@@ -15,6 +15,10 @@ This guide replaces the former `Adapters/Streaming`, `Adapters/Backfill`, `Adapt
 and `Adapters/SymbolSearch` recipes. Concrete implementations live in direct provider-family
 folders under `src/Meridian.Infrastructure/Adapters/`; shared adapter machinery lives in `Core/`.
 
+A REST/JSON daily-bar source that needs no custom logic can be added without C# as a
+[declarative connector](declarative-connectors.md). Write an adapter when the provider needs
+streaming, non-daily data, custom authentication or behavior a definition cannot express.
+
 ## Provider SDK (`Meridian.ProviderSdk`)
 
 The runtime inventory is declared by

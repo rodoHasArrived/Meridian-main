@@ -72,6 +72,7 @@ For a broader docs map, return to the main [docs index](../README.md).
 | Document | Use it when you need to... |
 | --- | --- |
 | [Provider Implementation Guide](provider-implementation.md) | add or extend streaming, historical, or symbol-search providers |
+| [Declarative Connectors](declarative-connectors.md) | add a REST/JSON daily-bar provider through configuration, without compiling C# |
 | [Rule Evaluation Contract Layer](rule-evaluation-contracts.md) | align kernel outputs to the shared `Score + Reasons + Trace` envelope |
 | [Score Reason Taxonomy](score-reason-taxonomy.md) | pick a canonical reason code when a scoring kernel emits a "why" artifact |
 | [Synthetic Provider Test Harness](synthetic-provider-test-harness.md) | write deterministic provider-family resilience tests with scripted scenarios |

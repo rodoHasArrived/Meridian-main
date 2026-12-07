@@ -31,6 +31,13 @@ boundary for certified journal exports. The provider receives an exact owned des
 balanced document with a retained Meridian idempotency key. Lookup can authorize a replay only
 after a conclusive absence check and with the same document identity.
 
+`Declarative/` defines configuration-only provider definitions (schema version 1: daily historical
+bars over REST/JSON). `DeclarativeConnectorDocument` parses with unknown properties rejected,
+validates identity, network policy, templates, constrained JSON paths and required financial
+semantics, and exports credential-free definitions with a `sha256:` revision. The runtime that
+executes definitions lives in `Meridian.Infrastructure/Adapters/Declarative/`; see
+`docs/development/declarative-connectors.md`.
+
 ## Purpose
 
 `ICredentialContext.IsAuthoritative` marks complete selected credential records: absent fields
@@ -178,6 +185,7 @@ New SDK types that have no existing callers should use `Meridian.ProviderSdk` or
 ## Related docs
 
 - `docs/development/provider-implementation.md`
+- `docs/development/declarative-connectors.md`
 - `docs/reference/provider-capability-matrix.md`
 - `docs/architecture/module-map.md`
 - `docs/source/generated/source-module-index.md`

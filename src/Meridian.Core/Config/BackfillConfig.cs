@@ -23,6 +23,10 @@ namespace Meridian.Core.Config;
 /// <param name="Jobs">Job management configuration.</param>
 /// <param name="Providers">Configuration for individual data providers.</param>
 /// <param name="OperationalBudgets">Provider administrator policies keyed by historical provider ID.</param>
+/// <param name="DeclarativeConnectors">
+/// Configuration-only historical providers: each entry is a provider instance backed by a
+/// declarative connector definition file. See docs/development/declarative-connectors.md.
+/// </param>
 public sealed record BackfillConfig(
     bool Enabled = false,
     string Provider = "composite",
@@ -44,7 +48,8 @@ public sealed record BackfillConfig(
     AutoGapRemediationConfig? AutoRemediation = null,
     IReadOnlyDictionary<string, ProviderValidationProfile>? ValidationProfiles = null,
     ProviderValidationProfileAudit[]? ValidationProfileAudit = null,
-    Dictionary<string, BackfillOperationalBudgetConfig>? OperationalBudgets = null
+    Dictionary<string, BackfillOperationalBudgetConfig>? OperationalBudgets = null,
+    DeclarativeConnectorInstanceConfig[]? DeclarativeConnectors = null
 );
 
 /// <summary>Shared historical backfill policy managed in the host configuration.</summary>

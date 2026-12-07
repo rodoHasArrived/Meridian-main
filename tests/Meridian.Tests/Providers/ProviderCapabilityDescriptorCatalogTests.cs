@@ -64,6 +64,7 @@ public sealed class ProviderCapabilityDescriptorCatalogTests
         new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["Core"] = "Shared provider primitives",
+            ["Declarative"] = "Configuration-defined provider instances",
             ["Failover"] = "Composite streaming orchestration",
             ["Plaid"] = "Plaid-specific Contracts ports",
             ["Templates"] = "scaffolds",
