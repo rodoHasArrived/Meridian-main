@@ -267,6 +267,23 @@ public static partial class ContractualCashFlowEngine
             throw new ArgumentException(generated.Failure!.Message);
     }
 
+    /// <summary>
+    /// The stream's coupon payment dates from the same kernel and calendar resolution the walk uses,
+    /// so a caller deriving dated terms (a principal schedule, a periodic fee) never re-implements
+    /// schedule generation. Refusals surface as <see cref="ArgumentException"/>.
+    /// </summary>
+    public static IReadOnlyList<DateOnly> PaymentDates(ContractualCashFlowContract contract,
+        ContractualCashFlowStream stream, IBusinessDayCalendarSource? calendars = null)
+    {
+        ArgumentNullException.ThrowIfNull(contract);
+        ArgumentNullException.ThrowIfNull(stream);
+        try
+        {
+            return BuildSchedule(contract, stream, ResolveCalendar(stream, calendars)).Periods.Select(p => p.PaymentDate).ToArray();
+        }
+        catch (CalculationRefused ex) { throw new ArgumentException(ex.Message, ex); }
+    }
+
     private static ScheduleSpec BuildScheduleSpec(ContractualCashFlowContract contract,
         ContractualCashFlowStream stream, IBusinessDayCalendar? calendar, bool requireResolvedCalendar)
     {

@@ -503,6 +503,8 @@ public static class UiApiRoutes
     public const string SecurityMasterWorkbenchPendingRevisions = "/api/security-master/workbench/revisions";
     public const string SecurityMasterImport = "/api/security-master/import";
     public const string SecurityMasterImportPlan = "/api/security-master/import/plan";
+    public const string SecurityMasterExchangePackage = "/api/security-master/exchange/package";
+    public const string SecurityMasterExchangeReconcile = "/api/security-master/exchange/reconcile";
     public const string SecurityMasterIngestStatus = "/api/security-master/ingest/status";
     public const string SecurityMasterEdgarIngest = "/api/security-master/ingest/edgar";
 
@@ -523,6 +525,11 @@ public static class UiApiRoutes
     public const string SecurityMasterCashFlowSource = "/api/security-master/{securityId:guid}/cashflow-source";
     public const string SecurityMasterCashFlowProjections = "/api/security-master/{securityId:guid}/cashflow-projections";
     public const string SecurityMasterCashFlowProjectionPreview = "/api/security-master/{securityId:guid}/cashflow-projections/preview";
+    // Financial arrangement builder: hypothetical, template-bounded contracts calculated by the shared engine (never persisted or posted)
+    public const string FinancialArrangementTemplates = "/api/financial-arrangements/templates";
+    public const string FinancialArrangementPreview = "/api/financial-arrangements/preview";
+    public const string FinancialArrangementComparison = "/api/financial-arrangements/compare";
+    public const string FinancialArrangementAmendmentPreview = "/api/financial-arrangements/amendments/preview";
     public const string SecurityMasterCashFlowProjectionRuns = "/api/security-master/{subjectId:guid}/cashflow-projections/runs";
     public const string SecurityMasterCashFlowProjectionRun = "/api/security-master/{subjectId:guid}/cashflow-projections/runs/{runId:guid}";
     public const string SecurityMasterCashFlowProjectionRunCompare = "/api/security-master/{subjectId:guid}/cashflow-projections/runs/{runId:guid}/compare/{otherRunId:guid}";
@@ -773,6 +780,7 @@ public static class UiApiRoutes
     public const string ExecutionPortfolio = "/api/execution/portfolio";
     public const string ExecutionHealth = "/api/execution/health";
     public const string ExecutionCapabilities = "/api/execution/capabilities";
+    public const string ExecutionOrderTerms = "/api/execution/order-terms";
     public const string ExecutionAudit = "/api/execution/audit";
     public const string ExecutionControls = "/api/execution/controls";
     public const string ExecutionControlsCircuitBreaker = "/api/execution/controls/circuit-breaker";
@@ -1052,6 +1060,7 @@ public static class UiApiRoutes
     public const string RunsReviewPacket = "/api/workstation/runs/{runId}/review-packet";
     public const string RunsStrategyVersionDiff = "/api/workstation/runs/{runId}/strategy-version-diff";
     public const string RunsResearchComparison = "/api/workstation/runs/{runId}/research-comparison";
+    public const string RunsRevisionAssessment = "/api/workstation/runs/{runId}/revision-assessment";
     public const string RunsLedgerTrialBalance = "/api/workstation/runs/{runId}/ledger/trial-balance";
     public const string RunsLedgerExport = "/api/workstation/runs/{runId}/ledger/export";
     public const string RunsLedgerJournal = "/api/workstation/runs/{runId}/ledger/journal";
