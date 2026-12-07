@@ -1,3 +1,5 @@
+using System.Text.Json;
+using Meridian.Contracts.Api;
 using Meridian.Identity.Auth;
 using Meridian.Contracts.Ledger;
 using Meridian.Storage.Ledger;
@@ -13,7 +15,7 @@ public static partial class LedgerEndpoints
 {
     private static void MapCloseSnapshotEndpoints(WebApplication app)
     {
-        app.MapPost("/api/ledger/period-adjustments/schedule-mark-reversal", async (HttpContext context) =>
+        app.MapPost(UiApiRoutes.LedgerPeriodAdjustmentScheduleMarkReversal, async (HttpContext context) =>
         {
             if (!HasLedgerMutationPermission(context) || !TryResolveActor(context, out var actor))
                 return EndpointHelpers.Forbidden();
@@ -37,6 +39,7 @@ public static partial class LedgerEndpoints
                     .ScheduleMarkReversalAsync(request, actor, tenant.TenantId, tenant.CompanyId, context.RequestAborted).ConfigureAwait(false);
                 return Results.Json(result, PeriodAdjustmentJsonContext.Default.AutomatedJournalScheduleWorkItem);
             }
+            catch (JsonException) { return Results.BadRequest(new { error = "The request body is not a valid period adjustment request." }); }
             catch (ArgumentException ex) { return Results.BadRequest(new { error = ex.Message }); }
             catch (InvalidOperationException ex) { return Results.Conflict(new { error = ex.Message }); }
         })
@@ -44,7 +47,7 @@ public static partial class LedgerEndpoints
         .RequireAnyPermission(UserPermission.AdminMaintenance, UserPermission.ManageLedgerReports)
         .RequireFundScopedWriteTenant().RequireRateLimiting(UiEndpoints.MutationRateLimitPolicy);
 
-        app.MapPost("/api/ledger/period-adjustments/prepare", async (HttpContext context) =>
+        app.MapPost(UiApiRoutes.LedgerPeriodAdjustmentPrepare, async (HttpContext context) =>
         {
             if (!HasLedgerMutationPermission(context) || !TryResolveActor(context, out var actor))
                 return EndpointHelpers.Forbidden();
@@ -67,6 +70,7 @@ public static partial class LedgerEndpoints
                     .PrepareAsync(request, actor, tenant.TenantId, tenant.CompanyId, context.RequestAborted).ConfigureAwait(false);
                 return Results.Json(result, PeriodAdjustmentJsonContext.Default.AutomatedJournalDraftIntakeResult);
             }
+            catch (JsonException) { return Results.BadRequest(new { error = "The request body is not a valid period adjustment request." }); }
             catch (ArgumentException ex) { return Results.BadRequest(new { error = ex.Message }); }
             catch (InvalidOperationException ex) { return Results.Conflict(new { error = ex.Message }); }
         })

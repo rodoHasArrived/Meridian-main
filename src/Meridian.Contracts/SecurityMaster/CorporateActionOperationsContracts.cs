@@ -242,9 +242,13 @@ public static class CorporateActionEvidenceKinds
     public const string ElectionInstruction = "ElectionInstruction";
     public const string OperatorAnalysis = "OperatorAnalysis";
 
+    /// <summary>A generated, unreviewed lot successor plan (<see cref="CorporateActionLotPlanProposalDto"/>).</summary>
+    public const string LotPlanProposal = "LotPlanProposal";
+
     public static bool IsKnown(string? kind) => kind is
         ProviderPayload or OfferingMemorandum or IssuerNotice or CustodianNotice or
-        PositionSnapshot or TaxLotSnapshot or ElectionInstruction or OperatorAnalysis or CorporateActionDeadlinePolicy.EvidenceKind;
+        PositionSnapshot or TaxLotSnapshot or ElectionInstruction or OperatorAnalysis or LotPlanProposal
+        or CorporateActionDeadlinePolicy.EvidenceKind;
 
     public static bool IsTrustedReference(string? reference)
     {
