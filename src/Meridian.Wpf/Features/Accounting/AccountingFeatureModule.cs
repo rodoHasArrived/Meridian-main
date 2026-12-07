@@ -140,6 +140,11 @@ public sealed class AccountingFeatureModule : IDesktopFeatureModule
             sp.GetRequiredService<IAccountingConfigurationStore>() is IAccountingActionAuditStore auditStore
                 ? auditStore
                 : sp.GetRequiredService<FileAccountingConfigurationStore>());
+        // Activated configuration revisions live beside the workspace they retain.
+        services.TryAddSingleton<IAccountingConfigurationRevisionStore>(sp =>
+            sp.GetRequiredService<IAccountingConfigurationStore>() is IAccountingConfigurationRevisionStore revisionStore
+                ? revisionStore
+                : sp.GetRequiredService<FileAccountingConfigurationStore>());
         services.TryAddSingleton<IAccountingConfigurationService, AccountingConfigurationService>();
         services.TryAddSingleton<IManualJournalEntryDraftStore>(sp =>
             new FileManualJournalEntryDraftStore(

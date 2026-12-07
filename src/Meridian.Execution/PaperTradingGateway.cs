@@ -34,6 +34,9 @@ public sealed class PaperTradingGateway :
     Interfaces.IPaperFillEvaluationTrigger,
     IAsyncDisposable
 {
+    /// <summary>Money per unit of face per point of a percentage-of-par quote (1/100).</summary>
+    private const decimal FaceValuePercentOfParValueFactor = 0.01m;
+
     private const string MissingSyntheticPrice =
         "Canonical synthetic pricing requires an immediate market order with an explicit positive simulated price.";
 
@@ -626,13 +629,18 @@ public sealed class PaperTradingGateway :
         fillPrice = await _tradingParameters.ResolveFillPriceAsync(request, fillPrice, observation, ct)
             .ConfigureAwait(false);
 
-        // Resolve the lot convention first so notional-based costs use the same multiplied
-        // principal the paper book will move. Face value keeps its existing raw sizing here;
-        // without a convention the OMS's own resolution (100 for an option) applies.
+        // Resolve the lot convention first so notional-based costs use the same principal the
+        // paper book will move. A face-value lot is quoted as a percentage of par, so one unit of
+        // face at price P moves P/100 of money: 1,000,000 face at 101.25 is 1,012,500, not
+        // 101,250,000. Basis-point commission, fees, slippage and spread cost are charged on that
+        // principal (the same 1/100 value factor LiveRunMetricsTracker.ValueFactor applies).
+        // Without a convention the OMS's own resolution (100 for an option) applies.
         var lotConvention = await _tradingParameters.ResolveLotConventionAsync(request.Symbol, ct).ConfigureAwait(false);
         var costMultiplier = lotConvention is { } resolved
-            ? (resolved.UnitKind == SecurityLotUnitKind.FaceValue ? 1m : resolved.Multiplier)
-            : OrderRiskSizingPolicy.ResolveContractMultiplier(request);
+            ? (resolved.UnitKind == SecurityLotUnitKind.FaceValue ? FaceValuePercentOfParValueFactor : resolved.Multiplier)
+            : UsesFaceValuePercentageOfPar(request)
+                ? FaceValuePercentOfParValueFactor
+                : OrderRiskSizingPolicy.ResolveContractMultiplier(request);
         var costs = _costModel.Compute(request.Quantity, fillPrice, observation.MidPrice, costMultiplier);
 
         var report = BuildReport(request, orderId, gatewayOrderId, ExecutionReportType.Fill,
