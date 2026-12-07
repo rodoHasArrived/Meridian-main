@@ -55,7 +55,7 @@ and audit trails so an operator can answer:
 | **What it is** | A trading and operational-finance platform: strategy research → governed orders and execution → ledger, reconciliation, close, and reporting, all on one evidence trail |
 | **Who it is for** | Financial operators, fund accountants, reconciliation analysts, portfolio managers, researchers, and traders |
 | **Stack** | .NET 10 (C# and F#), ASP.NET Core host, React/TypeScript browser workstation, WPF desktop workstation, PostgreSQL governance persistence, MCP server for AI tooling |
-| **Size** | 47 `src/` projects, 20+ test projects, 24 ADRs, a 75-item roadmap registry |
+| **Size** | 47 `src/` projects, 20+ test projects, 24 ADRs, and a structured [roadmap registry](docs/roadmap/README.md) |
 | **Supported today** | Single-operator, single-company, single-node local workstation on Windows 11 x64 ([ADR-019](docs/adr/019-production-support-matrix-and-deployment-posture.md)); not yet production-certified |
 | **Try it** | `dotnet run --project src/Meridian/Meridian.csproj -- --seed-demo` ([details](#see-it-working-in-one-command)) |
 
@@ -336,9 +336,14 @@ Use the owning records for status instead of a second capability checklist here:
 
 ### Delivery snapshot
 
-Rendered from the [roadmap registry](docs/roadmap/README.md) snapshot of 2026-11-25
-(75 items). The [generated summary](docs/roadmap/generated/ROADMAP_SUMMARY.md) is authoritative
-whenever these figures drift.
+Rendered from the [roadmap registry](docs/roadmap/README.md) by `buildctl.py regen`, so it
+follows the registry rather than hand-copied figures. The
+[generated summary](docs/roadmap/generated/ROADMAP_SUMMARY.md) lists every item.
+
+<!-- BEGIN AUTO-GENERATED: README-ROADMAP-SNAPSHOT -->
+<!-- Rendered by build/scripts/docs/render-roadmap-docs.py from docs/roadmap/data/*.yml; edit the registry, not this block. -->
+
+Registry snapshot 2026-11-25: 75 roadmap items.
 
 ```mermaid
 %%{init: {"theme":"base","themeVariables":{"fontFamily":"IBM Plex Sans, Segoe UI, sans-serif","pie1":"#2E7655","pie2":"#2F648A","pie3":"#7A6B52","pie4":"#986717","pie5":"#AAA49A","pieStrokeColor":"#F2F0EB","pieOuterStrokeColor":"#D2CDC3","pieTitleTextColor":"#20252B","pieSectionTextColor":"#FFFFFF"}}}%%
@@ -350,15 +355,25 @@ pie showData title Roadmap items by status
     "Planned" : 15
 ```
 
-| Wave | Theme | Where it stands |
-| --- | --- | --- |
-| W1–W7 | Provider trust, paper trading, research-to-paper continuity, reconciliation, report packs, evidence vault, live-readiness governance | Largely done |
-| W8 | Workstation UX consolidation and WPF web-UI parity (`W8-WPF-PARITY-001`) | In progress |
-| W9 | Seeded demo, paper realism, Alpaca fills, kill switch, route authorization, hash-chained audit, NAV and fee economics, camt.053/BAI2 ingestion | Done or accepted; acceptance rehearsal runner in progress |
-| W10 | Stale-mark policy, break lineage, recurring journals, close readiness, return measurement, lot convergence | Mostly in progress |
-| W11 | Number Passport, verified coverage, stakeholder access, shadow-mode onboarding | Mostly planned |
-| W12 | Entities, intercompany accounting, investor capital, year-end close, external GL | Many accepted or ready for acceptance |
-| W13 | Governed order management (`W13-OMS-001`) and strategy lifecycle (`W13-STRAT-001`) | In progress |
+| Wave | Items | Done or accepted | Ready or in progress | Planned | Lead items |
+| --- | --- | --- | --- | --- | --- |
+| W1 | 4 | 1 | 2 | 1 | `W1-DATA-001`, `W1-DATA-ALIGN-001`, `W1-DATA-DEDUP-001`, … |
+| W2 | 2 | 2 | 0 | 0 | `W2-PROMO-001`, `W2-TRD-001` |
+| W3 | 1 | 1 | 0 | 0 | `W3-CONT-001` |
+| W4 | 2 | 2 | 0 | 0 | `W4-RECON-001`, `W4-RPT-001` |
+| W5 | 2 | 2 | 0 | 0 | `W5-ACCT-001`, `W5-MASSET-001` |
+| W5X | 6 | 5 | 0 | 1 | `W5X-CONNECT-001`, `W5X-EVIDENCE-001`, `W5X-FINOPS-001`, … |
+| W6 | 1 | 1 | 0 | 0 | `W6-BTSTUDIO-001` |
+| W7 | 1 | 1 | 0 | 0 | `W7-LIVE-001` |
+| W8 | 3 | 0 | 3 | 0 | `W8-UX-CONSOL-001`, `W8-UX-TRUST-001`, `W8-WPF-PARITY-001` |
+| W9 | 12 | 11 | 1 | 0 | `W9-TRUTH-001`, `W9-DEMO-002`, `W9-PAPER-003`, … |
+| W10 | 14 | 0 | 9 | 5 | `W10-BOND-001`, `W10-DEBT-001`, `W10-MARK-001`, … |
+| W11 | 7 | 1 | 1 | 5 | `W11-PASSPORT-001`, `W11-COVER-001`, `W11-STAKE-001`, … |
+| W12 | 17 | 5 | 9 | 3 | `W12-BOOK-001`, `W12-CAPITAL-001`, `W12-CREDIT-001`, … |
+| W13 | 2 | 0 | 2 | 0 | `W13-OMS-001`, `W13-STRAT-001` |
+| W14 | 1 | 0 | 1 | 0 | `W14-ATTEST-001` |
+
+<!-- END AUTO-GENERATED: README-ROADMAP-SNAPSHOT -->
 
 A completed roadmap row applies to its named scope and linked evidence. Release decisions still
 require current preflight, packaging, deployment, and required GitHub Actions evidence for the
