@@ -1,8 +1,7 @@
-using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
+using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Workstation;
 using Meridian.Storage.Store;
 using Microsoft.Extensions.Logging;
@@ -24,8 +23,7 @@ public interface IPersonalWorkspaceStore
     /// </summary>
     static string OperatorWorkspaceFingerprint(string installationId, string operatorKey)
     {
-        var digest = SHA256.HashData(Encoding.UTF8.GetBytes($"meridian-operator-workspace\0{installationId}\0{operatorKey}"));
-        return "op-" + Convert.ToHexString(digest, 0, 12).ToLowerInvariant();
+        return "op-" + Sha256Digest.ComputeUtf8($"meridian-operator-workspace\0{installationId}\0{operatorKey}")[..24];
     }
 
     /// <summary>Applies one revision-checked, idempotent change. Throws <see cref="ArgumentException"/> for an invalid request.</summary>
@@ -346,7 +344,7 @@ public sealed partial class FilePersonalWorkspaceStore
     public static string ComputeContentSha256(string kind, bool deleted, string? name, string? content)
     {
         var canonical = deleted ? $"{kind}\0deleted" : $"{kind}\0{name}\0{content}";
-        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(canonical))).ToLowerInvariant();
+        return Sha256Digest.ComputeUtf8(canonical);
     }
 
     private static string Identifier(string? value, string field)
