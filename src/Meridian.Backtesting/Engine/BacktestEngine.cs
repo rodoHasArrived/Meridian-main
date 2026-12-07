@@ -12,6 +12,7 @@ using Meridian.Core.Serialization;
 using Meridian.Domain.Events;
 using Meridian.Platform.Scheduling;
 using Meridian.Storage.Ledger;
+using Meridian.Storage.Lifecycle;
 using Meridian.Storage.Replay;
 using Meridian.Storage.Services;
 
@@ -114,6 +115,29 @@ public sealed class BacktestEngine(
             }
         }
 
+        // A run bound to a sealed research working set reads only data the set sealed, unchanged.
+        ResearchWorkingSetEvidence? workingSetEvidence = null;
+        if (request.ResearchWorkingSetId is { } workingSetId)
+        {
+            var decision = await FileResearchWorkingSetStore
+                .CheckReplayAsync(request.DataRoot, workingSetId, request.Symbols, request.From, request.To, ct: ct)
+                .ConfigureAwait(false);
+            if (!decision.Permitted || decision.Manifest is null || decision.Verification is null)
+                throw new InvalidOperationException($"Research working set check failed: {decision.Reason}");
+
+            workingSetEvidence = new ResearchWorkingSetEvidence(
+                decision.Manifest.WorkingSetId,
+                decision.Manifest.Name,
+                decision.Manifest.DatasetIdentity,
+                decision.Manifest.SealedAtUtc,
+                decision.Verification.VerifiedAtUtc,
+                decision.Verification.FilesChecked,
+                decision.CoverageGaps,
+                decision.Manifest.UsageRights.ToString());
+            logger.LogInformation("Backtest reads research working set {WorkingSetId} (dataset {DatasetIdentity}), {Partitions} partition(s) verified",
+                workingSetEvidence.WorkingSetId, workingSetEvidence.DatasetIdentity, workingSetEvidence.PartitionsVerified);
+        }
+
         // 1. Discover universe
         stageTimer.Transition(BacktestStage.ValidatingCoverage);
         var universe = await UniverseDiscovery.DiscoverAsync(
@@ -135,6 +159,7 @@ public sealed class BacktestEngine(
             stageTimer.Stop();
             var empty = CreateEmptyResult(request, universe, sw.Elapsed) with
             {
+                ResearchWorkingSet = workingSetEvidence,
                 ProviderProvenance = ResearchProviderProvenance.Create(request, startedUtc, DateTimeOffset.UtcNow,
                     preflightEnabled: backtestPreflightService is not null, corporateActionsApplied: false)
             };
@@ -189,6 +214,19 @@ public sealed class BacktestEngine(
             : null;
         // Own the entire validated raw replay before strategy callbacks or opening journals.
         var replaySymbols = ResolveReplaySymbolOrder(universe, request.Symbols);
+        if (workingSetEvidence is not null)
+        {
+            // Successor symbols from stored renames join the universe after the working-set check.
+            var uncheckedSymbols = replaySymbols
+                .Where(symbol => !(request.Symbols ?? []).Contains(symbol, StringComparer.OrdinalIgnoreCase))
+                .ToArray();
+            if (uncheckedSymbols.Length > 0)
+            {
+                throw new InvalidOperationException(
+                    $"Research working set check failed: the replay would also read {string.Join(", ", uncheckedSymbols)} (successor symbols), which were not checked against working set '{workingSetEvidence.Name}'.");
+            }
+        }
+
         var symbolOrder = replaySymbols.Select((symbol, rank) => (symbol, rank))
             .ToDictionary(static pair => pair.symbol, static pair => pair.rank, StringComparer.OrdinalIgnoreCase);
 
@@ -390,6 +428,7 @@ public sealed class BacktestEngine(
         {
             LedgerIntegrityBreaks = ledgerIntegrityBreaks,
             CanonicalCorporateActions = canonicalActions?.Snapshot,
+            ResearchWorkingSet = workingSetEvidence,
             ProviderProvenance = ResearchProviderProvenance.Create(request, startedUtc, DateTimeOffset.UtcNow, sourceCounts,
                 preflightEnabled: backtestPreflightService is not null,
                 corporateActionsApplied: rawCanonical || portfolioActionAccounting ||
