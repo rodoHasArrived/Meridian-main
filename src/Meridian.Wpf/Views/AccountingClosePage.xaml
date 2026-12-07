@@ -149,6 +149,69 @@
             </Border>
 
             <Border Style="{StaticResource CardStyle}" Margin="0,0,0,14"
+                    AutomationProperties.AutomationId="AccountingClosePeriodReopenCard">
+                <StackPanel>
+                    <TextBlock Text="Reopen locked period" Style="{StaticResource MetricLabelStyle}" />
+                    <TextBlock Text="{Binding ClosePeriodReopenStatusText}"
+                               Style="{StaticResource CardDescriptionStyle}"
+                               TextWrapping="Wrap" Margin="0,4,0,0"
+                               AutomationProperties.AutomationId="AccountingClosePeriodReopenStatusText" />
+                    <WrapPanel Margin="0,8,0,0">
+                        <StackPanel Width="280" Margin="0,0,10,8">
+                            <TextBlock Text="Rationale" Style="{StaticResource CardDescriptionStyle}" />
+                            <TextBox Text="{Binding ReopenRationale, UpdateSourceTrigger=PropertyChanged}"
+                                     Style="{StaticResource FormTextBoxStyle}"
+                                     AutomationProperties.Name="Reopen rationale"
+                                     AutomationProperties.AutomationId="AccountingCloseReopenRationaleTextBox" />
+                        </StackPanel>
+                        <StackPanel Width="200" Margin="0,0,10,8">
+                            <TextBlock Text="Incident ID" Style="{StaticResource CardDescriptionStyle}" />
+                            <TextBox Text="{Binding ReopenIncidentId, UpdateSourceTrigger=PropertyChanged}"
+                                     Style="{StaticResource FormTextBoxStyle}"
+                                     AutomationProperties.Name="Reopen incident ID"
+                                     AutomationProperties.AutomationId="AccountingCloseReopenIncidentTextBox" />
+                        </StackPanel>
+                        <StackPanel Width="280" Margin="0,0,10,8">
+                            <TextBlock Text="Justification" Style="{StaticResource CardDescriptionStyle}" />
+                            <TextBox Text="{Binding ReopenJustification, UpdateSourceTrigger=PropertyChanged}"
+                                     Style="{StaticResource FormTextBoxStyle}"
+                                     AutomationProperties.Name="Reopen justification"
+                                     AutomationProperties.AutomationId="AccountingCloseReopenJustificationTextBox" />
+                        </StackPanel>
+                        <StackPanel Width="200" Margin="0,0,10,8">
+                            <TextBlock Text="Approval reference" Style="{StaticResource CardDescriptionStyle}" />
+                            <TextBox Text="{Binding ReopenApprovalReference, UpdateSourceTrigger=PropertyChanged}"
+                                     Style="{StaticResource FormTextBoxStyle}"
+                                     AutomationProperties.Name="Reopen approval reference"
+                                     AutomationProperties.AutomationId="AccountingCloseReopenApprovalTextBox" />
+                        </StackPanel>
+                        <StackPanel Width="280" Margin="0,0,10,8">
+                            <TextBlock Text="Impact summary" Style="{StaticResource CardDescriptionStyle}" />
+                            <TextBox Text="{Binding ReopenImpactSummary, UpdateSourceTrigger=PropertyChanged}"
+                                     Style="{StaticResource FormTextBoxStyle}"
+                                     AutomationProperties.Name="Reopen impact summary"
+                                     AutomationProperties.AutomationId="AccountingCloseReopenImpactTextBox" />
+                        </StackPanel>
+                        <StackPanel Width="380" Margin="0,0,10,8">
+                            <TextBlock Text="Evidence links (one per line)" Style="{StaticResource CardDescriptionStyle}" />
+                            <TextBox Text="{Binding ReopenEvidenceLinksText, UpdateSourceTrigger=PropertyChanged}"
+                                     Style="{StaticResource FormTextBoxStyle}"
+                                     AcceptsReturn="True" MinHeight="56" TextWrapping="Wrap"
+                                     AutomationProperties.Name="Reopen evidence links"
+                                     AutomationProperties.AutomationId="AccountingCloseReopenEvidenceTextBox" />
+                        </StackPanel>
+                    </WrapPanel>
+                    <Button Content="Reopen Period"
+                            Command="{Binding ReopenClosePeriodCommand}"
+                            ToolTip="{Binding ClosePeriodReopenStatusText}"
+                            ToolTipService.ShowOnDisabled="True"
+                            HorizontalAlignment="Left"
+                            Style="{StaticResource GhostButtonStyle}"
+                            AutomationProperties.AutomationId="AccountingCloseReopenPeriodButton" />
+                </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource CardStyle}" Margin="0,0,0,14"
                     AutomationProperties.AutomationId="AccountingCloseScopeCard">
                 <StackPanel>
                     <TextBlock Text="Close subject" Style="{StaticResource MetricLabelStyle}" />

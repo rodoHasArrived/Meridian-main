@@ -406,6 +406,27 @@
     },
     {
       "connection_variables": [
+        "MERIDIAN_RECONCILIATION_CONNECTION_STRING",
+        "MERIDIAN_RECONCILIATION_SCHEMA",
+        "MERIDIAN_LEDGER_CONNECTION_STRING"
+      ],
+      "directory": "src/Meridian.Storage/Reconciliation/Migrations",
+      "display_name": "Reconciliation Casework",
+      "drift_policy": "throw",
+      "glob": "*.sql",
+      "id": "reconciliation-casework",
+      "ledger": {
+        "checksum_column": "checksum",
+        "key_column": "filename",
+        "table": "reconciliation_casework_schema_migrations"
+      },
+      "owner": "src/Meridian.Strategies/Services",
+      "quote_schema": false,
+      "schema": "reconciliation_casework",
+      "track_ordinals": false
+    },
+    {
+      "connection_variables": [
         "MERIDIAN_SECURITY_MASTER_CONNECTION_STRING"
       ],
       "directory": "src/Meridian.Storage/EntityMaster/Migrations",

@@ -355,6 +355,60 @@ public sealed record PaperSessionSettlementRecord(
     }
 }
 
+/// <summary>
+/// One durable stock split (or reverse split) applied to a paper position. Its identity is the
+/// account, symbol and corporate action, so a split applies at most once; replay applies it at
+/// <see cref="EffectiveAt"/> among the session's fills, so fills after the ex-date keep their
+/// post-split quantities. A split changes quantity and per-unit cost, never total cost or cash.
+/// </summary>
+/// <param name="SchemaVersion">Record schema version.</param>
+/// <param name="AccountId">The portfolio account holding the position.</param>
+/// <param name="Symbol">The split security's symbol.</param>
+/// <param name="CorporateActionId">The Security Master corporate action applied.</param>
+/// <param name="Ratio">New units per old unit: 2 for a 2-for-1 split, 0.1 for a 1-for-10 reverse split.</param>
+/// <param name="ExDate">The split's ex-date.</param>
+/// <param name="EffectiveAt">When the split takes effect, ordered against fill timestamps.</param>
+public sealed record PaperSessionSplitRecord(
+    int SchemaVersion,
+    string AccountId,
+    string Symbol,
+    Guid CorporateActionId,
+    decimal Ratio,
+    DateOnly ExDate,
+    DateTimeOffset EffectiveAt)
+{
+    /// <summary>The schema version written by this build.</summary>
+    public const int CurrentSchemaVersion = 1;
+
+    /// <summary>Creates a current-schema split record.</summary>
+    public static PaperSessionSplitRecord Create(
+        string accountId, string symbol, Guid corporateActionId, decimal ratio, DateOnly exDate, DateTimeOffset effectiveAt)
+    {
+        var record = new PaperSessionSplitRecord(
+            CurrentSchemaVersion, accountId, symbol, corporateActionId, ratio, exDate, effectiveAt);
+        record.Validate();
+        return record;
+    }
+
+    /// <summary>The apply-once identity: account, normalized symbol and corporate action.</summary>
+    public string Key => string.Create(
+        System.Globalization.CultureInfo.InvariantCulture,
+        $"{AccountId}|{Symbol.Trim().ToUpperInvariant()}|{CorporateActionId:N}");
+
+    /// <summary>Throws <see cref="InvalidDataException"/> when the record cannot be applied.</summary>
+    public void Validate()
+    {
+        if (SchemaVersion != CurrentSchemaVersion)
+            throw new InvalidDataException($"Unsupported paper-session split schema version {SchemaVersion}.");
+        if (string.IsNullOrWhiteSpace(AccountId) || string.IsNullOrWhiteSpace(Symbol))
+            throw new InvalidDataException("A paper-session split requires an account and a symbol.");
+        if (CorporateActionId == Guid.Empty)
+            throw new InvalidDataException("A paper-session split requires its corporate action id.");
+        if (Ratio <= 0m || Ratio == 1m)
+            throw new InvalidDataException($"Paper-session split for '{Symbol}' has an invalid ratio {Ratio}.");
+    }
+}
+
 /// <summary>Outcome of an idempotent durable settlement append.</summary>
 public enum PaperSessionSettlementAppendStatus
 {
@@ -481,6 +535,25 @@ public interface IPaperSessionStore
         string sessionId,
         CancellationToken ct = default)
         => Task.FromResult<IReadOnlyList<PaperSessionSettlementRecord>>([]);
+
+    /// <summary>
+    /// Durably appends a stock split unless its key (account, symbol, corporate action) is
+    /// already recorded. Returns <see cref="PaperSessionSettlementAppendStatus.Conflict"/> when the
+    /// key is recorded with a different ratio. The default fails closed, so a store that cannot
+    /// persist splits never lets one reach the portfolio.
+    /// </summary>
+    Task<PaperSessionSettlementAppendStatus> TryAppendSplitAsync(
+        string sessionId,
+        PaperSessionSplitRecord record,
+        CancellationToken ct = default)
+        => throw new NotSupportedException(
+            $"Paper-session store '{GetType().FullName}' does not persist stock splits.");
+
+    /// <summary>Returns the recorded stock splits for <paramref name="sessionId"/>, in append order.</summary>
+    Task<IReadOnlyList<PaperSessionSplitRecord>> LoadSplitsAsync(
+        string sessionId,
+        CancellationToken ct = default)
+        => Task.FromResult<IReadOnlyList<PaperSessionSplitRecord>>([]);
 
     /// <summary>
     /// Returns the persisted ledger journal entries for <paramref name="sessionId"/>.

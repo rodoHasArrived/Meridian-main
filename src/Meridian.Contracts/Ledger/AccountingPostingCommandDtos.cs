@@ -97,6 +97,14 @@ public sealed record AccountingPostingCommandDto(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Actor { get; init; }
 
+    /// <summary>
+    /// Who prepared the entry, when the writer knows. The store refuses an approved adjustment
+    /// whose recorded approver is this same person. Null keeps writers that do not track a
+    /// preparer working unchanged; it never means the approver prepared it.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? PreparedBy { get; init; }
+
     /// <summary>Exact approved transaction-date FX authority reviewed with intercompany amounts.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ConsolidationFxAmountDto? IntercompanyFx { get; init; }

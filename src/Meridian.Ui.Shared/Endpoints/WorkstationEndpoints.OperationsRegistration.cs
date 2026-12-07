@@ -773,6 +773,18 @@ public static partial class WorkstationEndpoints
                 ApprovalActor = NormalizeOptional(request.ApprovalActor),
                 ApprovalReference = NormalizeOptional(request.ApprovalReference)
             };
+            // A blank status resolves. Waived and Superseded do not claim the books were corrected,
+            // so only a resolution waits on a linked adjusting journal. A break with no queue item
+            // in the caller's scope has no linked adjustment and is not held.
+            if ((string.IsNullOrWhiteSpace(trustedRequest.ResolutionStatus)
+                    || string.Equals(trustedRequest.ResolutionStatus.Trim(), "Resolved", StringComparison.OrdinalIgnoreCase))
+                && TryResolveReconciliationBreakQueueScope(context, out var queueScope)
+                && await FindAdjustmentResolutionBlockerAsync(context, queueScope, [breakId], context.RequestAborted)
+                    .ConfigureAwait(false) is { } adjustmentBlocker)
+            {
+                return ApiProblemDetails.Conflict(context, adjustmentBlocker);
+            }
+
             var result = await service.ResolveBreakCaseAsync(workflowId, breakId, trustedRequest, context.RequestAborted).ConfigureAwait(false);
             return OperationsTransitionResult(result, jsonOptions);
         })
