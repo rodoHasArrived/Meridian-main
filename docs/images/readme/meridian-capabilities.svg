@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="430" viewBox="0 0 1200 430" role="img" aria-labelledby="t d">
+  <title id="t">Meridian capability map</title>
+  <desc id="d">Four capability pillars: Data confidence, Strategy, Orders and execution, Financial operations, all resting on a shared evidence and governance foundation and served by browser and WPF workstations.</desc>
+  <style>
+    .h{font:700 20px Segoe UI,Helvetica,Arial,sans-serif;fill:#fff}
+    .i{font:15px Segoe UI,Helvetica,Arial,sans-serif;fill:#1f2d3d}
+    .f{font:700 18px Segoe UI,Helvetica,Arial,sans-serif;fill:#fff}
+    .fs{font:15px Segoe UI,Helvetica,Arial,sans-serif;fill:#dfe8f2}
+    .c{font:600 16px Segoe UI,Helvetica,Arial,sans-serif;fill:#1f2d3d}
+  </style>
+  <rect width="1200" height="430" rx="16" fill="#f6f8fb"/>
+  <rect x="20" y="18" width="1160" height="46" rx="10" fill="#e6edf5"/>
+  <text x="600" y="47" text-anchor="middle" class="c">Operator workstations: Browser (React + TypeScript) · WPF desktop · MCP for AI tooling, all on shared contracts and read models</text>
+  <g>
+    <rect x="20" y="80" width="275" height="250" rx="12" fill="#ffffff" stroke="#4fb3d9" stroke-width="2"/>
+    <rect x="20" y="80" width="275" height="48" rx="12" fill="#2f8fb8"/><rect x="20" y="116" width="275" height="12" fill="#2f8fb8"/>
+    <text x="38" y="111" class="h">Data confidence</text>
+    <text x="38" y="158" class="i">• Streaming &amp; historical providers</text>
+    <text x="38" y="186" class="i">• Provider trust gates &amp; freshness</text>
+    <text x="38" y="214" class="i">• Backfill with quota awareness</text>
+    <text x="38" y="242" class="i">• Security Master &amp; reference data</text>
+    <text x="38" y="270" class="i">• WAL-backed durable storage</text>
+    <text x="38" y="298" class="i">• camt.053 / BAI2 / CSV ingestion</text>
+  </g>
+  <g>
+    <rect x="315" y="80" width="275" height="250" rx="12" fill="#ffffff" stroke="#6c63c9" stroke-width="2"/>
+    <rect x="315" y="80" width="275" height="48" rx="12" fill="#5a52b3"/><rect x="315" y="116" width="275" height="12" fill="#5a52b3"/>
+    <text x="333" y="111" class="h">Strategy</text>
+    <text x="333" y="158" class="i">• Versioned strategy definitions</text>
+    <text x="333" y="186" class="i">• Backtesting studio &amp; QuantScript</text>
+    <text x="333" y="214" class="i">• Paper validation with real costs</text>
+    <text x="333" y="242" class="i">• Run ledgers &amp; leaderboards</text>
+    <text x="333" y="270" class="i">• Evidence-based promotion</text>
+    <text x="333" y="298" class="i">• Research-to-paper continuity</text>
+  </g>
+  <g>
+    <rect x="610" y="80" width="275" height="250" rx="12" fill="#ffffff" stroke="#d9734f" stroke-width="2"/>
+    <rect x="610" y="80" width="275" height="48" rx="12" fill="#c45d39"/><rect x="610" y="116" width="275" height="12" fill="#c45d39"/>
+    <text x="628" y="111" class="h">Orders &amp; execution</text>
+    <text x="628" y="158" class="i">• Governed order intent</text>
+    <text x="628" y="186" class="i">• Pre-trade risk: notional, collars</text>
+    <text x="628" y="214" class="i">• Kill switch &amp; cancel-all</text>
+    <text x="628" y="242" class="i">• Broker routing (Alpaca, IBKR…)</text>
+    <text x="628" y="270" class="i">• Fill streaming into ledger state</text>
+    <text x="628" y="298" class="i">• Paper limit/stop matching</text>
+  </g>
+  <g>
+    <rect x="905" y="80" width="275" height="250" rx="12" fill="#ffffff" stroke="#3f9d6a" stroke-width="2"/>
+    <rect x="905" y="80" width="275" height="48" rx="12" fill="#2f8458"/><rect x="905" y="116" width="275" height="12" fill="#2f8458"/>
+    <text x="923" y="111" class="h">Financial operations</text>
+    <text x="923" y="158" class="i">• Double-entry ledger &amp; lots</text>
+    <text x="923" y="186" class="i">• Reconciliation &amp; break casework</text>
+    <text x="923" y="214" class="i">• Unitized NAV, fees, waterfalls</text>
+    <text x="923" y="242" class="i">• Intercompany &amp; consolidation</text>
+    <text x="923" y="270" class="i">• Close, period locks, approvals</text>
+    <text x="923" y="298" class="i">• Governed PDF/XLSX packs</text>
+  </g>
+  <rect x="20" y="346" width="1160" height="68" rx="12" fill="#1d3350"/>
+  <text x="600" y="374" text-anchor="middle" class="f">Shared evidence and governance foundation</text>
+  <text x="600" y="400" text-anchor="middle" class="fs">Evidence vault · hash-chained accounting audit · route-level authorization · fail-closed tenancy · source provenance on every record</text>
+</svg>

@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="300" viewBox="0 0 1200 300" role="img" aria-labelledby="t d">
+  <title id="t">Tracing one reported number back to its evidence</title>
+  <desc id="d">Illustrative evidence trail: a report figure links to a ledger entry, a broker fill, an approved order, a promoted strategy run, and the source market data, each with retained evidence.</desc>
+  <style>
+    .s{font:700 15px Segoe UI,Helvetica,Arial,sans-serif;fill:#1f2d3d}
+    .v{font:13px Consolas,Menlo,monospace;fill:#2f5d84}
+    .t{font:700 18px Segoe UI,Helvetica,Arial,sans-serif;fill:#1f2d3d}
+  </style>
+  <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#8aa1b8"/></marker></defs>
+  <rect width="1200" height="300" rx="16" fill="#ffffff" stroke="#dde5ee"/>
+  <text x="30" y="40" class="t">Illustrative example: "Where did this P&amp;L number come from?"</text>
+  <rect x="30" y="70" width="170" height="120" rx="10" fill="#eef7ee" stroke="#3f9d6a"/>
+  <text x="45" y="98" class="s">Report pack</text><text x="45" y="124" class="v">Realized P&amp;L</text><text x="45" y="146" class="v">+4,210.00 USD</text><text x="45" y="172" class="v">approved · v3</text>
+  <rect x="225" y="70" width="170" height="120" rx="10" fill="#eef7ee" stroke="#3f9d6a"/>
+  <text x="240" y="98" class="s">Ledger entry</text><text x="240" y="124" class="v">JE-2026-0412</text><text x="240" y="146" class="v">Dr Cash / Cr Gain</text><text x="240" y="172" class="v">period: open</text>
+  <rect x="420" y="70" width="170" height="120" rx="10" fill="#fbefe9" stroke="#d9734f"/>
+  <text x="435" y="98" class="s">Broker fill</text><text x="435" y="124" class="v">SELL 100 AAPL</text><text x="435" y="146" class="v">@ 231.40</text><text x="435" y="172" class="v">reconciled ✓</text>
+  <rect x="615" y="70" width="170" height="120" rx="10" fill="#fbefe9" stroke="#d9734f"/>
+  <text x="630" y="98" class="s">Order</text><text x="630" y="124" class="v">limit, risk: pass</text><text x="630" y="146" class="v">authorized by</text><text x="630" y="172" class="v">strategy run</text>
+  <rect x="810" y="70" width="170" height="120" rx="10" fill="#f0eefb" stroke="#6c63c9"/>
+  <text x="825" y="98" class="s">Strategy run</text><text x="825" y="124" class="v">Mean Reversion</text><text x="825" y="146" class="v">v1.4 · paper</text><text x="825" y="172" class="v">promoted ✓</text>
+  <rect x="1005" y="70" width="170" height="120" rx="10" fill="#eaf5fa" stroke="#4fb3d9"/>
+  <text x="1020" y="98" class="s">Source data</text><text x="1020" y="124" class="v">provider: alpaca</text><text x="1020" y="146" class="v">fresh · trusted</text><text x="1020" y="172" class="v">raw retained</text>
+  <g stroke="#8aa1b8" stroke-width="2" marker-end="url(#a)">
+    <path d="M200 130 H223"/><path d="M395 130 H418"/><path d="M590 130 H613"/><path d="M785 130 H808"/><path d="M980 130 H1003"/>
+  </g>
+  <rect x="30" y="215" width="1145" height="60" rx="10" fill="#1d3350"/>
+  <text x="600" y="240" text-anchor="middle" font-family="Segoe UI,Helvetica,Arial,sans-serif" font-size="15" font-weight="700" fill="#ffffff">Every hop keeps its evidence: source files, approvals, risk decisions, and audit history</text>
+  <text x="600" y="262" text-anchor="middle" font-family="Segoe UI,Helvetica,Arial,sans-serif" font-size="14" fill="#e0b44c">What happened? · Can it be trusted? · What still needs review? · What depends on it?</text>
+</svg>
