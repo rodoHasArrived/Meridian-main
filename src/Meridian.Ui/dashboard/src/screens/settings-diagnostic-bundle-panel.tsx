@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ApiError } from "@/lib/api-errors";
+import { formatFixed } from "@/lib/format";
 import { downloadDiagnosticBundle, generateDiagnosticBundle, listDiagnosticBundles } from "@/lib/api/diagnostic-bundle.api";
 import {
   DIAGNOSTIC_BUNDLE_MAX_LOG_DAYS,
@@ -54,8 +55,8 @@ export function describeBundleFailure(reason: unknown, action: "generate" | "lis
 export function formatBundleSize(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes < 0) return "Unknown size";
   if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  if (bytes < 1024 * 1024) return `${formatFixed(bytes / 1024, 1)} KB`;
+  return `${formatFixed(bytes / (1024 * 1024), 1)} MB`;
 }
 
 function formatGeneratedAt(value: string | null | undefined): string {
