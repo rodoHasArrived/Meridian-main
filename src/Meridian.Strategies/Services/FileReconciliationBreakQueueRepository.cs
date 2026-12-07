@@ -11,28 +11,82 @@ using Microsoft.Extensions.Logging;
 
 namespace Meridian.Strategies.Services;
 
-/// <summary>Persists reconciliation break casework, source lineage, and close-scope coordination in integrity-checked files.</summary>
-public sealed partial class FileReconciliationBreakQueueRepository :
+/// <summary>
+/// Reconciliation break queue persisted in one integrity-checked snapshot file
+/// (<c>reconciliation-break-queue.json</c>). All casework, lineage, and close-scope behavior lives
+/// in the shared <see cref="ReconciliationBreakQueueRepository"/>; this type only selects the file
+/// persistence port.
+/// </summary>
+/// <remarks>
+/// Concurrency posture: every mutation holds <c>reconciliation-break-queue.lock</c> with
+/// <see cref="FileShare.None"/> (a cross-process lease) and reloads the snapshot under it, so
+/// writers from any process are fully serialized.
+/// </remarks>
+public sealed class FileReconciliationBreakQueueRepository : ReconciliationBreakQueueRepository
+{
+    public FileReconciliationBreakQueueRepository(
+        string dataDirectory,
+        ILogger<FileReconciliationBreakQueueRepository> logger,
+        IReconciliationSlaPolicyProvider? slaPolicyProvider = null,
+        Func<string, string, CancellationToken, Task>? stateWriter = null,
+        IReconciliationSlaCalendarResolver? slaCalendarResolver = null,
+        IPreparerAttestationReferenceClassifier? preparerAttestationReferences = null)
+        : base(
+            CreateStateStore(dataDirectory, logger, stateWriter),
+            logger,
+            slaPolicyProvider,
+            slaCalendarResolver,
+            preparerAttestationReferences)
+    {
+    }
+
+    private static FileReconciliationBreakQueueStateStore CreateStateStore(
+        string dataDirectory,
+        ILogger<FileReconciliationBreakQueueRepository> logger,
+        Func<string, string, CancellationToken, Task>? stateWriter)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(dataDirectory);
+        ArgumentNullException.ThrowIfNull(logger);
+        return new FileReconciliationBreakQueueStateStore(dataDirectory, CreateJsonOptions(), stateWriter);
+    }
+}
+
+/// <summary>
+/// Reconciliation break casework, source lineage, and close-scope coordination. The state machine,
+/// SLA, sign-off, permitted-command, statement-handoff, and bulk-casework rules are implemented
+/// once here; persistence is delegated to an <see cref="IReconciliationBreakQueueStateStore"/>
+/// (one snapshot file, or one PostgreSQL row per break).
+/// </summary>
+/// <remarks>
+/// The partial source files keep their historical <c>FileReconciliationBreakQueueRepository.*.cs</c>
+/// names because roadmap evidence and documentation link to those paths.
+/// Concurrency posture: one in-process gate serializes every operation on an instance; the state
+/// store supplies the cross-process guarantee (a mutation lease plus an atomic commit that fails
+/// with <see cref="ReconciliationBreakQueueConcurrencyException"/> when a concurrent writer won).
+/// A conflicting mutation is re-run against freshly loaded state, so a stale expected version
+/// surfaces as the ordinary <see cref="ReconciliationBreakQueueTransitionStatus.Conflict"/> result.
+/// </remarks>
+public abstract partial class ReconciliationBreakQueueRepository :
     IReconciliationBreakQueueRepository,
     IReconciliationBreakQueueAuthorityProbe
 {
     private const int MaximumBulkCaseCount = 100;
-    private const int CurrentSnapshotSchemaVersion = 6;
+    internal const int CurrentSnapshotSchemaVersion = 6;
     private const string MigrationCreateInputPrefix = "migrate-create:";
-    private readonly string _snapshotPath;
-    private readonly string _auditPath;
-    private readonly string _mutationLockPath;
-    private readonly ILogger<FileReconciliationBreakQueueRepository> _logger;
+    private const int MaximumConcurrencyAttempts = 8;
+    private readonly IReconciliationBreakQueueStateStore _stateStore;
+    private ReconciliationBreakQueueCommitIsolation _commitIsolation = ReconciliationBreakQueueCommitIsolation.Serialized;
+    private readonly HashSet<string> _commitDependencies = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ILogger _logger;
     private readonly IReconciliationSlaPolicyProvider? _slaPolicyProvider;
     private readonly IReconciliationSlaCalendarResolver? _slaCalendarResolver;
     private readonly IPreparerAttestationReferenceClassifier? _preparerAttestationReferences;
-    private readonly Func<string, string, CancellationToken, Task> _stateWriter;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private static readonly JsonSerializerOptions AuditValidationJsonOptions = CreateJsonOptions();
     private readonly JsonSerializerOptions _jsonOptions = CreateJsonOptions();
 
     private Dictionary<string, ReconciliationBreakQueueItem>? _items;
-    private SnapshotStamp? _loadedSnapshotStamp;
+    private object? _loadedSnapshotStamp;
     private readonly Dictionary<string, ReconciliationBulkCaseworkResult> _bulkResults = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string> _bulkResultIdsByIdempotencyKey = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, BulkCaseworkReceipt> _bulkReceipts = new(StringComparer.OrdinalIgnoreCase);
@@ -41,28 +95,21 @@ public sealed partial class FileReconciliationBreakQueueRepository :
     private readonly List<ReconciliationBreakQueueAuditEvent> _auditEvents = [];
     private readonly IReconciliationCaseWorkflowService _workflowService = new ReconciliationCaseWorkflowService();
 
-    public FileReconciliationBreakQueueRepository(
-        string dataDirectory,
-        ILogger<FileReconciliationBreakQueueRepository> logger,
-        IReconciliationSlaPolicyProvider? slaPolicyProvider = null,
-        Func<string, string, CancellationToken, Task>? stateWriter = null,
-        IReconciliationSlaCalendarResolver? slaCalendarResolver = null,
-        IPreparerAttestationReferenceClassifier? preparerAttestationReferences = null)
+    private protected ReconciliationBreakQueueRepository(
+        IReconciliationBreakQueueStateStore stateStore,
+        ILogger logger,
+        IReconciliationSlaPolicyProvider? slaPolicyProvider,
+        IReconciliationSlaCalendarResolver? slaCalendarResolver,
+        IPreparerAttestationReferenceClassifier? preparerAttestationReferences)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(dataDirectory);
+        _stateStore = stateStore ?? throw new ArgumentNullException(nameof(stateStore));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _slaPolicyProvider = slaPolicyProvider;
         _slaCalendarResolver = slaCalendarResolver;
         _preparerAttestationReferences = preparerAttestationReferences;
-        _stateWriter = stateWriter ?? ((path, content, ct) => AtomicFileWriter.WriteAsync(path, content, ct));
-
-        Directory.CreateDirectory(dataDirectory);
-        _snapshotPath = Path.Combine(dataDirectory, "reconciliation-break-queue.json");
-        _auditPath = Path.Combine(dataDirectory, "reconciliation-break-queue-audit.jsonl");
-        _mutationLockPath = Path.Combine(dataDirectory, "reconciliation-break-queue.lock");
     }
 
-    private static JsonSerializerOptions CreateJsonOptions()
+    internal static JsonSerializerOptions CreateJsonOptions()
     {
         var resolver = new DefaultJsonTypeInfoResolver();
         resolver.Modifiers.Add(static typeInfo =>
@@ -243,7 +290,10 @@ public sealed partial class FileReconciliationBreakQueueRepository :
         return CreateIfMissingAsync(item, ct);
     }
 
-    public async Task<bool> CreateIfMissingAsync(ReconciliationBreakQueueItem item, CancellationToken ct = default)
+    public Task<bool> CreateIfMissingAsync(ReconciliationBreakQueueItem item, CancellationToken ct = default)
+        => RetryOnConcurrencyConflictAsync(() => CreateIfMissingOnceAsync(item, ct), ct);
+
+    private async Task<bool> CreateIfMissingOnceAsync(ReconciliationBreakQueueItem item, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(item);
         EnsureTenantCompanyScopeShape(item);
@@ -252,7 +302,7 @@ public sealed partial class FileReconciliationBreakQueueRepository :
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            await using var mutationLease = await AcquireMutationLeaseAsync(ct).ConfigureAwait(false);
+            await using var mutationLease = await AcquireBreakScopedMutationLeaseAsync(ct, item.BreakId).ConfigureAwait(false);
             ResetCachedState();
             await EnsureLoadedAsync(ct).ConfigureAwait(false);
             EnsureCloseScopeMutationAllowed(item, "be created or replayed");
@@ -405,7 +455,10 @@ public sealed partial class FileReconciliationBreakQueueRepository :
         return strongest.IsNonReal() ? strongest.Token() : incomingToken;
     }
 
-    public async Task<bool> CreateOrMigrateAsync(ReconciliationBreakQueueItem item, string? previousBreakId, CancellationToken ct = default)
+    public Task<bool> CreateOrMigrateAsync(ReconciliationBreakQueueItem item, string? previousBreakId, CancellationToken ct = default)
+        => RetryOnConcurrencyConflictAsync(() => CreateOrMigrateOnceAsync(item, previousBreakId, ct), ct);
+
+    private async Task<bool> CreateOrMigrateOnceAsync(ReconciliationBreakQueueItem item, string? previousBreakId, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(item);
         EnsureTenantCompanyScopeShape(item);
@@ -417,7 +470,7 @@ public sealed partial class FileReconciliationBreakQueueRepository :
             await _gate.WaitAsync(ct).ConfigureAwait(false);
             try
             {
-                await using var mutationLease = await AcquireMutationLeaseAsync(ct).ConfigureAwait(false);
+                await using var mutationLease = await AcquireBreakScopedMutationLeaseAsync(ct, item.BreakId, previousBreakId).ConfigureAwait(false);
                 ResetCachedState();
                 await EnsureLoadedAsync(ct).ConfigureAwait(false);
                 EnsureCloseScopeMutationAllowed(item, "be created or migrated");
@@ -560,7 +613,14 @@ public sealed partial class FileReconciliationBreakQueueRepository :
         }
     }
 
-    public async Task SaveAsync(ReconciliationBreakQueueItem item, CancellationToken ct = default)
+    public Task SaveAsync(ReconciliationBreakQueueItem item, CancellationToken ct = default)
+        => RetryOnConcurrencyConflictAsync(async () =>
+        {
+            await SaveOnceAsync(item, ct).ConfigureAwait(false);
+            return true;
+        }, ct);
+
+    private async Task SaveOnceAsync(ReconciliationBreakQueueItem item, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(item);
         EnsureTenantCompanyScopeShape(item);
@@ -569,7 +629,7 @@ public sealed partial class FileReconciliationBreakQueueRepository :
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            await using var mutationLease = await AcquireMutationLeaseAsync(ct).ConfigureAwait(false);
+            await using var mutationLease = await AcquireBreakScopedMutationLeaseAsync(ct, item.BreakId).ConfigureAwait(false);
             ResetCachedState();
             await EnsureLoadedAsync(ct).ConfigureAwait(false);
             var state = CaptureState();
@@ -631,14 +691,17 @@ public sealed partial class FileReconciliationBreakQueueRepository :
         }
     }
 
-    public async Task<bool> DeleteAsync(string breakId, CancellationToken ct = default)
+    public Task<bool> DeleteAsync(string breakId, CancellationToken ct = default)
+        => RetryOnConcurrencyConflictAsync(() => DeleteOnceAsync(breakId, ct), ct);
+
+    private async Task<bool> DeleteOnceAsync(string breakId, CancellationToken ct)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(breakId);
 
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            await using var mutationLease = await AcquireMutationLeaseAsync(ct).ConfigureAwait(false);
+            await using var mutationLease = await AcquireBreakScopedMutationLeaseAsync(ct, breakId).ConfigureAwait(false);
             ResetCachedState();
             await EnsureLoadedAsync(ct).ConfigureAwait(false);
             if (!_items!.TryGetValue(breakId, out var existing))
@@ -700,7 +763,13 @@ public sealed partial class FileReconciliationBreakQueueRepository :
         return StartReviewCoreAsync(scope, request, ct);
     }
 
-    private async Task<ReconciliationBreakQueueTransitionResult> StartReviewCoreAsync(
+    private Task<ReconciliationBreakQueueTransitionResult> StartReviewCoreAsync(
+        ReconciliationBreakQueueScope? scope,
+        ReviewReconciliationBreakRequest request,
+        CancellationToken ct)
+        => RetryOnConcurrencyConflictAsync(() => StartReviewOnceAsync(scope, request, ct), ct);
+
+    private async Task<ReconciliationBreakQueueTransitionResult> StartReviewOnceAsync(
         ReconciliationBreakQueueScope? scope,
         ReviewReconciliationBreakRequest request,
         CancellationToken ct)
@@ -712,7 +781,7 @@ public sealed partial class FileReconciliationBreakQueueRepository :
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            await using var mutationLease = await AcquireMutationLeaseAsync(ct).ConfigureAwait(false);
+            await using var mutationLease = await AcquireBreakScopedMutationLeaseAsync(ct, request.BreakId).ConfigureAwait(false);
             ResetCachedState();
             await EnsureLoadedAsync(ct).ConfigureAwait(false);
             _items!.TryGetValue(request.BreakId, out var item);
@@ -864,7 +933,7 @@ public sealed partial class FileReconciliationBreakQueueRepository :
             {
                 await PersistSnapshotAsync(ct).ConfigureAwait(false);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (ex is not OperationCanceledException and not ReconciliationBreakQueueConcurrencyException)
             {
                 RestoreState(state);
                 return CreateLegacyPersistenceFailure(
@@ -901,7 +970,13 @@ public sealed partial class FileReconciliationBreakQueueRepository :
         return ResolveCoreAsync(scope, request, ct);
     }
 
-    private async Task<ReconciliationBreakQueueTransitionResult> ResolveCoreAsync(
+    private Task<ReconciliationBreakQueueTransitionResult> ResolveCoreAsync(
+        ReconciliationBreakQueueScope? scope,
+        ResolveReconciliationBreakRequest request,
+        CancellationToken ct)
+        => RetryOnConcurrencyConflictAsync(() => ResolveOnceAsync(scope, request, ct), ct);
+
+    private async Task<ReconciliationBreakQueueTransitionResult> ResolveOnceAsync(
         ReconciliationBreakQueueScope? scope,
         ResolveReconciliationBreakRequest request,
         CancellationToken ct)
@@ -927,7 +1002,7 @@ public sealed partial class FileReconciliationBreakQueueRepository :
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            await using var mutationLease = await AcquireMutationLeaseAsync(ct).ConfigureAwait(false);
+            await using var mutationLease = await AcquireBreakScopedMutationLeaseAsync(ct, request.BreakId).ConfigureAwait(false);
             ResetCachedState();
             await EnsureLoadedAsync(ct).ConfigureAwait(false);
             _items!.TryGetValue(request.BreakId, out var item);
@@ -1001,7 +1076,7 @@ public sealed partial class FileReconciliationBreakQueueRepository :
                         validation.Error ?? "Material action requires human operator origin.",
                         ct).ConfigureAwait(false);
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException)
+                catch (Exception ex) when (ex is not OperationCanceledException and not ReconciliationBreakQueueConcurrencyException)
                 {
                     return CreateLegacyPersistenceFailure(
                         "reconciliation.casework.resolve",
@@ -1107,7 +1182,7 @@ public sealed partial class FileReconciliationBreakQueueRepository :
             {
                 await PersistSnapshotAsync(ct).ConfigureAwait(false);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (ex is not OperationCanceledException and not ReconciliationBreakQueueConcurrencyException)
             {
                 RestoreState(state);
                 return CreateLegacyPersistenceFailure(
@@ -1144,7 +1219,13 @@ public sealed partial class FileReconciliationBreakQueueRepository :
         return ApplyCaseworkCommandCoreAsync(scope, command, ct);
     }
 
-    private async Task<ReconciliationBreakQueueTransitionResult> ApplyCaseworkCommandCoreAsync(
+    private Task<ReconciliationBreakQueueTransitionResult> ApplyCaseworkCommandCoreAsync(
+        ReconciliationBreakQueueScope? scope,
+        ReconciliationCaseworkCommand command,
+        CancellationToken ct)
+        => RetryOnConcurrencyConflictAsync(() => ApplyCaseworkCommandOnceAsync(scope, command, ct), ct);
+
+    private async Task<ReconciliationBreakQueueTransitionResult> ApplyCaseworkCommandOnceAsync(
         ReconciliationBreakQueueScope? scope,
         ReconciliationCaseworkCommand command,
         CancellationToken ct)
@@ -1172,7 +1253,8 @@ public sealed partial class FileReconciliationBreakQueueRepository :
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            await using var mutationLease = await AcquireMutationLeaseAsync(ct).ConfigureAwait(false);
+            await using var mutationLease = await AcquireBreakScopedMutationLeaseAsync(
+                ct, command.BreakId, command.SupersedingBreakId).ConfigureAwait(false);
             ResetCachedState();
             await EnsureLoadedAsync(ct).ConfigureAwait(false);
             if (!_items!.TryGetValue(command.BreakId, out var item) ||
@@ -1212,7 +1294,7 @@ public sealed partial class FileReconciliationBreakQueueRepository :
                     {
                         await PersistSnapshotAsync(ct).ConfigureAwait(false);
                     }
-                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    catch (Exception ex) when (ex is not OperationCanceledException and not ReconciliationBreakQueueConcurrencyException)
                     {
                         _auditEvents.RemoveRange(replayAuditCount, _auditEvents.Count - replayAuditCount);
                         return CreatePersistenceFailure(command, inputHash, startedAt, receipt.Result, ex);
@@ -1245,7 +1327,7 @@ public sealed partial class FileReconciliationBreakQueueRepository :
                 {
                     await PersistSnapshotAsync(ct).ConfigureAwait(false);
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException)
+                catch (Exception ex) when (ex is not OperationCanceledException and not ReconciliationBreakQueueConcurrencyException)
                 {
                     _auditEvents.RemoveRange(conflictAuditCount, _auditEvents.Count - conflictAuditCount);
                     return CreatePersistenceFailure(command, inputHash, startedAt, item, ex);
@@ -1280,7 +1362,7 @@ public sealed partial class FileReconciliationBreakQueueRepository :
                 {
                     await AppendCaseworkRejectedAuditAsync(item, command, validation, ct).ConfigureAwait(false);
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException)
+                catch (Exception ex) when (ex is not OperationCanceledException and not ReconciliationBreakQueueConcurrencyException)
                 {
                     return CreatePersistenceFailure(command, inputHash, startedAt, item, ex);
                 }
@@ -1322,7 +1404,7 @@ public sealed partial class FileReconciliationBreakQueueRepository :
             {
                 await PersistSnapshotAsync(ct).ConfigureAwait(false);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (ex is not OperationCanceledException and not ReconciliationBreakQueueConcurrencyException)
             {
                 _items[command.BreakId] = item;
                 _auditEvents.RemoveRange(auditCount, _auditEvents.Count - auditCount);
@@ -1356,7 +1438,13 @@ public sealed partial class FileReconciliationBreakQueueRepository :
         return ApplyBulkCaseworkCoreAsync(scope, request, ct);
     }
 
-    private async Task<ReconciliationBulkCaseworkResult> ApplyBulkCaseworkCoreAsync(
+    private Task<ReconciliationBulkCaseworkResult> ApplyBulkCaseworkCoreAsync(
+        ReconciliationBreakQueueScope? scope,
+        ReconciliationBulkCaseworkRequest request,
+        CancellationToken ct)
+        => RetryOnConcurrencyConflictAsync(() => ApplyBulkCaseworkOnceAsync(scope, request, ct), ct);
+
+    private async Task<ReconciliationBulkCaseworkResult> ApplyBulkCaseworkOnceAsync(
         ReconciliationBreakQueueScope? scope,
         ReconciliationBulkCaseworkRequest request,
         CancellationToken ct)
@@ -1434,7 +1522,7 @@ public sealed partial class FileReconciliationBreakQueueRepository :
                     {
                         await PersistSnapshotAsync(ct).ConfigureAwait(false);
                     }
-                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    catch (Exception ex) when (ex is not OperationCanceledException and not ReconciliationBreakQueueConcurrencyException)
                     {
                         _auditEvents.RemoveRange(replayAuditCount, _auditEvents.Count - replayAuditCount);
                         return CreatePersistenceFailedBulkResult(request, inputHash, startedAt, _items!, ex);
@@ -1669,7 +1757,7 @@ public sealed partial class FileReconciliationBreakQueueRepository :
             {
                 await PersistSnapshotAsync(ct).ConfigureAwait(false);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (ex is not OperationCanceledException and not ReconciliationBreakQueueConcurrencyException)
             {
                 _items = originalItems;
                 _auditEvents.RemoveRange(auditCount, _auditEvents.Count - auditCount);

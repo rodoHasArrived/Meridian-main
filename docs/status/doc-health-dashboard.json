@@ -1,11 +1,11 @@
 {
-  "total_files": 1073,
+  "total_files": 1074,
   "orphaned_count": 383,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 298,
   "health_score": 82,
-  "signal_digest": "sha256:e5ee9c9e1d9017716aaf574c91f40d52be11c96747619e158543d6080d883b74",
+  "signal_digest": "sha256:2e729811c3aba7f986596cf8eda452aa4eeafd42f09e933822de52d629a5c4ec",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -2944,13 +2944,6 @@
       "stale": false
     },
     {
-      "path": "docs/engineering/repository-quality-review-2026-12-07.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
       "path": "docs/engineering/security-master-adding-an-asset-class.md",
       "has_heading": true,
       "todo_count": 0,
@@ -3252,6 +3245,13 @@
       "stale": false
     },
     {
+      "path": "docs/generated/database/contracts/security-master-contracts-page-09.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/generated/database/contracts/security-master-contracts.md",
       "has_heading": true,
       "todo_count": 0,
@@ -3330,6 +3330,13 @@
     },
     {
       "path": "docs/generated/database/modules/public.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/generated/database/modules/reconciliation_casework.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",

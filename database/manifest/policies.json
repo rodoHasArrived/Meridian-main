@@ -2,8 +2,8 @@
   "counts": {
     "error": 0,
     "info": 0,
-    "total": 331,
-    "warning": 331
+    "total": 332,
+    "warning": 332
   },
   "failed": false,
   "findings": [
@@ -1144,6 +1144,16 @@
       },
       "message": "Business table operator_triage.operator_triage_schema_migrations does not have a table comment.",
       "object": "operator_triage.operator_triage_schema_migrations",
+      "rule_id": "business-table-must-have-comment",
+      "severity": "warning"
+    },
+    {
+      "details": {
+        "schema": "reconciliation_casework",
+        "table": "reconciliation_casework_schema_migrations"
+      },
+      "message": "Business table reconciliation_casework.reconciliation_casework_schema_migrations does not have a table comment.",
+      "object": "reconciliation_casework.reconciliation_casework_schema_migrations",
       "rule_id": "business-table-must-have-comment",
       "severity": "warning"
     },
@@ -3686,5 +3696,5 @@
       "severity": "warning"
     }
   ],
-  "fingerprint": "ad9558da6d52c63bd42c8799db2f0a26bef2612957a9bbb62c2e881f1a2f024a"
+  "fingerprint": "7fa00e179a9db8632a5dac7e54fcbb6d4aba850f502c25fd7ed5a9c554ed20d1"
 }
