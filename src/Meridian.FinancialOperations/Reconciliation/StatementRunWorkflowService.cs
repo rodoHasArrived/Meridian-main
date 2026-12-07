@@ -1359,7 +1359,16 @@ public sealed class StatementRunWorkflowService(
     {
         if (string.IsNullOrWhiteSpace(profileId))
         {
-            return StatementToleranceProfile.Default;
+            // A run that names no profile uses the host's current default profile, so a governed revision
+            // of the default reaches these runs too. A provider without the default keeps the built-in.
+            try
+            {
+                return await _toleranceProfileProvider.GetProfileAsync(StatementToleranceProfile.DefaultProfileId, cancellationToken).ConfigureAwait(false);
+            }
+            catch (KeyNotFoundException)
+            {
+                return StatementToleranceProfile.Default;
+            }
         }
 
         try

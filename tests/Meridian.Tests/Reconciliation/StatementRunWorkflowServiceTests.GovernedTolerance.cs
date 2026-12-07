@@ -1,0 +1,72 @@
+using FluentAssertions;
+using Meridian.Contracts.Reconciliation;
+using Meridian.DataIntegration.Reconciliation;
+using Meridian.FinancialOperations.Reconciliation;
+using Meridian.Storage.Archival;
+using Xunit;
+
+namespace Meridian.Tests.Reconciliation;
+
+public sealed partial class StatementRunWorkflowServiceTests
+{
+    private static StatementToleranceRulesDto CustodyCashRules(decimal absoluteCash) => new(
+        [new StatementCashToleranceRuleDto("custody-cash", absoluteCash, null, 4m)],
+        [new StatementPositionToleranceRuleDto("custody-position", 0m, 0m, 0m)],
+        [new StatementTransactionToleranceRuleDto("custody-transaction", 0.01m, 0m, 0m)]);
+
+    [Fact]
+    public async Task GovernedProfileRevision_ReachesTheNextRunAndLeavesTheEarlierRunOnItsVersion()
+    {
+        var store = new StatementToleranceProfileStore(Path.Combine(_root, "profiles"));
+        await store.CreateAsync(new CreateStatementToleranceProfileRequest("custody-cash", CustodyCashRules(1m), "Custodian cash"), "controller");
+        var artifacts = new InMemoryStatementRunMatchArtifactStore();
+        var populations = new InternalReconciliationPopulations([], [
+            new("internal-cash", "EXT-1", "USD", 1000m, "internal:cash", new DateOnly(2026, 5, 30))], []);
+        var workflow = CreateGovernedWorkflow(populations, store, artifacts);
+
+        var before = await workflow.CreateAsync(Request(await WriteStatementAsync("cash-v1.csv", "EXT-1,,0,0,1005,cash,2026-05-31,,USD,,"), "custody-cash"));
+
+        before.Breaks.Should().NotBeEmpty("a $5 difference is outside the $1 tolerance of version 1");
+        (await artifacts.GetAsync(before.Import.ImportId))!.ExecutedTolerancePolicy!.Version.Should().Be(1);
+
+        await store.ReviseAsync("custody-cash",
+            new ReviseStatementToleranceProfileRequest(1, CustodyCashRules(10m), "Custodian reports rounded cash", AcknowledgeLoosening: true),
+            "controller");
+
+        var after = await workflow.CreateAsync(Request(await WriteStatementAsync("cash-v2.csv", "EXT-1,,0,0,1006,cash,2026-05-31,,USD,,"), "custody-cash"));
+
+        var afterArtifact = (await artifacts.GetAsync(after.Import.ImportId))!;
+        afterArtifact.ExecutedTolerancePolicy!.Version.Should().Be(2, "the same running service applies the saved version without a restart");
+        afterArtifact.MatchCount.Should().Be(1);
+        after.Breaks.Should().BeEmpty();
+        (await artifacts.GetAsync(before.Import.ImportId))!.ExecutedTolerancePolicy!.Version.Should().Be(1,
+            "a revision never rewrites what an earlier run recorded");
+    }
+
+    [Fact]
+    public async Task RunWithoutAProfile_UsesTheGovernedDefault()
+    {
+        var store = new StatementToleranceProfileStore(Path.Combine(_root, "profiles"));
+        var artifacts = new InMemoryStatementRunMatchArtifactStore();
+        var workflow = CreateGovernedWorkflow(InternalReconciliationPopulations.Empty, store, artifacts);
+
+        var result = await workflow.CreateAsync(Request(await WriteStatementAsync("default.csv", "EXT-1,,0,0,1005,cash,2026-05-31,,USD,,"), toleranceProfileId: ""));
+
+        (await artifacts.GetAsync(result.Import.ImportId))!.ExecutedTolerancePolicy!.ProfileId
+            .Should().Be(StatementToleranceProfile.DefaultProfileId);
+    }
+
+    private StatementRunWorkflowService CreateGovernedWorkflow(
+        InternalReconciliationPopulations populations, IStatementToleranceProfileProvider profiles, InMemoryStatementRunMatchArtifactStore artifacts)
+    {
+        var imports = new JsonCanonicalStatementStore(_root, new AtomicFileWriterAdapter());
+        return new(imports,
+            new JsonReconciliationCaseStore(_root, new AtomicFileWriterAdapter()),
+            new JsonReconciliationBreakStore(_root, new AtomicFileWriterAdapter()),
+            new CsvBrokerStatementService(imports),
+            new StatementReconciliationContextAdapter(new StatementReconciliationService()),
+            Populations(populations), null, profiles,
+            new InMemoryStatementRunRecoveryRepository(), artifacts,
+            caseworkCommitStore: EmptyEphemeralStatementCaseworkCommitStore.Instance);
+    }
+}

@@ -1218,7 +1218,7 @@ export interface StrategyBuilderThesisRevision {
   definitionRevision?: string | null;
 }
 
-export type StrategyBuilderEvidenceKind = "Backtest" | "WalkForward" | "CostSensitivity" | "Sweep";
+export type StrategyBuilderEvidenceKind = "Backtest" | "WalkForward" | "CostSensitivity" | "Sweep" | "SourceAgreement";
 
 /** Window, capital and costs of retained research. It never carries a definition: the saved one is used. */
 export type StrategyBuilderEvidenceAssumptions = Omit<StrategyBuilderBacktestRequest, "definition"> & { definition?: null };
@@ -1274,6 +1274,50 @@ export interface StrategyBuilderSweepEvidence {
   worstRetention?: number | null;
 }
 
+/** One source's run in a retained source comparison. Figures are null unless the run happened. */
+export interface StrategyBuilderSourceRunEvidence {
+  source: string;
+  status: StrategyBuilderProviderRunStatus;
+  netPnl?: number | null;
+  totalReturn?: number | null;
+  entries?: number | null;
+  closedTrades?: number | null;
+  /** Null when no rules-off baseline was run. */
+  ruleContribution?: number | null;
+}
+
+/** Two sources' runs set against each other. Differences are the second less the first; day counts are summed over the instruments. */
+export interface StrategyBuilderSourcePairEvidence {
+  first: string;
+  second: string;
+  agreement: StrategyBuilderProviderAgreement;
+  sharedEntries: number;
+  onlyInFirst: number;
+  onlyInSecond: number;
+  exitDifferences: number;
+  netPnlDifference: number;
+  totalReturnDifference: number;
+  netPnlSignDiffers: boolean;
+  /** Null when either run has no baseline. */
+  ruleContributionSignDiffers?: boolean | null;
+  sharedDays: number;
+  disputedDays: number;
+  daysOnlyInFirst: number;
+  daysOnlyInSecond: number;
+  /** Null when the two sources share no day. */
+  largestDifferenceBasisPoints?: number | null;
+}
+
+/** What a retained source comparison found: counts and signs, without the per-trade and per-instrument lists. */
+export interface StrategyBuilderSourceEvidence {
+  priceToleranceBasisPoints: number;
+  /** One row per source. Fewer than two that ran means there was nothing to compare. */
+  sources: StrategyBuilderSourceRunEvidence[];
+  comparisons: StrategyBuilderSourcePairEvidence[];
+  /** Every stored source, compared or not. A stored source missing from `sources` was left out. */
+  storedSources?: string[] | null;
+}
+
 /** Research the server ran on a saved definition and kept. Written once and never changed. */
 export interface StrategyBuilderEvidenceRecord {
   evidenceId: string;
@@ -1293,6 +1337,7 @@ export interface StrategyBuilderEvidenceRecord {
   walkForward?: StrategyBuilderWalkForwardEvidence | null;
   costSensitivity?: StrategyBuilderCostEvidence | null;
   sweep?: StrategyBuilderSweepEvidence | null;
+  sourceAgreement?: StrategyBuilderSourceEvidence | null;
 }
 
 export type StrategyBuilderReproductionOutcome = "Reproduced" | "Diverged" | "CouldNotRun";
@@ -1382,6 +1427,10 @@ export interface StrategyBuilderRecordEvidenceRequest {
   anchoredTraining?: boolean;
   slippageBasisPoints?: number[];
   note?: string;
+  /** For a source comparison: how far two closes may differ before the day counts as disputed. The study's default when omitted. */
+  priceToleranceBasisPoints?: number;
+  /** For a source comparison: the sources to compare; every stored source when omitted. */
+  sources?: string[];
 }
 
 export type StrategyBuilderEvidenceStatus = "Recorded" | "NotFound" | "RevisionConflict" | "Refused" | "LimitReached";
