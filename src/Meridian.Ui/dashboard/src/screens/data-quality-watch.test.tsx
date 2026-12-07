@@ -184,6 +184,25 @@ describe("DataQualityWatch", () => {
     expect(screen.queryByText("Evidence unavailable.")).toBeNull();
   });
 
+  it("says an outage once instead of repeating it under every table", async () => {
+    for (const read of [
+      api.getQualityHealth, api.getUnhealthyQualitySymbols, api.getQualityLatencyStatistics,
+      api.getHighLatencyQualitySymbols, api.getTopErrorQualitySymbols, api.getQualityCompletenessSummary,
+      api.getLowCompletenessQualitySymbols, api.getUnacknowledgedQualityAnomalies, api.getStaleQualitySymbols
+    ]) {
+      read.mockRejectedValue(new Error("quality service offline"));
+    }
+    render(<DataQualityWatch />);
+
+    expect(await screen.findByText("Quality watch unavailable")).toBeInTheDocument();
+    // The banner names each failed read; the five tables with nothing to show are left out.
+    expect(screen.getByText(/Unhealthy symbols: quality service offline/)).toBeInTheDocument();
+    expect(screen.queryByText("Evidence unavailable.")).toBeNull();
+    expect(screen.queryByRole("table", { name: "Unhealthy symbols" })).toBeNull();
+    expect(screen.queryByRole("table", { name: "Unacknowledged quality anomalies" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Retry loading the quality watch" })).toBeEnabled();
+  });
+
   it("discards superseded results and aborts the active read on unmount", async () => {
     primeReads();
     let finishFirst!: (symbols: string[]) => void;

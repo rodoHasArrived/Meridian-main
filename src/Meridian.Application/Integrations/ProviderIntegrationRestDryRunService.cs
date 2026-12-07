@@ -118,6 +118,10 @@ public sealed class ProviderIntegrationRestDryRunService
                 StringComparer.OrdinalIgnoreCase.Equals(candidate.EndpointKey, request.EndpointKey) &&
                 candidate.Capability == request.Capability)
             ?? throw new InvalidOperationException($"Endpoint '{request.EndpointKey}' is not configured for {request.Capability}.");
+        // Refused before any run is claimed or request sent: a first page captured under pagination
+        // the run cannot follow would be retained as a whole population.
+        if (ProviderIntegrationPaginationSupport.DescribeUnsupported(endpoint) is { } unsupportedPagination)
+            throw new InvalidOperationException(unsupportedPagination);
         var mappings = manifest.FieldMappings
             .Where(mapping => mapping.Capability == request.Capability)
             .ToArray();

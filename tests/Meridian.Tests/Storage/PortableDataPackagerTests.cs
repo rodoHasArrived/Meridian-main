@@ -487,6 +487,31 @@ public class PortableDataPackagerTests : TempDirectoryTestBase
     }
 
     [Fact]
+    public async Task ValidatePackageAsync_WhenCallerCancels_ThrowsInsteadOfReportingInvalidPackage()
+    {
+        // Arrange
+        await CreateTestJsonlFileAsync("AAPL/Trade/2026-01-03.jsonl", new[]
+        {
+            new { Timestamp = "2026-01-03T10:00:00Z", Symbol = "AAPL", Price = 185.50m, Size = 100 }
+        });
+        var createResult = await _packager.CreatePackageAsync(new PackageOptions
+        {
+            Name = "validate-cancel-test",
+            OutputDirectory = TestOutputDir
+        });
+        createResult.Success.Should().BeTrue();
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+
+        // Act
+        var validate = () => _packager.ValidatePackageAsync(createResult.PackagePath!, cts.Token);
+
+        // Assert: the package is valid, so "IsValid = false" would have been a wrong answer.
+        await validate.Should().ThrowAsync<OperationCanceledException>();
+        (await _packager.ValidatePackageAsync(createResult.PackagePath!)).IsValid.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task ValidatePackageAsync_WithNonExistentFile_ShouldFail()
     {
         // Arrange

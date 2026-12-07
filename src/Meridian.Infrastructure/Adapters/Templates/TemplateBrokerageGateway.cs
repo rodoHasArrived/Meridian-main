@@ -231,6 +231,11 @@ public sealed class TemplateBrokerageGateway : IBrokerageGateway
             var account = await GetAccountInfoAsync(ct).ConfigureAwait(false);
             return BrokerHealthStatus.Healthy($"Account {account.AccountId}");
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // A cancelled check has not found the broker unhealthy.
+            throw;
+        }
         catch (Exception ex)
         {
             return BrokerHealthStatus.Unhealthy(ex.Message);
