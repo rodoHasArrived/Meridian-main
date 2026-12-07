@@ -40,31 +40,7 @@ public static partial class LoanCashReconciliation
         var flows = projected.Where(flow => flow.LoanId == loanId && flow.DueDate <= asOf)
             .OrderBy(static flow => flow.DueDate).ThenBy(static flow => flow.FlowSequenceNumber)
             .ThenBy(static flow => flow.ProjectedCashFlowId).ToArray();
-        var candidates = new List<Payment>();
-        foreach (var cash in transactions.Where(cash => cash.LoanId == loanId && DirectLendingServiceSupport.IsIncomingReceipt(cash) && !cash.IsVoided && cash.SettlementDate <= asOf)
-                     .OrderBy(static cash => cash.SettlementDate).ThenBy(static cash => cash.RecordedAt).ThenBy(static cash => cash.CashTransactionId))
-        {
-            var slices = allocations.Where(allocation => allocation.LoanId == loanId && allocation.CashTransactionId == cash.CashTransactionId)
-                .OrderBy(static allocation => allocation.AllocationSequenceNumber).ThenBy(static allocation => allocation.AllocationId).ToArray();
-            if (slices.Length == 0)
-            {
-                candidates.Add(new Payment(cash, cash.Amount, PaymentTarget(cash.TransactionType), null));
-                continue;
-            }
-
-            // Invalid allocations cannot provide matching evidence. Retain the whole payment as an
-            // unmatched observation instead of inflating available cash by its allocation total.
-            if (slices.Any(static slice => slice.AllocatedAmount <= 0m) || slices.Sum(static slice => slice.AllocatedAmount) > cash.Amount)
-            {
-                candidates.Add(new Payment(cash, cash.Amount, "InvalidAllocation", null));
-                continue;
-            }
-            candidates.AddRange(slices.Select(slice => new Payment(cash, slice.AllocatedAmount, AllocationTarget(slice.TargetType), slice.AllocationId)
-            { IsUnappliedCash = string.Equals(slice.TargetType, "UnappliedCash", StringComparison.OrdinalIgnoreCase), SourceEventId = slice.SourceEventId }));
-            var residual = cash.Amount - slices.Sum(static slice => slice.AllocatedAmount);
-            if (residual != 0m)
-                candidates.Add(new Payment(cash, residual, "Unallocated", null));
-        }
+        var candidates = BuildCandidates(loanId, asOf, transactions, allocations);
 
         var heldCashFailure = ReassignHeldCash(candidates, loanId, asOf, observedAt, history ?? [], loanCurrency);
         var matches = Enumerable.Repeat(-1, flows.Length).ToArray();
@@ -193,6 +169,46 @@ public static partial class LoanCashReconciliation
             }
             return false;
         }
+    }
+
+    /// <summary>Incoming, non-voided receipts for the loan that settled on or before the as-of date.</summary>
+    private static IEnumerable<CashTransactionDto> EligibleReceipts(Guid loanId, DateOnly asOf, IEnumerable<CashTransactionDto> transactions) =>
+        transactions.Where(cash => cash.LoanId == loanId && DirectLendingServiceSupport.IsIncomingReceipt(cash) && !cash.IsVoided && cash.SettlementDate <= asOf);
+
+    /// <summary>
+    /// Splits each eligible receipt into its retained allocation slices (or the whole receipt when it has none),
+    /// tagged with the balance component each slice targets. Shared by matching and the obligation view so both
+    /// read one receipt the same way.
+    /// </summary>
+    private static List<Payment> BuildCandidates(Guid loanId, DateOnly asOf,
+        IReadOnlyList<CashTransactionDto> transactions, IReadOnlyList<PaymentAllocationDto> allocations)
+    {
+        var candidates = new List<Payment>();
+        foreach (var cash in EligibleReceipts(loanId, asOf, transactions)
+                     .OrderBy(static cash => cash.SettlementDate).ThenBy(static cash => cash.RecordedAt).ThenBy(static cash => cash.CashTransactionId))
+        {
+            var slices = allocations.Where(allocation => allocation.LoanId == loanId && allocation.CashTransactionId == cash.CashTransactionId)
+                .OrderBy(static allocation => allocation.AllocationSequenceNumber).ThenBy(static allocation => allocation.AllocationId).ToArray();
+            if (slices.Length == 0)
+            {
+                candidates.Add(new Payment(cash, cash.Amount, PaymentTarget(cash.TransactionType), null));
+                continue;
+            }
+
+            // Invalid allocations cannot provide matching evidence. Retain the whole payment as an
+            // unmatched observation instead of inflating available cash by its allocation total.
+            if (slices.Any(static slice => slice.AllocatedAmount <= 0m) || slices.Sum(static slice => slice.AllocatedAmount) > cash.Amount)
+            {
+                candidates.Add(new Payment(cash, cash.Amount, "InvalidAllocation", null));
+                continue;
+            }
+            candidates.AddRange(slices.Select(slice => new Payment(cash, slice.AllocatedAmount, AllocationTarget(slice.TargetType), slice.AllocationId)
+            { IsUnappliedCash = string.Equals(slice.TargetType, "UnappliedCash", StringComparison.OrdinalIgnoreCase), SourceEventId = slice.SourceEventId }));
+            var residual = cash.Amount - slices.Sum(static slice => slice.AllocatedAmount);
+            if (residual != 0m)
+                candidates.Add(new Payment(cash, residual, "Unallocated", null));
+        }
+        return candidates;
     }
 
     public static IReadOnlyList<ReconciliationExceptionDto> Exceptions(IEnumerable<ReconciliationResultDto> results, DateTimeOffset observedAt) =>

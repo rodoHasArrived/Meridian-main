@@ -5404,6 +5404,54 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.DirectLending.LoanObligationComponentTotalDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.DirectLending.LoanObligationDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.DirectLending.LoanObligationFulfillmentDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.DirectLending.LoanObligationProjectionBasisDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.DirectLending.LoanObligationReceiptSliceDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.DirectLending.LoanObligationReconciliationContextDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.DirectLending.LoanObligationRetiredDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.DirectLending.LoanObligationUnattributedReceiptDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.DirectLending.LoanPortfolioCurrencyTotalsDto"
     },
     {
@@ -27358,6 +27406,54 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:direct-lending-contracts",
+      "target": "contract:Meridian.Contracts.DirectLending.LoanObligationComponentTotalDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:direct-lending-contracts",
+      "target": "contract:Meridian.Contracts.DirectLending.LoanObligationDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:direct-lending-contracts",
+      "target": "contract:Meridian.Contracts.DirectLending.LoanObligationFulfillmentDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:direct-lending-contracts",
+      "target": "contract:Meridian.Contracts.DirectLending.LoanObligationProjectionBasisDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:direct-lending-contracts",
+      "target": "contract:Meridian.Contracts.DirectLending.LoanObligationReceiptSliceDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:direct-lending-contracts",
+      "target": "contract:Meridian.Contracts.DirectLending.LoanObligationReconciliationContextDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:direct-lending-contracts",
+      "target": "contract:Meridian.Contracts.DirectLending.LoanObligationRetiredDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:direct-lending-contracts",
+      "target": "contract:Meridian.Contracts.DirectLending.LoanObligationUnattributedReceiptDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:direct-lending-contracts",
       "target": "contract:Meridian.Contracts.DirectLending.LoanPortfolioCurrencyTotalsDto"
     },
     {
@@ -42335,6 +42431,48 @@
       "label": "",
       "source": "contract:Meridian.Contracts.DirectLending.LoanMaturityBucketDto",
       "target": "contract:Meridian.Contracts.DirectLending.CurrencyCode"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.DirectLending.LoanObligationDto",
+      "target": "contract:Meridian.Contracts.DirectLending.LoanObligationReceiptSliceDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.DirectLending.LoanObligationFulfillmentDto",
+      "target": "contract:Meridian.Contracts.DirectLending.LoanObligationComponentTotalDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.DirectLending.LoanObligationFulfillmentDto",
+      "target": "contract:Meridian.Contracts.DirectLending.LoanObligationDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.DirectLending.LoanObligationFulfillmentDto",
+      "target": "contract:Meridian.Contracts.DirectLending.LoanObligationProjectionBasisDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.DirectLending.LoanObligationFulfillmentDto",
+      "target": "contract:Meridian.Contracts.DirectLending.LoanObligationReconciliationContextDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.DirectLending.LoanObligationFulfillmentDto",
+      "target": "contract:Meridian.Contracts.DirectLending.LoanObligationRetiredDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.DirectLending.LoanObligationFulfillmentDto",
+      "target": "contract:Meridian.Contracts.DirectLending.LoanObligationUnattributedReceiptDto"
     },
     {
       "kind": "contract-reference",
@@ -76058,7 +76196,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "a272b0dc36a966306422113932c9d39dd4f858ff5a9a758d14614656b89402ed",
+  "fingerprint": "71cb670b06bfc8940379cdc6204b7b610f6a7d10f84315ff540426269849ff39",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -81510,6 +81648,54 @@
       "id": "contract:Meridian.Contracts.DirectLending.LoanMaturityBucketDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.DirectLending.LoanMaturityBucketDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.DirectLending.LoanObligationComponentTotalDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.DirectLending.LoanObligationComponentTotalDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.DirectLending.LoanObligationDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.DirectLending.LoanObligationDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.DirectLending.LoanObligationFulfillmentDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.DirectLending.LoanObligationFulfillmentDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.DirectLending.LoanObligationProjectionBasisDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.DirectLending.LoanObligationProjectionBasisDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.DirectLending.LoanObligationReceiptSliceDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.DirectLending.LoanObligationReceiptSliceDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.DirectLending.LoanObligationReconciliationContextDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.DirectLending.LoanObligationReconciliationContextDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.DirectLending.LoanObligationRetiredDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.DirectLending.LoanObligationRetiredDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.DirectLending.LoanObligationUnattributedReceiptDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.DirectLending.LoanObligationUnattributedReceiptDto"
     },
     {
       "classification": "dto",
@@ -112065,11 +112251,11 @@
     }
   ],
   "summary": {
-    "contract_references": 4633,
-    "contract_set_memberships": 6179,
-    "edges": 12636,
+    "contract_references": 4640,
+    "contract_set_memberships": 6195,
+    "edges": 12659,
     "foreign_keys": 225,
     "logical_references": 6,
-    "nodes": 6260
+    "nodes": 6268
   }
 }
