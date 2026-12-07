@@ -2,10 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Security.Cryptography;
 using System.Text.Json;
 using System.Threading.Tasks;
 using Meridian.Contracts.Configuration;
+using Meridian.Contracts.Integrity;
 
 namespace Meridian.Ui.Services;
 
@@ -409,18 +409,14 @@ public sealed class ManifestService
 
     private static string ComputeFileChecksum(string filePath)
     {
-        using var sha256 = SHA256.Create();
         using var stream = File.OpenRead(filePath);
-        var hash = sha256.ComputeHash(stream);
-        return Convert.ToHexString(hash).ToLower();
+        return Sha256Digest.Compute(stream);
     }
 
     private static async Task<string> ComputeFileChecksumAsync(string filePath, CancellationToken ct = default)
     {
-        using var sha256 = SHA256.Create();
         await using var stream = File.OpenRead(filePath);
-        var hash = await sha256.ComputeHashAsync(stream);
-        return Convert.ToHexString(hash).ToLower();
+        return await Sha256Digest.ComputeAsync(stream, ct);
     }
 
     private static int CalculateTradingDays(DateTime start, DateTime end)

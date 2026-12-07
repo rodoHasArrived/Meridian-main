@@ -127,9 +127,14 @@ public sealed class ProviderRoutingService : ICapabilityRouter
                 continue;
 
             var adapter = GetAdapter(connection.ProviderFamilyId);
-            if (!SupportsCapability(connection, adapter, context.Capability))
+            var support = ProviderConnectionCapabilitySupport.Evaluate(connection, adapter, context.Capability);
+            if (!support.IsSupported)
             {
-                skipped.Add($"Provider family '{connection.ProviderFamilyId}' does not support capability '{context.Capability}'.");
+                // A read-only connection is named as such; "does not support" would send the operator
+                // looking for a missing adapter when the connection's own mode is the refusal.
+                skipped.Add(support.Basis is ProviderCapabilitySupportBasis.RefusedByConnectionMode
+                    ? support.Reason!
+                    : $"Provider family '{connection.ProviderFamilyId}' does not support capability '{context.Capability}'.");
                 continue;
             }
 
@@ -207,9 +212,13 @@ public sealed class ProviderRoutingService : ICapabilityRouter
                     continue;
                 }
 
-                if (!SupportsCapability(fallbackConnection, GetAdapter(fallbackConnection.ProviderFamilyId), context.Capability))
+                var fallbackSupport = ProviderConnectionCapabilitySupport.Evaluate(
+                    fallbackConnection, GetAdapter(fallbackConnection.ProviderFamilyId), context.Capability);
+                if (!fallbackSupport.IsSupported)
                 {
-                    skipped.Add($"Fallback connection '{fallbackConnectionId}' does not support capability '{context.Capability}'.");
+                    skipped.Add(fallbackSupport.Basis is ProviderCapabilitySupportBasis.RefusedByConnectionMode
+                        ? $"Fallback: {fallbackSupport.Reason}"
+                        : $"Fallback connection '{fallbackConnectionId}' does not support capability '{context.Capability}'.");
                     continue;
                 }
 
@@ -335,61 +344,6 @@ public sealed class ProviderRoutingService : ICapabilityRouter
             _snapshot = cached;
             return cached;
         }
-    }
-
-    private static bool SupportsCapability(
-        ProviderConnectionConfig connection,
-        IProviderFamilyAdapter? adapter,
-        ProviderCapabilityKind capability)
-    {
-        if (connection.SetupTemplate is { } template && (!connection.Enabled ||
-            !template.RequestedCapabilities.Any(request => request.Capability == capability.ToString())))
-            return false;
-
-        if (adapter?.SupportsCapability(capability) == true)
-            return true;
-
-        // Legacy family catalogs describe market-data capabilities, not account relationships.
-        // Preserve the bounded Brokerage/Bank/Custodian compatibility below even for cataloged
-        // families, while a known market-data family's negative report remains authoritative.
-        if (adapter is not null && connection.ConnectionType is not
-            (ProviderConnectionType.Brokerage or ProviderConnectionType.Bank or ProviderConnectionType.Custodian))
-            return false;
-
-        return connection.ConnectionType switch
-        {
-            ProviderConnectionType.Brokerage => capability is
-                ProviderCapabilityKind.OrderExecution or
-                ProviderCapabilityKind.ExecutionHistory or
-                ProviderCapabilityKind.AccountBalances or
-                ProviderCapabilityKind.AccountPositions or
-                ProviderCapabilityKind.ReconciliationFeed,
-
-            ProviderConnectionType.Bank => capability is
-                ProviderCapabilityKind.CashTransactions or
-                ProviderCapabilityKind.BankStatements or
-                ProviderCapabilityKind.AccountBalances or
-                ProviderCapabilityKind.ReconciliationFeed,
-
-            ProviderConnectionType.Custodian => capability is
-                ProviderCapabilityKind.AccountPositions or
-                ProviderCapabilityKind.ExecutionHistory or
-                ProviderCapabilityKind.ReconciliationFeed,
-
-            ProviderConnectionType.DataVendor or ProviderConnectionType.Exchange => capability is
-                ProviderCapabilityKind.RealtimeMarketData or
-                ProviderCapabilityKind.HistoricalBars or
-                ProviderCapabilityKind.HistoricalTrades or
-                ProviderCapabilityKind.HistoricalQuotes or
-                ProviderCapabilityKind.SymbolSearch or
-                ProviderCapabilityKind.ReferenceData or
-                ProviderCapabilityKind.SecurityMasterSeed or
-                ProviderCapabilityKind.CorporateActions or
-                ProviderCapabilityKind.FactorSchedule or
-                ProviderCapabilityKind.OptionsChain,
-
-            _ => false
-        };
     }
 
     private static string? DeterminePolicyGate(
