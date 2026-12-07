@@ -61,6 +61,7 @@ public sealed class DirectLendingViewModel : BindableBase
                 LoanScenarios = value is null
                     ? null
                     : new CashFlows.ContractualCashFlowScenarioViewModel(_cashFlowClient, ContractualCashFlowSubjectKinds.Loan, value.LoanId, value.FacilityName);
+                _ = LoanScenarios?.RefreshRunsCommand.ExecuteAsync(null);
                 RaiseSelectedLoanStateChanged();
                 _ = LoadLoanDetailAsync(value);
             }
@@ -520,7 +521,8 @@ public sealed class DirectLendingViewModel : BindableBase
 
     public static string BuildPortfolioStatusText(LoanPortfolioSummaryDto? portfolio)
     {
-        if (portfolio is null) return "Service unavailable — backend not reachable.";
+        if (portfolio is null)
+            return "Service unavailable — backend not reachable.";
         static bool KnownCurrency(CurrencyCode currency) =>
             currency is CurrencyCode.USD or CurrencyCode.EUR or CurrencyCode.GBP or CurrencyCode.JPY;
         var amounts = portfolio.CurrencyTotals?.Select(total =>

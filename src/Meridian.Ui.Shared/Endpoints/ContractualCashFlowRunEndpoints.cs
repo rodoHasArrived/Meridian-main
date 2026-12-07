@@ -74,6 +74,22 @@ internal static class ContractualCashFlowRunEndpoints
         if (kind == ContractualCashFlowSubjectKinds.Loan)
             writeRoute.RequireFundScopedWriteTenant();
 
+        // Retrieval path for retained packets: an operator chooses a run from its request facts instead of
+        // needing its identity. Runs bound to another tenant/company stay invisible, as they do by identity.
+        group.MapGet(path, async (Guid subjectId, HttpContext context) =>
+        {
+            if (!await ExistsAsync(context, kind, subjectId).ConfigureAwait(false))
+                return Results.NotFound();
+            var store = context.RequestServices.GetRequiredService<IContractualCashFlowRunStore>();
+            var listings = await store.ListAsync(kind, subjectId, context.RequestAborted).ConfigureAwait(false);
+            var visible = listings
+                .Where(listing => listing.Run is null || CanReadBoundRun(listing.Run, context))
+                .Select(ContractualCashFlowRunSummary.From)
+                .ToArray();
+            return Results.Json(visible, json);
+        }).WithName("ListContractual" + kind + "CashFlowRuns").RequireAnyPermission(view, modify)
+        .Produces<ContractualCashFlowRunSummary[]>().Produces(StatusCodes.Status404NotFound);
+
         group.MapGet(path + "/{runId:guid}", async (Guid subjectId, Guid runId, HttpContext context) =>
         {
             if (!await ExistsAsync(context, kind, subjectId).ConfigureAwait(false))
