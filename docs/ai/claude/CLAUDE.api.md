@@ -77,7 +77,8 @@ The application exposes a REST API when running with `--mode desktop`.
 | `/api/quality/errors` | GET | Sequence errors |
 | `/api/quality/anomalies` | GET | Detected anomalies |
 | `/api/quality/latency` | GET | Latency distributions |
-| `/api/quality/comparison/{symbol}` | GET | Cross-provider comparison |
+| `/api/quality/comparison/{symbol}` | GET | Cross-provider comparison (legacy; heuristic recommendation) |
+| `/api/quality/source-agreement/{symbol}` | GET | Source agreement: provider observations, recorded differences, tolerances, status |
 | `/api/quality/health` | GET | Quality health status |
 | `/api/quality/reports/daily` | GET | Daily quality report |
 

@@ -67,13 +67,24 @@ public static class PortfolioOpeningBalanceProjector
             throw new InvalidOperationException("A zero-balance account has no opening journal to post.");
         var key = $"portfolio-opening:{scope.LedgerBookId:D}:{accountId}";
         var sourceUri = $"portfolio-import://runs/{run.Request.RunId:D}/snapshot/{run.SnapshotHash}";
+        var file = run.Request.FileSource;
         var evidence = new JournalEvidenceReference(run.Request.RunId.ToString("D"), sourceUri,
-            "BrokerOpeningSnapshot", snapshot.Broker, run.StartedAtUtc, scope.Actor,
+            file is null ? "BrokerOpeningSnapshot" : "HoldingsFileOpeningSnapshot",
+            file is null ? snapshot.Broker : $"file:{file.SourceSystem}", run.StartedAtUtc, scope.Actor,
             SubjectId: accountId, ContentHash: run.SnapshotHash, EffectiveDate: scope.EffectiveDate);
-        var description = $"Opening balances from {snapshot.Broker} account {snapshot.AccountId}";
+        var description = file is null
+            ? $"Opening balances from {snapshot.Broker} account {snapshot.AccountId}"
+            : $"Opening balances from {file.SourceSystem} holdings file for account {snapshot.AccountId}";
+        var tags = new Dictionary<string, string> { ["import.runId"] = run.Request.RunId.ToString("D"), ["import.snapshotHash"] = run.SnapshotHash! };
+        if (file is not null)
+        {
+            tags["import.stageId"] = file.StageId;
+            tags["import.sourceContentHash"] = file.SourceContentHash;
+            tags["import.profile"] = $"{file.ProfileId}@{file.ProfileRevision}";
+        }
         var metadata = new JournalEntryMetadata(ActivityType: "portfolio-opening", FinancialAccountId: accountId,
             EffectiveDate: scope.EffectiveDate, IdempotencyKey: key,
-            Tags: new Dictionary<string, string> { ["import.runId"] = run.Request.RunId.ToString("D"), ["import.snapshotHash"] = run.SnapshotHash! },
+            Tags: tags,
             EvidenceReferences: [evidence]);
         return new AutomatedJournalDraft(new AutomatedJournalEvent(AutomatedJournalEventKind.OpeningBalanceImported,
             "ACCOUNT", lines.Sum(line => line.debit), snapshot.RetrievedAt, accountId, description,

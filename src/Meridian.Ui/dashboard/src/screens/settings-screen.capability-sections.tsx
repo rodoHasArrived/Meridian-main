@@ -40,6 +40,20 @@ export function SettingsRuntimeCapabilitiesSection({ vm, onFeatureCapabilityTogg
         </div>
       </CardHeader>
       <CardContent>
+        {vm.runtimeCapabilitySection.staleOverrides.length > 0 ? (
+          <div className={cn("mb-4 rounded-lg border px-4 py-3", diagnosticToneClass.warning)} role="region" aria-label="Unrecognized capability overrides">
+            <h3 className="text-sm font-semibold text-foreground">Unrecognized capability overrides</h3>
+            <p className="mt-1 text-xs leading-5 text-muted-foreground">{vm.runtimeCapabilitySection.staleOverrideSummary}</p>
+            <ul className="mt-2 grid gap-1" aria-label="Overrides with no declared capability">
+              {vm.runtimeCapabilitySection.staleOverrides.map((entry) => (
+                <li key={entry.capabilityKey} className="flex flex-wrap items-center gap-2 text-xs">
+                  <span className="font-mono text-muted-foreground">{entry.capabilityKey}</span>
+                  <Badge variant="outline">{entry.configuredLabel}</Badge>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
         {vm.runtimeCapabilitySection.toggles.length === 0 ? (
           <p className="text-sm text-muted-foreground">{vm.runtimeCapabilitySection.description}</p>
         ) : (
@@ -63,9 +77,13 @@ export function SettingsRuntimeCapabilitiesSection({ vm, onFeatureCapabilityTogg
                   />
                 </div>
                 <div className="mt-3 flex flex-wrap gap-2">
+                  {capability.workspaceLabel ? <SettingsChip label="Workspace" value={capability.workspaceLabel} /> : null}
                   <SettingsChip label="Default" value={capability.defaultLabel} />
                   <SettingsChip label="Config" value={capability.overrideLabel} />
                 </div>
+                {capability.ignoredOverrideNote ? (
+                  <p className="mt-2 text-xs leading-5 text-warning-foreground" role="note">{capability.ignoredOverrideNote}</p>
+                ) : null}
                 <div className="mt-4 grid gap-1">
                   <Toggle
                      checked={capability.isEnabled}
@@ -74,7 +92,7 @@ export function SettingsRuntimeCapabilitiesSection({ vm, onFeatureCapabilityTogg
                        setMutationConfirmation({
                          id: `feature-capability-${capability.capabilityKey}`,
                          title: `${checked ? "Enable" : "Disable"} ${capability.displayName}?`,
-                         description: `${checked ? "Enable" : "Disable"} this browser workstation capability override. Required policy remains server-owned and cannot be changed here.`,
+                         description: `${checked ? "Enable" : "Disable"} this workstation capability. Meridian saves the choice as a FeatureCapabilities override in the host configuration; required capabilities stay on and cannot be changed here.`,
                          confirmLabel: checked ? "Confirm enable" : "Confirm disable",
                          confirmAriaLabel: `${checked ? "Confirm enable" : "Confirm disable"} ${capability.displayName}`,
                          destructive: !checked,
@@ -82,7 +100,7 @@ export function SettingsRuntimeCapabilitiesSection({ vm, onFeatureCapabilityTogg
                        });
                      }}
                     aria-label={capability.ariaLabel}
-                    label={capability.canToggle ? "Allow this browser workstation capability" : "Required capability"}
+                    label={capability.canToggle ? "Allow this workstation capability" : "Required capability"}
                   />
                   {capability.disabledReason ? (
                     <p className="text-xs leading-5 text-muted-foreground">{capability.disabledReason}</p>

@@ -25,6 +25,84 @@ providers, credentials or databases.
 | Independent expectation | `SyntheticPortfolioOracle` | Cash, positions, FIFO open basis, marks, commissions, dividends, realised gross. Shares no code with the portfolio, ledger or lot engines. |
 | Manifest | `SyntheticScenarioManifest` | Generator version, effective spec, counts and SHA-256 digests of each canonical artifact. |
 
+## Worlds
+
+`SyntheticWorld` (`tests/Shared/SyntheticFinance/SyntheticWorld.cs`) is the replayable unit the
+portfolio consumers run: opening cash, a daily financing rate, sessions, an ordered activity
+timeline and the marks published at each close. `SyntheticWorld.FromScenario` turns a generated
+scenario into a world (origin `generated:<scenario digest>`); hand-written worlds live in
+`SyntheticCanonicalWorlds` with their arithmetic in the source (origin `hand-calculated:<name>`).
+`ContentDigest()` is a SHA-256 of the world's canonical inputs, so a faulted world and its clean
+original are distinguishable and a world rebuilt from source can be shown identical.
+
+`SyntheticFinancingAccrual` adds one day of margin financing: a negative cash balance grows by
+`cash × daily rate`, compounding on the next accrual. The oracle implements it independently and
+reports `TotalFinancing`.
+
+### World A — leveraged equity (hand-calculated)
+
+`SyntheticCanonicalWorlds.LeveragedEquity()`; USD 100,000 opening cash, financing at 1 bp a day
+(3.65% a year on 365 days, chosen so every charge is exact).
+
+| Step | Event | Cash after |
+|---|---|---|
+| 1 | Buy 1,000 `ZZSYN910` @ 120, commission 100 | −20,100 (margin debit) |
+| 2 | Dividend 0.50 × 1,000 | −19,600 |
+| 3 | One financing day: 19,600 × 0.0001 = 1.96 | −19,601.96 |
+| 4 | Sell 200 @ 130, commission 20 | 6,378.04 (debit repaid) |
+
+Close at 125: 800 shares, FIFO basis 96,000, market value 100,000, equity 106,378.04. Bridge:
+realised 2,000 + unrealised 4,000 + dividend 500 − commissions 120 − financing 1.96 = 6,378.04.
+Meridian's simulated brokerage finances through the negative cash balance, so borrowing and
+repayment are the debit opening and the sale closing it; there is no separate loan record. The
+financing convention is the simulated account's, not any real lender's.
+
+`SyntheticLeveragedWorldTests` checks the oracle against those figures, then steps the real
+`SimulatedPortfolio` and ledger through each prefix of the timeline and requires the cash and
+margin path above, a clean ledger-integrity result, one 1.96 margin-interest journal and 2,000 of
+realised FIFO gain.
+
+## Fault injection and detection coverage
+
+`SyntheticFaultInjector` (`tests/Shared/SyntheticFinance/SyntheticFinancialFaults.cs`) applies one
+named fault to a world's inputs. Targets are chosen deterministically and only where the fault has
+an economic effect; duplicated deliveries keep their fill or corporate-action id, as a real
+redelivery would. Faults change test inputs only; no production path is altered.
+
+`SyntheticWorldHarness` runs the faulted world through the real portfolio and ledger, collects
+production control findings (`BacktestLedgerIntegrityValidator` via `TakeSnapshot`, unbalanced
+journals, ledger versus portfolio cash), and compares the book with the clean world's oracle
+expectation. The outcome is one of `Prevented` (input refused), `DetectedByProductionControl`,
+`DetectedByIndependentExpectation` (controls clean, books self-consistent but wrong) or `Undetected`.
+
+Recorded outcomes (pinned in `SyntheticLeveragedWorldTests.ExpectedOutcomes` and
+`SyntheticFaultDetectionCoverageTests.ExpectedOutcomes`; the generated map holds on 8 seeds):
+
+| Fault | Relationship broken | World A | Generated worlds |
+|---|---|---|---|
+| Duplicate fill delivery (same fill id) | one execution, one effect | independent expectation | independent expectation |
+| Dropped fill | every execution reaches the book | independent expectation | independent expectation |
+| Duplicate dividend delivery (same action id) | one entitlement, one payment | independent expectation | independent expectation |
+| Missing dividend | every entitlement is paid | independent expectation | independent expectation |
+| Duplicate split delivery (same action id) | one action, one transformation | not applicable | independent expectation |
+| Commission sign inverted | commission is a charge | **production control** | **production control** |
+| Stale final mark | valuation uses the as-of close | independent expectation | independent expectation |
+| Misidentified instrument | fill booked to the instrument executed | not applicable | independent expectation |
+| Duplicate financing accrual | one charge per day | independent expectation | not applicable |
+| Missing financing accrual | every financed day is charged | independent expectation | not applicable |
+
+What this shows: the ledger-integrity control proves the ledger agrees with the portfolio, not that
+the portfolio is right. Duplicated, dropped and misrouted inputs leave both in agreement, so only
+an independent expectation catches them. Duplicate fills and asset-event deliveries are not
+de-duplicated by `SimulatedPortfolio.ProcessFill` / `ApplyAssetEvent` (the canonical
+corporate-action path is). A negative commission is accepted by `ProcessFill` and credited to cash,
+while the ledger posts commission only when positive; the integrity check reports that
+disagreement. A changed outcome fails the pinned test, which is the signal to update the map.
+
+Set `MERIDIAN_SYNTHETIC_ARTIFACT_DIR` and run
+`SyntheticFaultDetectionCoverageTests.CoverageMap_RendersEveryDetection_WithTheSyntheticBanner` to
+write the map, with first evidence per fault, as Markdown.
+
 ### Explicit assumptions
 
 - No holiday calendar: every weekday is a session.
@@ -32,6 +110,7 @@ providers, credentials or databases.
 - A dividend does not move the price on its ex-date; ex, record and pay dates coincide; no withholding.
 - Fills settle immediately; commission is a separate cash outflow kept out of securities basis.
 - No shorts, multi-currency, accrued interest or fractional entitlements are generated.
+- Generated scenarios carry no financing; financing appears only in hand-written worlds.
 
 ## Reproducibility contract
 
@@ -53,6 +132,12 @@ in output; when output changes on purpose, bump `GeneratorVersion` and re-pin.
   holds hand-calculated cases: purchase with commission (10,000 → 7,995 cash, 9,995 equity),
   a balanced 2,000 journal and a rejected unbalanced one, a 2:1 split that keeps 4,000 basis and
   is not applied twice, margin financing, and checkpoint replay without duplicated fills.
+- `tests/Meridian.Backtesting.Tests/SyntheticFinance/SyntheticLeveragedWorldTests.cs` runs World A
+  and its eight applicable faults, with hand-worked faulted figures (for example a duplicated
+  dividend gives 6,878.09 cash because the smaller debit also costs 0.05 less financing).
+- `tests/Meridian.Backtesting.Tests/SyntheticFinance/SyntheticFaultDetectionCoverageTests.cs` runs
+  every fault on 8 generated seeds against the pinned coverage map, and checks injection is
+  deterministic and keeps delivery identities.
 - `tests/Meridian.Tests/Infrastructure/Providers/SyntheticProviderDisagreementTests.cs` feeds the
   two provider histories to `CrossProviderValidator` and expects exactly the planned material
   disagreements, with rounding differences and missing observations not counted.
@@ -76,5 +161,12 @@ seeded theory that reads it.
 - `SimulatedPortfolio.ProcessFill` does not de-duplicate on `FillId`; idempotent recovery is the
   caller's responsibility (the checkpoint-replay fixture models it with an acknowledged-fill set).
   The canonical corporate-action path does de-duplicate by action id.
+- `SimulatedPortfolio.ProcessFill` accepts a negative commission; cash and ledger then disagree
+  and only the ledger-integrity check reports it (see the coverage map above).
 - `SimulatedPortfolio.AccrueDailyInterest` debits each day's margin interest to cash, so a year
   at 6% on 50,000 costs about 3,091.57, not the 3,000 of simple interest.
+
+## See also
+
+- [Synthetic treasury and fixed-income worlds](synthetic-treasury-worlds.md) — contractual bond
+  cash flows, native-currency funding ladders and a pinned treasury fault-coverage map.

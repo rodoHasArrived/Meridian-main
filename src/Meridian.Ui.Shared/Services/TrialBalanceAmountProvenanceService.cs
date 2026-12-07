@@ -36,16 +36,36 @@ public sealed partial class TrialBalanceAmountProvenanceService(
         var projected = PostgresLedgerBookService.ProjectTrialBalanceCheckpoint(records);
         var hash = PopulationHash(scope, records, authorized.Book.BaseCurrency);
         var sequence = records.Max(static record => record.GlobalSequence);
-        return summary.TrialBalance.Select(row =>
+        return BindRows(summary.TrialBalance, projected, scope, authorized.Book.BaseCurrency, sequence, hash);
+    }
+
+    /// <summary>
+    /// Binds each summary row to the one projected checkpoint row with the same identity and the
+    /// same balance, debit total, credit total and entry count. A row with no such match, more than
+    /// one, or a match without ledger lines is returned unbound. Each row identity (a serialized,
+    /// hashed account key) is computed once and the projected rows are grouped by it, so binding
+    /// costs one hash per row rather than two per pair of rows.
+    /// </summary>
+    internal static IReadOnlyList<LedgerPeriodTrialBalanceLineDto> BindRows(
+        IReadOnlyList<LedgerPeriodTrialBalanceLineDto> rows,
+        IReadOnlyList<LedgerPeriodTrialBalanceLineDto> projected,
+        LedgerAmountScopeDto scope,
+        string currency,
+        long sequence,
+        string populationHash)
+    {
+        var projectedByIdentity = projected.ToLookup(RowIdentity, StringComparer.Ordinal);
+        return rows.Select(row =>
         {
-            var candidates = projected.Where(candidate => RowIdentity(candidate) == RowIdentity(row)
-                && candidate.Balance == row.Balance && candidate.DebitTotal == row.DebitTotal
-                && candidate.CreditTotal == row.CreditTotal && candidate.EntryCount == row.EntryCount).ToArray();
+            var identity = RowIdentity(row);
+            var candidates = projectedByIdentity[identity].Where(candidate => candidate.Balance == row.Balance
+                && candidate.DebitTotal == row.DebitTotal && candidate.CreditTotal == row.CreditTotal
+                && candidate.EntryCount == row.EntryCount).ToArray();
             return candidates.Length != 1 || candidates[0].LedgerEntryIds.Count == 0 ? row : row with
             {
-                BalanceProofSubjectId = $"trial-balance:{sequence.ToString(CultureInfo.InvariantCulture)}:{RowIdentity(row)}:{hash}",
+                BalanceProofSubjectId = $"trial-balance:{sequence.ToString(CultureInfo.InvariantCulture)}:{identity}:{populationHash}",
                 BalanceProofScope = scope,
-                BalanceProofCurrency = authorized.Book.BaseCurrency,
+                BalanceProofCurrency = currency,
                 JournalEntryIds = candidates[0].JournalEntryIds,
                 LedgerEntryIds = candidates[0].LedgerEntryIds
             };
@@ -82,8 +102,10 @@ public sealed partial class TrialBalanceAmountProvenanceService(
         var warnings = new List<string>();
         var accountingAttestations = new List<AccountingPreparerAttestationDisclosureDto>();
         var staleSupport = false;
-        foreach (var record in records.Where(record => row.JournalEntryIds.Contains(record.Entry.JournalEntryId)))
-            foreach (var line in record.Entry.Lines.Where(line => row.LedgerEntryIds.Contains(line.EntryId)))
+        var rowJournals = row.JournalEntryIds.ToHashSet();
+        var rowLines = row.LedgerEntryIds.ToHashSet();
+        foreach (var record in records.Where(record => rowJournals.Contains(record.Entry.JournalEntryId)))
+            foreach (var line in record.Entry.Lines.Where(line => rowLines.Contains(line.EntryId)))
             {
                 // Classification belongs to the frozen posting even when its source proof is blocked.
                 // Aggregation must not turn preparer-only accounting into independent approval.
@@ -160,7 +182,7 @@ public sealed partial class TrialBalanceAmountProvenanceService(
     private static string PopulationHash(LedgerAmountScopeDto scope, IReadOnlyList<LedgerJournalEntryRecord> records, string currency)
         => Sha256Digest.ComputeUtf8(JsonSerializer.Serialize(new { Scope = scope, Currency = currency, Journals = records.OrderBy(record => record.GlobalSequence).ToArray() }));
 
-    private static string RowIdentity(LedgerPeriodTrialBalanceLineDto row)
+    internal static string RowIdentity(LedgerPeriodTrialBalanceLineDto row)
         => Sha256Digest.ComputeUtf8(row.SecurityId is { } securityId
             // SecurityId-keyed rows (F2) are identified by SecurityId; legacy rows keep their identity hash.
             ? JsonSerializer.Serialize(new { row.AccountName, row.AccountType, SecurityId = securityId, row.FinancialAccountId, row.Dimensions })

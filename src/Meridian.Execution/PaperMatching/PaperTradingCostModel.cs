@@ -54,7 +54,8 @@ public sealed class PaperTradingCostModel
     /// </param>
     /// <param name="contractMultiplier">
     /// Value of one unit of <paramref name="quantity"/> per unit of <paramref name="fillPrice"/>
-    /// (100 for a standard equity option). Notional-based charges (basis-point commission, fees,
+    /// (100 for a standard equity option; 0.01 for face value quoted as a percentage of par, so
+    /// 100,000 face at 101.25 is a 101,250 principal). Notional-based charges (basis-point commission, fees,
     /// slippage) and the spread cost use the multiplied principal the paper book moves; per-share
     /// and fixed per-order charges do not depend on it.
     /// </param>

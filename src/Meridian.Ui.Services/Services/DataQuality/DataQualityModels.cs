@@ -112,24 +112,47 @@ public sealed class DataQualityAnomalyPresentation
 }
 
 /// <summary>
-/// Groups provider quality-comparison rows for one symbol.
+/// Source agreement for one symbol: what each provider recorded and where simultaneous
+/// observations differed by more than tolerance. No provider is ranked or recommended.
 /// </summary>
 public sealed class DataQualityProviderComparisonPresentation
 {
     public string Symbol { get; init; } = string.Empty;
+
+    /// <summary>Stable status code from the shared contract, or <c>unavailable</c> when the host could not answer.</summary>
+    public string StatusCode { get; init; } = "unavailable";
+    public string StatusText { get; init; } = "Unavailable";
+    public string ExplanationText { get; init; } = string.Empty;
+    public string ScopeText { get; init; } = string.Empty;
+    public string MethodText { get; init; } = string.Empty;
     public IReadOnlyList<DataQualityProviderComparisonItem> Providers { get; init; } = Array.Empty<DataQualityProviderComparisonItem>();
+    public IReadOnlyList<DataQualitySourceDisagreementItem> Disagreements { get; init; } = Array.Empty<DataQualitySourceDisagreementItem>();
 }
 
 /// <summary>
-/// Presents a provider's completeness, latency, freshness, and status for comparison.
+/// Presents what one provider recorded on the compared date.
 /// </summary>
 public sealed class DataQualityProviderComparisonItem
 {
     public string Name { get; init; } = string.Empty;
-    public string CompletenessText { get; init; } = "--";
-    public string LatencyText { get; init; } = "--";
+    public string ObservationsText { get; init; } = "--";
+    public string ObservedRangeText { get; init; } = "--";
+    public string IntervalsText { get; init; } = "--";
     public string FreshnessText { get; init; } = "--";
-    public string Status { get; init; } = string.Empty;
+}
+
+/// <summary>
+/// Presents one recorded difference between two providers with the tolerance it was judged against.
+/// </summary>
+public sealed class DataQualitySourceDisagreementItem
+{
+    public string ObservedAtText { get; init; } = string.Empty;
+    public string Field { get; init; } = string.Empty;
+    public string ValuesText { get; init; } = string.Empty;
+    public string DifferenceText { get; init; } = string.Empty;
+    public string ToleranceText { get; init; } = string.Empty;
+    public string Severity { get; init; } = string.Empty;
+    public bool Informational { get; init; }
 }
 
 /// <summary>

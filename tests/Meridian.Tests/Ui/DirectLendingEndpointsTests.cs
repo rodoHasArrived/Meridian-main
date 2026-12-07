@@ -48,6 +48,29 @@ public sealed class DirectLendingEndpointsTests
     }
 
     [Fact]
+    public async Task Obligations_ReadsRetainedRecordsWithoutMutation_AndValidatesTheWindow()
+    {
+        var service = new InMemoryDirectLendingService();
+        await using var app = await CreateAppAsync(services => services.AddSingleton<IDirectLendingService>(service));
+        using var client = app.GetTestClient();
+        var loan = await service.CreateLoanAsync(BuildCreateRequest());
+
+        using var unavailable = await client.GetAsync($"/api/loans/{loan.LoanId}/obligations?asOf=2026-06-30&horizonDays=30");
+        unavailable.StatusCode.Should().Be(HttpStatusCode.OK);
+        var view = await unavailable.Content.ReadFromJsonAsync<LoanObligationFulfillmentDto>();
+        view!.Status.Should().Be("Unavailable");
+        view.AsOf.Should().Be(new DateOnly(2026, 6, 30));
+        view.HorizonDays.Should().Be(30);
+        (await service.GetProjectionsAsync(loan.LoanId)).Should().BeEmpty("the read never requests a projection");
+        (await service.GetReconciliationRunsAsync(loan.LoanId)).Should().BeEmpty();
+
+        using var badWindow = await client.GetAsync($"/api/loans/{loan.LoanId}/obligations?horizonDays=5000");
+        badWindow.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        using var missing = await client.GetAsync($"/api/loans/{Guid.NewGuid()}/obligations");
+        missing.StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
     public async Task DerivedWrites_ExhaustOwnedLimiter_Return429WithRetryAfterWithoutExtraMutation()
     {
         using var quiet = new Meridian.Tests.Application.Composition.ProductionEnvironmentQuietScope();
@@ -93,6 +116,34 @@ public sealed class DirectLendingEndpointsTests
         }
         cashFlows.ReceivedCalls().Should().BeEmpty("throttling precedes calculation");
         runs.ReceivedCalls().Should().BeEmpty("throttling precedes retained-evidence reads or writes");
+    }
+
+    [Fact]
+    public async Task ContractualRuns_ListRetainedPacketsForTheLoanToViewers()
+    {
+        var service = new InMemoryDirectLendingService();
+        var loan = await service.CreateLoanAsync(BuildCreateRequest());
+        var request = new ContractualCashFlowRequest(new(2026, 6, 30), new(2026, 6, 30, 0, 0, 0, TimeSpan.Zero));
+        var contract = new ContractualCashFlowContract(new DateOnly(2026, 1, 1), new DateOnly(2027, 1, 1), "USD",
+            [new("main", 1000, 3, Meridian.Contracts.SecurityMaster.DayCountConvention.Actual365, 0.10m)]);
+        var run = new ContractualCashFlowRun(Guid.NewGuid(), ContractualCashFlowSubjectKinds.Loan, loan.LoanId, request.KnowledgeCutoff,
+            contract, request, ContractualCashFlowEngine.Calculate(contract, request), "operator-a");
+        var runs = Substitute.For<IContractualCashFlowRunStore>();
+        runs.ListAsync(ContractualCashFlowSubjectKinds.Loan, loan.LoanId, Arg.Any<CancellationToken>())
+            .Returns(new ContractualCashFlowRunListing[] { new(run.RunId, run, null) });
+        await using var app = await CreateAppAsync(services =>
+        {
+            services.AddSingleton<IDirectLendingService>(service);
+            services.AddSingleton(runs);
+        }, permissions: UserPermission.ViewDirectLending);
+        var client = app.GetTestClient();
+
+        using var response = await client.GetAsync($"/api/loans/{loan.LoanId}/projections/contractual-runs");
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var summaries = await response.Content.ReadFromJsonAsync<ContractualCashFlowRunSummary[]>(new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
+        summaries!.Should().ContainSingle().Which.Should().Match<ContractualCashFlowRunSummary>(s => s.RunId == run.RunId && s.Verified && s.Actor == "operator-a");
+        (await client.GetAsync($"/api/loans/{Guid.NewGuid()}/projections/contractual-runs")).StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
 
     [Theory]
