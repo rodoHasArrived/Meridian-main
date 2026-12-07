@@ -340,7 +340,6 @@ PROFILE_CONFIG: Dict[str, List[str]] = {
         "check-adapter-readiness-matrix",
         "generate-structure-docs",
         "generate-health-dashboard",
-        "validate-examples",
         "check-ai-inventory",
         "check-ai-handoff-strict",
         "check-ai-contract-drift",
@@ -356,6 +355,10 @@ PROFILE_CONFIG: Dict[str, List[str]] = {
         "generate-governance-readiness-dashboard",
         "generate-api-contract-coverage-dashboard",
         "generate-workflow-manifest",
+        # Last: it scans every docs/**/*.md, so it must follow every Markdown producer in the
+        # profile (the in-progress summary is written before the manifest). Running it earlier
+        # made a fresh checkout's first pass miss those files and forced a third full pass.
+        "validate-examples",
     ],
     "full": [
         "check-public-type-reference",
