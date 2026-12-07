@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using Meridian.Contracts.Integrity;
+using Meridian.Contracts.SecurityMaster;
 using Meridian.FinancialOperations.Reconciliation.Connectors;
 
 namespace Meridian.Application.Subscriptions.HoldingsMigration;
@@ -19,7 +20,7 @@ public static class HoldingsSnapshotStager
     /// <summary>Asset classes the governed opening projector accepts (unit-priced equities).</summary>
     public static readonly IReadOnlySet<string> OpeningEquityAssetClasses = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     {
-        "us_equity", "equity", "stock", "stocks", "stk", "etf", "etfs"
+        AlpacaAssetClassCodes.UsEquity, "equity", "stock", "stocks", "stk", "etf", "etfs"
     };
 
     public static HoldingsMigrationStage Stage(
