@@ -760,6 +760,11 @@ public sealed class CompositeHistoricalDataProvider : IHistoricalDataProvider, I
                 var elapsed = DateTimeOffset.UtcNow - startTime;
                 _health.UpdateHealth(p.Name, available, available ? "Healthy" : "Unavailable", elapsed);
             }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                // A cancelled probe is not an unhealthy provider; record nothing.
+                throw;
+            }
             catch (Exception ex)
             {
                 _health.UpdateHealth(p.Name, false, ex.Message);
