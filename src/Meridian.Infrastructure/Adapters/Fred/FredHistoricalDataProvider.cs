@@ -65,6 +65,11 @@ public sealed partial class FredHistoricalDataProvider : BaseHistoricalDataProvi
 
             return response.IsSuccessStatusCode;
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // A cancelled probe says nothing about availability; let the caller stop.
+            throw;
+        }
         catch
         {
             return false;
