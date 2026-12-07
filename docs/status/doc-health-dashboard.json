@@ -5,7 +5,7 @@
   "stale_count": 0,
   "todo_count": 298,
   "health_score": 82,
-  "signal_digest": "sha256:ff0c2a9a01e39ede704978c2fc54681a6b73ee089e6f462db1ba0d53c19bc086",
+  "signal_digest": "sha256:9cf7f9cc55a4152095d5279a93cd57a60872fbf21c783fb8291867c21d809165",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -2083,6 +2083,13 @@
       "stale": false
     },
     {
+      "path": "docs/development/local-dev-tools.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/development/mockups/web-ui/README.md",
       "has_heading": true,
       "todo_count": 0,
@@ -2986,6 +2993,13 @@
       "stale": false
     },
     {
+      "path": "docs/engineering/synthetic-financial-scenarios.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/engineering/web-development.md",
       "has_heading": true,
       "todo_count": 0,
@@ -3596,13 +3610,6 @@
     },
     {
       "path": "docs/operators/intercompany-entity-controls.md",
-      "has_heading": true,
-      "todo_count": 0,
-      "last_modified_utc": "1970-01-01T00:00:00+00:00",
-      "stale": false
-    },
-    {
-      "path": "docs/operators/journal-file-import.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",

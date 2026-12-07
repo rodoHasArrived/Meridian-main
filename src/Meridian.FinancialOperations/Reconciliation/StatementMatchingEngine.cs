@@ -51,6 +51,8 @@ public sealed partial class StatementMatchingEngine
             request.InternalPositions,
             matchedStatements,
             matchedInternal,
+            PositionIdentityPartition,
+            PositionIdentityPartition,
             (statement, internalPosition) => SamePositionIdentity(statement, internalPosition)
                 && statement.Quantity == internalPosition.Quantity
                 && OptionalMarketValueEquals(statement.MarketValue, internalPosition.MarketValue)
@@ -78,6 +80,8 @@ public sealed partial class StatementMatchingEngine
                 request.InternalPositions,
                 matchedStatements,
                 matchedInternal,
+                PositionIdentityPartition,
+                PositionIdentityPartition,
                 (statement, internalPosition) => SamePositionIdentity(statement, internalPosition)
                     && Abs(statement.Quantity - internalPosition.Quantity) <= tolerance.PositionQuantity
                     && OptionalMarketValueWithinTolerance(statement.MarketValue, internalPosition.MarketValue, tolerance.PositionMarketValue),
@@ -99,6 +103,8 @@ public sealed partial class StatementMatchingEngine
             request.InternalPositions,
             matchedStatements,
             matchedInternal,
+            static statement => Partition(statement.Account, statement.SecurityId),
+            static internalPosition => Partition(internalPosition.Account, internalPosition.SecurityId),
             (statement, internalPosition) => SameText(statement.Account, internalPosition.Account) && SameText(statement.SecurityId, internalPosition.SecurityId),
             (statement, internalPosition) => PositionVariance(statement, internalPosition).LargestAbsoluteAmount + Math.Abs(statement.AsOfDate.DayNumber - internalPosition.AsOfDate.DayNumber),
             (statement, internalPosition) => CreatePositionResult(
@@ -126,6 +132,8 @@ public sealed partial class StatementMatchingEngine
             request.InternalCashBalances,
             matchedStatements,
             matchedInternal,
+            CashIdentityPartition,
+            CashIdentityPartition,
             (statement, internalCash) => SameCashIdentity(statement, internalCash) && statement.EndingBalance == internalCash.Balance,
             static (_, _) => 0m,
             (statement, internalCash) => CreateCashResult(
@@ -150,6 +158,8 @@ public sealed partial class StatementMatchingEngine
                 request.InternalCashBalances,
                 matchedStatements,
                 matchedInternal,
+                CashIdentityPartition,
+                CashIdentityPartition,
                 (statement, internalCash) => SameCashIdentity(statement, internalCash)
                     && Abs(statement.EndingBalance - internalCash.Balance) <= tolerance.CashBalance,
                 static (statement, internalCash) => Abs(statement.EndingBalance - internalCash.Balance),
@@ -170,6 +180,8 @@ public sealed partial class StatementMatchingEngine
             request.InternalCashBalances,
             matchedStatements,
             matchedInternal,
+            CashIdentityPartition,
+            CashIdentityPartition,
             SameCashIdentity,
             (statement, internalCash) => Abs(statement.EndingBalance - internalCash.Balance),
             (statement, internalCash) => CreateCashResult(
@@ -275,11 +287,19 @@ public sealed partial class StatementMatchingEngine
     /// assignment, so selection depends only on the population contents, never on the order either
     /// side happens to be enumerated in.
     /// </summary>
+    /// <remarks>
+    /// Each statement is tested only against internal items in its own <see cref="MatchPartition"/>.
+    /// The partition must be implied by <paramref name="isMatch"/> (every admissible pair shares
+    /// one), so this skips only pairs the predicate would reject. Buckets keep input order, so the
+    /// collected pairs are exactly the full cross-product scan's pairs, in the same sequence.
+    /// </remarks>
     private static void MatchStage<TStatement, TInternal>(
         IReadOnlyList<TStatement> statements,
         IReadOnlyList<TInternal> internalItems,
         HashSet<string> matchedStatements,
         HashSet<string> matchedInternal,
+        Func<TStatement, MatchPartition> statementPartition,
+        Func<TInternal, MatchPartition> internalPartition,
         Func<TStatement, TInternal, bool> isMatch,
         Func<TStatement, TInternal, decimal> scorePair,
         Func<TStatement, TInternal, StatementMatchResult> createResult,
@@ -288,14 +308,16 @@ public sealed partial class StatementMatchingEngine
         where TInternal : class, IStatementMatchItem
     {
         var pairs = new List<(TStatement Statement, TInternal Internal, decimal Score)>();
+        var internalByPartition = PartitionUnmatched(internalItems, matchedInternal, internalPartition);
         foreach (var statement in statements)
         {
-            if (matchedStatements.Contains(statement.MatchId))
+            if (matchedStatements.Contains(statement.MatchId)
+                || !internalByPartition.TryGetValue(statementPartition(statement), out var partitionItems))
                 continue;
 
-            foreach (var internalItem in internalItems)
+            foreach (var internalItem in partitionItems)
             {
-                if (matchedInternal.Contains(internalItem.MatchId) || !isMatch(statement, internalItem))
+                if (!isMatch(statement, internalItem))
                     continue;
 
                 pairs.Add((statement, internalItem, scorePair(statement, internalItem)));
@@ -323,6 +345,8 @@ public sealed partial class StatementMatchingEngine
         IReadOnlyList<TInternal> internalItems,
         HashSet<string> matchedStatements,
         HashSet<string> matchedInternal,
+        Func<TStatement, MatchPartition> statementPartition,
+        Func<TInternal, MatchPartition> internalPartition,
         Func<TStatement, TInternal, bool> isCandidate,
         Func<TStatement, TInternal, decimal> scoreCandidate,
         Func<TStatement, TInternal, StatementMatchResult> createResult,
@@ -334,6 +358,8 @@ public sealed partial class StatementMatchingEngine
             internalItems,
             matchedStatements,
             matchedInternal,
+            statementPartition,
+            internalPartition,
             isCandidate,
             scoreCandidate,
             createResult,
@@ -362,14 +388,19 @@ public sealed partial class StatementMatchingEngine
         bool exact = false)
     {
         var candidates = new List<TransactionSplit>();
+        // Every rule, with or without one, requires the same trade date and the same split identity
+        // apart from settlement date, so each anchor only searches its own partition. The matched
+        // sets do not change until AssignTransactionSplits, so the partitions stay current.
+        var internalByPartition = PartitionUnmatched(request.InternalLedgerTransactions, matchedInternal, SplitIdentityPartition);
+        var statementsByPartition = PartitionUnmatched(request.StatementTransactions, matchedStatements, SplitIdentityPartition);
+
         // Statement-anchored: one statement movement settled internally as several ledger legs.
         foreach (var statement in request.StatementTransactions
             .Where(item => !matchedStatements.Contains(((IStatementMatchItem)item).MatchId))
             .OrderBy(static item => item.TransactionId, StringComparer.Ordinal))
         {
             var legs = CollectSplitPool(
-                request.InternalLedgerTransactions,
-                matchedInternal,
+                internalByPartition.GetValueOrDefault(SplitIdentityPartition(statement)),
                 internalTransaction => SameSplitIdentity(statement, internalTransaction, rule),
                 static internalTransaction => internalTransaction.TransactionId);
             if (!TryMatchSplit(
@@ -418,8 +449,7 @@ public sealed partial class StatementMatchingEngine
             .OrderBy(static item => item.TransactionId, StringComparer.Ordinal))
         {
             var legs = CollectSplitPool(
-                request.StatementTransactions,
-                matchedStatements,
+                statementsByPartition.GetValueOrDefault(SplitIdentityPartition(internalTransaction)),
                 statement => SameSplitIdentity(statement, internalTransaction, rule),
                 static statement => statement.TransactionId);
             if (!TryMatchSplit(
@@ -469,19 +499,24 @@ public sealed partial class StatementMatchingEngine
     /// <summary>
     /// Collects the identity-partitioned, still-unmatched candidate legs for one split anchor in a
     /// deterministic order. A duplicated raw id keeps only its deterministically-first record,
-    /// because the kernel maps legs back by id.
+    /// because the kernel maps legs back by id. <paramref name="partition"/> holds the anchor's
+    /// still-unmatched partition members in input order, or null when it has none.
     /// </summary>
     private static IReadOnlyList<TLeg> CollectSplitPool<TLeg>(
-        IReadOnlyList<TLeg> population,
-        HashSet<string> matchedKeys,
+        List<TLeg>? partition,
         Func<TLeg, bool> sharesIdentity,
         Func<TLeg, string> legId)
         where TLeg : class, IStatementMatchItem
     {
+        if (partition is null)
+        {
+            return [];
+        }
+
         var pool = new List<TLeg>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var leg in population
-            .Where(item => !matchedKeys.Contains(item.MatchId) && sharesIdentity(item))
+        foreach (var leg in partition
+            .Where(sharesIdentity)
             .OrderBy(legId, StringComparer.Ordinal)
             .ThenBy(static item => item.EvidenceReference, StringComparer.Ordinal))
         {
