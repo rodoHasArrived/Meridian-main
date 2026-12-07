@@ -112,6 +112,26 @@ if [[ $checked_any -eq 0 && $status -eq 0 ]]; then
   echo "pre-push: no pushed C#/VB changes; skipping .NET formatting."
 fi
 
+# Fast ratchets (agent-effectiveness-003): run seconds-scale baseline checks so a ratchet miss
+# never costs a CI round trip. They read the working tree, so push from a clean checkout.
+if [[ ${#regen_refs[@]} -gt 0 ]]; then
+  python_cmd="$(command -v python3 || command -v python || true)"
+  if [[ -z "$python_cmd" ]]; then
+    echo "pre-push: python is required for the fast ratchet checks." >&2
+    exit 1
+  fi
+  if [[ -n "$(git status --porcelain --untracked-files=no)" ]]; then
+    echo "pre-push: warning: uncommitted changes; ratchets check the working tree, not the pushed commit." >&2
+  fi
+  for ratchet in check-file-size.py check-inline-sha256.py check-test-skip-register.py; do
+    if ! "$python_cmd" "build/scripts/ci/$ratchet" > "$snapshot/ratchet.log" 2>&1; then
+      cat "$snapshot/ratchet.log" >&2
+      echo "pre-push: ratchet $ratchet failed. See docs/ai/ai-known-errors.md, fix, commit, and push again." >&2
+      status=1
+    fi
+  done
+fi
+
 if [[ ${#regen_refs[@]} -gt 0 ]]; then
   if [[ "${MERIDIAN_SKIP_REGEN_CHECK:-}" == "1" ]]; then
     echo "pre-push: MERIDIAN_SKIP_REGEN_CHECK=1; skipping the generated-file freshness check."
