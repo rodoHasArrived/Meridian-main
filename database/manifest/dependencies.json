@@ -14776,6 +14776,30 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.CorporateActionLotPlanLineDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.CorporateActionLotPlanProposalDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.CorporateActionLotPlanProposalResultDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.CorporateActionLotPlanSuccessorDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.CorporateActionNotFoundException"
     },
     {
@@ -15863,6 +15887,12 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.PrincipalPaydownCorporateActionTerms"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.ProposeCorporateActionLotPlanRequestDto"
     },
     {
       "kind": "contract-set-member",
@@ -33526,6 +33556,30 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:security-master-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.CorporateActionLotPlanLineDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:security-master-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.CorporateActionLotPlanProposalDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:security-master-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.CorporateActionLotPlanProposalResultDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:security-master-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.CorporateActionLotPlanSuccessorDto"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:security-master-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.CorporateActionNotFoundException"
     },
     {
@@ -34613,6 +34667,12 @@
       "label": "",
       "source": "contract-set:security-master-contracts",
       "target": "contract:Meridian.Contracts.SecurityMaster.PrincipalPaydownCorporateActionTerms"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:security-master-contracts",
+      "target": "contract:Meridian.Contracts.SecurityMaster.ProposeCorporateActionLotPlanRequestDto"
     },
     {
       "kind": "contract-set-member",
@@ -51881,6 +51941,24 @@
       "label": "",
       "source": "contract:Meridian.Contracts.SecurityMaster.CorporateActionIdempotencyConflictException",
       "target": "contract:Meridian.Contracts.SecurityMaster.CorporateActionOperationException"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.SecurityMaster.CorporateActionLotPlanLineDto",
+      "target": "contract:Meridian.Contracts.SecurityMaster.CorporateActionLotPlanSuccessorDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.SecurityMaster.CorporateActionLotPlanProposalDto",
+      "target": "contract:Meridian.Contracts.SecurityMaster.CorporateActionLotPlanLineDto"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.SecurityMaster.CorporateActionLotPlanProposalResultDto",
+      "target": "contract:Meridian.Contracts.SecurityMaster.CorporateActionLotPlanProposalDto"
     },
     {
       "kind": "contract-reference",
@@ -75368,7 +75446,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "722ed3e00c73c2706013ae065e6dfb222f053fc34e595a728acc25dc0c9fbb59",
+  "fingerprint": "bf244e14049eb3d56eecc591f1edcdcea9f4aa4d30fa1f5818d44300b114a6e0",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -90194,6 +90272,30 @@
       "label": "Meridian.Contracts.SecurityMaster.CorporateActionLifecycleStates"
     },
     {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.SecurityMaster.CorporateActionLotPlanLineDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.SecurityMaster.CorporateActionLotPlanLineDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.SecurityMaster.CorporateActionLotPlanProposalDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.SecurityMaster.CorporateActionLotPlanProposalDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.SecurityMaster.CorporateActionLotPlanProposalResultDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.SecurityMaster.CorporateActionLotPlanProposalResultDto"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.SecurityMaster.CorporateActionLotPlanSuccessorDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.SecurityMaster.CorporateActionLotPlanSuccessorDto"
+    },
+    {
       "classification": "class",
       "id": "contract:Meridian.Contracts.SecurityMaster.CorporateActionNotFoundException",
       "kind": "contract-type",
@@ -91284,6 +91386,12 @@
       "id": "contract:Meridian.Contracts.SecurityMaster.PrincipalPaydownCorporateActionTerms",
       "kind": "contract-type",
       "label": "Meridian.Contracts.SecurityMaster.PrincipalPaydownCorporateActionTerms"
+    },
+    {
+      "classification": "dto",
+      "id": "contract:Meridian.Contracts.SecurityMaster.ProposeCorporateActionLotPlanRequestDto",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.SecurityMaster.ProposeCorporateActionLotPlanRequestDto"
     },
     {
       "classification": "record",
@@ -110991,11 +111099,11 @@
     }
   ],
   "summary": {
-    "contract_references": 4591,
-    "contract_set_memberships": 6106,
-    "edges": 12521,
+    "contract_references": 4594,
+    "contract_set_memberships": 6116,
+    "edges": 12534,
     "foreign_keys": 225,
     "logical_references": 6,
-    "nodes": 6196
+    "nodes": 6201
   }
 }
