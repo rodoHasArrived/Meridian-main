@@ -1,11 +1,11 @@
 {
-  "total_files": 1078,
+  "total_files": 1086,
   "orphaned_count": 383,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 298,
   "health_score": 82,
-  "signal_digest": "sha256:679d6b8b2e5f19f8a4c9e5e2bb96654c6442bb1d4a720553f749d2e4e7103975",
+  "signal_digest": "sha256:68c7185be311e7c70d912604c2a77f2ad4a537628db2500dd50004be7f29db34",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
@@ -1285,6 +1285,13 @@
       "stale": false
     },
     {
+      "path": "docs/adr/037-local-first-personal-workspace-authority.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/adr/_template.md",
       "has_heading": true,
       "todo_count": 4,
@@ -2084,6 +2091,13 @@
     },
     {
       "path": "docs/development/local-dev-tools.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/development/local-integration-gate.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
@@ -3616,6 +3630,13 @@
       "stale": false
     },
     {
+      "path": "docs/operators/journal-file-import.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/operators/ledger-currency-backfill.md",
       "has_heading": true,
       "todo_count": 0,
@@ -3686,6 +3707,13 @@
       "stale": false
     },
     {
+      "path": "docs/operators/reference-rate-sources.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/operators/runbook-template.md",
       "has_heading": true,
       "todo_count": 0,
@@ -3729,6 +3757,13 @@
     },
     {
       "path": "docs/operators/service-level-objectives.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/operators/setup-assistant.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
@@ -3911,6 +3946,13 @@
     },
     {
       "path": "docs/product/plans/financial-connectivity-review-2026-12-06.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/product/plans/financial-connectivity-review-2026-12-07-reference-rates.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",
@@ -4232,6 +4274,13 @@
       "stale": false
     },
     {
+      "path": "docs/reference/holdings-snapshot-exchange.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
       "path": "docs/reference/interactive-brokers-api-compatibility.md",
       "has_heading": true,
       "todo_count": 0,
@@ -4303,6 +4352,13 @@
     },
     {
       "path": "docs/reference/reconciliation-break-taxonomy.md",
+      "has_heading": true,
+      "todo_count": 0,
+      "last_modified_utc": "1970-01-01T00:00:00+00:00",
+      "stale": false
+    },
+    {
+      "path": "docs/reference/statement-transaction-lineage.md",
       "has_heading": true,
       "todo_count": 0,
       "last_modified_utc": "1970-01-01T00:00:00+00:00",

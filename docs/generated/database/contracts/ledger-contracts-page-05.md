@@ -2,11 +2,13 @@
 
 # `ledger-contracts` data objects - page 5 of 8
 
-Objects 321-400 of 606. References crossing pages remain available in the dependency manifest.
+Objects 321-400 of 633. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% ledger-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_Ledger_IIntercompanyObligationHorizonStore["IIntercompanyObligationHorizonStore"] {
+    }
     class Meridian_Contracts_Ledger_IIntercompanyObligationMonitorService["IIntercompanyObligationMonitorService"] {
     }
     class Meridian_Contracts_Ledger_IIntercompanyProfileCoverageSource["IIntercompanyProfileCoverageSource"] {
@@ -485,12 +487,6 @@ classDiagram
     class Meridian_Contracts_Ledger_IntercompanyObligationHorizonActionDto["IntercompanyObligationHorizonActionDto"] {
     }
     class Meridian_Contracts_Ledger_IntercompanyObligationHorizonDefaults["IntercompanyObligationHorizonDefaults"] {
-    }
-    class Meridian_Contracts_Ledger_IntercompanyObligationHorizonDto["IntercompanyObligationHorizonDto"] {
-        +int ExpiryHorizonDays
-        +Guid? SettingId
-        +IReadOnlyList~IntercompanyObligationHorizonSettingDto~ Settings
-        +long? Version
     }
     Meridian_Contracts_Ledger_IntercompanyAccountBindingDto --> Meridian_Contracts_Ledger_IntercompanyAccountRoleDto
     Meridian_Contracts_Ledger_IntercompanyAccrualCompoundingEvidenceDto --> Meridian_Contracts_Ledger_IntercompanyAccrualPrincipalEvidenceDto

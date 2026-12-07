@@ -2,11 +2,25 @@
 
 # `ledger-contracts` data objects - page 4 of 8
 
-Objects 241-320 of 606. References crossing pages remain available in the dependency manifest.
+Objects 241-320 of 633. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% ledger-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_Ledger_ConsolidationFxBookConfigurationDto["ConsolidationFxBookConfigurationDto"] {
+        +DateTimeOffset ApprovedAt
+        +string ApprovedBy
+        +string CompanyId
+        +string? ContentHash
+        +DateOnly EffectiveFrom
+        +DateOnly? EffectiveTo
+        +IReadOnlyList~ConsolidationFxHistoricalFactDto~? HistoricalFacts
+        +Guid LedgerBookId
+        +ConsolidationFxPolicyDto Policy
+        +string? PreviousHash
+        +Guid RateSetId
+        +int RateSetRevision
+    }
     class Meridian_Contracts_Ledger_ConsolidationFxClosingDateDto["ConsolidationFxClosingDateDto"] {
         +DateOnly AsOf
         +string EvidenceReference
@@ -567,8 +581,9 @@ classDiagram
     }
     class Meridian_Contracts_Ledger_IIntercompanyConfirmationClosePolicyStore["IIntercompanyConfirmationClosePolicyStore"] {
     }
-    class Meridian_Contracts_Ledger_IIntercompanyObligationHorizonStore["IIntercompanyObligationHorizonStore"] {
-    }
+    Meridian_Contracts_Ledger_ConsolidationFxBookConfigurationDto --> Meridian_Contracts_Ledger_ConsolidationFxHistoricalFactDto
+    Meridian_Contracts_Ledger_ConsolidationFxBookConfigurationDto --> Meridian_Contracts_Ledger_ConsolidationFxPolicyDto
+    Meridian_Contracts_Ledger_ConsolidationFxContextDto --> Meridian_Contracts_Ledger_ConsolidationFxBookConfigurationDto
     Meridian_Contracts_Ledger_ConsolidationFxContextDto --> Meridian_Contracts_Ledger_ConsolidationFxRateSetDto
     Meridian_Contracts_Ledger_ConsolidationFxPolicyDto --> Meridian_Contracts_Ledger_ConsolidationFxClosingDateDto
     Meridian_Contracts_Ledger_ConsolidationFxRateDto --> Meridian_Contracts_Ledger_ConsolidationFxRateKindDto

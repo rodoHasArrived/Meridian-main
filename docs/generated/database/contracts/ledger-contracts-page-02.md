@@ -2,7 +2,7 @@
 
 # `ledger-contracts` data objects - page 2 of 8
 
-Objects 81-160 of 606. References crossing pages remain available in the dependency manifest.
+Objects 81-160 of 633. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
@@ -41,6 +41,11 @@ classDiagram
         +DateOnly PeriodStart
     }
     class Meridian_Contracts_AccountingSystem_IExternalGlConfirmationGate["IExternalGlConfirmationGate"] {
+    }
+    class Meridian_Contracts_Ledger_AcceptJournalFileImportRequestDto["AcceptJournalFileImportRequestDto"] {
+        +string ExpectedPreviewFingerprint
+        +IReadOnlyList~string~? ExternalJournalIds
+        +PreviewJournalFileImportRequestDto Preview
     }
     class Meridian_Contracts_Ledger_AccountingActionAuditEventDto["AccountingActionAuditEventDto"] {
         +string Action
@@ -576,8 +581,6 @@ classDiagram
     }
     class Meridian_Contracts_Ledger_AccountingTemplateLineSideDto["AccountingTemplateLineSideDto"] {
     }
-    class Meridian_Contracts_Ledger_AccountingTreatmentKindDto["AccountingTreatmentKindDto"] {
-    }
     Meridian_Contracts_AccountingSystem_ExternalGlProviderReceipt --> Meridian_Contracts_AccountingSystem_ExternalGlReceiptKind
     Meridian_Contracts_AccountingSystem_ExternalGlReceiptObservation --> Meridian_Contracts_AccountingSystem_ExternalGlProviderReceipt
     Meridian_Contracts_Ledger_AccountingActionAuditEventDto --> Meridian_Contracts_Ledger_AccountingConfigurationValidationIssueDto
@@ -592,7 +595,6 @@ classDiagram
     Meridian_Contracts_Ledger_AccountingBasisProjectionSetDto --> Meridian_Contracts_Ledger_AccountingBasisProjectionItemDto
     Meridian_Contracts_Ledger_AccountingBasisProjectionSetRequestDto --> Meridian_Contracts_Ledger_AccountingBasisProjectionTargetDto
     Meridian_Contracts_Ledger_AccountingBasisProjectionTargetDto --> Meridian_Contracts_Ledger_AccountingBasisKindDto
-    Meridian_Contracts_Ledger_AccountingBasisProjectionTargetDto --> Meridian_Contracts_Ledger_AccountingTreatmentKindDto
     Meridian_Contracts_Ledger_AccountingBookContextDto --> Meridian_Contracts_Ledger_AccountingBasisKindDto
     Meridian_Contracts_Ledger_AccountingChartAccountChangeDto --> Meridian_Contracts_Ledger_AccountingChartAccountChangeKindDto
     Meridian_Contracts_Ledger_AccountingCloseReadinessItemDto --> Meridian_Contracts_Ledger_AccountingConfigurationValidationIssueDto
@@ -618,7 +620,6 @@ classDiagram
     Meridian_Contracts_Ledger_AccountingPolicyDto --> Meridian_Contracts_Ledger_AccountingBasisKindDto
     Meridian_Contracts_Ledger_AccountingPolicyDto --> Meridian_Contracts_Ledger_AccountingPolicyRulePackDto
     Meridian_Contracts_Ledger_AccountingPolicyQuery --> Meridian_Contracts_Ledger_AccountingBasisKindDto
-    Meridian_Contracts_Ledger_AccountingPolicyRuleDto --> Meridian_Contracts_Ledger_AccountingTreatmentKindDto
     Meridian_Contracts_Ledger_AccountingPolicyRulePackDto --> Meridian_Contracts_Ledger_AccountingPolicyRuleDto
     Meridian_Contracts_Ledger_AccountingPostingCommandDto --> Meridian_Contracts_Ledger_AccountingBookContextDto
     Meridian_Contracts_Ledger_AccountingPostingCommandDto --> Meridian_Contracts_Ledger_AccountingPostingApprovalStateDto

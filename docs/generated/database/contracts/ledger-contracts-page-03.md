@@ -2,11 +2,13 @@
 
 # `ledger-contracts` data objects - page 3 of 8
 
-Objects 161-240 of 606. References crossing pages remain available in the dependency manifest.
+Objects 161-240 of 633. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% ledger-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_Ledger_AccountingTreatmentKindDto["AccountingTreatmentKindDto"] {
+    }
     class Meridian_Contracts_Ledger_ActivateAccountingConfigurationRequest["ActivateAccountingConfigurationRequest"] {
         +OperationsActionOriginDto ActionOrigin
         +string Actor
@@ -277,14 +279,14 @@ classDiagram
         +int AuditDrillThroughCount
         +IReadOnlyList~CapitalAccountWorkbenchAuditDrillThroughDto~ AuditDrillThroughs
         +string? CapitalAccountId
+        +DateOnly? CertifiedCapitalAsOf
         +string? CertifiedCapitalRunId
         +string Currency
         +int FundEventCount
+        +IReadOnlyList~PrivateCapitalPerformanceDto~ FundPerformance
         +string FundProfileId
         +int InvestorAccountCount
         +IReadOnlyList~CapitalAccountWorkbenchInvestorAccountDto~ InvestorAccounts
-        +string? InvestorId
-        +Guid? LedgerBookId
     }
     class Meridian_Contracts_Ledger_CapitalAccountWorkbenchInvestorAccountDto["CapitalAccountWorkbenchInvestorAccountDto"] {
         +string AccountKey
@@ -671,20 +673,6 @@ classDiagram
         +string PolicyRevision
         +decimal Rate
         +Guid? RateId
-        +Guid RateSetId
-        +int RateSetRevision
-    }
-    class Meridian_Contracts_Ledger_ConsolidationFxBookConfigurationDto["ConsolidationFxBookConfigurationDto"] {
-        +DateTimeOffset ApprovedAt
-        +string ApprovedBy
-        +string CompanyId
-        +string? ContentHash
-        +DateOnly EffectiveFrom
-        +DateOnly? EffectiveTo
-        +IReadOnlyList~ConsolidationFxHistoricalFactDto~? HistoricalFacts
-        +Guid LedgerBookId
-        +ConsolidationFxPolicyDto Policy
-        +string? PreviousHash
         +Guid RateSetId
         +int RateSetRevision
     }
