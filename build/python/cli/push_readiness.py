@@ -204,7 +204,8 @@ def inspect_push_readiness(root: Path, base: str = "origin/main", *, run_pre_pus
               "Install the SDK from global.json, or rerun with --run-pre-push where dotnet is available")
     else:
         command = shlex.join(["dotnet", "format", "whitespace", "--folder", "--include", *(f"./{path}" for path in sources[:20])])
-        check("whitespace", "info", f"pre-push will check {len(sources)} C#/VB file(s); run --run-pre-push to execute it now",
+        hint = "see pre-push-run below" if run_pre_push else "run --run-pre-push to execute it now"
+        check("whitespace", "info", f"pre-push will check {len(sources)} C#/VB file(s); {hint}",
               f"To fix: {command}" + (" ..." if len(sources) > 20 else ""))
 
     # Pull request size budget (CLAUDE.md rule 12)
