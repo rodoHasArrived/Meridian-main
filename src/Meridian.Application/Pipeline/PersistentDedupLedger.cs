@@ -654,7 +654,8 @@ public sealed class PersistentDedupLedger : IDedupStore, IAsyncDisposable
     /// </summary>
     /// <remarks>
     /// Trade, quote, book snapshot and bar payloads have explicit identities. Other payloads
-    /// use sequence identity, which suppresses replays that retain the original sequence.
+    /// use sequence identity, which suppresses replays that retain the original sequence, or,
+    /// when the event carries no sequence, timestamp identity.
     /// </remarks>
     private string ComputeEventKey(MarketEvent evt)
     {
@@ -700,10 +701,17 @@ public sealed class PersistentDedupLedger : IDedupStore, IAsyncDisposable
                 // collide (constant 0) or defeat dedup entirely (fabricated counters).
                 resolvedPrefix + $"agg:{(byte)agg.Timeframe}:{agg.StartTime.UtcTicks}",
 
-            _ =>
+            _ when evt.Sequence > 0 =>
                 // Fallback: sequence-number identity (see the scope remarks above) — only
                 // dedups replays that preserve the original sequence numbering.
-                resolvedPrefix + $"seq:{evt.Sequence}"
+                resolvedPrefix + $"seq:{evt.Sequence}",
+
+            _ =>
+                // Unsequenced fallback: a constant "seq:0" collapsed every such event for a
+                // (source, symbol, type) into one per TTL window (data-pipeline-006). The event
+                // timestamp keeps distinct events apart while a replay of the same event, which
+                // keeps its timestamp, is still suppressed.
+                resolvedPrefix + $"unseq:{evt.Timestamp.UtcTicks}"
         };
     }
 

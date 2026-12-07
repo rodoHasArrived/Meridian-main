@@ -161,6 +161,27 @@ public sealed class PersistentDedupLedgerTests : IAsyncLifetime
             .Should().BeFalse("the next window is a distinct event despite the constant 0 sequence");
     }
 
+    [Fact]
+    public async Task IsDuplicateAsync_UnsequencedFallbackEvents_KeyOnTimestampNotAConstantSequence()
+    {
+        // data-pipeline-006: every unsequenced event outside the typed identities used to key on
+        // "seq:0", so the second distinct event for a (source, symbol, type) was dropped as a
+        // duplicate for the rest of the TTL window.
+        _firstLedger = new PersistentDedupLedger(_ledgerDirectory);
+        await _firstLedger.InitializeAsync();
+
+        var at = new DateTimeOffset(2024, 1, 3, 14, 30, 0, TimeSpan.Zero);
+        var first = MarketEvent.ResyncRequested(at, "AAPL", "gap detected", "TEST");
+        var replayed = MarketEvent.ResyncRequested(at, "AAPL", "gap detected", "TEST");
+        var later = MarketEvent.ResyncRequested(at.AddSeconds(5), "AAPL", "gap detected", "TEST");
+
+        (await _firstLedger.IsDuplicateAsync(first, CancellationToken.None)).Should().BeFalse();
+        (await _firstLedger.IsDuplicateAsync(replayed, CancellationToken.None))
+            .Should().BeTrue("a replay of the same unsequenced event is still suppressed");
+        (await _firstLedger.IsDuplicateAsync(later, CancellationToken.None))
+            .Should().BeFalse("a later unsequenced event is a distinct event, not a duplicate");
+    }
+
     [Theory]
     [InlineData("en-US")]
     [InlineData("fr-FR")]
