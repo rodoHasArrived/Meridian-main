@@ -1786,24 +1786,6 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Api.ProviderConnectionCapabilityReportDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Api.ProviderConnectionCapabilityRowDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Api.ProviderConnectionCertificationSummaryDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Api.ProviderConnectionDto"
     },
     {
@@ -13168,6 +13150,12 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.Operations.MarketDataInputEvidenceHistory"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Operations.MarketDataInputEvidenceJsonContext"
     },
     {
@@ -18593,12 +18581,6 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.BooksBeforeBrokerReadinessDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Workstation.BrokerReportedAccountStateDto"
     },
     {
       "kind": "contract-set-member",
@@ -24923,12 +24905,6 @@
       "label": "",
       "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.Workstation.TreasuryCashPositionDto"
-    },
-    {
-      "kind": "contract-set-member",
-      "label": "",
-      "source": "contract-set:all-contracts",
-      "target": "contract:Meridian.Contracts.Workstation.TreasuryMarginPositionDto"
     },
     {
       "kind": "contract-set-member",
@@ -38591,18 +38567,6 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Api.ProviderComparisonResponse",
       "target": "contract:Meridian.Contracts.Api.ProviderMetricsResponse"
-    },
-    {
-      "kind": "contract-reference",
-      "label": "",
-      "source": "contract:Meridian.Contracts.Api.ProviderConnectionCapabilityReportDto",
-      "target": "contract:Meridian.Contracts.Api.ProviderConnectionCapabilityRowDto"
-    },
-    {
-      "kind": "contract-reference",
-      "label": "",
-      "source": "contract:Meridian.Contracts.Api.ProviderConnectionCapabilityReportDto",
-      "target": "contract:Meridian.Contracts.Api.ProviderConnectionCertificationSummaryDto"
     },
     {
       "kind": "contract-reference",
@@ -55089,12 +55053,6 @@
     {
       "kind": "contract-reference",
       "label": "",
-      "source": "contract:Meridian.Contracts.Workstation.CashFinancingSummary",
-      "target": "contract:Meridian.Contracts.Workstation.TreasuryMarginPositionDto"
-    },
-    {
-      "kind": "contract-reference",
-      "label": "",
       "source": "contract:Meridian.Contracts.Workstation.CashForecastResult",
       "target": "contract:Meridian.Contracts.Workstation.CashFlowProjectionPoint"
     },
@@ -56291,12 +56249,6 @@
       "label": "",
       "source": "contract:Meridian.Contracts.Workstation.FundAccountBrokeragePositionDto",
       "target": "contract:Meridian.Contracts.Workstation.WorkstationSecurityReference"
-    },
-    {
-      "kind": "contract-reference",
-      "label": "",
-      "source": "contract:Meridian.Contracts.Workstation.FundAccountBrokerageSyncActivityDto",
-      "target": "contract:Meridian.Contracts.Workstation.BrokerReportedAccountStateDto"
     },
     {
       "kind": "contract-reference",
@@ -75614,7 +75566,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "31f0cb10cd5670b06222ad47ce7b65ee91b432f49126c3edaa131c04b9b73b2f",
+  "fingerprint": "2d4e3e22bae42c06cf8eace14aa1b11861f1a9363c704b293a98b3542ac83fdd",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -77448,24 +77400,6 @@
       "id": "contract:Meridian.Contracts.Api.ProviderComparisonResponse",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Api.ProviderComparisonResponse"
-    },
-    {
-      "classification": "dto",
-      "id": "contract:Meridian.Contracts.Api.ProviderConnectionCapabilityReportDto",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Api.ProviderConnectionCapabilityReportDto"
-    },
-    {
-      "classification": "dto",
-      "id": "contract:Meridian.Contracts.Api.ProviderConnectionCapabilityRowDto",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Api.ProviderConnectionCapabilityRowDto"
-    },
-    {
-      "classification": "dto",
-      "id": "contract:Meridian.Contracts.Api.ProviderConnectionCertificationSummaryDto",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Api.ProviderConnectionCertificationSummaryDto"
     },
     {
       "classification": "dto",
@@ -88833,6 +88767,12 @@
     },
     {
       "classification": "class",
+      "id": "contract:Meridian.Contracts.Operations.MarketDataInputEvidenceHistory",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.Operations.MarketDataInputEvidenceHistory"
+    },
+    {
+      "classification": "class",
       "id": "contract:Meridian.Contracts.Operations.MarketDataInputEvidenceJsonContext",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Operations.MarketDataInputEvidenceJsonContext"
@@ -94260,12 +94200,6 @@
       "id": "contract:Meridian.Contracts.Workstation.BooksBeforeBrokerReadinessDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.BooksBeforeBrokerReadinessDto"
-    },
-    {
-      "classification": "dto",
-      "id": "contract:Meridian.Contracts.Workstation.BrokerReportedAccountStateDto",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Workstation.BrokerReportedAccountStateDto"
     },
     {
       "classification": "enum",
@@ -100590,12 +100524,6 @@
       "id": "contract:Meridian.Contracts.Workstation.TreasuryCashPositionDto",
       "kind": "contract-type",
       "label": "Meridian.Contracts.Workstation.TreasuryCashPositionDto"
-    },
-    {
-      "classification": "dto",
-      "id": "contract:Meridian.Contracts.Workstation.TreasuryMarginPositionDto",
-      "kind": "contract-type",
-      "label": "Meridian.Contracts.Workstation.TreasuryMarginPositionDto"
     },
     {
       "classification": "request",
@@ -111363,11 +111291,11 @@
     }
   ],
   "summary": {
-    "contract_references": 4605,
-    "contract_set_memberships": 6133,
-    "edges": 12562,
+    "contract_references": 4601,
+    "contract_set_memberships": 6129,
+    "edges": 12554,
     "foreign_keys": 225,
     "logical_references": 6,
-    "nodes": 6217
+    "nodes": 6213
   }
 }
