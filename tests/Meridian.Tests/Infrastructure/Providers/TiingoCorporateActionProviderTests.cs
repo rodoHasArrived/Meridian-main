@@ -2,6 +2,7 @@ using System.Net;
 using System.Text;
 using FluentAssertions;
 using Meridian.Contracts.SecurityMaster;
+using Meridian.Infrastructure.Adapters.Core;
 using Meridian.Infrastructure.Adapters.Tiingo;
 using Meridian.Infrastructure.Http;
 using Meridian.Tests.TestHelpers;
@@ -143,6 +144,75 @@ public sealed class TiingoCorporateActionProviderTests
 
         await act.Should().ThrowAsync<OperationCanceledException>();
         factory.DidNotReceive().CreateClient(Arg.Any<string>());
+    }
+
+    [Fact]
+    public async Task DividendOnlyHistory_YieldsOnlyDividendsAndIsComplete()
+    {
+        // Same economics as the historical dividend-only fixture: the adjusted prices move,
+        // but Tiingo declares no split, so no split may be staged.
+        const string payload = """
+            [{"date":"2024-01-02T00:00:00Z","divCash":0,"splitFactor":1,"close":100,"adjClose":99},
+             {"date":"2024-01-03T00:00:00Z","divCash":1,"splitFactor":1,"close":99,"adjClose":99}]
+            """;
+        using var handler = new StubHttpMessageHandler(_ => JsonResponse(payload));
+
+        var result = await CreateSut(handler).FetchWithOutcomeAsync("AAPL", Guid.NewGuid(), CancellationToken.None);
+
+        result.Status.Should().Be(CorporateActionFetchStatus.Complete);
+        result.Failures.Should().BeEmpty();
+        var dividend = result.Observations.Should().ContainSingle().Subject;
+        dividend.ActionType.Should().Be("Dividend");
+        dividend.ExDate.Should().Be(new DateOnly(2024, 1, 3));
+        dividend.Amount.Should().Be(1m);
+    }
+
+    [Fact]
+    public async Task MissingInvalidAndNeutralFields_AreReportedDistinctly()
+    {
+        const string payload = """
+            [{"date":"2024-01-02T00:00:00Z","divCash":0,"splitFactor":1},
+             {"date":"2024-01-03T00:00:00Z","splitFactor":1},
+             {"date":"2024-01-04T00:00:00Z","divCash":0.5,"splitFactor":0},
+             {"date":"2024-01-05T00:00:00Z","divCash":-1,"splitFactor":3}]
+            """;
+        using var handler = new StubHttpMessageHandler(_ => JsonResponse(payload));
+
+        var result = await CreateSut(handler).FetchWithOutcomeAsync("AAPL", Guid.NewGuid(), CancellationToken.None);
+
+        result.Status.Should().Be(CorporateActionFetchStatus.Partial);
+        result.Observations.Should().BeEmpty("a partial history is never eligible for authoritative ingestion");
+        result.Failures.Select(f => (f.Code, f.Scope)).Should().BeEquivalentTo(new[]
+        {
+            ("missing-field", (string?)"dividends"),
+            ("invalid-record", (string?)"splits"),
+            ("invalid-record", (string?)"dividends"),
+        });
+        // Each family stands alone: the valid dividend and valid split are still retained for review.
+        result.Actions.Select(a => (a.ActionType, a.ExDate)).Should().Equal(
+            ("Dividend", new DateOnly(2024, 1, 4)),
+            ("StockSplit", new DateOnly(2024, 1, 5)));
+    }
+
+    [Fact]
+    public async Task ConflictingDuplicateSession_WithholdsOnlyTheDisagreeingFamily()
+    {
+        const string payload = """
+            [{"date":"2024-01-03T00:00:00Z","divCash":0.24,"splitFactor":2},
+             {"date":"2024-01-03T00:00:00.000Z","divCash":0.24,"splitFactor":3},
+             {"date":"2024-01-04T00:00:00Z","divCash":0.10,"splitFactor":1},
+             {"date":"2024-01-04T00:00:00Z","divCash":0.10,"splitFactor":1}]
+            """;
+        using var handler = new StubHttpMessageHandler(_ => JsonResponse(payload));
+
+        var result = await CreateSut(handler).FetchWithOutcomeAsync("AAPL", Guid.NewGuid(), CancellationToken.None);
+
+        result.Status.Should().Be(CorporateActionFetchStatus.Partial);
+        result.Failures.Should().ContainSingle()
+            .Which.Should().Be(new CorporateActionFetchFailure("conflicting-observation", Scope: "splits"));
+        result.Actions.Select(a => (a.ActionType, a.ExDate, a.Amount)).Should().Equal(
+            ("Dividend", new DateOnly(2024, 1, 3), (decimal?)0.24m),
+            ("Dividend", new DateOnly(2024, 1, 4), (decimal?)0.10m));
     }
 
     private static TiingoCorporateActionProvider CreateSut(HttpMessageHandler handler)

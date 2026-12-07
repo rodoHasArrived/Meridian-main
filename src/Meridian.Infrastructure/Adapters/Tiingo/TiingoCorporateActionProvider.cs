@@ -20,7 +20,8 @@ namespace Meridian.Infrastructure.Adapters.Tiingo;
 /// Tiingo exposes corporate-action evidence as <c>divCash</c> and <c>splitFactor</c>
 /// fields on the adjusted EOD price endpoint rather than through a separate
 /// announcement feed. This adapter projects those fields into the shared
-/// <see cref="ICorporateActionProvider"/> contract.
+/// <see cref="ICorporateActionProvider"/> contract. Missing, invalid and conflicting fields make
+/// the result partial, so it is never eligible for authoritative ingestion.
 /// </remarks>
 [DataSource("tiingo-corp-actions", "Tiingo Corporate Actions", DataSourceType.Reference, DataSourceCategory.Free,
     Priority = 15,
@@ -34,6 +35,8 @@ namespace Meridian.Infrastructure.Adapters.Tiingo;
     Description = "Tiingo API token from https://www.tiingo.com/account/api/token")]
 public sealed partial class TiingoCorporateActionProvider : ICorporateActionProvider
 {
+    private const string DividendScope = "dividends";
+    private const string SplitScope = "splits";
     private static readonly DateOnly DefaultStartDate = new(2000, 1, 1);
 
     private readonly IHttpClientFactory _httpClientFactory;
@@ -113,21 +116,15 @@ public sealed partial class TiingoCorporateActionProvider : ICorporateActionProv
             if (prices is null)
                 return CorporateActionFetchResult.Failed("invalid-payload");
 
-            var commands = prices
-                .Where(price => price is not null)
-                .SelectMany(price => MapToCommands(price, securityId))
-                .OrderBy(command => command.ExDate)
-                .ThenBy(command => command.ActionType, StringComparer.Ordinal)
-                .ToArray();
+            var (commands, failures) = Project(prices, securityId);
 
             _logger.LogDebug(
                 "Fetched {Count} corporate action(s) for {Ticker} from Tiingo.",
-                commands.Length,
+                commands.Count,
                 ticker);
 
-            return prices.Any(price => price is null || !TryParseSessionDate(price.Date, out _)
-                || price.DivCash is null or < 0m || price.SplitFactor is not > 0m)
-                ? new CorporateActionFetchResult(commands, CorporateActionFetchStatus.Partial, [new("invalid-record")])
+            return failures.Count > 0
+                ? new CorporateActionFetchResult(commands, CorporateActionFetchStatus.Partial, failures)
                 : CorporateActionFetchResult.Complete(commands);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
@@ -137,46 +134,116 @@ public sealed partial class TiingoCorporateActionProvider : ICorporateActionProv
         }
     }
 
-    private IEnumerable<CorporateActionCommand> MapToCommands(
-        TiingoCorporateActionPrice price,
+    /// <summary>
+    /// Projects Tiingo's declared <c>divCash</c> and <c>splitFactor</c> per session. Each family
+    /// is judged on its own: a missing, invalid or conflicting split never withholds a valid
+    /// dividend on the same session, and vice versa. Neutral values (0 cash, factor 1) declare
+    /// no event. The adjusted-to-raw price ratio is not consulted.
+    /// </summary>
+    private (List<CorporateActionCommand> Commands, List<CorporateActionFetchFailure> Failures) Project(
+        TiingoCorporateActionPrice?[] prices,
         Guid securityId)
     {
-        if (!TryParseSessionDate(price.Date, out var sessionDate))
+        var failures = new List<CorporateActionFetchFailure>();
+        var dividends = new Dictionary<DateOnly, CorporateActionObservation>();
+        var splits = new Dictionary<DateOnly, CorporateActionObservation>();
+        var conflictedDividends = new HashSet<DateOnly>();
+        var conflictedSplits = new HashSet<DateOnly>();
+
+        foreach (var price in prices)
         {
-            yield break;
+            if (price is null || !TiingoSessionDate.TryParse(price.Date, out var sessionDate))
+            {
+                AddFailure(failures, ProviderCorporateActionObservation.InvalidRecordCode, null);
+                continue;
+            }
+
+            Observe(ProviderCorporateActionObservation.ClassifyCashDividend(price.DivCash),
+                sessionDate, dividends, conflictedDividends, failures, DividendScope);
+            Observe(ProviderCorporateActionObservation.ClassifySplitFactor(price.SplitFactor),
+                sessionDate, splits, conflictedSplits, failures, SplitScope);
         }
 
-        if (price.DivCash is > 0)
+        var commands = new List<CorporateActionCommand>();
+        foreach (var (sessionDate, dividend) in dividends)
         {
-            yield return new CorporateActionCommand(
+            if (!dividend.IsDeclared || conflictedDividends.Contains(sessionDate))
+                continue;
+
+            commands.Add(new CorporateActionCommand(
                 SecurityId: securityId,
                 ActionType: "Dividend",
                 ExDate: sessionDate,
                 RecordDate: null,
                 PayableDate: null,
-                Amount: price.DivCash,
+                Amount: dividend.Value,
                 Currency: null,
                 SplitFromFactor: null,
                 SplitToFactor: null,
                 Description: "Tiingo adjusted EOD dividend cash amount.",
-                SourceProvider: ProviderId);
+                SourceProvider: ProviderId));
         }
 
-        if (price.SplitFactor is > 0 and not 1m)
+        foreach (var (sessionDate, split) in splits)
         {
-            yield return new CorporateActionCommand(
+            if (!split.IsDeclared || conflictedSplits.Contains(sessionDate))
+                continue;
+
+            var factor = split.Value!.Value;
+            commands.Add(new CorporateActionCommand(
                 SecurityId: securityId,
-                ActionType: price.SplitFactor.Value < 1m ? "ReverseStockSplit" : "StockSplit",
+                ActionType: factor < 1m ? "ReverseStockSplit" : "StockSplit",
                 ExDate: sessionDate,
                 RecordDate: null,
                 PayableDate: null,
                 Amount: null,
                 Currency: null,
                 SplitFromFactor: 1m,
-                SplitToFactor: price.SplitFactor,
-                Description: $"Tiingo adjusted EOD split factor {price.SplitFactor.Value.ToString(CultureInfo.InvariantCulture)}.",
-                SourceProvider: ProviderId);
+                SplitToFactor: factor,
+                Description: $"Tiingo adjusted EOD split factor {factor.ToString(CultureInfo.InvariantCulture)}.",
+                SourceProvider: ProviderId));
         }
+
+        commands.Sort(static (left, right) =>
+        {
+            var byDate = left.ExDate.CompareTo(right.ExDate);
+            return byDate != 0 ? byDate : string.CompareOrdinal(left.ActionType, right.ActionType);
+        });
+        return (commands, failures);
+    }
+
+    private static void Observe(
+        CorporateActionObservation observation,
+        DateOnly sessionDate,
+        Dictionary<DateOnly, CorporateActionObservation> observed,
+        HashSet<DateOnly> conflicted,
+        List<CorporateActionFetchFailure> failures,
+        string scope)
+    {
+        switch (observation.State)
+        {
+            case CorporateActionObservationState.Missing:
+                AddFailure(failures, ProviderCorporateActionObservation.MissingFieldCode, scope);
+                return;
+            case CorporateActionObservationState.Invalid:
+                AddFailure(failures, ProviderCorporateActionObservation.InvalidRecordCode, scope);
+                return;
+        }
+
+        if (observed.TryGetValue(sessionDate, out var existing))
+        {
+            if (existing != observation && conflicted.Add(sessionDate))
+                AddFailure(failures, ProviderCorporateActionObservation.ConflictingObservationCode, scope);
+            return;
+        }
+
+        observed[sessionDate] = observation;
+    }
+
+    private static void AddFailure(List<CorporateActionFetchFailure> failures, string code, string? scope)
+    {
+        if (!failures.Any(failure => failure.Code == code && failure.Scope == scope))
+            failures.Add(new CorporateActionFetchFailure(code, Scope: scope));
     }
 
     private string? ResolveApiToken()
@@ -207,17 +274,6 @@ public sealed partial class TiingoCorporateActionProvider : ICorporateActionProv
         }
 
         return null;
-    }
-
-    private static bool TryParseSessionDate(string? value, out DateOnly sessionDate)
-    {
-        sessionDate = default;
-        if (string.IsNullOrWhiteSpace(value) || value.Length < 10)
-        {
-            return false;
-        }
-
-        return ProviderDateParsing.TryParseProviderDate(value[..10], "yyyy-MM-dd", out sessionDate);
     }
 
     private sealed class TiingoCorporateActionPrice
