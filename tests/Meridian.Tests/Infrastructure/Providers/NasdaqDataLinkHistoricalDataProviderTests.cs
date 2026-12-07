@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
+using System.Text.Json;
 using FluentAssertions;
 using Meridian.Contracts.Domain.Models;
 using Meridian.Core.Exceptions;
@@ -22,6 +23,7 @@ public sealed class NasdaqDataLinkHistoricalDataProviderTests
     {
         const string response = """
             {"dataset":{
+              "database_code":"CUSTOM","dataset_code":"AAPL","frequency":"daily",
               "column_names":["Date","Open","High","Low","Close","Volume","Adj. Open","Adj. High","Adj. Low","Adj. Close","Adj. Volume"],
               "data":[["2024-01-02",100,null,90,100,1000,50,55,45,50,2000]]
             }}
@@ -45,6 +47,7 @@ public sealed class NasdaqDataLinkHistoricalDataProviderTests
     {
         const string response = """
             {"dataset":{
+              "database_code":"EOD","dataset_code":"AAPL","frequency":"daily",
               "column_names":["Date","Open","High","Low","Close","Volume","Adj. Open","Adj. High","Adj. Low","Adj. Close","Adj. Volume"],
               "data":[["2024-01-02",100,110,90,null,1000,null,55,45,50,2000]]
             }}
@@ -64,6 +67,7 @@ public sealed class NasdaqDataLinkHistoricalDataProviderTests
           "dataset": {
             "dataset_code": "BRK_B",
             "database_code": "EOD",
+            "frequency": "daily",
             "column_names": [
               "Date",
               "Open",
