@@ -39,32 +39,6 @@ internal sealed partial class SimulatedPortfolio
     internal Func<string, Guid?>? SecurityIdentity { get; set; }
     internal Func<string, DateTimeOffset, IReadOnlyList<Meridian.Contracts.Operations.MarketDataInputEvidence>>? MarketDataInputEvidence { get; set; }
 
-    // Rebuilding the aggregate views walks every account, every position, and every lot. The
-    // engine reads them through IBacktestContext.PortfolioValue / .Positions, so a strategy that
-    // checks its own equity once per bar previously paid a full rebuild per bar.
-    //
-    // Correctness rests on the mutating surface being closed: UpdateLastPrice, ProcessFill,
-    // ApplyAssetEvent, and AccrueDailyInterest are the only members that change the state these
-    // views derive from, and _lastPrices is handed out as IReadOnlyDictionary so callers cannot
-    // mutate it behind the cache. Each of those four bumps _stateVersion; a missed bump would
-    // serve a stale equity, so any new mutating member must bump it too.
-    //
-    // A price tick is the one mutation that cannot change which positions exist, their quantities,
-    // their lots or their cost: it only re-marks the ticked symbol. UpdateLastPrice therefore bumps
-    // _priceVersion instead of _stateVersion and records the symbol, so the aggregate positions
-    // view re-marks only the symbols ticked since it was built instead of rebuilding every
-    // position and copying every lot list on each bar. Every other mutation still bumps
-    // _stateVersion and forces a full rebuild.
-    private int _stateVersion;
-    private int _priceVersion;
-    private readonly HashSet<string> _repricedSinceCachedPositions = new(StringComparer.OrdinalIgnoreCase);
-    private IReadOnlyDictionary<string, Position>? _cachedPositions;
-    private Dictionary<string, Position>? _cachedPositionsCore;
-    private int _cachedPositionsVersion = -1;
-    private IReadOnlyDictionary<string, FinancialAccountSnapshot>? _cachedAccountSnapshots;
-    private int _cachedAccountSnapshotsVersion = -1;
-    private int _cachedAccountSnapshotsPriceVersion = -1;
-
     public decimal Cash => _accounts.Values.Sum(static account => account.Cash);
     public decimal MarginBalance => _accounts.Values.Sum(static account => account.MarginBalance);
     public IReadOnlyDictionary<string, decimal> LastPrices => _lastPrices;
@@ -553,7 +527,26 @@ internal sealed partial class SimulatedPortfolio
         return snapshot;
     }
 
-    public decimal ComputeCurrentEquity() => BuildAccountSnapshots().Values.Sum(snapshot => snapshot.Equity);
+    /// <summary>
+    /// Returns total equity across all accounts. Computed from account state with the same
+    /// per-account formula and the same summation order as the account snapshots, so it equals
+    /// <c>GetAccountSnapshots().Values.Sum(s =&gt; s.Equity)</c> exactly, without copying every
+    /// position, open lot and closed lot on each call.
+    /// </summary>
+    public decimal ComputeCurrentEquity()
+    {
+        if (_cachedEquityVersion == _stateVersion && _cachedEquityPriceVersion == _priceVersion)
+            return _cachedEquity;
+
+        var equity = 0m;
+        foreach (var account in _accounts.Values)
+            equity += ComputeAccountValuation(account).Equity;
+
+        _cachedEquity = equity;
+        _cachedEquityVersion = _stateVersion;
+        _cachedEquityPriceVersion = _priceVersion;
+        return equity;
+    }
 
     public IReadOnlyDictionary<string, Position> GetCurrentPositions() => BuildAggregatePositions();
 
@@ -1527,199 +1520,6 @@ internal sealed partial class SimulatedPortfolio
         return account;
     }
 
-    private IReadOnlyDictionary<string, Position> BuildAggregatePositions()
-    {
-        if (_cachedPositions is not null && _cachedPositionsCore is not null && _cachedPositionsVersion == _stateVersion)
-        {
-            if (_repricedSinceCachedPositions.Count == 0)
-                return _cachedPositions;
-
-            // Only prices moved since the cache was built. The cached dictionary may already be
-            // held by a snapshot or a strategy, so re-marked symbols go into a copy; copying a
-            // dictionary preserves its enumeration order, so readers see the same order a full
-            // rebuild would produce.
-            Dictionary<string, Position>? repriced = null;
-            foreach (var symbol in _repricedSinceCachedPositions)
-            {
-                if (!_cachedPositionsCore.TryGetValue(symbol, out var cached))
-                    continue;
-
-                repriced ??= new Dictionary<string, Position>(_cachedPositionsCore, StringComparer.OrdinalIgnoreCase);
-                repriced[symbol] = BuildAggregatePosition(cached.Symbol)
-                    ?? throw new InvalidOperationException(
-                        $"A price update removed the aggregate position for '{cached.Symbol}'.");
-            }
-
-            _repricedSinceCachedPositions.Clear();
-            if (repriced is not null)
-            {
-                _cachedPositionsCore = repriced;
-                _cachedPositions = new ReadOnlyDictionary<string, Position>(repriced);
-            }
-
-            return _cachedPositions;
-        }
-
-        // Wrapped before caching: the cached instance is handed to every later reader and to
-        // TakeSnapshot, so a caller that casts the returned view to IDictionary and mutates it
-        // would otherwise corrupt subsequent reads. Rebuilding per call used to make that
-        // harmless; caching does not, so the immutability has to be real.
-        var core = BuildAggregatePositionsCore();
-        _repricedSinceCachedPositions.Clear();
-        _cachedPositionsCore = core;
-        _cachedPositions = new ReadOnlyDictionary<string, Position>(core);
-        _cachedPositionsVersion = _stateVersion;
-        return _cachedPositions;
-    }
-
-    /// <summary>Rebuilds every aggregate position from account state, bypassing the cache.</summary>
-    internal IReadOnlyDictionary<string, Position> RebuildAggregatePositionsForVerification()
-        => BuildAggregatePositionsCore();
-
-    /// <summary>
-    /// Builds one symbol's aggregate position exactly as <see cref="BuildAggregatePositionsCore"/>
-    /// does: the same accounts in the same order, the same per-account position and the same sums.
-    /// </summary>
-    private Position? BuildAggregatePosition(string symbol)
-    {
-        var positions = new List<Position>(_accounts.Count);
-        foreach (var account in _accounts.Values)
-        {
-            if (account.Positions.TryGetValue(symbol, out var qty) && qty != 0)
-                positions.Add(BuildPosition(account, symbol, qty));
-        }
-
-        return positions.Count == 0 ? null : AggregatePositions(symbol, positions);
-    }
-
-    private Dictionary<string, Position> BuildAggregatePositionsCore()
-    {
-        var grouped = new Dictionary<string, List<Position>>(StringComparer.OrdinalIgnoreCase);
-        foreach (var account in _accounts.Values)
-        {
-            foreach (var position in BuildPositions(account).Values)
-            {
-                if (!grouped.TryGetValue(position.Symbol, out var list))
-                {
-                    list = [];
-                    grouped[position.Symbol] = list;
-                }
-
-                list.Add(position);
-            }
-        }
-
-        var result = new Dictionary<string, Position>(StringComparer.OrdinalIgnoreCase);
-        foreach (var (symbol, positions) in grouped)
-        {
-            if (AggregatePositions(symbol, positions) is { } aggregate)
-                result[symbol] = aggregate;
-        }
-
-        return result;
-    }
-
-    private static Position? AggregatePositions(string symbol, List<Position> positions)
-    {
-        var totalQty = positions.Sum(static position => position.Quantity);
-        if (totalQty == 0)
-            return null;
-
-        var totalCost = positions.Sum(position => Math.Abs(position.Quantity) * position.AverageCostBasis);
-        var avgCost = positions.Sum(position => Math.Abs(position.Quantity)) == 0
-            ? 0m
-            : totalCost / positions.Sum(position => Math.Abs(position.Quantity));
-        var unrealised = positions.Sum(static position => position.UnrealizedPnl);
-        var realised = positions.Sum(static position => position.RealizedPnl);
-        var openLots = positions.SelectMany(p => p.OpenLots ?? []).ToList();
-        return new Position(symbol, totalQty, avgCost, unrealised, realised,
-            openLots.Count > 0 ? openLots : null);
-    }
-
-    private IReadOnlyDictionary<string, FinancialAccountSnapshot> BuildAccountSnapshots()
-    {
-        if (_cachedAccountSnapshots is not null && _cachedAccountSnapshotsVersion == _stateVersion
-            && _cachedAccountSnapshotsPriceVersion == _priceVersion)
-            return _cachedAccountSnapshots;
-
-        var built = new ReadOnlyDictionary<string, FinancialAccountSnapshot>(BuildAccountSnapshotsCore());
-        _cachedAccountSnapshots = built;
-        _cachedAccountSnapshotsVersion = _stateVersion;
-        _cachedAccountSnapshotsPriceVersion = _priceVersion;
-        return built;
-    }
-
-    private Dictionary<string, FinancialAccountSnapshot> BuildAccountSnapshotsCore()
-    {
-        return _accounts.Values.ToDictionary(
-            account => account.Account.AccountId,
-            account =>
-            {
-                var positions = BuildPositions(account);
-                var longMv = positions.Values.Where(position => position.Quantity > 0)
-                    .Sum(position => Money(position.Symbol, position.Quantity, _lastPrices.GetValueOrDefault(position.Symbol, position.AverageCostBasis)));
-                var shortMv = positions.Values.Where(position => position.Quantity < 0)
-                    .Sum(position => Money(position.Symbol, position.Quantity, _lastPrices.GetValueOrDefault(position.Symbol, position.AverageCostBasis)));
-                var receivable = account.DividendEntitlements.Values.Sum(static entitlement => entitlement.Amount);
-                var equity = account.Cash + longMv + shortMv + receivable;
-                var openLots = account.Lots.Values
-                    .Concat(account.ShortLots.Values)
-                    .SelectMany(static lots => lots)
-                    .ToList();
-                return new FinancialAccountSnapshot(
-                    account.Account.AccountId,
-                    account.Account.DisplayName,
-                    account.Account.Kind,
-                    account.Account.Institution,
-                    account.Cash,
-                    account.MarginBalance,
-                    longMv,
-                    shortMv,
-                    equity,
-                    positions,
-                    account.Rules,
-                    openLots,
-                    account.ClosedLots.ToList())
-                {
-                    FunctionalCurrency = _ledger?.Policy?.FunctionalCurrency,
-                    DividendReceivable = receivable
-                };
-            },
-            StringComparer.OrdinalIgnoreCase);
-    }
-
-    private IReadOnlyDictionary<string, Position> BuildPositions(AccountState account)
-    {
-        var result = new Dictionary<string, Position>(StringComparer.OrdinalIgnoreCase);
-        foreach (var (symbol, qty) in account.Positions)
-        {
-            if (qty == 0)
-                continue;
-
-            result[symbol] = BuildPosition(account, symbol, qty);
-        }
-
-        return result;
-    }
-
-    private Position BuildPosition(AccountState account, string symbol, long qty)
-    {
-        var avgCost = account.AvgCost.GetValueOrDefault(symbol, 0m);
-        var lastPrice = _lastPrices.GetValueOrDefault(symbol, avgCost);
-        var realised = account.RealizedPnl.GetValueOrDefault(symbol, 0m);
-        IReadOnlyList<OpenLot> openLots;
-        if (qty < 0 && account.ShortLots.TryGetValue(symbol, out var shortLots))
-            openLots = shortLots.ToList();
-        else if (account.Lots.TryGetValue(symbol, out var lots))
-            openLots = lots.ToList();
-        else
-            openLots = Array.Empty<OpenLot>();
-        var unrealised = openLots.Count > 0
-            ? openLots.Sum(lot => lot.UnrealizedPnl(lastPrice))
-            : Money(symbol, qty, lastPrice - avgCost);
-        return new Position(symbol, qty, avgCost, unrealised, realised, openLots);
-    }
-
     private static decimal ComputeAvgCost(AccountState account, string symbol)
     {
         // Long and short lots never coexist for a symbol (covers consume short lots
@@ -1985,7 +1785,7 @@ internal sealed partial class SimulatedPortfolio
         public decimal MarginBalance { get; set; }
         public Dictionary<string, LinkedList<OpenLot>> Lots { get; } = new(StringComparer.OrdinalIgnoreCase);
         public Dictionary<string, LinkedList<OpenLot>> ShortLots { get; } = new(StringComparer.OrdinalIgnoreCase);
-        public List<ClosedLot> ClosedLots { get; } = [];
+        public AppendOnlyHistory<ClosedLot> ClosedLots { get; } = new();
         public Dictionary<string, long> Positions { get; } = new(StringComparer.OrdinalIgnoreCase);
         public Dictionary<string, decimal> AvgCost { get; } = new(StringComparer.OrdinalIgnoreCase);
         public Dictionary<string, decimal> RealizedPnl { get; } = new(StringComparer.OrdinalIgnoreCase);
