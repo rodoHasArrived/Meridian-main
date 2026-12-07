@@ -259,14 +259,14 @@ public sealed class TwelveDataNasdaqProviderContractTests
     }
 
     [Fact]
-    public async Task NasdaqDataLink_NullDataset_ReturnsEmptyList()
+    public async Task NasdaqDataLink_NullDataset_ThrowsInsteadOfReportingEmptyHistory()
     {
         var httpClient = CreateMockHttpClient(NasdaqDataLinkResponses.NullDataResponse);
         using var provider = new NasdaqDataLinkHistoricalDataProvider(apiKey: "test-key", httpClient: httpClient);
 
-        var bars = await provider.GetDailyBarsAsync("AAPL", null, null);
+        var fetch = () => provider.GetDailyBarsAsync("AAPL", null, null);
 
-        bars.Should().BeEmpty();
+        await fetch.Should().ThrowAsync<DataProviderException>();
     }
 
     [Fact]
@@ -435,7 +435,7 @@ public static class TwelveDataResponses
     /// <summary>Two rows: one valid and one where high &lt; low (invalid OHLC).</summary>
     public const string ResponseWithInvalidOhlcRow = """
         {
-            "meta": { "symbol": "AAPL", "interval": "1day" },
+            "meta": { "symbol": "AAPL", "interval": "1day", "currency": "USD" },
             "status": "ok",
             "values": [
                 { "datetime": "2024-01-02", "open": "185.5", "high": "186.2", "low": "184.1", "close": "185.8", "volume": "45000000" },
@@ -485,6 +485,7 @@ public static class NasdaqDataLinkResponses
             "dataset": {
                 "dataset_code": "SPY",
                 "database_code": "WIKI",
+                "frequency": "daily",
                 "column_names": ["Date","Open","High","Low","Close","Volume","Ex-Dividend","Split Ratio","Adj. Open","Adj. High","Adj. Low","Adj. Close","Adj. Volume"],
                 "data": [
                     ["2024-01-02", 472.5, 474.2, 470.1, 473.8, 85000000, 1.85, 1.0, 470.7, 472.4, 468.3, 472.0, 85000000],
@@ -500,6 +501,7 @@ public static class NasdaqDataLinkResponses
             "dataset": {
                 "dataset_code": "AAPL",
                 "database_code": "WIKI",
+                "frequency": "daily",
                 "column_names": ["Date","Open","High","Low","Close","Volume","Ex-Dividend","Split Ratio","Adj. Open","Adj. High","Adj. Low","Adj. Close","Adj. Volume"],
                 "data": [
                     ["2024-06-10", 400.0, 410.0, 398.0, 405.0, 120000000, 0.0, 4.0, 100.0, 102.5, 99.5, 101.25, 480000000]
