@@ -4312,6 +4312,18 @@
       "kind": "contract-set-member",
       "label": "",
       "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.CashFlows.ContractualCashFlowRunListing"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
+      "target": "contract:Meridian.Contracts.CashFlows.ContractualCashFlowRunSummary"
+    },
+    {
+      "kind": "contract-set-member",
+      "label": "",
+      "source": "contract-set:all-contracts",
       "target": "contract:Meridian.Contracts.CashFlows.ContractualCashFlowStream"
     },
     {
@@ -43119,6 +43131,18 @@
     {
       "kind": "contract-reference",
       "label": "",
+      "source": "contract:Meridian.Contracts.CashFlows.ContractualCashFlowRunListing",
+      "target": "contract:Meridian.Contracts.CashFlows.ContractualCashFlowRun"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
+      "source": "contract:Meridian.Contracts.CashFlows.ContractualCashFlowRunSummary",
+      "target": "contract:Meridian.Contracts.SecurityMaster.StructuredCashFlowScenario"
+    },
+    {
+      "kind": "contract-reference",
+      "label": "",
       "source": "contract:Meridian.Contracts.CashFlows.ContractualCashFlowStream",
       "target": "contract:Meridian.Contracts.CashFlows.CashFlowAmortization"
     },
@@ -78770,7 +78794,7 @@
       "target": "migration-module:security-master"
     }
   ],
-  "fingerprint": "69c1ef0e9d06e48ba7e9cc183dc9167a52d655ddd463500e37e28bc9cb8b1d14",
+  "fingerprint": "273e97e42dbcf01e40383efdd61d518cec25e25990165bdde6baf11cbb0f6544",
   "format": "meridian.schema-dependencies.v1",
   "nodes": [
     {
@@ -83130,6 +83154,18 @@
       "id": "contract:Meridian.Contracts.CashFlows.ContractualCashFlowRunComparison",
       "kind": "contract-type",
       "label": "Meridian.Contracts.CashFlows.ContractualCashFlowRunComparison"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.CashFlows.ContractualCashFlowRunListing",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.CashFlows.ContractualCashFlowRunListing"
+    },
+    {
+      "classification": "record",
+      "id": "contract:Meridian.Contracts.CashFlows.ContractualCashFlowRunSummary",
+      "kind": "contract-type",
+      "label": "Meridian.Contracts.CashFlows.ContractualCashFlowRunSummary"
     },
     {
       "classification": "record",
@@ -115941,11 +115977,11 @@
     }
   ],
   "summary": {
-    "contract_references": 4822,
-    "contract_set_memberships": 6441,
-    "edges": 13088,
+    "contract_references": 4824,
+    "contract_set_memberships": 6443,
+    "edges": 13092,
     "foreign_keys": 225,
     "logical_references": 6,
-    "nodes": 6454
+    "nodes": 6456
   }
 }
