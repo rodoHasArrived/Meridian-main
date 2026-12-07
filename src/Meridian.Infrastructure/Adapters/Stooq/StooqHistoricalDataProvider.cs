@@ -71,9 +71,11 @@ public sealed class StooqHistoricalDataProvider : BaseHistoricalDataProvider
 
         Log.Information("Requesting Stooq history for {Symbol} ({Url})", symbol, url);
         var csv = await ExecuteGetAndReadAsync(url, symbol, "daily bars", ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
         if (csv is null)
             return Array.Empty<HistoricalBar>();
         var bars = ParseCsvResponse(csv, symbol, from, to, ct);
+        ct.ThrowIfCancellationRequested();
 
         Log.Information("Fetched {Count} bars for {Symbol} from Stooq", bars.Count, symbol);
         return bars.OrderBy(b => b.SessionDate).ToArray();
