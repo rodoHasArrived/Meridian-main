@@ -273,6 +273,8 @@ public static partial class WorkstationServiceCollectionExtensions
             new StrategyRunStore(sp.GetRequiredService<IOperationalCaseHistoryStore>(),
                 sp.GetRequiredService<IStrategyRunLedgerArchive>()));
         services.TryAddSingleton<IStrategyRepository>(sp => sp.GetRequiredService<StrategyRunStore>());
+        // Retained backtests are dependents of the market data they read: retention preserves it.
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<Meridian.Storage.Lifecycle.IMarketDataDependencySource, RetainedBacktestMarketDataDependencySource>());
         services.TryAddSingleton(sp =>
             new Meridian.Strategies.Artifacts.StrategyArtifactRegistry(ResolveConfigDataRoot(sp)));
         services.TryAddSingleton<IResearchRunRecorder, StrategyRunResearchRecorder>();
