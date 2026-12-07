@@ -70,6 +70,17 @@ erDiagram
         text tenant_id PK,FK
         text company_id PK,FK
     }
+    ledger_accounting_configuration_revisions {
+        text tenant_id PK
+        text company_id PK
+        text fund_profile_id PK
+        text configuration_scope_id PK
+        text configuration_version PK
+        text content_digest
+        timestamp_with_time_zone activated_at_utc
+        timestamp_with_time_zone retained_at_utc
+        jsonb revision_payload
+    }
     ledger_accounting_configuration_rule_test_cases {
         text fund_profile_id PK,FK
         text test_case_id PK

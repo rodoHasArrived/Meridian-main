@@ -453,7 +453,8 @@ export interface PortfolioReportingCut {
   unrealizedPnl: number;
   totalPnl: number;
   shadowNav: number;
-  shadowNavVariance: number;
+  /** Null when no comparison NAV was retained: unavailable, never a reconciled zero. */
+  shadowNavVariance: number | null;
   sourceCount: number;
   tags: string[];
   asOf: string;
@@ -569,7 +570,8 @@ export interface CrossFundReportingConsolidation {
   pendingSettlement: number;
   totalPnl: number;
   shadowNav: number;
-  shadowNavVariance: number;
+  /** Null when no comparison NAV was retained: unavailable, never a reconciled zero. */
+  shadowNavVariance: number | null;
   sourceCount: number;
   asOf: string;
   route: string;

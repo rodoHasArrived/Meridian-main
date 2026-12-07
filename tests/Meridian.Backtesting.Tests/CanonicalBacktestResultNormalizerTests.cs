@@ -45,6 +45,76 @@ public sealed class CanonicalBacktestResultNormalizerTests
         result.CashFlows.Should().BeEmpty();
     }
 
+    // Independent expectation: 50% over exactly 1,095 calendar days (2024-03-01 -> 2027-03-01)
+    // compounds to 1.5^(365/1095) - 1 = 1.5^(1/3) - 1 = 0.1447142425533... a year (computed with
+    // 40-digit decimal arithmetic outside the code under test). Before, the import reported the
+    // 50% total as the annual return. Tolerance 1e-9: the annual rate is a statistic computed in
+    // double, not a posted monetary amount.
+    [Fact]
+    public void FromLeanResult_AnnualizesTotalReturnOverThePeriodWhenLeanOmitsCompoundingAnnualReturn()
+    {
+        using var doc = JsonDocument.Parse("""
+        {
+          "Period": { "Start": "2024-03-01T00:00:00Z", "End": "2027-03-01T00:00:00Z" },
+          "Portfolio": { "StartingCapital": "100000" },
+          "Statistics": { "Total Return": "50%" }
+        }
+        """);
+
+        var result = CanonicalBacktestResultNormalizer.FromLeanResult(doc.RootElement, "lean-3y", "Three Years");
+
+        result.Metrics.TotalReturn.Should().Be(0.5m);
+        result.Metrics.AnnualizedReturn.Should().BeApproximately(0.1447142426m, 0.000000001m);
+    }
+
+    [Fact]
+    public void FromLeanResult_PrefersLeansReportedCompoundingAnnualReturn()
+    {
+        using var doc = JsonDocument.Parse("""
+        {
+          "Period": { "Start": "2024-03-01T00:00:00Z", "End": "2027-03-01T00:00:00Z" },
+          "Statistics": { "Total Return": "50%", "Compounding Annual Return": "14.471%" }
+        }
+        """);
+
+        var result = CanonicalBacktestResultNormalizer.FromLeanResult(doc.RootElement, "lean-car", "CAR");
+
+        result.Metrics.AnnualizedReturn.Should().Be(0.14471m);
+    }
+
+    // Lean writes invariant statistics. On a host whose culture uses ',' as the decimal separator,
+    // culture-sensitive parsing read "12.5" as 125 (a 125% return) and "1.34" as 134.
+    [Theory]
+    [InlineData("de-DE")]
+    [InlineData("fr-FR")]
+    [InlineData("en-US")]
+    public void FromLeanResult_ParsesStatisticsIndependentOfHostCulture(string culture)
+    {
+        var previous = System.Globalization.CultureInfo.CurrentCulture;
+        try
+        {
+            System.Globalization.CultureInfo.CurrentCulture = new System.Globalization.CultureInfo(culture);
+            using var doc = JsonDocument.Parse("""
+            {
+              "Period": { "Start": "2026-01-02T00:00:00Z", "End": "2026-01-31T00:00:00Z" },
+              "Portfolio": { "StartingCapital": "250000.50" },
+              "Statistics": { "Total Return": "12.5%", "Sharpe Ratio": "1.34", "Total Trades": "1,042" }
+            }
+            """);
+
+            var result = CanonicalBacktestResultNormalizer.FromLeanResult(doc.RootElement, "lean-culture", "Culture");
+
+            result.Metrics.TotalReturn.Should().Be(0.125m);
+            result.Metrics.SharpeRatio.Should().Be(1.34d);
+            result.Metrics.InitialCapital.Should().Be(250_000.50m);
+            result.Metrics.TotalTrades.Should().Be(1_042);
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentCulture = previous;
+        }
+    }
+
     [Fact]
     public void FromNative_MarksResultAsFullCanonicalCoverage()
     {

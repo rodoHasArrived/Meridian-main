@@ -115,8 +115,245 @@ public sealed class StrategyBuilderEvidenceReviewTests : IDisposable
 
         review.Outcome.Should().Be(StrategyBuilderReadinessOutcome.FindingsToReview);
         Line(review, flagged).Status.Should().Be(StrategyBuilderReadinessStatus.ReviewRequired);
-        review.Requirements.Where(requirement => requirement.Id != flagged && requirement.Id != "selection" && requirement.Id != "reproduction")
+        // Three advisory lines have nothing on record in this fixture: no sweep, no source comparison, no re-run.
+        review.Requirements
+            .Where(requirement => requirement.Id != flagged && requirement.Id is not ("selection" or "source-agreement" or "reproduction"))
             .Should().OnlyContain(requirement => requirement.Status == StrategyBuilderReadinessStatus.Satisfied);
+    }
+
+    [Fact]
+    public void Review_WithoutASourceComparison_SaysSoAndLeavesTheOutcomeAlone()
+    {
+        var review = Reviewed(Backtest(ruleContribution: 400m, slippage: 5m), WalkForward(outOfSample: 150m), Cost(breakeven: 40m));
+
+        Line(review, "source-agreement").Should().BeEquivalentTo(new
+        {
+            Mandatory = false,
+            Status = StrategyBuilderReadinessStatus.Missing,
+            EvidenceIds = Array.Empty<string>()
+        });
+        review.Outcome.Should().Be(StrategyBuilderReadinessOutcome.EvidenceComplete, "the line is advisory, so a file without it reads as before");
+        review.Requirements.Select(requirement => requirement.Id).Should().Equal(
+            "definition", "thesis", "backtest", "rule-contribution", "out-of-sample", "cost-sensitivity", "selection",
+            "data-quality", "assumptions", "source-agreement", "reproduction");
+    }
+
+    [Fact]
+    public void Review_OneSource_IsAComparisonThatCouldNotBeMade_NotAgreement()
+    {
+        var sources = Sources(new StrategyBuilderSourceEvidence(10m, [Ran("ALPHA", 1_000m)], []));
+
+        var review = Reviewed(Backtest(ruleContribution: 400m, slippage: 5m), WalkForward(outOfSample: 150m), Cost(breakeven: 40m), sources);
+
+        var line = Line(review, "source-agreement");
+        line.Status.Should().Be(StrategyBuilderReadinessStatus.ReviewRequired);
+        line.Detail.Should().Be(
+            "The comparison ran on one source only (ALPHA), so the result's dependence on its data source cannot be assessed. "
+            + "This is not agreement between sources.");
+        line.EvidenceIds.Should().Equal(sources.EvidenceId);
+        review.Outcome.Should().Be(StrategyBuilderReadinessOutcome.FindingsToReview);
+    }
+
+    [Theory]
+    // BETA made two trades ALPHA did not and ended 150 lower, on the same side of zero.
+    [InlineData("different-trades",
+        "ALPHA and BETA made different trades: 1 trade only ALPHA made, 2 trades only BETA made and 6 both made; "
+        + "2 of 250 shared days are disputed at 10 bp. BETA's net result is 150.00 below ALPHA's. "
+        + "Only daily closes are compared, and agreement between sources does not show that either is correct.")]
+    // The same six trades, but ALPHA ended at +1,000 and BETA at -200.
+    [InlineData("net-sign",
+        "ALPHA and BETA made the same 6 trades; 2 of 250 shared days are disputed at 10 bp. "
+        + "BETA's net result is 1200.00 below ALPHA's. One run made money and the other lost it. "
+        + "Only daily closes are compared, and agreement between sources does not show that either is correct.")]
+    // Both ended up, 700 apart, but the rules added 400 on ALPHA and lost 300 on BETA.
+    [InlineData("rule-sign",
+        "ALPHA and BETA made the same 6 trades; 2 of 250 shared days are disputed at 10 bp. "
+        + "BETA's net result is 700.00 below ALPHA's. The rules added value on one source and cost it on the other. "
+        + "Only daily closes are compared, and agreement between sources does not show that either is correct.")]
+    // ALPHA and BETA agree to the cent, and GAMMA could not be run at all.
+    [InlineData("incomplete-coverage",
+        "ALPHA and BETA made the same 6 trades; 0 of 250 shared days are disputed at 10 bp. The net result is the same. "
+        + "GAMMA was not run: it holds no bars for at least one instrument. "
+        + "Only daily closes are compared, and agreement between sources does not show that either is correct.")]
+    [InlineData("failed",
+        "ALPHA and BETA made the same 6 trades; 0 of 250 shared days are disputed at 10 bp. The net result is the same. "
+        + "The run on GAMMA failed. "
+        + "Only daily closes are compared, and agreement between sources does not show that either is correct.")]
+    // BETA is the only source holding every instrument, so nothing was set against it.
+    [InlineData("one-of-two-ran",
+        "Only BETA could be run on its own bars, so the result's dependence on its data source cannot be assessed. "
+        + "This is not agreement between sources. ALPHA was not run: it holds no bars for at least one instrument.")]
+    public void Review_SourcesThatDisagreeOrCouldNotAllBeRun_NeedAReview(string scenario, string expected)
+    {
+        var study = scenario switch
+        {
+            "different-trades" => new StrategyBuilderSourceEvidence(10m, [Ran("ALPHA", 1_000m), Ran("BETA", 850m)],
+                [Pair(StrategyBuilderProviderAgreement.DifferentTrades, onlyInFirst: 1, onlyInSecond: 2, netPnlDifference: -150m, disputedDays: 2)]),
+            "net-sign" => new StrategyBuilderSourceEvidence(10m, [Ran("ALPHA", 1_000m), Ran("BETA", -200m)],
+                [Pair(StrategyBuilderProviderAgreement.SameTradesDifferentResult, netPnlDifference: -1_200m, disputedDays: 2, netPnlSignDiffers: true)]),
+            "rule-sign" => new StrategyBuilderSourceEvidence(10m, [Ran("ALPHA", 1_000m), Ran("BETA", 300m)],
+                [Pair(StrategyBuilderProviderAgreement.SameTradesDifferentResult, netPnlDifference: -700m, disputedDays: 2, ruleContributionSignDiffers: true)]),
+            "incomplete-coverage" => new StrategyBuilderSourceEvidence(10m,
+                [Ran("ALPHA", 1_000m), Ran("BETA", 1_000m), new("GAMMA", StrategyBuilderProviderRunStatus.IncompleteCoverage)],
+                [Pair(StrategyBuilderProviderAgreement.Identical)]),
+            "failed" => new StrategyBuilderSourceEvidence(10m,
+                [Ran("ALPHA", 1_000m), Ran("BETA", 1_000m), new("GAMMA", StrategyBuilderProviderRunStatus.Failed)],
+                [Pair(StrategyBuilderProviderAgreement.Identical)]),
+            _ => new StrategyBuilderSourceEvidence(10m,
+                [new("ALPHA", StrategyBuilderProviderRunStatus.IncompleteCoverage), Ran("BETA", 1_000m)], [])
+        };
+
+        var review = Reviewed(Backtest(ruleContribution: 400m, slippage: 5m), WalkForward(outOfSample: 150m), Cost(breakeven: 40m), Sources(study));
+
+        Line(review, "source-agreement").Status.Should().Be(StrategyBuilderReadinessStatus.ReviewRequired);
+        Line(review, "source-agreement").Detail.Should().Be(expected);
+        review.Outcome.Should().Be(StrategyBuilderReadinessOutcome.FindingsToReview);
+    }
+
+    [Theory]
+    [InlineData(StrategyBuilderProviderAgreement.Identical, 0, 0,
+        "ALPHA and BETA made the same 6 trades; 0 of 250 shared days are disputed at 10 bp. The net result is the same. ")]
+    // The same six trades filled at slightly different prices: 3 closes differ and BETA ended 12.50 higher.
+    [InlineData(StrategyBuilderProviderAgreement.SameTradesDifferentResult, 3, 12.5,
+        "ALPHA and BETA made the same 6 trades; 3 of 250 shared days are disputed at 10 bp. BETA's net result is 12.50 above ALPHA's. ")]
+    public void Review_SourcesThatMakeTheSameTrades_SatisfyTheLine_AndSayWhatAgreementDoesNotShow(
+        StrategyBuilderProviderAgreement agreement, int disputedDays, double difference, string figures)
+    {
+        var net = (decimal)difference;
+        var sources = Sources(new StrategyBuilderSourceEvidence(
+            10m, [Ran("ALPHA", 1_000m), Ran("BETA", 1_000m + net)], [Pair(agreement, netPnlDifference: net, disputedDays: disputedDays)]));
+
+        var review = Reviewed(Backtest(ruleContribution: 400m, slippage: 5m), WalkForward(outOfSample: 150m), Cost(breakeven: 40m), sources);
+
+        var line = Line(review, "source-agreement");
+        line.Status.Should().Be(StrategyBuilderReadinessStatus.Satisfied);
+        line.Detail.Should().Be(
+            figures + "Only daily closes are compared, and agreement between sources does not show that either is correct.");
+        line.EvidenceIds.Should().Equal(sources.EvidenceId);
+        review.Outcome.Should().Be(StrategyBuilderReadinessOutcome.EvidenceComplete);
+    }
+
+    [Fact]
+    public void Review_ASourceComparison_SaysWhenTheSourcesHoldDifferentDays()
+    {
+        // ALPHA holds 15 days BETA does not, so the two runs cover different histories.
+        var pair = Pair(StrategyBuilderProviderAgreement.DifferentTrades, onlyInFirst: 1) with { SharedDays = 15, DaysOnlyInFirst = 15, SharedEntries = 0 };
+        var review = Reviewed(
+            Backtest(ruleContribution: 400m, slippage: 5m), WalkForward(outOfSample: 150m), Cost(breakeven: 40m),
+            Sources(new StrategyBuilderSourceEvidence(2.5m, [Ran("ALPHA", 1_000m), Ran("BETA", 1_000m)], [pair])));
+
+        Line(review, "source-agreement").Detail.Should().StartWith(
+            "ALPHA and BETA made different trades: 1 trade only ALPHA made, 0 trades only BETA made and 0 both made; "
+            + "0 of 15 shared days are disputed at 2.5 bp, and 15 days are held by one of them only. The net result is");
+    }
+
+    [Fact]
+    public void Review_ASourceComparison_IsStaleWhenTooOld_AndTheNewestOneIsRead()
+    {
+        var agreed = new StrategyBuilderSourceEvidence(10m, [Ran("ALPHA", 1_000m), Ran("BETA", 1_000m)], [Pair(StrategyBuilderProviderAgreement.Identical)]);
+        var disputed = agreed with { Comparisons = [Pair(StrategyBuilderProviderAgreement.DifferentTrades, onlyInFirst: 1)] };
+        var evidence = new[] { Backtest(ruleContribution: 400m, slippage: 5m), WalkForward(outOfSample: 150m), Cost(breakeven: 40m) };
+
+        var old = Reviewed([.. evidence, Sources(agreed, age: 91)]);
+        var onTheLimit = Reviewed([.. evidence, Sources(agreed, age: 90)]);
+        var newestWins = Reviewed([.. evidence, Sources(disputed, age: 10), Sources(agreed, age: 1)]);
+        var newestLoses = Reviewed([.. evidence, Sources(agreed, age: 10), Sources(disputed, age: 1)]);
+
+        Line(old, "source-agreement").Status.Should().Be(StrategyBuilderReadinessStatus.Stale);
+        Line(old, "source-agreement").Detail.Should().Be("The latest source comparison was recorded 2026-03-02 by researcher, more than 90 days ago.");
+        old.Outcome.Should().Be(StrategyBuilderReadinessOutcome.EvidenceComplete, "an advisory line that is stale does not make the mandatory evidence incomplete");
+        Line(onTheLimit, "source-agreement").Status.Should().Be(StrategyBuilderReadinessStatus.Satisfied);
+        Line(newestWins, "source-agreement").Status.Should().Be(StrategyBuilderReadinessStatus.Satisfied);
+        Line(newestLoses, "source-agreement").Status.Should().Be(StrategyBuilderReadinessStatus.ReviewRequired);
+    }
+
+    [Fact]
+    public void Review_ASourceComparisonThatRaisedAQuestion_KeepsRaisingItWhenItIsOld()
+    {
+        // A sign flip recorded 91 days ago, with the mandatory evidence refreshed since. An advisory
+        // line that went quiet with age would let the outcome return to complete unanswered.
+        var flipped = new StrategyBuilderSourceEvidence(10m, [Ran("ALPHA", 1_000m), Ran("BETA", -200m)],
+            [Pair(StrategyBuilderProviderAgreement.SameTradesDifferentResult, netPnlDifference: -1_200m, disputedDays: 2, netPnlSignDiffers: true)]);
+        var evidence = new[] { Backtest(ruleContribution: 400m, slippage: 5m), WalkForward(outOfSample: 150m), Cost(breakeven: 40m) };
+
+        var review = Reviewed([.. evidence, Sources(flipped, age: 91)]);
+
+        var line = Line(review, "source-agreement");
+        line.Status.Should().Be(StrategyBuilderReadinessStatus.ReviewRequired);
+        line.Detail.Should().EndWith("This comparison was also recorded 2026-03-02 by researcher, more than 90 days ago.");
+        review.Outcome.Should().Be(StrategyBuilderReadinessOutcome.FindingsToReview);
+    }
+
+    [Fact]
+    public void Review_SourcesThatDidNotDisagreeButShowNothing_NeedReview()
+    {
+        var sources = new[] { Ran("ALPHA", 1_000m), Ran("BETA", 1_000m) };
+        var identical = Pair(StrategyBuilderProviderAgreement.Identical);
+        var noSharedDay = new StrategyBuilderSourceEvidence(10m, sources, [identical with { SharedDays = 0, LargestDifferenceBasisPoints = null }]);
+        var noTrades = new StrategyBuilderSourceEvidence(10m, sources, [identical with { SharedEntries = 0 }]);
+        var unknownRuleSign = new StrategyBuilderSourceEvidence(10m, sources, [identical with { RuleContributionSignDiffers = null }]);
+        var subset = new StrategyBuilderSourceEvidence(10m, sources, [identical], ["ALPHA", "BETA", "GAMMA", "DELTA"]);
+        var whole = new StrategyBuilderSourceEvidence(10m, sources, [identical], ["ALPHA", "BETA"]);
+        var evidence = new[] { Backtest(ruleContribution: 400m, slippage: 5m), WalkForward(outOfSample: 150m), Cost(breakeven: 40m) };
+        StrategyBuilderReadinessRequirement Read(StrategyBuilderSourceEvidence study) =>
+            Line(Reviewed([.. evidence, Sources(study)]), "source-agreement");
+
+        Read(noSharedDay).Status.Should().Be(StrategyBuilderReadinessStatus.ReviewRequired);
+        Read(noSharedDay).Detail.Should().Contain("The two hold no day in common, so no close was compared.");
+        Read(noTrades).Status.Should().Be(StrategyBuilderReadinessStatus.ReviewRequired);
+        Read(noTrades).Detail.Should().Contain("Neither run made a trade, so the sources were not tested against each other.");
+        Read(unknownRuleSign).Status.Should().Be(StrategyBuilderReadinessStatus.ReviewRequired);
+        Read(unknownRuleSign).Detail.Should().Contain("Whether the rules added value on both is not known: one run had no baseline.");
+        Read(subset).Status.Should().Be(StrategyBuilderReadinessStatus.ReviewRequired);
+        Read(subset).Detail.Should().Contain("GAMMA, DELTA are stored and were not compared.");
+        Read(whole).Status.Should().Be(StrategyBuilderReadinessStatus.Satisfied);
+    }
+
+    [Fact]
+    public void Review_ASourceComparisonOfARevisionThatTradesDifferently_DoesNotCount()
+    {
+        var earlier = Definition with { Parameters = new Dictionary<string, double>(Definition.Parameters) { ["entry_z"] = 1d } };
+        var agreed = new StrategyBuilderSourceEvidence(10m, [Ran("ALPHA", 1_000m), Ran("BETA", 1_000m)], [Pair(StrategyBuilderProviderAgreement.Identical)]);
+
+        var review = Reviewed(
+            Backtest(ruleContribution: 400m, slippage: 5m), WalkForward(outOfSample: 150m), Cost(breakeven: 40m), Sources(agreed, definition: earlier));
+
+        Line(review, "source-agreement").Status.Should().Be(StrategyBuilderReadinessStatus.Missing);
+        Line(review, "source-agreement").EvidenceIds.Should().BeEmpty();
+        review.SupersededEvidence.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Store_KeepsASourceComparison_AndStillReadsARecordWrittenBeforeTheKindExisted()
+    {
+        var store = new StrategyBuilderEvidenceStore(_dataRoot);
+        var backtest = Backtest(ruleContribution: 400m, slippage: 5m);
+        var study = new StrategyBuilderSourceEvidence(
+            10m,
+            [Ran("ALPHA", 1_000m), new("BETA", StrategyBuilderProviderRunStatus.IncompleteCoverage)],
+            [Pair(StrategyBuilderProviderAgreement.SameTradesDifferentResult, netPnlDifference: 12.5m, disputedDays: 3) with { LargestDifferenceBasisPoints = null }]);
+        var sources = Sources(study) with { Warnings = ["BETA holds no bars for PCG-PB in this window, so it was not run."] };
+        (await store.AppendEvidenceAsync("tenant", "company", backtest)).Should().BeTrue();
+        (await store.AppendEvidenceAsync("tenant", "company", sources)).Should().BeTrue();
+        var withoutItsResult = () => store.AppendEvidenceAsync("tenant", "company", Sources(study, age: 1) with { SourceAgreement = null });
+        await withoutItsResult.Should().ThrowAsync<ArgumentException>();
+
+        // A file written before this kind existed has no such property at all.
+        var file = Directory.EnumerateFiles(_dataRoot, $"evidence-{backtest.EvidenceId}.json", SearchOption.AllDirectories).Single();
+        var text = await File.ReadAllTextAsync(file);
+        var older = text.Replace(",\"sourceAgreement\":null", "", StringComparison.Ordinal);
+        older.Should().NotBe(text, "the fixture must actually remove the property").And.NotContain("sourceAgreement");
+        await File.WriteAllTextAsync(file, older);
+
+        var records = await store.ReadAsync("tenant", "company", "pair");
+
+        records.Unreadable.Should().Be(0);
+        records.Evidence.Should().HaveCount(2);
+        records.Evidence.Single(record => record.Kind == StrategyBuilderEvidenceKind.Backtest).Should().BeEquivalentTo(backtest);
+        var kept = records.Evidence.Single(record => record.Kind == StrategyBuilderEvidenceKind.SourceAgreement);
+        kept.Should().BeEquivalentTo(sources);
+        kept.SourceAgreement!.Sources[1].NetPnl.Should().BeNull("a source that was not run has no result, not a result of zero");
+        kept.SourceAgreement.Comparisons[0].LargestDifferenceBasisPoints.Should().BeNull();
     }
 
     [Fact]
@@ -437,6 +674,25 @@ public sealed class StrategyBuilderEvidenceReviewTests : IDisposable
                 120, 60, 0, false, StrategyBuilderObjective.RuleContribution, [new("entry_z", [2, 3])],
                 3, 3, outOfSample + 200m, outOfSample, 5, 0.6, 300d, 50d)
         };
+
+    private static StrategyBuilderEvidenceRecord Sources(StrategyBuilderSourceEvidence study, int age = 2, StrategyDefinition? definition = null) =>
+        Record(StrategyBuilderEvidenceKind.SourceAgreement, 5m, age, definition) with { SourceAgreement = study };
+
+    /// <summary>A source whose run made six trades, closed them all, and ended <paramref name="netPnl"/> up on 100,000.</summary>
+    private static StrategyBuilderSourceRunEvidence Ran(string source, decimal netPnl) =>
+        new(source, StrategyBuilderProviderRunStatus.Ran, netPnl, netPnl / 100_000m, 6, 6, netPnl - 600m);
+
+    /// <summary>ALPHA against BETA over 250 days both hold, with six trades both made unless said otherwise.</summary>
+    private static StrategyBuilderSourcePairEvidence Pair(
+        StrategyBuilderProviderAgreement agreement,
+        int onlyInFirst = 0,
+        int onlyInSecond = 0,
+        decimal netPnlDifference = 0m,
+        int disputedDays = 0,
+        bool netPnlSignDiffers = false,
+        bool ruleContributionSignDiffers = false) =>
+        new("ALPHA", "BETA", agreement, 6, onlyInFirst, onlyInSecond, 0, netPnlDifference, netPnlDifference / 100_000m,
+            netPnlSignDiffers, ruleContributionSignDiffers, 250, disputedDays, 0, 0, disputedDays > 0 ? 210.53m : 0m);
 
     private static StrategyBuilderEvidenceRecord Cost(decimal breakeven, StrategyDefinition? definition = null) =>
         Record(StrategyBuilderEvidenceKind.CostSensitivity, 5m, 3, definition) with

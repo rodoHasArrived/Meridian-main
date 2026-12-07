@@ -207,6 +207,13 @@ copies were removed by the 2026-09-11 archive cleanup (`982eea2d`) and are recov
   `get_ledger_completeness`. All are read-only and go through the workstation API. Never read journal
   files directly. The question-to-tool table is under "Ledger tool routing" in
   `src/Meridian.Mcp/README.md`.
+- Operations reads over MCP: to triage a session or investigate an exception, use
+  `get_operator_inbox`, `list_reconciliation_breaks`, `get_reconciliation_break`,
+  `get_reconciliation_break_history`, `get_close_readiness`, `search_security_master`,
+  `get_security_master_record`, `get_security_master_history` or `search_audit_trail`. They are
+  GET-only through the operator's own workstation session; none assigns, resolves, approves or
+  posts. A "not found or not visible" answer is not evidence that a record does not exist. The
+  question-to-tool table is under "Operations tool routing" in `src/Meridian.Mcp/README.md`.
 - Web workstation dashboard: `src/Meridian.Ui/dashboard`
 - Host-served workstation route: `http://localhost:8080/workstation/`
 - Active WPF desktop workstation: `src/Meridian.Wpf/Meridian.Wpf.csproj`

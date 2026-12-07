@@ -5,11 +5,14 @@
  * the loan book was reachable only from the desktop client. This is the read surface:
  * portfolio totals, a status census, and one row per facility. Loan servicing commands
  * — drawdowns, accruals, collateral, servicer statements — stay desktop-owned and are
- * deliberately absent rather than stubbed.
+ * deliberately absent rather than stubbed. The one write here records published index
+ * fixings (an input to scheduled resets, not a servicing command); see loan-index-fixings.tsx.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ContractualCashFlowWorkbench } from "@/components/meridian/contractual-cash-flow-workbench";
+import { FinancialArrangementBuilder } from "@/components/meridian/financial-arrangement-builder";
+import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { Landmark } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -26,6 +29,8 @@ import {
 } from "@/screens/loan-book-screen.view-model";
 import type { LoanPortfolioSummary } from "@/types/direct-lending.types";
 import { LoanMaturityView, maturityBucketId } from "@/screens/loan-maturity-view";
+import { LoanIndexFixingSection } from "@/screens/loan-index-fixings";
+import { LoanObligationsPanel } from "@/screens/loan-obligations-panel";
 
 const toneClassName: Record<LoanBookTone, string> = {
   default: "text-foreground",
@@ -242,16 +247,31 @@ export function LoanBookScreen({ summary }: { summary?: LoanPortfolioSummary | n
             {maturityFilter ? <p className="text-xs text-muted-foreground">Showing {filteredRows.length} of {view.rows.length} loaded facilities.</p> : null}
             {selectedLoanId && !filteredRows.some((row) => row.loanId === selectedLoanId) ? <p className="text-xs text-warning" role="status">The selected facility is outside the maturity filter or unavailable; its selection is retained.</p> : null}
             <LoanScenarioSection loanId={selectedLoanId} onSelect={(id) => updateSelection(maturityFilter, id)} loans={view.rows.map((row) => ({ loanId: row.loanId, facilityName: row.facilityName }))} />
+            {summary === undefined ? <LoanIndexFixingSection /> : null}
           </>
         ) : null}
+        <HypotheticalArrangementSection />
       </CardContent>
     </Card>
   );
 }
 
+/** The builder is opened on demand: it calls its template route only when an operator asks for it. */
+function HypotheticalArrangementSection() {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="mt-4 grid gap-3">
+      <Button type="button" size="sm" variant="outline" className="justify-self-start" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
+        {open ? "Close hypothetical arrangement builder" : "Model a hypothetical loan or bond"}
+      </Button>
+      {open ? <FinancialArrangementBuilder /> : null}
+    </div>
+  );
+}
+
 /**
- * Cash-flow scenarios for one facility over the shared contractual projection routes. The loan is
- * chosen explicitly; nothing is projected until the operator asks.
+ * Due obligations and cash-flow scenarios for one facility. The loan is chosen explicitly; the
+ * obligation view only reads retained records, and nothing is projected until the operator asks.
  */
 function LoanScenarioSection({ loans, loanId, onSelect }: { loans: Array<{ loanId: string; facilityName: string }>; loanId: string; onSelect: (id: string) => void }) {
   const selected = loans.find((loan) => loan.loanId === loanId) ?? null;
@@ -270,12 +290,13 @@ function LoanScenarioSection({ loans, loanId, onSelect }: { loans: Array<{ loanI
   };
   return (
     <div className="mt-4 grid gap-3" aria-label="Loan cash-flow scenarios">
-      <label className="grid max-w-md gap-1 text-xs font-medium text-muted-foreground">Facility for cash-flow scenarios
+      <label className="grid max-w-md gap-1 text-xs font-medium text-muted-foreground">Facility for obligations and cash-flow scenarios
         <Select value={loanId} aria-label="Scenario facility" onChange={(event) => onSelect(event.target.value)}>
           <option value="">Select a facility</option>
           {loans.map((loan) => <option key={loan.loanId} value={loan.loanId} title={loan.loanId}>{optionLabel(loan)}</option>)}
         </Select>
       </label>
+      {selected ? <LoanObligationsPanel key={selected.loanId} loanId={selected.loanId} facilityName={selected.facilityName} /> : null}
       {selected ? <ContractualCashFlowWorkbench subjectKind="Loan" subjectId={selected.loanId} subjectLabel={selected.facilityName} /> : null}
     </div>
   );

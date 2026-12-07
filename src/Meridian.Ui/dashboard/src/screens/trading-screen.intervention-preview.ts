@@ -79,6 +79,28 @@ export interface InterventionOrderRow {
   status: string;
 }
 
+export interface InterventionHeldOrderRow {
+  /** Position in the list; the preview carries no approval identifier. */
+  rowId: string;
+  symbol: string;
+  side: string;
+  type: string;
+  quantityText: string;
+  limitText: string;
+  /** "Waiting for a decision", "Approved, not yet sent" or "Being sent now". */
+  status: string;
+  reason: string;
+}
+
+const HELD_STATUS_LABELS: Record<string, string> = {
+  PendingApproval: "Waiting for a decision",
+  Approved: "Approved, not yet sent",
+  BeingSent: "Being sent now"
+};
+
+/** Shown when the service sent no approval-queue reading. Unknown is not empty. */
+export const APPROVAL_QUEUE_NOT_READ = "The approval queue was not read, so orders waiting for risk approval are unknown.";
+
 export interface InterventionPreviewDisplay {
   statusText: string;
   runText: string;
@@ -89,6 +111,8 @@ export interface InterventionPreviewDisplay {
   willNot: string[];
   blocks: string[];
   orders: { detail: string; rows: InterventionOrderRow[]; withheldText: string | null };
+  /** Orders held for risk approval. An unread queue contributes its detail line and no rows. */
+  heldOrders: { detail: string; splitText: string | null; rows: InterventionHeldOrderRow[]; withheldText: string | null };
   positions: { detail: string; rows: Array<{ symbol: string; quantityText: string }> };
   authorizationText: string | null;
   warnings: string[];
@@ -104,6 +128,13 @@ export function buildInterventionPreviewDisplay(preview: StrategyInterventionPre
   const orderRows = workingOrders.state === "observed" ? workingOrders.orders : [];
   const positionRows = positions.state === "observed" ? positions.positions : [];
   const withheld = workingOrders.state === "unavailable" ? null : workingOrders.withheldCount;
+  const queue = preview.approvalQueue ?? null;
+  const heldRows = queue?.state === "observed" && Array.isArray(queue.orders) ? queue.orders : [];
+  const heldWithheld = !queue || queue.state === "unavailable" ? null : queue.withheldCount;
+  const heldSplit = queue?.state === "observed" && queue.awaitingDecisionCount != null && queue.approvedNotSentCount != null
+    ? `${queue.awaitingDecisionCount} waiting for a decision, ${queue.approvedNotSentCount} approved and not yet sent`
+      + (queue.beingSentCount ? `, ${queue.beingSentCount} being sent now and past withdrawing.` : ".")
+    : null;
   const mode = preview.runMode ? ` (${preview.runMode.toLowerCase()} run)` : "";
 
   return {
@@ -127,6 +158,23 @@ export function buildInterventionPreviewDisplay(preview: StrategyInterventionPre
       })),
       withheldText: withheld != null && withheld > 0
         ? `${withheld} order(s) are not shown because your access does not cover their account.`
+        : null
+    },
+    heldOrders: {
+      detail: queue?.detail?.trim() || APPROVAL_QUEUE_NOT_READ,
+      splitText: heldSplit,
+      rows: heldRows.map((order, index) => ({
+        rowId: `held-${index + 1}`,
+        symbol: order.symbol,
+        side: formatEnumLabel(order.side, VALUE_STATE_LABELS.unavailable),
+        type: formatEnumLabel(order.type, VALUE_STATE_LABELS.unavailable),
+        quantityText: formatQuantity(order.quantity),
+        limitText: order.limitPrice == null ? VALUE_STATE_LABELS.notApplicable : formatQuantity(order.limitPrice, { minDecimals: 2 }),
+        status: HELD_STATUS_LABELS[order.status] ?? formatEnumLabel(order.status, VALUE_STATE_LABELS.unavailable),
+        reason: order.reason
+      })),
+      withheldText: heldWithheld != null && heldWithheld > 0
+        ? `${heldWithheld} held order(s) are not shown because your access does not cover their account.`
         : null
     },
     positions: {

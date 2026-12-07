@@ -218,6 +218,56 @@ Expected result: one entry per provider and account the caller's tenant owns, ea
 per reported currency. A date that is not `yyyy-MM-dd`, or a start after the end, returns `400`.
 Evidence imported for a fund account the caller does not own is never returned.
 
+## Stress Margin Accounts Under Hypothetical Scenarios
+
+The Margin Control Center ends with **Stress scenarios (hypothetical)**. It applies price and
+financing shocks to the same latest retained account snapshots the screen shows and reports the
+modeled outcome per account. Every figure is a Meridian model estimate: it is not a balance, not
+a broker requirement and not a liquidation level, and nothing in the panel places orders, moves
+cash or collateral, changes borrowing, posts to the ledger or certifies a snapshot.
+
+1. Define one to eight scenarios: a name, a uniform price change in percent (`-20` is a 20% fall),
+   optional `SYMBOL=change` overrides, an optional long maintenance rate, optional base and
+   stressed annual financing rates, a horizon in days and an Actual/360 or Actual/365 basis.
+2. Choose **Run scenarios**. All scenarios run against one identical set of baselines, so they
+   compare. Tick **Retain this run** to keep the run, its baselines, assumptions, model identity
+   and results.
+3. Read each account row: modeled equity and change, modeled headroom (equity less modeled
+   maintenance), whether it falls below modeled maintenance, extra financing over the horizon, the
+   uniform price move at which modeled headroom reaches zero, and the break-even financing rate.
+   Select an account for position-level effects and warnings.
+4. **Verify** a retained run to recompute it from its own retained baselines with the current
+   model, and to see whether each account's evidence has changed since.
+
+How to read it:
+
+- **Equity starts from the provider's reported equity.** Only revalued positions move it. Cash and
+  the margin loan stay as reported; an asset loss never reduces what is owed.
+- **Coverage.** Options (OCC symbols), positions reported in another currency and positions with
+  no reported market value are listed but not revalued; the account reads **Partial**. A position
+  with no reported value leaves modeled maintenance and headroom unavailable rather than zero.
+- **Maintenance is modeled.** Defaults are Reg T 25% long and 130% short, portfolio margin 12%,
+  cash accounts 0%; a scenario may override the long rate. Provider maintenance stays the
+  authoritative figure above the panel.
+- **The reverse-stress move is exact only within the linear model.** It assumes every revalued
+  position moves by the same percentage and ignores symbol overrides.
+- **Totals stay within one currency.** Accounts reporting in different currencies are never added.
+- **A retained run is never rewritten.** A later run against changed evidence is a new run;
+  verification reports `Reproduced`, `NotReproduced`, `ModelVersionChanged` or
+  `RetainedBaselineAltered`, and each account's evidence as `Unchanged`, `Changed` or
+  `NotAvailable`.
+
+```powershell
+$body = @{ retain = $true; scenarios = @(@{ name = "Equity -20%"; equityPriceChangePercent = -20; horizonDays = 30; dayCountBasis = 360 }) } | ConvertTo-Json -Depth 5
+Invoke-RestMethod "$meridianBaseUrl/api/workstation/reconciliation/margin-control/stress-runs" -Method Post -ContentType "application/json" -Body $body -WebSession $operatorSession
+```
+
+Expected result: one result per scenario and visible account. Invalid assumptions (a fall of 100%
+or more, an unknown day-count basis, duplicate scenario names) return `400`; an account the caller
+cannot see returns `404`. Retained runs are listed at `GET .../stress-runs`, read at
+`GET .../stress-runs/{runId}` and re-verified at `POST .../stress-runs/{runId}/verify`, and a run
+is shown only to callers who may see every account it was built from.
+
 ## Trace Transfers Between A Fund's Own Accounts
 
 The Cash Ladder (`/portfolio/cash-ladder`) ends with **Cash in transit between accounts**. It pairs
@@ -329,6 +379,49 @@ number established for the wrong loan; the next imported row that carries it est
 and rows already imported under it that are not yet applied are held back with an error. The
 apply-outcome call needs a note, records who made it, and returns `404` when the row has no open
 attempt.
+
+## Loan Due Obligations: Expected, Covered And Outstanding
+
+`Portfolio → Loan book → Facility for obligations and cash-flow scenarios` and the desktop
+`Direct Lending → Obligations` tab read `GET /api/loans/{loanId}/obligations?asOf=YYYY-MM-DD&horizonDays=90`.
+For each obligation in the loan's latest **completed** projection run that is due on or before
+`asOf + horizonDays`, it shows the expected amount, the retained receipts that cover it, what is
+outstanding and how many days it is past due.
+
+- **Expected is not received.** Expected amounts come from the projection run (run id, terms
+  version and engine are shown). Covered amounts come only from retained, non-voided receipts
+  settled on or before `asOf`. A passed due date never marks an obligation covered.
+- **Several receipts, one obligation.** A 100 obligation that receives 60 shows 60 covered and 40
+  outstanding. A later distinct 40 receipt covers it, and the row records how many days late the
+  last receipt settled.
+- **How receipts are attributed.** Each receipt is read through its retained allocations (the same
+  slices loan reconciliation reads). Within one component (interest, principal, fees, commitment
+  fee, penalty) and one currency, it covers the oldest-due obligation first. This is coverage for
+  review (`oldest-due-first-by-component-and-currency/v1`). It does not change the servicing
+  allocation, create a reconciliation run or case, or post anything.
+- **Receipts not counted** are listed with a reason: received beyond every obligation in the
+  window (an overpayment stays explicit), a different currency, no obligation in the window, held
+  as unapplied cash or prepayment, no component named, an invalid allocation, reversed (voided),
+  or a possible duplicate (same external reference, amount, currency and settlement date as an
+  earlier receipt). A possible duplicate covers nothing until the intake is reviewed.
+- **Amended terms.** When an earlier run was produced under different terms, each obligation shows
+  the prior expected amount where it differed, and obligations the new terms no longer expect are
+  listed separately. Both runs stay retained.
+- **Unavailable is not zero.** With no completed projection run the view says obligations are
+  unavailable. When a newer projection run did not complete, the earlier completed run is used and a
+  warning says so.
+- **Reconciliation context.** The latest loan reconciliation run's matched, unmatched and open
+  exception counts are shown. A warning appears when that run used a different projection run.
+  Loan reconciliation still pairs one projected flow with one receipt; a partly paid obligation
+  appears there as missing cash plus unexpected cash, and here as partly covered.
+
+```powershell
+Invoke-RestMethod "$meridianBaseUrl/api/loans/$loanId/obligations?asOf=2026-10-15&horizonDays=90" -WebSession $operatorSession
+```
+
+Expected result: `status` is `Current`, `Partial` (with `warnings`) or `Unavailable`. A horizon outside
+0–3660 days returns `400`; an unknown loan returns `404`. Reading requires `ViewDirectLending` or
+`ManageDirectLending` and changes nothing.
 
 ## Mandatory Checks
 

@@ -195,6 +195,9 @@ public static partial class WorkstationEndpoints
             "account-balance-history",
             // Mirrors /api/execution/journal/* and /api/portfolio/cash-ladder/comparison.
             "execution-journal", "execution-quality", "portfolio-cash-ladder-comparison");
+        // Mirrors /api/quality/source-agreement/{symbol} read by the dossier's Source agreement tab.
+        Add([UserPermission.ViewHistoricalData, UserPermission.ViewDiagnostics, UserPermission.ManageStorage],
+            "instrument-dossier-source-providers", "instrument-dossier-source-disagreements");
         // Mirrors /api/fund-structure/nav-comparison.
         Add([UserPermission.ManageFundStructure, UserPermission.ManageDirectLending, UserPermission.AdminMaintenance],
             "portfolio-nav-comparison");
@@ -208,7 +211,7 @@ public static partial class WorkstationEndpoints
             "accounting-payment-intents");
         Add([UserPermission.ViewDirectLending, UserPermission.ViewSecurityMaster, UserPermission.ManageDirectLending,
                 UserPermission.ModifySecurityMaster, UserPermission.AdminMaintenance],
-            "accounting-reconciliation-breaks", "margin-prime-summary", "margin-account-positions", "financing-cost-currency-totals", "financing-cost-accounts", "financing-cost-borrow-positions", "accounting-statement-schedules",
+            "accounting-reconciliation-breaks", "margin-prime-summary", "margin-account-positions", "financing-cost-currency-totals", "financing-cost-accounts", "financing-cost-borrow-positions", "margin-stress-results", "margin-stress-positions", "accounting-statement-schedules",
             "cash-transfer-positions", "cash-transfer-items", "cash-transfer-account-coverage",
             "accounting-external-gl-providers", "accounting-external-gl-mappings", "accounting-external-gl-reconciliation",
             "accounting-approval-workflows", "accounting-break-audit-differences", "close-checklist-history",

@@ -292,7 +292,7 @@ const accounting: AccountingWorkspaceResponse = {
         unrealizedPnl: 30,
         totalPnl: 50,
         shadowNav: 1150,
-        shadowNavVariance: 0,
+        shadowNavVariance: null,
         sourceCount: 1,
         tags: ["run-governance-001"],
         asOf: "2026-04-11T16:00:00Z",
@@ -1766,6 +1766,9 @@ describe("ReportingScreen", () => {
     expect(screen.getByLabelText("Carry Strategy Strategy portfolio reporting cut")).toHaveTextContent(
       "portfolio-cut:20260411160000:runs-1:accounts-0"
     );
+    // No comparison NAV was retained for this cut: the variance is unavailable, never a reconciled $0.
+    expect(screen.getByLabelText("Carry Strategy Strategy portfolio reporting cut")).toHaveTextContent("VarianceNot available");
+    expect(screen.getByLabelText("Consolidated fund Fund portfolio reporting cut")).toHaveTextContent("$2,500");
   });
 
   it("renders live portfolio views from the shared reporting payload", async () => {

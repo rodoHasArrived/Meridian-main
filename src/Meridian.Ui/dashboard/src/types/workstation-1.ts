@@ -30,7 +30,16 @@ export interface SessionInfo {
 
 export interface FeatureCapabilitySettingsResponse {
   capabilities: FeatureCapabilityToggle[];
+  /** Configured overrides whose key matches no declared capability; they change nothing at runtime. */
+  unrecognizedOverrides?: FeatureCapabilityUnrecognizedOverride[] | null;
 }
+
+export interface FeatureCapabilityUnrecognizedOverride {
+  capabilityKey: string;
+  configuredValue: boolean;
+}
+
+export type FeatureCapabilityStateSource = "Default" | "Override" | "Permanent";
 
 export interface FeatureCapabilityToggle {
   capabilityKey: string;
@@ -42,6 +51,12 @@ export interface FeatureCapabilityToggle {
   isOverridden: boolean;
   canToggle: boolean;
   disabledReason: string | null;
+  /** Operator workspace the capability belongs to, when declared. */
+  workspace?: string | null;
+  /** Which rule decided `isEnabled`. */
+  stateSource?: FeatureCapabilityStateSource;
+  /** True when configuration turns a permanent capability off; the override has no effect. */
+  isOverrideIgnored?: boolean;
 }
 
 export interface FeatureCapabilityToggleRequest {
