@@ -1035,7 +1035,7 @@ This source reference records literal `MapGet`, `MapPost`, `MapPut`, `MapDelete`
 
 Handler parameters retain C# binding types, including injected services and infrastructure parameters; they are not all request-body fields. Body-read operations list explicitly decoded types. Response entries quote declared `.Produces*` metadata and observed `Results`/`TypedResults` factories, not an exhaustive response schema or status guarantee. A dash means the declaration supplies no extractable metadata; follow the source and detailed contracts above.
 
-**502 declarations** from **66 source files**.
+**511 declarations** from **67 source files**.
 
 
 ### ArchiveMaintenanceEndpoints
@@ -1545,6 +1545,22 @@ Source: [src/Meridian.Ui.Shared/Endpoints/HistoricalEndpoints.cs](../../src/Meri
 | `/api/historical/symbols` | GET | `(HistoricalDataQueryService queryService) => …` | `Produces(200)`; `Produces(400)`; `Results.Json`; `Results.BadRequest` | `WithName("GetAvailableSymbols")` | [L70](../../src/Meridian.Ui.Shared/Endpoints/HistoricalEndpoints.cs#L70) |
 | `/api/historical/{symbol}/daterange` | GET | `(HistoricalDataQueryService queryService, string symbol) => …` | `Produces(200)`; `Produces(400)`; `Results.BadRequest`; `Results.Json` | `WithName("GetSymbolDateRange")` | [L87](../../src/Meridian.Ui.Shared/Endpoints/HistoricalEndpoints.cs#L87) |
 | `/api/historical/{symbol}/bars` | GET | `async (HttpContext context, HistoricalDataQueryService queryService, string symbol, int? intervalMinutes = null, DateOnly? from = null, DateOnly? to = null, int? maxBars = null) => …` | `Produces(200)`; `Produces(400)`; `Produces(499)`; `Results.BadRequest`; `Results.Json`; `Results.StatusCode` | `WithName("GetSymbolBars")` | [L109](../../src/Meridian.Ui.Shared/Endpoints/HistoricalEndpoints.cs#L109) |
+
+### HoldingsMigrationEndpoints
+
+Source: [src/Meridian.Ui.Shared/Endpoints/HoldingsMigrationEndpoints.cs](../../src/Meridian.Ui.Shared/Endpoints/HoldingsMigrationEndpoints.cs)
+
+| Path declaration | Method | Handler / decoded body types | Response declarations / factories | Endpoint metadata | Source |
+| --- | --- | --- | --- | --- | --- |
+| `/api/portfolio/holdings-migrations/profiles/{profileId}` | PUT | `async (string profileId, HttpContext context) => …`<br>Body reads: `DeserializeAsync` | `Results.Json` | `WithName("SaveHoldingsMigrationProfile")` | [L41](../../src/Meridian.Ui.Shared/Endpoints/HoldingsMigrationEndpoints.cs#L41) |
+| `/api/portfolio/holdings-migrations/profiles/{profileId}` | GET | `async (string profileId, int? revision, HttpContext context) => …` | `Results.NotFound`; `Results.Json` | `WithName("GetHoldingsMigrationProfile")` | [L53](../../src/Meridian.Ui.Shared/Endpoints/HoldingsMigrationEndpoints.cs#L53) |
+| `/api/portfolio/holdings-migrations/stages` | POST | `async (string profileId, string? fileName, HttpContext context) => …` | `Results.Json` | `WithName("StageHoldingsMigrationFile")` | [L60](../../src/Meridian.Ui.Shared/Endpoints/HoldingsMigrationEndpoints.cs#L60) |
+| `/api/portfolio/holdings-migrations/stages/{stageId}` | GET | `async (string stageId, HttpContext context) => …` | `Results.NotFound`; `Results.Json` | `WithName("GetHoldingsMigrationStage")` | [L70](../../src/Meridian.Ui.Shared/Endpoints/HoldingsMigrationEndpoints.cs#L70) |
+| `/api/portfolio/holdings-migrations/stages/{stageId}/rejections.csv` | GET | `async (string stageId, HttpContext context) => …` | `Results.NotFound`; `Results.Text` | `WithName("ExportHoldingsMigrationRejections")` | [L76](../../src/Meridian.Ui.Shared/Endpoints/HoldingsMigrationEndpoints.cs#L76) |
+| `/api/portfolio/holdings-migrations/stages/{stageId}/holdings.csv` | GET | `async (string stageId, HttpContext context) => …` | `Results.NotFound` | `WithName("ExportHoldingsMigrationStage")` | [L82](../../src/Meridian.Ui.Shared/Endpoints/HoldingsMigrationEndpoints.cs#L82) |
+| `/api/portfolio/holdings-migrations/stages/{stageId}/accept` | POST | `async (string stageId, HttpContext context) => …`<br>Body reads: `DeserializeAsync` | `Results.Json` | `WithName("AcceptHoldingsMigrationStage")` | [L88](../../src/Meridian.Ui.Shared/Endpoints/HoldingsMigrationEndpoints.cs#L88) |
+| `/api/portfolio/holdings-migrations/reconciliations` | GET | `async (string sourceStageId, string? destinationStageId, Guid? destinationRunId, HttpContext context) => …` | `Results.Json` | `WithName("ReconcileHoldingsMigration")` | [L105](../../src/Meridian.Ui.Shared/Endpoints/HoldingsMigrationEndpoints.cs#L105) |
+| `/api/portfolio/holdings-migrations/runs/{runId}/holdings.csv` | GET | `async (Guid runId, HttpContext context) => …` | `Results.NotFound` | `WithName("ExportPortfolioImportRunHoldings")` | [L115](../../src/Meridian.Ui.Shared/Endpoints/HoldingsMigrationEndpoints.cs#L115) |
 
 ### IngestionJobEndpoints
 
