@@ -2,11 +2,41 @@
 
 # `ledger-contracts` data objects - page 8 of 8
 
-Objects 561-605 of 605. References crossing pages remain available in the dependency manifest.
+Objects 561-608 of 608. References crossing pages remain available in the dependency manifest.
 
 ```mermaid
 classDiagram
     %% ledger-contracts: module mapping, not DTO/table equivalence
+    class Meridian_Contracts_Ledger_PrivateCapitalPerformanceDto["PrivateCapitalPerformanceDto"] {
+        +DateOnly? AsOf
+        +string? CapitalAccountId
+        +string Currency
+        +decimal Distributed
+        +decimal? Dpi
+        +IReadOnlyList~PrivateCapitalPerformanceExclusionDto~ ExcludedEntries
+        +IReadOnlyList~PrivateCapitalPerformanceFlowDto~ Flows
+        +DateOnly? InceptionDate
+        +string? InvestorId
+        +PerformanceReturnFigureDto? NetReturn
+        +decimal PaidIn
+        +IReadOnlyList~string~ Reasons
+    }
+    class Meridian_Contracts_Ledger_PrivateCapitalPerformanceExclusionDto["PrivateCapitalPerformanceExclusionDto"] {
+        +DateOnly EffectiveDate
+        +string FundEventType
+        +decimal GrossAmount
+        +string Reason
+        +string SubledgerEntryId
+    }
+    class Meridian_Contracts_Ledger_PrivateCapitalPerformanceFlowDto["PrivateCapitalPerformanceFlowDto"] {
+        +decimal Amount
+        +string CapitalAccountId
+        +DateOnly Date
+        +string FundEventType
+        +bool IsPosted
+        +string Kind
+        +string SubledgerEntryId
+    }
     class Meridian_Contracts_Ledger_PrivateCapitalPostingAuthorityDto["PrivateCapitalPostingAuthorityDto"] {
         +decimal Amount
         +string? BankLineId
@@ -455,6 +485,8 @@ classDiagram
         +bool PeriodIsLocked
         +string? TenantId
     }
+    Meridian_Contracts_Ledger_PrivateCapitalPerformanceDto --> Meridian_Contracts_Ledger_PrivateCapitalPerformanceExclusionDto
+    Meridian_Contracts_Ledger_PrivateCapitalPerformanceDto --> Meridian_Contracts_Ledger_PrivateCapitalPerformanceFlowDto
     Meridian_Contracts_Ledger_PrivateCapitalPostingAuthorityDto --> Meridian_Contracts_Ledger_PrivateCapitalScopeDto
     Meridian_Contracts_Ledger_PrivateCapitalPostingReceiptDto --> Meridian_Contracts_Ledger_PrivateCapitalScopeDto
     Meridian_Contracts_Ledger_PrivateCapitalUnitRegisterPreviewDto --> Meridian_Contracts_Ledger_PrivateCapitalScopeDto
