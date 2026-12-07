@@ -3,6 +3,7 @@ using System.Text;
 using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Ledger;
 using Meridian.FinancialOperations.Ledger.Exchange;
+using static Meridian.Contracts.Text.TextPrimitives;
 
 namespace Meridian.Ui.Shared.Services;
 
@@ -138,8 +139,8 @@ public sealed class JournalFileImportService(
             Profile = profile,
             FundProfileId = request.FundProfileId.Trim(),
             EntityId = request.EntityId.Trim(),
-            TenantId = Normalize(request.TenantId),
-            CompanyId = Normalize(request.CompanyId)
+            TenantId = NormalizeOptional(request.TenantId),
+            CompanyId = NormalizeOptional(request.CompanyId)
         };
         var stagingResult = JournalFileStaging.Stage(profile, content, ct);
         var profileFingerprint = JournalFileStaging.ProfileFingerprint(profile);
@@ -344,5 +345,4 @@ public sealed class JournalFileImportService(
         return Sha256Digest.ComputeUtf8(builder.ToString());
     }
 
-    private static string? Normalize(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 }

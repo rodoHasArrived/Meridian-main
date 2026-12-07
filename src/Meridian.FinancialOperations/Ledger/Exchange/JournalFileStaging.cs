@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using Meridian.Contracts.Integrity;
 using Meridian.Contracts.Ledger;
+using static Meridian.Contracts.Text.TextPrimitives;
 using Meridian.Storage.Export;
 
 namespace Meridian.FinancialOperations.Ledger.Exchange;
@@ -81,7 +82,6 @@ public static class JournalFileStaging
     public static JournalFileImportProfileDto Normalize(JournalFileImportProfileDto profile)
     {
         ArgumentNullException.ThrowIfNull(profile);
-        static string? T(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
         return profile with
         {
             ProfileId = profile.ProfileId?.Trim() ?? "",
@@ -89,15 +89,15 @@ public static class JournalFileStaging
             JournalIdColumn = profile.JournalIdColumn?.Trim() ?? "",
             AccountingDateColumn = profile.AccountingDateColumn?.Trim() ?? "",
             AccountColumn = profile.AccountColumn?.Trim() ?? "",
-            DebitColumn = T(profile.DebitColumn),
-            CreditColumn = T(profile.CreditColumn),
-            AmountColumn = T(profile.AmountColumn),
-            CurrencyColumn = T(profile.CurrencyColumn),
-            FixedCurrency = T(profile.FixedCurrency)?.ToUpperInvariant(),
-            JournalMemoColumn = T(profile.JournalMemoColumn),
-            LineMemoColumn = T(profile.LineMemoColumn),
-            SchemaVersionColumn = T(profile.SchemaVersionColumn),
-            RequiredSchemaVersion = T(profile.RequiredSchemaVersion),
+            DebitColumn = NormalizeOptional(profile.DebitColumn),
+            CreditColumn = NormalizeOptional(profile.CreditColumn),
+            AmountColumn = NormalizeOptional(profile.AmountColumn),
+            CurrencyColumn = NormalizeOptional(profile.CurrencyColumn),
+            FixedCurrency = NormalizeOptional(profile.FixedCurrency)?.ToUpperInvariant(),
+            JournalMemoColumn = NormalizeOptional(profile.JournalMemoColumn),
+            LineMemoColumn = NormalizeOptional(profile.LineMemoColumn),
+            SchemaVersionColumn = NormalizeOptional(profile.SchemaVersionColumn),
+            RequiredSchemaVersion = NormalizeOptional(profile.RequiredSchemaVersion),
             DateFormats = profile.DateFormats ?? [],
             AccountMappings = profile.AccountMappings ?? []
         };
