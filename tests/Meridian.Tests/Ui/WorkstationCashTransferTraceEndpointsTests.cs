@@ -94,6 +94,9 @@ public sealed partial class WorkstationEndpointsTests
                 services.AddSingleton(new StatementEvidenceCashMovementReader(new StatementCanonicalEvidenceReader(root)));
                 services.AddSingleton(accounts);
                 services.AddSingleton(tenancy);
+                // A brokerage sync service with nothing retained: the trace must read through it
+                // without treating an empty history as an error.
+                services.AddSingleton(CreateFailedBrokerageSyncService(Path.Combine(root, "brokerage-sync")));
             });
 
             var response = await app.GetTestClient().GetAsync(CashTransfersRoute + "?asOf=2026-06-30");

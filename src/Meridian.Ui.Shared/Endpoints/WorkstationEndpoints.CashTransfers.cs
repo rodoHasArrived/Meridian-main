@@ -49,6 +49,7 @@ public static partial class WorkstationEndpoints
             if (ownedIdentifiers is null || accountQuery is null)
                 return EndpointHelpers.Forbidden();
 
+            var brokerageSync = context.RequestServices.GetService<BrokeragePortfolioSyncService>();
             var ct = context.RequestAborted;
             var now = (context.RequestServices.GetService<TimeProvider>() ?? TimeProvider.System).GetUtcNow();
             var options = new CashTransferTraceOptions(
@@ -67,7 +68,7 @@ public static partial class WorkstationEndpoints
             // Ledger control accounts hold no external cash and are not transfer endpoints.
             var listed = await accountQuery.ListAccountsAsync(accountType: null, isActive: true, currency: null, ct).ConfigureAwait(false);
             var accounts = new List<CashTransferTraceAccount>();
-            var movements = new List<CashMovementObservation>();
+            var movements = new List<CashMovementObservation>(retained.Movements);
             var firstDate = options.AsOfDate.AddDays(-options.LookbackDays - options.WindowDays);
             var lastDate = options.AsOfDate.AddDays(options.WindowDays);
             foreach (var account in listed)
@@ -91,6 +92,22 @@ public static partial class WorkstationEndpoints
                         observedThrough = spokenFor;
                 }
 
+                // Cash a live brokerage sync retained for the account's current link. Only rows the
+                // broker typed as deposits, withdrawals, transfers or journals become movements;
+                // every retained row counts towards how far the account has been observed.
+                if (brokerageSync is not null)
+                {
+                    var synced = await brokerageSync.GetCashTransactionHistoryAsync(account.AccountId, ct).ConfigureAwait(false);
+                    foreach (var transaction in synced)
+                    {
+                        var postedOn = DateOnly.FromDateTime(transaction.PostedAt.DateTime);
+                        if (observedThrough is null || postedOn > observedThrough)
+                            observedThrough = postedOn;
+                        if (CashMovementObservation.FromBrokerageSync(account.AccountId, transaction) is { } movement)
+                            movements.Add(movement);
+                    }
+                }
+
                 accounts.Add(new CashTransferTraceAccount(
                     account.AccountId,
                     fundId,
@@ -100,7 +117,6 @@ public static partial class WorkstationEndpoints
                     observedThrough));
             }
 
-            movements.AddRange(retained.Movements);
             var result = CashTransferTracer.Trace(accounts, movements, options, now, retained.UnattributedEvents);
             return Results.Json(result, jsonOptions);
         })

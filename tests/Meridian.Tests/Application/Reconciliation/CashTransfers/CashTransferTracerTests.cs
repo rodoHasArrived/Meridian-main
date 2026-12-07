@@ -302,6 +302,39 @@ public sealed class CashTransferTracerTests
     }
 
     [Fact]
+    public void Trace_DepositRetainedByAStatementImportAndByLiveSync_IsOneMovement()
+    {
+        // The statement connector and live sync each retained the 250,000 deposit, under
+        // different ids. Counted twice it would be two credits against one bank debit.
+        var fromSync = new CashMovementObservation(
+            Broker, CashMovementSource.BrokerageSync, "brokerage-sync", new DateOnly(2026, 7, 1), null, 250_000m, "USD",
+            DeclaredTransfer: true, ExternalId: "20260701::sync-id", TypeLabel: "CashDeposit");
+
+        var result = Trace(
+            [BrokerEvent(Broker, new DateOnly(2026, 7, 1), 250_000m, "statement-id"), fromSync, BankLine(Bank, new DateOnly(2026, 6, 29), -250_000m)]);
+
+        var transfer = result.Transfers.Should().ContainSingle().Subject;
+        transfer.Status.Should().Be(CashTransferTraceStatus.InTransit);
+        transfer.Inflow!.Source.Should().Be("Statement import evidence");
+        result.Accounts.Single(account => account.FundAccountId == Broker).DeclaredTransferCount.Should().Be(1);
+    }
+
+    [Fact]
+    public void Trace_DepositRetainedOnlyByLiveSync_IsTracedWithoutAStatementImport()
+    {
+        var fromSync = new CashMovementObservation(
+            Broker, CashMovementSource.BrokerageSync, "brokerage-sync", new DateOnly(2026, 7, 1), null, 250_000m, "USD",
+            DeclaredTransfer: true, ExternalId: "20260701::sync-id", TypeLabel: "CashDeposit");
+
+        var result = Trace([fromSync, BankLine(Bank, new DateOnly(2026, 6, 29), -250_000m)]);
+
+        var transfer = result.Transfers.Should().ContainSingle().Subject;
+        transfer.Status.Should().Be(CashTransferTraceStatus.InTransit);
+        transfer.Inflow!.Source.Should().Be("Brokerage sync");
+        transfer.Inflow.Evidence.Should().Be("Brokerage sync activity history");
+    }
+
+    [Fact]
     public void Trace_SpareDebitOfTheSameAmountInTheSendingAccount_IsNotGuessedAt()
     {
         // 27 June: a 5,000 vendor payment. 29 June: the 5,000 wire to the broker, credited 30 June.

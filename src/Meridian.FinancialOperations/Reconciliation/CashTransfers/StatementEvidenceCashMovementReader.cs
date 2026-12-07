@@ -52,7 +52,7 @@ public sealed class StatementEvidenceCashMovementReader(StatementCanonicalEviden
 
             var snapshotAccounts = Distinct((artifact.AccountSnapshots ?? []).Select(static snapshot => snapshot.AccountId));
             var events = artifact.ActivityEvents ?? [];
-            var transferEvents = events.Where(static activity => IsCashTransfer(activity.Subtype)).ToArray();
+            var transferEvents = events.Where(static activity => BrokerCashTransferTypes.IsCashTransfer(activity.Subtype)).ToArray();
 
             // A delivery with broker events or an account snapshot is a broker delivery: its rows
             // repeat its typed events and are not read. Otherwise it is a bank delivery and its
@@ -130,13 +130,6 @@ public sealed class StatementEvidenceCashMovementReader(StatementCanonicalEviden
 
         return new StatementEvidenceCashMovements(movements, observedThrough, unattributed);
     }
-
-    private static bool IsCashTransfer(BrokerageActivitySubtype subtype)
-        => subtype is BrokerageActivitySubtype.CashDeposit
-            or BrokerageActivitySubtype.CashWithdrawal
-            or BrokerageActivitySubtype.CashTransfer
-            or BrokerageActivitySubtype.AcatsCash
-            or BrokerageActivitySubtype.CashJournal;
 
     /// <summary>The calendar date of the timestamp as the provider reported it, in its own offset.</summary>
     private static DateOnly ReportedDate(DateTimeOffset reportedAt) => DateOnly.FromDateTime(reportedAt.DateTime);

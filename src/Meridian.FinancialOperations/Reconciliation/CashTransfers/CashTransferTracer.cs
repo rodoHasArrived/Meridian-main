@@ -11,7 +11,10 @@ public enum CashMovementSource
     BankStatementLines = 0,
 
     /// <summary>Canonical evidence retained by a statement connector import.</summary>
-    StatementEvidence = 1
+    StatementEvidence = 1,
+
+    /// <summary>Cash activity a live brokerage sync retained for the fund account.</summary>
+    BrokerageSync = 2
 }
 
 /// <summary>
@@ -40,6 +43,35 @@ public sealed record CashMovementObservation(
     string? Reference = null,
     string? Description = null)
 {
+    /// <summary>
+    /// A cash transaction retained by live brokerage sync, when its type says it is a deposit,
+    /// withdrawal, transfer or journal of cash; <c>null</c> for anything else (interest,
+    /// dividends, fees, and any row that names a security).
+    /// </summary>
+    public static CashMovementObservation? FromBrokerageSync(Guid fundAccountId, FundAccountBrokerageCashTransactionDto transaction)
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+        if (!string.IsNullOrWhiteSpace(transaction.Symbol) ||
+            !BrokerCashTransferTypes.TryClassify(transaction.TransactionType, out var typeLabel))
+        {
+            return null;
+        }
+
+        return new CashMovementObservation(
+            fundAccountId,
+            CashMovementSource.BrokerageSync,
+            "brokerage-sync",
+            DateOnly.FromDateTime(transaction.PostedAt.DateTime),
+            ValueDate: null,
+            transaction.Amount,
+            transaction.Currency,
+            DeclaredTransfer: true,
+            ExternalId: string.IsNullOrWhiteSpace(transaction.TransactionId) ? null : transaction.TransactionId.Trim(),
+            TypeLabel: typeLabel,
+            Reference: null,
+            Description: string.IsNullOrWhiteSpace(transaction.Description) ? null : transaction.Description.Trim());
+    }
+
     /// <summary>
     /// A retained bank statement line as an untyped movement. Banks do not say which lines are
     /// transfers to the holder's own accounts, so a line is never a declared transfer.
@@ -369,8 +401,18 @@ public static class CashTransferTracer
         // copy in input order is kept, so callers that supply the newest delivery first get the
         // newest restatement.
         var typed = OncePerDelivery(
-            movements.Where(static movement => movement.DeclaredTransfer),
-            static movement => (movement.FundAccountId, movement.ExternalId!.Trim()));
+                movements.Where(static movement => movement.DeclaredTransfer),
+                static movement => (movement.FundAccountId, movement.ExternalId!.Trim()))
+            // A broker event can be retained by a statement import and by live sync under
+            // different ids. For one account, date, amount and currency, the source that reports
+            // more of it is the one counted, never the sum.
+            .GroupBy(static movement => Content(movement))
+            .SelectMany(static same => same
+                .GroupBy(static movement => movement.Source)
+                .OrderByDescending(static group => group.Count())
+                .ThenBy(static group => group.Key)
+                .First())
+            .ToList();
         result.AddRange(typed);
 
         // Untyped lines: a bank reference is free text and can repeat ("SWEEP"), so a line is
@@ -553,7 +595,12 @@ public static class CashTransferTracer
             movement.TypeLabel,
             movement.Reference ?? movement.ExternalId,
             movement.Description,
-            movement.Source == CashMovementSource.BankStatementLines ? $"Bank statement batch {movement.SourceGroup}" : movement.SourceGroup);
+            movement.Source switch
+            {
+                CashMovementSource.BankStatementLines => $"Bank statement batch {movement.SourceGroup}",
+                CashMovementSource.BrokerageSync => "Brokerage sync activity history",
+                _ => movement.SourceGroup
+            });
     }
 
     private static bool? ReferenceAgrees(CashMovementObservation left, CashMovementObservation right)
@@ -567,7 +614,12 @@ public static class CashTransferTracer
             $"{leg.Movement.FundAccountId:N}:{leg.Movement.BookingDate:yyyyMMdd}:{leg.Movement.Amount}:{leg.Movement.ExternalId ?? $"#{leg.Index}"}");
 
     private static string SourceLabel(CashMovementSource source)
-        => source == CashMovementSource.BankStatementLines ? "Bank statement lines" : "Statement import evidence";
+        => source switch
+        {
+            CashMovementSource.BankStatementLines => "Bank statement lines",
+            CashMovementSource.BrokerageSync => "Brokerage sync",
+            _ => "Statement import evidence"
+        };
 
     private static int StatusOrder(CashTransferTraceStatus status) => status switch
     {
