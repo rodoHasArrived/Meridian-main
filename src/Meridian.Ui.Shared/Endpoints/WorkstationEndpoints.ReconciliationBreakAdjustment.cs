@@ -73,8 +73,8 @@ public static partial class WorkstationEndpoints
     }
 
     /// <summary>
-    /// A break whose adjusting journal is still unposted cannot be resolved or signed off: the
-    /// books would not yet carry the correction the resolution claims. Returns null when nothing
+    /// A break whose adjusting journal is still unposted cannot be resolved, signed off or waived: the
+    /// books would not yet carry the correction, and a waiver would orphan the in-flight journal. Returns null when nothing
     /// blocks, and when the adjustment service is not composed.
     /// </summary>
     private static async Task<string?> FindAdjustmentResolutionBlockerAsync(
@@ -98,6 +98,11 @@ public static partial class WorkstationEndpoints
         return null;
     }
 
+    // test-gap-Q001 (decided): a waiver is held too. Waiving while a correcting journal is still in
+    // flight would close the break and leave that journal to post, or not, with nothing tracking it.
+    // Supersede is not held: the replacement case carries the correction forward.
     private static bool ClaimsCorrection(ReconciliationCaseworkAction action)
-        => action is ReconciliationCaseworkAction.Resolve or ReconciliationCaseworkAction.SignOff;
+        => action is ReconciliationCaseworkAction.Resolve
+            or ReconciliationCaseworkAction.SignOff
+            or ReconciliationCaseworkAction.Waive;
 }
