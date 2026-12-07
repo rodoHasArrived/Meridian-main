@@ -140,6 +140,7 @@ public static partial class WorkstationEndpoints
         MapDataOperationsAssuranceEndpoints(group);
         MapStatementConnectorEndpoints(group, jsonOptions);
         MapFinancingCostEndpoints(group, jsonOptions);
+        MapMarginStressEndpoints(group, jsonOptions);
         MapCashTransferTraceEndpoints(group, jsonOptions);
         MapProviderIntegrationEndpoints(group, jsonOptions);
         MapIBResultEndpoints(group, jsonOptions);
@@ -2462,7 +2463,8 @@ public static partial class WorkstationEndpoints
             T0ClosureRate = CalculateT0ClosureRate(totalBreakCount, resolvedBreakCount, dismissedBreakCount),
             BreakCountAlertThreshold = 25,
             AutoMatchRateAlertThreshold = 0.85m,
-            T0ClosureRateAlertThreshold = 0.90m
+            T0ClosureRateAlertThreshold = 0.90m,
+            RootCauses = ReconciliationRootCauseReport.Build(items)
         };
     }
 
