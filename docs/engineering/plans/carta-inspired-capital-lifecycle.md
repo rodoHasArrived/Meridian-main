@@ -148,6 +148,25 @@ Required verification before claiming this slice verified:
 These are acceptance requirements, not a record that the checks have passed. Record actual command
 results in the delivery report and link focused tests from the roadmap only when present.
 
+## Fund capital previews: dealing, allocation and sleeve reservations
+
+Three stateless calculations sit beside the commitment-to-cash slice under W12-CAPITAL-001. Each
+works only on the inputs it is sent: it posts no journal, changes no unit register, reserves no
+cash and authorizes no order. Retaining a struck dealing, posting unit issuance and feeding the
+results into close are later steps.
+
+| Route | Calculation | Methodology and limits |
+| --- | --- | --- |
+| `POST /api/ledger/fund-capital/dealing/preview` | `FundDealingStrikeCalculator` (`src/Meridian.Ledger/FundDealingStrike.cs`) | `single-class-forward-pricing-v1`. Every order deals at pre-dealing net assets ÷ units outstanding, or the inception price when no units exist. Subscriptions are confirmed cash; redemptions are units, and their proceeds are reported as payable, not paid. A valuation line with no amount, a non-positive NAV against outstanding units, or net assets with no units to own them, blocks the strike, and the NAV figures come back null rather than zero. Unconfirmed cash stays pending. An order already dealt, or repeated in the batch, is rejected. The result carries a SHA-256 input digest and the dealing's own rounding residual. Fees, equalisation, swing pricing, gates, notice periods and multiple classes are out of scope. |
+| `POST /api/ledger/fund-capital/allocation/preview` | `FundAmountAllocator` (`src/Meridian.Ledger/FundAmountAllocator.cs`) | `largest-remainder-v1`. Each participant's exact share is truncated to the currency's minor unit, and the leftover units go to the largest remainders, with ties broken by identifier, so input order never changes the split. The source is rounded once, and that difference is reported. The caller names the basis; the allocator does not decide which basis an agreement requires. |
+| `POST /api/fund-structure/sleeves/reservations/preview` | `SleeveCapitalReservationPlanner` (`src/Meridian.Application/FundStructure/SleeveCapitalReservationPlanner.cs`) | `no-over-reservation-all-or-nothing-v1`. Virtual budget transfers between sleeves conserve the total. Existing reservations count first. New requests are decided in (requested-at, id) order and are granted only if both the sleeve's unreserved budget and the parent's unreserved settled cash cover them. Unknown settled cash blocks every request. Budgets above cash are reported, not refused. Sleeves are analytical earmarks, not accounts or legal owners. |
+
+Regression scenarios with hand-worked expected figures are in
+`tests/Meridian.Tests/Ledger/FundDealingStrikeTests.cs`, `FundAmountAllocatorTests.cs`,
+`tests/Meridian.Tests/FundStructure/SleeveCapitalReservationPlannerTests.cs` and
+`tests/Meridian.Tests/Ui/FundCapitalEndpointsTests.cs`. These are synthetic checks, not accounting
+or regulatory certification.
+
 ## Later capability candidates
 
 Research supports the following sequence after the first slice. These are proposed follow-ups under
