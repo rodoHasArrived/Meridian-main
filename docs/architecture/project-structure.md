@@ -162,8 +162,8 @@ evidence paths and needs an owner decision:
   services (for example `SymbolManagementService`) rather than only in `Commands/`; and the
   dashboard view-model and `dev-fixtures.ts` monoliths tracked by the
   [god-file burn-down plan](../engineering/plans/god-file-burn-down-plan.md). The SecurityMaster
-  `Compatibility/` shims are still used: `AddSecurityMasterContractAdapters` bridges them and
-  `SecurityMasterContractAdapterTests` covers them.
+  contract adapters are still used: `AddSecurityMasterContractAdapters` registers them and
+  `SecurityMasterContractAdapterTests` covers them. The former `Compatibility/` folder is gone.
 
 ## Focused storage and execution tests
 
