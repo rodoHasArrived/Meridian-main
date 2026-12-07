@@ -58,7 +58,7 @@ class WorkflowSchedulingTests(unittest.TestCase):
         )
         self.assertEqual(
             concurrency["cancel-in-progress"],
-            "${{ github.event_name != 'schedule' && github.event_name != 'workflow_dispatch' }}",
+            "${{ github.event_name != 'schedule' && github.event_name != 'workflow_dispatch' && github.event_name != 'push' }}",
         )
 
     def test_meridian_manual_validation_cannot_be_cancelled_by_push(self) -> None:
