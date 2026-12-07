@@ -442,6 +442,31 @@ that includes distinct subjects, refs and commits. This is not a durable FIFO qu
 who need every request executed must wait for completion before submitting the next.
 Production certification and release serialization retain their existing policies.
 
+### Main-push fan-out and CodeQL build removal — December 7, 2026
+
+Runner queueing, not job execution, set PR wall-clock. Measured Meridian CI runs on December 7
+waited up to 175 minutes for a hosted runner and then ran for 10–18 minutes per job. In a
+2.25-hour window (17:21–19:36Z) the repository used 1,813 runner-minutes outside Meridian CI:
+
+- 649 (36%) went to runs started by pushes to `main` and cancelled by the next merge
+  (77 merges in 24 hours; CodeQL alone lost 194 minutes this way).
+- CodeQL used 591 (33%). `Analyze csharp` took a median 31 minutes, of which the traced
+  Release build was 12–19 minutes.
+- Windows Desktop Build used 428 (24%) on `windows-latest`.
+
+Changes, with no check renamed and Meridian CI unchanged:
+
+- CodeQL, Windows Desktop Build, Demo Smoke, Golden Path Validation and Pipeline Budget
+  Benchmark no longer run on every push to `main`. CodeQL analyzes `main` daily (the baseline
+  pull request alerts compare with) and the other four run nightly. Roadmap Source Docs is
+  pull-request and manual only; Meridian CI `verify-docs` still validates every `main` push.
+  Windows Desktop Build's smoke publish moved from `push` to the nightly `schedule`.
+- CodeQL C# uses `build-mode: none`. The SDK and restore remain so package references resolve.
+  Trade-off: source-generator output is no longer extracted; authored sources are.
+
+Meridian CI still validates every push to `main`, and the PR paths of every changed workflow are
+unchanged. Promote or revert using the same measurement on runs after the change.
+
 ### Runner saturation relief — November 25, 2026 (ci-health-013)
 
 On November 25 every one of 16 pushes to `main` was cancelled by the next merge before

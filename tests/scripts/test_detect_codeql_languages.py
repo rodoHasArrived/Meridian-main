@@ -127,7 +127,9 @@ class CodeqlWorkflowSkipTests(unittest.TestCase):
         for name in ("Check out repository", "Initialize CodeQL", "Perform CodeQL analysis"):
             with self.subTest(step=name):
                 self.assertEqual(self.steps[name]["if"], guard)
-        for name in ("Set up .NET SDK", "Restore C# solution", "Build C# solution"):
+        # C# uses no-build extraction: the SDK and restore resolve package references only.
+        self.assertNotIn("Build C# solution", self.steps)
+        for name in ("Set up .NET SDK", "Restore C# solution"):
             with self.subTest(step=name):
                 self.assertEqual(self.steps[name]["if"], f"{guard} && matrix.language == 'csharp'")
         upload = self.steps["Retain CodeQL reports for release audit evidence"]
