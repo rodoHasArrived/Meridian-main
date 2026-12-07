@@ -1,6 +1,6 @@
 import { TableWorkbench } from "@/components/meridian/table-workbench";
 import { ArrowRight, Play, Plus, Trash2 } from "lucide-react";
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -13,6 +13,7 @@ import { Select } from "@/components/ui/select";
 import { StatusBanner } from "@/components/ui/status-banner";
 import type { ApiErrorDisplay } from "@/lib/api-errors";
 import { WORKSTATION_ROUTE_CATALOG } from "@/lib/workspace";
+import { getStatementToleranceProfileCatalog } from "@/lib/api/statement-tolerance-profiles.api";
 import {
   useStatementFetchPanelViewModel,
   type StatementFetchDraftField,
@@ -29,8 +30,25 @@ export interface StatementFetchPanelProps {
   services?: Partial<StatementFetchPanelServices>;
 }
 
+/** Profile ids the host knows, or null while unknown (the host still refuses an unknown id on save). */
+function useKnownToleranceProfileIds(): string[] | null {
+  const [ids, setIds] = useState<string[] | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    getStatementToleranceProfileCatalog({ signal: controller.signal })
+      .then(catalog => { if (!controller.signal.aborted) setIds(catalog.profiles.map(profile => profile.profileId)); })
+      .catch(() => { /* Suggestions are optional; saving is validated by the host. */ });
+    return () => controller.abort();
+  }, []);
+  return ids;
+}
+
 export function StatementFetchPanel({ connectors, profiles, services }: StatementFetchPanelProps) {
   const viewModel = useStatementFetchPanelViewModel({ connectors, profiles, services });
+  const knownToleranceProfiles = useKnownToleranceProfileIds();
+  const toleranceProfileId = viewModel.draft.toleranceProfileId.trim().toLowerCase();
+  const unknownToleranceProfile = knownToleranceProfiles !== null && toleranceProfileId !== ""
+    && !knownToleranceProfiles.some(id => id.toLowerCase() === toleranceProfileId);
 
   if (viewModel.remoteConnectors.length === 0) {
     return (
@@ -183,9 +201,19 @@ export function StatementFetchPanel({ connectors, profiles, services }: Statemen
               <FetchField label="Tolerance profile" field="toleranceProfileId">
                 <Input
                   id="statement-fetch-tolerance-profile-id"
+                  list="statement-fetch-tolerance-profile-options"
                   value={viewModel.draft.toleranceProfileId}
+                  aria-describedby={unknownToleranceProfile ? "statement-fetch-tolerance-profile-hint" : undefined}
                   onChange={(event) => viewModel.updateDraft("toleranceProfileId", event.target.value)}
                 />
+                <datalist id="statement-fetch-tolerance-profile-options">
+                  {(knownToleranceProfiles ?? []).map((id) => <option key={id} value={id} />)}
+                </datalist>
+                {unknownToleranceProfile ? (
+                  <p id="statement-fetch-tolerance-profile-hint" className="text-xs text-warning">
+                    No tolerance profile has this id. Saving is refused until it exists under Settings → Operations.
+                  </p>
+                ) : null}
               </FetchField>
               <FetchField label="Ledger period end" field="periodEnd" error={viewModel.draftErrors.periodEnd}>
                 <Input
