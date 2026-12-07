@@ -7,6 +7,7 @@ using Meridian.Contracts.Ledger;
 using Meridian.Contracts.Tenancy;
 using Meridian.Identity.Auth;
 using Meridian.Ledger;
+using Meridian.Storage.Columnar;
 using Meridian.Storage.Ledger;
 using Meridian.Tests.Storage;
 using Meridian.Ui.Shared.Serialization;
@@ -200,7 +201,7 @@ public sealed partial class WorkstationEndpointsTests
         else
         {
             using var stream = new MemoryStream(bytes);
-            using var reader = await ParquetReader.CreateAsync(stream);
+            await using var reader = await ParquetReader.CreateAsync(stream);
             for (var groupIndex = 0; groupIndex < reader.RowGroupCount; groupIndex++)
             {
                 using var group = reader.OpenRowGroupReader(groupIndex);

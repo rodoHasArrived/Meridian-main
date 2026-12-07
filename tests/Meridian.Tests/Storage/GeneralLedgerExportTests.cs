@@ -7,6 +7,7 @@ using FluentAssertions;
 using Meridian.Contracts.FundStructure;
 using Meridian.Contracts.Integrity;
 using Meridian.Ledger;
+using Meridian.Storage.Columnar;
 using Meridian.Storage.Ledger;
 using Parquet;
 
@@ -50,7 +51,7 @@ public sealed class GeneralLedgerExportTests
                 .Contain(GeneralLedgerExportTestData.Amount.ToString(CultureInfo.InvariantCulture)).And.Contain("=untrusted()");
         }
 
-        using var parquet = await ParquetReader.CreateAsync(new MemoryStream(files["general-ledger.v1.parquet"]));
+        await using var parquet = await ParquetReader.CreateAsync(new MemoryStream(files["general-ledger.v1.parquet"]));
         parquet.CustomMetadata["snapshotSha256"].Should().Be(package.SnapshotSha256);
         using var group = parquet.OpenRowGroupReader(0);
         var debit = await group.ReadColumnAsync(parquet.Schema.GetDataFields().Single(field => field.Name == "Debit"));
@@ -79,7 +80,7 @@ public sealed class GeneralLedgerExportTests
         var package = await GeneralLedgerExportBuilder.BuildAsync(book, snapshot with { Journals = [] });
         package.RowCount.Should().Be(0);
         var files = ReadZip(package.Bytes);
-        using var reader = await ParquetReader.CreateAsync(new MemoryStream(files["general-ledger.v1.parquet"]));
+        await using var reader = await ParquetReader.CreateAsync(new MemoryStream(files["general-ledger.v1.parquet"]));
         reader.Schema.GetDataFields().Select(field => field.Name).Should().Contain("Debit");
         using var manifest = JsonDocument.Parse(files["manifest.json"]);
         manifest.RootElement.GetProperty("debitTotal").GetString().Should().Be("0");

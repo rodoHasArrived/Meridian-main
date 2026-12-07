@@ -11,7 +11,7 @@ using Meridian.Storage.Interfaces;
 using Meridian.Storage.Policies;
 using Meridian.Storage.Services;
 using Parquet;
-using Parquet.Data;
+using Meridian.Storage.Columnar;
 using Parquet.Schema;
 using Serilog;
 using Meridian.Core.Monitoring;
@@ -329,14 +329,14 @@ public sealed partial class ParquetStorageSink : IStorageSink
 
         await WriteRowGroupAtomicallyAsync(path, TradeSchema, new[]
         {
-            new DataColumn(TradeSchema.DataFields[0], timestamps),
-            new DataColumn(TradeSchema.DataFields[1], symbols),
-            new DataColumn(TradeSchema.DataFields[2], prices),
-            new DataColumn(TradeSchema.DataFields[3], sizes),
-            new DataColumn(TradeSchema.DataFields[4], aggressors),
-            new DataColumn(TradeSchema.DataFields[5], sequences),
-            new DataColumn(TradeSchema.DataFields[6], venues),
-            new DataColumn(TradeSchema.DataFields[7], sources),
+            new ParquetDataColumn(TradeSchema.DataFields[0], timestamps),
+            new ParquetDataColumn(TradeSchema.DataFields[1], symbols),
+            new ParquetDataColumn(TradeSchema.DataFields[2], prices),
+            new ParquetDataColumn(TradeSchema.DataFields[3], sizes),
+            new ParquetDataColumn(TradeSchema.DataFields[4], aggressors),
+            new ParquetDataColumn(TradeSchema.DataFields[5], sequences),
+            new ParquetDataColumn(TradeSchema.DataFields[6], venues),
+            new ParquetDataColumn(TradeSchema.DataFields[7], sources),
         }, ct);
     }
 
@@ -382,15 +382,15 @@ public sealed partial class ParquetStorageSink : IStorageSink
 
         await WriteRowGroupAtomicallyAsync(path, QuoteSchema, new[]
         {
-            new DataColumn(QuoteSchema.DataFields[0], timestamps),
-            new DataColumn(QuoteSchema.DataFields[1], symbols),
-            new DataColumn(QuoteSchema.DataFields[2], bidPrices),
-            new DataColumn(QuoteSchema.DataFields[3], bidSizes),
-            new DataColumn(QuoteSchema.DataFields[4], askPrices),
-            new DataColumn(QuoteSchema.DataFields[5], askSizes),
-            new DataColumn(QuoteSchema.DataFields[6], spreads),
-            new DataColumn(QuoteSchema.DataFields[7], sequences),
-            new DataColumn(QuoteSchema.DataFields[8], sources),
+            new ParquetDataColumn(QuoteSchema.DataFields[0], timestamps),
+            new ParquetDataColumn(QuoteSchema.DataFields[1], symbols),
+            new ParquetDataColumn(QuoteSchema.DataFields[2], bidPrices),
+            new ParquetDataColumn(QuoteSchema.DataFields[3], bidSizes),
+            new ParquetDataColumn(QuoteSchema.DataFields[4], askPrices),
+            new ParquetDataColumn(QuoteSchema.DataFields[5], askSizes),
+            new ParquetDataColumn(QuoteSchema.DataFields[6], spreads),
+            new ParquetDataColumn(QuoteSchema.DataFields[7], sequences),
+            new ParquetDataColumn(QuoteSchema.DataFields[8], sources),
         }, ct);
     }
 
@@ -436,17 +436,17 @@ public sealed partial class ParquetStorageSink : IStorageSink
 
         await WriteRowGroupAtomicallyAsync(path, L2Schema, new[]
         {
-            new DataColumn(L2Schema.DataFields[0], timestamps),
-            new DataColumn(L2Schema.DataFields[1], symbols),
-            new DataColumn(L2Schema.DataFields[2], bidCounts),
-            new DataColumn(L2Schema.DataFields[3], askCounts),
-            new DataColumn(L2Schema.DataFields[4], bestBids),
-            new DataColumn(L2Schema.DataFields[5], bestAsks),
-            new DataColumn(L2Schema.DataFields[6], spreads),
-            new DataColumn(L2Schema.DataFields[7], seqNums),
-            new DataColumn(L2Schema.DataFields[8], sources),
-            new DataColumn(L2Schema.DataFields[9], bidsJson),
-            new DataColumn(L2Schema.DataFields[10], asksJson),
+            new ParquetDataColumn(L2Schema.DataFields[0], timestamps),
+            new ParquetDataColumn(L2Schema.DataFields[1], symbols),
+            new ParquetDataColumn(L2Schema.DataFields[2], bidCounts),
+            new ParquetDataColumn(L2Schema.DataFields[3], askCounts),
+            new ParquetDataColumn(L2Schema.DataFields[4], bestBids),
+            new ParquetDataColumn(L2Schema.DataFields[5], bestAsks),
+            new ParquetDataColumn(L2Schema.DataFields[6], spreads),
+            new ParquetDataColumn(L2Schema.DataFields[7], seqNums),
+            new ParquetDataColumn(L2Schema.DataFields[8], sources),
+            new ParquetDataColumn(L2Schema.DataFields[9], bidsJson),
+            new ParquetDataColumn(L2Schema.DataFields[10], asksJson),
         }, ct);
     }
 
@@ -510,17 +510,17 @@ public sealed partial class ParquetStorageSink : IStorageSink
 
         await WriteRowGroupAtomicallyAsync(path, BarSchema, new[]
         {
-            new DataColumn(BarSchema.DataFields[0], timestamps),
-            new DataColumn(BarSchema.DataFields[1], symbols),
-            new DataColumn(BarSchema.DataFields[2], opens),
-            new DataColumn(BarSchema.DataFields[3], highs),
-            new DataColumn(BarSchema.DataFields[4], lows),
-            new DataColumn(BarSchema.DataFields[5], closes),
-            new DataColumn(BarSchema.DataFields[6], volumes),
-            new DataColumn(BarSchema.DataFields[7], sequences),
-            new DataColumn(BarSchema.DataFields[8], sources),
-            new DataColumn(BarSchema.DataFields[9], priceBases),
-            new DataColumn(BarSchema.DataFields[10], isAdjusted),
+            new ParquetDataColumn(BarSchema.DataFields[0], timestamps),
+            new ParquetDataColumn(BarSchema.DataFields[1], symbols),
+            new ParquetDataColumn(BarSchema.DataFields[2], opens),
+            new ParquetDataColumn(BarSchema.DataFields[3], highs),
+            new ParquetDataColumn(BarSchema.DataFields[4], lows),
+            new ParquetDataColumn(BarSchema.DataFields[5], closes),
+            new ParquetDataColumn(BarSchema.DataFields[6], volumes),
+            new ParquetDataColumn(BarSchema.DataFields[7], sequences),
+            new ParquetDataColumn(BarSchema.DataFields[8], sources),
+            new ParquetDataColumn(BarSchema.DataFields[9], priceBases),
+            new ParquetDataColumn(BarSchema.DataFields[10], isAdjusted),
         }, ct);
     }
 
@@ -557,12 +557,12 @@ public sealed partial class ParquetStorageSink : IStorageSink
 
         await WriteRowGroupAtomicallyAsync(path, GenericSchema, new[]
         {
-            new DataColumn(GenericSchema.DataFields[0], timestamps),
-            new DataColumn(GenericSchema.DataFields[1], symbols),
-            new DataColumn(GenericSchema.DataFields[2], types),
-            new DataColumn(GenericSchema.DataFields[3], payloads),
-            new DataColumn(GenericSchema.DataFields[4], sequences),
-            new DataColumn(GenericSchema.DataFields[5], sources),
+            new ParquetDataColumn(GenericSchema.DataFields[0], timestamps),
+            new ParquetDataColumn(GenericSchema.DataFields[1], symbols),
+            new ParquetDataColumn(GenericSchema.DataFields[2], types),
+            new ParquetDataColumn(GenericSchema.DataFields[3], payloads),
+            new ParquetDataColumn(GenericSchema.DataFields[4], sequences),
+            new ParquetDataColumn(GenericSchema.DataFields[5], sources),
         }, ct);
     }
 
@@ -586,7 +586,7 @@ public sealed partial class ParquetStorageSink : IStorageSink
     private async Task WriteRowGroupAtomicallyAsync(
         string path,
         ParquetSchema schema,
-        IReadOnlyList<DataColumn> columns,
+        IReadOnlyList<ParquetDataColumn> columns,
         CancellationToken ct)
     {
         var appendToExisting = File.Exists(path) && await CanAppendToExistingFileAsync(path, schema, ct).ConfigureAwait(false);
@@ -607,10 +607,13 @@ public sealed partial class ParquetStorageSink : IStorageSink
                 }
             }
 
-            using var groupWriter = await ParquetWriter.CreateAsync(schema, tempStream, append: appendToExisting).ConfigureAwait(false);
             // Honour the configured compression method (previously ignored, so every file was written
             // with the Parquet default regardless of ParquetStorageOptions.CompressionMethod).
-            groupWriter.CompressionMethod = _parquetOptions.CompressionMethod;
+            await using var groupWriter = await ParquetWriter.CreateAsync(
+                schema,
+                tempStream,
+                new ParquetOptions { CompressionMethod = _parquetOptions.CompressionMethod },
+                append: appendToExisting).ConfigureAwait(false);
             using var rowGroupWriter = groupWriter.CreateRowGroup();
 
             foreach (var column in columns)
@@ -637,7 +640,7 @@ public sealed partial class ParquetStorageSink : IStorageSink
                 bufferSize: 65536,
                 FileOptions.Asynchronous))
             {
-                using var reader = await ParquetReader.CreateAsync(stream, cancellationToken: ct).ConfigureAwait(false);
+                await using var reader = await ParquetReader.CreateAsync(stream, cancellationToken: ct).ConfigureAwait(false);
                 if (reader.Schema.Equals(schema))
                     return true;
             }

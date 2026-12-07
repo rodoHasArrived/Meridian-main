@@ -5,7 +5,7 @@ using Meridian.Contracts.Api;
 using Meridian.Storage.Archival;
 using Meridian.Storage.Export;
 using Parquet;
-using Parquet.Data;
+using Meridian.Storage.Columnar;
 using Parquet.Schema;
 
 namespace Meridian.Ui.Services;
@@ -64,7 +64,7 @@ internal static class TimeSeriesAlignmentExporter
         // Invariant decimal text preserves the full precision of prices and interpolation.
         var columns = Columns(result.Summary).Select(name => new DataField<string>(name)).ToArray();
         using var output = new MemoryStream();
-        using (var writer = await ParquetWriter.CreateAsync(new ParquetSchema(columns), output, cancellationToken: ct).ConfigureAwait(false))
+        await using (var writer = await ParquetWriter.CreateAsync(new ParquetSchema(columns), output, cancellationToken: ct).ConfigureAwait(false))
         {
             writer.CustomMetadata = new Dictionary<string, string>
             {
@@ -78,7 +78,7 @@ internal static class TimeSeriesAlignmentExporter
                 {
                     ct.ThrowIfCancellationRequested();
                     var rows = values.Select(row => row[index]).ToArray();
-                    await group.WriteColumnAsync(new DataColumn(columns[index], rows), ct).ConfigureAwait(false);
+                    await group.WriteColumnAsync(new ParquetDataColumn(columns[index], rows), ct).ConfigureAwait(false);
                 }
             }
         }

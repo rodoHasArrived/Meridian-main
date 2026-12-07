@@ -6,7 +6,7 @@ using Meridian.Contracts.Integrity;
 using Meridian.Ledger;
 using Meridian.Storage.Export;
 using Parquet;
-using Parquet.Data;
+using Meridian.Storage.Columnar;
 using Parquet.Schema;
 
 namespace Meridian.Storage.Ledger;
@@ -234,11 +234,11 @@ public static class GeneralLedgerExportBuilder
                 data.Add((new DataField<string>(dataset.Columns[index]), values));
         }
         // Parquet attaches repetition/definition metadata while constructing the schema; a
-        // DataColumn may only be materialized after its field has that schema ownership.
+        // ParquetDataColumn may only be materialized after its field has that schema ownership.
         var schema = new ParquetSchema(data.Select(column => column.Field));
-        var columns = data.Select(column => new DataColumn(column.Field, column.Values)).ToArray();
+        var columns = data.Select(column => new ParquetDataColumn(column.Field, column.Values)).ToArray();
         using var output = new MemoryStream();
-        using (var writer = await ParquetWriter.CreateAsync(schema, output,
+        await using (var writer = await ParquetWriter.CreateAsync(schema, output,
                    cancellationToken: ct).ConfigureAwait(false))
         {
             writer.CustomMetadata = new Dictionary<string, string> { ["schemaVersion"] = SchemaVersion, ["snapshotSha256"] = dataset.SnapshotSha256 };

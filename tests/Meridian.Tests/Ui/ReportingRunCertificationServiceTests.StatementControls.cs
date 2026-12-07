@@ -3,6 +3,7 @@ using FluentAssertions;
 using Meridian.Contracts.Workstation;
 using Meridian.Ledger;
 using Meridian.Reporting;
+using Meridian.Storage.Columnar;
 using Meridian.Ui.Shared.Services;
 using Parquet;
 
@@ -29,7 +30,7 @@ public sealed partial class ReportingRunCertificationServiceTests
         var xlsx = first.Artifacts.Single(artifact => artifact.FileName.EndsWith(".xlsx", StringComparison.Ordinal));
         using var workbook = new XLWorkbook(new MemoryStream(xlsx.Content.ToArray()));
         var table = workbook.Worksheet("Statement Controls");
-        using var reader = await ParquetReader.CreateAsync(new MemoryStream(parquet.Content.ToArray()));
+        await using var reader = await ParquetReader.CreateAsync(new MemoryStream(parquet.Content.ToArray()));
         using var group = reader.OpenRowGroupReader(0);
         var fields = reader.Schema.GetDataFields();
         for (var index = 0; index < fields.Length; index++)

@@ -11,7 +11,7 @@ using Meridian.Storage.Sinks;
 using Meridian.Storage.Services;
 using Meridian.Tests.Infrastructure;
 using Parquet;
-using Parquet.Data;
+using Meridian.Storage.Columnar;
 using Parquet.Schema;
 using Xunit;
 
@@ -90,7 +90,7 @@ public sealed class ParquetStorageSinkTests : TempDirectoryAsyncTestBase
         var file = Directory.GetFiles(TestDataRoot, "*historicalbar_v2_*.parquet", SearchOption.AllDirectories).Single();
         (await ReadStringColumnAsync(file, "PriceBasis")).Should().Equal(basis.ToString());
         await using var stream = File.OpenRead(file);
-        using var reader = await ParquetReader.CreateAsync(stream);
+        await using var reader = await ParquetReader.CreateAsync(stream);
         using var rowGroup = reader.OpenRowGroupReader(0);
         var field = reader.Schema.GetDataFields().Single(item => item.Name == "IsAdjusted");
         var column = await rowGroup.ReadColumnAsync(field);
@@ -564,18 +564,18 @@ public sealed class ParquetStorageSinkTests : TempDirectoryAsyncTestBase
             new DataField<string>("Source"));
         var columns = new[]
         {
-            new DataColumn(schema.DataFields[0], new[] { bar.ToTimestampUtc().UtcDateTime }),
-            new DataColumn(schema.DataFields[1], new[] { bar.Symbol }),
-            new DataColumn(schema.DataFields[2], new[] { bar.Open }),
-            new DataColumn(schema.DataFields[3], new[] { bar.High }),
-            new DataColumn(schema.DataFields[4], new[] { bar.Low }),
-            new DataColumn(schema.DataFields[5], new[] { bar.Close }),
-            new DataColumn(schema.DataFields[6], new[] { (decimal)bar.Volume }),
-            new DataColumn(schema.DataFields[7], new[] { bar.SequenceNumber }),
-            new DataColumn(schema.DataFields[8], new[] { bar.Source })
+            new ParquetDataColumn(schema.DataFields[0], new[] { bar.ToTimestampUtc().UtcDateTime }),
+            new ParquetDataColumn(schema.DataFields[1], new[] { bar.Symbol }),
+            new ParquetDataColumn(schema.DataFields[2], new[] { bar.Open }),
+            new ParquetDataColumn(schema.DataFields[3], new[] { bar.High }),
+            new ParquetDataColumn(schema.DataFields[4], new[] { bar.Low }),
+            new ParquetDataColumn(schema.DataFields[5], new[] { bar.Close }),
+            new ParquetDataColumn(schema.DataFields[6], new[] { (decimal)bar.Volume }),
+            new ParquetDataColumn(schema.DataFields[7], new[] { bar.SequenceNumber }),
+            new ParquetDataColumn(schema.DataFields[8], new[] { bar.Source })
         };
         await using var stream = File.Create(path);
-        using var writer = await ParquetWriter.CreateAsync(schema, stream);
+        await using var writer = await ParquetWriter.CreateAsync(schema, stream);
         using var rowGroup = writer.CreateRowGroup();
         foreach (var column in columns)
             await rowGroup.WriteColumnAsync(column);
@@ -606,14 +606,14 @@ public sealed class ParquetStorageSinkTests : TempDirectoryAsyncTestBase
     private static async Task<int> CountRowGroupsAsync(string parquetPath)
     {
         await using var stream = File.OpenRead(parquetPath);
-        using var reader = await ParquetReader.CreateAsync(stream);
+        await using var reader = await ParquetReader.CreateAsync(stream);
         return reader.RowGroupCount;
     }
 
     private static async Task<IReadOnlyDictionary<string, string>> ReadCustomMetadataAsync(string parquetPath)
     {
         await using var stream = File.OpenRead(parquetPath);
-        using var reader = await ParquetReader.CreateAsync(stream);
+        await using var reader = await ParquetReader.CreateAsync(stream);
         return new Dictionary<string, string>(reader.CustomMetadata);
     }
 
@@ -657,7 +657,7 @@ public sealed class ParquetStorageSinkTests : TempDirectoryAsyncTestBase
     private static async Task<long> CountRowsAsync(string parquetPath)
     {
         await using var stream = File.OpenRead(parquetPath);
-        using var reader = await ParquetReader.CreateAsync(stream);
+        await using var reader = await ParquetReader.CreateAsync(stream);
         var rows = 0L;
         for (var i = 0; i < reader.RowGroupCount; i++)
         {
@@ -671,7 +671,7 @@ public sealed class ParquetStorageSinkTests : TempDirectoryAsyncTestBase
     private static async Task<string[]> ReadStringColumnAsync(string parquetPath, string columnName)
     {
         await using var stream = File.OpenRead(parquetPath);
-        using var reader = await ParquetReader.CreateAsync(stream);
+        await using var reader = await ParquetReader.CreateAsync(stream);
         using var rowGroup = reader.OpenRowGroupReader(0);
         var field = reader.Schema.GetDataFields().Single(f => f.Name == columnName);
         var column = await rowGroup.ReadColumnAsync((DataField)field);
