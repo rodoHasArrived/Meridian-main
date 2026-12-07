@@ -128,6 +128,7 @@ public sealed class NasdaqDataLinkHistoricalDataProvider : BaseHistoricalDataPro
         try
         {
             var json = await ExecuteGetAndReadAsync(url, symbol, "daily bars", ct).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
             if (json is null)
             {
                 Log.Warning("Nasdaq Data Link: Symbol {Symbol} not found", symbol);
@@ -140,6 +141,7 @@ public sealed class NasdaqDataLinkHistoricalDataProvider : BaseHistoricalDataPro
                 throw InvalidDataset(symbol, "missing dataset or observations");
 
             var bars = ParseDatasetResponse(dataset, symbol, normalizedSymbol, from, to, ct);
+            ct.ThrowIfCancellationRequested();
 
             Log.Information("Fetched {Count} bars for {Symbol} from Nasdaq Data Link", bars.Count, symbol);
             return bars.OrderBy(b => b.SessionDate).ToList();
