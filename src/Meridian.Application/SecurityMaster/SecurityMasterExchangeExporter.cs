@@ -1,7 +1,7 @@
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Meridian.Contracts.Integrity;
 using Meridian.Contracts.SecurityMaster;
 using Meridian.Storage.SecurityMaster;
 
@@ -198,7 +198,7 @@ public sealed class SecurityMasterExchangeExporter
     {
         var content = new SecurityMasterExchangeHashedContent(scope, securities, crosswalk, omissions, controlTotals, notes);
         var bytes = JsonSerializer.SerializeToUtf8Bytes(content, SecurityMasterExchangeJsonContext.Default.SecurityMasterExchangeHashedContent);
-        return Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+        return Sha256Digest.Compute(bytes);
     }
 }
 
