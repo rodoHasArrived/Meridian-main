@@ -1,11 +1,11 @@
 {
-  "total_files": 1077,
+  "total_files": 1078,
   "orphaned_count": 383,
   "no_heading_count": 231,
   "stale_count": 0,
   "todo_count": 298,
   "health_score": 82,
-  "signal_digest": "sha256:9cf7f9cc55a4152095d5279a93cd57a60872fbf21c783fb8291867c21d809165",
+  "signal_digest": "sha256:679d6b8b2e5f19f8a4c9e5e2bb96654c6442bb1d4a720553f749d2e4e7103975",
   "orphaned_files": [
     ".agents/skills/meridian-accounting/SKILL.md",
     ".agents/skills/meridian-accounting/references/event-accounting-patterns.md",
