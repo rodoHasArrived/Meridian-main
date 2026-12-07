@@ -789,6 +789,12 @@ public static class UiApiRoutes
     public const string PortfolioAggregate = "/api/portfolio/aggregate";
     public const string PortfolioExposure = "/api/portfolio/exposure";
     public const string PortfolioSymbolExposure = "/api/portfolio/symbols/{symbol}/exposure";
+    public const string PortfolioWatchConditions = "/api/portfolio/watch-conditions";
+    public const string PortfolioWatchConditionById = "/api/portfolio/watch-conditions/{conditionId}";
+    public const string PortfolioWatchConditionRestore = "/api/portfolio/watch-conditions/{conditionId}/restore";
+    public const string PortfolioWatchConditionArchive = "/api/portfolio/watch-conditions/{conditionId}/archive";
+    public const string PortfolioWatchConditionPreview = "/api/portfolio/watch-conditions/preview";
+    public const string PortfolioWatchConditionEvaluate = "/api/portfolio/watch-conditions/evaluate";
 
     // Promotion workflow endpoints (Backtest → Paper → Live)
     public const string PromotionEvaluate = "/api/promotion/evaluate/{runId}";
