@@ -1,6 +1,6 @@
 using System.Globalization;
-using System.Security.Cryptography;
 using System.Text;
+using Meridian.Contracts.Integrity;
 
 namespace Meridian.Backtesting.Interop;
 
@@ -183,6 +183,5 @@ public static class CanonicalDecimal
     public static bool TryParse(string? text, out decimal value)
         => decimal.TryParse(text, NumberStyles.Number | NumberStyles.AllowExponent, CultureInfo.InvariantCulture, out value);
 
-    public static string Sha256(string text)
-        => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
+    public static string Sha256(string text) => Sha256Digest.ComputeUtf8(text);
 }
